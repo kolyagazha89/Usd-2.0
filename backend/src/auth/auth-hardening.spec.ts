@@ -22,8 +22,11 @@ describe('auth hardening', () => {
     expect(limiter.reserve('driver@example.com')).not.toBeNull();
   });
 
-  it('requires long new passwords and avoids bcrypt byte truncation', () => {
-    expect(passwordPolicyError('short-password')).not.toBeNull();
+  it('requires eight-character new passwords and avoids bcrypt byte truncation', () => {
+    expect(passwordPolicyError('Ab7!xyZ')).not.toBeNull();
+    expect(passwordPolicyError('Ab7!xyZ9')).toBeNull();
+    expect(passwordPolicyError('12345678')).not.toBeNull();
+    expect(passwordPolicyError('password1')).not.toBeNull();
     expect(passwordPolicyError('123456789012345')).not.toBeNull();
     expect(passwordPolicyError('я'.repeat(40))).not.toBeNull();
     expect(passwordPolicyError('river-copper-lantern-42')).toBeNull();

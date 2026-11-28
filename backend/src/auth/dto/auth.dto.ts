@@ -31,7 +31,7 @@ export class RegisterDto {
   email!: string;
 
   @IsString()
-  @MinLength(15)
+  @MinLength(8)
   @MaxLength(72)
   password!: string;
 
@@ -98,7 +98,7 @@ export class ResetPasswordDto {
   token!: string;
 
   @IsString()
-  @MinLength(15)
+  @MinLength(8)
   @MaxLength(72)
   password!: string;
 }
@@ -121,7 +121,7 @@ export class ChangePasswordDto {
   currentPassword!: string;
 
   @IsString()
-  @MinLength(15)
+  @MinLength(8)
   @MaxLength(72)
   newPassword!: string;
 }
@@ -132,7 +132,7 @@ export class AdminCreateUserDto {
   email!: string;
 
   @IsString()
-  @MinLength(15)
+  @MinLength(8)
   @MaxLength(72)
   password!: string;
 

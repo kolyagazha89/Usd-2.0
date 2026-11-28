@@ -25,7 +25,7 @@ export default function AccountActionPage({action,path,onGoLogin,onSessionReset}
     if(!validToken||submitting.current||success)return;
     setError('');
     if(resetting){
-      if([...password].length<15||new TextEncoder().encode(password).length>72){setError('Новый пароль: минимум 15 символов и не более 72 байт UTF-8');return;}
+      if([...password].length<8||new TextEncoder().encode(password).length>72){setError('Новый пароль: минимум 8 символов и не более 72 байт UTF-8');return;}
       if(password!==confirmation){setError('Пароли не совпадают');return;}
     }
     submitting.current=true;
@@ -51,8 +51,8 @@ export default function AccountActionPage({action,path,onGoLogin,onSessionReset}
       :!validToken?<div className="form-error" role="alert"><AlertTriangle size={18}/><span>Ссылка недействительна. {resetting?'Вернитесь ко входу, нажмите «Забыли пароль?» и запросите новое письмо.':'Запросите новое письмо в настройках аккаунта и откройте ссылку из него.'}</span></div>
       :<><p className="muted">{resetting?'Укажите новый пароль для аккаунта USD. Ссылка действует 30 минут.':'Нажмите кнопку, чтобы подтвердить новый адрес. Ссылка действует 30 минут.'}</p>
         <form className="form" onSubmit={submit} aria-busy={loading}>
-          {resetting&&<><label htmlFor="recovery-password">Новый пароль<input id="recovery-password" type="password" autoComplete="new-password" minLength={15} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} disabled={loading} required/></label>
-          <label htmlFor="recovery-confirmation">Повторите пароль<input id="recovery-confirmation" type="password" autoComplete="new-password" minLength={15} maxLength={72} value={confirmation} onChange={e=>setConfirmation(e.target.value)} disabled={loading} required/></label></>}
+          {resetting&&<><label htmlFor="recovery-password">Новый пароль<input id="recovery-password" type="password" autoComplete="new-password" minLength={8} maxLength={72} value={password} onChange={e=>setPassword(e.target.value)} disabled={loading} required/></label>
+          <label htmlFor="recovery-confirmation">Повторите пароль<input id="recovery-confirmation" type="password" autoComplete="new-password" minLength={8} maxLength={72} value={confirmation} onChange={e=>setConfirmation(e.target.value)} disabled={loading} required/></label></>}
           {error&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{error}</span></div>}
           <button className="primary-button" type="submit" disabled={loading}>{loading?'Сохраняем…':resetting?'Сохранить пароль':'Подтвердить новый email'}<ChevronRight size={18}/></button>
         </form>
