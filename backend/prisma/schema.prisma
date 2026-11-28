@@ -1258,3 +1258,13 @@ model VenueTlsCertificate {
   notAfter  DateTime @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
+
+// Short-lived central authentication quota; never exported in a venue package.
+model LoginAttemptBucket {
+  key       String   @id
+  windowId  String
+  attempts  Int
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
