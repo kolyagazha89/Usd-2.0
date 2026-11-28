@@ -5,7 +5,7 @@ import './dark-velocity.css';
 import './home-results.css';
 import './home-records-podium.css';
 import {HomeResultRow,LiveClassCarousel,RecordMinis} from './HomeScoreboards';
-import {homepageLatestWinners,recordHolderName} from './home-results-model';
+import {groupLiveDirections,homepageLatestWinners,recordHolderName} from './home-results-model';
 import {Trophy,ChartNoAxesCombined,Users,Settings,Gem,Play,MapPin,ArrowUpRight} from 'lucide-react';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
 import {Link,Button,Eyebrow,EmptyState,Photo,NewsCard} from './PremiumUI';
@@ -22,7 +22,7 @@ function Countdown({date,startTimeMsk}:{date:string;startTimeMsk?:string|null}){
  if(target<=now)return <div className="u-countdown" role="status" aria-label="Время начала этапа наступило"><strong>ЭТАП НАЧАЛСЯ</strong></div>;
  return <div className="u-countdown" aria-label="До начала этапа">{[Math.floor(seconds/86400),Math.floor(seconds/3600)%24,Math.floor(seconds/60)%60,seconds%60].map((v,i)=><div key={i}><b>{String(v).padStart(2,'0')}</b><span>{['ДНЕЙ','ЧАСОВ','МИНУТ','СЕКУНД'][i]}</span></div>)}</div>;
 }
-export default function PremiumHome({settings,stages,results,records,participants,liveResults,loading,heroActive=true}:{settings:any;stages:any[];results:any[];records:any[];participants:any[];liveResults:any[];loading:boolean;heroActive?:boolean}){
+export default function PremiumHome({settings,stages,results,records,participants,liveResults,liveResultsStageId='',liveStageClasses=[],loading,heroActive=true}:{settings:any;stages:any[];results:any[];records:any[];participants:any[];liveResults:any[];liveResultsStageId?:string;liveStageClasses?:any[];loading:boolean;heroActive?:boolean}){
  const enabled=(id:string,fallback=true)=>{const block=settings.homepage?.blocks?.find((b:any)=>b.id===id);return block?block.enabled!==false:fallback};
  const order=(id:string,fallback:number)=>{const i=settings.homepage?.blocks?.findIndex((b:any)=>b.id===id)??-1;return i<0?fallback:i};
  const title=(id:string,fallback:string)=>settings.homepage?.blocks?.find((b:any)=>b.id===id)?.title||fallback;
@@ -35,9 +35,10 @@ export default function PremiumHome({settings,stages,results,records,participant
  const showBroadcast=enabled('live-stream')&&settings.homepage?.showLiveStream!==false;
  const showLive=enabled('live-results')&&settings.homepage?.showLiveResults!==false;
  const broadcastActive=showBroadcast&&settings.stream?.enabled===true;
- const liveRows=Array.isArray(liveResults)?liveResults:[];
+ const liveDirections=groupLiveDirections(liveResults,liveStageClasses);
+ const liveRows=liveDirections.flatMap(g=>g.rows);
  const latestWinners=homepageLatestWinners(results);
- const liveStage=stages.find(s=>s.id===settings.liveResults?.stageId);
+ const liveStage=stages.find(s=>s.id===(liveResultsStageId||settings.liveResults?.stageId));
  const liveEnabled=settings.liveResults?.enabled!==false;
  const valueCards=(Array.isArray(settings.homepage?.valuesCards)?settings.homepage.valuesCards:[]).filter((card:any)=>card&&typeof card==='object'&&card.enabled!==false);
  const showValues=enabled('values')&&valueCards.length>0;
@@ -74,7 +75,7 @@ export default function PremiumHome({settings,stages,results,records,participant
   <div className="usd-broadcast-heading"><div><Eyebrow>{title('live-results','Результаты LIVE')}</Eyebrow><h2>USD <em>LIVE</em></h2><p>{homeCopy('broadcastDescription')}</p></div><span className={'usd-broadcast-state '+(liveEnabled&&liveRows.length?'is-on':'is-off')}><i aria-hidden/>{liveEnabled&&liveRows.length?'ОБНОВЛЯЕТСЯ':'ОЖИДАНИЕ'}</span></div>
   <div className="usd-broadcast-grid is-single"><article className="usd-broadcast-results u-panel"><div className="usd-broadcast-panel-header"><div><ChartNoAxesCombined size={19}/><strong>{title('live-results','Результаты LIVE')}</strong></div><span>RESULTS / LIVE</span></div>
     <div className="usd-broadcast-score-head"><span>{liveStage?.name||'Текущие измерения USD'}</span><b>{liveEnabled&&liveRows.length?'ОБНОВЛЯЕТСЯ':'ОЖИДАНИЕ'}</b></div>
-    {liveEnabled&&liveRows.length?<LiveClassCarousel rows={liveRows}/>:<div className="usd-broadcast-empty"><ChartNoAxesCombined size={35} strokeWidth={1.2}/><strong>{homeCopy('liveEmptyTitle')}</strong><p>{homeCopy('liveEmptyDescription')}</p></div>}
+    {liveEnabled&&liveDirections.length?<LiveClassCarousel rows={liveRows} stageClasses={liveStageClasses} key={liveResultsStageId||liveStage?.id||'live'}/>:<div className="usd-broadcast-empty"><ChartNoAxesCombined size={35} strokeWidth={1.2}/><strong>{homeCopy('liveEmptyTitle')}</strong><p>{homeCopy('liveEmptyDescription')}</p></div>}
     <div className="usd-broadcast-panel-footer"><span>{liveEnabled&&liveRows.length?liveRows.length+' результатов':'Новые результаты появятся автоматически'}</span><Link to="/results">Все результаты ↗</Link></div></article></div>
  </section>}
  {enabled('news')&&<section className="u-container u-home-news" style={{order:order('news',6)}}><div className="u-panel-heading"><Eyebrow>{title('news','НОВОСТИ')}</Eyebrow><Link to="/news">{homeCopy('newsAllButton')}</Link></div>{news.length?<div className="u-grid u-grid-3">{news.slice(0,3).map(n=><NewsCard key={n.id} post={n} eager/>)}</div>:<EmptyState title={homeCopy('newsEmptyTitle')}>{homeCopy('newsEmptyDescription')}</EmptyState>}</section>}
