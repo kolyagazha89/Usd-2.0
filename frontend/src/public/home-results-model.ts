@@ -67,7 +67,7 @@ export function homepageLatestWinners(rows:any[]):any[]{
  return [...limits.keys()].flatMap(direction=>chosen.get(direction)??[]);
 }
 
-const liveDirectionOrder=['spl','bfspl','bdwspl','bassrace','hurrican'];
+const liveDirectionOrder=['spl','bfspl','bdwspl','hurrican'];
 const liveDirectionLabels:Record<string,string>={spl:'SPL',bfspl:'BFSPL',bdwspl:'BDW SPL',bassrace:'BassRace',hurrican:'Hurrican'};
 const directionIdentity=(value:unknown)=>String(value??'').toLowerCase().replace(/[^a-z0-9а-яё]/g,'');
 function liveDirection(cls:any){
@@ -80,12 +80,13 @@ function liveDirection(cls:any){
   name==='spl'?'spl':'other:'+(name||'unknown');
  return {key,label:liveDirectionLabels[key]??(direction||'Другие классы')};
 }
-/** Keep every published result; active stage classes add empty directions before
+/** Keep every non-BassRace published result; active stage classes add empty directions before
  * their first measurement, never hypothetical directions from the global catalog. */
 export function groupLiveDirections(rows:any[],stageClasses:any[]=[]){
  const groups=new Map<string,{key:string;label:string;classKeys:Set<string>;rows:any[]}>();
  const add=(cls:any,row?:any)=>{
   const direction=liveDirection(cls);
+  if(direction.key==='bassrace')return; // BassRace is entered/imported after the event, not broadcast in LIVE.
   let group=groups.get(direction.key);
   if(!group){group={...direction,classKeys:new Set<string>(),rows:[]};groups.set(direction.key,group)}
   const key=String(cls?.id??row?.registrationClass?.classId??[direction.key,cls?.name??''].join(':'));
