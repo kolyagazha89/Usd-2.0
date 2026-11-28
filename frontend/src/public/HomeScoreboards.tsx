@@ -4,7 +4,7 @@ import {carName,personName} from './premium-model';
 import {getPublicEntityPhotoUrl} from './public-entity-photo-url';
 import {publicEntityPhotoSource} from './photo-source';
 import {Link,Photo} from './PremiumUI';
-import {groupLiveByClass,otherHomepageRecords,recordHolderName,resultClass,resultEntryNumber} from './home-results-model';
+import {groupLiveDirections,groupLiveByClass,otherHomepageRecords,recordHolderName,resultClass,resultEntryNumber} from './home-results-model';
 
 /** Drag with a mouse or swipe on touch devices. Vertical page/list scrolling
  * remains native; only deliberate horizontal movement changes the slide. */
@@ -48,7 +48,22 @@ export function HomeResultRow({row}:{row:any}){
  </Link>;
 }
 
-export function LiveClassCarousel({rows}:{rows:any[]}){
+export function LiveClassCarousel({rows,stageClasses=[]}:{rows:any[];stageClasses?:any[]}){
+ const groups=groupLiveDirections(rows,stageClasses);
+ const [selected,setSelected]=useState('');
+ const active=groups.find(g=>g.key===selected)??groups[0];
+ if(!active)return null;
+ return <div className="usd-live-directions">
+  <div className="usd-live-direction-picker" role="group" aria-label="Направления LIVE">
+   {groups.map(g=><button key={g.key} type="button" aria-pressed={g.key===active.key} onClick={()=>setSelected(g.key)}>
+    <strong>{g.label}</strong><small>{g.rows.length} {g.rows.length===1?'результат':g.rows.length>=2&&g.rows.length<=4?'результата':'результатов'}</small>
+   </button>)}
+  </div>
+  {active.rows.length?<DirectionClassCarousel key={active.key} rows={active.rows} directionLabel={active.label}/>:<div className="usd-live-direction-empty" role="status"><strong>{active.label}</strong><span>Первые результаты появятся после внесения и публикации замеров.</span></div>}
+ </div>;
+}
+
+function DirectionClassCarousel({rows,directionLabel}:{rows:any[];directionLabel:string}){
  const groups=groupLiveByClass(rows),[index,setIndex]=useState(0),[paused,setPaused]=useState(false),[hovered,setHovered]=useState(false),[focused,setFocused]=useState(false);
  const keys=groups.map(g=>g.key).join('|');
  useEffect(()=>setIndex(0),[keys]);
@@ -63,9 +78,9 @@ export function LiveClassCarousel({rows}:{rows:any[]}){
  });
  const group=groups[index%groups.length];
  if(!group)return null;
- return <div className="usd-live-carousel" aria-label="Результаты по классам" onMouseEnter={()=>setHovered(true)} onMouseLeave={()=>setHovered(false)} onFocusCapture={()=>setFocused(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setFocused(false)}}>
+ return <div className="usd-live-carousel" aria-label={'Результаты по классам · '+directionLabel} onMouseEnter={()=>setHovered(true)} onMouseLeave={()=>setHovered(false)} onFocusCapture={()=>setFocused(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setFocused(false)}}>
   <div className="usd-live-class-heading">
-   <div><small>{group.direction||'НАПРАВЛЕНИЕ USD'}</small><h3>{group.name}</h3><span>{group.rows.length} {group.rows.length===1?'результат':group.rows.length<5?'результата':'результатов'}</span></div>
+   <div><small>{directionLabel}</small><h3>{group.name}</h3><span>{group.rows.length} {group.rows.length===1?'результат':group.rows.length<5?'результата':'результатов'}</span></div>
    {groups.length>1&&<span className="usd-carousel-position" aria-label={`Класс ${index%groups.length+1} из ${groups.length}`}>{index%groups.length+1} / {groups.length}</span>}
   </div>
   <div className="usd-carousel-viewport" role="group" tabIndex={groups.length>1?0:undefined} aria-label="Табло по классам: свайп влево или вправо, стрелки клавиатуры" {...swipe} onKeyDown={event=>{if(event.target!==event.currentTarget||groups.length<2)return;if(event.key==='ArrowRight'||event.key==='ArrowLeft'){event.preventDefault();setPaused(true);setIndex(i=>(i+(event.key==='ArrowRight'?1:-1)+groups.length)%groups.length)}}}>
