@@ -66,3 +66,38 @@ export function homepageLatestWinners(rows:any[]):any[]{
  }
  return [...limits.keys()].flatMap(direction=>chosen.get(direction)??[]);
 }
+
+const liveDirectionOrder=['spl','bfspl','bdwspl','bassrace','hurrican'];
+const liveDirectionLabels:Record<string,string>={spl:'SPL',bfspl:'BFSPL',bdwspl:'BDW SPL',bassrace:'BassRace',hurrican:'Hurrican'};
+const directionIdentity=(value:unknown)=>String(value??'').toLowerCase().replace(/[^a-z0-9а-яё]/g,'');
+function liveDirection(cls:any){
+ const direction=String(cls?.direction?.name??'').trim(),name=directionIdentity(direction);
+ const identity=[name,directionIdentity(cls?.name),directionIdentity(cls?.code)].join(' ');
+ const key=identity.includes('bassrace')?'bassrace':
+  identity.includes('hurrican')||identity.includes('stormwall')?'hurrican':
+  identity.includes('bfspl')?'bfspl':
+  identity.includes('bdw')||identity.includes('dbwspl')?'bdwspl':
+  name==='spl'?'spl':'other:'+(name||'unknown');
+ return {key,label:liveDirectionLabels[key]??(direction||'Другие классы')};
+}
+/** Keep every published result; active stage classes add empty directions before
+ * their first measurement, never hypothetical directions from the global catalog. */
+export function groupLiveDirections(rows:any[],stageClasses:any[]=[]){
+ const groups=new Map<string,{key:string;label:string;classKeys:Set<string>;rows:any[]}>();
+ const add=(cls:any,row?:any)=>{
+  const direction=liveDirection(cls);
+  let group=groups.get(direction.key);
+  if(!group){group={...direction,classKeys:new Set<string>(),rows:[]};groups.set(direction.key,group)}
+  const key=String(cls?.id??row?.registrationClass?.classId??[direction.key,cls?.name??''].join(':'));
+  group.classKeys.add(key);
+  if(row)group.rows.push(row);
+ };
+ for(const stageClass of Array.isArray(stageClasses)?stageClasses:[]){
+  if(stageClass?.isActive!==false&&stageClass?.class&&stageClass.class.isActive!==false&&stageClass.class.direction?.isActive!==false)add(stageClass.class);
+ }
+ for(const row of Array.isArray(rows)?rows:[]){if(row&&typeof row==='object')add(resultClass(row),row)}
+ const rank=(key:string)=>{const n=liveDirectionOrder.indexOf(key);return n<0?liveDirectionOrder.length:n};
+ return [...groups.values()].sort((a,b)=>rank(a.key)-rank(b.key)||a.label.localeCompare(b.label,'ru')).map(g=>({
+  key:g.key,label:g.label,classCount:g.classKeys.size,rows:groupLiveByClass(g.rows).flatMap(c=>c.rows),
+ }));
+}
