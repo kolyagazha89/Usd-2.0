@@ -203,4 +203,13 @@ describe('RolesGuard', () => {
     await expect(guard.canActivate(byOtherProfile)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it.each(['/results/admin/bassrace/preview', '/RESULTS/ADMIN/BASSRACE/PREVIEW/', '/results/admin/bassrace/commit', '/results/result-1/delete'])(
+    'reserves administrative result operations to ADMIN at %s',
+    async (path) => {
+      prisma.role.findUnique.mockResolvedValue({ permissions: { results: ['view', 'create', 'update', 'delete'] } });
+      const ctx = context({ method: 'POST', path, user: { sub: 'judge', role: 'PARTICIPANT', customRoleId: 'role-1' } }, 'ResultsController');
+      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+    },
+  );
+
 });
