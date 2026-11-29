@@ -59,5 +59,5 @@ test('existing report integrates attendance with stage-scoped loading and printa
  assert.match(page,/window\.print\(\)/);
  const report=await readFile(new URL('../src/admin/StageAttendanceReport.tsx',import.meta.url),'utf8');
  assert.match(report,/Неявка не подтверждена/);
- assert.match(report,/Без замера/);
+ assert.match(report,/Допущенные классы без замера/);
 });
