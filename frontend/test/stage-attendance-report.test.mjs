@@ -61,3 +61,29 @@ test('existing report integrates attendance with stage-scoped loading and printa
  assert.match(report,/Неявка не подтверждена/);
  assert.match(report,/Допущенные классы без замера/);
 });
+
+test('explicit no-show inspection notes are not attendance evidence, actual refusal remains separate',()=>{
+ const report=buildStageAttendanceReport([
+  reg('a','p1','PRE_REGISTRATION',[entry('a1')],{stageInspection:{status:'FAILED',notes:'Не приехал'}}),
+  reg('b','p2','PRE_REGISTRATION',[entry('b1')],{stageInspection:{status:'FAILED',notes:'Не допущен: нарушение правил'}}),
+  reg('c','p3','PRE_REGISTRATION',[entry('c1')]),
+  reg('d','p4','ON_SITE',[entry('d1')]),
+  reg('e','p5','PRE_REGISTRATION',[entry('e1')],{stageInspection:{status:'FAILED',notes:'Не явился'},results:[result('m','e1')]}),
+  reg('f','p6','PRE_REGISTRATION',[entry('f1')],{stageInspection:{status:'FAILED',notes:'Не приехал'}}),
+  reg('g','p6','ON_SITE',[entry('g1')],passed),
+  reg('h','p7','PRE_REGISTRATION',[entry('h1')],{status:'CANCELLED'}),
+  reg('i','p8','PRE_REGISTRATION',[entry('i1')],{stageInspection:{status:'FAILED',notes:'Не приехал вовремя, инспекция пройдена позже'}}),
+ ],'s');
+ assert.deepEqual(report.unconfirmedPeople.map(x=>x.id).sort(),['a','c']);
+ assert.equal(report.explicitNoShows.length,2,'recorded no-show without contradictory evidence');
+ assert.deepEqual(report.otherFailed.map(x=>x.id).sort(),['b','e','i']);
+ assert.deepEqual(report.pendingWithEvidence.map(x=>x.id),['d']);
+});
+test('compact report keeps operational lists collapsed and avoids duplicate summaries',async()=>{
+ const [page,report]=await Promise.all(['StageReportPage.tsx','StageAttendanceReport.tsx'].map(p=>readFile(new URL('../src/admin/'+p,import.meta.url),'utf8')));
+ assert.match(report,/aria-label="Сводные показатели"/);
+ assert.match(report,/Не приехали \(предположительно\)/);
+ assert.match(report,/<details className="usd-report-fold"/);
+ assert.match(page,/!attendance&&<section className="usd-report-metrics"/);
+ assert.match(page,/<details className="usd-report-fold"/);
+});
