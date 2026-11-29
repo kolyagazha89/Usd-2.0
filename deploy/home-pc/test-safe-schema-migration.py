@@ -32,6 +32,13 @@ class SafeSqlTests(unittest.TestCase):
         self.assertIn('reviewed-failed-release-$failed_sha', installer)
         self.assertNotIn('rm -f "$marker"', installer)
 
+    def test_login_throttle_migration_passes_installed_production_gate(self):
+        sql = (Path(__file__).parents[2] /
+               "backend/prisma/migrations/20261129000000_login_attempt_bucket/migration.sql").read_text()
+        module.check_additive_sql(sql)
+        self.assertNotIn('ALTER TABLE', sql.upper())
+        self.assertNotIn('DROP TABLE', sql.upper())
+
     def test_existing_push_migration_is_recognized(self):
         sql = (Path(__file__).parents[2] /
                "backend/prisma/migrations/20261030061000_push_subscriptions/migration.sql").read_text()

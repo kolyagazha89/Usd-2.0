@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   UnauthorizedException,
   HttpException,
+  Inject,
 } from '@nestjs/common';
 
 import * as bcrypt from 'bcrypt';
@@ -20,16 +21,17 @@ import type { AuthenticatedRequest } from './authenticated-request';
 import { normalizeHistoricalLinkEmail } from './profile-link-diagnostics';
 import { currentProtocolConsentVersion, requiresProtocolRepresentative } from './protocol-consent-document';
 
-import { LoginAttemptLimiter } from './login-attempt-limiter';
+import { LOGIN_ATTEMPT_STORE, LoginAttemptLimiter } from './login-attempt-limiter';
+import type { LoginAttemptStore } from './login-attempt-limiter';
 import { passwordPolicyError } from './password-policy';
 
 @Injectable()
 export class AuthService {
-  private readonly loginAttempts = new LoginAttemptLimiter();
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly mailService: MailService,
+    @Inject(LOGIN_ATTEMPT_STORE) private readonly loginAttempts: LoginAttemptStore = new LoginAttemptLimiter(),
   ) {}
 
   private hashToken(
@@ -495,7 +497,7 @@ export class AuthService {
     const normalizedEmail =
       email.trim().toLowerCase();
 
-    const ticket = this.loginAttempts.reserve(normalizedEmail);
+    const ticket = await this.loginAttempts.reserve(normalizedEmail);
     if (!ticket) throw new HttpException('Слишком много попыток входа. Повторите позже или восстановите пароль.', 429);
 
     const user =
@@ -525,7 +527,7 @@ export class AuthService {
       );
     }
 
-    this.loginAttempts.succeeded(ticket);
+    await this.loginAttempts.succeeded(ticket);
 
     // Only a caller who knows the password may learn that email verification is pending.
     if (!user.emailVerifiedAt) {
