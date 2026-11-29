@@ -154,3 +154,14 @@ body .app-shell .main .content .statistics-stage-report{background:#fff!importan
  .usd-report-fold{break-inside:auto;overflow:visible}
  .usd-report-fold[open]>summary{break-after:avoid}
 }
+
+@media screen and (max-width:700px){
+ .usd-report-direction-compact{table-layout:fixed;width:100%;font-size:11px;line-height:1.3}
+ .usd-report-direction-compact thead{display:table-header-group}
+ .usd-report-direction-compact tbody{display:table-row-group}
+ .usd-report-direction-compact tr{display:table-row;padding:0;border:0}
+ .usd-report-direction-compact :is(th,td){display:table-cell;padding:8px 3px;text-align:right;vertical-align:middle;border-bottom:1px solid #e3e6ec;overflow-wrap:anywhere}
+ .usd-report-direction-compact th{font-size:10px;letter-spacing:0;text-transform:none}
+ .usd-report-direction-compact :is(th,td):first-child{width:35%;text-align:left}
+ .usd-report-direction-compact td::before{display:none}
+}
