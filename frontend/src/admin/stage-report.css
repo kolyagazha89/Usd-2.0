@@ -56,7 +56,7 @@ body .app-shell .main .content .usd-report-document{display:grid;gap:20px;width:
 .usd-report-team{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px;border-radius:11px;background:#f9fafb;border:1px solid #e7e9ee;font-size:13px}
 .usd-report-team strong{overflow-wrap:anywhere}.usd-report-team span{flex-shrink:0;font-size:12px}
 .usd-report-help{font-size:12px;line-height:1.5;color:#69717f;margin:-4px 0 12px}
-.usd-report-empty{font-size:13px;color:#717984;margin:10px 0 0}
+.usd-report-empty{font-size:13px;color:#626a76;margin:10px 0 0}
 .usd-report-followups{border-color:#ead8cb;background:#fffdfb}
 .usd-report-followup{padding:12px 0;border-top:1px solid #eee3da}.usd-report-followup:first-of-type{border-top:0}
 .usd-report-followup h4{font-size:13px;color:#71371e;margin:0 0 7px}.usd-report-followup p{font-size:12px;line-height:1.6;color:#524946;margin:0;overflow-wrap:anywhere}
