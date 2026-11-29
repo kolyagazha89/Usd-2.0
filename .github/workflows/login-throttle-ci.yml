@@ -45,7 +45,7 @@ jobs:
           set -Eeuo pipefail
           baseline="$(mktemp -d "$PWD/.throttle-baseline.XXXXXX")"
           trap 'rm -rf -- "$baseline"' EXIT
-          git archive ac29655759581f1d05f2bace7d68d5586086e460 backend/prisma backend/prisma7.config.ts | tar -x -C "$baseline"
+          git -C "$(git rev-parse --show-toplevel)" archive ac29655759581f1d05f2bace7d68d5586086e460 backend/prisma backend/prisma7.config.ts | tar -x -C "$baseline"
           npx prisma migrate deploy --config "$baseline/backend/prisma7.config.ts"
       - name: Upgrade existing Prisma history and preserve a synthetic participant
         shell: bash
