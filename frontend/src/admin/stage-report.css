@@ -113,3 +113,44 @@ body .app-shell .main .content .statistics-stage-report{background:#fff!importan
  .usd-report-detail-table{table-layout:fixed;min-width:0;font-size:9px}
  .usd-report-detail-table th{font-size:8px}
 }
+
+/* Compact overview; details are opt-in both on screen and in print. */
+.usd-report-compact-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;min-width:0}
+.usd-report-summary-block{min-width:0;border:1px solid #e3e6ec;border-radius:14px;padding:15px;background:#f8f9fb}
+.usd-report-summary-block h3{margin:0 0 9px;font-size:15px;color:#222832}
+.usd-report-summary-block dl{margin:0}
+.usd-report-summary-block dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid #e3e6ec}
+.usd-report-summary-block dt{min-width:0;color:#505966;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.usd-report-summary-block dd{margin:0;font-weight:800;color:#222832;font-size:17px;font-variant-numeric:tabular-nums}
+.usd-report-summary-note{margin:0;color:#626a76;font-size:12px;line-height:1.5}
+.usd-report-section>.usd-report-summary-note{margin-top:9px}
+.usd-report-fold{min-width:0;border:1px solid #e3e6ec;border-radius:11px;background:#fff;overflow:hidden}
+.usd-report-fold>summary{min-height:46px;display:flex;align-items:center;gap:10px;padding:9px 13px;cursor:pointer;color:#222832;font-size:13px;font-weight:700;list-style:none}
+.usd-report-fold>summary::-webkit-details-marker{display:none}
+.usd-report-fold>summary::before{content:'›';color:#626a76;font-size:22px;flex:none;line-height:1;transition:transform .15s}
+.usd-report-fold[open]>summary::before{transform:rotate(90deg)}
+.usd-report-fold>summary>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.usd-report-fold>summary>strong{color:#8f2336;font-variant-numeric:tabular-nums}
+.usd-report-fold>summary:focus-visible{outline:2px solid #b6223d;outline-offset:-3px}
+.usd-report-fold[open]>summary{border-bottom:1px solid #e3e6ec}
+.usd-report-fold-body{min-width:0;padding:12px}
+.usd-report-lists>.usd-report-fold+.usd-report-fold{margin-top:6px}
+.usd-report-sports{display:grid;gap:12px}
+.usd-report-fold:not([open])>.usd-report-fold-body{display:none}
+@media(max-width:1050px){.usd-report-compact-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){
+ .usd-report-compact-summary{grid-template-columns:minmax(0,1fr);gap:8px}
+ .usd-report-summary-block{padding:12px}
+ .usd-report-summary-block dl>div{padding:4px 0}
+ .usd-report-fold>summary{padding:8px 10px}
+ .usd-report-fold-body{padding:8px}
+}
+@media print{
+ .usd-report-compact-summary{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px}
+ .usd-report-summary-block{break-inside:avoid;padding:9px}
+ .usd-report-summary-block dt{font-size:10px}
+ .usd-report-summary-block dd{font-size:13px}
+ .usd-report-fold:not([open]){display:none!important}
+ .usd-report-fold{break-inside:auto;overflow:visible}
+ .usd-report-fold[open]>summary{break-after:avoid}
+}
