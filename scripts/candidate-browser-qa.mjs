@@ -788,6 +788,12 @@ try{
       await page.emulateMedia({media:'screen'});
       await page.locator('summary').filter({hasText:'Спортивная статистика и команды'}).click();
       assert.equal(await page.locator('.usd-report-fold[open]').count(),0);
+      await page.emulateMedia({media:'print'});
+      assert.equal(await page.locator('.usd-report-lists').isVisible(),false,'collapsed participant lists are excluded entirely from the short printout');
+      const pdf=await page.pdf({format:'A4',preferCSSPageSize:true,printBackground:true});
+      const printedPages=(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length;
+      assert.equal(printedPages,1,'compact fixture stage report fits one A4 page');
+      await page.emulateMedia({media:'screen'});
       assert.match(await page.locator('.usd-report-hero').innerText(),/Этап №1/);
       assert.match(await page.locator('.usd-report-warnings').innerText(),/Результаты не опубликованы/);
       const bg=await page.locator('.usd-report-document').evaluate(el=>getComputedStyle(el).backgroundColor);
@@ -1421,8 +1427,11 @@ try{
       await header.waitFor({state:'visible'});
       const headerStyle=await header.evaluate(element=>({image:getComputedStyle(element).backgroundImage,color:getComputedStyle(element).color}));
       assert.match(headerStyle.image,/rgb\(255, 255, 255\)/,'report header must be white, not charcoal');
-      assert.equal(await page.locator('.usd-report-group-row').count(),2,'class and podium directions get separate group headings');
-      assert.equal(await page.locator('.usd-report-group-row').first().innerText(),'SPL');
+      const sportsSummary=page.locator('summary').filter({hasText:'Спортивная статистика и команды'});
+      await sportsSummary.click();
+      assert.equal(await page.locator('.usd-report-group-row:visible').count(),2,'class and podium directions get separate group headings when expanded');
+      assert.equal(await page.locator('.usd-report-group-row:visible').first().innerText(),'SPL');
+      await sportsSummary.click();
       row.stageReport='white heading; grouped class and podium rows';
      }
      if(role==='ONBOARDING'&&route==='/participant'){
