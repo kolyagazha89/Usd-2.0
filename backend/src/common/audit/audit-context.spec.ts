@@ -1,11 +1,12 @@
+import {jest} from '@jest/globals';
 import {resolveAuditContexts} from './audit-context';
 
 describe('audit context enrichment',()=>{
  it('resolves current registration/class names for result updates and deleted results in bounded batch reads',async()=>{
   const db:any={
-   result:{findMany:jest.fn().mockResolvedValue([{id:'m1',registrationId:'r1',registrationClassId:'rc1'}])},
-   registrationClass:{findMany:jest.fn().mockResolvedValue([{id:'rc1',registrationId:'r1',class:{name:'2x2'},number:{number:42}}])},
-   registration:{findMany:jest.fn().mockResolvedValue([{id:'r1',participantNumber:7,participant:{id:'p1',firstName:'Иван',lastName:'Иванов'},car:{id:'c1',isActive:false,brand:'Hidden brand',model:'Secret'},stage:{id:'s1',name:'Краснодар'}}])},
+   result:{findMany:jest.fn<() => Promise<any>>().mockResolvedValue([{id:'m1',registrationId:'r1',registrationClassId:'rc1'}])},
+   registrationClass:{findMany:jest.fn<() => Promise<any>>().mockResolvedValue([{id:'rc1',registrationId:'r1',class:{name:'2x2'},number:{number:42}}])},
+   registration:{findMany:jest.fn<() => Promise<any>>().mockResolvedValue([{id:'r1',participantNumber:7,participant:{id:'p1',firstName:'Иван',lastName:'Иванов'},car:{id:'c1',isActive:false,brand:'Hidden brand',model:'Secret'},stage:{id:'s1',name:'Краснодар'}}])},
   };
   const rows=[{id:'a',entity:'Result',entityId:'m1',metadata:{before:{value:'140'},after:{value:'141'}}},{id:'b',entity:'Result',entityId:'deleted',metadata:{registrationId:'r1',registrationClassId:'rc1'}},{id:'c',entity:'Result',entityId:'gone',metadata:null}];
   const [a,b,c]=await resolveAuditContexts(db,rows);
