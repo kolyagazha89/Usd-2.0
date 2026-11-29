@@ -21,3 +21,14 @@ are complete. Do not modify historical migration checksums or relax deploy gates
 
 Run the dedicated PostgreSQL 18 workflow and existing backend/frontend,
 venue and Ubuntu safety checks. A green CI is not production migration approval.
+
+## Release path
+The shipped SQL is checked by the existing Ubuntu additive-only parser; its
+integer CHECK is the supported named nonnegative form. The atomic UPSERT is
+the enforcement of the five-attempt upper limit. A dedicated CI job installs
+the exact pre-feature Prisma history, inserts a synthetic participant, applies
+the new migration with Prisma, verifies the sentinel and then tests concurrency.
+The live host uses the existing root-owned auto-release gate and actual fresh
+backup/restore receipt; never manually alter its schema pin or migration history.
+Existing Windows LAN installations may refuse this new schema fingerprint and
+retain their prior image pair until the exact venue schema update is reviewed.

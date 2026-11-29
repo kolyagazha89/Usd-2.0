@@ -33,10 +33,45 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 24.x
       - run: npm ci
-      - run: npx prisma migrate deploy
+      - name: Install the exact pre-throttle Prisma history in isolated PostgreSQL
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          baseline="$(mktemp -d "$PWD/.throttle-baseline.XXXXXX")"
+          trap 'rm -rf -- "$baseline"' EXIT
+          git archive ac29655759581f1d05f2bace7d68d5586086e460 backend/prisma backend/prisma7.config.ts | tar -x -C "$baseline"
+          npx prisma migrate deploy --config "$baseline/backend/prisma7.config.ts"
+      - name: Upgrade existing Prisma history and preserve a synthetic participant
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          node --input-type=module <<'JS'
+          import pg from 'pg';
+          const db = new pg.Client({connectionString: process.env.DATABASE_URL});
+          await db.connect();
+          try {
+            await db.query("INSERT INTO \"Participant\" (id,\"firstName\",\"lastName\",\"updatedAt\") VALUES ('login-throttle-sentinel','Synthetic','Unchanged',TIMESTAMPTZ '2026-11-28 00:00:00+00')");
+          } finally { await db.end(); }
+          JS
+          npx prisma migrate deploy --config ./prisma7.config.ts
+          npx prisma migrate status --config ./prisma7.config.ts
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import pg from 'pg';
+          const db = new pg.Client({connectionString: process.env.DATABASE_URL});
+          await db.connect();
+          try {
+            const sentinel = await db.query("SELECT \"firstName\",\"lastName\",\"updatedAt\" FROM \"Participant\" WHERE id='login-throttle-sentinel'");
+            assert.deepEqual(sentinel.rows,[{firstName:'Synthetic',lastName:'Unchanged',updatedAt:new Date('2026-11-28T00:00:00Z')}]);
+            assert.equal((await db.query('SELECT count(*)::int AS n FROM "LoginAttemptBucket"')).rows[0].n,0);
+            await db.query("DELETE FROM \"Participant\" WHERE id='login-throttle-sentinel'");
+          } finally { await db.end(); }
+          JS
       - run: npm run build
       - run: npm run test:e2e -- --runInBand --runTestsByPath test/login-throttle.e2e-spec.ts
