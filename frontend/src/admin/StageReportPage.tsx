@@ -71,7 +71,7 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
     {stages.map(stage=><option key={stage.id} value={stage.id}>№{stage.stageNumber} · {stage.name} · {statusText(stage.status)}</option>)}
     {stageId&&!stages.some(s=>s.id===stageId)&&<option value={stageId}>Этап {stageId.slice(0,8)}</option>}
    </select>
-   <small>Отчёт формируется из актуальных данных сервера. Печать не публикует результаты и ничего не изменяет в базе.</small>
+   <small>Печать включает сводку и раскрытые разделы. Данные не изменяются.</small>
   </section>
   {error&&<ErrorPanel message={error} retry={()=>setRefresh(v=>v+1)}/>}
   {loading?<LoadingPage/>:!stageId?<Empty text="Выберите этап, чтобы посмотреть отчёт"/>:!report&&!error?<Empty text="Данные отчёта пока недоступны"/>:report&&<article className="usd-report-document" aria-label="Сводка этапа USD">
@@ -83,19 +83,18 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
     <div className="usd-report-hero-status"><span className={'usd-report-status '+(report.status==='PUBLISHED'?'is-published':'is-internal')}>{stageReportStatusLabel(report.status)}</span><small>Сформировано {formatDate(report.generatedAt)}</small></div>
    </header>
    {report.warnings.length>0&&<section className="usd-report-warnings" aria-label="Ограничения отчёта"><strong><ShieldAlert size={17}/>Контроль готовности</strong>{report.warnings.map((warning,index)=><p key={index}>{warning}</p>)}</section>}
-   <section className="usd-report-metrics" aria-label="Сводные показатели">
+   {!attendance&&<section className="usd-report-metrics" aria-label="Сводные показатели">
     {[
      {label:'Регистрации',value:report.registrations,icon:ClipboardCheck},
      {label:'Участники',value:report.participants,icon:Users},
      {label:'Автомобили',value:report.cars,icon:CarFront},
      {label:'Выступления',value:report.appearances,icon:Trophy},
     ].map(metric=><div className="usd-report-metric" key={metric.label}><metric.icon size={20}/><strong>{number(metric.value)}</strong><span>{metric.label}</span></div>)}
-   </section>
+   </section>}
    {attendance?<StageAttendanceReport report={attendance}/>:<section className="usd-report-warnings" role="alert"><strong>Подробная статистика недоступна</strong><p>{attendanceError||'Реестр регистраций не загружен.'} Показана только базовая сводка. Обновите отчёт перед принятием решений.</p></section>}
-   <div className="usd-report-columns">
+   {!attendance&&<div className="usd-report-columns">
     <section className="usd-report-section">
      <div className="usd-report-heading"><h3>Инспекция и допуск · базовая сводка</h3><span>{report.inspections.percent}% проверено</span></div>
-     {attendance&&<p className="usd-report-help">Подробный блок выше использует действующее решение судейства (общую инспекцию этапа, затем индивидуальную). В базовой статистике приоритет может отличаться для архивных записей.</p>}
      <progress value={report.inspections.completed} max={Math.max(1,report.registrations)} aria-label="Доля проведённых инспекций"/>
      <div className="usd-report-inspections">
       <div><CheckCircle2 size={18}/><strong>{number(report.inspections.passed)}</strong><span>прошли</span></div>
@@ -110,7 +109,8 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
       <div className="usd-report-bar"><i style={{width:(row.registrations/Math.max(1,...report.directions.map(r=>r.registrations))*100)+'%'}}/></div>
      </div>)}</div>:<p className="usd-report-empty">Классы ещё не назначены.</p>}
     </section>
-   </div>
+   </div>}
+   <details className="usd-report-fold"><summary><span>Спортивная статистика и команды</span></summary><div className="usd-report-fold-body usd-report-sports">
    <section className="usd-report-section">
     <div className="usd-report-heading"><h3>Классы и участие</h3><span>{report.classes.length} классов</span></div>
     {report.classGroups.length?<div className="usd-report-table-wrap"><table className="usd-report-table" aria-label="Классы по направлениям"><thead><tr><th>Класс</th><th>Регистрации</th><th>Люди</th><th>Автомобили</th></tr></thead>
@@ -137,12 +137,13 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
     <p className="usd-report-help">Учитываются только команды, сохранённые в момент инспекции. Это не командный зачёт: баллы и места команд не рассчитываются.</p>
     {report.teams.length?<div className="usd-report-team-list">{report.teams.map(team=><div className="usd-report-team" key={team.name}><strong>{team.name}</strong><span>🥇 {team.gold} · 🥈 {team.silver} · 🥉 {team.bronze}</span></div>)}</div>:<p className="usd-report-empty">Команды на подиуме не зафиксированы или исторические сведения отсутствуют.</p>}
    </section>
-   {(report.pendingRegistrations.length>0||report.inspectionProblems.length>0||report.pendingConfigurations.length>0)&&<section className="usd-report-section usd-report-followups">
+   </div></details>
+   {((!attendance&&(report.pendingRegistrations.length>0||report.inspectionProblems.length>0))||report.pendingConfigurations.length>0)&&<details className="usd-report-fold"><summary><span>Задачи после этапа</span><strong>{report.pendingConfigurations.length+(!attendance?report.pendingRegistrations.length+report.inspectionProblems.length:0)}</strong></summary><section className="usd-report-section usd-report-followups">
     <div className="usd-report-heading"><h3>Задачи после этапа</h3><span>Требуют внимания</span></div>
-    {report.pendingRegistrations.length>0&&<div className="usd-report-followup"><h4>Ожидают инспекции ({report.pendingRegistrations.length})</h4><p>{report.pendingRegistrations.map(p=>'№'+p.number+' · '+p.participant).join('; ')}</p></div>}
-    {report.inspectionProblems.length>0&&<div className="usd-report-followup"><h4>Не прошли инспекцию ({report.inspectionProblems.length})</h4><p>{report.inspectionProblems.map(p=>'№'+p.number+' · '+p.participant+' — '+p.reason).join('; ')}</p></div>}
+    {!attendance&&report.pendingRegistrations.length>0&&<div className="usd-report-followup"><h4>Ожидают инспекции ({report.pendingRegistrations.length})</h4><p>{report.pendingRegistrations.map(p=>'№'+p.number+' · '+p.participant).join('; ')}</p></div>}
+    {!attendance&&report.inspectionProblems.length>0&&<div className="usd-report-followup"><h4>Не прошли инспекцию ({report.inspectionProblems.length})</h4><p>{report.inspectionProblems.map(p=>'№'+p.number+' · '+p.participant+' — '+p.reason).join('; ')}</p></div>}
     {report.pendingConfigurations.length>0&&<div className="usd-report-followup"><h4>Оборудование ещё не оформлено ({report.pendingConfigurations.length})</h4><p>{report.pendingConfigurations.map(p=>'№'+p.number+' · '+p.participant+' · '+p.car).join('; ')}</p></div>}
-   </section>}
+   </section></details>}
    <footer className="usd-report-footer"><span>USD · ВНУТРЕННИЙ ОТЧЁТ АДМИНИСТРАТОРА</span><small>Данные актуальны на момент формирования. Публикация результатов осуществляется отдельно.</small></footer>
   </article>}
  </PageFrame>;

@@ -13,7 +13,9 @@ const collator=new Intl.Collator('ru',{numeric:true,sensitivity:'base'});
 const order=(v:unknown)=>v!=null&&Number.isFinite(Number(v))?Number(v):999;
 const inspectionOf=(r:Row)=>r.stageInspection??r.inspection;
 const statusOf=(r:Row)=>{const status=inspectionOf(r)?.status;return status==='PASSED'||status==='FAILED'?status:'PENDING'};
-const hasEvidence=(r:Row)=>sourceOf(r)==='ON_SITE'||statusOf(r)!=='PENDING'||r.results.length>0;
+// Only an unambiguous recorded absence overrides FAILED as evidence of attendance.
+const explicitNoShow=(r:Row)=>statusOf(r)==='FAILED'&&/^(?:не приехал[аи]?|не явил(?:ся|ась|ись)|не прибыл[аи]?|неявка)\s*[.!]?$/iu.test(String(inspectionOf(r)?.notes??'').trim())&&sourceOf(r)!=='ON_SITE'&&r.results.length===0;
+const hasEvidence=(r:Row)=>sourceOf(r)==='ON_SITE'||(statusOf(r)!=='PENDING'&&!explicitNoShow(r))||r.results.length>0;
 const personTeam=(r:Row)=>r.teamAffiliationCapturedAt?(r.teamNameAtInspection||'Без команды'):(typeof r.participant?.team==='string'?r.participant.team:r.participant?.team?.name)||'Не указана';
 export function buildStageAttendanceReport(input:Row[],stageId:string){
  if(!Array.isArray(input)||!stageId)throw new Error('Нет данных этапа');
@@ -31,10 +33,10 @@ export function buildStageAttendanceReport(input:Row[],stageId:string){
    return {classId:id,catalogId:String(c.class.id),name:String(c.class.name??'Класс'),direction:String(c.class.direction?.name??'Без направления'),directionId:String(c.class.direction?.id??c.class.direction?.name??''),directionOrder:order(c.class.direction?.sortOrder),classOrder:order(c.class.sortOrder),number:num(c.number?.number)??num(r.participantNumber),measured:measuredIds.has(id),results:saved.map((m:Row)=>({value:String(m.value??'—'),unit:String(m.unit??c.class.unit??''),place:m.place??null}))};
   });
   const measured=classes.filter((c:Row)=>c.measured).length;
-  return {id:String(r.id),personId:personOf(r),carId:carOf(r),number:num(r.participantNumber),participant:nameOf(r.participant),car:[r.car?.brand,r.car?.model].filter(Boolean).join(' ')||'Не указан',plate:String(r.car?.registrationNumber??''),city:String(r.participant?.city??''),team:personTeam(r),source:sourceOf(r),status:r.status,registeredAt:r.registeredAt??null,inspection,inspectedAt:inspectionOf(r)?.checkedAt??null,inspector:String(inspectionOf(r)?.checkedByName??''),reason:String(inspectionOf(r)?.notes??''),evidence:hasEvidence(r),classes,measured,missing:inspection==='PASSED'?classes.length-measured:0,orphanResults:r.results.filter((m:Row)=>!classes.some((c:Row)=>c.classId===String(m.registrationClassId??m.registrationClass?.id))).length};
+  return {id:String(r.id),personId:personOf(r),carId:carOf(r),number:num(r.participantNumber),participant:nameOf(r.participant),car:[r.car?.brand,r.car?.model].filter(Boolean).join(' ')||'Не указан',plate:String(r.car?.registrationNumber??''),city:String(r.participant?.city??''),team:personTeam(r),source:sourceOf(r),status:r.status,registeredAt:r.registeredAt??null,inspection,inspectedAt:inspectionOf(r)?.checkedAt??null,inspector:String(inspectionOf(r)?.checkedByName??''),reason:String(inspectionOf(r)?.notes??''),explicitNoShow:explicitNoShow(r),evidence:hasEvidence(r),classes,measured,missing:inspection==='PASSED'?classes.length-measured:0,orphanResults:r.results.filter((m:Row)=>!classes.some((c:Row)=>c.classId===String(m.registrationClassId??m.registrationClass?.id))).length};
  }).sort((a,b)=>(a.number??Infinity)-(b.number??Infinity)||collator.compare(a.participant,b.participant)||a.id.localeCompare(b.id));
  const current=registrations.filter(r=>r.status==='ACTIVE');
- const unconfirmed=current.filter(r=>r.source==='PRE_REGISTRATION'&&!r.evidence);
+ const unconfirmed=current.filter(r=>!r.evidence&&(r.source==='PRE_REGISTRATION'||r.explicitNoShow));
  const unconfirmedPeople=unconfirmed.filter((r,i,rows)=>!evidencedPeople.has(r.personId)&&rows.findIndex(x=>x.personId===r.personId)===i);
  const classRows=current.flatMap(r=>r.classes.map(c=>({...c,registrationId:r.id,personId:r.personId,carId:r.carId,participant:r.participant,car:r.car,plate:r.plate,source:r.source,inspection:r.inspection,evidence:r.evidence,team:r.team})));
  classRows.sort((a,b)=>a.directionOrder-b.directionOrder||collator.compare(a.direction,b.direction)||a.classOrder-b.classOrder||collator.compare(a.name,b.name)||(a.number??Infinity)-(b.number??Infinity));
@@ -56,5 +58,5 @@ export function buildStageAttendanceReport(input:Row[],stageId:string){
   measuredPeople:unique(measuredRows,r=>r.personId),missingPeople:unique(pendingRows,r=>r.personId),orphanResults:current.reduce((n,r)=>n+r.orphanResults,0),
   directions:grouped(r=>r.directionId).map(rows=>({id:rows[0].directionId,name:rows[0].direction,...summarize(rows)})),
   classes:grouped(r=>r.catalogId).map(rows=>({id:rows[0].catalogId,name:rows[0].name,direction:rows[0].direction,...summarize(rows)})),
-  registrations,unconfirmed,unconfirmedPeople,missingRows:pendingRows,measuredRows,unadmittedRows:measuredRows.filter(r=>r.inspection!=='PASSED')};
+  registrations,unconfirmed,unconfirmedPeople,explicitNoShows:current.filter(r=>r.explicitNoShow),otherFailed:current.filter(r=>r.inspection==='FAILED'&&!r.explicitNoShow),pendingWithEvidence:current.filter(r=>r.inspection==='PENDING'&&r.evidence),missingRows:pendingRows,measuredRows,unadmittedRows:measuredRows.filter(r=>r.inspection!=='PASSED')};
 }

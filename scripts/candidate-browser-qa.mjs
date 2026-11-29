@@ -767,20 +767,32 @@ try{
      }
      if(role==='ADMIN'&&route.startsWith('/admin/stage-report')){
       await page.locator('.usd-report-document').waitFor({state:'visible'});
-      assert.equal(await page.getByRole('region',{name:'Сводные показатели'}).locator('.usd-report-metric').count(),4,'report summary has four reliable KPIs');
+      const summary=page.getByRole('region',{name:'Сводные показатели'});
+      assert.equal(await summary.locator('.usd-report-summary-block').count(),3,'three concise summaries instead of duplicate KPI cards');
+      assert.match(await summary.innerText(),/Не приехали/);
+      assert.equal(await page.locator('.usd-report-fold[open]').count(),0,'all detailed lists start collapsed');
+      const roster=page.locator('details.usd-report-fold').filter({has:page.locator('summary').filter({hasText:'Полный реестр этапа'})});
+      await roster.locator('summary').click();
+      assert.match(await roster.getByRole('table',{name:'Полный реестр этапа'}).innerText(),/Тестовый/);
+      await roster.locator('summary').click();
+      await page.locator('summary').filter({hasText:'Спортивная статистика и команды'}).click();
       assert.equal(await page.locator('.usd-report-table:not(.usd-report-detail-table)').count(),3,'class, podium and registered team people remain independent');
-      const attendance=page.getByRole('region',{name:'Регистрации и явка'});
-      assert.equal(await attendance.locator('.usd-report-metric').count(),12,'detailed attendance KPIs are available separately');
-      assert.match(await attendance.getByRole('table',{name:'Источники регистраций'}).innerText(),/Предварительно/);
-      assert.match(await page.getByRole('table',{name:'Полный реестр этапа'}).innerText(),/Тестовый/);
       const headingOverflow=await page.locator('.usd-report-heading>span').evaluateAll(nodes=>nodes.some(el=>el.getBoundingClientRect().right>document.documentElement.clientWidth+1));
-      assert.equal(headingOverflow,false,'long detail headings stay within the viewport');
+      assert.equal(headingOverflow,false,'detail headings stay within the viewport');
       const teamPeople=page.getByRole('table',{name:'Количество зарегистрированных людей по командам'});
       assert.match(await teamPeople.innerText(),/USD Team/);
       assert.equal(await teamPeople.locator('tbody tr').count(),1);
       assert.equal(await teamPeople.locator('tbody td').last().innerText(),'1','team counts people independently of medals');
       await page.emulateMedia({media:'print'});
       assert.equal(await teamPeople.evaluate(el=>getComputedStyle(el).display),'table','team enrolment remains a real table in PDF');
+      await page.emulateMedia({media:'screen'});
+      await page.locator('summary').filter({hasText:'Спортивная статистика и команды'}).click();
+      assert.equal(await page.locator('.usd-report-fold[open]').count(),0);
+      await page.emulateMedia({media:'print'});
+      assert.equal(await page.locator('.usd-report-lists').isVisible(),false,'collapsed participant lists are excluded entirely from the short printout');
+      const pdf=await page.pdf({format:'A4',preferCSSPageSize:true,printBackground:true});
+      const printedPages=(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length;
+      assert.equal(printedPages,1,'compact fixture stage report fits one A4 page');
       await page.emulateMedia({media:'screen'});
       assert.match(await page.locator('.usd-report-hero').innerText(),/Этап №1/);
       assert.match(await page.locator('.usd-report-warnings').innerText(),/Результаты не опубликованы/);
@@ -1415,8 +1427,11 @@ try{
       await header.waitFor({state:'visible'});
       const headerStyle=await header.evaluate(element=>({image:getComputedStyle(element).backgroundImage,color:getComputedStyle(element).color}));
       assert.match(headerStyle.image,/rgb\(255, 255, 255\)/,'report header must be white, not charcoal');
-      assert.equal(await page.locator('.usd-report-group-row').count(),2,'class and podium directions get separate group headings');
-      assert.equal(await page.locator('.usd-report-group-row').first().innerText(),'SPL');
+      const sportsSummary=page.locator('summary').filter({hasText:'Спортивная статистика и команды'});
+      await sportsSummary.click();
+      assert.equal(await page.locator('.usd-report-group-row:visible').count(),2,'class and podium directions get separate group headings when expanded');
+      assert.equal(await page.locator('.usd-report-group-row:visible').first().innerText(),'SPL');
+      await sportsSummary.click();
       row.stageReport='white heading; grouped class and podium rows';
      }
      if(role==='ONBOARDING'&&route==='/participant'){
