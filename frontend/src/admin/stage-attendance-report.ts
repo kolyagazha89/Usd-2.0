@@ -14,7 +14,7 @@ const order=(v:unknown)=>v!=null&&Number.isFinite(Number(v))?Number(v):999;
 const inspectionOf=(r:Row)=>r.stageInspection??r.inspection;
 const statusOf=(r:Row)=>{const status=inspectionOf(r)?.status;return status==='PASSED'||status==='FAILED'?status:'PENDING'};
 // Only an unambiguous recorded absence overrides FAILED as evidence of attendance.
-const explicitNoShow=(r:Row)=>statusOf(r)==='FAILED'&&/^(?:не приехал[аи]?|не явил(?:ся|ась|ись)|не прибыл[аи]?|неявка|не участвовал[аи]?)\s*[.!]?$/iu.test(String(inspectionOf(r)?.notes??'').trim())&&sourceOf(r)!=='ON_SITE'&&r.results.length===0;
+const explicitNoShow=(r:Row)=>statusOf(r)==='FAILED'&&/^(?:не приехал[аи]?|не явил(?:ся|ась|ись)|не прибыл[аи]?|неявка)\s*[.!]?$/iu.test(String(inspectionOf(r)?.notes??'').trim())&&sourceOf(r)!=='ON_SITE'&&r.results.length===0;
 const hasEvidence=(r:Row)=>sourceOf(r)==='ON_SITE'||(statusOf(r)!=='PENDING'&&!explicitNoShow(r))||r.results.length>0;
 const personTeam=(r:Row)=>r.teamAffiliationCapturedAt?(r.teamNameAtInspection||'Без команды'):(typeof r.participant?.team==='string'?r.participant.team:r.participant?.team?.name)||'Не указана';
 export function buildStageAttendanceReport(input:Row[],stageId:string){
