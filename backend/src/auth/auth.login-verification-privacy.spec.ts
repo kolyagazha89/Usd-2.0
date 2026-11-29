@@ -42,4 +42,12 @@ describe('login verification privacy', () => {
     await expect(service.login(email, 'not-the-password')).rejects.toThrow('Неверный email или пароль');
     expect(db.refreshSession.create).not.toHaveBeenCalled();
   });
+  it('limits attempts against one account even when source IP changes', async () => {
+    for (let i = 0; i < 5; i++) {
+      await expect(service.login(email, 'not-the-password', undefined, '192.0.2.' + i)).rejects.toThrow('Неверный email или пароль');
+    }
+    await expect(service.login(' DRIVER@example.com ', correctPassword, undefined, '192.0.2.99')).rejects.toMatchObject({status: 429});
+    expect(db.refreshSession.create).not.toHaveBeenCalled();
+  });
+
 });

@@ -60,7 +60,12 @@ export async function runAccountActions(){
     await fill('recovery-password','short');
     await fill('recovery-confirmation','short');
     await submit();
-    assert.match(document.querySelector('[role="alert"]')?.textContent??'',/от 8 до 128/);
+    assert.match(document.querySelector('[role="alert"]')?.textContent??'',/минимум 8 символов.*72 байт/);
+    assert.equal(calls.length,0);
+    await fill('recovery-password','я'.repeat(37));
+    await fill('recovery-confirmation','я'.repeat(37));
+    await submit();
+    assert.match(document.querySelector('[role="alert"]')?.textContent??'',/72 байт/);
     assert.equal(calls.length,0);
     await fill('recovery-password','Strong-test-password');
     await fill('recovery-confirmation','Different-test-password');

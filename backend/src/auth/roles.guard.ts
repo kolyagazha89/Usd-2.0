@@ -161,6 +161,11 @@ export class RolesGuard implements CanActivate {
         throw new ForbiddenException('Управление пользователями и ролями доступно только ADMIN');
       }
       if(isSelfServiceAction(request,context))return true;
+      if (context.getClass().name === 'ResultsController' &&
+          (/^\/results\/admin\/bassrace(?:\/|$)/.test(permissionPath(request)) ||
+           /^\/results\/[^/]+\/delete$/.test(permissionPath(request)))) {
+        throw new ForbiddenException('Импорт BassRace и удаление результатов доступны только ADMIN');
+      }
       const module = controllerModule(context);
       const action = actionFor(request);
       // Result entry is delegated work; corrections and deletion remain ADMIN-only

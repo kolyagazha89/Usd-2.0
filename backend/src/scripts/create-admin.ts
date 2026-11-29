@@ -1,6 +1,7 @@
 import 'dotenv/config';
 
 import * as bcrypt from 'bcrypt';
+import { passwordPolicyError } from '../auth/password-policy';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client';
 
@@ -15,9 +16,8 @@ async function main() {
   const password = requiredEnv('ADMIN_PASSWORD');
   const name = process.env.ADMIN_NAME?.trim() || 'USD Administrator';
 
-  if (password.length < 12) {
-    throw new Error('ADMIN_PASSWORD должен содержать минимум 12 символов');
-  }
+  const policyError = passwordPolicyError(password);
+  if (policyError) throw new Error(policyError);
 
   const adapter = new PrismaPg({
     connectionString: requiredEnv('DATABASE_URL'),

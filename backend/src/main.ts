@@ -13,6 +13,7 @@ import {
 } from './common/security/security.constants';
 import { SecurityMiddleware } from './common/security/security.middleware';
 import { withApprovedUsdApexOrigin } from './common/security/public-origin-policy';
+import { permitsAuthOrigin } from './common/security/auth-origin';
 
 async function bootstrap() {
   const isProduction = process.env.NODE_ENV === 'production';
@@ -179,26 +180,18 @@ async function bootstrap() {
     isProduction,
   );
 
-  if (trustedOrigins.length > 0) {
-    const csrfApp = app as typeof app & {
-      enableCsrfProtection?: (options: {
-        trustedOrigins: string[];
-      }) => void;
-    };
-
-    if (
-      typeof csrfApp.enableCsrfProtection ===
-      'function'
-    ) {
-      csrfApp.enableCsrfProtection({
-        trustedOrigins,
-      });
-    }
-  } else if (isProduction) {
-    throw new Error(
-      'CSRF_TRUSTED_ORIGINS должен быть задан в production',
-    );
+  if (isProduction && trustedOrigins.length === 0) {
+    throw new Error('CSRF_TRUSTED_ORIGINS должен быть задан в production');
   }
+
+  const authOrigins = trustedOrigins.length ? trustedOrigins : corsOrigins;
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (!permitsAuthOrigin(request.method, request.path, request.get('Origin'), request.get('Sec-Fetch-Site'), authOrigins)) {
+      response.status(403).json({ statusCode: 403, message: 'Недопустимый источник запроса' });
+      return;
+    }
+    next();
+  });
 
   const server = await app.listen(process.env.PORT ?? 3000);
   server.requestTimeout = 30000;
