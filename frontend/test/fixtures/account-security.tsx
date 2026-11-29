@@ -67,7 +67,10 @@ export async function runAccountSecurity(){
     await fill('account-current-password','Current-password');
     await fill('account-new-password','short');await fill('account-password-confirmation','short');
     await submit('account-password-form');
-    assert.match(section().querySelector('[role="alert"]')?.textContent??'',/8.*128/);assert.equal(writes().length,0);
+    assert.match(section().querySelector('[role="alert"]')?.textContent??'',/минимум 8 символов.*72 байт/);assert.equal(writes().length,0);
+    await fill('account-new-password','я'.repeat(37));await fill('account-password-confirmation','я'.repeat(37));
+    await submit('account-password-form');
+    assert.match(section().querySelector('[role="alert"]')?.textContent??'',/72 байт/);assert.equal(writes().length,0);
     await fill('account-new-password','New-password');await fill('account-password-confirmation','Different-password');await submit('account-password-form');
     assert.match(section().querySelector('[role="alert"]')?.textContent??'',/не совпадают/);assert.equal(writes().length,0);
     await fill('account-password-confirmation','New-password');button('Сменить пароль').focus();await submit('account-password-form');

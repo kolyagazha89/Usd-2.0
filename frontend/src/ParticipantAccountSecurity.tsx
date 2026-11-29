@@ -57,7 +57,8 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
   function preparePassword(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(operation.current)return;
     setPasswordError('');
-    if(!validPassword(currentPassword)||!validPassword(newPassword)){setPasswordError('Текущий и новый пароли должны содержать от 8 до 128 символов.');return}
+    if(!validPassword(currentPassword)){setPasswordError('Введите текущий пароль.');return}
+    if([...newPassword].length<8||new TextEncoder().encode(newPassword).length>72){setPasswordError('Новый пароль: минимум 8 символов и не более 72 байт UTF-8.');return}
     if(newPassword!==passwordConfirmation){setPasswordError('Пароли не совпадают. Повторите новый пароль.');return}
     confirm({kind:'password'});
   }
@@ -127,9 +128,9 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
         <form id="account-password-form" onSubmit={preparePassword} noValidate aria-busy={busy==='password'}>
           <fieldset disabled={busy!==null}>
             <label htmlFor="account-current-password">Текущий пароль<input id="account-current-password" type="password" autoComplete="current-password" minLength={8} maxLength={128} required value={currentPassword} onChange={event=>{setCurrentPassword(event.target.value);setConfirmation(null)}}/></label>
-            <label htmlFor="account-new-password">Новый пароль<input id="account-new-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} required aria-describedby="account-password-hint" value={newPassword} onChange={event=>{setNewPassword(event.target.value);setConfirmation(null)}}/></label>
-            <small id="account-password-hint">От 8 до 128 символов. Используйте отдельный пароль для USD.</small>
-            <label htmlFor="account-password-confirmation">Повторите новый пароль<input id="account-password-confirmation" type="password" autoComplete="new-password" minLength={8} maxLength={128} required value={passwordConfirmation} onChange={event=>{setPasswordConfirmation(event.target.value);setConfirmation(null)}}/></label>
+            <label htmlFor="account-new-password">Новый пароль<input id="account-new-password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required aria-describedby="account-password-hint" value={newPassword} onChange={event=>{setNewPassword(event.target.value);setConfirmation(null)}}/></label>
+            <small id="account-password-hint">Не менее 8 символов (до 72 байт UTF-8). Используйте отдельную парольную фразу для USD.</small>
+            <label htmlFor="account-password-confirmation">Повторите новый пароль<input id="account-password-confirmation" type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={passwordConfirmation} onChange={event=>{setPasswordConfirmation(event.target.value);setConfirmation(null)}}/></label>
           </fieldset>
           {error(passwordError)}
           {confirmation?.kind==='password'?<div className="account-security-confirm" role="group" aria-label="Подтверждение смены пароля"><strong>Сменить пароль и завершить все сеансы?</strong><p>Вам потребуется войти с новым паролем, в том числе на этом устройстве.</p><div><button type="button" className="secondary-button" disabled={busy!==null} onClick={cancel}>Отмена</button><button ref={confirmationButton} type="button" className="primary-button" disabled={busy!==null} onClick={()=>void changePassword()}>{busy==='password'?'Меняем пароль…':'Сменить пароль и выйти'}</button></div></div>

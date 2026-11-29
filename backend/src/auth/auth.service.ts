@@ -5,6 +5,7 @@ import {
   NotFoundException,
   ForbiddenException,
   UnauthorizedException,
+  HttpException,
 } from '@nestjs/common';
 
 import * as bcrypt from 'bcrypt';
@@ -19,8 +20,12 @@ import type { AuthenticatedRequest } from './authenticated-request';
 import { normalizeHistoricalLinkEmail } from './profile-link-diagnostics';
 import { currentProtocolConsentVersion, requiresProtocolRepresentative } from './protocol-consent-document';
 
+import { LoginAttemptLimiter } from './login-attempt-limiter';
+import { passwordPolicyError } from './password-policy';
+
 @Injectable()
 export class AuthService {
+  private readonly loginAttempts = new LoginAttemptLimiter();
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
@@ -238,11 +243,8 @@ export class AuthService {
 
     const legalVersion = await this.getApprovedLegalVersion();
 
-    if (normalizedPasswordInvalid(password)) {
-      throw new BadRequestException(
-        'Пароль должен содержать минимум 8 символов',
-      );
-    }
+    const policyError = passwordPolicyError(password);
+    if (policyError) throw new BadRequestException(policyError);
 
     const existingUser =
       await this.prisma.user.findUnique({
@@ -493,6 +495,9 @@ export class AuthService {
     const normalizedEmail =
       email.trim().toLowerCase();
 
+    const ticket = this.loginAttempts.reserve(normalizedEmail);
+    if (!ticket) throw new HttpException('Слишком много попыток входа. Повторите позже или восстановите пароль.', 429);
+
     const user =
       await this.prisma.user.findUnique({
         where: { email: normalizedEmail },
@@ -519,6 +524,8 @@ export class AuthService {
         'Неверный email или пароль',
       );
     }
+
+    this.loginAttempts.succeeded(ticket);
 
     // Only a caller who knows the password may learn that email verification is pending.
     if (!user.emailVerifiedAt) {
@@ -906,9 +913,8 @@ export class AuthService {
     currentPassword: string,
     newPassword: string,
   ) {
-    if (normalizedPasswordInvalid(newPassword)) {
-      throw new BadRequestException('Пароль должен содержать минимум 8 символов');
-    }
+    const policyError = passwordPolicyError(newPassword);
+    if (policyError) throw new BadRequestException(policyError);
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -1141,7 +1147,8 @@ export class AuthService {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) throw new BadRequestException('Email обязателен');
     if (normalizedEmail.length > 254) throw new BadRequestException('Некорректный email');
-    if (password.length < 12) throw new BadRequestException('Административный пароль должен содержать минимум 12 символов');
+    const policyError = passwordPolicyError(password);
+    if (policyError) throw new BadRequestException(policyError);
 
     const existing = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -1569,15 +1576,8 @@ export class AuthService {
       );
     }
 
-    if (
-      normalizedPasswordInvalid(
-        newPassword,
-      )
-    ) {
-      throw new BadRequestException(
-        'Пароль должен содержать минимум 8 символов',
-      );
-    }
+    const policyError = passwordPolicyError(newPassword);
+    if (policyError) throw new BadRequestException(policyError);
 
     const tokenHash =
       this.hashToken(token.trim());
@@ -1649,11 +1649,3 @@ export class AuthService {
   }
 }
 
-function normalizedPasswordInvalid(
-  password: string,
-): boolean {
-  return (
-    typeof password !== 'string' ||
-    password.length < 8
-  );
-}
