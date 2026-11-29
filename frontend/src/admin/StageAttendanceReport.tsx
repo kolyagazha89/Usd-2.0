@@ -30,16 +30,17 @@ function Fold({title,count,children}:{title:string;count?:number;children:React.
  return <details className="usd-report-fold"><summary><span>{title}</span>{count!==undefined&&<strong>{count}</strong>}</summary><div className="usd-report-fold-body">{children}</div></details>;
 }
 export default function StageAttendanceReport({report:r}:{report:Report}){
- const pending=r.registrations.filter(x=>x.status==='ACTIVE'&&x.inspection==='PENDING'&&!r.unconfirmed.some(n=>n.id===x.id));
+ const unconfirmedIds=new Set(r.unconfirmed.map(n=>n.id));
+ const pending=r.registrations.filter(x=>x.status==='ACTIVE'&&x.inspection==='PENDING'&&!unconfirmedIds.has(x.id));
  const cancelled=r.registrations.filter(x=>x.status==='CANCELLED');
  const partial=r.registrations.filter(x=>x.status==='ACTIVE'&&x.inspection==='PASSED'&&x.measured>0&&x.missing>0);
  return <>
  <section className="usd-report-compact-summary" aria-label="Сводные показатели">
   <SummaryBlock title="Регистрация" rows={[
-   ['Участники (люди)',r.people],['Активные регистрации',r.active],['Предварительно',r.sources[0].active],['На площадке',r.sources[1].active],...(r.sources[2].active+r.sources[3].active>0?[['Другие источники',r.sources[2].active+r.sources[3].active] as [string,number]]:[]),['Отменено',r.cancelled]
+   ['Участники (люди)',r.people],['Активные регистрации',r.active],['Автомобили',r.cars],['Предварительно',r.sources[0].active],['На площадке',r.sources[1].active],...(r.sources[2].active+r.sources[3].active>0?[['Другие источники',r.sources[2].active+r.sources[3].active] as [string,number]]:[]),['Отменено',r.cancelled]
   ]}/>
   <SummaryBlock title="Явка и инспекция" rows={[
-   ['С признаками явки (люди)',r.arrivalPeople],['Не приехали (предположительно)',r.unconfirmedPeople.length],['Прошли инспекцию',r.passed],['Не прошли / нет инспекции',r.failed+r.pending],['Отказ / причина требует проверки',r.otherFailed.length]
+   ['С признаками явки (люди)',r.arrivalPeople],['Не приехали (предположительно)',r.unconfirmedPeople.length],['Прошли инспекцию',r.passed],['Не приехали / не прошли (рег.)',r.failed+r.pending],['Отказ / причина требует проверки',r.otherFailed.length]
   ]}/>
   <SummaryBlock title="Замеры" rows={[
    ['Участники с результатом',r.measuredPeople],['Заявок на классы',r.entries],['Классов с замером',r.measured],['Допущены, но нет замера (классы)',r.missing],['Нет ни одного замера (рег.)',r.noMeasurements],['Частично замерены (рег.)',r.partial]
@@ -48,7 +49,7 @@ export default function StageAttendanceReport({report:r}:{report:Report}){
  <p className="usd-report-summary-note">Не приехали — предварительные заявки без признаков явки и явные отметки о неявке. Неявка не подтверждена без сверки с судьёй; отказ по правилам не считается неявкой. Показатели инспекции — по активным регистрациям, замеры — по классам.</p>
  <section className="usd-report-section" aria-label="Замеры по направлениям">
   <div className="usd-report-heading"><h3>По направлениям</h3></div>
-  {r.directions.length?<div className="usd-report-table-wrap"><table className="usd-report-table usd-report-detail-table" aria-label="Замеры по направлениям"><thead><tr><th>Направление</th><th>Заявки</th><th>Допущены</th><th>С замером</th><th>Без замера*</th></tr></thead><tbody>{r.directions.map(d=><tr key={d.id}><td data-label="Направление"><strong>{d.name}</strong></td><td data-label="Заявки">{d.entries}</td><td data-label="Допущены">{d.passed}</td><td data-label="С замером">{d.measured}</td><td data-label="Без замера">{d.missing}</td></tr>)}</tbody></table></div>:<p className="usd-report-empty">Нет заявок на классы.</p>}
+  {r.directions.length?<div className="usd-report-table-wrap"><table className="usd-report-table usd-report-detail-table usd-report-direction-compact" aria-label="Замеры по направлениям"><thead><tr><th scope="col">Направление</th><th scope="col">Заявки</th><th scope="col">Допуск</th><th scope="col">Замер</th><th scope="col">Без замера*</th></tr></thead><tbody>{r.directions.map(d=><tr key={d.id}><td data-label="Направление"><strong>{d.name}</strong></td><td data-label="Заявки">{d.entries}</td><td data-label="Допущены">{d.passed}</td><td data-label="С замером">{d.measured}</td><td data-label="Без замера">{d.missing}</td></tr>)}</tbody></table></div>:<p className="usd-report-empty">Нет заявок на классы.</p>}
   <p className="usd-report-summary-note">* Среди допущенных классов.</p>
  </section>
  <section className="usd-report-section usd-report-lists" aria-label="Подробности этапа">
