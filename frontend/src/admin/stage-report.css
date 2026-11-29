@@ -27,7 +27,7 @@ body .app-shell .main .content .usd-report-document{display:grid;gap:20px;width:
 .usd-report-section{padding:20px;background:#fff;border:1px solid #e3e6ec;border-radius:16px}
 .usd-report-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}
 .usd-report-heading h3{margin:0;font-size:16px;line-height:1.4;color:#222833;overflow-wrap:anywhere}
-.usd-report-heading>span{color:#626a76;font-size:12px;flex-shrink:0}
+.usd-report-heading>span{color:#626a76;font-size:12px;min-width:0;max-width:100%;overflow-wrap:anywhere;text-align:right;flex-shrink:1}
 .usd-report-section progress{width:100%;height:10px;accent-color:#cb2946}
 .usd-report-inspections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
 .usd-report-inspections>div{display:grid;justify-items:center;gap:5px;text-align:center;padding:10px 5px;background:#f7f8fa;border-radius:11px}
@@ -56,13 +56,13 @@ body .app-shell .main .content .usd-report-document{display:grid;gap:20px;width:
 .usd-report-team{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px;border-radius:11px;background:#f9fafb;border:1px solid #e7e9ee;font-size:13px}
 .usd-report-team strong{overflow-wrap:anywhere}.usd-report-team span{flex-shrink:0;font-size:12px}
 .usd-report-help{font-size:12px;line-height:1.5;color:#69717f;margin:-4px 0 12px}
-.usd-report-empty{font-size:13px;color:#717984;margin:10px 0 0}
+.usd-report-empty{font-size:13px;color:#626a76;margin:10px 0 0}
 .usd-report-followups{border-color:#ead8cb;background:#fffdfb}
 .usd-report-followup{padding:12px 0;border-top:1px solid #eee3da}.usd-report-followup:first-of-type{border-top:0}
 .usd-report-followup h4{font-size:13px;color:#71371e;margin:0 0 7px}.usd-report-followup p{font-size:12px;line-height:1.6;color:#524946;margin:0;overflow-wrap:anywhere}
 .usd-report-footer{display:flex;justify-content:space-between;gap:12px;align-items:center;padding-top:14px;border-top:1px solid #e4e7ec;color:#626a76;font-size:11px}.usd-report-footer span{font-weight:800;letter-spacing:.07em}
 @media(max-width:1050px){.usd-report-columns{grid-template-columns:1fr}.usd-report-hero{flex-wrap:wrap}.usd-report-hero-status{justify-items:start;text-align:left}}
-@media(max-width:700px){.usd-report-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-report-hero{padding:19px}.usd-report-section{padding:14px}.usd-report-heading{flex-wrap:wrap}.usd-report-table{min-width:0}.usd-report-table thead{display:none}.usd-report-table tbody{display:grid;gap:10px}.usd-report-table tr{display:grid;gap:7px;padding:13px;border:1px solid #e5e7ec;border-radius:12px}.usd-report-table td{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border:0;padding:0;text-align:right;min-width:0;overflow-wrap:anywhere}.usd-report-table td::before{content:attr(data-label);flex:0 0 36%;text-align:left;color:#626a76;font-size:11px;font-weight:750}.usd-report-team-list{grid-template-columns:1fr}.usd-report-footer{display:grid}.usd-report-actions{justify-content:flex-start}}
+@media(max-width:700px){.usd-report-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-report-hero{padding:19px}.usd-report-section{padding:14px}.usd-report-heading{flex-wrap:wrap}.usd-report-heading>span{text-align:left}.usd-report-table{min-width:0}.usd-report-table thead{display:none}.usd-report-table tbody{display:grid;gap:10px}.usd-report-table tr{display:grid;gap:7px;padding:13px;border:1px solid #e5e7ec;border-radius:12px}.usd-report-table td{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border:0;padding:0;text-align:right;min-width:0;overflow-wrap:anywhere}.usd-report-table td::before{content:attr(data-label);flex:0 0 36%;text-align:left;color:#626a76;font-size:11px;font-weight:750}.usd-report-team-list{grid-template-columns:1fr}.usd-report-footer{display:grid}.usd-report-actions{justify-content:flex-start}}
 @media(max-width:380px){.usd-report-inspections>div{padding:9px 2px}.usd-report-inspections span{font-size:10px}.usd-report-team{flex-wrap:wrap}}
 @media print{
  @page{size:A4 portrait;margin:13mm}
@@ -94,3 +94,22 @@ body .app-shell .main .content .statistics-stage-report{background:#fff!importan
 .usd-report-launch select{display:block;width:100%;min-width:0;min-height:46px;padding:9px 12px;border:1px solid #cbd1db;border-radius:11px;background:#fff;color:#232831;font-size:16px}
 .usd-report-launch .primary-button{margin:0;min-height:46px}
 @media(max-width:580px){.usd-report-launch{display:grid;grid-template-columns:minmax(0,1fr)}.usd-report-launch label{min-width:0}.usd-report-launch .primary-button{width:100%}}
+
+/* Long operational rosters can span pages; repeat the table headings on print. */
+.usd-report-detail-table td{overflow-wrap:anywhere}
+.usd-report-detail-table td[data-label="Классы"]>div{min-width:0}
+.usd-report-detail-table td[data-label="Классы"]>div>div+div{margin-top:6px}
+.usd-report-section>.usd-report-metrics{margin-bottom:16px}
+.usd-report-section .usd-report-metric>strong{grid-column:1/-1}
+@media(max-width:700px){
+ .usd-report-detail-table td{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:8px}
+ .usd-report-detail-table td::before{text-align:left}
+ .usd-report-detail-table td>*{min-width:0}
+ .usd-report-detail-table td small{grid-column:2}
+}
+@media print{
+ .usd-report-detail-section{break-inside:auto;page-break-inside:auto}
+ .usd-report-detail-section .usd-report-heading{break-after:avoid}
+ .usd-report-detail-table{table-layout:fixed;min-width:0;font-size:9px}
+ .usd-report-detail-table th{font-size:8px}
+}

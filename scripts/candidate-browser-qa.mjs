@@ -31,7 +31,7 @@ const klass={id:'class1',name:'Limited 2.0',unit:'DB',isActive:true,directionId:
 const version={id:'v1',version:1,name:'Соревновательная сборка',createdAt:'2026-10-01T10:00:00Z',vibrationIsolation:'STP',headUnits:[{id:'hu1',brand:'Pioneer',model:'MVH-S520BT',quantity:1}],audioComponents:[{id:'ac1',type:'SUBWOOFER',direction:'SUB',brand:'Alphard',model:'Machete',size:12,quantity:2}],amplifiers:[{id:'amp1',brand:'Deaf Bonce',model:'AAB-2900.1D',quantity:1,power:2900,componentLinks:[{componentId:'ac1',quantity:2}]}],batteries:[{id:'battery1',brand:'LTO',model:'100',quantity:2}],generators:[{id:'generator1',model:'200',quantity:1}]};
 const configuration={id:'config1',name:'Соревновательная сборка',carId:'car1',currentVersionId:'v1',currentVersion:1,versions:[version]};
 const car={id:'car1',brand:'Lada',model:'Vesta',registrationCountry:'RU',registrationNumber:'A123AA72',color:'Графит',isPublic:true,isActive:true,participantId:'p1',participant,configurations:[configuration]};
-const registration={id:'reg1',participantId:'p1',participant,carId:'car1',car,stageId:'stage1',stage,participantNumber:7,status:'ACTIVE',registeredAt:'2026-10-01T12:00:00Z',numbers:[{id:'n1',number:7}],classes:[{id:'rc1',classId:'class1',class:klass}],results:[],configurationVersion:version};
+const registration={id:'reg1',participantId:'p1',participant,carId:'car1',car,stageId:'stage1',stage,participantNumber:7,source:'PRE_REGISTRATION',status:'ACTIVE',registeredAt:'2026-10-01T12:00:00Z',numbers:[{id:'n1',number:7}],classes:[{id:'rc1',classId:'class1',class:klass}],results:[],configurationVersion:version};
 const result={id:'r1',value:150.25,unit:'DB',place:1,classId:'class1',class:klass,participant,registrationClassId:'rc1',registration:{...registration}};
 const rulesBlocks=[
  {type:'heading',level:2,text:'Раздел А'},
@@ -767,8 +767,14 @@ try{
      }
      if(role==='ADMIN'&&route.startsWith('/admin/stage-report')){
       await page.locator('.usd-report-document').waitFor({state:'visible'});
-      assert.equal(await page.locator('.usd-report-metric').count(),4,'report summary has four reliable KPIs');
-      assert.equal(await page.locator('.usd-report-table').count(),3,'class, podium and registered team people remain independent');
+      assert.equal(await page.getByRole('region',{name:'Сводные показатели'}).locator('.usd-report-metric').count(),4,'report summary has four reliable KPIs');
+      assert.equal(await page.locator('.usd-report-table:not(.usd-report-detail-table)').count(),3,'class, podium and registered team people remain independent');
+      const attendance=page.getByRole('region',{name:'Регистрации и явка'});
+      assert.equal(await attendance.locator('.usd-report-metric').count(),12,'detailed attendance KPIs are available separately');
+      assert.match(await attendance.getByRole('table',{name:'Источники регистраций'}).innerText(),/Предварительно/);
+      assert.match(await page.getByRole('table',{name:'Полный реестр этапа'}).innerText(),/Тестовый/);
+      const headingOverflow=await page.locator('.usd-report-heading>span').evaluateAll(nodes=>nodes.some(el=>el.getBoundingClientRect().right>document.documentElement.clientWidth+1));
+      assert.equal(headingOverflow,false,'long detail headings stay within the viewport');
       const teamPeople=page.getByRole('table',{name:'Количество зарегистрированных людей по командам'});
       assert.match(await teamPeople.innerText(),/USD Team/);
       assert.equal(await teamPeople.locator('tbody tr').count(),1);
