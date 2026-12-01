@@ -782,3 +782,28 @@ test('cancelled signed registration can retain incomplete historical car and nam
  const active=snapshot();active.registrations[0].car.registrationNumber='';
  assert.throws(()=>planVenueStageImport(signed(active),publicPem,env,now),/госномер/);
 });
+
+test('signed vehicle aliases are installed with the stage and preserve unrelated component catalogs',async()=>{
+ const data=snapshot();
+ const vehicleDirectory={brands:[{id:'seed-brand:bmw',name:'BMW',isActive:true,aliases:['бэха','бумер']}],models:[]};
+ data.venuePolicy.vehicleDirectory=vehicleDirectory;
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const {db,tx,log}=mockDb();
+ tx.siteSettings.count=async()=>1;
+ tx.siteSettings.findUnique=async()=>({legal:{},contacts:{},registration:{},catalogs:{componentModels:[{id:'existing'}]}});
+ await applyVenueStageImport(plan,db);
+ const saved=log.find(x=>x.model==='siteSettings').update.catalogs;
+ assert.deepEqual(saved,{componentModels:[{id:'existing'}],vehicleDirectory});
+});
+test('signed vehicle directory rejects extraneous settings, private fields and malformed aliases',()=>{
+ const data=snapshot();
+ for(const directory of [
+  {brands:[],models:[],legal:{legalApproved:true}},
+  {brands:[{id:'b',name:'BMW',isActive:true,aliases:['бэха'],phone:'private'}],models:[]},
+  {brands:[{id:'b',name:'BMW',isActive:true,aliases:['бэха','БЭХА']}],models:[]},
+  {brands:[],models:[{id:'m',name:'3-Series',isActive:true,aliases:[null]}]},
+ ]){
+  data.venuePolicy.vehicleDirectory=directory;
+  assert.throws(()=>planVenueStageImport(signed(data),publicPem,env,now),/справочник.*автомобил/i);
+ }
+});

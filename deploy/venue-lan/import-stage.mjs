@@ -148,6 +148,34 @@ export function assertVenueImportEnvironment(env,stageId){
 /** Return a fully validated immutable operation plan without opening DB.
  * The full, signed payload is NEVER emitted to stdout/logs.
  */
+
+// Validate only the centrally signed public overlay, not arbitrary CMS fields.
+function validateVenueVehicleDirectory(directory){
+ if(directory===undefined)return;
+ if(!isObject(directory)||Object.keys(directory).some(k=>!['brands','models'].includes(k))
+  ||!Array.isArray(directory.brands)||!Array.isArray(directory.models)
+  ||Buffer.byteLength(JSON.stringify(directory),'utf8')>2*1024*1024)
+  throw new Error('Некорректный подписанный справочник автомобилей');
+ const key=value=>value.normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').match(/[\p{L}\d]+/gu)?.join(' ')??'';
+ for(const [kind,rows] of [['brands',directory.brands],['models',directory.models]]){
+  const ids=new Set();let aliasCount=0;
+  if(rows.length>10000)throw new Error('Слишком большой подписанный справочник автомобилей');
+  for(const row of rows){
+   const allowed=['id','name','isActive','isArchived','aliases',...(kind==='models'?['brandId']:[])];
+   if(!isObject(row)||Object.keys(row).some(k=>!allowed.includes(k))
+    ||typeof row.id!=='string'||!row.id||row.id.length>1024||ids.has(row.id)
+    ||typeof row.name!=='string'||!row.name.trim()||row.name.length>(kind==='brands'?100:120)||/[\u0000-\u001f\u007f]/.test(row.name)
+    ||typeof row.isActive!=='boolean'||(row.isArchived!==undefined&&typeof row.isArchived!=='boolean')
+    ||(row.isArchived===true&&row.isActive===true)
+    ||(kind==='models'&&(typeof row.brandId!=='string'||!row.brandId||row.brandId.length>1024))
+    ||(row.aliases!==undefined&&(!Array.isArray(row.aliases)||row.aliases.length>30||row.aliases.some(a=>typeof a!=='string'||!a.trim()||a.length>80||!key(a)||/[\u0000-\u001f\u007f]/.test(a))||new Set(row.aliases.map(key)).size!==row.aliases.length)))
+    throw new Error('Неверная запись подписанного справочника автомобилей');
+   ids.add(row.id);aliasCount+=(row.aliases??[]).length;
+  }
+  if(aliasCount>10000)throw new Error('Слишком много подписанных сокращений автомобилей');
+ }
+}
+
 export function planVenueStageImport(signed,publicPem,env,now=Date.now()){
  const verified=verifyVenueStageHandoff(signed,publicPem,now);
  assertVenueImportEnvironment(env,verified.stageId);
@@ -182,6 +210,7 @@ export function planVenueStageImport(signed,publicPem,env,now=Date.now()){
    ||!isObject(policy.rulesPublished)||!String(policy.rulesPublished.id??'').trim()
    ||!Array.isArray(policy.rulesPublished.blocks)||!policy.rulesPublished.blocks.length)
    throw new Error('Не утверждены юридические документы, контакт или регламент');
+  validateVenueVehicleDirectory(policy.vehicleDirectory);
  }
 
  if(!Number.isSafeInteger(stage.stageNumber)||stage.stageNumber<1
@@ -476,7 +505,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
    const settingsCount=await tx.siteSettings.count();
    if(settingsCount>1)throw new Error('Посторонние настройки в локальной базе');
    const current=await tx.siteSettings.findUnique({
-    where:{id:'default'},select:{legal:true,contacts:true,registration:true},
+    where:{id:'default'},select:{legal:true,contacts:true,registration:true,catalogs:true},
    });
    if(settingsCount===1&&!current)
     throw new Error('Посторонний ID настроек в локальной базе');
@@ -485,6 +514,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
     &&currentLegal.legalApproved===true&&!shared)
     throw new Error('Нельзя перезаписывать действующую юридическую политику');
    const update={
+    ...(policy.vehicleDirectory!==undefined?{catalogs:{...(current?.catalogs??{}),vehicleDirectory:policy.vehicleDirectory}}:{}),
     legal:policy.legal,
     contacts:{...(current?.contacts??{}),email:policy.contactEmail},
     registration:{...(current?.registration??{}),
