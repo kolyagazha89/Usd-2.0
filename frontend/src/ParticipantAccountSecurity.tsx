@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {AlertTriangle,CheckCircle2,KeyRound,Loader2,Mail,RefreshCw,ShieldCheck,Smartphone} from 'lucide-react';
+import {ActionConfirmation} from './ActionConfirmation';
 import {apiDelete,apiGet,apiPost,listData} from './api';
 import './participant-account-security.css';
 
@@ -26,18 +27,12 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
   const [busy,setBusy]=useState<'password'|'email'|'session'|null>(null);
   const operation=useRef(false);
   const sessionRequest=useRef(0);
-  const confirmationButton=useRef<HTMLButtonElement>(null);
-  const passwordButton=useRef<HTMLButtonElement>(null);
-  const cancelFocus=useRef<HTMLElement|null>(null);
-  const restoreFocus=useRef(false);
+  const trigger=useRef<HTMLElement|null>(null);
+  const sessionFeedback=useRef<HTMLParagraphElement>(null);
 
   useEffect(()=>{
-    if(confirmation)confirmationButton.current?.focus();
-    else if(restoreFocus.current){
-      (cancelFocus.current?.isConnected?cancelFocus.current:passwordButton.current)?.focus();
-      restoreFocus.current=false;
-    }
-  },[confirmation]);
+    if(!confirmation&&sessionSuccess)sessionFeedback.current?.focus();
+  },[confirmation,sessionSuccess]);
   async function loadSessions(){
     const requestId=++sessionRequest.current;
     setSessionState('loading');setSessionError('');setSessionSuccess('');
@@ -52,15 +47,19 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
   }
   useEffect(()=>{if(section==='security')return;void loadSessions();return()=>{sessionRequest.current++}},[section]);
 
-  function confirm(next:Confirmation){cancelFocus.current=document.activeElement as HTMLElement|null;setConfirmation(next)}
-  function cancel(){restoreFocus.current=true;setConfirmation(null)}
+  function confirm(next:Confirmation,button:HTMLElement|null){
+    trigger.current=button;
+    setSessionError('');
+    setConfirmation(next);
+  }
+  function cancel(){setConfirmation(null);setPasswordError('');setSessionError('')}
   function preparePassword(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(operation.current)return;
     setPasswordError('');
     if(!validPassword(currentPassword)){setPasswordError('Введите текущий пароль.');return}
     if([...newPassword].length<8||new TextEncoder().encode(newPassword).length>72){setPasswordError('Новый пароль: минимум 8 символов и не более 72 байт UTF-8.');return}
     if(newPassword!==passwordConfirmation){setPasswordError('Пароли не совпадают. Повторите новый пароль.');return}
-    confirm({kind:'password'});
+    confirm({kind:'password'},(event.nativeEvent as SubmitEvent).submitter??document.activeElement as HTMLElement|null);
   }
   async function changePassword(){
     if(operation.current)return;
@@ -69,7 +68,7 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
       await apiPost('/auth/change-password',{currentPassword,newPassword});
     }catch(cause){
       setPasswordError(message(cause,'Не удалось сменить пароль. Попробуйте ещё раз.'));
-      setConfirmation(null);operation.current=false;setBusy(null);
+      operation.current=false;setBusy(null);
       return;
     }
     // The server has already changed the password. Logout errors must never
@@ -112,7 +111,7 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
         setSessions(previous=>previous.filter(session=>session.id!==target.session.id));
         setSessionSuccess('Сеанс завершён. Доступ на выбранном устройстве может сохраняться до 15 минут. Затем потребуется войти снова.');
       }
-    }catch(cause){setSessionError(message(cause,'Не удалось завершить сеанс. Попробуйте ещё раз.'));setConfirmation(null)}
+    }catch(cause){setSessionError(message(cause,'Не удалось завершить сеанс. Попробуйте ещё раз.'))}
     finally{operation.current=false;setBusy(null)}
   }
   const currentIdentified=sessions.some(session=>session.isCurrent===true);
@@ -132,9 +131,8 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
             <small id="account-password-hint">Не менее 8 символов (до 72 байт UTF-8). Используйте отдельную парольную фразу для USD.</small>
             <label htmlFor="account-password-confirmation">Повторите новый пароль<input id="account-password-confirmation" type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={passwordConfirmation} onChange={event=>{setPasswordConfirmation(event.target.value);setConfirmation(null)}}/></label>
           </fieldset>
-          {error(passwordError)}
-          {confirmation?.kind==='password'?<div className="account-security-confirm" role="group" aria-label="Подтверждение смены пароля"><strong>Сменить пароль и завершить все сеансы?</strong><p>Вам потребуется войти с новым паролем, в том числе на этом устройстве.</p><div><button type="button" className="secondary-button" disabled={busy!==null} onClick={cancel}>Отмена</button><button ref={confirmationButton} type="button" className="primary-button" disabled={busy!==null} onClick={()=>void changePassword()}>{busy==='password'?'Меняем пароль…':'Сменить пароль и выйти'}</button></div></div>
-            :<button ref={passwordButton} type="submit" className="secondary-button" disabled={busy!==null}>Сменить пароль</button>}
+          {confirmation?.kind!=='password'&&error(passwordError)}
+          <button type="submit" className="secondary-button" disabled={busy!==null}>Сменить пароль</button>
         </form>
       </article>
       <article className="account-security-card">
@@ -156,11 +154,16 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
       <div className="account-security-sessions-heading"><div className="account-security-card-title"><Smartphone size={20}/><h3>Сеансы входа</h3></div><button type="button" className="secondary-button compact" onClick={()=>void loadSessions()} disabled={busy!==null||sessionState==='loading'}><RefreshCw size={15}/>Обновить сеансы</button></div>
       <p className="account-security-copy">Проверьте устройства, с которых выполнен вход. {currentIdentified?'Текущее устройство отмечено по подтверждённому сеансу.':'Без подтверждения текущего входа любой сеанс в списке может относиться к этому устройству.'} На других устройствах текущий доступ может сохраняться до 15 минут после завершения сеанса.</p>
       {sessionState==='loading'&&<p className="account-security-loading" role="status"><Loader2 size={18} className="spin"/>Загружаем сеансы…</p>}
-      {error(sessionError)}
-      {sessionSuccess&&<p className="account-security-feedback is-success" role="status"><CheckCircle2 size={17}/><span>{sessionSuccess}</span></p>}
-      {sessionState==='ready'&&(sessions.length?<ul className="account-security-session-list">{sessions.map(session=><li key={session.id}><div className="account-security-session-device"><Smartphone size={19}/><div><strong>{session.userAgent||'Неизвестное устройство'}</strong>{session.isCurrent===true&&<span className="account-security-current-label">Это устройство</span>}<span>IP: {session.ipAddress||'Не указан'}</span></div></div><dl><div><dt>Последняя активность</dt><dd>{date(session.updatedAt)}</dd></div><div><dt>Вход выполнен</dt><dd>{date(session.createdAt)}</dd></div><div><dt>Действует до</dt><dd>{date(session.expiresAt)}</dd></div></dl><button type="button" className="secondary-button compact" aria-label={'Завершить сеанс: '+(session.userAgent||'Неизвестное устройство')} disabled={busy!==null} onClick={()=>{setSessionError('');confirm({kind:'session',session})}}>Завершить сеанс</button></li>)}</ul>:<div className="account-security-empty"><ShieldCheck size={24}/><strong>Активных сеансов нет</strong><p>При следующем входе здесь появится устройство.</p></div>)}
-      {confirmation&&confirmation.kind!=='password'&&<div className="account-security-confirm" role="group" aria-label="Подтверждение завершения сеансов"><strong>{confirmation.kind==='all'?'Завершить все сеансы и выйти?':revokingCurrent?'Завершить сеанс и выйти с этого устройства?':'Завершить выбранный сеанс?'}</strong><p>{confirmation.kind==='all'||revokingCurrent?'Вы сразу выйдете из аккаунта на этом устройстве. Подготовьте пароль для повторного входа.':`Устройство: ${confirmation.kind==='session'?(confirmation.session.userAgent||'Неизвестное устройство'):''}. Текущий доступ на выбранном устройстве может сохраняться до 15 минут. Затем потребуется повторный вход.`}</p><div><button type="button" className="secondary-button" disabled={busy!==null} onClick={cancel}>Отмена</button><button ref={confirmationButton} type="button" className="primary-button" disabled={busy!==null} onClick={()=>void revokeSessions(confirmation)}>{busy==='session'?'Завершаем…':confirmation.kind==='all'?'Да, завершить все и выйти':revokingCurrent?'Да, завершить и выйти':'Да, завершить сеанс'}</button></div></div>}
-      <div className="account-security-session-footer"><p>Не узнаёте устройство? Завершите его сеанс и смените пароль.</p><button type="button" className="secondary-button" disabled={busy!==null||sessionState!=='ready'||sessions.length===0} onClick={()=>{setSessionError('');confirm({kind:'all'})}}>Завершить все сеансы</button></div>
+      {(!confirmation||confirmation.kind==='password')&&error(sessionError)}
+      {sessionSuccess&&<p ref={sessionFeedback} tabIndex={-1} className="account-security-feedback is-success" role="status"><CheckCircle2 size={17}/><span>{sessionSuccess}</span></p>}
+      {sessionState==='ready'&&(sessions.length?<ul className="account-security-session-list">{sessions.map(session=><li key={session.id}><div className="account-security-session-device"><Smartphone size={19}/><div><strong>{session.userAgent||'Неизвестное устройство'}</strong>{session.isCurrent===true&&<span className="account-security-current-label">Это устройство</span>}<span>IP: {session.ipAddress||'Не указан'}</span></div></div><dl><div><dt>Последняя активность</dt><dd>{date(session.updatedAt)}</dd></div><div><dt>Вход выполнен</dt><dd>{date(session.createdAt)}</dd></div><div><dt>Действует до</dt><dd>{date(session.expiresAt)}</dd></div></dl><button type="button" className="secondary-button compact" aria-label={'Завершить сеанс: '+(session.userAgent||'Неизвестное устройство')} disabled={busy!==null} onClick={event=>confirm({kind:'session',session},event.currentTarget)}>Завершить сеанс</button></li>)}</ul>:<div className="account-security-empty"><ShieldCheck size={24}/><strong>Активных сеансов нет</strong><p>При следующем входе здесь появится устройство.</p></div>)}
+      <div className="account-security-session-footer"><p>Не узнаёте устройство? Завершите его сеанс и смените пароль.</p><button type="button" className="secondary-button" disabled={busy!==null||sessionState!=='ready'||sessions.length===0} onClick={event=>confirm({kind:'all'},event.currentTarget)}>Завершить все сеансы</button></div>
     </article>}
+    {confirmation&&<ActionConfirmation dark trigger={trigger.current} busy={busy!==null} onCancel={cancel}
+      title={confirmation.kind==='password'?'Сменить пароль и завершить все сеансы?':confirmation.kind==='all'?'Завершить все сеансы и выйти?':revokingCurrent?'Завершить сеанс и выйти с этого устройства?':'Завершить выбранный сеанс?'}
+      description={confirmation.kind==='password'?'Вам потребуется войти с новым паролем, в том числе на этом устройстве.':confirmation.kind==='all'||revokingCurrent?'Вы сразу выйдете из аккаунта на этом устройстве. Подготовьте пароль для повторного входа.':`Устройство: ${confirmation.session.userAgent||'Неизвестное устройство'}. Текущий доступ на выбранном устройстве может сохраняться до 15 минут. Затем потребуется повторный вход.`}
+      error={confirmation.kind==='password'?passwordError:sessionError}
+      confirmLabel={busy==='password'?'Меняем пароль…':busy==='session'?'Завершаем…':confirmation.kind==='password'?'Сменить пароль и выйти':confirmation.kind==='all'?'Да, завершить все и выйти':revokingCurrent?'Да, завершить и выйти':'Да, завершить сеанс'}
+      onConfirm={()=>void (confirmation.kind==='password'?changePassword():revokeSessions(confirmation))}/>}
   </section>;
 }

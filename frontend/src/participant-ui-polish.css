@@ -624,13 +624,6 @@
 .participant-portal:not(.configurations-page-shell) .participant-registration-qr small {
   color: #a5a5af;
 }
-.participant-portal:not(.configurations-page-shell) .registration-cancel-confirm {
-  color: #f4f4f6;
-  background: #20171a;
-  border: 1px solid #563039;
-  border-radius: 10px;
-  padding: 10px;
-}
 .participant-portal:not(.configurations-page-shell) .secondary-button {
   color: #e7e7eb;
   background: #222227;
