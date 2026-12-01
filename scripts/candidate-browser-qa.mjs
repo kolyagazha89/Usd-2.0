@@ -1271,7 +1271,7 @@ try{
       assert.match(await page.locator('.operation-detail-numbers').innerText(),/007/,'registration keeps the selected participant number');
       await desk.getByRole('button',{name:'Результаты'}).click();
       await page.waitForURL(url=>url.pathname==='/admin/results'&&url.searchParams.get('registrationId')==='reg1');
-      await page.locator('.judging-entry-wizard').waitFor();
+      await page.locator('.spl-pair-editor').waitFor();
       await desk.getByRole('button',{name:'Инспекция въезда'}).click();
       await page.waitForURL(url=>url.pathname==='/admin/inspections'&&url.searchParams.get('stageId')==='stage1'&&url.searchParams.get('registrationId')==='reg1');
       await detail.getByRole('heading',{name:'Инспекция',exact:true}).waitFor();
@@ -1313,39 +1313,31 @@ try{
        row.judgeSearch='search clear 44px and one-tap reset with no backend writes';
       }
       if(route.includes('entry=1')){
-       const wizard=page.locator('.judging-entry-wizard');
-       await wizard.waitFor({state:'visible'});
-       assert.match(await wizard.locator('.judging-selected').innerText(),/Тестовый Иван/);
-       assert.equal(await wizard.locator('.judging-entry-step').count(),3,'inspection deep link starts three-step entry');
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       await wizard.getByRole('combobox',{name:'Доступный класс'}).selectOption('rc1');
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('152.34');
-       assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
-       await wizard.getByRole('button',{name:'Назад'}).click();
-       assert.equal(await wizard.getByRole('combobox',{name:'Доступный класс'}).inputValue(),'rc1','class persists after going back');
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'152.34','value persists across steps');
-       row.judgeDeeplink='approved athlete preselected; class/value review and backwards persistence';
-      }else if(route.includes('?stageId=stage1')){
-       await page.getByRole('button',{name:'Внести результат'}).click();
-       const wizard=page.locator('.judging-entry-wizard');
-       await wizard.waitFor({state:'visible'});
-       await wizard.getByRole('searchbox',{name:'Поиск участника по номеру или ФИО'}).fill('7');
-       assert.equal(await wizard.locator('.judging-roster-item').count(),1,'exact stage participant number lookup');
-       await wizard.locator('.judging-roster-item').first().click();
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       await wizard.getByRole('combobox',{name:'Доступный класс'}).selectOption('rc1');
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('151.1');
-       assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
-       assert.match(await wizard.locator('.judging-entry-review').innerText(),/151.1/);
-       await wizard.getByRole('button',{name:'К протоколу'}).click();
-       row.judgeNewEntry='search; three-step wizard; final review; safe cancellation';
-      }
-      const surface=await board.evaluate(el=>({
+        const pair=page.locator('.spl-pair-editor');
+        await pair.waitFor({state:'visible'});
+        const lane=pair.locator('.spl-pair-lane').first(),other=pair.locator('.spl-pair-lane').last();
+        assert.equal(await lane.getByRole('combobox',{name:'Участник',exact:true}).inputValue(),'reg1','QR preselects the admitted SPL participant');
+        assert.equal(await lane.getByRole('combobox',{name:'Класс SPL'}).inputValue(),'rc1','only available SPL class is preselected');
+        assert.equal(await other.getByRole('combobox',{name:'Участник',exact:true}).locator('option[value="reg1"]').count(),0,'same participant cannot occupy both lanes');
+        await lane.getByRole('textbox',{name:'Результат, дБ'}).fill('152,34');
+        assert.equal(await pair.getByRole('button',{name:'Сохранить результат',exact:true}).isDisabled(),false,'one lane is allowed');
+        row.judgeDeeplink='approved SPL athlete and class preselected; no implicit save';
+       }else if(route.includes('?stageId=stage1')){
+        await page.getByRole('button',{name:'SPL · два участника',exact:true}).click();
+        const pair=page.locator('.spl-pair-editor');
+        await pair.waitFor({state:'visible'});
+        const lane=pair.locator('.spl-pair-lane').first();
+        await lane.getByRole('searchbox',{name:'Поиск по номеру или ФИО'}).fill('7');
+        assert.equal(await lane.getByRole('combobox',{name:'Участник',exact:true}).locator('option').count(),2,'exact stage participant number lookup');
+        await lane.getByRole('combobox',{name:'Участник',exact:true}).selectOption('reg1');
+        await lane.getByRole('textbox',{name:'Результат, дБ'}).fill('151.1');
+        assert.equal(await pair.getByRole('button',{name:'Сохранить результат',exact:true}).isDisabled(),false);
+        await pair.getByRole('button',{name:'К протоколу'}).click();
+        row.judgeNewEntry='SPL search; two lanes; explicit save; safe cancellation';
+       }
+       const surface=await board.evaluate(el=>({
        documentWidth:document.documentElement.scrollWidth,viewport:innerWidth,
-       background:getComputedStyle(el.querySelector('.judging-summary-card,.judging-entry-wizard')).backgroundColor,
+       background:getComputedStyle(el.querySelector('.judging-summary-card,.judging-entry-wizard,.spl-pair-editor')).backgroundColor,
       }));
       assert.equal(surface.background,'rgb(255, 255, 255)','admin judging cards stay white');
       assert.ok(surface.documentWidth<=surface.viewport+1,'judging does not overflow '+JSON.stringify(surface));

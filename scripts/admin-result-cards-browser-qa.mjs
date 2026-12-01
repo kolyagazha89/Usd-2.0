@@ -56,7 +56,7 @@ try{
    else if(p==='/auth/me')data=user;
    else if(p==='/stages')data=[stage,alternate,completed];
    else if(p.startsWith('/results/admin/stage/'))data=(paging?pagingEntries:entries).map(row=>({...row,registration:{...row.registration,stageId:p.endsWith(completed.id)?completed.id:stage.id,stage:p.endsWith(completed.id)?completed:stage}}));
-   else if(p==='/registrations')data=(paging?pagingEntries:entries).map((row,index)=>index===0&&paging?{...row.registration,classes:[...row.registration.classes,{id:'pending-class',class:{id:'pending-class',name:'Свободный класс',unit:'DB',direction:{id:'spl',name:'SPL'}}}]}:row.registration);
+   else if(p==='/registrations')data=(paging?pagingEntries:entries).map((row,index)=>index<3&&paging?{...row.registration,classes:[...row.registration.classes,{id:'pending-class-'+index,class:{id:'pending-class-'+index,name:'Свободный класс',unit:'DB',direction:{id:index===2?'bfspl':'spl',name:index===2?'BFSPL':'SPL'}}}]}:row.registration);
    else if(p.startsWith('/stages/')&&p.endsWith('/classes'))data=entries.map(row=>({classId:row.registrationClass.classId,class:row.registrationClass.class}));
    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
   });
@@ -153,12 +153,36 @@ try{
     const query=page.getByRole('searchbox',{name:desk==='results'?'Поиск результата':desk==='inspections'?'Поиск участников инспекции':'Поиск регистраций',exact:true});
     await query.fill('Никого-нет');await page.waitForFunction(()=>document.querySelectorAll('table.data-table tbody tr.clickable-row').length===0);await query.fill('');await list.first().waitFor();assert.equal(await list.count(),10,'new query resets expansion');
     const create=primary.getByRole('button',{name:desk==='results'?'Внести результат':'Регистрация на месте',exact:true});await create.click();
-    await page.locator(desk==='results'?'.judging-entry-wizard':'.registration-profile-picker-heading').waitFor();
+    await page.locator(desk==='results'?'.spl-pair-editor':'.registration-profile-picker-heading').waitFor();
+     if(desk==='results'){
+      const pair=page.locator('.spl-pair-editor'),first=pair.locator('.spl-pair-lane').first(),second=pair.locator('.spl-pair-lane').last();
+      await first.getByRole('combobox',{name:'Участник',exact:true}).selectOption('paging-reg-1');
+      assert.equal(await second.getByRole('combobox',{name:'Участник',exact:true}).locator('option[value="paging-reg-1"]').count(),0);
+      await second.getByRole('combobox',{name:'Участник',exact:true}).selectOption('paging-reg-2');
+      await first.getByRole('textbox',{name:'Результат, дБ'}).fill('150,25');
+      assert.equal(await pair.getByRole('button',{name:'Сохранить оба результата'}).isDisabled(),true);
+      await second.getByRole('textbox',{name:'Результат, дБ'}).fill('151.5');
+      assert.equal(await pair.getByRole('button',{name:'Сохранить оба результата'}).isDisabled(),false);
+      assert.ok(await pair.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'SPL editor has no horizontal overflow');
+      await pair.getByRole('button',{name:'К протоколу'}).click();
+      await page.getByRole('button',{name:'Другие направления · один участник',exact:true}).click();
+      const wizard=page.locator('.judging-entry-wizard');
+      await wizard.locator('.judging-roster-item').first().click();
+      await wizard.getByRole('button',{name:'Продолжить'}).click();
+      await wizard.getByRole('combobox',{name:'Доступный класс'}).selectOption('pending-class-2');
+      await wizard.getByRole('button',{name:'Продолжить'}).click();
+      await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('151.1');
+      assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
+      await wizard.getByRole('button',{name:'Назад'}).click();
+      assert.equal(await wizard.getByRole('combobox',{name:'Доступный класс'}).inputValue(),'pending-class-2');
+      await wizard.getByRole('button',{name:'Продолжить'}).click();
+      assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'151.1');
+     }
     await page.goto(url,{waitUntil:'networkidle'});await list.first().waitFor();
     await primary.getByRole('button',{name:'Сканировать QR',exact:true}).click();await page.locator('.qr-scanner-page').waitFor();
     if(desk==='results'){
      await page.getByRole('textbox',{name:'Или вставьте ссылку из QR-кода',exact:true}).fill(base+'/admin/inspections?stageId='+stage.id+'&registrationId=paging-reg-1');
-     await page.getByRole('button',{name:'Открыть регистрацию',exact:true}).click();await page.locator('.judging-entry-wizard').waitFor();
+     await page.getByRole('button',{name:'Открыть регистрацию',exact:true}).click();await page.locator('.spl-pair-editor').waitFor();
     }else{
      await page.getByRole('button',{name:'К списку',exact:true}).click();await list.first().waitFor();assert.equal(new URL(page.url()).searchParams.has('scan'),false,'closing QR clears its one-shot URL intent');
     }
