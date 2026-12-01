@@ -3,6 +3,7 @@ import {EventOperationsStagePicker,EventOperationsActions,EventOperationsSummary
 import {EventOperationsPrimaryActions} from './EventOperationsPrimaryActions';
 import {InspectionQrScanner} from './InspectionQrScanner';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
+import {ActionConfirmation} from '../ActionConfirmation';
 import {ActionError} from '../ActionError';
 import {AdminEntityLink,useAdminDetail} from './AdminEntityLink';
 import './form-journey.css';
@@ -87,7 +88,10 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
  const [results,setResults]=useState<any[]>([]),[registrations,setRegistrations]=useState<any[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [editor,setEditor]=useState<any|null>(null),[detail,setDetail]=useAdminDetail(results),[editorError,setEditorError]=useState('');
- const [saving,setSaving]=useState(false),[deleteTargetId,setDeleteTargetId]=useState(''),[deleteReason,setDeleteReason]=useState('');
+ const [saving,setSaving]=useState(false),[deleteTarget,setDeleteTarget]=useState<{row:any;trigger:HTMLButtonElement}|null>(null);
+ const [deleteReason,setDeleteReason]=useState(''),[deleteError,setDeleteError]=useState('');
+ const deletePending=useRef(false);
+ const actionFeedback=useRef<HTMLDivElement>(null);
  const [classFilter,setClassFilter]=useViewState('results:'+stageId+':class','ALL');
  const [search,setSearch]=useViewState('results:'+stageId+':search','');
  const [scanOpen,setScanOpen]=useState(false);
@@ -143,19 +147,21 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
   }catch(e){setEditorError(e instanceof Error?e.message:'Не удалось сохранить результат')}
   finally{setSaving(false)}
  };
- const deleteResult=async(row:any)=>{
-  if(readOnly)return;
-  if(!deleteReason.trim()){setError('Укажите причину удаления результата');return}
-  if(user.role!=='ADMIN')return;
-  setSaving(true);setError('');
+ const deleteResult=async()=>{
+  if(readOnly||user.role!=='ADMIN'||!deleteTarget||deletePending.current||!deleteReason.trim())return;
+  deletePending.current=true;setSaving(true);setDeleteError('');
   try{
-   const response=await apiPost<any>('/results/'+encodeURIComponent(row.id)+'/delete',{confirmed:true,reason:deleteReason.trim()});
-   setDeleteTargetId('');setDeleteReason('');await load();
-   if(response?.postProcessingWarnings?.length)setError(response.postProcessingWarnings.join('\n'));
-   else setNotice('Результат удалён с записью причины в аудит.');
-  }catch(e){setError(e instanceof Error?e.message:'Не удалось удалить результат')}
-  finally{setSaving(false)}
+   const response=await apiPost<any>('/results/'+encodeURIComponent(deleteTarget.row.id)+'/delete',{confirmed:true,reason:deleteReason.trim()});
+   setDeleteTarget(null);setDeleteReason('');await load();
+   setNotice(response?.postProcessingWarnings?.length
+    ?'Результат удалён. '+response.postProcessingWarnings.join(' ')
+    :'Результат удалён с записью причины в аудит.');
+  }catch(e){setDeleteError(e instanceof Error?e.message:'Не удалось удалить результат')}
+  finally{deletePending.current=false;setSaving(false)}
  };
+ useEffect(()=>{
+  if(notice.startsWith('Результат удалён'))actionFeedback.current?.focus();
+ },[notice]);
  const stats=judgingOverview(registrations,results);
  const pendingGroups=pendingOpen&&pendingReady?groupPendingMeasurements(registrations,results):[];
  const classes=[...new Map(registrations.flatMap((r:any)=>(r.classes??[]).map((x:any)=>[x.class?.id,x.class]))).values()]
@@ -172,7 +178,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
  return <>
   <EventOperationsNavigation current="results" stageId={stageId} stageName={stage.name} registrationId={selectedRegistration?.id} participantNumber={selectedRegistration?.participantNumber} showListJump={!editor&&!detail} compact={editor===null} go={go}/>
   {readOnly&&<p className="notice">Этап в архиве. Результаты доступны для просмотра.</p>}
-  {notice&&<div className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
+  {notice&&<div ref={actionFeedback} tabIndex={-1} className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
   {error&&<ErrorPanel message={error} retry={load}/>}
   {editor!==null?<ResultEditor value={editor} saving={saving} error={editorError}
     registrations={registrations} results={results} enumLabel={enumLabel}
@@ -259,13 +265,9 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
            <button type="button" className="icon-button" title="Исправить результат" aria-label="Исправить результат" onClick={()=>{
             setEditor({id:row.id,value:Number(row.value),place:row.place??'',notes:row.notes??''});setEditorError('');
            }}><Pencil size={16}/></button>
-           {deleteTargetId===row.id?<span className="inline-confirm-actions result-delete-confirm">
-            <input aria-label="Причина удаления результата" value={deleteReason} onChange={e=>setDeleteReason(e.target.value)} required placeholder="Причина удаления"/>
-            <button type="button" className="danger-button compact" disabled={saving||!deleteReason.trim()} onClick={()=>void deleteResult(row)}><Trash2 size={14}/>Удалить</button>
-            <button type="button" className="secondary-button compact" disabled={saving} onClick={()=>{setDeleteTargetId('');setDeleteReason('')}}>Отмена</button>
-           </span>:<button type="button" className="icon-button danger" title="Удалить результат" aria-label="Удалить результат" onClick={()=>{
-            setDeleteTargetId(row.id);setDeleteReason('');setError('');
-           }}><Trash2 size={16}/></button>}
+           <button type="button" className="icon-button danger" title="Удалить результат" aria-label="Удалить результат" disabled={saving} onClick={event=>{
+            setDeleteTarget({row,trigger:event.currentTarget});setDeleteReason('');setDeleteError('');setNotice('');
+           }}><Trash2 size={16}/></button>
           </>}
          </td>
         </tr>),
@@ -274,6 +276,12 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
     </div>
     <AdminLoadMore label="Результаты" total={filteredResults.length} shown={incremental.rows.length} onMore={incremental.showMore} busy={loading}/>
    </>}
+  {deleteTarget&&<ActionConfirmation title="Удалить результат?" trigger={deleteTarget.trigger}
+   description={participantName(deleteTarget.row.registration?.participant)+' · '+(deleteTarget.row.registrationClass?.class?.name||'Класс не указан')+'. Причина удаления сохранится в журнале аудита.'}
+   busy={saving} error={deleteError} confirmDisabled={!deleteReason.trim()} confirmLabel={saving?'Удаляем…':'Удалить'}
+   onCancel={()=>setDeleteTarget(null)} onConfirm={()=>void deleteResult()}>
+   <label>Причина удаления результата<textarea disabled={saving} value={deleteReason} onChange={event=>setDeleteReason(event.target.value)} rows={2} required/></label>
+  </ActionConfirmation>}
  </>;
 }
 

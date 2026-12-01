@@ -42,7 +42,7 @@ test('security and sessions are independent without changing existing access pro
  assert.match(sec,/await apiPost\('\/auth\/change-password'/);
  assert.match(sec,/await apiPost\('\/auth\/request-email-change'/);
  assert.match(sec,/await apiDelete\(target.kind==='all'\?'\/auth\/sessions'/);
- assert.match(sec,/confirmationButton/);
+ assert.match(sec,/<ActionConfirmation dark trigger=/);
  assert.match(sec,/sessionRequest.current\+\+/);
 });
 

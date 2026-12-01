@@ -48,6 +48,10 @@ try{
    }
    if(!['GET','HEAD','OPTIONS'].includes(req.method())&&url.pathname!=='/auth/refresh')writes.push({method:req.method(),path:url.pathname});
    const p=url.pathname;let data=[];
+   if(req.method()==='POST'&&p.startsWith('/results/')&&p.endsWith('/delete')){
+    assert.deepEqual(req.postDataJSON(),{confirmed:true,reason:'Проверочная причина'});
+    return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'Результат заблокирован'})});
+   }
    if(p==='/auth/refresh')data={accessToken:'qa-only',user};
    else if(p==='/auth/me')data=user;
    else if(p==='/stages')data=[stage,alternate,completed];
@@ -83,10 +87,15 @@ try{
    assert.ok(layout.some(row=>row.place==='—'),'unknown place is not fabricated');
    assert.equal(await historic.getByRole('button',{name:'Исправить результат',exact:true}).count(),0,'historic result cannot be edited');
    await rows.first().getByRole('button',{name:'Удалить результат',exact:true}).click();
-   const confirmation=rows.first().locator('.result-delete-confirm');await confirmation.getByRole('textbox',{name:'Причина удаления результата'}).waitFor();
+   const confirmation=page.getByRole('alertdialog',{name:'Удалить результат?'});await confirmation.getByRole('textbox',{name:'Причина удаления результата'}).waitFor();
    assert.equal(await confirmation.getByRole('button',{name:'Удалить',exact:true}).isDisabled(),true,'deletion still needs a reason');
+   assert.equal(await confirmation.evaluate(el=>el.matches(':modal')),true);
    const overflow=await confirmation.evaluate(el=>({width:el.getBoundingClientRect().width,scroll:el.scrollWidth,client:el.clientWidth}));assert.ok(overflow.scroll<=overflow.client+2,'delete confirmation fits: '+JSON.stringify(overflow));
    await page.screenshot({path:path.join(output,engine+'-'+width+'-delete.png'),fullPage:true});
+   assert.deepEqual(writes,[],'opening the confirmation does not write results');
+   await confirmation.getByRole('textbox',{name:'Причина удаления результата'}).fill('Проверочная причина');
+   await confirmation.getByRole('button',{name:'Удалить',exact:true}).click();
+   await confirmation.getByRole('alert').filter({hasText:'Результат заблокирован'}).waitFor();
    await confirmation.getByRole('button',{name:'Отмена',exact:true}).click();
    await rows.first().focus();await page.keyboard.press('Enter');await page.getByRole('heading',{name:'Результат',exact:true}).waitFor();
    await page.goto(base+'/admin/results?stageId='+completed.id,{waitUntil:'networkidle'});await rows.first().waitFor();
@@ -155,7 +164,7 @@ try{
     }
     record.worklists.push({desk,initial:10,expanded:20,total:27,scrollBefore:before,scrollAfter:after,primaryActions:'visible',status:'passed'});
    }
-   assert.deepEqual(writes,[],'layout checks perform no result writes');assert.deepEqual(errors,[]);
+   assert.deepEqual(writes,[{method:'POST',path:'/results/'+entries[1].id+'/delete'}],'only the explicitly confirmed deletion is attempted');assert.deepEqual(errors,[]);
   }catch(error){record.status='failed';record.error=error.message;failure??=error;await page.screenshot({path:path.join(output,engine+'-'+width+'-failure.png'),fullPage:true}).catch(()=>{})}
   report.push(record);await context.close();console.log(JSON.stringify(record));
  }

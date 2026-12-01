@@ -29,10 +29,6 @@
 .participant-account-security .account-security-feedback svg{flex:0 0 17px;margin-top:2px}
 .participant-account-security .account-security-feedback.is-error{color:#ffb9b9;background:rgba(220,38,38,.09);border-color:rgba(248,113,113,.3)}
 .participant-account-security .account-security-feedback.is-success{color:#a9e5c4;background:rgba(34,197,94,.07);border-color:rgba(74,222,128,.23)}
-.participant-account-security .account-security-confirm{padding:18px;background:#28191d;border:1px solid rgba(248,113,113,.35);border-radius:12px;display:grid;gap:11px;min-width:0}
-.participant-account-security .account-security-confirm strong{font-size:15px;color:#fff;overflow-wrap:anywhere}
-.participant-account-security .account-security-confirm p{font-size:13px;color:#e1bdc1}
-.participant-account-security .account-security-confirm>div{display:flex;flex-wrap:wrap;gap:10px}
 .participant-account-security .account-security-sessions{display:grid;gap:18px}
 .participant-account-security .account-security-sessions-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .participant-account-security .account-security-sessions-heading .account-security-card-title{margin:0}
@@ -55,4 +51,5 @@
 .participant-account-security .account-security-session-footer{display:flex;justify-content:space-between;align-items:center;gap:18px;border-top:1px solid var(--account-border);padding-top:18px}
 .participant-account-security .account-security-session-footer p{font-size:12px}
 @media(max-width:760px){.participant-account-security .account-security-grid{grid-template-columns:minmax(0,1fr)}.participant-account-security .account-security-card{padding:20px}.participant-account-security .account-security-session-footer{flex-direction:column;align-items:stretch}.participant-account-security .account-security-session-list>li{grid-template-columns:minmax(0,1fr)}.participant-account-security .account-security-session-list>li>button{grid-row:auto;grid-column:1;justify-self:start}}
-@media(max-width:400px){.participant-account-security .account-security-card{padding:16px;border-radius:15px}.participant-account-security .account-security-heading{gap:11px}.participant-account-security .account-security-mark{flex-basis:40px;width:40px;height:40px;border-radius:12px}.participant-account-security .account-security-confirm>div{flex-direction:column}.participant-account-security .account-security-confirm>div>button{width:100%}.participant-account-security .account-security-session-list>li{padding:13px}}
+@media(max-width:400px){.participant-account-security .account-security-card{padding:16px;border-radius:15px}.participant-account-security .account-security-heading{gap:11px}.participant-account-security .account-security-mark{flex-basis:40px;width:40px;height:40px;border-radius:12px}.participant-account-security .account-security-session-list>li{padding:13px}}
+.participant-account-security .account-security-feedback[tabindex]{scroll-margin-block:110px}

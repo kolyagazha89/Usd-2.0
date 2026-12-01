@@ -18,6 +18,9 @@ test('cabinet account settings protect password, email and session actions for p
   try{
     for(const [key,value]of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
     dom.window.scrollTo=()=>{};
+    // JSDOM does not implement the modal top layer. The browser suite verifies its geometry and inert background.
+    dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+    dom.window.HTMLDialogElement.prototype.close=function(){this.open=false};
     const outfile=path.join(scratch,'workflow.mjs');
     await build({entryPoints:[path.join(base,'fixtures/account-security.tsx')],bundle:true,platform:'node',format:'esm',
       jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},define:{'import.meta.env':'{"VITE_API_URL":"https://candidate.invalid"}'}});

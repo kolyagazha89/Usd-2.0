@@ -951,8 +951,6 @@ body .app-shell .main .judging-results .data-table th{color:#4d5867;background:#
 body .app-shell .main .judging-results .results-direction-row td{background:#f6f8fa;color:#414955;border:0;border-top:1px solid #e3e7ed;padding:13px}
 body .app-shell .main .judging-results .results-direction-row span{margin-left:12px;font-size:11px;color:#737b89}
 body .app-shell .main .judging-results .row-actions{min-width:95px;white-space:normal}
-body .app-shell .main .judging-results .result-delete-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:7px;max-width:100%}
-body .app-shell .main .judging-results .result-delete-confirm input{width:190px;max-width:100%;min-width:0;border:1px solid #b0bac9;background:#fff;color:#1d2633;font-size:16px}
 body .app-shell .main .content .judging-entry-wizard{background:#fff!important;border:1px solid #e3e7ed!important;border-radius:17px;box-shadow:0 14px 32px rgba(18,24,34,.045)}
 body .app-shell .main .judging-entry-form{display:grid;gap:18px;min-width:0}
 body .app-shell .main .judging-entry-step{display:grid;gap:13px;min-width:0;margin:0;border:1px solid #e0e4eb;border-radius:15px;padding:15px 17px 19px;background:#fafbfc;color:#222832}
@@ -2416,8 +2414,6 @@ body .app-shell .main .content .judging-results-table .result-open{min-height:44
  body .app-shell .main .content .judging-page .judging-results .judging-results-table .table-sub{margin:0;font-size:12px!important;line-height:1.4;letter-spacing:0}
  body .app-shell .main .content .judging-page .judging-results .judging-results-table td.row-actions{order:6;grid-column:1/-1;align-items:center!important;justify-content:flex-end!important;padding-top:6px!important;border-top:1px solid #e9ebf1!important}
  body .app-shell .main .content .judging-page .judging-results .judging-results-table td.row-actions :is(button,input){min-height:44px!important;max-width:100%;box-sizing:border-box}
- body .app-shell .main .content .judging-page .judging-results .judging-results-table .result-delete-confirm{display:flex;flex:1 1 100%;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%}
- body .app-shell .main .content .judging-page .judging-results .judging-results-table .result-delete-confirm input{flex:1 1 100%;width:100%;min-width:0}
  body .app-shell .main .content .judging-page .judging-results .judging-results-table .results-direction-row{display:block;width:100%;margin-top:8px}
  body .app-shell .main .content .judging-page .judging-results .judging-results-table .results-direction-row td{padding:10px 12px!important;border-radius:8px;background:#eef1f5!important;justify-content:space-between!important;font-size:13px}
  body .app-shell .main .content .judging-page .judging-results .judging-results-table .results-direction-row span{margin:0;font-size:11px;color:#596474}
