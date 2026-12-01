@@ -137,3 +137,35 @@ export function groupPendingMeasurements(registrations:R[],results:R[]){
   })));
  return groupJudgingResults(rows);
 }
+
+export type JudgingEntryMode='spl'|'single';
+export type SplEntry={registrationId:string;registrationClassId:string;value:string};
+export function judgingEntryClasses(registration:R|undefined,results:R[],mode:JudgingEntryMode):R[]{
+ if(!registration||!canJudgeRegistration(registration))return [];
+ return remainingJudgingClasses(registration,results).filter(c=>{
+  const direction=compact(c.class?.direction?.name);
+  if(mode==='spl')return direction==='spl';
+  return direction!=='spl'&&direction!=='bassrace'&&!compact(c.class?.name).startsWith('bassrace');
+ });
+}
+export const splParticipantKey=(registration:R|undefined)=>String(registration?.participantId??registration?.participant?.id??registration?.id??'');
+export function canSubmitSplPair(slots:SplEntry[],registrations:R[],results:R[]):boolean{
+ if(slots.length!==2)return false;
+ const active=slots.filter(s=>s.registrationId||s.registrationClassId||s.value.trim());
+ if(!active.length)return false;
+ const selected=active.map(s=>registrations.find(r=>r.id===s.registrationId));
+ if(new Set(selected.map(splParticipantKey)).size!==active.length)return false;
+ return active.every((s,i)=>/^(?:\d+(?:[.,]\d{1,3})?|[.,]\d{1,3})$/.test(s.value.trim())&&Number.isFinite(Number(s.value.replace(',','.')))&&Number(s.value.replace(',','.'))>=0&&
+  judgingEntryClasses(selected[i],results,'spl').some(c=>c.id===s.registrationClassId));
+}
+export type SplOutcome={index:number;ok:true}|{index:number;ok:false;error:string};
+/** Existing single-result API: preserve per-lane outcomes, never imply atomicity. */
+export async function submitSplPair(slots:SplEntry[],send:(slot:SplEntry)=>Promise<unknown>):Promise<SplOutcome[]>{
+ const outcomes:SplOutcome[]=[];
+ for(const [index,slot] of slots.entries()){
+  if(!slot.registrationId)continue;
+  try{await send(slot);outcomes.push({index,ok:true})}
+  catch(e){outcomes.push({index,ok:false,error:e instanceof Error?e.message:'Не удалось сохранить результат'})}
+ }
+ return outcomes;
+}
