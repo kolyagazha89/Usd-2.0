@@ -84,3 +84,34 @@ test('reported phrase also parses against the real shipped vehicle directory',()
  const result=parseQuickIntake('иванов иван иванович лада калина а один семь восемь бэя девяносто три',actual);
  assert.deepEqual(result.fields,{lastName:'Иванов',firstName:'Иван',middleName:'Иванович',brand:'Лада',model:'Калина',plate:''});
 });
+
+test('all twelve legal plate glyphs accept Russian and English letter names and Latin typing',()=>{
+ const spellings=[
+  ['А','а','эй','ay','A'],['В','вэ','би','bee','B'],['Е','е','и','ee','E'],
+  ['К','ка','кей','kay','K'],['М','эм','эм','em','M'],['Н','эн','эйч','aitch','H'],
+  ['О','о','оу','oh','O'],['Р','эр','пи','pee','P'],['С','эс','си','cee','C'],
+  ['Т','тэ','ти','tee','T'],['У','у','уай','why','Y'],['Х','ха','икс','ex','X']
+ ];
+ for(const [glyph,...names] of spellings)for(const name of names){
+  assert.equal(parseRussianPlate(name+' один семь восемь '+name+' '+name+' девяносто три'),glyph+'178'+glyph+glyph+'93',name);
+ }
+ assert.equal(parseRussianPlate('A178BE93'),'А178ВЕ93');
+ assert.equal(parseRussianPlate('эй one seven eight би и ninety three'),'А178ВЕ93');
+ assert.equal(parseRussianPlate('эй один семь восемь би и 193'),'А178ВЕ193');
+ assert.equal(parseRussianPlate('эй один семь восемь бии девяносто третий регион'),'А178ВЕ93');
+});
+test('unrecognized plate letters preserve exact known digits in a repairable draft',()=>{
+ const actual={makes:['Лада'],modelsFor:()=>['Калина']};
+ const r=parseQuickIntake('иванов иван иванович лада калина а один семь восемь бэя девяносто три',actual);
+ assert.equal(r.fields.plate,'');
+ assert.equal(r.plateDraft,'А178??93');
+ assert.equal(parseRussianPlate('А178В?93'),'');
+ assert.equal(parseRussianPlate('A178BY93'),'А178ВУ93');
+});
+test('known make and conventional patronymic remain useful when model is unfamiliar',()=>{
+ const actual={makes:['Лада'],modelsFor:()=>['Калина']};
+ const r=parseQuickIntake('Иванов Иван Иванович Лада незнакомая модель А178ВЕ93',actual);
+ assert.equal(r.fields.lastName,'Иванов');assert.equal(r.fields.middleName,'Иванович');
+ assert.equal(r.fields.brand,'Лада');assert.equal(r.fields.model,'');
+ assert.equal(r.fields.plate,'А178ВЕ93');
+});
