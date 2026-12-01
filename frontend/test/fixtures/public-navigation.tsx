@@ -128,9 +128,16 @@ export async function runSignedInPublicAccess(){
    assert.equal(document.querySelector('.participant-portal'),null,path+' does not switch to the cabinet');
    if(path==='/cars'){
     assert.equal(requested.includes('/cars/'),false,'the public car directory must not call the private car list');
-    assert.ok(document.querySelector('a[href="/cars/other-car"]'),'public cars are discoverable');
-    await click(document.querySelector<HTMLAnchorElement>('a[href="/cars/other-car"]')!);
-    assert.match(document.querySelector('.p-car-banner')?.textContent??'',/Lada Vesta/);
+    assert.ok(document.querySelector('a[href="/participants"]'),'legacy catalog points to athletes');
+    assert.equal(document.querySelector('a[href="/cars/other-car"]'),null,'separate public car catalog is retired');
+    await click(document.querySelector<HTMLAnchorElement>('a[href="/participants"]')!);
+    await click(document.querySelector<HTMLAnchorElement>('.ath-card')!);
+    await click([...document.querySelectorAll<HTMLButtonElement>('.ath-tabs button')].find(x=>x.textContent==='Гараж')!);
+    await click(document.querySelector<HTMLButtonElement>('.passport-car-card')!);
+    assert.match(document.querySelector('.passport-car-hero')?.textContent??'',/Lada Vesta/);
+    assert.equal(location.pathname,'/participants/other-person','car passport remains inside the participant profile');
+    await act(async()=>{history.pushState({},'','/cars/other-car');window.dispatchEvent(new window.PopStateEvent('popstate'))});await flush();
+    assert.match(document.querySelector('.p-car-banner')?.textContent??'',/Lada Vesta/,'legacy deep car links still work');
    }
   }
  }finally{await act(async()=>root.unmount());state.__accountUser=null}
