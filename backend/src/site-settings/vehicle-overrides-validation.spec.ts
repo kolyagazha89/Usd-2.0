@@ -35,3 +35,21 @@ describe('vehicle directory settings are validated as a whole, not only each JSO
   expect(()=>check([brand('seed-brand:toyota','Toyota 2')])).not.toThrow();
  });
 });
+
+describe('speech alias validation on server',()=>{
+ const csv='марка,модель\nBMW,3-Series\nBMW,5-Series\nMercedes-Benz,G-Class\nЛада,2107\n';
+ const b={id:'seed-brand:bmw',name:'BMW',isActive:true};
+ const m={id:'seed-model:bmw|3-series',brandId:b.id,name:'3-Series',isActive:true};
+ it('accepts multiple custom names and empty replacement of defaults',()=>{
+  expect(()=>assertVehicleDirectoryLinks(csv,{brands:[{...b,aliases:['бэха','баварец']}],models:[{...m,aliases:[]}]})).not.toThrow();
+ });
+ it('rejects invalid aliases, duplicate spellings and collisions with default names',()=>{
+  for(const aliases of [['мерс'],['бэха',' БЭХА '],['---'],['x'.repeat(81)],Array.from({length:31},(_,i)=>'car '+i),[null],null]){
+   expect(()=>assertVehicleDirectoryLinks(csv,{brands:[{...b,aliases} as any],models:[]})).toThrow(BadRequestException);
+  }
+  expect(()=>assertVehicleDirectoryLinks(csv,{brands:[],models:[{...m,aliases:['пятерка']}]})).toThrow(BadRequestException);
+ });
+ it('permits same model nickname under different makes, not a global auto-selection',()=>{
+  expect(()=>assertVehicleDirectoryLinks(csv,{brands:[],models:[{...m,aliases:['семерка']}]})).not.toThrow();
+ });
+});
