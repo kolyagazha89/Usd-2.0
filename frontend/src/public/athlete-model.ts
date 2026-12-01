@@ -1,0 +1,53 @@
+type AthleteCar={id?:string;brand?:string;model?:string;photoUrl?:string|null};
+type Athlete={id?:string;firstName?:string;lastName?:string;middleName?:string;city?:string|null;team?:string|null;cars?:AthleteCar[]};
+type Filters={query?:string;city?:string;team?:string;sort?:'name'|'city'|'cars'};
+type ClassInfo={id?:string;name?:string;unit?:string;direction?:{name?:string}};
+type Entry={id?:string;stage?:{id?:string;date?:string;name?:string;season?:{year?:number}};car?:AthleteCar|null;results?:{id?:string;value?:string|number|null;place?:number|null;unit?:string;registrationClass?:{class?:ClassInfo}}[]};
+type Point={id:string;stageId:string;date:string;stage:string;year:number|undefined;carId:string;car:string;classId:string;className:string;direction:string;unit:string;value:number;place:number|null};
+const norm=(s:unknown)=>String(s??'').trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
+const race=(s:string)=>/bassrace|басс?рейс|bassrейс/i.test(s.replace(/[^\p{L}\p{N}]/gu,''));
+const name=(p:Athlete)=>[p.lastName,p.firstName,p.middleName].filter(Boolean).join(' ');
+export function filterAthletes<T extends Athlete>(people:T[],filters:Filters):T[]{
+ const query=norm(filters.query).split(/\s+/).filter(Boolean);
+ const result=people.filter(p=>{
+  const hay=norm([name(p),p.city,p.team,...(p.cars??[]).map(c=>[c.brand,c.model].filter(Boolean).join(' '))].filter(Boolean).join(' '));
+  return (!filters.city||p.city===filters.city)&&(!filters.team||p.team===filters.team)&&query.every(q=>hay.includes(q));
+ });
+ if(filters.sort==='name')result.sort((a,b)=>name(a).localeCompare(name(b),'ru'));
+ if(filters.sort==='city')result.sort((a,b)=>(a.city||'\uffff').localeCompare(b.city||'\uffff','ru')||name(a).localeCompare(name(b),'ru'));
+ if(filters.sort==='cars')result.sort((a,b)=>(b.cars?.length??0)-(a.cars?.length??0)||name(a).localeCompare(name(b),'ru'));
+ return result;
+}
+export function athletePoints(entries:Entry[]):Point[]{
+ const seen=new Set<string>(),points:Point[]=[];
+ for(const entry of entries){
+  if(!entry.stage?.id)continue;
+  for(const row of entry.results??[]){
+   const cls=row.registrationClass?.class,unit=row.unit||cls?.unit||'',direction=cls?.direction?.name||'';
+   if(!row.id||seen.has(row.id)||row.value==null||String(row.value).trim()===''||!cls?.id||!direction||!unit)continue;
+   const value=Number(row.value);if(!Number.isFinite(value)||value<0)continue;
+   seen.add(row.id);
+   points.push({id:row.id,stageId:entry.stage.id,date:entry.stage.date??'',stage:entry.stage.name??'Этап USD',year:entry.stage.season?.year,carId:entry.car?.id??'',car:[entry.car?.brand,entry.car?.model].filter(Boolean).join(' '),classId:cls.id,className:cls.name??'Класс USD',direction,unit,value,place:Number.isInteger(row.place)&&Number(row.place)>0?Number(row.place):null});
+  }
+ }
+ return points.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+}
+export function athleteSummary(entries:Entry[]){
+ const points=athletePoints(entries),bests=new Map<string,Point>();
+ for(const p of points){
+  if(race(p.direction)||race(p.className))continue;
+  const key=p.direction+'|'+p.unit,previous=bests.get(key);
+  if(!previous||p.value>previous.value)bests.set(key,p);
+ }
+ return {stages:new Set(points.map(p=>p.stageId)).size,performances:points.length,wins:points.filter(p=>p.place===1).length,podiums:points.filter(p=>p.place!==null&&p.place<=3).length,bests:[...bests.values()],points};
+}
+export function athleteSeries(entries:Entry[]){
+ const groups=new Map<string,{key:string;classId:string;className:string;direction:string;unit:string;points:Point[]}>();
+ for(const p of athletePoints(entries)){
+  if(race(p.direction)||race(p.className))continue;
+  const key=p.classId+'|'+p.unit;
+  if(!groups.has(key))groups.set(key,{key,classId:p.classId,className:p.className,direction:p.direction,unit:p.unit,points:[]});
+  groups.get(key)!.points.push(p);
+ }
+ return [...groups.values()];
+}
