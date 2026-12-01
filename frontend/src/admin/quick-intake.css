@@ -29,3 +29,5 @@
 .quick-intake .quick-intake-record{width:100%}
 .quick-intake-plate-retry{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;width:100%}
 .quick-intake-phonetic-hint{font-size:12px;line-height:1.4}
+
+.quick-intake-field-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.quick-intake-field-actions button{min-height:44px;display:flex;align-items:center;justify-content:center;gap:5px}

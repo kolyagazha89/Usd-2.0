@@ -66,3 +66,9 @@ body .app-shell .main .content .email-template-list {max-height:50dvh;overflow:a
 
 body .app-shell .main .content :is(.record-visibility-panel,.email-template-preview,.settings-field-card)>summary {cursor:pointer;font-weight:750;line-height:1.5;min-height:28px}
 body .app-shell .main .content :is(.record-visibility-panel,.email-template-preview,.settings-field-card)[open]>summary {margin-bottom:12px}
+
+/* Gate intake: touch-friendly choices and immediate final action. */
+body .app-shell .main .content .walk-in-journey .walk-in-class-choice{min-height:48px;padding:12px;border:1px solid #d5dbe4;border-radius:10px;cursor:pointer;margin:5px 0}
+body .app-shell .main .content .walk-in-journey .walk-in-class-choice.is-selected{border-color:#a52843;background:#fff3f6}
+.walk-in-identity-summary{display:grid;gap:4px;padding:14px;border:1px solid #d5dbe4;border-radius:12px;background:#f8fafc;margin-bottom:12px}.walk-in-identity-summary small{color:#5d6877}.walk-in-leave-confirm{padding:14px;border:1px solid #d5dbe4;border-radius:10px;margin-bottom:12px}.walk-in-leave-confirm>div{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:700px){body .app-shell .main .content .walk-in-journey .form-wizard-nav{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}body .app-shell .main .content .walk-in-journey .form-wizard-nav button{grid-template-columns:1fr;padding:8px;gap:5px;align-content:start}body .app-shell .main .content .walk-in-journey .form-wizard-nav button>span{grid-row:auto}body .app-shell .main .content .walk-in-journey .form-wizard-nav button small{display:none}body .app-shell .main .content .walk-in-fast-save{flex:1 1 100%;order:3}}
