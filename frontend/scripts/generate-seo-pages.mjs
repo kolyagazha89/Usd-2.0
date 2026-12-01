@@ -2,6 +2,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {publicSeoMetadata,structuredDataForPage} from '../src/public/seo-model.ts';
+import {DEFAULT_SOCIAL_IMAGE,openGraphImageUrl} from '../src/public/metadata-model.ts';
 
 // Server-visible, static content. Dynamic event URLs are listed by the live sitemap
 // and updated client-side; never pre-render a fake stage or private profile.
@@ -38,7 +39,15 @@ export function renderSeoDocument(source,route,origin=PRERELEASE_SITE){
  return updated.replace('</head>','<link rel="canonical" href="'+htmlEscape(canonical)+'">'+
   '<meta name="robots" content="index, follow">'+
   '<meta property="og:url" content="'+htmlEscape(canonical)+'">'+
-  '<meta property="og:image" content="'+htmlEscape(new URL('/usd/usd-show-hero.webp',origin).href)+'">'+jsonLd+'</head>');
+  '<meta property="og:image" content="'+htmlEscape(openGraphImageUrl(undefined,origin))+'">'+
+  '<meta property="og:image:type" content="image/png">'+
+  '<meta property="og:image:width" content="'+DEFAULT_SOCIAL_IMAGE.width+'">'+
+  '<meta property="og:image:height" content="'+DEFAULT_SOCIAL_IMAGE.height+'">'+
+  '<meta property="og:image:alt" content="'+htmlEscape(DEFAULT_SOCIAL_IMAGE.alt)+'">'+
+  '<meta name="twitter:card" content="summary_large_image">'+
+  '<meta name="twitter:title" content="'+title+'">'+
+  '<meta name="twitter:description" content="'+description+'">'+
+  '<meta name="twitter:image" content="'+htmlEscape(openGraphImageUrl(undefined,origin))+'">'+jsonLd+'</head>');
 }
 
 export async function generateStaticSeoPages(root=resolve('dist'),siteOrigin=process.env.VITE_PUBLIC_SITE_ORIGIN){

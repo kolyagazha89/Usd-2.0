@@ -46,7 +46,19 @@ export function publicImageAssetUrl(value:unknown,origin:string,fallbackPath:str
  }catch{return fallback}
 }
 
+/** Shared default for server-rendered and client-side social metadata. */
+export const DEFAULT_SOCIAL_IMAGE = {
+ path:'/usd/usd-social-preview-v1.png', width:1200, height:630,
+ alt:'USD — Ultimate Sound Destruction. Чемпионат России по автозвуку.',
+} as const;
+
 /** OG images must resolve to HTTP(S) URLs, not mailto:, tel: or unsafe schemes. */
 export function openGraphImageUrl(value:unknown,origin:string):string{
- return publicImageAssetUrl(value,origin,'/usd/usd-show-hero.webp');
+ const image=publicImageAssetUrl(value,origin,DEFAULT_SOCIAL_IMAGE.path);
+ const url=new URL(image);
+ // The previous built-in background is not a custom social banner.
+ if(url.pathname==='/usd/usd-show-hero.webp'&&[new URL(origin).origin,'https://usd-russia.ru','https://app.usd-russia.ru'].includes(url.origin)){
+  return new URL(DEFAULT_SOCIAL_IMAGE.path,origin).href;
+ }
+ return image;
 }

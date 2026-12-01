@@ -55,3 +55,20 @@ test('SEO export rejects unexpected canonical origins',async()=>{
   await assert.rejects(()=>generateStaticSeoPages('/tmp/never-exists',bad),/origin|domain|canonical/i);
  }
 });
+
+test('all public static pages include the real social banner and its exact dimensions without requiring JS',async()=>{
+ for(const route of staticSeoRoutes){
+  const page=renderSeoDocument(html,route,'https://usd-russia.ru');
+  assert.equal((page.match(/property="og:image"/g)||[]).length,1);
+  assert.ok(page.includes('property="og:image" content="https://usd-russia.ru/usd/usd-social-preview-v1.png"'));
+  assert.ok(page.includes('property="og:image:width" content="1200"'));
+  assert.ok(page.includes('property="og:image:height" content="630"'));
+  assert.ok(page.includes('name="twitter:card" content="summary_large_image"'));
+  assert.ok(!page.includes('/usd/usd-show-hero.webp'));
+ }
+ const png=await readFile(new URL('../public/usd/usd-social-preview-v1.png',import.meta.url));
+ assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+ assert.equal(png.readUInt32BE(16),1200);
+ assert.equal(png.readUInt32BE(20),630);
+ assert.ok(png.length<1024*1024,'preview must be lightweight');
+});
