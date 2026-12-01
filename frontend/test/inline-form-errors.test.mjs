@@ -89,6 +89,10 @@ test('registration search and configuration errors are local to the action',asyn
     await input(plate,'А001УР01');await click(button('Создать профиль и автомобиль'));
     assert.match(form.querySelector('[role="alert"]')?.textContent??'',/Сервер отклонил запись/);
     assert.equal(button('Создать профиль и автомобиль').disabled,false);
+    await click(button('Назад к инспекциям'));
+    assert.ok(document.querySelector('[aria-label="Выход из регистрации"]'));
+    await click(button('Продолжить регистрацию'));
+    assert.equal(form.querySelector('input[placeholder="А001УР01"]').value,'А001УР01');
    }finally{await unmount()}
   });
   await t.test('car and final registration failures stay with their submit actions',async()=>{
@@ -106,7 +110,8 @@ test('registration search and configuration errors are local to the action',asyn
     const carSelect=[...document.querySelectorAll('select')].find(el=>el.parentElement.textContent==='АвтомобильВыберитеLada · Vesta');
     assert.ok(carSelect);await input(carSelect,'car');
     await click(button('Продолжить'));await click(document.querySelector('#walk-in-classes input'));
-    await click(button('Продолжить'));await click(button('Подтвердить и зарегистрировать'));
+    assert.equal(button('Зарегистрировать и к инспекции').disabled,false);
+    await click(button('Зарегистрировать и к инспекции'));
     assert.match(document.querySelector('.form-wizard-actions [role="alert"]')?.textContent??'',/Сервер отклонил запись/);
     assert.equal(document.querySelectorAll('[role="alert"]').length,1,'no stale error at another action');
    }finally{await unmount()}

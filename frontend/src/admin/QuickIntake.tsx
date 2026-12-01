@@ -13,9 +13,10 @@ function release(c:Capture|null){
  c.source?.disconnect();c.mute?.disconnect();c.stream.getTracks().forEach(t=>t.stop());
  void c.context.close().catch(()=>undefined);
 }
-export default function QuickIntake({catalog,disabled=false,onApply,draft}:{catalog:IntakeCatalog;disabled?:boolean;onApply:(fields:IntakeFields)=>void;draft?:IntakeFields}){
+export default function QuickIntake({catalog,disabled=false,onApply,onCorrect,draft}:{catalog:IntakeCatalog;disabled?:boolean;onApply:(fields:IntakeFields)=>void;onCorrect:(patch:Partial<IntakeFields>)=>void;draft?:IntakeFields}){
  const [text,T]=useState(''),[autoApplied,setAutoApplied]=useState(false),[plateEdit,setPlateEdit]=useState<string|null>(null),[phase,S]=useState<'idle'|'requesting'|'recording'|'processing'>('idle'),[error,E]=useState(''),[notice,N]=useState('');
  const pendingContext=useRef<AudioContext|null>(null),capture=useRef<Capture|null>(null),generation=useRef(0),phaseRef=useRef<typeof phase>('idle'),mounted=useRef(true);
+ const latest=useRef({onApply,onCorrect,draft});latest.current={onApply,onCorrect,draft};
  const setPhase=(next:typeof phase)=>{phaseRef.current=next;S(next)};
  const clearCapture=()=>{
   const pending=pendingContext.current;pendingContext.current=null;
@@ -42,17 +43,17 @@ export default function QuickIntake({catalog,disabled=false,onApply,draft}:{cata
     // Keep the previous draft if retry produced no usable digits.
     if(!suggestion.draft)throw new Error('Номер не разобран. Повторите буквы полными словами: Тамара, Сергей.');
     setPlateEdit(suggestion.draft);
-    if(draft&&suggestion.plate){onApply({...draft,plate:suggestion.plate});setAutoApplied(true)}
+    if(latest.current.draft&&suggestion.plate){latest.current.onCorrect({plate:suggestion.plate});setPlateEdit(null);setAutoApplied(true)}
     N('Проверьте номер. ФИО и автомобиль не изменены.');
    }else if(c.mode==='name'||c.mode==='car'){
     const patch=parseIntakeCorrection(c.mode,result.text,catalog);
-    if(!patch||!draft)throw new Error('Не удалось однозначно распознать поле. Повторите запись или исправьте вручную.');
-    onApply({...draft,...patch});setAutoApplied(true);N('Поле обновлено. Проверьте данные в форме.');
+    if(!patch||!latest.current.draft)throw new Error('Не удалось однозначно распознать поле. Повторите запись или исправьте вручную.');
+    latest.current.onCorrect(patch);setAutoApplied(true);N('Поле обновлено. Проверьте данные в форме.');
    }else{
     const parsed=parseQuickIntake(result.text.slice(0,500),catalog);
     T(result.text.slice(0,500));setPlateEdit(null);
     if(Object.values(parsed.fields).some(Boolean)){
-     onApply(parsed.fields);setAutoApplied(true);
+     latest.current.onApply(parsed.fields);setAutoApplied(true);
      if(!parsed.fields.plate&&parsed.plateDraft)setPlateEdit(parsed.plateDraft);
      N('Данные внесены автоматически. Проверьте их перед сохранением.');
     }else{setAutoApplied(false);N('Уточните фразу или заполните поля вручную.')}
@@ -97,7 +98,7 @@ export default function QuickIntake({catalog,disabled=false,onApply,draft}:{cata
    if(current()){setPhase('idle');E('Микрофон недоступен. Проверьте разрешение браузера и HTTPS или используйте текст.')}
   }
  };
- const preview=text.trim()?parseQuickIntake(text,catalog):null;
+ const preview=text.trim()&&!autoApplied?parseQuickIntake(text,catalog):null;
  const base=autoApplied&&draft?draft:preview?.fields;
  const plateValue=plateEdit??(autoApplied?draft?.plate:preview?.plateDraft)??'';
  const plate=plateEdit===null?base?.plate??'':parseRussianPlate(plateEdit);
@@ -132,7 +133,7 @@ export default function QuickIntake({catalog,disabled=false,onApply,draft}:{cata
    </dl>
    <div className="quick-intake-plate" data-unresolved={!plate}>
     <label htmlFor="quick-intake-plate-edit">Госномер <span>{plate?'Распознан':'Проверьте символы'}</span></label>
-    <div className="quick-intake-plate-box"><input id="quick-intake-plate-edit" aria-label="Уточнить распознанный госномер" aria-invalid={!plate&&Boolean(plateValue)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={16} disabled={disabled||phase!=='idle'} value={plateValue} placeholder="А000АА00" onChange={e=>{setPlateEdit(e.target.value.toUpperCase());N('')}} onBlur={()=>{if(autoApplied&&draft&&plate&&plate!==draft.plate)onApply({...draft,plate})}}/><span aria-hidden="true">{plate?<Check size={20}/>:<AlertTriangle size={20}/>}</span></div>
+    <div className="quick-intake-plate-box"><input id="quick-intake-plate-edit" aria-label="Уточнить распознанный госномер" aria-invalid={!plate&&Boolean(plateValue)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={16} disabled={disabled||phase!=='idle'} value={plateValue} placeholder="А000АА00" onChange={e=>{setPlateEdit(e.target.value.toUpperCase());N('')}} onBlur={()=>{if(autoApplied&&draft&&plate){onCorrect({plate});setPlateEdit(null)}}}/><span aria-hidden="true">{plate?<Check size={20}/>:<AlertTriangle size={20}/>}</span></div>
     {!plate&&<small>{plateValue.includes('?')?'Замените знаки «?» нужными буквами. Цифры уже сохранены.':'Введите номер русскими или латинскими буквами.'}</small>}
    </div>
    {supported&&!draft&&!plate&&phase==='idle'&&<button type="button" className="secondary-button quick-intake-plate-retry" disabled={disabled} onClick={()=>void start('plate')}><Mic size={16}/> Продиктовать только номер</button>}

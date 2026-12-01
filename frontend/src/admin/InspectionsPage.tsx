@@ -257,6 +257,18 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
   setProfileQuery([fields.lastName,fields.firstName].filter(Boolean).join(' '));
   setShowNewProfile(!matches.length);
  };
+ const correctIntake=(patch:Partial<IntakeFields>)=>{
+  if(creatingProfile||creatingCar||saving||selectedParticipant||!showNewProfile)return;
+  const next={lastName:newLastName,firstName:newFirstName,middleName:newMiddleName,brand:newBrand,model:newModel,plate:newPlate,...patch};
+  if(patch.lastName!==undefined||patch.firstName!==undefined||patch.middleName!==undefined){
+   resetIntakeConsents();setNewLastName(next.lastName);setNewFirstName(next.firstName);setNewMiddleName(next.middleName);
+   setProfileQuery([next.lastName,next.firstName].filter(Boolean).join(' '));
+   setShowNewProfile(!matchingIntakeProfiles(participants,next).length);
+  }
+  if(patch.brand!==undefined||patch.model!==undefined){setNewBrand(next.brand);setNewModel(next.model);setRulesAccepted(false)}
+  if(patch.plate!==undefined){setNewCountry('RU');setNewPlate(next.plate)}
+  setIntakeFields(next);setProfileError('');setCarError('');
+ };
  const intakeMatches=intakeFields?matchingIntakeProfiles(participants,intakeFields):[];
  const selectedIntake=Boolean(selectedParticipant&&intakeMatches.some(p=>p.id===selectedParticipant.id));
  const matchingIntakeCars=selectedIntake&&intakeFields?.plate?cars.filter(c=>(c.registrationCountry??'RU')==='RU'&&isValidPlate('RU',c.registrationNumber??'')&&formatPlateInput('RU',c.registrationNumber)===intakeFields.plate):[];
@@ -372,7 +384,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
 
    {directoryError&&<div className="form-error" role="alert">Справочник автомобилей недоступен: {directoryError}. Проверьте соединение и обновите страницу.</div>}
    <div id="walk-in-identity" className="form-wizard-panel" hidden={walkInStep!==0}>
-   {walkInStep===0&&!selectedParticipant&&<QuickIntake catalog={{makes,modelsFor,brandAliasesFor,modelAliasesFor}} disabled={creatingProfile||creatingCar||saving} onApply={applyIntake} draft={showNewProfile?{lastName:newLastName,firstName:newFirstName,middleName:newMiddleName,brand:newBrand,model:newModel,plate:newPlate}:undefined}/>}
+   {walkInStep===0&&!selectedParticipant&&<QuickIntake catalog={{makes,modelsFor,brandAliasesFor,modelAliasesFor}} disabled={creatingProfile||creatingCar||saving} onApply={applyIntake} onCorrect={correctIntake} draft={showNewProfile?{lastName:newLastName,firstName:newFirstName,middleName:newMiddleName,brand:newBrand,model:newModel,plate:newPlate}:undefined}/>}
    <section className="registration-profile-picker" aria-labelledby="registration-profile-title">
     <div className="registration-profile-picker-heading"><div><h3 id="registration-profile-title">Найти участника</h3><p>Проверьте существующий профиль перед регистрацией, чтобы не создавать дубликаты.</p></div><span>{participants.length} в базе</span></div>
     {!selectedParticipant&&intakeMatches.length>0&&<p className="quick-intake-match" role="status">Найдено совпадений по фамилии и имени: {intakeMatches.length}. Проверьте профиль и выберите нужного участника. Новый профиль автоматически не создаётся.</p>}
@@ -387,13 +399,15 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
     {showNewProfile&&!selectedParticipant&&<section className="event-ops-newcomer-form" aria-label="Создание нового участника на въезде">
      <div className="event-ops-newcomer-fields">
       <label>Фамилия<input autoComplete="family-name" value={newLastName} onChange={e=>{setNewLastName(e.target.value);resetIntakeConsents()}} maxLength={120} required/></label>
-      <label>Имя<input autoComplete="given-name" value={newFirstName} onChange={e=>{setNewFirstName(e.target.value);resetIntakeConsents()}} maxLength={120} required/></label>
-      <label>Отчество (необязательно)<input value={newMiddleName} onChange={e=>{setNewMiddleName(e.target.value);resetIntakeConsents()}} maxLength={120}/></label>
+      <label>Имя<input list="usd-walk-in-first-names" autoComplete="given-name" value={newFirstName} onChange={e=>{setNewFirstName(e.target.value);resetIntakeConsents()}} maxLength={120} required/></label>
+      <label>Отчество (необязательно)<input list="usd-walk-in-patronymics" value={newMiddleName} onChange={e=>{setNewMiddleName(e.target.value);resetIntakeConsents()}} maxLength={120}/></label>
       <label>Марка автомобиля<SearchableSelect value={newBrand} options={brandOptions} onChange={(value:string)=>{setNewBrand(value);setNewModel('')}} placeholder={directoryLoaded?'Начните вводить марку…':'Загружаем справочник…'} ariaLabel="Марка автомобиля" required/></label>
       <label>Модель автомобиля<SearchableSelect value={newModel} options={modelOptions} onChange={(value:string)=>setNewModel(value)} placeholder={newBrand?'Начните вводить модель…':'Сначала выберите марку'} ariaLabel="Модель автомобиля" required/></label>
       <label>Страна регистрации<select value={newCountry} onChange={e=>{setNewCountry(e.target.value);setNewPlate('')}}><option value="RU">Россия</option><option value="BY">Беларусь</option><option value="KZ">Казахстан</option><option value="UA">Украина</option><option value="GE">Грузия</option><option value="OTHER" disabled>Другие страны — добавьте авто через профиль</option></select></label>
       <label>Госномер<input value={newPlate} onChange={e=>setNewPlate(formatPlateInput(newCountry,e.target.value))} placeholder="А001УР01" maxLength={newCountry==='RU'?9:16} autoCapitalize="characters" inputMode="text" required/></label>
      </div>
+     <datalist id="usd-walk-in-first-names">{['Александр','Алексей','Анатолий','Андрей','Антон','Артём','Борис','Вадим','Валерий','Василий','Виктор','Виталий','Владимир','Владислав','Вячеслав','Георгий','Григорий','Даниил','Денис','Дмитрий','Евгений','Егор','Иван','Игорь','Илья','Кирилл','Константин','Максим','Михаил','Никита','Николай','Олег','Павел','Пётр','Роман','Руслан','Сергей','Станислав','Тимофей','Фёдор','Юрий','Ярослав','Анна','Анастасия','Валерия','Виктория','Дарья','Екатерина','Елена','Ирина','Кристина','Марина','Мария','Наталья','Ольга','Светлана','Татьяна','Юлия'].map(name=><option key={name} value={name}/>)}</datalist>
+     <datalist id="usd-walk-in-patronymics">{['Александрович','Александровна','Алексеевич','Алексеевна','Андреевич','Андреевна','Викторович','Викторовна','Владимирович','Владимировна','Дмитриевич','Дмитриевна','Евгеньевич','Евгеньевна','Иванович','Ивановна','Игоревич','Игоревна','Михайлович','Михайловна','Николаевич','Николаевна','Олегович','Олеговна','Павлович','Павловна','Петрович','Петровна','Сергеевич','Сергеевна','Юрьевич','Юрьевна'].map(name=><option key={name} value={name}/>)}</datalist>
      <p className="field-help">Перед созданием проверьте результаты поиска и подтвердите согласия участника в нижнем блоке. Совпадающий профиль или автомобиль нельзя создавать повторно; заявка и номер оформляются следующим шагом.</p>
      <button type="button" className="primary-button" disabled={creatingProfile||!legalReady||!privacyConsent||!termsAccepted||!newLastName.trim()||!newFirstName.trim()||!carSelectionValid||!newPlate.trim()} onClick={()=>void createNewProfile()}>{creatingProfile?'Сохраняем профиль…':'Создать профиль и автомобиль'}</button>
      <ActionError message={profileError}/>
