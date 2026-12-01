@@ -1,16 +1,18 @@
 import {useRef,useState} from 'react';
-import {ChevronLeft,CheckCircle2,Trophy} from 'lucide-react';
+import {ChevronLeft,CheckCircle2,ClipboardCheck,Trophy} from 'lucide-react';
 import {apiPost} from '../api';
 import {canSubmitSplPair,searchSplParticipants,judgingEntryClasses,automaticJudgingClass,submitSplPair,type SplEntry} from './results-operations-model';
+import type {SplInspectionDraft} from './judging-inspection-return';
 import './spl-pair-editor.css';
 
 const empty=():SplEntry=>({registrationId:'',registrationClassId:'',value:''});
-type Props={registrations:any[];results:any[];initialId?:string;onClose:()=>void;onSingle?:()=>void;reload:()=>Promise<boolean>};
+type Props={registrations:any[];results:any[];initialId?:string;initialSlots?:SplEntry[];onInspection?:(registrationId:string,draft:SplInspectionDraft)=>void;onClose:()=>void;onSingle?:()=>void;reload:()=>Promise<boolean>};
 const person=(r:any)=>[r?.participant?.lastName,r?.participant?.firstName,r?.participant?.middleName].filter(Boolean).join(' ');
 const number=(r:any)=>r?.participantNumber??'—';
 
-export default function SplPairEditor({registrations,results,initialId,onClose,onSingle,reload}:Props){
+export default function SplPairEditor({registrations,results,initialId,initialSlots,onInspection,onClose,onSingle,reload}:Props){
  const [slots,setSlots]=useState<SplEntry[]>(()=>{
+  if(initialSlots?.length===2)return initialSlots.map(s=>({...s}));
   const reg=registrations.find(r=>r.id===initialId),classes=judgingEntryClasses(reg,results,'spl');
   return [{...empty(),registrationId:classes.length?reg.id:'',registrationClassId:automaticJudgingClass(classes)},empty()];
  });
@@ -66,7 +68,7 @@ export default function SplPairEditor({registrations,results,initialId,onClose,o
     {saved[i]?<div className="notice" role="status"><CheckCircle2 size={18}/>№{number(selected)} · {person(selected)} · {slot.value} дБ — сохранено</div>:<>
     {selected?<div className="spl-selected-participant">
      <div><strong>№{number(selected)} · {person(selected)}</strong><small>{[selected.car?.brand,selected.car?.model,selected.car?.registrationNumber].filter(Boolean).join(' · ')}</small></div>
-     <button type="button" className="secondary-button compact" onClick={()=>{change(i,empty());setTerms(old=>old.map((s,j)=>i===j?'':s))}}>Сменить участника</button>
+     <div className="page-actions spl-selected-actions">{onInspection&&<button type="button" className="secondary-button compact" disabled={!fresh} onClick={()=>onInspection(selected.id,{slots:pending,editedIndex:i})}><ClipboardCheck size={16}/>К инспекции</button>}<button type="button" className="secondary-button compact" onClick={()=>{change(i,empty());setTerms(old=>old.map((s,j)=>i===j?'':s))}}>Сменить участника</button></div>
     </div>:<>
      <label>Поиск по номеру или ФИО<input type="search" value={terms[i]} onChange={e=>{const term=e.target.value;setTerms(old=>old.map((s,j)=>i===j?term:s))}} placeholder="Номер, ФИО"/></label>
      <div className="spl-search-results" role="group" aria-label="Найденные участники">
