@@ -20,11 +20,11 @@ test('SPL search excludes failed, completed, other directions and participant al
  assert.deepEqual(searchSplParticipants(rows,[],'1',a),[]);
  assert.deepEqual(searchSplParticipants([...rows,reg('duplicate',12,'Семёнов',[klass('ds','SPL',12)],{participantId:'a'})],[],'Семёнов',a),[]);
 });
-test('protocol has no extra mode buttons; plus opens ordinary editor with SPL transition',async()=>{
+test('protocol has no extra mode buttons; plus opens direction chooser',async()=>{
  const page=await readFile(new URL('../src/admin/ResultsPage.tsx',import.meta.url),'utf8');
  assert.doesNotMatch(page,/spl-entry-mode-actions/);
- assert.match(page,/createLabel="Внести результат" onCreate=\{\(\)=>\{setEditor\(\{mode:'single'\}\)/);
- assert.match(page,/Перейти к вводу SPL/);
+ assert.match(page,/createLabel="Внести результат" onCreate=\{\(\)=>\{setEditor\(\{mode:'directions'\}\)/);
+ assert.match(page,/aria-label="Выбор направления"/);
 });
 test('SPL search results are directly selectable, not hidden in a participant select',async()=>{
  const page=await readFile(new URL('../src/admin/SplPairEditor.tsx',import.meta.url),'utf8');
