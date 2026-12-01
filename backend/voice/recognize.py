@@ -3,10 +3,10 @@ import ctypes as C
 import json
 import os
 import resource
-import signal
 import struct
 import sys
 import time
+from resource_guard import ResourceGuard, MAX_VIRTUAL_BYTES
 
 ROOT = "/opt/usd-voice"
 MAX_BYTES = 16_000 * 2 * 15
@@ -36,7 +36,7 @@ class Model:
             fn.restype = result
             return fn
         ptr = C.c_void_p
-        bind("vosk_set_log_level", [C.c_int], None)(-1)
+        bind("vosk_set_log_level", [C.c_int], None)(0 if "--diagnostics" in sys.argv else -1)
         self.model_free = bind("vosk_model_free", [ptr], None)
         self.rec_new = bind("vosk_recognizer_new", [ptr, C.c_float], ptr)
         self.rec_free = bind("vosk_recognizer_free", [ptr], None)
@@ -85,19 +85,23 @@ def main():
     # wall deadline allows the model to load once, not for every participant.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_CPU, (90, 91))
-    resource.setrlimit(resource.RLIMIT_AS, (480 * 1024**2, 480 * 1024**2))
+    # Native libraries reserve virtual ranges beyond resident RAM.
+    # Bound actual RSS independently and retain a hard virtual-address ceiling.
+    resource.setrlimit(resource.RLIMIT_AS, (MAX_VIRTUAL_BYTES, MAX_VIRTUAL_BYTES))
+    guard = ResourceGuard(diagnostics=enabled)
+    guard.phase('load', 45)
+    guard.start()
     started = time.monotonic()
     if enabled:
         print('USD voice: loading model', file=sys.stderr, flush=True)
-    signal.alarm(45)
     model = Model()
-    signal.alarm(0)
+    guard.phase('idle', 60)
     diagnostic("model ready", started, enabled)
     reply({"ready": True})
     try:
         for _ in range(MAX_REQUESTS):
             # Also exit on idle EOF or if the parent stops sending data.
-            signal.alarm(60)
+            guard.phase('idle', 60)
             header = sys.stdin.buffer.read(4)
             if not header:
                 break
@@ -110,15 +114,16 @@ def main():
             started = time.monotonic()
             if enabled:
                 print('USD voice: decoding frame', file=sys.stderr, flush=True)
-            signal.alarm(19)
+            guard.phase('decode', 19)
             text = model.recognize(audio)
-            signal.alarm(0)
+            guard.phase('idle', 60)
             diagnostic("request completed", started, enabled)
             reply({"text": text})
             del audio, text
     finally:
-        signal.alarm(0)
+        guard.phase('cleanup', 5)
         model.close()
+        guard.close()
 
 if __name__ == "__main__":
     try:

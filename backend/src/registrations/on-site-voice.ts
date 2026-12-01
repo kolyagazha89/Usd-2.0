@@ -9,7 +9,7 @@ const WORKER='/opt/usd-voice/recognize.py';
 const voice=new VoiceWorker(()=>{
  if(!hasVoiceMemory())throw new ServiceUnavailableException('Недостаточно памяти для голосового ввода. Продолжите текстом.');
  return spawn('/usr/bin/nice',['-n','10','/usr/bin/python3',WORKER],{
- stdio:['pipe','pipe','ignore'],env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',LD_LIBRARY_PATH:'/opt/usd-voice'},
+ stdio:['pipe','pipe','ignore'],env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',MALLOC_ARENA_MAX:'2',LD_LIBRARY_PATH:'/opt/usd-voice'},
 });
 },{startupMs:45000,requestMs:19000,waitMs:7000,idleMs:45000,lifetimeMs:180000,maxRequests:8});
 export function decodeVoicePcm(value:unknown):Buffer {
@@ -21,7 +21,7 @@ export function decodeVoicePcm(value:unknown):Buffer {
  return audio;
 }
 /** Voice is best-effort, never compete with essential registrations or measurements. */
-export function hasVoiceMemory(reserve=540*1024*1024):boolean {
+export function hasVoiceMemory(reserve=640*1024*1024):boolean {
  let availableHost=freemem();
  try{const match=readFileSync('/proc/meminfo','utf8').match(/^MemAvailable:\s+(\d+) kB$/m);if(match)availableHost=Number(match[1])*1024}catch{/* Non-Linux development. */}
  if(availableHost<reserve)return false;
@@ -41,7 +41,7 @@ export function hasVoiceMemory(reserve=540*1024*1024):boolean {
  return true;
 }
 function assertVoiceAvailable(){
- if(process.env.USD_VOICE_DISABLED==='true'||!existsSync(WORKER)||!hasVoiceMemory(voice.active?64*1024*1024:540*1024*1024)){
+ if(process.env.USD_VOICE_DISABLED==='true'||!existsSync(WORKER)||!hasVoiceMemory(voice.active?96*1024*1024:640*1024*1024)){
   voice.close();
   throw new ServiceUnavailableException('Голосовой ввод недоступен. Используйте быстрый текстовый ввод.');
  }

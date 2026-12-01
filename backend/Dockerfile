@@ -3,7 +3,7 @@ FROM node:24-bookworm-slim AS voice-assets
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY voice/install-assets.py /tmp/install-assets.py
 RUN python3 /tmp/install-assets.py
-COPY voice/recognize.py /opt/usd-voice/recognize.py
+COPY voice/recognize.py voice/resource_guard.py /opt/usd-voice/
 
 # Compile with the complete pinned toolchain, but never publish that
 # toolchain (Nest CLI, Jest, TypeScript, nested vulnerable dev packages) in

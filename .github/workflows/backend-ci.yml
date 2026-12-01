@@ -120,6 +120,9 @@ jobs:
             test ! -d dist/assistant
           '
 
+      - name: Verify native resource guard (wall time and RSS)
+        run: python3 backend/voice/test-resource-guard.py
+
       - name: Cold-load and reuse the real Russian model with network disabled
         run: |
           sudo apt-get update -qq
