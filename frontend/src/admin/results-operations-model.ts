@@ -169,3 +169,16 @@ export async function submitSplPair(slots:SplEntry[],send:(slot:SplEntry)=>Promi
  }
  return outcomes;
 }
+
+/** Search only eligible SPL entries. Sticker searches must not match BassRace
+ * numbers assigned to a different class. Keep the current opposite lane excluded. */
+export function searchSplParticipants(registrations:R[],results:R[],term:string,other?:R):R[]{
+ const raw=term.trim();
+ const digits=raw.match(/^[№#]?\s*(\d+)$/);
+ return filterJudgeRegistrations(registrations,'',{passedOnly:true}).filter(r=>{
+  const classes=judgingEntryClasses(r,results,'spl');
+  if(!classes.length||(other&&splParticipantKey(r)===splParticipantKey(other)))return false;
+  if(digits)return classes.some(c=>Number(c.number?.number??r.participantNumber)===Number(digits[1]))||Number(r.participantNumber)===Number(digits[1]);
+  return matchesJudgeSearch(r,raw);
+ });
+}
