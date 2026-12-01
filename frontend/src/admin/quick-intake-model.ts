@@ -56,29 +56,34 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
  if(!fields.plate)warnings.push('Проверьте госномер. Распознаются российские номера; остальные вводятся вручную.');
  body=body.replace(/[\s,;]*(?:госномер|номер|регион)[\s,;:]*$/iu,'').trim();
  const words=[...body.matchAll(/[\p{L}\d-]+/gu)];
- const bodyTokens=words.map(w=>compact(w[0])).join(' ');
+ const validNames=(names:string[])=>names.length>=2&&names.length<=3&&names.every(w=>/^[\p{L}]+(?:-[\p{L}]+)*$/u.test(w));
+ const candidates=[2,3].flatMap(count=>{
+  const names=words.slice(0,count).map(w=>w[0]),tail=words[count];
+  return tail&&validNames(names)?[{count,form:compact(body.slice(tail.index))}]:[];
+ });
  const matches:{brand:string;model:string;start:number;length:number}[]=[];
  for(const brand of catalog.makes){
   const brandKey=norm(brand);const brands=[brand,...(brandAliases[brandKey]??[]),...(brandKey==='lada'?['лада','ваз']:[])].map(compact);
   for(const model of catalog.modelsFor(brand)){
    const models=[model,...(modelAliases[norm(model)]??[])].map(compact);
    const forms=[...brands.flatMap(b=>models.map(m=>b+' '+m)),...models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada')];
-   for(const form of new Set(forms)){
-    if(!form||!bodyTokens.endsWith(' '+form)&&bodyTokens!==form)continue;
-    const prefix=bodyTokens.slice(0,bodyTokens.length-form.length).trim();const count=prefix?prefix.split(' ').length:0;
-    // Do not guess if the leading text is not a two/three-part Cyrillic name.
-    const before=words.slice(0,count).map(w=>w[0]);if(before.length!==count||before.some(w=>!/^[\p{L}]+(?:-[\p{L}]+)*$/u.test(w)))continue;
-    if(count!==2&&count!==3)continue;
-    matches.push({brand,model,start:count,length:form.length});
-   }
+   for(const candidate of candidates)if(forms.includes(candidate.form))matches.push({brand,model,start:candidate.count,length:candidate.form.length});
   }
  }
  matches.sort((a,b)=>b.length-a.length);
  const best=matches[0];
- if(best&&!matches.some(m=>m.length===best.length&&(m.brand!==best.brand||m.model!==best.model))){
+ const setNames=(names:string[])=>{[fields.lastName,fields.firstName,fields.middleName='']=names.map(n=>namePart(n.toLocaleLowerCase('ru')))};
+ if(best&&!matches.some(m=>m.length===best.length&&(m.brand!==best.brand||m.model!==best.model||m.start!==best.start))){
   fields.brand=best.brand;fields.model=best.model;
-  const names=words.slice(0,best.start).map(w=>namePart(norm(w[0])));[fields.lastName,fields.firstName,fields.middleName='']=names;
+  setNames(words.slice(0,best.start).map(w=>w[0]));
  }else{
+  // A comma/semicolon explicitly separates the name from an unknown car.
+  // Never infer names from an unstructured, ambiguous phrase.
+  const separator=body.search(/[,;]/);
+  if(separator>0){
+   const names=body.slice(0,separator).trim().split(/\s+/);
+   if(validNames(names))setNames(names);
+  }
   warnings.push('Марка или модель не распознана однозначно. Выберите автомобиль из справочника и проверьте ФИО.');
  }
  if(!fields.lastName||!fields.firstName)warnings.push('Проверьте фамилию и имя.');

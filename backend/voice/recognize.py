@@ -13,7 +13,8 @@ def recognize(audio):
         raise ValueError("Invalid PCM")
     # Keep a runaway decoder from exhausting the competition server.
     resource.setrlimit(resource.RLIMIT_CPU, (15, 16))
-    resource.setrlimit(resource.RLIMIT_AS, (650 * 1024**2, 650 * 1024**2))
+    resource.setrlimit(resource.RLIMIT_AS, (480 * 1024**2, 480 * 1024**2))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     lib = C.CDLL(ROOT + "/libvosk.so")
     def bind(name, args, result):
         fn = getattr(lib, name)

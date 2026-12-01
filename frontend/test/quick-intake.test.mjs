@@ -29,3 +29,14 @@ test('PCM encoding is mono signed 16-bit little endian, resampled, bounded',()=>
  assert.equal(bytes.length,6);assert.equal(bytes.readInt16LE(0),32767);assert.equal(bytes.readInt16LE(2),-32768);assert.equal(bytes.readInt16LE(4),0);
  assert.throws(()=>pcm16Base64([new Float32Array(32000*16)],32000),/длинн/i);
 });
+
+test('preserves Ё and hyphenated surnames rather than changing identity',()=>{
+ const r=parseQuickIntake('Семёнов-Иванов Пётр, Лада Приора, А123ВЕ93',catalog);
+ assert.equal(r.fields.lastName,'Семёнов-Иванов');assert.equal(r.fields.firstName,'Пётр');
+ assert.equal(r.fields.model,'Приора');
+});
+test('explicit separators allow the known name to be filled when the car is unknown',()=>{
+ const r=parseQuickIntake('Семёнов Пётр, неизвестная машина, А123ВЕ93',catalog);
+ assert.equal(r.fields.lastName,'Семёнов');assert.equal(r.fields.firstName,'Пётр');
+ assert.equal(r.fields.model,'');assert.equal(r.fields.plate,'А123ВЕ93');assert.ok(r.warnings.length);
+});

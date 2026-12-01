@@ -22,6 +22,18 @@ describe('RolesGuard', () => {
     prisma.role.findUnique.mockResolvedValue({ permissions: { stages: ['view'] } });
   });
 
+  it('voice intake requires registrations.create, including on the LAN',async()=>{
+    const actor={sub:'operator',role:'PARTICIPANT',customRoleId:'role-1'};
+    const ctx=context({method:'POST',path:'/registrations/on-site/voice',user:actor},'RegistrationsController');
+    prisma.role.findUnique.mockResolvedValue({permissions:{registrations:['view']}});
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+    prisma.role.findUnique.mockResolvedValue({permissions:{registrations:['create']}});
+    const old=process.env.USD_VENUE_LAN_MODE;
+    try{process.env.USD_VENUE_LAN_MODE='true';await expect(guard.canActivate(ctx)).resolves.toBe(true)}
+    finally{if(old===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=old}
+    await expect(guard.canActivate(context({method:'POST',path:'/registrations/on-site/voice',user:{sub:'guest',role:'PARTICIPANT'}},'RegistrationsController'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('always grants the permanent ADMIN role access', async () => {
     const ctx = context({ method: 'DELETE', path: '/results/1', user: { sub: 'admin', role: 'ADMIN' } }, 'ResultsController');
     await expect(guard.canActivate(ctx)).resolves.toBe(true);

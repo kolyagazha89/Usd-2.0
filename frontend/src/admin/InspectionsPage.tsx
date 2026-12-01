@@ -231,19 +231,18 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
   if((creatingProfile||creatingCar||saving)&&!createdFromDraft)return;
   const consents=walkInConsentAfterSelection({privacyConsent,termsAccepted,rulesAccepted,protocolConsent},participantId,id,createdFromDraft);
   setPrivacyConsent(consents.privacyConsent);setTermsAccepted(consents.termsAccepted);setRulesAccepted(consents.rulesAccepted);setProtocolConsent(consents.protocolConsent);
-  if(id!==participantId){setParticipantId(id);setClassIds([])}
+  if(id!==participantId){setParticipantId(id);setClassIds([]);if(!createdFromDraft&&intakeFields&&(!id||!matchingIntakeProfiles(participants,intakeFields).some(p=>p.id===id))){setIntakeFields(null);setNewBrand('');setNewModel('');setNewPlate('')}}
   setShowNewProfile(false);setShowNewCar(false);setError('');setProfileError('');setCarError('');
  };
  const applyIntake=(fields:IntakeFields)=>{
   if(creatingProfile||creatingCar||saving||selectedParticipant)return;
   setIntakeFields(fields);setProfileError('');setCarError('');
-  if(fields.lastName)setNewLastName(fields.lastName);
-  if(fields.firstName)setNewFirstName(fields.firstName);
-  if(fields.lastName&&fields.firstName)setNewMiddleName(fields.middleName);
-  if(fields.brand&&fields.model){setNewBrand(fields.brand);setNewModel(fields.model)}
-  if(fields.plate){setNewCountry('RU');setNewPlate(fields.plate)}
+  // Applying a new phrase replaces the previous draft, including unresolved fields.
+  setNewLastName(fields.lastName);setNewFirstName(fields.firstName);setNewMiddleName(fields.middleName);
+  setNewBrand(fields.brand);setNewModel(fields.model);setNewPlate(fields.plate);
+  if(fields.plate)setNewCountry('RU');
   const matches=matchingIntakeProfiles(participants,fields);
-  if(fields.lastName&&fields.firstName)setProfileQuery([fields.lastName,fields.firstName].join(' '));
+  setProfileQuery([fields.lastName,fields.firstName].filter(Boolean).join(' '));
   setShowNewProfile(!matches.length);
  };
  const intakeMatches=intakeFields?matchingIntakeProfiles(participants,intakeFields):[];

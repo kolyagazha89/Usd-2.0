@@ -16,8 +16,10 @@ export function decodeVoicePcm(value:unknown):Buffer {
 }
 /** Voice is best-effort, never compete with essential registrations or measurements. */
 export function hasVoiceMemory():boolean {
- const reserve=460*1024*1024;
- if(freemem()<reserve)return false;
+ const reserve=540*1024*1024;
+ let availableHost=freemem();
+ try{const match=readFileSync('/proc/meminfo','utf8').match(/^MemAvailable:\s+(\d+) kB$/m);if(match)availableHost=Number(match[1])*1024}catch{/* Non-Linux development. */}
+ if(availableHost<reserve)return false;
  try{
   const maximum=readFileSync('/sys/fs/cgroup/memory.max','utf8').trim();
   if(maximum!=='max'){

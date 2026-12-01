@@ -43,12 +43,12 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
    // Only the user's explicit click opens the microphone. Never call browser
    // SpeechRecognition (which may send names and plates to a cloud provider).
    context=new AudioContext();
-   const resume=context.resume();
+   const resume=context.resume();void resume.catch(()=>undefined);
    stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
    if(!current()){stream.getTracks().forEach(t=>t.stop());void context.close().catch(()=>undefined);return}
    const c:Capture={stream,context,chunks:[],samples:0};capture.current=c;
    await resume;
-   await context.audioWorklet.addModule(new URL('./voice-capture.worklet.js',import.meta.url));
+   await context.audioWorklet.addModule(new URL('./voice-capture.worklet.js?no-inline',import.meta.url));
    if(!current())return;
    c.source=context.createMediaStreamSource(stream);c.node=new AudioWorkletNode(context,'usd-voice-capture',{numberOfInputs:1,numberOfOutputs:1,channelCount:1,channelCountMode:'explicit'});
    c.mute=context.createGain();c.mute.gain.value=0;
