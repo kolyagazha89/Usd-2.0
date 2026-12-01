@@ -510,6 +510,16 @@ export class ParticipantsService {
                 },
               },
 
+              // Only official published measurements; never expose notes, judge IDs or snapshots.
+              results: {
+                where: { registration: { stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } } } },
+                select: {
+                  id: true, value: true, unit: true, place: true,
+                  registrationClass: { select: { class: { select: {
+                    id: true, name: true, unit: true, direction: { select: { name: true } },
+                  } } } },
+                },
+              },
               classes: {
                 select: {
                   class: {

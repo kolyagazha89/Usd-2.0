@@ -97,8 +97,11 @@ export async function runSignedInPublicAccess(){
   await act(async()=>root.render(<App/>));await flush();await flush();
   assert.equal(document.querySelectorAll('[aria-label="Поиск участника"]').length,1,'a participant session must open the public participant directory');
   assert.equal(document.querySelector('.participant-portal'),null,'public profiles never render the viewer own cabinet');
-  await click(document.querySelector<HTMLAnchorElement>('.p-person-card')!);
-  assert.equal(location.pathname,'/participants/other-person');assert.match(document.querySelector('.p-profile-banner')?.textContent??'',/Петров Пётр/);
+  await click(document.querySelector<HTMLAnchorElement>('.ath-card')!);
+  assert.equal(location.pathname,'/participants/other-person');assert.match(document.querySelector('.ath-profile-info')?.textContent??'',/Петров Пётр/);
+  const historyTab=[...document.querySelectorAll<HTMLButtonElement>('.ath-tabs button')].find(b=>b.textContent==='Результаты');
+  assert.ok(historyTab,'public athlete passport exposes the results tab');
+  await click(historyTab);
   assert.match(document.body.textContent??'',/история участия/i);
   assert.ok(!requested.includes('/results/registration/other-entry'),'results load only when the visitor requests them');
   const resultsButton=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent?.includes('Показать результаты'));
@@ -185,7 +188,7 @@ export async function runRecordProfileLinks(){
   assert.ok(link,'record holder links to their public achievements');
   assert.ok(document.querySelector('.public-record-card a[href="/participants/nested-person"]'),'record resolves the competitor through its result');
   assert.equal(document.querySelector('a[href="/participants/private-person"]'),null,'a hidden record holder has no public profile link');
-  await click(link);assert.equal(location.pathname,'/participants/public-person');assert.match(document.querySelector('.p-profile-banner')?.textContent??'',/Открытый/);
+  await click(link);assert.equal(location.pathname,'/participants/public-person');assert.match(document.querySelector('.ath-profile-info')?.textContent??'',/Открытый/);
  }finally{await act(async()=>root.unmount())}
 }
 export async function runRegistrationContext(){
