@@ -185,10 +185,10 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
   {readOnly&&<p className="notice">Этап в архиве. Результаты доступны для просмотра.</p>}
   {notice&&<div ref={actionFeedback} tabIndex={-1} className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
   {error&&<ErrorPanel message={error} retry={load}/>}
-  {editor?.mode==='spl'?<SplPairEditor registrations={registrations} results={results} initialId={editor.registrationId} onClose={closeEditor} reload={load} onSingle={editor.registrationId&&judgingEntryClasses(selectedRegistration,results,'single').length?()=>setEditor({registrationId:editor.registrationId,mode:'single'}):undefined}/>:
+  {editor?.mode==='spl'?<SplPairEditor registrations={registrations} results={results} initialId={editor.registrationId} onClose={closeEditor} reload={load} onSingle={canSingle?()=>setEditor({registrationId:judgingEntryClasses(selectedRegistration,results,'single').length?editor.registrationId:undefined,mode:'single'}):undefined}/>:
    editor!==null?<ResultEditor value={editor} saving={saving} error={editorError}
     registrations={registrations} results={results} enumLabel={enumLabel}
-    displayCarName={displayCarName} onClose={closeEditor} onSubmit={save}/>:
+    displayCarName={displayCarName} onClose={closeEditor} onSubmit={save} onSpl={!editor.id&&canSpl?()=>{setEditor({mode:'spl',registrationId:editor.registrationId});setEditorError('')}:undefined}/>:
    detail?<OperationDetailCard registration={{...detail.registration,stage:detail.registration?.stage??stage}} result={detail} onBack={()=>setDetail(null)} go={go} displayCarName={displayCarName} enumLabel={enumLabel}
     onEdit={!readOnly&&user.role==='ADMIN'&&!detail.isHistorical?()=>{
      setDetail(null);setEditor({id:detail.id,value:Number(detail.value),place:detail.place??'',notes:detail.notes??''});
@@ -203,9 +203,8 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
      </div>
 
 
-     <EventOperationsPrimaryActions createLabel="Внести результат" onCreate={()=>{setEditor({mode:canSpl?'spl':'single'});setEditorError('');setDetail(null)}} onScan={()=>setScanOpen(true)} createDisabled={loading||!canCreate} scanDisabled={loading||readOnly}/>
+     <EventOperationsPrimaryActions createLabel="Внести результат" onCreate={()=>{setEditor({mode:'single'});setEditorError('');setDetail(null)}} onScan={()=>setScanOpen(true)} createDisabled={loading||!canCreate} scanDisabled={loading||readOnly}/>
     </div>
-    {!readOnly&&<div className="spl-entry-mode-actions" role="group" aria-label="Режим внесения результатов"><button type="button" className="primary-button" disabled={loading||!canSpl} onClick={()=>{setEditor({mode:'spl'});setEditorError('');setDetail(null)}}>SPL · два участника</button><button type="button" className="secondary-button" disabled={loading||!canSingle} onClick={()=>{setEditor({mode:'single'});setEditorError('');setDetail(null)}}>Другие направления · один участник</button></div>}
     <p className="judging-quick-help" role="status" aria-live="polite">
      Найдено {filteredResults.length} из {results.length} результатов.
      {!readOnly&&!canCreate&&!loading?' · Нет доступных классов для внесения':''}
@@ -292,8 +291,8 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
  </>;
 }
 
-function ResultEditor({value,registrations,results,saving,error,onClose,onSubmit,displayCarName,enumLabel}:{
- value:any;registrations:any[];results:any[];saving:boolean;error:string;onClose:()=>void;
+function ResultEditor({value,registrations,results,saving,error,onClose,onSubmit,displayCarName,enumLabel,onSpl}:{
+ value:any;registrations:any[];results:any[];saving:boolean;error:string;onClose:()=>void;onSpl?:()=>void;
  onSubmit:(v:any)=>Promise<void>;displayCarName:(v:any,fallback?:string)=>string;enumLabel:(v:any)=>string;
 }){
  const [v,setV]=useState<any>(value??{}),[term,setTerm]=useState('');
@@ -327,6 +326,7 @@ function ResultEditor({value,registrations,results,saving,error,onClose,onSubmit
    <p>{editable?'Изменить существующий результат может только ADMIN. Исправление фиксируется в аудите.':
     'Выберите допущенного участника по номеру, затем свободный класс и внесите значение.'}</p>
   </div><button type="button" className="secondary-button" onClick={onClose} disabled={saving}><ChevronLeft size={16}/>К протоколу</button></div>
+  {!editable&&onSpl&&<div className="judging-spl-transition"><button type="button" className="primary-button" onClick={onSpl} disabled={saving}>Перейти к вводу SPL <ChevronRight size={16}/></button><span>Парный замер для двух участников</span></div>}
   <form className="form judging-entry-form" noValidate
    onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement)e.preventDefault()}}
    onSubmit={e=>e.preventDefault()}>
