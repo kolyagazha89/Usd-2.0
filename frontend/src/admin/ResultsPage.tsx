@@ -16,6 +16,7 @@ import {isPastStageCalendar} from './stage-calendar';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
 import BassRaceTextImport from './BassRaceTextImport';
 import SplPairEditor from './SplPairEditor';
+import {hasDayPermission} from './event-day-model';
 import {inspectionFromJudgingLink,rememberJudgingReturn,takeJudgingReturn,restoreSplInspectionSlots,type SplInspectionDraft} from './judging-inspection-return';
 import {
  canJudgeRegistration,judgingInspectionStatus,judgingNumbers,
@@ -211,10 +212,10 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
   {notice&&<div ref={actionFeedback} tabIndex={-1} className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
   {error&&<ErrorPanel message={error} retry={load}/>}
   {editor?.mode==='directions'?<section className="panel resource-editor-page judging-direction-picker" aria-label="Выбор направления"><div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Выберите направление</h2><p>Выбор действует для следующих замеров.</p></div><button type="button" className="secondary-button" onClick={closeEditor}><ChevronLeft size={16}/>К протоколу</button></div><div className="judging-direction-grid">{directions.map(d=><button type="button" className="secondary-button" key={d.key} onClick={()=>chooseDirection(d.key)} disabled={loading||!pendingReady}><strong>{d.name}</strong><small>{d.count} · {d.key==='spl'?'парный замер':'одиночный замер'}</small><ChevronRight size={17}/></button>)}</div>{!directions.length&&<p>Нет доступных участников для замера.</p>}<p className="judging-quick-help">BassRace — импорт итогового протокола из действий этапа.</p></section>:
-   editor?.mode==='spl'?<SplPairEditor registrations={registrations} results={results} initialId={editor.registrationId} initialSlots={editor.initialSlots} onClose={closeEditor} reload={load} onSingle={chooseAnother} onInspection={openJudgingInspection}/>:
+   editor?.mode==='spl'?<SplPairEditor registrations={registrations} results={results} initialId={editor.registrationId} initialSlots={editor.initialSlots} onClose={closeEditor} reload={load} onSingle={chooseAnother} onInspection={hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined}/>:
    editor!==null?<ResultEditor key={editor.id??editor.direction+':'+(editor.cycle??0)} value={editor} saving={saving||(!editor.id&&(loading||!pendingReady))} error={editorError}
     registrations={registrations} results={results} enumLabel={enumLabel}
-    displayCarName={displayCarName} onClose={closeEditor} onSubmit={save} onDirection={!editor.id?chooseAnother:undefined} onInspection={!editor.id?openJudgingInspection:undefined} directionName={directions.find(d=>d.key===editor.direction)?.name??editor.directionLabel??editor.direction}/>:
+    displayCarName={displayCarName} onClose={closeEditor} onSubmit={save} onDirection={!editor.id?chooseAnother:undefined} onInspection={!editor.id&&hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined} directionName={directions.find(d=>d.key===editor.direction)?.name??editor.directionLabel??editor.direction}/>:
    detail?<OperationDetailCard registration={{...detail.registration,stage:detail.registration?.stage??stage}} result={detail} onBack={()=>setDetail(null)} go={go} displayCarName={displayCarName} enumLabel={enumLabel}
     onEdit={!readOnly&&user.role==='ADMIN'&&!detail.isHistorical?()=>{
      setDetail(null);setEditor({id:detail.id,value:Number(detail.value),place:detail.place??'',notes:detail.notes??''});
