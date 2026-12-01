@@ -1,4 +1,5 @@
 import {CatalogWorkspace} from './CatalogWorkspace';
+import VehicleAliasPanel from './VehicleAliasPanel';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {AlertTriangle,CheckCircle2,CarFront,Pencil,Plus,RefreshCw,Search,Trash2,Upload} from 'lucide-react';
@@ -13,6 +14,7 @@ const PAGE_SIZE=20;
 const displayStatus=(item:{isActive:boolean;isArchived?:boolean})=>item.isArchived?'Удалено (архив)':item.isActive?'Включено':'Отключено';
 
 export default function VehicleCatalogPage({PageFrame,PanelTitle,LoadingPage,Empty}:{PageFrame:React.ComponentType<any>;PanelTitle:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>}){
+ const [view,setView]=useState<'catalog'|'aliases'>('catalog');
  const [seed,setSeed]=useState<VehicleDirectory|null>(null);
  const [overrides,setOverrides]=useState<VehicleOverrides>(emptyVehicleOverrides);
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false);
@@ -118,6 +120,8 @@ export default function VehicleCatalogPage({PageFrame,PanelTitle,LoadingPage,Emp
   {error&&<div className="form-error" role="alert"><AlertTriangle size={16}/>{error}</div>}
   {notice&&<div className="notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
   {!seed||!catalog?<Empty text="Справочник недоступен. Повторите загрузку."/>:<>
+   <div className="vehicle-catalog-view-switch" role="group" aria-label="Раздел справочника автомобилей"><button type="button" className={view==='catalog'?'primary-button':'secondary-button'} aria-pressed={view==='catalog'} disabled={saving} onClick={()=>setView('catalog')}>Марки и модели</button><button type="button" className={view==='aliases'?'primary-button':'secondary-button'} aria-pressed={view==='aliases'} disabled={saving} onClick={()=>setView('aliases')}>Разговорные названия</button></div>
+   {view==='aliases'?<VehicleAliasPanel catalog={catalog} saving={saving} mutate={mutate}/>:<>
    <section className="panel vehicle-catalog-summary">
     <PanelTitle title="База автомобилей USD" icon={CarFront}/>
     <div className="vehicle-catalog-metrics"><span><strong>{catalog.brands.length}</strong> марок</span><span><strong>{catalog.models.length}</strong> моделей</span><span><strong>{allCounts.total}</strong> отключённых</span></div>
@@ -184,6 +188,7 @@ export default function VehicleCatalogPage({PageFrame,PanelTitle,LoadingPage,Emp
      {pageCount>1&&<div className="list-pagination"><span>Страница {actualPage} из {pageCount} · всего {models.length} моделей</span><nav aria-label="Страницы моделей"><button type="button" className="secondary-button compact" disabled={actualPage<=1} onClick={()=>setPage(x=>Math.max(1,Math.min(x,pageCount)-1))}>Назад</button><button type="button" className="secondary-button compact" disabled={actualPage>=pageCount} onClick={()=>setPage(x=>Math.min(pageCount,Math.min(x,pageCount)+1))}>Дальше</button></nav></div>}
     </section>
    </CatalogWorkspace>
+   </>}
   </>}
  </PageFrame>;
 }
