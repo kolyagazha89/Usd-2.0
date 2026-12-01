@@ -40,3 +40,9 @@ test('explicit separators allow the known name to be filled when the car is unkn
  assert.equal(r.fields.lastName,'Семёнов');assert.equal(r.fields.firstName,'Пётр');
  assert.equal(r.fields.model,'');assert.equal(r.fields.plate,'А123ВЕ93');assert.ok(r.warnings.length);
 });
+
+test('arbitrary custom catalog labels cannot crash quick intake through inherited object keys',()=>{
+ const custom={makes:['constructor','Toyota'],modelsFor:make=>make==='constructor'?['constructor']:['Camry']};
+ assert.doesNotThrow(()=>parseQuickIntake('Иванов Иван Toyota Camry А123ВЕ93',custom));
+ assert.equal(parseRussianPlate('constructor 123 вэ е 93'),'');
+});

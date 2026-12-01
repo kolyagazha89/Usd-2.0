@@ -237,10 +237,12 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  const applyIntake=(fields:IntakeFields)=>{
   if(creatingProfile||creatingCar||saving||selectedParticipant)return;
   setIntakeFields(fields);setProfileError('');setCarError('');
+  // Every new dictated draft needs its own explicit legal confirmations.
+  setPrivacyConsent(false);setTermsAccepted(false);setRulesAccepted(false);setProtocolConsent(false);
   // Applying a new phrase replaces the previous draft, including unresolved fields.
   setNewLastName(fields.lastName);setNewFirstName(fields.firstName);setNewMiddleName(fields.middleName);
   setNewBrand(fields.brand);setNewModel(fields.model);setNewPlate(fields.plate);
-  if(fields.plate)setNewCountry('RU');
+  setNewCountry('RU');
   const matches=matchingIntakeProfiles(participants,fields);
   setProfileQuery([fields.lastName,fields.firstName].filter(Boolean).join(' '));
   setShowNewProfile(!matches.length);

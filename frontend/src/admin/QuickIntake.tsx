@@ -14,10 +14,16 @@ function release(c:Capture|null){
 }
 export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:IntakeCatalog;disabled?:boolean;onApply:(fields:IntakeFields)=>void}){
  const [text,T]=useState(''),[permission,P]=useState(false),[voiceState,V]=useState<'idle'|'starting'|'ready'|'unavailable'>('idle'),[prepareAttempt,A]=useState(0),[phase,S]=useState<'idle'|'requesting'|'recording'|'processing'>('idle'),[error,E]=useState(''),[notice,N]=useState('');
- const capture=useRef<Capture|null>(null),generation=useRef(0),phaseRef=useRef<typeof phase>('idle'),mounted=useRef(true);
+ const pendingContext=useRef<AudioContext|null>(null),capture=useRef<Capture|null>(null),generation=useRef(0),phaseRef=useRef<typeof phase>('idle'),mounted=useRef(true);
  const setPhase=(next:typeof phase)=>{phaseRef.current=next;S(next)};
- const cancel=()=>{generation.current++;release(capture.current);capture.current=null;P(false);V('idle');setPhase('idle')};
- useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;release(capture.current);capture.current=null}},[]);
+ const clearCapture=()=>{
+  const pending=pendingContext.current;pendingContext.current=null;
+  const c=capture.current;capture.current=null;
+  if(c){release(c);c.chunks.length=0}
+  if(pending&&pending!==c?.context&&pending.state!=='closed')void pending.close().catch(()=>undefined);
+ };
+ const cancel=()=>{generation.current++;clearCapture();P(false);V('idle');setPhase('idle')};
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;clearCapture()}},[]);
  useEffect(()=>{if(disabled&&phaseRef.current!=='idle')cancel()},[disabled]);
  const supported=typeof window!=='undefined'&&window.isSecureContext===true&&typeof window.AudioContext==='function'&&typeof window.AudioWorkletNode==='function'&&typeof window.navigator.mediaDevices?.getUserMedia==='function';
  // Warm up on explicit permission, without transmitting audio. Keep text usable.
@@ -29,7 +35,7 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
    try{
     const response=await apiPost<{state:'ready'|'starting'}>('/registrations/on-site/voice/prepare',{});
     if(!active)return;
-    if(response?.state==='ready'){V('ready');return}
+    if(response?.state==='ready'){V('ready');timer=window.setTimeout(()=>void prepare(),15000);return}
     if(response?.state!=='starting'||Date.now()-started>=50000)throw new Error('Голосовой сервис не готов');
     timer=window.setTimeout(()=>void prepare(),5000);
    }catch{if(active)V('unavailable')}
@@ -59,11 +65,11 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
   try{
    // Only the user's explicit click opens the microphone. Never call browser
    // SpeechRecognition (which may send names and plates to a cloud provider).
-   context=new AudioContext();
+   context=new AudioContext();pendingContext.current=context;
    const resume=context.resume();void resume.catch(()=>undefined);
    stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
-   if(!current()){stream.getTracks().forEach(t=>t.stop());void context.close().catch(()=>undefined);return}
-   const c:Capture={stream,context,chunks:[],samples:0};capture.current=c;
+   if(!current()){stream.getTracks().forEach(t=>t.stop());if(context.state!=='closed')void context.close().catch(()=>undefined);return}
+   const c:Capture={stream,context,chunks:[],samples:0};capture.current=c;pendingContext.current=null;
    await resume;
    await context.audioWorklet.addModule(new URL('./voice-capture.worklet.js?no-inline',import.meta.url));
    if(!current())return;
@@ -76,8 +82,10 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
     if(c.samples>=c.context.sampleRate*15)void stop();
    };
    c.source.connect(c.node);c.node.connect(c.mute);c.mute.connect(context.destination);
+   for(const track of stream.getAudioTracks())track.addEventListener('ended',()=>{if(current()&&phaseRef.current==='recording'){cancel();E('Микрофон отключён. Повторите запись или используйте текст.')}},{once:true});
    setPhase('recording');c.timer=window.setTimeout(()=>void stop(),15000);
   }catch{
+   if(pendingContext.current===context)pendingContext.current=null;
    if(capture.current?.context===context){release(capture.current);capture.current=null}
    else{stream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')void context.close().catch(()=>undefined)}
    if(current()){P(false);V('idle');setPhase('idle');E('Микрофон недоступен. Проверьте разрешение браузера и HTTPS или используйте текст.')}

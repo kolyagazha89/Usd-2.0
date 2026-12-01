@@ -22,6 +22,7 @@ export class VoiceWorker{
  prepare():'ready'|'starting'{
   if(this.retiring&&!this.session)return 'starting';
   const s=this.session??this.start();
+  if(s.ready)this.armIdle(s);
   return s.ready?'ready':'starting';
  }
  private start():Session{

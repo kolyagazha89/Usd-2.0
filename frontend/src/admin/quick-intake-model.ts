@@ -21,13 +21,13 @@ export function parseRussianPlate(text:string):string{
  const raw=norm(text).replace(/^(?:госномер|номер)\s+/,'').replace(/\bregion\b/g,' ').replace(/регион/g,' ');
  const literal=raw.toUpperCase().replace(/[\s.,\-]/g,'');
  if(/^[АВЕКМНОРСТУХABEKMHOPCTYX]\d{3}[АВЕКМНОРСТУХABEKMHOPCTYX]{2}\d{2,3}$/.test(literal)&&isValidPlate('RU',literal))return formatPlateInput('RU',literal);
- const words=tokens(raw);if(words.length<4||words.length>15||!letters[words[0]])return '';
+ const words=tokens(raw);if(words.length<4||words.length>15||!Object.hasOwn(letters,words[0]))return '';
  for(let i=2;i<words.length-1;i++){
   const n=numberWords(words.slice(1,i));if(!/^\d{3}$/.test(n))continue;
-  const pair=words[i].split('').map(l=>letters[l]??'').join('');
+  const pair=words[i].split('').map(l=>Object.hasOwn(letters,l)?letters[l]:'').join('');
   const combinations:{value:string;end:number}[]=[];
   if(pair.length===2&&words[i].length===2)combinations.push({value:pair,end:i+1});
-  if(letters[words[i]]&&letters[words[i+1]])combinations.push({value:letters[words[i]]+letters[words[i+1]],end:i+2});
+  if(Object.hasOwn(letters,words[i])&&Object.hasOwn(letters,words[i+1]))combinations.push({value:letters[words[i]]+letters[words[i+1]],end:i+2});
   for(const p of combinations){const region=numberWords(words.slice(p.end));const value=letters[words[0]]+n+p.value+region;if(/^\d{2,3}$/.test(region)&&isValidPlate('RU',value))return value}
  }
  return '';
@@ -35,7 +35,7 @@ export function parseRussianPlate(text:string):string{
 const brandAliases:Record<string,string[]>={лада:['lada','ваз','vaz'],toyota:['тойота','тоета','тойота'],hyundai:['хендай','хендэ','хундай'],kia:['киа'],bmw:['бмв','бэ эм вэ'],volkswagen:['фольксваген','фольцваген'],nissan:['ниссан'],renault:['рено'],ford:['форд'],chevrolet:['шевроле'],mitsubishi:['митсубиси','митсубиши'],honda:['хонда'],skoda:['шкода'],audi:['ауди'],mercedes:['мерседес']};
 const modelAliases:Record<string,string[]>={приора:['priora'],гранта:['granta'],веста:['vesta'],калина:['kalina'],'2114 самара':['2114','четырка','четырнадцатая','четырнадцатая самара','две тысячи сто четырнадцать'],'2113 самара':['2113','тринашка'],'2115 самара':['2115','пятнашка'],'2110':['десятка'],'2112':['двенашка'],'2107':['семерка'],camry:['камри','кэмри'],corolla:['королла','корола'],solaris:['солярис','соларис'],rio:['рио'],'3-series':['тройка','3 серия']};
 const compact=(s:string)=>tokens(s).join(' ');
-const namePart=(s:string)=>s.split('-').map(x=>x[0]?.toLocaleUpperCase('ru')+x.slice(1)).join('-');
+const namePart=(s:string)=>s.split('-').map(x=>x?x[0].toLocaleUpperCase('ru')+x.slice(1):'').join('-');
 export function matchingIntakeProfiles<T extends {lastName?:string;firstName?:string;middleName?:string}>(people:T[],fields:Pick<IntakeFields,'lastName'|'firstName'|'middleName'>):T[]{
  if(!fields.lastName||!fields.firstName)return [];
  return people.filter(p=>norm(p.lastName)===norm(fields.lastName)&&norm(p.firstName)===norm(fields.firstName));
@@ -63,9 +63,9 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
  });
  const matches:{brand:string;model:string;start:number;length:number}[]=[];
  for(const brand of catalog.makes){
-  const brandKey=norm(brand);const brands=[brand,...(brandAliases[brandKey]??[]),...(brandKey==='lada'?['лада','ваз']:[])].map(compact);
+  const brandKey=norm(brand);const brands=[brand,...(Object.hasOwn(brandAliases,brandKey)?brandAliases[brandKey]:[]),...(brandKey==='lada'?['лада','ваз']:[])].map(compact);
   for(const model of catalog.modelsFor(brand)){
-   const models=[model,...(modelAliases[norm(model)]??[])].map(compact);
+   const modelKey=norm(model);const models=[model,...(Object.hasOwn(modelAliases,modelKey)?modelAliases[modelKey]:[])].map(compact);
    const forms=[...brands.flatMap(b=>models.map(m=>b+' '+m)),...models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada')];
    for(const candidate of candidates)if(forms.includes(candidate.form))matches.push({brand,model,start:candidate.count,length:candidate.form.length});
   }
