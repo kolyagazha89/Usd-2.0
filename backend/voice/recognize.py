@@ -15,6 +15,16 @@ def recognize(audio):
     resource.setrlimit(resource.RLIMIT_CPU, (15, 16))
     resource.setrlimit(resource.RLIMIT_AS, (480 * 1024**2, 480 * 1024**2))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # The wheel can use OpenBLAS/OpenMP internally. Enforce one thread even
+    # when launched outside the API (CI, diagnostics, Windows LAN Docker).
+    for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "GOTO_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS"):
+        os.environ[variable] = "1"
+    os.environ["OMP_DYNAMIC"] = "FALSE"
+    os.environ["OMP_WAIT_POLICY"] = "PASSIVE"
+    if hasattr(os, "sched_getaffinity"):
+        allowed = os.sched_getaffinity(0)
+        if allowed:
+            os.sched_setaffinity(0, {min(allowed)})
     lib = C.CDLL(ROOT + "/libvosk.so")
     def bind(name, args, result):
         fn = getattr(lib, name)

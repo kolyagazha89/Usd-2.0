@@ -4,7 +4,7 @@ import {isValidPlate,formatPlateInput} from '../profile-validation.ts';
 export type IntakeFields={lastName:string;firstName:string;middleName:string;brand:string;model:string;plate:string};
 export type IntakeCatalog={makes:string[];modelsFor:(make:string)=>string[]};
 const norm=(s:unknown)=>String(s??'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
-const tokens=(s:string)=>norm(s).match(/[\p{L}\d]+/gu)??[];
+const tokens=(s:string):string[]=>norm(s).match(/[\p{L}\d]+/gu)??[];
 const digits:Record<string,number>={ноль:0,нуль:0,один:1,одна:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9};
 const numbers:Record<string,number>={...digits,десять:10,одиннадцать:11,двенадцать:12,тринадцать:13,четырнадцать:14,пятнадцать:15,шестнадцать:16,семнадцать:17,восемнадцать:18,девятнадцать:19,двадцать:20,тридцать:30,сорок:40,пятьдесят:50,шестьдесят:60,семьдесят:70,восемьдесят:80,девяносто:90,сто:100,двести:200,триста:300,четыреста:400,пятьсот:500,шестьсот:600,семьсот:700,восемьсот:800,девятьсот:900};
 const letters:Record<string,string>={а:'А',a:'А',в:'В',вэ:'В',b:'В',е:'Е',e:'Е',к:'К',ка:'К',k:'К',м:'М',эм:'М',m:'М',н:'Н',эн:'Н',h:'Н',о:'О',o:'О',р:'Р',эр:'Р',p:'Р',с:'С',эс:'С',c:'С',т:'Т',тэ:'Т',t:'Т',у:'У',y:'У',х:'Х',ха:'Х',x:'Х'};
