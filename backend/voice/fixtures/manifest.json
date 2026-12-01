@@ -1,0 +1,12 @@
+{
+  "voice": {
+    "bytes": 87800,
+    "sha256": "64b18a1e1843d61110143d96e318843904ae6cb75691eb0cd360986e4bbcd399",
+    "gzipBytes": 56589
+  },
+  "plate": {
+    "bytes": 123812,
+    "sha256": "1e3fd09e3cb7911ed04e27b8632e1303c07286eec36e6fe796f67d6304bdd58a",
+    "gzipBytes": 85787
+  }
+}
