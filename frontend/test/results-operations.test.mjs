@@ -68,7 +68,7 @@ test('connected 3-step desk, role checks and mobile CSS are kept',async()=>{
  assert.match(nav,/eventOperationsPath\(step.id,stageId,registrationId\)/);
  assert.match(page,/EventOperationsNavigation current="results"/);
  assert.match(page,/judgingResultLink\(stageId/);
- assert.match(page,/remainingJudgingClasses\(/);
+ assert.match(page,/directionJudgingClasses\(selected,results,editor.direction\)/,'result writes validate the pending class in the selected direction');
  assert.match(page,/searchDirectionParticipants\(/,'new measurements list only registrations with unfilled classes');
  assert.match(page,/groupJudgingResults\(/,'protocol uses saved official places and class ordering');
  assert.match(page,/aria-label="Поиск результата"/);
