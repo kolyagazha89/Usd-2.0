@@ -37,7 +37,7 @@ const browser=engine==='webkit'?await webkit.launch({headless:true}):await chrom
 try{
  for(const width of [320,390,402,1024,1440]){
   const context=await browser.newContext({viewport:{width,height:960},reducedMotion:'reduce',serviceWorkers:'block'});
-  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false;
+  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false;
   const pagingEntries=Array.from({length:27},(_,index)=>{const source=entries[index%entries.length],id=String(index+1);const participant={...source.registration.participant,id:'paging-person-'+id,lastName:'Тестовый '+id};const car={...source.registration.car,id:'paging-car-'+id,participant,participantId:participant.id};const registrationClass={...source.registrationClass,id:'paging-class-'+id,number:{number:index+1}};const registration={...source.registration,id:'paging-reg-'+id,participant,participantId:participant.id,car,carId:car.id,participantNumber:index+1,classes:[registrationClass],numbers:[{number:index+1}]};return {...source,id:'paging-result-'+id,registrationClassId:registrationClass.id,registrationClass,registration}});
   const changedClass={id:'changed-spl-class',name:'Новый класс SPL',unit:'DB',direction:{id:'spl',name:'SPL'}};
   const registrations=()=>(paging?pagingEntries:entries).map((row,index)=>index<3&&paging?{...row.registration,classes:[...row.registration.classes,(index===1&&changedSpl?{id:'changed-registration-class',classId:changedClass.id,class:changedClass}:{id:'pending-class-'+index,classId:'pending-class-'+index,class:{id:'pending-class-'+index,name:'Свободный класс',unit:'DB',direction:{id:index===2?'bfspl':'spl',name:index===2?'BFSPL':'SPL'}}})]}:row.registration);
@@ -55,7 +55,7 @@ try{
     return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'Результат заблокирован'})});
    }
    if(req.method()==='PATCH'&&p==='/inspections/registration/paging-reg-2/classes'){
-    assert.deepEqual([...req.postDataJSON().classIds].sort(),['changed-spl-class','class1']);changedSpl=true;data={ok:true};
+    assert.deepEqual([...req.postDataJSON().classIds].sort(),['changed-spl-class','class1']);if(!rejectedClassSave){rejectedClassSave=true;return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'Не удалось изменить класс — повторите попытку'})});}changedSpl=true;data={ok:true};
    }
    else if(req.method()==='POST'&&p==='/results'){
     const body=req.postDataJSON(),registration=registrations().find(r=>r.id===body.registrationId),registrationClass=registration?.classes.find(c=>c.id===body.registrationClassId);
@@ -182,10 +182,15 @@ try{
       const inspection=page.locator('.inspection-operation-detail');await inspection.waitFor();
       const back=inspection.getByRole('button',{name:'Вернуться к внесению результата'});
       await inspection.getByRole('button',{name:'Изменить классы и направления'}).click();
-      assert.equal(await back.isDisabled(),true,'return blocked while class edit is unsaved');
+      assert.equal(await back.count(),0,'separate return hidden while editing classes');
       await inspection.getByRole('combobox',{name:'Класс направления SPL',exact:true}).selectOption('changed-spl-class');
-      await inspection.getByRole('button',{name:'Сохранить классы',exact:true}).click();
-      await back.click();await pair.waitFor();
+      assert.equal(await inspection.getByRole('button',{name:'Сохранить классы',exact:true}).count(),0,'only one save-and-return action');
+      const saveAndReturn=inspection.getByRole('button',{name:'Сохранить и вернуться',exact:true});
+      await saveAndReturn.click();
+      await inspection.getByText('Не удалось изменить класс — повторите попытку').waitFor();
+      assert.equal(await inspection.isVisible(),true,'failed save keeps inspection open');
+      assert.equal(await inspection.getByRole('combobox',{name:'Класс направления SPL',exact:true}).inputValue(),'changed-spl-class','failed save retains selected class');
+      await saveAndReturn.click();await pair.waitFor();
       assert.equal(await first.getByRole('textbox',{name:'Результат, дБ'}).inputValue(),'150,25','other lane draft survives inspection');
       assert.match(await second.locator('.spl-auto-class').innerText(),/Новый класс SPL/,'edited class is refreshed before saving');
       await second.getByRole('textbox',{name:'Результат, дБ'}).fill('151.5');
@@ -227,7 +232,7 @@ try{
     }
     record.worklists.push({desk,initial:10,expanded:20,total:27,scrollBefore:before,scrollAfter:after,primaryActions:'visible',status:'passed'});
    }
-   assert.deepEqual(writes,[{method:'POST',path:'/results/'+entries[1].id+'/delete'},{method:'PATCH',path:'/inspections/registration/paging-reg-2/classes'},...Array.from({length:3},()=>({method:'POST',path:'/results'}))],'only explicitly confirmed deletion and measurements are attempted');assert.deepEqual(errors,[]);
+   assert.deepEqual(writes,[{method:'POST',path:'/results/'+entries[1].id+'/delete'},...Array.from({length:2},()=>({method:'PATCH',path:'/inspections/registration/paging-reg-2/classes'})),...Array.from({length:3},()=>({method:'POST',path:'/results'}))],'only explicitly confirmed deletion and measurements are attempted');assert.deepEqual(errors,[]);
   }catch(error){record.status='failed';record.error=error.message;failure??=error;await page.screenshot({path:path.join(output,engine+'-'+width+'-failure.png'),fullPage:true}).catch(()=>{})}
   report.push(record);await context.close();console.log(JSON.stringify(record));
  }
