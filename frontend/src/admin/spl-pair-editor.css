@@ -1,3 +1,4 @@
+.spl-pair-editor{background:#fff;min-width:0;max-width:100%;box-sizing:border-box}
 .spl-pair-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-block:16px}
 .spl-pair-lane{display:grid;align-content:start;gap:12px;min-width:0;margin:0;padding:16px;border:1px solid #dfe3e8;border-radius:12px}
 .spl-pair-lane legend{font-weight:750;padding-inline:8px}
