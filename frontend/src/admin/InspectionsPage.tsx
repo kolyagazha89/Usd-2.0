@@ -210,7 +210,7 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
 }
 
 function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,displayCarName,LoadingPage,enumLabel}:{stageId:string;onClose:()=>void;onSaved:(registrationId:string)=>Promise<void>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;LoadingPage:React.ComponentType<any>;enumLabel:(v:any)=>string}){
- const {makes,modelsFor,loaded:directoryLoaded,error:directoryError}=useVehicleDirectory();
+ const {makes,modelsFor,brandAliasesFor,modelAliasesFor,loaded:directoryLoaded,error:directoryError}=useVehicleDirectory();
  const[participants,setParticipants]=useState<any[]>([]),[cars,setCars]=useState<any[]>([]),[stageClasses,setStageClasses]=useState<any[]>([]);
  const[profileQuery,setProfileQuery]=useState('');
  const[intakeFields,setIntakeFields]=useState<IntakeFields|null>(null);
@@ -368,7 +368,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
 
    {directoryError&&<div className="form-error" role="alert">Справочник автомобилей недоступен: {directoryError}. Проверьте соединение и обновите страницу.</div>}
    <div id="walk-in-identity" className="form-wizard-panel" hidden={walkInStep!==0}>
-   {walkInStep===0&&!selectedParticipant&&<QuickIntake catalog={{makes,modelsFor}} disabled={creatingProfile||creatingCar||saving} onApply={applyIntake}/>}
+   {walkInStep===0&&!selectedParticipant&&<QuickIntake catalog={{makes,modelsFor,brandAliasesFor,modelAliasesFor}} disabled={creatingProfile||creatingCar||saving} onApply={applyIntake}/>}
    <section className="registration-profile-picker" aria-labelledby="registration-profile-title">
     <div className="registration-profile-picker-heading"><div><h3 id="registration-profile-title">Найти участника</h3><p>Проверьте существующий профиль перед регистрацией, чтобы не создавать дубликаты.</p></div><span>{participants.length} в базе</span></div>
     {!selectedParticipant&&intakeMatches.length>0&&<p className="quick-intake-match" role="status">Найдено совпадений по фамилии и имени: {intakeMatches.length}. Проверьте профиль и выберите нужного участника. Новый профиль автоматически не создаётся.</p>}

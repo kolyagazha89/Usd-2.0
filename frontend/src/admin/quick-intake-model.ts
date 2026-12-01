@@ -1,8 +1,9 @@
 /** Deterministic suggestions only: never create or silently choose identities. */
 import {isValidPlate,formatPlateInput} from '../profile-validation.ts';
+import {defaultAliasesByName} from './vehicle-alias-defaults.ts';
 
 export type IntakeFields={lastName:string;firstName:string;middleName:string;brand:string;model:string;plate:string};
-export type IntakeCatalog={makes:string[];modelsFor:(make:string)=>string[]};
+export type IntakeCatalog={makes:string[];modelsFor:(make:string)=>string[];brandAliasesFor?:(make:string)=>string[];modelAliasesFor?:(make:string,model:string)=>string[]};
 const norm=(s:unknown)=>String(s??'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
 const tokens=(s:string):string[]=>norm(s).match(/[\p{L}\d]+/gu)??[];
 const digits:Record<string,number>={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ноль:0,нуль:0,один:1,одна:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9};
@@ -86,8 +87,6 @@ export function suggestRussianPlate(text:string):PlateSuggestion{
 export function parseRussianPlate(text:string):string{
  return suggestRussianPlate(text).plate;
 }
-const brandAliases:Record<string,string[]>={лада:['lada','ваз','vaz'],toyota:['тойота','тоета','тойота'],hyundai:['хендай','хендэ','хундай'],kia:['киа'],bmw:['бмв','бэ эм вэ'],volkswagen:['фольксваген','фольцваген'],nissan:['ниссан'],renault:['рено'],ford:['форд'],chevrolet:['шевроле'],mitsubishi:['митсубиси','митсубиши'],honda:['хонда'],skoda:['шкода'],audi:['ауди'],mercedes:['мерседес']};
-const modelAliases:Record<string,string[]>={приора:['priora'],гранта:['granta'],веста:['vesta'],калина:['kalina'],'2114 самара':['2114','четырка','четырнадцатая','четырнадцатая самара','две тысячи сто четырнадцать'],'2113 самара':['2113','тринашка'],'2115 самара':['2115','пятнашка'],'2110':['десятка'],'2112':['двенашка'],'2107':['семерка'],camry:['камри','кэмри'],corolla:['королла','корола'],solaris:['солярис','соларис'],rio:['рио'],'3-series':['тройка','3 серия']};
 const compact=(s:string)=>tokens(s).join(' ');
 /** Match a catalog numeric token against spoken digits, exact digit groups,
  * or a full thousands phrase. No implicit zeros or arbitrary fuzzy numbers. */
@@ -163,14 +162,14 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
  const matches:{brand:string;model:string;start:number;length:number}[]=[];
  const makeMatches:{brand:string;start:number;length:number}[]=[];
  for(const brand of catalog.makes){
-  const brandKey=norm(brand);const brands=[brand,...(Object.hasOwn(brandAliases,brandKey)?brandAliases[brandKey]:[]),...(brandKey==='lada'?['лада','ваз']:[])].map(compact);
+  const brandKey=norm(brand);const brands=[brand,...(catalog.brandAliasesFor?.(brand)??defaultAliasesByName('brand',brand))].map(compact).filter(Boolean);
   for(const candidate of candidates)for(const form of new Set(brands)){
    const parts=form.split(' ');
    if(parts.length<=candidate.words.length&&parts.every((word,index)=>word===candidate.words[index]))
     makeMatches.push({brand,start:candidate.count,length:parts.length});
   }
   for(const model of catalog.modelsFor(brand)){
-   const modelKey=norm(model);const models=[model,...(Object.hasOwn(modelAliases,modelKey)?modelAliases[modelKey]:[])].map(compact);
+   const models=[model,...(catalog.modelAliasesFor?.(brand,model)??defaultAliasesByName('model',brand,model))].map(compact).filter(Boolean);
    const forms=[...brands.flatMap(b=>models.map(m=>b+' '+m)),...models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada')];
    for(const candidate of candidates)for(const form of new Set(forms)){
     const parts=form.split(' ');

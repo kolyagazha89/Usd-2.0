@@ -1,6 +1,7 @@
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import {modelsForVehicleMake,parseVehicleDirectoryCsv,type VehicleDirectory} from './vehicle-directory';
 import {getPublicSiteSettings} from './api';
+import {aliasKey} from './admin/vehicle-alias-defaults';
 import {availableVehicleDirectory} from './admin/vehicle-catalog-management';
 import {createRefreshableDirectoryCache} from './vehicle-directory-cache';
 
@@ -38,6 +39,8 @@ export function useVehicleDirectory(){
  return {
   makes:directory?.makes??[],
   modelsFor:(make:string)=>modelsForVehicleMake(directory,make),
+  brandAliasesFor:(make:string)=>directory?.brandAliases?.get(aliasKey(make))??[],
+  modelAliasesFor:(make:string,model:string)=>directory?.modelAliases?.get(aliasKey(make)+'|'+aliasKey(model))??[],
   loaded:directory!==null,
   error,
  };
