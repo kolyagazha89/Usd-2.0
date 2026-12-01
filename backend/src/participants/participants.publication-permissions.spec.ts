@@ -90,6 +90,24 @@ describe('Public profile publication permissions', () => {
     expect(person.publicationConsent).toBeUndefined();
   });
 
+  it('exposes only published measurement fields under results consent, independently of car visibility', async () => {
+    const measurement={id:'result',value:'150.25',unit:'DB',place:1,registrationClass:{class:{id:'class',name:'Limited',unit:'DB',direction:{name:'SPL'}}}};
+    prisma.participant.findUnique.mockResolvedValue({
+      id:'athlete',...confirmed,publicationConsent:{...choices,results:true,car:false},cars:[],
+      registrations:[{id:'entry',car:{id:'hidden-car',isPublic:true,isActive:true},results:[measurement]}],
+    });
+    const person=await service.findOne('athlete');
+    expect(person.registrations[0].results).toEqual([measurement]);
+    expect(person.registrations[0].car).toBeNull();
+    const resultQuery=prisma.participant.findUnique.mock.calls[0][0].select.registrations.select.results;
+    expect(resultQuery.where.registration.stage).toMatchObject({isDeleted:false,status:{in:['PUBLISHED','COMPLETED']},resultsPublishedAt:{not:null}});
+    expect(Object.keys(resultQuery.select).sort()).toEqual(['id','place','registrationClass','unit','value']);
+    prisma.participant.findUnique.mockResolvedValue({
+      id:'athlete',...confirmed,cars:[],registrations:[{id:'entry',results:[measurement]}],
+    });
+    expect((await service.findOne('athlete')).registrations).toEqual([]);
+  });
+
   it('rejects public vehicle details without a valid owner car permission', async () => {
     prisma.car.findUnique.mockResolvedValue({ id: 'car', isActive: true, isPublic: true,
       participant: { id: 'allowed', ...confirmed, publicationConsent: { ...choices, car: false } },
