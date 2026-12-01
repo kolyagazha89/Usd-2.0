@@ -1,0 +1,25 @@
+name: Vehicle alias Windows kit generation (temporary)
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build-kit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Generate the exact allowlisted Windows kit
+        run: |
+          python3 deploy/venue-lan/build-windows-kit.py
+          python3 deploy/venue-lan/build-windows-kit.py --check
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64,json
+          root=Path('frontend/public/downloads')
+          data=(root/'USD-Offline-Windows.zip').read_bytes()
+          encoded=base64.b64encode(data).decode('ascii')
+          for index in range(0,len(encoded),2048):
+              print('USD_KIT_CHUNK %06d %s' % (index//2048,encoded[index:index+2048]))
+          print('USD_KIT_MANIFEST '+json.dumps(json.loads((root/'USD-Offline-Windows.json').read_text()),separators=(',',':')))
+          PY

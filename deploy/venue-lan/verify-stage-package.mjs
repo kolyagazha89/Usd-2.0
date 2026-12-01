@@ -13,6 +13,32 @@ const MAX_BYTES=12*1024*1024;
 const TTL=72*60*60*1000;
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const aliasObject=value=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
+function validateVenueVehicleDirectory(directory){
+ if(directory===undefined)return;
+ if(!aliasObject(directory)||Object.keys(directory).some(k=>!['brands','models'].includes(k))
+  ||!Array.isArray(directory.brands)||!Array.isArray(directory.models)
+  ||Buffer.byteLength(JSON.stringify(directory),'utf8')>2*1024*1024)
+  throw new Error('Некорректный подписанный справочник автомобилей');
+ const key=value=>value.normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').match(/[\p{L}\d]+/gu)?.join(' ')??'';
+ for(const [kind,rows] of [['brands',directory.brands],['models',directory.models]]){
+  const ids=new Set();let aliasCount=0;
+  if(rows.length>10000)throw new Error('Слишком большой подписанный справочник автомобилей');
+  for(const row of rows){
+   const allowed=['id','name','isActive','isArchived','aliases',...(kind==='models'?['brandId']:[])];
+   if(!aliasObject(row)||Object.keys(row).some(k=>!allowed.includes(k))
+    ||typeof row.id!=='string'||!row.id||row.id.length>1024||ids.has(row.id)
+    ||typeof row.name!=='string'||!row.name.trim()||row.name.length>(kind==='brands'?100:120)||/[\u0000-\u001f\u007f]/.test(row.name)
+    ||typeof row.isActive!=='boolean'||(row.isArchived!==undefined&&typeof row.isArchived!=='boolean')
+    ||(row.isArchived===true&&row.isActive===true)
+    ||(kind==='models'&&(typeof row.brandId!=='string'||!row.brandId||row.brandId.length>1024))
+    ||(row.aliases!==undefined&&(!Array.isArray(row.aliases)||row.aliases.length>30||row.aliases.some(a=>typeof a!=='string'||!a.trim()||a.length>80||!key(a)||/[\u0000-\u001f\u007f]/.test(a))||new Set(row.aliases.map(key)).size!==row.aliases.length)))
+    throw new Error('Неверная запись подписанного справочника автомобилей');
+   ids.add(row.id);aliasCount+=(row.aliases??[]).length;
+  }
+  if(aliasCount>10000)throw new Error('Слишком много подписанных сокращений автомобилей');
+ }
+}
 const fields=(value,keys,context)=>{
  if(!value||typeof value!=='object'||Array.isArray(value))
   throw new Error('Некорректная запись: '+context);
@@ -153,7 +179,8 @@ export function verifyVenueStageHandoff(packageValue,publicPem,now=Date.now()){
  }
  if(snapshot.venuePolicy!==undefined){
   const policy=snapshot.venuePolicy;
-  fields(policy,['legal','contactEmail','rulesPublished'],'политика регистрации');
+  fields(policy,['legal','contactEmail','rulesPublished','vehicleDirectory'],'политика регистрации');
+  validateVenueVehicleDirectory(policy.vehicleDirectory);
   fields(policy.legal,['legalApproved','legalVersion','ipName','privacyText',
    'consentText','termsText','operatorAddress','personalDataEmail','documents'],'законодательство');
   if(policy.legal.legalApproved!==true
