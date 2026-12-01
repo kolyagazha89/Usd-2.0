@@ -37,9 +37,12 @@ test('operator browser QA checks two searchable SPL values and still covers ordi
  assert.match(section,/Сохранить оба результата'\}\)\.isDisabled\(\),false/);
  assert.match(section,/Оба результата сохранены/);
  assert.match(section,/pair resets without leaving SPL/);
+ assert.match(section,/other lane draft survives inspection/);
+ assert.match(section,/edited class is refreshed before saving/);
+ assert.match(section,/return blocked while class edit is unsaved/);
  assert.match(section,/name:\/\^BFSPL\//);
  assert.match(section,/unique class is not a visible selection/);
  assert.match(section,/Подтвердить и сохранить измерение/);
  assert.match(section,/single entry resets without leaving BFSPL/);
- assert.match(section,/pending-class-0','pending-class-1','pending-class-2/);
+ assert.match(section,/pending-class-0','changed-registration-class','pending-class-2/);
 });
