@@ -170,12 +170,19 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
   }
   for(const model of catalog.modelsFor(brand)){
    const models=[model,...(catalog.modelAliasesFor?.(brand,model)??defaultAliasesByName('model',brand,model))].map(compact).filter(Boolean);
-   const forms=[...brands.flatMap(b=>models.map(m=>b+' '+m)),...models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada')];
-   for(const candidate of candidates)for(const form of new Set(forms)){
+   const qualified=brands.flatMap(b=>models.map(m=>b+' '+m));
+   const unqualified=models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada');
+   for(const candidate of candidates){
+    // Do not swallow an unrecognized car make as a patronymic merely to
+    // match a later nickname. Full make+model matches remain available.
+    const explicitNameBoundary=candidate.count===2||/(?:ович|евич|ич|овна|евна|ична)$/iu.test(words[2]?.[0]??'')||/[,;]/.test(body.slice((words[2]?.index??0)+(words[2]?.[0].length??0),words[3]?.index??0));
+    const forms=explicitNameBoundary?[...qualified,...unqualified]:qualified;
+    for(const form of new Set(forms)){
     const parts=form.split(' ');
     for(const consumed of matchVehicleForm(parts,candidate.words))
      if(looksLikePlateTail(candidate.words.slice(consumed)))
       matches.push({brand,model,start:candidate.count,length:consumed});
+    }
    }
   }
  }
