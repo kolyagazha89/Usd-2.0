@@ -46,3 +46,32 @@ test('arbitrary custom catalog labels cannot crash quick intake through inherite
  assert.doesNotThrow(()=>parseQuickIntake('Иванов Иван Toyota Camry А123ВЕ93',custom));
  assert.equal(parseRussianPlate('constructor 123 вэ е 93'),'');
 });
+
+test('real iPhone transcript keeps the known name and car despite invalid spoken plate letters',()=>{
+ const actual={makes:['Лада'],modelsFor:()=>['Калина','Калина Кросс','Калина Спорт']};
+ const r=parseQuickIntake('иванов иван иванович лада калина а один семь восемь бэя девяносто три',actual);
+ assert.deepEqual(r.fields,{lastName:'Иванов',firstName:'Иван',middleName:'Иванович',brand:'Лада',model:'Калина',plate:''});
+ assert.equal(r.warnings.length,1);
+});
+test('partial and malformed plates do not erase an independently identified vehicle',()=>{
+ const actual={makes:['Лада'],modelsFor:()=>['Калина','Калина Кросс','Калина Спорт']};
+ for(const suffix of ['А178БЯ93','а один семь восемь','номер не разобрал','А178ВЕ00']){
+  const r=parseQuickIntake('Иванов Иван Лада Калина Кросс '+suffix,actual);
+  assert.equal(r.fields.lastName,'Иванов',suffix);
+  assert.equal(r.fields.model,'Калина Кросс',suffix);
+  assert.equal(r.fields.plate,'',suffix);
+ }
+ assert.equal(parseQuickIntake('Иванов Иван Лада Калина неизвестная комплектация',actual).fields.model,'');
+});
+test('spoken plate supports joined valid letter names and ordinal region without inventing Б or Я',()=>{
+ assert.equal(parseRussianPlate('а один семь восемь вэе девяносто третий регион'),'А178ВЕ93');
+ assert.equal(parseRussianPlate('а один семь восемь бэя девяносто три'),'');
+ assert.equal(parseRussianPlate('а один семь восемь вэ я девяносто три'),'');
+});
+test('ambiguous models retain independently known name but no model choice',()=>{
+ const actual={makes:['Лада','Lada'],modelsFor:()=>['Калина']};
+ const r=parseQuickIntake('Иванов Иван Лада Калина а один семь восемь бэя девяносто три',actual);
+ assert.equal(r.fields.lastName,'Иванов');
+ assert.equal(r.fields.firstName,'Иван');
+ assert.equal(r.fields.model,'');
+});
