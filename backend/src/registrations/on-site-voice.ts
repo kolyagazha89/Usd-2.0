@@ -6,9 +6,12 @@ import {MAX_VOICE_PCM_BYTES,MAX_VOICE_BASE64_LENGTH} from './dto/on-site-voice.d
 import {VoiceWorker} from './voice-worker';
 
 const WORKER='/opt/usd-voice/recognize.py';
-const voice=new VoiceWorker(()=>spawn('/usr/bin/nice',['-n','10','/usr/bin/python3',WORKER],{
+const voice=new VoiceWorker(()=>{
+ if(!hasVoiceMemory())throw new ServiceUnavailableException('Недостаточно памяти для голосового ввода. Продолжите текстом.');
+ return spawn('/usr/bin/nice',['-n','10','/usr/bin/python3',WORKER],{
  stdio:['pipe','pipe','ignore'],env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',LD_LIBRARY_PATH:'/opt/usd-voice'},
-}),{startupMs:45000,requestMs:19000,waitMs:7000,idleMs:45000,lifetimeMs:180000,maxRequests:8});
+});
+},{startupMs:45000,requestMs:19000,waitMs:7000,idleMs:45000,lifetimeMs:180000,maxRequests:8});
 export function decodeVoicePcm(value:unknown):Buffer {
  if(typeof value!=='string'||value.length>MAX_VOICE_BASE64_LENGTH||value.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))
   throw new BadRequestException('Некорректная запись');

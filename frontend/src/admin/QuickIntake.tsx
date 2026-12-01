@@ -13,13 +13,30 @@ function release(c:Capture|null){
  void c.context.close().catch(()=>undefined);
 }
 export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:IntakeCatalog;disabled?:boolean;onApply:(fields:IntakeFields)=>void}){
- const [text,T]=useState(''),[permission,P]=useState(false),[phase,S]=useState<'idle'|'requesting'|'recording'|'processing'>('idle'),[error,E]=useState(''),[notice,N]=useState('');
+ const [text,T]=useState(''),[permission,P]=useState(false),[voiceState,V]=useState<'idle'|'starting'|'ready'|'unavailable'>('idle'),[prepareAttempt,A]=useState(0),[phase,S]=useState<'idle'|'requesting'|'recording'|'processing'>('idle'),[error,E]=useState(''),[notice,N]=useState('');
  const capture=useRef<Capture|null>(null),generation=useRef(0),phaseRef=useRef<typeof phase>('idle'),mounted=useRef(true);
  const setPhase=(next:typeof phase)=>{phaseRef.current=next;S(next)};
- const cancel=()=>{generation.current++;release(capture.current);capture.current=null;setPhase('idle')};
+ const cancel=()=>{generation.current++;release(capture.current);capture.current=null;P(false);V('idle');setPhase('idle')};
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;release(capture.current);capture.current=null}},[]);
  useEffect(()=>{if(disabled&&phaseRef.current!=='idle')cancel()},[disabled]);
  const supported=typeof window!=='undefined'&&window.isSecureContext===true&&typeof window.AudioContext==='function'&&typeof window.AudioWorkletNode==='function'&&typeof window.navigator.mediaDevices?.getUserMedia==='function';
+ // Warm up on explicit permission, without transmitting audio. Keep text usable.
+ useEffect(()=>{
+  if(!permission||!supported||disabled||phase!=='idle')return;
+  let active=true,timer:number|undefined;const started=Date.now();
+  V('starting');
+  const prepare=async()=>{
+   try{
+    const response=await apiPost<{state:'ready'|'starting'}>('/registrations/on-site/voice/prepare',{});
+    if(!active)return;
+    if(response?.state==='ready'){V('ready');return}
+    if(response?.state!=='starting'||Date.now()-started>=50000)throw new Error('Голосовой сервис не готов');
+    timer=window.setTimeout(()=>void prepare(),5000);
+   }catch{if(active)V('unavailable')}
+  };
+  void prepare();
+  return()=>{active=false;window.clearTimeout(timer)};
+ },[permission,supported,disabled,phase,prepareAttempt]);
  const stop=async()=>{
   if(phaseRef.current!=='recording')return;
   const c=capture.current;if(!c)return;
@@ -32,10 +49,10 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
    if(typeof result?.text!=='string'||!result.text.trim())throw new Error('Речь не распознана. Попробуйте ближе к микрофону или введите данные текстом.');
    T(result.text.slice(0,500));N('Проверьте распознанную фразу и нажмите «Заполнить поля».');
   }catch(e){if(mounted.current&&generation.current===id)E(e instanceof Error&&e.name!=='AbortError'?e.message:'Распознавание недоступно. Введите данные текстом.')}
-  finally{c.chunks.length=0;if(mounted.current&&generation.current===id){P(false);setPhase('idle')}}
+  finally{c.chunks.length=0;if(mounted.current&&generation.current===id){P(false);V('idle');setPhase('idle')}}
  };
  const start=async()=>{
-  if(disabled||!permission||!supported||phaseRef.current!=='idle')return;
+  if(disabled||!permission||!supported||voiceState!=='ready'||phaseRef.current!=='idle')return;
   const id=++generation.current;E('');N('');setPhase('requesting');
   let stream:MediaStream|undefined,context:AudioContext|undefined;
   const current=()=>mounted.current&&generation.current===id;
@@ -63,7 +80,7 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
   }catch{
    if(capture.current?.context===context){release(capture.current);capture.current=null}
    else{stream?.getTracks().forEach(t=>t.stop());if(context&&context.state!=='closed')void context.close().catch(()=>undefined)}
-   if(current()){P(false);setPhase('idle');E('Микрофон недоступен. Проверьте разрешение браузера и HTTPS или используйте текст.')}
+   if(current()){P(false);V('idle');setPhase('idle');E('Микрофон недоступен. Проверьте разрешение браузера и HTTPS или используйте текст.')}
   }
  };
  const preview=text.trim()?parseQuickIntake(text,catalog):null;
@@ -72,11 +89,13 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
  return <section className="quick-intake" aria-label="Экспресс-регистрация">
   <header><span className="quick-intake-icon"><AudioLines size={23}/></span><div><h3>Экспресс-регистрация</h3><p>Продиктуйте или введите одной строкой. USD распределит данные по полям.</p></div></header>
   <div className="quick-intake-controls">
-   {supported&&<label className="quick-intake-permission"><input type="checkbox" checked={permission} disabled={disabled||phase!=='idle'} onChange={e=>P(e.target.checked)}/><span>Участник разрешил голосовой ввод. Запись обрабатывается на сервере USD и не сохраняется.</span></label>}
+   {supported&&<label className="quick-intake-permission"><input type="checkbox" checked={permission} disabled={disabled||phase!=='idle'} onChange={e=>{V(e.target.checked?'starting':'idle');P(e.target.checked)}}/><span>Участник разрешил голосовой ввод. Запись обрабатывается на сервере USD и не сохраняется.</span></label>}
    <div className="quick-intake-actions">
-    {supported&&phase==='idle'&&<button type="button" className="primary-button quick-intake-record" disabled={disabled||!permission} onClick={()=>void start()}><Mic size={19}/> Начать запись</button>}
+    {supported&&phase==='idle'&&<button type="button" className="primary-button quick-intake-record" disabled={disabled||!permission||voiceState!=='ready'} onClick={()=>void start()}><Mic size={19}/> Начать запись</button>}
     {phase==='recording'&&<button type="button" className="primary-button quick-intake-record is-recording" onClick={()=>void stop()}><Square size={17}/> Завершить запись</button>}
     {phase!=='idle'&&<button type="button" className="secondary-button" onClick={()=>{cancel();P(false);N('Запись отменена.')}}><X size={16}/> Отмена</button>}
+    {permission&&phase==='idle'&&voiceState==='starting'&&<span role="status">Подготавливаем голосовой сервис… Текстовый ввод доступен.</span>}
+    {permission&&phase==='idle'&&voiceState==='unavailable'&&<><span role="status">Голос временно недоступен. Можно продолжить текстом.</span><button type="button" className="secondary-button" disabled={disabled} onClick={()=>A(n=>n+1)}>Повторить подключение</button></>}
     {phase==='requesting'&&<span role="status">Ожидаем разрешение микрофона…</span>}
     {phase==='recording'&&<span className="quick-intake-listening" role="status"><i/> Запись · до 15 секунд</span>}
     {phase==='processing'&&<span role="status">Распознаём речь на сервере USD…</span>}

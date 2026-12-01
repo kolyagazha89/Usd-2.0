@@ -87,6 +87,8 @@ def main():
     resource.setrlimit(resource.RLIMIT_CPU, (90, 91))
     resource.setrlimit(resource.RLIMIT_AS, (480 * 1024**2, 480 * 1024**2))
     started = time.monotonic()
+    if enabled:
+        print('USD voice: loading model', file=sys.stderr, flush=True)
     signal.alarm(45)
     model = Model()
     signal.alarm(0)
@@ -106,6 +108,8 @@ def main():
                 raise ValueError("Invalid PCM")
             audio = read_exact(sys.stdin.buffer, length)
             started = time.monotonic()
+            if enabled:
+                print('USD voice: decoding frame', file=sys.stderr, flush=True)
             signal.alarm(19)
             text = model.recognize(audio)
             signal.alarm(0)
