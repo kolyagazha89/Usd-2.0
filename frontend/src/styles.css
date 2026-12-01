@@ -2922,10 +2922,6 @@ body:has(.modal-backdrop){overflow:hidden!important}
 @media(max-width:1050px){.roles-workspace{grid-template-columns:1fr}.roles-list{order:2}.roles-editor{order:1}.roles-list{max-height:none}}
 @media(max-width:680px){.roles-list,.roles-editor{padding:15px;border-radius:15px}.roles-editor-head{gap:8px}.roles-editor-head h2{font-size:18px}.role-permission-counter{min-width:60px;padding:8px}.permission-toolbar{align-items:stretch;flex-direction:column}.permission-bulk-actions{display:grid;grid-template-columns:1fr 1fr}.permission-bulk-actions .secondary-button{justify-content:center}.permission-module{grid-template-columns:1fr;gap:10px}.permission-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.role-summary{align-items:stretch;flex-direction:column}.role-summary-actions{align-self:stretch;justify-content:flex-end}.role-summary-actions .secondary-button{flex:1;justify-content:center}.role-list-footer{align-items:flex-start;flex-direction:column}.role-editor-actions{flex-direction:column-reverse}.role-editor-actions button{width:100%;justify-content:center}}
 
-.registration-cancel-confirm{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;padding:10px 12px;border:1px solid #e7c8cc;border-radius:10px;background:#fff8f8}
-.registration-cancel-confirm>span{font-size:11px;color:#7d2730;margin-right:auto}
-.registration-cancel-confirm .secondary-button,.registration-cancel-confirm .danger-button{font-size:10px;min-height:34px}
-@media(max-width:640px){.registration-cancel-confirm{align-items:stretch}.registration-cancel-confirm>span{width:100%;margin:0 0 3px}.registration-cancel-confirm .secondary-button,.registration-cancel-confirm .danger-button{flex:1;justify-content:center}}
 
 
 /* Admin resource forms use the page workspace instead of modal overlays. */
@@ -2951,9 +2947,6 @@ body:has(.modal-backdrop){overflow:hidden!important}
 .inspection-bulk-fail textarea{width:100%;min-width:220px;resize:vertical}
 @media(max-width:640px){.inspection-bulk-fail{width:100%;align-items:stretch}.inspection-bulk-fail label{min-width:0;flex-basis:100%}.inspection-bulk-fail textarea{min-width:0}}
 
-.result-delete-confirm{max-width:560px;justify-content:flex-start}
-.result-delete-confirm input{min-width:150px;max-width:220px;flex:1}
-@media(max-width:640px){.result-delete-confirm input{max-width:none;min-width:0;flex-basis:100%}}
 
 .stage-registration-action{display:grid;gap:4px;justify-items:start;min-width:160px}
 .stage-registration-action .form-error{display:block;max-width:260px;white-space:normal;font-size:12px}
