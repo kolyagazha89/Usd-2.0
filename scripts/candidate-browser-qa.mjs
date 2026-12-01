@@ -331,7 +331,7 @@ try{
      }
      if(role===null&&(route==='/cars/car1'||route==='/participants/p1')){
       const carPhoto=route==='/cars/car1';
-      const photo=page.locator(carPhoto?'.p-car-hero':'.p-profile-photo');
+      const photo=page.locator(carPhoto?'.p-car-hero':'.ath-profile-avatar');
       await photo.waitFor({state:'visible'});
       const src=await photo.getAttribute('src');
       assert.ok(src,'fixture with photo must render an image, not the placeholder');
@@ -838,7 +838,7 @@ try{
       ];
       const surfaces=surfaceSelectors.flatMap(sel=>[...document.querySelectorAll(sel)].filter(el=>el.getBoundingClientRect().width>0).slice(0,10).map(el=>({selector:sel,bg:getComputedStyle(el).backgroundColor})));
       const darkSelectors=[
-       '.usd-live .p-profile-banner','.usd-live .p-car-banner','.usd-live .p-system',
+       '.usd-live .ath-profile','.usd-live .p-car-banner','.usd-live .p-system',
        '.usd-live .p-history-row','.usd-live .p-document-intro','.usd-live .p-contact-story',
        '.usd-live .p-about-hero','.usd-live .p-partner-card','.usd-live .p-news-card',
        '.usd-live .p-team-card','.usd-live .public-stage-card','.usd-live .public-record-card',
@@ -935,7 +935,7 @@ try{
       assert.match(await page.locator('main .p-error[role="alert"]').innerText(),/Не удалось/);
       await page.screenshot({path:path.join(output,`${role??'PUBLIC'}-${width}-${route.replaceAll('/','_')}-error.png`)});
       await page.getByRole('button',{name:'Попробовать ещё раз',exact:true}).click();
-      await page.locator(route.startsWith('/participants/')?'.p-profile-banner':'.public-stage-detail').waitFor();
+      await page.locator(route.startsWith('/participants/')?'.ath-profile':'.public-stage-detail').waitFor();
       assert.equal(await page.locator('main .p-error[role="alert"]').count(),0);row.errorRecovery='503 shown as failure, retry loaded entity';
      }
      if(route==='/stages/%E0%A4%A'||route==='/unknown-page')assert.match(await page.locator('main').innerText(),/не найдена/i);
@@ -960,7 +960,8 @@ try{
       await page.getByRole('button',{name:'Перейти к классам',exact:true}).waitFor();row.registrationRecovery='503 calendar retry restores registration';
      }
      if(route==='/participants/p1'){
-      assert.match(await page.locator('.p-profile-banner').innerText(),/Тестовый Иван/);
+      assert.match(await page.locator('.ath-profile').innerText(),/Тестовый Иван/);
+      await page.getByRole('button',{name:'Результаты',exact:true}).click();
       await page.getByRole('button',{name:'Показать результаты',exact:true}).click();
       await page.locator('.p-entry-results strong').waitFor();
       assert.match(await page.locator('.p-entry-results').innerText(),/150,25/);
