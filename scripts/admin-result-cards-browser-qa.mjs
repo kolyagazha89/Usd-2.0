@@ -37,8 +37,10 @@ const browser=engine==='webkit'?await webkit.launch({headless:true}):await chrom
 try{
  for(const width of [320,390,402,1024,1440]){
   const context=await browser.newContext({viewport:{width,height:960},reducedMotion:'reduce',serviceWorkers:'block'});
-  const writes=[],errors=[];let paging=false;
+  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false;
   const pagingEntries=Array.from({length:27},(_,index)=>{const source=entries[index%entries.length],id=String(index+1);const participant={...source.registration.participant,id:'paging-person-'+id,lastName:'Тестовый '+id};const car={...source.registration.car,id:'paging-car-'+id,participant,participantId:participant.id};const registrationClass={...source.registrationClass,id:'paging-class-'+id,number:{number:index+1}};const registration={...source.registration,id:'paging-reg-'+id,participant,participantId:participant.id,car,carId:car.id,participantNumber:index+1,classes:[registrationClass],numbers:[{number:index+1}]};return {...source,id:'paging-result-'+id,registrationClassId:registrationClass.id,registrationClass,registration}});
+  const changedClass={id:'changed-spl-class',name:'Новый класс SPL',unit:'DB',direction:{id:'spl',name:'SPL'}};
+  const registrations=()=>(paging?pagingEntries:entries).map((row,index)=>index<3&&paging?{...row.registration,classes:[...row.registration.classes,(index===1&&changedSpl?{id:'changed-registration-class',classId:changedClass.id,class:changedClass}:{id:'pending-class-'+index,classId:'pending-class-'+index,class:{id:'pending-class-'+index,name:'Свободный класс',unit:'DB',direction:{id:index===2?'bfspl':'spl',name:index===2?'BFSPL':'SPL'}}})]}:row.registration);
   await context.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
    if(url.origin===base)return route.continue();
@@ -52,12 +54,20 @@ try{
     assert.deepEqual(req.postDataJSON(),{confirmed:true,reason:'Проверочная причина'});
     return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'Результат заблокирован'})});
    }
-   if(p==='/auth/refresh')data={accessToken:'qa-only',user};
+   if(req.method()==='PATCH'&&p==='/inspections/registration/paging-reg-2/classes'){
+    assert.deepEqual([...req.postDataJSON().classIds].sort(),['changed-spl-class','class1']);if(!rejectedClassSave){rejectedClassSave=true;return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'Не удалось изменить класс — повторите попытку'})});}changedSpl=true;data={ok:true};
+   }
+   else if(req.method()==='POST'&&p==='/results'){
+    const body=req.postDataJSON(),registration=registrations().find(r=>r.id===body.registrationId),registrationClass=registration?.classes.find(c=>c.id===body.registrationClassId);
+    assert.ok(registrationClass&&body.confirmed===true);assert.ok(!created.some(r=>r.registrationClassId===body.registrationClassId));submitted.push(body);
+    data={id:'created-'+created.length,value:body.value,registrationClassId:registrationClass.id,registrationClass,registration};created.push(data);
+   }
+   else if(p==='/auth/refresh')data={accessToken:'qa-only',user};
    else if(p==='/auth/me')data=user;
    else if(p==='/stages')data=[stage,alternate,completed];
-   else if(p.startsWith('/results/admin/stage/'))data=(paging?pagingEntries:entries).map(row=>({...row,registration:{...row.registration,stageId:p.endsWith(completed.id)?completed.id:stage.id,stage:p.endsWith(completed.id)?completed:stage}}));
-   else if(p==='/registrations')data=(paging?pagingEntries:entries).map((row,index)=>index<3&&paging?{...row.registration,classes:[...row.registration.classes,{id:'pending-class-'+index,class:{id:'pending-class-'+index,name:'Свободный класс',unit:'DB',direction:{id:index===2?'bfspl':'spl',name:index===2?'BFSPL':'SPL'}}}]}:row.registration);
-   else if(p.startsWith('/stages/')&&p.endsWith('/classes'))data=entries.map(row=>({classId:row.registrationClass.classId,class:row.registrationClass.class}));
+   else if(p.startsWith('/results/admin/stage/'))data=(paging?[...pagingEntries,...created]:entries).map(row=>({...row,registration:{...row.registration,stageId:p.endsWith(completed.id)?completed.id:stage.id,stage:p.endsWith(completed.id)?completed:stage}}));
+   else if(p==='/registrations')data=registrations();
+   else if(p.startsWith('/stages/')&&p.endsWith('/classes'))data=[...entries.map(row=>({classId:row.registrationClass.classId,class:row.registrationClass.class})),...Array.from({length:3},(_,i)=>({classId:'pending-class-'+i,class:{id:'pending-class-'+i,name:'Свободный класс',direction:{id:i===2?'bfspl':'spl',name:i===2?'BFSPL':'SPL'}}})),{classId:changedClass.id,class:changedClass}];
    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
   });
   const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',error=>errors.push(error.message));
@@ -153,30 +163,64 @@ try{
     const query=page.getByRole('searchbox',{name:desk==='results'?'Поиск результата':desk==='inspections'?'Поиск участников инспекции':'Поиск регистраций',exact:true});
     await query.fill('Никого-нет');await page.waitForFunction(()=>document.querySelectorAll('table.data-table tbody tr.clickable-row').length===0);await query.fill('');await list.first().waitFor();assert.equal(await list.count(),10,'new query resets expansion');
     const create=primary.getByRole('button',{name:desk==='results'?'Внести результат':'Регистрация на месте',exact:true});await create.click();
-    await page.locator(desk==='results'?'.spl-pair-editor':'.registration-profile-picker-heading').waitFor();
+    await page.locator(desk==='results'?'.judging-direction-picker':'.registration-profile-picker-heading').waitFor();
      if(desk==='results'){
-      const pair=page.locator('.spl-pair-editor'),first=pair.locator('.spl-pair-lane').first(),second=pair.locator('.spl-pair-lane').last();
-      await first.getByRole('combobox',{name:'Участник',exact:true}).selectOption('paging-reg-1');
-      assert.equal(await second.getByRole('combobox',{name:'Участник',exact:true}).locator('option[value="paging-reg-1"]').count(),0);
-      await second.getByRole('combobox',{name:'Участник',exact:true}).selectOption('paging-reg-2');
-      await first.getByRole('textbox',{name:'Результат, дБ'}).fill('150,25');
+      await page.getByRole('region',{name:'Выбор направления'}).getByRole('button',{name:/^SPL/}).click();
+       const pair=page.locator('.spl-pair-editor'),first=pair.locator('.spl-pair-lane').first(),second=pair.locator('.spl-pair-lane').last();
+      await first.getByRole('searchbox',{name:'Поиск по номеру или ФИО'}).fill('001');
+       assert.equal(await first.locator('.spl-search-option').count(),1);
+       assert.match(await first.locator('.spl-search-option').innerText(),/№1 ·|№1/);
+       await first.locator('.spl-search-option').click();
+       await second.getByRole('searchbox',{name:'Поиск по номеру или ФИО'}).fill('1');
+       assert.equal(await second.locator('.spl-search-option').count(),0);
+       await second.getByRole('searchbox',{name:'Поиск по номеру или ФИО'}).fill('2');
+       assert.equal(await second.locator('.spl-search-option').count(),1);
+       await second.locator('.spl-search-option').click();
+       await first.getByRole('textbox',{name:'Результат, дБ'}).fill('150,25');
       assert.equal(await pair.getByRole('button',{name:'Сохранить оба результата'}).isDisabled(),true);
+      await second.getByRole('button',{name:'К инспекции'}).click();
+      const inspection=page.locator('.inspection-operation-detail');await inspection.waitFor();
+      const back=inspection.getByRole('button',{name:'Вернуться к внесению результата'});
+      await inspection.getByRole('button',{name:'Изменить классы и направления'}).click();
+      assert.equal(await back.count(),0,'separate return hidden while editing classes');
+      await inspection.getByRole('combobox',{name:'Класс направления SPL',exact:true}).selectOption('changed-spl-class');
+      assert.equal(await inspection.getByRole('button',{name:'Сохранить классы',exact:true}).count(),0,'only one save-and-return action');
+      const saveAndReturn=inspection.getByRole('button',{name:'Сохранить и вернуться',exact:true});
+      await saveAndReturn.click();
+      await inspection.getByText('Не удалось изменить класс — повторите попытку').waitFor();
+      assert.equal(await inspection.isVisible(),true,'failed save keeps inspection open');
+      assert.equal(await inspection.getByRole('combobox',{name:'Класс направления SPL',exact:true}).inputValue(),'changed-spl-class','failed save retains selected class');
+      await saveAndReturn.click();await pair.waitFor();
+      assert.equal(await first.getByRole('textbox',{name:'Результат, дБ'}).inputValue(),'150,25','other lane draft survives inspection');
+      assert.match(await second.locator('.spl-auto-class').innerText(),/Новый класс SPL/,'edited class is refreshed before saving');
       await second.getByRole('textbox',{name:'Результат, дБ'}).fill('151.5');
       assert.equal(await pair.getByRole('button',{name:'Сохранить оба результата'}).isDisabled(),false);
       assert.ok(await pair.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'SPL editor has no horizontal overflow');
-      await pair.getByRole('button',{name:'К протоколу'}).click();
-      await page.getByRole('button',{name:'Другие направления · один участник',exact:true}).click();
+      await pair.getByRole('button',{name:'Сохранить оба результата'}).click();
+      await pair.getByText('Оба результата сохранены. Выберите следующих участников.').waitFor();
+      assert.equal(await pair.locator('.spl-selected-participant').count(),0,'pair resets without leaving SPL');
+      assert.deepEqual(submitted.map(s=>s.registrationClassId),['pending-class-0','changed-registration-class']);
+      await pair.getByRole('button',{name:'Сменить направление'}).click();
+      await page.getByRole('region',{name:'Выбор направления'}).getByRole('button',{name:/^BFSPL/}).click();
       const wizard=page.locator('.judging-entry-wizard');
       await wizard.locator('.judging-roster-item').first().click();
-      await wizard.getByRole('button',{name:'Продолжить'}).click();
-      await wizard.getByRole('combobox',{name:'Доступный класс'}).selectOption('pending-class-2');
-      await wizard.getByRole('button',{name:'Продолжить'}).click();
+      assert.equal(await wizard.getByRole('combobox',{name:'Доступный класс'}).count(),0,'unique class is not a visible selection');
+      assert.match(await wizard.locator('.judging-entry-review').innerText(),/Свободный класс/);
+      await wizard.getByRole('button',{name:'К инспекции'}).click();
+      const singleInspection=page.locator('.inspection-operation-detail');
+      await singleInspection.getByRole('button',{name:'Вернуться к внесению результата'}).click();
+      await wizard.waitFor();
+      assert.match(await wizard.getByRole('heading',{name:'Замер BFSPL'}).innerText(),/BFSPL/,'single inspection returns to the same direction');
+      assert.match(await wizard.locator('.judging-entry-review').innerText(),/Свободный класс/);
       await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('151.1');
       assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
-      await wizard.getByRole('button',{name:'Назад'}).click();
-      assert.equal(await wizard.getByRole('combobox',{name:'Доступный класс'}).inputValue(),'pending-class-2');
-      await wizard.getByRole('button',{name:'Продолжить'}).click();
-      assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'151.1');
+      await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).click();
+      await page.getByText('Результат сохранён. Можно вносить следующий.').waitFor();
+      assert.match(await wizard.getByRole('heading',{name:'Замер BFSPL'}).innerText(),/BFSPL/);
+      assert.equal(await wizard.getByRole('searchbox',{name:'Поиск участника по номеру или ФИО'}).inputValue(),'','single entry resets without leaving BFSPL');
+      assert.deepEqual(submitted.map(s=>s.registrationClassId),['pending-class-0','changed-registration-class','pending-class-2']);
+      assert.deepEqual(submitted.map(s=>s.value),[150.25,151.5,151.1]);
+      created.length=0;
      }
     await page.goto(url,{waitUntil:'networkidle'});await list.first().waitFor();
     await primary.getByRole('button',{name:'Сканировать QR',exact:true}).click();await page.locator('.qr-scanner-page').waitFor();
@@ -188,7 +232,7 @@ try{
     }
     record.worklists.push({desk,initial:10,expanded:20,total:27,scrollBefore:before,scrollAfter:after,primaryActions:'visible',status:'passed'});
    }
-   assert.deepEqual(writes,[{method:'POST',path:'/results/'+entries[1].id+'/delete'}],'only the explicitly confirmed deletion is attempted');assert.deepEqual(errors,[]);
+   assert.deepEqual(writes,[{method:'POST',path:'/results/'+entries[1].id+'/delete'},...Array.from({length:2},()=>({method:'PATCH',path:'/inspections/registration/paging-reg-2/classes'})),...Array.from({length:3},()=>({method:'POST',path:'/results'}))],'only explicitly confirmed deletion and measurements are attempted');assert.deepEqual(errors,[]);
   }catch(error){record.status='failed';record.error=error.message;failure??=error;await page.screenshot({path:path.join(output,engine+'-'+width+'-failure.png'),fullPage:true}).catch(()=>{})}
   report.push(record);await context.close();console.log(JSON.stringify(record));
  }
