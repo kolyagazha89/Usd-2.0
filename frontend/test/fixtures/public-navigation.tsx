@@ -99,6 +99,9 @@ export async function runSignedInPublicAccess(){
   assert.equal(document.querySelector('.participant-portal'),null,'public profiles never render the viewer own cabinet');
   await click(document.querySelector<HTMLAnchorElement>('.ath-card')!);
   assert.equal(location.pathname,'/participants/other-person');assert.match(document.querySelector('.ath-profile-info')?.textContent??'',/Петров Пётр/);
+  const historyTab=[...document.querySelectorAll<HTMLButtonElement>('.ath-tabs button')].find(b=>b.textContent==='Результаты');
+  assert.ok(historyTab,'public athlete passport exposes the results tab');
+  await click(historyTab);
   assert.match(document.body.textContent??'',/история участия/i);
   assert.ok(!requested.includes('/results/registration/other-entry'),'results load only when the visitor requests them');
   const resultsButton=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent?.includes('Показать результаты'));
