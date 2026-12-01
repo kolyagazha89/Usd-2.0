@@ -265,9 +265,15 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
            <button type="button" className="icon-button" title="Исправить результат" aria-label="Исправить результат" onClick={()=>{
             setEditor({id:row.id,value:Number(row.value),place:row.place??'',notes:row.notes??''});setEditorError('');
            }}><Pencil size={16}/></button>
-           <button type="button" className="icon-button danger" title="Удалить результат" aria-label="Удалить результат" disabled={saving} onClick={event=>{
+           <button type="button" className="icon-button danger" title="Удалить результат" aria-label="Удалить результат" aria-expanded={deleteTarget?.row.id===row.id} disabled={saving} onClick={event=>{
             setDeleteTarget({row,trigger:event.currentTarget});setDeleteReason('');setDeleteError('');setNotice('');
            }}><Trash2 size={16}/></button>
+           {deleteTarget&&deleteTarget.row.id===row.id&&<ActionConfirmation title="Удалить результат?" trigger={deleteTarget.trigger}
+            description="Причина удаления сохранится в журнале аудита."
+            busy={saving} error={deleteError} confirmDisabled={!deleteReason.trim()} confirmLabel={saving?'Удаляем…':'Удалить'}
+            onCancel={()=>setDeleteTarget(null)} onConfirm={()=>void deleteResult()}>
+            <label>Причина удаления результата<textarea disabled={saving} value={deleteReason} onChange={event=>setDeleteReason(event.target.value)} rows={2} required/></label>
+           </ActionConfirmation>}
           </>}
          </td>
         </tr>),
@@ -276,12 +282,6 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
     </div>
     <AdminLoadMore label="Результаты" total={filteredResults.length} shown={incremental.rows.length} onMore={incremental.showMore} busy={loading}/>
    </>}
-  {deleteTarget&&<ActionConfirmation title="Удалить результат?" trigger={deleteTarget.trigger}
-   description={participantName(deleteTarget.row.registration?.participant)+' · '+(deleteTarget.row.registrationClass?.class?.name||'Класс не указан')+'. Причина удаления сохранится в журнале аудита.'}
-   busy={saving} error={deleteError} confirmDisabled={!deleteReason.trim()} confirmLabel={saving?'Удаляем…':'Удалить'}
-   onCancel={()=>setDeleteTarget(null)} onConfirm={()=>void deleteResult()}>
-   <label>Причина удаления результата<textarea disabled={saving} value={deleteReason} onChange={event=>setDeleteReason(event.target.value)} rows={2} required/></label>
-  </ActionConfirmation>}
  </>;
 }
 

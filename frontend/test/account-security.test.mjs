@@ -5,6 +5,21 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
 
+import {sessionDeviceLabel} from '../src/participant/session-device.ts';
+import assert from 'node:assert/strict';
+
+test('session labels identify the device and browser without exposing the user agent',()=>{
+  const cases=[
+    ['Mozilla/5.0 (iPhone) AppleWebKit/605.1 CriOS/120.0 Mobile/15E148 Safari/604.1','Chrome на iPhone'],
+    ['Mozilla/5.0 (iPad) AppleWebKit/605.1 Version/18.0 Mobile/15E148 Safari/604.1','Safari на iPad'],
+    ['Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/130.0 Safari/537.36 Edg/130.0','Edge на Windows'],
+    ['Mozilla/5.0 (Linux; Android 13) Chrome/120.0 SamsungBrowser/23.0','Samsung Internet на Android'],
+    ['unrecognized user agent','Неизвестное устройство'],
+    [null,'Неизвестное устройство'],
+  ];
+  for(const [agent,label] of cases)assert.equal(sessionDeviceLabel(agent),label);
+});
+
 test('cabinet account settings protect password, email and session actions for participants and staff',async()=>{
   const base=path.dirname(fileURLToPath(import.meta.url));
   const scratch=await mkdtemp(path.join(base,'.account-security-'));
@@ -18,9 +33,6 @@ test('cabinet account settings protect password, email and session actions for p
   try{
     for(const [key,value]of Object.entries(values))Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
     dom.window.scrollTo=()=>{};
-    // JSDOM does not implement the modal top layer. The browser suite verifies its geometry and inert background.
-    dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};
-    dom.window.HTMLDialogElement.prototype.close=function(){this.open=false};
     const outfile=path.join(scratch,'workflow.mjs');
     await build({entryPoints:[path.join(base,'fixtures/account-security.tsx')],bundle:true,platform:'node',format:'esm',
       jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},define:{'import.meta.env':'{"VITE_API_URL":"https://candidate.invalid"}'}});
