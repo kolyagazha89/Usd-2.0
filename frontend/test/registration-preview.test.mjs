@@ -28,7 +28,12 @@ test('approved compact visuals preserve stage posters, original partner framing 
   const partners=await readFile(new URL('../src/public/PartnerShowcase.tsx',import.meta.url),'utf8');
   const refresh=await readFile(new URL('../src/approved-public-refresh.css',import.meta.url),'utf8');
   assert.match(app,/usd-stage-card-approved/);
-  assert.match(community,/usd-public-cars-approved/);
+  const garage=await readFile(new URL('../src/public/AthleteGarage.tsx',import.meta.url),'utf8');
+  const passports=await readFile(new URL('../src/public/public-passports.css',import.meta.url),'utf8');
+  assert.match(community,/GarageCarDetail/);
+  assert.match(garage,/passport-garage-grid/);
+  assert.match(garage,/publicEntityPhotoSource\('CAR_PHOTO'/);
+  assert.match(passports,/\.passport-car-cover,\.passport-car-photo\{[^}]*object-fit:cover/);
   assert.match(community,/usd-contact-approved/);
   const contacts=community.slice(community.indexOf("if(kind==='contacts'){"),community.indexOf("if(kind==='about')"));
   assert.ok(contacts.indexOf('p-contacts u-panel')<contacts.indexOf('p-contact-story u-panel'),

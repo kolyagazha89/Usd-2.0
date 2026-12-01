@@ -4,6 +4,8 @@ import {useEffect,useState} from 'react';
 import {apiGet} from '../api';
 import {Link} from '../public/PremiumUI';
 import {filterTeamStages,summarizeTeamStages,teamStageSeasons} from './team-stage-filters';
+import {medalCounts} from '../public/passport-model';
+import {Medal} from 'lucide-react';
 
 export type TeamStagePerformance = {
   id: string;
@@ -35,6 +37,7 @@ export default function TeamStageAchievements({teamId,mode='current',admin=false
  const visibleStages=filterTeamStages(data?.stages??[],{direction,season,stageId});
  const visibleSummary=summarizeTeamStages(visibleStages);
  const visibleCount=visibleSummary.performances;
+ const medals=medalCounts(visibleStages.flatMap(stage=>stage.performances));
  const selectedFilters=Boolean(direction||season||stageId);
  const seasons=teamStageSeasons(data?.stages??[]);
  return <section className="p-section team-stage-achievements" aria-label={heading}>
@@ -48,6 +51,7 @@ export default function TeamStageAchievements({teamId,mode='current',admin=false
     <p><strong>{selectedFilters?visibleSummary.podiums:data.summary.podiums}</strong><span>личных призовых мест</span></p>
     <p><strong>{selectedFilters?visibleSummary.firstPlaces:data.summary.firstPlaces}</strong><span>личных первых мест</span></p>
    </div>
+   {!admin&&!data.truncated&&<div className="passport-team-medals" aria-label="Личные призовые места"><div><Medal size={22}/><strong>{medals.gold}</strong><small>Первые места</small></div><div><Medal size={22}/><strong>{medals.silver}</strong><small>Вторые места</small></div><div><Medal size={22}/><strong>{medals.bronze}</strong><small>Третьи места</small></div></div>}
    <CollapsibleFilters theme={admin?'admin':'public'} activeCount={Number(Boolean(direction))+Number(Boolean(season))+Number(Boolean(stageId))}><div className="team-achievement-filters"><label className="team-achievement-filter">Направление
     <select aria-label="Фильтр выступлений по направлению" value={direction} onChange={e=>setDirection(e.target.value)}>
      <option value="">Все направления</option>

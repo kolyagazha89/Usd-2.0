@@ -245,7 +245,7 @@ test('public car page uses the exact active configuration version, not array pos
  assert.equal(currentConfigurationVersion({versions:[old,later,current]}),later,'legacy versions use the highest valid number');
  assert.equal(currentConfigurationVersion({versions:[{version:0}, {version:'5'}]}),undefined);
  assert.equal(currentConfigurationVersion(null),undefined);
- const page=await readFile(new URL('../src/public/PublicCommunity.tsx',import.meta.url),'utf8');
+ const page=await readFile(new URL('../src/public/AthleteGarage.tsx',import.meta.url),'utf8');
  assert.match(page,/currentConfigurationVersion\(c\)/);
  assert.doesNotMatch(page,/const v=c\.versions\?\.\[0\]/);
 });

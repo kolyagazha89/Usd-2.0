@@ -331,7 +331,7 @@ try{
      }
      if(role===null&&(route==='/cars/car1'||route==='/participants/p1')){
       const carPhoto=route==='/cars/car1';
-      const photo=page.locator(carPhoto?'.p-car-hero':'.ath-profile-avatar');
+      const photo=page.locator(carPhoto?'.passport-car-photo':'.ath-profile-avatar');
       await photo.waitFor({state:'visible'});
       const src=await photo.getAttribute('src');
       assert.ok(src,'fixture with photo must render an image, not the placeholder');
@@ -1005,7 +1005,21 @@ try{
        row.rulesAdminPreview='numbered DOCX preview passed';
       }
       if(route==='/records')assert.equal(await page.locator('.public-record-card').count(),7,'all seven published synthetic record fixtures are rendered');
-     if(route==='/cars')assert.equal(await page.locator('.p-car-card').count(),1,'public directory renders public cars');
+     if(route==='/cars'){
+      assert.equal(await page.locator('.p-car-card').count(),0,'separate public vehicle catalog is retired');
+      assert.ok(await page.locator('main a[href="/participants"]').count(),'legacy URL offers the participant directory');
+     }
+     if(route==='/participants/p1'&&role===null){
+      await page.getByRole('button',{name:'Гараж',exact:true}).click();
+      await page.locator('.passport-car-card').first().click();
+      assert.match(await page.locator('.passport-car-hero').innerText(),/Lada Vesta/);
+      assert.match(await page.locator('.passport-panel').first().innerText(),/Pioneer/);
+      assert.match(await page.locator('.passport-car-best').innerText(),/150,25/);
+      assert.equal(new URL(page.url()).pathname,'/participants/p1');
+      await page.getByRole('button',{name:'Все автомобили участника'}).click();
+      assert.equal(await page.locator('.passport-car-card').count(),1);
+      row.publicGarage='inline vehicle passport, equipment, measured results, return to garage';
+     }
      if(route==='/cars/car1')assert.match(await page.locator('.p-car-banner').innerText(),/Lada Vesta/);
      if(route==='/stages/stage1'){
       const labels=await page.locator('.public-stage-poster-placeholder').evaluateAll(posters=>posters.flatMap(poster=>[...poster.children].map(child=>{const r=child.getBoundingClientRect();return {top:r.top,bottom:r.bottom}})));

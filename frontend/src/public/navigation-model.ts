@@ -34,7 +34,7 @@ function savedRows(navigation:SettingsNavigation):PublicMenuItem[]|null{
 /** A missing/legacy menu uses defaults. An explicitly hidden menu stays hidden. */
 export function visiblePublicNavigationItems(navigation:SettingsNavigation):string[][]{
  const saved=savedRows(navigation);
- return (saved??DEFAULT_PUBLIC_NAVIGATION).filter(item=>item.enabled).map(item=>[item.path,item.label]);
+ return (saved??DEFAULT_PUBLIC_NAVIGATION).filter(item=>item.enabled&&item.path!=='/cars').map(item=>[item.path,item.label]);
 }
 /** Footer links obey the same CMS visibility, names and ordering as the header.
  * Legal documents remain independently accessible even if the menu is hidden.
