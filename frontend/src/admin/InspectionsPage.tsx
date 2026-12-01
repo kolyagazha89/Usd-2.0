@@ -234,8 +234,8 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  useEffect(()=>{let cancelled=false;(async()=>{setLoading(true);setError('');try{const[p,sc]=await Promise.all([apiGet<any>('/participants/lookup'),apiGet<any>('/stages/'+encodeURIComponent(stageId)+'/classes')]);if(cancelled)return;setParticipants(listData(p));setStageClasses(listData(sc))}catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Не удалось загрузить справочники')}finally{if(!cancelled)setLoading(false)}})();return()=>{cancelled=true}},[stageId]);
  const normalizedProfileQuery=profileQuery.trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
  const matchingProfiles=participants.filter(p=>[p.lastName,p.firstName,p.middleName,p.team,p.city,p.phone].filter(Boolean).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е').includes(normalizedProfileQuery));
- const visibleProfiles=normalizedProfileQuery&&!selectedParticipant?matchingProfiles.slice(0,30):[];
  const selectedParticipant=participants.find(p=>p.id===participantId);
+ const visibleProfiles=normalizedProfileQuery&&!selectedParticipant?matchingProfiles.slice(0,30):[];
  const selectParticipant=(id:string,createdFromDraft=false)=>{
   if((creatingProfile||creatingCar||saving)&&!createdFromDraft)return;
   const consents=walkInConsentAfterSelection({privacyConsent,termsAccepted,rulesAccepted,protocolConsent},participantId,id,createdFromDraft);
