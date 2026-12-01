@@ -21,7 +21,7 @@ test('Open Graph images accept web URLs but reject non-image schemes',()=>{
  assert.equal(openGraphImageUrl('/uploads/hero.webp',origin),origin+'/uploads/hero.webp');
  assert.equal(openGraphImageUrl('https://cdn.example.com/hero.webp',origin),'https://cdn.example.com/hero.webp');
  for(const bad of ['mailto:person@example.com','tel:+70000000000','javascript:alert(1)','//evil.example/a.png','\\\\evil.example\\a.png']){
-  assert.equal(openGraphImageUrl(bad,origin),origin+'/usd/usd-show-hero.webp');
+  assert.equal(openGraphImageUrl(bad,origin),origin+'/usd/usd-social-preview-v1.png');
  }
 });
 
@@ -33,7 +33,7 @@ test('CMS homepage social title does not override individual stage and participa
 });
 
 test('HTTPS pages never embed mixed-content images or credentials from CMS',()=>{
- const fallback=origin+'/usd/usd-show-hero.webp';
+ const fallback=origin+'/usd/usd-social-preview-v1.png';
  for(const value of [
   'http://cdn.example.com/hero.webp',
   'https://user:password@cdn.example.com/hero.webp',
@@ -62,4 +62,10 @@ test('public metadata clears stale CMS keywords and uses per-route social titles
  assert.match(shell,/set\('keywords',home\?\(settings\.seo\?\.keywords\|\|''\):''\)/);
  assert.match(shell,/set\('robots',meta.indexable\?'index, follow':'noindex, nofollow'\)/);
  assert.match(shell,/publicImageAssetUrl\(settings\.branding\?\.faviconUrl/);
+});
+
+test('default share image is the branded social banner; custom CMS images still work',()=>{
+ assert.equal(openGraphImageUrl(undefined,origin),origin+'/usd/usd-social-preview-v1.png');
+ assert.equal(openGraphImageUrl('/usd/usd-show-hero.webp',origin),origin+'/usd/usd-social-preview-v1.png');
+ assert.equal(openGraphImageUrl('/uploads/custom-banner.png',origin),origin+'/uploads/custom-banner.png');
 });
