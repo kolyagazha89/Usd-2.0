@@ -16,6 +16,7 @@ import {isPastStageCalendar} from './stage-calendar';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
 import BassRaceTextImport from './BassRaceTextImport';
 import SplPairEditor from './SplPairEditor';
+import {inspectionFromJudgingLink,rememberJudgingReturn,takeJudgingReturn,restoreSplInspectionSlots,type SplInspectionDraft} from './judging-inspection-return';
 import {
  canJudgeRegistration,judgingInspectionStatus,judgingNumbers,
  judgingOverview,judgingResultLink,matchesJudgingResult,remainingJudgingClasses,canConfirmJudgingResult,
@@ -72,7 +73,7 @@ export function ResultsPage({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty
  return <PageFrame className="event-ops-page judging-page" title="Результаты" subtitle="Результаты участников этапа" showHelp={false}>
   <StagePicker path={path} go={go} Empty={Empty}>
    {(stageId,stage,stageControls)=><>
-    <ResultsStage key={stageId} stageControls={stageControls} stageId={stageId} stage={stage} entryId={stageId===requested.get('stageId')?entryId:''} go={go}
+    <ResultsStage key={stageId} stageControls={stageControls} stageId={stageId} stage={stage} entryId={stageId===requested.get('stageId')?entryId:''} entryDirection={requested.get('judgingDirection')??''} entryReturn={requested.get('judgingReturn')??''} go={go}
      user={user} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty}
      EntityDetailModal={EntityDetailModal} enumLabel={enumLabel}
      displayCarName={displayCarName} displayPersonName={displayPersonName}/>
@@ -81,8 +82,8 @@ export function ResultsPage({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty
  </PageFrame>;
 }
 
-function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,LoadingPage,Empty,EntityDetailModal,enumLabel,displayCarName,displayPersonName}:{
- stageControls:(extra?:React.ReactNode)=>React.ReactNode;stageId:string;stage:any;entryId:string;go:Go;user:User;ErrorPanel:React.ComponentType<any>;
+function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryReturn,go,user,ErrorPanel,LoadingPage,Empty,EntityDetailModal,enumLabel,displayCarName,displayPersonName}:{
+ stageControls:(extra?:React.ReactNode)=>React.ReactNode;stageId:string;stage:any;entryId:string;entryDirection:string;entryReturn:string;go:Go;user:User;ErrorPanel:React.ComponentType<any>;
  LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>;EntityDetailModal:React.ComponentType<any>;
  enumLabel:(v:any)=>string;displayCarName:(car:any,fallback?:string)=>string;displayPersonName:(v:any)=>string;
 }){
@@ -114,17 +115,31 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
  };
  useEffect(()=>{void load()},[stageId]);
  useEffect(()=>{
-  if(readOnly||loading||!entryId||handledEntry.current===entryId)return;
-  handledEntry.current=entryId;
+  if(!entryId){handledEntry.current='';return}
+  const entryKey=entryId+':'+entryReturn;
+  if(readOnly||loading||!pendingReady||handledEntry.current===entryKey)return;
+  handledEntry.current=entryKey;
   const requested=registrations.find(r=>r.id===entryId);
-  if(!requested){setError('Указанная регистрация не найдена на этом этапе');return}
-  if(!canJudgeRegistration(requested)){setError('Результат доступен только после успешной инспекции. Проверьте допуск.');return}
-  if(!remainingJudgingClasses(requested,results).length){setError('Для этой регистрации все классы уже получили результаты. Исправление доступно ADMIN.');return}
+  if(entryDirection&&entryReturn){
+   const handoff=takeJudgingReturn({stageId,registrationId:entryId,userId:user.id,direction:entryDirection},entryReturn);
+   const known=judgingDirections(registrations,[]).find(d=>d.key===entryDirection);
+   if(handoff||known||entryDirection==='spl'){
+    const available=directionJudgingClasses(requested,results,entryDirection);
+    const initialSlots=handoff?.draft?restoreSplInspectionSlots(handoff.draft,registrations,results):undefined;
+    setEditor({registrationId:available.length?entryId:undefined,mode:entryDirection==='spl'?'spl':'single',direction:entryDirection,directionLabel:known?.name??(entryDirection==='spl'?'SPL':entryDirection.toUpperCase()),initialSlots});
+    setDetail(null);setEditorError('');
+    setNotice(available.length?'Данные инспекции обновлены. Проверьте актуальный класс перед замером.':'Участник больше не доступен для замера в этом направлении. Выберите другого участника или смените направление.');
+    return;
+   }
+  }
+  if(!requested){setError('Участник не найден на этом этапе.');return}
+  if(!canJudgeRegistration(requested)){setError('Участник не допущен к замеру.');return}
   const choices=judgingDirections([requested],results);
-  if(!choices.length){setError('BassRace вносится списком через импорт протокола после завершения этапа.');return}
+  if(!choices.length){setError('Нет доступных классов для замера. BassRace вносится списком.');return}
   const direction=choices.length===1?choices[0].key:'';
-  setEditor({registrationId:entryId,mode:!direction?'directions':direction==='spl'?'spl':'single',direction});setDetail(null);setEditorError('');
- },[entryId,loading,registrations,results,readOnly]);
+  setEditor({registrationId:entryId,mode:!direction?'directions':direction==='spl'?'spl':'single',direction,directionLabel:choices.length===1?choices[0].name:undefined});setDetail(null);setEditorError('');
+ },[entryId,entryDirection,entryReturn,loading,pendingReady,registrations,results,readOnly,stageId,user.id]);
+
  const closeEditor=()=>{setEditor(null);setEditorError('');if(entryId)go(judgingResultLink(stageId))};
  const save=async(v:any)=>{
   if(readOnly||saving||savePending.current||(!v.id&&!pendingReady))return;
@@ -184,6 +199,11 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
  const canCreate=!readOnly&&pendingReady&&directions.length>0;
  const chooseDirection=(direction:string)=>{setEditor({mode:direction==='spl'?'spl':'single',direction,directionLabel:directions.find(d=>d.key===direction)?.name,registrationId:directionJudgingClasses(selectedRegistration,results,direction).length?editor?.registrationId:undefined});setEditorError('');setNotice('')};
  const chooseAnother=()=>{setEditor({mode:'directions'});setEditorError('');setNotice('')};
+ const openJudgingInspection=(registrationId:string,draft?:SplInspectionDraft)=>{
+  if(readOnly||saving||loading||!pendingReady||!editor?.direction||!registrations.some(r=>r.id===registrationId))return;
+  const token=rememberJudgingReturn({stageId,registrationId,userId:user.id,direction:editor.direction},draft);
+  go(inspectionFromJudgingLink(stageId,registrationId,editor.direction,token));
+ };
  if(scanOpen)return <InspectionQrScanner stageId={stageId} initialUsdId="" contextLabel="Результаты" onClose={()=>setScanOpen(false)} onScan={(nextStageId,registrationId)=>{setScanOpen(false);go(judgingResultLink(nextStageId,registrationId))}}/>;
  return <>
   <EventOperationsNavigation current="results" stageId={stageId} stageName={stage.name} registrationId={selectedRegistration?.id} participantNumber={selectedRegistration?.participantNumber} showListJump={!editor&&!detail} compact={editor===null} go={go}/>
@@ -191,10 +211,10 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
   {notice&&<div ref={actionFeedback} tabIndex={-1} className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
   {error&&<ErrorPanel message={error} retry={load}/>}
   {editor?.mode==='directions'?<section className="panel resource-editor-page judging-direction-picker" aria-label="Выбор направления"><div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Выберите направление</h2><p>Выбор действует для следующих замеров.</p></div><button type="button" className="secondary-button" onClick={closeEditor}><ChevronLeft size={16}/>К протоколу</button></div><div className="judging-direction-grid">{directions.map(d=><button type="button" className="secondary-button" key={d.key} onClick={()=>chooseDirection(d.key)} disabled={loading||!pendingReady}><strong>{d.name}</strong><small>{d.count} · {d.key==='spl'?'парный замер':'одиночный замер'}</small><ChevronRight size={17}/></button>)}</div>{!directions.length&&<p>Нет доступных участников для замера.</p>}<p className="judging-quick-help">BassRace — импорт итогового протокола из действий этапа.</p></section>:
-   editor?.mode==='spl'?<SplPairEditor registrations={registrations} results={results} initialId={editor.registrationId} onClose={closeEditor} reload={load} onSingle={chooseAnother}/>:
+   editor?.mode==='spl'?<SplPairEditor registrations={registrations} results={results} initialId={editor.registrationId} initialSlots={editor.initialSlots} onClose={closeEditor} reload={load} onSingle={chooseAnother} onInspection={openJudgingInspection}/>:
    editor!==null?<ResultEditor key={editor.id??editor.direction+':'+(editor.cycle??0)} value={editor} saving={saving||(!editor.id&&(loading||!pendingReady))} error={editorError}
     registrations={registrations} results={results} enumLabel={enumLabel}
-    displayCarName={displayCarName} onClose={closeEditor} onSubmit={save} onDirection={!editor.id?chooseAnother:undefined} directionName={directions.find(d=>d.key===editor.direction)?.name??editor.directionLabel??editor.direction}/>:
+    displayCarName={displayCarName} onClose={closeEditor} onSubmit={save} onDirection={!editor.id?chooseAnother:undefined} onInspection={!editor.id?openJudgingInspection:undefined} directionName={directions.find(d=>d.key===editor.direction)?.name??editor.directionLabel??editor.direction}/>:
    detail?<OperationDetailCard registration={{...detail.registration,stage:detail.registration?.stage??stage}} result={detail} onBack={()=>setDetail(null)} go={go} displayCarName={displayCarName} enumLabel={enumLabel}
     onEdit={!readOnly&&user.role==='ADMIN'&&!detail.isHistorical?()=>{
      setDetail(null);setEditor({id:detail.id,value:Number(detail.value),place:detail.place??'',notes:detail.notes??''});
@@ -297,8 +317,8 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
  </>;
 }
 
-function ResultEditor({value,registrations,results,saving,error,onClose,onSubmit,displayCarName,enumLabel,onDirection,directionName}:{
- value:any;registrations:any[];results:any[];saving:boolean;error:string;onClose:()=>void;onDirection?:()=>void;directionName?:string;
+function ResultEditor({value,registrations,results,saving,error,onClose,onSubmit,displayCarName,enumLabel,onDirection,directionName,onInspection}:{
+ value:any;registrations:any[];results:any[];saving:boolean;error:string;onClose:()=>void;onDirection?:()=>void;directionName?:string;onInspection?:(registrationId:string)=>void;
  onSubmit:(v:any)=>Promise<void>;displayCarName:(v:any,fallback?:string)=>string;enumLabel:(v:any)=>string;
 }){
  const initialChoices=directionJudgingClasses(registrations.find(r=>r.id===value?.registrationId),results,value?.direction);
@@ -335,7 +355,7 @@ function ResultEditor({value,registrations,results,saving,error,onClose,onSubmit
    <p>{editable?'Изменить существующий результат может только ADMIN. Исправление фиксируется в аудите.':
     'Выберите участника, класс подставится автоматически.'}</p>
   </div><button type="button" className="secondary-button" onClick={onClose} disabled={saving}><ChevronLeft size={16}/>К протоколу</button></div>
-  {!editable&&onDirection&&<button type="button" className="secondary-button" onClick={onDirection} disabled={saving}>Сменить направление</button>}
+  {!editable&&<div className="page-actions judging-entry-actions">{onDirection&&<button type="button" className="secondary-button" onClick={onDirection} disabled={saving}>Сменить направление</button>}{selected&&onInspection&&<button type="button" className="secondary-button" onClick={()=>onInspection(selected.id)} disabled={saving}><ClipboardCheck size={16}/>К инспекции</button>}</div>}
   <form className="form judging-entry-form" noValidate
    onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement)e.preventDefault()}}
    onSubmit={e=>e.preventDefault()}>
