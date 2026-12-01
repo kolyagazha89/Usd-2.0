@@ -19,11 +19,11 @@ test('all three image defaults are editable through admin and persisted in publi
 });
 
 test('public and member image components use the same placeholder settings and handle missing photos',async()=>{
- const [photo,provider,app,community,home,member,editor,athlete]=await Promise.all([
+ const [photo,provider,app,community,home,member,editor,athlete,garage]=await Promise.all([
  source('../src/public/PremiumUI.tsx'),source('../src/public/PremiumShell.tsx'),
  source('../src/App.tsx'),source('../src/public/PublicCommunity.tsx'),
  source('../src/public/PremiumHome.tsx'),source('../src/participant/MemberDashboard.tsx'),
- source('../src/admin/ConfigurationsPage.tsx'),source('../src/public/AthletePassport.tsx')]);
+ source('../src/admin/ConfigurationsPage.tsx'),source('../src/public/AthletePassport.tsx'),source('../src/public/AthleteGarage.tsx')]);
  assert.match(photo,/PremiumPlaceholders=createContext/);
  assert.match(photo,/const url=\[original,substitute\]\.find/);
  assert.match(photo,/onError=\{\(\)=>F/);
@@ -32,7 +32,7 @@ test('public and member image components use the same placeholder settings and h
  assert.match(app,/kind="stage"/);
  assert.match(athlete,/kind="participant"/);
  assert.match(athlete,/kind="car"/);
- assert.match(community,/kind="car"/);
+ assert.match(garage,/kind="car"/);
  assert.match(home,/kind="stage"/);
  assert.match(member,/placeholderSrc=\{placeholders\?\.participant\}/);
  assert.match(member,/placeholderSrc=\{placeholders\?\.car\}/);

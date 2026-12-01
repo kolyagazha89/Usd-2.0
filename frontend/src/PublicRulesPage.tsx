@@ -150,7 +150,7 @@ export default function PublicRulesPage({ settings, go, rulesText }: Props) {
             <div className="public-rules-sidebar-note">Показан текст, опубликованный организаторами USD в настройках сайта.</div>
           </aside>
           <div className="public-rules-document">
-            <div className="public-rules-document-top"><span>USD / REGULATIONS</span><span>{sectionCount} {sectionWord}</span></div>
+            <div className="public-rules-document-top"><span>USD / Регламент</span><span>{sectionCount} {sectionWord}</span></div>
             {documentBlocks.length ? <div className="public-rules-rich-document">
               {entries.map(({ block, index }: { block: any; index: number }) => {
                 const id='rules-block-'+index,match=needle&&matches.includes(id);

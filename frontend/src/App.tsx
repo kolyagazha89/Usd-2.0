@@ -373,7 +373,7 @@ function PublicRecordCards({rows,go}:{rows:any[];go:(path:string)=>void}){
   const car=[r.car?.brand,r.car?.model].filter(Boolean).join(' ')||[r.result?.registration?.car?.brand,r.result?.registration?.car?.model].filter(Boolean).join(' ')||'Автомобиль не указан';
   const photoUrl=participant?.id&&participant?.isPublic!==false&&participant?.photoUrl?getPublicEntityPhotoUrl('PARTICIPANT_PHOTO',participant.id):'';
   return <article className="public-record-card" key={r.id||i}>
-   <div className="public-record-overline"><span>USD / RECORD</span><span className="public-record-index">{String(i+1).padStart(2,'0')}</span></div>
+   <div className="public-record-overline"><span>USD / Рекорд</span><span className="public-record-index">{String(i+1).padStart(2,'0')}</span></div>
    <div className="public-record-value">{value}<small>{publicResultUnit(r.unit||r.result?.unit||r.class?.unit,r.class||r.result?.registrationClass?.class)}</small></div>
    <div className="public-record-class">{r.class?.name||r.className||'Спортивный класс'}</div>
    <div className="public-record-divider"/>

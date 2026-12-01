@@ -1,4 +1,4 @@
-import {useState,type ReactNode} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {ArrowUpRight,CarFront,Flag,Search,Trophy,Medal,Share2,TrendingUp,Users,MapPin} from 'lucide-react';
 import {Link,Photo,EmptyState,Eyebrow} from './PremiumUI';
 import {personName,carName,stageDate} from './premium-model';
@@ -15,7 +15,7 @@ const carPhoto=(c:any)=>publicEntityPhotoSource('CAR_PHOTO',c,getPublicEntityPho
 const options=(people:any[],field:string):string[]=>[...new Set<string>(people.map(p=>String(p[field]??'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
 function Metric({value,label}:{value:number;label:string}){return <div className="ath-metric"><strong>{value.toLocaleString('ru-RU')}</strong><span>{label}</span></div>}
 function AthleteCard({p}:{p:any}){
- const cars=p.cars??[],car=cars.find((c:any)=>c.photoUrl)??cars[0];
+ const cars=publicGarage<any>(p.cars??[]),car=cars.find((c:any)=>c.photoUrl)??cars[0];
  return <Link to={'/participants/'+encodeURIComponent(p.id)} className="ath-card">
   <div className="ath-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<><CarFront size={54} strokeWidth={1}/><span>ULTIMATE SOUND DESTRUCTION</span></>}/><span className="ath-cover-label">USD / Участник</span></div>
   <div className="ath-card-body"><Photo kind="participant" src={personPhoto(p)} alt={personName(p)} className="ath-avatar"/><div className="ath-identity"><h2>{personName(p)}</h2>{p.city&&<span><MapPin size={13}/>{p.city}</span>}{p.team&&<span>{p.team}</span>}</div><ArrowUpRight size={20} className="ath-arrow"/></div>
@@ -54,8 +54,10 @@ function Progress({entries}:{entries:any[]}){
  return <section className="ath-panel"><div className="ath-section-title"><TrendingUp size={22}/><h3>Динамика результатов</h3></div><div className="ath-filter-row"><label>Сезон<select value={year} onChange={e=>Y(e.target.value)}><option value="">Все сезоны</option>{years.map(y=><option key={y}>{y}</option>)}</select></label>{cars.length>0&&<label>Автомобиль<select value={car} onChange={e=>C(e.target.value)}><option value="">Все автомобили</option>{cars.map(([id,n])=><option key={id} value={id}>{n}</option>)}</select></label>}<label>Класс<select value={active?.key??''} onChange={e=>S(e.target.value)}>{series.map(s=><option value={s.key} key={s.key}>{s.direction} · {s.className} · {unit(s)}</option>)}</select></label></div>
  {points.length?<><div className="ath-trend"><strong>{publicResultValue(points[points.length-1].value)} {unit(points[0])}</strong>{points.length>1&&<span>Изменение: {points[points.length-1].value>=points[0].value?'+':''}{publicResultValue(points[points.length-1].value-points[0].value)} {unit(points[0])}</span>}</div><svg viewBox="0 0 420 166" className="ath-chart" role="img" aria-label={'Динамика класса '+active.className}>{[30,86,142].map(y=><line key={y} x1="20" x2="400" y1={y} y2={y} stroke="currentColor" opacity=".14"/>)}<polyline points={coords.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="#ef465e" strokeWidth="3" strokeLinejoin="round"/>{coords.map((p,i)=><circle key={points[i].id} cx={p.x} cy={p.y} r="4" fill="#ef465e"/>)}</svg><details><summary>Все точки графика ({points.length})</summary><ul className="ath-point-list">{points.map(p=><li key={p.id}><span>{stageDate(p.date)} · {p.stage}</span><b>{publicResultValue(p.value)} {unit(p)}</b></li>)}</ul></details><small>Сравниваются только результаты одного класса и единицы измерения.</small></>:<p>Нет результатов для выбранных фильтров.</p>}</section>;
 }
-export function AthletePassport({entity,history}:{entity:any;history:ReactNode}){
- const [tab,T]=useState<Tab>('overview'),[notice,N]=useState(''),[garageCar,G]=useState('');
+export function AthletePassport({entity,history,requestedCar=''}:{entity:any;history:ReactNode;requestedCar?:string}){
+ const initialCar=publicGarage<any>(entity.cars??[]).some(c=>c.id===requestedCar)?requestedCar:'';
+ const [tab,T]=useState<Tab>(initialCar?'garage':'overview'),[notice,N]=useState(''),[garageCar,G]=useState(initialCar);
+ useEffect(()=>{if(initialCar){G(initialCar);T('garage')}},[initialCar]);
  const summary=athleteSummary(entity.registrations??[]),cars=publicGarage<any>(entity.cars??[]),car=cars.find((c:any)=>c.photoUrl)??cars[0];
  const share=async()=>{try{const url=new URL('/participants/'+encodeURIComponent(entity.id),window.location.origin).href;if(navigator.share){await navigator.share({title:personName(entity)+' · USD',url});}else if(navigator.clipboard){await navigator.clipboard.writeText(url);N('Ссылка скопирована');}else N(url)}catch(e){if(!(e instanceof DOMException&&e.name==='AbortError'))N('Не удалось поделиться. Скопируйте адрес страницы.')}};
  const awards=[{name:'Дебют',description:'Первый этап с результатом',earned:summary.stages>0,Icon:Flag},{name:'Победитель',description:'Первое место в классе',earned:summary.wins>0,Icon:Trophy},{name:'На подиуме',description:'Место в тройке',earned:summary.podiums>0,Icon:Medal},{name:'Ветеран USD',description:'25 этапов с результатами',earned:summary.stages>=25,Icon:Users},{name:'Клуб 150+',description:'150 дБ в SPL',earned:summary.points.some(p=>p.direction.trim().toUpperCase()==='SPL'&&p.unit==='DB'&&p.value>=150&&!/bass[ -]?race/i.test(p.className)),Icon:TrendingUp}];
