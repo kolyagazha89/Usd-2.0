@@ -195,7 +195,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
   (classFilter==='ALL'||r.registrationClass?.class?.id===classFilter)&&matchesJudgingResult(r,search));
  const orderedResults=groupJudgingResults(filteredResults).flatMap(group=>group.rows);
  const incremental=useIncrementalRows('results:'+stageId,orderedResults,[search,classFilter].join('\0'));
- const selectedRegistration=registrations.find(r=>r.id===(editor?.registrationId??entryId))??detail?.registration;
+ const selectedRegistration=registrations.find(r=>r.id===(editor?editor.registrationId:entryId))??detail?.registration;
  const directions=judgingDirections(registrations,results);
  const canCreate=!readOnly&&pendingReady&&directions.length>0;
  const chooseDirection=(direction:string)=>{setEditor({mode:direction==='spl'?'spl':'single',direction,directionLabel:directions.find(d=>d.key===direction)?.name,registrationId:directionJudgingClasses(selectedRegistration,results,direction).length?editor?.registrationId:undefined});setEditorError('');setNotice('')};
