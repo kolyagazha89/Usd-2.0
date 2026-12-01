@@ -155,7 +155,7 @@ export function canSubmitSplPair(slots:SplEntry[],registrations:R[],results:R[])
  if(!active.length)return false;
  const selected=active.map(s=>registrations.find(r=>r.id===s.registrationId));
  if(new Set(selected.map(splParticipantKey)).size!==active.length)return false;
- return active.every((s,i)=>s.value.trim()!==''&&Number.isFinite(Number(s.value.replace(',','.')))&&Number(s.value.replace(',','.'))>=0&&
+ return active.every((s,i)=>/^(?:\d+(?:[.,]\d{1,3})?|[.,]\d{1,3})$/.test(s.value.trim())&&Number.isFinite(Number(s.value.replace(',','.')))&&Number(s.value.replace(',','.'))>=0&&
   judgingEntryClasses(selected[i],results,'spl').some(c=>c.id===s.registrationClassId));
 }
 export type SplOutcome={index:number;ok:true}|{index:number;ok:false;error:string};
