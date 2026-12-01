@@ -55,7 +55,10 @@ test('registration search and configuration errors are local to the action',asyn
     assert.equal(form.querySelector('input[placeholder="А001УР01"]').value,'А123ВЕ93');
     assert.ok([...document.querySelectorAll('.consent-option input')].every(c=>!c.checked));
     assert.equal(button('Создать профиль и автомобиль').disabled,true);
+    for(const box of document.querySelectorAll('.consent-option input'))await click(box);
+    assert.ok([...document.querySelectorAll('.consent-option input')].every(c=>c.checked));
     await type('Тестовый Участник Lada Vesta А123ВЕ93');await click(button('Заполнить поля'));
+    assert.ok([...document.querySelectorAll('.consent-option input')].every(c=>!c.checked),'new dictated identity must not inherit previous participant consent');
     assert.equal(document.querySelector('[aria-label="Создание нового участника на въезде"]'),null);
     assert.equal(document.querySelectorAll('.registration-profile-choice').length,1);
    }finally{await unmount()}

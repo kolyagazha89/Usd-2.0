@@ -51,3 +51,19 @@ describe('reusable bounded voice worker',()=>{
   }finally{worker.close()}
  });
 });
+
+describe('voice readiness lease',()=>{
+ it('refreshes idle deadline for a ready model while staff is about to record',async()=>{
+  let launches=0;
+  const worker=new VoiceWorker(()=>{launches++;return spawn(process.execPath,['-e',script],{stdio:['pipe','pipe','ignore']})},{startupMs:2000,requestMs:1000,waitMs:1500,idleMs:500,lifetimeMs:10000,maxRequests:8});
+  const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+  try{
+   await worker.recognize(Buffer.alloc(3200));
+   await sleep(300);
+   expect(worker.prepare()).toBe('ready');
+   await sleep(300);
+   expect(await worker.recognize(Buffer.alloc(3200))).toEqual({text:'2'});
+   expect(launches).toBe(1);
+  }finally{worker.close()}
+ });
+});
