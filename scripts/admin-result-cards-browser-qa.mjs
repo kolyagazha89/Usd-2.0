@@ -87,9 +87,9 @@ try{
    assert.ok(layout.some(row=>row.place==='—'),'unknown place is not fabricated');
    assert.equal(await historic.getByRole('button',{name:'Исправить результат',exact:true}).count(),0,'historic result cannot be edited');
    await rows.first().getByRole('button',{name:'Удалить результат',exact:true}).click();
-   const confirmation=page.getByRole('alertdialog',{name:'Удалить результат?'});await confirmation.getByRole('textbox',{name:'Причина удаления результата'}).waitFor();
+   const confirmation=rows.first().getByRole('group',{name:'Удалить результат?'});await confirmation.getByRole('textbox',{name:'Причина удаления результата'}).waitFor();
    assert.equal(await confirmation.getByRole('button',{name:'Удалить',exact:true}).isDisabled(),true,'deletion still needs a reason');
-   assert.equal(await confirmation.evaluate(el=>el.matches(':modal')),true);
+   assert.equal(await page.locator('dialog.usd-action-confirmation').count(),0);
    const overflow=await confirmation.evaluate(el=>({width:el.getBoundingClientRect().width,scroll:el.scrollWidth,client:el.clientWidth}));assert.ok(overflow.scroll<=overflow.client+2,'delete confirmation fits: '+JSON.stringify(overflow));
    await page.screenshot({path:path.join(output,engine+'-'+width+'-delete.png'),fullPage:true});
    assert.deepEqual(writes,[],'opening the confirmation does not write results');
