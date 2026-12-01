@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {parseVehicleDirectoryCsv,modelsForVehicleMake} from '../src/vehicle-directory.ts';
 import {parseQuickIntake,parseRussianPlate,matchingIntakeProfiles,pcm16Base64} from '../src/admin/quick-intake-model.ts';
 const catalog={makes:['Лада','Toyota','Hyundai','Kia','BMW'],modelsFor:make=>({'Лада':['Приора','2114 Самара','Гранта','Гранта Кросс'],'Toyota':['Camry','Corolla'],'Hyundai':['Solaris'],'Kia':['Rio'],'BMW':['3-Series']}[make]??[])};
 test('one line maps to exact catalog values and a validated plate',()=>{
@@ -74,4 +76,11 @@ test('ambiguous models retain independently known name but no model choice',()=>
  assert.equal(r.fields.lastName,'Иванов');
  assert.equal(r.fields.firstName,'Иван');
  assert.equal(r.fields.model,'');
+});
+
+test('reported phrase also parses against the real shipped vehicle directory',()=>{
+ const directory=parseVehicleDirectoryCsv(readFileSync(new URL('../public/catalogs/usd_cars.csv',import.meta.url),'utf8'));
+ const actual={makes:directory.makes,modelsFor:make=>modelsForVehicleMake(directory,make)};
+ const result=parseQuickIntake('иванов иван иванович лада калина а один семь восемь бэя девяносто три',actual);
+ assert.deepEqual(result.fields,{lastName:'Иванов',firstName:'Иван',middleName:'Иванович',brand:'Лада',model:'Калина',plate:''});
 });

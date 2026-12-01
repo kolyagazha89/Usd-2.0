@@ -53,7 +53,7 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
    const result=await apiPost<{text:string}>('/registrations/on-site/voice',{pcm,consent:true});
    if(!mounted.current||generation.current!==id)return;
    if(typeof result?.text!=='string'||!result.text.trim())throw new Error('Речь не распознана. Попробуйте ближе к микрофону или введите данные текстом.');
-   T(result.text.slice(0,500));N('Проверьте распознанную фразу и нажмите «Заполнить поля».');
+   T(result.text.slice(0,500));N('Проверьте распознанную фразу. Можно заполнить только распознанные поля, а остальные уточнить вручную.');
   }catch(e){if(mounted.current&&generation.current===id)E(e instanceof Error&&e.name!=='AbortError'?e.message:'Распознавание недоступно. Введите данные текстом.')}
   finally{c.chunks.length=0;if(mounted.current&&generation.current===id){P(false);V('idle');setPhase('idle')}}
  };
@@ -93,7 +93,7 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
  };
  const preview=text.trim()?parseQuickIntake(text,catalog):null;
  const ready=Boolean(preview&&Object.values(preview.fields).some(Boolean));
- const apply=()=>{if(!preview||!ready||disabled||phase!=='idle')return;onApply(preview.fields);N('Поля заполнены. Проверьте данные и совпадения перед сохранением.');T('');P(false)};
+ const apply=()=>{if(!preview||!ready||disabled||phase!=='idle')return;onApply(preview.fields);N(preview.warnings.length?'Распознанные поля заполнены. Уточните оставшиеся данные вручную.':'Поля заполнены. Проверьте данные и совпадения перед сохранением.');T('');P(false)};
  return <section className="quick-intake" aria-label="Экспресс-регистрация">
   <header><span className="quick-intake-icon"><AudioLines size={23}/></span><div><h3>Экспресс-регистрация</h3><p>Продиктуйте или введите одной строкой. USD распределит данные по полям.</p></div></header>
   <div className="quick-intake-controls">
