@@ -1,5 +1,7 @@
 import {OperationDetailHeader,OperationFacts} from './OperationDetailCard';
 import {InspectionQrScanner} from './InspectionQrScanner';
+import QuickIntake from './QuickIntake';
+import {matchingIntakeProfiles,type IntakeFields} from './quick-intake-model';
 import {EventOperationsPrimaryActions} from './EventOperationsPrimaryActions';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {EventOperationsStagePicker,EventOperationsActions,EventOperationsSummary} from './EventOperationsControls';
@@ -204,6 +206,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  const {makes,modelsFor,loaded:directoryLoaded,error:directoryError}=useVehicleDirectory();
  const[participants,setParticipants]=useState<any[]>([]),[cars,setCars]=useState<any[]>([]),[stageClasses,setStageClasses]=useState<any[]>([]);
  const[profileQuery,setProfileQuery]=useState('');
+ const[intakeFields,setIntakeFields]=useState<IntakeFields|null>(null);
  const[showNewProfile,setShowNewProfile]=useState(false),[creatingProfile,setCreatingProfile]=useState(false),[showNewCar,setShowNewCar]=useState(false),[creatingCar,setCreatingCar]=useState(false);
  const[newLastName,setNewLastName]=useState(''),[newFirstName,setNewFirstName]=useState(''),[newMiddleName,setNewMiddleName]=useState('');
  const[newBrand,setNewBrand]=useState(''),[newModel,setNewModel]=useState(''),[newCountry,setNewCountry]=useState('RU'),[newPlate,setNewPlate]=useState('');
@@ -220,8 +223,8 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  useEffect(()=>{if(!loading)walkInTitleRef.current?.focus()},[walkInStep]);const[legalReady,setLegalReady]=useState(false),[legalVersion,setLegalVersion]=useState<string|null>(null),[rulesAccepted,setRulesAccepted]=useState(false),[privacyConsent,setPrivacyConsent]=useState(false),[termsAccepted,setTermsAccepted]=useState(false),[protocolConsent,setProtocolConsent]=useState(false);
  useEffect(()=>{apiGet<any>('/site-settings/public').then(r=>{const legal=r?.settings?.legal??{};const ready=legal.legalApproved===true&&Boolean(String(legal.legalVersion??'').trim())&&Boolean(String(legal.ipName??'').trim())&&Boolean(String(legal.privacyText??'').trim())&&Boolean(String(legal.consentText??'').trim())&&Boolean(String(legal.termsText??'').trim());const protocol=legal.documents?.officialProtocolConsent;const protocolReady=typeof protocol?.targetId==='string'&&protocol.targetId.startsWith('legal-document-officialProtocolConsent-')&&Boolean(String(protocol.url??'').trim());setLegalReady(ready&&protocolReady);setLegalVersion(ready&&protocolReady?String(legal.legalVersion??''):null)}).catch(()=>setLegalReady(false))},[]);
  useEffect(()=>{let cancelled=false;(async()=>{setLoading(true);setError('');try{const[p,sc]=await Promise.all([apiGet<any>('/participants/lookup'),apiGet<any>('/stages/'+encodeURIComponent(stageId)+'/classes')]);if(cancelled)return;setParticipants(listData(p));setStageClasses(listData(sc))}catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Не удалось загрузить справочники')}finally{if(!cancelled)setLoading(false)}})();return()=>{cancelled=true}},[stageId]);
- const normalizedProfileQuery=profileQuery.trim().toLocaleLowerCase('ru');
- const matchingProfiles=participants.filter(p=>[p.lastName,p.firstName,p.middleName,p.team,p.city,p.phone].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(normalizedProfileQuery));
+ const normalizedProfileQuery=profileQuery.trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
+ const matchingProfiles=participants.filter(p=>[p.lastName,p.firstName,p.middleName,p.team,p.city,p.phone].filter(Boolean).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е').includes(normalizedProfileQuery));
  const visibleProfiles=normalizedProfileQuery?matchingProfiles:[];
  const selectedParticipant=participants.find(p=>p.id===participantId);
  const selectParticipant=(id:string,createdFromDraft=false)=>{
@@ -231,6 +234,21 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
   if(id!==participantId){setParticipantId(id);setClassIds([])}
   setShowNewProfile(false);setShowNewCar(false);setError('');setProfileError('');setCarError('');
  };
+ const applyIntake=(fields:IntakeFields)=>{
+  if(creatingProfile||creatingCar||saving||selectedParticipant)return;
+  setIntakeFields(fields);setProfileError('');setCarError('');
+  if(fields.lastName)setNewLastName(fields.lastName);
+  if(fields.firstName)setNewFirstName(fields.firstName);
+  if(fields.lastName&&fields.firstName)setNewMiddleName(fields.middleName);
+  if(fields.brand&&fields.model){setNewBrand(fields.brand);setNewModel(fields.model)}
+  if(fields.plate){setNewCountry('RU');setNewPlate(fields.plate)}
+  const matches=matchingIntakeProfiles(participants,fields);
+  if(fields.lastName&&fields.firstName)setProfileQuery([fields.lastName,fields.firstName].join(' '));
+  setShowNewProfile(!matches.length);
+ };
+ const intakeMatches=intakeFields?matchingIntakeProfiles(participants,intakeFields):[];
+ const selectedIntake=Boolean(selectedParticipant&&intakeMatches.some(p=>p.id===selectedParticipant.id));
+ const matchingIntakeCars=selectedIntake&&intakeFields?.plate?cars.filter(c=>(c.registrationCountry??'RU')==='RU'&&isValidPlate('RU',c.registrationNumber??'')&&formatPlateInput('RU',c.registrationNumber)===intakeFields.plate):[];
  const createNewProfile=async()=>{
 
   if(creatingProfile)return;
@@ -342,9 +360,11 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
 
    {directoryError&&<div className="form-error" role="alert">Справочник автомобилей недоступен: {directoryError}. Проверьте соединение и обновите страницу.</div>}
    <div id="walk-in-identity" className="form-wizard-panel" hidden={walkInStep!==0}>
+   {walkInStep===0&&!selectedParticipant&&<QuickIntake catalog={{makes,modelsFor}} disabled={creatingProfile||creatingCar||saving} onApply={applyIntake}/>}
    <section className="registration-profile-picker" aria-labelledby="registration-profile-title">
     <div className="registration-profile-picker-heading"><div><h3 id="registration-profile-title">Найти участника</h3><p>Проверьте существующий профиль перед регистрацией, чтобы не создавать дубликаты.</p></div><span>{participants.length} в базе</span></div>
-    <label className="registration-profile-search">Поиск по ФИО, команде или телефону<input type="search" autoComplete="off" value={profileQuery} onChange={e=>setProfileQuery(e.target.value)} placeholder="Начните вводить фамилию или имя…"/></label>
+    {!selectedParticipant&&intakeMatches.length>0&&<p className="quick-intake-match" role="status">Найдено совпадений по фамилии и имени: {intakeMatches.length}. Проверьте профиль и выберите нужного участника. Новый профиль автоматически не создаётся.</p>}
+    <label className="registration-profile-search">Поиск по ФИО, команде или телефону<input type="search" autoComplete="off" value={profileQuery} onChange={e=>{setProfileQuery(e.target.value);setIntakeFields(null)}} placeholder="Начните вводить фамилию или имя…"/></label>
     {selectedParticipant&&<div className="registration-profile-selected" role="status"><Check size={18}/><span>Выбран: <strong>{[selectedParticipant.lastName,selectedParticipant.firstName,selectedParticipant.middleName].filter(Boolean).join(' ')}</strong></span><button type="button" className="secondary-button compact" disabled={creatingProfile||creatingCar||saving} onClick={()=>selectParticipant('')}>Изменить</button></div>}
     <div className="registration-profile-results" role="group" aria-label="Найденные профили">
      {visibleProfiles.map(p=><button type="button" key={p.id} className={'registration-profile-choice'+(participantId===p.id?' is-selected':'')} aria-pressed={participantId===p.id} disabled={creatingProfile||creatingCar||saving} onClick={()=>selectParticipant(p.id)}><span className="registration-profile-avatar" aria-hidden="true">{String(p.lastName||p.firstName||'У').slice(0,1).toLocaleUpperCase('ru')}</span><span className="registration-profile-identity"><strong>{[p.lastName,p.firstName,p.middleName].filter(Boolean).join(' ')||'Участник USD'}</strong><small>{[p.city,p.team].filter(Boolean).join(' · ')||'Профиль участника'}</small></span><span className="registration-profile-choice-status">{participantId===p.id?'Выбран':'Выбрать'}</span></button>)}
@@ -368,6 +388,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
     </section>}
    </section>
    <label>Автомобиль<SearchableSelect value={carId} options={cars.map(c=>({id:c.id,label:[c.brand,c.model,c.registrationNumber].filter(Boolean).join(' · ')}))} onChange={(v:string)=>setCarId(v)} required/></label>
+   {selectedIntake&&intakeFields?.plate&&matchingIntakeCars.length>0&&<div className="quick-intake-car-suggestion"><span>Автомобиль с продиктованным номером:</span>{matchingIntakeCars.map(c=><button type="button" className="secondary-button compact" key={c.id} onClick={()=>{setCarId(c.id);setShowNewCar(false)}}>{[c.brand,c.model,c.registrationNumber].filter(Boolean).join(' · ')}</button>)}</div>}
    {selectedParticipant&&<div className="event-ops-newcomer"><p>Автомобиля нет в списке? Можно добавить новую машину существующему участнику, не создавая второй профиль.</p><button type="button" className="secondary-button compact" onClick={()=>{setShowNewCar(v=>!v);setCarError('')}} aria-expanded={showNewCar}><Plus size={16}/>{showNewCar?'Скрыть добавление автомобиля':'Добавить автомобиль на въезде'}</button></div>}
    {showNewCar&&selectedParticipant&&<section className="event-ops-newcomer-form" aria-label="Новый автомобиль существующего участника"><div className="event-ops-newcomer-fields">
     <label>Марка<SearchableSelect value={newBrand} options={brandOptions} onChange={(value:string)=>{setNewBrand(value);setNewModel('')}} placeholder={directoryLoaded?'Начните вводить марку…':'Загружаем справочник…'} ariaLabel="Марка автомобиля" required/></label>

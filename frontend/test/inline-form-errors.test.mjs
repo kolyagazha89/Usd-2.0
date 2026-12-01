@@ -41,6 +41,25 @@ test('registration search and configuration errors are local to the action',asyn
     assert.equal(document.querySelectorAll('.registration-profile-choice').length,0);
    }finally{await unmount()}
   });
+  await t.test('express text intake fills the real form without granting consent or creating a duplicate',async()=>{
+   await mount(walkIn());try{
+    const textarea=document.querySelector('.quick-intake-text textarea');
+    const type=async text=>{await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(textarea,text);textarea.dispatchEvent(new window.Event('input',{bubbles:true}))})};
+    await type('Иванов Иван Сергеевич Lada Vesta А123ВЕ93');
+    await click(button('Заполнить поля'));
+    const form=document.querySelector('[aria-label="Создание нового участника на въезде"]');
+    assert.equal(form.querySelector('[autocomplete="family-name"]').value,'Иванов');
+    assert.equal(form.querySelector('[autocomplete="given-name"]').value,'Иван');
+    assert.equal(form.querySelector('[aria-label="Марка автомобиля"]').value,'Lada');
+    assert.equal(form.querySelector('[aria-label="Модель автомобиля"]').value,'Vesta');
+    assert.equal(form.querySelector('input[placeholder="А001УР01"]').value,'А123ВЕ93');
+    assert.ok([...document.querySelectorAll('.consent-option input')].every(c=>!c.checked));
+    assert.equal(button('Создать профиль и автомобиль').disabled,true);
+    await type('Тестовый Участник Lada Vesta А123ВЕ93');await click(button('Заполнить поля'));
+    assert.equal(document.querySelector('[aria-label="Создание нового участника на въезде"]'),null);
+    assert.equal(document.querySelectorAll('.registration-profile-choice').length,1);
+   }finally{await unmount()}
+  });
   await t.test('profile validation and API errors appear next to create button',async()=>{
    await mount(walkIn());try{
     await click(button('Новый участник на въезде'));
