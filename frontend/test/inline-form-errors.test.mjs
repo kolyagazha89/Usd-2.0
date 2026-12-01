@@ -43,6 +43,7 @@ test('registration search and configuration errors are local to the action',asyn
   });
   await t.test('express text intake fills the real form without granting consent or creating a duplicate',async()=>{
    await mount(walkIn());try{
+    assert.equal(document.querySelector('.quick-intake input[type="checkbox"]'),null,'voice requires a record click, not a second checkbox');
     const textarea=document.querySelector('.quick-intake-text textarea');
     const type=async text=>{await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(textarea,text);textarea.dispatchEvent(new window.Event('input',{bubbles:true}))})};
     await type('Иванов Иван Сергеевич Lada Vesta а один семь восемь бэя девяносто три');
