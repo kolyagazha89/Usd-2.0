@@ -18,7 +18,7 @@ test('registration search and configuration errors are local to the action',asyn
   await build({stdin:{contents:"export {InspectionRegistrationModal,InspectionDetailPage} from './InspectionsPage';export {ConfigurationEditor} from './ConfigurationsPage';export {ResultEditor} from './ResultsPage'",resolveDir:path.join(base,'../src/admin'),loader:'tsx'},bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},plugins:[{name:'test-boundaries',setup(b){
    b.onLoad({filter:/InspectionsPage\.tsx$/},async args=>({loader:'tsx',contents:await readFile(args.path,'utf8')+'\nexport {InspectionRegistrationModal,InspectionDetailPage};'}));
    b.onLoad({filter:/ResultsPage\.tsx$/},async args=>({loader:'tsx',contents:await readFile(args.path,'utf8')+'\nexport {ResultEditor};'}));
-   b.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:'export const apiGet=(url)=>globalThis.__formGet(url);export const apiPost=async()=>{throw new Error("Сервер отклонил запись")};export const apiPut=apiPost;export const apiPatch=apiPost;export const listData=v=>Array.isArray(v)?v:[];export const getSiteSettings=()=>apiGet("/site-settings/public");export const getPublicSiteSettings=()=>apiGet("/site-settings/public");'}));
+   b.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:'export const apiGet=(url)=>globalThis.__formGet(url);export const apiPost=async(url,data)=>{if(globalThis.__formPost)return globalThis.__formPost(url,data);throw new Error("Сервер отклонил запись")};export const apiPut=apiPost;export const apiPatch=apiPost;export const listData=v=>Array.isArray(v)?v:[];export const getSiteSettings=()=>apiGet("/site-settings/public");export const getPublicSiteSettings=()=>apiGet("/site-settings/public");'}));
    b.onLoad({filter:/use-vehicle-directory\.ts$/},()=>({loader:'ts',contents:'export const useVehicleDirectory=()=>({makes:["Lada"],modelsFor:()=>["Vesta"],loaded:true,error:""});'}));
   }}]});
   const React=await import('react'),{act}=React,{createRoot}=await import('react-dom/client');
@@ -75,6 +75,54 @@ test('registration search and configuration errors are local to the action',asyn
     assert.equal(document.querySelector('[aria-label="Создание нового участника на въезде"]'),null);
     assert.equal(document.querySelectorAll('.registration-profile-choice').length,1);
    }finally{await unmount()}
+  });
+  await t.test('voice fills actual fields immediately and retries only a requested field',async()=>{
+   let transcript='Иванов Иван Сергеевич Lada Vesta А123ВЕ93',port=null;
+   const track={stop(){},addEventListener(){}};
+   const node=()=>({connect(){},disconnect(){}});
+   class AudioContextMock{
+    sampleRate=16000;state='running';destination={};audioWorklet={addModule:async()=>{}};
+    resume=async()=>{};close=async()=>{this.state='closed'};
+    createMediaStreamSource=()=>node();createGain=()=>({...node(),gain:{value:1}});
+   }
+   class WorkletMock{
+    constructor(){this.port={onmessage:null,close(){}};port=this.port}
+    connect(){}disconnect(){}
+   }
+   const descriptors=new Map();
+   const set=(obj,key,value)=>{const old=Object.getOwnPropertyDescriptor(obj,key);descriptors.set([obj,key],old);Object.defineProperty(obj,key,{configurable:true,writable:true,value})};
+   set(window,'isSecureContext',true);set(window,'AudioContext',AudioContextMock);set(window,'AudioWorkletNode',WorkletMock);
+   set(window.navigator,'mediaDevices',{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})});
+   set(globalThis,'navigator',window.navigator);set(globalThis,'AudioContext',AudioContextMock);set(globalThis,'AudioWorkletNode',WorkletMock);
+   globalThis.__formPost=async(url,data)=>{
+    if(url.endsWith('/prepare'))return {state:'ready'};
+    assert.equal(url,'/registrations/on-site/voice');assert.equal(data.consent,true);
+    return {text:transcript};
+   };
+   const record=async action=>{
+    await click(action);
+    assert.ok(port?.onmessage,'microphone should be recording');
+    await act(async()=>port.onmessage({data:new Float32Array(16000).fill(0.1)}));
+    await click(button('Завершить запись'));
+   };
+   await mount(walkIn());
+   try{
+    await record(button('Начать запись'));
+    const form=document.querySelector('[aria-label="Создание нового участника на въезде"]');
+    assert.ok(form);
+    assert.equal(form.querySelector('[autocomplete="family-name"]').value,'Иванов');
+    assert.equal(form.querySelector('input[placeholder="А001УР01"]').value,'А123ВЕ93');
+    assert.equal(button('Заполнить поля'),undefined);
+    assert.ok([...document.querySelectorAll('.consent-option input')].every(c=>!c.checked));
+    transcript='А185ТС93';
+    await record([...document.querySelectorAll('.quick-intake-field-actions button')].find(el=>el.textContent==='Номер'));
+    assert.equal(form.querySelector('input[placeholder="А001УР01"]').value,'А185ТС93');
+    assert.equal(form.querySelector('[autocomplete="family-name"]').value,'Иванов');
+    assert.equal(form.querySelector('[aria-label="Марка автомобиля"]').value,'Lada');
+   }finally{
+    await unmount();delete globalThis.__formPost;
+    for(const [[obj,key],old] of descriptors){if(old)Object.defineProperty(obj,key,old);else delete obj[key]}
+   }
   });
   await t.test('profile validation and API errors appear next to create button',async()=>{
    await mount(walkIn());try{
