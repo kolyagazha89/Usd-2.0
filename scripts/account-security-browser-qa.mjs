@@ -191,10 +191,13 @@ try{
     state.listError=false;
     await security.getByRole('button',{name:'Обновить сеансы'}).click();
     const revoke=security.getByRole('button',{name:'Завершить сеанс: '+sessionFixtures[0].userAgent,exact:true});
-    await revoke.scrollIntoViewIfNeeded();
+    await revoke.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
     await settleViewport(page);
     const originalScroll=await page.evaluate(()=>scrollY);
-    await revoke.click();
+    const target=await revoke.boundingBox();
+    assert.ok(target,'session action is visible before clicking');
+    // Use the pointer position directly so Playwright does not scroll on behalf of the click.
+    await page.mouse.click(target.x+target.width/2,target.y+target.height/2);
     const modal=security.getByRole('alertdialog',{name:'Завершить выбранный сеанс?'});
     await captureFocused(page,modal.getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-selected`);
     assert.equal(await page.evaluate(()=>scrollY),originalScroll,'opening a confirmation must not scroll the session list');
