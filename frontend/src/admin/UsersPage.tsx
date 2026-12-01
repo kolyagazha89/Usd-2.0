@@ -1,3 +1,4 @@
+import {ActionError} from '../ActionError';
 import {filterAdminUsers,userHasProfile} from './user-list-filters';
 import {AdminListPagination} from './AdminListPagination';
 import {paginateResourceRows} from './admin-table-model';
@@ -12,6 +13,7 @@ import {apiGet,apiPatch,apiPost,listData} from '../api';
 const profileName=(p:any)=>[p?.lastName,p?.firstName,p?.middleName].filter(Boolean).join(' ')||'Профиль USD';
 
 function UsersPage({PageFrame,ErrorPanel,LoadingPage,EntityForm,EntityDetailModal,formatDate,go}: {PageFrame:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;EntityForm:React.ComponentType<any>;EntityDetailModal:React.ComponentType<any>;formatDate:(value:string)=>string;go:(path:string)=>void}){
+ const [roleError,setRoleError]=useState('');
  const [deleteId,setDeleteId]=useState(''),[deletionNotice,setDeletionNotice]=useState('');
  const[data,setData]=useState<any[]>([]),[search,setSearch]=useViewState('users:search',''),[role,setRoleFilter]=useViewState('users:role',''),[loading,setLoading]=useState(true),[error,setError]=useState(''),[modal,setModal]=useState<any|null>(null),[detail,setDetail]=useAdminDetail(data),[modalError,setModalError]=useState(''),[saving,setSaving]=useState(false),[availableRoles,setAvailableRoles]=useState<any[]>([]);
  const [roleSaving,setRoleSaving]=useState(false),[pendingRoleChange,setPendingRoleChange]=useState<{userId:string;kind:'system'|'custom';value:string}|null>(null),[notice,setNotice]=useState('');
@@ -59,6 +61,7 @@ function UsersPage({PageFrame,ErrorPanel,LoadingPage,EntityForm,EntityDetailModa
   if(roleSaving)return;
   const saved=kind==='system'?u.role:u.customRoleId??'';
   setPendingRoleChange(value===saved?null:{userId:u.id,kind,value});
+  setRoleError('');
   setError('');setNotice('');
  };
  const applyRoleChange=async()=>{
@@ -66,7 +69,7 @@ function UsersPage({PageFrame,ErrorPanel,LoadingPage,EntityForm,EntityDetailModa
   if(!pending||roleSaving)return;
   const user=data.find(u=>u.id===pending.userId);
   if(!user){setError('Пользователь отсутствует в списке. Обновите страницу.');setPendingRoleChange(null);return}
-  setRoleSaving(true);setError('');setNotice('');
+  setRoleSaving(true);setRoleError('');setError('');setNotice('');
   try{
    const endpoint=pending.kind==='system'?'/role':'/custom-role';
    const payload=pending.kind==='system'?{role:pending.value}:{customRoleId:pending.value||null};
@@ -74,7 +77,7 @@ function UsersPage({PageFrame,ErrorPanel,LoadingPage,EntityForm,EntityDetailModa
    setPendingRoleChange(null);
    setNotice('Права пользователя '+user.email+' сохранены');
    await load();
-  }catch(e){setError(e instanceof Error?e.message:'Ошибка назначения роли')}
+  }catch(e){setRoleError(e instanceof Error?e.message:'Ошибка назначения роли')}
   finally{setRoleSaving(false)}
  };
  return <PageFrame title="Пользователи" subtitle="Учётные записи, роли и доступ к системе" action={modal===null&&!detail?<button className="primary-button compact" onClick={()=>setModal({role:'PARTICIPANT'})}><Plus size={15}/>Создать</button>:undefined}>{deletionNotice&&<p role="status">{deletionNotice}</p>}{notice&&<p className="notice" role="status">{notice}</p>}{deleteId&&<PermanentDeletionDialog kind="user" id={deleteId} onClose={()=>setDeleteId('')} onDeleted={result=>{setDeleteId('');setDetail(null);setDeletionNotice(result.storageCleanupPending?'Профиль удалён. Очистка файлов ещё не завершена; сведения сохранены в журнале.':'Учётная запись удалена. Связанный профиль, если был, удалён; командные публикации сохранены.');void load()}}/>}{modal!==null ? <section className="panel resource-editor-page"><div className="resource-editor-heading"><div><span className="eyebrow">СИСТЕМА · УЧЁТНЫЕ ЗАПИСИ</span><h2>Создать пользователя</h2><p>Создайте аккаунт и назначьте минимально необходимые права. Администратор имеет полный доступ к системе.</p></div><button type="button" className="secondary-button" onClick={()=>{setModal(null);setModalError('')}}><ChevronLeft size={16}/>К списку</button></div>{modalError&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{modalError}</span></div>}<EntityForm fields={[{name:'email',label:'Email',type:'email',required:true},{name:'password',label:'Пароль',type:'password',required:true},{name:'role',label:'Роль',options:['ADMIN','PARTICIPANT'],required:true}]} initial={modal} saving={saving} onSubmit={save}/></section> : detail ? <EntityDetailModal inline title="Пользователь" item={detail} columns={[{key:'email',label:'Email'},{key:'role',label:'Роль'},{key:'isActive',label:'Активен'},{key:'emailVerifiedAt',label:'Email подтверждён'},{key:'createdAt',label:'Создан'}]} onClose={()=>setDetail(null)} extra={<><div className="user-linked-participant"><strong>Профиль USD:</strong> {detail.participant?<AdminEntityLink kind="participant" id={detail.participant.id}>{profileName(detail.participant)}</AdminEntityLink>:<span>Не привязан</span>}</div><button className="secondary-button" onClick={()=>{setDetail(null);void setActive(detail)}}>{detail.isActive?'Отключить':'Включить'}</button><button className="danger-button" onClick={()=>setDeleteId(detail.id)}>Удалить профиль навсегда</button></>}/> : <><div className="users-count-summary" role="status" aria-label="Количество пользователей"><div><span>Всего пользователей</span><strong>{loaded?data.length:'—'}</strong></div><div><span>Почта подтверждена</span><strong>{loaded?data.filter(u=>Boolean(u.emailVerifiedAt)).length:'—'}</strong></div><div><span>Профиль привязан</span><strong>{loaded?data.filter(userHasProfile).length:'—'}</strong></div></div><div className="toolbar users-filter-toolbar">
@@ -97,9 +100,10 @@ function UsersPage({PageFrame,ErrorPanel,LoadingPage,EntityForm,EntityDetailModa
    <p>{pendingRoleChange.kind==='system'
     ?pendingRoleChange.value==='ADMIN'?'Администратор получит полный доступ к системе USD.':'Административные права будут отозваны.'
     :'Пользовательские права доступа будут изменены.'}</p>
+   <ActionError message={roleError} reveal/>
    <div className="user-role-confirmation-actions">
     <button type="button" className="primary-button compact" disabled={roleSaving} onClick={()=>void applyRoleChange()}>{roleSaving?'Сохраняем…':'Подтвердить изменение роли'}</button>
-    <button type="button" className="secondary-button compact" disabled={roleSaving} onClick={()=>setPendingRoleChange(null)}>Отмена</button>
+    <button type="button" className="secondary-button compact" disabled={roleSaving} onClick={()=>{setRoleError('');setPendingRoleChange(null)}}>Отмена</button>
    </div>
   </div>}
  </div></td><td data-label="Статус"><span className={`badge ${u.isActive?'good':''}`}>{u.isActive?'Активен':'Отключён'}</span></td><td data-label="Подтверждение">{u.emailVerifiedAt?'Да':'Нет'}</td><td data-label="Создан">{formatDate(u.createdAt)}</td><td data-label="Действия" className="row-actions" onClick={e=>e.stopPropagation()}><button className="secondary-button compact" type="button" disabled={roleSaving} aria-label={'Изменить статус пользователя '+u.email} onClick={()=>void setActive(u)}>{u.isActive?'Отключить':'Включить'}</button></td></tr>)}</tbody></table>}</div></>}</PageFrame>
