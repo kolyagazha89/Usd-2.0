@@ -30,6 +30,16 @@ export async function runPublicNavigation(){
   try{
     await act(async()=>root.render(<App/>));await flush();
     assertStage('alpha');
+    assert.match(document.querySelector('.score-stage-hero h2')?.textContent??'',/Этап Альфа/);
+    assert.ok(document.querySelector('.score-podium .score-place-1 .score-medalist'),'published winner appears in the class podium');
+    const splDirection=[...document.querySelectorAll<HTMLButtonElement>('.score-directions button')].find(button=>button.textContent==='SPL')!;
+    await click(splDirection);
+    assert.equal(splDirection.getAttribute('aria-pressed'),'true');
+    const search=document.querySelector<HTMLInputElement>('.score-search input')!;
+    await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value')!.set!.call(search,'несуществующий');search.dispatchEvent(new window.Event('input',{bubbles:true}))});await flush();
+    assert.equal(document.querySelectorAll('.public-result-card').length,0,'search does not recalculate places or show unrelated rows');
+    await click([...document.querySelectorAll<HTMLButtonElement>('.score-count button')].find(button=>button.textContent?.includes('Сбросить'))!);
+    assertStage('alpha');
     assert.match(document.title,/Результаты/,'public page title describes the current section');
     assert.equal(document.querySelector('.u-mobile-dock [aria-current="page"]')?.textContent,'Результаты','public dock marks the current section');
     await click([...document.querySelectorAll<HTMLAnchorElement>('.public-nav a')].find(button=>button.textContent==='Этапы')!);

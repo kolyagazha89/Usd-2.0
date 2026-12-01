@@ -14,7 +14,7 @@ import PublicRulesPage from './PublicRulesPage';
 import PremiumHome from './public/PremiumHome';
 import PublicMeasurements from './public/PublicMeasurements';
 import PublicScoreboard,{ResultsStagePicker} from './public/PublicScoreboard';
-import {officialPlace} from './public/scoreboard-model';
+import {officialPlace,scoreUnit} from './public/scoreboard-model';
 import {Link as PublicLink,Photo as PublicPhoto} from './public/PremiumUI';
 import {usePhotoPlaceholders} from './public/usePhotoPlaceholders';
 import {useVehicleDirectory} from './use-vehicle-directory';
@@ -356,9 +356,10 @@ function PublicResultCards({rows,variant,go,gapFor}:{rows:any[];variant:'live'|'
   const target=stageId?'/results?stageId='+encodeURIComponent(String(stageId)):'/results';
   const interactive=Boolean(go&&variant!=='stage');
   const gap=gapFor?.(r)??null;
+  const unit=gapFor?scoreUnit(r):publicResultUnit(r.unit||classItem?.unit,classItem);
   return <article className={"public-result-card"+(interactive?' is-interactive':'')} key={r.id||i} role={interactive?'link':undefined} tabIndex={interactive?0:undefined} aria-label={interactive?`Результат: ${className}, место ${placeLabel}. Открыть результаты этапа.`:undefined} onClick={interactive?()=>go?.(target):undefined} onKeyDown={interactive?(e)=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();go?.(target)}}:undefined}>
    <div className="public-result-card-top"><span className="public-result-place">{placeLabel}<small>МЕСТО</small></span><span className="public-result-class">{className}</span></div>
-   <div className="public-result-measure"><strong>{value}</strong><span>{publicResultUnit(r.unit||classItem?.unit,classItem)}</span>{gap!==null&&<small className="public-result-gap">{gap===0?'Лидер':'−'+publicResultValue(gap)+' '+publicResultUnit(r.unit||classItem?.unit,classItem)}</small>}</div>
+   <div className="public-result-measure"><strong>{value}</strong><span>{unit}</span>{gap!==null&&<small className="public-result-gap">{place===1&&gap===0?'Лидер':(gap===0?'':'−')+publicResultValue(gap)+' '+unit}</small>}</div>
    <div className="public-result-card-bottom"><div className="public-result-person">{variant==='stage'&&location.pathname.startsWith('/admin')?<AdminEntityLink kind="participant" id={participant?.id}><strong>{name}</strong></AdminEntityLink>:participant?.id&&participant.isPublic!==false?<PublicLink to={'/participants/'+encodeURIComponent(participant.id)} onClick={(e:React.MouseEvent<HTMLAnchorElement>)=>e.stopPropagation()} className="public-result-profile-link"><strong>{name}</strong></PublicLink>:<strong>{name}</strong>}<span>{variant==='stage'&&location.pathname.startsWith('/admin')?<AdminEntityLink kind="car" id={resultCar?.id??r.registration?.carId}>{car}</AdminEntityLink>:gapFor&&participant?.isPublic===true&&resultCar?.isPublic===true&&resultCar?.isActive!==false&&resultCar?.id?<PublicLink className="score-car-link" to={'/cars/'+encodeURIComponent(resultCar.id)}>{car}</PublicLink>:car}</span>{context&&<span className="public-result-context">{context}</span>}</div>{interactive&&<span className="public-result-arrow" aria-hidden>↗</span>}</div>
   </article>
  })}</div>;
