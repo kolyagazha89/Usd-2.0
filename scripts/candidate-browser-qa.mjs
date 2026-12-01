@@ -1317,7 +1317,8 @@ try{
         await pair.waitFor({state:'visible'});
         const lane=pair.locator('.spl-pair-lane').first(),other=pair.locator('.spl-pair-lane').last();
         assert.match(await lane.locator('.spl-selected-participant').innerText(),/№7 · Тестовый Иван/,'QR preselects the admitted SPL participant');
-        assert.equal(await lane.getByRole('combobox',{name:'Класс SPL'}).inputValue(),'rc1','only available SPL class is preselected');
+        assert.match(await lane.locator('.spl-auto-class').innerText(),/Limited 2.0/,'only available SPL class is preselected');
+        assert.equal(await lane.getByRole('combobox',{name:'Класс SPL'}).count(),0,'no manual class selection');
         await other.getByRole('searchbox',{name:'Поиск по номеру или ФИО'}).fill('7');
          assert.equal(await other.locator('.spl-search-option').count(),0,'same participant cannot occupy both lanes');
          assert.match(await other.locator('.spl-search-results').innerText(),/Участники не найдены/);
@@ -1328,7 +1329,7 @@ try{
         assert.equal(await page.getByRole('button',{name:'SPL · два участника',exact:true}).count(),0,'no duplicate protocol action');
          assert.equal(await page.getByRole('button',{name:'Другие направления · один участник',exact:true}).count(),0,'no duplicate single entry action');
          await page.getByRole('button',{name:'Внести результат',exact:true}).click();
-         await page.getByRole('button',{name:'Перейти к вводу SPL'}).click();
+         await page.getByRole('region',{name:'Выбор направления'}).getByRole('button',{name:/^SPL/}).click();
         const pair=page.locator('.spl-pair-editor');
         await pair.waitFor({state:'visible'});
         const lane=pair.locator('.spl-pair-lane').first();
