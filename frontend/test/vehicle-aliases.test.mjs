@@ -51,3 +51,7 @@ test('bundled aliases map only to real active catalog entries',()=>{
  assert.ok(defaultVehicleAliases('brand',make('BMW').id).includes('бэха'));
  assert.ok(aliasesForVehicle('model',model('Mercedes-Benz','G-Class')).includes('гелик'));
 });
+
+test('frontend and backend use exactly the same reviewed default aliases',()=>{
+ assert.equal(readFileSync(new URL('../src/admin/vehicle-alias-defaults.ts',import.meta.url),'utf8'),readFileSync(new URL('../../backend/src/site-settings/vehicle-alias-defaults.ts',import.meta.url),'utf8'));
+});
