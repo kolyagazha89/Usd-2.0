@@ -5,9 +5,9 @@ export type IntakeFields={lastName:string;firstName:string;middleName:string;bra
 export type IntakeCatalog={makes:string[];modelsFor:(make:string)=>string[]};
 const norm=(s:unknown)=>String(s??'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
 const tokens=(s:string):string[]=>norm(s).match(/[\p{L}\d]+/gu)??[];
-const digits:Record<string,number>={ноль:0,нуль:0,один:1,одна:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9};
-const numbers:Record<string,number>={...digits,десять:10,одиннадцать:11,двенадцать:12,тринадцать:13,четырнадцать:14,пятнадцать:15,шестнадцать:16,семнадцать:17,восемнадцать:18,девятнадцать:19,двадцать:20,тридцать:30,сорок:40,пятьдесят:50,шестьдесят:60,семьдесят:70,восемьдесят:80,девяносто:90,сто:100,двести:200,триста:300,четыреста:400,пятьсот:500,шестьсот:600,семьсот:700,восемьсот:800,девятьсот:900};
-const letters:Record<string,string>={а:'А',a:'А',в:'В',вэ:'В',b:'В',е:'Е',e:'Е',к:'К',ка:'К',k:'К',м:'М',эм:'М',m:'М',н:'Н',эн:'Н',h:'Н',о:'О',o:'О',р:'Р',эр:'Р',p:'Р',с:'С',эс:'С',c:'С',т:'Т',тэ:'Т',t:'Т',у:'У',y:'У',х:'Х',ха:'Х',x:'Х'};
+const digits:Record<string,number>={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ноль:0,нуль:0,один:1,одна:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9};
+const numbers:Record<string,number>={...digits,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90,десять:10,одиннадцать:11,двенадцать:12,тринадцать:13,четырнадцать:14,пятнадцать:15,шестнадцать:16,семнадцать:17,восемнадцать:18,девятнадцать:19,двадцать:20,тридцать:30,сорок:40,пятьдесят:50,шестьдесят:60,семьдесят:70,восемьдесят:80,девяносто:90,сто:100,двести:200,триста:300,четыреста:400,пятьсот:500,шестьсот:600,семьсот:700,восемьсот:800,девятьсот:900};
+const letters:Record<string,string>={а:'А',a:'А',в:'В',вэ:'В',b:'В',е:'Е',e:'Е',к:'К',ка:'К',k:'К',м:'М',эм:'М',m:'М',н:'Н',эн:'Н',h:'Н',о:'О',o:'О',р:'Р',эр:'Р',p:'Р',с:'С',эс:'С',c:'С',т:'Т',тэ:'Т',t:'Т',у:'У',y:'У',х:'Х',ха:'Х',x:'Х',эй:'А',ay:'А',би:'В',bee:'В',и:'Е',ee:'Е',кей:'К',kay:'К',em:'М',эйч:'Н',aitch:'Н',оу:'О',oh:'О',пи:'Р',pee:'Р',си:'С',cee:'С',ти:'Т',tee:'Т',уай:'У',why:'У',икс:'Х',экс:'Х',ex:'Х'};
 const ordinals:Record<string,string>={первый:'один',второй:'два',третий:'три',четвертый:'четыре',пятый:'пять',шестой:'шесть',седьмой:'семь',восьмой:'восемь',девятый:'девять',десятый:'десять',одиннадцатый:'одиннадцать',двенадцатый:'двенадцать',тринадцатый:'тринадцать',четырнадцатый:'четырнадцать',пятнадцатый:'пятнадцать',шестнадцатый:'шестнадцать',семнадцатый:'семнадцать',восемнадцатый:'восемнадцать',девятнадцатый:'девятнадцать',двадцатый:'двадцать',тридцатый:'тридцать',сороковой:'сорок',пятидесятый:'пятьдесят',шестидесятый:'шестьдесят',семидесятый:'семьдесят',восьмидесятый:'восемьдесят',девяностый:'девяносто',сотый:'сто',двухсотый:'двести',трехсотый:'триста'};
 function regionWords(words:string[]):string[]{
  const last=words.at(-1);
@@ -22,27 +22,62 @@ function numberWords(words:string[]):string{
  for(const word of words){const v=numbers[word];const rank=v>=100?100:v>=10?10:1;if(rank>=previous||v===0)return '';previous=rank;sum+=v;if(v>=10&&v<20)previous=1}
  return String(sum);
 }
-export function parseRussianPlate(text:string):string{
- const raw=norm(text).replace(/^(?:госномер|номер)\s+/,'').replace(/\bregion\b/g,' ').replace(/регион/g,' ');
+export type PlateSuggestion={plate:string;draft:string};
+/** Decode only exact legal glyphs, including English names of Latin
+ * lookalikes. Unknown or ambiguous symbols remain ?; never guess them. */
+function plateLetter(word:string):string{
+ return Object.hasOwn(letters,word)?letters[word]:'?';
+}
+function platePair(words:string[]):string[]{
+ if(words.length===2)return [words.map(plateLetter).join('')];
+ if(words.length!==1)return [];
+ const word=words[0],matches=new Set<string>();
+ for(let i=1;i<word.length;i++){
+  const left=plateLetter(word.slice(0,i)),right=plateLetter(word.slice(i));
+  if(left!=='?'&&right!=='?')matches.add(left+right);
+ }
+ if(matches.size)return [...matches];
+ // A single unrecognized combined word provides no reliable letter boundary.
+ return ['??'];
+}
+function consensus(values:string[]):string{
+ if(!values.length)return '';
+ if(values.some(v=>v.length!==values[0].length))return '';
+ return [...values[0]].map((ch,i)=>values.every(v=>v[i]===ch)?ch:'?').join('');
+}
+export function suggestRussianPlate(text:string):PlateSuggestion{
+ const raw=norm(text).replace(/^(?:государственный\s+номер|гос\s+номер|госномер|номер|plate)\s+/,'').replace(/\bregion\b/g,' ').replace(/регион/g,' ');
  const literal=raw.toUpperCase().replace(/[\s.,\-]/g,'');
- if(/^[АВЕКМНОРСТУХABEKMHOPCTYX]\d{3}[АВЕКМНОРСТУХABEKMHOPCTYX]{2}\d{2,3}$/.test(literal)&&isValidPlate('RU',literal))return formatPlateInput('RU',literal);
- const words=tokens(raw);if(words.length<4||words.length>15||!Object.hasOwn(letters,words[0]))return '';
- const plates=new Set<string>();
+ if(/^[А-ЯA-Z?]\d{3}[А-ЯA-Z?]{2}\d{2,3}$/.test(literal)){
+  const draft=plateLetter(literal[0].toLowerCase())+literal.slice(1,4)+plateLetter(literal[4].toLowerCase())+plateLetter(literal[5].toLowerCase())+literal.slice(6);
+  return {plate:!draft.includes('?')&&isValidPlate('RU',draft)?formatPlateInput('RU',draft):'',draft};
+ }
+ const words=tokens(raw);
+ if(words.length<4||words.length>15)return {plate:'',draft:''};
+ const first=plateLetter(words[0]);
+ // Unknown leading glyph must itself look like an isolated letter.
+ if(first==='?'&&!/^[\p{L}]$/u.test(words[0]))return {plate:'',draft:''};
+ const exact=new Set<string>(),partial=new Set<string>();
  for(let i=2;i<words.length-1;i++){
   const n=numberWords(words.slice(1,i));if(!/^\d{3}$/.test(n))continue;
-  const combinations:{value:string;end:number}[]=[];
-  // ASR sometimes joins two valid letter names (вэе). Split only into
-  // exact allowed names: never substitute an invalid Б or Я by a lookalike.
-  const joined=words[i];
-  for(let k=1;k<joined.length;k++){
-   const left=joined.slice(0,k),right=joined.slice(k);
-   if(Object.hasOwn(letters,left)&&Object.hasOwn(letters,right))
-    combinations.push({value:letters[left]+letters[right],end:i+1});
+  for(const size of [1,2]){
+   const region=numberWords(regionWords(words.slice(i+size)));
+   if(!/^\d{2,3}$/.test(region))continue;
+   const pairWords=words.slice(i,i+size);
+   if(pairWords.length!==size||pairWords.some(w=>!(/^[\p{L}]+$/u.test(w))||Object.hasOwn(numbers,w)))continue;
+   for(const pair of platePair(pairWords)){
+    const value=first+n+pair+region;
+    if(!value.includes('?')&&isValidPlate('RU',value))exact.add(value);
+    else partial.add(value);
+   }
   }
-  if(Object.hasOwn(letters,words[i])&&Object.hasOwn(letters,words[i+1]))combinations.push({value:letters[words[i]]+letters[words[i+1]],end:i+2});
-  for(const p of combinations){const region=numberWords(regionWords(words.slice(p.end)));const value=letters[words[0]]+n+p.value+region;if(/^\d{2,3}$/.test(region)&&isValidPlate('RU',value))plates.add(value)}
  }
- return plates.size===1?[...plates][0]:'';
+ if(exact.size===1){const plate=[...exact][0];return {plate,draft:plate}}
+ if(exact.size>1)return {plate:'',draft:consensus([...exact])};
+ return {plate:'',draft:consensus([...partial])};
+}
+export function parseRussianPlate(text:string):string{
+ return suggestRussianPlate(text).plate;
 }
 const brandAliases:Record<string,string[]>={лада:['lada','ваз','vaz'],toyota:['тойота','тоета','тойота'],hyundai:['хендай','хендэ','хундай'],kia:['киа'],bmw:['бмв','бэ эм вэ'],volkswagen:['фольксваген','фольцваген'],nissan:['ниссан'],renault:['рено'],ford:['форд'],chevrolet:['шевроле'],mitsubishi:['митсубиси','митсубиши'],honda:['хонда'],skoda:['шкода'],audi:['ауди'],mercedes:['мерседес']};
 const modelAliases:Record<string,string[]>={приора:['priora'],гранта:['granta'],веста:['vesta'],калина:['kalina'],'2114 самара':['2114','четырка','четырнадцатая','четырнадцатая самара','две тысячи сто четырнадцать'],'2113 самара':['2113','тринашка'],'2115 самара':['2115','пятнашка'],'2110':['десятка'],'2112':['двенашка'],'2107':['семерка'],camry:['камри','кэмри'],corolla:['королла','корола'],solaris:['солярис','соларис'],rio:['рио'],'3-series':['тройка','3 серия']};
@@ -62,20 +97,26 @@ export function matchingIntakeProfiles<T extends {lastName?:string;firstName?:st
  if(!fields.lastName||!fields.firstName)return [];
  return people.filter(p=>norm(p.lastName)===norm(fields.lastName)&&norm(p.firstName)===norm(fields.firstName));
 }
-export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:IntakeFields;warnings:string[]}{
+export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:IntakeFields;warnings:string[];plateDraft:string}{
  const fields:IntakeFields={lastName:'',firstName:'',middleName:'',brand:'',model:'',plate:''},warnings:string[]=[];
- if(typeof text!=='string'||text.length>500)return {fields,warnings:['Слишком длинная фраза. Введите ФИО, автомобиль и госномер.']};
+ let plateDraft='';
+ if(typeof text!=='string'||text.length>500)return {fields,warnings:['Слишком длинная фраза. Введите ФИО, автомобиль и госномер.'],plateDraft};
  let body=text.normalize('NFKC').trim();
- // A literal plate can be concatenated (А123ВЕ93) or contain spaces.
- const literal=body.match(/(?:^|[\s,;])([АВЕКМНОРСТУХABEKMHOPCTYX]\s*\d{3}\s*[АВЕКМНОРСТУХABEKMHOPCTYX]\s*[АВЕКМНОРСТУХABEKMHOPCTYX]\s*\d{2,3})[.,;!\s]*$/iu);
- if(literal){const p=parseRussianPlate(literal[1]);if(p){fields.plate=p;body=body.slice(0,literal.index).trim()}}
- if(!fields.plate){
+ // A literal or spoken plate is parsed independently of names and vehicles.
+ // Keep recognized digits even when the remaining letters are uncertain.
+ const literal=body.match(/(?:^|[\s,;])([А-ЯA-Z?]\s*\d{3}\s*[А-ЯA-Z?]\s*[А-ЯA-Z?]\s*\d{2,3})[.,;!\s]*$/iu);
+ if(literal){
+  const found=suggestRussianPlate(literal[1]);fields.plate=found.plate;plateDraft=found.draft;
+  if(plateDraft)body=body.slice(0,literal.index).trim();
+ }
+ if(!plateDraft){
   const starts=[...body.matchAll(/[\p{L}\d]+/gu)];
   for(const match of starts.slice(-16)){
-   const p=parseRussianPlate(body.slice(match.index));if(p){fields.plate=p;body=body.slice(0,match.index).trim();break}
+   const found=suggestRussianPlate(body.slice(match.index));
+   if(found.plate||found.draft){fields.plate=found.plate;plateDraft=found.draft;body=body.slice(0,match.index).trim();break}
   }
  }
- if(!fields.plate)warnings.push('Проверьте госномер. Распознаются российские номера; остальные вводятся вручную.');
+ if(!fields.plate)warnings.push(plateDraft?'Уточните госномер. Распознанные символы сохранены.':'Уточните госномер вручную.');
  body=body.replace(/[\s,;]*(?:госномер|номер|регион)[\s,;:]*$/iu,'').trim();
  const words=[...body.matchAll(/[\p{L}\d-]+/gu)];
  const validNames=(names:string[])=>names.length>=2&&names.length<=3&&names.every(w=>/^[\p{L}]+(?:-[\p{L}]+)*$/u.test(w));
@@ -84,8 +125,14 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
   return tail&&validNames(names)?[{count,words:tokens(body.slice(tail.index))}]:[];
  });
  const matches:{brand:string;model:string;start:number;length:number}[]=[];
+ const makeMatches:{brand:string;start:number;length:number}[]=[];
  for(const brand of catalog.makes){
   const brandKey=norm(brand);const brands=[brand,...(Object.hasOwn(brandAliases,brandKey)?brandAliases[brandKey]:[]),...(brandKey==='lada'?['лада','ваз']:[])].map(compact);
+  for(const candidate of candidates)for(const form of new Set(brands)){
+   const parts=form.split(' ');
+   if(parts.length<=candidate.words.length&&parts.every((word,index)=>word===candidate.words[index]))
+    makeMatches.push({brand,start:candidate.count,length:parts.length});
+  }
   for(const model of catalog.modelsFor(brand)){
    const modelKey=norm(model);const models=[model,...(Object.hasOwn(modelAliases,modelKey)?modelAliases[modelKey]:[])].map(compact);
    const forms=[...brands.flatMap(b=>models.map(m=>b+' '+m)),...models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada')];
@@ -105,6 +152,19 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
  if(best&&top.every(m=>m.brand===best.brand&&m.model===best.model&&m.start===best.start)){
   fields.brand=best.brand;fields.model=best.model;
  }else{
+  // A known make is also an independent boundary, even for an unknown model.
+  if(!best&&makeMatches.length){
+   const longest=Math.max(...makeMatches.map(m=>m.length));
+   const possible=makeMatches.filter(m=>m.length===longest),first=possible[0];
+   if(possible.every(m=>m.start===first.start)){
+    setNames(words.slice(0,first.start).map(w=>w[0]));
+    if(possible.every(m=>m.brand===first.brand))fields.brand=first.brand;
+   }
+  }
+  // Common Russian patronymic endings are useful only as a boundary, not
+  // a basis for inventing a missing or misheard name.
+  if(!fields.lastName&&words.length>=3&&validNames(words.slice(0,3).map(w=>w[0]))&&/(?:ович|евич|ич|овна|евна|ична)$/iu.test(words[2][0]))
+   setNames(words.slice(0,3).map(w=>w[0]));
   // A comma/semicolon explicitly separates the name from an unknown car.
   // Never infer names from an unstructured, ambiguous phrase.
   const separator=body.search(/[,;]/);
@@ -112,10 +172,10 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
    const names=body.slice(0,separator).trim().split(/\s+/);
    if(validNames(names))setNames(names);
   }
-  warnings.push('Марка или модель не распознана однозначно. Выберите автомобиль из справочника и проверьте ФИО.');
+  warnings.push(fields.brand?'Уточните модель автомобиля.':'Уточните автомобиль.');
  }
  if(!fields.lastName||!fields.firstName)warnings.push('Проверьте фамилию и имя.');
- return {fields,warnings};
+ return {fields,warnings,plateDraft};
 }
 export function pcm16Base64(chunks:Float32Array[],sampleRate:number):string{
  if(!Number.isFinite(sampleRate)||sampleRate<16000||sampleRate>192000)throw new Error('Неподдерживаемая частота записи');
