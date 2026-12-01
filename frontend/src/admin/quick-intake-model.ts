@@ -7,7 +7,7 @@ const norm=(s:unknown)=>String(s??'').normalize('NFKC').toLocaleLowerCase('ru').
 const tokens=(s:string):string[]=>norm(s).match(/[\p{L}\d]+/gu)??[];
 const digits:Record<string,number>={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ноль:0,нуль:0,один:1,одна:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9};
 const numbers:Record<string,number>={...digits,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90,десять:10,одиннадцать:11,двенадцать:12,тринадцать:13,четырнадцать:14,пятнадцать:15,шестнадцать:16,семнадцать:17,восемнадцать:18,девятнадцать:19,двадцать:20,тридцать:30,сорок:40,пятьдесят:50,шестьдесят:60,семьдесят:70,восемьдесят:80,девяносто:90,сто:100,двести:200,триста:300,четыреста:400,пятьсот:500,шестьсот:600,семьсот:700,восемьсот:800,девятьсот:900};
-const letters:Record<string,string>={а:'А',a:'А',в:'В',вэ:'В',b:'В',е:'Е',e:'Е',к:'К',ка:'К',k:'К',м:'М',эм:'М',m:'М',н:'Н',эн:'Н',h:'Н',о:'О',o:'О',р:'Р',эр:'Р',p:'Р',с:'С',эс:'С',c:'С',т:'Т',тэ:'Т',t:'Т',у:'У',y:'У',х:'Х',ха:'Х',x:'Х',эй:'А',ay:'А',би:'В',bee:'В',и:'Е',ee:'Е',кей:'К',kay:'К',em:'М',эйч:'Н',aitch:'Н',оу:'О',oh:'О',пи:'Р',pee:'Р',си:'С',cee:'С',ти:'Т',tee:'Т',уай:'У',why:'У',икс:'Х',экс:'Х',ex:'Х'};
+const letters:Record<string,string>={а:'А',a:'А',в:'В',вэ:'В',b:'В',е:'Е',e:'Е',к:'К',ка:'К',k:'К',м:'М',эм:'М',m:'М',н:'Н',эн:'Н',h:'Н',о:'О',o:'О',р:'Р',эр:'Р',p:'Р',с:'С',эс:'С',c:'С',т:'Т',тэ:'Т',t:'Т',у:'У',y:'У',х:'Х',ха:'Х',x:'Х',эй:'А',ay:'А',би:'В',bee:'В',и:'Е',ee:'Е',кей:'К',kay:'К',em:'М',эйч:'Н',aitch:'Н',оу:'О',oh:'О',пи:'Р',pee:'Р',си:'С',cee:'С',ти:'Т',tee:'Т',уай:'У',why:'У',икс:'Х',экс:'Х',ex:'Х',анна:'А',антон:'А',alpha:'А',альфа:'А',василий:'В',виктор:'В',bravo:'В',браво:'В',елена:'Е',echo:'Е',эхо:'Е',константин:'К',kilo:'К',кило:'К',мария:'М',михаил:'М',mike:'М',майк:'М',николай:'Н',hotel:'Н',отель:'Н',олег:'О',oscar:'О',оскар:'О',роман:'Р',papa:'Р',папа:'Р',семен:'С',сергей:'С',charlie:'С',чарли:'С',тамара:'Т',тимофей:'Т',tango:'Т',танго:'Т',ульяна:'У',yankee:'У',янки:'У',харитон:'Х',xray:'Х',иксрей:'Х'};
 const ordinals:Record<string,string>={первый:'один',второй:'два',третий:'три',четвертый:'четыре',пятый:'пять',шестой:'шесть',седьмой:'семь',восьмой:'восемь',девятый:'девять',десятый:'десять',одиннадцатый:'одиннадцать',двенадцатый:'двенадцать',тринадцатый:'тринадцать',четырнадцатый:'четырнадцать',пятнадцатый:'пятнадцать',шестнадцатый:'шестнадцать',семнадцатый:'семнадцать',восемнадцатый:'восемнадцать',девятнадцатый:'девятнадцать',двадцатый:'двадцать',тридцатый:'тридцать',сороковой:'сорок',пятидесятый:'пятьдесят',шестидесятый:'шестьдесят',семидесятый:'семьдесят',восьмидесятый:'восемьдесят',девяностый:'девяносто',сотый:'сто',двухсотый:'двести',трехсотый:'триста'};
 function regionWords(words:string[]):string[]{
  const last=words.at(-1);
@@ -29,6 +29,7 @@ function plateLetter(word:string):string{
  return Object.hasOwn(letters,word)?letters[word]:'?';
 }
 function platePair(words:string[]):string[]{
+ if(words.length===0)return ['??'];
  if(words.length===2)return [words.map(plateLetter).join('')];
  if(words.length!==1)return [];
  const word=words[0],matches=new Set<string>();
@@ -52,15 +53,21 @@ export function suggestRussianPlate(text:string):PlateSuggestion{
   const draft=plateLetter(literal[0].toLowerCase())+literal.slice(1,4)+plateLetter(literal[4].toLowerCase())+plateLetter(literal[5].toLowerCase())+literal.slice(6);
   return {plate:!draft.includes('?')&&isValidPlate('RU',draft)?formatPlateInput('RU',draft):'',draft};
  }
- const words=tokens(raw);
- if(words.length<4||words.length>15)return {plate:'',draft:''};
+ const words=tokens(raw)
+  // Prefer full phonetic words to acoustically fragile individual sounds.
+  .join(' ').replace(/\b(?:x ray)\b/g,'xray')
+  .replace(/(?:^|\s)([\p{L}]+) как ([\p{L}]+)(?=\s|$)/gu,(phrase,short,full)=>{
+   const a=plateLetter(short),b=plateLetter(full);
+   return a!=='?'&&a===b?' '+full:phrase;
+  }).trim().split(/\s+/).filter(Boolean);
+ if(words.length<3||words.length>24)return {plate:'',draft:''};
  const first=plateLetter(words[0]);
  // Unknown leading glyph must itself look like an isolated letter.
  if(first==='?'&&!/^[\p{L}]$/u.test(words[0]))return {plate:'',draft:''};
  const exact=new Set<string>(),partial=new Set<string>();
- for(let i=2;i<words.length-1;i++){
+ for(let i=2;i<words.length;i++){
   const n=numberWords(words.slice(1,i));if(!/^\d{3}$/.test(n))continue;
-  for(const size of [1,2]){
+  for(const size of [0,1,2]){
    const region=numberWords(regionWords(words.slice(i+size)));
    if(!/^\d{2,3}$/.test(region))continue;
    const pairWords=words.slice(i,i+size);
@@ -82,6 +89,35 @@ export function parseRussianPlate(text:string):string{
 const brandAliases:Record<string,string[]>={лада:['lada','ваз','vaz'],toyota:['тойота','тоета','тойота'],hyundai:['хендай','хендэ','хундай'],kia:['киа'],bmw:['бмв','бэ эм вэ'],volkswagen:['фольксваген','фольцваген'],nissan:['ниссан'],renault:['рено'],ford:['форд'],chevrolet:['шевроле'],mitsubishi:['митсубиси','митсубиши'],honda:['хонда'],skoda:['шкода'],audi:['ауди'],mercedes:['мерседес']};
 const modelAliases:Record<string,string[]>={приора:['priora'],гранта:['granta'],веста:['vesta'],калина:['kalina'],'2114 самара':['2114','четырка','четырнадцатая','четырнадцатая самара','две тысячи сто четырнадцать'],'2113 самара':['2113','тринашка'],'2115 самара':['2115','пятнашка'],'2110':['десятка'],'2112':['двенашка'],'2107':['семерка'],camry:['камри','кэмри'],corolla:['королла','корола'],solaris:['солярис','соларис'],rio:['рио'],'3-series':['тройка','3 серия']};
 const compact=(s:string)=>tokens(s).join(' ');
+/** Match a catalog numeric token against spoken digits, exact digit groups,
+ * or a full thousands phrase. No implicit zeros or arbitrary fuzzy numbers. */
+function numericModelMatch(words:string[],target:string):number[]{
+ const matches=new Set<number>();
+ function walk(index:number,offset:number){
+  if(offset===target.length){matches.add(index);return}
+  if(index>=words.length||index>=10)return;
+  for(let end=index+1;end<=Math.min(words.length,index+4,10);end++){
+   const part=numberWords(words.slice(index,end));
+   if(part&&target.startsWith(part,offset))walk(end,offset+part.length);
+  }
+ }
+ walk(0,0);
+ // "две тысячи сто семь" is a single cardinal; preserve internal zeros.
+ for(let end=2;end<=Math.min(words.length,8);end++){
+  const chunk=words.slice(0,end);
+  if(!['тысяча','тысячи','тысяч'].includes(chunk[1]))continue;
+  const thousands=numberWords(chunk.slice(0,1)),rest=chunk.length===2?'0':numberWords(chunk.slice(2));
+  if(/^[1-9]$/.test(thousands)&&rest&&Number(rest)<1000&&String(Number(thousands)*1000+Number(rest))===target)matches.add(end);
+ }
+ return [...matches];
+}
+function matchVehicleForm(parts:string[],words:string[],index=0,offset=0):number[]{
+ if(index===parts.length)return [offset];
+ if(offset>=words.length)return [];
+ const part=parts[index];
+ const sizes=/^\d{2,6}$/.test(part)?numericModelMatch(words.slice(offset),part):part===words[offset]?[1]:[];
+ return sizes.flatMap(size=>matchVehicleForm(parts,words,index+1,offset+size));
+}
 /** A malformed or incomplete registration number is a separate field. It
  * must not prevent an exact make/model prefix from identifying the car.
  * Do not interpret arbitrary trailing descriptions as a number. */
@@ -138,8 +174,9 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
    const forms=[...brands.flatMap(b=>models.map(m=>b+' '+m)),...models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada')];
    for(const candidate of candidates)for(const form of new Set(forms)){
     const parts=form.split(' ');
-    if(parts.length<=candidate.words.length&&parts.every((word,index)=>word===candidate.words[index])&&looksLikePlateTail(candidate.words.slice(parts.length)))
-     matches.push({brand,model,start:candidate.count,length:parts.length});
+    for(const consumed of matchVehicleForm(parts,candidate.words))
+     if(looksLikePlateTail(candidate.words.slice(consumed)))
+      matches.push({brand,model,start:candidate.count,length:consumed});
    }
   }
  }

@@ -126,7 +126,7 @@ test('real second iPhone transcript preserves 2107 and every heard digit with ab
   assert.equal(parseQuickIntake('Иванов Иван Лада '+spoken+' А185ТС93',actual).fields.model,'2107',spoken);
  }
  assert.equal(parseQuickIntake('Иванов Иван Лада двадцать один четырнадцать А185ТС93',actual).fields.model,'2114 Самара');
- assert.equal(parseQuickIntake('Иванов Иван Лада двадцать один девяносто девять А185ТС93',actual).fields.model,'21099');
+ assert.equal(parseQuickIntake('Иванов Иван Лада двадцать один ноль девяносто девять А185ТС93',actual).fields.model,'21099');
  assert.equal(parseQuickIntake('Иванов Иван Лада двадцать один семь А185ТС93',actual).fields.model,'');
 });
 test('phonetic names make short T and C letters unambiguous in Russian and English',()=>{
