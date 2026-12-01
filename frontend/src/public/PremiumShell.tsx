@@ -6,7 +6,7 @@ import PublicNavigation from '../navigation/PublicNavigation';
 import {hasAdminPanelAccess} from '../navigation/accountAccess';
 import {Link,PremiumNavigation,PremiumPlaceholders,type PhotoPlaceholders} from './PremiumUI';
 import type {User} from '../api';
-import {canonicalForRoute,openGraphImageUrl,publicImageAssetUrl,socialTitleForRoute} from './metadata-model';
+import {canonicalForRoute,DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,publicImageAssetUrl,socialTitleForRoute} from './metadata-model';
 import {publicSeoMetadata,structuredDataForPage,type SeoStage} from './seo-model';
 import {footerPublicNavigationGroups,mobileDockNavigationItems} from './navigation-model';
 const DOCK_ICONS:Record<string,typeof Home>={'/':Home,'/stages':CalendarDays,'/results':BarChart3,'/records':Trophy,'/participants':UserRound,'/teams':Users,'/news':Newspaper,'/rules':BookOpen,'/documents':FileText,'/partners':Handshake,'/cars':Car,'/about':Info,'/contacts':Phone};
@@ -51,7 +51,17 @@ export function PublicMetadata({path,settings,stage}:{path:string;settings:any;s
   set('og:title',socialTitleForRoute(path,text,settings.seo?.ogTitle),true);
   set('og:description',home?(settings.seo?.ogDescription||description):description,true);
   set('og:type',stage&&meta.indexable?'article':'website',true);
-  set('og:image',openGraphImageUrl(settings.seo?.ogImage,location.origin),true);
+  const socialImage=openGraphImageUrl(settings.seo?.ogImage,location.origin);
+  set('og:image',socialImage,true);
+  const defaultImage=socialImage===openGraphImageUrl(undefined,location.origin);
+  for(const [name,value] of [['og:image:type','image/png'],['og:image:width',String(DEFAULT_SOCIAL_IMAGE.width)],['og:image:height',String(DEFAULT_SOCIAL_IMAGE.height)],['og:image:alt',DEFAULT_SOCIAL_IMAGE.alt]]){
+   if(defaultImage)set(name,value,true);
+   else document.querySelector('meta[property="'+name+'"]')?.remove();
+  }
+  set('twitter:card','summary_large_image');
+  set('twitter:title',socialTitleForRoute(path,text,settings.seo?.ogTitle));
+  set('twitter:description',home?(settings.seo?.ogDescription||description):description);
+  set('twitter:image',socialImage);
   set('keywords',home?(settings.seo?.keywords||''):'');
   let icon=document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if(!icon){icon=document.createElement('link');icon.rel='icon';document.head.append(icon)}
