@@ -15,10 +15,11 @@ import {loadOperationalStages} from './operational-stages';
 import {isPastStageCalendar} from './stage-calendar';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
 import BassRaceTextImport from './BassRaceTextImport';
+import SplPairEditor from './SplPairEditor';
 import {
  canJudgeRegistration,judgingInspectionStatus,judgingNumbers,
  judgingOverview,judgingResultLink,matchesJudgingResult,remainingJudgingClasses,canConfirmJudgingResult,
- groupJudgingResults,pendingJudgeRegistrations,groupPendingMeasurements,
+ groupJudgingResults,pendingJudgeRegistrations,groupPendingMeasurements,judgingEntryClasses,
 } from './results-operations-model';
 
 type Go=(path:string)=>void;
@@ -107,8 +108,8 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
     apiGet<any>('/results/admin/stage/'+encodeURIComponent(stageId)),
     apiGet<any>('/registrations?stageId='+encodeURIComponent(stageId)+'&status=ACTIVE'),
    ]);
-   setResults(listData(saved));setRegistrations(listData(entries));setPendingReady(true);
-  }catch(e){setError(e instanceof Error?e.message:'Не удалось загрузить судейство этапа')}
+   setResults(listData(saved));setRegistrations(listData(entries));setPendingReady(true);return true;
+  }catch(e){setError(e instanceof Error?e.message:'Не удалось загрузить судейство этапа');return false}
   finally{setLoading(false)}
  };
  useEffect(()=>{void load()},[stageId]);
@@ -119,7 +120,9 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
   if(!requested){setError('Указанная регистрация не найдена на этом этапе');return}
   if(!canJudgeRegistration(requested)){setError('Результат доступен только после успешной инспекции. Проверьте допуск.');return}
   if(!remainingJudgingClasses(requested,results).length){setError('Для этой регистрации все классы уже получили результаты. Исправление доступно ADMIN.');return}
-  setEditor({registrationId:entryId});setDetail(null);setEditorError('');
+  const hasSpl=judgingEntryClasses(requested,results,'spl').length>0;
+  if(!hasSpl&&!judgingEntryClasses(requested,results,'single').length){setError('BassRace вносится списком через импорт протокола после завершения этапа.');return}
+  setEditor({registrationId:entryId,mode:hasSpl?'spl':'single'});setDetail(null);setEditorError('');
  },[entryId,loading,registrations,results,readOnly]);
  const closeEditor=()=>{setEditor(null);setEditorError('');if(entryId)go(judgingResultLink(stageId))};
  const save=async(v:any)=>{
@@ -134,7 +137,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
    }else{
     const selected=registrations.find(r=>r.id===v.registrationId);
     if(!selected||!canJudgeRegistration(selected))throw new Error('Регистрация должна иметь действующий допуск');
-    if(!remainingJudgingClasses(selected,results).some(c=>c.id===v.registrationClassId))
+    if(!judgingEntryClasses(selected,results,'single').some(c=>c.id===v.registrationClassId))
      throw new Error('Результат для этого класса уже существует или класс не выбран');
     await apiPost('/results',{
      registrationId:v.registrationId,registrationClassId:v.registrationClassId,value:Number(v.value),
@@ -173,14 +176,17 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
  const orderedResults=groupJudgingResults(filteredResults).flatMap(group=>group.rows);
  const incremental=useIncrementalRows('results:'+stageId,orderedResults,[search,classFilter].join('\0'));
  const selectedRegistration=registrations.find(r=>r.id===(editor?.registrationId??entryId))??detail?.registration;
- const canCreate=!readOnly&&registrations.some(r=>canJudgeRegistration(r)&&remainingJudgingClasses(r,results).length>0);
+ const canSingle=!readOnly&&registrations.some(r=>judgingEntryClasses(r,results,'single').length>0);
+ const canSpl=!readOnly&&registrations.some(r=>judgingEntryClasses(r,results,'spl').length>0);
+ const canCreate=canSingle||canSpl;
  if(scanOpen)return <InspectionQrScanner stageId={stageId} initialUsdId="" contextLabel="Результаты" onClose={()=>setScanOpen(false)} onScan={(nextStageId,registrationId)=>{setScanOpen(false);go(judgingResultLink(nextStageId,registrationId))}}/>;
  return <>
   <EventOperationsNavigation current="results" stageId={stageId} stageName={stage.name} registrationId={selectedRegistration?.id} participantNumber={selectedRegistration?.participantNumber} showListJump={!editor&&!detail} compact={editor===null} go={go}/>
   {readOnly&&<p className="notice">Этап в архиве. Результаты доступны для просмотра.</p>}
   {notice&&<div ref={actionFeedback} tabIndex={-1} className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
   {error&&<ErrorPanel message={error} retry={load}/>}
-  {editor!==null?<ResultEditor value={editor} saving={saving} error={editorError}
+  {editor?.mode==='spl'?<SplPairEditor registrations={registrations} results={results} initialId={editor.registrationId} onClose={closeEditor} reload={load} onSingle={editor.registrationId&&judgingEntryClasses(selectedRegistration,results,'single').length?()=>setEditor({registrationId:editor.registrationId,mode:'single'}):undefined}/>:
+   editor!==null?<ResultEditor value={editor} saving={saving} error={editorError}
     registrations={registrations} results={results} enumLabel={enumLabel}
     displayCarName={displayCarName} onClose={closeEditor} onSubmit={save}/>:
    detail?<OperationDetailCard registration={{...detail.registration,stage:detail.registration?.stage??stage}} result={detail} onBack={()=>setDetail(null)} go={go} displayCarName={displayCarName} enumLabel={enumLabel}
@@ -197,8 +203,9 @@ function ResultsStage({stageControls,stageId,stage,entryId,go,user,ErrorPanel,Lo
      </div>
 
 
-     <EventOperationsPrimaryActions createLabel="Внести результат" onCreate={()=>{setEditor({});setEditorError('');setDetail(null)}} onScan={()=>setScanOpen(true)} createDisabled={loading||!canCreate} scanDisabled={loading||readOnly}/>
+     <EventOperationsPrimaryActions createLabel="Внести результат" onCreate={()=>{setEditor({mode:canSpl?'spl':'single'});setEditorError('');setDetail(null)}} onScan={()=>setScanOpen(true)} createDisabled={loading||!canCreate} scanDisabled={loading||readOnly}/>
     </div>
+    {!readOnly&&<div className="spl-entry-mode-actions" role="group" aria-label="Режим внесения результатов"><button type="button" className="primary-button" disabled={loading||!canSpl} onClick={()=>{setEditor({mode:'spl'});setEditorError('');setDetail(null)}}>SPL · два участника</button><button type="button" className="secondary-button" disabled={loading||!canSingle} onClick={()=>{setEditor({mode:'single'});setEditorError('');setDetail(null)}}>Другие направления · один участник</button></div>}
     <p className="judging-quick-help" role="status" aria-live="polite">
      Найдено {filteredResults.length} из {results.length} результатов.
      {!readOnly&&!canCreate&&!loading?' · Нет доступных классов для внесения':''}
@@ -293,9 +300,9 @@ function ResultEditor({value,registrations,results,saving,error,onClose,onSubmit
  const [judgingStep,setJudgingStep]=useState<0|1|2>(value?.id?2:0);
  const judgingHeadingRef=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{if(!value?.id)judgingHeadingRef.current?.focus()},[judgingStep]);
- const eligible=pendingJudgeRegistrations(registrations,results,term);
+ const eligible=pendingJudgeRegistrations(registrations,results,term).filter(r=>judgingEntryClasses(r,results,'single').length);
  const selected=registrations.find(r=>r.id===v.registrationId);
- const available=remainingJudgingClasses(selected,results).sort((a:any,b:any)=>
+ const available=judgingEntryClasses(selected,results,'single').sort((a:any,b:any)=>
   (a.class?.direction?.sortOrder??999)-(b.class?.direction?.sortOrder??999)||
   (a.class?.sortOrder??999)-(b.class?.sortOrder??999)||
   String(a.class?.name??'').localeCompare(String(b.class?.name??''),'ru'));
@@ -341,7 +348,7 @@ function ResultEditor({value,registrations,results,saving,error,onClose,onSubmit
        <span className="judging-roster-number"><Hash size={14}/>{judgingNumbers(r).join('/')}</span>
        <span className="judging-roster-info"><strong>{participantName(r.participant)}</strong>
         <small>{shortCar(r.car)} · {r.car?.registrationNumber||'Без госномера'}</small></span>
-       <span className="judging-roster-classes">{remainingJudgingClasses(r,results).length} свободных</span>
+       <span className="judging-roster-classes">{judgingEntryClasses(r,results,'single').length} свободных</span>
       </button>)}
      </div>
      {eligible.length>18&&<p className="judging-quick-help">Показаны первые 18. Уточните номер или ФИО, чтобы сузить поиск.</p>}
