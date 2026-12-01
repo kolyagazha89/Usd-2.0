@@ -1,3 +1,4 @@
+import {isBassRaceStageOption,nextRegistrationClassIds,type StageClassChoice} from '../participant/registration-classes.ts';
 /** Progress for a walk-in registration without interpreting BassRace extra numbers as a sixth primary class. */
 export type WalkInFormState={
  participantId:string;carId:string;classIds:readonly string[];primaryClassCount:number;
@@ -30,4 +31,21 @@ export type WalkInConsents=Pick<WalkInFormState,'privacyConsent'|'termsAccepted'
 export function walkInConsentAfterSelection(consents:WalkInConsents,previousId:string,nextId:string,createdFromDraft=false):WalkInConsents{
  if(previousId===nextId||(!previousId&&Boolean(nextId)&&createdFromDraft))return {...consents};
  return {privacyConsent:false,termsAccepted:false,rulesAccepted:false,protocolConsent:false};
+}
+
+export function canSubmitWalkIn(step:number,ready:readonly boolean[]):boolean{
+ return (step===1||step===2)&&ready.length===3&&ready.every(Boolean);
+}
+type DirectionChoice=StageClassChoice&{isActive?:boolean;directionId?:string;class?:StageClassChoice['class']&{directionId?:string;direction?:{id?:string;name?:string}}};
+export function chooseWalkInClass(ids:readonly string[],id:string,options:readonly DirectionChoice[]):string[]{
+ const key=(item:DirectionChoice)=>String(item.classId??item.class?.id??item.id??'');
+ const direction=(item:DirectionChoice)=>item.class?.direction?.id??item.class?.directionId??item.directionId??item.class?.direction?.name??item.direction?.name;
+ const item=options.find(option=>key(option)===id&&option.isActive!==false);
+ if(!item)return [...ids];
+ if(ids.includes(id))return ids.filter(value=>value!==id);
+ if(isBassRaceStageOption(item))return nextRegistrationClassIds(ids,id,true,options);
+ const dir=direction(item);
+ const retained=dir?ids.filter(value=>!options.some(option=>key(option)===value&&!isBassRaceStageOption(option)&&direction(option)===dir)):ids;
+ const next=nextRegistrationClassIds(retained,id,true,options);
+ return next.includes(id)?next:[...ids];
 }

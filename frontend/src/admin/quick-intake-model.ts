@@ -229,3 +229,21 @@ export function pcm16Base64(chunks:Float32Array[],sampleRate:number):string{
  for(let i=0;i<size;i++){const start=Math.floor(i*ratio),end=Math.min(count,Math.floor((i+1)*ratio));let sum=0;for(let j=start;j<end;j++)sum+=input[j];const v=Math.max(-1,Math.min(1,sum/Math.max(1,end-start)));view.setInt16(i*2,Math.round(v<0?v*32768:v*32767),true)}
  let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);
 }
+
+export type IntakeCorrectionScope='name'|'car'|'plate';
+export function parseIntakeCorrection(scope:IntakeCorrectionScope,text:string,catalog:IntakeCatalog):Partial<IntakeFields>|null{
+ if(typeof text!=='string'||!text.trim()||text.length>500)return null;
+ if(scope==='plate'){
+  const plate=parseRussianPlate(text);return plate?{plate}:null;
+ }
+ if(scope==='name'){
+  const parts=text.normalize('NFKC').trim().replace(/[.,;!]+$/,'').split(/\s+/);
+  if(parts.length<2||parts.length>3||parts.some(part=>!/^[\p{L}]+(?:-[\p{L}]+)*$/u.test(part)))return null;
+  const [lastName,firstName,middleName='']=parts.map(part=>namePart(part.toLocaleLowerCase('ru')));
+  return {lastName,firstName,middleName};
+ }
+ // An explicit name boundary reuses the same exact, alias-aware catalog
+ // resolver without interpreting car words as personal identity.
+ const {fields}=parseQuickIntake('Тестовый Участник, '+text,catalog);
+ return fields.brand&&fields.model?{brand:fields.brand,model:fields.model}:null;
+}
