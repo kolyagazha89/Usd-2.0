@@ -39,7 +39,10 @@ test('operator browser QA checks two searchable SPL values and still covers ordi
  assert.match(section,/pair resets without leaving SPL/);
  assert.match(section,/other lane draft survives inspection/);
  assert.match(section,/edited class is refreshed before saving/);
- assert.match(section,/return blocked while class edit is unsaved/);
+ assert.match(section,/separate return hidden while editing classes/);
+ assert.match(section,/Сохранить и вернуться/);
+ assert.match(section,/failed save keeps inspection open/);
+ assert.match(section,/failed save retains selected class/);
  assert.match(section,/name:\/\^BFSPL\//);
  assert.match(section,/unique class is not a visible selection/);
  assert.match(section,/Подтвердить и сохранить измерение/);
