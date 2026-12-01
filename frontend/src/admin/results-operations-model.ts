@@ -173,10 +173,35 @@ export async function submitSplPair(slots:SplEntry[],send:(slot:SplEntry)=>Promi
 /** Search only eligible SPL entries. Sticker searches must not match BassRace
  * numbers assigned to a different class. Keep the current opposite lane excluded. */
 export function searchSplParticipants(registrations:R[],results:R[],term:string,other?:R):R[]{
+ return searchDirectionParticipants(registrations,results,term,'spl',other);
+}
+
+export const judgingDirectionKey=(classEntry:R)=>compact(classEntry?.class?.direction?.name);
+export function directionJudgingClasses(registration:R|undefined,results:R[],direction:string):R[]{
+ if(!direction||direction==='bassrace')return [];
+ return judgingEntryClasses(registration,results,direction==='spl'?'spl':'single').filter(c=>judgingDirectionKey(c)===direction);
+}
+export function automaticJudgingClass(classes:R[]):string{
+ return classes.length===1?String(classes[0].id):'';
+}
+export function judgingDirections(registrations:R[],results:R[]){
+ const directions=new Map<string,{key:string;name:string;sort:number;count:number}>();
+ for(const registration of registrations){
+  const entries=[...judgingEntryClasses(registration,results,'spl'),...judgingEntryClasses(registration,results,'single')];
+  for(const key of new Set(entries.map(judgingDirectionKey).filter(Boolean))){
+   const direction=entries.find(c=>judgingDirectionKey(c)===key)!.class.direction;
+   const existing=directions.get(key);
+   if(existing)existing.count++;
+   else directions.set(key,{key,name:String(direction.name),sort:direction.sortOrder??999,count:1});
+  }
+ }
+ return [...directions.values()].sort((a,b)=>(a.key==='spl'?-1:0)-(b.key==='spl'?-1:0)||a.sort-b.sort||a.name.localeCompare(b.name,'ru'));
+}
+export function searchDirectionParticipants(registrations:R[],results:R[],term:string,direction:string,other?:R):R[]{
  const raw=term.trim();
  const digits=raw.match(/^[№#]?\s*(\d+)$/);
  return filterJudgeRegistrations(registrations,'',{passedOnly:true}).filter(r=>{
-  const classes=judgingEntryClasses(r,results,'spl');
+  const classes=directionJudgingClasses(r,results,direction);
   if(!classes.length||(other&&splParticipantKey(r)===splParticipantKey(other)))return false;
   if(digits)return classes.some(c=>Number(c.number?.number??r.participantNumber)===Number(digits[1]))||Number(r.participantNumber)===Number(digits[1]);
   return matchesJudgeSearch(r,raw);
