@@ -25,7 +25,7 @@ function PublicEntry({entry:r}:{entry:any}){
 }
 
 export const communityRoutes=['participants','teams','cars','news','partners','documents','contacts','about'];
-export function communityTitle(route:string){return ({participants:'Люди, которые делают громче.',teams:'Одна команда. Общая частота.',cars:'Система с характером.',news:'В ритме чемпионата.',partners:'Сильнее вместе.',documents:'Всё важное — под рукой.',contacts:'На связи со звуком.',about:'Громче, чем просто звук.'} as Record<string,string>)[route]||'Страница не найдена'}
+export function communityTitle(route:string){return ({participants:'Участники USD',teams:'Одна команда. Общая частота.',cars:'Система с характером.',news:'В ритме чемпионата.',partners:'Сильнее вместе.',documents:'Всё важное — под рукой.',contacts:'На связи со звуком.',about:'Громче, чем просто звук.'} as Record<string,string>)[route]||'Страница не найдена'}
 export default function PublicCommunity({path,settings,loadingSettings=false}:{path:string;settings:any;loadingSettings?:boolean}){
  const segments=path.split('?')[0].split('/').filter(Boolean),kind=segments[0];let id='';try{id=decodeURIComponent(segments[1]??'')}catch{/* invalid share link */}
  const [people,P]=useState<any[]>([]),[entity,E]=useState<any>(null),[loading,L]=useState(()=>['participants','cars'].includes(kind)),[error,F]=useState(''),[query,Q]=useState(''),[retry,R]=useState(0),[limit,M]=useState(24);
