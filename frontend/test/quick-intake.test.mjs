@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {parseVehicleDirectoryCsv,modelsForVehicleMake} from '../src/vehicle-directory.ts';
 import {parseQuickIntake,parseRussianPlate,matchingIntakeProfiles,pcm16Base64} from '../src/admin/quick-intake-model.ts';
 const catalog={makes:['Лада','Toyota','Hyundai','Kia','BMW'],modelsFor:make=>({'Лада':['Приора','2114 Самара','Гранта','Гранта Кросс'],'Toyota':['Camry','Corolla'],'Hyundai':['Solaris'],'Kia':['Rio'],'BMW':['3-Series']}[make]??[])};
 test('one line maps to exact catalog values and a validated plate',()=>{
@@ -45,4 +47,71 @@ test('arbitrary custom catalog labels cannot crash quick intake through inherite
  const custom={makes:['constructor','Toyota'],modelsFor:make=>make==='constructor'?['constructor']:['Camry']};
  assert.doesNotThrow(()=>parseQuickIntake('Иванов Иван Toyota Camry А123ВЕ93',custom));
  assert.equal(parseRussianPlate('constructor 123 вэ е 93'),'');
+});
+
+test('real iPhone transcript keeps the known name and car despite invalid spoken plate letters',()=>{
+ const actual={makes:['Лада'],modelsFor:()=>['Калина','Калина Кросс','Калина Спорт']};
+ const r=parseQuickIntake('иванов иван иванович лада калина а один семь восемь бэя девяносто три',actual);
+ assert.deepEqual(r.fields,{lastName:'Иванов',firstName:'Иван',middleName:'Иванович',brand:'Лада',model:'Калина',plate:''});
+ assert.equal(r.warnings.length,1);
+});
+test('partial and malformed plates do not erase an independently identified vehicle',()=>{
+ const actual={makes:['Лада'],modelsFor:()=>['Калина','Калина Кросс','Калина Спорт']};
+ for(const suffix of ['А178БЯ93','а один семь восемь','номер не разобрал','А178ВЕ00']){
+  const r=parseQuickIntake('Иванов Иван Лада Калина Кросс '+suffix,actual);
+  assert.equal(r.fields.lastName,'Иванов',suffix);
+  assert.equal(r.fields.model,'Калина Кросс',suffix);
+  assert.equal(r.fields.plate,'',suffix);
+ }
+ assert.equal(parseQuickIntake('Иванов Иван Лада Калина неизвестная комплектация',actual).fields.model,'');
+});
+test('spoken plate supports joined valid letter names and ordinal region without inventing Б or Я',()=>{
+ assert.equal(parseRussianPlate('а один семь восемь вэе девяносто третий регион'),'А178ВЕ93');
+ assert.equal(parseRussianPlate('а один семь восемь бэя девяносто три'),'');
+ assert.equal(parseRussianPlate('а один семь восемь вэ я девяносто три'),'');
+});
+test('ambiguous models retain independently known name but no model choice',()=>{
+ const actual={makes:['Лада','Lada'],modelsFor:()=>['Калина']};
+ const r=parseQuickIntake('Иванов Иван Лада Калина а один семь восемь бэя девяносто три',actual);
+ assert.equal(r.fields.lastName,'Иванов');
+ assert.equal(r.fields.firstName,'Иван');
+ assert.equal(r.fields.model,'');
+});
+
+test('reported phrase also parses against the real shipped vehicle directory',()=>{
+ const directory=parseVehicleDirectoryCsv(readFileSync(new URL('../public/catalogs/usd_cars.csv',import.meta.url),'utf8'));
+ const actual={makes:directory.makes,modelsFor:make=>modelsForVehicleMake(directory,make)};
+ const result=parseQuickIntake('иванов иван иванович лада калина а один семь восемь бэя девяносто три',actual);
+ assert.deepEqual(result.fields,{lastName:'Иванов',firstName:'Иван',middleName:'Иванович',brand:'Лада',model:'Калина',plate:''});
+});
+
+test('all twelve legal plate glyphs accept Russian and English letter names and Latin typing',()=>{
+ const spellings=[
+  ['А','а','эй','ay','A'],['В','вэ','би','bee','B'],['Е','е','и','ee','E'],
+  ['К','ка','кей','kay','K'],['М','эм','эм','em','M'],['Н','эн','эйч','aitch','H'],
+  ['О','о','оу','oh','O'],['Р','эр','пи','pee','P'],['С','эс','си','cee','C'],
+  ['Т','тэ','ти','tee','T'],['У','у','уай','why','Y'],['Х','ха','икс','ex','X']
+ ];
+ for(const [glyph,...names] of spellings)for(const name of names){
+  assert.equal(parseRussianPlate(name+' один семь восемь '+name+' '+name+' девяносто три'),glyph+'178'+glyph+glyph+'93',name);
+ }
+ assert.equal(parseRussianPlate('A178BE93'),'А178ВЕ93');
+ assert.equal(parseRussianPlate('эй one seven eight би и ninety three'),'А178ВЕ93');
+ assert.equal(parseRussianPlate('эй один семь восемь би и 193'),'А178ВЕ193');
+ assert.equal(parseRussianPlate('эй один семь восемь бии девяносто третий регион'),'А178ВЕ93');
+});
+test('unrecognized plate letters preserve exact known digits in a repairable draft',()=>{
+ const actual={makes:['Лада'],modelsFor:()=>['Калина']};
+ const r=parseQuickIntake('иванов иван иванович лада калина а один семь восемь бэя девяносто три',actual);
+ assert.equal(r.fields.plate,'');
+ assert.equal(r.plateDraft,'А178??93');
+ assert.equal(parseRussianPlate('А178В?93'),'');
+ assert.equal(parseRussianPlate('A178BY93'),'А178ВУ93');
+});
+test('known make and conventional patronymic remain useful when model is unfamiliar',()=>{
+ const actual={makes:['Лада'],modelsFor:()=>['Калина']};
+ const r=parseQuickIntake('Иванов Иван Иванович Лада незнакомая модель А178ВЕ93',actual);
+ assert.equal(r.fields.lastName,'Иванов');assert.equal(r.fields.middleName,'Иванович');
+ assert.equal(r.fields.brand,'Лада');assert.equal(r.fields.model,'');
+ assert.equal(r.fields.plate,'А178ВЕ93');
 });

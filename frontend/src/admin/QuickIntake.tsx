@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Mic,Square,AudioLines,Keyboard,Check,AlertTriangle,X} from 'lucide-react';
 import {apiPost} from '../api';
-import {parseQuickIntake,pcm16Base64,type IntakeCatalog,type IntakeFields} from './quick-intake-model';
+import {parseQuickIntake,parseRussianPlate,pcm16Base64,type IntakeCatalog,type IntakeFields} from './quick-intake-model';
 import './quick-intake.css';
 
 type Capture={stream:MediaStream;context:AudioContext;source?:MediaStreamAudioSourceNode;node?:AudioWorkletNode;mute?:GainNode;chunks:Float32Array[];samples:number;timer?:number};
@@ -13,7 +13,7 @@ function release(c:Capture|null){
  void c.context.close().catch(()=>undefined);
 }
 export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:IntakeCatalog;disabled?:boolean;onApply:(fields:IntakeFields)=>void}){
- const [text,T]=useState(''),[permission,P]=useState(false),[voiceState,V]=useState<'idle'|'starting'|'ready'|'unavailable'>('idle'),[prepareAttempt,A]=useState(0),[phase,S]=useState<'idle'|'requesting'|'recording'|'processing'>('idle'),[error,E]=useState(''),[notice,N]=useState('');
+ const [text,T]=useState(''),[plateEdit,setPlateEdit]=useState<string|null>(null),[permission,P]=useState(false),[voiceState,V]=useState<'idle'|'starting'|'ready'|'unavailable'>('idle'),[prepareAttempt,A]=useState(0),[phase,S]=useState<'idle'|'requesting'|'recording'|'processing'>('idle'),[error,E]=useState(''),[notice,N]=useState('');
  const pendingContext=useRef<AudioContext|null>(null),capture=useRef<Capture|null>(null),generation=useRef(0),phaseRef=useRef<typeof phase>('idle'),mounted=useRef(true);
  const setPhase=(next:typeof phase)=>{phaseRef.current=next;S(next)};
  const clearCapture=()=>{
@@ -53,7 +53,7 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
    const result=await apiPost<{text:string}>('/registrations/on-site/voice',{pcm,consent:true});
    if(!mounted.current||generation.current!==id)return;
    if(typeof result?.text!=='string'||!result.text.trim())throw new Error('Речь не распознана. Попробуйте ближе к микрофону или введите данные текстом.');
-   T(result.text.slice(0,500));N('Проверьте распознанную фразу и нажмите «Заполнить поля».');
+   setPlateEdit(null);T(result.text.slice(0,500));N('Проверьте распознанную фразу. Можно заполнить только распознанные поля, а остальные уточнить вручную.');
   }catch(e){if(mounted.current&&generation.current===id)E(e instanceof Error&&e.name!=='AbortError'?e.message:'Распознавание недоступно. Введите данные текстом.')}
   finally{c.chunks.length=0;if(mounted.current&&generation.current===id){P(false);V('idle');setPhase('idle')}}
  };
@@ -92,8 +92,14 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
   }
  };
  const preview=text.trim()?parseQuickIntake(text,catalog):null;
- const ready=Boolean(preview&&Object.values(preview.fields).some(Boolean));
- const apply=()=>{if(!preview||!ready||disabled||phase!=='idle')return;onApply(preview.fields);N('Поля заполнены. Проверьте данные и совпадения перед сохранением.');T('');P(false)};
+ const plateValue=plateEdit??preview?.plateDraft??'';
+ const plate=plateEdit===null?preview?.fields.plate??'':parseRussianPlate(plateEdit);
+ const fields=preview?{...preview.fields,plate}:null;
+ const name=[fields?.lastName,fields?.firstName,fields?.middleName].filter(Boolean).join(' ');
+ const car=[fields?.brand,fields?.model].filter(Boolean).join(' ');
+ const complete=Number(Boolean(fields?.lastName&&fields?.firstName))+Number(Boolean(fields?.brand&&fields?.model))+Number(Boolean(plate));
+ const ready=Boolean(fields&&Object.values(fields).some(Boolean));
+ const apply=()=>{if(!fields||!ready||disabled||phase!=='idle')return;onApply(fields);N(complete<3?'Распознанные поля заполнены. Уточните оставшиеся данные вручную.':'Поля заполнены. Проверьте данные перед сохранением.');T('');setPlateEdit(null);P(false)};
  return <section className="quick-intake" aria-label="Экспресс-регистрация">
   <header><span className="quick-intake-icon"><AudioLines size={23}/></span><div><h3>Экспресс-регистрация</h3><p>Продиктуйте или введите одной строкой. USD распределит данные по полям.</p></div></header>
   <div className="quick-intake-controls">
@@ -110,10 +116,23 @@ export default function QuickIntake({catalog,disabled=false,onApply}:{catalog:In
    </div>
    {!supported&&<small>Микрофон недоступен в этом браузере или соединении. Быстрый текстовый ввод работает независимо.</small>}
   </div>
-  <label className="quick-intake-text"><span><Keyboard size={16}/> ФИО, автомобиль, госномер</span><textarea rows={2} maxLength={500} autoComplete="off" spellCheck={false} value={text} disabled={disabled||phase!=='idle'} onChange={e=>{T(e.target.value);N('');E('')}} placeholder="Иванов Иван Сергеевич, Лада Приора, А123ВЕ93"/></label>
-  {preview&&<div className="quick-intake-preview"><dl>{[['ФИО',[preview.fields.lastName,preview.fields.firstName,preview.fields.middleName].filter(Boolean).join(' ')],['Автомобиль',[preview.fields.brand,preview.fields.model].filter(Boolean).join(' ')],['Госномер',preview.fields.plate]].map(([label,value])=><div key={label} data-unresolved={!value}><dt>{label}</dt><dd>{value||'Уточнить вручную'}</dd></div>)}</dl>{preview.warnings.map(w=><p key={w}><AlertTriangle size={14}/>{w}</p>)}</div>}
+  <label className="quick-intake-text"><span><Keyboard size={16}/> ФИО, автомобиль, госномер</span><textarea rows={2} maxLength={500} autoComplete="off" spellCheck={false} value={text} disabled={disabled||phase!=='idle'} onChange={e=>{T(e.target.value);setPlateEdit(null);N('');E('')}} placeholder="Иванов Иван Сергеевич, Лада Приора, А123ВЕ93"/></label>
+  {preview&&<section className="quick-intake-preview" aria-label="Распознанные данные">
+   <div className="quick-intake-review-heading"><strong>Проверка данных</strong><span>{complete} из 3</span></div>
+   <div className="quick-intake-progress" aria-hidden="true">{[0,1,2].map(n=><i key={n} data-filled={n<complete}/>)}</div>
+   <dl>
+    <div data-unresolved={!fields?.lastName||!fields?.firstName}><dt>ФИО</dt><dd>{name||'Уточнить вручную'}</dd><span className="quick-intake-field-icon" aria-hidden="true">{fields?.lastName&&fields?.firstName?<Check size={18}/>:<AlertTriangle size={18}/>}</span></div>
+    <div data-unresolved={!fields?.brand||!fields?.model}><dt>Автомобиль</dt><dd>{car||'Уточнить вручную'}</dd><span className="quick-intake-field-icon" aria-hidden="true">{fields?.brand&&fields?.model?<Check size={18}/>:<AlertTriangle size={18}/>}</span></div>
+   </dl>
+   <div className="quick-intake-plate" data-unresolved={!plate}>
+    <label htmlFor="quick-intake-plate-edit">Госномер <span>{plate?'Распознан':'Проверьте символы'}</span></label>
+    <div className="quick-intake-plate-box"><input id="quick-intake-plate-edit" aria-label="Уточнить распознанный госномер" aria-invalid={!plate&&Boolean(plateValue)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={16} disabled={disabled||phase!=='idle'} value={plateValue} placeholder="А000АА00" onChange={e=>{setPlateEdit(e.target.value.toUpperCase());N('')}}/><span aria-hidden="true">{plate?<Check size={20}/>:<AlertTriangle size={20}/>}</span></div>
+    {!plate&&<small>{plateValue.includes('?')?'Замените знаки «?» нужными буквами. Цифры уже сохранены.':'Введите номер русскими или латинскими буквами.'}</small>}
+   </div>
+   {complete<3&&<p className="quick-intake-review-help">Можно продолжить с распознанными данными. Недостающие поля заполните вручную.</p>}
+  </section>}
   {error&&<p className="quick-intake-error" role="alert">{error}</p>}
   {notice&&<p role="status" className="quick-intake-notice">{notice}</p>}
-  <button type="button" className="secondary-button quick-intake-apply" disabled={!ready||disabled||phase!=='idle'} onClick={apply}><Check size={18}/> Заполнить поля</button>
+  <button type="button" className="primary-button quick-intake-apply" disabled={!ready||disabled||phase!=='idle'} onClick={apply}><Check size={18}/> Заполнить поля</button>
  </section>;
 }
