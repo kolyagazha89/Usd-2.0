@@ -36,3 +36,12 @@ test('medals only count official places with valid measured values',()=>{
 test('saved menu cannot resurrect the separate vehicle catalog',()=>{
  assert.deepEqual(visiblePublicNavigationItems({items:[{path:'/cars',enabled:true,label:'Автомобили'},{path:'/participants',enabled:true,label:'Участники'}]}),[['/participants','Участники']]);
 });
+
+test('public passport section labels use the same Russian language',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const files=['AthletePassport.tsx','AthleteGarage.tsx','PublicEventCenter.tsx','PublicTeamsPage.tsx','PublicScoreboard.tsx','PremiumUI.tsx'];
+ for(const name of files){
+  const text=await readFile(new URL('../src/public/'+name,import.meta.url),'utf8');
+  assert.doesNotMatch(text,/USD \/ (ATHLETE|COMMUNITY|SPORT PASSPORT|CAR PASSPORT|OFFICIAL SCOREBOARD|TEAMS|NEXT|JOURNAL)\b/,name);
+ }
+});
