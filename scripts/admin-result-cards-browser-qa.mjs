@@ -201,6 +201,12 @@ try{
       await wizard.locator('.judging-roster-item').first().click();
       assert.equal(await wizard.getByRole('combobox',{name:'Доступный класс'}).count(),0,'unique class is not a visible selection');
       assert.match(await wizard.locator('.judging-entry-review').innerText(),/Свободный класс/);
+      await wizard.getByRole('button',{name:'К инспекции'}).click();
+      const singleInspection=page.locator('.inspection-operation-detail');
+      await singleInspection.getByRole('button',{name:'Вернуться к внесению результата'}).click();
+      await wizard.waitFor();
+      assert.match(await wizard.getByRole('heading',{name:'Замер BFSPL'}).innerText(),/BFSPL/,'single inspection returns to the same direction');
+      assert.match(await wizard.locator('.judging-entry-review').innerText(),/Свободный класс/);
       await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('151.1');
       assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
       await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).click();
