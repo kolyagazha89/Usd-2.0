@@ -7,11 +7,11 @@ process.stdout.write(JSON.stringify({ready:true})+'\n');
 process.stdin.on('data',data=>{
  pending=Buffer.concat([pending,data]);
  while(pending.length>=4){
-  const n=pending.readUInt32LE(0);if(pending.length<4+n)return;
+  const header=pending.readUInt32LE(0),mode=header>>>31,n=header&0x7fffffff;if(pending.length<4+n)return;
   const audio=pending.subarray(4,4+n);pending=pending.subarray(4+n);
   if(audio[0]===99)continue;
   if(audio[0]===88){process.stdout.write('broken\n');continue;}
-  process.stdout.write(JSON.stringify({text:String(++count)})+'\n');
+  process.stdout.write(JSON.stringify({text:mode?'plate':String(++count)})+'\n');
  }
 });
 `;
@@ -64,6 +64,16 @@ describe('voice readiness lease',()=>{
    await sleep(300);
    expect(await worker.recognize(Buffer.alloc(3200))).toEqual({text:'2'});
    expect(launches).toBe(1);
+  }finally{worker.close()}
+ });
+});
+
+describe('plate-only recognition mode',()=>{
+ it('passes a bounded mode flag without changing the PCM length or next request',async()=>{
+  const {worker}=fixture();
+  try{
+   expect(await worker.recognize(Buffer.alloc(3200),'plate')).toEqual({text:'plate'});
+   expect(await worker.recognize(Buffer.alloc(3200))).toEqual({text:'1'});
   }finally{worker.close()}
  });
 });

@@ -1,6 +1,7 @@
 import {HttpException,ServiceUnavailableException} from '@nestjs/common';
 import type {ChildProcessByStdio} from 'node:child_process';
 import type {Readable,Writable} from 'node:stream';
+import type {VoiceIntakeMode} from './dto/on-site-voice.dto';
 
 type Child=ChildProcessByStdio<Writable,Readable,null>;
 type Options={startupMs:number;requestMs:number;waitMs:number;idleMs:number;lifetimeMs:number;maxRequests:number};
@@ -85,7 +86,7 @@ export class VoiceWorker{
   }
  }
  close(){if(this.session)this.retire(this.session)}
- async recognize(audio:Buffer):Promise<Answer>{
+ async recognize(audio:Buffer,mode:VoiceIntakeMode='full'):Promise<Answer>{
   if(this.busy)throw new HttpException('Голосовой сервис занят. Используйте текст или повторите попытку.',429);
   this.busy=true;
   let waitTimer:NodeJS.Timeout|undefined;
@@ -97,7 +98,7 @@ export class VoiceWorker{
     await Promise.race([s.readyPromise,new Promise<never>((_,reject)=>{waitTimer=setTimeout(()=>reject(new ServiceUnavailableException('Распознаватель ещё загружается. Повторите запись или используйте текст.')),this.options.waitMs)})]);
    }
    if(this.session!==s||!s.ready)throw unavailable();
-   const header=Buffer.alloc(4);header.writeUInt32LE(audio.length);
+   const header=Buffer.alloc(4);header.writeUInt32LE(audio.length+(mode==='plate'?0x80000000:0));
    return await new Promise<Answer>((resolve,reject)=>{
     const timer=setTimeout(()=>this.retire(s),this.options.requestMs);
     s.pending={resolve,reject,timer};

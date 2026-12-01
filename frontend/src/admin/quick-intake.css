@@ -24,3 +24,8 @@
 .quick-intake-plate[data-unresolved=true] .quick-intake-plate-box>span{color:#925318}
 .quick-intake-preview .quick-intake-review-help{font-size:12px;color:#615b65;line-height:1.45}
 .quick-intake-apply{justify-self:stretch;width:100%;min-height:48px}
+
+.quick-intake-permission-note{font-size:12px!important;font-weight:400!important;line-height:1.45;color:#66616d}
+.quick-intake .quick-intake-record{width:100%}
+.quick-intake-plate-retry{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;width:100%}
+.quick-intake-phonetic-hint{font-size:12px;line-height:1.4}

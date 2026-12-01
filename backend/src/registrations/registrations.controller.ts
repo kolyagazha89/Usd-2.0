@@ -103,7 +103,7 @@ export class RegistrationsController {
   @Header('Cache-Control', 'no-store')
   @Post('on-site/voice')
   recognizeVoice(@Body() body: OnSiteVoiceDto) {
-    return transcribeOnSiteVoice(body.pcm, body.consent);
+    return transcribeOnSiteVoice(body.pcm, body.consent, body.mode);
   }
 
   // Dedicated gate-only identity intake, authorized by registrations.create.

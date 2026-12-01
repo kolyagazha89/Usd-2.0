@@ -7,6 +7,9 @@ describe('bounded on-site voice input',()=>{
   for(const input of ['', 'invalid!',Buffer.alloc(3198).toString('base64'),Buffer.alloc(3201).toString('base64'),Buffer.alloc(480002).toString('base64')])
    expect(()=>decodeVoicePcm(input)).toThrow(BadRequestException);
  });
+ it('rejects unknown recognition modes before starting a worker',async()=>{
+  await expect(transcribeOnSiteVoice(Buffer.alloc(3200).toString('base64'),true,'other' as never)).rejects.toBeInstanceOf(BadRequestException);
+ });
  it('requires explicit consent before decoding or starting a worker',async()=>{
   await expect(transcribeOnSiteVoice(Buffer.alloc(3200).toString('base64'),false)).rejects.toBeInstanceOf(BadRequestException);
  });

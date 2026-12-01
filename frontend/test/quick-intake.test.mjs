@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseVehicleDirectoryCsv,modelsForVehicleMake} from '../src/vehicle-directory.ts';
-import {parseQuickIntake,parseRussianPlate,matchingIntakeProfiles,pcm16Base64} from '../src/admin/quick-intake-model.ts';
+import {parseQuickIntake,parseRussianPlate,suggestRussianPlate,matchingIntakeProfiles,pcm16Base64} from '../src/admin/quick-intake-model.ts';
 const catalog={makes:['Лада','Toyota','Hyundai','Kia','BMW'],modelsFor:make=>({'Лада':['Приора','2114 Самара','Гранта','Гранта Кросс'],'Toyota':['Camry','Corolla'],'Hyundai':['Solaris'],'Kia':['Rio'],'BMW':['3-Series']}[make]??[])};
 test('one line maps to exact catalog values and a validated plate',()=>{
  const r=parseQuickIntake('Иванов Иван Сергеевич, Лада Приора, А 123 ВЕ 93',catalog);
@@ -114,4 +114,26 @@ test('known make and conventional patronymic remain useful when model is unfamil
  assert.equal(r.fields.lastName,'Иванов');assert.equal(r.fields.middleName,'Иванович');
  assert.equal(r.fields.brand,'Лада');assert.equal(r.fields.model,'');
  assert.equal(r.fields.plate,'А178ВЕ93');
+});
+
+test('real second iPhone transcript preserves 2107 and every heard digit with absent letters',()=>{
+ const directory=parseVehicleDirectoryCsv(readFileSync(new URL('../public/catalogs/usd_cars.csv',import.meta.url),'utf8'));
+ const actual={makes:directory.makes,modelsFor:make=>modelsForVehicleMake(directory,make)};
+ const result=parseQuickIntake('иванов иван иванович лада двадцать один ноль семь а сто восемьдесят пять девяносто три',actual);
+ assert.deepEqual(result.fields,{lastName:'Иванов',firstName:'Иван',middleName:'Иванович',brand:'Лада',model:'2107',plate:''});
+ assert.equal(result.plateDraft,'А185??93');
+ for(const spoken of ['два один ноль семь','двадцать один ноль семь','две тысячи сто семь','21 07','2107','семерка']){
+  assert.equal(parseQuickIntake('Иванов Иван Лада '+spoken+' А185ТС93',actual).fields.model,'2107',spoken);
+ }
+ assert.equal(parseQuickIntake('Иванов Иван Лада двадцать один четырнадцать А185ТС93',actual).fields.model,'2114 Самара');
+ assert.equal(parseQuickIntake('Иванов Иван Лада двадцать один ноль девяносто девять А185ТС93',actual).fields.model,'21099');
+ assert.equal(parseQuickIntake('Иванов Иван Лада двадцать один семь А185ТС93',actual).fields.model,'');
+});
+test('phonetic names make short T and C letters unambiguous in Russian and English',()=>{
+ for(const spoken of ['а сто восемьдесят пять тамара семен девяносто три','а один восемь пять т как тамара с как сергей девяносто три','alpha one eight five tango charlie ninety three','а сто восемьдесят пять тэ эс девяносто три']){
+  assert.equal(parseRussianPlate(spoken),'А185ТС93',spoken);
+ }
+ assert.equal(parseRussianPlate('а сто восемьдесят пять девяносто три'),'');
+ assert.equal(suggestRussianPlate('а сто восемьдесят пять девяносто три').draft,'А185??93');
+ assert.equal(suggestRussianPlate('а сто восемьдесят пять эс девяносто три').draft,'А185??93');
 });
