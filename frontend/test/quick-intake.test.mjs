@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseQuickIntake,parseRussianPlate,matchingIntakeProfiles,pcm16Base64} from '../src/admin/quick-intake-model.ts';
+const catalog={makes:['Лада','Toyota','Hyundai','Kia','BMW'],modelsFor:make=>({'Лада':['Приора','2114 Самара','Гранта','Гранта Кросс'],'Toyota':['Camry','Corolla'],'Hyundai':['Solaris'],'Kia':['Rio'],'BMW':['3-Series']}[make]??[])};
+test('one line maps to exact catalog values and a validated plate',()=>{
+ const r=parseQuickIntake('Иванов Иван Сергеевич, Лада Приора, А 123 ВЕ 93',catalog);
+ assert.deepEqual(r.fields,{lastName:'Иванов',firstName:'Иван',middleName:'Сергеевич',brand:'Лада',model:'Приора',plate:'А123ВЕ93'});
+ assert.equal(r.warnings.length,0);
+});
+test('spoken aliases and numbers are parsed without guessing missing digits',()=>{
+ const r=parseQuickIntake('Петров Петр четырка а сто двадцать три вэ е девяносто три',catalog);
+ assert.equal(r.fields.brand,'Лада');assert.equal(r.fields.model,'2114 Самара');assert.equal(r.fields.plate,'А123ВЕ93');
+ assert.equal(parseRussianPlate('а ноль ноль один эр эс семь семь'),'А001РС77');
+ assert.equal(parseRussianPlate('а один два вэ е девяносто три'),'');
+ assert.equal(parseRussianPlate('А123ВЕ00'),'');
+ assert.equal(parseRussianPlate('А123ВЕ093'),'');
+});
+test('unrecognized car and incomplete identity are not invented',()=>{
+ const r=parseQuickIntake('Иванов Иван неизвестная машина А123ВЕ93',catalog);
+ assert.equal(r.fields.brand,'');assert.equal(r.fields.model,'');assert.equal(r.fields.lastName,'');assert.ok(r.warnings.length);
+});
+test('matching profiles normalize ё and preserve multiple possible people',()=>{
+ const people=[{id:'one',lastName:'Семёнов',firstName:'Пётр',middleName:'Иванович'},{id:'two',lastName:'Семенов',firstName:'Петр',middleName:'Сергеевич'},{id:'three',lastName:'Семенов',firstName:'Илья'}];
+ assert.deepEqual(matchingIntakeProfiles(people,{lastName:'Семенов',firstName:'Петр',middleName:''}).map(x=>x.id),['one','two']);
+ assert.equal(matchingIntakeProfiles(people,{lastName:'Семенов',firstName:'Петр',middleName:'Сергеевич'}).length,2,'still review same first and last names');
+});
+test('PCM encoding is mono signed 16-bit little endian, resampled, bounded',()=>{
+ const bytes=Buffer.from(pcm16Base64([Float32Array.from([1,1,-1,-1,0,0])],32000),'base64');
+ assert.equal(bytes.length,6);assert.equal(bytes.readInt16LE(0),32767);assert.equal(bytes.readInt16LE(2),-32768);assert.equal(bytes.readInt16LE(4),0);
+ assert.throws(()=>pcm16Base64([new Float32Array(32000*16)],32000),/длинн/i);
+});
