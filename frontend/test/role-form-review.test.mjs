@@ -23,7 +23,7 @@ test('entry registration, judging and long admin forms have explicit accessible 
  assert.match(walkIn,/hidden=\{walkInStep!==2\}/);
  assert.match(judge,/aria-label="Шаги внесения результата"/);
  assert.match(judge,/hidden=\{judgingStep!==0\}/);
- assert.match(judge,/hidden=\{judgingStep!==1\}/);
+ assert.match(judge,/hidden=\{judgingStep!==1\|\|!needsClassChoice\}/);
  assert.match(judge,/hidden=\{judgingStep!==2\}/);
  assert.match(admin,/journeyReviewRows\(fields,v\)/);
  assert.match(admin,/Проверка перед сохранением/);
