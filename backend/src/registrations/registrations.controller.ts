@@ -4,6 +4,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -14,6 +15,8 @@ import {
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Roles } from '../auth/roles.decorator';
 import { RegistrationsService } from './registrations.service';
+import { OnSiteVoiceDto } from './dto/on-site-voice.dto';
+import { prepareOnSiteVoice, transcribeOnSiteVoice } from './on-site-voice';
 import { CreateRegistrationDto, CreateOnSiteProfileDto, CreateOnSiteCarDto, ConfirmOnSiteConfigurationDto } from './dto/create-registration.dto';
 
 @Controller('registrations')
@@ -84,6 +87,23 @@ export class RegistrationsController {
       throw new ForbiddenException('Нет доступа к этой регистрации');
     }
     return this.registrationsService.cancel(id, this.asParticipant(request));
+  }
+
+  // Explicit staff preflight: load the local model without transmitting audio.
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Post('on-site/voice/prepare')
+  prepareVoice() {
+    return prepareOnSiteVoice();
+  }
+
+  // Same staff permission and LAN route boundary as on-site profile creation.
+  // Read-only recognition: never creates an identity or writes the venue journal.
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Post('on-site/voice')
+  recognizeVoice(@Body() body: OnSiteVoiceDto) {
+    return transcribeOnSiteVoice(body.pcm, body.consent);
   }
 
   // Dedicated gate-only identity intake, authorized by registrations.create.

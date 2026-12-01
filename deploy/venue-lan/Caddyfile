@@ -10,7 +10,7 @@ https://{$VENUE_BIND_IP} {
     X-Content-Type-Options "nosniff"
     X-Frame-Options "DENY"
     Referrer-Policy "no-referrer"
-    Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+    Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
     # Defense in depth: even a missing/blocked venue bootstrap cannot call
     # the public API from the laptop. LAN browser requests stay same-origin.
     Content-Security-Policy "connect-src 'self'; form-action 'self'; base-uri 'self'; object-src 'none'"

@@ -119,3 +119,14 @@ jobs:
             test ! -e usd-research-corpus.json
             test ! -d dist/assistant
           '
+
+      - name: Verify native resource guard (wall time and RSS)
+        run: python3 backend/voice/test-resource-guard.py
+
+      - name: Cold-load and reuse the real Russian model with network disabled
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
+          espeak-ng -v ru -s 140 -w /tmp/usd-voice-fixture.wav 'добрый день один два три четыре пять'
+          ffmpeg -hide_banner -loglevel error -y -i /tmp/usd-voice-fixture.wav -ar 16000 -ac 1 -f s16le /tmp/usd-voice-fixture.pcm
+          python3 backend/voice/smoke-test.py /tmp/usd-voice-fixture.pcm

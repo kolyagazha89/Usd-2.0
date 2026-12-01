@@ -1,3 +1,10 @@
+# Build-time only, checksum-verified voice assets; same immutable API image on LAN.
+FROM node:24-bookworm-slim AS voice-assets
+RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY voice/install-assets.py /tmp/install-assets.py
+RUN python3 /tmp/install-assets.py
+COPY voice/recognize.py voice/resource_guard.py /opt/usd-voice/
+
 # Compile with the complete pinned toolchain, but never publish that
 # toolchain (Nest CLI, Jest, TypeScript, nested vulnerable dev packages) in
 # the service image.
@@ -32,9 +39,10 @@ RUN node -e 'const fs=require("node:fs");const revision=process.env.USD_RELEASE_
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && apt-get install -y --no-install-recommends openssl ca-certificates python3 libgomp1 \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=build --chown=node:node /app /app
+COPY --from=voice-assets /opt/usd-voice /opt/usd-voice
 ARG USD_RELEASE_SHA=development
 LABEL org.opencontainers.image.revision=${USD_RELEASE_SHA}
 ENV NODE_ENV=production
