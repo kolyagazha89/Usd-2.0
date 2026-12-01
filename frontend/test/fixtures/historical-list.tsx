@@ -30,7 +30,10 @@ export async function runHistoryWorkflow() {
         LoadingPage={() => <p>Loading</p>}
         Empty={() => null}
         PanelTitle={Frame}
-        EntityDetailModal={Frame}
+        EntityDetailModal={({extra,onClose}:any)=><section aria-label="Карточка результата">
+          {extra}
+          <button onClick={onClose}>К списку</button>
+        </section>}
         enumLabel={(x) => String(x)}
         formatDate={(x) => x}
       />,
@@ -46,6 +49,19 @@ export async function runHistoryWorkflow() {
   );
   await flush();
   assert.equal(document.querySelectorAll("tbody tr").length, 50);
+  const targetRow = document.querySelectorAll('tbody tr')[49];
+  await act(async () => targetRow.querySelector('button')!.click());
+  await flush();
+  assert.equal(targetRow.querySelector('[role="alert"]')?.textContent, 'Результат заблокирован');
+  assert.equal(document.querySelectorAll('[role="alert"]').length, 1);
+  assert.equal(state.__historyPosts.pop(), '/historical-results/r1-49/verify');
+  await act(async () => (targetRow as HTMLElement).click());
+  await flush();
+  const detail = document.querySelector('[aria-label="Карточка результата"]')!;
+  assert.equal(detail.querySelector('[role="alert"]')?.textContent, 'Результат заблокирован');
+  await act(async () => Array.from(detail.querySelectorAll('button')).find(b => b.textContent === 'К списку')!.click());
+  await flush();
+
   assert.ok(
     [...document.querySelectorAll("button")].some((b) =>
       b.textContent?.includes("Подтвердить все (125)"),
@@ -58,6 +74,7 @@ export async function runHistoryWorkflow() {
   );
   await flush();
   assert.match(state.__historyGets.at(-1), /page=2/);
+  assert.equal(document.querySelector('[role="alert"]'),null);
   const select = document.querySelector("select")!;
   await act(async () => {
     select.value = "2025";

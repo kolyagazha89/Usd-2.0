@@ -29,7 +29,16 @@ export async function runAdminUserUsability(){
  assert.equal((globalThis as any).__userPatches.length,0,'cancel does not mutate privileges');
  assert.equal(system().value,'PARTICIPANT','cancel restores current database role');
  await choose(system(),'ADMIN');
+ (globalThis as any).__userPatchError='Смена роли недоступна';
  await click(button('Подтвердить изменение роли'));
+ const alert=host.querySelector('.user-role-confirmation [role="alert"]');
+ assert.equal(alert?.textContent,'Смена роли недоступна');
+ assert.equal(host.querySelectorAll('[role="alert"]').length,1);
+ assert.equal((globalThis as any).__userRecords[0].role,'PARTICIPANT');
+ (globalThis as any).__userPatchError='';
+ (globalThis as any).__userPatches.length=0;
+ await click(button('Подтвердить изменение роли'));
+ assert.equal(host.querySelector('[role="alert"]'),null);
  assert.equal((globalThis as any).__userPatches.length,1,'the confirmed role is written once');
  assert.equal((globalThis as any).__userPatches[0].path,'/auth/admin/users/usr1/role');
  assert.equal((globalThis as any).__userPatches[0].body.role,'ADMIN');
