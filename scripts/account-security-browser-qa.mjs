@@ -26,7 +26,7 @@ const base='http://127.0.0.1:'+server.address().port;
 const participant={id:'fixture-participant',firstName:'Тест',lastName:'Участник',phone:'+79000000000',isPublic:true};
 const registrationFixture={id:'qa-registration',status:'ACTIVE',stageId:'qa-stage',participantNumber:12,
   participant,car:{brand:'Lada',model:'Vesta'},stage:{id:'qa-stage',name:'Проверочный этап USD',registrationOpen:true,date:'2027-01-15T10:00:00Z'}};
-const sessionFixtures=[{id:'session/one',familyId:'family-one',userAgent:'Chrome on Android · Synthetic device with a deliberately long label to verify wrapping on narrow screens',ipAddress:'192.0.2.1',createdAt:'2026-10-01T10:00:00Z',updatedAt:'2026-10-29T10:00:00Z',expiresAt:'2026-11-01T10:00:00Z'},
+const sessionFixtures=[{id:'session/one',familyId:'family-one',userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.6099.119 Mobile/15E148 Safari/604.1',ipAddress:'192.0.2.1',createdAt:'2026-10-01T10:00:00Z',updatedAt:'2026-10-29T10:00:00Z',expiresAt:'2026-11-01T10:00:00Z'},
   {id:'session-two',familyId:'family-two',userAgent:null,ipAddress:null,createdAt:'2026-10-02T10:00:00Z',updatedAt:'2026-10-28T10:00:00Z',expiresAt:'2026-11-02T10:00:00Z'}];
 const report={scope:'Local built frontend, every remote request intercepted, synthetic API and credentials only; no live acceptance.',pages:[],actions:[],viewportChecks:[],blocked:[],failures:[]};
 const browser=await chromium.launch({headless:true,...(process.env.USD_BROWSER_EXECUTABLE?{executablePath:process.env.USD_BROWSER_EXECUTABLE}:{})});
@@ -112,7 +112,7 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
   const page=await context.newPage();
   page.on('pageerror',error=>report.failures.push(error.message));
   await page.goto(base+'/participant?tab=profile&section='+section);
-  const cookieNotice=page.getByRole('button',{name:'Понятно',exact:true});
+  const cookieNotice=page.getByRole('button',{name:/^(Только необходимые|Понятно)$/});
   if(await cookieNotice.isVisible())await cookieNotice.click();
   const security=page.locator('.participant-account-security');
   if(!linked){
@@ -181,7 +181,7 @@ try{
     await security.getByRole('status').filter({hasText:'new.address@example.test'}).waitFor();
     assert.deepEqual(writes().at(-1).body,{email:'new.address@example.test',currentPassword:'Synthetic-current-password'});
     assert.equal(await page.locator('#account-email-password').inputValue(),'');
-    state.sessions.push(...Array.from({length:24},(_,index)=>({...sessionFixtures[1],id:'extra-'+index,userAgent:'Устройство '+(index+3)})));
+    state.sessions.push(...Array.from({length:24},(_,index)=>({...sessionFixtures[1],id:'extra-'+index,userAgent:'Mozilla/5.0 (Linux; Android 13) Chrome/120.0.0.0'})));
     await page.setViewportSize({width,height:640});
     await page.goto(base+'/participant?tab=profile&section=sessions');
     await security.getByText('Неизвестное устройство',{exact:true}).waitFor();
@@ -190,33 +190,35 @@ try{
     await security.getByRole('alert').filter({hasText:'Список временно недоступен'}).waitFor();
     state.listError=false;
     await security.getByRole('button',{name:'Обновить сеансы'}).click();
-    const revoke=security.getByRole('button',{name:'Завершить сеанс: '+sessionFixtures[0].userAgent,exact:true});
+    const revoke=security.getByRole('button',{name:'Завершить сеанс: Chrome на iPhone',exact:true});
     await revoke.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
     await settleViewport(page);
-    const originalScroll=await page.evaluate(()=>scrollY);
     const target=await revoke.boundingBox();
     assert.ok(target,'session action is visible before clicking');
     // Use the pointer position directly so Playwright does not scroll on behalf of the click.
     await page.mouse.click(target.x+target.width/2,target.y+target.height/2);
-    const modal=security.getByRole('alertdialog',{name:'Завершить выбранный сеанс?'});
-    await captureFocused(page,modal.getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-selected`);
-    assert.equal(await page.evaluate(()=>scrollY),originalScroll,'opening a confirmation must not scroll the session list');
-    assert.equal(await modal.evaluate(element=>element.matches(':modal')),true,'confirmation uses the browser top layer');
+    const confirmation=revoke.locator('..').getByRole('group',{name:'Завершить сеанс?'});
+    await captureFocused(page,confirmation.getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-selected`);
+    assert.equal(await security.locator('dialog').count(),0);
+    assert.doesNotMatch(await security.innerText(),/Mozilla|CriOS|AppleWebKit/);
+    const panel=await confirmation.boundingBox();
+    assert.ok(panel&&panel.height<220&&panel.width<=width,'the confirmation stays compact');
+    assert.ok(panel.y>=72&&panel.y+panel.height<=640-(width<760?80:0),'the whole confirmation fits between the fixed bars');
     assert.equal(writes().filter(call=>call.method==='DELETE').length,0);
     await page.keyboard.press('Escape');
-    await modal.waitFor({state:'detached'});
+    await confirmation.waitFor({state:'detached'});
     assert.equal(await revoke.evaluate(element=>document.activeElement===element),true);
     await revoke.click();
     state.revokeError=true;
-    await modal.getByRole('button',{name:'Да, завершить сеанс',exact:true}).click();
-    await modal.getByRole('alert').filter({hasText:'Не удалось завершить сеанс'}).waitFor();
+    await confirmation.getByRole('button',{name:'Завершить',exact:true}).click();
+    await confirmation.getByRole('alert').filter({hasText:'Не удалось завершить сеанс'}).waitFor();
     state.revokeError=false;
-    await modal.getByRole('button',{name:'Да, завершить сеанс',exact:true}).click();
+    await confirmation.getByRole('button',{name:'Завершить',exact:true}).click();
     await revoke.waitFor({state:'detached'});
     await security.getByRole('status').filter({hasText:'Сеанс завершён.'}).waitFor();
     assert.equal(writes().at(-1).path,'/auth/sessions/session%2Fone');
     await security.getByRole('button',{name:'Завершить все сеансы',exact:true}).click();
-    await captureFocused(page,security.getByRole('alertdialog').getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-all`);
+    await captureFocused(page,security.locator('.usd-action-confirmation').getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-all`);
     await security.getByRole('button',{name:'Да, завершить все и выйти',exact:true}).click();
     await page.getByRole('heading',{name:'С возвращением'}).waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('usd_refresh_token')),null);
@@ -227,7 +229,7 @@ try{
     registration.state.registrations=[registrationFixture];
     await registration.page.goto(base+'/participant?tab=registrations');
     await registration.page.getByRole('button',{name:'Отменить заявку',exact:true}).click();
-    const cancellation=registration.page.getByRole('alertdialog',{name:'Отменить регистрацию?'});
+    const cancellation=registration.page.getByRole('group',{name:'Отменить регистрацию?'});
     await cancellation.getByRole('button',{name:'Отмена',exact:true}).click();
     assert.equal(registration.state.calls.some(call=>call.method==='DELETE'),false);
     await registration.page.goto(base+'/participant/registration?registrationId='+registrationFixture.id);
@@ -252,7 +254,7 @@ try{
     await password.page.locator('#account-password-confirmation').fill('Synthetic-new-password');
     await password.security.getByRole('button',{name:'Сменить пароль',exact:true}).click();
     assert.equal(password.state.calls.some(call=>call.path==='/auth/change-password'),false);
-    await captureFocused(password.page,password.security.getByRole('alertdialog').getByRole('button',{name:'Отмена',exact:true}),`judge-${width}-confirm-password`);
+    await captureFocused(password.page,password.security.locator('.usd-action-confirmation').getByRole('button',{name:'Отмена',exact:true}),`judge-${width}-confirm-password`);
     password.state.passwordError=true;
     await password.security.getByRole('button',{name:'Сменить пароль и выйти',exact:true}).click();
     await password.security.getByRole('alert').filter({hasText:'Неверный текущий пароль'}).waitFor();
@@ -268,10 +270,10 @@ try{
     const badge=current.security.getByText('Это устройство',{exact:true});
     await badge.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));await settleViewport(current.page);
     await current.page.screenshot({path:path.join(output,`participant-${width}-proven-current.png`)});
-    const currentRevoke=current.security.getByRole('button',{name:'Завершить сеанс: '+sessionFixtures[0].userAgent,exact:true});
+    const currentRevoke=current.security.getByRole('button',{name:'Завершить сеанс: Chrome на iPhone',exact:true});
     await currentRevoke.click();
     const currentConfirm=current.security.getByRole('button',{name:'Да, завершить и выйти',exact:true});
-    await captureFocused(current.page,current.security.getByRole('alertdialog').getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-current`);
+    await captureFocused(current.page,current.security.locator('.usd-action-confirmation').getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-current`);
     current.state.revokeError=true;await currentConfirm.click();
     await current.security.getByRole('alert').filter({hasText:'Не удалось завершить сеанс'}).waitFor();
     assert.equal(await current.page.evaluate(()=>localStorage.getItem('usd_refresh_token')),null,'failed current revoke keeps access in memory, not a browser-readable refresh token');
@@ -293,7 +295,7 @@ try{
 
     const currentFailure=await scenario(width,'PARTICIPANT',true,false,true,'sessions');
     currentFailure.state.logoutError=true;
-    await currentFailure.security.getByRole('button',{name:'Завершить сеанс: '+sessionFixtures[0].userAgent,exact:true}).click();
+    await currentFailure.security.getByRole('button',{name:'Завершить сеанс: Chrome на iPhone',exact:true}).click();
     await currentFailure.security.getByRole('button',{name:'Да, завершить и выйти',exact:true}).click();
     await currentFailure.page.getByRole('heading',{name:'С возвращением'}).waitFor();
     assert.equal(await currentFailure.page.evaluate(()=>localStorage.getItem('usd_refresh_token')),null);

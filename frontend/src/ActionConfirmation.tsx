@@ -7,31 +7,30 @@ export function ActionConfirmation({title,description,children,error,busy,confir
  confirmLabel:string;confirmDisabled?:boolean;dark?:boolean;trigger?:HTMLElement|null;
  onCancel:()=>void;onConfirm:()=>void;
 }){
- const dialog=useRef<HTMLDialogElement>(null);
+ const panel=useRef<HTMLDivElement>(null);
  const cancel=useRef<HTMLButtonElement>(null);
  const id=useId();
 
  useLayoutEffect(()=>{
-  const node=dialog.current!;
-  const previous=trigger??document.activeElement;
-  node.showModal();
   cancel.current?.focus({preventScroll:true});
-  return ()=>{
-   node.close();
-   if(previous instanceof HTMLElement&&previous.isConnected)previous.focus({preventScroll:true});
-  };
+  panel.current?.scrollIntoView?.({block:'nearest',behavior:'instant'});
  },[trigger]);
 
- return <dialog ref={dialog} className={'usd-action-confirmation'+(dark?' is-dark':'')} role="alertdialog"
+ function dismiss(){
+  onCancel();
+  trigger?.focus({preventScroll:true});
+ }
+
+ return <div ref={panel} className={'usd-action-confirmation'+(dark?' is-dark':'')} role="group"
   aria-labelledby={id+'-title'} aria-describedby={id+'-description'} aria-busy={busy}
-  onCancel={event=>{event.preventDefault();if(!busy)onCancel()}}>
-  <h2 id={id+'-title'}>{title}</h2>
+  onKeyDown={event=>{if(event.key==='Escape'&&!busy){event.stopPropagation();event.preventDefault();dismiss()}}}>
+  <strong id={id+'-title'}>{title}</strong>
   <p id={id+'-description'}>{description}</p>
   {children}
-  <ActionError message={error??''}/>
+  <ActionError message={error??''} reveal/>
   <div className="usd-action-confirmation-buttons">
-   <button ref={cancel} type="button" className="secondary-button" disabled={busy} onClick={onCancel}>Отмена</button>
+   <button ref={cancel} type="button" className="secondary-button" disabled={busy} onClick={dismiss}>Отмена</button>
    <button type="button" className="danger-button" disabled={busy||confirmDisabled} onClick={onConfirm}>{confirmLabel}</button>
   </div>
- </dialog>;
+ </div>;
 }
