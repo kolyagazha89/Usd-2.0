@@ -49,10 +49,13 @@ test('registration search and configuration errors are local to the action',asyn
     assert.match(document.querySelector('.quick-intake-preview').textContent,/Иванов Иван Сергеевич/);
     assert.match(document.querySelector('.quick-intake-preview').textContent,/Lada Vesta/);
     assert.equal(button('Заполнить поля').disabled,false);
+    const plateEdit=document.querySelector('[aria-label="Уточнить распознанный госномер"]');
+    assert.equal(plateEdit.value,'А178??93');
+    await input(plateEdit,'A178BE93');
     await click(button('Заполнить поля'));
     const partial=document.querySelector('[aria-label="Создание нового участника на въезде"]');
     assert.equal(partial.querySelector('[autocomplete="family-name"]').value,'Иванов');
-    assert.equal(partial.querySelector('input[placeholder="А001УР01"]').value,'');
+    assert.equal(partial.querySelector('input[placeholder="А001УР01"]').value,'А178ВЕ93');
     assert.equal(button('Создать профиль и автомобиль').disabled,true);
     await type('Иванов Иван Сергеевич Lada Vesta А123ВЕ93');
     await click(button('Заполнить поля'));
