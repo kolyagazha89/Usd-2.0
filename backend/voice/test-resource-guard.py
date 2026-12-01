@@ -13,7 +13,7 @@ class GuardTest(unittest.TestCase):
 
     def test_native_blocking_call_cannot_outlive_deadline(self):
         result = self.run_child("""
-from resource_guard import ResourceGuard
+from resource_guard import ResourceGuard, resident_bytes
 import ctypes
 guard = ResourceGuard(max_rss_bytes=128*1024**2, interval=0.025, diagnostics=True)
 guard.phase('load', 0.2)
@@ -25,9 +25,9 @@ ctypes.CDLL(None).sleep(30)
 
     def test_rss_limit_counts_resident_pages_not_reserved_address_space(self):
         result = self.run_child("""
-from resource_guard import ResourceGuard
+from resource_guard import ResourceGuard, resident_bytes
 import mmap, time
-guard = ResourceGuard(max_rss_bytes=48*1024**2, interval=0.025, diagnostics=True)
+guard = ResourceGuard(max_rss_bytes=resident_bytes()+32*1024**2, interval=0.025, diagnostics=True)
 guard.phase('load', 3)
 guard.start()
 # Large virtual mapping alone must not trigger the RSS guard.
@@ -44,7 +44,7 @@ time.sleep(1)
 
     def test_successful_phase_can_be_replaced_and_worker_stopped(self):
         result = self.run_child("""
-from resource_guard import ResourceGuard
+from resource_guard import ResourceGuard, resident_bytes
 import time
 guard = ResourceGuard(max_rss_bytes=128*1024**2, interval=0.025, diagnostics=True)
 guard.phase('load', 0.2)
