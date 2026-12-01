@@ -119,3 +119,9 @@ jobs:
             test ! -e usd-research-corpus.json
             test ! -d dist/assistant
           '
+
+      - name: Smoke-test real offline Russian decoder without network
+        run: |
+          docker run --rm --network none --memory 896m --cpus 2 --entrypoint sh usd-api-runtime-audit:pr -ec '
+            python3 -c "import sys; sys.stdout.buffer.write(bytes(32000))" | /usr/bin/python3 /opt/usd-voice/recognize.py | python3 -c "import json,sys; assert isinstance(json.load(sys.stdin)[\"text\"],str)"
+          '
