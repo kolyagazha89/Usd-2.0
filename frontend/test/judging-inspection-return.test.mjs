@@ -28,3 +28,15 @@ test('round trip replaces changed class ID and clears edited score, preserves st
  assert.deepEqual(restoreSplInspectionSlots(draft,[reg(scope.registrationId,'new'),reg('other','other-class')],[{registrationId:'other',registrationClassId:'other-class'}]),[lane(scope.registrationId,'new',''),empty]);
  assert.deepEqual(restoreSplInspectionSlots(draft,[reg(scope.registrationId,'new'),reg('other','changed')],[]),[lane(scope.registrationId,'new',''),lane('other','changed','')]);
 });
+
+test('inspection of lane two preserves lane one and discards scores from the changed class',()=>{
+ const draft={slots:[lane('other','other-class','150,25'),lane(scope.registrationId,'old','151.5')],editedIndex:1};
+ assert.deepEqual(restoreSplInspectionSlots(draft,[reg(scope.registrationId,'new'),reg('other','other-class')],[]),[lane('other','other-class','150,25'),lane(scope.registrationId,'new','')]);
+ assert.deepEqual(restoreSplInspectionSlots(draft,[reg('other','other-class')],[]),[lane('other','other-class','150,25'),empty]);
+ assert.deepEqual(restoreSplInspectionSlots(draft,[{...reg(scope.registrationId,'new'),participantId:'same'},{...reg('other','other-class'),participantId:'same'}],[]),[empty,lane(scope.registrationId,'new','')]);
+});
+test('foreign stage, registration or direction cannot consume an inspection handoff',()=>{
+ const token=rememberJudgingReturn(scope);
+ for(const wrong of [{stageId:'other-stage'},{registrationId:'other-reg'},{direction:'bfspl'}])assert.equal(takeJudgingReturn({...scope,...wrong},token),undefined);
+ assert.ok(takeJudgingReturn(scope,token));
+});
