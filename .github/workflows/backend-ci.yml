@@ -120,17 +120,10 @@ jobs:
             test ! -d dist/assistant
           '
 
-      - name: Smoke-test real offline Russian decoder without network
-        run: |
-          docker run --rm --network none --memory 896m --cpus 2 --entrypoint sh usd-api-runtime-audit:pr -ec '
-            python3 -c "import sys; sys.stdout.buffer.write(bytes(32000))" | /usr/bin/python3 /opt/usd-voice/recognize.py | python3 -c "import json,sys; assert isinstance(json.load(sys.stdin)[\"text\"],str)"
-          '
-
-      - name: Recognize synthetic Russian speech in the disconnected production image
+      - name: Cold-load and reuse the real Russian model with network disabled
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
           espeak-ng -v ru -s 140 -w /tmp/usd-voice-fixture.wav 'добрый день один два три четыре пять'
           ffmpeg -hide_banner -loglevel error -y -i /tmp/usd-voice-fixture.wav -ar 16000 -ac 1 -f s16le /tmp/usd-voice-fixture.pcm
-          docker run --rm -i --network none --memory 896m --cpus 2 --entrypoint /usr/bin/python3 usd-api-runtime-audit:pr /opt/usd-voice/recognize.py < /tmp/usd-voice-fixture.pcm > /tmp/usd-voice-fixture.json
-          python3 -c 'import json; result=json.load(open("/tmp/usd-voice-fixture.json")); assert isinstance(result["text"],str) and result["text"].strip(), "No speech recognized"'
+          python3 backend/voice/smoke-test.py /tmp/usd-voice-fixture.pcm

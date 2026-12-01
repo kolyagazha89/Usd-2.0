@@ -16,7 +16,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Roles } from '../auth/roles.decorator';
 import { RegistrationsService } from './registrations.service';
 import { OnSiteVoiceDto } from './dto/on-site-voice.dto';
-import { transcribeOnSiteVoice } from './on-site-voice';
+import { prepareOnSiteVoice, transcribeOnSiteVoice } from './on-site-voice';
 import { CreateRegistrationDto, CreateOnSiteProfileDto, CreateOnSiteCarDto, ConfirmOnSiteConfigurationDto } from './dto/create-registration.dto';
 
 @Controller('registrations')
@@ -87,6 +87,14 @@ export class RegistrationsController {
       throw new ForbiddenException('Нет доступа к этой регистрации');
     }
     return this.registrationsService.cancel(id, this.asParticipant(request));
+  }
+
+  // Explicit staff preflight: load the local model without transmitting audio.
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Post('on-site/voice/prepare')
+  prepareVoice() {
+    return prepareOnSiteVoice();
   }
 
   // Same staff permission and LAN route boundary as on-site profile creation.

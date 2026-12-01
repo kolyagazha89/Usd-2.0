@@ -32,6 +32,7 @@ export class SecurityMiddleware implements NestMiddleware {
       : path === '/auth/register' ? 'auth-register'
       : path === '/auth/refresh' || path === '/auth/logout' ? 'auth-session'
       : /^\/auth\/(verify-email|resend-verification|forgot-password|reset-password)$/.test(path) ? 'auth-recovery'
+      : path === '/registrations/on-site/voice/prepare' ? 'voice-prepare'
       : path === '/registrations/on-site/voice' ? 'voice-intake'
       : isAuthRoute ? 'auth-other' : 'global';
     const isSensitiveAuthRoute = group.startsWith('auth-') && group !== 'auth-other';
@@ -40,6 +41,7 @@ export class SecurityMiddleware implements NestMiddleware {
       : group === 'auth-login' ? 60
       : group === 'auth-register' ? 30
       : group === 'auth-recovery' ? 60
+      : group === 'voice-prepare' ? 40
       : group === 'voice-intake' ? 20
       : isAuthRoute ? 60 : 180;
 

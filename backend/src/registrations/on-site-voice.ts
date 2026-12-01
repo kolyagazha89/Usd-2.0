@@ -1,11 +1,14 @@
-import {BadRequestException,ServiceUnavailableException,HttpException} from '@nestjs/common';
+import {BadRequestException,ServiceUnavailableException} from '@nestjs/common';
 import {spawn} from 'node:child_process';
 import {existsSync,readFileSync} from 'node:fs';
 import {freemem} from 'node:os';
 import {MAX_VOICE_PCM_BYTES,MAX_VOICE_BASE64_LENGTH} from './dto/on-site-voice.dto';
+import {VoiceWorker} from './voice-worker';
 
 const WORKER='/opt/usd-voice/recognize.py';
-let busy=false;
+const voice=new VoiceWorker(()=>spawn('/usr/bin/nice',['-n','10','/usr/bin/python3',WORKER],{
+ stdio:['pipe','pipe','ignore'],env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',LD_LIBRARY_PATH:'/opt/usd-voice'},
+}),{startupMs:45000,requestMs:19000,waitMs:7000,idleMs:45000,lifetimeMs:180000,maxRequests:8});
 export function decodeVoicePcm(value:unknown):Buffer {
  if(typeof value!=='string'||value.length>MAX_VOICE_BASE64_LENGTH||value.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))
   throw new BadRequestException('Некорректная запись');
@@ -15,8 +18,7 @@ export function decodeVoicePcm(value:unknown):Buffer {
  return audio;
 }
 /** Voice is best-effort, never compete with essential registrations or measurements. */
-export function hasVoiceMemory():boolean {
- const reserve=540*1024*1024;
+export function hasVoiceMemory(reserve=540*1024*1024):boolean {
  let availableHost=freemem();
  try{const match=readFileSync('/proc/meminfo','utf8').match(/^MemAvailable:\s+(\d+) kB$/m);if(match)availableHost=Number(match[1])*1024}catch{/* Non-Linux development. */}
  if(availableHost<reserve)return false;
@@ -35,35 +37,19 @@ export function hasVoiceMemory():boolean {
  }
  return true;
 }
+function assertVoiceAvailable(){
+ if(process.env.USD_VOICE_DISABLED==='true'||!existsSync(WORKER)||!hasVoiceMemory(voice.active?64*1024*1024:540*1024*1024)){
+  voice.close();
+  throw new ServiceUnavailableException('Голосовой ввод недоступен. Используйте быстрый текстовый ввод.');
+ }
+}
+export function prepareOnSiteVoice():{state:'ready'|'starting'}{
+ assertVoiceAvailable();
+ return {state:voice.prepare()};
+}
 export async function transcribeOnSiteVoice(pcm:unknown,consent:unknown):Promise<{text:string}>{
  if(consent!==true)throw new BadRequestException('Нужно разрешение участника на голосовой ввод');
  const audio=decodeVoicePcm(pcm);
- if(process.env.USD_VOICE_DISABLED==='true'||!existsSync(WORKER)||!hasVoiceMemory())
-  throw new ServiceUnavailableException('Голосовой ввод недоступен. Используйте быстрый текстовый ввод.');
- if(busy)throw new HttpException('Голосовой сервис занят. Используйте текст или повторите попытку.',429);
- busy=true;
- try{
-  return await new Promise<{text:string}>((resolve,reject)=>{
-   // The child receives no database credentials or private environment.
-   const child=spawn('/usr/bin/nice',['-n','10','/usr/bin/python3',WORKER],{
-    stdio:['pipe','pipe','ignore'],env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',LD_LIBRARY_PATH:'/opt/usd-voice'},
-   });
-   let output='',failed=false;
-   const timer=setTimeout(()=>{failed=true;child.kill('SIGKILL')},20000);
-   child.stdout.setEncoding('utf8');
-   child.stdout.on('data',(chunk:string)=>{output+=chunk;if(output.length>4096){failed=true;child.kill('SIGKILL')}});
-   child.stdin.on('error',()=>{failed=true;child.kill('SIGKILL')});
-   child.once('error',()=>{failed=true});
-   child.once('close',code=>{
-    clearTimeout(timer);
-    try{
-     if(failed||code!==0)throw new Error('recognition failed');
-     const parsed=JSON.parse(output);
-     if(typeof parsed.text!=='string'||parsed.text.length>500)throw new Error('invalid result');
-     resolve({text:parsed.text.trim()});
-    }catch{reject(new ServiceUnavailableException('Не удалось распознать речь. Введите данные текстом.'))}
-   });
-   child.stdin.end(audio);
-  });
- }finally{audio.fill(0);busy=false}
+ try{assertVoiceAvailable();return await voice.recognize(audio)}
+ finally{audio.fill(0)}
 }
