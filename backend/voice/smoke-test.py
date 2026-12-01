@@ -8,8 +8,10 @@ import time
 
 speech = pathlib.Path(sys.argv[1]).read_bytes()
 assert 3200 <= len(speech) <= 480000 and len(speech) % 2 == 0
-samples = (bytes(32000), speech, speech)
-payload = b"".join(struct.pack("<I", len(s)) + s for s in samples)
+plate_speech = pathlib.Path(sys.argv[2]).read_bytes()
+assert 3200 <= len(plate_speech) <= 480000 and len(plate_speech) % 2 == 0
+samples = ((bytes(32000), False), (speech, False), (plate_speech, True), (bytes(32000), True), (speech, False))
+payload = b"".join(struct.pack("<I", len(s) | (0x80000000 if plate else 0)) + s for s, plate in samples)
 started = time.monotonic()
 # Preserve exit diagnostics (including OOMKilled) before removing the container.
 container = subprocess.check_output(
@@ -29,9 +31,12 @@ finally:
     subprocess.run(["docker", "rm", "-f", container], check=False, stdout=subprocess.DEVNULL)
 lines = [json.loads(line) for line in result.stdout.splitlines()]
 assert lines[0] == {"ready": True}, "Model did not signal readiness"
-assert len(lines) == 4, "Expected three separate replies from one model"
+assert len(lines) == 6, "Expected five separate replies from one model"
 assert lines[1] == {"text": ""}, "Silence must not produce words"
-for reply in lines[2:]:
+for reply in (lines[2], lines[5]):
     assert isinstance(reply.get("text"), str) and reply["text"].strip(), "No Russian speech recognized"
     assert any(word in reply["text"].lower() for word in ("добрый", "день", "один", "два", "три", "четыре", "пять")), "Expected at least one spoken word"
-print(f"USD disconnected voice smoke: cold load plus three replies in {time.monotonic()-started:.2f}s")
+assert lines[4]["text"] == "", "Plate-only silence must not invent a number"
+plate_text = lines[3]["text"].lower()
+assert "тамара" in plate_text and ("сергей" in plate_text or "семен" in plate_text or "семён" in plate_text), f"Phonetic plate letters missing in synthetic fixture: {plate_text}"
+print(f"USD disconnected voice smoke: full and plate-only decoders, five replies in {time.monotonic()-started:.2f}s")

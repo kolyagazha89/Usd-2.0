@@ -11,6 +11,9 @@ from resource_guard import ResourceGuard, MAX_VIRTUAL_BYTES
 ROOT = "/opt/usd-voice"
 MAX_BYTES = 16_000 * 2 * 15
 MAX_REQUESTS = 8
+# Explicit plate retry only; unrestricted recognition remains the default.
+# Full words are easier to distinguish acoustically than isolated consonants.
+PLATE_GRAMMAR = json.dumps(('а вэ в е и ка к эм м эн н о эр р эс с тэ т у ха х эй би кей эйч оу пи си ти уай икс экс анна антон альфа василий виктор браво елена эхо константин кило мария михаил майк николай отель олег оскар роман папа семен семён сергей чарли тамара тимофей танго ульяна янки харитон как номер госномер регион ноль нуль один одна два две три четыре пять шесть семь восемь девять десять одиннадцать двенадцать тринадцать четырнадцать пятнадцать шестнадцать семнадцать восемнадцать девятнадцать двадцать тридцать сорок пятьдесят шестьдесят семьдесят восемьдесят девяносто сто двести триста четыреста пятьсот шестьсот семьсот восемьсот девятьсот первый второй третий четвертый пятый шестой седьмой восьмой девятый [unk]').split(), ensure_ascii=False).encode('utf-8')
 
 def diagnostic(stage, started, enabled):
     if enabled:
@@ -39,6 +42,7 @@ class Model:
         bind("vosk_set_log_level", [C.c_int], None)(0 if "--diagnostics" in sys.argv else -1)
         self.model_free = bind("vosk_model_free", [ptr], None)
         self.rec_new = bind("vosk_recognizer_new", [ptr, C.c_float], ptr)
+        self.rec_grammar = bind("vosk_recognizer_new_grm", [ptr, C.c_float, C.c_char_p], ptr)
         self.rec_free = bind("vosk_recognizer_free", [ptr], None)
         self.accept = bind("vosk_recognizer_accept_waveform", [ptr, C.c_char_p, C.c_int], C.c_int)
         self.result = bind("vosk_recognizer_result", [ptr], C.c_char_p)
@@ -52,8 +56,8 @@ class Model:
             self.model_free(self.model)
             self.model = None
 
-    def recognize(self, audio):
-        rec = self.rec_new(self.model, 16000.0)
+    def recognize(self, audio, plate=False):
+        rec = self.rec_grammar(self.model, 16000.0, PLATE_GRAMMAR) if plate else self.rec_new(self.model, 16000.0)
         if not rec:
             raise RuntimeError("Recognizer not ready")
         parts = []
@@ -107,7 +111,9 @@ def main():
                 break
             if len(header) != 4:
                 raise ValueError("Truncated PCM header")
-            length = struct.unpack("<I", header)[0]
+            frame = struct.unpack("<I", header)[0]
+            plate = bool(frame & 0x80000000)
+            length = frame & 0x7fffffff
             if not 3200 <= length <= MAX_BYTES or length % 2:
                 raise ValueError("Invalid PCM")
             audio = read_exact(sys.stdin.buffer, length)
@@ -115,7 +121,7 @@ def main():
             if enabled:
                 print('USD voice: decoding frame', file=sys.stderr, flush=True)
             guard.phase('decode', 19)
-            text = model.recognize(audio)
+            text = model.recognize(audio, plate=plate)
             guard.phase('idle', 60)
             diagnostic("request completed", started, enabled)
             reply({"text": text})

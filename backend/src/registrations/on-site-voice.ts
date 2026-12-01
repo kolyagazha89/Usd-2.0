@@ -2,7 +2,7 @@ import {BadRequestException,ServiceUnavailableException} from '@nestjs/common';
 import {spawn} from 'node:child_process';
 import {existsSync,readFileSync} from 'node:fs';
 import {freemem} from 'node:os';
-import {MAX_VOICE_PCM_BYTES,MAX_VOICE_BASE64_LENGTH} from './dto/on-site-voice.dto';
+import {MAX_VOICE_PCM_BYTES,MAX_VOICE_BASE64_LENGTH,type VoiceIntakeMode} from './dto/on-site-voice.dto';
 import {VoiceWorker} from './voice-worker';
 
 const WORKER='/opt/usd-voice/recognize.py';
@@ -50,9 +50,10 @@ export function prepareOnSiteVoice():{state:'ready'|'starting'}{
  assertVoiceAvailable();
  return {state:voice.prepare()};
 }
-export async function transcribeOnSiteVoice(pcm:unknown,consent:unknown):Promise<{text:string}>{
+export async function transcribeOnSiteVoice(pcm:unknown,consent:unknown,mode:VoiceIntakeMode='full'):Promise<{text:string}>{
  if(consent!==true)throw new BadRequestException('Нужно разрешение участника на голосовой ввод');
+ if(mode!=='full'&&mode!=='plate')throw new BadRequestException('Некорректный режим записи');
  const audio=decodeVoicePcm(pcm);
- try{assertVoiceAvailable();return await voice.recognize(audio)}
+ try{assertVoiceAvailable();return await voice.recognize(audio,mode)}
  finally{audio.fill(0)}
 }
