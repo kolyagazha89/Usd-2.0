@@ -64,3 +64,16 @@ test('one tap switches class inside one direction while BassRace allows several 
  assert.deepEqual(chooseWalkInClass(['a','c'],'a',options),['c']);
  assert.deepEqual(chooseWalkInClass(['a'],'unknown',options),['a']);
 });
+
+test('gate choice rejects a sixth distinct direction, replaces a class at the limit and permits extra BassRace',()=>{
+ const cls=(id,direction,active=true)=>({classId:id,isActive:active,class:{id,name:id,direction:{id:direction,name:direction}}});
+ const options=[...Array.from({length:6},(_,n)=>cls('r'+n,'direction'+n)),cls('replacement','direction0'),cls('br1','BassRace'),cls('br2','BassRace'),cls('inactive','direction0',false),{classId:'legacyBass',class:{name:'SPL BassRace 139.9',direction:{id:'direction0',name:'SPL'}}}];
+ const five=['r0','r1','r2','r3','r4'];
+ assert.deepEqual(chooseWalkInClass(five,'r5',options),five);
+ assert.deepEqual(chooseWalkInClass(five,'inactive',options),five);
+ const withBass=chooseWalkInClass(chooseWalkInClass(five,'br1',options),'br2',options);
+ assert.deepEqual(withBass,[...five,'br1','br2']);
+ assert.deepEqual(chooseWalkInClass(withBass,'legacyBass',options),[...withBass,'legacyBass']);
+ assert.deepEqual(chooseWalkInClass(withBass,'replacement',options),['r1','r2','r3','r4','br1','br2','replacement']);
+ assert.deepEqual(five,['r0','r1','r2','r3','r4']);
+});

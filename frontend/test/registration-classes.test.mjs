@@ -68,7 +68,7 @@ test('registration screen wires the class cap and returning-vehicle question',as
 
 test('inspection and gate frontends use primary-number policy instead of total 5 cap',async()=>{
  const admin=await readFile(new URL('../src/admin/InspectionsPage.tsx',import.meta.url),'utf8');
- assert.match(admin,/nextRegistrationClassIds\(classIds,id,!classIds\.includes\(id\),stageClasses\)/);
+ assert.match(admin,/chooseWalkInClass\(classIds,id,stageClasses\)/);
  assert.match(admin,/primaryNumberClassCount\(classIds,stageClasses\)/);
  assert.doesNotMatch(admin,/Всего не более 5 классов на регистрацию/);
  assert.doesNotMatch(admin,/if\(classIds\.length>5\)/);

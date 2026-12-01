@@ -121,7 +121,7 @@ test('the registration desk enters the correct live stage and never offers walk-
  assert.match(inspection,/params\.set\('registrationId',registrationId\)/,'QR and history links retain the newly saved selection');
  assert.match(inspection,/const created=await apiPost<\{id:string\}>\('\/registrations'/,'use the saved registration ID from backend');
  assert.match(inspection,/Итоговый список допущенных доступен ниже/,'the admitted roster is viewed inside USD, not downloaded as CSV');
- assert.match(inspection,/primaryNumberClassCount\(\[\.\.\.classIds,id\],stageClasses\)>MAX_PRIMARY_NUMBER_CLASSES/,'the sixth primary-sticker class is unavailable; extra BassRace remains selectable');
+ assert.match(inspection,/const disabled=!checked&&!chooseWalkInClass\(classIds,id,stageClasses\)\.includes\(id\)/,'the UI uses the tested gate class policy for disabled choices');
  assert.match(inspection,/apiPost<\{participantId:string;carId:string\}>\('\/registrations\/on-site\/profile'/);
  assert.match(inspection,/privacyConsent,termsAccepted,/,'consent is sent before any new identity record is stored');
  assert.match(inspection,/const updated=await load\(\)/,'new registration must be reloaded from the server');
@@ -146,7 +146,7 @@ test('the registration desk enters the correct live stage and never offers walk-
  assert.match(css,/@media\(max-width:620px\)/);
  assert.match(inspection,/primaryNumberClassCount\(classIds,stageClasses\)>MAX_PRIMARY_NUMBER_CLASSES/);
  assert.match(inspection,/На основном номере: \{primaryNumberClassCount\(classIds,stageClasses\)\}/,'judge sees the primary-sticker count separately from BassRace');
- assert.match(inspection,/!isBassRace\(x\)&&selectedDirections\.has\(directionId\)/,'non-BassRace direction exclusivity is preserved');
+ assert.match(inspection,/const next=chooseWalkInClass\(classIds,id,stageClasses\)/,'selection and disabled-state decisions share the same tested direction policy');
  assert.match(css,/\.event-ops-quick-actions/);
  assert.match(css,/@media\(max-width:375px\)/);
 });
