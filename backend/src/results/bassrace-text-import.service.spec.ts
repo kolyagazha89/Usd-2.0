@@ -105,4 +105,102 @@ describe('BassRace ADMIN paste import', () => {
     expect(preview.rows[0].issue).toContain('дисквалифицирован');
     expect(preview.canCommit).toBe(false);
   });
+
+  describe('official class from the final protocol', () => {
+    const otherClass = { classId: 'bass-139', isActive: true, class: { id: 'bass-139', name: 'BassRace 139.9', code: 'BASSRACE_139', direction: { name: 'BassRace' } } };
+    const originalClass = { classId: 'bass-129', isActive: true, class: { id: 'bass-129', name: 'BassRace 129.9', code: 'BASSRACE_129', direction: { name: 'BassRace' } } };
+    const finalText = 'BassRace\n130.0 To 139.9\n1 139,90 055 Kostrykov Alexandr';
+    let registrations: any[];
+    beforeEach(() => {
+      registrations = structuredClone(rows);
+      db.stageClass.findMany.mockResolvedValue([originalClass, otherClass]);
+      db.registration.findMany.mockImplementation(async () => structuredClone(registrations));
+      db.registrationClass = { update: jest.fn(async ({ where, data }: any) => {
+        const cls = registrations.flatMap(r => r.classes).find(c => c.id === where.id);
+        Object.assign(cls, data);
+        return cls;
+      }) };
+      db.result.create.mockImplementation(async ({ data }: any) => {
+        const cls = registrations.flatMap(r => r.classes).find(c => c.id === data.registrationClassId);
+        cls.results.push({ id: 'new-result', place: data.place, value: data.value, isHistorical: false });
+        return { id: 'new-result' };
+      });
+    });
+
+    it('moves the existing entry to the final class, preserves its sticker and imports only once', async () => {
+      const preview = await service.preview(stage.id, finalText);
+      expect(preview).toMatchObject({ canCommit: true, classChangeCount: 1 });
+      expect(preview.rows[0]).toMatchObject({ registrationClassId: 'class-reg-1', classId: 'bass-139', previousClassId: 'bass-129', previousClassName: 'BassRace 129.9' });
+      expect(registrations[0].classes[0].classId).toBe('bass-129');
+      const result = await service.commit(stage.id, finalText, preview.previewHash, admin);
+      expect(result).toMatchObject({ importedCount: 1, classChangeCount: 1 });
+      expect(registrations[0].classes[0]).toMatchObject({ id: 'class-reg-1', classId: 'bass-139', number: { number: 55 }, inspection: { status: 'PASSED' }, results: [{ place: 1, value: 139.9 }] });
+      expect(registrations[1].classes[0].classId).toBe('bass-129');
+      expect(db.auditLog.create.mock.calls[0][0].data.metadata.classChanges).toEqual([{ registrationClassId: 'class-reg-1', number: 55, fromClassId: 'bass-129', toClassId: 'bass-139' }]);
+      const again = await service.preview(stage.id, finalText);
+      expect(again).toMatchObject({ canCommit: true, alreadyCount: 1, classChangeCount: 0 });
+      await service.commit(stage.id, finalText, again.previewHash, admin);
+      expect(db.result.create).toHaveBeenCalledTimes(1);
+      expect(db.registrationClass.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('blocks when the target class already belongs to another number on the same registration', async () => {
+      registrations[0].classes.push({ id: 'other', classId: 'bass-139', number: { number: 56 }, inspection: null, results: [] });
+      const preview = await service.preview(stage.id, finalText);
+      expect(preview.canCommit).toBe(false);
+      expect(preview.rows[0].issue).toContain('другим номером');
+      expect(db.registrationClass.update).not.toHaveBeenCalled();
+    });
+
+    it('does not repurpose a non-BassRace number or a class with a saved result', async () => {
+      registrations[0].classes[0].classId = 'spl';
+      expect((await service.preview(stage.id, finalText)).canCommit).toBe(false);
+      registrations[0].classes[0].classId = 'bass-129';
+      registrations[0].classes[0].results.push({ id: 'old', value: 129.9, place: 1, isHistorical: false });
+      expect((await service.preview(stage.id, finalText)).canCommit).toBe(false);
+      expect(db.registrationClass.update).not.toHaveBeenCalled();
+    });
+
+    it('blocks a repeated sticker across different protocol classes', async () => {
+      const text = finalText + '\n120.0 To 129.9\n1 129,90 055 Kostrykov Alexandr';
+      const preview = await service.preview(stage.id, text);
+      expect(preview.canCommit).toBe(false);
+      expect(preview.errors.join(' ')).toContain('нескольких классах');
+    });
+
+    it('leaves other disciplines on the shared primary sticker untouched', async () => {
+      registrations[0].classes.push({ id: 'spl-entry', classId: 'spl', number: { number: 55 }, inspection: { status: 'PASSED' }, results: [] });
+      const preview = await service.preview(stage.id, finalText);
+      expect(preview.canCommit).toBe(true);
+      await service.commit(stage.id, finalText, preview.previewHash, admin);
+      expect(registrations[0].classes[1]).toMatchObject({ id: 'spl-entry', classId: 'spl', number: { number: 55 }, results: [] });
+    });
+
+    it('blocks two stickers of the same registration from converging on one final class', async () => {
+      db.stageClass.findMany.mockResolvedValue([originalClass, otherClass,
+        { classId: 'bass-149', isActive: true, class: { id: 'bass-149', name: 'BassRace 149.9', code: 'BASSRACE_149', direction: { name: 'BassRace' } } },
+      ]);
+      registrations[0].classes.push({ id: 'other', classId: 'bass-149', number: { number: 56 }, inspection: null, results: [] });
+      const preview = await service.preview(stage.id, finalText + '\n2 139,80 056 Kostrykov Alexandr');
+      expect(preview.canCommit).toBe(false);
+      expect(preview.rows.every(row => row.status === 'BLOCKED')).toBe(true);
+      await expect(service.commit(stage.id, finalText + '\n2 139,80 056 Kostrykov Alexandr', preview.previewHash, admin)).rejects.toThrow('ошибки');
+      expect(db.registrationClass.update).not.toHaveBeenCalled();
+    });
+
+    it('does not move into a disabled final class', async () => {
+      db.stageClass.findMany.mockResolvedValue([originalClass, { ...otherClass, isActive: false }]);
+      const preview = await service.preview(stage.id, finalText);
+      expect(preview.canCommit).toBe(false);
+      expect(preview.rows[0].issue).toContain('отключён');
+    });
+
+    it('rechecks the original class at confirmation and preserves inspection restrictions', async () => {
+      const preview = await service.preview(stage.id, finalText);
+      registrations[0].classes[0].inspection.status = 'FAILED';
+      await expect(service.commit(stage.id, finalText, preview.previewHash, admin)).rejects.toThrow('Данные изменились');
+      expect(db.registrationClass.update).not.toHaveBeenCalled();
+      expect(db.result.create).not.toHaveBeenCalled();
+    });
+  });
 });
