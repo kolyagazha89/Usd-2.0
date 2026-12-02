@@ -111,12 +111,24 @@ describe('BassRace ADMIN paste import', () => {
     const originalClass = { classId: 'bass-129', isActive: true, class: { id: 'bass-129', name: 'BassRace 129.9', code: 'BASSRACE_129', direction: { name: 'BassRace' } } };
     const finalText = 'BassRace\n130.0 To 139.9\n1 139,90 055 Kostrykov Alexandr';
     let registrations: any[];
+    let stickerNumbers: Map<string, number>;
     beforeEach(() => {
       registrations = structuredClone(rows);
+      for (const reg of registrations) for (const cls of reg.classes) cls.numberId = 'number-' + cls.number.number;
+      stickerNumbers = new Map([['number-55', 55], ['number-50', 50], ['number-56', 56], ['number-57', 57]]);
       db.stageClass.findMany.mockResolvedValue([originalClass, otherClass]);
       db.registration.findMany.mockImplementation(async () => structuredClone(registrations));
       db.registrationClass = { update: jest.fn(async ({ where, data }: any) => {
-        const cls = registrations.flatMap(r => r.classes).find(c => c.id === where.id);
+        const reg = registrations.find(r => r.classes.some(c => c.id === where.id));
+        const cls = reg.classes.find(c => c.id === where.id);
+        if (data.classId && reg.classes.some(c => c.id !== cls.id && c.classId === data.classId)) {
+          throw new Error('unique registrationId/classId');
+        }
+        if (data.numberId) {
+          const number = stickerNumbers.get(data.numberId);
+          if (!number) throw new Error('unknown sticker');
+          cls.number = { number };
+        }
         Object.assign(cls, data);
         return cls;
       }) };
@@ -142,6 +154,63 @@ describe('BassRace ADMIN paste import', () => {
       await service.commit(stage.id, finalText, again.previewHash, admin);
       expect(db.result.create).toHaveBeenCalledTimes(1);
       expect(db.registrationClass.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('swaps two occupied BassRace classes without violating the database unique key', async () => {
+      registrations[0].classes.push({ id: 'other', classId: 'bass-139', numberId: 'number-56', number: { number: 56 }, inspection: { status: 'PASSED' }, results: [] });
+      const protocol = finalText + '\n120.0 To 129.9\n7 129,66 056 Example Driver';
+      const preview = await service.preview(stage.id, protocol);
+      expect(preview).toMatchObject({ canCommit: true, classChangeCount: 2 });
+      expect(registrations[0].classes.map(c => [c.number.number, c.classId])).toEqual([[55, 'bass-129'], [56, 'bass-139']]);
+      await service.commit(stage.id, protocol, preview.previewHash, admin);
+      expect(registrations[0].classes.map(c => [c.number.number, c.classId, c.results[0].place, c.results[0].value]).sort((a,b) => a[0]-b[0])).toEqual([
+        [55, 'bass-139', 1, 139.9], [56, 'bass-129', 7, 129.66],
+      ]);
+      expect(registrations[0].classes.every(c => c.inspection.status === 'PASSED')).toBe(true);
+      const again = await service.preview(stage.id, protocol);
+      expect(again).toMatchObject({ canCommit: true, alreadyCount: 2, classChangeCount: 0 });
+      await service.commit(stage.id, protocol, again.previewHash, admin);
+      expect(db.result.create).toHaveBeenCalledTimes(2);
+    });
+
+    it('resolves a chain into a free class in reverse order', async () => {
+      db.stageClass.findMany.mockResolvedValue([originalClass, otherClass,
+        { classId: 'bass-149', isActive: true, class: { id: 'bass-149', name: 'BassRace 149.9', code: 'BASSRACE_149', direction: { name: 'BassRace' } } },
+      ]);
+      registrations[0].classes.push({ id: 'other', classId: 'bass-139', numberId: 'number-56', number: { number: 56 }, inspection: null, results: [] });
+      const protocol = finalText + '\n140.0 To 149.9\n2 149,80 056 Example Driver';
+      const preview = await service.preview(stage.id, protocol);
+      expect(preview).toMatchObject({ canCommit: true, classChangeCount: 2 });
+      await service.commit(stage.id, protocol, preview.previewHash, admin);
+      expect(registrations[0].classes.map(c => [c.number.number, c.classId, c.results[0].place])).toEqual([[55, 'bass-139', 1], [56, 'bass-149', 2]]);
+    });
+
+    it('resolves three occupied classes as one permutation', async () => {
+      db.stageClass.findMany.mockResolvedValue([originalClass, otherClass,
+        { classId: 'bass-149', isActive: true, class: { id: 'bass-149', name: 'BassRace 149.9', code: 'BASSRACE_149', direction: { name: 'BassRace' } } },
+      ]);
+      registrations[0].classes.push(
+        { id: 'other', classId: 'bass-139', numberId: 'number-56', number: { number: 56 }, inspection: null, results: [] },
+        { id: 'third', classId: 'bass-149', numberId: 'number-57', number: { number: 57 }, inspection: null, results: [] },
+      );
+      const protocol = finalText + '\n140.0 To 149.9\n2 149,80 056 Example Driver\n120.0 To 129.9\n3 129,70 057 Example Driver';
+      const preview = await service.preview(stage.id, protocol);
+      expect(preview).toMatchObject({ canCommit: true, classChangeCount: 3 });
+      await service.commit(stage.id, protocol, preview.previewHash, admin);
+      expect(registrations[0].classes.map(c => [c.number.number, c.classId, c.results[0].place]).sort((a,b) => a[0]-b[0])).toEqual([
+        [55, 'bass-139', 1], [56, 'bass-149', 2], [57, 'bass-129', 3],
+      ]);
+    });
+
+    it('blocks the whole exchange if one of its rows already has a result', async () => {
+      registrations[0].classes.push({ id: 'other', classId: 'bass-139', numberId: 'number-56', number: { number: 56 }, inspection: null, results: [{ id: 'old', place: 2, value: 139.8, isHistorical: false }] });
+      const protocol = finalText + '\n120.0 To 129.9\n7 129,66 056 Example Driver';
+      const preview = await service.preview(stage.id, protocol);
+      expect(preview.canCommit).toBe(false);
+      expect(preview.rows.every(row => row.status === 'BLOCKED')).toBe(true);
+      await expect(service.commit(stage.id, protocol, preview.previewHash, admin)).rejects.toThrow('ошибки');
+      expect(db.registrationClass.update).not.toHaveBeenCalled();
+      expect(db.result.create).not.toHaveBeenCalled();
     });
 
     it('blocks when the target class already belongs to another number on the same registration', async () => {

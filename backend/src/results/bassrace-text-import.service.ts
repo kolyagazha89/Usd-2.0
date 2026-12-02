@@ -11,15 +11,20 @@ type PreviewRow = BassRaceTextRow & {
   previousClassName: string | null;
   registrationId: string | null;
   registrationClassId: string | null;
+  resultRegistrationClassId: string | null;
+  numberId: string | null;
   participant: string | null;
   status: 'READY' | 'ALREADY_IMPORTED' | 'BLOCKED';
   issue: string | null;
 };
 
+type ClassUpdate = { id: string; data: { classId: string } | { numberId: string } };
+
 type Preview = {
   stageId: string;
   previewHash: string;
   rows: PreviewRow[];
+  classUpdates: ClassUpdate[];
   errors: string[];
   readyCount: number;
   alreadyCount: number;
@@ -65,7 +70,7 @@ export class BassRaceTextImportService {
           inspection: { select: { status: true } },
           classes: {
             select: {
-              id: true, classId: true,
+              id: true, classId: true, numberId: true,
               number: { select: { number: true } },
               inspection: { select: { status: true } },
               results: { select: { id: true, place: true, value: true, isHistorical: true } },
@@ -113,7 +118,6 @@ export class BassRaceTextImportService {
       else if (!stageClass) issue = 'Класс BassRace ' + entry.classMark + ' отсутствует на этапе';
       else if (!stageClass.isActive) issue = 'Класс BassRace ' + entry.classMark + ' отключён';
       else if (matches.length !== 1) issue = matches.length ? 'Неоднозначный стартовый номер BassRace' : 'Номер не найден среди регистраций BassRace';
-      else if (previousClass && matching!.registration.classes.some(cls => cls.classId === stageClass.classId)) issue = 'Итоговый класс уже занят другим номером этой регистрации';
       else if (blockedParticipants.has(matching!.registration.participantId)) issue = 'Участник дисквалифицирован';
       else if ((matching!.registration.stageInspection ?? matching!.registration.inspection)?.status !== 'PASSED') issue = 'Нет успешной общей инспекции';
       else if (matching!.cls.inspection && matching!.cls.inspection.status !== 'PASSED') issue = 'Инспекция класса BassRace не пройдена';
@@ -138,6 +142,8 @@ export class BassRaceTextImportService {
         previousClassName: previousClass?.class.name ?? null,
         registrationId: matching?.registration.id ?? null,
         registrationClassId: matching?.cls.id ?? null,
+        resultRegistrationClassId: matching?.cls.id ?? null,
+        numberId: matching?.cls.numberId ?? null,
         participant,
         status,
         issue,
@@ -161,9 +167,59 @@ export class BassRaceTextImportService {
       }
     }
 
-    const previewHash = createHash('sha256').update(JSON.stringify({ stageId, text, rows })).digest('hex');
+    // Validate the final assignment, not each intermediate assignment. An
+    // occupied target is legal only when its current sticker also moves
+    // in this same confirmed protocol. Propagate blocked dependencies.
+    const keyOf = (registrationId: string | null, classId: string | null) => registrationId + ':' + classId;
+    const occupied = new Map(registrations.flatMap(registration => registration.classes.map(cls =>
+      [keyOf(registration.id, cls.classId), cls.id] as const,
+    )));
+    const byEntry = new Map(rows.filter(row => row.registrationClassId !== null).map(row => [row.registrationClassId, row]));
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const row of rows) {
+        if (row.status !== 'READY' || !row.previousClassId) continue;
+        const occupantId = occupied.get(keyOf(row.registrationId, row.classId));
+        if (!occupantId) continue;
+        const occupant = byEntry.get(occupantId);
+        if (occupant?.status === 'READY' && occupant.previousClassId) continue;
+        row.issue = 'Итоговый класс уже занят другим номером этой регистрации, который не переносится по протоколу';
+        row.status = 'BLOCKED';
+        errors.push('Строка ' + row.line + ': ' + row.issue);
+        changed = true;
+      }
+    }
+
+    const classUpdates: ClassUpdate[] = [];
+    if (!errors.length) {
+      const pending = rows.filter(row => row.status === 'READY' && row.previousClassId !== null);
+      // A chain ending at a free class can be applied backwards, keeping
+      // the original entry and its inspection. The unique constraint is
+      // enforced at every individual UPDATE.
+      while (pending.length) {
+        const freeIndex = pending.findIndex(row => !occupied.has(keyOf(row.registrationId, row.classId)));
+        if (freeIndex < 0) break;
+        const [row] = pending.splice(freeIndex, 1);
+        classUpdates.push({ id: row.registrationClassId!, data: { classId: row.classId! } });
+        occupied.delete(keyOf(row.registrationId, row.previousClassId));
+        occupied.set(keyOf(row.registrationId, row.classId), row.registrationClassId!);
+      }
+      // With unique final targets, the remainder consists solely of cycles.
+      // Keep each class row (and its class-specific inspection) intact and
+      // rotate its existing sticker FK instead of violating class uniqueness.
+      // numberId is not unique: the same primary sticker can serve SPL too.
+      for (const row of pending) {
+        const targetId = occupied.get(keyOf(row.registrationId, row.classId));
+        if (!targetId || !row.numberId) throw new ConflictException('Невозможно безопасно обменять номера BassRace');
+        classUpdates.push({ id: targetId, data: { numberId: row.numberId } });
+        row.resultRegistrationClassId = targetId;
+      }
+    }
+
+    const previewHash = createHash('sha256').update(JSON.stringify({ stageId, text, rows, classUpdates })).digest('hex');
     return {
-      stageId, previewHash, rows, errors,
+      stageId, previewHash, rows, errors, classUpdates,
       readyCount: rows.filter(row => row.status === 'READY').length,
       alreadyCount: rows.filter(row => row.status === 'ALREADY_IMPORTED').length,
       classChangeCount: rows.filter(row => row.status === 'READY' && row.previousClassId !== null).length,
@@ -189,17 +245,17 @@ export class BassRaceTextImportService {
       }
       if (!preview.canCommit) throw new ConflictException('Протокол содержит ошибки. Ничего не импортировано.');
 
+      // Apply the complete assignment before writing any result.
+      for (const update of preview.classUpdates) {
+        await tx.registrationClass.update({ where: { id: update.id }, data: update.data });
+      }
       for (const row of preview.rows) {
         if (row.status !== 'READY') continue;
-        if (row.previousClassId) {
-          // Preserve the entry ID, sticker, inspection and registration.
-          await tx.registrationClass.update({ where: { id: row.registrationClassId! }, data: { classId: row.classId! } });
-        }
         // No place recalculation: this is the authoritative order printed by the measuring program.
         await tx.result.create({
           data: {
             registrationId: row.registrationId!,
-            registrationClassId: row.registrationClassId!,
+            registrationClassId: row.resultRegistrationClassId!,
             value: row.value,
             unit: 'DB',
             place: row.place,
@@ -224,6 +280,7 @@ export class BassRaceTextImportService {
               sourceSha256: createHash('sha256').update(text).digest('hex'),
               classChanges: preview.rows.filter(row => row.status === 'READY' && row.previousClassId !== null).map(row => ({
                 registrationClassId: row.registrationClassId, number: row.number, fromClassId: row.previousClassId, toClassId: row.classId,
+                ...(row.resultRegistrationClassId !== row.registrationClassId ? { resultRegistrationClassId: row.resultRegistrationClassId } : {}),
               })),
             },
           },
