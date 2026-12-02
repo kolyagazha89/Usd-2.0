@@ -9,6 +9,7 @@ type PreviewRow = {
   number: number;
   printedName: string;
   participant: string | null;
+  previousClassName: string | null;
   status: 'READY' | 'ALREADY_IMPORTED' | 'BLOCKED';
   issue: string | null;
 };
@@ -18,6 +19,7 @@ type ImportPreview = {
   errors: string[];
   readyCount: number;
   alreadyCount: number;
+  classChangeCount: number;
   canCommit: boolean;
 };
 
@@ -45,12 +47,12 @@ export default function BassRaceTextImport({ stageId, stageStatus, onImported }:
     if (busy || !preview?.canCommit) return;
     setBusy(true); setError(''); setNotice('');
     try {
-      const result = await apiPost<{ importedCount: number; unchangedCount: number }>(
+      const result = await apiPost<{ importedCount: number; unchangedCount: number; classChangeCount: number }>(
         '/results/admin/bassrace/commit',
         { stageId, text, previewHash: preview.previewHash, confirmed: true },
       );
       setPreview(null);
-      setNotice('Импортировано: ' + result.importedCount + '. Уже совпадали с протоколом: ' + result.unchangedCount + '.');
+      setNotice('Импортировано: ' + result.importedCount + '. Уже совпадали с протоколом: ' + result.unchangedCount + '. Классы исправлены: ' + result.classChangeCount + '.');
       await onImported();
     } catch (err) {
       setPreview(null);
@@ -76,21 +78,21 @@ export default function BassRaceTextImport({ stageId, stageStatus, onImported }:
     {error && <div className="form-error" role="alert">{error}</div>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {preview && <section aria-label="Предпросмотр BassRace">
-      <p role="status">Строк: {preview.rows.length}. Новых: {preview.readyCount}. Уже совпадают: {preview.alreadyCount}. Ошибок: {preview.errors.length}.</p>
+      <p role="status">Строк: {preview.rows.length}. Новых: {preview.readyCount}. Уже совпадают: {preview.alreadyCount}. Классов к изменению: {preview.classChangeCount}. Ошибок: {preview.errors.length}.</p>
       {preview.errors.length > 0 && <div className="form-error" role="alert"><strong>Импорт заблокирован, пока ошибки не исправлены:</strong>
         <ul>{preview.errors.map((message, i) => <li key={i}>{message}</li>)}</ul></div>}
       <div className="table-wrap">
         <table className="data-table">
           <thead><tr><th>Класс</th><th>Место</th><th>№</th><th>дБ</th><th>ФИО из программы</th><th>Профиль USD</th><th>Проверка</th></tr></thead>
           <tbody>{preview.rows.map((row, i) => <tr key={i}>
-            <td>{row.classMark}</td><td>{row.place}</td><td>{String(row.number).padStart(3, '0')}</td>
+            <td>{row.previousClassName && <span className="muted">{row.previousClassName} → </span>}<strong>{row.classMark}</strong></td><td>{row.place}</td><td>{String(row.number).padStart(3, '0')}</td>
             <td>{String(row.value).replace('.', ',')}</td><td>{row.printedName}</td>
             <td>{row.participant ?? 'Не найден'}</td>
-            <td>{row.issue ?? (row.status === 'ALREADY_IMPORTED' ? 'Уже внесён' : 'Готов')}</td>
+            <td>{row.issue ?? (row.status === 'ALREADY_IMPORTED' ? 'Уже внесён' : row.previousClassName ? 'Класс будет изменён' : 'Готов')}</td>
           </tr>)}</tbody>
         </table>
       </div>
-      <p className="muted">Совпадение определяется по классу BassRace и его стартовому номеру, а не по транслитерации ФИО. Существующие отличающиеся результаты не перезаписываются.</p>
+      <p className="muted">Участник определяется по стартовому номеру BassRace. Класс из итогового протокола имеет приоритет: при подтверждении USD исправит класс, сохранив номер и регистрацию. Неоднозначные номера, занятые классы и существующие отличающиеся результаты требуют проверки.</p>
       <button type="button" className="primary-button" disabled={busy || !preview.canCommit || preview.readyCount === 0}
         onClick={() => void commit()}>{busy ? 'Сохраняем…' : 'Подтвердить и импортировать ' + preview.readyCount + ' результатов'}</button>
     </section>}
