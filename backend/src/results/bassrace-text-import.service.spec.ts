@@ -168,6 +168,33 @@ describe('BassRace ADMIN paste import', () => {
       expect(preview.errors.join(' ')).toContain('нескольких классах');
     });
 
+    it('leaves other disciplines on the shared primary sticker untouched', async () => {
+      registrations[0].classes.push({ id: 'spl-entry', classId: 'spl', number: { number: 55 }, inspection: { status: 'PASSED' }, results: [] });
+      const preview = await service.preview(stage.id, finalText);
+      expect(preview.canCommit).toBe(true);
+      await service.commit(stage.id, finalText, preview.previewHash, admin);
+      expect(registrations[0].classes[1]).toMatchObject({ id: 'spl-entry', classId: 'spl', number: { number: 55 }, results: [] });
+    });
+
+    it('blocks two stickers of the same registration from converging on one final class', async () => {
+      db.stageClass.findMany.mockResolvedValue([originalClass, otherClass,
+        { classId: 'bass-149', isActive: true, class: { id: 'bass-149', name: 'BassRace 149.9', code: 'BASSRACE_149', direction: { name: 'BassRace' } } },
+      ]);
+      registrations[0].classes.push({ id: 'other', classId: 'bass-149', number: { number: 56 }, inspection: null, results: [] });
+      const preview = await service.preview(stage.id, finalText + '\n2 139,80 056 Kostrykov Alexandr');
+      expect(preview.canCommit).toBe(false);
+      expect(preview.rows.every(row => row.status === 'BLOCKED')).toBe(true);
+      await expect(service.commit(stage.id, finalText + '\n2 139,80 056 Kostrykov Alexandr', preview.previewHash, admin)).rejects.toThrow('ошибки');
+      expect(db.registrationClass.update).not.toHaveBeenCalled();
+    });
+
+    it('does not move into a disabled final class', async () => {
+      db.stageClass.findMany.mockResolvedValue([originalClass, { ...otherClass, isActive: false }]);
+      const preview = await service.preview(stage.id, finalText);
+      expect(preview.canCommit).toBe(false);
+      expect(preview.rows[0].issue).toContain('отключён');
+    });
+
     it('rechecks the original class at confirmation and preserves inspection restrictions', async () => {
       const preview = await service.preview(stage.id, finalText);
       registrations[0].classes[0].inspection.status = 'FAILED';
