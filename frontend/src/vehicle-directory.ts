@@ -5,6 +5,8 @@ export type VehicleDirectory = {
  makes: string[];
  modelsByNormalizedMake: Map<string, string[]>;
  modelCount: number;
+ brandAliases?:Map<string,string[]>;
+ modelAliases?:Map<string,string[]>;
 };
 export const MAX_VEHICLE_CSV_BYTES = 1024 * 1024;
 const norm = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');

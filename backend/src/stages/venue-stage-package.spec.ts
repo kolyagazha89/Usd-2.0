@@ -46,6 +46,7 @@ describe('Signed LAN stage export',()=>{
     operatorAddress:'Published address',personalDataEmail:'data@example.org',
     documents:{officialProtocolConsent:{targetId:'legal-document-officialProtocolConsent-export-test',url:'https://example.org/official-protocol.docx'}}},
    contacts:{email:'organizer@example.org'},footer:{},
+   catalogs:{vehicleDirectory:{brands:[{id:'seed-brand:bmw',name:'BMW',isActive:true,aliases:['бэха','бумер'],privateNote:'DO_NOT_EXPORT'}],models:[]},unrelated:'DO_NOT_EXPORT'},
    registration:{rulesDocument:{
     published:{id:'rules-v2',blocks:[{type:'paragraph',text:'Public rules'}]},
     draft:{id:'private-draft',blocks:[{type:'paragraph',text:'DO_NOT_EXPORT'}]},
@@ -103,6 +104,7 @@ describe('Signed LAN stage export',()=>{
     contactEmail:'organizer@example.org',
     legal:{legalApproved:true,legalVersion:'2',documents:{officialProtocolConsent:{targetId:'legal-document-officialProtocolConsent-export-test',blocks:[{type:'paragraph',text:'Согласие на публикацию протокола USD'}]}}},
     rulesPublished:{id:'rules-v2'},
+    vehicleDirectory:{brands:[{id:'seed-brand:bmw',name:'BMW',isActive:true,aliases:['бэха','бумер']}],models:[]},
    });
    expect(pkg.snapshot.syncAuthorization?.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
    expect(pkg.snapshot.participantDirectory).toHaveLength(2);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseVehicleDirectoryCsv,modelsForVehicleMake} from '../src/vehicle-directory.ts';
-import {parseQuickIntake,parseRussianPlate,suggestRussianPlate,matchingIntakeProfiles,pcm16Base64} from '../src/admin/quick-intake-model.ts';
+import {parseQuickIntake,parseRussianPlate,suggestRussianPlate,parseIntakeCorrection,matchingIntakeProfiles,pcm16Base64} from '../src/admin/quick-intake-model.ts';
 const catalog={makes:['Лада','Toyota','Hyundai','Kia','BMW'],modelsFor:make=>({'Лада':['Приора','2114 Самара','Гранта','Гранта Кросс'],'Toyota':['Camry','Corolla'],'Hyundai':['Solaris'],'Kia':['Rio'],'BMW':['3-Series']}[make]??[])};
 test('one line maps to exact catalog values and a validated plate',()=>{
  const r=parseQuickIntake('Иванов Иван Сергеевич, Лада Приора, А 123 ВЕ 93',catalog);
@@ -136,4 +136,13 @@ test('phonetic names make short T and C letters unambiguous in Russian and Engli
  assert.equal(parseRussianPlate('а сто восемьдесят пять девяносто три'),'');
  assert.equal(suggestRussianPlate('а сто восемьдесят пять девяносто три').draft,'А185??93');
  assert.equal(suggestRussianPlate('а сто восемьдесят пять эс девяносто три').draft,'А185??93');
+});
+
+test('scoped correction identifies only the requested field without changing other identity data',()=>{
+ assert.deepEqual(parseIntakeCorrection('name','Семёнов-Иванов Пётр Сергеевич',catalog),{lastName:'Семёнов-Иванов',firstName:'Пётр',middleName:'Сергеевич'});
+ assert.deepEqual(parseIntakeCorrection('car','бэха тройка',catalog),{brand:'BMW',model:'3-Series'});
+ assert.deepEqual(parseIntakeCorrection('plate','а один восемь пять тамара сергей девяносто три',catalog),{plate:'А185ТС93'});
+ assert.equal(parseIntakeCorrection('name','Иванов Иван Лада Приора',catalog),null);
+ assert.equal(parseIntakeCorrection('car','BMW неизвестная модель',catalog),null);
+ assert.equal(parseIntakeCorrection('plate','а один восемь пять девяносто три',catalog),null);
 });

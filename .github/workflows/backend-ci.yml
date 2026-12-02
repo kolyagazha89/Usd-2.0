@@ -123,12 +123,8 @@ jobs:
       - name: Verify native resource guard (wall time and RSS)
         run: python3 backend/voice/test-resource-guard.py
 
+      - name: Verify and unpack bundled synthetic speech fixtures (no package downloads)
+        run: python3 backend/voice/fixtures/unpack.py /tmp
+
       - name: Cold-load and reuse the real Russian model with network disabled
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
-          espeak-ng -v ru -s 140 -w /tmp/usd-voice-fixture.wav 'добрый день один два три четыре пять'
-          ffmpeg -hide_banner -loglevel error -y -i /tmp/usd-voice-fixture.wav -ar 16000 -ac 1 -f s16le /tmp/usd-voice-fixture.pcm
-          espeak-ng -v ru -s 125 -w /tmp/usd-plate-fixture.wav 'анна один восемь пять тамара сергей девяносто три'
-          ffmpeg -hide_banner -loglevel error -y -i /tmp/usd-plate-fixture.wav -ar 16000 -ac 1 -f s16le /tmp/usd-plate-fixture.pcm
-          python3 backend/voice/smoke-test.py /tmp/usd-voice-fixture.pcm /tmp/usd-plate-fixture.pcm
+        run: python3 backend/voice/smoke-test.py /tmp/usd-voice-fixture.pcm /tmp/usd-plate-fixture.pcm

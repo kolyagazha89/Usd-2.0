@@ -8,6 +8,7 @@ import { MediaService } from '../media/media.service';
 import { MediaTargetType } from '../generated/prisma/enums';
 import { parseDocxRules } from '../site-settings/docx-rules-parser';
 import { hasApprovedProtocolConsentDocument } from '../auth/protocol-consent-document';
+import {projectVenueVehicleDirectory} from './venue-vehicle-directory';
 
 @Injectable()
 export class VenueStageService {
@@ -174,7 +175,7 @@ export class VenueStageService {
   // Copy ONLY published, centrally approved public legal terms and regulation.
   // Missing approval deliberately leaves on-site intake unavailable.
   const settings=await this.prisma.siteSettings.findUnique({
-   where:{id:'default'},select:{legal:true,contacts:true,footer:true,registration:true},
+   where:{id:'default'},select:{legal:true,contacts:true,footer:true,registration:true,catalogs:true},
   });
   const legal=(settings?.legal??{}) as Record<string,any>;
   const contactEmail=String((settings?.contacts as Record<string,any>|null)?.email??
@@ -205,6 +206,7 @@ export class VenueStageService {
    }
   }
   const venuePolicy=approved?{
+   vehicleDirectory:projectVenueVehicleDirectory(settings?.catalogs),
    legal:{
     legalApproved:true,legalVersion:String(legal.legalVersion),
     ipName:String(legal.ipName),privacyText:String(legal.privacyText),

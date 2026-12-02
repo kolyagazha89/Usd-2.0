@@ -148,6 +148,9 @@ export function assertVenueImportEnvironment(env,stageId){
 /** Return a fully validated immutable operation plan without opening DB.
  * The full, signed payload is NEVER emitted to stdout/logs.
  */
+
+// Validate only the centrally signed public overlay, not arbitrary CMS fields.
+
 export function planVenueStageImport(signed,publicPem,env,now=Date.now()){
  const verified=verifyVenueStageHandoff(signed,publicPem,now);
  assertVenueImportEnvironment(env,verified.stageId);
@@ -476,7 +479,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
    const settingsCount=await tx.siteSettings.count();
    if(settingsCount>1)throw new Error('Посторонние настройки в локальной базе');
    const current=await tx.siteSettings.findUnique({
-    where:{id:'default'},select:{legal:true,contacts:true,registration:true},
+    where:{id:'default'},select:{legal:true,contacts:true,registration:true,catalogs:true},
    });
    if(settingsCount===1&&!current)
     throw new Error('Посторонний ID настроек в локальной базе');
@@ -485,6 +488,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
     &&currentLegal.legalApproved===true&&!shared)
     throw new Error('Нельзя перезаписывать действующую юридическую политику');
    const update={
+    ...(policy.vehicleDirectory!==undefined?{catalogs:{...(current?.catalogs??{}),vehicleDirectory:policy.vehicleDirectory}}:{}),
     legal:policy.legal,
     contacts:{...(current?.contacts??{}),email:policy.contactEmail},
     registration:{...(current?.registration??{}),

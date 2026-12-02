@@ -738,3 +738,16 @@ describe('vehicle directory concurrent admin saves',()=>{
   expect(row.catalogs.vehicleDirectory).toEqual(combined);
  });
 });
+
+describe('speech alias CMS roundtrip',()=>{
+ it('persists custom alias lists and returns them through the public directory without changing car names',async()=>{
+  let row:any=null;
+  const prisma={siteSettings:{findUnique:jest.fn().mockImplementation(async()=>row),upsert:jest.fn().mockImplementation(async(args:any)=>{row={id:'default',...args.create};return row})},auditLog:{create:jest.fn().mockResolvedValue({})}} as unknown as PrismaService;
+  const service=new SiteSettingsService(withSettingsTransaction(prisma));
+  const revision=(await service.getAdmin()).settings.catalogs._revision;
+  const vehicleDirectory={brands:[{id:'seed-brand:bmw',name:'BMW',isActive:true,aliases:['бэха','бумер']}],models:[]};
+  await service.update({catalogs:{_revision:revision,vehicleDirectory}} as any,'admin-1');
+  expect((await service.getPublic()).settings.catalogs.vehicleDirectory).toEqual(vehicleDirectory);
+  expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
+ });
+});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection} from '../src/admin/walk-in-form-journey.ts';
+import {walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass} from '../src/admin/walk-in-form-journey.ts';
 const registration={participantId:'person',carId:'car',classIds:['c1'],primaryClassCount:1,legalReady:true,privacyConsent:true,termsAccepted:true,rulesAccepted:true,protocolConsent:true};
 test('on-site registration gates each stage without discarding data',()=>{
  assert.deepEqual(walkInStepProgress(registration),[true,true,true]);
@@ -48,4 +48,32 @@ test('successful new profile selection keeps the consent state instead of an unc
  assert.doesNotMatch(source,/useEffect\(\(\)=>\{setProtocolConsent\(false\)\},\[participantId\]\)/);
  assert.match(source,/selectParticipant\(created\.participantId,true\)/);
  assert.match(source,/walkInConsentAfterSelection\(/);
+});
+
+test('direct registration from classes is gated by all readiness flags',()=>{
+ assert.equal(canSubmitWalkIn(1,[true,true,true]),true);
+ assert.equal(canSubmitWalkIn(2,[true,true,true]),true);
+ assert.equal(canSubmitWalkIn(0,[true,true,true]),false);
+ for(const readiness of [[false,true,true],[true,false,true],[true,true,false]])assert.equal(canSubmitWalkIn(1,readiness),false);
+});
+test('one tap switches class inside one direction while BassRace allows several selections',()=>{
+ const cls=(id,direction)=>({classId:id,class:{id,direction:{id:direction,name:direction}}});
+ const options=[cls('a','SPL'),cls('b','SPL'),cls('c','BFSPL'),cls('d','BassRace'),cls('e','BassRace')];
+ assert.deepEqual(chooseWalkInClass(['a','c'],'b',options),['c','b']);
+ assert.deepEqual(chooseWalkInClass(['a','d'],'e',options),['a','d','e']);
+ assert.deepEqual(chooseWalkInClass(['a','c'],'a',options),['c']);
+ assert.deepEqual(chooseWalkInClass(['a'],'unknown',options),['a']);
+});
+
+test('gate choice rejects a sixth distinct direction, replaces a class at the limit and permits extra BassRace',()=>{
+ const cls=(id,direction,active=true)=>({classId:id,isActive:active,class:{id,name:id,direction:{id:direction,name:direction}}});
+ const options=[...Array.from({length:6},(_,n)=>cls('r'+n,'direction'+n)),cls('replacement','direction0'),cls('br1','BassRace'),cls('br2','BassRace'),cls('inactive','direction0',false),{classId:'legacyBass',class:{name:'SPL BassRace 139.9',direction:{id:'direction0',name:'SPL'}}}];
+ const five=['r0','r1','r2','r3','r4'];
+ assert.deepEqual(chooseWalkInClass(five,'r5',options),five);
+ assert.deepEqual(chooseWalkInClass(five,'inactive',options),five);
+ const withBass=chooseWalkInClass(chooseWalkInClass(five,'br1',options),'br2',options);
+ assert.deepEqual(withBass,[...five,'br1','br2']);
+ assert.deepEqual(chooseWalkInClass(withBass,'legacyBass',options),[...withBass,'legacyBass']);
+ assert.deepEqual(chooseWalkInClass(withBass,'replacement',options),['r1','r2','r3','r4','br1','br2','replacement']);
+ assert.deepEqual(five,['r0','r1','r2','r3','r4']);
 });

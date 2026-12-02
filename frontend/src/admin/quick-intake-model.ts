@@ -1,8 +1,9 @@
 /** Deterministic suggestions only: never create or silently choose identities. */
 import {isValidPlate,formatPlateInput} from '../profile-validation.ts';
+import {defaultAliasesByName} from './vehicle-alias-defaults.ts';
 
 export type IntakeFields={lastName:string;firstName:string;middleName:string;brand:string;model:string;plate:string};
-export type IntakeCatalog={makes:string[];modelsFor:(make:string)=>string[]};
+export type IntakeCatalog={makes:string[];modelsFor:(make:string)=>string[];brandAliasesFor?:(make:string)=>string[];modelAliasesFor?:(make:string,model:string)=>string[]};
 const norm=(s:unknown)=>String(s??'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
 const tokens=(s:string):string[]=>norm(s).match(/[\p{L}\d]+/gu)??[];
 const digits:Record<string,number>={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ноль:0,нуль:0,один:1,одна:1,два:2,две:2,три:3,четыре:4,пять:5,шесть:6,семь:7,восемь:8,девять:9};
@@ -86,8 +87,6 @@ export function suggestRussianPlate(text:string):PlateSuggestion{
 export function parseRussianPlate(text:string):string{
  return suggestRussianPlate(text).plate;
 }
-const brandAliases:Record<string,string[]>={лада:['lada','ваз','vaz'],toyota:['тойота','тоета','тойота'],hyundai:['хендай','хендэ','хундай'],kia:['киа'],bmw:['бмв','бэ эм вэ'],volkswagen:['фольксваген','фольцваген'],nissan:['ниссан'],renault:['рено'],ford:['форд'],chevrolet:['шевроле'],mitsubishi:['митсубиси','митсубиши'],honda:['хонда'],skoda:['шкода'],audi:['ауди'],mercedes:['мерседес']};
-const modelAliases:Record<string,string[]>={приора:['priora'],гранта:['granta'],веста:['vesta'],калина:['kalina'],'2114 самара':['2114','четырка','четырнадцатая','четырнадцатая самара','две тысячи сто четырнадцать'],'2113 самара':['2113','тринашка'],'2115 самара':['2115','пятнашка'],'2110':['десятка'],'2112':['двенашка'],'2107':['семерка'],camry:['камри','кэмри'],corolla:['королла','корола'],solaris:['солярис','соларис'],rio:['рио'],'3-series':['тройка','3 серия']};
 const compact=(s:string)=>tokens(s).join(' ');
 /** Match a catalog numeric token against spoken digits, exact digit groups,
  * or a full thousands phrase. No implicit zeros or arbitrary fuzzy numbers. */
@@ -163,20 +162,27 @@ export function parseQuickIntake(text:string,catalog:IntakeCatalog):{fields:Inta
  const matches:{brand:string;model:string;start:number;length:number}[]=[];
  const makeMatches:{brand:string;start:number;length:number}[]=[];
  for(const brand of catalog.makes){
-  const brandKey=norm(brand);const brands=[brand,...(Object.hasOwn(brandAliases,brandKey)?brandAliases[brandKey]:[]),...(brandKey==='lada'?['лада','ваз']:[])].map(compact);
+  const brandKey=norm(brand);const brands=[brand,...(catalog.brandAliasesFor?.(brand)??defaultAliasesByName('brand',brand))].map(compact).filter(Boolean);
   for(const candidate of candidates)for(const form of new Set(brands)){
    const parts=form.split(' ');
    if(parts.length<=candidate.words.length&&parts.every((word,index)=>word===candidate.words[index]))
     makeMatches.push({brand,start:candidate.count,length:parts.length});
   }
   for(const model of catalog.modelsFor(brand)){
-   const modelKey=norm(model);const models=[model,...(Object.hasOwn(modelAliases,modelKey)?modelAliases[modelKey]:[])].map(compact);
-   const forms=[...brands.flatMap(b=>models.map(m=>b+' '+m)),...models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada')];
-   for(const candidate of candidates)for(const form of new Set(forms)){
+   const models=[model,...(catalog.modelAliasesFor?.(brand,model)??defaultAliasesByName('model',brand,model))].map(compact).filter(Boolean);
+   const qualified=brands.flatMap(b=>models.map(m=>b+' '+m));
+   const unqualified=models.filter(m=>m!==compact(model)||brandKey==='лада'||brandKey==='lada');
+   for(const candidate of candidates){
+    // Do not swallow an unrecognized car make as a patronymic merely to
+    // match a later nickname. Full make+model matches remain available.
+    const explicitNameBoundary=candidate.count===2||/(?:ович|евич|ич|овна|евна|ична)$/iu.test(words[2]?.[0]??'')||/[,;]/.test(body.slice((words[2]?.index??0)+(words[2]?.[0].length??0),words[3]?.index??0));
+    const forms=explicitNameBoundary?[...qualified,...unqualified]:qualified;
+    for(const form of new Set(forms)){
     const parts=form.split(' ');
     for(const consumed of matchVehicleForm(parts,candidate.words))
      if(looksLikePlateTail(candidate.words.slice(consumed)))
       matches.push({brand,model,start:candidate.count,length:consumed});
+    }
    }
   }
  }
@@ -222,4 +228,22 @@ export function pcm16Base64(chunks:Float32Array[],sampleRate:number):string{
  const bytes=new Uint8Array(size*2),view=new DataView(bytes.buffer),ratio=sampleRate/16000;
  for(let i=0;i<size;i++){const start=Math.floor(i*ratio),end=Math.min(count,Math.floor((i+1)*ratio));let sum=0;for(let j=start;j<end;j++)sum+=input[j];const v=Math.max(-1,Math.min(1,sum/Math.max(1,end-start)));view.setInt16(i*2,Math.round(v<0?v*32768:v*32767),true)}
  let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(binary);
+}
+
+export type IntakeCorrectionScope='name'|'car'|'plate';
+export function parseIntakeCorrection(scope:IntakeCorrectionScope,text:string,catalog:IntakeCatalog):Partial<IntakeFields>|null{
+ if(typeof text!=='string'||!text.trim()||text.length>500)return null;
+ if(scope==='plate'){
+  const plate=parseRussianPlate(text);return plate?{plate}:null;
+ }
+ if(scope==='name'){
+  const parts=text.normalize('NFKC').trim().replace(/[.,;!]+$/,'').split(/\s+/);
+  if(parts.length<2||parts.length>3||parts.some(part=>!/^[\p{L}]+(?:-[\p{L}]+)*$/u.test(part)))return null;
+  const [lastName,firstName,middleName='']=parts.map(part=>namePart(part.toLocaleLowerCase('ru')));
+  return {lastName,firstName,middleName};
+ }
+ // An explicit name boundary reuses the same exact, alias-aware catalog
+ // resolver without interpreting car words as personal identity.
+ const {fields}=parseQuickIntake('Тестовый Участник, '+text,catalog);
+ return fields.brand&&fields.model?{brand:fields.brand,model:fields.model}:null;
 }
