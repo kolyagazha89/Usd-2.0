@@ -41,7 +41,7 @@ export function AthleteCatalog({people}:{people:any[]}){
 type Tab='overview'|'garage'|'results'|'awards';
 const tabs:{id:Tab;label:string}[]=[{id:'overview',label:'Обзор'},{id:'garage',label:'Гараж'},{id:'results',label:'Результаты'},{id:'awards',label:'Награды'}];
 const unit=(p:{unit:string;direction:string;className:string})=>publicResultUnit(p.unit,{name:p.className,direction:{name:p.direction}});
-function Progress({entries}:{entries:any[]}){
+export function Progress({entries}:{entries:any[]}){
  const all=athleteSeries(entries);
  const years=[...new Set(all.flatMap(s=>s.points.map(p=>p.year).filter((y):y is number=>typeof y==='number')))].sort((a,b)=>b-a);
  const [year,Y]=useState(''),[selected,S]=useState(''),[car,C]=useState('');

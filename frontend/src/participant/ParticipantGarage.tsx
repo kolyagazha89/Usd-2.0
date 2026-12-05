@@ -1,3 +1,4 @@
+import {PageSkeleton} from '../ui/PageSkeleton';
 import {useState, type Dispatch, type SetStateAction} from 'react';
 import {CarFront, ChevronDown, ChevronRight, EyeOff, Pencil, Plus, RotateCcw} from 'lucide-react';
 import {apiGet, apiPatch, getMediaUrl, listData} from '../api';
@@ -123,7 +124,7 @@ export default function ParticipantGarage({cars, setCars, go, photoPlaceholder}:
       </button>
       {hiddenOpen&&<div id="participant-hidden-cars" className="participant-hidden-body">
         <p>Эти машины не участвуют в новых регистрациях. Прежние результаты соревнований сохраняются.</p>
-        {hiddenLoading ? <p role="status">Загружаем скрытые автомобили…</p> :
+        {hiddenLoading ? <PageSkeleton layout="cards" compact label="Загружаем скрытые автомобили"/> :
           hiddenError ? <div role="alert"><p>{hiddenError}</p><button type="button" className="secondary-button compact" onClick={() => void loadHiddenCars()}>Повторить</button></div> :
           hiddenCars.length ? <div className="participant-hidden-list">
             {hiddenCars.map(car => <article key={car.id} className="participant-hidden-row">
