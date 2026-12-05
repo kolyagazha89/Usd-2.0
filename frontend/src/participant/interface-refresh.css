@@ -1,0 +1,40 @@
+/* Member and public discovery: responsive, isolated controls and sports cards. */
+body :is(.usd-member,.usd-live) .usd-discovery-controls{display:grid;gap:12px;min-width:0;margin:0 0 18px}
+body :is(.usd-member,.usd-live) .usd-discovery-controls .usd-discovery-filters{display:flex;flex-wrap:wrap;gap:7px}
+body :is(.usd-member,.usd-live) .usd-discovery-filters button{min-height:44px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid #3a404b;border-radius:9px;background:#1a1e25;color:#e3e5e9;font:inherit;cursor:pointer}
+body :is(.usd-member,.usd-live) .usd-discovery-filters button[aria-pressed="true"]{border-color:#f04760;background:#391e29;color:#fff}
+body :is(.usd-member,.usd-live) .usd-discovery-filters button small{color:#c6c8ce;font-size:12px;font-variant-numeric:tabular-nums}
+body :is(.usd-member,.usd-live) .usd-discovery-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+body :is(.usd-member,.usd-live) .usd-discovery-search label{display:grid;gap:7px;font-size:13px;color:#b9bfca;min-width:0}
+body :is(.usd-member,.usd-live) .usd-discovery-search input{width:100%;min-width:0;min-height:44px;box-sizing:border-box;font-size:16px}
+body :is(.usd-member,.usd-live) .usd-discovery-count{color:#aab3bf;font-size:13px;min-height:18px}
+body .usd-member .member-car-sport{display:grid;gap:12px;padding:16px 20px;border-top:1px solid #303946;min-width:0;cursor:default}
+body .usd-member .member-car-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+body .usd-member .member-car-metrics span{display:grid;gap:4px;padding:9px 5px;text-align:center;border-radius:8px;background:#1c242e;color:#b7c0cc;font-size:12px;overflow-wrap:anywhere}
+body .usd-member .member-car-metrics strong{font-size:23px;color:#fff;font-variant-numeric:tabular-nums}
+body .usd-member .member-car-bests{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:7px}
+body .usd-member .member-car-bests>div{display:grid;gap:3px;padding:10px;border-left:2px solid #f04760;background:#1c242e;border-radius:6px;min-width:0}
+body .usd-member .member-car-bests strong{color:#f9a0b0;font-size:17px;overflow-wrap:anywhere}
+body .usd-member .member-car-progress-toggle{width:100%;justify-content:center;min-height:44px}
+body .usd-member .member-car-sport .ath-panel{padding:12px}
+body .usd-member .member-car-history{border:1px solid #363b45;border-radius:9px;padding:12px}
+body .usd-member .member-car-history summary{cursor:pointer;color:#f1f3f5}
+body .usd-member .member-car-history ul{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:10px}
+body .usd-member .member-car-history li{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;border-bottom:1px solid #363b45;padding:8px 0}
+body .usd-member .member-car-history li>div{display:grid;gap:5px}
+body .usd-member .member-car-history li b{font-variant-numeric:tabular-nums}
+body .usd-member .member-car-history li small{font-size:12px}
+body .usd-member .member-registration-summary{display:grid;gap:10px}
+body .usd-member .member-entry-numbers{display:grid;gap:7px}
+body .usd-member .member-entry-numbers>div{display:flex;flex-wrap:wrap;gap:6px}
+body .usd-member .member-entry-numbers strong{background:#242b36;border:1px solid #404957;border-radius:7px;padding:6px 11px;font-size:20px;letter-spacing:.03em;font-variant-numeric:tabular-nums;color:#fff}
+body .usd-member .member-entry-measurements{display:grid;gap:8px;padding:12px;background:#1b222c;border:1px solid #303946;border-radius:9px}
+body .usd-member .member-entry-measurements>div{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+body .usd-member .member-entry-measurements b{color:#ff879d;font-variant-numeric:tabular-nums}
+body .usd-member .member-registration-status[data-state="cancelled"]{color:#b4bbc6}
+body .usd-member .member-registration-status[data-state="history"]{color:#c4cbd5}
+body .usd-member .member-config-list-summary{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+body .usd-member .member-config-list-summary span{font-size:12px;padding:5px 8px;border:1px solid #39424f;border-radius:6px;color:#bcc4ce}
+body .usd-member .member-hidden-sport-wrap{display:grid;gap:6px;padding:10px;border:1px solid #303946;border-radius:10px}
+body .usd-member .member-hidden-sport-wrap .member-car-sport{padding:10px}
+@media(max-width:600px){body :is(.usd-member,.usd-live) .usd-discovery-filters button{flex:1 1 auto;justify-content:center;padding-inline:9px}body :is(.usd-member,.usd-live) .usd-discovery-search{grid-template-columns:minmax(0,1fr)}body .usd-member .member-car-sport{padding:14px}body .usd-member .member-entry-measurements>div{align-items:flex-start}}
