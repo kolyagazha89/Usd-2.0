@@ -18,6 +18,11 @@ try{
  for(const [width,standalone] of [[390,false],[390,true],[1440,false]]){
   let role='ADMIN',receipt=false,done=false,releaseProfile;
   const writes=[],errors=[];
+  const carA={id:'fixture-car-a',brand:'Lada',model:'2107',isActive:true,isPublic:false,configurations:[]};
+  const carB={id:'fixture-car-b',brand:'BMW',model:'X5',isActive:true,isPublic:true,configurations:[]};
+  const cls={id:'fixture-spl',name:'SPL A',direction:{name:'SPL'},unit:'DB'};
+  const registration=(id,car,value,stageName,date)=>({id,status:'ACTIVE',participantNumber:35,carId:car.id,car,stageId:'stage-'+id,stage:{id:'stage-'+id,name:stageName,date,city:'Тюмень',status:'COMPLETED',resultsPublishedAt:date,season:{year:2026}},numbers:[{id:'num-'+id,number:35}],classes:[{id:'rc-'+id,class:cls}],results:[{id:'res-'+id,registrationClassId:'rc-'+id,value,unit:'DB',place:1}]});
+  const registrations=[registration('a',carA,153.4,'Кубок Севера','2026-10-10'),registration('b',carB,147.2,'Финал','2026-11-28')];
   const notification={id:'123e4567-e89b-42d3-a456-426614174001',kind:'CATALOG_REQUEST',title:'Запрос на добавление комплектующего',body:'Проверьте запрос оборудования.',path:'/admin/components?tab=requests',createdAt:'2026-11-09T08:00:00Z'};
   const context=await browser.newContext({viewport:{width,height:844},reducedMotion:'no-preference',serviceWorkers:'block'});
   const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
@@ -42,7 +47,9 @@ try{
    else if(p==='/participants/me'){
     if(releaseProfile===null)await new Promise(resolve=>{releaseProfile=resolve});
     value={participant:{id:'fixture-person',firstName:'Тест',lastName:'Участник',isPublic:true}};
-   }else if(p==='/participants/me/historical-final-configuration')value={required:false};
+   }else if(p==='/participants/me/cars')value=[carA,carB];
+   else if(p==='/registrations/me')value=registrations;
+   else if(p==='/participants/me/historical-final-configuration')value={required:false};
    else if(p==='/auth/legal-consent')value={legalReady:false};
    else if(p==='/site-settings'||p==='/site-settings/public')value={settings:{branding:{},catalogs:{},legal:{},homepage:{}}};
    else if(p.startsWith('/media/'))value={url:''};
@@ -120,6 +127,26 @@ try{
     await page.evaluate(()=>scrollTo(0,400));
     const scrolled=await dock.boundingBox();assert.ok(Math.abs(scrolled.y+scrolled.height-844)<1,'page scrolling must not move the dock');
    }
+   // Owner-only statistics use the selected car, not other cars or public visibility.
+   await dock.getByRole('link',{name:'Мои автомобили',exact:true}).click();
+   const lada=page.locator('.participant-car-card').filter({has:page.getByRole('heading',{name:'Lada 2107',exact:true})});
+   const bmw=page.locator('.participant-car-card').filter({has:page.getByRole('heading',{name:'BMW X5',exact:true})});
+   await lada.waitFor();
+   assert.match(await lada.locator('.member-car-bests').innerText(),/153[,.]4/);
+   assert.doesNotMatch(await lada.locator('.member-car-bests').innerText(),/147[,.]2/);
+   assert.match(await bmw.locator('.member-car-bests').innerText(),/147[,.]2/);
+   await lada.getByRole('button',{name:'Динамика и история замеров',exact:true}).click();
+   await lada.locator('.ath-chart').waitFor();
+   assert.ok(page.url().includes('tab=cars'),'opening the sports history must not navigate away');
+   await dock.getByRole('link',{name:'Регистрации',exact:true}).click();
+   await page.getByRole('button',{name:/^История/}).click();
+   await page.getByRole('searchbox',{name:'Поиск регистрации'}).fill('Кубок Севера');
+   const entries=page.locator('.participant-registration-list>article');
+   assert.equal(await entries.count(),1);
+   assert.match(await entries.first().innerText(),/153[,.]4/);
+   assert.doesNotMatch(await entries.first().innerText(),/147[,.]2/);
+   await page.getByRole('button',{name:'Сбросить',exact:true}).click();
+   assert.equal(await entries.count(),2);
    releaseProfile=null;
    await page.goto(base+'/participant/registration-success?registrationId=missing');
    await page.locator('.usd-member main .usd-skeleton[data-layout="profile"]').waitFor({state:'visible'});
