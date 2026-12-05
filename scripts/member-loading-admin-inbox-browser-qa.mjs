@@ -79,7 +79,10 @@ try{
    role='PARTICIPANT';releaseProfile=null;
    await page.goto(base+'/participant');
    const dock=page.locator('.participant-tabs');await dock.waitFor();
-   await page.waitForFunction(()=>document.querySelector('.participant-loading'));
+   const initialSkeleton=page.locator('.usd-skeleton[data-layout="dashboard"]');
+   await initialSkeleton.waitFor({state:'visible'});
+   assert.equal(await page.locator('.member-home').count(),0,'unloaded dashboard must not render empty member data');
+   await page.waitForFunction(()=>document.querySelector('.usd-skeleton[data-layout="dashboard"]')?.getAttribute('role')==='status');
    const loading=await dock.boundingBox();assert.ok(loading);
    if(standalone){
     const host=page.locator('body > .participant-dock-viewport');
@@ -92,18 +95,20 @@ try{
    await page.screenshot({path:path.join(output,'member-loading-'+width+'-'+standalone+'.png')});
    if(width<=760)assert.ok(Math.abs(loading.y+loading.height-844)<1,'loading dock must touch viewport bottom');
    assert.equal(typeof releaseProfile,'function','profile data is still pending when geometry is sampled');
-   releaseProfile();await page.waitForFunction(()=>!document.querySelector('.participant-loading'));
+   releaseProfile();await initialSkeleton.waitFor({state:'detached'});
+   await page.locator('.member-sport-overview').waitFor({state:'visible'});
    const loaded=await dock.boundingBox();
    if(width<=760){assert.ok(Math.abs(loaded.y-loading.y)<1,'dock top moved after profile data');assert.ok(Math.abs(loaded.height-loading.height)<1,'dock height changed after profile data')}
    assert.equal(await page.getByRole('link',{name:/^Уведомления:/}).count(),0,'participant cannot see ADMIN inbox controls');
    await page.screenshot({path:path.join(output,'member-loaded-'+width+'-'+standalone+'.png')});
    if(width<=760){
-    // Refresh hides a long dashboard and restores the short loading page.
+    // Refresh keeps the existing dashboard visible with a compact status.
     // The same navigation node must remain mounted and keep its geometry.
     await dock.evaluate(e=>{window.__loadingDock=e});releaseProfile=null;
     await page.getByRole('button',{name:'Обновить данные',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('.participant-loading'));
     assert.equal(await dock.evaluate(e=>e===window.__loadingDock),true,'refresh must retain the navigation element');
+    assert.equal(await page.locator('.member-sport-overview').count(),1,'refresh must preserve the already loaded sports overview');
     assert.deepEqual(await dock.boundingBox(),loading,'refresh must not lift the dock');
     for(const viewport of [{width:390,height:568},{width:740,height:390},{width:390,height:844}]){
      await page.setViewportSize(viewport);
@@ -117,7 +122,7 @@ try{
    }
    releaseProfile=null;
    await page.goto(base+'/participant/registration-success?registrationId=missing');
-   await page.waitForFunction(()=>document.querySelector('.usd-member main'));
+   await page.locator('.usd-member main .usd-skeleton[data-layout="profile"]').waitFor({state:'visible'});
    assert.equal(await page.locator('.participant-portal-header').count(),1,'registration loading must retain the cabinet header');
    assert.equal(await page.locator('.participant-tabs').count(),1,'registration loading must retain cabinet navigation');
    releaseProfile();await page.getByRole('heading',{name:'Пропуск не найден',exact:true}).waitFor();
