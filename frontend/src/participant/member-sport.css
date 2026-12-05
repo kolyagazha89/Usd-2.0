@@ -1,0 +1,10 @@
+body .usd-member .member-sport-overview{display:grid;gap:16px;width:100%;min-width:0}
+body .usd-member .member-sport-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+body .usd-member .member-sport-heading>div{min-width:0;flex:1 1 270px;display:grid;gap:7px}
+body .usd-member .member-sport-heading h2{color:#f6f5f7;font-size:clamp(23px,3vw,34px);line-height:1.12}
+body .usd-member .member-sport-heading p{color:#b6b5c0;font-size:13px;line-height:1.5}
+body .usd-member .member-sport-metrics{padding:8px 10px}
+body .usd-member .member-sport-metrics .ath-profile-metrics{border:0;padding:8px}
+body .usd-member .member-sport-overview .ath-panel{min-width:0}
+body .usd-member .member-sport-overview .ath-point-list li{flex-wrap:wrap}
+@media(max-width:600px){body .usd-member .member-sport-metrics .ath-profile-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}body .usd-member .member-sport-heading .secondary-button{width:100%}}

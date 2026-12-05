@@ -1,3 +1,4 @@
+import {PageSkeleton} from '../ui/PageSkeleton';
 import {useEffect,useState,type ReactNode} from 'react';
 import {apiGet} from '../api';
 import {rulesListMarkers} from '../rules-list-markers';
@@ -85,7 +86,7 @@ export default function PublicDocumentReader({documentKey,document}:{documentKey
       <p>Документ доступен для чтения прямо на сайте, без открытия Word или нового окна.</p>
       {download&&<a className="u-btn u-quiet" href={download} rel="noopener noreferrer">Скачать оригинал Word ↓</a>}
     </header>
-    {busy?<p role="status">Загружаем текст документа…</p>
+    {busy?<PageSkeleton layout="document" label="Загружаем текст документа"/>
       :error?<div className="p-error" role="alert"><p>{error}</p><button className="u-btn u-quiet" type="button" onClick={()=>setRetry(n=>n+1)}>Повторить</button></div>
       :data?.blocks?.length?<DocumentBlocks blocks={data.blocks}/>:<EmptyState title="Содержимое документа недоступно"/>}
   </article>;

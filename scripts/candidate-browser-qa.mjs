@@ -220,7 +220,7 @@ try{
      await page.goto(base+route,{waitUntil:'networkidle'});
      await page.locator('.usd-live,.public-site,.login-page,.participant-portal,.profile-match-page,.app-shell,.usd-offline-page').first().waitFor();
      await page.waitForTimeout(100);
-     if(route.includes('/configurations')&&route.includes('&view=')){await page.getByRole('button',{name:'Подробнее',exact:true}).click();await page.locator('.configuration-details-page').waitFor();row.configurationView='opened through UI'}
+     if(route.includes('/configurations')&&route.includes('&view=')){await page.getByRole('button',{name:route.startsWith('/participant')?'Состав и история':'Подробнее',exact:true}).click();await page.locator('.configuration-details-page').waitFor();row.configurationView='opened through UI'}
      if(route.includes('/configurations')&&route.includes('&edit=')){await page.getByRole('button',{name:'Редактировать',exact:true}).click();await page.locator('.configuration-editor-page').waitFor();row.configurationEditor='opened through UI; no saving'}
      Object.assign(row,await page.evaluate(()=>{
       const controls=[...document.querySelectorAll('input,select,textarea')].filter(e=>!['hidden','checkbox','radio','file'].includes(e.type)&&e.getBoundingClientRect().width>0);
