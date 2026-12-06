@@ -1,3 +1,4 @@
+import LiveActivity from './LiveActivity';
 import {useEffect,useRef,useState,type MouseEvent,type PointerEvent} from 'react';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
 import {carName,personName} from './premium-model';
@@ -54,6 +55,7 @@ export function LiveClassCarousel({rows,stageClasses=[]}:{rows:any[];stageClasse
  const active=groups.find(g=>g.key===selected)??groups[0];
  if(!active)return null;
  return <div className="usd-live-directions">
+  <LiveActivity rows={rows}/>
   <div className="usd-live-direction-picker" role="group" aria-label="Направления LIVE">
    {groups.map(g=><button key={g.key} type="button" aria-pressed={g.key===active.key} onClick={()=>setSelected(g.key)}>
     <strong>{g.label}</strong><small>{g.rows.length} {g.rows.length===1?'результат':g.rows.length>=2&&g.rows.length<=4?'результата':'результатов'}</small>
