@@ -30,7 +30,7 @@ function Team({catalog=false}:{catalog?:boolean}){return <div className="usd-sk-
 /** Decorative placeholders reflect content geometry; real data/error states own their lifetime. */
 export function PageSkeleton({layout='table',compact=false,label='Загрузка данных',className='',tone}:SkeletonProps){
  return <div role="status" aria-label={label} data-layout={layout} data-tone={tone} className={['usd-skeleton',compact?'is-compact':'',className].filter(Boolean).join(' ')}>
-  <div className="usd-skeleton-content" aria-hidden="true">
+  <span className="usd-sk-status-text">{label}</span><div className="usd-skeleton-content" aria-hidden="true">
    {layout==='cards'&&<Cards count={compact?2:3}/>}
    {layout==='table'&&<>{!compact&&<div className="usd-skeleton-toolbar"><Line/><Line size="short"/></div>}<Rows count={compact?3:6}/></>}
    {layout==='results'&&<>{!compact&&<div className="usd-skeleton-podium">{[2,1,3].map(n=><div key={n} data-place={n}><span className="usd-skeleton-bar usd-skeleton-avatar"/><Line size="medium"/><Line size="short"/></div>)}</div>}<Rows count={compact?3:5}/></>}

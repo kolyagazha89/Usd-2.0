@@ -172,7 +172,7 @@ export default function ParticipantAccountSecurity({email,onLogout,section='all'
     {section!=='security'&&<article className="account-security-card account-security-sessions">
       <div className="account-security-sessions-heading"><div className="account-security-card-title"><Smartphone size={20}/><h3>Сеансы входа</h3></div><button type="button" className="secondary-button compact" onClick={()=>void loadSessions()} disabled={busy!==null||sessionState==='loading'||confirmation?.kind==='session'||confirmation?.kind==='all'}><RefreshCw size={15}/>Обновить сеансы</button></div>
       <p className="account-security-copy">Проверьте устройства, с которых выполнен вход. {currentIdentified?'Текущее устройство отмечено по подтверждённому сеансу.':'Без подтверждения текущего входа любой сеанс в списке может относиться к этому устройству.'} На других устройствах текущий доступ может сохраняться до 15 минут после завершения сеанса.</p>
-      {sessionState==='loading'&&sessionRows.length===0&&<PageSkeleton layout="table" compact label="Загружаем сеансы"/>}
+      {sessionState==='loading'&&(confirmation?.kind==='session'?<p className="account-security-loading" role="status">Загружаем сеансы…</p>:<PageSkeleton layout="table" compact label="Загружаем сеансы"/>)}
       {(!confirmation||confirmation.kind==='password')&&error(sessionError)}
       {(sessionState==='ready'||sessionState==='loading'&&confirmation?.kind==='session')&&sessionRows.length>0&&<ul className="account-security-session-list">{sessionRows.map(session=>{
         if(!session)return <li key={'revoked-'+sessionSuccess?.id} className="account-security-session-result">
