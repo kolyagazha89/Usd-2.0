@@ -2,8 +2,7 @@ import {AdminEntityLink} from './AdminEntityLink';
 import './profile-links.css';
 import DuplicateProfilesPreview from './DuplicateProfilesPreview';
 import {afterProfileLinkDecision,filterProfileLinkRequests,nextPendingProfileLink,profileLinkBlockReason} from './profile-link-operator-model';
-import {AdminListPagination} from './AdminListPagination';
-import {paginateResourceRows} from './admin-table-model';
+import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {useEffect,useRef,useState} from 'react';
 import {apiGet,apiPatch,apiPost} from '../api';
 
@@ -38,11 +37,11 @@ function ProfileLinksPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
  const [diagnoses,setDiagnoses]=useState<Record<string,string>>({}),[diagnosing,setDiagnosing]=useState<string|null>(null);
  const [advancedVisited,setAdvancedVisited]=useState(false);
  const [reviewNotice,setReviewNotice]=useState(''),[query,setQuery]=useState('');
- const [selectedId,setSelectedId]=useState(''),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(10);
+ const [selectedId,setSelectedId]=useState('');
  const requestId=useRef(0);
  const focusReview=useRef(false),reviewHeading=useRef<HTMLHeadingElement>(null),queueHeading=useRef<HTMLHeadingElement>(null);
  const visibleRows=filterProfileLinkRequests(rows,query);
- const pagination=paginateResourceRows(visibleRows,page,pageSize);
+ const pagination=useIncrementalRows('profile-links',visibleRows,JSON.stringify([status,query]));
  const selected=visibleRows.find(row=>row.id===selectedId)??(status==='PENDING'?pagination.rows[0]:undefined);
  const blocked=selected?profileLinkBlockReason(selected):null;
  const nameOf=(row:LinkRequest)=>[row.participant.lastName,row.participant.firstName,row.participant.middleName].filter(Boolean).join(' ');
@@ -91,7 +90,7 @@ function ProfileLinksPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
    const remaining=afterProfileLinkDecision(visibleRows,row.id,decision,status);
    setRows(current=>afterProfileLinkDecision(current,row.id,decision,status));
    if(next){
-    setPage(Math.floor(remaining.findIndex(item=>item.id===next.id)/pagination.pageSize)+1);
+    pagination.ensureVisible(remaining.findIndex(item=>item.id===next.id));
     setSelectedId(next.id);
    }else{setSelectedId('')}
    focusReview.current=true;
@@ -103,15 +102,15 @@ function ProfileLinksPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
  return <PageFrame title="Привязка профилей" subtitle="Заявки на восстановление исторических профилей. Привязка только после проверки владения администратором.">
   <section className="profile-link-work-queue" aria-label="Заявки на привязку профилей">
    <header className="profile-link-queue-heading"><div><h2 ref={queueHeading} tabIndex={-1}>Заявки на привязку</h2></div>{status==='PENDING'&&!loading&&<span className="profile-link-pending-count" role="status">{rows.length} ожидают решения</span>}</header>
-  <div className="profile-link-filters"><label>Поиск заявок<input type="search" aria-label="Поиск заявок по ФИО или email" placeholder="ФИО, email, заметка…" value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);setSelectedId('');setPage(1)}}/></label><label>Статус
-   <select value={status} disabled={busy} onChange={e=>{requestId.current++;setRows([]);setLoading(true);setStatus(e.target.value);setError('');setReviewNotice('');setSelectedId('');setPage(1)}}>
+  <div className="profile-link-filters"><label>Поиск заявок<input type="search" aria-label="Поиск заявок по ФИО или email" placeholder="ФИО, email, заметка…" value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);setSelectedId('');}}/></label><label>Статус
+   <select value={status} disabled={busy} onChange={e=>{requestId.current++;setRows([]);setLoading(true);setStatus(e.target.value);setError('');setReviewNotice('');setSelectedId('');}}>
     <option value="">Все</option>{Object.entries(statusText).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-   </select></label>{query&&<button type="button" className="secondary-button compact" aria-label="Сбросить поиск заявок" disabled={busy} onClick={()=>{setQuery('');setSelectedId('');setPage(1)}}>Очистить</button>}<button type="button" onClick={()=>void load()} disabled={loading||busy}>Обновить</button></div>
+   </select></label>{query&&<button type="button" className="secondary-button compact" aria-label="Сбросить поиск заявок" disabled={busy} onClick={()=>{setQuery('');setSelectedId('');}}>Очистить</button>}<button type="button" onClick={()=>void load()} disabled={loading||busy}>Обновить</button></div>
   {reviewNotice&&<p className="profile-link-review-notice" role="status">{reviewNotice}</p>}
   {error&&<div className="form-error" role="alert">{error}</div>}
   {loading?<LoadingPage/>:visibleRows.length===0?<p className="muted">{query?'По вашему запросу заявок не найдено':'Заявок с выбранным статусом нет.'}</p>:<div className="profile-link-workspace">
    <div className="profile-link-list">
-    {visibleRows.length>10&&<AdminListPagination label="заявок" total={visibleRows.length} page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} onPageChange={next=>{if(!busy){setPage(next);setSelectedId('')}}} onPageSizeChange={size=>{if(!busy){setPageSize(size);setPage(1);setSelectedId('')}}}/>}
+    
     <ul aria-label="Очередь заявок">{pagination.rows.map(row=>{
      const reason=row.status==='PENDING'?profileLinkBlockReason(row):null;
      return <li key={row.id}><button type="button" className="profile-link-row" aria-pressed={selected?.id===row.id}
@@ -120,6 +119,7 @@ function ProfileLinksPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
       <span className={reason?'profile-link-blocked':undefined}>{reason??statusText[row.status]??row.status}</span>
      </button></li>;
     })}</ul>
+    {!loading&&<AdminLoadMore label="заявок" total={visibleRows.length} shown={pagination.rows.length} onMore={pagination.showMore} busy={busy}/>}
    </div>
    {selected&&<article className="profile-link-card" aria-labelledby="profile-link-review-title">
     <div>

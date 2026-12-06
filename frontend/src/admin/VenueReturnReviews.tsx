@@ -1,3 +1,4 @@
+import {AdminLoadMore} from './AdminLoadMore';
 import {useEffect,useState} from 'react';
 import {RefreshCw,ShieldCheck,AlertTriangle} from 'lucide-react';
 import {apiGet,apiPost} from '../api';
@@ -30,11 +31,11 @@ export default function VenueReturnReviews(){
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [message,setMessage]=useState(''),[error,setError]=useState('');
  const [page,setPage]=useState(1),[total,setTotal]=useState(0);
- const refresh=async(nextPage=page)=>{
-  setError('');
+ const refresh=async(nextPage=1)=>{
+  setError('');setLoading(true);
   try{
    const result=await apiGet<ListResponse>('/stages/venue/returns?page='+nextPage);
-   setItems(result.items);setTotal(result.total);setPage(nextPage);
+   setItems(current=>nextPage===1?result.items:[...current,...result.items.filter(item=>!current.some(old=>old.id===item.id))]);setTotal(result.total);setPage(nextPage);
   }catch(e){setError(e instanceof Error?e.message:'Не удалось загрузить заявки');}
   finally{setLoading(false);}
  };
@@ -92,7 +93,7 @@ export default function VenueReturnReviews(){
    setMessage(reply.status==='DEFERRED'
     ?'Решение отложено. Онлайн-импорт заблокирован до рассмотрения.'
     :'Решение сохранено с аудитом. На ноутбуке повторно нажмите «USD — Онлайн», чтобы перенести исходный подписанный пакет.');
-   await refresh(page);
+   await refresh(1);
    setSelected(null);
   }catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить решение');}
   finally{setBusy(false);}
@@ -104,7 +105,7 @@ export default function VenueReturnReviews(){
    <button className="secondary-button" type="button" disabled={busy||loading}
     onClick={()=>void refresh()}><RefreshCw size={17}/>Обновить</button>
   </div>
-  {loading?<p role="status">Загружаем заявки…</p>:items.length===0
+  {loading&&!items.length?<p role="status">Загружаем заявки…</p>:items.length===0
    ?<p className="muted">Новых конфликтов пока нет. При совпадении ФИО или госномера заявка появится здесь после попытки возврата с ноутбука.</p>
    :<div className="venue-return-review-list">{items.map(item=>
     <button type="button" key={item.id} className="venue-return-review-item"
@@ -113,11 +114,7 @@ export default function VenueReturnReviews(){
       <small>Этап {item.stageId.slice(0,8)} · {new Date(item.createdAt).toLocaleString('ru-RU')}</small></span>
      <span>{item.conflictCount} конфликт(ов)</span>
     </button>)}</div>}
-  {total>20&&<div className="venue-return-pagination">
-   <button className="secondary-button" disabled={busy||page<=1} onClick={()=>void refresh(page-1)}>Назад</button>
-   <span>Страница {page} из {Math.ceil(total/20)}</span>
-   <button className="secondary-button" disabled={busy||page*20>=total} onClick={()=>void refresh(page+1)}>Далее</button>
-  </div>}
+  <AdminLoadMore label="конфликтов возврата" total={page*20<total?Math.max(total,items.length+1):items.length} shown={items.length} busy={busy||loading} onMore={()=>void refresh(page+1)}/>
   {selected&&<div className="venue-return-review-detail">
    <div className="venue-return-review-heading"><div><h3>Разбор заявки</h3>
     <p>Этап {selected.stageId.slice(0,8)} · журнал {selected.journalEndHash.slice(0,12)}</p>

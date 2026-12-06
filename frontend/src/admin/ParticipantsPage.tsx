@@ -1,3 +1,4 @@
+import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {useEffect,useState} from 'react';
 import {UserRound} from 'lucide-react';
 import {getPrivateMediaObjectUrl,releasePrivateMediaUrl} from '../api';
@@ -26,16 +27,16 @@ function ConfigurationSnapshot({snapshot}:{snapshot:any}){
   </div>;
 }
 function ParticipantPerformanceHistory({history}:{history:any}){
-  const [query,setQuery]=useState(''),[page,setPage]=useState(1);
+  const [query,setQuery]=useState('');
   const registrations=Array.isArray(history?.registrations)?history.registrations:[];
   const filtered=registrations.filter((r:any)=>[r.stage?.name,r.stage?.city,r.stage?.season?.year,r.car?.brand,r.car?.model,r.participantNumber].join(' ').toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
-  const pages=Math.max(1,Math.ceil(filtered.length/5)),currentPage=Math.min(page,pages);
+  const historyList=useIncrementalRows('participant-history:'+String(history?.participantId??history?.participant?.id??filtered[0]?.participantId??filtered[0]?.id??''),filtered,query,5);
   return <section className="participant-detail-cars participant-performance-history">
     <div className="eyebrow">ИСТОРИЯ ВЫСТУПЛЕНИЙ УЧАСТНИКА</div>
     <div className="participant-history-summary"><span><strong>{registrations.length}</strong> регистраций</span><span><strong>{history?.statistics?.recordsCount??0}</strong> записей рекордов</span></div>
-    <label className="participant-history-search">Найти выступление<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Этап, сезон, автомобиль или номер"/></label>
+    <label className="participant-history-search">Найти выступление<input type="search" value={query} onChange={e=>{setQuery(e.target.value);}} placeholder="Этап, сезон, автомобиль или номер"/></label>
     {!filtered.length?<div className="muted">{query?'Выступления по запросу не найдены.':'История выступлений пока отсутствует.'}</div>:<div className="participant-history-list">
-      {filtered.slice((currentPage-1)*5,currentPage*5).map((registration:any)=>{
+      {historyList.rows.map((registration:any)=>{
         const stage=registration.stage??{},car=registration.car??{},snapshot=registration.configurationSnapshot;
         const results=Array.isArray(registration.results)?registration.results:[];
         const classes=Array.isArray(registration.classes)?registration.classes:[];
@@ -56,7 +57,7 @@ function ParticipantPerformanceHistory({history}:{history:any}){
         </details>;
       })}
     </div>}
-    {pages>1&&<nav className="list-pagination" aria-label="Страницы выступлений"><span>Страница {currentPage} из {pages} · {filtered.length} регистраций</span><button type="button" className="secondary-button compact" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>Назад</button><button type="button" className="secondary-button compact" disabled={currentPage===pages} onClick={()=>setPage(currentPage+1)}>Дальше</button></nav>}
+    <AdminLoadMore label="выступлений" total={filtered.length} shown={historyList.rows.length} onMore={historyList.showMore}/>
   </section>;
 }
 
