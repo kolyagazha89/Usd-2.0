@@ -20,9 +20,9 @@ test('load more appends records, resets on filtering and restores expanded lists
   const records=()=>[...document.querySelectorAll('li')].map(el=>Number(el.textContent));
   const more=async()=>React.act(async()=>document.querySelector('button').click());
   try{
-   await render();assert.equal(records().length,10);await more();assert.deepEqual(records(),Array.from({length:20},(_,i)=>i+1));
+   await render();assert.equal(records().length,10);assert.equal(document.querySelector('.admin-load-more')?.textContent,'Загрузить ещё');await more();assert.deepEqual(records(),Array.from({length:20},(_,i)=>i+1));
    await React.act(async()=>root.unmount());root=createRoot(document.getElementById('root'));await render();assert.equal(records().length,20,'return keeps loaded records');
-   await more();assert.equal(records().length,25);assert.equal(document.querySelectorAll('button').length,0,'all records loaded, no redundant button');
+   await more();assert.equal(records().length,25);assert.equal(document.querySelectorAll('button').length,0,'all records loaded, no redundant button');assert.equal(document.querySelector('.admin-load-more'),null);
    await render('inspections','3');assert.deepEqual(records(),[3]);await render();assert.equal(records().length,10,'new filter resets expansion');
    await more();await render('inspections','',35);assert.equal(records().length,20,'refresh keeps expansion');
    await render('results');assert.equal(records().length,10,'another list starts with its own count');

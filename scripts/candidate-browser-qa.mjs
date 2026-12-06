@@ -1572,10 +1572,9 @@ try{
      }
      if(route==='/admin/cars'&&role==='ADMIN'){
       assert.equal(await page.locator('.data-table tbody tr').count(),10);
-      await page.getByRole('button',{name:'Следующая страница автомобилей',exact:true}).click();
-      assert.equal(await page.locator('.data-table tbody tr').count(),10);
-      assert.match(await page.locator('.data-table tbody tr').first().innerText(),/Vesta 11/);
-      await page.getByRole('button',{name:'Предыдущая страница автомобилей',exact:true}).click();
+      await page.getByRole('button',{name:'Загрузить ещё: автомобилей',exact:true}).click();
+      assert.equal(await page.locator('.data-table tbody tr').count(),20);
+      assert.match(await page.locator('.data-table tbody tr').nth(10).innerText(),/Vesta 11/);
       const carSearch=page.getByRole('searchbox',{name:'Поиск автомобилей'});
       await carSearch.fill('Случайная несуществующая модель USD 999');
       await page.getByText('По запросу ничего не найдено').waitFor({state:'visible'});

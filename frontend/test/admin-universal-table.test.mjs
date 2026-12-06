@@ -36,28 +36,27 @@ test('pagination uses valid page sizes and clamps after filtering or data update
  assert.equal(paginateResourceRows(rows,-5,25).page,1);
 });
 
-test('resource and car tables share accessible pagination and mobile card contract',async()=>{
+test('resource and car tables share incremental loading and mobile card contract',async()=>{
  const [resource,cars,pager,layout]=await Promise.all([
   read('../src/admin/ResourcePage.tsx'),
   read('../src/admin/CarsPage.tsx'),
-  read('../src/admin/AdminListPagination.tsx'),
+  read('../src/admin/AdminLoadMore.tsx'),
   read('../src/admin/admin-shell-layout.css'),
  ]);
  assert.match(resource,/className="data-table usd-universal-table"/);
  assert.match(cars,/className="data-table usd-universal-table"/);
  assert.match(resource,/aria-sort=/,'table headers expose the current sort direction');
  assert.match(resource,/aria-label="Сортировка записей"/,'mobile users can sort without opening hidden header');
- assert.match(resource,/<AdminListPagination/);
- assert.match(cars,/<AdminListPagination/,'cars use the same pagination control');
- assert.match(pager,/aria-label=\{'Предыдущая страница/);
- assert.match(pager,/aria-label=\{'Следующая страница/);
- assert.match(pager,/role="status"/);
+ assert.match(resource,/<AdminLoadMore/);
+ assert.match(cars,/<AdminLoadMore/);
+ assert.match(pager,/Загрузить ещё/);
+ assert.doesNotMatch(pager,/Показаны|На странице/);
  assert.match(layout,/\.usd-universal-table/);
  assert.match(layout,/content:attr\(data-label\)/);
  assert.match(layout,/env\(safe-area-inset-bottom/);
  assert.match(layout,/thea[d] \.usd-universal-sort-button\{visibility:hidden!important\}/,'clipped header buttons must not steal keyboard focus on mobile');
  assert.match(resource,/aria-sort=\{activeSort===c.key/);
  const navigation=await read('../../scripts/admin-navigation-browser-qa.mjs');
- assert.match(navigation,/\.usd-universal-pagination select'\)\.selectOption\('100'\)/,'deep-row QA explicitly pages the list');
- assert.match(navigation,/Страница 3 из 3/,'vehicle QA checks the shared footer');
+ assert.match(navigation,/Загрузить ещё/);
+ assert.doesNotMatch(navigation,/usd-universal-pagination select/);
 });
