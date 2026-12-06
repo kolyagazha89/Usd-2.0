@@ -11,14 +11,14 @@ import {loadOperationalStages} from './operational-stages';
 import {isPastStageCalendar} from './stage-calendar';
 import {AdminEntityLink} from './AdminEntityLink';
 import './form-journey.css';
-import {walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass} from './walk-in-form-journey';
+import {walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,type WalkInRegistrationScope} from './walk-in-form-journey';
 import {readViewState,useViewState,useEditorScroll,seasonYears,matchesSeason,stageYear} from './view-state';
 import {canOpenWalkInRegistration,filterInspections,summarizeInspections} from './event-ops-model';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
 import {judgingResultLink} from './results-operations-model';
 import {returnFromInspectionLink} from './judging-inspection-return';
 import {hasDayPermission} from './event-day-model';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {AlertTriangle,Check,ChevronLeft,ChevronRight,ClipboardCheck,Info,Loader2,Plus,RefreshCw,ScanQrCode,Search,Users,ShieldAlert,Trophy,UserRound,CarFront,CalendarDays,Flag,X} from 'lucide-react';
 import {apiGet,apiPatch,apiPost,listData,type User} from '../api';
 import {useVehicleDirectory} from '../use-vehicle-directory';
@@ -220,6 +220,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  const brandOptions=makes.map(make=>({id:make,label:make}));
  const modelOptions=modelsFor(newBrand).map(model=>({id:model,label:model}));
  const carSelectionValid=directoryLoaded&&makes.includes(newBrand)&&modelsFor(newBrand).includes(newModel);
+ const mutationGuard=useRef(false),pendingRegistration=useRef<WalkInRegistrationScope|null>(null);
  const pendingCreatedCarId=useRef('');
  const pendingCreatedCar=useRef<{id:string;brand:string;model:string;registrationNumber:string;configurations:any[];advance:boolean}|null>(null);
  const[participantId,setParticipantId]=useState(''),[carId,setCarId]=useState(''),[configurationVersionId,setConfigurationVersionId]=useState(''),[classIds,setClassIds]=useState<string[]>([]);
@@ -233,7 +234,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  useEffect(()=>{apiGet<any>('/site-settings/public').then(r=>{const legal=r?.settings?.legal??{};const ready=legal.legalApproved===true&&Boolean(String(legal.legalVersion??'').trim())&&Boolean(String(legal.ipName??'').trim())&&Boolean(String(legal.privacyText??'').trim())&&Boolean(String(legal.consentText??'').trim())&&Boolean(String(legal.termsText??'').trim());const protocol=legal.documents?.officialProtocolConsent;const protocolReady=typeof protocol?.targetId==='string'&&protocol.targetId.startsWith('legal-document-officialProtocolConsent-')&&Boolean(String(protocol.url??'').trim());setLegalReady(ready&&protocolReady);setLegalVersion(ready&&protocolReady?String(legal.legalVersion??''):null)}).catch(()=>setLegalReady(false))},[]);
  useEffect(()=>{let cancelled=false;(async()=>{setLoading(true);setError('');try{const[p,sc]=await Promise.all([apiGet<any>('/participants/lookup'),apiGet<any>('/stages/'+encodeURIComponent(stageId)+'/classes')]);if(cancelled)return;setParticipants(listData(p));setStageClasses(listData(sc))}catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Не удалось загрузить справочники')}finally{if(!cancelled)setLoading(false)}})();return()=>{cancelled=true}},[stageId]);
  const normalizedProfileQuery=profileQuery.trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
- const matchingProfiles=participants.filter(p=>[p.lastName,p.firstName,p.middleName,p.team,p.city,p.phone].filter(Boolean).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е').includes(normalizedProfileQuery));
+ const matchingProfiles=useMemo(()=>searchWalkInProfiles(participants,normalizedProfileQuery),[participants,normalizedProfileQuery]);
  const selectedParticipant=participants.find(p=>p.id===participantId);
  const visibleProfiles=normalizedProfileQuery&&!selectedParticipant?matchingProfiles.slice(0,30):[];
  const selectParticipant=(id:string,createdFromDraft=false)=>{
@@ -274,12 +275,12 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  const matchingIntakeCars=selectedIntake&&intakeFields?.plate?cars.filter(c=>(c.registrationCountry??'RU')==='RU'&&isValidPlate('RU',c.registrationNumber??'')&&formatPlateInput('RU',c.registrationNumber)===intakeFields.plate):[];
  const createNewProfile=async()=>{
 
-  if(creatingProfile)return;
+  if(creatingProfile||mutationGuard.current)return;
   if(!legalReady||!privacyConsent||!termsAccepted){setProfileError('Перед созданием профиля подтвердите согласия участника и проверьте юридические документы ниже');return}
   if(!newLastName.trim()||!newFirstName.trim()||!newBrand.trim()||!newModel.trim()||!newPlate.trim()){setProfileError('Введите фамилию, имя, марку, модель и госномер автомобиля');return}
   if(!carSelectionValid){setProfileError('Выберите марку и модель из справочника автомобилей');return}
   if(!isValidPlate(newCountry,newPlate)){setProfileError('Проверьте формат и регион государственного номера');return}
-  setCreatingProfile(true);setProfileError('');
+  mutationGuard.current=true;setCreatingProfile(true);setProfileError('');
   try{
    const created=await apiPost<{participantId:string;carId:string}>('/registrations/on-site/profile',{
     lastName:newLastName.trim(),firstName:newFirstName.trim(),middleName:newMiddleName.trim(),
@@ -292,16 +293,16 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
    setParticipants(items=>[...items,participant]);setProfileQuery([participant.lastName,participant.firstName].join(' '));
    selectParticipant(created.participantId,true);
   }catch(e){setProfileError(e instanceof Error?e.message:'Не удалось создать профиль на въезде')}
-  finally{setCreatingProfile(false)}
+  finally{mutationGuard.current=false;setCreatingProfile(false)}
  };
  const createNewCar=async()=>{
 
-  if(creatingCar||!participantId)return;
+  if(creatingCar||!participantId||mutationGuard.current)return;
   if(!legalReady||!privacyConsent||!termsAccepted){setCarError('Подтвердите согласия участника перед добавлением автомобиля');return}
   if(!newBrand.trim()||!newModel.trim()||!newPlate.trim()){setCarError('Введите марку, модель и госномер');return}
   if(!carSelectionValid){setCarError('Выберите марку и модель из справочника автомобилей');return}
   if(!isValidPlate(newCountry,newPlate)){setCarError('Проверьте формат и регион государственного номера');return}
-  setCreatingCar(true);setCarError('');
+  mutationGuard.current=true;setCreatingCar(true);setCarError('');
   try{
    const created=await apiPost<{participantId:string;carId:string}>('/registrations/on-site/car',{
     participantId,brand:newBrand.trim(),model:newModel.trim(),
@@ -318,7 +319,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
    }catch{setError('Автомобиль сохранён. Повторный запрос списка недоступен — продолжайте регистрацию с выбранной машиной.')}
 
   }catch(e){setCarError(e instanceof Error?e.message:'Не удалось добавить автомобиль')}
-  finally{setCreatingCar(false)}
+  finally{mutationGuard.current=false;setCreatingCar(false)}
  };
  const selectedCar=cars.find(c=>c.id===carId);
  const configurations=walkInConfigurationOptions(selectedCar?.configurations??[]);
@@ -343,7 +344,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
   });
   return()=>{cancelled=true};
  },[participantId]);
- useEffect(()=>{setConfigurationVersionId(walkInConfigurationOptions(selectedCar?.configurations??[])[0]?.id??'')},[selectedCar]);
+ useEffect(()=>{const options=walkInConfigurationOptions(selectedCar?.configurations??[]);setConfigurationVersionId(current=>options.some(item=>item.id===current)?current:options[0]?.id??'')},[selectedCar]);
 
 
 
@@ -353,26 +354,40 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  const walkInSteps=['Участник и автомобиль','Классы','Подтверждение регистрации'] as const;
  const goWalkInStep=(value:0|1|2)=>{setWalkInStep(value);setError('')};
  const nextWalkInStep=()=>goWalkInStep(walkInNextStep(walkInStep,walkInReady));
+ const reconcileRegistration=async()=>{
+  const scope=pendingRegistration.current;if(!scope)return;
+  try{
+   const response=await apiGet('/registrations?stageId='+encodeURIComponent(scope.stageId)+'&status=ACTIVE');
+   const existing=findConfirmedWalkInRegistration(response,scope);
+   pendingRegistration.current=null;
+   if(existing){setCreatedRegistrationId(existing);setError('Активная регистрация найдена на сервере. Откройте сохранённую запись и сверьте классы — повторная отправка не нужна.')}
+   else setError('Список обновлён: активная регистрация не найдена. Проверьте данные и повторите сохранение вручную.');
+  }catch{setError('Не удалось сверить регистрацию с сервером. При следующем нажатии USD проверит список, а не отправит повторную запись.')}
+ };
  const submit=async()=>{
-
-  if(!canSubmitWalkIn(walkInStep,walkInReady))return;
+  if(mutationGuard.current||saving||creatingProfile||creatingCar)return;
   if(createdRegistrationId){
-   setSaving(true);setError('');
-   try{await onSaved(createdRegistrationId)}catch{setError('Регистрация уже сохранена. Не создавайте её повторно — попробуйте открыть сохранённую запись ещё раз.')}finally{setSaving(false)}
+   mutationGuard.current=true;setSaving(true);setError('');
+   try{await onSaved(createdRegistrationId)}catch{setError('Регистрация уже сохранена. Не создавайте её повторно — попробуйте открыть сохранённую запись ещё раз.')}finally{mutationGuard.current=false;setSaving(false)}
    return;
   }
+  if(pendingRegistration.current){
+   mutationGuard.current=true;setSaving(true);try{await reconcileRegistration()}finally{mutationGuard.current=false;setSaving(false)}
+   return;
+  }
+  if(!canSubmitWalkIn(walkInStep,walkInReady))return;
   if(!participantId||!carId||!classIds.length){setError('Выберите участника, автомобиль и классы');return}
   if(classIds.length>MAX_REGISTRATION_CLASSES||primaryNumberClassCount(classIds,stageClasses)>MAX_PRIMARY_NUMBER_CLASSES){setError('На основном номере не более 5 классов. В BassRace дополнительные классы получают новые номера.');return}
   if(!legalReady){setError('Регистрация временно недоступна: юридические документы не утверждены организатором');return}
   if(!rulesAccepted||!privacyConsent||!termsAccepted||!protocolConsent){setError('Подтвердите все обязательные согласия участника');return}
-  setSaving(true);setError('');
+  mutationGuard.current=true;pendingRegistration.current={stageId,participantId,carId};setSaving(true);setError('');
   try{
    const created=await apiPost<{id:string}>('/registrations',{stageId,participantId,carId,...(configurationVersionId?{configurationVersionId}:{}),classIds,source:'ON_SITE',rulesAccepted,privacyConsent,termsAccepted,protocolConsent});
    if(!created?.id)throw new Error('Сервер не подтвердил идентификатор регистрации. Проверьте список перед повторной отправкой.');
-   setCreatedRegistrationId(created.id);
+   pendingRegistration.current=null;setCreatedRegistrationId(created.id);
    try{await onSaved(created.id)}catch{setError('Регистрация создана и сохранена. Открытие карточки временно недоступно — повторная отправка не требуется.')}
-  }catch(e){setError(e instanceof Error?e.message:'Не удалось зарегистрировать участника')}
-  finally{setSaving(false)}
+  }catch{await reconcileRegistration()}
+  finally{mutationGuard.current=false;setSaving(false)}
  };
 
  const consentPanel=<>{!legalReady&&<div className="form-error"><AlertTriangle size={16}/>Юридические документы не утверждены. Регистрация на месте временно недоступна.</div>}{legalReady&&<div className="consent-stack"><strong>Подтверждение участника</strong><label className="consent-option"><input type="checkbox" checked={privacyConsent} disabled={creatingProfile||creatingCar||saving} onChange={e=>setPrivacyConsent(e.target.checked)} required/><span>Подтверждаю, что участник дал согласие на обработку персональных данных и ознакомлен с <a href="/privacy" target="_blank" rel="noreferrer">политикой</a> и <a href="/consent" target="_blank" rel="noreferrer">текстом согласия</a>.</span></label><label className="consent-option"><input type="checkbox" checked={termsAccepted} disabled={creatingProfile||creatingCar||saving} onChange={e=>setTermsAccepted(e.target.checked)} required/><span>Подтверждаю, что участник принял <a href="/terms" target="_blank" rel="noreferrer">пользовательское соглашение</a>.</span></label><label className="consent-option"><input type="checkbox" checked={rulesAccepted} disabled={creatingProfile||creatingCar||saving} onChange={e=>setRulesAccepted(e.target.checked)} required/><span>Подтверждаю, что участник ознакомлен с <a href="/rules" target="_blank" rel="noreferrer">регламентом USD</a> и правилами выбранных классов.</span></label><label className="consent-option"><input type="checkbox" checked={protocolConsent} disabled={creatingProfile||creatingCar||saving} onChange={e=>setProtocolConsent(e.target.checked)} required/><span>Подтверждаю, что участник ознакомился с <a href="/documents/officialProtocolConsent" target="_blank" rel="noopener noreferrer">отдельным документом о публикации протоколов</a> и разрешил публикацию своих ФИО, класса, места и официального результата в протоколах USD. Это не является согласием на фото или рекламу. Согласие получено от участника либо его законного представителя; если документ оформлен на бумаге, подписанный оригинал передан организатору для хранения. При несовершеннолетии необходимо проверить полномочия представителя.</span></label><small className="muted">Версия юридических документов: {legalVersion}</small></div>}</>;

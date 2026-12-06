@@ -7,6 +7,8 @@ describe('venue API is a subset of production administration',()=>{
    ['InspectionsController','PATCH','/inspections/uuid'],
    ['ResultsController','POST','/results'],
    ['ResultsController','GET','/results/venue-live'],
+   ['ResultsController','POST','/results/admin/bassrace/preview'],
+   ['ResultsController','POST','/results/admin/bassrace/commit'],
    ['ParticipantsController','GET','/participants/lookup'],
    ['CarsController','PATCH','/cars/uuid'],
    ['ConfigurationsController','POST','/configurations'],
@@ -42,7 +44,6 @@ describe('venue API is a subset of production administration',()=>{
    ['ParticipantsController','DELETE','/cars/car-id'],
    ['ConfigurationsController','DELETE','/configurations/config-id'],
    ['ConfigurationsController','POST','/configurations/me/final-2026/reg-id/confirm'],
-   ['ResultsController','POST','/results/admin/bassrace/commit'],
   ] as const)expect(isVenueApiAllowed(controller,method,path)).toBe(false);
   for(const [controller,method,path] of [
    ['RegistrationsController','POST','/registrations'],

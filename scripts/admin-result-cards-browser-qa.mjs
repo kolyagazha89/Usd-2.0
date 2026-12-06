@@ -221,7 +221,7 @@ try{
       await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).click();
       await wizard.getByText(/Перед повторным сохранением обновите протокол/).waitFor();
       assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'151.1','failed write retains draft');
-      assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),true,'no second write on stale protocol');
+      assert.equal(await wizard.locator('[data-judging-confirm]').isDisabled(),true,'no second write on stale protocol');
       failResultRead=false;
       await page.locator('.error-panel').getByRole('button',{name:'Повторить'}).click();
       await page.waitForFunction(()=>!document.querySelector('.judging-entry-wizard [data-judging-confirm]')?.disabled);

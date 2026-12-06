@@ -571,7 +571,7 @@ export class ResultsService {
     });
     return {
       stage, updatedAt: new Date().toISOString(),
-      rows: scores.map((score) => {
+      rows: scores.filter(score=>score.registrationClass.class.direction.name.trim().replace(/[\s_-]/g,'').toLowerCase()!=='bassrace').map((score) => {
         const participant = score.registration.participant, car = score.registration.car;
         return {
           id: score.id, value: score.value.toString(), unit: score.unit, place: score.place,

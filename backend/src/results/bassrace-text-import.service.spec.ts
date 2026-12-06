@@ -13,10 +13,13 @@ describe('BassRace ADMIN paste import', () => {
       classes: [{ id: 'class-reg-2', classId: 'bass-129', number: { number: 50 }, inspection: { status: 'PASSED' }, results: [] }] },
   ];
   const admin: any = { user: { role: 'ADMIN', sub: 'admin-1' }, ip: '127.0.0.1' };
+  const originalEnv={mode:process.env.USD_VENUE_LAN_MODE,stage:process.env.VENUE_STAGE_ID};
+  afterEach(()=>{if(originalEnv.mode===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=originalEnv.mode;if(originalEnv.stage===undefined)delete process.env.VENUE_STAGE_ID;else process.env.VENUE_STAGE_ID=originalEnv.stage;});
   let db: any;
   let service: BassRaceTextImportService;
 
   beforeEach(() => {
+    delete process.env.USD_VENUE_LAN_MODE;delete process.env.VENUE_STAGE_ID;
     db = {
       stage: { findUnique: jest.fn(async () => ({ ...stage })) },
       stageClass: { findMany: jest.fn(async () => [
@@ -92,6 +95,39 @@ describe('BassRace ADMIN paste import', () => {
     await expect(service.preview(stage.id, source)).rejects.toThrow('после завершения этапа');
   });
 
+  describe('active LAN final protocol',()=>{
+    const active='c510f672-79f7-44eb-8173-2a8ff94b1c0e';
+    const season='c510f672-79f7-44eb-8173-2a8ff94b1c0f';
+    const person='c510f672-79f7-44eb-8173-2a8ff94b1c10';
+    beforeEach(()=>{
+      process.env.USD_VENUE_LAN_MODE='true';process.env.VENUE_STAGE_ID=active;
+      db.stage.findUnique.mockResolvedValue({...stage,id:active,seasonId:season,status:'PUBLISHED'});
+      const reg=structuredClone(rows);reg[0].participantId=person;db.registration.findMany.mockResolvedValue(reg);
+      db.siteSettings={findUnique:jest.fn(async()=>({registration:{venueDisqualificationSnapshot:{stageId:active,generatedAt:new Date().toISOString(),records:[]}}}))};
+    });
+    it('imports only the pinned active stage with a valid signed ban snapshot and preserves printed places',async()=>{
+      const preview=await service.preview(active,source);
+      expect(preview.canCommit).toBe(true);
+      await expect(service.commit(active,source,preview.previewHash,admin)).resolves.toMatchObject({importedCount:2});
+      expect(db.disqualification.findMany).not.toHaveBeenCalled();
+      expect(db.result.create.mock.calls.map(([x]:any)=>x.data.place)).toEqual([1,5]);
+    });
+    it('rejects archive/foreign stage even if it is completed',async()=>{
+      db.stage.findUnique.mockResolvedValue({...stage,status:'COMPLETED'});
+      await expect(service.preview(stage.id,source)).rejects.toThrow('активный этап');
+      expect(db.result.create).not.toHaveBeenCalled();
+    });
+    it('fails closed without signed admission data and rechecks bans at commit',async()=>{
+      const preview=await service.preview(active,source);
+      db.siteSettings.findUnique.mockResolvedValue(null);
+      await expect(service.commit(active,source,preview.previewHash,admin)).rejects.toThrow('Список дисквалификаций');
+      db.siteSettings.findUnique.mockResolvedValue({registration:{venueDisqualificationSnapshot:{stageId:active,generatedAt:new Date().toISOString(),records:[{id:'c510f672-79f7-44eb-8173-2a8ff94b1c11',participantId:person,scope:'FORMAT',stageId:null,seasonId:null}]}}});
+      const blocked=await service.preview(active,source);
+      expect(blocked.canCommit).toBe(false);expect(blocked.rows[0].issue).toContain('дисквалифицирован');
+      await expect(service.commit(active,source,preview.previewHash,admin)).rejects.toThrow('Данные изменились');
+      expect(db.result.create).not.toHaveBeenCalled();
+    });
+  });
   it('forbids non-ADMIN commit', async () => {
     await expect(service.commit(stage.id, source, 'a'.repeat(64), {
       user: { role: 'PARTICIPANT', sub: 'judge' }, ip: '127.0.0.1',

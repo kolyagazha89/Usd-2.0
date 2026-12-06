@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass} from '../src/admin/walk-in-form-journey.ts';
+import {walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles} from '../src/admin/walk-in-form-journey.ts';
 const registration={participantId:'person',carId:'car',classIds:['c1'],primaryClassCount:1,legalReady:true,privacyConsent:true,termsAccepted:true,rulesAccepted:true,protocolConsent:true};
 test('on-site registration gates each stage without discarding data',()=>{
  assert.deepEqual(walkInStepProgress(registration),[true,true,true]);
@@ -76,4 +76,19 @@ test('gate choice rejects a sixth distinct direction, replaces a class at the li
  assert.deepEqual(chooseWalkInClass(withBass,'legacyBass',options),[...withBass,'legacyBass']);
  assert.deepEqual(chooseWalkInClass(withBass,'replacement',options),['r1','r2','r3','r4','br1','br2','replacement']);
  assert.deepEqual(five,['r0','r1','r2','r3','r4']);
+});
+
+test('lost registration reply is recovered only by exact active stage/car/participant identity',()=>{
+ const scope={stageId:'s',carId:'c',participantId:'p'};
+ const rows=[{...scope,id:'cancelled',status:'CANCELLED'},{...scope,id:'other-stage',stageId:'x',status:'ACTIVE'},{...scope,id:'wrong-person',participantId:'q',status:'ACTIVE'},{...scope,id:'saved',status:'ACTIVE'}];
+ assert.equal(findConfirmedWalkInRegistration(rows,scope),'saved');
+ assert.equal(findConfirmedWalkInRegistration(rows.slice(0,3),scope),null);
+ assert.throws(()=>findConfirmedWalkInRegistration([...rows,{...scope,id:'duplicate',status:'ACTIVE'}],scope));
+ assert.throws(()=>findConfirmedWalkInRegistration({unexpected:true},scope));
+});
+test('gate search accepts first/last name in either order, ё and repeated whitespace without creating a duplicate roster',()=>{
+ const profiles=[{id:'a',lastName:'Семёнов',firstName:'Иван',middleName:'Петрович'},{id:'b',lastName:'Иванов',firstName:'Семён'}];
+ assert.deepEqual(searchWalkInProfiles(profiles,'  Иван   Семенов  ').map(p=>p.id),['a']);
+ assert.deepEqual(searchWalkInProfiles(profiles,'Семёнов Петрович').map(p=>p.id),['a']);
+ assert.deepEqual(searchWalkInProfiles(profiles,'   '),[]);
 });

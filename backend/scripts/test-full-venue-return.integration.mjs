@@ -441,3 +441,36 @@ test('PG18: signed preflight updates the roster in place before judging, with lo
   assert.equal((await read('RegistrationClass',classEntry)).numberId,numberId);
  }finally{await local.$disconnect()}
 });
+
+test('PG18: signed final BassRace sticker exchange and printed places survive dry-run, return and replay',async()=>{
+ const s=uid(700),d=uid(701),low=uid(702),high=uid(703),reg=uid(704),n1=uid(705),n2=uid(706),c1=uid(707),c2=uid(708),r1=uid(709),r2=uid(710);
+ await query('INSERT INTO "Stage"(id,"seasonId","stageNumber",name,date,status) VALUES ($1,$2,4,$3,$4,$5)',[s,season,'BassRace LAN return','2026-12-01','PUBLISHED']);
+ await query('INSERT INTO "Direction"(id,name) VALUES ($1,$2)',[d,'BassRace']);
+ for(const [id,code,name,sc] of [[low,'VENUE_BR_LOW','BassRace 129.9',uid(711)],[high,'VENUE_BR_HIGH','BassRace 139.9',uid(712)]]){
+  await query('INSERT INTO "Class"(id,"directionId",code,name,unit) VALUES ($1,$2,$3,$4,$5)',[id,d,code,name,'DB']);
+  await query('INSERT INTO "StageClass"(id,"stageId","classId") VALUES ($1,$2,$3)',[sc,s,id]);
+ }
+ await query('INSERT INTO "Registration"(id,"stageId","participantId","carId","configurationVersionId","configurationSnapshot","participantNumber",source) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8)',[reg,s,participant,car,version,'{}',35,'ON_SITE']);
+ for(const [id,num,primary] of [[n1,35,true],[n2,36,false]])await query('INSERT INTO "RegistrationNumber"(id,"stageId","registrationId",number,"isPrimary") VALUES ($1,$2,$3,$4,$5)',[id,s,reg,num,primary]);
+ for(const [id,cl,n] of [[c1,low,n1],[c2,high,n2]])await query('INSERT INTO "RegistrationClass"(id,"registrationId","classId","numberId") VALUES ($1,$2,$3,$4)',[id,reg,cl,n]);
+ await query('INSERT INTO "Inspection"(id,"registrationId",status) VALUES ($1,$2,$3)',[uid(713),reg,'PASSED']);
+ const before1=await read('RegistrationClass',c1),before2=await read('RegistrationClass',c2);
+ const draft=[{table:'RegistrationClass',recordId:c1,before:before1,after:{...before1,numberId:n2}},{table:'RegistrationClass',recordId:c2,before:before2,after:{...before2,numberId:n1}}];
+ await query('BEGIN');try{
+  for(const [id,entry,value,place] of [[r1,c1,'129.660',7],[r2,c2,'130.830',8]]){
+   await query('INSERT INTO "Result"(id,"registrationId","registrationClassId",value,unit,place,"isBest") VALUES ($1,$2,$3,$4,$5,$6,false)',[id,reg,entry,value,'DB',place]);
+   draft.push({table:'Result',recordId:id,before:null,after:await read('Result',id)});
+  }
+ }finally{await query('ROLLBACK')}
+ const events=draft.map((x,i)=>({sequence:i+1,previousHash:hash(i),hash:hash(i+1),payload:{...x,sequence:i+1,stageId:s,operation:x.before?'UPDATE':'INSERT',recordedAt:'2026-12-01T10:00:00.000Z'}}));
+ const options={...opts,stageId:s,baselineSha256:'c'.repeat(64)};
+ const journal={format:2,journalCoverage:{fromSequence:0,tables:FULL_RETURN_COVERAGE_TABLES},stageId:s,baselineSha256:options.baselineSha256,journalEndHash:hash(events.length),eventCount:events.length,events};
+ const adapter=postgresFullVenueAdapter(client);
+ assert.equal((await applyCompleteVenueJournal(journal,adapter,{...options,apply:false})).readyEvents,4);
+ assert.equal((await read('RegistrationClass',c1)).numberId,n1);assert.equal(await read('Result',r1),null);
+ assert.equal((await applyCompleteVenueJournal(journal,adapter,options)).appliedEvents,4);
+ assert.equal((await read('RegistrationClass',c1)).numberId,n2);assert.equal((await read('RegistrationClass',c2)).numberId,n1);
+ assert.equal((await read('Result',r1)).place,7);assert.equal((await read('Result',r2)).place,8);
+ assert.equal((await applyCompleteVenueJournal(journal,adapter,options)).alreadyApplied,true);
+ assert.equal((await query('SELECT count(*)::int AS n FROM "Result" WHERE "registrationId"=$1',[reg])).rows[0].n,2);
+});
