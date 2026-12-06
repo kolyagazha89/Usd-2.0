@@ -16,7 +16,7 @@ function UsersPage({PageFrame,ErrorPanel,LoadingPage,EntityForm,EntityDetailModa
  const [deleteId,setDeleteId]=useState(''),[deletionNotice,setDeletionNotice]=useState('');
  const[data,setData]=useState<any[]>([]),[search,setSearch]=useViewState('users:search',''),[role,setRoleFilter]=useViewState('users:role',''),[loading,setLoading]=useState(true),[error,setError]=useState(''),[modal,setModal]=useState<any|null>(null),[detail,setDetail]=useAdminDetail(data),[modalError,setModalError]=useState(''),[saving,setSaving]=useState(false),[availableRoles,setAvailableRoles]=useState<any[]>([]);
  const [roleSaving,setRoleSaving]=useState(false),[pendingRoleChange,setPendingRoleChange]=useState<{userId:string;kind:'system'|'custom';value:string}|null>(null),[notice,setNotice]=useState('');
- const 
+
  const [emailStatus,setEmailStatus]=useViewState('users:emailStatus','ALL'),[profileStatus,setProfileStatus]=useViewState('users:profileStatus','ALL');
  const [loaded,setLoaded]=useState(false);
  const visibleUsers=filterAdminUsers(data,search,role,emailStatus,profileStatus);

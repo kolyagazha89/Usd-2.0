@@ -13,7 +13,8 @@ test('admin car page keeps historical cars in a separate explicitly chosen archi
  assert.match(code,/const visibility=params\.get\('visibility'\)==='hidden'\?'hidden':'active'/);
  assert.match(code,/apiGet<any>\('\/cars\?visibility='\+visibility\)/);
  assert.match(code,/c\.isActive!==\(visibility==='active'\)/);
- assert.match(code,/setSearch\(''\);setPage\(1\)/);
+ assert.match(code,/setSearch\(''\)/);
+ assert.match(code,/useIncrementalRows\('cars',filtered,JSON\.stringify\(\[visibility,search\]\)\)/);
  assert.match(css,/\.usd-admin-car-visibility-tabs button\[aria-pressed="true"\]/);
  assert.match(css,/\.usd-admin-car-visibility-tabs button \{\s*min-height:44px/);
 });
