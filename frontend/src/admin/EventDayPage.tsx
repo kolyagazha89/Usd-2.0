@@ -38,7 +38,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
  const [failId,setFailId]=useState(''),[failureReason,setFailureReason]=useState('');
  const [showExtraDayActions,setShowExtraDayActions]=useState(false);
  const [offlinePrepOpen,setOfflinePrepOpen]=useState(false),[offlinePass,setOfflinePass]=useState(''),[offlineConfirm,setOfflineConfirm]=useState(''),[offlineSaving,setOfflineSaving]=useState(false);
- const requestId=useRef(0),saveGuard=useRef(false);
+ const requestId=useRef(0),saveGuard=useRef(false),readInFlight=useRef(false);
  const searchInputRef=useRef<HTMLInputElement>(null);
  const canList=hasDayPermission(user,'registrations','view');
  const canSeeInspections=hasDayPermission(user,'inspections','view');
@@ -96,30 +96,30 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
  const load=useCallback(async(id:string)=>{
   if(!id||!canList)return false;
   const token=++requestId.current;
-  setLoading(true);setError('');
+  readInFlight.current=true;setLoading(true);setError('');
   try{
    const result=await apiGet('/registrations?stageId='+encodeURIComponent(id));
    if(token!==requestId.current)return false;
    setRows(listData<DayRow>(result).filter(r=>r?.id));setLoadedStage(id);setLastUpdated(new Date().toISOString());setSnapshotFailed(false);
    return true;
   }catch(e){if(token===requestId.current){setSnapshotFailed(true);setError(displayError(e,'Не удалось загрузить регистрации этапа'))}return false}
-  finally{if(token===requestId.current)setLoading(false)}
+  finally{if(token===requestId.current){readInFlight.current=false;setLoading(false)}}
  },[canList]);
  useEffect(()=>{
   setRows([]);setLoadedStage('');setLastUpdated(null);setSnapshotFailed(false);setConfirmPass('');setFailId('');setFailureReason('');
-  if(!selected){requestId.current++;setLoading(false);return;}
+  if(!selected){requestId.current++;readInFlight.current=false;setLoading(false);return;}
   void load(stageId);
   return()=>{requestId.current++};
  },[selected?.id,load]);
- useEffect(()=>{if(!autoRefresh||!selected||readOnly||loading||savingId||confirmPass||failId||offlinePrepOpen||offlineSaving)return;const timer=window.setTimeout(()=>{if(document.visibilityState==='visible'){if(!saveGuard.current)void load(stageId)}else setAutoRefresh(false)},20000);return()=>window.clearTimeout(timer)},[autoRefresh,selected?.id,readOnly,loading,savingId,confirmPass,failId,offlinePrepOpen,offlineSaving,stageId,load]);
+ useEffect(()=>{if(!autoRefresh||!selected||readOnly||loading||savingId||confirmPass||failId||offlinePrepOpen||offlineSaving)return;const timer=window.setTimeout(()=>{if(document.visibilityState==='visible'){if(!saveGuard.current&&!readInFlight.current)void load(stageId)}else setAutoRefresh(false)},20000);return()=>window.clearTimeout(timer)},[autoRefresh,selected?.id,readOnly,loading,savingId,confirmPass,failId,offlinePrepOpen,offlineSaving,stageId,load]);
  const changeStage=(id:string)=>{
   if(savingId||saveGuard.current)return;
   setStageId(id);setFilter('ALL');setSearch('');setNotice('');
   go(id?dayPath('/admin/event-day',id):'/admin/event-day');
  };
- const refresh=async()=>{if(stageId&&!savingId&&!saveGuard.current)await load(stageId)};
+ const refresh=async()=>{if(stageId&&!savingId&&!saveGuard.current&&!readInFlight.current)await load(stageId)};
  const prepareOffline=async()=>{
-  if(!selected||!snapshotFresh||offlineSaving||readOnly||!canPrepareOffline)return;
+  if(!selected||!snapshotFresh||readInFlight.current||offlineSaving||readOnly||!canPrepareOffline)return;
   if(offlinePass.length<14||offlinePass!==offlineConfirm){setError('Для пакета требуется пароль не короче 14 символов и точное подтверждение.');return;}
   setOfflineSaving(true);setError('');setNotice('');
   try{
@@ -133,7 +133,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
 
  const inspectionPath=(row:DayRow)=>dayPath('/admin/inspections',stageId,row.id);
  const saveInspection=async(row:DayRow,status:'PASSED'|'FAILED')=>{
-  if(!snapshotFresh||!canChangeDayInspection(user,row,readOnly)||savingId||saveGuard.current)return;
+  if(!snapshotFresh||!canChangeDayInspection(user,row,readOnly)||savingId||saveGuard.current||readInFlight.current)return;
   if(dayStatus(row)===status){setConfirmPass('');setFailId('');setFailureReason('');setNotice('Этот статус уже подтверждён сервером. Повторная запись не нужна.');return;}
   if(status==='FAILED'&&!failureReason.trim()){setError('Для отказа в допуске обязательно укажите причину.');return;}
   const current=row.stageInspection??row.inspection;
