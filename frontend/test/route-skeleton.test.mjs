@@ -12,7 +12,7 @@ test('only the home page uses the branded splash; protected routes use a route s
 });
 test('public calendar, results, records, detail, legal and community use content-specific skeletons',async()=>{
  const [app,community,teams,document]=await Promise.all(['App.tsx','public/PublicCommunity.tsx','public/PublicTeamsPage.tsx','public/PublicDocumentReader.tsx'].map(source));
- for(const layout of ['cards','results','profile','document'])assert.ok(app.includes('layout="'+layout+'"'),layout);
+ for(const layout of ['calendar','scoreboard','stage-detail','records','profile','document'])assert.ok(app.includes('layout="'+layout+'"'),layout);
  assert.match(community,/<PageSkeleton/);
  assert.match(teams,/<PageSkeleton/);
  assert.match(document,/<PageSkeleton layout="document"/);

@@ -29,3 +29,22 @@
 @media(prefers-reduced-motion:reduce){.usd-skeleton-bar{animation:none;background:var(--usd-sk-base)}}
 
 @supports (height:100dvh){.usd-route-boot{min-height:100dvh}}
+
+/* Skeletons use the real layout classes; only placeholder painting lives here. */
+.usd-skeleton[data-layout^="member-"],.usd-skeleton[data-layout="dashboard"],.usd-skeleton[data-layout="calendar"],.usd-skeleton[data-layout="scoreboard"],.usd-skeleton[data-layout="stage-detail"],.usd-skeleton[data-layout^="configuration-"]{padding:0}
+.usd-sk-stack,.usd-sk-field,.usd-sk-actions,.usd-sk-boot-intro{display:grid;gap:12px;min-width:0}
+.usd-sk-heading{height:28px;width:72%}.usd-sk-number{height:28px;width:55%}.usd-sk-para{height:64px;width:100%}.usd-sk-chart{height:180px;width:100%}
+.usd-sk-fill{width:100%;height:100%;border-radius:0}.usd-sk-poster{width:100%;aspect-ratio:3/4}.usd-sk-version{width:68px;height:68px;flex:none}
+.usd-sk-identity{display:flex;align-items:center;gap:16px;min-width:0}.usd-sk-identity>.usd-skeleton-avatar{width:54px;height:54px;flex:none}
+.usd-sk-panel{padding:18px;border:1px solid var(--usd-sk-line);background:var(--usd-sk-panel);border-radius:12px;min-width:0}
+.usd-sk-metrics,.usd-sk-filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%}
+.usd-sk-metrics[data-count="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}.usd-sk-metrics>div{display:grid;gap:8px;min-width:0}
+.usd-sk-section-head{display:flex;gap:12px;align-items:center}.usd-sk-section-head>.usd-skeleton-field{max-width:180px}
+.usd-skeleton .participant-registration-number-group,.usd-skeleton .participant-car-details{display:grid;gap:10px}
+.usd-skeleton .member-registration-filters>.usd-skeleton-field{width:100%;height:44px}
+.usd-skeleton .ath-profile-metrics{display:block}.usd-skeleton .ath-card-body>.usd-skeleton-avatar{flex:none}
+.usd-skeleton .public-stage-card-top{display:flex;gap:8px}.usd-skeleton .public-stage-actions>.usd-sk-actions{width:100%}
+.usd-skeleton .member-pass-card.usd-sk-stack,.usd-skeleton .member-race-card.usd-sk-stack,.usd-skeleton .member-results-panel.usd-sk-stack{display:grid;gap:18px}
+.usd-skeleton .config-card-main>.usd-skeleton-lines{flex:1}
+.usd-sk-boot-intro{margin:0 0 24px}
+@media(max-width:600px){.usd-sk-metrics[data-count="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-sk-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-sk-section-head{flex-wrap:wrap}.usd-sk-section-head>.usd-skeleton-field{max-width:none}.usd-sk-panel{padding:14px}}

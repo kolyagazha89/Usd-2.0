@@ -1,0 +1,42 @@
+/* Final member geometry. Do not let shared card paint wrap the entire registration list. */
+body .participant-portal.usd-member .participant-section.member-registration-section{padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;display:grid;gap:16px}
+body .participant-portal.usd-member .member-registration-section{border:0!important}
+body .participant-portal.usd-member .member-registration-controls{padding:14px;border:1px solid #2a313c;border-radius:12px;background:#141920;margin:0;gap:12px;min-width:0}
+body .participant-portal.usd-member .member-registration-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+body .participant-portal.usd-member .member-registration-filters button{min-width:0;min-height:44px;height:auto;padding:8px 6px!important;justify-content:center;gap:6px;white-space:normal;font-size:13px!important;border:1px solid #39424f!important;background:#1c232d!important;color:#d4dbe3!important;border-radius:8px!important;box-shadow:none!important}
+body .participant-portal.usd-member .member-registration-filters button[aria-pressed="true"],body .usd-live .usd-discovery-filters button[aria-pressed="true"]{border-color:#f04760!important;background:#391e29!important;color:#fff!important}
+body .participant-portal.usd-member .member-registration-filters button small{color:inherit;font-size:11px}
+body .participant-portal.usd-member .member-registration-controls .usd-discovery-search label{gap:6px}
+body .participant-portal.usd-member .member-registration-controls .usd-discovery-search input{min-height:46px}
+body .participant-portal.usd-member .participant-registration-list>article[data-registration-state="cancelled"]{border-color:#343b46!important;background:#11161d!important}
+body .participant-portal.usd-member .participant-registration-status[data-state="cancelled"],body .participant-portal.usd-member .participant-registration-status[data-state="history"]{color:#aeb8c5!important}
+body .participant-portal.usd-member .participant-registration-status[data-state="active"][data-inspection="PASSED"]{color:#75d4a3!important}
+body .participant-portal.usd-member .participant-registration-status[data-inspection="FAILED"]{color:#ff879d!important}
+body .participant-portal.usd-member .member-profile-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px;margin:0 0 18px;border:1px solid #303946;background:#1b222c;border-radius:10px}
+body .participant-portal.usd-member .member-profile-summary>div{display:grid;gap:4px;min-width:0}
+body .participant-portal.usd-member .member-profile-summary small{color:#aeb8c5;overflow-wrap:anywhere}
+body .participant-portal.usd-member .member-profile-summary>span{font-size:12px;color:#e3e7ed;border:1px solid #414a56;border-radius:6px;padding:5px 8px}
+body .participant-portal.usd-member .member-car-sport .ath-panel{overflow:hidden}
+body .usd-live .usd-discovery-controls{gap:10px}
+body .usd-live .usd-discovery-filters button{min-height:44px}
+@media(max-width:760px){
+ body .participant-portal.usd-member .participant-portal-main{padding-inline:16px!important;padding-top:18px!important;padding-bottom:calc(var(--usd-member-dock-size,calc(80px + env(safe-area-inset-bottom,0px))) + 32px + var(--usd-cookie-height,0px))!important}
+ body .participant-portal.usd-member .participant-page-intro{padding:0!important;margin:0 0 20px!important}
+ body .participant-portal.usd-member .participant-page-intro h1{margin:8px 0!important;font-size:30px!important}
+ body .participant-portal.usd-member .participant-page-intro p{line-height:1.55!important}
+ body .participant-portal.usd-member .usd-member-header .participant-header-actions{gap:6px!important}
+ body .participant-portal.usd-member .usd-member-header .participant-header-actions .secondary-button{min-height:44px!important;height:44px!important}
+ body .participant-portal.usd-member .usd-member-header .participant-header-actions .participant-site-return{padding-inline:9px!important;gap:5px!important}
+ body .participant-portal.usd-member .member-registration-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body .participant-portal.usd-member .member-registration-controls{padding:12px}
+ body .participant-portal.usd-member .participant-registration-list>article{padding:16px!important;gap:12px!important}
+ body .participant-portal.usd-member .participant-registration-main{gap:10px}
+ body .participant-portal.usd-member .participant-registration-number-group{padding:12px}
+ body .participant-portal.usd-member .participant-car-details{padding:16px 16px 8px}
+ body .participant-portal.usd-member .participant-car-actions{padding:8px 16px 16px;gap:8px}
+ body .participant-portal.usd-member .member-home{gap:18px}
+ body .participant-portal.usd-member .team-section-heading{gap:10px;flex-wrap:wrap}
+ body .usd-live .usd-discovery-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ body .usd-live .usd-discovery-filters button:first-child:nth-last-child(3){grid-column:1/-1}
+}
+@media(max-width:360px){body .participant-portal.usd-member .participant-portal-main{padding-inline:12px!important}body .participant-portal.usd-member .usd-member-header .participant-header-actions{gap:4px!important}}

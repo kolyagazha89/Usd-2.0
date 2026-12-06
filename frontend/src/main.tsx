@@ -19,6 +19,7 @@ import './participant/member-experience.css';
 import './dark-velocity-sitewide.css';
 import './sitewide-finish.css';
 import './sitewide-premium-2026.css';
+import './participant/mobile-polish.css';
 import './admin/admin-shell-layout.css';
 
 // Keep the LAN spectator display free of consent modals, scrolling effects
