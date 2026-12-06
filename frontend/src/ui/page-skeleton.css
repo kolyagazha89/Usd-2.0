@@ -48,3 +48,5 @@
 .usd-skeleton .config-card-main>.usd-skeleton-lines{flex:1}
 .usd-sk-boot-intro{margin:0 0 24px}
 @media(max-width:600px){.usd-sk-metrics[data-count="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-sk-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-sk-section-head{flex-wrap:wrap}.usd-sk-section-head>.usd-skeleton-field{max-width:none}.usd-sk-panel{padding:14px}}
+
+.usd-sk-qr{width:min(100%,236px);aspect-ratio:1;margin-inline:auto}.usd-skeleton .usd-pass-hero{min-height:96px}.usd-skeleton .participant-registration-detail-grid>.usd-skeleton-lines{padding:10px 0}

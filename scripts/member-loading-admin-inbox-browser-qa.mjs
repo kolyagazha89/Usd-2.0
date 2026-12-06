@@ -182,7 +182,7 @@ try{
    await page.screenshot({path:path.join(output,'registrations-loaded-'+width+'-'+standalone+'.png')});
    releaseProfile=null;
    await page.goto(base+'/participant/registration-success?registrationId=missing');
-   await page.locator('.usd-member main .usd-skeleton[data-layout="profile"]').waitFor({state:'visible'});
+   await page.locator('.usd-member main .usd-skeleton[data-layout="member-pass"]').waitFor({state:'visible'});
    assert.equal(await page.locator('.participant-portal-header').count(),1,'registration loading must retain the cabinet header');
    assert.equal(await page.locator('.participant-tabs').count(),1,'registration loading must retain cabinet navigation');
    releaseProfile();await page.getByRole('heading',{name:'Пропуск не найден',exact:true}).waitFor();

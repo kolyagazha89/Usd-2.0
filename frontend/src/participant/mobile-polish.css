@@ -47,3 +47,14 @@ body .participant-portal.usd-member .usd-skeleton[data-layout="member-registrati
 body .participant-portal.usd-member .usd-skeleton[data-layout="member-personal"] .member-profile-summary>.usd-skeleton-lines{flex:1}
 body .participant-portal.usd-member .usd-skeleton[data-layout="member-personal"] .member-profile-summary>.usd-skeleton-line{width:110px}
 @media(max-width:760px){body .participant-portal.usd-member .participant-configurations-main{padding-top:8px!important}}
+
+body .participant-portal.usd-member .member-events{display:grid;gap:14px}
+body .participant-portal.usd-member .member-event-list{display:grid;gap:8px}
+body .participant-portal.usd-member .member-event-list>article{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px;border:1px solid #303946;background:#1b222c;border-radius:10px}
+body .participant-portal.usd-member .member-event-list>article>div{display:grid;gap:4px;overflow-wrap:anywhere}
+body .participant-portal.usd-member .member-event-list>article>svg{color:#a7b3c2}
+body .participant-portal.usd-member .member-event-list>article[data-kind="equipment"]>svg{color:#ff879d}
+body .participant-portal.usd-member .member-event-list small{color:#b4bdc8}
+body .participant-portal.usd-member .member-events-link{justify-self:start}
+body .participant-portal.usd-member .member-team-public-link{display:grid;gap:8px;margin-top:12px}
+@media(max-width:480px){body .participant-portal.usd-member .member-event-list>article{grid-template-columns:24px minmax(0,1fr)}body .participant-portal.usd-member .member-event-list>article>button{grid-column:2;justify-self:start}}

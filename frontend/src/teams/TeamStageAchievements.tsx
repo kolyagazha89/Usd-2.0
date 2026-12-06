@@ -1,3 +1,4 @@
+import {PageSkeleton} from '../ui/PageSkeleton';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {AdminEntityLink,AdminRouteLink} from '../admin/AdminEntityLink';
 import {useEffect,useState} from 'react';
@@ -72,7 +73,7 @@ export default function TeamStageAchievements({teamId,mode='current',admin=false
    </label>
    {selectedFilters&&<button type="button" className="u-btn u-quiet team-filter-reset" onClick={()=>{setDirection('');setSeason('');setStageId('')}}>Сбросить все фильтры</button>}</div></CollapsibleFilters>
   </div>:null}
-  {loading?<p role="status">Загружаем результаты…</p>:error?<div role="alert"><p>{error}</p><button className="u-btn u-quiet" onClick={()=>setRetry(v=>v+1)}>Повторить загрузку</button></div>:data?.stages.length?
+  {loading?<PageSkeleton layout="event-results" tone={admin?'light':'dark'} label="Загружаем результаты команды"/>:error?<div role="alert"><p>{error}</p><button className="u-btn u-quiet" onClick={()=>setRetry(v=>v+1)}>Повторить загрузку</button></div>:data?.stages.length?
    <><p className="team-achievements-total">{visibleStages.length} этапов · {visibleCount} выступлений{direction?' в направлении '+direction:''}{season?' · сезон '+season:''}{selectedFilters?' · показатели только по выбранным результатам':''}</p>{selectedFilters&&visibleStages.length===0&&<div role="status" className="team-achievement-empty"><p>Нет выступлений с выбранными фильтрами.</p><button type="button" className="u-btn u-quiet" onClick={()=>{setDirection('');setSeason('');setStageId('')}}>Сбросить фильтр</button></div>}
     <div className="team-stage-grid">{visibleStages.map(stage=><article className="team-stage-card" key={stage.id}>
      <header><h4>{admin?<AdminEntityLink kind="stage" id={stage.id}>{stage.name}</AdminEntityLink>:stage.name}</h4><p>{[stage.city,new Date(stage.date).toLocaleDateString('ru-RU')].filter(Boolean).join(' · ')}</p>{admin?<AdminRouteLink to={'/admin/results?stageId='+encodeURIComponent(stage.id)}>Все результаты этапа</AdminRouteLink>:<Link className="team-stage-protocol" to={'/results?stageId='+encodeURIComponent(stage.id)} aria-label={'Результаты этапа '+stage.name}>Все результаты этапа</Link>}</header>
