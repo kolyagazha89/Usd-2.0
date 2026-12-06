@@ -6,6 +6,8 @@ import {
   Optional,
 } from '@nestjs/common';
 
+import { buildPublicSeasonBoard } from './public-season-board';
+import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
 import { redactArchivedResult } from '../participants/car-visibility';
 import {readSignedVenueDisqualifications} from '../stages/venue-disqualification-snapshot';
@@ -392,6 +394,26 @@ export class ResultsService {
     }
 
     return stage;
+  }
+
+  /** Informational season bests, never the official points or record calculation. */
+  async publicSeasonBoard(year?: string) {
+    const published = { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] as ('PUBLISHED'|'COMPLETED')[] }, resultsPublishedAt: { not: null } };
+    const seasons = await this.prisma.season.findMany({where:{stages:{some:published}},select:{id:true,year:true},orderBy:{year:'desc'}});
+    const selected = year === undefined || year === '' ? seasons[0] : seasons.find(s=>String(s.year)===year);
+    const empty = {year:selected?.year??null,years:seasons.map(s=>s.year),complete:true,stages:0,statistics:{participants:0,cities:0,teams:0,measurements:0},groups:[]};
+    if(!selected)return empty;
+    const stageWhere={...published,seasonId:selected.id};
+    const [settings,stages,rows] = await Promise.all([
+      this.prisma.siteSettings.findUnique({where:{id:'default'},select:{legal:true}}),
+      this.prisma.stage.count({where:stageWhere}),
+      this.prisma.result.findMany({where:{verificationStatus:{in:['NOT_REQUIRED','VERIFIED']},registration:{status:'ACTIVE',stage:stageWhere,participant:{isPublic:true,mergeAsSource:{is:null}}}},take:20001,select:{
+        id:true,value:true,unit:true,registration:{select:{participant:{select:{id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,publicationRestrictions:true}},stage:{select:{id:true,name:true,date:true}}}},
+        registrationClass:{select:{class:{select:{id:true,name:true,code:true,direction:{select:{name:true}}}}}}
+      }})
+    ]);
+    if(rows.length>20000)return {...empty,stages,complete:false};
+    return {...empty,stages,...buildPublicSeasonBoard(rows,publicationVersion(settings?.legal))};
   }
 
   async findOne(id: string) {

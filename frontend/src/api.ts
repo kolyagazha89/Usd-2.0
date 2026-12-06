@@ -1,5 +1,6 @@
 import {registerPrivateMediaUrl,releasePrivateMediaUrl as releaseTrustedMediaUrl,clearPrivateMediaUrls} from './private-media-urls';
 import {resolveUsdApiBase} from './venue-api-config';
+import {createInFlightReads} from './public/in-flight-reads';
 import {fetchWithPublicReadRetry} from './public-read-retry';
 const venueRuntime = window as Window & {__USD_VENUE_MODE__?:unknown;__USD_VENUE_API_BASE__?:unknown};
 const API_BASE = resolveUsdApiBase(import.meta.env.VITE_API_URL as string|undefined,
@@ -14,6 +15,8 @@ let loginInProgress = false;
 const pendingAuthRequests = new Set<Promise<AuthResponse>>();
 // Prevent an in-flight refresh response from restoring credentials after logout.
 let authGeneration = 0;
+const publicReads=createInFlightReads();
+const coalesciblePublicRead=/^\/(?:stages\/public|records\/current|site-settings\/public)(?:\?.*)?$/;
 // Cleanup of the pre-cookie auth scheme; storage may be disabled.
 function purgeLegacyRefreshToken(){try{window.localStorage.removeItem('usd_refresh_token')}catch{/* blocked storage */}}
 
@@ -142,6 +145,7 @@ export async function refresh(){
 }
 export function clearAuthSession(){
   authGeneration++;
+  publicReads.clear();
   refreshPromise=null;
   accessToken=null;
   clearPrivateMediaUrls();
@@ -170,7 +174,7 @@ export async function getStageStatistics(stageId:string){return request<any>('/s
 export async function getDataQuality(){return request<{success:boolean;generatedAt:string;counts:{total:number;error:number;warning:number;info:number};healthy:boolean;issues?:any[]}>('/statistics/data-quality/report');}
 export async function prepareHistoricalImport(){return apiPost<any>('/imports/historical/prepare',{});}
 export async function getAudit(page=1,limit=50,entity='',action='',filters:{search?:string;from?:string;to?:string}={}){const q=new URLSearchParams({page:String(page),limit:String(limit)});if(entity)q.set('entity',entity);if(action)q.set('action',action);if(filters.search)q.set('search',filters.search);if(filters.from)q.set('from',filters.from);if(filters.to)q.set('to',filters.to);return request<any>(`/statistics/audit?${q}`);}
-export async function apiGet<T=any>(path:string){return request<T>(path);}
+export async function apiGet<T=any>(path:string){return coalesciblePublicRead.test(path)?publicReads.run(authGeneration+':'+path,()=>request<T>(path)):request<T>(path);}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}

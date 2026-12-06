@@ -1,0 +1,21 @@
+import { buildPublicSeasonBoard } from './public-season-board';
+const version='publication-v1@legal-document-photoProfileConsent-a';
+const participant=(id:string,extra:Record<string,unknown>={})=>({id,firstName:'Иван',lastName:id,middleName:null,city:'Тюмень',team:'USD',isPublic:true,publicationConsent:{identity:true,results:true,city:true,team:false},publicationConsentAt:new Date(),publicationConsentVersion:version,publicationRestrictions:null,...extra});
+const row=(p:ReturnType<typeof participant>,value:number,unit='DB',name='SPL 1',direction='SPL',code='SPL1')=>({id:p.id+'-'+value,unit,value,registration:{participant:p,stage:{id:'s',name:'Этап',date:new Date('2026-01-01')}},registrationClass:{class:{id:name,name,code,direction:{name:direction}}}});
+describe('public season measurements',()=>{
+ it('keeps only permitted personal results and one best per class and unit, with shared places',()=>{
+ const rows=[row(participant('a'),140),row(participant('a'),145),row(participant('b'),145),row(participant('c'),143),row(participant('private',{isPublic:false}),180),row(participant('denied',{publicationConsent:{identity:true,results:false}}),190),row(participant('old',{publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-old'}),200),row(participant('race'),150,'DB','BassRace','BassRace'),row(participant('other'),10,'OTHER'),row(participant('wind'),20,'MPS','Hurricane','Hurricane')];
+ const board=buildPublicSeasonBoard(rows,version);
+ const spl=board.groups.find(g=>g.className==='SPL 1')!;
+ expect(spl.rows.map(x=>[x.participantId,x.value,x.place])).toEqual([['a',145,1],['b',145,1],['c',143,3]]);
+ expect(board.groups).toHaveLength(2);
+ expect(board.statistics.participants).toBe(6);
+ expect(board.statistics.teams).toBe(0);
+ expect(JSON.stringify(board)).not.toMatch(/publicationConsent|private|denied|old/);
+ });
+ it('fails closed without an approved publication document',()=>expect(buildPublicSeasonBoard([row(participant('a'),140)],null).groups).toEqual([]));
+ it('limits each group but counts all eligible athletes',()=>{
+ const group=buildPublicSeasonBoard(Array.from({length:35},(_,i)=>row(participant('p'+i),140+i)),version).groups[0];
+ expect(group.total).toBe(35);expect(group.rows).toHaveLength(30);
+ });
+});

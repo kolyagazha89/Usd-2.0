@@ -77,6 +77,17 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       this.running = false;
     }
   }
+  /** History for subscriptions still owned by the requesting account.
+   * Provider acceptance is not evidence that a phone displayed a message. */
+  async history(userId:string,isAdmin:boolean){
+    const categories=['registrationOpen','reminders','announcements',...(isAdmin?['profileLinks','catalogRequests']:[])];
+    const rows=await this.db.pushMessage.findMany({
+      where:{category:{in:categories},deliveries:{some:{subscription:{userId}}}},
+      orderBy:[{createdAt:'desc'},{id:'asc'}],take:50,
+      select:{id:true,title:true,body:true,path:true,category:true,createdAt:true,deliveries:{where:{subscription:{userId}},select:{status:true,acceptedAt:true}}}
+    });
+    return rows.map(({deliveries,...message})=>({...message,statuses:[...new Set(deliveries.map(row=>row.status))]}));
+  }
   async list(userId: string) {
     return {
       enabled: this.transport.configured(),

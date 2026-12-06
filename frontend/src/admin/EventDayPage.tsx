@@ -1,3 +1,4 @@
+import StageControlProgress from './StageControlProgress';
 import {AdminEntityLink} from './AdminEntityLink';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {AlertTriangle,ArrowUpRight,CarFront,Check,ChevronRight,ClipboardCheck,Flag,HardDrive,Info,LockKeyhole,Plus,RefreshCw,ScanQrCode,Search,ShieldAlert,Trophy,Users,X} from 'lucide-react';
@@ -28,7 +29,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
  const [stageId,setStageId]=useState(requested);
  const [stages,setStages]=useState<Stage[]>([]);
  const [stagesBusy,setStagesBusy]=useState(true);
- const [rows,setRows]=useState<DayRow[]>([]),[loading,setLoading]=useState(false);
+ const [rows,setRows]=useState<DayRow[]>([]),[loading,setLoading]=useState(false),[loadedStage,setLoadedStage]=useState('');
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [search,setSearch]=useState(''),[filter,setFilter]=useState<DayStatus>('ALL');
  const [savingId,setSavingId]=useState(''),[confirmPass,setConfirmPass]=useState('');
@@ -94,12 +95,12 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
   setLoading(true);setError('');
   try{
    const result=await apiGet('/registrations?stageId='+encodeURIComponent(id));
-   if(token===requestId.current)setRows(listData<DayRow>(result).filter(r=>r?.id));
+   if(token===requestId.current){setRows(listData<DayRow>(result).filter(r=>r?.id));setLoadedStage(id);}
   }catch(e){if(token===requestId.current){setRows([]);setError(displayError(e,'Не удалось загрузить регистрации этапа'))}}
   finally{if(token===requestId.current)setLoading(false)}
  },[canList]);
  useEffect(()=>{
-  setRows([]);setConfirmPass('');setFailId('');setFailureReason('');
+  setRows([]);setLoadedStage('');setConfirmPass('');setFailId('');setFailureReason('');
   if(!selected){requestId.current++;return;}
   void load(stageId);
   return()=>{requestId.current++};
@@ -174,6 +175,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
      ] as Array<[DayStatus,string,number]>).map(([id,title,count])=>
       <button type="button" className={'event-day-metric '+(filter===id?'is-active':'')} aria-pressed={filter===id} key={id} onClick={()=>{setFilter(id);jumpToRoster()}}><span>{title}</span><strong>{loading?'—':count}</strong></button>)}
     </section>
+    {canSeeResults&&!loading&&!error&&loadedStage===stageId&&<StageControlProgress rows={rows} stageId={stageId} go={go} canInspect={canSeeInspections}/>}
     <section className="panel event-day-actions" aria-label="Быстрые действия этапа">
      <div><h3>Следующее действие</h3><p>Создавайте профиль на въезде, сканируйте QR, оформляйте допуск и передавайте участников на судейство.</p></div>
      <div className="event-day-action-buttons">

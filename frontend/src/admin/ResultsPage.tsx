@@ -1,3 +1,4 @@
+import PendingQueueTools from './PendingQueueTools';
 import {OperationDetailCard} from './OperationDetailCard';
 import {EventOperationsStagePicker,EventOperationsActions,EventOperationsSummary} from './EventOperationsControls';
 import {EventOperationsPrimaryActions} from './EventOperationsPrimaryActions';
@@ -117,8 +118,8 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  useEffect(()=>{void load()},[stageId]);
  useEffect(()=>{
   if(!entryId){handledEntry.current='';return}
-  const entryKey=entryId+':'+entryReturn;
-  if(readOnly||loading||!pendingReady||handledEntry.current===entryKey)return;
+  const entryKey=entryId+':'+entryDirection+':'+entryReturn;
+  if(readOnly||!hasDayPermission(user,'results','create')||loading||!pendingReady||handledEntry.current===entryKey)return;
   handledEntry.current=entryKey;
   const requested=registrations.find(r=>r.id===entryId);
   if(entryDirection&&entryReturn){
@@ -137,13 +138,13 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
   if(!canJudgeRegistration(requested)){setError('Участник не допущен к замеру.');return}
   const choices=judgingDirections([requested],results);
   if(!choices.length){setError('Нет доступных классов для замера. BassRace вносится списком.');return}
-  const direction=choices.length===1?choices[0].key:'';
-  setEditor({registrationId:entryId,mode:!direction?'directions':direction==='spl'?'spl':'single',direction,directionLabel:choices.length===1?choices[0].name:undefined});setDetail(null);setEditorError('');
+  const direction=entryDirection&&choices.some(c=>c.key===entryDirection)?entryDirection:choices.length===1?choices[0].key:'';
+  setEditor({registrationId:entryId,mode:!direction?'directions':direction==='spl'?'spl':'single',direction,directionLabel:choices.find(c=>c.key===direction)?.name});setDetail(null);setEditorError('');
  },[entryId,entryDirection,entryReturn,loading,pendingReady,registrations,results,readOnly,stageId,user.id]);
 
  const closeEditor=()=>{setEditor(null);setEditorError('');if(entryId)go(judgingResultLink(stageId))};
  const save=async(v:any)=>{
-  if(readOnly||saving||savePending.current||(!v.id&&!pendingReady))return;
+  if(readOnly||saving||savePending.current||(!v.id&&(!pendingReady||!hasDayPermission(user,'results','create'))))return;
   savePending.current=true;setSaving(true);setEditorError('');setNotice('');
   try{
    if(v.id){
@@ -196,9 +197,11 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  const orderedResults=groupJudgingResults(filteredResults).flatMap(group=>group.rows);
  const incremental=useIncrementalRows('results:'+stageId,orderedResults,[search,classFilter].join('\0'));
  const selectedRegistration=registrations.find(r=>r.id===(editor?editor.registrationId:entryId))??detail?.registration;
+ const [lastDirection,setLastDirection]=useViewState('judging:'+user.id+':'+stageId+':lastDirection','');
  const directions=judgingDirections(registrations,results);
- const canCreate=!readOnly&&pendingReady&&directions.length>0;
- const chooseDirection=(direction:string)=>{setEditor({mode:direction==='spl'?'spl':'single',direction,directionLabel:directions.find(d=>d.key===direction)?.name,registrationId:directionJudgingClasses(selectedRegistration,results,direction).length?editor?.registrationId:undefined});setEditorError('');setNotice('')};
+ const rememberedDirection=directions.find(d=>d.key===lastDirection);
+ const canCreate=!readOnly&&hasDayPermission(user,'results','create')&&pendingReady&&directions.length>0;
+ const chooseDirection=(direction:string)=>{setLastDirection(direction);setEditor({mode:direction==='spl'?'spl':'single',direction,directionLabel:directions.find(d=>d.key===direction)?.name,registrationId:directionJudgingClasses(selectedRegistration,results,direction).length?editor?.registrationId:undefined});setEditorError('');setNotice('')};
  const chooseAnother=()=>{setEditor({mode:'directions'});setEditorError('');setNotice('')};
  const openJudgingInspection=(registrationId:string,draft?:SplInspectionDraft)=>{
   if(readOnly||saving||loading||!pendingReady||!editor?.direction||!registrations.some(r=>r.id===registrationId))return;
@@ -232,6 +235,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
 
      <EventOperationsPrimaryActions createLabel="Внести результат" onCreate={()=>{setEditor({mode:'directions'});setEditorError('');setDetail(null)}} onScan={()=>setScanOpen(true)} createDisabled={loading||!canCreate} scanDisabled={loading||readOnly}/>
     </div>
+    {canCreate&&!loading&&rememberedDirection&&<button type="button" className="secondary-button compact" onClick={()=>chooseDirection(rememberedDirection.key)}>Продолжить: {rememberedDirection.name}</button>}
     <p className="judging-quick-help" role="status" aria-live="polite">
      Найдено {filteredResults.length} из {results.length} результатов.
      {!readOnly&&!canCreate&&!loading?' · Нет доступных классов для внесения':''}
@@ -260,19 +264,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
       <div className="page-actions"><button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void load()}><RefreshCw size={15}/>Обновить список</button><button type="button" className="secondary-button compact" onClick={()=>setPendingOpen(false)}><X size={15}/>Закрыть</button></div>
      </div>
      {loading?<LoadingPage small/>:!pendingReady?<p role="alert">Не удалось получить актуальный список. Нажмите «Обновить список».</p>:!pendingGroups.length?<Empty text="У всех допущенных участников внесены результаты по всем классам."/>:<>
-      <p className="judging-quick-help" role="status">Классов без результатов: {pendingGroups.reduce((total,group)=>total+group.rows.length,0)}</p>
-      <div className="table-wrap judging-results"><table className="data-table judging-results-table" aria-label="Список незавершённых замеров по направлениям">
-       <thead><tr><th>Класс</th><th>Номер</th><th>Участник</th><th>Автомобиль</th></tr></thead>
-       <tbody>{pendingGroups.flatMap(group=>[
-        <tr key={'pending-direction-'+group.id} className="results-direction-row"><td colSpan={4}><strong>{group.name}</strong><span>Без результата: {group.rows.length}</span></td></tr>,
-        ...group.rows.map(row=><tr key={row.id}>
-         <td data-label="Класс">{row.registrationClass.class.name||'—'}</td>
-         <td data-label="Номер"><strong>№{row.registrationClass.number?.number??row.registration.participantNumber??'—'}</strong></td>
-         <td data-label="Участник"><strong>{participantName(row.registration.participant)}</strong></td>
-         <td data-label="Авто">{displayCarName(row.registration.car)||'—'}{row.registration.car?.registrationNumber&&<small className="table-sub">{row.registration.car.registrationNumber}</small>}</td>
-        </tr>),
-       ])}</tbody>
-      </table></div>
+      <PendingQueueTools groups={pendingGroups} stageId={stageId} stageName={stage.name} canEnter={canCreate} onEntry={go}/>
      </>}
     </section>}
     <div id="event-ops-records" className="panel table-wrap judging-results" aria-busy={loading}>
