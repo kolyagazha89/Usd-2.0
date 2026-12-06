@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {liveChanges,liveSnapshot,type LiveChange} from './sport-next';
-import {scoreClass,scorePerson,scoreUnit,measurement} from './scoreboard-model';
+import {scoreClass,scorePerson,scoreUnit,measurement,scoreKey,officialPlace} from './scoreboard-model';
 import {personName} from './premium-model';
 import {publicResultValue} from '../public-result-utils';
 
@@ -13,11 +13,11 @@ export default function LiveActivity({rows}:{rows:any[]}){
   // Empty or withdrawn results invalidate all previously displayed names and values.
   if(!next.size){setChanges([]);return}
   if(updates.length)setChanges(updates.slice(0,5));
-  else setChanges(old=>old.filter(x=>next.has(x.id)).map(x=>({...x,row:next.get(x.id)!.row})));
+  else setChanges(old=>old.filter(x=>{const current=next.get(x.id);return current&&current.key===scoreKey(x.row)&&current.value===measurement(x.row)&&current.place===officialPlace(x.row)}).map(x=>({...x,row:next.get(x.id)!.row})));
  },[rows]);
  const snapshot=liveSnapshot(rows);
  if(!snapshot.size)return null;
- const visible=changes.filter(x=>snapshot.has(x.id));
+ const visible=changes.filter(x=>{const current=snapshot.get(x.id);return current&&current.key===scoreKey(x.row)&&current.value===measurement(x.row)&&current.place===officialPlace(x.row)});
  const leaders=[...snapshot.values()].filter(x=>x.place===1).length;
  return <section className="usd-live-activity" aria-label="Сводка опубликованных замеров">
   <div className="passport-tags"><span>Замеров: {snapshot.size}</span><span>Классов с результатами: {new Set([...snapshot.values()].map(x=>x.key)).size}</span><span>Первых мест: {leaders}</span></div>
