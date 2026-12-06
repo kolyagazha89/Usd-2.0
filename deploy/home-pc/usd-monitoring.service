@@ -1,0 +1,12 @@
+[Unit]
+Description=USD sanitized host resource snapshot
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/usd-monitoring-snapshot
+TimeoutStartSec=150
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/usd-monitoring

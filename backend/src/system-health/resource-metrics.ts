@@ -1,4 +1,4 @@
-import {readFile} from 'node:fs/promises';
+import {readFile,statfs} from 'node:fs/promises';
 import {availableParallelism,loadavg,uptime} from 'node:os';
 import {setTimeout as delay} from 'node:timers/promises';
 const count=(value:string)=>/^\d+$/.test(value.trim())&&Number.isSafeInteger(Number(value))?Number(value):null;
@@ -13,6 +13,16 @@ export function cpuBusyPercent(first:string,second:string){
  const a=values(first),b=values(second);if(!a||!b)return null;const total=b.total-a.total,idle=b.idle-a.idle;
  return total>0&&idle>=0&&idle<=total?Math.round((total-idle)*1000/total)/10:null;
 }
+export function perCoreCpu(first:string,second:string){
+ const rows=(s:string)=>new Map(s.split('\n').flatMap(line=>{const m=/^cpu(\d+)\s+(.*)$/.exec(line);return m?[[Number(m[1]),'cpu '+m[2]] as const]:[]}));
+ const a=rows(first),b=rows(second);return [...b].sort(([x],[y])=>x-y).map(([id,line])=>({id,percent:a.has(id)?cpuBusyPercent(a.get(id)!,line):null}));
+}
+export function parseMemoryStat(text:string){
+ const fields=new Map(text.split('\n').map(l=>l.trim().split(/\s+/)).filter(x=>x.length===2).map(([k,v])=>[k,count(v)]));
+ const anon=fields.get('anon'),file=fields.get('file'),kernel=fields.get('kernel'),inactiveFile=fields.get('inactive_file');
+ return anon==null||file==null?null:{anon,file,kernel:kernel??null,inactiveFile:inactiveFile??null};
+}
+async function filesystem(){try{const s=await statfs('/');const total=s.blocks*s.bsize,available=s.bavail*s.bsize;return total>0?{total,available,used:total-available}:null}catch{return null}}
 export function containerMemory(usage:string,maximum:string){
  const used=count(usage),limit=count(maximum);
  if(used===null||(limit===null&&maximum.trim()!=='max')||limit===0)return null;
@@ -27,10 +37,10 @@ const usage=(s:string)=>count(/^usage_usec\s+(\d+)$/m.exec(s)?.[1]??'');
 const cpuQuota=(s:string)=>{const [q,p]=s.trim().split(/\s+/).map(Number);return Number.isFinite(q)&&q>0&&p>0?q/p:null};
 export async function collectResourceMetrics(){
  const root='/sys/fs/cgroup/';
- const [stat1,cpu1,mem,used,max,quota]=await Promise.all([read('/proc/stat'),read(root+'cpu.stat'),read('/proc/meminfo'),read(root+'memory.current'),read(root+'memory.max'),read(root+'cpu.max')]);
+ const [stat1,cpu1,mem,used,max,quota,memoryStat,rootFilesystem]=await Promise.all([read('/proc/stat'),read(root+'cpu.stat'),read('/proc/meminfo'),read(root+'memory.current'),read(root+'memory.max'),read(root+'cpu.max'),read(root+'memory.stat'),filesystem()]);
  const started=performance.now();
  await delay(250);
  const [stat2,cpu2]=await Promise.all([read('/proc/stat'),read(root+'cpu.stat')]);
  const a=usage(cpu1),b=usage(cpu2),cores=Math.min(availableParallelism(),cpuQuota(quota)??Infinity);
- return {sampledAt:new Date().toISOString(),host:{scope:'linux-kernel-view',memory:parseHostMemory(mem),cpuPercent:cpuBusyPercent(stat1,stat2),loadAverage:process.platform==='linux'?loadavg():null,uptimeSeconds:process.platform==='linux'?uptime():null},container:{scope:'cgroup-v2',memory:containerMemory(used,max),cpuPercent:a===null||b===null?null:containerCpuPercent(a,b,performance.now()-started,cores),cpuCapacity:cpu1?cores:null},api:{rss:process.memoryUsage().rss,heapUsed:process.memoryUsage().heapUsed,uptimeSeconds:process.uptime()}};
+ return {sampledAt:new Date().toISOString(),host:{scope:'linux-kernel-view',memory:parseHostMemory(mem),cpuPercent:cpuBusyPercent(stat1,stat2),cores:perCoreCpu(stat1,stat2),loadAverage:process.platform==='linux'?loadavg():null,uptimeSeconds:process.platform==='linux'?uptime():null},container:{scope:'cgroup-v2',memory:containerMemory(used,max),breakdown:parseMemoryStat(memoryStat),cpuPercent:a===null||b===null?null:containerCpuPercent(a,b,performance.now()-started,cores),cpuCapacity:cpu1?cores:null},rootFilesystem,api:{rss:process.memoryUsage().rss,heapUsed:process.memoryUsage().heapUsed,uptimeSeconds:process.uptime()}};
 }

@@ -36,6 +36,7 @@ jobs:
           python3 deploy/home-pc/test-unchanged-schema-review.py -v
           python3 deploy/home-pc/test-release-environment.py -v
           sudo python3 deploy/home-pc/test-reviewed-recovery.py -v
+          python3 -B deploy/home-pc/test-monitoring-snapshot.py -v
           python3 deploy/home-pc/test-deploy-status.py -v
           python3 deploy/home-pc/test-request-deploy.py -v
           python3 deploy/home-pc/test-diagnose-host-network.py -v
