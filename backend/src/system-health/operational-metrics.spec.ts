@@ -4,7 +4,7 @@ describe('bounded operational telemetry',()=>{
   const m=new OperationalMetrics(0);
   m.record(200,20,'person-a',1000);m.record(500,1200,'person-b',2000);m.record(429,10,'person-a',3000);
   const x=m.summary(4000);
-  expect(x.requests).toBe(3);expect(x.serverErrors).toBe(1);expect(x.rateLimited).toBe(1);expect(x.activeAccounts).toBe(2);expect(x.p95Ms).toBe(2000);
+  expect(x.requests).toBe(3);expect(x.serverErrors).toBe(1);expect(x.rateLimited).toBe(1);expect(x.activeAccounts).toBe(1);expect(x.p95Ms).toBe(2000);
   expect(JSON.stringify(x)).not.toContain('person-a');
   expect(m.summary(400000).activeAccounts).toBe(0);
  });
@@ -23,6 +23,9 @@ describe('bounded operational telemetry',()=>{
  it('does not count the same account twice or include failed authentication',()=>{
   const m=new OperationalMetrics(0);
   m.record(401,2,'a',1);m.record(200,3,'b',2);m.record(200,4,'b',3);
-  expect(m.summary(4).activeAccounts).toBe(1);
+  m.record(500,5,'c',4);m.record(429,6,'d',5);m.record(204,7,'e',6);m.record(200,8,undefined,7);
+  expect(m.summary(8).activeAccounts).toBe(2);
+  expect(m.summary(300003).activeAccounts).toBe(1);
+  expect(m.summary(300006).activeAccounts).toBe(0);
  });
 });
