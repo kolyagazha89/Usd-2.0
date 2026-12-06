@@ -176,14 +176,35 @@ export class StagesService {
     const existing = await this.prisma.stage.findUnique({
       where: { seasonId_stageNumber: { seasonId: season.id, stageNumber: dto.stageNumber } },
     });
+    if (dto.templateStageId && existing) {
+      throw new ConflictException('Для копии укажите новый свободный номер этапа; архивные записи не восстанавливаются');
+    }
     if (existing && !existing.isDeleted) {
       throw new BadRequestException(`Этап №${dto.stageNumber} уже существует в сезоне ${season.year}`);
+    }
+
+    let templateClasses: { classId: string; sortOrder: number; participantLimit: number | null; customName: string | null; description: string | null }[] | undefined;
+    if (dto.templateStageId) {
+      if ((dto.status ?? 'DRAFT') !== 'DRAFT' || dto.registrationOpen || dto.registrationStartsAt || dto.registrationEndsAt) {
+        throw new BadRequestException('Шаблон создаёт только черновик с закрытой регистрацией без старых сроков');
+      }
+      const source = await this.prisma.stage.findFirst({
+        where: { id: dto.templateStageId, isDeleted: false },
+        select: { stageClasses: {
+          where: { isActive: true, class: { isActive: true, direction: { isActive: true } } },
+          select: { classId: true, sortOrder: true, participantLimit: true, customName: true, description: true },
+        } },
+      });
+      if (!source) throw new NotFoundException('Исходный этап не найден');
+      if (!source.stageClasses.length) throw new BadRequestException('В шаблоне нет действующих классов');
+      templateClasses = source.stageClasses;
     }
 
     const status = dto.status ?? 'DRAFT';
     const rulesSnapshot = status === 'PUBLISHED' && !existing?.rulesSnapshot ? await this.getPublishedRulesSnapshot() : null;
     const data = {
       ...(rulesSnapshot ? { rulesSnapshot: rulesSnapshot as any } : {}),
+      ...(templateClasses ? { stageClasses: { create: templateClasses } } : {}),
       seasonId: season.id,
       stageNumber: dto.stageNumber,
       name: dto.name.trim(),
@@ -220,7 +241,7 @@ export class StagesService {
       entity: 'Stage',
       entityId: stage.id,
       ipAddress: request.ip,
-      metadata: { seasonId: season.id, stageNumber: stage.stageNumber, status: stage.status },
+      metadata: { seasonId: season.id, stageNumber: stage.stageNumber, status: stage.status, ...(dto.templateStageId ? { templateStageId: dto.templateStageId } : {}) },
     });
 
     if (stage.registrationOpen && !existing?.registrationOpen) {

@@ -19,3 +19,12 @@ describe('public season measurements',()=>{
  expect(group.total).toBe(35);expect(group.rows).toHaveLength(30);
  });
 });
+
+describe('season geography consent and counting',()=>{
+ it('counts unique published athletes by explicitly permitted city, not measurements',()=>{
+  const a=participant('a'),b=participant('b',{city:' тюмень '}),c=participant('c',{city:'Омск',publicationConsent:{identity:true,results:true,city:false}});
+  const board=buildPublicSeasonBoard([row(a,140),row(a,150),row(b,145),row(c,144)],version);
+  expect(board.cityCounts).toEqual([{name:'Тюмень',participants:2}]);
+  expect(board.statistics.cities).toBe(1);
+ });
+});
