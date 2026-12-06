@@ -401,7 +401,7 @@ export class ResultsService {
     const published = { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] as ('PUBLISHED'|'COMPLETED')[] }, resultsPublishedAt: { not: null } };
     const seasons = await this.prisma.season.findMany({where:{stages:{some:published}},select:{id:true,year:true},orderBy:{year:'desc'}});
     const selected = year === undefined || year === '' ? seasons[0] : seasons.find(s=>String(s.year)===year);
-    const empty = {year:selected?.year??null,years:seasons.map(s=>s.year),complete:true,stages:0,statistics:{participants:0,cities:0,teams:0,measurements:0},groups:[]};
+    const empty = {year:selected?.year??null,years:seasons.map(s=>s.year),complete:true,stages:0,statistics:{participants:0,cities:0,teams:0,measurements:0},cityCounts:[],groups:[]};
     if(!selected)return empty;
     const stageWhere={...published,seasonId:selected.id};
     const [settings,stages,rows] = await Promise.all([
