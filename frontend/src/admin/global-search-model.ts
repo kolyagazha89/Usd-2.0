@@ -19,6 +19,6 @@ export function searchAdminDirectory(source:SearchDirectory,query:string):Search
   for(const t of source.teams)if(match(t.name))add(t.id,'Команда',String(t.name??''),'Управление командой',typeof t.id==='string'?'/admin/teams?teamId='+encodeURIComponent(t.id):null);
   for(const s of source.stages)if(match(s.name,s.city,s.stageNumber))add(s.id,'Этап',String(s.name??''),String(s.city??''),adminEntityPath('stage',s.id));
  }
- for(const r of source.registrations)if(r.stageId&&r.id&&matchesJudgeSearch(r,query))add(r.id,'Заявка',name(r.participant)||'Регистрация',[r.participantNumber?'№'+r.participantNumber:'',r.stage?.name,car(r.car)].filter(Boolean).join(' · '),'/admin/registrations?stageId='+encodeURIComponent(r.stageId)+'&registrationId='+encodeURIComponent(r.id));
+ for(const r of source.registrations)if(r.stageId&&r.id&&matchesJudgeSearch(r,query))add(r.id,'Заявка',name(r.participant)||'Регистрация',[r.participantNumber?'№'+r.participantNumber:'',r.stage?.name,car(r.car)].filter(Boolean).join(' · '),'/admin/registrations?stageId='+encodeURIComponent(r.stageId)+'&view='+encodeURIComponent(r.id));
  return hits.slice(0,40);
 }

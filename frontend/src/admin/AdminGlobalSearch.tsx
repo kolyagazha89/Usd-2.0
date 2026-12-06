@@ -6,10 +6,11 @@ const empty=():SearchDirectory=>({participants:[],cars:[],teams:[],stages:[],reg
 export default function AdminGlobalSearch({go,path}:{go:(path:string)=>void;path:string}){
  const [open,O]=useState(false),[query,Q]=useState(''),[data,D]=useState<SearchDirectory>(empty),[loading,L]=useState(false),[failed,F]=useState<string[]>([]),[retry,R]=useState(0);
  const input=useRef<HTMLInputElement>(null);
+ const requested=open&&query.trim().length>0;
  useEffect(()=>{O(false);Q('')},[path]);
  useEffect(()=>{
-  if(!open){D(empty());return}
-  let active=true;L(true);F([]);input.current?.focus();
+  if(!requested){D(empty());L(false);return}
+  let active=true;L(true);F([]);
   const endpoints=[['participants','/admin/participants'],['cars','/cars?visibility=active'],['teams','/teams/admin'],['stages','/stages'],['registrations','/registrations']] as const;
   void Promise.allSettled(endpoints.map(async([key,url])=>({key,rows:listData<any>(key==='teams'?(await apiGet<any>(url))?.teams:await apiGet<any>(url))}))).then(results=>{
    if(!active)return;
@@ -18,7 +19,8 @@ export default function AdminGlobalSearch({go,path}:{go:(path:string)=>void;path
    D(next);F(errors);L(false);
   });
   return()=>{active=false};
- },[open,retry]);
+ },[requested,retry]);
+ useEffect(()=>{if(open)input.current?.focus()},[open]);
  const hits=searchAdminDirectory(data,query);
  return <><button type="button" className="icon-button usd-global-search-toggle" aria-label="Поиск по USD" title="Поиск по USD" aria-expanded={open} onClick={()=>O(v=>!v)}><Search size={19}/></button>
  {open&&<section className="usd-global-search panel" aria-label="Глобальный поиск" onKeyDown={e=>{if(e.key==='Escape'){O(false);Q('')}}}>

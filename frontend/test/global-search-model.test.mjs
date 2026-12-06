@@ -6,6 +6,6 @@ test('global search matches names, teams, cross-script plates and stage-specific
  assert.ok(searchAdminDirectory(source,'A123BC72').some(x=>x.path==='/admin/cars?carId=c'));
  assert.ok(searchAdminDirectory(source,'Иванов Иван').some(x=>x.path==='/admin/participants?view=p'));
  assert.ok(searchAdminDirectory(source,'Pride').some(x=>x.path==='/admin/teams?teamId=t'));
- assert.deepEqual(searchAdminDirectory(source,'№35').map(x=>x.path),['/admin/registrations?stageId=s&registrationId=r']);
+ assert.deepEqual(searchAdminDirectory(source,'№35').map(x=>x.path),['/admin/registrations?stageId=s&view=r']);
  assert.deepEqual(searchAdminDirectory(source,''),[]);
 });
