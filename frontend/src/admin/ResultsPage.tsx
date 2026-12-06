@@ -169,7 +169,15 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
    if(v.id)closeEditor();
    else setEditor({mode:'single',direction:editor.direction,cycle:(editor.cycle??0)+1,directionLabel:editor.directionLabel??directions.find(d=>d.key===editor.direction)?.name});
    setNotice(refreshed?'Результат сохранён. Можно вносить следующий.':'Результат сохранён. Обновите протокол перед следующим замером.');
-  }catch(e){setEditorError(e instanceof Error?e.message:'Не удалось сохранить результат')}
+  }catch(e){
+   const message=e instanceof Error?e.message:'Не удалось подтвердить сохранение результата';
+   if(!v.id){
+    // A timeout may happen after the server committed. Keep the entered
+    // value, re-read the protocol, and require a fresh eligible class.
+    const refreshed=await load();
+    setEditorError(message+(refreshed?'. Протокол обновлён. Если результат уже появился, сверьте его; повторная запись этого класса недоступна.':'. Перед повторным сохранением обновите протокол.'));
+   }else setEditorError(message);
+  }
   finally{savePending.current=false;setSaving(false)}
  };
  const deleteResult=async()=>{

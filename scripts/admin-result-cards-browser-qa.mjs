@@ -37,7 +37,7 @@ const browser=engine==='webkit'?await webkit.launch({headless:true}):await chrom
 try{
  for(const width of [320,390,402,1024,1440]){
   const context=await browser.newContext({viewport:{width,height:960},reducedMotion:'reduce',serviceWorkers:'block'});
-  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false;
+  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false,rejectSingleOnce=false,failResultRead=false;
   const pagingEntries=Array.from({length:27},(_,index)=>{const source=entries[index%entries.length],id=String(index+1);const participant={...source.registration.participant,id:'paging-person-'+id,lastName:'Тестовый '+id};const car={...source.registration.car,id:'paging-car-'+id,participant,participantId:participant.id};const registrationClass={...source.registrationClass,id:'paging-class-'+id,number:{number:index+1}};const registration={...source.registration,id:'paging-reg-'+id,participant,participantId:participant.id,car,carId:car.id,participantNumber:index+1,classes:[registrationClass],numbers:[{number:index+1}]};return {...source,id:'paging-result-'+id,registrationClassId:registrationClass.id,registrationClass,registration}});
   const changedClass={id:'changed-spl-class',name:'Новый класс SPL',unit:'DB',direction:{id:'spl',name:'SPL'}};
   const registrations=()=>(paging?pagingEntries:entries).map((row,index)=>index<3&&paging?{...row.registration,classes:[...row.registration.classes,(index===1&&changedSpl?{id:'changed-registration-class',classId:changedClass.id,class:changedClass}:{id:'pending-class-'+index,classId:'pending-class-'+index,class:{id:'pending-class-'+index,name:'Свободный класс',unit:'DB',direction:{id:index===2?'bfspl':'spl',name:index===2?'BFSPL':'SPL'}}})]}:row.registration);
@@ -59,12 +59,14 @@ try{
    }
    else if(req.method()==='POST'&&p==='/results'){
     const body=req.postDataJSON(),registration=registrations().find(r=>r.id===body.registrationId),registrationClass=registration?.classes.find(c=>c.id===body.registrationClassId);
+    if(rejectSingleOnce&&body.registrationClassId==='pending-class-2'){rejectSingleOnce=false;failResultRead=true;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Нет подтверждения записи'})});}
     assert.ok(registrationClass&&body.confirmed===true);assert.ok(!created.some(r=>r.registrationClassId===body.registrationClassId));submitted.push(body);
     data={id:'created-'+created.length,value:body.value,registrationClassId:registrationClass.id,registrationClass,registration};created.push(data);
    }
    else if(p==='/auth/refresh')data={accessToken:'qa-only',user};
    else if(p==='/auth/me')data=user;
    else if(p==='/stages')data=[stage,alternate,completed];
+   else if(p.startsWith('/results/admin/stage/')&&failResultRead)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Протокол недоступен'})});
    else if(p.startsWith('/results/admin/stage/'))data=(paging?[...pagingEntries,...created]:entries).map(row=>({...row,registration:{...row.registration,stageId:p.endsWith(completed.id)?completed.id:stage.id,stage:p.endsWith(completed.id)?completed:stage}}));
    else if(p==='/registrations')data=registrations();
    else if(p.startsWith('/stages/')&&p.endsWith('/classes'))data=[...entries.map(row=>({classId:row.registrationClass.classId,class:row.registrationClass.class})),...Array.from({length:3},(_,i)=>({classId:'pending-class-'+i,class:{id:'pending-class-'+i,name:'Свободный класс',direction:{id:i===2?'bfspl':'spl',name:i===2?'BFSPL':'SPL'}}})),{classId:changedClass.id,class:changedClass}];
@@ -214,6 +216,15 @@ try{
       assert.match(await wizard.locator('.judging-entry-review').innerText(),/Свободный класс/);
       await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('151.1');
       assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
+      rejectSingleOnce=true;
+      await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).click();
+      await wizard.getByText(/Перед повторным сохранением обновите протокол/).waitFor();
+      assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'151.1','failed write retains draft');
+      assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),true,'no second write on stale protocol');
+      failResultRead=false;
+      await page.locator('.error-panel').getByRole('button',{name:'Повторить'}).click();
+      await page.waitForFunction(()=>!document.querySelector('.judging-entry-wizard [data-judging-confirm]')?.disabled);
+      assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'151.1','refresh retains draft');
       await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).click();
       await page.getByText('Результат сохранён. Можно вносить следующий.').waitFor();
       assert.match(await wizard.getByRole('heading',{name:'Замер BFSPL'}).innerText(),/BFSPL/);
@@ -232,7 +243,7 @@ try{
     }
     record.worklists.push({desk,initial:10,expanded:20,total:27,scrollBefore:before,scrollAfter:after,primaryActions:'visible',status:'passed'});
    }
-   assert.deepEqual(writes,[{method:'POST',path:'/results/'+entries[1].id+'/delete'},...Array.from({length:2},()=>({method:'PATCH',path:'/inspections/registration/paging-reg-2/classes'})),...Array.from({length:3},()=>({method:'POST',path:'/results'}))],'only explicitly confirmed deletion and measurements are attempted');assert.deepEqual(errors,[]);
+   assert.deepEqual(writes,[{method:'POST',path:'/results/'+entries[1].id+'/delete'},...Array.from({length:2},()=>({method:'PATCH',path:'/inspections/registration/paging-reg-2/classes'})),...Array.from({length:4},()=>({method:'POST',path:'/results'}))],'only explicitly confirmed deletion and measurements are attempted');assert.deepEqual(errors,[]);
   }catch(error){record.status='failed';record.error=error.message;failure??=error;await page.screenshot({path:path.join(output,engine+'-'+width+'-failure.png'),fullPage:true}).catch(()=>{})}
   report.push(record);await context.close();console.log(JSON.stringify(record));
  }

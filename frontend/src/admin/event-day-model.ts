@@ -64,3 +64,11 @@ export const dayPath=(path:'/admin/event-day'|'/admin/inspections'|'/admin/regis
  if(registrationId)params.set('registrationId',registrationId);
  return path+'?'+params.toString();
 };
+
+/** A successful response for this exact stage is the only usable snapshot.
+ * Retain it for viewing during refresh/failure, but permit decisions only on
+ * a fresh response from the current API (central or LAN). */
+export function eventDaySnapshotView(stageId:string,loadedStage:string,loading:boolean,failed:boolean){
+ const hasSnapshot=Boolean(stageId&&loadedStage===stageId);
+ return {hasSnapshot,fresh:hasSnapshot&&!loading&&!failed};
+}

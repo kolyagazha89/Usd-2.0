@@ -5,7 +5,7 @@ import {AlertTriangle,ArrowUpRight,CarFront,Check,ChevronRight,ClipboardCheck,Fl
 import {apiGet,apiPatch,apiPost,listData,type User} from '../api';
 import {judgingNumbers,judgingResultLink} from './results-operations-model';
 import {isPendingEquipment,walkInRegistrationPath} from './event-ops-model';
-import {canChangeDayInspection,dayPath,dayStatus,eventDayCounts,filterEventDayRows,hasDayPermission,stageIsReadOnly,type DayRow,type DayStatus} from './event-day-model';
+import {canChangeDayInspection,dayPath,dayStatus,eventDayCounts,eventDaySnapshotView,filterEventDayRows,hasDayPermission,stageIsReadOnly,type DayRow,type DayStatus} from './event-day-model';
 import {loadOperationalStages} from './operational-stages';
 import {chooseInitialStage,USD_STAGE_TIME_ZONE,type CalendarStage} from './stage-calendar';
 import {buildOfflineEventPackage} from './offline-event-model';
@@ -29,7 +29,8 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
  const [stageId,setStageId]=useState(requested);
  const [stages,setStages]=useState<Stage[]>([]);
  const [stagesBusy,setStagesBusy]=useState(true);
- const [rows,setRows]=useState<DayRow[]>([]),[loading,setLoading]=useState(false),[loadedStage,setLoadedStage]=useState('');
+ const [storedRows,setRows]=useState<DayRow[]>([]),[loading,setLoading]=useState(false),[loadedStage,setLoadedStage]=useState('');
+ const [snapshotFailed,setSnapshotFailed]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [autoRefresh,setAutoRefresh]=useState(false),[lastUpdated,setLastUpdated]=useState<string|null>(null);
  const [search,setSearch]=useState(''),[filter,setFilter]=useState<DayStatus>('ALL');
@@ -37,7 +38,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
  const [failId,setFailId]=useState(''),[failureReason,setFailureReason]=useState('');
  const [showExtraDayActions,setShowExtraDayActions]=useState(false);
  const [offlinePrepOpen,setOfflinePrepOpen]=useState(false),[offlinePass,setOfflinePass]=useState(''),[offlineConfirm,setOfflineConfirm]=useState(''),[offlineSaving,setOfflineSaving]=useState(false);
- const requestId=useRef(0);
+ const requestId=useRef(0),saveGuard=useRef(false);
  const searchInputRef=useRef<HTMLInputElement>(null);
  const canList=hasDayPermission(user,'registrations','view');
  const canSeeInspections=hasDayPermission(user,'inspections','view');
@@ -48,6 +49,8 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
  const canEnterResult=hasDayPermission(user,'results','create')&&canSeeResults;
  const selected=stages.find(s=>s.id===stageId);
  const readOnly=stageIsReadOnly(selected);
+ const {hasSnapshot,fresh:snapshotFresh}=eventDaySnapshotView(stageId,loadedStage,loading,snapshotFailed);
+ const rows=useMemo(()=>hasSnapshot?storedRows:[],[hasSnapshot,storedRows]);
  const counts=useMemo(()=>eventDayCounts(rows),[rows]);
  const visible=useMemo(()=>filterEventDayRows(rows,search,filter),[rows,search,filter]);
  const stageOptions=useMemo(()=>[...stages].sort((a,b)=>Date.parse(b.date??'')-Date.parse(a.date??'')),[stages]);
@@ -91,30 +94,32 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
   return()=>{alive=false};
  },[canList,user.customRoleId,user.role]);
  const load=useCallback(async(id:string)=>{
+  if(!id||!canList)return false;
   const token=++requestId.current;
-  if(!id||!canList)return;
   setLoading(true);setError('');
   try{
    const result=await apiGet('/registrations?stageId='+encodeURIComponent(id));
-   if(token===requestId.current){setRows(listData<DayRow>(result).filter(r=>r?.id));setLoadedStage(id);setLastUpdated(new Date().toISOString());}
-  }catch(e){if(token===requestId.current){setRows([]);setError(displayError(e,'Не удалось загрузить регистрации этапа'))}}
+   if(token!==requestId.current)return false;
+   setRows(listData<DayRow>(result).filter(r=>r?.id));setLoadedStage(id);setLastUpdated(new Date().toISOString());setSnapshotFailed(false);
+   return true;
+  }catch(e){if(token===requestId.current){setSnapshotFailed(true);setError(displayError(e,'Не удалось загрузить регистрации этапа'))}return false}
   finally{if(token===requestId.current)setLoading(false)}
  },[canList]);
  useEffect(()=>{
-  setRows([]);setLoadedStage('');setLastUpdated(null);setConfirmPass('');setFailId('');setFailureReason('');
-  if(!selected){requestId.current++;return;}
+  setRows([]);setLoadedStage('');setLastUpdated(null);setSnapshotFailed(false);setConfirmPass('');setFailId('');setFailureReason('');
+  if(!selected){requestId.current++;setLoading(false);return;}
   void load(stageId);
   return()=>{requestId.current++};
  },[selected?.id,load]);
- useEffect(()=>{if(!autoRefresh||!selected||readOnly||loading||savingId||confirmPass||failId||offlinePrepOpen||offlineSaving)return;const timer=window.setTimeout(()=>{if(document.visibilityState==='visible')void load(stageId);else setAutoRefresh(false)},20000);return()=>window.clearTimeout(timer)},[autoRefresh,selected?.id,readOnly,loading,savingId,confirmPass,failId,offlinePrepOpen,offlineSaving,stageId,load]);
+ useEffect(()=>{if(!autoRefresh||!selected||readOnly||loading||savingId||confirmPass||failId||offlinePrepOpen||offlineSaving)return;const timer=window.setTimeout(()=>{if(document.visibilityState==='visible'){if(!saveGuard.current)void load(stageId)}else setAutoRefresh(false)},20000);return()=>window.clearTimeout(timer)},[autoRefresh,selected?.id,readOnly,loading,savingId,confirmPass,failId,offlinePrepOpen,offlineSaving,stageId,load]);
  const changeStage=(id:string)=>{
-  if(savingId)return;
+  if(savingId||saveGuard.current)return;
   setStageId(id);setFilter('ALL');setSearch('');setNotice('');
   go(id?dayPath('/admin/event-day',id):'/admin/event-day');
  };
- const refresh=async()=>{if(stageId&&!savingId)await load(stageId)};
+ const refresh=async()=>{if(stageId&&!savingId&&!saveGuard.current)await load(stageId)};
  const prepareOffline=async()=>{
-  if(!selected||loading||offlineSaving||readOnly||!canPrepareOffline)return;
+  if(!selected||!snapshotFresh||offlineSaving||readOnly||!canPrepareOffline)return;
   if(offlinePass.length<14||offlinePass!==offlineConfirm){setError('Для пакета требуется пароль не короче 14 символов и точное подтверждение.');return;}
   setOfflineSaving(true);setError('');setNotice('');
   try{
@@ -128,19 +133,23 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
 
  const inspectionPath=(row:DayRow)=>dayPath('/admin/inspections',stageId,row.id);
  const saveInspection=async(row:DayRow,status:'PASSED'|'FAILED')=>{
-  if(!canChangeDayInspection(user,row,readOnly)||savingId)return;
+  if(!snapshotFresh||!canChangeDayInspection(user,row,readOnly)||savingId||saveGuard.current)return;
+  if(dayStatus(row)===status){setConfirmPass('');setFailId('');setFailureReason('');setNotice('Этот статус уже подтверждён сервером. Повторная запись не нужна.');return;}
   if(status==='FAILED'&&!failureReason.trim()){setError('Для отказа в допуске обязательно укажите причину.');return;}
   const current=row.stageInspection??row.inspection;
+  saveGuard.current=true;const writeToken=requestId.current;
   setSavingId(row.id);setNotice('');setError('');
   try{
    const body={status,notes:status==='FAILED'?failureReason.trim():null};
    if(current?.id)await apiPatch('/inspections/'+encodeURIComponent(current.id),body);
    else await apiPost('/inspections',{registrationId:row.id,status,...(status==='FAILED'?{notes:failureReason.trim()}:{})});
+   if(writeToken!==requestId.current)return;
    setConfirmPass('');setFailId('');setFailureReason('');
-   await load(stageId);
-   setNotice(status==='PASSED'?'Допуск подтверждён для '+participantLabel(row):'Причина отказа сохранена для '+participantLabel(row));
-  }catch(e){setError(displayError(e,'Не удалось сохранить инспекцию. Проверьте права и обновите список.'))}
-  finally{setSavingId('')}
+   const refreshed=await load(stageId);
+   if(requestId.current!==writeToken+1)return;
+   setNotice((status==='PASSED'?'Допуск подтверждён для '+participantLabel(row):'Причина отказа сохранена для '+participantLabel(row))+(refreshed?'':'. Список не обновился — обновите его перед следующим действием.'));
+  }catch(e){if(writeToken===requestId.current){setSnapshotFailed(true);setError(displayError(e,'Не удалось подтвердить сохранение инспекции')+'. Обновите список и проверьте статус перед повторным действием.')}}
+  finally{saveGuard.current=false;setSavingId('')}
  };
  const linkToResults=(row:DayRow)=>go(judgingResultLink(stageId,row.id));
  const filterCounts:Record<DayStatus,number>={ALL:counts.active,PENDING:counts.pending,PASSED:counts.passed,FAILED:counts.failed,EQUIPMENT:counts.equipment,CANCELLED:counts.cancelled};
@@ -151,7 +160,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
   {!canList?<section className="panel event-day-blocked" role="alert"><ShieldAlert size={24}/><h2>Нет доступа к рабочему списку</h2><p>Для работы необходимы права «Регистрации → просмотр». Права на инспекции, регистрацию и результаты настраиваются отдельно.</p></section>:<>
    <section className="panel event-day-heading">
     <div><span className="eyebrow">USD / ОПЕРАТОРСКИЙ ЦЕНТР</span><h2>Рабочая площадка</h2><p>Один список и один выбранный этап для всех действий. Обновление использует текущий сервер — не заменяет автономный режим без сервера.</p></div>
-    <div className="usd-event-refresh"><label><input type="checkbox" checked={autoRefresh} disabled={readOnly} onChange={e=>setAutoRefresh(e.target.checked)}/> Автообновление 20 сек.</label><small>{lastUpdated?'Данные на '+new Date(lastUpdated).toLocaleTimeString('ru-RU'):'Снимок не загружен'}</small></div><label className="event-day-stage-picker">Текущий этап
+    <div className="usd-event-refresh"><label><input type="checkbox" checked={autoRefresh} disabled={readOnly} onChange={e=>setAutoRefresh(e.target.checked)}/> Автообновление 20 сек.</label><small role="status">{hasSnapshot&&lastUpdated?(snapshotFailed?'Устаревшие данные на ':loading?'Обновляем · данные на ':'Данные на ')+new Date(lastUpdated).toLocaleTimeString('ru-RU'):'Снимок не загружен'}</small></div><label className="event-day-stage-picker">Текущий этап
      <select aria-label="Этап рабочего центра" disabled={stagesBusy||!!savingId} value={stageId} onChange={e=>changeStage(e.target.value)}>
       <option value="">{stagesBusy?'Загрузка этапов…':'Выберите этап'}</option>
       {stageOptions.map(stage=><option value={stage.id} key={stage.id}>{stageLabel(stage)}</option>)}
@@ -160,6 +169,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
    </section>
    {error&&<div className="form-error" role="alert"><AlertTriangle size={16}/>{error}</div>}
    {notice&&<div className="notice" role="status"><Check size={16}/>{notice}</div>}
+   {snapshotFailed&&hasSnapshot&&<p className="form-error" role="status">Показан последний полученный список. Подтверждение допуска, отказ и подготовка локального пакета недоступны до успешного обновления.</p>}
    {stagesBusy?<LoadingPage small/>:!selected?<section className="panel"><Empty text={stageId?'Выбранный этап не найден или недоступен для вашей роли. Укажите другой этап.':'Выберите этап для работы'}/></section>:<>
     <section className="event-day-stage-context" aria-label="Информация об этапе"><Flag size={17}/><strong>{selected.name}</strong><span>{selected.city||'Город не указан'} · {dateLabel(selected.date)}</span><button type="button" className="secondary-button compact event-day-list-jump" onClick={jumpToRoster}>↓ К списку участников</button>{readOnly&&<span className="event-day-read-only"><Info size={14}/>Архив: изменения инспекций отключены</span>}</section>
     {(window as Window & {__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true&&
@@ -175,9 +185,9 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
       ['EQUIPMENT','Без оборудования',counts.equipment],
       ['CANCELLED','Отменено',counts.cancelled],
      ] as Array<[DayStatus,string,number]>).map(([id,title,count])=>
-      <button type="button" className={'event-day-metric '+(filter===id?'is-active':'')} aria-pressed={filter===id} key={id} onClick={()=>{setFilter(id);jumpToRoster()}}><span>{title}</span><strong>{loading?'—':count}</strong></button>)}
+      <button type="button" className={'event-day-metric '+(filter===id?'is-active':'')} aria-pressed={filter===id} key={id} onClick={()=>{setFilter(id);jumpToRoster()}}><span>{title}</span><strong>{hasSnapshot?count:'—'}</strong></button>)}
     </section>
-    {canSeeResults&&!loading&&!error&&loadedStage===stageId&&<StageControlProgress rows={rows} stageId={stageId} go={go} canInspect={canSeeInspections}/>}
+    {canSeeResults&&snapshotFresh&&<StageControlProgress rows={rows} stageId={stageId} go={go} canInspect={canSeeInspections}/>}
     <section className="panel event-day-actions" aria-label="Быстрые действия этапа">
      <div><h3>Следующее действие</h3><p>Создавайте профиль на въезде, сканируйте QR, оформляйте допуск и передавайте участников на судейство.</p></div>
      <div className="event-day-action-buttons">
@@ -186,11 +196,11 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
       <button type="button" className="secondary-button compact event-day-more-toggle" aria-controls="event-day-extra-actions" aria-expanded={showExtraDayActions} onClick={()=>setShowExtraDayActions(v=>!v)}>{showExtraDayActions?'Скрыть действия':'Ещё действия'}</button>
       <div id="event-day-extra-actions" className={'event-day-extra-actions'+(showExtraDayActions?' is-open':'')}>
       {canSeeInspections&&<button type="button" className="secondary-button compact" onClick={()=>go(dayPath('/admin/inspections',stageId))}><ClipboardCheck size={15}/>Все инспекции</button>}
-      {(canSeeInspections||canSeeResults)&&<button type="button" className="secondary-button compact" aria-pressed={filter==='PASSED'} onClick={()=>{setSearch('');setFilter('PASSED');jumpToRoster()}}><Check size={15}/>Сформировать список допущенных · {counts.passed}</button>}
+      {(canSeeInspections||canSeeResults)&&<button type="button" className="secondary-button compact" aria-pressed={filter==='PASSED'} onClick={()=>{setSearch('');setFilter('PASSED');jumpToRoster()}}><Check size={15}/>Сформировать список допущенных · {hasSnapshot?counts.passed:'—'}</button>}
       {canSeeResults&&<button type="button" className="secondary-button compact" onClick={()=>go(judgingResultLink(stageId))}><Trophy size={15}/>Судейский протокол</button>}
       {canExportVenue&&<button type="button" className="secondary-button compact" onClick={()=>go('/admin/venue-server?stageId='+encodeURIComponent(stageId))}><HardDrive size={15}/>Подготовить офлайн-сервер</button>}
       {canExportVenue&&<span className="event-day-venue-export-warning">Настоящий пакет и отдельный ключ для входа действующих судей скачиваются в разделе офлайн-сервера. Пакет действует до 72 часов.</span>}
-      {canPrepareOffline&&!readOnly&&<button type="button" className="secondary-button compact" aria-expanded={offlinePrepOpen} onClick={()=>setOfflinePrepOpen(x=>!x)}><HardDrive size={15}/>Подготовить автономный пакет</button>}
+      {canPrepareOffline&&!readOnly&&<button type="button" className="secondary-button compact" disabled={!snapshotFresh} aria-expanded={offlinePrepOpen} onClick={()=>setOfflinePrepOpen(x=>!x)}><HardDrive size={15}/>Подготовить автономный пакет</button>}
       <button type="button" className="secondary-button compact" onClick={()=>go('/offline-event')}><LockKeyhole size={15}/>Открыть локальные черновики</button>
       </div>
      </div>
@@ -205,17 +215,17 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
        <label>Повторите пароль<input type="password" autoComplete="new-password" minLength={14} maxLength={128} value={offlineConfirm} onChange={e=>setOfflineConfirm(e.target.value)} required/></label>
       </div>
       <div className="event-day-row-actions">
-       <button type="submit" className="primary-button compact" disabled={offlineSaving||loading||offlinePass.length<14||offlinePass!==offlineConfirm}>Зашифровать {rows.length} регистраций и открыть</button>
+       <button type="submit" className="primary-button compact" disabled={offlineSaving||!snapshotFresh||offlinePass.length<14||offlinePass!==offlineConfirm}>Зашифровать {rows.length} регистраций и открыть</button>
        <button type="button" className="secondary-button compact" onClick={()=>{setOfflinePrepOpen(false);setOfflinePass('');setOfflineConfirm('')}}>Отмена</button>
       </div>
      </form>
      <small>Если на устройстве уже есть пакет, сначала перенесите его черновики и удалите его вручную. Запись поверх запрещена. Перед отключением интернета откройте автономный экран и убедитесь, что оболочка установлена.</small>
     </section>}
     <section id="event-day-records" className="panel event-day-roster" aria-label="Рабочий список участников">
-     <header className="event-day-roster-head"><div><span className="eyebrow">СПИСОК УЧАСТНИКОВ</span><h3>{filter==='PASSED'?'Итоговый список допущенных':statusLabels[filter]}</h3><p>{filter==='PASSED'?'Здесь только действующие регистрации с подтверждённой общей инспекцией.':'Поиск по точному номеру участника, ФИО, автомобилю, госномеру и классу.'}</p></div><span aria-live="polite" role="status" className="event-day-count">{loading?'Загрузка…':visible.length+' из '+filteredTotal}</span></header>
+     <header className="event-day-roster-head"><div><span className="eyebrow">СПИСОК УЧАСТНИКОВ</span><h3>{filter==='PASSED'?'Итоговый список допущенных':statusLabels[filter]}</h3><p>{filter==='PASSED'?'Здесь только действующие регистрации с подтверждённой общей инспекцией.':'Поиск по точному номеру участника, ФИО, автомобилю, госномеру и классу.'}</p></div><span aria-live="polite" role="status" className="event-day-count">{hasSnapshot?visible.length+' из '+filteredTotal:loading?'Загрузка…':'Нет данных'}</span></header>
      <div className="event-day-search" role="search"><Search size={19}/><input ref={searchInputRef} type="search" aria-label="Поиск участника в день соревнований" aria-keyshortcuts="/" value={search} onChange={e=>setSearch(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'&&search){e.preventDefault();setSearch('')}}} placeholder="№ участника, ФИО, госномер, автомобиль, класс…" autoComplete="off"/>{search&&<button type="button" className="secondary-button compact event-day-search-clear" aria-label="Очистить поиск" onClick={()=>setSearch('')}><X size={16} aria-hidden="true"/><span>Очистить</span></button>}</div>
-     <div className="event-day-filter-tabs" role="group" aria-label="Статус допуска">{(['ALL','PENDING','PASSED','FAILED','EQUIPMENT','CANCELLED'] as DayStatus[]).map(value=><button type="button" className={'secondary-button compact '+(filter===value?'active':'')} key={value} aria-pressed={filter===value} aria-label={statusLabels[value]+' · '+(loading?'загрузка':filterCounts[value])} onClick={()=>setFilter(value)}>{statusLabels[value]}<span className="event-day-filter-count" aria-hidden="true">{loading?'—':filterCounts[value]}</span></button>)}</div>
-     {loading?<LoadingPage small/>:visible.length===0?<div className="usd-admin-filter-empty"><Empty text={rows.length?'По текущему фильтру участники не найдены':'На выбранном этапе нет регистраций'}/>{rows.length>0&&(search||filter!=='ALL')&&<button type="button" className="secondary-button compact" onClick={()=>{setSearch('');setFilter('ALL')}}>Сбросить поиск и статус</button>}</div>:<div className="event-day-list">
+     <div className="event-day-filter-tabs" role="group" aria-label="Статус допуска">{(['ALL','PENDING','PASSED','FAILED','EQUIPMENT','CANCELLED'] as DayStatus[]).map(value=><button type="button" className={'secondary-button compact '+(filter===value?'active':'')} key={value} aria-pressed={filter===value} aria-label={statusLabels[value]+' · '+(hasSnapshot?filterCounts[value]:'нет данных')} onClick={()=>setFilter(value)}>{statusLabels[value]}<span className="event-day-filter-count" aria-hidden="true">{hasSnapshot?filterCounts[value]:'—'}</span></button>)}</div>
+     {!hasSnapshot?(loading?<LoadingPage small/>:<Empty text="Список ещё не получен. Нажмите «Обновить список»."/>):visible.length===0?<div className="usd-admin-filter-empty"><Empty text={rows.length?'По текущему фильтру участники не найдены':'На выбранном этапе нет регистраций'}/>{rows.length>0&&(search||filter!=='ALL')&&<button type="button" className="secondary-button compact" onClick={()=>{setSearch('');setFilter('ALL')}}>Сбросить поиск и статус</button>}</div>:<div className="event-day-list">
       {visible.map(row=>{
        const inspected=dayStatus(row),numbers=judgingNumbers(row),canInspect=canSeeInspections,canEdit=canChangeDayInspection(user,row,readOnly),incomplete=isPendingEquipment(row);
        const classes=(row.classes??[]).map(c=>[c.class?.direction?.name,c.class?.name].filter(Boolean).join(' · ')).filter(Boolean);
@@ -228,21 +238,21 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
         <div className="event-day-classes">{classes.length?classes.map((name,i)=><span key={i}>{name}</span>):<span>Классы не назначены</span>}</div>
         {failId===row.id&&<div className="event-day-confirm" role="group" aria-label={'Причина отказа '+participantLabel(row)}>
          <label>Причина отказа в допуске<textarea rows={3} maxLength={2000} autoFocus value={failureReason} onChange={e=>setFailureReason(e.target.value)} placeholder="Укажите конкретную причину, обязательное поле"/></label>
-         <div className="event-day-row-actions"><button type="button" className="danger-button compact" disabled={!!savingId||!failureReason.trim()} onClick={()=>void saveInspection(row,'FAILED')}>Подтвердить отказ</button><button type="button" className="secondary-button compact" disabled={!!savingId} onClick={()=>{setFailId('');setFailureReason('')}}>Отмена</button></div>
+         <div className="event-day-row-actions"><button type="button" className="danger-button compact" disabled={!!savingId||!snapshotFresh||!canEdit||!failureReason.trim()} onClick={()=>void saveInspection(row,'FAILED')}>Подтвердить отказ</button><button type="button" className="secondary-button compact" disabled={!!savingId} onClick={()=>{setFailId('');setFailureReason('')}}>Отмена</button></div>
         </div>}
         {confirmPass===row.id&&<div className="event-day-confirm" role="group" aria-label={'Подтверждение допуска '+participantLabel(row)}>
-         <p>Подтвердить допуск для {participantLabel(row)} · {carLabel(row)}?</p><div className="event-day-row-actions"><button type="button" className="primary-button compact" disabled={!!savingId} onClick={()=>void saveInspection(row,'PASSED')}>Подтвердить допуск</button><button type="button" className="secondary-button compact" disabled={!!savingId} onClick={()=>setConfirmPass('')}>Отмена</button></div>
+         <p>Подтвердить допуск для {participantLabel(row)} · {carLabel(row)}?</p><div className="event-day-row-actions"><button type="button" className="primary-button compact" disabled={!!savingId||!snapshotFresh||!canEdit} onClick={()=>void saveInspection(row,'PASSED')}>Подтвердить допуск</button><button type="button" className="secondary-button compact" disabled={!!savingId} onClick={()=>setConfirmPass('')}>Отмена</button></div>
         </div>}
         <div className="event-day-row-actions">
          {canInspect&&<button type="button" className="secondary-button compact" disabled={!!savingId} onClick={()=>go(inspectionPath(row))}>Осмотр и классы<ChevronRight size={14}/></button>}
-         {canEdit&&inspected!=='PASSED'&&<button type="button" className="primary-button compact" disabled={!!savingId} onClick={()=>{setConfirmPass(row.id);setFailId('');setFailureReason('')}}><Check size={14}/>Допустить</button>}
-         {canEdit&&inspected!=='FAILED'&&<button type="button" className="secondary-button compact" disabled={!!savingId} onClick={()=>{setFailId(row.id);setConfirmPass('');setFailureReason('')}}><X size={14}/>Отказать</button>}
+         {canEdit&&inspected!=='PASSED'&&<button type="button" className="primary-button compact" disabled={!!savingId||!snapshotFresh} onClick={()=>{setConfirmPass(row.id);setFailId('');setFailureReason('')}}><Check size={14}/>Допустить</button>}
+         {canEdit&&inspected!=='FAILED'&&<button type="button" className="secondary-button compact" disabled={!!savingId||!snapshotFresh} onClick={()=>{setFailId(row.id);setConfirmPass('');setFailureReason('')}}><X size={14}/>Отказать</button>}
          {inspected==='PASSED'&&canSeeResults&&<button type="button" className={canEnterResult?'primary-button compact':'secondary-button compact'} disabled={!!savingId} onClick={()=>linkToResults(row)}><Trophy size={14}/>{canEnterResult?'Внести результат':'Результаты'}<ArrowUpRight size={14}/></button>}
         </div>
        </article>;
       })}
      </div>}
-     <footer className="event-day-roster-footer"><span><Users size={14}/> {counts.people} уникальных участников · {counts.active} активных регистраций</span><span><ShieldAlert size={14}/> Отсутствие интернета не заменяется этим экраном: для автономной работы нужен отдельный offline-режим.</span></footer>
+     <footer className="event-day-roster-footer"><span><Users size={14}/> {hasSnapshot?counts.people:'—'} уникальных участников · {hasSnapshot?counts.active:'—'} активных регистраций</span><span><ShieldAlert size={14}/> Работа с текущим API: центральный сервер или локальный LAN. Без доступа к серверу изменения не отправляются.</span></footer>
     </section>
    </>}
   </>}
