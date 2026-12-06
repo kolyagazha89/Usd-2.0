@@ -196,9 +196,11 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  const orderedResults=groupJudgingResults(filteredResults).flatMap(group=>group.rows);
  const incremental=useIncrementalRows('results:'+stageId,orderedResults,[search,classFilter].join('\0'));
  const selectedRegistration=registrations.find(r=>r.id===(editor?editor.registrationId:entryId))??detail?.registration;
+ const [lastDirection,setLastDirection]=useViewState('judging:'+user.id+':'+stageId+':lastDirection','');
  const directions=judgingDirections(registrations,results);
+ const rememberedDirection=directions.find(d=>d.key===lastDirection);
  const canCreate=!readOnly&&pendingReady&&directions.length>0;
- const chooseDirection=(direction:string)=>{setEditor({mode:direction==='spl'?'spl':'single',direction,directionLabel:directions.find(d=>d.key===direction)?.name,registrationId:directionJudgingClasses(selectedRegistration,results,direction).length?editor?.registrationId:undefined});setEditorError('');setNotice('')};
+ const chooseDirection=(direction:string)=>{setLastDirection(direction);setEditor({mode:direction==='spl'?'spl':'single',direction,directionLabel:directions.find(d=>d.key===direction)?.name,registrationId:directionJudgingClasses(selectedRegistration,results,direction).length?editor?.registrationId:undefined});setEditorError('');setNotice('')};
  const chooseAnother=()=>{setEditor({mode:'directions'});setEditorError('');setNotice('')};
  const openJudgingInspection=(registrationId:string,draft?:SplInspectionDraft)=>{
   if(readOnly||saving||loading||!pendingReady||!editor?.direction||!registrations.some(r=>r.id===registrationId))return;
@@ -232,6 +234,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
 
      <EventOperationsPrimaryActions createLabel="Внести результат" onCreate={()=>{setEditor({mode:'directions'});setEditorError('');setDetail(null)}} onScan={()=>setScanOpen(true)} createDisabled={loading||!canCreate} scanDisabled={loading||readOnly}/>
     </div>
+    {canCreate&&!loading&&rememberedDirection&&<button type="button" className="secondary-button compact" onClick={()=>chooseDirection(rememberedDirection.key)}>Продолжить: {rememberedDirection.name}</button>}
     <p className="judging-quick-help" role="status" aria-live="polite">
      Найдено {filteredResults.length} из {results.length} результатов.
      {!readOnly&&!canCreate&&!loading?' · Нет доступных классов для внесения':''}

@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Req,
+  Query,
 } from '@nestjs/common';
 
 import { ResultsService } from './results.service';
@@ -82,6 +83,13 @@ export class ResultsController {
   @Get('admin/:id')
   findOneAdmin(@Param('id') id: string) {
     return this.resultsService.findOneAdmin(id);
+  }
+
+  @Public()
+  @Header('Cache-Control', 'no-store')
+  @Get('season-board')
+  publicSeasonBoard(@Query('year') year?: string) {
+    return this.resultsService.publicSeasonBoard(year);
   }
 
   @Public()

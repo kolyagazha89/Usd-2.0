@@ -25,6 +25,6 @@ export default function AdminGlobalSearch({go,path}:{go:(path:string)=>void;path
   <input ref={input} type="search" aria-label="Глобальный поиск USD" placeholder="ФИО, команда, авто, № участника, этап" maxLength={120} value={query} onChange={e=>Q(e.target.value)}/>
   {loading?<p role="status">Ищем…</p>:<>{failed.length>0&&<p role="alert">Поиск временно недоступен. <button type="button" onClick={()=>R(v=>v+1)}>Повторить</button></p>}
   {requested&&(!hits.length?<p>Ничего не найдено</p>:<ul>{hits.map(h=><li key={h.id}><button type="button" onClick={()=>{O(false);Q('');go(h.path)}}><span><small>{h.kind}</small><strong>{h.label}</strong><small>{h.detail}</small></span><ArrowUpRight size={17}/></button></li>)}</ul>)}</>}
-  <small>Номер участника относится к конкретному этапу. Показаны до 40 совпадений; уточните запрос.</small>
+  <small>Номер участника относится к конкретному этапу. Показаны до 50 совпадений; уточните запрос.</small>
  </section>}</>;
 }

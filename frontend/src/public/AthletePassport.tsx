@@ -1,4 +1,5 @@
 import {useEffect,useState,type ReactNode} from 'react';
+import PublicSeasonBoard from './PublicSeasonBoard';
 import PublicAthleteComparison from './PublicAthleteComparison';
 import {SeasonPerformance} from './SportInsights';
 import {usePublicFavorites} from './use-public-favorites';
@@ -34,6 +35,7 @@ export function AthleteCatalog({people}:{people:any[]}){
  const reset=()=>{Q('');C('');T('');S('name');L(24);F(false)};
  return <div className="ath-shell">
   <section className="ath-hero"><div><Eyebrow>USD / Участники</Eyebrow><h2>Люди, которые<br/>делают <em>громче.</em></h2><p>Автомобили, команды и спортивная история участников USD.</p></div><div className="ath-metrics"><Metric value={people.length} label="Публичных профилей"/><Metric value={teams.length} label="Команд"/><Metric value={cities.length} label="Городов"/></div><div className="ath-wave" aria-hidden>{Array.from({length:42},(_,i)=><i key={i} style={{height:12+Math.abs(Math.sin(i*1.63)*Math.cos(i*.19))*74}}/>)}</div></section>
+  <PublicSeasonBoard/>
   <PublicAthleteComparison people={people}/>
   <section className="ath-filters" aria-label="Фильтры участников">
    <label className="ath-search"><Search size={20}/><input aria-label="Поиск участника" placeholder="Имя, город, команда, автомобиль" value={query} onChange={e=>{Q(e.target.value);L(24)}}/></label>
