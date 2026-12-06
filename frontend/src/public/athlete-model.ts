@@ -3,7 +3,7 @@ type Athlete={id?:string;firstName?:string;lastName?:string;middleName?:string;c
 type Filters={query?:string;city?:string;team?:string;sort?:'name'|'city'|'cars'};
 type ClassInfo={id?:string;name?:string;unit?:string;direction?:{name?:string}};
 type Entry={id?:string;stage?:{id?:string;date?:string;name?:string;season?:{year?:number}};car?:AthleteCar|null;results?:{id?:string;value?:string|number|null;place?:number|null;unit?:string;registrationClass?:{class?:ClassInfo}}[]};
-type Point={id:string;stageId:string;date:string;stage:string;year:number|undefined;carId:string;car:string;classId:string;className:string;direction:string;unit:string;value:number;place:number|null};
+export type Point={registrationId?:string;id:string;stageId:string;date:string;stage:string;year:number|undefined;carId:string;car:string;classId:string;className:string;direction:string;unit:string;value:number;place:number|null};
 const norm=(s:unknown)=>String(s??'').trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
 const race=(s:string)=>/bassrace|басс?рейс|bassrейс/i.test(s.replace(/[^\p{L}\p{N}]/gu,''));
 const name=(p:Athlete)=>[p.lastName,p.firstName,p.middleName].filter(Boolean).join(' ');
@@ -27,7 +27,7 @@ export function athletePoints(entries:Entry[]):Point[]{
    if(!row.id||seen.has(row.id)||row.value==null||String(row.value).trim()===''||!cls?.id||!direction||!unit)continue;
    const value=Number(row.value);if(!Number.isFinite(value)||value<0)continue;
    seen.add(row.id);
-   points.push({id:row.id,stageId:entry.stage.id,date:entry.stage.date??'',stage:entry.stage.name??'Этап USD',year:entry.stage.season?.year,carId:entry.car?.id??'',car:[entry.car?.brand,entry.car?.model].filter(Boolean).join(' '),classId:cls.id,className:cls.name??'Класс USD',direction,unit,value,place:Number.isInteger(row.place)&&Number(row.place)>0?Number(row.place):null});
+   points.push({registrationId:entry.id,id:row.id,stageId:entry.stage.id,date:entry.stage.date??'',stage:entry.stage.name??'Этап USD',year:entry.stage.season?.year,carId:entry.car?.id??'',car:[entry.car?.brand,entry.car?.model].filter(Boolean).join(' '),classId:cls.id,className:cls.name??'Класс USD',direction,unit,value,place:Number.isInteger(row.place)&&Number(row.place)>0?Number(row.place):null});
   }
  }
  return points.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));

@@ -1,3 +1,4 @@
+import {memberSportEntries} from './member-sport-model';
 import MemberSportOverview from './MemberSportOverview';
 import {useState} from 'react';
 import {ArrowRight,ArrowUpRight,CalendarDays,CarFront,CheckCircle2,ClipboardCheck,MapPin,Plus,Trophy,Volume2} from 'lucide-react';
@@ -25,7 +26,7 @@ export default function MemberDashboard({participant,cars,registrations,stages,o
  const allCarsRegistered=(s:any)=>active.length>0&&active.every(c=>registrations.some(r=>r.status!=='CANCELLED'&&(r.stageId??r.stage?.id)===s.id&&(r.carId??r.car?.id)===c.id));
  const entry=stage&&car?entryFor(stage,car.id):undefined;
  const allRegistered=stage&&allCarsRegistered(stage);
- const results=registrations.flatMap(r=>(r.results??[]).map((result:any)=>{const classItem=(r.classes??[]).find((c:any)=>c.id===result.registrationClassId)?.class??result.registrationClass?.class??{};return {...result,stage:r.stage,classItem,className:classItem.name||'Класс не указан'};})).sort((a,b)=>new Date(b.stage?.date??0).getTime()-new Date(a.stage?.date??0).getTime());
+ const results=memberSportEntries(registrations).flatMap(r=>(r.results??[]).map((result:any)=>{const classItem=(r.classes??[]).find((c:any)=>c.id===result.registrationClassId)?.class??result.registrationClass?.class??{};return {...result,stage:r.stage,classItem,className:classItem.name||'Класс не указан'};})).sort((a,b)=>new Date(b.stage?.date??0).getTime()-new Date(a.stage?.date??0).getTime());
  const directions=[['SUB','Бас'],['FRONT','Фронт'],['REAR','Тыл']] as const;
  const filled=(code:'SUB'|'FRONT'|'REAR')=>isDirectionConfigured(components,code);
  const hasUsableEquipment=(['SUB','FRONT','REAR'] as const).some(filled);
@@ -49,7 +50,7 @@ export default function MemberDashboard({participant,cars,registrations,stages,o
   <div className="member-home-lead">
    <article className="member-race-card"><div className="member-card-top"><span className="eyebrow">{entry?'ВАШ БЛИЖАЙШИЙ СТАРТ':'СЛЕДУЮЩИЙ ЭТАП'}</span><span className={'member-state '+(entry?'is-positive':'')}>{entry?'Заявка подана':stageBlock?'Регистрация запрещена':stage?.registrationOpen?'Регистрация открыта':'Календарь USD'}</span></div>
     <h2>{stage?.name||'Новый старт впереди'}</h2><div className="member-race-meta"><span><CalendarDays size={16}/>{stage?date(stage.date):'Следите за календарём'}</span><span><MapPin size={16}/>{[stage?.city,stage?.venue].filter(Boolean).join(' · ')||'Место уточняется'}</span></div>
-    {entry?<div className="member-race-ticket"><div><small>НОМЕР УЧАСТНИКА</small><strong>{participantNumber==null?'—':String(participantNumber).padStart(3,'0')}</strong></div><p>{(entry.stageInspection??entry.inspection)?.status==='PASSED'?'Инспекция пройдена. Удачного выступления!':'На этапе откройте заявку и покажите QR-код судье для инспекции.'}</p></div>:<p className="member-race-copy">{stageBlock?stageBlock:stage?.registrationOpen?'Выберите автомобиль и классы. Заявка займёт три простых шага.':'Здесь появится ваш следующий этап, номер участника и быстрый доступ к инспекции.'}</p>}
+    {entry?<div className="member-race-ticket"><div><small>НОМЕР УЧАСТНИКА</small><strong>{participantNumber==null?'—':String(participantNumber).padStart(3,'0')}</strong></div><p>{(entry.stageInspection??entry.inspection)?.status==='PASSED'?'Инспекция пройдена. Удачного выступления!':inspectionStatus==='FAILED'?'Инспекция не пройдена. Обратитесь к судье.':'На этапе откройте заявку и покажите QR-код судье для инспекции.'}</p></div>:<p className="member-race-copy">{stageBlock?stageBlock:stage?.registrationOpen?'Выберите автомобиль и классы. Заявка займёт три простых шага.':'Здесь появится ваш следующий этап, номер участника и быстрый доступ к инспекции.'}</p>}
     <button className="primary-button" disabled={!entry&&Boolean(stageBlock)} title={!entry?stageBlock??undefined:undefined} onClick={()=>entry?onGo('/participant/registration?registrationId='+encodeURIComponent(entry.id)):stage?.registrationOpen?onStageRegistration(stage):onGo('/stages')}>{entry?'Открыть заявку и QR-код':stageBlock?'Регистрация запрещена':stage?.registrationOpen?'Подать заявку':'Смотреть этапы'}<ArrowRight size={17}/></button>
     {entry&&stage?.registrationOpen&&!allRegistered&&!stageBlock&&<button className="text-button member-race-add" onClick={()=>onStageRegistration(stage)}>Заявить ещё автомобиль<ArrowUpRight size={15}/></button>}
     {allRegistered&&<small className="member-race-footnote">Все ваши автомобили уже заявлены на этот этап.</small>}
