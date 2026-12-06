@@ -1,0 +1,17 @@
+.usd-live-activity{margin-block:12px;display:grid;gap:12px}
+.usd-live-changes{border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:14px;display:grid;gap:8px}
+.usd-live-changes ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.usd-live-changes li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;border-bottom:1px solid rgba(255,255,255,.09);padding-block:7px;overflow-wrap:anywhere}
+.usd-live-changes li small{grid-column:1/-1}
+.usd-stage-geography{margin-block:18px}
+.usd-stage-geography>summary{cursor:pointer;font-weight:700}
+.usd-stage-geography[open]>summary{margin-bottom:16px}
+.usd-geography-map{display:block;width:100%;max-height:340px;margin-block:12px;border:1px solid rgba(255,255,255,.15);border-radius:12px}
+.usd-geography-map [role=button]{cursor:pointer}
+.usd-geography-map [role=button]:focus-visible{outline:2px solid currentColor}
+.usd-geography-list{display:grid;gap:8px;margin-top:12px;max-height:320px;overflow:auto}
+.usd-geography-list>div{display:grid;gap:3px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.1)}
+.usd-head-to-head{display:grid;gap:8px;margin-block:12px}
+.usd-head-to-head summary{cursor:pointer}
+.usd-head-to-head li{display:grid;gap:4px;padding-block:6px;overflow-wrap:anywhere}
+@media(max-width:480px){.usd-live-changes li{grid-template-columns:1fr}.usd-live-changes li small{grid-column:auto}}
