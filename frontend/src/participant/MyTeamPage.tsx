@@ -10,7 +10,7 @@ export default function MyTeamPage({canJoin=true}:{canJoin?:boolean}){
  const load=()=>{setError('');apiGet<{fullManagement:boolean}>('/teams/mode').then(r=>setFull(r.fullManagement===true)).catch(e=>setError(e instanceof Error?e.message:'Не удалось загрузить команды'))};
  useEffect(load,[]);
  if(error)return <div role="alert">{error}<button className="secondary-button" onClick={load}>Повторить загрузку</button></div>;
- if(full===null)return <PageSkeleton layout="profile" label="Загружаем команды"/>;
+ if(full===null)return <div className="my-team-page"><section className="participant-section team-membership"><h2>Моя команда</h2><PageSkeleton layout="member-team" label="Загружаем команды"/></section></div>;
  return full?<FullTeamPage canJoin={canJoin}/>:<SimpleTeamPage canJoin={canJoin}/>;
 }
 function FullTeamPage({canJoin}:{canJoin:boolean}){
