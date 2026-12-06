@@ -47,7 +47,7 @@ export class OperationalMetrics{
   const groups=new Map<number,{at:number;cpu:number[];ram:number[];apiRam:number[];requests:number;errors:number;httpSamples:number}>();
   for(let offset=0;offset<minutes;offset+=step){const key=from+offset;groups.set(key,{at:key*MINUTE,cpu:[],ram:[],apiRam:[],requests:0,errors:0,httpSamples:0})}
   const group=(key:number)=>groups.get(from+Math.floor((key-from)/step)*step);
-  for(const p of this.history(now,minutes)){const g=group(Math.floor(p.at/MINUTE));if(!g)continue;for(const key of ['cpu','ram','apiRam'] as const)if(p[key]!==null)g[key].push(p[key]!)}
+  for(const p of this.history(now,minutes)){const g=group(Math.floor(p.at/MINUTE));if(!g)continue;g.httpSamples++;for(const key of ['cpu','ram','apiRam'] as const)if(p[key]!==null)g[key].push(p[key]!)}
   for(const [key,r] of this.requests){const g=group(key);if(g){g.requests+=r.requests;g.errors+=r.serverErrors;g.httpSamples++}}
   const mean=(v:number[])=>v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length*10)/10:null;
   return {minutes,stepMinutes:step,startedAt:new Date(this.startedAt).toISOString(),points:[...groups.values()].map(g=>({at:g.at,cpu:mean(g.cpu),cpuPeak:g.cpu.length?Math.max(...g.cpu):null,ram:mean(g.ram),apiRam:mean(g.apiRam),requests:g.httpSamples?g.requests:null,errors:g.httpSamples?g.errors:null}))};

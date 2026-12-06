@@ -14,6 +14,12 @@ describe('bounded operational telemetry',()=>{
   const h=m.history(10100*60000,10080);
   expect(h.length).toBeLessThanOrEqual(10080);expect(h[0].at).toBeGreaterThanOrEqual(20*60000);
  });
+ it('marks an observed idle minute as zero and unavailable minutes as missing',()=>{
+  const m=new OperationalMetrics(0);m.sample({at:120000,cpu:1,ram:50,apiRam:25});
+  const result=m.chart(3,180000).points;
+  expect(result.find(p=>p.at===120000)?.requests).toBe(0);
+  expect(result.find(p=>p.at===180000)?.requests).toBeNull();
+ });
  it('does not count the same account twice or include failed authentication',()=>{
   const m=new OperationalMetrics(0);
   m.record(401,2,'a',1);m.record(200,3,'b',2);m.record(200,4,'b',3);
