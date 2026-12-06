@@ -1,0 +1,43 @@
+import {useEffect} from 'react';
+import {memberFocusScrollDelta} from './member-focus-geometry';
+
+const selector='.participant-portal.usd-member :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([type="file"]),textarea,select,[contenteditable="true"])';
+
+/** Correct native focus scrolling after layout, including a keyboard-driven
+ * visual viewport resize. Never pin the page to the focused element on scroll. */
+export function useMemberFocusVisibility(mobile:boolean){
+ useEffect(()=>{
+  if(!mobile||typeof window==='undefined'||typeof window.requestAnimationFrame!=='function')return;
+  let frame=0;
+  const viewport=window.visualViewport;
+  const cancel=()=>{if(frame)window.cancelAnimationFrame(frame);frame=0};
+  const correct=()=>{
+   frame=0;
+   const field=document.activeElement;
+   if(!(field instanceof HTMLElement)||!field.matches(selector))return;
+   const portal=field.closest('.participant-portal.usd-member');
+   const header=portal?.querySelector('.participant-portal-header')?.getBoundingClientRect();
+   const dock=document.querySelector('body > .participant-dock-viewport > .participant-tabs')?.getBoundingClientRect();
+   const top=viewport?.offsetTop??0,bottom=top+(viewport?.height??window.innerHeight);
+   const delta=memberFocusScrollDelta(field.getBoundingClientRect(),{top,bottom},header?.bottom??top,dock?.top??bottom);
+   if(Math.abs(delta)>1)window.scrollBy({top:delta,behavior:'instant'});
+  };
+  const schedule=()=>{
+   cancel();
+   // Let native focus scrolling and the focus-dependent CSS finish first.
+   frame=window.requestAnimationFrame(()=>{frame=window.requestAnimationFrame(correct)});
+  };
+  const onFocus=(event:FocusEvent)=>{
+   if(event.target instanceof HTMLElement&&event.target.matches(selector))schedule();
+  };
+  document.addEventListener('focusin',onFocus);
+  window.addEventListener('resize',schedule);
+  viewport?.addEventListener('resize',schedule);
+  return()=>{
+   cancel();
+   document.removeEventListener('focusin',onFocus);
+   window.removeEventListener('resize',schedule);
+   viewport?.removeEventListener('resize',schedule);
+  };
+ },[mobile]);
+}
