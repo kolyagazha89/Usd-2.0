@@ -119,7 +119,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  useEffect(()=>{
   if(!entryId){handledEntry.current='';return}
   const entryKey=entryId+':'+entryDirection+':'+entryReturn;
-  if(readOnly||loading||!pendingReady||handledEntry.current===entryKey)return;
+  if(readOnly||!hasDayPermission(user,'results','create')||loading||!pendingReady||handledEntry.current===entryKey)return;
   handledEntry.current=entryKey;
   const requested=registrations.find(r=>r.id===entryId);
   if(entryDirection&&entryReturn){
@@ -144,7 +144,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
 
  const closeEditor=()=>{setEditor(null);setEditorError('');if(entryId)go(judgingResultLink(stageId))};
  const save=async(v:any)=>{
-  if(readOnly||saving||savePending.current||(!v.id&&!pendingReady))return;
+  if(readOnly||saving||savePending.current||(!v.id&&(!pendingReady||!hasDayPermission(user,'results','create'))))return;
   savePending.current=true;setSaving(true);setEditorError('');setNotice('');
   try{
    if(v.id){
