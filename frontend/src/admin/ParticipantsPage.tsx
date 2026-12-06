@@ -26,11 +26,11 @@ function ConfigurationSnapshot({snapshot}:{snapshot:any}){
     {!groups.some(group=>Array.isArray(group.items)&&group.items.length>0)&&!snapshot.vibrationIsolation&&!snapshot.additionalDescription&&<div className="muted">В сохранённом снимке нет подробного перечня оборудования.</div>}
   </div>;
 }
-function ParticipantPerformanceHistory({history}:{history:any}){
+function ParticipantPerformanceHistory({history,participantId}:{history:any;participantId:string}){
   const [query,setQuery]=useState('');
   const registrations=Array.isArray(history?.registrations)?history.registrations:[];
   const filtered=registrations.filter((r:any)=>[r.stage?.name,r.stage?.city,r.stage?.season?.year,r.car?.brand,r.car?.model,r.participantNumber].join(' ').toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
-  const historyList=useIncrementalRows('participant-history:'+String(history?.participantId??history?.participant?.id??filtered[0]?.participantId??filtered[0]?.id??''),filtered,query,5);
+  const historyList=useIncrementalRows('participant-history:'+participantId,filtered,query,5);
   return <section className="participant-detail-cars participant-performance-history">
     <div className="eyebrow">ИСТОРИЯ ВЫСТУПЛЕНИЙ УЧАСТНИКА</div>
     <div className="participant-history-summary"><span><strong>{registrations.length}</strong> регистраций</span><span><strong>{history?.statistics?.recordsCount??0}</strong> записей рекордов</span></div>
@@ -96,7 +96,7 @@ export function ParticipantWorkspace({item,displayCarName,go}:{item:any;displayC
   <div id={'participant-section-'+item.id}>
    {tab==='profile'&&<><div className="detail-grid">{fields.map(([label,value])=><div key={label}><span>{label}</span><strong>{textValue(value)}</strong></div>)}</div>{item.emailSource&&<p className="muted">{item.emailSource==='ACCOUNT'?'Email привязанного аккаунта':'Архивный email: не подтверждён новым аккаунтом'}</p>}</>}
    {tab==='cars'&&<section><h3>Автомобили участника</h3>{item.carsError?<p role="alert">{item.carsError}</p>:!Array.isArray(item.cars)?<p role="status">Загрузка автомобилей…</p>:cars.length?<div className="participant-car-list">{cars.map((car:any)=><article className="participant-car-item" key={car.id}><AdminProfilePhoto item={car} car/><div><AdminEntityLink kind="car" id={car.id}>{displayCarName(car)}</AdminEntityLink><span>{[car.registrationCountry,car.registrationNumber,car.color].filter(Boolean).join(' · ')}</span>{car.isActive===false&&<span>Скрытый автомобиль</span>}</div><button type="button" className="secondary-button compact" onClick={()=>go('/admin/cars/configurations?carId='+encodeURIComponent(car.id))}>Конфигурации · {car.configurations?.length??0}</button></article>)}</div>:<p className="muted">Автомобилей нет</p>}</section>}
-   {tab==='history'&&(item.performanceHistoryError?<p role="alert">Не удалось загрузить историю: {item.performanceHistoryError}</p>:!item.performanceHistory?<p role="status">Загрузка истории…</p>:<ParticipantPerformanceHistory history={item.performanceHistory}/>)}
+   {tab==='history'&&(item.performanceHistoryError?<p role="alert">Не удалось загрузить историю: {item.performanceHistoryError}</p>:!item.performanceHistory?<p role="status">Загрузка истории…</p>:<ParticipantPerformanceHistory history={item.performanceHistory} participantId={String(item.id??'')}/>)}
   </div>
  </div>;
 }

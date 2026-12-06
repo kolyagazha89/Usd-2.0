@@ -15,8 +15,8 @@ export async function run(){
  assert.equal(host.querySelectorAll('.participant-history-event').length,0,'history does not extend profile');
  await click('Выступления · 12');assert.equal(host.querySelectorAll('.participant-history-event').length,5);
  assert.equal(host.querySelectorAll('.participant-history-event[open]').length,0);
- await click('Дальше');assert.match(host.querySelector('.participant-history-event')!.textContent!,/Этап 5/);
- await click('Загрузить ещё');assert.equal(host.querySelectorAll('.participant-history-event').length,7);
+ await click('Загрузить ещё');assert.equal(host.querySelectorAll('.participant-history-event').length,10);assert.match(host.querySelectorAll('.participant-history-event')[5].textContent!,/Этап 5/);
+ await click('Загрузить ещё');assert.equal(host.querySelectorAll('.participant-history-event').length,12);assert.equal(host.querySelector('.admin-load-more'),null);
  await click('Автомобили · 0');assert.match(host.textContent!,/Автомобилей нет/);
  await act(async()=>root.render(<AdminProfilePhoto key="no-photo" item={{id:'empty'}}/>));await flush();
  assert.deepEqual((globalThis as any).__released,['blob:test-1'],'leaving profile releases private object URL');

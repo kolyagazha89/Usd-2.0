@@ -48,7 +48,7 @@ export function AuditPage({PageFrame,ErrorPanel,LoadingPage,Empty,roleName}:{Pag
    <p className="audit-journal-note">Имя, роль и связанные карточки могут отражать текущие данные. Значения «было» и «стало» показываются только из сохранённого события; неизвестные сведения не восстанавливаются по догадке.</p>
    {error&&<ErrorPanel message={error} retry={()=>void load(data.length?page+1:1)}/>}
    {loading?<LoadingPage/>:<div className="audit-list">{data.map((x:any)=><AuditEntryCard key={x.id} item={x} roleName={roleName}/>)}</div>}
-   {!loading&&<AdminLoadMore label="событий аудита" total={page*10<total?Math.max(total,data.length+1):data.length} shown={data.length} onMore={()=>void load(page+1)} busy={moreLoading}/>}
+   {!loading&&<AdminLoadMore label="событий аудита" total={total} shown={Math.min(page*10,total)} onMore={()=>void load(page+1)} busy={moreLoading}/>}
    {!loading&&!error&&!data.length&&<div className="panel"><Empty text="По выбранным фильтрам событий нет"/></div>}
   </div>
  </PageFrame>

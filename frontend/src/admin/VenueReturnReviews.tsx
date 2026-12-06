@@ -114,7 +114,7 @@ export default function VenueReturnReviews(){
       <small>Этап {item.stageId.slice(0,8)} · {new Date(item.createdAt).toLocaleString('ru-RU')}</small></span>
      <span>{item.conflictCount} конфликт(ов)</span>
     </button>)}</div>}
-  <AdminLoadMore label="конфликтов возврата" total={page*20<total?Math.max(total,items.length+1):items.length} shown={items.length} busy={busy||loading} onMore={()=>void refresh(page+1)}/>
+  <AdminLoadMore label="конфликтов возврата" total={total} shown={Math.min(page*20,total)} busy={busy||loading} onMore={()=>void refresh(page+1)}/>
   {selected&&<div className="venue-return-review-detail">
    <div className="venue-return-review-heading"><div><h3>Разбор заявки</h3>
     <p>Этап {selected.stageId.slice(0,8)} · журнал {selected.journalEndHash.slice(0,12)}</p>
