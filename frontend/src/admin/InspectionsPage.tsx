@@ -11,7 +11,7 @@ import {loadOperationalStages} from './operational-stages';
 import {isPastStageCalendar} from './stage-calendar';
 import {AdminEntityLink} from './AdminEntityLink';
 import './form-journey.css';
-import {walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,type WalkInRegistrationScope} from './walk-in-form-journey';
+import {walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,retainWalkInConfiguration,type WalkInRegistrationScope} from './walk-in-form-journey';
 import {readViewState,useViewState,useEditorScroll,seasonYears,matchesSeason,stageYear} from './view-state';
 import {canOpenWalkInRegistration,filterInspections,summarizeInspections} from './event-ops-model';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
@@ -220,7 +220,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  const brandOptions=makes.map(make=>({id:make,label:make}));
  const modelOptions=modelsFor(newBrand).map(model=>({id:model,label:model}));
  const carSelectionValid=directoryLoaded&&makes.includes(newBrand)&&modelsFor(newBrand).includes(newModel);
- const mutationGuard=useRef(false),pendingRegistration=useRef<WalkInRegistrationScope|null>(null);
+ const mutationGuard=useRef(false),pendingRegistration=useRef<(WalkInRegistrationScope&{message?:string})|null>(null);
  const pendingCreatedCarId=useRef('');
  const pendingCreatedCar=useRef<{id:string;brand:string;model:string;registrationNumber:string;configurations:any[];advance:boolean}|null>(null);
  const[participantId,setParticipantId]=useState(''),[carId,setCarId]=useState(''),[configurationVersionId,setConfigurationVersionId]=useState(''),[classIds,setClassIds]=useState<string[]>([]);
@@ -344,7 +344,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
   });
   return()=>{cancelled=true};
  },[participantId]);
- useEffect(()=>{const options=walkInConfigurationOptions(selectedCar?.configurations??[]);setConfigurationVersionId(current=>options.some(item=>item.id===current)?current:options[0]?.id??'')},[selectedCar]);
+ useEffect(()=>{const options=walkInConfigurationOptions(selectedCar?.configurations??[]);setConfigurationVersionId(current=>retainWalkInConfiguration(options,current))},[selectedCar]);
 
 
 
@@ -361,8 +361,8 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
    const existing=findConfirmedWalkInRegistration(response,scope);
    pendingRegistration.current=null;
    if(existing){setCreatedRegistrationId(existing);setError('Активная регистрация найдена на сервере. Откройте сохранённую запись и сверьте классы — повторная отправка не нужна.')}
-   else setError('Список обновлён: активная регистрация не найдена. Проверьте данные и повторите сохранение вручную.');
-  }catch{setError('Не удалось сверить регистрацию с сервером. При следующем нажатии USD проверит список, а не отправит повторную запись.')}
+   else setError((scope.message?scope.message+'. ':'')+'Список обновлён: активная регистрация не найдена. Проверьте данные и повторите сохранение вручную.');
+  }catch{setError((scope.message?scope.message+'. ':'')+'Не удалось сверить регистрацию с сервером. При следующем нажатии USD проверит список, а не отправит повторную запись.')}
  };
  const submit=async()=>{
   if(mutationGuard.current||saving||creatingProfile||creatingCar)return;
@@ -386,7 +386,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
    if(!created?.id)throw new Error('Сервер не подтвердил идентификатор регистрации. Проверьте список перед повторной отправкой.');
    pendingRegistration.current=null;setCreatedRegistrationId(created.id);
    try{await onSaved(created.id)}catch{setError('Регистрация создана и сохранена. Открытие карточки временно недоступно — повторная отправка не требуется.')}
-  }catch{await reconcileRegistration()}
+  }catch(e){if(pendingRegistration.current)pendingRegistration.current.message=e instanceof Error?e.message:'Не удалось подтвердить запись';await reconcileRegistration()}
   finally{mutationGuard.current=false;setSaving(false)}
  };
 
@@ -462,8 +462,8 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
    <div className="form-wizard-actions">
     <ActionError message={error}/>
     {walkInStep>0&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>goWalkInStep((walkInStep-1) as 0|1)}>Назад</button>}
-    {walkInStep===1&&<button type="button" className="primary-button walk-in-fast-save" disabled={saving||loading||!canSubmitWalkIn(walkInStep,walkInReady)} onClick={()=>void submit()}>{saving?'Регистрируем…':createdRegistrationId?'Открыть сохранённую регистрацию':'Зарегистрировать и к инспекции'}</button>}
-    {walkInStep<2?<button type="button" className={walkInStep===1?'secondary-button':'primary-button'} disabled={!walkInReady[walkInStep]||saving||creatingProfile||creatingCar} onClick={nextWalkInStep}><ChevronRight size={16}/>Продолжить</button>:<button type="button" className="primary-button save-button" disabled={saving||loading||!walkInReady.every(Boolean)} onClick={()=>void submit()}>{saving?<><Loader2 className="spin" size={16}/>Регистрируем…</>:createdRegistrationId?'Открыть сохранённую регистрацию':<><Check size={16}/>Подтвердить и зарегистрировать</>}</button>}
+    {walkInStep===1&&<button type="button" className="primary-button walk-in-fast-save" disabled={saving||loading||(!createdRegistrationId&&!pendingRegistration.current&&!canSubmitWalkIn(walkInStep,walkInReady))} onClick={()=>void submit()}>{saving?'Обрабатываем…':createdRegistrationId?'Открыть сохранённую регистрацию':pendingRegistration.current?'Проверить регистрацию':'Зарегистрировать и к инспекции'}</button>}
+    {walkInStep<2?<button type="button" className={walkInStep===1?'secondary-button':'primary-button'} disabled={!walkInReady[walkInStep]||saving||creatingProfile||creatingCar} onClick={nextWalkInStep}><ChevronRight size={16}/>Продолжить</button>:<button type="button" className="primary-button save-button" disabled={saving||loading||(!createdRegistrationId&&!pendingRegistration.current&&!walkInReady.every(Boolean))} onClick={()=>void submit()}>{saving?<><Loader2 className="spin" size={16}/>Обрабатываем…</>:createdRegistrationId?'Открыть сохранённую регистрацию':pendingRegistration.current?'Проверить регистрацию':<><Check size={16}/>Подтвердить и зарегистрировать</>}</button>}
    </div>
   </div>}
  </section>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles} from '../src/admin/walk-in-form-journey.ts';
+import {walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,retainWalkInConfiguration} from '../src/admin/walk-in-form-journey.ts';
 const registration={participantId:'person',carId:'car',classIds:['c1'],primaryClassCount:1,legalReady:true,privacyConsent:true,termsAccepted:true,rulesAccepted:true,protocolConsent:true};
 test('on-site registration gates each stage without discarding data',()=>{
  assert.deepEqual(walkInStepProgress(registration),[true,true,true]);
@@ -91,4 +91,11 @@ test('gate search accepts first/last name in either order, ё and repeated white
  assert.deepEqual(searchWalkInProfiles(profiles,'  Иван   Семенов  ').map(p=>p.id),['a']);
  assert.deepEqual(searchWalkInProfiles(profiles,'Семёнов Петрович').map(p=>p.id),['a']);
  assert.deepEqual(searchWalkInProfiles(profiles,'   '),[]);
+});
+
+test('refresh preserves a still-valid selected configuration and falls back only when it disappears',()=>{
+ const options=[{id:'one',label:'One'},{id:'two',label:'Two'}];
+ assert.equal(retainWalkInConfiguration(options,'two'),'two');
+ assert.equal(retainWalkInConfiguration(options,'old'),'one');
+ assert.equal(retainWalkInConfiguration([],'two'),'');
 });

@@ -137,7 +137,7 @@ test('the registration desk enters the correct live stage and never offers walk-
  assert.match(inspection,/!confirmChoices\.length&&!confirmLoading/,'the operator sees a meaningful empty state');
  assert.match(inspection,/setConfirmChoices\(options\);setChosenConfiguration\(''\)/,'judge must explicitly select the actual saved equipment version');
  assert.match(inspection,/const configurations=walkInConfigurationOptions\(selectedCar\?\.configurations\?\?\[\]\)/,'the dropdown uses the verified options');
- assert.match(inspection,/setConfigurationVersionId\(walkInConfigurationOptions\(/,'automatic selection uses the same verified options');
+ assert.match(inspection,/const options=walkInConfigurationOptions\(selectedCar\?\.configurations\?\?\[\]\);setConfigurationVersionId\(current=>retainWalkInConfiguration\(options,current\)\)/,'automatic selection uses verified options and preserves a valid selection');
 
  assert.match(inspection,/Конфигурация ожидает заполнения/);
  assert.match(inspection,/configurationVersionId\?\{configurationVersionId\}:\{\}/,'on-site draft is authorized only on the API, not forged by client');

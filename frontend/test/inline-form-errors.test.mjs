@@ -174,7 +174,7 @@ test('registration search and configuration errors are local to the action',asyn
    }finally{await unmount()}
   });
   await t.test('judging editor displays server feedback beside confirmation',async()=>{
-   await mount(React.createElement(ResultEditor,{value:{id:'result',registrationId:'reg',value:120},registrations:[],results:[],saving:false,error:'Ошибка записи измерения',onClose(){},onSubmit:async()=>{},displayCarName:()=>'',enumLabel:String}));try{
+   await mount(React.createElement(ResultEditor,{value:{id:'result',registrationId:'reg',value:120},registrations:[],results:[],saving:false,protocolReady:true,error:'Ошибка записи измерения',onClose(){},onSubmit:async()=>{},displayCarName:()=>'',enumLabel:String}));try{
     assert.match(document.querySelector('.judging-submit [role="alert"]')?.textContent??'',/Ошибка записи измерения/);
    }finally{await unmount()}
   });

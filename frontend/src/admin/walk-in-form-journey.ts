@@ -65,3 +65,7 @@ export function searchWalkInProfiles<T extends {lastName?:unknown;firstName?:unk
  if(!terms.length)return [];
  return profiles.filter(p=>{const haystack=normalizeGateSearch([p.lastName,p.firstName,p.middleName,p.team,p.city,p.phone].filter(Boolean).join(' '));return terms.every(term=>haystack.includes(term))});
 }
+
+export function retainWalkInConfiguration(options:readonly {id:string}[],current:string):string{
+ return options.some(option=>option.id===current)?current:options[0]?.id??'';
+}
