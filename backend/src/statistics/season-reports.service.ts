@@ -14,10 +14,10 @@ export class SeasonReportsService {
   const ids=[...new Set([seasonId,comparisonSeasonId].filter((id):id is string=>Boolean(id)))];
   const [seasons,stages,registrations,records]=await Promise.all([
    this.prisma.season.findMany({where:{id:{in:ids}},select:{id:true,name:true,year:true}}),
-   this.prisma.stage.findMany({where:{seasonId:{in:ids},isDeleted:false},select:{id:true,seasonId:true,stageNumber:true,name:true,status:true,date:true},orderBy:[{seasonId:'asc'},{stageNumber:'asc'}]}),
+   this.prisma.stage.findMany({where:{seasonId:{in:ids},isDeleted:false},select:{id:true,seasonId:true,stageNumber:true,name:true,status:true,date:true,city:true},orderBy:[{seasonId:'asc'},{stageNumber:'asc'}]}),
    this.prisma.registration.findMany({
     where:{stage:{seasonId:{in:ids},isDeleted:false}},
-    select:{id:true,stageId:true,participantId:true,status:true,participantNumber:true,teamIdAtInspection:true,teamNameAtInspection:true,
+    select:{id:true,stageId:true,participantId:true,status:true,source:true,participantNumber:true,teamIdAtInspection:true,teamNameAtInspection:true,
      participant:{select:{createdAt:true,city:true,team:true}},
      classes:{select:{id:true,classId:true,numberId:true,
       class:{select:{id:true,name:true,sortOrder:true,direction:{select:{id:true,name:true,sortOrder:true}}}},

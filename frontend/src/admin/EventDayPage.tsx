@@ -31,6 +31,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
  const [stagesBusy,setStagesBusy]=useState(true);
  const [rows,setRows]=useState<DayRow[]>([]),[loading,setLoading]=useState(false),[loadedStage,setLoadedStage]=useState('');
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [autoRefresh,setAutoRefresh]=useState(false),[lastUpdated,setLastUpdated]=useState<string|null>(null);
  const [search,setSearch]=useState(''),[filter,setFilter]=useState<DayStatus>('ALL');
  const [savingId,setSavingId]=useState(''),[confirmPass,setConfirmPass]=useState('');
  const [failId,setFailId]=useState(''),[failureReason,setFailureReason]=useState('');
@@ -95,16 +96,17 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
   setLoading(true);setError('');
   try{
    const result=await apiGet('/registrations?stageId='+encodeURIComponent(id));
-   if(token===requestId.current){setRows(listData<DayRow>(result).filter(r=>r?.id));setLoadedStage(id);}
+   if(token===requestId.current){setRows(listData<DayRow>(result).filter(r=>r?.id));setLoadedStage(id);setLastUpdated(new Date().toISOString());}
   }catch(e){if(token===requestId.current){setRows([]);setError(displayError(e,'Не удалось загрузить регистрации этапа'))}}
   finally{if(token===requestId.current)setLoading(false)}
  },[canList]);
  useEffect(()=>{
-  setRows([]);setLoadedStage('');setConfirmPass('');setFailId('');setFailureReason('');
+  setRows([]);setLoadedStage('');setLastUpdated(null);setConfirmPass('');setFailId('');setFailureReason('');
   if(!selected){requestId.current++;return;}
   void load(stageId);
   return()=>{requestId.current++};
  },[selected?.id,load]);
+ useEffect(()=>{if(!autoRefresh||!selected||readOnly||loading||savingId||confirmPass||failId||offlinePrepOpen||offlineSaving)return;const timer=window.setTimeout(()=>{if(document.visibilityState==='visible')void load(stageId);else setAutoRefresh(false)},20000);return()=>window.clearTimeout(timer)},[autoRefresh,selected?.id,readOnly,loading,savingId,confirmPass,failId,offlinePrepOpen,offlineSaving,stageId,load]);
  const changeStage=(id:string)=>{
   if(savingId)return;
   setStageId(id);setFilter('ALL');setSearch('');setNotice('');
@@ -148,8 +150,8 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
   action={<button type="button" className="secondary-button compact" disabled={loading||stagesBusy||!!savingId||!selected} onClick={()=>void refresh()}><RefreshCw size={15}/>Обновить список</button>}>
   {!canList?<section className="panel event-day-blocked" role="alert"><ShieldAlert size={24}/><h2>Нет доступа к рабочему списку</h2><p>Для работы необходимы права «Регистрации → просмотр». Права на инспекции, регистрацию и результаты настраиваются отдельно.</p></section>:<>
    <section className="panel event-day-heading">
-    <div><span className="eyebrow">USD / ОПЕРАТОРСКИЙ ЦЕНТР</span><h2>Рабочая площадка</h2><p>Один список и один выбранный этап для всех действий. Информация обновляется кнопкой — не заменяет автономный режим без сервера.</p></div>
-    <label className="event-day-stage-picker">Текущий этап
+    <div><span className="eyebrow">USD / ОПЕРАТОРСКИЙ ЦЕНТР</span><h2>Рабочая площадка</h2><p>Один список и один выбранный этап для всех действий. Обновление использует текущий сервер — не заменяет автономный режим без сервера.</p></div>
+    <div className="usd-event-refresh"><label><input type="checkbox" checked={autoRefresh} disabled={readOnly} onChange={e=>setAutoRefresh(e.target.checked)}/> Автообновление 20 сек.</label><small>{lastUpdated?'Данные на '+new Date(lastUpdated).toLocaleTimeString('ru-RU'):'Снимок не загружен'}</small></div><label className="event-day-stage-picker">Текущий этап
      <select aria-label="Этап рабочего центра" disabled={stagesBusy||!!savingId} value={stageId} onChange={e=>changeStage(e.target.value)}>
       <option value="">{stagesBusy?'Загрузка этапов…':'Выберите этап'}</option>
       {stageOptions.map(stage=><option value={stage.id} key={stage.id}>{stageLabel(stage)}</option>)}

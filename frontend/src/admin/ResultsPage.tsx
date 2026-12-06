@@ -75,7 +75,7 @@ export function ResultsPage({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty
  return <PageFrame className="event-ops-page judging-page" title="Результаты" subtitle="Результаты участников этапа" showHelp={false}>
   <StagePicker path={path} go={go} Empty={Empty}>
    {(stageId,stage,stageControls)=><>
-    <ResultsStage key={stageId} stageControls={stageControls} stageId={stageId} stage={stage} entryId={stageId===requested.get('stageId')?entryId:''} entryDirection={requested.get('judgingDirection')??''} entryReturn={requested.get('judgingReturn')??''} go={go}
+    <ResultsStage key={stageId} stageControls={stageControls} stageId={stageId} stage={stage} entryId={stageId===requested.get('stageId')?entryId:''} entryDirection={requested.get('judgingDirection')??''} entryReturn={requested.get('judgingReturn')??''} showPending={requested.get('pending')==='1'} go={go}
      user={user} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty}
      EntityDetailModal={EntityDetailModal} enumLabel={enumLabel}
      displayCarName={displayCarName} displayPersonName={displayPersonName}/>
@@ -84,8 +84,8 @@ export function ResultsPage({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty
  </PageFrame>;
 }
 
-function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryReturn,go,user,ErrorPanel,LoadingPage,Empty,EntityDetailModal,enumLabel,displayCarName,displayPersonName}:{
- stageControls:(extra?:React.ReactNode)=>React.ReactNode;stageId:string;stage:any;entryId:string;entryDirection:string;entryReturn:string;go:Go;user:User;ErrorPanel:React.ComponentType<any>;
+function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryReturn,showPending,go,user,ErrorPanel,LoadingPage,Empty,EntityDetailModal,enumLabel,displayCarName,displayPersonName}:{
+ stageControls:(extra?:React.ReactNode)=>React.ReactNode;stageId:string;stage:any;entryId:string;entryDirection:string;entryReturn:string;showPending:boolean;go:Go;user:User;ErrorPanel:React.ComponentType<any>;
  LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>;EntityDetailModal:React.ComponentType<any>;
  enumLabel:(v:any)=>string;displayCarName:(car:any,fallback?:string)=>string;displayPersonName:(v:any)=>string;
 }){
@@ -99,7 +99,8 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  const [classFilter,setClassFilter]=useViewState('results:'+stageId+':class','ALL');
  const [search,setSearch]=useViewState('results:'+stageId+':search','');
  const [scanOpen,setScanOpen]=useState(false);
- const [pendingOpen,setPendingOpen]=useState(false),[pendingReady,setPendingReady]=useState(false);
+ const [pendingOpen,setPendingOpen]=useState(showPending),[pendingReady,setPendingReady]=useState(false);
+ useEffect(()=>{if(showPending)setPendingOpen(true)},[showPending]);
  const handledEntry=useRef('');
  const isVenue=stage.venueActive!==undefined;
  const readOnly=isVenue&&isPastStageCalendar(stage);
