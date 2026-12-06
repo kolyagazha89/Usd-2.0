@@ -1,9 +1,11 @@
-import {Controller,ForbiddenException,Get,Header,Req} from '@nestjs/common';
+import {Controller,ForbiddenException,Get,Header,Req,Query} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Roles} from '../auth/roles.decorator';
 import {PrismaService} from '../prisma/prisma.service';
 import {MediaService} from '../media/media.service';
 import {readReleaseInfo} from '../release-info';
+import {operationalMetrics} from './operational-metrics';
+import {readHostReport} from './host-report';
 import {collectResourceMetrics} from './resource-metrics';
 type Check={status:'ok'|'unavailable';elapsedMs:number};
 async function probe(run:()=>Promise<unknown>):Promise<Check>{
@@ -25,13 +27,22 @@ export class SystemHealthController{
   this.pending=this.snapshot().then(value=>{this.previous={at:Date.now(),value};return value}).finally(()=>{this.pending=null});
   return this.pending;
  }
+ @Get('history')
+ @Header('Cache-Control','no-store')
+ history(@Req() req:AuthenticatedRequest,@Query('period') period?:string){
+  if(req.user?.role!=='ADMIN'||process.env.USD_VENUE_LAN_MODE==='true')throw new ForbiddenException('Технический центр доступен только ADMIN центрального сервера');
+  return operationalMetrics.chart(period==='week'?10080:period==='day'?1440:60);
+ }
  private async snapshot(){
-  const [resources,database,storage,push]=await Promise.all([
+  const [resources,database,storage,push,hostReport,pushIssues]=await Promise.all([
    collectResourceMetrics(),
    probe(()=>this.db.$queryRaw`SELECT 1`),
    probe(()=>this.media.checkStorageHealth()),
-   this.db.pushDelivery.groupBy({by:['status'],_count:true}).then(rows=>rows.map(r=>({status:r.status,count:r._count}))).catch(()=>null)
+   this.db.pushDelivery.groupBy({by:['status'],_count:true}).then(rows=>rows.map(r=>({status:r.status,count:r._count}))).catch(()=>null),
+   readHostReport(),
+   this.db.pushDelivery.groupBy({by:['status','lastStatusCode'],where:{status:{in:['FAILED','SKIPPED','RETRY']}},_count:true}).then(rows=>rows.map(r=>({status:r.status,code:r.lastStatusCode,count:r._count}))).catch(()=>null)
   ]);
-  return {revision:readReleaseInfo().revision,resources,database,storage,push,backups:{status:'unknown',reason:'API не получает подтверждение восстановления резервной копии на Ubuntu'}};
+  const backup=hostReport?.backup??null;
+  return {revision:readReleaseInfo().revision,resources,database,storage,push,pushIssues,hostReport,http:operationalMetrics.summary(),backups:backup?{status:Date.now()-Date.parse(backup.completedAt)>36*3600000?'stale':'verified',completedAt:backup.completedAt,revision:backup.revision,reason:'Последний полный проверенный цикл с восстановлением; не подтверждает более поздние попытки'}:{status:'unknown',reason:'API не получает подтверждение восстановления резервной копии на Ubuntu'}};
  }
 }

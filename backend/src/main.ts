@@ -1,3 +1,5 @@
+import {operationalMetrics} from './system-health/operational-metrics';
+import type {AuthenticatedRequest} from './auth/authenticated-request';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
@@ -72,6 +74,14 @@ async function bootstrap() {
   expressApp.disable('x-powered-by');
   expressApp.set('trust proxy', trustProxyHops);
 
+  // Aggregate completed HTTP responses only; no URLs, IPs, tokens or user identifiers are persisted.
+  expressApp.use((request:Request,response:Response,next:NextFunction)=>{
+    if(process.env.USD_VENUE_LAN_MODE!=='true'&&request.method!=='OPTIONS'&&!/^\/admin\/system-health(?:\/|$)/i.test(request.path)){
+      const start=performance.now();
+      response.once('finish',()=>operationalMetrics.record(response.statusCode,performance.now()-start,(request as AuthenticatedRequest).user?.sub));
+    }
+    next();
+  });
   const securityMiddleware = new SecurityMiddleware();
   expressApp.use((request: Request, response: Response, next: NextFunction) =>
     securityMiddleware.use(request, response, next),
