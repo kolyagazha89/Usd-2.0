@@ -14,6 +14,10 @@ import {
 } from 'class-validator';
 
 export class CreateStageDto {
+  @IsOptional()
+  @IsUUID()
+  templateStageId?: string;
+
   @IsInt()
   @Min(1)
   @Max(999)
