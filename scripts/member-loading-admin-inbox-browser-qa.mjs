@@ -88,7 +88,8 @@ try{
    const dock=page.locator('.participant-tabs');await dock.waitFor();
    const initialSkeleton=page.locator('.usd-skeleton[data-layout="dashboard"]');
    await initialSkeleton.waitFor({state:'visible'});
-   assert.equal(await page.locator('.member-home').count(),0,'unloaded dashboard must not render empty member data');
+   assert.equal(await page.locator('.member-home:not(.usd-skeleton .member-home)').count(),0,'unloaded dashboard must not render empty member data');
+   assert.equal(await initialSkeleton.locator('button,input,select,a').count(),0,'loading placeholders must not be interactive');
    await page.waitForFunction(()=>document.querySelector('.usd-skeleton[data-layout="dashboard"]')?.getAttribute('role')==='status');
    const loading=await dock.boundingBox();assert.ok(loading);
    if(standalone){
@@ -147,9 +148,41 @@ try{
    assert.doesNotMatch(await entries.first().innerText(),/147[,.]2/);
    await page.getByRole('button',{name:'Сбросить',exact:true}).click();
    assert.equal(await entries.count(),2);
+   // Reload a real registrations route with a held response. The skeleton and
+   // final controls use identical horizontal grids, gutters and card columns.
+   releaseProfile=null;
+   await page.goto(base+'/participant?tab=registrations');
+   const registrationSkeleton=page.locator('.usd-skeleton[data-layout="member-registrations"]');
+   await registrationSkeleton.waitFor({state:'visible'});
+   const geometry=async()=>page.evaluate(()=>{
+    const section=document.querySelector('.member-registration-section');
+    const filter=section.querySelector('.member-registration-filters');
+    const card=section.querySelector('.participant-registration-list>article');
+    const search=section.querySelector('.usd-discovery-search');
+    const first=filter.children[0].getBoundingClientRect(),last=filter.children[3].getBoundingClientRect(),second=filter.children[1].getBoundingClientRect(),third=filter.children[2].getBoundingClientRect();
+    const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,w:r.width,y:r.y}};
+    return {section:rect(section),filter:rect(filter),search:rect(search),card:rect(card),columns:getComputedStyle(filter).gridTemplateColumns.split(' ').length,first:rect(filter.children[0]),second:rect(filter.children[1]),last:rect(filter.children[3]),third:rect(filter.children[2]),border:getComputedStyle(section).borderLeftWidth,overflow:document.documentElement.scrollWidth>innerWidth+1};
+   });
+   const pendingGeometry=await geometry();
+   assert.equal(await registrationSkeleton.locator('button,input,select,a').count(),0);
+   assert.equal(pendingGeometry.columns,width<=760?2:4);
+   assert.equal(pendingGeometry.border,'0px');
+   assert.equal(pendingGeometry.overflow,false);
+   if(width<=760){assert.ok(Math.abs(pendingGeometry.first.y-pendingGeometry.second.y)<1);assert.ok(Math.abs(pendingGeometry.third.y-pendingGeometry.last.y)<1);assert.ok(pendingGeometry.third.y>pendingGeometry.first.y)}
+   await page.screenshot({path:path.join(output,'registrations-loading-'+width+'-'+standalone+'.png')});
+   assert.equal(typeof releaseProfile,'function');
+   releaseProfile();await registrationSkeleton.waitFor({state:'detached'});
+   await page.getByRole('searchbox',{name:'Поиск регистрации'}).waitFor();
+   const readyGeometry=await geometry();
+   assert.equal(readyGeometry.columns,pendingGeometry.columns);assert.equal(readyGeometry.border,'0px');assert.equal(readyGeometry.overflow,false);
+   for(const key of ['section','filter','search','card','first','second','third','last']){assert.ok(Math.abs(pendingGeometry[key].x-readyGeometry[key].x)<=2,key+' x moved');assert.ok(Math.abs(pendingGeometry[key].w-readyGeometry[key].w)<=2,key+' width changed')}
+   const activeFilter=page.locator('.member-registration-filters button[aria-pressed="true"]');
+   assert.equal(await activeFilter.count(),1);
+   assert.notEqual(await activeFilter.evaluate(e=>getComputedStyle(e).backgroundColor),await page.locator('.member-registration-filters button[aria-pressed="false"]').first().evaluate(e=>getComputedStyle(e).backgroundColor));
+   await page.screenshot({path:path.join(output,'registrations-loaded-'+width+'-'+standalone+'.png')});
    releaseProfile=null;
    await page.goto(base+'/participant/registration-success?registrationId=missing');
-   await page.locator('.usd-member main .usd-skeleton[data-layout="profile"]').waitFor({state:'visible'});
+   await page.locator('.usd-member main .usd-skeleton[data-layout="member-pass"]').waitFor({state:'visible'});
    assert.equal(await page.locator('.participant-portal-header').count(),1,'registration loading must retain the cabinet header');
    assert.equal(await page.locator('.participant-tabs').count(),1,'registration loading must retain cabinet navigation');
    releaseProfile();await page.getByRole('heading',{name:'Пропуск не найден',exact:true}).waitFor();

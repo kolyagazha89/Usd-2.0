@@ -1,3 +1,4 @@
+import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {useMemo,useState} from 'react';
 import {AudioLines,Search,Save,RotateCcw} from 'lucide-react';
 import {SearchableSelect} from './FormComponents';
@@ -9,7 +10,7 @@ type Kind='brand'|'model';
 type Edit={kind:Kind;id:string;original:string[];value:string};
 export default function VehicleAliasPanel({catalog,saving,mutate}:{catalog:VehicleCatalog;saving:boolean;mutate:(apply:(catalog:VehicleCatalog,overrides:VehicleOverrides)=>VehicleOverrides,message:string)=>Promise<boolean>}){
  const [kind,setKind]=useState<Kind>('brand'),[brandId,setBrandId]=useState(''),[modelId,setModelId]=useState('');
- const [edit,setEdit]=useState<Edit|null>(null),[search,setSearch]=useState(''),[page,setPage]=useState(1);
+ const [edit,setEdit]=useState<Edit|null>(null),[search,setSearch]=useState('');
  const activeBrands=useMemo(()=>catalog.brands.filter(b=>b.isActive&&!b.isArchived),[catalog]);
  const names=useMemo(()=>new Map(activeBrands.map(b=>[b.id,b.name])),[activeBrands]);
  const activeModels=useMemo(()=>catalog.models.filter(m=>m.isActive&&!m.isArchived&&names.has(m.brandId)),[catalog,names]);
@@ -19,8 +20,7 @@ export default function VehicleAliasPanel({catalog,saving,mutate}:{catalog:Vehic
  ],[activeBrands,activeModels,names]);
  const populated=entries.filter(row=>row.aliases.length||row.custom);
  const filtered=populated.filter(row=>row.kind===kind&&(!aliasKey(search)||[row.name,...row.aliases].some(value=>aliasKey(value).includes(aliasKey(search)))));
- const pageCount=Math.max(1,Math.ceil(filtered.length/12)),currentPage=Math.min(page,pageCount);
- const visible=filtered.slice((currentPage-1)*12,currentPage*12);
+ const aliasList=useIncrementalRows('vehicle-aliases',filtered,JSON.stringify([kind,search]),12);const visible=aliasList.rows;
  const selected=entries.find(row=>row.kind===kind&&row.id===(kind==='brand'?brandId:modelId));
  const open=(row:typeof entries[number])=>{
   setKind(row.kind);setBrandId(row.brandId);setModelId(row.kind==='model'?row.id:'');
@@ -44,7 +44,7 @@ export default function VehicleAliasPanel({catalog,saving,mutate}:{catalog:Vehic
   },'Сокращения сохранены. Экспресс-регистрация использует обновлённый справочник.');
   if(ok)setEdit({...draft,original:aliases,value:aliases.join('\n')});
  };
- const switchKind=(next:Kind)=>{setKind(next);setBrandId('');setModelId('');setEdit(null);setPage(1)};
+ const switchKind=(next:Kind)=>{setKind(next);setBrandId('');setModelId('');setEdit(null);};
  return <section className="panel vehicle-alias-panel" aria-label="Справочник разговорных названий">
   <header className="vehicle-alias-header"><span className="vehicle-alias-icon"><AudioLines size={22}/></span><div><h2>Разговорные названия</h2><p className="settings-help">Для голосовой и быстрой текстовой регистрации. Официальные марки и модели остаются неизменными.</p></div></header>
   <div className="vehicle-alias-metrics"><span><strong>{populated.filter(r=>r.kind==='brand').length}</strong> марок</span><span><strong>{populated.filter(r=>r.kind==='model').length}</strong> моделей</span><span><strong>{entries.reduce((sum,row)=>sum+row.aliases.length,0)}</strong> сокращений</span></div>
@@ -63,11 +63,11 @@ export default function VehicleAliasPanel({catalog,saving,mutate}:{catalog:Vehic
     <div className="vehicle-alias-actions"><button type="submit" className="primary-button compact" disabled={saving}><Save size={16}/>Сохранить</button><button type="button" className="secondary-button compact" onClick={()=>setEdit({...edit,value:defaultVehicleAliases(edit.kind,edit.id).join('\n')})}><RotateCcw size={15}/>Вернуть базовые</button></div>
    </form>:<p className="settings-help">Выберите {kind==='brand'?'марку':'марку и модель'} или строку из списка ниже.</p>}
   </fieldset>
-  <div className="search-box"><Search size={16}/><input aria-label="Поиск сокращений" value={search} onChange={e=>{setSearch(e.target.value);setPage(1)}} placeholder="Найти по названию или сокращению…"/></div>
+  <div className="search-box"><Search size={16}/><input aria-label="Поиск сокращений" value={search} onChange={e=>{setSearch(e.target.value);}} placeholder="Найти по названию или сокращению…"/></div>
   <div className="vehicle-alias-list">{visible.map(row=><button type="button" key={row.kind+row.id} className="vehicle-alias-row" disabled={saving} onClick={()=>open(row)}>
    <div><strong>{row.name}</strong><small>{row.custom?'Свои настройки':'Базовый словарь'}</small></div>
    <div className="vehicle-alias-chips">{row.aliases.length?row.aliases.map((alias,i)=><span key={i}>{alias}</span>):<small>Сокращения отключены</small>}</div>
   </button>)}{!visible.length&&<p className="settings-help">Совпадений нет. Можно добавить сокращения в редакторе выше.</p>}</div>
-  {pageCount>1&&<div className="list-pagination"><span>{currentPage} из {pageCount} · {filtered.length} записей</span><nav aria-label="Страницы сокращений"><button type="button" className="secondary-button compact" disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>Назад</button><button type="button" className="secondary-button compact" disabled={currentPage>=pageCount} onClick={()=>setPage(currentPage+1)}>Дальше</button></nav></div>}
+  <AdminLoadMore label="сокращений" total={filtered.length} shown={visible.length} onMore={aliasList.showMore}/>
  </section>;
 }

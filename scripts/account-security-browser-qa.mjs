@@ -156,6 +156,18 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
       const field=page.locator('#'+id);await field.focus();
       await captureFocused(page,field,prefix+'-focus-'+id);
     }
+    if(width<=760){
+      // A compact viewport also models the reduced space available while typing.
+      // Keep focus on the same field across a resize, then verify every field.
+      await page.setViewportSize({width,height:640});
+      await captureFocused(page,page.locator('#account-email-password'),prefix+'-compact-resize-focused');
+      for(const id of ['account-current-password','account-new-password','account-password-confirmation','account-new-email','account-email-password']){
+        await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));await settleViewport(page);
+        const field=page.locator('#'+id);await field.focus();
+        await captureFocused(page,field,prefix+'-compact-focus-'+id);
+      }
+      await page.setViewportSize({width,height:1000});
+    }
   }
   report.pages.push({width,role:kind,linked,markCurrent,screenshots:{profileTop:prefix+'-profile-top.png',securityHeading:prefix+'-security-heading.png'},...layout});
   return {context,page,security,state};

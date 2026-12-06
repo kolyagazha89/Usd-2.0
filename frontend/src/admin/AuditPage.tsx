@@ -1,4 +1,4 @@
-import {AdminListPagination} from './AdminListPagination';
+import {AdminLoadMore} from './AdminLoadMore';
 import {AdminEntityLink,AdminRelatedEntities} from './AdminEntityLink';
 import {useEffect,useRef,useState} from 'react';
 import {FileClock,RefreshCw,Search,ArrowRight,UserRound,Clock3} from 'lucide-react';
@@ -13,32 +13,32 @@ const eventDate=(value:unknown)=>{const date=new Date(String(value??''));return 
 
 export function AuditPage({PageFrame,ErrorPanel,LoadingPage,Empty,roleName}:{PageFrame:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>;enumLabel:(v:any)=>string;formatDate:(v:string)=>string;roleName:Record<Role,string>}){
  const[data,setData]=useState<any[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
- const [page,setPage]=useState(1),[pageSize,setPageSize]=useState(25),[total,setTotal]=useState(0);
+ const [page,setPage]=useState(0),[total,setTotal]=useState(0),[moreLoading,setMoreLoading]=useState(false);
  const requestSequence=useRef(0);
  const[entity,setEntity]=useState(''),[action,setAction]=useState('');
  const [draft,setDraft]=useState(emptyFilters),[filters,setFilters]=useState(emptyFilters);
  const [options,setOptions]=useState<{entities:string[];actions:string[]}>({entities:[],actions:[]});
- const load=async()=>{
-  const request=++requestSequence.current;setLoading(true);setError('');
+ const load=async(nextPage=1)=>{
+  const append=nextPage>1;const request=++requestSequence.current;setError('');
+  if(append)setMoreLoading(true);else{setLoading(true);setMoreLoading(false);setData([]);setTotal(0);setPage(0)}
   try{
-   const r=await getAudit(page,pageSize,entity,action,filters);if(request!==requestSequence.current)return;
+   const r=await getAudit(nextPage,10,entity,action,filters);if(request!==requestSequence.current)return;
    const rows=listData(r),count=r?.pagination?.total??rows.length;
-   setData(rows);setTotal(count);
+   setData(current=>append?[...current,...rows.filter(row=>!current.some(old=>old.id===row.id))]:rows);setTotal(count);setPage(nextPage);
    setOptions({entities:Array.isArray(r?.filters?.entities)?r.filters.entities:rows.map(x=>x.entity),actions:Array.isArray(r?.filters?.actions)?r.filters.actions:rows.map(x=>x.action)});
-   setPage(current=>Math.min(current,Math.max(1,Math.ceil(count/pageSize))));
-  }catch(e){if(request===requestSequence.current){setError(e instanceof Error?e.message:'Не удалось загрузить аудит');setData([]);setTotal(0)}}
-  finally{if(request===requestSequence.current)setLoading(false)}
+  }catch(e){if(request===requestSequence.current){setError(e instanceof Error?e.message:'Не удалось загрузить аудит');if(!append){setData([]);setTotal(0)}}}
+  finally{if(request===requestSequence.current){setLoading(false);setMoreLoading(false)}}
  };
- useEffect(()=>{void load();return()=>{requestSequence.current++}},[entity,action,page,pageSize,filters]);
+ useEffect(()=>{void load();return()=>{requestSequence.current++}},[entity,action,filters]);
  const entities=sorted([...defaultEntities,...options.entities,entity],auditEntityName);
  const actions=sorted([...options.actions,action,...(entity==='PublicSite'?['PUBLIC_PAGE_VIEW']:[])],auditActionName);
- const reset=()=>{setEntity('');setAction('');setDraft(emptyFilters);setFilters(emptyFilters);setPage(1)};
+ const reset=()=>{setEntity('');setAction('');setDraft(emptyFilters);setFilters(emptyFilters);};
  const active=Boolean(entity||action||filters.search||filters.from||filters.to);
- return <PageFrame title="Журнал действий" subtitle="Кто, когда и что изменил в системе. История сохранена без изменений." action={<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void load()}><RefreshCw size={14}/>Обновить</button>}>
+ return <PageFrame title="Журнал действий" subtitle="Кто, когда и что изменил в системе. История сохранена без изменений." action={<button type="button" className="secondary-button compact" disabled={loading||moreLoading} onClick={()=>void load()}><RefreshCw size={14}/>Обновить</button>}>
   <div className="audit-journal">
-   <form className="audit-toolbar panel" aria-label="Фильтры журнала действий" onSubmit={e=>{e.preventDefault();setPage(1);setFilters({...draft,search:draft.search.trim()})}}>
-    <label>Раздел<select value={entity} onChange={e=>{setEntity(e.target.value);setAction('');setPage(1)}}><option value="">Все разделы</option>{entities.map(x=><option key={x} value={x}>{auditEntityName(x)}</option>)}</select></label>
-    <label>Действие<select value={action} onChange={e=>{setAction(e.target.value);setPage(1)}}><option value="">Все действия</option>{actions.map(x=><option key={x} value={x}>{auditActionName(x)}</option>)}</select></label>
+   <form className="audit-toolbar panel" aria-label="Фильтры журнала действий" onSubmit={e=>{e.preventDefault();setFilters({...draft,search:draft.search.trim()})}}>
+    <label>Раздел<select value={entity} onChange={e=>{setEntity(e.target.value);setAction('');}}><option value="">Все разделы</option>{entities.map(x=><option key={x} value={x}>{auditEntityName(x)}</option>)}</select></label>
+    <label>Действие<select value={action} onChange={e=>{setAction(e.target.value);}}><option value="">Все действия</option>{actions.map(x=><option key={x} value={x}>{auditActionName(x)}</option>)}</select></label>
     <label>Автор / роль / email<input aria-label="Поиск по автору аудита" type="search" value={draft.search} maxLength={200} placeholder="Имя или роль сотрудника" onChange={e=>setDraft(v=>({...v,search:e.target.value}))}/></label>
     <label>Дата с (МСК)<input type="date" value={draft.from} max={draft.to||undefined} onChange={e=>setDraft(v=>({...v,from:e.target.value}))}/></label>
     <label>Дата по (МСК)<input type="date" value={draft.to} min={draft.from||undefined} onChange={e=>setDraft(v=>({...v,to:e.target.value}))}/></label>
@@ -46,9 +46,9 @@ export function AuditPage({PageFrame,ErrorPanel,LoadingPage,Empty,roleName}:{Pag
    </form>
    <div className="audit-journal-summary"><strong>{loading?'Загрузка…':error?'Журнал недоступен':total+' событий'}</strong><span>Новые события сверху · время МСК</span></div>
    <p className="audit-journal-note">Имя, роль и связанные карточки могут отражать текущие данные. Значения «было» и «стало» показываются только из сохранённого события; неизвестные сведения не восстанавливаются по догадке.</p>
-   {error&&<ErrorPanel message={error} retry={load}/>}
-   {total>0&&!error&&<AdminListPagination label="событий аудита" total={total} page={page} pageCount={Math.max(1,Math.ceil(total/pageSize))} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size);setPage(1)}}/>}
-   {loading?<LoadingPage/>:!error&&<div className="audit-list">{data.map((x:any)=><AuditEntryCard key={x.id} item={x} roleName={roleName}/>)}</div>}
+   {error&&<ErrorPanel message={error} retry={()=>void load(data.length?page+1:1)}/>}
+   {loading?<LoadingPage/>:<div className="audit-list">{data.map((x:any)=><AuditEntryCard key={x.id} item={x} roleName={roleName}/>)}</div>}
+   {!loading&&<AdminLoadMore label="событий аудита" total={total} shown={Math.min(page*10,total)} onMore={()=>void load(page+1)} busy={moreLoading}/>}
    {!loading&&!error&&!data.length&&<div className="panel"><Empty text="По выбранным фильтрам событий нет"/></div>}
   </div>
  </PageFrame>

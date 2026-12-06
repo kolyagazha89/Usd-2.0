@@ -32,11 +32,11 @@ test('missing actor and missing metadata stay explicit, unknown actions remain i
  assert.equal(auditActionName('VEHICLE_INSPECTION_CREATED'),'Инспекция автомобиля проведена');
 });
 
-test('audit UI uses readable presentation and server filtering with pagination',async()=>{
+test('audit UI uses readable presentation and server filtering with incremental loading',async()=>{
  const page=await readFile(new URL('../src/admin/AuditPage.tsx',import.meta.url),'utf8');
  assert.match(page,/describeAuditEvent\(/);
  assert.doesNotMatch(page,/JSON\.stringify\(/);
- assert.match(page,/getAudit\(page,pageSize,entity,action,/);
- assert.match(page,/AdminListPagination/);
+ assert.match(page,/getAudit\(nextPage,10,entity,action,/);
+ assert.match(page,/AdminLoadMore/);
  assert.match(page,/Было/);assert.match(page,/Стало/);
 });

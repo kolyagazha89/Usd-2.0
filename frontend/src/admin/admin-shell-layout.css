@@ -2323,11 +2323,6 @@ body .app-shell .main .content .usd-universal-sort-direction:disabled{opacity:.4
 body .app-shell .main .content .usd-universal-sort-button{display:inline-flex;align-items:center;gap:6px;width:100%;min-height:36px;padding:0;background:transparent;border:0;color:inherit;text-align:left;font:inherit;font-weight:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer}
 body .app-shell .main .content .usd-universal-sort-button span{font-size:15px}
 body .app-shell .main .content :is(.usd-universal-sort-button,.usd-universal-sort-direction):focus-visible{outline:3px solid #b4203a;outline-offset:2px}
-body .app-shell .main .content .usd-universal-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 18px;padding:12px 15px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid #e3e7ee;background:#fff;box-sizing:border-box;color:#526074;font-size:12px}
-body .app-shell .main .content .usd-universal-page-size{display:flex;align-items:center;gap:8px;font-weight:750}
-body .app-shell .main .content .usd-universal-page-size select{min-width:70px;min-height:44px}
-body .app-shell .main .content .usd-universal-pagination nav{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
-body .app-shell .main .content .usd-universal-pagination nav button{min-width:44px;min-height:44px;padding:8px 10px}
 @media(max-width:760px){
  /* Participants and cars already have specialised mobile cards. Only the other
   * generic ResourcePage lists opt into the shared card rendering. */
@@ -2342,8 +2337,6 @@ body .app-shell .main .content .usd-universal-pagination nav button{min-width:44
  body .app-shell .main .content .panel.usd-universal-table-wrap[data-resource]:not([data-resource="/admin/participants"]) .usd-universal-table tbody td.row-actions{display:flex!important;flex-direction:row!important;align-items:center!important;flex-wrap:wrap;grid-column:1/-1;padding-top:10px!important;border-top:1px solid #e4e8ef!important}
  body .app-shell .main .content .panel.usd-universal-table-wrap[data-resource]:not([data-resource="/admin/participants"]) .usd-universal-table tbody td.row-actions::before{content:none}
  body .app-shell .main .content .usd-universal-sort{flex:1 1 170px;justify-content:space-between}
- body .app-shell .main .content .usd-universal-pagination{margin-top:10px;border:1px solid #e3e7ee;border-radius:12px}
- body .app-shell .main .content .usd-universal-pagination nav{width:100%;justify-content:space-between}
 }
 
 /* On mobile the table heading is visually replaced by the explicit sort picker.
@@ -2460,7 +2453,6 @@ body .app-shell .main .content .event-ops-extra-filter{display:grid;gap:6px;padd
 body .app-shell .main .content .event-ops-extra-filter select{width:100%;min-width:0;border:1px solid #d2d8e1;border-radius:10px}
 body .app-shell .main .content .event-ops-secondary-actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px}
 body .app-shell .main .content .admin-load-more{display:flex;flex-direction:column;align-items:center;gap:8px;margin:12px 0;padding:4px 0}
-body .app-shell .main .content .admin-load-more>span{font-size:12px;color:#596474}
 body .app-shell .main .content .admin-load-more>button{width:100%;max-width:420px;min-height:48px}
 @media(min-width:1200px){
  body .app-shell .main .content .judging-page .judging-results-table{table-layout:fixed;width:100%;min-width:0!important}
