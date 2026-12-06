@@ -51,6 +51,7 @@ const nav=[
  {section:'Импорт и данные',label:'Контроль данных',path:'/admin/data-quality',icon:Database,roles:['ADMIN']},
 
  // Доступы, настройки и системные инструменты
+ {section:'Система',label:'Состояние системы',path:'/admin/system-health',icon:Gauge,roles:['ADMIN']},
  {section:'Система',label:'Пользователи и доступы',path:'/admin/users',icon:UserRound,roles:['ADMIN']},
  {section:'Система',label:'Медиатека',path:'/admin/media',icon:Layers,roles:['ADMIN']},
  {section:'Система',label:'Роли и права',path:'/admin/roles',icon:LockKeyhole,roles:['ADMIN']},
@@ -116,7 +117,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
 
  const[logo,setLogo]=useState(readBrandLogo());
  useEffect(()=>{let active=true;getPublicSiteAsset('branding-logoUrl').then(r=>{if(!active||!r?.url)return;cacheBrandLogo(r.url);setLogo(r.url);}).catch(()=>{});return()=>{active=false}},[]);
- const visibleNav=nav.filter(x=>{if(!venueAdminMenuAllowed(x.path,venueMode))return false;if(user.role==='ADMIN')return true;if(user.customRoleId){const module=navPermissionModule(x.path);return Boolean(module&&user.customRole?.permissions?.[module]?.includes('view'))}return x.roles.includes(user.role)});
+ const visibleNav=nav.filter(x=>{if(!venueAdminMenuAllowed(x.path,venueMode)||(x.path==='/admin/system-health'&&user.role!=='ADMIN'))return false;if(user.role==='ADMIN')return true;if(user.customRoleId){const module=navPermissionModule(x.path);return Boolean(module&&user.customRole?.permissions?.[module]?.includes('view'))}return x.roles.includes(user.role)});
  const sections=[...new Set(visibleNav.map(x=>x.section))];
  const activeItem=visibleNav.find(x=>x.path===routePath)||visibleNav.find(x=>x.path!=='/admin'&&routePath.startsWith(x.path+'/'));
  const activeSection=activeItem?.section;

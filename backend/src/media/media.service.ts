@@ -102,6 +102,13 @@ export class MediaService {
     return baseUrl.toString();
   }
 
+  /** Read-only signed bucket HEAD. No listing, uploading or disclosure of storage credentials. */
+  async checkStorageHealth():Promise<void>{
+    const url=this.presignedUrl('HEAD','',null,30);
+    const response=await fetch(url,{method:'HEAD',signal:AbortSignal.timeout(2000),redirect:'error'});
+    if(!response.ok)throw new ServiceUnavailableException('Хранилище недоступно для проверки');
+  }
+
   async deleteStoredObjects(keys: string[]): Promise<string[]> {
     const pending: string[] = [];
     const deadline = Date.now() + 15000;
