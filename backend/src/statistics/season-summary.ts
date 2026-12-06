@@ -1,8 +1,9 @@
+import {summarizeParticipation} from './season-participation';
 /** Read-only season aggregates from USD registrations/results. No inferred payments.
  * A person is counted once per season even when they own multiple BassRace numbers.
  */
 export type SeasonStage = {
- id:string;seasonId:string;stageNumber:number;name:string;status:string;date:Date;
+ id:string;seasonId:string;stageNumber:number;name:string;status:string;date:Date;city?:string|null;
 };
 export type SeasonClass = {
  id:string;classId:string;numberId:string;
@@ -11,7 +12,7 @@ export type SeasonClass = {
 };
 export type SeasonRegistration = {
  id:string;stageId:string;participantId:string;status:string;participantNumber:number;
- teamIdAtInspection?:string|null;teamNameAtInspection?:string|null;
+ source?:string;teamIdAtInspection?:string|null;teamNameAtInspection?:string|null;
  participant:{createdAt:Date;city:string|null;team:string|null};
  classes:SeasonClass[];
 };
@@ -28,6 +29,7 @@ export type SeasonReport={
  stages:Array<{id:string;name:string;stageNumber:number;registered:number;actual:number}>;
  totals:{stages:number;registered:number;registrations:number;classEntries:number;actualParticipants:number;results:number;teams:number;podiums:number;records:number};
  directions:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number}>}>;
+ participation:ReturnType<typeof summarizeParticipation>;
  notes:string[];
 };
 const uniq=(items:Iterable<string>)=>new Set(items).size;
@@ -93,6 +95,7 @@ export function summarizeSeason(input:SeasonSummaryInput):SeasonReport {
     id:c.id,name:c.name,sortOrder:c.sortOrder,athletes:c.participants.size,classEntries:c.entries.size,actualAthletes:c.actual.size,results:c.results,
    })),
   })),
+  participation:summarizeParticipation(input.stages,input.registrations),
   notes:['Заявки: активные регистрации; участие: только при наличии результата в классе.','Один спортсмен учитывается один раз в сезоне, независимо от количества классов и дополнительных номеров BassRace.','Фактические платежи и неявки не вычисляются без подтверждённых данных.'],
  };
 }

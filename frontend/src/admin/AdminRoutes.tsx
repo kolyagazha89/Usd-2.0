@@ -36,6 +36,7 @@ import VehicleCatalogPage from './VehicleCatalogPage';
 import ParticipantsPage from './ParticipantsPage';
 import ProfileLinksPage from './ProfileLinksPage';
 import ConfigurationsPage from './ConfigurationsPage';
+import SystemHealthPage from './SystemHealthPage';
 import DashboardPage from './DashboardPage';
 import RulesAdminPage from '../RulesAdminPage';
 import LegalDocumentsPage from './LegalDocumentsPage';
@@ -47,6 +48,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if((window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true&&!venueAdminRouteAllowed(path))
    return <PageFrame title="День соревнований" subtitle="USD работает через локальный сервер"><section className="panel" role="alert"><h2>Этот раздел недоступен на площадке</h2><p>В локальном режиме доступны регистрация, участники, автомобили, конфигурации, инспекции и результаты текущего этапа.</p><button className="primary-button" onClick={()=>go(VENUE_ADMIN_HOME)}>Открыть день соревнований</button></section></PageFrame>;
   if(path==='/admin'||path==='/admin/')return <DashboardPage go={go} PageFrame={PageFrame} PanelTitle={PanelTitle} Empty={Empty} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} formatDate={formatDate} enumLabel={enumLabel} displayCarName={displayCarName}/>;
+  if(path.split('?')[0]==='/admin/system-health')return user.role==='ADMIN'?<SystemHealthPage PageFrame={PageFrame} go={go}/>:<PageFrame title="Состояние системы"><p role="alert">Доступно только ADMIN</p></PageFrame>;
   if(path.startsWith('/admin/notifications'))return <NotificationsPage user={user} PageFrame={PageFrame}/>;
   if(path.startsWith('/admin/venue-server'))return <VenueServerPage user={user} go={go} path={path} PageFrame={PageFrame}/>;
   if(path.startsWith('/admin/roles'))return <RolesPage PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty}/>;

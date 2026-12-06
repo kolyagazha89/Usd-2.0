@@ -1,3 +1,4 @@
+import SeasonParticipation from './SeasonParticipation';
 import {AdminEntityLink} from './AdminEntityLink';
 import './season-report.css';
 import {useEffect,useState} from 'react';
@@ -10,6 +11,7 @@ type SeasonReport={
  season:{id:string;name:string;year:number};generatedAt:string;totals:Totals;
  stages:Array<{id:string;name:string;stageNumber:number;registered:number;actual:number}>;
  directions:Array<{id:string;name:string;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:Array<{id:string;name:string;athletes:number;classEntries:number;actualAthletes:number;results:number}>}>;
+ participation?:React.ComponentProps<typeof SeasonParticipation>['data'];
  notes:string[];
 };
 type Comparison={baseline:SeasonReport;current:SeasonReport;changes:Record<keyof Totals,{difference:number;percent:number|null}>};
@@ -63,6 +65,7 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
      </tr>)}
     </tbody></table></div>
    </section>}
+   {report.participation&&<SeasonParticipation key={report.season.id} data={report.participation}/>}
    <p className="season-report-notes">{report.notes.join(' ')}</p>
   </article>}
  </PageFrame>;
