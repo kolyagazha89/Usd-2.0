@@ -1,0 +1,18 @@
+import {stageControlProgress} from './stage-control-progress';
+import {type DayRow} from './event-day-model';
+import {judgingResultLink} from './results-operations-model';
+export default function StageControlProgress({rows,stageId,go,canInspect}:{rows:DayRow[];stageId:string;go:(path:string)=>void;canInspect:boolean}){
+ const p=stageControlProgress(rows);
+ const check=p.complete&&p.waiting===0&&p.pendingInspection===0&&p.missingClasses===0;
+ return <section className="panel usd-stage-control" aria-label="Готовность протокола этапа">
+  <header><div><h3>Ход судейства</h3><p>Замеры по допущенным классам, включая BassRace. Перезамеры одного класса не увеличивают число выступивших.</p></div><strong>{p.complete?p.measured+' / '+p.admitted:'—'}</strong></header>
+  {!p.complete?<p role="alert">Данные неполные. Обновите список перед проверкой этапа.</p>:<>
+   {p.groups.length>0&&<div className="usd-stage-progress-grid">{p.groups.map(g=><article key={g.key}><div><strong>{g.name}</strong><span>{g.measured} / {g.admitted}</span></div><progress max={Math.max(1,g.admitted)} value={g.measured} aria-label={'Замеры '+g.name}/><small>{g.waiting?'Ожидают замера: '+g.waiting:'Все допущенные классы измерены'}</small></article>)}</div>}
+   <details className="usd-stage-check"><summary>Проверка перед завершением · {check?'проверены основные показатели':'есть незакрытые позиции'}</summary>
+    <ul><li>Допущенные классы без результата: <b>{p.waiting}</b></li><li>Ожидают инспекции: <b>{p.pendingInspection}</b></li><li>Не прошли инспекцию: <b>{p.failedInspection}</b></li><li>Активные заявки без класса: <b>{p.missingClasses}</b></li></ul>
+    <p>Это контрольный список, не разрешение на публикацию. Отсутствие результата не доказывает неявку; перезамеры и спорные результаты проверьте в протоколе.</p>
+    <div className="usd-stage-control-actions"><button type="button" className="secondary-button" onClick={()=>go(judgingResultLink(stageId))}>Проверить протокол</button>{canInspect&&<button type="button" className="secondary-button" onClick={()=>go('/admin/inspections?stageId='+encodeURIComponent(stageId))}>Проверить инспекции</button>}</div>
+   </details>
+  </>}
+ </section>;
+}

@@ -1,3 +1,4 @@
+import StageControlProgress from './StageControlProgress';
 import {AdminEntityLink} from './AdminEntityLink';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {AlertTriangle,ArrowUpRight,CarFront,Check,ChevronRight,ClipboardCheck,Flag,HardDrive,Info,LockKeyhole,Plus,RefreshCw,ScanQrCode,Search,ShieldAlert,Trophy,Users,X} from 'lucide-react';
@@ -174,6 +175,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
      ] as Array<[DayStatus,string,number]>).map(([id,title,count])=>
       <button type="button" className={'event-day-metric '+(filter===id?'is-active':'')} aria-pressed={filter===id} key={id} onClick={()=>{setFilter(id);jumpToRoster()}}><span>{title}</span><strong>{loading?'—':count}</strong></button>)}
     </section>
+    {canSeeResults&&!loading&&!error&&<StageControlProgress rows={rows} stageId={stageId} go={go} canInspect={canSeeInspections}/>}
     <section className="panel event-day-actions" aria-label="Быстрые действия этапа">
      <div><h3>Следующее действие</h3><p>Создавайте профиль на въезде, сканируйте QR, оформляйте допуск и передавайте участников на судейство.</p></div>
      <div className="event-day-action-buttons">
