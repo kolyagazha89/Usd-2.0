@@ -49,3 +49,23 @@ export function chooseWalkInClass(ids:readonly string[],id:string,options:readon
  const next=nextRegistrationClassIds(retained,id,true,options);
  return next.includes(id)?next:[...ids];
 }
+
+export type WalkInRegistrationScope={stageId:string;carId:string;participantId:string};
+/** Read-only reconciliation after an uncertain POST. Never infer ownership
+ * from a name, sticker or plate; another operator may have registered it. */
+export function findConfirmedWalkInRegistration(response:unknown,scope:WalkInRegistrationScope):string|null{
+ if(!Array.isArray(response))throw Error('Список регистраций не подтверждён');
+ const matches=response.filter(row=>row?.status==='ACTIVE'&&row.stageId===scope.stageId&&row.carId===scope.carId&&row.participantId===scope.participantId&&typeof row.id==='string'&&row.id);
+ if(matches.length>1)throw Error('Найдены несколько активных регистраций — необходима проверка');
+ return matches[0]?.id??null;
+}
+const normalizeGateSearch=(value:unknown)=>String(value??'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+export function searchWalkInProfiles<T extends {lastName?:unknown;firstName?:unknown;middleName?:unknown;team?:unknown;city?:unknown;phone?:unknown}>(profiles:readonly T[],query:string):T[]{
+ const terms=normalizeGateSearch(query).split(/\s+/).filter(Boolean);
+ if(!terms.length)return [];
+ return profiles.filter(p=>{const haystack=normalizeGateSearch([p.lastName,p.firstName,p.middleName,p.team,p.city,p.phone].filter(Boolean).join(' '));return terms.every(term=>haystack.includes(term))});
+}
+
+export function retainWalkInConfiguration(options:readonly {id:string}[],current:string):string{
+ return options.some(option=>option.id===current)?current:options[0]?.id??'';
+}

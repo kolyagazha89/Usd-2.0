@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { parseBassRaceText, type BassRaceTextRow } from './bassrace-text-parser';
+import {readSignedVenueBanSnapshot} from '../stages/venue-disqualification-snapshot';
 
 type PreviewRow = BassRaceTextRow & {
   classId: string | null;
@@ -40,6 +41,10 @@ export class BassRaceTextImportService {
   constructor(private readonly prisma: PrismaService) {}
 
   private async snapshot(tx: Prisma.TransactionClient, stageId: string, text: string): Promise<Preview> {
+    const venue=process.env.USD_VENUE_LAN_MODE==='true';
+    // The local stage status remains PUBLISHED until the central return.
+    // Only the pinned active stage may accept a final protocol, never an archive.
+    if(venue&&(!process.env.VENUE_STAGE_ID||stageId!==process.env.VENUE_STAGE_ID))throw new ForbiddenException('Импорт BassRace разрешён только на активный этап офлайн-сервера');
     let parsed: BassRaceTextRow[];
     try {
       parsed = parseBassRaceText(text);
@@ -52,7 +57,7 @@ export class BassRaceTextImportService {
       select: { id: true, seasonId: true, status: true, isDeleted: true },
     });
     if (!stage || stage.isDeleted) throw new NotFoundException('Этап не найден');
-    if (stage.status !== 'COMPLETED') {
+    if (venue?stage.status!=='PUBLISHED':stage.status!=='COMPLETED') {
       throw new ConflictException('Импорт BassRace доступен после завершения этапа (статус «Завершён»).');
     }
 
@@ -78,7 +83,7 @@ export class BassRaceTextImportService {
           },
         },
       }),
-      tx.disqualification.findMany({
+      venue?readSignedVenueBanSnapshot(tx,stageId,stage.seasonId):tx.disqualification.findMany({
         where: {
           status: 'ACTIVE',
           OR: [{ scope: 'FORMAT' }, { scope: 'SEASON', seasonId: stage.seasonId }, { scope: 'STAGE', stageId }],

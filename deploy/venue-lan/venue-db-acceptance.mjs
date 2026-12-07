@@ -365,7 +365,7 @@ async function probe(){
  const onsite=await request('/registrations',{method:'POST',headers:authAdmin,
   body:JSON.stringify({
    stageId:ID.stage,participantId:newProfile.body.participantId,carId:newProfile.body.carId,
-   classIds:[ID.klass],source:'ON_SITE',rulesAccepted:true,privacyConsent:true,termsAccepted:true,protocolConsent:true,
+   classIds:[ID.klass,stableFixtureUuid('extra-class',16),stableFixtureUuid('extra-class',17)],source:'ON_SITE',rulesAccepted:true,privacyConsent:true,termsAccepted:true,protocolConsent:true,
   })});
  assert.equal(onsite.status,201,'Real on-site registration must work: '+JSON.stringify(onsite.body));
  assert.ok(onsite.body.id);
@@ -399,6 +399,25 @@ async function probe(){
  // account (and so a compromised judge session) cannot delete its history.
  const verifyClient=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
  try{
+  const bassLow=stableFixtureUuid('extra-class',16),bassHigh=stableFixtureUuid('extra-class',17);
+  const localClasses=await verifyClient.registrationClass.findMany({where:{registrationId:onsite.body.id},include:{number:true}});
+  const low=localClasses.find(x=>x.classId===bassLow),high=localClasses.find(x=>x.classId===bassHigh);
+  assert.ok(low&&high);assert.notEqual(low.number.number,high.number.number);
+  const protocol='BassRace\n120.0 To 129.9\n7 129,66 '+high.number.number+' Driver Test\n130.0 To 139.9\n8 130,83 '+low.number.number+' Driver Test';
+  const previewBody=JSON.stringify({stageId:ID.stage,text:protocol});
+  assert.equal((await request('/results/admin/bassrace/preview',{method:'POST',headers:authJudge,body:previewBody})).status,403);
+  const preview=await request('/results/admin/bassrace/preview',{method:'POST',headers:authAdmin,body:previewBody});
+  assert.equal(preview.status,201,JSON.stringify(preview.body));assert.equal(preview.body.classChangeCount,2);assert.equal(preview.body.canCommit,true);
+  const imported=await request('/results/admin/bassrace/commit',{method:'POST',headers:authAdmin,body:JSON.stringify({stageId:ID.stage,text:protocol,previewHash:preview.body.previewHash,confirmed:true})});
+  assert.equal(imported.status,201,JSON.stringify(imported.body));assert.equal(imported.body.importedCount,2);
+  const bassRows=await verifyClient.registrationClass.findMany({where:{id:{in:[low.id,high.id]}},include:{number:true,results:true}});
+  assert.equal(bassRows.find(x=>x.id===low.id).number.number,high.number.number);
+  assert.equal(bassRows.find(x=>x.id===low.id).results[0].place,7);
+  assert.equal(bassRows.find(x=>x.id===high.id).number.number,low.number.number);
+  assert.equal(bassRows.find(x=>x.id===high.id).results[0].place,8);
+  const repeated=await request('/results/admin/bassrace/preview',{method:'POST',headers:authAdmin,body:previewBody});
+  assert.equal(repeated.body.alreadyCount,2);assert.equal(repeated.body.readyCount,0);
+  assert.equal((await request('/results/venue-live')).body.rows.length,1,'BassRace is never shown on spectator LIVE');
   const chain=await verifyClient.$queryRawUnsafe(
    "SELECT sequence,table_name,operation,previous_hash,hash,payload,"+
    "encode(digest(previous_hash || payload::text,'sha256'),'hex') AS calculated "+
@@ -407,6 +426,8 @@ async function probe(){
   assert.ok(chain.length>=6,'New entrant, inspection, score and ADMIN correction must be journaled');
   assert.ok(chain.some(x=>x.table_name==='Result'&&x.operation==='INSERT'));
   assert.ok(chain.some(x=>x.table_name==='Result'&&x.operation==='UPDATE'));
+  assert.ok(chain.some(x=>x.table_name==='RegistrationClass'&&x.operation==='UPDATE'&&x.payload.recordId===low.id),'BassRace sticker exchange is signed');
+  for(const entry of bassRows)assert.ok(chain.some(x=>x.table_name==='Result'&&x.operation==='INSERT'&&x.payload.recordId===entry.results[0].id),'BassRace result is signed');
   let previous='0'.repeat(64);
   for(const event of chain){
    assert.equal(event.previous_hash,previous);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { apiPost } from '../api';
 
 type PreviewRow = {
@@ -23,9 +23,10 @@ type ImportPreview = {
   canCommit: boolean;
 };
 
-export default function BassRaceTextImport({ stageId, stageStatus, onImported }: {
+export default function BassRaceTextImport({ stageId, stageStatus, venueActive, onImported }: {
   stageId: string;
   stageStatus: string;
+  venueActive?: boolean;
   onImported: () => Promise<void> | void;
 }) {
   const [text, setText] = useState('');
@@ -33,19 +34,20 @@ export default function BassRaceTextImport({ stageId, stageStatus, onImported }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const allowed = stageStatus === 'COMPLETED';
+  const guard=useRef(false);
+  const allowed = venueActive===undefined?stageStatus==='COMPLETED':venueActive&&stageStatus==='PUBLISHED';
   const inspect = async () => {
-    if (!text.trim() || busy) return;
-    setBusy(true); setError(''); setNotice(''); setPreview(null);
+    if (!allowed||!text.trim()||busy||guard.current) return;
+    guard.current=true;setBusy(true); setError(''); setNotice(''); setPreview(null);
     try {
       setPreview(await apiPost<ImportPreview>('/results/admin/bassrace/preview', { stageId, text }));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось проверить протокол');
-    } finally { setBusy(false); }
+    } finally { guard.current=false;setBusy(false); }
   };
   const commit = async () => {
-    if (busy || !preview?.canCommit) return;
-    setBusy(true); setError(''); setNotice('');
+    if (!allowed||busy||guard.current||!preview?.canCommit||!preview.readyCount) return;
+    guard.current=true;setBusy(true); setError(''); setNotice('');
     try {
       const result = await apiPost<{ importedCount: number; unchangedCount: number; classChangeCount: number }>(
         '/results/admin/bassrace/commit',
@@ -53,18 +55,19 @@ export default function BassRaceTextImport({ stageId, stageStatus, onImported }:
       );
       setPreview(null);
       setNotice('Импортировано: ' + result.importedCount + '. Уже совпадали с протоколом: ' + result.unchangedCount + '. Классы исправлены: ' + result.classChangeCount + '.');
-      await onImported();
+      try{await onImported();}catch{setNotice(current=>current+' Не удалось обновить список — обновите протокол вручную.');}
     } catch (err) {
       setPreview(null);
-      setError(err instanceof Error ? err.message : 'Импорт не выполнен, проверьте протокол заново');
-    } finally { setBusy(false); }
+      setError((err instanceof Error ? err.message : 'Не удалось подтвердить импорт')+'. Проверьте текст заново: уже сохранённые результаты будут отмечены и не импортируются повторно.');
+    } finally { guard.current=false;setBusy(false); }
   };
 
   return <details className="panel bassrace-text-import">
     <summary><strong>Импорт BassRace из текста программы замера</strong></summary>
     <p className="muted">После соревнования вставьте протокол целиком. USD сохранит <b>места из первой колонки</b> — значения дБ не определяют порядок финиша.</p>
     <p className="muted">Формат: «BassRace», «120.0 To 129.9», далее строки «1 129,90 055 Kostrykov Alexandr». Можно вставить сразу несколько классов.</p>
-    {!allowed && <p role="status" className="judging-class-warning">Сначала переведите этап в статус «Завершён». До этого импорт недоступен.</p>}
+    {venueActive===true&&allowed&&<p className="muted">Импортируйте только итоговый протокол после завершения заездов. Данные сохраняются на текущем локальном сервере и вернутся вместе с этапом; статус этапа в центральной базе не меняется.</p>}
+    {!allowed && <p role="status" className="judging-class-warning">{venueActive===undefined?'Сначала переведите этап в статус «Завершён». До этого импорт недоступен.':'Импорт доступен только на активном этапе офлайн-сервера.'}</p>}
     <label className="form-field">Протокол BassRace
       <textarea rows={12} value={text} maxLength={100000} disabled={busy || !allowed}
         placeholder={'BassRace\n120.0 To 129.9\n1 129,90 055 Kostrykov Alexandr\n2 129,65 024 Roman Vasiliy'}
