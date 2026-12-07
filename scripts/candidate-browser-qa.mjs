@@ -1089,6 +1089,7 @@ try{
      if(width<=740&&role===null&&route==='/stages'){
       const card=page.locator('.public-stage-grid .usd-stage-card-approved').first();
       await card.waitFor();
+      assert.equal(await page.locator('.usd-stage-geography, .usd-geography-list').count(),0,'calendar must not render the duplicate geography panel');
       const geometry=await card.evaluate(element=>{
        const box=selector=>element.querySelector(selector)?.getBoundingClientRect().toJSON();
        return {card:element.getBoundingClientRect().toJSON(),poster:box('.usd-stage-poster'),

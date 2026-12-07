@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {liveChanges,liveSnapshot,stageGeography,stageCoordinates,headToHead} from '../src/public/sport-next.ts';
 const result=(id,place,value,cls='a',direction='SPL',unit='DB')=>({id,place,value,unit,registrationClass:{class:{id:cls,name:cls,direction:{name:direction}}}});
 test('LIVE compares only existing published snapshots, with class and unit isolation',()=>{
@@ -24,4 +25,11 @@ test('head to head uses only same event, class and unit, one best per athlete, w
  const out=headToHead(left,right);
  assert.deepEqual(out.map(x=>[x.stageId,x.left.value,x.right.value,x.outcome]),[['s1',152,151,'left'],['s2',140,140,'tie']]);
  assert.equal(headToHead(left,right,2025).length,0);
+});
+
+test('public calendar keeps filters and cards without a duplicate geography panel',()=>{
+ const source=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
+ assert.doesNotMatch(source,/\bStageGeography\b/);
+ assert.ok(source.includes('className="public-stage-grid"'));
+ assert.ok(source.includes('className="usd-discovery-controls"'));
 });
