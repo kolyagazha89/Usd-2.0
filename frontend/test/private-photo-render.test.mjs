@@ -22,7 +22,7 @@ test('normal public images work and non-image schemes remain blocked',()=>{
 
 test('reloading a member gallery revokes stale authenticated object URLs without touching new photos',async()=>{
  const {readFile}=await import('node:fs/promises');
- const source=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const source=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  assert.match(source,/const portalPhotoUrls=useRef<Set<string>>/);
  assert.match(source,/!active\.has\(url\)\)releasePrivateMediaUrl\(url\)/);
  assert.match(source,/portalPhotoUrls\.current\.clear\(\)/);

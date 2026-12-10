@@ -8,7 +8,7 @@ import React from 'react';
 import {renderToString} from 'react-dom/server';
 import {MemoryRouter} from 'react-router-dom';
 
-test('homepage hides empty CMS values and their hero shortcut, but renders visible cards',async()=>{
+test('homepage hides empty CMS values while keeping a direct participation guide',async()=>{
  const base=path.dirname(fileURLToPath(import.meta.url));
  const scratch=await mkdtemp(path.join(base,'.homepage-values-'));
  try{
@@ -19,15 +19,15 @@ test('homepage hides empty CMS values and their hero shortcut, but renders visib
   for(const valuesCards of [undefined,[],[{id:'people',enabled:false}], [null]]){
    const html=render({valuesCards});
    assert.doesNotMatch(html,/id="usd-values"/,'empty sections must not leave a blank frame');
-   assert.doesNotMatch(html,/Что такое USD/,'hero must not offer a shortcut to missing content');
+   assert.match(html,/href="\/about"/);
   }
   const valuesCards=[{id:'people',enabled:true,heading:'Сообщество',subtitle:'USD',description:'Люди чемпионата',path:'/participants'}];
   const visible=render({valuesCards});
   assert.match(visible,/id="usd-values"/);
-  assert.match(visible,/Что такое USD/);
+  assert.match(visible,/Как участвовать/);
   assert.match(visible,/Люди чемпионата/);
   assert.match(visible,/href="\/participants"/);
-  assert.doesNotMatch(render({valuesCards,blocks:[{id:'values',enabled:false}]}),/id="usd-values"|Что такое USD/);
+  assert.doesNotMatch(render({valuesCards,blocks:[{id:'values',enabled:false}]}),/id="usd-values"/);
   const customTitle=render({heroTitle:'USD',valuesCards:[]});
   assert.match(customTitle,/<h1 class="u-wordmark-title">USD<\/h1>/,'CMS must allow the organizer to set the exact USD brand headline');
   assert.doesNotMatch(customTitle,/Ultimate<br/,'custom hero title must replace the default cinematic heading');

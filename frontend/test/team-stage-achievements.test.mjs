@@ -54,5 +54,5 @@ test('each historical team performance links to its public profile and original 
  assert.match(source,/to=\{'\/results\?stageId='\+encodeURIComponent\(stage\.id\)\}/);
  assert.match(source,/<AdminRouteLink to=\{'\/admin\/results\?stageId='/);
  assert.match(source,/encodeURIComponent\(stage\.id\)/);
- assert.match(source,/aria-label=\{'Результаты этапа '/);
+ assert.match(source,/aria-label=\{'Все результаты этапа '/);
 });

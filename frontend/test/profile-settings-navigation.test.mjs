@@ -5,7 +5,7 @@ const read=p=>readFile(new URL(p,import.meta.url),'utf8');
 
 test('account profile has five independent deep-linkable settings pages',async()=>{
  const [app,nav,styles,intro]=await Promise.all([
-  read('../src/App.tsx'),read('../src/participant/ParticipantProfileNavigation.tsx'),
+  read('../src/StaffPortal.tsx'),read('../src/participant/ParticipantProfileNavigation.tsx'),
   read('../src/participant/profile-navigation.css'),read('../src/participant/ParticipantIntro.tsx')]);
  for(const key of ['personal','consents','security','sessions','notifications']){
   assert.match(nav,new RegExp("id:'"+key+"' as const"));

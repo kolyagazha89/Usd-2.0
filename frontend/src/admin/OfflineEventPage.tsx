@@ -217,7 +217,7 @@ export default function OfflineEventPage({onGoOnline}:{onGoOnline:(path?:string)
    :!raw?<section className="usd-offline-panel">
     <Lock size={28}/><h2>Пакет ещё не подготовлен</h2>
     <p>Авторизуйтесь как судья или администратор с доступом к инспекциям, откройте «День соревнований» и подготовьте защищённый пакет, пока API доступен.</p>
-    <p className="usd-offline-warning">Режим рассчитан на одно устройство: централизованная синхронизация появляется только после восстановления API и повторного входа. Общий судейский LAN-сервер ещё не реализован.</p>
+    <p className="usd-offline-warning">Режим рассчитан на одно устройство: централизованная синхронизация появляется только после восстановления API и повторного входа. Этот режим хранит черновики на одном устройстве. Для общей работы судей подключитесь к серверу этапа.</p>
     <button className="usd-offline-button" type="button" onClick={()=>onGoOnline()}>Вернуться к подготовке</button>
    </section>
    :!data?<section className="usd-offline-panel">

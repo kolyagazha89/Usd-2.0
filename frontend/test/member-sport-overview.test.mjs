@@ -38,7 +38,7 @@ test('unpublished, cancelled and deleted stages do not become official achieveme
  assert.deepEqual(athleteSummary(rows).points.map(p=>p.stageId),['published']);
 });
 test('dashboard renders personal sports analysis using the shared public graph and no public profile fetch',async()=>{
- const [dashboard,sports,app]=await Promise.all(['../src/participant/MemberDashboard.tsx','../src/participant/MemberSportOverview.tsx','../src/App.tsx'].map(p=>readFile(new URL(p,import.meta.url),'utf8')));
+ const [dashboard,sports,app]=await Promise.all(['../src/participant/MemberDashboard.tsx','../src/participant/MemberSportOverview.tsx','../src/StaffPortal.tsx'].map(p=>readFile(new URL(p,import.meta.url),'utf8')));
  assert.match(dashboard,/<MemberSportOverview registrations=\{registrations\}/);
  assert.match(sports,/<Progress entries=\{entries\}/);
  assert.match(sports,/athleteSummary\(entries\)/);

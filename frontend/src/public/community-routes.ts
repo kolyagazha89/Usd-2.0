@@ -1,0 +1,2 @@
+export const communityRoutes=['participants','teams','cars','news','partners','documents','contacts','about'];
+export function communityTitle(route:string){return ({participants:'Участники USD',teams:'Команды USD',cars:'Гаражи участников',news:'Новости USD',partners:'Партнёры USD',documents:'Документы USD',contacts:'Контакты USD',about:'О чемпионате USD'} as Record<string,string>)[route]||'Страница не найдена'}

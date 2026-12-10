@@ -17,6 +17,45 @@ import { RegistrationCountry } from '../generated/prisma/enums';
 import { isValidInternationalPhone, isValidRegistrationPlate } from './profile-validation';
 import { assertVehicleCatalogSelection } from './vehicle-catalog-validation';
 
+const publicDirectorySelect = {
+        id: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        team: true,
+        city: true,
+        photoUrl: true,
+        isPublic: true,
+        publicationConsent: true,
+        publicationConsentAt: true,
+        publicationConsentVersion: true,
+          publicationRestrictions: true,
+
+        cars: {
+          where: {
+            isActive: true,
+            isPublic: true,
+          },
+          orderBy: [
+            {
+              brand: 'asc',
+            },
+            {
+              model: 'asc',
+            },
+          ],
+          select: {
+            id: true,
+            brand: true,
+            model: true,
+            registrationCountry: true,
+
+            color: true,
+            photoUrl: true,
+          },
+        },
+      } satisfies Prisma.ParticipantSelect;
+
 @Injectable()
 export class ParticipantsService {
   constructor(
@@ -215,62 +254,7 @@ export class ParticipantsService {
     return publicationVersion(settings?.legal);
   }
 
-  async findAll() {
-    const [rows, version] = await Promise.all([
-      this.prisma.participant.findMany({
-      where: {
-        isPublic: true,
-        mergeAsSource: { is: null },
-      },
-      orderBy: [
-        {
-          lastName: 'asc',
-        },
-        {
-          firstName: 'asc',
-        },
-      ],
-      select: {
-        id: true,
-        lastName: true,
-        firstName: true,
-        middleName: true,
-        team: true,
-        city: true,
-        photoUrl: true,
-        isPublic: true,
-        publicationConsent: true,
-        publicationConsentAt: true,
-        publicationConsentVersion: true,
-          publicationRestrictions: true,
-
-        cars: {
-          where: {
-            isActive: true,
-            isPublic: true,
-          },
-          orderBy: [
-            {
-              brand: 'asc',
-            },
-            {
-              model: 'asc',
-            },
-          ],
-          select: {
-            id: true,
-            brand: true,
-            model: true,
-            registrationCountry: true,
-            
-            color: true,
-            photoUrl: true,
-          },
-        },
-      },
-    }),
-      this.activePublicationVersion(),
-    ]);
+  private directoryRows(rows: Array<Prisma.ParticipantGetPayload<{select: typeof publicDirectorySelect}>>, version: string | null) {
     return rows.filter(row => mayPublish(row, 'identity', version)).map(row => {
       const { publicationConsent: _c, publicationConsentAt: _at,
         publicationConsentVersion: _v, publicationRestrictions: _restrictions,
@@ -285,6 +269,68 @@ export class ParticipantsService {
         })) : [],
       };
     });
+  }
+
+  async findAll() {
+    const [rows, version] = await Promise.all([
+      this.prisma.participant.findMany({
+        where: {isPublic: true, mergeAsSource: {is: null}},
+        orderBy: [{lastName: 'asc'}, {firstName: 'asc'}, {id: 'asc'}],
+        select: publicDirectorySelect,
+      }),
+      this.activePublicationVersion(),
+    ]);
+    return this.directoryRows(rows, version);
+  }
+
+  async findPublicDirectory(query: {cursor?: string; q?: string; city?: string; team?: string; garage?: string; sort?: string; ids?: string}) {
+    const version = await this.activePublicationVersion();
+    if (!version) return {data: [], nextCursor: null};
+    const pageSize = 24;
+    const batchSize = 96;
+    const ids = query.ids?.slice(0, 8000).split(',').filter(id => /^[a-z0-9-]{1,64}$/i.test(id)).slice(0, 200);
+    const normalize = (value: string) => value.trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
+    const terms = normalize(query.q?.slice(0, 160) ?? '').split(/\s+/).filter(Boolean);
+    const ordered = query.sort === 'city' || query.sort === 'cars';
+    const cursor = /^[a-z0-9-]{1,64}$/i.test(query.cursor??'') ? query.cursor : undefined;
+    let position = ordered ? undefined : cursor;
+    const visible: ReturnType<ParticipantsService['directoryRows']> = [];
+    do {
+      const rows = await this.prisma.participant.findMany({
+        where: {
+          isPublic: true,
+          mergeAsSource: {is: null},
+          publicationConsentAt: {not: null},
+          publicationConsent: {path: ['identity'], equals: true},
+          ...(ids ? {id: {in: ids}} : {}),
+        },
+        orderBy: [{lastName: 'asc'}, {firstName: 'asc'}, {id: 'asc'}],
+        ...(position ? {cursor: {id: position}, skip: 1} : {}),
+        take: batchSize,
+        select: publicDirectorySelect,
+      });
+      for (const person of this.directoryRows(rows, version)) {
+        if (query.garage === '1' && !person.cars.length) continue;
+        if (query.city && !normalize(person.city ?? '').includes(normalize(query.city.slice(0, 120)))) continue;
+        if (query.team && !normalize(person.team ?? '').includes(normalize(query.team.slice(0, 120)))) continue;
+        const searchable = normalize([
+          person.lastName, person.firstName, person.middleName, person.city, person.team,
+          ...person.cars.map(car => `${car.brand} ${car.model}`),
+        ].filter(Boolean).join(' '));
+        if (terms.every(term => searchable.includes(term))) visible.push(person);
+      }
+      position = rows.length === batchSize ? rows.at(-1)?.id : undefined;
+    } while (position && (ordered || visible.length <= pageSize));
+
+    if (ordered) {
+      const names = (person: typeof visible[number]) => `${person.lastName} ${person.firstName} ${person.middleName ?? ''}`;
+      visible.sort((a,b) => (query.sort === 'city'
+        ? (a.city || '\uffff').localeCompare(b.city || '\uffff', 'ru')
+        : b.cars.length - a.cars.length) || names(a).localeCompare(names(b), 'ru') || a.id.localeCompare(b.id));
+    }
+    const start = ordered && cursor ? visible.findIndex(person => person.id === cursor) + 1 : 0;
+    const data = visible.slice(start, start + pageSize);
+    return {data, nextCursor: visible.length > start + pageSize ? data.at(-1)?.id ?? null : null};
   }
 
   // =========================================================

@@ -21,7 +21,7 @@ test('all three image defaults are editable through admin and persisted in publi
 test('public and member image components use the same placeholder settings and handle missing photos',async()=>{
  const [photo,provider,app,community,home,member,editor,athlete,garage]=await Promise.all([
  source('../src/public/PremiumUI.tsx'),source('../src/public/PremiumShell.tsx'),
- source('../src/App.tsx'),source('../src/public/PublicCommunity.tsx'),
+ source('../src/PublicSite.tsx'),source('../src/public/PublicCommunity.tsx'),
  source('../src/public/PremiumHome.tsx'),source('../src/participant/MemberDashboard.tsx'),
  source('../src/admin/ConfigurationsPage.tsx'),source('../src/public/AthletePassport.tsx'),source('../src/public/AthleteGarage.tsx')]);
  assert.match(photo,/PremiumPlaceholders=createContext/);

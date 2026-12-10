@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 const read=path=>readFile(new URL(path,import.meta.url),'utf8');
 
 test('first-login sends the participant without a profile through one dedicated page',async()=>{
- const [app,view]=await Promise.all([read('../src/App.tsx'),read('../src/participant/FirstLoginOnboarding.tsx')]);
+ const [app,view]=await Promise.all([read('../src/StaffPortal.tsx'),read('../src/participant/FirstLoginOnboarding.tsx')]);
  assert.match(app,/if\(!user\.participantId\)return <FirstLoginOnboarding/);
  assert.match(app,/findHistoricalProfileCandidates\((?:query|name)\)/);
  assert.match(app,/linkHistoricalProfile\(id\)/);
@@ -22,7 +22,7 @@ test('first-login sends the participant without a profile through one dedicated 
 });
 
 test('no unexpected account security forms on the very first page',async()=>{
- const [app,view]=await Promise.all([read('../src/App.tsx'),read('../src/participant/FirstLoginOnboarding.tsx')]);
+ const [app,view]=await Promise.all([read('../src/StaffPortal.tsx'),read('../src/participant/FirstLoginOnboarding.tsx')]);
  assert.doesNotMatch(view,/ParticipantAccountSecurity|account-security/);
  assert.equal((app.match(/<ParticipantAccountSecurity/g)??[]).length,1);
  assert.match(app,/\{tab==='profile'&&\(profileSection==='security'\|\|profileSection==='sessions'\)&&<ParticipantAccountSecurity/);
@@ -30,7 +30,7 @@ test('no unexpected account security forms on the very first page',async()=>{
 });
 
 test('newcomer can explicitly start without searching but must enter full name before confirmation',async()=>{
- const [app,view]=await Promise.all([read('../src/App.tsx'),read('../src/participant/FirstLoginOnboarding.tsx')]);
+ const [app,view]=await Promise.all([read('../src/StaffPortal.tsx'),read('../src/participant/FirstLoginOnboarding.tsx')]);
  assert.match(app,/if\(!confirmNewProfile\)\{setConfirmNewProfile\(true\);return\}/);
  assert.match(app,/if\(!lastName\|\|!firstName\)/);
  assert.match(app,/middleName:middleName\|\|null/);
@@ -57,7 +57,7 @@ test('onboarding is a premium DARK page with responsive controls and no legacy w
  const [css,base,main,memberTheme,sharedUi]=await Promise.all([
   read('../src/participant/first-login-onboarding.css'),
   read('../src/styles.css'),
-  read('../src/main.tsx'),
+  Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
   read('../src/public/premium-member.css'),
   read('../src/premium-ui.css'),
  ]);

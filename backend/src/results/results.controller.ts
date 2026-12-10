@@ -88,8 +88,8 @@ export class ResultsController {
   @Public()
   @Header('Cache-Control', 'no-store')
   @Get('season-board')
-  publicSeasonBoard(@Query('year') year?: string) {
-    return this.resultsService.publicSeasonBoard(year);
+  publicSeasonBoard(@Query('year') year?: string, @Query('class') group?: string, @Query('offset') offset?: string) {
+    return this.resultsService.publicSeasonBoard(year, typeof group === 'string' ? group.slice(0,100) : undefined, Number(offset));
   }
 
   @Public()

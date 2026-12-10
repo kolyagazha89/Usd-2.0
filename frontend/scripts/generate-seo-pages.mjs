@@ -36,7 +36,8 @@ export function renderSeoDocument(source,route,origin=PRERELEASE_SITE){
  if(updated===source)throw new Error('The Vite HTML document did not contain SEO fields');
  const schema=structuredDataForPage(route,null,origin);
  const jsonLd=schema?'<script id="usd-public-structured-data" type="application/ld+json">'+JSON.stringify(schema).replace(/</g,'\\u003c')+'</script>':'';
- return updated.replace('</head>','<link rel="canonical" href="'+htmlEscape(canonical)+'">'+
+ const heroPreload=route==='/'?'<link rel="preload" as="image" href="/usd/usd-emblem.webp" fetchpriority="high">':'';
+ return updated.replace('</head>',heroPreload+'<link rel="canonical" href="'+htmlEscape(canonical)+'">'+
   '<meta name="robots" content="index, follow">'+
   '<meta property="og:url" content="'+htmlEscape(canonical)+'">'+
   '<meta property="og:image" content="'+htmlEscape(openGraphImageUrl(undefined,origin))+'">'+

@@ -1,3 +1,4 @@
+import { publishSportLinks } from '../participants/public-sport-links';
 import {
   ConflictException,
   Injectable,
@@ -71,13 +72,15 @@ export class RecordsService {
     const catalogs = row?.catalogs && typeof row.catalogs === 'object' ? row.catalogs as Record<string, any> : {};
     const visibility = catalogs.recordVisibility && typeof catalogs.recordVisibility === 'object'
       ? catalogs.recordVisibility as Record<string, boolean> : {};
-    return records.filter((record) => {
+    const published = records.filter((record) => {
       const classItem = record.class ?? record.result?.registrationClass?.class;
       if (!classItem?.id) return false;
       if (this.isRecordClassExcluded(classItem)) return false;
       const visible = visibility[classItem.id];
       return typeof visible === 'boolean' ? visible : true;
     });
+    await publishSportLinks(this.prisma, published.map(record => record.result?.registration));
+    return published;
   }
 
   private readonly publicInclude = {

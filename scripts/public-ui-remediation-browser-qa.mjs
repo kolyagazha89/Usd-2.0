@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
+
+// Run against the built frontend. All intercepted responses are synthetic.
+const require = createRequire(resolve(process.env.USD_BROWSER_TOOLING ?? 'node_modules', 'package.json'));
+const {chromium, devices} = require('playwright');
+const base = process.env.USD_QA_BASE ?? 'http://localhost:3000';
+const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
+const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
+const privatePerson = {id:'closed-athlete',lastName:'Архивный',firstName:'Спортсмен',isPublic:true};
+const classRow = {id:'fixture-class',name:'Limited 2.0',direction:{name:'SPL'},unit:'DB'};
+const rows = [publicPerson, privatePerson].map((participant, i) => ({
+  id:'result-'+i,value:150-i,place:i+1,unit:'DB',registrationClass:{class:classRow},
+  registration:{participant,stage},
+}));
+const record = {id:'fixture-record',class:classRow,value:160,stage,participant:privatePerson};
+const people = Array.from({length:25}, (_,i)=>({ ...publicPerson, id:i===0?publicPerson.id:'athlete-'+i, cars:[] }));
+let offline = false;
+let holdSettings;
+let recordsFailed = false;
+const calls = [];
+const browser = await chromium.launch({executablePath:process.env.USD_CHROMIUM_PATH, args:['--no-sandbox']});
+try {
+ const context = await browser.newContext({...devices['iPhone 13'], serviceWorkers:'block', reducedMotion:'reduce'});
+ await context.route('**/*',async route=>{
+  const request = route.request();
+  const url = new URL(request.url());
+  if (!['GET','HEAD','OPTIONS'].includes(request.method())) return route.abort();
+  const apiPath=url.pathname.replace(/^\/api\//,'/');
+  const isApi = url.hostname==='api.usd-russia.ru'||url.pathname.startsWith('/api/');
+  if (!isApi) return route.continue();
+  calls.push(apiPath);
+  let body = [];
+  let status = 200;
+  if (apiPath==='/site-settings/public') {
+    if(holdSettings) await holdSettings;
+    body = {settings:{liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true}}};
+  } else if (apiPath==='/stages/public') body=[stage];
+  else if (apiPath==='/stages/public/'+stage.id) body=stage;
+  else if (apiPath.startsWith('/results/stage/')) { body=rows; if(offline)status=503; }
+  else if (apiPath==='/records/current') { body=[record]; if(recordsFailed)status=503; }
+  else if (apiPath==='/participants/directory') {
+    const cursor=url.searchParams.get('cursor');
+    body=cursor?{data:people.slice(24),nextCursor:null}:{data:people.slice(0,24),nextCursor:people[23].id};
+  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[],registrations:[]};
+  else if (apiPath.startsWith('/media/')) return route.abort();
+  await route.fulfill({status, json:body, headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'}});
+ });
+ const page = await context.newPage();
+ const errors = [];
+ page.on('pageerror',error=>errors.push(error.message));
+ let resolveSettings;
+ holdSettings=new Promise(resolve=>{resolveSettings=resolve});
+ await page.goto(base,{waitUntil:'domcontentloaded'});
+ await page.getByRole('heading',{level:1}).waitFor();
+ assert.ok(await page.getByRole('link',{name:'Календарь этапов',exact:true}).isVisible());
+ const accept=page.getByRole('button',{name:'Только необходимые',exact:true});
+ if(await accept.isVisible())await accept.click();
+ resolveSettings();
+ holdSettings=undefined;
+ await page.locator('.public-live-freshness time').waitFor();
+ offline=true;
+ await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor({timeout:15000});
+ assert.ok(await page.locator('[data-home-block="live-results"]').getByText('Архивный Спортсмен',{exact:true}).count());
+ offline=false;
+ await page.locator('.public-live-freshness').getByRole('button',{name:'Повторить загрузку'}).click();
+ await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
+ await page.goto(base+'/stages');
+ await page.locator('.public-stage-card').first().waitFor();
+ const toggle=page.getByRole('button',{name:'Открыть меню',exact:true});
+ await toggle.click();
+ assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),true);
+ await page.keyboard.press('Escape');
+ assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
+ assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),false);
+ assert.equal(await page.locator('.public-stage-card[role="link"]').count(),0);
+ await page.goto(base+'/results?stageId='+stage.id);
+ await page.locator('.public-result-card').first().waitFor();
+ assert.ok(await page.locator('a[href="/participants/public-athlete"]').count());
+ assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
+ await page.getByRole('textbox',{name:'Поиск по измерениям'}).fill('архивный');
+ await page.waitForURL(url=>url.searchParams.get('q')==='архивный');
+ recordsFailed=true;
+ await page.goto(base+'/records');
+ await page.getByText('Не удалось загрузить рекорды.',{exact:true}).waitFor();
+ assert.equal(await page.getByText('Рекорды пока не опубликованы.',{exact:true}).count(),0);
+ recordsFailed=false;
+ await page.getByRole('button',{name:'Повторить загрузку'}).click();
+ await page.locator('.public-record-card').first().waitFor();
+ assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
+ await page.goto(base+'/participants');
+ await page.locator('.ath-card').first().waitFor();
+ assert.equal(await page.locator('.ath-card').count(),24);
+ await page.getByRole('button',{name:'Показать ещё участников'}).click();
+ await page.locator('.ath-card').nth(24).waitFor();
+ assert.equal(calls.includes('/participants'),false);
+ await page.goto(base+'/participants/public-athlete');
+ await page.locator('.ath-profile-info h1').waitFor();
+ for (const width of [320,375,390,430,768,1024,1280,1440,1920,2560]) {
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'profile overflow '+width);
+  const identity=await page.locator('.ath-profile-info .ath-identity').boundingBox();
+  assert.ok(identity.width>=120,'profile identity must have room at '+width);
+ }
+ assert.deepEqual(errors,[]);
+ console.log('Passed: delayed settings, LIVE stale/retry, inert menu, published links, URL filters, records retry, cursor pagination, Passport reflow.');
+} finally { await browser.close(); }

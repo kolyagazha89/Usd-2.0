@@ -59,13 +59,7 @@ body .usd-live .p-home-main {
  min-width:0;
  isolation:isolate;
 }
-body .usd-live .p-home-main.is-ready {
- animation:usd-home-entrance .65s var(--usd-glide) both;
-}
-@keyframes usd-home-entrance {
- from {opacity:.78;transform:translate3d(0,12px,0)}
- to {opacity:1;transform:none}
-}
+
 body .usd-live .p-inner-page {
  width:min(100% - clamp(24px,5vw,72px),1360px)!important;
  max-width:1360px!important;
@@ -392,7 +386,7 @@ body .usd-live :is(.public-legal-document,.public-rules-card,.public-rules-docum
 }
 body .usd-live :is(.public-stage-card,.public-record-card,.public-result-card,
  .p-person-card,.p-car-card,.p-team-card,.p-news-card) {
- background:radial-gradient(ellipse at 95% 2%,rgba(224,45,74,.09),transparent 60%),linear-gradient(145deg,#1a2430,#121a23)!important;
+ background:var(--usd-card)!important;
  border-color:rgba(205,219,236,.18)!important;
 }
 body .usd-live :is(.public-stage-list-poster-placeholder,.public-stage-poster-placeholder,

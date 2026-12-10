@@ -21,7 +21,7 @@ test('registration pass includes primary and every additional BassRace number, d
  assert.deepEqual(registrationNumbers({id:'new',status:'ACTIVE',participantNumber:5}),[5]);
 });
 test('success confirmation is only entered after a saved registration response',async()=>{
- const app=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const app=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  const pass=await readFile(new URL('../src/participant/RegistrationSuccess.tsx',import.meta.url),'utf8');
  assert.match(app,/const saved.*apiPost\('\/registrations\/me'/);
  assert.match(app,/if\(!saved\?\.id\)throw new Error/);

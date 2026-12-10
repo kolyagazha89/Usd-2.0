@@ -6,7 +6,7 @@ const read = file => readFile(new URL(file, import.meta.url),'utf8');
 
 test('one last-loaded admin layout contract owns all admin routes', async () => {
   const [entry, layout, shell] = await Promise.all([
-    read('../src/main.tsx'),
+    Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
     read('../src/admin/admin-shell-layout.css'),
     read('../src/admin/AdminShell.tsx'),
   ]);

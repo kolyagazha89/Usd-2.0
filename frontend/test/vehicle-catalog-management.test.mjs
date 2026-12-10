@@ -103,7 +103,7 @@ test('multi-brand CSV preview never overwrites rows when preview ID generator re
 
 test('participant car editor uses native keyboard and masks plate input',async()=>{
  const {readFile}=await import('node:fs/promises');
- const app=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const app=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  assert.doesNotMatch(app,/<RussianPlateKeypad/);
  assert.match(app,/registrationNumber:formatPlateInput/);
  assert.match(app,/inputMode="text"/);

@@ -6,9 +6,9 @@ const source=async name=>readFile(new URL(name,import.meta.url),'utf8');
 
 test('all participant and account routes use the isolated premium public theme',async()=>{
  const [app,account,main,css,onboarding]=await Promise.all([
-  source('../src/App.tsx'),
+  Promise.all(['App','StaffPortal','PublicAccount','PublicSite'].map(name=>source('../src/'+name+'.tsx'))).then(parts=>parts.join('\n')),
   source('../src/AccountActionPage.tsx'),
-  source('../src/main.tsx'),
+  Promise.all([source('../src/main.tsx'),source('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
   source('../src/public/premium-member.css'),
   source('../src/participant/FirstLoginOnboarding.tsx')
  ]);
@@ -21,7 +21,8 @@ test('all participant and account routes use the isolated premium public theme',
  assert.match(app,/className="login-page usd-auth usd-auth-simple"/);
  assert.match(account,/className="login-page usd-auth usd-auth-simple"/);
  const cssImports=main.trim().split(/\r?\n/).filter(line=>/^import .*\.css';$/.test(line.trim())).map(line=>line.trim());
- assert.deepEqual(cssImports.slice(-6),["import './participant/member-experience.css';","import './dark-velocity-sitewide.css';","import './sitewide-finish.css';","import './sitewide-premium-2026.css';","import './participant/mobile-polish.css';","import './admin/admin-shell-layout.css';"],'one cross-site premium theme follows the member implementation and leaves the light admin geometry last');
+ assert.equal(cssImports.at(-1),"import './admin/admin-shell-layout.css';");
+ assert.ok(cssImports.indexOf("import './sitewide-premium-2026.css';")<cssImports.indexOf("import './participant/mobile-polish.css';"));
  assert.ok(main.indexOf("import './public/premium-member.css'")<main.indexOf("import './public/premium-configurator.css'"));
  assert.match(css,/body \.usd-member \.participant-tabs/);
  assert.match(css,/body \.usd-member \.config-direction-workspace/);
@@ -34,7 +35,7 @@ test('all participant and account routes use the isolated premium public theme',
 });
 
 test('original public logo stays a first-party asset and no public USD 2.0 name is introduced',async()=>{
- const app=await source('../src/App.tsx');
+ const app=await Promise.all(['App','StaffPortal','PublicAccount','PublicSite'].map(name=>source('../src/'+name+'.tsx'))).then(parts=>parts.join('\n'));
  assert.match(app,/src="\/usd\/usd-original.png"/);
  assert.doesNotMatch(app,/USD 2\.0/);
 });
@@ -59,7 +60,7 @@ test('participant configurations implement separate released layout without chan
 
 test('release member dashboard and freeform equipment picker remain wired',async()=>{
  const [app,dashboard,editor,css]=await Promise.all([
-  source('../src/App.tsx'),source('../src/participant/MemberDashboard.tsx'),
+  Promise.all(['App','StaffPortal','PublicAccount','PublicSite'].map(name=>source('../src/'+name+'.tsx'))).then(parts=>parts.join('\n')),source('../src/participant/MemberDashboard.tsx'),
   source('../src/admin/ConfigurationsPage.tsx'),source('../src/public/premium-configurator.css')
  ]);
  assert.match(app,/MemberDashboard from '\.\/participant\/MemberDashboard'/);

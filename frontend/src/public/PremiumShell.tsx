@@ -12,7 +12,7 @@ import {footerPublicNavigationGroups,mobileDockNavigationItems} from './navigati
 const DOCK_ICONS:Record<string,typeof Home>={'/':Home,'/stages':CalendarDays,'/results':BarChart3,'/records':Trophy,'/participants':UserRound,'/teams':Users,'/news':Newspaper,'/rules':BookOpen,'/documents':FileText,'/partners':Handshake,'/cars':Car,'/about':Info,'/contacts':Phone};
 const dockRouteActive=(route:string,path:string)=>route===path||(path!=='/'&&route.startsWith(path+'/'));
 
-const FALLBACK_LOGO='/usd/usd-original.png';
+const FALLBACK_LOGO='/usd/usd-emblem.webp';
 function BrandingLogo({logoUrl,mobileLogoUrl,alt}:{logoUrl?:string;mobileLogoUrl?:string;alt:string}){
  const [failed,setFailed]=useState(false);
  const logo=publicImageAssetUrl(logoUrl,location.origin,FALLBACK_LOGO);

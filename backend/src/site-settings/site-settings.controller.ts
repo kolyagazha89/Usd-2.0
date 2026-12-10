@@ -1,4 +1,4 @@
-import {BadRequestException,Body,Controller,Get,NotFoundException,Param,Patch,Post,Req} from '@nestjs/common';
+import {BadRequestException,Body,Controller,Get,NotFoundException,Param,Patch,Post,Req, Query } from '@nestjs/common';
 import {Roles} from '../auth/roles.decorator';
 import {Public} from '../auth/public.decorator';
 import {SiteSettingsService} from './site-settings.service';
@@ -52,5 +52,5 @@ export class SiteSettingsController{
       throw new BadRequestException('Не удалось прочитать документ Word');
     }
   }
-  @Public() @Get('public') getPublic(){return this.service.getPublic();}
+  @Public() @Get('public') getPublic(@Query('view') view?: string){return this.service.getPublic(view === 'site' || view === 'documents' ? view : undefined);}
 }

@@ -6,21 +6,15 @@ import {installAssetPreloadRecovery} from './asset-preload-recovery';
 import CookieNotice from './CookieNotice';
 import VelocityEffects from './public/VelocityEffects';
 import './styles.css';
-import './participant-ui-polish.css';
 import './ui-consistency.css';
 import './premium-ui.css';
 import './public/premium-base.css';
 import './public/premium-public.css';
-import './public/premium-member.css';
-import './public/premium-configurator.css';
 import './approved-public-refresh.css';
 import './native-select.css';
-import './participant/member-experience.css';
 import './dark-velocity-sitewide.css';
 import './sitewide-finish.css';
 import './sitewide-premium-2026.css';
-import './participant/mobile-polish.css';
-import './admin/admin-shell-layout.css';
 
 // Keep the LAN spectator display free of consent modals, scrolling effects
 // and service-worker update attempts. It has no account or write workflow.

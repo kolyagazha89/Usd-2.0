@@ -28,7 +28,7 @@ test('admin confirms or rejects profile claims directly without mandatory text o
 test('participant can self-link only on server-approved verified historical-email match',async()=>{
  const [view,app,auth]=await Promise.all([
   read('../src/participant/FirstLoginOnboarding.tsx'),
-  read('../src/App.tsx'),
+  read('../src/StaffPortal.tsx'),
   read('../../backend/src/auth/auth.service.ts'),
  ]);
  assert.match(view,/c\.canSelfLink\?/);

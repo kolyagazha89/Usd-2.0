@@ -32,10 +32,10 @@ test('parallel requests are limited to a bounded group and never flood the endpo
  await assert.rejects(discoverPublishedResults(stages,async()=>[],100),/batch size/);
 });
 test('public results page exposes loading, error retry and ready state for browser QA',async()=>{
- const source=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const source=await readFile(new URL('../src/PublicSite.tsx',import.meta.url),'utf8');
  assert.match(source,/data-results-state=/);
  assert.match(source,/Ищем последние опубликованные результаты/);
  assert.match(source,/Повторить загрузку результатов/);
- assert.match(source,/setResultsFetchError\(true\)/);
+ assert.match(source,/setResultsFetchError\(error\?\.status!==404\)/);
  assert.doesNotMatch(source,/if\(page!=='results'\|\|!autoDiscoverResults[^;]*for\(const stage of candidates\)/);
 });

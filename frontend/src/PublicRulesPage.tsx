@@ -129,7 +129,7 @@ export default function PublicRulesPage({ settings, go, rulesText }: Props) {
         <p>Единый регламент соревнований и требования к классам для всех этапов USD. Особенности конкретного соревнования указываются в описании этапа.</p>
         <div className="public-rules-actions">
           <a href="#rules-reader-start" onClick={()=>focusTarget('rules-reader-start')}>Читать регламент ↓</a>
-          {links.some(([key]) => key === 'rulesUrl') && <a href={links.find(([key]) => key === 'rulesUrl')?.[2]} target="_blank" rel="noopener noreferrer">Скачать регламент Word ↓</a>}
+
         </div>
       </section>
       {publishedUrl&&<div className="public-rules-original-doc"><a href={publishedUrl} target="_blank" rel="noopener noreferrer">Скачать оригинал регламента Word ↗</a>{!Number.isNaN(date.getTime())&&<span>Редакция от {date.toLocaleDateString('ru-RU')}</span>}</div>}
@@ -175,7 +175,7 @@ export default function PublicRulesPage({ settings, go, rulesText }: Props) {
                 <div><h3>{highlight(section.title,needle)}</h3>{section.body.map((line, lineIndex) => <p key={lineIndex}>{highlight(line,needle)}</p>)}</div>
               </section>
             )) : <div className="public-rules-empty">По этому запросу ничего не найдено.</div>}
-            {links.length > 0 && <div className="public-rules-doc-links">{links.map(([key, label, url]) => <a key={key} href={url} target={url.startsWith('/')?undefined:'_blank'} rel={url.startsWith('/')?undefined:'noopener noreferrer'}>{label}<span aria-hidden="true">↗</span></a>)}</div>}
+            {links.length > 0 && <div className="public-rules-doc-links">{links.filter(([key])=>key!=='rulesUrl'||!publishedUrl).map(([key, label, url]) => <a key={key} href={url} target={url.startsWith('/')?undefined:'_blank'} rel={url.startsWith('/')?undefined:'noopener noreferrer'}>{label}<span aria-hidden="true">↗</span></a>)}</div>}
           </div>
         </section>
       ) : (
@@ -185,7 +185,7 @@ export default function PublicRulesPage({ settings, go, rulesText }: Props) {
             <div className="public-rules-sidebar-label">ДОКУМЕНТ ЕЩЁ НЕ ДОБАВЛЕН</div>
             <h3>Полный регламент пока не опубликован</h3>
             <p>Чтобы не вводить участников в заблуждение, мы не подменяем официальный документ кратким описанием. Когда организаторы опубликуют регламент, здесь появятся оглавление, разделы и поиск по пунктам.</p>
-            {links.length > 0 && <div className="public-rules-doc-links">{links.map(([key, label, url]) => <a key={key} href={url} target={url.startsWith('/')?undefined:'_blank'} rel={url.startsWith('/')?undefined:'noopener noreferrer'}>{label}<span aria-hidden="true">↗</span></a>)}</div>}
+            {links.length > 0 && <div className="public-rules-doc-links">{links.filter(([key])=>key!=='rulesUrl'||!publishedUrl).map(([key, label, url]) => <a key={key} href={url} target={url.startsWith('/')?undefined:'_blank'} rel={url.startsWith('/')?undefined:'noopener noreferrer'}>{label}<span aria-hidden="true">↗</span></a>)}</div>}
           </div>
         </section>
       )}

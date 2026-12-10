@@ -58,7 +58,7 @@ test('both operational lists have independently reachable detail actions and loa
 test('light premium event desk fills admin pane without changing global or public layout',async()=>{
  const [css,entry,layout]=await Promise.all([
   read('../src/admin/admin-shell-layout.css'),
-  read('../src/main.tsx'),
+  Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
   read('../src/ui-consistency.css'),
  ]);
  assert.match(css,/USD event-day command desk/);

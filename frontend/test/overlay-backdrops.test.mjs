@@ -10,7 +10,7 @@ test('mobile public navigation owns a full-screen click-dismissable scrim in the
  assert.match(nav,/createPortal\(<button type="button" className="public-nav-scrim"/);
  assert.match(nav,/nav\.current\?\.closest\('\.usd-live'\)\?\?document\.body/,'scrim and header share stacking context');
  assert.match(nav,/document\.body\.style\.overflow='hidden'/);
- assert.match(nav,/document\.body\.style\.overflow=previous/);
+ assert.match(nav,/document\.body\.style\.overflow\s*=\s*previous/);
  assert.match(nav,/window\.addEventListener\('resize',responsive\)/);
  assert.match(nav,/window\.innerWidth>1100/);
  assert.match(nav,/event\.key==='Escape'/);
@@ -22,7 +22,7 @@ test('admin drawer restores background scroll after dismissal, route change or e
  const shell=await read('../src/admin/AdminShell.tsx');
  assert.match(shell,/className="mobile-backdrop"/);
  assert.match(shell,/document\.body\.style\.overflow='hidden'/);
- assert.match(shell,/document\.body\.style\.overflow=previous/);
+ assert.match(shell,/document\.body\.style\.overflow\s*=\s*previous/);
  assert.match(shell,/if\(event\.key==='Escape'\)setMobileOpen\(false\)/);
  assert.match(shell,/if\(window\.innerWidth>800\)setMobileOpen\(false\)/);
  assert.match(shell,/\[routePath\]/);

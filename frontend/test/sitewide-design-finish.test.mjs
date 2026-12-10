@@ -9,7 +9,7 @@ test('all public page families use one Dark Velocity finishing contract',async()
     read('../src/dark-velocity-sitewide.css'),
     read('../src/public/PublicCommunity.tsx'),
     read('../src/public/PremiumHome.tsx'),
-    read('../src/main.tsx'),
+    Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
     read('../src/public/AthletePassport.tsx'),
     read('../src/public/athlete-passport.css'),
   ]);
@@ -45,7 +45,7 @@ test('participant and account pages receive consistent graphite surface and focu
 test('admin finish stays WHITE without touching sidebar and mobile pane geometry',async()=>{
   const [css,main]=await Promise.all([
     read('../src/admin/admin-shell-layout.css'),
-    read('../src/main.tsx'),
+    Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
   ]);
   assert.match(css,/USD light-premium admin finish/);
   assert.match(css,/--usd-admin-paper:#ffffff/);

@@ -6,7 +6,7 @@ const source = path => readFile(new URL(path,import.meta.url),'utf8');
 
 test('iOS member header pre-reserves safe-area height and can still grow for accessibility',async()=>{
  const [app,member,experience] = await Promise.all([
-  source('../src/App.tsx'),
+  source('../src/StaffPortal.tsx'),
   source('../src/public/premium-member.css'),
   source('../src/participant/member-experience.css'),
  ]);
@@ -32,7 +32,7 @@ test('admin car configuration uses the existing admin topbar, not a second dark 
 test('last-loaded admin theme explicitly owns car list and configuration surfaces',async()=>{
  const [theme,entry,cars] = await Promise.all([
   source('../src/admin/admin-shell-layout.css'),
-  source('../src/main.tsx'),
+  Promise.all([source('../src/main.tsx'),source('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
   source('../src/admin/CarsPage.tsx'),
  ]);
  assert.equal([...entry.matchAll(/import\s+['"]([^'"]+\.css)['"]/g)].at(-1)?.[1],
