@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
-import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {readBuiltRouteCss} from './built-route-css.mjs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
@@ -8,13 +9,8 @@ const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'packag
 const {transform}=createRequire(path.resolve('frontend/package.json'))('esbuild');
 const output=path.resolve('safe-area-browser-qa');
 await mkdir(output,{recursive:true});
-const assets=await readdir('frontend/dist/assets');
-const cssName=assets.find(name=>/^index-.*\.css$/.test(name));
-assert.ok(cssName,'Build the candidate frontend before checking its complete stylesheet cascade');
-const originalCss=await readFile('frontend/dist/assets/'+cssName,'utf8');
-const staffCssName=assets.find(name=>/^StaffPortal-.*\.css$/.test(name));
-assert.ok(staffCssName,'Build the lazy staff route before testing the member stylesheet cascade');
-const staffCss=await readFile('frontend/dist/assets/'+staffCssName,'utf8');
+const originalCss=await readBuiltRouteCss(['index.html']);
+const memberCss=await readBuiltRouteCss(['index.html','src/StaffPortal.tsx']);
 const observer=await transform(await readFile('frontend/src/navigation/header-size.ts','utf8'),{loader:'ts',format:'iife',globalName:'HeaderSize'});
 const browser=await chromium.launch(getBrowserLaunchOptions());
 const report={scope:'Built production stylesheet cascade with native CSS env values substituted; synthetic markup, no network access; not physical iOS acceptance',cases:[],failures:[]};
@@ -27,7 +23,7 @@ try{
    const member=surface==='member';
    const header=member?'.participant-portal-header':'.p-public-header';
    const shell=member?'.participant-portal.usd-member':'.usd-live';
-   const css=(member?originalCss+'\n'+staffCss:originalCss).replace(/env\(safe-area-inset-top(?:\s*,[^)]*)?\)/g,top+'px')
+   const css=(member?memberCss:originalCss).replace(/env\(safe-area-inset-top(?:\s*,[^)]*)?\)/g,top+'px')
     .replace(/env\(safe-area-inset-bottom(?:\s*,[^)]*)?\)/g,bottom+'px');
    const controls='<button class="secondary-button compact participant-refresh">Обновить</button><button class="secondary-button compact participant-site-return">На сайт</button><button class="secondary-button compact participant-logout">Выйти</button>';
    await page.setContent('<div class="'+(member?'participant-portal usd-member':'usd usd-live')+'">'+
@@ -43,7 +39,10 @@ try{
     for(const height of [568,844,960]){
      await page.setViewportSize({width,height});
      await page.evaluate(()=>scrollTo(0,0));
-     await page.waitForFunction(({header,shell})=>Math.abs(parseFloat(getComputedStyle(document.querySelector(shell)).paddingTop)-document.querySelector(header).getBoundingClientRect().height)<=1,{header,shell});
+     await page.waitForFunction(({header,shell})=>Math.abs(parseFloat(getComputedStyle(document.querySelector(shell)).paddingTop)-document.querySelector(header).getBoundingClientRect().height)<=1,{header,shell},{timeout:5000}).catch(async error=>{
+      const actual=await page.evaluate(({header,shell})=>({padding:getComputedStyle(document.querySelector(shell)).paddingTop,header:document.querySelector(header).getBoundingClientRect().height,position:getComputedStyle(document.querySelector(header)).position,variable:document.querySelector(shell).style.getPropertyValue(shell.includes('member')?'--usd-member-header-size':'--usd-public-header-size')}),{header,shell});
+      throw new Error(error.message+'; geometry: '+JSON.stringify(actual));
+     });
      const geometry=await page.evaluate(({header,shell})=>{
       const h=document.querySelector(header),p=document.querySelector('.usd-scroll-progress'),dock=document.querySelector('.participant-tabs,.u-mobile-dock');
       return {header:h.getBoundingClientRect().toJSON(),content:document.querySelector('main').getBoundingClientRect().toJSON(),

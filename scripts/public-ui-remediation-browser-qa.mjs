@@ -24,6 +24,7 @@ const server=process.env.USD_QA_BASE?null:createServer(async(req,res)=>{
 if(server)await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base = process.env.USD_QA_BASE ?? 'http://127.0.0.1:'+server.address().port;
 const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
+const calendarStages=Array.from({length:25},(_,i)=>({...stage,id:i===0?stage.id:'calendar-'+i,name:i===24?'Уникальный этап поиска':'Аудит этапа '+i}));
 const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
 const privatePerson = {id:'closed-athlete',lastName:'Архивный',firstName:'Спортсмен',isPublic:true};
 const classRow = {id:'fixture-class',name:'Limited 2.0',direction:{name:'SPL'},unit:'DB'};
@@ -36,6 +37,8 @@ const people = Array.from({length:25}, (_,i)=>({ ...publicPerson, id:i===0?publi
 let offline = false;
 let holdSettings;
 let recordsFailed = false;
+let calendarFailed = false;
+const calendarCalls=[];
 const calls = [];
 let browser;
 try {
@@ -54,6 +57,14 @@ try {
   if (apiPath==='/site-settings/public') {
     if(holdSettings) await holdSettings;
     body = {settings:{liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true}}};
+  } else if (apiPath==='/stages/public'&&url.searchParams.get('view')==='calendar') {
+    calendarCalls.push(Object.fromEntries(url.searchParams));
+    const query=url.searchParams.get('q')??'',cursor=url.searchParams.get('cursor')??'';
+    const filtered=calendarStages.filter(row=>row.name.toLowerCase().includes(query.toLowerCase()));
+    const start=cursor?filtered.findIndex(row=>row.id===cursor)+1:0;
+    const data=filtered.slice(start,start+12);
+    body={data,nextCursor:filtered.length>start+12?data.at(-1).id:null,seasons:[2026]};
+    if(calendarFailed)status=503;
   } else if (apiPath==='/stages/public') body=[stage];
   else if (apiPath==='/stages/public/'+stage.id) body=stage;
   else if (apiPath.startsWith('/results/stage/')) { body=rows; if(offline)status=503; }
@@ -86,6 +97,22 @@ try {
  await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
  await page.goto(base+'/stages');
  await page.locator('.public-stage-card').first().waitFor();
+ assert.equal(await page.locator('.public-stage-card').count(),12,'calendar must initially show a bounded server page');
+ await page.getByRole('button',{name:'Показать ещё этапы'}).click();
+ await page.locator('.public-stage-card').nth(23).waitFor();
+ assert.equal(calendarCalls.at(-1).cursor,'calendar-11');
+ await page.getByRole('searchbox',{name:'Поиск этапа'}).fill('Уникальный');
+ await page.getByRole('heading',{name:'Уникальный этап поиска'}).waitFor();
+ assert.equal(await page.locator('.public-stage-card').count(),1);
+ assert.equal(calendarCalls.at(-1).cursor,'');
+ assert.equal(calendarCalls.at(-1).q,'Уникальный');
+ assert.equal(new URL(page.url()).searchParams.get('stageQuery'),'Уникальный');
+ calendarFailed=true;
+ await page.getByRole('searchbox',{name:'Поиск этапа'}).fill('Аудит');
+ await page.getByText('Не удалось загрузить этапы.',{exact:true}).waitFor();
+ calendarFailed=false;
+ await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+ await page.locator('.public-stage-card').nth(11).waitFor();
  const stageFilters=page.locator('.usd-discovery-controls .usd-discovery-filters');
  assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).display),'grid','guest calendar loads its mobile discovery styles without visiting the cabinet');
  assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'mobile public filter grid has two columns');

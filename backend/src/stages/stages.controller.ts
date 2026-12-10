@@ -25,8 +25,8 @@ export class StagesController {
 
   @Public()
   @Get('public')
-  findPublished() {
-    return this.stagesService.findPublished();
+  findPublished(@Query() query: {view?: string; season?: string; status?: string; q?: string; cursor?: string; ids?: string; day?: string} = {}) {
+    return query.view === 'calendar' ? this.stagesService.findPublishedCalendar(query) : this.stagesService.findPublished();
   }
 
   @Public()

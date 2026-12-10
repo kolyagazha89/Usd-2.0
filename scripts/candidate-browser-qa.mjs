@@ -90,6 +90,7 @@ function dataFor(url,role){
  if(p==='/statistics/overview')return {stats:dashboard.overview};
  if(p.startsWith('/statistics/seasons/'))return {registrations:{total:1,withTeam:1,withoutTeam:0,withoutTeamPercent:0},teams:[{name:'USD Team',registrations:1,percent:100,participants:1}],vibrationIsolation:[],configurationBrands:[]};
  if(p.startsWith('/statistics/audit'))return {items:[],total:0,page:1,totalPages:1};
+ if(p==='/stages/public'&&url.searchParams.get('view')==='calendar')return {data:[stage],nextCursor:null,seasons:[2026]};
  if(p==='/stages'||p==='/stages/public')return [stage];
  if(p.endsWith('/classes'))return p.startsWith('/stages/')?[{id:'sc1',classId:'class1',class:klass}]:[klass];
  if(p==='/stages/stage1'||p==='/stages/public/stage1')return stage;

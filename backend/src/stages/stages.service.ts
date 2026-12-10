@@ -1,6 +1,7 @@
 import { PushService } from '../push/push.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 import { AuditService } from '../common/audit/audit.service';
 import { SiteSettingsService } from '../site-settings/site-settings.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
@@ -35,6 +36,55 @@ export class StagesService {
     return stages.map(({ rulesSnapshot: _rulesSnapshot, criticalNoticeBaseline: _noticeBaseline,
       criticalNoticeRevision: _noticeRevision, criticalNoticeState: _noticeState,
       criticalNoticeSentAt: _noticeSentAt, ...stage }: any) => stage);
+  }
+
+  /** Bounded public calendar view. The existing array endpoint remains compatible
+   * for registrations, results and older offline installations. */
+  async findPublishedCalendar(query: {season?: string; status?: string; q?: string; cursor?: string; ids?: string; day?: string}) {
+    const base: Prisma.StageWhereInput = { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } };
+    const seasons = (await this.prisma.season.findMany({
+      where: { stages: { some: base } }, orderBy: { year: 'desc' }, select: { year: true },
+    })).map(season => season.year);
+    const season = typeof query.season === 'string' ? query.season : 'LATEST';
+    const selected = season === 'LATEST' ? seasons[0] : /^\d{4}$/.test(season) ? Number(season) : undefined;
+    if (season !== 'ALL' && (selected === undefined || !seasons.includes(selected))) return {data: [], nextCursor: null, seasons};
+    const where: Prisma.StageWhereInput = {...base, ...(selected === undefined ? {} : {season: {year: selected}})};
+    if (query.status === 'completed') where.status = 'COMPLETED';
+    if (query.status === 'open') {
+      where.status = 'PUBLISHED';
+      where.registrationOpen = true;
+      const today = new Date();
+      const rawDay = typeof query.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(query.day) ? query.day : today.toISOString().slice(0,10);
+      const start = new Date(rawDay+'T00:00:00.000Z');
+      where.date = {gte: Number.isFinite(start.getTime()) ? start : new Date(today.toISOString().slice(0,10)+'T00:00:00.000Z')};
+    }
+    if (typeof query.ids === 'string') {
+      where.id = {in: [...new Set(query.ids.slice(0,14000).split(',').filter(id => /^[a-z0-9-]{1,64}$/i.test(id)))].slice(0,200)};
+    }
+    const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+    const terms = normalize(typeof query.q === 'string' ? query.q.slice(0,160) : '').split(/\s+/).filter(Boolean);
+    const pageSize = 12;
+    const batchSize = terms.length ? 48 : pageSize+1;
+    const select = {
+      id:true, stageNumber:true, name:true, city:true, date:true, description:true, venue:true, address:true,
+      status:true, registrationOpen:true, resultsPublishedAt:true, season:{select:{year:true}},
+    } satisfies Prisma.StageSelect;
+    const visible: Prisma.StageGetPayload<{select: typeof select}>[] = [];
+    let cursor = typeof query.cursor === 'string' && /^[a-z0-9-]{1,64}$/i.test(query.cursor) ? query.cursor : undefined;
+    do {
+      const rows = await this.prisma.stage.findMany({
+        where, orderBy: [{date:'desc'},{stageNumber:'asc'},{id:'asc'}], take:batchSize,
+        ...(cursor ? {cursor:{id:cursor},skip:1} : {}), select,
+      });
+      for (const stage of rows) {
+        const haystack = normalize([stage.name,stage.city,stage.venue,stage.address,stage.stageNumber].join(' '));
+        if (terms.every(term => haystack.includes(term))) visible.push(stage);
+        if (visible.length > pageSize) break;
+      }
+      cursor = rows.length === batchSize ? rows.at(-1)?.id : undefined;
+    } while (cursor && visible.length <= pageSize);
+    const data = visible.slice(0,pageSize);
+    return {data, nextCursor: visible.length > pageSize ? data.at(-1)?.id ?? null : null, seasons};
   }
 
   async findPublishedOne(id: string) {

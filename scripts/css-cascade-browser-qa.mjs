@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
-import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {readBuiltRouteCss} from './built-route-css.mjs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
@@ -7,14 +8,9 @@ import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
 const output=path.resolve('css-cascade-browser-qa');
 await mkdir(output,{recursive:true});
-const assets=await readdir('frontend/dist/assets');
-const cssName=assets.find(name=>/^index-.*\.css$/.test(name));
-assert.ok(cssName,'Build the production frontend before checking its CSS cascade');
-const css=await readFile(path.join('frontend/dist/assets',cssName),'utf8');
-const staffCssName=assets.find(name=>/^StaffPortal-.*\.css$/.test(name));
-assert.ok(staffCssName,'The lazy staff stylesheet must exist in the production build');
-const staffCss=await readFile(path.join('frontend/dist/assets',staffCssName),'utf8');
-const cssWithStaff=css+'\n'+staffCss;
+const css=await readBuiltRouteCss(['index.html']);
+const memberCss=await readBuiltRouteCss(['index.html','src/StaffPortal.tsx']);
+const adminCss=await readBuiltRouteCss(['index.html','src/StaffPortal.tsx','src/admin/AdminRoutes.tsx']);
 const browser=await chromium.launch(getBrowserLaunchOptions());
 const report={scope:'Built CSS, synthetic markup, no external requests; not physical iOS acceptance',cases:[],failures:[]};
 try{
@@ -27,7 +23,7 @@ try{
    const shell=surface==='admin'?'<div class="app-shell"><aside class="sidebar"></aside><main class="main"><div class="content">'+fixture+'</div></main></div>':
     '<main class="'+(surface==='member'?'participant-portal usd-member':'usd usd-live')+'">'+fixture+'</main>';
    await page.setContent(shell);
-   await page.addStyleTag({content:surface==='public'?css:cssWithStaff});
+   await page.addStyleTag({content:surface==='public'?css:surface==='member'?memberCss:adminCss});
    const row={surface,width};
    try{
     await page.keyboard.press('Tab');
