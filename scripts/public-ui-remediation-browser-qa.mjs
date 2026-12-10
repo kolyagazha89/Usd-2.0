@@ -68,6 +68,9 @@ try {
  await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
  await page.goto(base+'/stages');
  await page.locator('.public-stage-card').first().waitFor();
+ const stageFilters=page.locator('.usd-discovery-controls .usd-discovery-filters');
+ assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).display),'grid','guest calendar loads its mobile discovery styles without visiting the cabinet');
+ assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'mobile public filter grid has two columns');
  const toggle=page.getByRole('button',{name:'Открыть меню',exact:true});
  await toggle.click();
  assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),true);

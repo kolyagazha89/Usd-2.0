@@ -11,6 +11,7 @@ import './premium-ui.css';
 import './public/premium-base.css';
 import './public/premium-public.css';
 import './approved-public-refresh.css';
+import './public/discovery.css';
 import './native-select.css';
 import './dark-velocity-sitewide.css';
 import './sitewide-finish.css';

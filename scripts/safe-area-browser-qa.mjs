@@ -12,6 +12,9 @@ const assets=await readdir('frontend/dist/assets');
 const cssName=assets.find(name=>/^index-.*\.css$/.test(name));
 assert.ok(cssName,'Build the candidate frontend before checking its complete stylesheet cascade');
 const originalCss=await readFile('frontend/dist/assets/'+cssName,'utf8');
+const staffCssName=assets.find(name=>/^StaffPortal-.*\.css$/.test(name));
+assert.ok(staffCssName,'Build the lazy staff route before testing the member stylesheet cascade');
+const staffCss=await readFile('frontend/dist/assets/'+staffCssName,'utf8');
 const observer=await transform(await readFile('frontend/src/navigation/header-size.ts','utf8'),{loader:'ts',format:'iife',globalName:'HeaderSize'});
 const browser=await chromium.launch(getBrowserLaunchOptions());
 const report={scope:'Built production stylesheet cascade with native CSS env values substituted; synthetic markup, no network access; not physical iOS acceptance',cases:[],failures:[]};
@@ -24,7 +27,7 @@ try{
    const member=surface==='member';
    const header=member?'.participant-portal-header':'.p-public-header';
    const shell=member?'.participant-portal.usd-member':'.usd-live';
-   const css=originalCss.replace(/env\(safe-area-inset-top(?:\s*,[^)]*)?\)/g,top+'px')
+   const css=(member?originalCss+'\n'+staffCss:originalCss).replace(/env\(safe-area-inset-top(?:\s*,[^)]*)?\)/g,top+'px')
     .replace(/env\(safe-area-inset-bottom(?:\s*,[^)]*)?\)/g,bottom+'px');
    const controls='<button class="secondary-button compact participant-refresh">Обновить</button><button class="secondary-button compact participant-site-return">На сайт</button><button class="secondary-button compact participant-logout">Выйти</button>';
    await page.setContent('<div class="'+(member?'participant-portal usd-member':'usd usd-live')+'">'+
