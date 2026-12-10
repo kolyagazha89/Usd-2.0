@@ -1,0 +1,134 @@
+[
+  {
+    "mode": "long-1000",
+    "route": "/stages",
+    "width": 320,
+    "measure": {
+      "scrollWidth": 320,
+      "nodes": 10129,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "long-1000",
+    "route": "/stages",
+    "width": 2560,
+    "measure": {
+      "scrollWidth": 2560,
+      "nodes": 10128,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "long-1000",
+    "route": "/participants",
+    "width": 320,
+    "measure": {
+      "scrollWidth": 320,
+      "nodes": 672,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "long-1000",
+    "route": "/participants",
+    "width": 2560,
+    "measure": {
+      "scrollWidth": 2560,
+      "nodes": 695,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "long-1000",
+    "route": "/records",
+    "width": 320,
+    "measure": {
+      "scrollWidth": 320,
+      "nodes": 532,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "long-1000",
+    "route": "/records",
+    "width": 2560,
+    "measure": {
+      "scrollWidth": 2560,
+      "nodes": 532,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "zero-missing",
+    "route": "/stages",
+    "width": 320,
+    "measure": {
+      "scrollWidth": 320,
+      "nodes": 338,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "zero-missing",
+    "route": "/stages",
+    "width": 2560,
+    "measure": {
+      "scrollWidth": 2560,
+      "nodes": 338,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "zero-missing",
+    "route": "/participants",
+    "width": 320,
+    "measure": {
+      "scrollWidth": 320,
+      "nodes": 741,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "zero-missing",
+    "route": "/participants",
+    "width": 2560,
+    "measure": {
+      "scrollWidth": 2560,
+      "nodes": 741,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "zero-missing",
+    "route": "/records",
+    "width": 320,
+    "measure": {
+      "scrollWidth": 320,
+      "nodes": 387,
+      "invalidNumber": false,
+      "busy": false
+    }
+  },
+  {
+    "mode": "zero-missing",
+    "route": "/records",
+    "width": 2560,
+    "measure": {
+      "scrollWidth": 2560,
+      "nodes": 387,
+      "invalidNumber": false,
+      "busy": false
+    }
+  }
+]
