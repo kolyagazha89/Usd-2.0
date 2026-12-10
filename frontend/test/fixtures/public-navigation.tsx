@@ -19,6 +19,7 @@ function assertStage(id:string){
 }
 export async function runPublicNavigation(){
   state.__getPublic=async(path:string)=>{
+    if(path.startsWith('/stages/public?')&&new URLSearchParams(path.split('?')[1]).get('view')==='calendar')return {data:stages,nextCursor:null,seasons:[2026]};
     if(path==='/stages/public')return stages;
     if(path.startsWith('/stages/public/'))return stages.find(stage=>stage.id===path.split('/').at(-1));
     if(path.startsWith('/results/stage/'))return result(stages.find(stage=>stage.id===path.split('/').at(-1)));
@@ -97,7 +98,8 @@ export async function runSignedInPublicAccess(){
   if(path.startsWith('/participants/directory'))return {data:[person],nextCursor:null};
   if(path==='/participants/other-person')return person;
   if(path==='/participants/me')return {participant:{id:'my-person',firstName:'Мой профиль'}};
-  if(path==='/stages/public')return stages;
+  if(path.startsWith('/stages/public?')&&new URLSearchParams(path.split('?')[1]).get('view')==='calendar')return {data:stages,nextCursor:null,seasons:[2026]};
+    if(path==='/stages/public')return stages;
   if(path.startsWith('/site-settings/public'))return {settings:{}};
   return [];
  };

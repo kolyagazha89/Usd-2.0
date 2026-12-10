@@ -1,7 +1,7 @@
 import { PushService } from '../push/push.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import type { Prisma } from '@prisma/client';
+import type { Prisma } from '../generated/prisma/client';
 import { AuditService } from '../common/audit/audit.service';
 import { SiteSettingsService } from '../site-settings/site-settings.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';

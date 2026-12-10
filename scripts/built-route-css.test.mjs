@@ -13,5 +13,11 @@ test('guest loads only startup CSS, while staff also loads the separate shared m
 });
 test('admin route includes its own styles without duplicating member dependencies',()=>{
  assert.deepEqual(routeCssFiles(manifest,['index.html','src/StaffPortal.tsx','src/admin/AdminRoutes.tsx']),['assets/index.css','assets/premium-member.css','assets/staff.css','assets/admin.css']);
- assert.throws(()=>routeCssFiles(manifest,['missing']),/Missing built route/);
+ assert.throws(()=>routeCssFiles(manifest,['missing']),/Cannot resolve built route/);
+});
+
+test('virtual facades resolve to the uniquely named emitted route and still load shared dependencies',()=>{
+ const virtual={'index.html':manifest['index.html'],shared:manifest.shared,'_StaffPortal-random.js':{file:'assets/StaffPortal-random.js',imports:['shared'],css:['assets/staff.css']}};
+ assert.deepEqual(routeCssFiles(virtual,['index.html','src/StaffPortal.tsx']),['assets/index.css','assets/premium-member.css','assets/staff.css']);
+ assert.throws(()=>routeCssFiles(virtual,['src/Unknown.tsx']),/Cannot resolve built route/);
 });
