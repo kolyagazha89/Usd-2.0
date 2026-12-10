@@ -59,7 +59,7 @@ test('light premium event desk fills admin pane without changing global or publi
  const [css,entry,layout]=await Promise.all([
   read('../src/admin/admin-shell-layout.css'),
   Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
-  read('../src/ui-consistency.css'),
+  read('../src/admin/legacy-feature-styles.css'),
  ]);
  assert.match(css,/USD event-day command desk/);
  for(const cls of ['event-ops-workflow','event-ops-workflow-context','event-ops-workflow-steps','event-ops-workflow-step','event-ops-results','event-ops-open','event-ops-inspection-metrics','resource-editor-page']){

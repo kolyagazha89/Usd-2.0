@@ -239,57 +239,6 @@ body .registration-class-option:has(input:disabled) { opacity:.58; }
 body .registration-back-link { display:inline-flex; align-items:center; gap:7px; min-height:44px; margin-bottom:18px; color:var(--ui-muted) !important; background:transparent !important; font-size:13px !important; }
 body .registration-back-link svg { transform:rotate(180deg); }
 
-/* A calmer, readable administration workspace. The sidebar is deliberately outside every selector. */
-body .app-shell .main { background:var(--ui-bg) !important; color:var(--ui-text); }
-body .app-shell .main .topbar { min-height:74px !important; padding:14px 30px !important; background:rgba(255,255,255,.96) !important; border-bottom:1px solid var(--ui-line) !important; box-shadow:none !important; }
-body .app-shell .main .content { padding:30px !important; }
-body .app-shell .main .page { max-width:1480px; margin:0 auto; }
-body .app-shell .main .page-heading { margin:6px 0 24px !important; gap:24px !important; }
-body .app-shell .main .page-heading h1 { font-size:clamp(25px,2.8vw,35px) !important; line-height:1.18 !important; letter-spacing:-.035em !important; font-weight:730 !important; margin:7px 0 9px !important; color:var(--ui-text) !important; }
-body .app-shell .main .page-heading p { color:var(--ui-muted) !important; font-size:14px !important; line-height:1.7 !important; max-width:76ch; }
-body .app-shell .main .page-heading-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px; }
-body .app-shell .main .panel {
-  padding:24px !important; margin-bottom:22px !important; border-radius:var(--ui-radius) !important;
-  border:1px solid var(--ui-line) !important; background:var(--ui-panel) !important; box-shadow:var(--ui-shadow) !important;
-}
-body .app-shell .main .panel-title { padding-bottom:18px !important; margin-bottom:18px !important; border-bottom:1px solid var(--ui-line) !important; }
-body .app-shell .main .panel-title h2 { color:var(--ui-text) !important; font-size:17px !important; font-weight:650 !important; letter-spacing:-.02em !important; line-height:1.4 !important; }
-body .app-shell .main .panel-title > div > svg { color:var(--ui-accent-text); }
-body .app-shell .main :is(.toolbar,.inspection-toolbar) { padding:16px !important; border:1px solid var(--ui-line) !important; border-radius:14px !important; background:var(--ui-raised) !important; gap:12px !important; }
-body .app-shell .main .data-table { font-size:13px !important; color:var(--ui-text) !important; }
-body .app-shell .main .data-table th { font-size:10px !important; font-weight:650 !important; letter-spacing:.07em !important; color:var(--ui-muted) !important; background:var(--ui-raised) !important; padding:14px !important; border-color:var(--ui-line) !important; }
-body .app-shell .main .data-table td { padding:15px 14px !important; border-color:var(--ui-line) !important; line-height:1.6 !important; }
-body .app-shell .main .data-table tbody tr:hover { background:#f8fafc !important; }
-body .app-shell .main :is(.badge,.status) { font-size:11px !important; font-weight:600 !important; line-height:1.4 !important; border-radius:7px !important; padding:5px 8px !important; }
-body .app-shell .main :is(.form,.modal-form) { gap:22px !important; }
-body .app-shell .main .entity-fields { gap:22px !important; }
-body .app-shell .main .field-label { font-size:13px !important; font-weight:600 !important; color:var(--ui-text) !important; margin-bottom:8px !important; }
-body .app-shell .main :is(.field-help,.settings-help,.form-intro) { color:var(--ui-muted) !important; font-size:12px !important; line-height:1.65 !important; }
-body .app-shell .main .form-intro { padding:0 !important; background:transparent !important; border:0 !important; margin:0 0 4px !important; }
-body .app-shell .main :is(.resource-editor-page,.entity-detail-workspace) { max-height:none !important; overflow:visible !important; }
-body .app-shell .main .resource-editor-heading { padding-bottom:24px !important; margin-bottom:24px !important; gap:20px !important; border-bottom:1px solid var(--ui-line) !important; }
-body .app-shell .main .resource-editor-heading h2 { font-size:25px !important; font-weight:700 !important; letter-spacing:-.03em; }
-body .app-shell .main .detail-grid { gap:1px !important; background:var(--ui-line) !important; border:1px solid var(--ui-line) !important; border-radius:14px !important; overflow:hidden; }
-body .app-shell .main .detail-grid > div { padding:18px !important; background:var(--ui-panel) !important; border:0 !important; border-radius:0 !important; }
-body .app-shell .main .detail-grid > div > span { color:var(--ui-muted) !important; font-size:11px !important; margin-bottom:7px; }
-body .app-shell .main .detail-grid > div > strong { color:var(--ui-text) !important; font-size:14px !important; font-weight:600 !important; line-height:1.6; }
-body .app-shell .main .admin-page-guide { margin:0 0 22px; padding:0; border:1px solid var(--ui-line); border-radius:14px; background:var(--ui-panel); }
-body .app-shell .main .admin-page-guide > summary { display:flex; align-items:center; gap:10px; padding:14px 18px; min-height:48px; color:var(--ui-muted); font-size:12px; font-weight:550; cursor:pointer; list-style:none; }
-body .app-shell .main .admin-page-guide > summary::-webkit-details-marker { display:none; }
-body .app-shell .main .admin-page-guide[open] > summary { color:var(--ui-text); border-bottom:1px solid var(--ui-line); }
-body .app-shell .main .admin-page-guide .admin-help-copy { padding:18px; }
-body .app-shell .main .admin-page-guide .admin-help-copy > p { color:var(--ui-muted); font-size:13px; line-height:1.7; margin:0; }
-body .app-shell .main .admin-flow { gap:8px !important; margin-top:14px; }
-body .app-shell .main .admin-flow span { background:var(--ui-raised) !important; border:1px solid var(--ui-line) !important; color:var(--ui-muted) !important; border-radius:8px !important; font-size:11px !important; padding:7px 10px !important; }
-body :is(.app-shell .main,.participant-portal) .searchable-select { position:relative; min-width:0; }
-body :is(.app-shell .main,.participant-portal) .searchable-select > input { padding-right:42px !important; }
-body :is(.app-shell .main,.participant-portal) .searchable-select-chevron { position:absolute; right:14px; top:15px; width:17px; height:17px; color:var(--ui-muted); pointer-events:none; }
-body :is(.app-shell .main,.participant-portal) .searchable-select-menu { z-index:80 !important; margin-top:6px; padding:6px !important; max-height:min(320px,50vh); overflow-y:auto; background:var(--ui-panel) !important; border:1px solid var(--ui-line-strong) !important; border-radius:13px !important; box-shadow:var(--ui-shadow-hover) !important; }
-body :is(.app-shell .main,.participant-portal) .searchable-select-menu > button { width:100%; min-height:44px; padding:11px 12px !important; border:0 !important; border-radius:8px !important; background:transparent !important; color:var(--ui-text) !important; font-size:13px !important; line-height:1.5; text-align:left; }
-body :is(.app-shell .main,.participant-portal) .searchable-select-menu > button.is-active { background:var(--ui-soft) !important; }
-body :is(.app-shell .main,.participant-portal) .searchable-select-menu > button[aria-selected="true"] { color:var(--ui-accent-text) !important; font-weight:650 !important; }
-body :is(.app-shell .main,.participant-portal) .searchable-select-empty { display:block; padding:16px; color:var(--ui-muted); font-size:13px; }
-
 /* Reading, authentication and feedback. */
 body .public-site :is(.public-rules-sidebar,.public-rules-document,.public-rules-card,.public-rules-not-published) { background:var(--ui-panel) !important; border:1px solid var(--ui-line) !important; border-radius:var(--ui-radius) !important; box-shadow:var(--ui-shadow) !important; }
 body .public-site .public-rules-hero h1 { font-size:clamp(30px,4.4vw,46px) !important; letter-spacing:-.04em !important; line-height:1.15 !important; }

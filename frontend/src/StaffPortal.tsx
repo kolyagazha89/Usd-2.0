@@ -1,4 +1,5 @@
 import "./admin/workspace-legacy.css";
+import "./admin/legacy-feature-styles.css";
 import './participant-ui-polish.css';
 import './public/premium-member.css';
 import './public/premium-configurator.css';

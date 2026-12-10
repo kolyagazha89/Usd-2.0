@@ -67,6 +67,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const calendarParams=new URLSearchParams({view:'calendar',season:stageSeason,status:calendarFilter,q:debouncedCalendarQuery,day});
  if(savedStagesOnly)calendarParams.set('ids',savedStages.ids.join(','));
  const calendarKey=calendarParams.toString();
+ useEffect(()=>{setCalendarPage(previous=>previous?.key===calendarKey&&page==='stages'?previous:null)},[calendarKey,page]);
  const currentCalendarPage=calendarPage?.key===calendarKey?calendarPage:null;
  const calendarRead=usePublicResource<{data:any[];nextCursor:string|null;seasons:number[]}>(page==='stages'?'/stages/public?'+calendarKey+'&cursor='+encodeURIComponent(currentCalendarPage?.cursor??''):'');
  const calendarResponse=calendarRead.data&&Array.isArray(calendarRead.data.data)&&Array.isArray(calendarRead.data.seasons)&&(calendarRead.data.nextCursor===null||typeof calendarRead.data.nextCursor==='string')?calendarRead.data:undefined;

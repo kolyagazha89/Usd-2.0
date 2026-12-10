@@ -15,7 +15,7 @@ test('public stage poster images inherit their natural aspect ratio and height',
 });
 
 test('admin forms do not own their viewport height or vertical scrolling', () => {
-  const css = read('../src/ui-consistency.css');
+  const css = read('../src/admin/legacy-feature-styles.css');
   const block = css.slice(css.lastIndexOf('/* Admin detail/edit routes are ordinary'));
   assert.match(block, /\.main \.content \.modal-form/);
   assert.match(block, /height:\s*auto\s*!important/);
