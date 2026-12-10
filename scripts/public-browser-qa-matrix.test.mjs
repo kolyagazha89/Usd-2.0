@@ -27,6 +27,7 @@ test('every original browser QA and offline boundary step remains exactly once a
       'online-release-preflight.test.mjs',
       'browser-qa-routing-regression.mjs',
     ],
+    'core-mobile': ['public-ui-remediation-browser-qa.mjs'],
     visuals: [
       'safe-area-browser-qa.mjs',
       'css-cascade-browser-qa.mjs',

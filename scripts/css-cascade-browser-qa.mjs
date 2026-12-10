@@ -11,11 +11,15 @@ const assets=await readdir('frontend/dist/assets');
 const cssName=assets.find(name=>/^index-.*\.css$/.test(name));
 assert.ok(cssName,'Build the production frontend before checking its CSS cascade');
 const css=await readFile(path.join('frontend/dist/assets',cssName),'utf8');
+const staffCssName=assets.find(name=>/^StaffPortal-.*\.css$/.test(name));
+assert.ok(staffCssName,'The lazy staff stylesheet must exist in the production build');
+const staffCss=await readFile(path.join('frontend/dist/assets',staffCssName),'utf8');
+const cssWithStaff=css+'\n'+staffCss;
 const browser=await chromium.launch(getBrowserLaunchOptions());
 const report={scope:'Built CSS, synthetic markup, no external requests; not physical iOS acceptance',cases:[],failures:[]};
 try{
  for(const width of [320,390,740,1024,1440]){
-  for(const surface of ['public','member','admin']){
+  for(const surface of ['public','member','admin','public-after-staff']){
    const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});
    await context.route('**/*',route=>route.request().resourceType()==='stylesheet'?route.fulfill({contentType:'text/css',body:''}):route.abort());
    const page=await context.newPage();
@@ -23,7 +27,7 @@ try{
    const shell=surface==='admin'?'<div class="app-shell"><aside class="sidebar"></aside><main class="main"><div class="content">'+fixture+'</div></main></div>':
     '<main class="'+(surface==='member'?'participant-portal usd-member':'usd usd-live')+'">'+fixture+'</main>';
    await page.setContent(shell);
-   await page.addStyleTag({content:css});
+   await page.addStyleTag({content:surface==='public'?css:cssWithStaff});
    const row={surface,width};
    try{
     await page.keyboard.press('Tab');

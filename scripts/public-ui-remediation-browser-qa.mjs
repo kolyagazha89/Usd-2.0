@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {resolve} from 'node:path';
+import {resolve, extname, sep} from 'node:path';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
 
 // Run against the built frontend. All intercepted responses are synthetic.
 const require = createRequire(resolve(process.env.USD_BROWSER_TOOLING ?? 'node_modules', 'package.json'));
 const {chromium, devices} = require('playwright');
-const base = process.env.USD_QA_BASE ?? 'http://localhost:3000';
+// Serve only the built candidate; this regression suite never needs a deployed site.
+const dist=resolve('frontend/dist');
+const contentTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2'};
+const server=process.env.USD_QA_BASE?null:createServer(async(req,res)=>{
+ try {
+  const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+  const file=resolve(dist,'.'+decodeURIComponent(pathname));
+  if(file!==dist&&!file.startsWith(dist+sep)){res.writeHead(403).end();return;}
+  let body,mime;
+  try {body=await readFile(file);mime=contentTypes[extname(file)]??'application/octet-stream';}
+  catch {if(extname(file)){res.writeHead(404).end();return;}body=await readFile(resolve(dist,'index.html'));mime=contentTypes['.html'];}
+  res.writeHead(200,{'Content-Type':mime}).end(body);
+ } catch {res.writeHead(500).end();}
+});
+if(server)await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base = process.env.USD_QA_BASE ?? 'http://127.0.0.1:'+server.address().port;
 const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
 const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
 const privatePerson = {id:'closed-athlete',lastName:'Архивный',firstName:'Спортсмен',isPublic:true};
@@ -20,8 +37,9 @@ let offline = false;
 let holdSettings;
 let recordsFailed = false;
 const calls = [];
-const browser = await chromium.launch({executablePath:process.env.USD_CHROMIUM_PATH, args:['--no-sandbox']});
+let browser;
 try {
+ browser=await chromium.launch({executablePath:process.env.USD_CHROMIUM_PATH, args:['--no-sandbox']});
  const context = await browser.newContext({...devices['iPhone 13'], serviceWorkers:'block', reducedMotion:'reduce'});
  await context.route('**/*',async route=>{
   const request = route.request();
@@ -29,7 +47,7 @@ try {
   if (!['GET','HEAD','OPTIONS'].includes(request.method())) return route.abort();
   const apiPath=url.pathname.replace(/^\/api\//,'/');
   const isApi = url.hostname==='api.usd-russia.ru'||url.pathname.startsWith('/api/');
-  if (!isApi) return route.continue();
+  if (!isApi) return url.origin===new URL(base).origin?route.continue():route.abort();
   calls.push(apiPath);
   let body = [];
   let status = 200;
@@ -108,4 +126,4 @@ try {
  }
  assert.deepEqual(errors,[]);
  console.log('Passed: delayed settings, LIVE stale/retry, inert menu, published links, URL filters, records retry, cursor pagination, Passport reflow.');
-} finally { await browser.close(); }
+} finally { if(browser)await browser.close(); if(server)await new Promise(resolve=>server.close(resolve)); }
