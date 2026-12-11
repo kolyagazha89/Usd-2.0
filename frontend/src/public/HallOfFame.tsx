@@ -1,6 +1,7 @@
+import { sportAwardLabels } from './SportBadge';
 import { PageSkeleton } from '../ui/PageSkeleton';
 import { PublicReadError } from './PremiumUI';
-import { SportAwardList, sportAwardLabels, useSportAwards } from './SportAwards';
+import { SportAwardList, useSportAwards } from './SportAwards';
 import { usePublicQuery } from './use-public-query';
 import { usePublicResource } from './use-public-resource';
 

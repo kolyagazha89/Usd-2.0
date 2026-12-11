@@ -17,6 +17,7 @@ import {selectHomepageResults} from './public-result-utils';
 import {discoverPublishedResults} from './public/discover-results';
 import {apiGet, listData, type User} from './api';
 import {PublicResultCards, PublicRecordCards} from './PublicResultCards';
+import {useSportHighlights} from './public/use-sport-highlights';
 import {usePublicResource} from './public/use-public-resource';
 import {usePublicLive} from './public/use-public-live';
 
@@ -147,6 +148,9 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
    .finally(()=>{if(alive){setResultsSettledStage(selectedStageId);setResultsLoading(false)}});
   return()=>{alive=false};
  },[page,selectedStageId,resultsRetryVersion]);
+ const resultBadges=useSportHighlights(page==='results'&&selectedStageId&&results.length?
+  new URLSearchParams({stageId:selectedStageId}).toString():'');
+ const recordBadges=useSportHighlights(page==='records'&&records.length?'records=current':'');
  const publicStages=stages.filter((s:any)=>s.status==='PUBLISHED'||s.status==='COMPLETED');
  const navItems=visiblePublicNavigationItems(settings.navigation);
  const formatStageDate=(value:any)=>{const d=new Date(value);return Number.isNaN(d.getTime())?'Дата уточняется':new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(d)};
@@ -176,9 +180,9 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
     {loading||autoDiscoverResults&&!selectedStageId&&!stagesRead.failed||resultsLoading||Boolean(selectedStageId&&resultsSettledStage!==selectedStageId)?<PageSkeleton layout="scoreboard" label={autoDiscoverResults&&!selectedStageId&&!stagesRead.failed?'Ищем последние опубликованные результаты':'Загружаем результаты'}/>
     :resultsDiscoveryError||resultsFetchError?<PublicReadError retryLabel="Повторить загрузку результатов" retry={()=>{setResultsDiscoveryError(false);setResultsFetchError(false);setAutoDiscoverResults(!selectedStageId);setResultsRetryVersion(v=>v+1)}}>Не удалось загрузить результаты. Проверьте соединение.</PublicReadError>
     :stagesRead.failed&&!selectedStageId?null:!selectedStageId?<p className="public-muted-empty">Пока нет опубликованных результатов. Выберите этап из списка.</p>
-    :results.length?<PublicScoreboard key={selectedStageId} rows={results} stage={publicStages.find(s=>s.id===selectedStageId)}>{(rows,gapFor)=><PublicResultCards rows={rows} variant="stage" go={go} gapFor={gapFor}/>}</PublicScoreboard>
+    :results.length?<PublicScoreboard key={selectedStageId} rows={results} stage={publicStages.find(s=>s.id===selectedStageId)}>{(rows,gapFor)=><PublicResultCards rows={rows} variant="stage" go={go} gapFor={gapFor} badges={resultBadges}/>}</PublicScoreboard>
     :<p className="public-muted-empty">Опубликованных результатов по выбранному этапу пока нет.</p>}
-   </div>}{page==='records'&&(!recordsRead.failed||recordsRead.data)&&(loading?<PageSkeleton layout="records" label="Загружаем рекорды"/>:records.length?<PublicMeasurements rows={records}>{rows=><PublicRecordCards rows={rows} go={go}/>}</PublicMeasurements>:<p className="public-muted-empty">Рекорды пока не опубликованы.</p>)}{page==='rules'&&(!documentRead.failed||documentRead.data)&&(loading?<PageSkeleton layout="document" label="Загружаем регламент"/>:<PublicRulesPage settings={settings} go={go} rulesText={settings.registration?.rulesText||''}/>)}
+   </div>}{page==='records'&&(!recordsRead.failed||recordsRead.data)&&(loading?<PageSkeleton layout="records" label="Загружаем рекорды"/>:records.length?<PublicMeasurements rows={records}>{rows=><PublicRecordCards rows={rows} go={go} badges={recordBadges}/>}</PublicMeasurements>:<p className="public-muted-empty">Рекорды пока не опубликованы.</p>)}{page==='rules'&&(!documentRead.failed||documentRead.data)&&(loading?<PageSkeleton layout="document" label="Загружаем регламент"/>:<PublicRulesPage settings={settings} go={go} rulesText={settings.registration?.rulesText||''}/>)}
    </SectionContent>
    </Suspense>
   </main>}

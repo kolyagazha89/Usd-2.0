@@ -99,6 +99,12 @@ try {
   else if (apiPath==='/participants/directory') {
     const cursor=url.searchParams.get('cursor');
     body=cursor?{data:people.slice(24),nextCursor:null}:{data:people.slice(0,24),nextCursor:people[23].id};
+  } else if (apiPath==='/sport-achievements/highlights') {
+   body=url.searchParams.has('stageId')?[{id:'result-0',kind:'STAGE_WINNER'}]:
+    url.searchParams.has('people')?[{id:publicPerson.id,kind:'CURRENT_RECORD'}]:[];
+  } else if (apiPath==='/external-achievements/athlete/'+publicPerson.id) {
+   body={data:[{id:'verified-external',format:'Тестовый формат',event:'Тестовое стороннее соревнование',
+    year:2020,eventDate:null,direction:'SPL',className:'Synthetic SPL',result:'155 дБ',place:1,title:null}],nextCursor:null};
   } else if (apiPath==='/sport-achievements/filters') body={years:[2026],classes:[{id:classRow.id,name:classRow.name,direction:{id:'spl',name:'SPL'}}]};
   else if (apiPath==='/sport-achievements') {
    const kind=url.searchParams.get('kind');
@@ -283,6 +289,7 @@ try {
  await page.goto(base+'/results?stageId='+stage.id);
  await page.locator('.public-result-card:not(.usd-skeleton *)').first().waitFor();
  assert.ok(await page.locator('a[href="/participants/public-athlete"]').count());
+ await page.locator('.public-result-card').getByText('Победитель этапа',{exact:true}).waitFor();
  assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
  await page.getByRole('textbox',{name:'Поиск по измерениям'}).fill('архивный');
  await page.waitForURL(url=>url.searchParams.get('q')==='архивный');
@@ -312,11 +319,18 @@ try {
  await basis.focus();
  await page.keyboard.press('Enter');
  await awardCards.first().getByRole('link',{name:stage.name}).waitFor();
- assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'hall of fame fits mobile');
+ for(const width of [320,375,390,430,768,1024,1280,1440,1920,2560]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'hall of fame overflow '+width);
+  if(process.env.USD_HERO_QA_SCREENSHOTS&&[390,1440].includes(width)){
+   await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-hall-'+width+'.png'});
+  }
+ }
  await page.goto(base+'/participants');
  const athleteCards=page.locator('a.ath-card[href]');
  await athleteCards.first().waitFor();
  assert.equal(await athleteCards.count(),24);
+ await athleteCards.first().getByText('Действующий рекордсмен',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Показать ещё участников'}).click();
  await athleteCards.nth(24).waitFor();
  assert.equal(await athleteCards.count(),25);
@@ -332,6 +346,11 @@ try {
  await page.getByRole('button',{name:'Награды',exact:true}).click();
  await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
  await page.locator('.sport-award-card').getByText('Победитель этапа').waitFor();
+ await page.getByText('Тестовое стороннее соревнование',{exact:true}).waitFor();
+ assert.equal(await page.locator('.sport-award-card a[href*="example.invalid"]').count(),0);
+ if(process.env.USD_HERO_QA_SCREENSHOTS){
+  await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-passport-awards.png'});
+ }
  assert.deepEqual(errors,[]);
  console.log(engine+': delayed settings, LIVE stale/retry/offline recovery, menu, stage ordering, document retry and keyboard scrolling, consent links, filters, pagination, Hall of Fame and Passport.');
 } finally { if(browser)await browser.close(); if(server)await new Promise(resolve=>server.close(resolve)); }

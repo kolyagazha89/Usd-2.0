@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { consentMatchesPublicationDocument, mayPublish, publicationVersion, readPublicationConsent, validatePublicationConsent } from './publication-consent';
 import { Prisma } from '../generated/prisma/client';
 import { normalizePlateNumber,canonicalPlateIdentity,plateAdvisoryKey } from './plate-identity';
+import { normalizeHistoricalLinkEmail } from '../auth/profile-link-diagnostics';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegistrationCountry } from '../generated/prisma/enums';
@@ -834,6 +835,35 @@ export class ParticipantsService {
 
     return this.prisma.$transaction(
       async (tx) => {
+        // The signed session has a verified address. Confirm it still belongs to
+        // this account in the transaction before checking archive ownership.
+        const email = user.email;
+        if (email) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'claimant-user:'+user.id}))`;
+          const account = await tx.user.findUnique({
+            where: {id: user.id}, select: {email: true, emailVerifiedAt: true, isActive: true, participantId: true},
+          });
+          if (!account?.isActive || !account.emailVerifiedAt || account.participantId ||
+              normalizeHistoricalLinkEmail(account.email) !== normalizeHistoricalLinkEmail(email)) {
+            throw new ConflictException('Профиль или данные аккаунта уже изменились. Войдите повторно.');
+          }
+          const existing = await tx.$queryRaw<Array<{found: boolean}>>`
+            SELECT EXISTS (
+              SELECT 1 FROM "_ParticipantLegacyEmail" archived
+              JOIN "Participant" athlete ON athlete.id = archived."participantId"
+              WHERE lower(btrim(archived.email)) = ${normalizeHistoricalLinkEmail(email)}
+                AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId" = athlete.id)
+            ) AS found
+          `;
+          if (existing[0]?.found) {
+            throw new ConflictException({
+              code: 'ARCHIVE_PROFILE_EXISTS',
+              message: 'У этого аккаунта есть спортивная история. Найдите свою карточку по имени и привяжите её или отправьте заявку администратору.',
+            });
+          }
+          const claim = await tx.profileLinkRequest.findFirst({where: {claimantUserId: user.id, status: 'PENDING'}, select: {id: true}});
+          if (claim) throw new ConflictException('Дождитесь решения по заявке на привязку архивного профиля.');
+        }
         const participant =
           await tx.participant.create({
             data: {
@@ -853,6 +883,7 @@ export class ParticipantsService {
         const linked = await tx.user.updateMany({
           where: {
             id: user.id,
+            ...(email ? {email, emailVerifiedAt: {not: null}} : {}),
             participantId: null,
             isActive: true,
           },
@@ -2143,6 +2174,7 @@ export class ParticipantsService {
         },
         select: {
           id: true,
+          email: true,
           role: true,
           isActive: true,
           participantId: true,

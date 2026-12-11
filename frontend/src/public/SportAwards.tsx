@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Award, Flag, Medal, Trophy } from 'lucide-react';
 import { publicResultUnit, publicResultValue } from '../public-result-utils';
 import { PageSkeleton } from '../ui/PageSkeleton';
 import { EmptyState, Link, PublicReadError } from './PremiumUI';
@@ -7,13 +6,8 @@ import { stageDate } from './premium-model';
 import { usePublicResource } from './use-public-resource';
 import './sport-awards.css';
 
-export const sportAwardLabels = {
-  STAGE_WINNER: 'Победитель этапа',
-  STAGE_PODIUM: 'Призёр этапа',
-  CURRENT_RECORD: 'Действующий рекордсмен',
-  FORMER_RECORD: 'Бывший рекордсмен',
-};
-type SportAwardKind = keyof typeof sportAwardLabels;
+import { SportBadge, type SportAwardKind } from './SportBadge';
+
 export type SportAward = {
   source: 'result' | 'record';
   sourceId: string;
@@ -34,18 +28,6 @@ type SportAwardResponse = {
   summary?: {wins: number; podiums: number; records: number};
 };
 
-export function SportBadge({kind}: {kind: SportAwardKind}) {
-  const Icon = {
-    STAGE_WINNER: Trophy,
-    STAGE_PODIUM: Medal,
-    CURRENT_RECORD: Award,
-    FORMER_RECORD: Flag,
-  }[kind];
-  return <span className="sport-badge" data-award-kind={kind}>
-    <Icon aria-hidden="true" size={16}/>{sportAwardLabels[kind]}
-  </span>;
-}
-
 export function useSportAwards(path: string) {
   const [pagination, setPagination] = useState<{path: string; cursor: string; data: SportAward[]; summary?: SportAwardResponse['summary']}>();
   const current = pagination?.path === path ? pagination : undefined;
@@ -62,7 +44,7 @@ export function useSportAwards(path: string) {
   };
 }
 
-export function SportAwardList({awards, showAthlete=false}: {awards: ReturnType<typeof useSportAwards>; showAthlete?: boolean}) {
+export function SportAwardList({awards, showAthlete=false, own=false}: {awards: ReturnType<typeof useSportAwards>; showAthlete?: boolean; own?: boolean}) {
   return <>
     {awards.failed && <PublicReadError retry={awards.retry} stale={awards.data.length > 0}>Не удалось загрузить достижения USD.</PublicReadError>}
     {awards.data.length > 0 && <ul className="sport-award-list">
@@ -86,7 +68,7 @@ export function SportAwardList({awards, showAthlete=false}: {awards: ReturnType<
     </ul>}
     {awards.loading && <PageSkeleton layout="cards" compact label="Загружаем достижения"/>}
     {!awards.loading && !awards.failed && !awards.data.length && <EmptyState title="Достижений пока нет">
-      Здесь появятся награды из опубликованных протоколов при наличии согласия спортсмена.
+      {own?'Здесь появятся награды из опубликованных протоколов.':'Здесь появятся награды из опубликованных протоколов при наличии согласия спортсмена.'}
     </EmptyState>}
     {!awards.loading && awards.hasNext && <div className="p-show-more">
       <button className="u-btn u-quiet" type="button" onClick={awards.more}>Показать ещё достижения</button>

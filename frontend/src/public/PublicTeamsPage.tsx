@@ -1,3 +1,5 @@
+import {SportBadge} from './SportBadge';
+import {useProfileBadges} from './use-sport-highlights';
 import {usePublicQuery} from './use-public-query';
 import {usePublicFavorites} from './use-public-favorites';
 import {PageSkeleton} from '../ui/PageSkeleton';
@@ -18,7 +20,23 @@ import TeamStandings from '../teams/TeamStandings';
 import '../teams/teams.css';
 const memberPhoto=(p:TeamPerson)=>publicEntityPhotoSource('PARTICIPANT_PHOTO',p,getPublicEntityPhotoUrl);
 function Emblem(){return <div className="passport-team-emblem" aria-hidden><Shield size={40} strokeWidth={1.4}/></div>}
-function Members({people}:{people:TeamPerson[]}){return <ul className="team-public-members">{people.map(p=><li key={p.id}><Link to={'/participants/'+encodeURIComponent(p.id)} className="passport-team-member"><Photo kind="participant" src={memberPhoto(p)} alt={personName(p)} className="passport-team-avatar"/><div><strong>{personName(p)}</strong><span>{p.city||'Участник USD'}</span></div></Link></li>)}</ul>}
+function Members({people}:{people:TeamPerson[]}){
+ const [limit,setLimit]=useState(24);
+ const visible=people.slice(0,limit);
+ const badges=useProfileBadges(visible.map(person=>person.id));
+ return <>
+  <ul className="team-public-members">{visible.map(person=>{
+   const badge=badges.get(person.id);
+   return <li key={person.id}>
+    <Link to={'/participants/'+encodeURIComponent(person.id)} className="passport-team-member">
+     <Photo kind="participant" src={memberPhoto(person)} alt={personName(person)} className="passport-team-avatar"/>
+     <div><strong>{personName(person)}</strong><span>{person.city||'Участник USD'}</span>{badge&&<SportBadge kind={badge}/>}</div>
+    </Link>
+   </li>;
+  })}</ul>
+  {people.length>limit&&<button type="button" className="u-btn u-quiet" onClick={()=>setLimit(value=>value+24)}>Показать ещё участников</button>}
+ </>;
+}
 function TeamGarage({members}:{members:TeamPerson[]}){
  const [cars,C]=useState<ReturnType<typeof memberCars>>([]),[state,S]=useState<'idle'|'loading'|'ready'|'error'>('idle'),[limit,L]=useState(12),[retry,R]=useState(0);
  useEffect(()=>{

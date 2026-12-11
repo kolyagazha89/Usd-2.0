@@ -10,7 +10,3 @@
 .sport-award-card__headline {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:.25rem .75rem;font-size:1.125rem}
 .sport-award-card p {margin:0}
 .sport-award-card summary {display:list-item;cursor:pointer;min-height:44px;padding-block:.625rem}
-.sport-badge {display:inline-flex;align-items:center;justify-self:start;gap:.375rem;font-size:.8125rem;font-weight:650;color:#ffb6bf}
-.sport-badge svg {flex:none}
-.sport-badge[data-award-kind="CURRENT_RECORD"],.sport-badge[data-award-kind="STAGE_WINNER"] {color:#ffd58b}
-.sport-badge[data-award-kind="FORMER_RECORD"] {color:#c6cbd3}

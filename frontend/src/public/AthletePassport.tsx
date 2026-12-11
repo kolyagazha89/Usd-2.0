@@ -16,7 +16,9 @@ import {publicResultUnit,publicResultValue} from '../public-result-utils';
 import {athleteSummary,athleteSeries,filterAthletes} from './athlete-model';
 import AthleteGarage from './AthleteGarage';
 import {publicGarage} from './passport-model';
-import {SportAwardList, SportBadge, useSportAwards} from './SportAwards';
+import {SportAwardList, useSportAwards} from './SportAwards';
+import {SportBadge, type SportAwardKind} from './SportBadge';
+import {useProfileBadges} from './use-sport-highlights';
 import PublicExternalAchievements from './PublicExternalAchievements';
 import './athlete-passport.css';
 
@@ -24,11 +26,11 @@ const personPhoto=(p:any)=>publicEntityPhotoSource('PARTICIPANT_PHOTO',p,getPubl
 const carPhoto=(c:any)=>publicEntityPhotoSource('CAR_PHOTO',c,getPublicEntityPhotoUrl);
 const options=(people:any[],field:string):string[]=>[...new Set<string>(people.map(p=>String(p[field]??'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
 function Metric({value,label}:{value:number;label:string}){return <div className="ath-metric"><strong>{value.toLocaleString('ru-RU')}</strong><span>{label}</span></div>}
-function AthleteCard({p}:{p:any}){
+function AthleteCard({p,badge}:{p:any;badge?:SportAwardKind}){
  const cars=publicGarage<any>(p.cars??[]),car=cars.find((c:any)=>c.photoUrl)??cars[0];
  return <Link to={'/participants/'+encodeURIComponent(p.id)} className="ath-card">
   <div className="ath-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<><CarFront size={54} strokeWidth={1}/><span>ULTIMATE SOUND DESTRUCTION</span></>}/><span className="ath-cover-label">USD / Участник</span></div>
-  <div className="ath-card-body"><Photo kind="participant" src={personPhoto(p)} alt={personName(p)} className="ath-avatar"/><div className="ath-identity"><h2>{personName(p)}</h2>{p.city&&<span><MapPin size={13}/>{p.city}</span>}{p.team&&<span>{p.team}</span>}</div><ArrowUpRight size={20} className="ath-arrow"/></div>
+  <div className="ath-card-body"><Photo kind="participant" src={personPhoto(p)} alt={personName(p)} className="ath-avatar"/><div className="ath-identity"><h2>{personName(p)}</h2>{p.city&&<span><MapPin size={13}/>{p.city}</span>}{p.team&&<span>{p.team}</span>}{badge&&<SportBadge kind={badge}/>}</div><ArrowUpRight size={20} className="ath-arrow"/></div>
   <div className="ath-card-foot"><span>{car?carName(car):'Участник USD'}</span>{cars.length>1&&<small>+{cars.length-1} авто</small>}</div>
  </Link>;
 }
@@ -53,6 +55,7 @@ export function AthleteCatalog(){
  const cursor = current?.cursor ?? '';
  const resource = usePublicResource<{data:any[];nextCursor:string|null}>('/participants/directory?'+debounced+'&cursor='+encodeURIComponent(cursor));
  const rows = [...new Map([...(current?.rows??[]),...(resource.data?.data??[])].map(person=>[person.id,person])).values()];
+ const badges=useProfileBadges(rows.map(row=>row.id));
  const reset = ()=>{setQuery('');setCity('');setTeam('');setSort('name');setGarage('');setSaved('');};
  return <div className="ath-shell">
   <section className="ath-filters" aria-label="Фильтры участников">
@@ -69,7 +72,7 @@ export function AthleteCatalog(){
    </div>
   </section>
   {resource.failed&&<PublicReadError retry={resource.retry} stale={rows.length>0}>Не удалось загрузить каталог участников.</PublicReadError>}
-  {rows.length>0&&<div className="ath-grid">{rows.map(person=><AthleteCard p={person} key={person.id}/>)}</div>}
+  {rows.length>0&&<div className="ath-grid">{rows.map(person=><AthleteCard p={person} badge={badges.get(person.id)} key={person.id}/>)}</div>}
   {(resource.loading||requested!==debounced)&&<PageSkeleton layout="athlete-catalog" label="Загружаем участников"/>}
   {!rows.length&&!resource.loading&&!resource.failed&&requested===debounced&&<EmptyState title="Участники не найдены">Измените параметры поиска.</EmptyState>}
   {resource.data?.nextCursor&&!resource.loading&&<div className="p-show-more"><button className="u-btn u-quiet" type="button" onClick={()=>setPages({filter:debounced,cursor:resource.data!.nextCursor!,rows})}>Показать ещё участников</button><span role="status">Показано {rows.length}</span></div>}

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { apiPatch } from '../api';
+import { apiPatch, apiPost } from '../api';
 import { usePublicResource } from '../public/use-public-resource';
 import ExternalAchievementDetails from '../achievements/ExternalAchievementDetails';
 import { externalStatusLabels, type ExternalPage, type ExternalSubmission } from '../achievements/external-achievement-model';
@@ -8,6 +8,43 @@ import '../achievements/external-achievements.css';
 
 type Row = ExternalSubmission & {user: {participant: {id: string; firstName: string; lastName: string} | null}};
 const path = '/admin/external-achievements';
+type Recheck = {wins: number; podiums: number; records: number; checkedAt: string};
+
+function OfficialAchievementsCheck() {
+  const [year, setYear] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [check, setCheck] = useState<Recheck>();
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      setCheck(await apiPost('/sport-achievements/admin/recheck', year ? {year} : {}));
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Не удалось сверить спортивные достижения');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="panel external-achievements" aria-labelledby="official-check-title">
+    <h2 id="official-check-title">Официальные достижения USD</h2>
+    <p>Сводка пересчитывается из опубликованных протоколов и истории рекордов при каждом запросе. Проверка сверяет источник и записывает агрегаты в журнал.</p>
+    <form className="external-achievements__form" onSubmit={submit} aria-busy={busy}>
+      <div>
+        <label htmlFor="official-check-year">Год сезона (необязательно)</label>
+        <input id="official-check-year" type="number" value={year} min={1900} max={new Date().getFullYear()} disabled={busy}
+          onChange={event => {setYear(event.target.value); setCheck(undefined);}}/>
+      </div>
+      <button className="secondary-button" type="submit" disabled={busy}>{busy ? 'Сверяем…' : 'Пересчитать сводку'}</button>
+    </form>
+    {error && <p role="alert">{error}</p>}
+    {check && <p role="status">Победы — {check.wins} · Подиумы — {check.podiums} · Рекорды — {check.records}.
+      Проверено <time dateTime={check.checkedAt}>{new Date(check.checkedAt).toLocaleString('ru-RU')}</time>.</p>}
+    <a href="/hall-of-fame">Открыть опубликованные достижения и основания</a>
+  </section>;
+}
 
 export default function ExternalAchievementsPage({PageFrame}: {PageFrame: ComponentType<{title: string; children?: ReactNode}>}) {
   const [status, setStatus] = useState<Row['status']>('PENDING');
@@ -35,8 +72,10 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
     }
   }
 
-  return <PageFrame title="Сторонние достижения">
+  return <PageFrame title="Спортивные достижения">
+    <OfficialAchievementsCheck/>
     <section className="panel external-achievements" aria-label="Проверка достижений">
+      <h2>Сторонние достижения</h2>
       <p>Сверьте результат и основание по протоколу организатора. Решение отображается в кабинете спортсмена.</p>
       <label htmlFor="external-review-status">Статус проверки</label>
       <select id="external-review-status" disabled={busy} value={status} onChange={event => {

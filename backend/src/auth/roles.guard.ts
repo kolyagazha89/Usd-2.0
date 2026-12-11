@@ -82,6 +82,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  const method=request.method.toUpperCase();
  const name=context.getClass().name;
  if(name==='PushController')return (path==='/push/history'&&method==='GET')||(path==='/push/subscriptions'&&['GET','PUT'].includes(method))||(/^\/push\/subscriptions\/[^/]+$/.test(path)&&['PATCH','DELETE'].includes(method));
+ if(name==='SportAchievementsController')return path==='/sport-achievements/me'&&method==='GET';
  if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+$/.test(path)&&method==='PATCH');
  if(name==='AuthController')return !path.startsWith('/auth/admin/');
  if(name==='DisqualificationsController')return path==='/disqualifications/me'&&method==='GET';
