@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { apiPatch, apiPost } from '../api';
 import { usePublicResource } from '../public/use-public-resource';
+import ExternalProof from '../achievements/ExternalProof';
 import ExternalAchievementDetails from '../achievements/ExternalAchievementDetails';
 import { externalStatusLabels, type ExternalPage, type ExternalSubmission } from '../achievements/external-achievement-model';
 import type { ComponentType, ReactNode } from 'react';
@@ -150,7 +151,8 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
           <p>Подано {row.submittedAt ? <time dateTime={row.submittedAt}>{dateText(row.submittedAt)}</time> : '—'}</p>
           {row.reviewedAt && <p>Решение от <time dateTime={row.reviewedAt}>{dateText(row.reviewedAt)}</time>
             {row.reviewedBy && <> · {row.reviewedBy.name || row.reviewedBy.email}</>}</p>}
-          <a href={row.evidenceUrl} target="_blank" rel="noopener noreferrer">Открыть подтверждение (новая вкладка)</a>
+          {row.evidenceUrl&&<a href={row.evidenceUrl} target="_blank" rel="noopener noreferrer">Открыть подтверждение (новая вкладка)</a>}
+          {row.proofUpload&&<ExternalProof key={row.proofUpload.id} achievementId={row.id} contentType={row.proofUpload.contentType}/>}
           {row.rejectionReason && <p>Причина решения — {row.rejectionReason}</p>}
           {row.duplicateWarning && <p>У спортсмена есть похожие заявки. Сверьте даты и первичные протоколы.</p>}
           {row.status === 'PENDING' && row.duplicateWarning && <label className="external-achievements__consent">

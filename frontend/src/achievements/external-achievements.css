@@ -7,3 +7,6 @@
 .external-achievements__entries li {display:grid;gap:.5rem;padding-block:1rem;border-top:1px solid currentColor;overflow-wrap:anywhere;min-width:0}
 .external-achievements__entries :is(h3,p) {margin:0}
 .external-achievements__entries button,.external-achievements>button,.external-achievements>select {justify-self:start}
+
+.external-proof{display:flex;flex-wrap:wrap;gap:.625rem;align-items:flex-start}
+.external-proof img{display:block;flex:0 0 100%;width:min(100%,36rem);height:auto;max-height:70vh;object-fit:contain;object-position:left}

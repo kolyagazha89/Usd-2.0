@@ -59,6 +59,12 @@ export class MediaController {
       Boolean(request.user.customRoleId),
     );
     response.setHeader('Content-Type', media.contentType);
+    if (targetType === MediaTargetType.EXTERNAL_ACHIEVEMENT_PROOF) {
+      const ext = media.contentType === 'application/pdf' ? 'pdf' : media.contentType === 'image/jpeg' ? 'jpg'
+        : media.contentType === 'image/png' ? 'png' : 'webp';
+      response.setHeader('Content-Disposition', 'attachment; filename="usd-proof.' + ext + '"');
+      response.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'none'");
+    }
     response.setHeader('Content-Length', String(media.body.length));
     response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');

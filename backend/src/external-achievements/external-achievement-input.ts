@@ -42,18 +42,27 @@ export function readSubmission(raw: unknown) {
   const title = text(input.title, 'Титул', 120, true) || null;
   const place = input.place == null ? null : integer(input.place, 'Место', 1, 100000);
   if (typeof input.publish !== 'boolean') throw new BadRequestException('Выберите, показывать ли достижение в паспорте');
-  const evidenceUrl = text(input.evidenceUrl, 'Ссылка на подтверждение', 2000);
-  try {
-    const url = new URL(evidenceUrl);
-    if (!/^https:\/\//i.test(evidenceUrl) || url.protocol !== 'https:' || url.username || url.password) throw new Error();
-  } catch {
-    throw new BadRequestException('Добавьте HTTPS-ссылку на протокол или подтверждающий документ');
+  const evidenceUrl = text(input.evidenceUrl, 'Ссылка на подтверждение', 2000, true);
+  const proofUploadId = input.proofUploadId;
+  if (proofUploadId != null && (typeof proofUploadId !== 'string' || !/^[0-9a-f-]{36}$/.test(proofUploadId))) {
+    throw new BadRequestException('Некорректный файл подтверждения');
+  }
+  if (!evidenceUrl && !proofUploadId) {
+    throw new BadRequestException('Добавьте HTTPS-ссылку или загрузите документ');
+  }
+  if (evidenceUrl) {
+    try {
+      const url = new URL(evidenceUrl);
+      if (!/^https:\/\//i.test(evidenceUrl) || url.protocol !== 'https:' || url.username || url.password) throw new Error();
+    } catch {
+      throw new BadRequestException('Добавьте HTTPS-ссылку на протокол или подтверждающий документ');
+    }
   }
   const classification = {format, event, direction, className};
   const fingerprint = createHash('sha256').update(JSON.stringify([
     eventIdentity(classification), year, rawDate,
   ])).digest('hex');
-  return {...classification, year, eventDate, result, title, place, evidenceUrl, publish: input.publish, fingerprint};
+  return {...classification, year, eventDate, result, title, place, evidenceUrl, proofUploadId: proofUploadId as string | null | undefined, publish: input.publish, fingerprint};
 }
 
 function normalizeName(value: string) {

@@ -20,6 +20,7 @@ export const externalStatusLabels = {
 
 export type ExternalSubmission = ExternalAchievement & {
   evidenceUrl: string;
+  proofUpload?: {id:string; contentType:string} | null;
   publish: boolean;
   status: keyof typeof externalStatusLabels;
   rejectionReason: string | null;

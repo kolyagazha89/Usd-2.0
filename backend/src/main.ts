@@ -113,7 +113,7 @@ async function bootstrap() {
 
   expressApp.use(
     express.raw({
-      type: ['image/jpeg', 'image/png', 'image/webp', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+      type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
       limit: '10mb',
     }),
   );

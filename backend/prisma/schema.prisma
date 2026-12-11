@@ -351,6 +351,8 @@ model MediaUpload {
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  externalAchievement ExternalAchievement?
+
   @@index([userId])
   @@index([targetType, targetId])
   @@index([expiresAt])
@@ -361,6 +363,7 @@ enum MediaTargetType {
   PARTICIPANT_PHOTO
   CAR_PHOTO
   SITE_ASSET
+  EXTERNAL_ACHIEVEMENT_PROOF
 }
 
 model EmailChangeToken {
@@ -1293,6 +1296,8 @@ model ExternalAchievement {
   place           Int?
   title           String?                   @db.VarChar(120)
   evidenceUrl     String                    @db.VarChar(2000)
+  proofUploadId   String?                   @unique
+  proofUpload     MediaUpload?              @relation(fields: [proofUploadId], references: [id], onDelete: SetNull)
   publish         Boolean                   @default(false)
   status          ExternalAchievementStatus @default(PENDING)
   rejectionReason String?                   @db.VarChar(500)

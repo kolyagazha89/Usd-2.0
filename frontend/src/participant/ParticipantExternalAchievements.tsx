@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { apiPatch, apiPost } from '../api';
+import { apiPatch, apiPost, uploadExternalAchievementProof } from '../api';
+import ExternalProof from '../achievements/ExternalProof';
 import ExternalAchievementDetails from '../achievements/ExternalAchievementDetails';
 import { externalStatusLabels, type ExternalPage, type ExternalSubmission } from '../achievements/external-achievement-model';
 import { usePublicResource } from '../public/use-public-resource';
@@ -22,7 +23,7 @@ const fields: Array<{id: Field; label: string; type?: string; maxLength?: number
   {id: 'result', label: 'Результат', maxLength: 120, required: true},
   {id: 'place', label: 'Место (необязательно)', type: 'number'},
   {id: 'title', label: 'Титул (необязательно)', maxLength: 120},
-  {id: 'evidenceUrl', label: 'HTTPS-ссылка на протокол или документ', type: 'url', maxLength: 2000, required: true},
+  {id: 'evidenceUrl', label: 'HTTPS-ссылка на протокол или документ', type: 'url', maxLength: 2000},
 ];
 
 export default function ParticipantExternalAchievements() {
@@ -36,9 +37,15 @@ export default function ParticipantExternalAchievements() {
   const [notice, setNotice] = useState('');
   const [similar, setSimilar] = useState<string>();
   const [confirmed, setConfirmed] = useState(false);
+  const [file, setFile] = useState<File>();
+  const [proofId, setProofId] = useState<string | null>(null);
+  const [inputVersion, setInputVersion] = useState(0);
 
   function edit(row?: ExternalSubmission) {
     setEditing(row);
+    setProofId(row?.proofUpload?.id ?? null);
+    setFile(undefined);
+    setInputVersion(value=>value+1);
     setForm(row ? {...row, year: String(row.year), eventDate: row.eventDate?.slice(0, 10) ?? '',
       title: row.title ?? '', place: row.place?.toString() ?? ''} : newForm);
     setNotice('');
@@ -56,6 +63,14 @@ export default function ParticipantExternalAchievements() {
     const payload = Object.fromEntries([...fields.map(field => [field.id, form[field.id]]), ['publish', form.publish],
       ['year', Number(form.year)], ['place', form.place ? Number(form.place) : null], ['confirmSeparateEvent', confirmed]]);
     try {
+      let uploadId=proofId;
+      if(file){
+        uploadId=await uploadExternalAchievementProof(file);
+        setProofId(uploadId);
+        setFile(undefined);
+        setInputVersion(value=>value+1);
+      }
+      payload.proofUploadId=uploadId;
       if (editing) await apiPatch(path + '/' + encodeURIComponent(editing.id), {...payload, revision: editing.revision});
       else await apiPost(path, payload);
       setPage(undefined);
@@ -103,11 +118,28 @@ export default function ParticipantExternalAchievements() {
             max={field.id === 'year' ? new Date().getFullYear() : undefined}/>
         </div>)}
       </div>
+      <div>
+        <label htmlFor="external-proof-file">Файл подтверждения</label>
+        <input key={inputVersion} id="external-proof-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
+          disabled={saving} onChange={event=>{
+           const chosen=event.target.files?.[0];
+           if(chosen&&(chosen.size>10*1024*1024||!['image/jpeg','image/png','image/webp','application/pdf'].includes(chosen.type))){
+             setError('Выберите PDF, JPG, PNG или WebP до 10 МБ.');
+             event.target.value='';
+             setFile(undefined);
+             return;
+           }
+           setError('');
+           setFile(chosen);
+          }}/>
+        <p>PDF, JPG, PNG или WebP до 10 МБ. Укажите ссылку или выберите файл.</p>
+        {proofId&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>setProofId(null)}>Убрать приложенный файл</button>}
+      </div>
       <label className="external-achievements__consent">
         <input type="checkbox" checked={form.publish} disabled={saving} onChange={event => setForm({...form, publish: event.target.checked})}/>
         Показывать подтверждённое достижение в публичном паспорте
       </label>
-      <p>В публичном паспорте появятся спортивные данные при включённой публикации результатов. Ссылка на подтверждение останется доступна вам и модератору.</p>
+      <p>В публичном паспорте появятся спортивные данные при включённой публикации результатов. Подтверждение доступно вам и модератору.</p>
       {similar && <div>
         <a href={'#external-entry-'+similar}>Сверить похожую заявку</a>
         <label className="external-achievements__consent">
@@ -131,6 +163,7 @@ export default function ParticipantExternalAchievements() {
       {rows.map(row => <li key={row.id} id={'external-entry-'+row.id}>
         <ExternalAchievementDetails award={row}/>
         <p>{externalStatusLabels[row.status]}{row.status === 'APPROVED' && (row.publish ? ' · Разрешено к публикации' : ' · Видно только вам')}</p>
+        {row.proofUpload&&<ExternalProof key={row.proofUpload.id} achievementId={row.id} contentType={row.proofUpload.contentType}/>}
         {row.rejectionReason && <p>Причина решения — {row.rejectionReason}</p>}
         {(row.publish || row.status==='APPROVED') && <button className="secondary-button" type="button" disabled={saving}
           onClick={()=>void changeVisibility(row)}>{row.publish ? 'Скрыть из паспорта' : 'Показывать в паспорте'}</button>}

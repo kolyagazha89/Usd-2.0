@@ -13,7 +13,7 @@ const publicFields = {
   className: true, result: true, place: true, title: true,
 } satisfies Prisma.ExternalAchievementSelect;
 const privateFields = {
-  ...publicFields, evidenceUrl: true, publish: true, status: true,
+  ...publicFields, evidenceUrl: true, proofUpload: {select: {id: true, contentType: true}}, publish: true, status: true,
   revision: true, rejectionReason: true, submittedAt: true, reviewedAt: true, duplicateWarning: true,
 } satisfies Prisma.ExternalAchievementSelect;
 
@@ -70,6 +70,7 @@ export class ExternalAchievementsService {
     const submission = readSubmission(raw);
     return this.unique(() => this.prisma.$transaction(async tx => {
       const duplicateWarning = await this.checkDuplicates(tx, userId, submission, raw);
+      await this.assertProofOwnership(tx, userId, submission.proofUploadId);
       const row = await tx.externalAchievement.create({data: {userId, ...submission, duplicateWarning}, select: privateFields});
       await this.audit(tx, actor.sub, row.id, 'EXTERNAL_ACHIEVEMENT_SUBMITTED', {revision: row.revision});
       return row;
@@ -82,16 +83,21 @@ export class ExternalAchievementsService {
     const revision = readRevision((raw as {revision?: unknown}).revision);
     return this.unique(() => this.prisma.$transaction(async tx => {
       const where = {id, userId};
-      if (!await tx.externalAchievement.findFirst({where, select: {id: true}})) {
+      const current = await tx.externalAchievement.findFirst({where, select: {proofUploadId: true, revision: true}});
+      if (!current) {
         throw new NotFoundException('Достижение не найдено');
       }
       const duplicateWarning = await this.checkDuplicates(tx, userId, submission, raw, id);
+      if (submission.proofUploadId !== current.proofUploadId) await this.assertProofOwnership(tx, userId, submission.proofUploadId);
       const updated = await tx.externalAchievement.updateMany({
         where: {...where, revision},
         data: {...submission, duplicateWarning, revision: {increment: 1}, submittedAt: new Date(), status: 'PENDING',
           rejectionReason: null, reviewedAt: null, reviewedById: null},
       });
       if (!updated.count) throw new ConflictException('Достижение уже изменилось. Обновите список.');
+      if (current.proofUploadId && submission.proofUploadId !== undefined && submission.proofUploadId !== current.proofUploadId) {
+        await tx.mediaUpload.updateMany({where: {id: current.proofUploadId, userId}, data: {expiresAt: new Date()}});
+      }
       await this.audit(tx, actor.sub, id, 'EXTERNAL_ACHIEVEMENT_RESUBMITTED', {revision: revision + 1});
       return tx.externalAchievement.findUniqueOrThrow({where: {id}, select: privateFields});
     }));
@@ -156,6 +162,16 @@ export class ExternalAchievementsService {
     });
     const data = rows.slice(0, pageSize);
     return {data, nextCursor: rows.length > pageSize ? data.at(-1)?.id ?? null : null};
+  }
+
+  private async assertProofOwnership(tx: Prisma.TransactionClient, userId: string, id?: string | null) {
+    if (!id) return;
+    const file = await tx.mediaUpload.findFirst({
+      where: {id, userId, targetType: 'EXTERNAL_ACHIEVEMENT_PROOF', completedAt: {not: null},
+        expiresAt: {gt: new Date()}, externalAchievement: {is: null}},
+      select: {id: true},
+    });
+    if (!file) throw new NotFoundException('Файл недоступен. Загрузите подтверждение заново.');
   }
 
   private async checkDuplicates(tx: Prisma.TransactionClient, userId: string, submission: ReturnType<typeof readSubmission>, raw: unknown, editingId?: string) {
