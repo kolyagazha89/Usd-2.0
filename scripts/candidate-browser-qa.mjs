@@ -1869,7 +1869,8 @@ try{
      if(AxeBuilder){
       const brandedControls=page.locator('.profile-match-logo, .participant-portal-header .public-brand');
       if(await brandedControls.count()){
-       await page.getByRole('button',{name:/Личный кабинет.*перейти на/}).waitFor();
+       const name=await brandedControls.locator('strong').isVisible()?/личный кабинет/i:/USD/;
+       await brandedControls.and(page.getByRole('button',{name})).waitFor();
       }
       const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
       row.axe={violations:axe.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))})),incomplete:axe.incomplete.length,passes:axe.passes.length};
