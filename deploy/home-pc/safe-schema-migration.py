@@ -8,8 +8,10 @@ DB and atomically advances the root-owned schema pin. It never resets/resolves
 Prisma history, restarts PostgreSQL or claims a DB downgrade on image rollback.
 
 Only CREATE TABLE / indexes on newly created tables / their foreign keys and
-nullable ADD COLUMN on existing tables are accepted. Any more complex migration
-needs an explicitly supervised release.
+nullable ADD COLUMN on existing tables are accepted. The one reviewed USD
+sport-platform bundle is additionally pinned by exact migration names and byte
+checksums. Installing that helper requires an explicitly supervised host review;
+all other complex migrations remain refused.
 """
 import fcntl
 import hashlib
@@ -39,6 +41,21 @@ IDENT = r'"[A-Za-z_][A-Za-z0-9_]*"'
 NAMES = rf"{IDENT}(?:\s*,\s*{IDENT})*"
 TYPE = r"(?:TEXT|VARCHAR\([1-9][0-9]{0,4}\)|INTEGER|BIGINT|SMALLINT|BOOLEAN|TIMESTAMPTZ(?:\([0-6]\))?|TIMESTAMP(?:\([0-6]\))?|DATE|UUID|JSONB|BYTEA|DOUBLE PRECISION|DECIMAL\([1-9][0-9]?,[0-9]{1,2}\))"
 DEFAULT = r"(?:CURRENT_TIMESTAMP|true|false|-?[0-9]+|'[A-Za-z0-9_ -]{0,120}')"
+
+
+# PR #723: five previously unreleased DDL migrations; four affect only new
+# tables/types, and the proof migration appends one MediaTargetType enum value.
+# No existing application rows are updated or deleted. The last migration
+# changes the FK on the new, initially empty classification-entry table only.
+# These exact bytes are reviewed together, not a generic ENUM/ALTER/DROP permit.
+# The host must install this root-owned helper explicitly before the release.
+REVIEWED_SPORT_MIGRATIONS = {
+    "20261211120000_external_achievements": "7101af6248531821c0c4d85a6efa6f9020dec4a88176cf1013aca6ad063f0650",
+    "20261211164000_external_achievement_review": "e441d6514900ee9705afe9b0a916cf180041d2a8148b9e288ce8cd6cac9b5a2d",
+    "20261211170000_external_achievement_proof": "194b522b84068c43432bfe1a578f35d8ba036b86f18b6d80fc560e8f5df1d1f2",
+    "20261211182000_approved_season_classification": "00027de948465484804c999b43863a80a5d39c07eb1059de96ba2501935e5c66",
+    "20261211184500_season_classification_participant_retention": "05bbb064835307b5d0191ba12582f5effafed652a91495d60712ef5d83ec5f13",
+}
 
 
 def run(*args: str) -> str:
@@ -299,8 +316,11 @@ def migration_state(old: str, new: str, db: str) -> tuple[list[str], dict[str, s
         if change != "A" or not match:
             raise ValueError("Existing migration or unapproved Prisma file changed")
         added.append(match.group(1))
-    if not added or len(added) > 3 or len(set(added)) != len(added):
-        raise ValueError("Auto upgrade requires 1-3 new migration files")
+    reviewed_sport = set(added) == set(REVIEWED_SPORT_MIGRATIONS)
+    if not added or len(set(added)) != len(added):
+        raise ValueError("Missing or duplicate new migration files")
+    if not reviewed_sport and (len(added) > 3 or set(added) & REVIEWED_SPORT_MIGRATIONS.keys()):
+        raise ValueError("Auto upgrade requires 1-3 new migration files or the complete reviewed sport bundle")
     before_paths = run("git", "-C", str(SOURCE), "ls-tree", "-r", "--name-only",
                        old, "--", "backend/prisma/migrations").splitlines()
     old_names = {m.group(1) for p in before_paths if (m := MIGRATION.fullmatch(p))}
@@ -317,7 +337,11 @@ def migration_state(old: str, new: str, db: str) -> tuple[list[str], dict[str, s
                                        stderr=subprocess.DEVNULL)
         expected[match.group(1)] = hashlib.sha256(body).hexdigest()
         if match.group(1) in added:
-            check_additive_sql(body.decode("utf-8"))
+            if reviewed_sport:
+                if expected[match.group(1)] != REVIEWED_SPORT_MIGRATIONS[match.group(1)]:
+                    raise ValueError("Reviewed sport migration checksum mismatch")
+            else:
+                check_additive_sql(body.decode("utf-8"))
     if not old_names or len(expected) != len(old_names) + len(added):
         raise ValueError("Candidate migration set is not an additive continuation")
     return verify_live_history(expected, old_names, set(added), db), expected
