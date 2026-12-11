@@ -1,7 +1,8 @@
 import {lazy, Suspense, useEffect, useRef, useState} from 'react';
+import {logoHaptic} from './logo-haptics';
 import {HERO_EMBLEM, HERO_EMBLEM_SIZES, HERO_EMBLEM_SRCSET} from './hero-emblem';
 
-const LogoSurface=lazy(()=>import('./LogoShowcase').then(module=>({default:module.LogoSurface})));
+const LogoSurface=lazy(()=>import('./LogoShowcase'));
 
 export function HeroEmblem({active=true}:{active?:boolean}) {
  const host=useRef<HTMLButtonElement>(null);
@@ -39,7 +40,10 @@ export function HeroEmblem({active=true}:{active?:boolean}) {
  },[active]);
 
  return <button ref={host} type="button" className={'u-stage-emblem usd-hero-emblem'+(active&&ready&&renderScene?' is-webgl':'')}
-  aria-label="Запустить визуальный импульс USD" onClick={()=>{setShowImpulse(true);setImpulse(count=>count+1)}}>
+  data-hero-ready={active?'':undefined} aria-label="Запустить визуальный импульс USD" onClick={event=>{
+   setShowImpulse(true);setImpulse(count=>count+1);
+   logoHaptic(navigator,event.isTrusted,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches??true);
+  }}>
   <img className="usd-hero-emblem-art" fetchPriority="high" src={HERO_EMBLEM} srcSet={HERO_EMBLEM_SRCSET}
    sizes={HERO_EMBLEM_SIZES} width={529} height={474} alt=""/>
   {active&&renderScene&&<Suspense fallback={null}><LogoSurface host={host} active={active} impulse={impulse} onReady={setReady}/></Suspense>}

@@ -189,7 +189,7 @@ export class SportAchievementsService {
       ORDER BY "occurredAt" DESC, source DESC, "sourceId" DESC
       LIMIT ${PAGE_SIZE + 1}
     `);
-    const data = rows.slice(0, PAGE_SIZE).map(({summary, participantId: _participant, ...award}) => award);
+    const data = rows.slice(0, PAGE_SIZE).map(({summary: _summary, participantId: _participant, ...award}) => award);
     const last = data.at(-1);
     const nextCursor = rows.length > PAGE_SIZE && last
       ? Buffer.from([last.occurredAt.toISOString(), last.source, last.sourceId].join('|')).toString('base64url')

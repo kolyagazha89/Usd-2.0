@@ -352,8 +352,9 @@
 }
 .usd-member .configurations-page .config-count strong { color: #fff !important; }
 .usd-member .configurations-page .config-version span {
-  color: #ff7882 !important;
+  color: #ff8994 !important;
   background: #29161a !important;
+  opacity: 1;
   border: 1px solid #5a3037 !important;
 }
 .usd-member .configurations-page .config-version b {

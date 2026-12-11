@@ -239,18 +239,6 @@ body .usd-live .u-cinema-stage::after{
   border:1px solid rgba(255,38,72,.2);z-index:1;
   box-shadow:0 0 58px rgba(230,14,47,.08);pointer-events:none;
 }
-body .usd-live .u-cinema-stage .u-logo-showcase{
-  width:min(480px,86%)!important;
-  max-width:86%!important;
-  top:50%!important;
-  left:50%;
-  transform:translate(-50%,-50%)!important;
-  z-index:8;
-}
-body .usd-live .u-logo-showcase .u-logo-aura{
-  background:radial-gradient(ellipse at 50% 50%,rgba(247,24,66,.38),transparent 65%);
-  filter:blur(44px);
-}
 body .usd-live .usd-hero-frequency{
   display:flex;position:absolute;left:50%;bottom:83px;z-index:3;
   transform:translateX(-50%);height:42px;align-items:center;gap:5px;

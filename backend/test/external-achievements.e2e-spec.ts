@@ -105,7 +105,7 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
       .send({...input, revision: owned.revision}).expect(200)).body;
     const review = {revision: resubmitted.revision, decision: 'APPROVED'};
     const reviews = await Promise.all([0,1].map(() => http.patch(reviewPath).set('Authorization', auth(admin)).send(review)));
-    expect(reviews.map(result => result.status).sort()).toEqual([200,409]);
+    expect(reviews.map(result => result.status).sort((a, b) => a - b)).toEqual([200,409]);
     const publicRows = (await http.get(publicPath).expect('Cache-Control', 'no-store').expect(200)).body.data;
     expect(publicRows).toHaveLength(1);
     expect(Object.keys(publicRows[0]).sort()).toEqual(['className','direction','event','eventDate','format','id','place','result','title','year']);

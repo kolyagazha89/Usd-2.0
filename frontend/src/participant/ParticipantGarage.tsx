@@ -98,9 +98,12 @@ export default function ParticipantGarage({cars, registrations=[], setCars, go, 
       {error && <div className="notice" role="alert">{error}</div>}
       {activeCars.length
         ? <div className="participant-car-grid">
-            {activeCars.map(c => <article key={c.id} className="participant-car-card participant-car-card-clickable" role="button" tabIndex={0}
-              onClick={() => go('/participant/car?carId='+encodeURIComponent(c.id))}
-              onKeyDown={e => {if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();go('/participant/car?carId='+encodeURIComponent(c.id));}}}>
+            {activeCars.map(c => <article key={c.id} className="participant-car-card participant-car-card-clickable"
+              onClick={event => {
+                if (event.target instanceof Element && !event.target.closest('button,a,summary,input,select,textarea')) {
+                  go('/participant/car?carId='+encodeURIComponent(c.id));
+                }
+              }}>
               <div className="participant-car-icon">
                 <PublicPhoto src={c.photoUrl??undefined} placeholderSrc={photoPlaceholder} alt={carName(c)} className="member-list-car-photo" fallback={<CarFront size={22}/>}/>
               </div>
