@@ -36,6 +36,7 @@ const record = {id:'fixture-record',class:classRow,value:160,stage,participant:p
 const people = Array.from({length:25}, (_,i)=>({ ...publicPerson, id:i===0?publicPerson.id:'athlete-'+i, cars:[] }));
 let offline = false;
 let holdSettings;
+let holdCalendar;
 let recordsFailed = false;
 let calendarFailed = false;
 const calendarCalls=[];
@@ -59,6 +60,7 @@ try {
     body = {settings:{liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true}}};
   } else if (apiPath==='/stages/public'&&url.searchParams.get('view')==='calendar') {
     calendarCalls.push(Object.fromEntries(url.searchParams));
+    if(holdCalendar)await holdCalendar;
     const query=url.searchParams.get('q')??'',cursor=url.searchParams.get('cursor')??'';
     const filtered=calendarStages.filter(row=>row.name.toLowerCase().includes(query.toLowerCase()));
     const start=cursor?filtered.findIndex(row=>row.id===cursor)+1:0;
@@ -95,15 +97,38 @@ try {
  offline=false;
  await page.locator('.public-live-freshness').getByRole('button',{name:'Повторить загрузку'}).click();
  await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
- await page.goto(base+'/stages');
- await page.locator('.public-stage-card').first().waitFor();
- assert.equal(await page.locator('.public-stage-card').count(),12,'calendar must initially show a bounded server page');
+ // Skeleton articles deliberately share the layout classes of real cards.
+ // Test the pending state separately, then count only actual stage cards.
+ let releaseCalendar;
+ holdCalendar=new Promise(resolve=>{releaseCalendar=resolve});
+ await page.goto(base+'/stages',{waitUntil:'domcontentloaded'});
+ const stageSkeleton=page.getByRole('status',{name:'Загружаем этапы'});
+ const stageCards=page.locator('.public-stage-card:has(h2)');
+ try {
+  await stageSkeleton.waitFor({state:'visible'});
+  assert.equal(await stageCards.count(),0,'loading placeholders must never count as stages');
+  assert.equal(await stageSkeleton.locator('.public-stage-card').count(),4,'loading geometry remains present');
+ } finally {releaseCalendar();holdCalendar=undefined;}
+ await stageSkeleton.waitFor({state:'detached'});
+ await stageCards.first().waitFor();
+ assert.equal(await stageCards.count(),12,'calendar must initially show a bounded server page');
+ assert.equal(calendarCalls.at(-1).cursor,'');
  await page.getByRole('button',{name:'Показать ещё этапы'}).click();
- await page.locator('.public-stage-card').nth(23).waitFor();
+ await stageCards.nth(23).waitFor();
+ await stageSkeleton.waitFor({state:'detached'});
+ assert.equal(await stageCards.count(),24,'second page appends exactly twelve real stages');
  assert.equal(calendarCalls.at(-1).cursor,'calendar-11');
+ const secondPageTitles=await stageCards.locator('h2').allTextContents();
+ assert.equal(new Set(secondPageTitles).size,24,'no duplicate stages after paging');
+ await page.getByRole('button',{name:'Показать ещё этапы'}).click();
+ await stageCards.nth(24).waitFor();
+ await stageSkeleton.waitFor({state:'detached'});
+ assert.equal(await stageCards.count(),25,'last page contains the final stage');
+ assert.equal(await page.getByRole('button',{name:'Показать ещё этапы'}).count(),0,'no load-more after final page');
  await page.getByRole('searchbox',{name:'Поиск этапа'}).fill('Уникальный');
  await page.getByRole('heading',{name:'Уникальный этап поиска'}).waitFor();
- assert.equal(await page.locator('.public-stage-card').count(),1);
+ await stageSkeleton.waitFor({state:'detached'});
+ assert.equal(await stageCards.count(),1);
  assert.equal(calendarCalls.at(-1).cursor,'');
  assert.equal(calendarCalls.at(-1).q,'Уникальный');
  assert.equal(new URL(page.url()).searchParams.get('stageQuery'),'Уникальный');
@@ -112,7 +137,9 @@ try {
  await page.getByText('Не удалось загрузить этапы.',{exact:true}).waitFor();
  calendarFailed=false;
  await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
- await page.locator('.public-stage-card').nth(11).waitFor();
+ await stageCards.nth(11).waitFor();
+ await stageSkeleton.waitFor({state:'detached'});
+ assert.equal(await stageCards.count(),12);
  const stageFilters=page.locator('.usd-discovery-controls .usd-discovery-filters');
  assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).display),'grid','guest calendar loads its mobile discovery styles without visiting the cabinet');
  assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'mobile public filter grid has two columns');
@@ -124,7 +151,7 @@ try {
  assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),false);
  assert.equal(await page.locator('.public-stage-card[role="link"]').count(),0);
  await page.goto(base+'/results?stageId='+stage.id);
- await page.locator('.public-result-card').first().waitFor();
+ await page.locator('.public-result-card:not(.usd-skeleton *)').first().waitFor();
  assert.ok(await page.locator('a[href="/participants/public-athlete"]').count());
  assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
  await page.getByRole('textbox',{name:'Поиск по измерениям'}).fill('архивный');
@@ -135,13 +162,15 @@ try {
  assert.equal(await page.getByText('Рекорды пока не опубликованы.',{exact:true}).count(),0);
  recordsFailed=false;
  await page.getByRole('button',{name:'Повторить загрузку'}).click();
- await page.locator('.public-record-card').first().waitFor();
+ await page.locator('.public-record-card:not(.usd-skeleton *)').first().waitFor();
  assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
  await page.goto(base+'/participants');
- await page.locator('.ath-card').first().waitFor();
- assert.equal(await page.locator('.ath-card').count(),24);
+ const athleteCards=page.locator('a.ath-card[href]');
+ await athleteCards.first().waitFor();
+ assert.equal(await athleteCards.count(),24);
  await page.getByRole('button',{name:'Показать ещё участников'}).click();
- await page.locator('.ath-card').nth(24).waitFor();
+ await athleteCards.nth(24).waitFor();
+ assert.equal(await athleteCards.count(),25);
  assert.equal(calls.includes('/participants'),false);
  await page.goto(base+'/participants/public-athlete');
  await page.locator('.ath-profile-info h1').waitFor();
