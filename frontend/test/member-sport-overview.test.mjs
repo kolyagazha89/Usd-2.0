@@ -45,3 +45,11 @@ test('dashboard renders personal sports analysis using the shared public graph a
  assert.doesNotMatch(sports,/apiGet|fetch\(/);
  assert.match(app,/apiGet<any>\('\/registrations\/me'\)/);
 });
+
+test('sport statistics apply an active stage ban but keep another published stage',()=>{
+ const rows=memberSportEntries([
+  entry('later','2026-09-01',[spl],[[spl,170,1]]),
+  entry('earlier','2026-05-01',[spl],[[spl,150,3]])
+ ],[{id:'stage-ban',scope:'STAGE',stageId:'s-later',status:'ACTIVE'}]);
+ assert.deepEqual(athleteSummary(rows).points.map(point=>point.stageId),['s-earlier']);
+});

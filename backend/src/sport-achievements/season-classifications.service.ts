@@ -3,7 +3,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
 import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
-import { publicAwardConsent, verifiedSeasonParticipation } from './sport-publication';
+import { canonicalSeasonAthlete, publicAwardConsent, uniqueSeasonPlacement, verifiedSeasonParticipation } from './sport-publication';
 
 type Actor = AuthenticatedRequest['user'];
 type Fields = Record<string, unknown>;
@@ -93,10 +93,10 @@ export class SeasonClassificationsService {
       JOIN "Class" c ON c.id=sc."classId"
       JOIN "Direction" d ON d.id=c."directionId"
       JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
-      JOIN "Participant" p ON p.id=e."participantId"
+      ${canonicalSeasonAthlete()}
       WHERE sc."publishedAt" IS NOT NULL AND sc."closedAt" IS NULL
       AND ${owner ? Prisma.sql`TRUE` : publicAwardConsent(version)}
-      AND ${verifiedSeasonParticipation()}
+      AND ${verifiedSeasonParticipation()} AND ${uniqueSeasonPlacement()}
       ${year ? Prisma.sql`AND s.year=${year}::int` : Prisma.empty}
       ${classId ? Prisma.sql`AND c.id=${classId}` : Prisma.empty}
       ${directionId ? Prisma.sql`AND d.id=${directionId}` : Prisma.empty}

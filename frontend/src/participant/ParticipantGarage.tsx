@@ -1,3 +1,4 @@
+import type {ActiveDisqualification} from './disqualification-policy';
 import MemberCarSport from './MemberCarSport';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {useState, type Dispatch, type SetStateAction} from 'react';
@@ -21,6 +22,7 @@ type GarageCar = {
 type Props = {
   cars: GarageCar[];
   registrations?: any[];
+  disqualifications?: ActiveDisqualification[];
   setCars: Dispatch<SetStateAction<GarageCar[]>>;
   go: (path: string) => void;
   photoPlaceholder?: string | null;
@@ -29,7 +31,7 @@ type Props = {
 const carName = (car: GarageCar) => [car.brand, car.model].filter(Boolean).join(' ');
 const carPlate = (car: GarageCar) => [car.registrationNumber || 'Госномер не указан', car.color].filter(Boolean).join(' · ');
 
-export default function ParticipantGarage({cars, registrations=[], setCars, go, photoPlaceholder}: Props) {
+export default function ParticipantGarage({cars, registrations=[], disqualifications, setCars, go, photoPlaceholder}: Props) {
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [hiddenCars, setHiddenCars] = useState<GarageCar[]>([]);
   const [hiddenLoading, setHiddenLoading] = useState(false);
@@ -118,7 +120,7 @@ export default function ParticipantGarage({cars, registrations=[], setCars, go, 
                 <button type="button" className="secondary-button compact participant-hide-car" disabled={visibilitySaving!==null}
                   onClick={e => {e.stopPropagation();void changeVisibility(c,false);}}><EyeOff size={14}/>Скрыть автомобиль</button>
               </div>
-              <MemberCarSport carId={c.id} registrations={registrations}/>
+              <MemberCarSport carId={c.id} registrations={registrations} disqualifications={disqualifications}/>
             </article>)}
           </div>
         : <div className="participant-empty"><CarFront size={28}/><h3>Активных автомобилей пока нет</h3><p>Добавьте автомобиль или восстановите ранее скрытый внизу страницы.</p></div>}
@@ -138,7 +140,7 @@ export default function ParticipantGarage({cars, registrations=[], setCars, go, 
               <button type="button" className="secondary-button compact" disabled={visibilitySaving!==null} onClick={() => void changeVisibility(car,true)}>
                 <RotateCcw size={14}/>Восстановить
               </button>
-            </article><MemberCarSport carId={car.id} registrations={registrations}/></div>)}
+            </article><MemberCarSport carId={car.id} registrations={registrations} disqualifications={disqualifications}/></div>)}
           </div> : <p>Скрытых автомобилей нет.</p>}
       </div>}
     </section>

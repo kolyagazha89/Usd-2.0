@@ -4,10 +4,11 @@ import {usePublicResource} from '../public/use-public-resource';
 
 type Filters = {years:number[];classes:{id:string;name:string;direction:{name:string}}[]};
 type Edition = {id:string; publishedAt:string|null; closedAt:string|null; season:{year:number}; protocolUrl:string;
- class:{name:string;direction:{name:string}}; entries:{place:number;participant:{firstName:string;lastName:string}}[]};
+ class:{name:string;direction:{name:string}}; entries:{place:number;participant:{firstName:string;lastName:string}|null}[]};
 type Preview = Edition & {currentId:string|null};
 type History = {id:string;action:string;createdAt:string;metadata:{reason?:string}|null;user:{name:string|null;email:string}|null};
 const endpoint='/sport-achievements/classifications';
+const participantLabel=(participant:Edition['entries'][number]['participant'])=>participant?participant.lastName+' '+participant.firstName:'Профиль удалён';
 const historyLabels: Record<string,string> = {
  SEASON_CLASSIFICATION_PREVIEWED:'Предпросмотр создан',
  SEASON_CLASSIFICATION_PUBLISHED:'Опубликовано',
@@ -86,7 +87,7 @@ export default function SeasonClassificationPanel(){
    </form>
    {draft&&<div>
     <h3>Предпросмотр · {draft.season.year} · {draft.class.direction.name} · {draft.class.name}</h3>
-    <ol>{draft.entries.map(row=><li key={row.place}>{row.participant.lastName} {row.participant.firstName}</li>)}</ol>
+    <ol>{draft.entries.map(row=><li key={row.place}>{participantLabel(row.participant)}</li>)}</ol>
     <a href={draft.protocolUrl}>Открыть итоговый протокол</a>
     {draft.currentId&&<p>Публикация заменит действующую редакцию этого класса. Предыдущая редакция сохранится в истории.</p>}
     <label className="external-achievements__consent">
@@ -103,7 +104,7 @@ export default function SeasonClassificationPanel(){
    {editions.failed&&<button type="button" className="secondary-button" onClick={editions.retry}>Повторить загрузку истории публикаций</button>}
    {!!editions.data?.length&&<ul className="external-achievements__entries">{editions.data.map(row=><li key={row.id}>
     <strong>{row.closedAt?'Архивная редакция':row.publishedAt?'Опубликована':'Предпросмотр'}</strong>
-    <ol>{row.entries.map(entry=><li key={entry.place}>{entry.participant.lastName} {entry.participant.firstName}</li>)}</ol>
+    <ol>{row.entries.map(entry=><li key={entry.place}>{participantLabel(entry.participant)}</li>)}</ol>
     <button type="button" className="secondary-button" aria-expanded={history===row.id}
      onClick={()=>setHistory(history===row.id?'':row.id)}>Журнал классификации</button>
     {history===row.id&&<ClassificationHistory id={row.id}/>}

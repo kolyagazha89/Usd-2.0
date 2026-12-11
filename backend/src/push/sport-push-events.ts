@@ -1,7 +1,7 @@
 import {Prisma} from '../generated/prisma/client';
 import type {PrismaService} from '../prisma/prisma.service';
 import {isRecordClassExcluded,recordClassVisibility} from '../records/record-publication';
-import {verifiedSeasonParticipation,verifiedSportResult} from '../sport-achievements/sport-publication';
+import {canonicalSeasonAthlete,uniqueSeasonPlacement,verifiedSeasonParticipation,verifiedSportResult} from '../sport-achievements/sport-publication';
 import type {PushTemplateKey} from './push-templates';
 
 type SportEvent = {eventKey:string;userId:string;template:PushTemplateKey};
@@ -58,9 +58,9 @@ export async function sportPushEvents(db:PrismaService, now:Date, queuedKeys?:st
       )
       UNION
       SELECT 'sport:season:'||sc."seasonId"||':'||sc."classId"||':'||p.id,u.id,'sportAward'
-      FROM "SeasonClassification" sc JOIN "SeasonClassificationEntry" se ON se."classificationId"=sc.id
-      JOIN "Participant" p ON p.id=se."participantId" JOIN subscribed u ON u."participantId"=p.id
-      WHERE sc."publishedAt" BETWEEN ${since} AND ${now} AND sc."closedAt" IS NULL AND ${verifiedSeasonParticipation()}
+      FROM "SeasonClassification" sc JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
+      ${canonicalSeasonAthlete()} JOIN subscribed u ON u."participantId"=p.id
+      WHERE sc."publishedAt" BETWEEN ${since} AND ${now} AND sc."closedAt" IS NULL AND ${verifiedSeasonParticipation()} AND ${uniqueSeasonPlacement()}
       UNION
       SELECT 'sport:review:'||a.id||':'||((extract(epoch FROM a."reviewedAt")*1000)::bigint)::text,u.id,
         CASE a.status WHEN 'APPROVED' THEN 'sportExternalApproved'

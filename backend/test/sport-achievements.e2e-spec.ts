@@ -189,6 +189,27 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     await db.participant.update({where:{id:'visible'},data:{publicationRestrictions:'\u00a0\t'}});
     expect((await titles.publicList({})).data).toHaveLength(1);
     await db.participant.update({where:{id:'visible'},data:{publicationRestrictions:null}});
+
+    const aliasTarget='sports-title-canonical';
+    await db.participant.create({data:{id:aliasTarget,firstName:'Synthetic',lastName:'Canonical',isPublic:true,
+      publicationConsent:{identity:true,results:true},publicationConsentAt:date,publicationConsentVersion:'publication-v6@'+document}});
+    const registrations=await db.registration.findMany({where:{participantId:'visible'},select:{id:true}});
+    try{
+      await db.participantMergeRedirect.create({data:{sourceId:'visible',targetId:aliasTarget,mergedByUserId:marker,recovery:{}}});
+      await db.registration.updateMany({where:{id:{in:registrations.map(entry=>entry.id)}},data:{participantId:aliasTarget}});
+      expect((await titles.publicList({})).data).toMatchObject([{participantId:aliasTarget,place:1}]);
+      expect((await titles.publicList({athleteId:'visible'})).data).toEqual([]);
+      await db.participantMergeRedirect.create({data:{sourceId:'closed',targetId:aliasTarget,mergedByUserId:marker,recovery:{}}});
+      expect((await titles.publicList({})).data).toEqual([]);
+
+    }finally{
+      await db.registration.updateMany({where:{id:{in:registrations.map(entry=>entry.id)}},data:{participantId:'visible'}});
+      await db.participantMergeRedirect.deleteMany({where:{sourceId:{in:['visible','closed']}}});
+    }
+    await db.seasonClassificationEntry.create({data:{classificationId:edition.id,participantId:aliasTarget,place:3}});
+    await db.participant.delete({where:{id:aliasTarget}});
+    expect(await db.seasonClassificationEntry.findUnique({where:{classificationId_place:{classificationId:edition.id,place:3}}}))
+      .toMatchObject({participantId:null,place:3});
     await titles.withdraw(admin,edition.id,{reason:'Synthetic source correction'});
     expect((await titles.publicList({})).data).toEqual([]);
     expect(await titles.history(admin,edition.id)).toEqual(expect.arrayContaining([

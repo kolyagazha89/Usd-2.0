@@ -507,10 +507,10 @@ model SeasonClassification {
 
 model SeasonClassificationEntry {
   classificationId String
-  participantId    String
+  participantId    String?
   place            Int
   classification   SeasonClassification @relation(fields: [classificationId], references: [id], onDelete: Cascade)
-  participant      Participant @relation(fields: [participantId], references: [id], onDelete: Restrict)
+  participant      Participant? @relation(fields: [participantId], references: [id], onDelete: SetNull)
 
   @@id([classificationId, place])
   @@unique([classificationId, participantId])

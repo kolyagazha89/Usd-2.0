@@ -1,3 +1,4 @@
+import type {ActiveDisqualification} from './disqualification-policy';
 import { SportAwardList, useSportAwards } from '../public/SportAwards';
 import ParticipantExternalAchievements from './ParticipantExternalAchievements';
 import AthleteCareer from '../public/AthleteCareer';
@@ -6,8 +7,8 @@ import { Progress } from '../public/AthletePassport';
 import { memberSportEntries } from './member-sport-model';
 import { PremiumNavigation } from '../public/PremiumUI';
 
-export default function MemberSportAchievements({go,registrations}: {go: (path: string) => void; registrations:unknown[]}) {
-  const entries = memberSportEntries(registrations);
+export default function MemberSportAchievements({go,registrations,disqualifications}: {go: (path: string) => void; registrations:unknown[]; disqualifications?:ActiveDisqualification[]}) {
+  const entries = memberSportEntries(registrations,disqualifications);
   const awards = useSportAwards('/sport-achievements/me');
   return <PremiumNavigation.Provider value={go}>
     <section className="participant-section" aria-labelledby="own-sport-awards">

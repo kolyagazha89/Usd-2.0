@@ -39,3 +39,19 @@ export function verifiedSeasonParticipation() {
     WHERE e."participantId"=p.id AND ${verifiedSportResult()}
   ) AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId"=p.id)`;
 }
+
+// Preserve the approved edition. A profile merge resolves to the current identity
+// unless two places in the same edition would now belong to that person.
+export function canonicalSeasonAthlete() {
+  return Prisma.sql`LEFT JOIN "ParticipantMergeRedirect" forward ON forward."sourceId"=e."participantId"
+    JOIN "Participant" p ON p.id=coalesce(forward."targetId",e."participantId")`;
+}
+
+export function uniqueSeasonPlacement() {
+  return Prisma.sql`NOT EXISTS (
+    SELECT 1 FROM "SeasonClassificationEntry" sibling
+    LEFT JOIN "ParticipantMergeRedirect" other ON other."sourceId"=sibling."participantId"
+    WHERE sibling."classificationId"=sc.id AND sibling.place<>e.place
+      AND coalesce(other."targetId",sibling."participantId")=p.id
+  )`;
+}

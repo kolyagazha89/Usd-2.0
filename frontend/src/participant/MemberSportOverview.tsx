@@ -1,3 +1,4 @@
+import type {ActiveDisqualification} from './disqualification-policy';
 import MemberSportExport from './MemberSportExport';
 import {Flag,Medal,Trophy,TrendingUp,Users} from 'lucide-react';
 import {athleteSummary} from '../public/athlete-model';
@@ -8,8 +9,8 @@ import {memberSportEntries} from './member-sport-model';
 import '../public/athlete-passport.css';
 import './member-sport.css';
 
-export default function MemberSportOverview({registrations,onHistory}:{registrations:any[];onHistory:()=>void}){
- const entries=memberSportEntries(registrations),summary=athleteSummary(entries);
+export default function MemberSportOverview({registrations,onHistory,disqualifications}:{registrations:any[];onHistory:()=>void;disqualifications?:ActiveDisqualification[]}){
+ const entries=memberSportEntries(registrations,disqualifications),summary=athleteSummary(entries);
  const awards=[
   {label:'Дебют',detail:'Первый этап с результатом',earned:summary.stages>0,Icon:Flag},
   {label:'Победитель',detail:'Первое место в классе',earned:summary.wins>0,Icon:Trophy},

@@ -50,6 +50,8 @@ const externalFixture={id:'external-fixture',format:'Синтетический 
  year:2020,eventDate:'2020-06-17T00:00:00Z',direction:'SPL',className:'Long class name '+ 'А'.repeat(32),
  result:'155 дБ',place:1,title:'Победитель',evidenceUrl:'https://example.invalid/synthetic-proof.pdf',
  status:'PENDING',publish:true,rejectionReason:null,revision:1,user:{participant}};
+const seasonEdition={id:'season-edition',season:{year:2026},class:klass,protocolUrl:'https://example.invalid/synthetic-final.pdf',
+ currentId:null,publishedAt:null,closedAt:null,entries:[{place:1,participant}]};
 const requests=new Set(),blocked=[];
 function dataFor(url,role){
  const p=url.pathname;
@@ -165,6 +167,7 @@ try{
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
    let registrationCalendarFailures=0;
+   let classificationEdition;
    const registrationWrites=[];
    const dashboardCarWrites=[];
    let profileLinkRows=[
@@ -192,6 +195,27 @@ try{
       assert.equal(submitted.publish,true);
       assert.equal(submitted.evidenceUrl,externalFixture.evidenceUrl);
       return route.fulfill({status:201,json:{...externalFixture,...submitted}});
+     }
+     const seasonPath='/sport-achievements/classifications';
+     if(role==='ADMIN'&&url.pathname.startsWith(seasonPath)){
+      if(url.pathname===seasonPath+'/editions')return route.fulfill({json:classificationEdition?[classificationEdition]:[]});
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/preview'){
+       const body=JSON.parse(request.postData());
+       assert.deepEqual(body,{year:'2026',classId:klass.id,protocolUrl:seasonEdition.protocolUrl,
+        entries:[{participantId:participant.id,place:1}]});
+       classificationEdition={...seasonEdition};
+       return route.fulfill({json:classificationEdition});
+      }
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/season-edition/publish'){
+       assert.deepEqual(JSON.parse(request.postData()),{confirmed:true,currentId:null});
+       classificationEdition={...seasonEdition,publishedAt:stage.date};
+       return route.fulfill({json:classificationEdition});
+      }
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/season-edition/withdraw'){
+       assert.deepEqual(JSON.parse(request.postData()),{reason:'Тестовая замена протокола'});
+       classificationEdition={...classificationEdition,closedAt:stage.date};
+       return route.fulfill({json:classificationEdition});
+      }
      }
      if(role==='ADMIN'&&request.method()==='POST'&&url.pathname==='/sport-achievements/admin/recheck'){
       assert.deepEqual(JSON.parse(request.postData()),{});
@@ -1217,6 +1241,23 @@ try{
       await page.getByText('Достижение отправлено на проверку.',{exact:true}).waitFor();
      }
      if(role==='ADMIN'&&route==='/admin/external-achievements'){
+      const classification=page.getByRole('region',{name:'Итоговые классификации'});
+      await classification.getByRole('button',{name:'Управлять сезонными титулами'}).click();
+      await classification.getByLabel('Сезон',{exact:true}).selectOption('2026');
+      await classification.getByLabel('Класс',{exact:true}).selectOption(klass.id);
+      await classification.getByLabel('Ссылка на утверждённый итоговый протокол').fill(seasonEdition.protocolUrl);
+      await classification.getByLabel('Идентификатор спортсмена · 1-е место').fill(participant.id);
+      await classification.getByRole('button',{name:'Проверить классификацию'}).click();
+      await classification.getByRole('heading',{name:/Предпросмотр/}).waitFor();
+      const publish=classification.getByRole('button',{name:'Опубликовать титулы'});
+      assert.equal(await publish.isEnabled(),false);
+      await classification.getByRole('checkbox',{name:'Подтверждаю места по утверждённому протоколу USD'}).check();
+      await publish.click();
+      await classification.getByText('Классификация опубликована.',{exact:true}).waitFor();
+      await classification.getByRole('button',{name:'Снять публикацию'}).click();
+      await classification.getByLabel('Причина снятия публикации').fill('Тестовая замена протокола');
+      await classification.getByRole('button',{name:'Подтвердить снятие'}).click();
+      await classification.getByText('Публикация снята.',{exact:true}).waitFor();
       await page.getByRole('heading',{name:'Тестовый чемпионат'}).waitFor();
       await page.getByRole('button',{name:'Пересчитать сводку'}).click();
       await page.getByText(/Победы — 1 · Подиумы — 2 · Рекорды — 3/).waitFor();

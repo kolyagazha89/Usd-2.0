@@ -28,6 +28,7 @@ test('nginx uses static route HTML and still falls back to React for dynamic sta
  const nginx=await readFile(new URL('../nginx.conf',import.meta.url),'utf8');
  assert.match(nginx,/try_files \$uri \$uri\/ \$uri\.html @spa/);
  assert.match(nginx,/rewrite \^ \/index\.html last/);
+ assert.ok(nginx.includes("~^/hall-of-fame/?$ 1;"),"Hall of Fame accepts the trailing slash without accepting nested paths");
 });
 
 test('primary-domain SEO build generates canonical and sitemap on the approved origin',async()=>{
