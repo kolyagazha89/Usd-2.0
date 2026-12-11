@@ -103,16 +103,20 @@ jobs:
             'const {Client}=require("pg");const c=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:3000});(async()=>{try{await c.connect();const r=await c.query("SELECT 1 AS ok");if(r.rows[0].ok!==1)process.exitCode=1;}finally{await c.end();}})().catch(()=>{process.exitCode=1;})'
       - name: Rehearse schema migration on a restored PostgreSQL 18 archive
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
         run: |
           set -Eeuo pipefail
           # This fixture is disposable and never contains production data.
           network="usd-schema-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           db="usd-schema-fixture-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           dump="$(mktemp)"
+          baseline="$(mktemp -d)"
           cleanup() {
             docker rm -f "$db" >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
             rm -f "$dump"
+            rm -rf "$baseline"
           }
           trap cleanup EXIT
           docker network create --internal "$network"
@@ -128,11 +132,58 @@ jobs:
           # A production backup already contains _prisma_migrations. A dump of
           # an arbitrary table in an unmigrated database is not a valid Prisma
           # upgrade rehearsal: Prisma correctly rejects it with P3005.
-          # First initialize the disposable source DB with the candidate's
-          # actual migration history, then add a user-data fixture and dump it.
+          # Initialize from the actual previous schema, not the candidate's
+          # already migrated schema. The subsequent restore must apply pending
+          # migrations against that archive. No live credentials or rows.
           db_url="postgresql://usd:disposable-ci-only@$db:5432/usd?schema=public"
-          docker run --rm --network "$network" -e DATABASE_URL="$db_url" \
+          source_mount=()
+          sport_upgrade=0
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            git archive "$BASE_SHA" backend/prisma | tar -x -C "$baseline"
+            test -f "$baseline/backend/prisma/schema.prisma"
+            source_mount=(--mount "type=bind,source=$baseline/backend/prisma,target=/app/prisma,readonly")
+            if [[ -f backend/prisma/migrations/20261211120000_external_achievements/migration.sql && ! -e "$baseline/backend/prisma/migrations/20261211120000_external_achievements" ]]; then
+              sport_upgrade=1
+            fi
+          else
+            echo "Manual/initial run: no prior ref available; verifying same-schema restore only."
+          fi
+          docker run --rm --network "$network" "${source_mount[@]}" -e DATABASE_URL="$db_url" \
             --entrypoint npx usd-api-candidate:${{ github.sha }} prisma migrate deploy
+          if [[ "$sport_upgrade" == 1 ]]; then
+            # Prove the installed migration policy accepts the actual Git diff
+            # and checksums from the restored predecessor's Prisma history.
+            python3 - "$BASE_SHA" "$GITHUB_SHA" "$db" <<'PY'
+          import importlib.util
+          from pathlib import Path
+          import sys
+          spec = importlib.util.spec_from_file_location("gate", "deploy/home-pc/safe-schema-migration.py")
+          gate = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(gate)
+          gate.SOURCE = Path.cwd()
+          pending, _ = gate.migration_state(*sys.argv[1:])
+          assert pending == sorted(gate.REVIEWED_SPORT_MIGRATIONS), pending
+          print("PASS: actual base/candidate diff and pre-upgrade Prisma checksums")
+          PY
+            # A representative historical sport graph, not just an empty DB.
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd <<'SQL'
+          INSERT INTO "Participant" (id,"firstName","lastName","updatedAt") VALUES ('rehearsal-athlete','Synthetic','Athlete',now());
+          INSERT INTO "User" (id,email,"passwordHash","participantId","updatedAt") VALUES ('rehearsal-user','rehearsal@example.invalid','not-a-password','rehearsal-athlete',now());
+          INSERT INTO "Direction" (id,name,"updatedAt") VALUES ('rehearsal-direction','SPL',now());
+          INSERT INTO "Class" (id,"directionId",code,name,"updatedAt") VALUES ('rehearsal-class','rehearsal-direction','REHEARSAL','Synthetic class',now());
+          INSERT INTO "Season" (id,name,year,"updatedAt") VALUES ('rehearsal-season','Synthetic season',2025,now());
+          INSERT INTO "Stage" (id,"seasonId","stageNumber",name,date,status,"resultsPublishedAt","updatedAt") VALUES ('rehearsal-stage','rehearsal-season',1,'Synthetic stage','2025-08-01','COMPLETED',now(),now());
+          INSERT INTO "Car" (id,"participantId",brand,model,"registrationNumber","updatedAt") VALUES ('rehearsal-car','rehearsal-athlete','Lada','Vesta','A123AA72',now());
+          INSERT INTO "CarConfiguration" (id,"carId",name,"updatedAt") VALUES ('rehearsal-config','rehearsal-car','Historical configuration',now());
+          INSERT INTO "CarConfigurationVersion" (id,"configurationId",version,"additionalDescription") VALUES ('rehearsal-version','rehearsal-config',1,'Preserve this history');
+          INSERT INTO "Registration" (id,"stageId","participantId","carId","configurationVersionId","configurationSnapshot","participantNumber",source) VALUES ('rehearsal-registration','rehearsal-stage','rehearsal-athlete','rehearsal-car','rehearsal-version','{"historical":true}',42,'IMPORT');
+          INSERT INTO "RegistrationNumber" (id,"stageId","registrationId",number,"isPrimary") VALUES ('rehearsal-number','rehearsal-stage','rehearsal-registration',42,true);
+          INSERT INTO "RegistrationClass" (id,"registrationId","classId","numberId") VALUES ('rehearsal-regclass','rehearsal-registration','rehearsal-class','rehearsal-number');
+          INSERT INTO "Result" (id,"registrationId","registrationClassId",value,unit,place,"isHistorical","verificationStatus","updatedAt") VALUES ('rehearsal-result','rehearsal-registration','rehearsal-regclass',154.120,'DB',1,true,'VERIFIED',now());
+          SQL
+          fi
           docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -c 'CREATE TABLE schema_rehearsal_fixture (id integer PRIMARY KEY); INSERT INTO schema_rehearsal_fixture VALUES (42);'
           docker exec "$db" pg_dump -Fc --no-owner --no-acl -U usd -d usd > "$dump"
           bash deploy/home-pc/rehearse-schema-on-backup.sh "$dump" "usd-api-candidate:${{ github.sha }}"
