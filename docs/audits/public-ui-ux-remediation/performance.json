@@ -1,0 +1,869 @@
+{
+  "environment": "localhost, same public JSON snapshot, variable external public images, Chromium 156.0.8078.79 and Lighthouse 13.8.0 mobile simulated",
+  "viewport": {
+    "width": 412,
+    "height": 823
+  },
+  "builds": {
+    "main": "6840aacc",
+    "start": "3f32c1ef",
+    "after": "37317daf"
+  },
+  "variants": {
+    "main": [
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.61,
+        "fcp": 4683.476,
+        "lcp": 6963.26685,
+        "cls": 0,
+        "tbt": 160,
+        "totalBytes": 4667931,
+        "requests": 36,
+        "transferBytes": {
+          "js": 331986,
+          "css": 184012,
+          "fonts": 132409,
+          "images": 3794830
+        },
+        "unusedEstimate": {
+          "js": 199370,
+          "css": 167005
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-BmhFpMOm.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 324595,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-DfMt1Opf.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 180804,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/css2",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 1584,
+            "status": 200
+          },
+          {
+            "path": "/assets/LogoShowcase-08jAZ4wI.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 6490,
+            "status": 200
+          },
+          {
+            "path": "/assets/LogoShowcase-C2FJx9_Z.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 1624,
+            "status": 200
+          },
+          {
+            "path": "/s/exo2/v26/7cHmv4okm5zmbtYsK-4W4nIppT4.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 19714,
+            "status": 200
+          },
+          {
+            "path": "/s/exo2/v26/7cHmv4okm5zmbtYoK-4W4nIp.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41512,
+            "status": 200
+          },
+          {
+            "path": "/s/robotocondensed/v31/ieVl2ZhZI2eCN5jzbjEETS9weq8-19K7DQk6YvM.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 46222,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-original.png",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 194242,
+            "status": 200
+          },
+          {
+            "path": "/s/robotocondensed/v31/ieVl2ZhZI2eCN5jzbjEETS9weq8-19a7DQk6YvNkeg.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 24961,
+            "status": 200
+          }
+        ]
+      },
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.61,
+        "fcp": 4459.242949999999,
+        "lcp": 7908.1011499999995,
+        "cls": 0,
+        "tbt": 176,
+        "totalBytes": 2913893,
+        "requests": 36,
+        "transferBytes": {
+          "js": 331986,
+          "css": 184012,
+          "fonts": 132406,
+          "images": 2040795
+        },
+        "unusedEstimate": {
+          "js": 199351,
+          "css": 167005
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-BmhFpMOm.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 324595,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-DfMt1Opf.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 180804,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/css2",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 1584,
+            "status": 200
+          },
+          {
+            "path": "/assets/LogoShowcase-08jAZ4wI.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 6490,
+            "status": 200
+          },
+          {
+            "path": "/assets/LogoShowcase-C2FJx9_Z.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 1624,
+            "status": 200
+          },
+          {
+            "path": "/s/exo2/v26/7cHmv4okm5zmbtYsK-4W4nIppT4.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 20148,
+            "status": 200
+          },
+          {
+            "path": "/s/exo2/v26/7cHmv4okm5zmbtYoK-4W4nIp.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41074,
+            "status": 200
+          },
+          {
+            "path": "/s/robotocondensed/v31/ieVl2ZhZI2eCN5jzbjEETS9weq8-19K7DQk6YvM.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 46222,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-original.png",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 194242,
+            "status": 200
+          },
+          {
+            "path": "/s/robotocondensed/v31/ieVl2ZhZI2eCN5jzbjEETS9weq8-19a7DQk6YvNkeg.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 24962,
+            "status": 200
+          }
+        ]
+      },
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.65,
+        "fcp": 4485.269899999999,
+        "lcp": 6189.743349999999,
+        "cls": 0,
+        "tbt": 103,
+        "totalBytes": 3553209,
+        "requests": 36,
+        "transferBytes": {
+          "js": 331986,
+          "css": 184012,
+          "fonts": 132406,
+          "images": 2680111
+        },
+        "unusedEstimate": {
+          "js": 199634,
+          "css": 167005
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-BmhFpMOm.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 324595,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-DfMt1Opf.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 180804,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/css2",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 1584,
+            "status": 200
+          },
+          {
+            "path": "/assets/LogoShowcase-08jAZ4wI.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 6490,
+            "status": 200
+          },
+          {
+            "path": "/assets/LogoShowcase-C2FJx9_Z.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 1624,
+            "status": 200
+          },
+          {
+            "path": "/s/exo2/v26/7cHmv4okm5zmbtYsK-4W4nIppT4.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 20148,
+            "status": 200
+          },
+          {
+            "path": "/s/exo2/v26/7cHmv4okm5zmbtYoK-4W4nIp.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41075,
+            "status": 200
+          },
+          {
+            "path": "/s/robotocondensed/v31/ieVl2ZhZI2eCN5jzbjEETS9weq8-19K7DQk6YvM.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 46222,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-original.png",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 194242,
+            "status": 200
+          },
+          {
+            "path": "/s/robotocondensed/v31/ieVl2ZhZI2eCN5jzbjEETS9weq8-19a7DQk6YvNkeg.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 24961,
+            "status": 200
+          }
+        ]
+      }
+    ],
+    "3f32": [
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.95,
+        "fcp": 1356.1218,
+        "lcp": 2481.1218,
+        "cls": 0.01549712608292478,
+        "tbt": 166.00000000000045,
+        "totalBytes": 3173755,
+        "requests": 34,
+        "transferBytes": {
+          "js": 126168,
+          "css": 85427,
+          "fonts": 141376,
+          "images": 2756783
+        },
+        "unusedEstimate": {
+          "js": 55758,
+          "css": 70642
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-Bf1eJQmN.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 125267,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-WiEclmCS.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 85427,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 106829,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-cyrillic-DINSYtDx.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 19748,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-latin-CQ1lLIdm.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41048,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-latin-Cxzi1x1i.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 51564,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-cyrillic-DcSt-2BC.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 29016,
+            "status": 200
+          }
+        ]
+      },
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.93,
+        "fcp": 2020.6218,
+        "lcp": 2812.1218,
+        "cls": 0.01549712608292478,
+        "tbt": 129.5,
+        "totalBytes": 3009821,
+        "requests": 34,
+        "transferBytes": {
+          "js": 126168,
+          "css": 85427,
+          "fonts": 141376,
+          "images": 2592849
+        },
+        "unusedEstimate": {
+          "js": 55758,
+          "css": 70642
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-Bf1eJQmN.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 125267,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-WiEclmCS.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 85427,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 106829,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-cyrillic-DINSYtDx.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 19748,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-latin-CQ1lLIdm.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41048,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-latin-Cxzi1x1i.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 51564,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-cyrillic-DcSt-2BC.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 29016,
+            "status": 200
+          }
+        ]
+      },
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.89,
+        "fcp": 2170.1038,
+        "lcp": 2887.6038,
+        "cls": 0.01549712608292478,
+        "tbt": 227.5,
+        "totalBytes": 3106526,
+        "requests": 35,
+        "transferBytes": {
+          "js": 126168,
+          "css": 85427,
+          "fonts": 141376,
+          "images": 2689554
+        },
+        "unusedEstimate": {
+          "js": 55758,
+          "css": 70642
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-Bf1eJQmN.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 125267,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-WiEclmCS.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 85427,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 106829,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-cyrillic-DINSYtDx.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 19748,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-latin-CQ1lLIdm.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41048,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-latin-Cxzi1x1i.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 51564,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-cyrillic-DcSt-2BC.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 29016,
+            "status": 200
+          }
+        ]
+      }
+    ],
+    "final": [
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.79,
+        "fcp": 1123.2244,
+        "lcp": 2108.2244,
+        "cls": 0.01574891822013558,
+        "tbt": 833.5000000000005,
+        "totalBytes": 4531605,
+        "requests": 34,
+        "transferBytes": {
+          "js": 121288,
+          "css": 49195,
+          "fonts": 141376,
+          "images": 4155736
+        },
+        "unusedEstimate": {
+          "js": 51622,
+          "css": 33916
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-K_34ifdR.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 120387,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-BZIJXdKP.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 49195,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem-400.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 78532,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-cyrillic-DINSYtDx.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 19748,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-latin-CQ1lLIdm.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41048,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-latin-Cxzi1x1i.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 51564,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem-192.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 25458,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-cyrillic-DcSt-2BC.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 29016,
+            "status": 200
+          }
+        ]
+      },
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.95,
+        "fcp": 1209.146,
+        "lcp": 2109.146,
+        "cls": 0.01533165747924884,
+        "tbt": 219.5,
+        "totalBytes": 3963974,
+        "requests": 36,
+        "transferBytes": {
+          "js": 121288,
+          "css": 49195,
+          "fonts": 141376,
+          "images": 3588105
+        },
+        "unusedEstimate": {
+          "js": 51622,
+          "css": 33916
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-K_34ifdR.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 120387,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-BZIJXdKP.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 49195,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem-400.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 78532,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-cyrillic-DINSYtDx.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 19748,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-latin-CQ1lLIdm.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41048,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-latin-Cxzi1x1i.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 51564,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem-192.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 25458,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-cyrillic-DcSt-2BC.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 29016,
+            "status": 200
+          }
+        ]
+      },
+      {
+        "lighthouse": "13.8.0",
+        "performance": 0.95,
+        "fcp": 1207.3993,
+        "lcp": 2107.3993,
+        "cls": 0,
+        "tbt": 235.99999999999977,
+        "totalBytes": 3687340,
+        "requests": 34,
+        "transferBytes": {
+          "js": 121288,
+          "css": 49195,
+          "fonts": 141376,
+          "images": 3311471
+        },
+        "unusedEstimate": {
+          "js": 51622,
+          "css": 33916
+        },
+        "entry": [
+          {
+            "path": "/usd-legacy-redirect.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 586,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-K_34ifdR.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 120387,
+            "status": 200
+          },
+          {
+            "path": "/assets/index-BZIJXdKP.css",
+            "type": "Stylesheet",
+            "priority": "VeryHigh",
+            "transferSize": 49195,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem-400.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 78532,
+            "status": 200
+          },
+          {
+            "path": "/usd-venue-config.js",
+            "type": "Script",
+            "priority": "High",
+            "transferSize": 315,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-cyrillic-DINSYtDx.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 19748,
+            "status": 200
+          },
+          {
+            "path": "/assets/exo-2-latin-CQ1lLIdm.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 41048,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-latin-Cxzi1x1i.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 51564,
+            "status": 200
+          },
+          {
+            "path": "/usd/usd-emblem-192.webp",
+            "type": "Image",
+            "priority": "High",
+            "transferSize": 25458,
+            "status": 200
+          },
+          {
+            "path": "/assets/roboto-condensed-cyrillic-DcSt-2BC.woff2",
+            "type": "Font",
+            "priority": "VeryHigh",
+            "transferSize": 29016,
+            "status": 200
+          }
+        ]
+      }
+    ]
+  }
+}

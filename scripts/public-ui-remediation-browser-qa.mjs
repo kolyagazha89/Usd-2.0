@@ -43,6 +43,7 @@ let holdCalendar;
 let recordsFailed = false;
 let documentsFailed = false;
 let calendarFailed = false;
+let stageListFailed = false;
 const calendarCalls=[];
 const calls = [];
 let browser;
@@ -85,7 +86,7 @@ try {
     const data=filtered.slice(start,start+12);
     body={data,nextCursor:filtered.length>start+12?data.at(-1).id:null,seasons:[2026]};
     if(calendarFailed)status=503;
-  } else if (apiPath==='/stages/public') body=[stage];
+  } else if (apiPath==='/stages/public') {body=[stage];if(stageListFailed)status=503;}
   else if (apiPath==='/stages/public/'+stage.id) body=stage;
   else if (apiPath.startsWith('/results/stage/')) { body=rows; if(offline)status=503; }
   else if (apiPath==='/records/current') { body=[record]; if(recordsFailed)status=503; }
@@ -122,6 +123,14 @@ try {
  await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor();
  await context.setOffline(false);
  await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
+ stageListFailed=true;
+ await page.goto(base);
+ const stagesError=page.getByText('Не удалось загрузить этапы.',{exact:true});
+ await stagesError.waitFor();
+ assert.equal(await stagesError.count(),1,'dependent homepage blocks report a shared stage failure once');
+ stageListFailed=false;
+ await stagesError.locator('..').getByRole('button',{name:'Повторить загрузку'}).click();
+ await page.locator('.public-live-freshness time').waitFor();
  // Skeleton articles deliberately share the layout classes of real cards.
  // Test the pending state separately, then count only actual stage cards.
  let releaseCalendar;
@@ -185,6 +194,20 @@ try {
   return {actionsBottom:actions.bottom,posterTop:poster.top};
  });
  assert.ok(stageOrder.actionsBottom<=stageOrder.posterTop+1,'stage actions precede the poster on mobile: '+JSON.stringify(stageOrder));
+ // Deny only the synthetic favourite write. Consent and unrelated storage
+ // continue to work so the test observes the real local error state.
+ await page.evaluate(()=>{
+  const original=Storage.prototype.setItem;
+  Storage.prototype.setItem=function(key,value){
+   if(key==='usd:public-favorites:stages')throw new DOMException('Fixture storage disabled','QuotaExceededError');
+   return original.call(this,key,value);
+  };
+ });
+ const favorite=page.getByRole('button',{name:'Сохранить этап',exact:true});
+ await favorite.click();
+ await page.getByText('Не удалось сохранить на этом устройстве.',{exact:true}).waitFor();
+ assert.equal(await favorite.getAttribute('aria-pressed'),'false','failed writes must not appear saved');
+
  documentsFailed=true;
  await page.goto(base+'/documents/personalDataConsent');
  await page.getByText('Не удалось загрузить текст документа.',{exact:false}).waitFor();

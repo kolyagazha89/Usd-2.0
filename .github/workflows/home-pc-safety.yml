@@ -184,6 +184,13 @@ jobs:
             grep -qi 'Permissions-Policy: camera=(self)' <<< "$headers"
             if [[ "$path" == /usd-release.json ]]; then grep -qi 'Cache-Control: no-store' <<< "$headers"; fi
           done
+          # Use a raw HTTP request so the client cannot normalize malformed URLs or discard the error body.
+          for pair in '400 /stages/%E0%A4%A' '404 /missing-public-ui-test'; do
+            read -r status target <<< "$pair"
+            response="$(printf 'GET %s HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' "$target" | docker exec -i usd-frontend-ci-readiness nc -w 5 127.0.0.1 80)"
+            grep -q "^HTTP/1.1 $status " <<< "$response"
+            grep -q '/usd/error-page.css' <<< "$response"
+          done
 
   validate:
     runs-on: ubuntu-latest
