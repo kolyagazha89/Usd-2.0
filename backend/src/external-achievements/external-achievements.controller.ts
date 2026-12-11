@@ -34,11 +34,24 @@ export class ExternalAchievementsController {
     return this.achievements.resubmit(req.user, id, body);
   }
 
+  @Roles('PARTICIPANT')
+  @Patch('external-achievements/me/:id/visibility')
+  visibility(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.achievements.changeVisibility(req.user, id, body);
+  }
+
   @Roles('ADMIN')
   @Header('Cache-Control', 'no-store')
   @Get('admin/external-achievements')
-  listAdmin(@Req() req: AuthenticatedRequest, @Query('status') status?: string, @Query('cursor') cursor?: string) {
-    return this.achievements.listAdmin(req.user, status, cursor);
+  listAdmin(@Req() req: AuthenticatedRequest, @Query('status') status?: string, @Query('cursor') cursor?: string, @Query('q') search?: string) {
+    return this.achievements.listAdmin(req.user, status, cursor, search);
+  }
+
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'no-store')
+  @Get('admin/external-achievements/:id/history')
+  history(@Req() req: AuthenticatedRequest, @Param('id') id: string, @Query('cursor') cursor?: string) {
+    return this.achievements.history(req.user, id, cursor);
   }
 
   @Roles('ADMIN')

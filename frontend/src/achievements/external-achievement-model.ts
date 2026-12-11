@@ -15,6 +15,7 @@ export const externalStatusLabels = {
   PENDING: 'На проверке',
   APPROVED: 'Подтверждено',
   REJECTED: 'Отклонено',
+  REVOKED: 'Подтверждение отозвано',
 };
 
 export type ExternalSubmission = ExternalAchievement & {
@@ -23,6 +24,9 @@ export type ExternalSubmission = ExternalAchievement & {
   status: keyof typeof externalStatusLabels;
   rejectionReason: string | null;
   revision: number;
+  submittedAt?: string;
+  reviewedAt?: string | null;
+  duplicateWarning?: boolean;
 };
 
 export type ExternalPage<T = ExternalAchievement> = {

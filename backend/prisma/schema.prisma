@@ -54,6 +54,7 @@ model User {
   lastVerificationResendAt  DateTime?                @db.Timestamptz(3)
   participantId            String?                  @unique
   externalAchievements     ExternalAchievement[]
+  externalAchievementReviews ExternalAchievement[]     @relation("ExternalAchievementReviewer")
   auditLogs                AuditLog[]
   disqualificationsIssued  Disqualification[]       @relation("DisqualificationIssuedBy")
   disqualificationsRevoked Disqualification[]       @relation("DisqualificationRevokedBy")
@@ -1275,6 +1276,7 @@ enum ExternalAchievementStatus {
   PENDING
   APPROVED
   REJECTED
+  REVOKED
 }
 
 model ExternalAchievement {
@@ -1297,9 +1299,14 @@ model ExternalAchievement {
   revision        Int                       @default(1)
   submittedAt     DateTime                  @default(now()) @db.Timestamptz(3)
   reviewedAt      DateTime?                 @db.Timestamptz(3)
+  reviewedById    String?
+  reviewedBy      User?                     @relation("ExternalAchievementReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  duplicateWarning Boolean                  @default(false)
   user            User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, fingerprint])
   @@index([userId, submittedAt, id])
+  @@index([userId, year])
+  @@index([reviewedById])
   @@index([status, submittedAt, id])
 }

@@ -49,17 +49,37 @@ export function readSubmission(raw: unknown) {
   } catch {
     throw new BadRequestException('Добавьте HTTPS-ссылку на протокол или подтверждающий документ');
   }
+  const classification = {format, event, direction, className};
   const fingerprint = createHash('sha256').update(JSON.stringify([
-    ...[format,event,direction,className].map(value => value.normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/\s+/gu, ' ')),
-    year, rawDate,
+    eventIdentity(classification), year, rawDate,
   ])).digest('hex');
-  return {format, event, year, eventDate, direction, className, result, title, place, evidenceUrl, publish: input.publish, fingerprint};
+  return {...classification, year, eventDate, result, title, place, evidenceUrl, publish: input.publish, fingerprint};
+}
+
+function normalizeName(value: string) {
+  return value.normalize('NFKC').toLocaleLowerCase('ru-RU').replaceAll('ё', 'е')
+    .replace(/(?<![а-яa-z])(?:чемп|чемп-т)\.(?![а-яa-z])/gu, 'чемпионат')
+    .replace(/(?<![а-яa-z])(?:сорев|сор-ние)\.(?![а-яa-z])/gu, 'соревнование')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+export function eventIdentity({format, event, direction, className}: {format: string; event: string; direction: string; className: string}) {
+  return JSON.stringify([format, event, direction, className].map(normalizeName));
 }
 
 export function readReview(raw: unknown) {
   const input = object(raw);
   const revision = readRevision(input.revision);
-  if (input.decision === 'APPROVED') return {revision, status: 'APPROVED' as const, rejectionReason: null};
-  if (input.decision === 'REJECTED') return {revision, status: 'REJECTED' as const, rejectionReason: text(input.reason, 'Причина отклонения', 500)};
+  const confirmSeparateEvent = input.confirmSeparateEvent === true;
+  if (input.decision === 'APPROVED') return {revision, status: 'APPROVED' as const, rejectionReason: null, confirmSeparateEvent};
+  if (input.decision === 'REJECTED' || input.decision === 'REVOKED' || input.decision === 'PENDING') {
+    return {revision, status: input.decision, rejectionReason: text(input.reason, 'Причина решения', 500), confirmSeparateEvent} as const;
+  }
   throw new BadRequestException('Выберите решение модерации');
+}
+
+export function readVisibility(raw: unknown) {
+  const input = object(raw);
+  if (typeof input.publish !== 'boolean') throw new BadRequestException('Выберите видимость достижения');
+  return {revision: readRevision(input.revision), publish: input.publish};
 }

@@ -34,6 +34,8 @@ export default function ParticipantExternalAchievements() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [similar, setSimilar] = useState<string>();
+  const [confirmed, setConfirmed] = useState(false);
 
   function edit(row?: ExternalSubmission) {
     setEditing(row);
@@ -41,6 +43,8 @@ export default function ParticipantExternalAchievements() {
       title: row.title ?? '', place: row.place?.toString() ?? ''} : newForm);
     setNotice('');
     setError('');
+    setSimilar(undefined);
+    setConfirmed(false);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -50,7 +54,7 @@ export default function ParticipantExternalAchievements() {
     setError('');
     setNotice('');
     const payload = Object.fromEntries([...fields.map(field => [field.id, form[field.id]]), ['publish', form.publish],
-      ['year', Number(form.year)], ['place', form.place ? Number(form.place) : null]]);
+      ['year', Number(form.year)], ['place', form.place ? Number(form.place) : null], ['confirmSeparateEvent', confirmed]]);
     try {
       if (editing) await apiPatch(path + '/' + encodeURIComponent(editing.id), {...payload, revision: editing.revision});
       else await apiPost(path, payload);
@@ -59,7 +63,27 @@ export default function ParticipantExternalAchievements() {
       edit();
       setNotice('Достижение отправлено на проверку.');
     } catch (problem) {
+      const responseBody = (problem as {responseBody?: {code?: string; achievementId?: string}} | null)?.responseBody;
+      if (responseBody?.code === 'ACHIEVEMENT_SIMILAR' && responseBody.achievementId) setSimilar(responseBody.achievementId);
       setError(problem instanceof Error ? problem.message : 'Не удалось сохранить достижение');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changeVisibility(row: ExternalSubmission) {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiPatch(path + '/' + encodeURIComponent(row.id) + '/visibility', {revision:row.revision, publish:!row.publish});
+      if (editing?.id===row.id) edit();
+      setPage(undefined);
+      response.retry();
+      setNotice(row.publish ? 'Достижение скрыто из публичного паспорта.' : 'Публикация достижения включена.');
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Не удалось изменить видимость');
     } finally {
       setSaving(false);
     }
@@ -84,10 +108,17 @@ export default function ParticipantExternalAchievements() {
         Показывать подтверждённое достижение в публичном паспорте
       </label>
       <p>В публичном паспорте появятся спортивные данные при включённой публикации результатов. Ссылка на подтверждение останется доступна вам и модератору.</p>
+      {similar && <div>
+        <a href={'#external-entry-'+similar}>Сверить похожую заявку</a>
+        <label className="external-achievements__consent">
+          <input type="checkbox" checked={confirmed} disabled={saving} onChange={event=>setConfirmed(event.target.checked)}/>
+          Это другое соревнование. Передать на проверку
+        </label>
+      </div>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       <div className="external-achievements__actions">
-        <button className="primary-button" type="submit" disabled={saving}>{saving ? 'Отправляем…' : editing ? 'Отправить повторно' : 'Отправить на проверку'}</button>
+        <button className="primary-button" type="submit" disabled={saving || Boolean(similar&&!confirmed)}>{saving ? 'Отправляем…' : editing ? 'Отправить повторно' : 'Отправить на проверку'}</button>
         {editing && <button className="secondary-button" type="button" disabled={saving} onClick={() => edit()}>Отменить правки</button>}
       </div>
     </form>
@@ -97,10 +128,12 @@ export default function ParticipantExternalAchievements() {
     {response.loading && <PageSkeleton layout="cards" compact label="Загружаем достижения"/>}
     {!response.loading && !response.failed && rows.length === 0 && <p>Вы ещё не отправляли достижения.</p>}
     <ul className="external-achievements__entries">
-      {rows.map(row => <li key={row.id}>
+      {rows.map(row => <li key={row.id} id={'external-entry-'+row.id}>
         <ExternalAchievementDetails award={row}/>
         <p>{externalStatusLabels[row.status]}{row.status === 'APPROVED' && (row.publish ? ' · Разрешено к публикации' : ' · Видно только вам')}</p>
-        {row.rejectionReason && <p>Причина отклонения — {row.rejectionReason}</p>}
+        {row.rejectionReason && <p>Причина решения — {row.rejectionReason}</p>}
+        {(row.publish || row.status==='APPROVED') && <button className="secondary-button" type="button" disabled={saving}
+          onClick={()=>void changeVisibility(row)}>{row.publish ? 'Скрыть из паспорта' : 'Показывать в паспорте'}</button>}
         <button className="secondary-button" type="button" disabled={saving} onClick={() => {
           edit(row);
           document.getElementById('external-format')?.focus();

@@ -3,7 +3,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
 import { mayPublish, publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
-import { readReview, readRevision, readSubmission } from './external-achievement-input';
+import { eventIdentity, readReview, readRevision, readSubmission, readVisibility } from './external-achievement-input';
 
 type Actor = AuthenticatedRequest['user'];
 type Where = Prisma.ExternalAchievementWhereInput;
@@ -14,7 +14,7 @@ const publicFields = {
 } satisfies Prisma.ExternalAchievementSelect;
 const privateFields = {
   ...publicFields, evidenceUrl: true, publish: true, status: true,
-  revision: true, rejectionReason: true, submittedAt: true, reviewedAt: true,
+  revision: true, rejectionReason: true, submittedAt: true, reviewedAt: true, duplicateWarning: true,
 } satisfies Prisma.ExternalAchievementSelect;
 
 @Injectable()
@@ -25,13 +25,26 @@ export class ExternalAchievementsService {
     return this.page({userId: this.owner(actor)}, cursor, privateFields);
   }
 
-  listAdmin(actor: Actor, status: unknown, cursor: unknown) {
+  listAdmin(actor: Actor, status: unknown, cursor: unknown, search?: unknown) {
     this.admin(actor);
-    if (status !== undefined && status !== 'PENDING' && status !== 'APPROVED' && status !== 'REJECTED') {
+    if (status !== undefined && status !== 'ALL' && status !== 'PENDING' && status !== 'APPROVED' && status !== 'REJECTED' && status !== 'REVOKED') {
       throw new BadRequestException('Некорректный статус проверки');
     }
-    return this.page({status: status ?? 'PENDING'}, cursor, {
+    if (search !== undefined && (typeof search !== 'string' || search.length > 120)) {
+      throw new BadRequestException('Введите до 120 символов для поиска');
+    }
+    const query = typeof search === 'string' ? search.trim() : '';
+    const contains = {contains: query, mode: 'insensitive' as const};
+    const where: Where = {
+      ...(status === 'ALL' ? {} : {status: status ?? 'PENDING'}),
+      ...(query ? {OR: [
+        {event: contains}, {format: contains}, {className: contains},
+        {user: {participant: {is: {OR: [{firstName: contains}, {lastName: contains}]}}}},
+      ]} : {}),
+    };
+    return this.page(where, cursor, {
       ...privateFields,
+      reviewedBy: {select: {id: true, name: true, email: true}},
       user: {select: {participant: {select: {id: true, firstName: true, lastName: true}}}},
     });
   }
@@ -56,7 +69,8 @@ export class ExternalAchievementsService {
     const userId = this.owner(actor);
     const submission = readSubmission(raw);
     return this.unique(() => this.prisma.$transaction(async tx => {
-      const row = await tx.externalAchievement.create({data: {userId, ...submission}, select: privateFields});
+      const duplicateWarning = await this.checkDuplicates(tx, userId, submission, raw);
+      const row = await tx.externalAchievement.create({data: {userId, ...submission, duplicateWarning}, select: privateFields});
       await this.audit(tx, actor.sub, row.id, 'EXTERNAL_ACHIEVEMENT_SUBMITTED', {revision: row.revision});
       return row;
     }));
@@ -71,10 +85,11 @@ export class ExternalAchievementsService {
       if (!await tx.externalAchievement.findFirst({where, select: {id: true}})) {
         throw new NotFoundException('Достижение не найдено');
       }
+      const duplicateWarning = await this.checkDuplicates(tx, userId, submission, raw, id);
       const updated = await tx.externalAchievement.updateMany({
         where: {...where, revision},
-        data: {...submission, revision: {increment: 1}, submittedAt: new Date(), status: 'PENDING',
-          rejectionReason: null, reviewedAt: null},
+        data: {...submission, duplicateWarning, revision: {increment: 1}, submittedAt: new Date(), status: 'PENDING',
+          rejectionReason: null, reviewedAt: null, reviewedById: null},
       });
       if (!updated.count) throw new ConflictException('Достижение уже изменилось. Обновите список.');
       await this.audit(tx, actor.sub, id, 'EXTERNAL_ACHIEVEMENT_RESUBMITTED', {revision: revision + 1});
@@ -84,16 +99,86 @@ export class ExternalAchievementsService {
 
   async review(actor: Actor, id: string, raw: unknown) {
     this.admin(actor);
-    const {revision, status, rejectionReason} = readReview(raw);
+    const {revision, status, rejectionReason, confirmSeparateEvent} = readReview(raw);
     return this.prisma.$transaction(async tx => {
+      const current = await tx.externalAchievement.findUnique({
+        where: {id}, select: {status: true, revision: true, duplicateWarning: true},
+      });
+      if (!current) throw new NotFoundException('Достижение не найдено');
+      const allowed = current.status === 'PENDING' ? status === 'APPROVED' || status === 'REJECTED'
+        : status === 'PENDING' || (current.status === 'APPROVED' && status === 'REVOKED');
+      if (!allowed || current.revision !== revision) {
+        throw new ConflictException('Достижение уже проверено или изменилось. Обновите список.');
+      }
+      if (current.duplicateWarning && status === 'APPROVED' && !confirmSeparateEvent) {
+        throw new ConflictException('Сверьте похожие заявки и подтвердите, что это отдельное соревнование.');
+      }
       const updated = await tx.externalAchievement.updateMany({
-        where: {id, revision, status: 'PENDING'},
-        data: {status, rejectionReason, reviewedAt: new Date(), revision: {increment: 1}},
+        where: {id, revision, status: current.status},
+        data: {status, rejectionReason, reviewedAt: new Date(), reviewedById: actor.sub, revision: {increment: 1}},
       });
       if (!updated.count) throw new ConflictException('Достижение уже проверено или изменилось. Обновите список.');
-      await this.audit(tx, actor.sub, id, 'EXTERNAL_ACHIEVEMENT_REVIEWED', {revision: revision + 1, status});
+      await this.audit(tx, actor.sub, id, 'EXTERNAL_ACHIEVEMENT_REVIEWED',
+        {revision: revision + 1, previousStatus: current.status, status, reason: rejectionReason, confirmSeparateEvent});
       return tx.externalAchievement.findUniqueOrThrow({where: {id}, select: privateFields});
     });
+  }
+
+  async changeVisibility(actor: Actor, id: string, raw: unknown) {
+    const userId = this.owner(actor);
+    const {revision, publish} = readVisibility(raw);
+    return this.prisma.$transaction(async tx => {
+      const record = await tx.externalAchievement.findFirst({where: {id, userId}, select: {status: true}});
+      if (!record) throw new NotFoundException('Достижение не найдено');
+      if (publish && record.status !== 'APPROVED') throw new ConflictException('Публикация доступна после подтверждения');
+      const updated = await tx.externalAchievement.updateMany({
+        where: {id, userId, revision}, data: {publish, revision: {increment: 1}},
+      });
+      if (!updated.count) throw new ConflictException('Достижение уже изменилось. Обновите список.');
+      await this.audit(tx, userId, id, 'EXTERNAL_ACHIEVEMENT_VISIBILITY', {revision: revision + 1, publish});
+      return tx.externalAchievement.findUniqueOrThrow({where: {id}, select: privateFields});
+    });
+  }
+
+  async history(actor: Actor, id: string, cursor: unknown) {
+    this.admin(actor);
+    if (cursor !== undefined && (typeof cursor !== 'string' || !/^[0-9a-f-]{36}$/.test(cursor))) {
+      throw new BadRequestException('Некорректная страница истории');
+    }
+    if (!await this.prisma.externalAchievement.findUnique({where: {id}, select: {id: true}})) {
+      throw new NotFoundException('Достижение не найдено');
+    }
+    const where = {entity: 'ExternalAchievement', entityId: id};
+    const rows = await this.prisma.auditLog.findMany({
+      where, take: pageSize + 1, orderBy: [{createdAt: 'desc'}, {id: 'desc'}],
+      ...(typeof cursor === 'string' ? {cursor: {id: cursor}, skip: 1} : {}),
+      select: {id: true, action: true, metadata: true, createdAt: true, user: {select: {id: true, name: true, email: true}}},
+    });
+    const data = rows.slice(0, pageSize);
+    return {data, nextCursor: rows.length > pageSize ? data.at(-1)?.id ?? null : null};
+  }
+
+  private async checkDuplicates(tx: Prisma.TransactionClient, userId: string, submission: ReturnType<typeof readSubmission>, raw: unknown, editingId?: string) {
+    // The fingerprint handles exact submissions and this transaction lock covers
+    // equivalent names and unresolved dates, including records from older clients.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'external-achievements:'+userId}))`;
+    const rows = await tx.externalAchievement.findMany({
+      where: {userId, year: submission.year, ...(editingId ? {id: {not: editingId}} : {})},
+      select: {id: true, eventDate: true, format: true, event: true, direction: true, className: true},
+    });
+    const identity = eventIdentity(submission);
+    const similar = rows.filter(row => eventIdentity(row) === identity);
+    const exact = similar.find(row => row.eventDate?.getTime() === submission.eventDate?.getTime());
+    if (exact) throw new ConflictException({code: 'ACHIEVEMENT_DUPLICATE', achievementId: exact.id,
+      message: 'Такое достижение уже добавлено. Откройте его для редактирования.'});
+    if (similar.length && (raw as {confirmSeparateEvent?: unknown}).confirmSeparateEvent !== true) {
+      throw new ConflictException({code: 'ACHIEVEMENT_SIMILAR', achievementId: similar[0].id,
+        message: 'Есть похожая заявка. Сверьте её. Для отдельного соревнования укажите дату и отправьте на проверку.'});
+    }
+    if (similar.length && !submission.eventDate) {
+      throw new BadRequestException('Укажите дату отдельного соревнования');
+    }
+    return similar.length > 0;
   }
 
   private owner(actor: Actor) {
@@ -115,10 +200,10 @@ export class ExternalAchievementsService {
     if (cursor !== undefined && !anchor) throw new BadRequestException('Страница изменилась. Откройте список заново.');
     const order = where.status === 'PENDING' ? 'asc' : 'desc';
     const rows = await this.prisma.externalAchievement.findMany({
-      where: {...where, ...(anchor ? {OR: [
+      where: {...where, ...(anchor ? {AND: [{OR: [
         {submittedAt: order === 'asc' ? {gt: anchor.submittedAt} : {lt: anchor.submittedAt}},
         {submittedAt: anchor.submittedAt, id: order === 'asc' ? {gt: anchor.id} : {lt: anchor.id}},
-      ]} : {})},
+      ]}]} : {})},
       orderBy: [{submittedAt: order}, {id: order}], take: pageSize + 1, select: {...select, id: true},
     });
     const data = rows.slice(0, pageSize);

@@ -110,6 +110,27 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
     expect(publicRows).toHaveLength(1);
     expect(Object.keys(publicRows[0]).sort()).toEqual(['className','direction','event','eventDate','format','id','place','result','title','year']);
     expect(await db.auditLog.count({where: {entity: 'ExternalAchievement', entityId: created.id}})).toBe(4);
+    const visibility = own + '/' + created.id + '/visibility';
+    const approved = (await http.get(own).set('Authorization', auth(author)).expect(200)).body.data[0];
+    await http.patch(visibility).set('Authorization', auth(outsider)).send({revision: approved.revision, publish:false}).expect(404);
+    const hidden = (await http.patch(visibility).set('Authorization', auth(author))
+      .send({revision: approved.revision, publish:false}).expect(200)).body;
+    expect(hidden.status).toBe('APPROVED');
+    expect((await http.get(publicPath).expect(200)).body.data).toEqual([]);
+    const reshown = (await http.patch(visibility).set('Authorization', auth(author)).send({revision:hidden.revision,publish:true}).expect(200)).body;
+    const revoked = (await http.patch(reviewPath).set('Authorization', auth(admin))
+      .send({revision:reshown.revision,decision:'REVOKED',reason:'The organiser corrected the result'}).expect(200)).body;
+    expect(revoked.status).toBe('REVOKED');
+    expect((await http.get(publicPath).expect(200)).body.data).toEqual([]);
+    const queueRows=(await http.get(queue+'?status=REVOKED&q=championship').set('Authorization',auth(admin)).expect(200)).body.data;
+    expect(queueRows[0]).toMatchObject({id:created.id,reviewedBy:{id:admin},submittedAt:expect.any(String),reviewedAt:expect.any(String)});
+    await http.get(queue+'/'+created.id+'/history').set('Authorization',auth(outsider)).expect(403);
+    const history=(await http.get(queue+'/'+created.id+'/history').set('Authorization',auth(admin)).expect(200)).body.data;
+    expect(history[0]).toMatchObject({metadata:{status:'REVOKED',reason:'The organiser corrected the result'},user:{id:admin}});
+    const reopened=(await http.patch(reviewPath).set('Authorization',auth(admin))
+      .send({revision:revoked.revision,decision:'PENDING',reason:'New official protocol'}).expect(200)).body;
+    expect(reopened.status).toBe('PENDING');
+    expect((await http.get(own).set('Authorization',auth(author)).expect(200)).body.data[0].rejectionReason).toBe('New official protocol');
     expect(await db.result.count()).toBe(0);
     expect(await db.record.count()).toBe(0);
     await db.participant.update({where: {id: author}, data: {publicationConsent: {identity: true, results: false}}});
@@ -124,4 +145,26 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
       else process.env.USD_VENUE_LAN_MODE = previousLanMode;
     }
   });
+  it('distinguishes confirmed different events from concurrent and ambiguous duplicates', async () => {
+    const http = request(app.getHttpServer());
+    const own = '/external-achievements/me';
+    const queue = '/admin/external-achievements';
+    const sample = {...input, event:'Чемпионат Парк', direction:'S.P.L.'};
+    const submissions = await Promise.all([
+      http.post(own).set('Authorization',auth(outsider)).send(sample),
+      http.post(own).set('Authorization',auth(outsider)).send({...sample,event:'  Чемп. ПАРК  ',direction:'spl'}),
+    ]);
+    expect(submissions.map(row=>row.status).sort((a,b)=>a-b)).toEqual([201,409]);
+
+    const otherDate={...sample,eventDate:'2020-06-22'};
+    expect((await http.post(own).set('Authorization',auth(outsider)).send(otherDate).expect(409)).body.code).toBe('ACHIEVEMENT_SIMILAR');
+    await http.post(own).set('Authorization',auth(outsider)).send({...sample,eventDate:'',confirmSeparateEvent:true}).expect(400);
+    const distinct=(await http.post(own).set('Authorization',auth(outsider)).send({...otherDate,confirmSeparateEvent:true}).expect(201)).body;
+    expect(distinct.duplicateWarning).toBe(true);
+    const review=queue+'/'+distinct.id+'/review';
+    const approve={revision:distinct.revision, decision:'APPROVED'};
+    await http.patch(review).set('Authorization',auth(admin)).send(approve).expect(409);
+    await http.patch(review).set('Authorization',auth(admin)).send({...approve,confirmSeparateEvent:true}).expect(200);
+  });
+
 });

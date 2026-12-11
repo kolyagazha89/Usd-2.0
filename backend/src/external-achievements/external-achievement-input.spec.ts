@@ -26,6 +26,6 @@ describe('external achievement input', () => {
     expect(() => readSubmission({...input, place: 0})).toThrow(BadRequestException);
     expect(() => readReview({decision: 'REJECTED', revision: 1, reason: ' '})).toThrow(BadRequestException);
     expect(readReview({decision: 'REJECTED', revision: 1, reason: ' Recheck the protocol '}))
-      .toEqual({status: 'REJECTED', revision: 1, rejectionReason: 'Recheck the protocol'});
+      .toEqual({status: 'REJECTED', revision: 1, rejectionReason: 'Recheck the protocol', confirmSeparateEvent: false});
   });
 });
