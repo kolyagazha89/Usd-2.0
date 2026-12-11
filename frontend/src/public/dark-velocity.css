@@ -50,7 +50,7 @@
   animation:usd-home-cue var(--usd-home-duration,280ms) cubic-bezier(.22,.7,.28,1) var(--usd-home-delay,0ms) both;
  }
  .u-cinema-copy>.usd-hero-kicker{--usd-home-delay:32ms}
- .u-cinema-copy>h1{--usd-home-delay:62ms}
+ .u-cinema-copy>h1{--usd-home-delay:62ms;--usd-home-from-opacity:.72}
  .u-cinema-copy>p{--usd-home-delay:112ms}
  .u-cinema-copy>.u-actions{--usd-home-delay:150ms}
  .usd-hero-emblem[data-hero-ready] .usd-hero-emblem-visual{
@@ -60,7 +60,7 @@
  /* Keep early keyboard input visible while the entrance is playing. */
  .usd-live[data-home] .u-header-inner:focus-within,.u-cinema-copy>.u-actions:focus-within,
  .usd-hero-emblem[data-hero-ready]:focus-visible .usd-hero-emblem-visual{animation:none}
- @keyframes usd-home-cue{from{opacity:0;translate:0 7px}to{opacity:1;translate:none}}
+ @keyframes usd-home-cue{from{opacity:var(--usd-home-from-opacity,0);translate:0 7px}to{opacity:1;translate:none}}
  @keyframes usd-home-emblem{from{opacity:0;transform:translateY(12px) scale(.93)}to{opacity:1;transform:none}}
  @media(max-width:740px){
   .usd-hero-emblem[data-hero-ready] .usd-hero-emblem-visual{--usd-home-delay:182ms}
