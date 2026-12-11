@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
 const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
-const app = read('../src/App.tsx');
+const app = read('../src/PublicSite.tsx');
+const staff = read('../src/StaffPortal.tsx');
 const editor = read('../src/admin/ConfigurationsPage.tsx');
 const stageCss = read('../src/approved-public-refresh.css');
-const siteCss = read('../src/sitewide-premium-2026.css');
+const siteCss = read('../src/admin/staff-components.css');
 
 test('mobile stages use one poster-and-details row with full-width actions',()=>{
   assert.match(app,/className="usd-stage-card-info"/,'stage title and location must be grouped independently from actions');
@@ -17,7 +18,7 @@ test('mobile stages use one poster-and-details row with full-width actions',()=>
 });
 
 test('stage actions remain available according to registration and publication state',()=>{
-  const list=app.slice(app.indexOf("{page==='stages'&&(loading?"),app.indexOf("{page==='stage-detail'&&"));
+  const list=app.slice(app.indexOf('className="public-stage-grid"'),app.indexOf("{page==='stage-detail'&&"));
   assert.match(list,/s\.status!=='COMPLETED'&&s\.registrationOpen/);
   assert.match(list,/s\.resultsPublishedAt/);
   assert.match(list,/Подробнее об этапе/);
@@ -31,7 +32,7 @@ test('member configurator keeps only one Bass Front Rear navigation',()=>{
 });
 
 test('mobile configuration routes have no reserved top spacer',()=>{
-  assert.match(app,/className="participant-portal-main participant-configurations-main"/);
+  assert.match(staff,/className="participant-portal-main participant-configurations-main"/);
   assert.match(siteCss,/\.participant-configurations-main\s*\{/);
   assert.match(siteCss,/\.participant-configurations-main \.configurations-page-shell/);
   assert.match(siteCss,/\.participant-configurations-main \.configuration-editor-page/);

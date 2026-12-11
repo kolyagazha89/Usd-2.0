@@ -30,7 +30,7 @@ test('legacy class identities do not mix BassRace, rear or Hurricane into SPL; a
  assert.equal(groups.find(g=>g.key==='bfspl').classCount,2);
 });
 test('homepage direction selector receives the actual LIVE stage and uses separate class carousels',async()=>{
- const [app,home,board,css]=await Promise.all(['App.tsx','public/PremiumHome.tsx','public/HomeScoreboards.tsx','public/home-results.css'].map(p=>readFile(new URL('../src/'+p,import.meta.url),'utf8')));
+ const [app,home,board,css]=await Promise.all(['PublicSite.tsx','public/PremiumHome.tsx','public/HomeScoreboards.tsx','public/home-results.css'].map(p=>readFile(new URL('../src/'+p,import.meta.url),'utf8')));
  assert.match(app,/liveResultsStageId/);
  assert.match(home,/stageClasses=\{/);
  assert.match(board,/groupLiveDirections\(/);

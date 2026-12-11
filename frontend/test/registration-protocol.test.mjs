@@ -31,7 +31,7 @@ test('missing document version never records invalid permission',()=>{
 
 test('registration form confirms protocol inline without losing selected car or classes',async()=>{
  const {readFile}=await import('node:fs/promises');
- const src=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const src=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  assert.match(src,/planRegistrationProtocolConsent\(protocolConsentState,stageProtocolConsentChecked\)/);
  assert.match(src,/checked=\{stageProtocolConsentChecked\}/);
  assert.match(src,/if\(protocolPlan.needsSave\)/);
@@ -61,7 +61,7 @@ test('minor may not bypass the representative gate with an old accepted flag',()
 
 test('registration submit button must use the same protocol readiness as the submit handler',async()=>{
  const {readFile}=await import('node:fs/promises');
- const source=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const source=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  const submitButton=source.slice(source.indexOf('className="primary-button registration-submit"'));
  assert.match(submitButton,/planRegistrationProtocolConsent\(protocolConsentState,stageProtocolConsentChecked\)\.error/);
 });

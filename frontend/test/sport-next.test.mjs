@@ -28,7 +28,7 @@ test('head to head uses only same event, class and unit, one best per athlete, w
 });
 
 test('public calendar keeps filters and cards without a duplicate geography panel',()=>{
- const source=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const source=readFileSync(new URL('../src/PublicSite.tsx',import.meta.url),'utf8');
  assert.doesNotMatch(source,/\bStageGeography\b/);
  assert.ok(source.includes('className="public-stage-grid"'));
  assert.ok(source.includes('className="usd-discovery-controls"'));

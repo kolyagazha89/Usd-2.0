@@ -59,6 +59,14 @@ export class ParticipantsController {
   // =========================================================
 
   @Public()
+  @Get('participants/directory')
+  @Header('Cache-Control', 'no-store')
+  findPublicDirectory(@Query() query: {cursor?: string; q?: string; city?: string; team?: string; garage?: string; sort?: string; ids?: string}) {
+    const safeQuery = Object.fromEntries(Object.entries(query).filter(([, value]) => typeof value === 'string'));
+    return this.participantsService.findPublicDirectory(safeQuery);
+  }
+
+  @Public()
   @Get('participants')
   findAll() {
     return this.participantsService.findAll();

@@ -315,13 +315,13 @@ body .usd-live .u-value-grid>a{
 body .usd-live .u-value-grid>a:hover{border-color:var(--dv-line-hot)!important}
 body .usd-live .u-home-news .p-news-card{border-radius:18px!important}
 body .usd-live :is(.p-news-cover,.p-car-photo,.p-person-photo,.p-article-cover,.u-event-cover){overflow:hidden;border-radius:12px}
-body .usd-live .p-news-cover img,body .usd-live .p-car-photo img{transition:transform .6s cubic-bezier(.2,.7,.2,1)}
+body .usd-live .p-news-cover img{transition:transform .6s cubic-bezier(.2,.7,.2,1)}
 body .usd-live .p-news-card:hover :is(.p-news-cover img,.p-car-photo img){transform:scale(1.035)}
 body .usd-live .p-inner-page{
   padding-block:clamp(35px,5vw,76px) 90px!important;
   min-height:70vh;
 }
-body .usd-live .p-inner-page>h1,body .usd-live .u-page-head h1{
+body .usd-live .p-inner-page>h1{
   font-family:'Roboto Condensed','Exo 2',sans-serif!important;
   font-size:clamp(43px,6.1vw,84px)!important;
   line-height:.99!important;
@@ -359,13 +359,6 @@ body .usd-live :is(.public-stage-list-poster,.public-stage-poster,.public-stage-
 body .usd-live .public-stage-list-poster img,body .usd-live .public-stage-poster img{object-fit:contain!important}
 /* A text fallback is a column, unlike an uploaded poster image. The legacy
    detail-poster display:block rule otherwise collapses its labels into a row. */
-body .usd-live .public-stage-detail .public-stage-poster-placeholder{
-  display:flex;flex-direction:column;align-items:flex-start;
-  justify-content:space-between;gap:16px;
-}
-body .usd-live .public-stage-detail .public-stage-poster-placeholder>*{
-  max-width:100%;white-space:normal;overflow-wrap:anywhere;
-}
 body .usd-live .public-stage-card h2{font-size:clamp(24px,2.3vw,34px)!important;line-height:1.08}
 body .usd-live .public-stage-date{color:#ff7d90!important}
 body .usd-live .public-result-measure strong{color:#fff!important;font-size:clamp(39px,4vw,56px)!important}
@@ -462,41 +455,12 @@ body .usd-member :is(.primary-button,.secondary-button,.participant-tabs button,
   border-radius:12px!important;
   min-height:44px;
 }
-body .usd-member .primary-button{
-  background:linear-gradient(135deg,#ff2647,#c30b2c)!important;
-  border:1px solid rgba(255,108,131,.6)!important;
-  color:white!important;
-}
 body .usd-member :is(.registration-class-check,.registration-direction){
   border-color:var(--dv-line)!important;
 }
 body .usd-member :is(.registration-class-check:hover,.registration-direction:hover){
   border-color:var(--dv-line-hot)!important;
 }
-body .usd-member .participant-portal-header{
-  background:rgba(9,13,18,.93)!important;
-  border-bottom:1px solid var(--dv-line)!important;
-  backdrop-filter:blur(18px);
-  -webkit-backdrop-filter:blur(18px);
-}
-body .usd-member .participant-portal-main{min-width:0;overflow-x:clip}
-body .usd-member .registration-hero{
-  background:radial-gradient(ellipse at 80% 20%,rgba(230,25,57,.14),transparent 65%),linear-gradient(135deg,#151c26,#090d14)!important;
-  border-radius:20px!important;
-  border:1px solid var(--dv-line)!important;
-}
-body .usd-member .configuration-editor-page[data-member-view] .member-config-vehicle{
-  border-radius:18px!important;
-  background:radial-gradient(ellipse at 85% 45%,rgba(234,18,52,.18),transparent 65%),linear-gradient(140deg,#1b2530,#0c1118)!important;
-}
-body .usd-auth .login-card{
-  border-radius:22px!important;
-  background:linear-gradient(145deg,rgba(25,32,43,.96),rgba(11,16,23,.98))!important;
-  border:1px solid var(--dv-line)!important;
-  box-shadow:0 36px 110px rgba(0,0,0,.38)!important;
-}
-body .usd-auth :is(input,select,textarea){border-radius:11px!important;font-size:16px!important}
-body .usd-auth .primary-button{border-radius:12px!important}
 /* Admin colors, cards and topbar live only in admin/admin-shell-layout.css. */
 /* Motion: only progressive enhancement, never hide content until JS runs. */
 .usd-scroll-progress{
@@ -558,10 +522,12 @@ body:not(:has(.usd-live,.usd-member)) .usd-scroll-progress{display:none}
   body .usd-live .u-cinema-copy .u-btn{min-height:49px}
   body .usd-live .u-cinema-stage{
     position:relative!important;inset:auto!important;
-    order:1;min-height:clamp(330px,94vw,500px);height:clamp(330px,94vw,500px);
+    order:1;min-height:260px;height:260px;
     width:100%;margin:0!important;
   }
-  body .usd-live .u-cinema-stage .u-logo-showcase{width:min(350px,83%)!important;max-width:83%!important}
+  body .usd-live .u-cinema-stage > img.u-stage-emblem{
+    width:min(70vw,224px);height:auto;top:15px;animation:none;
+  }
   body .usd-live .u-cinema-stage::before{inset:12% 6%;box-shadow:0 0 0 38px rgba(255,255,255,.007)}
   body .usd-live .u-cinema-stage::after{inset:25% 20%}
   body .usd-live .usd-hero-frequency{bottom:50px;height:30px}
@@ -571,10 +537,8 @@ body:not(:has(.usd-live,.usd-member)) .usd-scroll-progress{display:none}
   body .usd-live :is(.u-panel,.p-news-card,.p-person-card,.p-team-card,.p-car-card,.p-partner-card,.p-about-card,.public-stage-card,.public-result-card,.public-record-card){border-radius:15px!important}
   body .usd-live .u-home-dashboard{gap:14px!important}
   body .usd-live .p-inner-page{padding-block:30px 85px!important}
-  body .usd-live .p-inner-page>h1,body .usd-live .u-page-head h1{font-size:clamp(39px,10vw,61px)!important}
+  body .usd-live .p-inner-page>h1{font-size:clamp(39px,10vw,61px)!important}
   body .usd-live .u-footer{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
-  body .usd-member .participant-portal-main{padding-inline:16px!important}
-  body .usd-member .participant-portal-header{padding-inline:16px!important}
 }
 @media(max-width:390px){
   body .usd-live .u-cinema-copy h1.u-wordmark-title{font-size:clamp(42px,10vw,52px)!important}
@@ -757,11 +721,6 @@ body .usd-live .u-doc-call p {
 
 /* Garage: per-car readiness and switcher, with the same Dark Velocity visual language. */
 body .usd-member .member-readiness{margin:20px 0 26px;padding:clamp(18px,3vw,28px);min-width:0;border:1px solid #343c47;border-radius:18px;background:linear-gradient(135deg,#181e26,#0b1015 70%);color:#f6f8fb}
-body .usd-member .member-readiness-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:20px}
-body .usd-member .member-readiness-heading h2{margin:7px 0;font-size:clamp(20px,3vw,28px);line-height:1.2}
-body .usd-member .member-readiness-heading p{margin:0;color:#aeb7c4;font-size:13px;overflow-wrap:anywhere}
-body .usd-member .member-readiness-count{white-space:nowrap;color:#f6f8fb;font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
-body .usd-member .member-readiness-count span{color:#919ba9;font-size:15px}
 body .usd-member .member-readiness ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 body .usd-member .member-readiness li{min-width:0}
 body .usd-member .member-readiness li button{width:100%;height:100%;min-height:86px;display:flex;align-items:center;gap:10px;text-align:left;padding:13px 12px;border:1px solid #36404b;border-radius:12px;background:#111820;color:#f6f8fb;cursor:pointer}
@@ -769,60 +728,16 @@ body .usd-member .member-readiness li button:hover{border-color:#fb5068;backgrou
 body .usd-member .member-readiness li button:focus-visible,
 body .usd-member .member-vehicle-selector button:focus-visible{outline:3px solid #ff687e;outline-offset:3px}
 body .usd-member .member-readiness li button>svg{flex:none;margin-left:auto;color:#8f9bab}
-body .usd-member .member-readiness-status{display:grid;place-items:center;flex:none;width:27px;height:27px;border:1px solid #59616c;border-radius:50%;color:#9ca6b5}
-body .usd-member .member-readiness-status>span{display:block;width:7px;height:7px;border-radius:50%;background:#929ca9}
-body .usd-member .member-readiness li[data-complete=true] .member-readiness-status{color:#70e4a4;border-color:#367b56;background:#153224}
-body .usd-member .member-readiness-copy{display:flex;flex-direction:column;gap:5px;min-width:0}
-body .usd-member .member-readiness-copy strong{font-size:13px;line-height:1.3}
-body .usd-member .member-readiness-copy small{font-size:11px;line-height:1.45;color:#aeb7c4;overflow-wrap:anywhere}
-body .usd-member .member-readiness-footnote{margin:16px 0 0;font-size:11px;line-height:1.5;color:#aeb7c4}
-body .usd-member .member-vehicle-selector{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 15px;min-width:0}
-body .usd-member .member-vehicle-selector button{min-height:44px;max-width:100%;padding:9px 13px;border:1px solid #3d4652;border-radius:10px;background:#151c24;color:#c6ced8;font-size:12px;font-weight:700;overflow-wrap:anywhere;cursor:pointer}
-body .usd-member .member-vehicle-selector button[aria-pressed=true]{color:#fff;border-color:#fa3855;background:#401522}
 @media(max-width:1000px){body .usd-member .member-readiness ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){
  body .usd-member .member-readiness{margin:14px 0 22px;padding:16px;border-radius:14px}
- body .usd-member .member-readiness-heading{align-items:flex-start}
  body .usd-member .member-readiness ol{grid-template-columns:minmax(0,1fr);gap:8px}
  body .usd-member .member-readiness li button{min-height:68px}
- body .usd-member .member-readiness-count{font-size:24px}
- body .usd-member .member-vehicle-selector{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;padding:3px 3px 9px}
- body .usd-member .member-vehicle-selector button{flex:none;white-space:nowrap}
 }
 @media(prefers-reduced-motion:reduce){body .usd-member .member-readiness li button{transition:none}}
 
 
 /* Configuration history: a legible, non-destructive comparison in both themes. */
-.configuration-compare{margin:22px 0;padding:clamp(16px,2.4vw,26px);min-width:0;border:1px solid #dce2eb;border-radius:18px;background:#fff;color:#263242}
-.configuration-compare-head{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:18px}
-.configuration-compare-head h3{margin:7px 0;font-size:clamp(19px,2vw,25px);line-height:1.2}
-.configuration-compare-head p{margin:0;color:#687588;font-size:13px;line-height:1.5}
-.configuration-compare-head label{display:grid;gap:7px;font-size:12px;font-weight:700;max-width:100%}
-.configuration-compare-head select{min-height:44px;max-width:100%;padding:9px 12px;border:1px solid #c7d0dd;border-radius:10px;background:#fff;color:#243043;font-size:16px}
-.configuration-compare-sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.configuration-compare-section{min-width:0;border:1px solid #e1e6ef;border-radius:12px;padding:15px;background:#f8fafc}
-.configuration-compare-section h4{margin:0 0 12px;font-size:14px}
-.configuration-compare-section ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.configuration-compare-section li{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;min-width:0;font-size:13px}
-.configuration-compare-section li strong{min-width:0;overflow-wrap:anywhere}
-.configuration-compare-values{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:7px;min-width:0;text-align:right;font-variant-numeric:tabular-nums}
-.configuration-compare-values del{color:#8c5961;overflow-wrap:anywhere}
-.configuration-compare-values ins{color:#146d43;font-weight:800;text-decoration:none;overflow-wrap:anywhere}
-.configuration-compare-values svg{flex:none;opacity:.55}
-.configuration-compare-empty{margin:0;color:#687588;font-size:14px}
-body .usd-member .configuration-compare{background:#151b23;border-color:#38424f;color:#f3f6fa}
-body .usd-member .configuration-compare-head p,body .usd-member .configuration-compare-empty{color:#aeb8c5}
-body .usd-member .configuration-compare-head select{background:#0c1219;border-color:#485361;color:#f3f6fa}
-body .usd-member .configuration-compare-section{background:#10161e;border-color:#35404d}
-body .usd-member .configuration-compare-values del{color:#f2a4ae}
-body .usd-member .configuration-compare-values ins{color:#7ce4b0}
-.configuration-compare-head select:focus-visible{outline:3px solid #f45168;outline-offset:2px}
-@media(max-width:760px){.configuration-compare-sections{grid-template-columns:minmax(0,1fr)}.configuration-compare-section li{flex-wrap:wrap}.configuration-compare-values{justify-content:flex-start;text-align:left}}
-
-
-.member-config-version-note{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid #dce2eb;border-radius:12px;background:#f7f9fc;color:#3a485a;font-size:12px;line-height:1.5}
-.member-config-version-note svg{flex:none;color:#db2c47}
-body .usd-member .member-config-version-note{background:#141b23;border-color:#394451;color:#d1d9e4}
 
 /* CMS homepage sections must remain independently movable. The former shared
    dashboard/bottom grids pinned several independently editable blocks together. */
@@ -838,11 +753,6 @@ body .usd-live .u-home-bottom--single{
 body .usd-live .u-home-bottom--single>.u-panel{width:100%;min-width:0}
 
 /* Accessible regulations navigation, including long CMS-supplied headings. */
-body .usd-live .public-rules-rich-document :is(h3,h4,h5){scroll-margin-top:100px;overflow-wrap:anywhere}
-body .usd-live .public-rules-sidebar nav a:focus-visible,
-body .usd-live .public-rules-actions :is(a,button):focus-visible,
-body .usd-live .public-rules-search input:focus-visible{outline:2px solid var(--dv-red-hot);outline-offset:3px}
-@media(max-width:760px){body .usd-live .public-rules-rich-document :is(h3,h4,h5){scroll-margin-top:82px}}
 
 /* Sidebar layout and visuals are owned by admin/admin-shell-layout.css. */
 
@@ -943,27 +853,6 @@ body .modal-backdrop{
  }
 }
 
-/* Keep the entire homepage behind the USD boot screen until all initial public
-   data sets for the same site configuration have settled. The page stays mounted
-   for accessible navigation but never flashes skeletons or half-filled cards. */
-body .usd-live .usd-home-boot-overlay{
- position:fixed;inset:0;z-index:1000;isolation:isolate;
- display:grid;place-items:center;width:100%;height:100dvh;
- background:#07090d;color:#f5f7f9;pointer-events:auto;
-}
-body .usd-live .usd-home-boot-overlay>.splash{
- min-height:100%;width:100%;padding:24px;box-sizing:border-box;
- background:radial-gradient(ellipse at 50% 44%,rgba(196,25,57,.11),transparent 52%),#07090d;
-}
-body .usd-live .usd-home-boot-overlay .splash-brand img{
- height:clamp(80px,18vw,140px);max-width:min(290px,72vw);
- filter:drop-shadow(0 0 30px rgba(229,9,34,.20));
-}
-body .usd-live .p-home-main.is-ready{animation:usd-home-boot-reveal .35s ease-out both}
-@keyframes usd-home-boot-reveal{
- from{opacity:0;transform:translateY(6px)}
- to{opacity:1;transform:none}
-}
 @media(prefers-reduced-motion:reduce){
  body .usd-live .p-home-main.is-ready{animation:none}
 }
@@ -1055,9 +944,6 @@ body .usd-auth :is(input,select,textarea):focus-visible {
   outline:2px solid #ff5268;
   outline-offset:2px;
 }
-body .usd-auth .login-card {
-  box-shadow:0 28px 84px rgba(0,0,0,.34),0 0 0 1px rgba(237,38,56,.08);
-}
 @media(max-width:740px){
   body .usd-live :is(.p-inner-page,.u-page-head) {min-width:0}
   body .usd-live :is(.p-inner-page>h1,.u-page-head h1) {
@@ -1115,23 +1001,6 @@ body .usd-live .usd-partner-showcase .usd-partner-info{
  display:flex;flex-direction:column;align-items:stretch;gap:10px;flex:1;
 }
 body .usd-live .usd-partner-showcase .usd-partner-link{margin-top:auto;align-self:flex-start}
-body .usd-live .usd-partner-showcase--full .usd-partner-card{
- min-height:0;gap:14px;padding:clamp(16px,2vw,22px);
-}
-body .usd-live .usd-partner-showcase--full .usd-partner-tier--general .usd-partner-card{
- min-height:0;
-}
-body .usd-live .usd-partner-showcase--full .usd-partner-tier--premium .usd-partner-card,
-body .usd-live .usd-partner-showcase--full .usd-partner-tier--studio .usd-partner-card{
- min-height:0;
-}
-body .usd-live .usd-partner-showcase--full .usd-partner-grid{align-items:stretch}
-body .usd-live .usd-partner-showcase--full .usd-partner-tier--regular .usd-partner-grid{
- grid-template-columns:repeat(3,minmax(0,1fr));
-}
-body .usd-live .usd-partner-showcase--full .usd-partner-visual{
- --usd-partner-slot-height:156px;
-}
 body .usd-live .usd-partner-description{
  display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0;
 }
@@ -1181,17 +1050,6 @@ body .usd-live .usd-partner-carousel:focus-visible{
  outline:2px solid #ff5777;outline-offset:4px;border-radius:12px;
 }
 @media(max-width:560px){
- body .usd-live .usd-partner-showcase--full .usd-partner-grid,
- body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-grid{
-  grid-template-columns:minmax(0,1fr);
- }
- body .usd-live .usd-partner-showcase--full .usd-partner-card,
- body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-card{
-  padding:18px;gap:12px;
- }
- body .usd-live .usd-partner-showcase--full .usd-partner-visual{
-  --usd-partner-slot-height:154px;
- }
  body .usd-live .usd-partner-showcase--home :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-carousel{
   gap:12px;
  }
@@ -1231,19 +1089,3 @@ body .usd-live .usd-partner-showcase--home :is(.usd-partner-tier--regular,.usd-p
 /* USD directory single-column across all widths */
 /* Do not reintroduce the 2/3-column desktop grid through earlier media queries.
    The homepage alone uses swipeable carousels. */
-body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-grid{
- grid-template-columns:minmax(0,1fr);
-}
-@media(min-width:721px){
- body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-card{
-  display:grid;
-  grid-template-columns:minmax(0,240px) minmax(0,1fr);
-  grid-template-areas:"badge badge" "visual info";
-  column-gap:clamp(16px,2.6vw,32px);
-  row-gap:12px;
-  align-items:start;
- }
- body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-badge{grid-area:badge}
- body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-visual{grid-area:visual}
- body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-info{grid-area:info;min-width:0}
-}

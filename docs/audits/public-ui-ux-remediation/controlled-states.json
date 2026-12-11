@@ -1,0 +1,524 @@
+{
+  "build": "37317daf",
+  "scenario": "16 public routes in iPhone 13 Chromium under 503, transport failure and valid-empty API responses",
+  "results": [
+    {
+      "route": "/",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 4
+    },
+    {
+      "route": "/",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 4
+    },
+    {
+      "route": "/stages",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/stages",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/stages",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/results",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/results",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/results",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/records",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/records",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/records",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/rules",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/rules",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/rules",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/participants",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/participants",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/participants",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/teams",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/teams",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/teams",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/cars",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/cars",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/cars",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/news",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/news",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/news",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/partners",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/partners",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/partners",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/documents",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/documents",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/documents",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/contacts",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/contacts",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/contacts",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/about",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/about",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/about",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 1
+    },
+    {
+      "route": "/privacy",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/privacy",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/privacy",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/terms",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/terms",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/terms",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/consent",
+      "mode": "error",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    },
+    {
+      "route": "/consent",
+      "mode": "empty",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 0
+    },
+    {
+      "route": "/consent",
+      "mode": "offline",
+      "width": 390,
+      "overflow": false,
+      "loading": false,
+      "errorCount": 2
+    }
+  ],
+  "stress": [
+    {
+      "mode": "long-1000",
+      "route": "/stages",
+      "width": 320,
+      "measure": {
+        "scrollWidth": 320,
+        "nodes": 393,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "long-1000",
+      "route": "/stages",
+      "width": 2560,
+      "measure": {
+        "scrollWidth": 2560,
+        "nodes": 393,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "long-1000",
+      "route": "/participants",
+      "width": 320,
+      "measure": {
+        "scrollWidth": 320,
+        "nodes": 623,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "long-1000",
+      "route": "/participants",
+      "width": 2560,
+      "measure": {
+        "scrollWidth": 2560,
+        "nodes": 623,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "long-1000",
+      "route": "/records",
+      "width": 320,
+      "measure": {
+        "scrollWidth": 320,
+        "nodes": 490,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "long-1000",
+      "route": "/records",
+      "width": 2560,
+      "measure": {
+        "scrollWidth": 2560,
+        "nodes": 490,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "zero-missing",
+      "route": "/stages",
+      "width": 320,
+      "measure": {
+        "scrollWidth": 320,
+        "nodes": 393,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "zero-missing",
+      "route": "/stages",
+      "width": 2560,
+      "measure": {
+        "scrollWidth": 2560,
+        "nodes": 393,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "zero-missing",
+      "route": "/participants",
+      "width": 320,
+      "measure": {
+        "scrollWidth": 320,
+        "nodes": 686,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "zero-missing",
+      "route": "/participants",
+      "width": 2560,
+      "measure": {
+        "scrollWidth": 2560,
+        "nodes": 686,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "zero-missing",
+      "route": "/records",
+      "width": 320,
+      "measure": {
+        "scrollWidth": 320,
+        "nodes": 366,
+        "invalidNumber": false,
+        "busy": false
+      }
+    },
+    {
+      "mode": "zero-missing",
+      "route": "/records",
+      "width": 2560,
+      "measure": {
+        "scrollWidth": 2560,
+        "nodes": 366,
+        "invalidNumber": false,
+        "busy": false
+      }
+    }
+  ]
+}

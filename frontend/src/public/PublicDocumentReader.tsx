@@ -1,9 +1,9 @@
 import {PageSkeleton} from '../ui/PageSkeleton';
-import {useEffect,useState,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {apiGet} from '../api';
 import {rulesListMarkers} from '../rules-list-markers';
 import {safeHref} from './premium-model';
-import {EmptyState,Link} from './PremiumUI';
+import {EmptyState,Link,PublicReadError} from './PremiumUI';
 import {LEGAL_DOCUMENT_LABELS} from './public-document-links';
 
 type Run = {text:string;bold?:boolean;italic?:boolean;href?:string};
@@ -26,15 +26,38 @@ function formatRuns(runs:Run[]|undefined,text:string,key:string):ReactNode {
     return <span key={key+'-'+index}>{result}</span>;
   });
 }
+function ScrollableDocumentTable({children}: {children: ReactNode}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const measure = () => setOverflow(node.scrollWidth > node.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={ref} className="public-rules-table-wrap" tabIndex={overflow ? 0 : undefined}
+    role={overflow ? 'region' : undefined} aria-label={overflow ? 'Таблица документа с горизонтальной прокруткой' : undefined}>
+    {children}
+  </div>;
+}
+
 export function DocumentBlocks({blocks}:{blocks:Block[]}){
   const markers=rulesListMarkers(blocks);
   return <div className="public-rules-rich-document">{blocks.map((block,index)=>{
-    if(block.type==='table')return <div className="public-rules-table-wrap" key={index} style={{overflowX:'auto'}}>
+    if(block.type==='table')return <ScrollableDocumentTable key={index}>
       <table><tbody>{(block.rows||[]).map((row,r)=><tr key={r}>{row.map((cell,c)=>{
         const text=formatRuns(block.cellRuns?.[r]?.[c],cell,'table-'+index+'-'+r+'-'+c);
         return r===0?<th scope="col" key={c}>{text}</th>:<td key={c}>{text}</td>;
       })}</tr>)}</tbody></table>
-    </div>;
+    </ScrollableDocumentTable>;
     const text=formatRuns(block.runs,block.text||'','block-'+index);
     if(block.type==='heading'){
       const level=Math.min(4,Math.max(2,Number(block.level)||2));
@@ -77,17 +100,17 @@ export default function PublicDocumentReader({documentKey,document}:{documentKey
       .finally(()=>{if(active)setBusy(false)});
     return ()=>{active=false};
   },[documentKey,knownDocumentKey,retry]);
-  if(!knownDocumentKey||documentStatus===404)return <><EmptyState title="Документ не опубликован">Файл ещё не утверждён организатором.</EmptyState><Link to="/documents">← К документам</Link></>;
+  if(!knownDocumentKey||documentStatus===404)return <><h1>Документ недоступен</h1><EmptyState title="Документ не опубликован">Файл ещё не утверждён организатором.</EmptyState><Link to="/documents">К документам</Link></>;
   const download=safeHref(document?.url);
   return <article className="public-legal-document" style={{maxWidth:1000,margin:'0 auto'}}>
-    <Link className="u-back" to="/documents">← Все документы</Link>
+    <Link className="u-back" to="/documents">Все документы</Link>
     <header style={{marginBottom:24}}>
-      <h2>{LEGAL_DOCUMENT_LABELS[documentKey]}</h2>
+      <h1>{LEGAL_DOCUMENT_LABELS[documentKey]}</h1>
       <p>Документ доступен для чтения прямо на сайте, без открытия Word или нового окна.</p>
-      {download&&<a className="u-btn u-quiet" href={download} rel="noopener noreferrer">Скачать оригинал Word ↓</a>}
+      {download&&<a className="u-btn u-quiet" href={download} rel="noopener noreferrer">Скачать оригинал Word</a>}
     </header>
     {busy?<PageSkeleton layout="document" label="Загружаем текст документа"/>
-      :error?<div className="p-error" role="alert"><p>{error}</p><button className="u-btn u-quiet" type="button" onClick={()=>setRetry(n=>n+1)}>Повторить</button></div>
+      :error?<PublicReadError retry={()=>setRetry(n=>n+1)}>{error}</PublicReadError>
       :data?.blocks?.length?<DocumentBlocks blocks={data.blocks}/>:<EmptyState title="Содержимое документа недоступно"/>}
   </article>;
 }

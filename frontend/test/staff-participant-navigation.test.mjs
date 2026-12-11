@@ -28,7 +28,7 @@ test('judge and admin can use personal cabinet and their distinct staff navigati
 
 test('public staff, member and admin navigation coexist, with independent buttons',async()=>{
  const [app,premium,navigation,adminShell,styles,onboarding]=await Promise.all([
-  source('../src/App.tsx'),source('../src/public/PremiumShell.tsx'),
+  Promise.all([source('../src/App.tsx'),source('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),source('../src/public/PremiumShell.tsx'),
   source('../src/navigation/PublicNavigation.tsx'),source('../src/admin/AdminShell.tsx'),
   source('../src/public/premium-public.css'),
   source('../src/participant/FirstLoginOnboarding.tsx'),
@@ -49,7 +49,7 @@ test('public staff, member and admin navigation coexist, with independent button
 });
 
 test('participant registration uses self-scoped routes even for custom staff roles',async()=>{
- const [app,controller]=await Promise.all([source('../src/App.tsx'),source('../../backend/src/registrations/registrations.controller.ts')]);
+ const [app,controller]=await Promise.all([source('../src/StaffPortal.tsx'),source('../../backend/src/registrations/registrations.controller.ts')]);
  assert.match(app,/apiPost\('\/registrations\/me'/);
  assert.ok(app.includes("apiDelete('/registrations/me/'+encodeURIComponent(registrationToCancel.id))"));
  assert.match(controller,/@Post\('me'\)/);

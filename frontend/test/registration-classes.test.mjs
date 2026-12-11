@@ -49,7 +49,7 @@ test('returning competitor must review configuration before moving to classes',(
 });
 
 test('registration screen wires the class cap and returning-vehicle question',async()=>{
- const app=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const app=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  const flow=await readFile(new URL('../src/participant/RegistrationFlow.tsx',import.meta.url),'utf8');
  assert.match(app,/nextRegistrationClassIds\(ids,id,e\.target\.checked,stageClasses\)/);
  assert.match(app,/primaryNumberClassCount\(registerClassIds,stageClasses\)/);
@@ -76,7 +76,7 @@ test('inspection and gate frontends use primary-number policy instead of total 5
 });
 
 test('participant registration shows class names without exposing technical class codes',async()=>{
- const app=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const app=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  const row=app.match(/className="registration-class-text">([\s\S]*?)<\/span><span className="registration-class-arrow"/)?.[1];
  assert.ok(row,'class selection must retain visible class title');
  assert.match(row,/<strong>\{c\.name\|\|'Класс'\}<\/strong>/);

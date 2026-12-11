@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FileClock, Search } from 'lucide-react';
+import { FileClock, Search, ArrowUpRight, ArrowUp, ArrowDown } from 'lucide-react';
 import { rulesListMarkers } from './rules-list-markers';
 import { rulesHeadingLevel, rulesOutline } from './rules-outline';
 import './rules-reader.css';
@@ -128,11 +128,11 @@ export default function PublicRulesPage({ settings, go, rulesText }: Props) {
         <h2>Регламент <span>USD</span></h2>
         <p>Единый регламент соревнований и требования к классам для всех этапов USD. Особенности конкретного соревнования указываются в описании этапа.</p>
         <div className="public-rules-actions">
-          <a href="#rules-reader-start" onClick={()=>focusTarget('rules-reader-start')}>Читать регламент ↓</a>
-          {links.some(([key]) => key === 'rulesUrl') && <a href={links.find(([key]) => key === 'rulesUrl')?.[2]} target="_blank" rel="noopener noreferrer">Скачать регламент Word ↓</a>}
+          <a href="#rules-reader-start" onClick={()=>focusTarget('rules-reader-start')}>Читать регламент</a>
+
         </div>
       </section>
-      {publishedUrl&&<div className="public-rules-original-doc"><a href={publishedUrl} target="_blank" rel="noopener noreferrer">Скачать оригинал регламента Word ↗</a>{!Number.isNaN(date.getTime())&&<span>Редакция от {date.toLocaleDateString('ru-RU')}</span>}</div>}
+      {publishedUrl&&<div className="public-rules-original-doc"><a href={publishedUrl} target="_blank" rel="noopener noreferrer">Скачать оригинал регламента Word</a>{!Number.isNaN(date.getTime())&&<span>Редакция от {date.toLocaleDateString('ru-RU')}</span>}</div>}
       {source ? (
         <section className="public-rules-layout" id="rules-reader-start" tabIndex={-1}>
           <aside className="public-rules-sidebar">
@@ -142,7 +142,7 @@ export default function PublicRulesPage({ settings, go, rulesText }: Props) {
               <input value={query} onChange={event => {setQuery(event.target.value);setMatchIndex(0)}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();moveMatch(e.shiftKey?-1:1)}}} placeholder="Найти пункт или класс…" aria-label="Поиск по регламенту" />
             </label>
             {needle && <button className="u-btn u-quiet" onClick={() => setQuery('')}>Сбросить поиск</button>}
-            {needle&&<div className="rules-search-result"><p role="status" aria-live="polite">{matches.length?`Пункт ${activeMatch+1} из ${matches.length}`:'Ничего не найдено. Попробуйте другое слово.'}</p><div><button type="button" disabled={!matches.length} onClick={()=>moveMatch(-1)} aria-label="Предыдущее совпадение">↑</button><button type="button" disabled={!matches.length} onClick={()=>moveMatch(1)} aria-label="Следующее совпадение">↓</button><button type="button" disabled={!matches.length} onClick={()=>focusTarget(matches[activeMatch])}>К пункту</button></div></div>}
+            {needle&&<div className="rules-search-result"><p role="status" aria-live="polite">{matches.length?`Пункт ${activeMatch+1} из ${matches.length}`:'Ничего не найдено. Попробуйте другое слово.'}</p><div><button type="button" disabled={!matches.length} onClick={()=>moveMatch(-1)} aria-label="Предыдущее совпадение"><ArrowUp size={16} aria-hidden/></button><button type="button" disabled={!matches.length} onClick={()=>moveMatch(1)} aria-label="Следующее совпадение"><ArrowDown size={16} aria-hidden/></button><button type="button" disabled={!matches.length} onClick={()=>focusTarget(matches[activeMatch])}>К пункту</button></div></div>}
             <button type="button" className="rules-contents-toggle" aria-expanded={contentsOpen} aria-controls="rules-contents" onClick={()=>setContentsOpen(!contentsOpen)}>Оглавление · {sectionCount} <span aria-hidden="true">{contentsOpen?'−':'+'}</span></button>
             <nav id="rules-contents" className={contentsOpen?'is-open':''} aria-label="Оглавление регламента">
               {documentBlocks.length ? documentHeadings.map(heading => <a data-level={heading.level} key={heading.id} href={'#' + heading.id} onClick={()=>{setContentsOpen(false);focusTarget(heading.id)}}>{heading.title}</a>) : sections.map(section => <a key={section.id} href={'#' + section.id} onClick={()=>{setContentsOpen(false);focusTarget(section.id)}}>{section.title}</a>)}
@@ -175,7 +175,7 @@ export default function PublicRulesPage({ settings, go, rulesText }: Props) {
                 <div><h3>{highlight(section.title,needle)}</h3>{section.body.map((line, lineIndex) => <p key={lineIndex}>{highlight(line,needle)}</p>)}</div>
               </section>
             )) : <div className="public-rules-empty">По этому запросу ничего не найдено.</div>}
-            {links.length > 0 && <div className="public-rules-doc-links">{links.map(([key, label, url]) => <a key={key} href={url} target={url.startsWith('/')?undefined:'_blank'} rel={url.startsWith('/')?undefined:'noopener noreferrer'}>{label}<span aria-hidden="true">↗</span></a>)}</div>}
+            {links.length > 0 && <div className="public-rules-doc-links">{links.filter(([key])=>key!=='rulesUrl'||!publishedUrl).map(([key, label, url]) => <a key={key} href={url} target={url.startsWith('/')?undefined:'_blank'} rel={url.startsWith('/')?undefined:'noopener noreferrer'}>{label}<ArrowUpRight size={16} aria-hidden/></a>)}</div>}
           </div>
         </section>
       ) : (
@@ -185,13 +185,13 @@ export default function PublicRulesPage({ settings, go, rulesText }: Props) {
             <div className="public-rules-sidebar-label">ДОКУМЕНТ ЕЩЁ НЕ ДОБАВЛЕН</div>
             <h3>Полный регламент пока не опубликован</h3>
             <p>Чтобы не вводить участников в заблуждение, мы не подменяем официальный документ кратким описанием. Когда организаторы опубликуют регламент, здесь появятся оглавление, разделы и поиск по пунктам.</p>
-            {links.length > 0 && <div className="public-rules-doc-links">{links.map(([key, label, url]) => <a key={key} href={url} target={url.startsWith('/')?undefined:'_blank'} rel={url.startsWith('/')?undefined:'noopener noreferrer'}>{label}<span aria-hidden="true">↗</span></a>)}</div>}
+            {links.length > 0 && <div className="public-rules-doc-links">{links.filter(([key])=>key!=='rulesUrl'||!publishedUrl).map(([key, label, url]) => <a key={key} href={url} target={url.startsWith('/')?undefined:'_blank'} rel={url.startsWith('/')?undefined:'noopener noreferrer'}>{label}<ArrowUpRight size={16} aria-hidden/></a>)}</div>}
           </div>
         </section>
       )}
       <section className="public-rules-registration-note">
         <div><strong>Планируете выступать?</strong><span>Посмотрите опубликованные этапы и условия регистрации.</span></div>
-        <button onClick={() => go('/stages')}>Перейти к этапам <span aria-hidden="true">↗</span></button>
+        <button onClick={() => go('/stages')}>Перейти к этапам <ArrowUpRight size={16} aria-hidden/></button>
       </section>
     </div>
   );

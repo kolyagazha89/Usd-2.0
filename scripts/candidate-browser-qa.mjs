@@ -90,6 +90,7 @@ function dataFor(url,role){
  if(p==='/statistics/overview')return {stats:dashboard.overview};
  if(p.startsWith('/statistics/seasons/'))return {registrations:{total:1,withTeam:1,withoutTeam:0,withoutTeamPercent:0},teams:[{name:'USD Team',registrations:1,percent:100,participants:1}],vibrationIsolation:[],configurationBrands:[]};
  if(p.startsWith('/statistics/audit'))return {items:[],total:0,page:1,totalPages:1};
+ if(p==='/stages/public'&&url.searchParams.get('view')==='calendar')return {data:[stage],nextCursor:null,seasons:[2026]};
  if(p==='/stages'||p==='/stages/public')return [stage];
  if(p.endsWith('/classes'))return p.startsWith('/stages/')?[{id:'sc1',classId:'class1',class:klass}]:[klass];
  if(p==='/stages/stage1'||p==='/stages/public/stage1')return stage;
@@ -228,10 +229,10 @@ try{
       return {heading:heading?.textContent??'',documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,smallControls:controls.filter(e=>parseFloat(getComputedStyle(e).fontSize)<16).map(e=>({tag:e.tagName,type:e.type,font:getComputedStyle(e).fontSize})),overflowing:[...document.body.querySelectorAll('*')].map(e=>({e,r:e.getBoundingClientRect()})).filter(({e,r})=>r.width>0&&(r.right>innerWidth+1||r.left< -1)&&!e.closest('.sidebar')&&getComputedStyle(e).position!=='fixed').slice(0,10).map(({e,r})=>({class:e.className,left:Math.round(r.left),right:Math.round(r.right),text:e.textContent?.slice(0,60)}))};
      }));
      if(role===null&&route==='/'){
-      await page.locator('.p-home-main.is-ready').waitFor({state:'visible'});
-      assert.equal(await page.locator('.usd-home-boot-overlay').count(),0,'USD splash must be removed after fonts and hero readiness');
-      assert.equal(await page.locator('.p-home-main').getAttribute('aria-busy'),'false','interactive homepage becomes ready atomically');
-      row.sitewideHome='no late content replacement after boot';
+      await page.locator('.p-home-main h1').waitFor({state:'visible'});
+      assert.equal(await page.locator('.usd-home-boot-overlay').count(),0,'USD homepage must not be blocked by a global splash');
+      assert.notEqual(await page.locator('.p-home-main').getAttribute('aria-busy'),'true','the main surface stays interactive while independent blocks load');
+      row.sitewideHome='first screen visible without a global loading overlay';
       const podium=page.locator('[data-home-block="records"] .usd-record-podium');
       await podium.waitFor({state:'visible'});
       const expectedColumns=width<=680?2:3;
@@ -246,22 +247,30 @@ try{
        'champion must display public participant full name');
       assert.match(await currentSlide.locator('.usd-record-podium__holder').first().innerText(),/Тестовый Иван/,
        'smaller records must display public participant full name');
-      assert.equal(await podium.locator('.usd-record-podium__controls button').count(),0,'record carousel has no arrow controls');
+      const carouselControls=podium.getByRole('group',{name:'Листать рекорды'});
+      const nextSlide=carouselControls.getByRole('button',{name:'Следующий слайд'});
+      const previousSlide=carouselControls.getByRole('button',{name:'Предыдущий слайд'});
+      await nextSlide.click();
+      assert.match(await carouselControls.locator('span').innerText(),/^2 \/ /,'button advances records');
+      await previousSlide.click();
+      assert.match(await carouselControls.locator('span').innerText(),/^1 \/ /,'button returns to first records');
       const swipeViewport=podium.locator('.usd-record-viewport');
       await swipeViewport.dispatchEvent('pointerdown',{pointerId:11,pointerType:'touch',clientX:300,clientY:100,button:0});
       await swipeViewport.dispatchEvent('pointerup',{pointerId:11,pointerType:'touch',clientX:100,clientY:105,button:0});
-      assert.match(await podium.locator('.usd-record-position').innerText(),/^2 \/ /,'swipe advances the record carousel');
+      assert.match(await carouselControls.locator('span').innerText(),/^2 \/ /,'swipe advances the record carousel');
       assert.equal(await page.locator('.usd-record-podium__grid[aria-hidden="false"] .usd-record-podium__card').count(),expectedColumns,
        'swiped carousel page must preserve responsive grid');
       await swipeViewport.focus();
       await page.keyboard.press('ArrowLeft');
-      assert.match(await podium.locator('.usd-record-position').innerText(),/^1 \/ /,'keyboard goes to previous records');
+      assert.match(await carouselControls.locator('span').innerText(),/^1 \/ /,'keyboard goes to previous records');
       row.recordPodium='hero + '+expectedColumns+' visible cards; participant name, swipe and keyboard navigation';
 
      }
      if(role===null&&['/','/news','/news/news-image-fixture'].includes(route)){
       const article=route==='/news/news-image-fixture';
       const selector=article?'.p-article > img.p-article-cover':route==='/'?'.u-home-news .p-news-card .p-news-media > img.p-news-cover':'.p-news-card .p-news-media > img.p-news-cover';
+      // Below-the-fold cards request their images when the reader scrolls to them.
+      await page.locator(selector).first().scrollIntoViewIfNeeded();
       await page.waitForFunction(query=>{
        const image=document.querySelector(query);
        return image instanceof HTMLImageElement&&image.complete&&image.naturalWidth>0;
@@ -934,7 +943,7 @@ try{
      if(route.endsWith('/offline')){
       assert.match(await page.locator('main .p-error[role="alert"]').innerText(),/Не удалось/);
       await page.screenshot({path:path.join(output,`${role??'PUBLIC'}-${width}-${route.replaceAll('/','_')}-error.png`)});
-      await page.getByRole('button',{name:'Попробовать ещё раз',exact:true}).click();
+      await page.getByRole('button',{name:route.startsWith('/participants/')?'Повторить загрузку':'Попробовать ещё раз',exact:true}).click();
       await page.locator(route.startsWith('/participants/')?'.ath-profile':'.public-stage-detail').waitFor();
       assert.equal(await page.locator('main .p-error[role="alert"]').count(),0);row.errorRecovery='503 shown as failure, retry loaded entity';
      }
@@ -1007,7 +1016,7 @@ try{
       if(route==='/records')assert.equal(await page.locator('.public-record-card').count(),7,'all seven published synthetic record fixtures are rendered');
      if(route==='/cars'){
       assert.equal(await page.locator('.p-car-card').count(),0,'separate public vehicle catalog is retired');
-      assert.ok(await page.locator('main a[href="/participants"]').count(),'legacy URL offers the participant directory');
+      assert.ok(await page.locator('main a[href="/participants?garage=1"]').count(),'legacy URL offers the participant directory filtered to public garages');
      }
      if(route==='/participants/p1'&&role===null){
       await page.getByRole('button',{name:'Гараж',exact:true}).click();

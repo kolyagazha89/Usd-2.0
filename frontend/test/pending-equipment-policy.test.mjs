@@ -40,7 +40,7 @@ test('first unresolved past registration is shown so the participant has an acti
 
 test('account and entry flow expose actionable next-stage guard, while backend remains authoritative',async()=>{
  const [app,panel]=await Promise.all([
-  readFile(new URL('../src/App.tsx',import.meta.url),'utf8'),
+  readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/participant/PendingEquipment.tsx',import.meta.url),'utf8'),
  ]);
  assert.match(app,/overdueEquipment\(registrations,stage\.id\)/,'the first stage-action checks outstanding equipment');

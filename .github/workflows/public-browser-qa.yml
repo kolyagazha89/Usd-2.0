@@ -50,6 +50,11 @@ jobs:
       - name: Validate all browser QA shards and coverage are preserved
         if: matrix.suite == 'core-desktop'
         run: node --test scripts/public-browser-qa-matrix.test.mjs
+      - name: Verify built route boundaries and public entry budgets
+        if: matrix.suite == 'core-desktop'
+        run: |
+          node --test scripts/built-route-css.test.mjs
+          node scripts/public-entry-budget.mjs
       - name: Verify admin drawer touch gestures preserve routes and scrolling
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-drawer-swipe-browser-qa.mjs
@@ -71,6 +76,9 @@ jobs:
       - name: Verify live browser network boundary with local fixtures
         if: matrix.suite == 'core-desktop'
         run: node scripts/browser-qa-routing-regression.mjs
+      - name: Verify the public audit fixes with delayed and failed reads, paging and mobile reflow
+        if: matrix.suite == 'core-mobile'
+        run: node scripts/public-ui-remediation-browser-qa.mjs
       - name: Check candidate public, participant and admin interfaces
         if: matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile'
         run: node scripts/candidate-browser-qa.mjs

@@ -47,7 +47,7 @@ test('pending equipment tracks active uncompleted on-site drafts only',()=>{
 test('registrations admin can filter overdue equipment and open its specific inspection',async()=>{
  const [registration,css]=await Promise.all([
   readFile(new URL('../src/admin/RegistrationsPage.tsx',import.meta.url),'utf8'),
-  readFile(new URL('../src/ui-consistency.css',import.meta.url),'utf8'),
+  readFile(new URL('../src/admin/legacy-feature-styles.css',import.meta.url),'utf8'),
  ]);
  assert.match(registration,/rows\.filter\(isPendingEquipment\)\.length/);
  assert.match(registration,/filterRegistrations\(rows,status,query,pastStage\)\.filter\(r=>!pendingOnly\|\|isPendingEquipment\(r\)\)/);
@@ -105,7 +105,7 @@ test('the registration desk enters the correct live stage and never offers walk-
  const [registration,inspection,css]=await Promise.all([
   readFile(new URL('../src/admin/RegistrationsPage.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/admin/InspectionsPage.tsx',import.meta.url),'utf8'),
-  readFile(new URL('../src/ui-consistency.css',import.meta.url),'utf8'),
+  readFile(new URL('../src/admin/legacy-feature-styles.css',import.meta.url),'utf8'),
  ]);
  assert.match(registration,/createDisabled=\{!selectedStage\|\|pastStage\|\|loading\}/);
  assert.match(registration,/go\(walkInRegistrationPath\(stageId\)\)/);
@@ -156,7 +156,7 @@ test('operations UI preserves stage deep links and real mobile width',async()=>{
   readFile(new URL('../src/admin/RegistrationsPage.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/admin/InspectionsPage.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/admin/AdminPrimitives.tsx',import.meta.url),'utf8'),
-  readFile(new URL('../src/ui-consistency.css',import.meta.url),'utf8'),
+  readFile(new URL('../src/admin/legacy-feature-styles.css',import.meta.url),'utf8'),
  ]);
  assert.match(registration,/filterRegistrations\(/);
  assert.match(inspection,/filterInspections\(/);

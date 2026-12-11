@@ -42,9 +42,9 @@ test('record minis rotate only eligible dB records and never show the hero again
  assert.ok(!others.some(r=>r.id==='hero'));
 });
 
-test('homepage loads all stage results; class and record carousels are swipe-first',async()=>{
+test('homepage loads all stage results; class and record carousels have swipe, keyboard and explicit buttons',async()=>{
  const [app,home,scoreboards,member,css]=await Promise.all([
-  readFile(new URL('../src/App.tsx',import.meta.url),'utf8'),
+  readFile(new URL('../src/PublicSite.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/public/PremiumHome.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/public/HomeScoreboards.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/participant/MemberDashboard.tsx',import.meta.url),'utf8'),
@@ -57,7 +57,7 @@ test('homepage loads all stage results; class and record carousels are swipe-fir
  assert.match(scoreboards,/onPointerDown/);
  assert.match(scoreboards,/onPointerUp/);
  assert.match(scoreboards,/onKeyDown=\{event=>/);
- assert.doesNotMatch(scoreboards,/aria-label="Следующий класс"|aria-label="Предыдущие рекорды"/);
+ assert.match(scoreboards,/aria-label="Следующий слайд"/);
  assert.match(scoreboards,/publicEntityPhotoSource\('PARTICIPANT_PHOTO',participant,getPublicEntityPhotoUrl\)/);
  assert.match(scoreboards,/resultEntryNumber\(row\)/);
  assert.match(scoreboards,/cls.name\|\|'Класс не указан'/);

@@ -1,4 +1,4 @@
-import { buildPublicSeasonBoard } from './public-season-board';
+import { buildPublicSeasonBoard, createPublicSeasonBoard } from './public-season-board';
 const version='publication-v1@legal-document-photoProfileConsent-a';
 const participant=(id:string,extra:Record<string,unknown>={})=>({id,firstName:'Иван',lastName:id,middleName:null,city:'Тюмень',team:'USD',isPublic:true,publicationConsent:{identity:true,results:true,city:true,team:false},publicationConsentAt:new Date(),publicationConsentVersion:version,publicationRestrictions:null,...extra});
 const row=(p:ReturnType<typeof participant>,value:number,unit='DB',name='SPL 1',direction='SPL',code='SPL1')=>({id:p.id+'-'+value,unit,value,registration:{participant:p,stage:{id:'s',name:'Этап',date:new Date('2026-01-01')}},registrationClass:{class:{id:name,name,code,direction:{name:direction}}}});
@@ -27,4 +27,15 @@ describe('season geography consent and counting',()=>{
   expect(board.cityCounts).toEqual([{name:'Тюмень',participants:2}]);
   expect(board.statistics.cities).toBe(1);
  });
+});
+
+it('keeps global positions, including a tie across page boundaries', () => {
+ const aggregate = createPublicSeasonBoard(version);
+ const points = Array.from({length:35},(_,i)=>row(participant('athlete-'+i),150));
+ aggregate.add(points.slice(0,20));
+ aggregate.add(points.slice(20));
+ const group=aggregate.finish('SPL 1|DB',30).groups[0];
+ expect(group.total).toBe(35);
+ expect(group.offset).toBe(30);
+ expect(group.rows.map(result=>result.place)).toEqual([1,1,1,1,1]);
 });

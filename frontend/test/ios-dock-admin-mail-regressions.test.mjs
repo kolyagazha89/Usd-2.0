@@ -28,7 +28,7 @@ test('iPhone public dock is fixed to the bottom without JS scroll offsets',async
  assert.match(notice,/bottom: calc\(var\(--usd-dock-height, 79px\) \+ 12px\) !important/);
 });
 test('admin forms use flat search input and accessible mobile selector layout',async()=>{
- const styles=await source('../src/styles.css');
+ const styles=(await Promise.all([source('../src/styles.css'),source('../src/admin/workspace-legacy.css')])).join('\n');
  assert.match(styles,/\.app-shell \.main \.search-box input:focus/);
  assert.match(styles,/border:0!important;border-radius:0!important/);
  assert.match(styles,/\.app-shell \.main \.data-table:not\(\.disqualification-table\) tbody td/);
@@ -65,7 +65,7 @@ test('installed USD app opens home rather than profile-pinned iOS shortcut on co
 });
 
 test('USD finishing layer is last and preserves dark public/member with light admin',async()=>{
- const [entry,styles,admin]=await Promise.all([source('../src/main.tsx'),source('../src/sitewide-finish.css'),source('../src/admin/admin-shell-layout.css')]);
+ const [entry,styles,admin]=await Promise.all([Promise.all([source('../src/main.tsx'),source('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),source('../src/sitewide-finish.css'),source('../src/admin/admin-shell-layout.css')]);
  assert.ok(entry.indexOf("import './sitewide-finish.css'") > entry.indexOf("import './dark-velocity-sitewide.css'") && entry.lastIndexOf("import './admin/admin-shell-layout.css'") > entry.indexOf("import './sitewide-finish.css'"));
  assert.match(styles,/body \.usd-live :is\(/);
  assert.match(styles,/body \.usd-member :is\(/);

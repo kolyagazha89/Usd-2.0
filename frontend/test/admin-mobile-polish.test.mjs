@@ -41,7 +41,7 @@ test('event day preserves QR and inspection actions, with mobile-only advanced a
 });
 
 test('existing admin stylesheet remains last and mobile participant/car cards are scoped',async()=>{
- const code=await source('main.tsx');
+ const code=await Promise.all([source('main.tsx'),source('StaffPortal.tsx')]).then(parts=>parts.join('\n'));
  const css=await source('admin/admin-shell-layout.css');
  assert.equal([...code.matchAll(/import '\.\/[^']+\.css';/g)].at(-1)?.[0],"import './admin/admin-shell-layout.css';");
  assert.match(css,/\[data-resource="\/admin\/participants"\]/);

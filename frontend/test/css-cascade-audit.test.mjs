@@ -51,7 +51,7 @@ test('partner carousels have one flex owner and no dormant grid track rules',asy
  const trackRules=rules(css,'dark-velocity-sitewide.css').filter(rule=>rule.selector===selector);
  assert.deepEqual(trackRules.flatMap(rule=>rule.decls.filter(d=>d.prop==='display').map(d=>d.value)),['flex']);
  assert.ok(!trackRules.some(rule=>rule.decls.some(d=>d.prop.startsWith('grid-'))));
- const directory=rules(css,'dark-velocity-sitewide.css').filter(rule=>rule.selector==='body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-grid');
+ const directory=rules(await read('public/section-content.css'),'public/section-content.css').filter(rule=>rule.selector==='body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-grid');
  assert.deepEqual(directory.flatMap(rule=>rule.decls.filter(d=>d.prop==='grid-template-columns').map(d=>d.value)),['minmax(0,1fr)']);
 });
 
@@ -59,7 +59,7 @@ test('all frontend stylesheets parse, with no malformed blocks or missing import
  const files=await cssFiles();
  assert.ok(files.length>=28,'all public, participant and admin stylesheets included');
  for(const file of files){assert.ok(postcss.parse(await readFile(file,'utf8'),{from:file}).nodes.length>0,'CSS parsed: '+file)}
- const main=await read('main.tsx');
+ const main=await Promise.all([read('main.tsx'),read('StaffPortal.tsx')]).then(parts=>parts.join('\n'));
  assert.ok(main.includes("import './admin/admin-shell-layout.css'"),'admin shell stylesheet still included');
  assert.ok(main.indexOf("'./dark-velocity-sitewide.css'")<main.indexOf("'./admin/admin-shell-layout.css'"),'admin finish imported after public CSS');
 });
@@ -103,7 +103,7 @@ test('light admin has white inputs and panels, public/member own dark color sche
 test('all staff-only paint is defined once in the final admin sheet; shared finish sheets cannot repaint staff screens',async()=>{
  const [finish,premium,admin,entry]=await Promise.all([
   read('sitewide-finish.css'),read('sitewide-premium-2026.css'),
-  read('admin/admin-shell-layout.css'),read('main.tsx'),
+  read('admin/admin-shell-layout.css'),Promise.all([read('main.tsx'),read('StaffPortal.tsx')]).then(parts=>parts.join('\n')),
  ]);
  for(const [name,css] of [['sitewide-finish.css',finish],['sitewide-premium-2026.css',premium]]){
   const leaked=rules(css,name).filter(rule=>staffOnlySelector.test(rule.selector));

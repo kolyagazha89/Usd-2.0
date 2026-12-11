@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {logoHaptic} from './logo-haptics';
 const logoUrl='/usd/usd-original.png';
+const staticLogoUrl='/usd/usd-emblem.webp';
 import './logo-showcase.css';
 
 const smokeVertex = `
@@ -318,7 +319,7 @@ export default function LogoShowcase({active=true}:{active?:boolean}) {
   aria-label="Запустить визуальный импульс"
   data-motion={motion}
   onClick={event=>{pulse.current();setBoost(n=>n+1);const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;if(!reduced)setStrike(n=>n+1);logoHaptic(navigator,event.isTrusted,reduced)}}>
-  <img className="u-logo-static" src={logoUrl} alt="USD — Ultimate Sound Destruction" width="529" height="474"/>
+  <img className="u-logo-static" src={staticLogoUrl} alt="USD — Ultimate Sound Destruction" width="529" height="474"/>
   <canvas ref={canvas} className="u-logo-webgl" aria-hidden="true"/>
   <span key={'pressure-'+boost} className={boost?'u-logo-pressure is-triggered':'u-logo-pressure'} aria-hidden="true"/>
   <span className="u-logo-aura" aria-hidden="true"/>

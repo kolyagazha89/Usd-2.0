@@ -5,11 +5,12 @@ const read=path=>readFile(new URL(path,import.meta.url),'utf8');
 
 test('all three USD surfaces share the 2026 design system without turning admin dark',async()=>{
  const [entry,css,admin,publicCss,member]=await Promise.all([
-  read('../src/main.tsx'),read('../src/sitewide-premium-2026.css'),
+  Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),Promise.all(['sitewide-premium-2026.css','admin/staff-components.css','public/account-forms.css'].map(file=>read('../src/'+file))).then(parts=>parts.join('\n')),
   read('../src/admin/admin-shell-layout.css'),read('../src/public/premium-public.css'),
   read('../src/participant/member-experience.css')]);
  const imports=[...entry.matchAll(/import\s+['"]([^'"]+\.css)['"]/g)].map(match=>match[1]);
- assert.deepEqual(imports.slice(-4),['./sitewide-finish.css','./sitewide-premium-2026.css','./participant/mobile-polish.css','./admin/admin-shell-layout.css']);
+ assert.deepEqual(imports.filter(path=>path.includes('sitewide')).slice(-2),['./sitewide-finish.css','./sitewide-premium-2026.css']);
+ assert.deepEqual(imports.slice(-5),['./participant/mobile-polish.css','./participant/interface-refresh.css','./catalog.css','./admin/staff-components.css','./admin/admin-shell-layout.css']);
  assert.match(css,/--usd-brand:#ed2638/);
  assert.match(css,/--usd-brand-soft:rgba\(237,38,56,\.14\)/);
  for(const selector of ['.usd-live','.usd-member','.app-shell','.public-page-heading','.public-page-kicker','.u-cinema-hero','.public-stage-card','.public-result-card','.public-record-card','.p-car-card','.registration-card','.configuration-editor-page','.participant-portal-main']){
@@ -29,21 +30,13 @@ test('all three USD surfaces share the 2026 design system without turning admin 
  assert.match(member,/body \.usd-member/);
 });
 
-test('page headers and homepage splash are stable through fonts and media load',async()=>{
- const [app,css,boot]=await Promise.all([read('../src/App.tsx'),read('../src/sitewide-premium-2026.css'),read('../test/home-boot-menu.test.mjs')]);
- assert.match(app,/className="public-page-heading"/);
- assert.match(app,/className="public-page-kicker"/);
- assert.match(app,/className="public-page-error"/);
- assert.match(app,/setHomeMinDelayPassed\(true\),650/);
- assert.match(app,/document\.fonts\?\.ready/);
- assert.match(app,/Promise\.allSettled\(assets\)/);
- assert.match(app,/window\.setTimeout\(done,2600\)/,'broken assets must never block public home indefinitely');
- assert.match(app,/!homeVisualReady\|\|loading/);
- assert.match(app,/aria-busy=\{showHomeSplash\} inert=\{showHomeSplash\}/);
- assert.match(css,/p-home-main\.is-ready/);
- assert.match(css,/@keyframes usd-home-entrance/);
- assert.match(css,/\.public-page-heading h1/);
- assert.match(boot,/initial USD splash persists/);
+test('public heading and shell remain visible while updating content',async()=>{
+ const [page,css]=await Promise.all([read('../src/PublicSite.tsx'),read('../src/sitewide-premium-2026.css')]);
+ assert.match(page,/className="public-page-heading"/);
+ assert.match(page,/className="public-page-kicker"/);
+ assert.match(page,/PublicReadError/);
+ assert.doesNotMatch(page,/showHomeSplash/);
+ assert.doesNotMatch(css,/@keyframes usd-home-entrance/);
 });
 
 test('LIVE and record carousels animate panels with swipe and keyboard accessibility',async()=>{
@@ -60,7 +53,7 @@ test('LIVE and record carousels animate panels with swipe and keyboard accessibi
  assert.match(component,/onPointerUp/);
  assert.match(component,/onKeyDown=\{event=>/);
  assert.doesNotMatch(component,/aria-label="Следующий класс"|aria-label="Следующие рекорды"/);
- assert.match(component,/setPaused\(true\)/,'manual interaction stops automatic advance');
+ assert.match(component,/aria-label="Следующий слайд"/,'single-pointer controls work without dragging');
  assert.doesNotMatch(component,/className="usd-live-class-entries" key=\{group\.key\}/,'do not remount class result list on every rotation');
  assert.match(css,/\.usd-carousel-track,[\s\S]*?\.usd-record-track/);
  assert.match(css,/transition:transform \.7s cubic-bezier/);
@@ -84,7 +77,7 @@ test('mobile layout avoids blank rail, forced white member inputs and iOS zoom',
 
 test('public and member gallery have a single graphite surface contract without repainting admin',async()=>{
  const [css,legacy,member,admin]=await Promise.all([
-  read('../src/sitewide-premium-2026.css'),read('../src/public/premium-public.css'),
+  Promise.all([read('../src/sitewide-premium-2026.css'),read('../src/admin/staff-components.css')]).then(parts=>parts.join('\n')),read('../src/public/premium-public.css'),
   read('../src/participant/member-experience.css'),read('../src/admin/admin-shell-layout.css'),
  ]);
  for(const selector of ['.p-profile-banner','.p-car-banner','.p-system','.p-history-row',

@@ -1,0 +1,16 @@
+/* Shared public/member discovery controls. Keep the cabinet's fixed registration grid separate from generic flex filters. */
+body :is(.usd-member,.usd-live) .usd-discovery-controls{display:grid;gap:12px;min-width:0;margin:0 0 18px}
+body :is(.usd-member,.usd-live) .usd-discovery-controls .usd-discovery-filters:where(:not(.member-registration-filters)){display:flex;flex-wrap:wrap;gap:7px}
+body :is(.usd-member,.usd-live) .usd-discovery-filters button{min-height:44px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid #3a404b;border-radius:9px;background:#1a1e25;color:#e3e5e9;font:inherit;cursor:pointer}
+body :is(.usd-member,.usd-live) .usd-discovery-filters button[aria-pressed="true"]{border-color:#f04760;background:#391e29;color:#fff}
+body :is(.usd-member,.usd-live) .usd-discovery-filters button small{color:#c6c8ce;font-size:12px;font-variant-numeric:tabular-nums}
+body :is(.usd-member,.usd-live) .usd-discovery-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+body :is(.usd-member,.usd-live) .usd-discovery-search label{display:grid;gap:7px;font-size:13px;color:#b9bfca;min-width:0}
+body :is(.usd-member,.usd-live) .usd-discovery-search input{width:100%;min-width:0;min-height:44px;box-sizing:border-box;font-size:16px}
+body :is(.usd-member,.usd-live) .usd-discovery-count{color:#aab3bf;font-size:13px;min-height:18px}
+body .usd-live .usd-discovery-controls{gap:10px}
+@media(max-width:760px){
+ body .usd-live .usd-discovery-controls .usd-discovery-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ body .usd-live .usd-discovery-filters button:first-child:nth-last-child(3){grid-column:1/-1}
+}
+@media(max-width:600px){body :is(.usd-member,.usd-live) .usd-discovery-filters button{flex:1 1 auto;justify-content:center;padding-inline:9px}body :is(.usd-member,.usd-live) .usd-discovery-search{grid-template-columns:minmax(0,1fr)}}

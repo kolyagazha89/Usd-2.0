@@ -15,6 +15,7 @@ test('public page surfaces use one scoped graphite contract',()=>{
 });
 
 test('vehicle photo preview has an explicit background and save feedback',()=>{
- assert.match(css,/body \.usd-member \.participant-car-detail-photo/);
- assert.match(css,/\.member-car-photo-feedback/);
+ const staffCss=readFileSync(new URL('../src/admin/staff-components.css',import.meta.url),'utf8');
+ assert.match(staffCss,/body \.usd-member \.participant-car-detail-photo/);
+ assert.match(staffCss,/\.member-car-photo-feedback/);
 });

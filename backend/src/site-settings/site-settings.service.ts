@@ -370,7 +370,7 @@ export class SiteSettingsService{
     };
   }
   async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners)}};}
-  async getPublic() {
+  async getPublic(view?: string) {
     const s = this.shape(await this.prisma.siteSettings.findUnique({ where: { id: 'default' } }));
     const legal = s.legal as Record<string, any>;
     const publicLegalApproved = legal.legalApproved === true
@@ -398,9 +398,9 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        catalogs: s.catalogs,
-        registration: {
-          ...publicRegistration,
+        ...(!view ? {catalogs: s.catalogs} : {}),
+        registration: view === 'site' ? {} : {
+          ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),
           ...(s.registration.rulesDocument ? { rulesDocument: { published: (s.registration.rulesDocument as any).published ?? null } } : {}),
         },
         // A draft partner must never be exposed by the public settings API.
@@ -429,9 +429,9 @@ export class SiteSettingsService{
           consentUrl: legal.consentUrl ?? '',
           termsUrl: legal.termsUrl ?? '',
           rulesUrl: legal.rulesUrl ?? '',
-          privacyText: publicLegalApproved ? (legal.privacyText ?? '') : '',
-          consentText: publicLegalApproved ? (legal.consentText ?? '') : '',
-          termsText: publicLegalApproved ? (legal.termsText ?? '') : '',
+          privacyText: publicLegalApproved && view !== 'site' ? (legal.privacyText ?? '') : '',
+          consentText: publicLegalApproved && view !== 'site' ? (legal.consentText ?? '') : '',
+          termsText: publicLegalApproved && view !== 'site' ? (legal.termsText ?? '') : '',
           documents: publicLegalApproved && legal.documents && typeof legal.documents === 'object' ? legal.documents : {},
         },
       }, process.env.API_PUBLIC_URL ?? 'https://api.usd-russia.ru'),

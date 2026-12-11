@@ -30,10 +30,10 @@ test('stage poster editor publishes the unique URL only after settings persisten
 
 test('stage images keep natural height in admin preview and public detail/list views',async()=>{
  const [admin,styles]=await Promise.all([
-  source('../src/admin/CompetitionPages.tsx'),source('../src/styles.css')
+  source('../src/admin/CompetitionPages.tsx'),source('../src/public/premium-public.css')
  ]);
  assert.match(admin,/height:'auto',maxHeight:'none',aspectRatio:'auto'/);
- assert.match(styles,/\.public-site \.public-stage-detail img\.public-stage-poster \{/);
- assert.match(styles,/height: auto !important;/);
- assert.match(styles,/aspect-ratio: auto !important;/);
+ assert.match(styles,/\.usd-live \.public-stage-detail img\.public-stage-poster \{/);
+ assert.match(styles,/height:\s*auto !important;/);
+ assert.match(styles,/aspect-ratio:\s*auto !important;/);
 });

@@ -60,13 +60,11 @@ export default function CookieNotice() {
   if (!visible) return null;
 
   return (
-    <aside ref={noticeRef} className="cookie-notice" role="dialog" aria-label="Уведомление об использовании cookie">
+    <aside ref={noticeRef} className="cookie-notice" role="region" aria-label="Настройки cookie">
       <div className="cookie-notice__copy">
         <strong>Мы используем cookie</strong>
         <p>
-          Технические cookie нужны для авторизации, защиты и корректной работы USD.
-          Анонимную статистику разделов и типов устройств собираем только с вашего разрешения — без IP, ФИО и идентификаторов.
-          Подробнее — в <a href="/privacy">политике конфиденциальности</a>.
+          Необходимые cookie обеспечивают вход и работу сайта. Анонимная аналитика включается только с вашего согласия. <a href="/documents/cookiePolicy">Подробнее о cookie</a>.
         </p>
       </div>
       <div className="cookie-notice__actions">

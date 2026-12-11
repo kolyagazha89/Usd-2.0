@@ -2,8 +2,8 @@
  * it leaves less than one line of text inside compact controls, notably in iOS.
  * Keep native picker behavior and use one consistent arrow across browsers.
  * Multi-select/listbox controls retain their own height and scrolling. */
-:root body :is(.app-shell .main .content,.app-shell .modal-backdrop .modal,.public-site,.participant-portal,.login-page,.usd-offline-page) select:not([multiple]):not([size]),
-:root body :is(.app-shell .main .content,.app-shell .modal-backdrop .modal,.public-site,.participant-portal,.login-page,.usd-offline-page) select[size="1"]:not([multiple]) {
+:root body :is(.app-shell .main .content,.app-shell .modal-backdrop .modal,.public-site,.usd-live,.participant-portal,.login-page,.usd-offline-page) select:not([multiple]):not([size]),
+:root body :is(.app-shell .main .content,.app-shell .modal-backdrop .modal,.public-site,.usd-live,.participant-portal,.login-page,.usd-offline-page) select[size="1"]:not([multiple]) {
  box-sizing:border-box;
  min-width:0;
  max-width:100%;

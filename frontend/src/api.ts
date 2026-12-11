@@ -16,7 +16,7 @@ const pendingAuthRequests = new Set<Promise<AuthResponse>>();
 // Prevent an in-flight refresh response from restoring credentials after logout.
 let authGeneration = 0;
 const publicReads=createInFlightReads();
-const coalesciblePublicRead=/^\/(?:stages\/public|records\/current|site-settings\/public)(?:\?.*)?$/;
+const coalesciblePublicRead=/^\/(?:stages\/public(?:\/[^/?]+)?|results\/stage\/[^/?]+|records\/current|site-settings\/public|participants\/directory)(?:\?.*)?$/;
 // Cleanup of the pre-cookie auth scheme; storage may be disabled.
 function purgeLegacyRefreshToken(){try{window.localStorage.removeItem('usd_refresh_token')}catch{/* blocked storage */}}
 

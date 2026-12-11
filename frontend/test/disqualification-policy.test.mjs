@@ -30,7 +30,7 @@ test('profile labels explain the actual extent rather than treating a stage ban 
 });
 
 test('participant portal loads own bans before offering the wizard and displays them in profile',async()=>{
- const app=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const app=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  const dashboard=await readFile(new URL('../src/participant/MemberDashboard.tsx',import.meta.url),'utf8');
  assert.match(app,/apiGet<any>\('\/disqualifications\/me'\)/);
  assert.match(app,/blockingDisqualification\(activeDisqualifications,stage\)/);
