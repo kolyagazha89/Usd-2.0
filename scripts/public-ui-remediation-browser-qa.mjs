@@ -349,6 +349,8 @@ try {
  await page.getByText('Тестовое стороннее соревнование',{exact:true}).waitFor();
  assert.equal(await page.locator('.sport-award-card a[href*="example.invalid"]').count(),0);
  if(process.env.USD_HERO_QA_SCREENSHOTS){
+  await page.setViewportSize({width:390,height:900});
+  await page.getByRole('heading',{name:'Официальные достижения USD'}).scrollIntoViewIfNeeded();
   await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-passport-awards.png'});
  }
  assert.deepEqual(errors,[]);
