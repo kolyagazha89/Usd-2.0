@@ -32,8 +32,9 @@ export function ConfigurationTimeline({entries}:{entries:any[]}){
    <option value="">Все сезоны</option>{years.map(value=><option key={value}>{value}</option>)}
   </select></label></div>}
   {versions.length===0&&<p role="status">За этот сезон нет замеров с подтверждённой версией.</p>}
-  {versions.slice(0,limit).map(({key,config,stages,best,count})=><details key={key} className="usd-config-version">
-   <summary>{config.name} · версия {config.version} · {stages.size} этапов · {count} замеров</summary>
+  {versions.slice(0,limit).map(({key,config,stages,best,count,years:versionYears})=><details key={key} className="usd-config-version">
+   <summary>{config.name} · версия {config.version}</summary>
+   <p>{versionYears.size>0&&<>Сезоны {[...versionYears].sort((a,b)=>a-b).join(', ')} · </>}Этапы {stages.size} · Замеры {count}</p>
    <ul className="ath-point-list">{[...best].map(([id,point])=><li key={id}>
     <span>{point.direction} · {point.className}</span>
     <strong>{measure(point)}</strong>

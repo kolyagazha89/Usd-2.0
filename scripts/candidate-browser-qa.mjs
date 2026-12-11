@@ -1249,6 +1249,7 @@ try{
       await classification.getByLabel('Идентификатор спортсмена · 1-е место').fill(participant.id);
       await classification.getByRole('button',{name:'Проверить классификацию'}).click();
       await classification.getByRole('heading',{name:/Предпросмотр/}).waitFor();
+      await classification.screenshot({path:path.join(output,`ADMIN-${width}-season-classification-preview.png`)});
       const publish=classification.getByRole('button',{name:'Опубликовать титулы'});
       assert.equal(await publish.isEnabled(),false);
       await classification.getByRole('checkbox',{name:'Подтверждаю места по утверждённому протоколу USD'}).check();
