@@ -1,7 +1,7 @@
-import {HERO_EMBLEM, HERO_EMBLEM_SIZES, HERO_EMBLEM_SRCSET} from './hero-emblem';
+import {HeroEmblem} from './HeroEmblem';
 import {getPublicEntityPhotoUrl} from './public-entity-photo-url';
 import {publicEntityPhotoSource} from './photo-source';
-import {lazy,Suspense,useEffect,useState} from 'react';
+import {useEffect,useState} from 'react';
 import './dark-velocity.css';
 import './home-results.css';
 import './home-records-podium.css';
@@ -16,7 +16,6 @@ import PartnerShowcase from './PartnerShowcase';
 import {visiblePartners} from './partner-model';
 import {homepageCopy,type HomepageCopyKey} from './homepage-copy';
 import {countLabel,highestDbRecord,initials,nextPublishedStage,personName,publishedNews,safeHref,stageDate,stageStartTimestamp,stageStartLabel,stageRegistrationPath,teamGroups} from './premium-model';
-const LogoShowcase=lazy(()=>import('./LogoShowcase'));
 function Countdown({date,startTimeMsk}:{date:string;startTimeMsk?:string|null}){
  const [now,N]=useState(Date.now());useEffect(()=>{const t=setInterval(()=>N(Date.now()),1000);return()=>clearInterval(t)},[]);
  const target=stageStartTimestamp({date,startTimeMsk});
@@ -29,13 +28,6 @@ const idleBlocks = {settingsError:null,stagesError:null,recordsError:null,latest
  loadingStages:false,loadingRecords:false,loadingLatest:false,loadingTeams:false,
  live:{failed:false,loading:false,retry:()=>{}}};
 export default function PremiumHome({settings,stages,results,records,teams=[],participants=[],liveResults,liveResultsStageId='',liveStageClasses=[],loading,blocks=idleBlocks,heroActive=true}:{settings:any;stages:any[];results:any[];records:any[];teams?:any[];participants?:any[];liveResults:any[];liveResultsStageId?:string;liveStageClasses?:any[];loading:boolean;blocks?:{settingsError:ReactNode;stagesError:ReactNode;recordsError:ReactNode;latestError:ReactNode;teamsError:ReactNode;loadingStages:boolean;loadingRecords:boolean;loadingLatest:boolean;loadingTeams:boolean;live:{updatedAt?:number;failed:boolean;loading:boolean;retry:()=>void}};heroActive?:boolean}){
- const [graphicsReady,setGraphicsReady]=useState(false);
- useEffect(()=>{
-  if (window.matchMedia?.('(max-width: 740px), (prefers-reduced-motion: reduce)').matches) return;
-  const timer=window.setTimeout(()=>setGraphicsReady(true),2500);
-  return ()=>window.clearTimeout(timer);
- },[]);
- const emblem=<img className="u-stage-emblem" fetchPriority="high" src={HERO_EMBLEM} srcSet={HERO_EMBLEM_SRCSET} sizes={HERO_EMBLEM_SIZES} width={529} height={474} alt="USD"/>;
  const enabled=(id:string,fallback=true)=>{const block=settings.homepage?.blocks?.find((b:any)=>b.id===id);return block?block.enabled!==false:fallback};
  const order=(id:string,fallback:number)=>{const i=settings.homepage?.blocks?.findIndex((b:any)=>b.id===id)??-1;return i<0?fallback:i};
  const title=(id:string,fallback:string)=>settings.homepage?.blocks?.find((b:any)=>b.id===id)?.title||fallback;
@@ -63,7 +55,7 @@ export default function PremiumHome({settings,stages,results,records,teams=[],pa
  const homeCopy=(key:HomepageCopyKey)=>homepageCopy(settings.homepage,key);
 
  return <>
- {enabled('hero')&&<section className="u-cinema-hero" style={{order:order('hero',0)}}>{showHeroImage&&<img className="usd-hero-backdrop" src={heroImage} alt="" aria-hidden="true" decoding="async" fetchPriority="high"/>}<div className="u-container u-cinema-inner"><div className="u-cinema-copy"><span className="usd-hero-kicker">{homeText('heroKicker','USD / ЧЕМПИОНАТ ПО АВТОЗВУКУ')}</span><h1 className="u-wordmark-title">{heroTitle?heroTitle:<>Ultimate<br/><span>Sound</span><br/><em>Destruction</em></>}</h1><p>{settings.homepage?.heroSubtitle||'Чемпионат по автозвуку. Выберите этап, узнайте правила и посмотрите результаты.'}</p><div className="u-actions"><Button to={nextUrl}>{next?homeText('heroPrimaryButtonLabel','Ближайший этап'):homeText('heroCalendarButtonLabel','Календарь этапов')}</Button><Link className="u-watch-button" to="/about">{homeText('heroWatchLabel','Как участвовать')}</Link></div></div><div className="u-cinema-stage">{graphicsReady?<Suspense fallback={emblem}><LogoShowcase active={heroActive}/></Suspense>:emblem}<div className="u-stage-label">{homeText('heroStageLabel','ULTIMATE SOUND DESTRUCTION')} <span>{homeText('heroStageTagline','СИЛА ЗВУКА')}</span></div>{graphicsReady&&<div className="usd-hero-pulse-hint" aria-hidden="true">{homeText('heroPulseHint','Нажми на эмблему — запусти импульс')}</div>}</div><div className="u-cinema-right" aria-hidden>{heroTopics.filter((topic:unknown)=>typeof topic==='string'&&topic.trim()).slice(0,8).map((topic:string,index:number)=><span key={index}>{topic}</span>)}</div></div></section>}
+ {enabled('hero')&&<section className="u-cinema-hero" style={{order:order('hero',0)}}>{showHeroImage&&<img className="usd-hero-backdrop" src={heroImage} alt="" aria-hidden="true" decoding="async" fetchPriority="high"/>}<div className="u-container u-cinema-inner"><div className="u-cinema-copy"><span className="usd-hero-kicker">{homeText('heroKicker','USD / ЧЕМПИОНАТ ПО АВТОЗВУКУ')}</span><h1 className="u-wordmark-title">{heroTitle?heroTitle:<>Ultimate<br/><span>Sound</span><br/><em>Destruction</em></>}</h1><p>{settings.homepage?.heroSubtitle||'Чемпионат по автозвуку. Выберите этап, узнайте правила и посмотрите результаты.'}</p><div className="u-actions"><Button to={nextUrl}>{next?homeText('heroPrimaryButtonLabel','Ближайший этап'):homeText('heroCalendarButtonLabel','Календарь этапов')}</Button><Link className="u-watch-button" to="/about">{homeText('heroWatchLabel','Как участвовать')}</Link></div></div><div className="u-cinema-stage"><HeroEmblem active={heroActive}/><div className="u-stage-label">{homeText('heroStageLabel','ULTIMATE SOUND DESTRUCTION')} <span>{homeText('heroStageTagline','СИЛА ЗВУКА')}</span></div><div className="usd-hero-pulse-hint" aria-hidden="true">{homeText('heroPulseHint','Нажми на эмблему — запусти импульс')}</div></div><div className="u-cinema-right" aria-hidden>{heroTopics.filter((topic:unknown)=>typeof topic==='string'&&topic.trim()).slice(0,8).map((topic:string,index:number)=><span key={index}>{topic}</span>)}</div></div></section>}
  {(blocks.settingsError||blocks.stagesError)&&<div className="u-container">{blocks.settingsError}{blocks.stagesError}</div>}
  <div className="u-home-content p-home-blocks" style={{display:'contents'}}>
  {enabled('next-stage')&&settings.homepage?.showNextStage!==false&&(!blocks.stagesError||stages.length>0)&&<section className="u-container u-next-event u-panel" style={{order:order('next-stage',1)}}>{blocks.loadingStages?<PageSkeleton layout="calendar" compact label="Загружаем этапы"/>:(next?<><div className="u-next-info"><Eyebrow>{homeCopy('nextStageEyebrow')}</Eyebrow><h2><span>{next.stageNumber}</span> ЭТАП</h2><h3><MapPin size={24}/>{next.city||next.name}</h3><p>{next.venue||next.name}</p></div><div className="u-next-center"><span className="u-tag">{stageDate(next.date)} · {stageStartLabel(next)}</span><Countdown date={next.date} startTimeMsk={next.startTimeMsk}/><div className="u-actions"><Button to={nextUrl}>{homeCopy('nextStageDetailsButton')}</Button>{next.registrationOpen&&<Button quiet to={stageRegistrationPath(next.id)}>{homeCopy('nextStageRegistrationButton')}</Button>}</div></div><Link to={nextUrl} className="u-event-mini">{(settings.homepage?.stagePosters?.[next.id]||settings.branding?.placeholders?.stage)?<Photo kind="stage" src={settings.homepage?.stagePosters?.[next.id]} alt={next.name} className="p-next-poster"/>:<><img className="p-mini-logo" src="/usd/usd-original.png" alt=""/><strong>{next.name}</strong><span>{next.registrationOpen?'РЕГИСТРАЦИЯ ОТКРЫТА':'СЛЕДИТЕ ЗА НОВОСТЯМИ'}</span></>}</Link></>:<><div className="u-next-info"><Eyebrow>{homeCopy('nextStageEmptyEyebrow')}</Eyebrow><h2>{homeCopy('nextStageEmptyTitle')}</h2><p>{homeCopy('nextStageEmptyDescription')}</p></div><Button quiet to="/stages">{homeCopy('nextStageAllButton')}</Button><Link to="/news">Анонсы сезона <ArrowUpRight size={16} aria-hidden/></Link></>)}</section>}

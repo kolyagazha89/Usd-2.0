@@ -97,6 +97,47 @@ try {
   else if (apiPath.startsWith('/media/')) return route.abort();
   await route.fulfill({status, json:body, headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'}});
  });
+ for(const width of [390,1440]){
+  const motion=await browser.newContext(width<740
+   ? {...descriptor,...engine==='firefox'?{isMobile:false}:{},serviceWorkers:'block'}
+   : {viewport:{width,height:900},serviceWorkers:'block'});
+  const intro=await motion.newPage();
+  const assets=[];
+  intro.on('request',request=>assets.push(new URL(request.url()).pathname));
+  await motion.route('**/*',route=>{
+   const url=new URL(route.request().url());
+   if(url.origin===new URL(base).origin&&!url.pathname.startsWith('/api/'))return route.continue();
+   return route.abort();
+  });
+  await intro.goto(base,{waitUntil:'domcontentloaded'});
+  const emblem=intro.getByRole('button',{name:'Запустить визуальный импульс USD'});
+  await emblem.waitFor();
+  const delays=await intro.evaluate(()=>{
+   const delay=selector=>parseFloat(getComputedStyle(document.querySelector(selector)).animationDelay);
+   return [
+    delay('.u-header-inner'),delay('.u-cinema-copy h1'),delay('.u-cinema-copy p'),
+    delay('.u-actions'),delay('.usd-hero-emblem-art'),
+   ];
+  });
+  assert.ok(delays[0]<delays[1]&&delays[1]<delays[2]&&delays[2]<delays[3], 'header, title, copy, actions share a staggered timeline');
+  assert.ok(width<740?delays[3]<delays[4]:delays[1]<delays[4]&&delays[4]<delays[2], 'emblem cue reflects the responsive layout');
+  assert.equal(await emblem.locator('img').count(),1);
+  const dismiss=intro.getByRole('button',{name:'Только необходимые',exact:true});
+  if(await dismiss.isVisible())await dismiss.click();
+  if(process.env.USD_HERO_QA_SCREENSHOTS){
+   await intro.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-'+width+'.png'});
+  }
+  await emblem.focus();
+  await intro.keyboard.press('Enter');
+  await emblem.locator('.usd-hero-impulse').waitFor();
+  await emblem.locator('.usd-hero-impulse').waitFor({state:'detached'});
+  assert.equal(await emblem.evaluate(button=>document.activeElement===button),true);
+  if(width<740){
+   await intro.waitForTimeout(2600);
+   assert.ok(!assets.some(path=>/LogoShowcase|three\.module/.test(path)), 'mobile must never request the desktop WebGL code');
+  }
+  await motion.close();
+ }
  const page = await context.newPage();
  const errors = [];
  page.on('pageerror',error=>errors.push(error.message));
@@ -104,9 +145,12 @@ try {
  holdSettings=new Promise(resolve=>{resolveSettings=resolve});
  await page.goto(base,{waitUntil:'domcontentloaded'});
  await page.getByRole('heading',{level:1}).waitFor();
+ assert.equal(await page.locator('.usd-hero-emblem-art').evaluate(element=>getComputedStyle(element).animationName),'none');
  assert.ok(await page.getByRole('link',{name:'Календарь этапов',exact:true}).isVisible());
  const accept=page.getByRole('button',{name:'Только необходимые',exact:true});
  if(await accept.isVisible())await accept.click();
+ await page.getByRole('button',{name:'Запустить визуальный импульс USD'}).tap();
+ assert.equal(await page.locator('.usd-hero-impulse').evaluate(element=>getComputedStyle(element).animationName),'none');
  resolveSettings();
  holdSettings=undefined;
  await page.locator('.public-live-freshness time').waitFor();
