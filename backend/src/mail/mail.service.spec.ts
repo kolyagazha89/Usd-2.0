@@ -98,12 +98,12 @@ describe('MailService Resend delivery', () => {
       to: ['person@example.com'],
       subject: 'Подтверждение email — USD',
     });
-    expect(body.text).toContain('/verify-email?token=token-123');
+    expect(body.text).toContain('/verify-email#token=token-123');
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Resend accepted email (id=email-accepted-id)'));
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('inbox delivery is not confirmed'));
   });
 
-  it('production reset and email-change actions use the apex even when Ubuntu deploy identity is app',async()=>{
+  it('production verification, reset and email-change actions use the apex even when Ubuntu deploy identity is app',async()=>{
     process.env.RESEND_API_KEY='test-api-key';
     process.env.RESEND_FROM_EMAIL='USD <no-reply@example.com>';
     process.env.FRONTEND_URL='https://app.usd-russia.ru';
@@ -112,11 +112,17 @@ describe('MailService Resend delivery', () => {
       ok:true,status:200,json:async()=>({id:'accepted-mail'})
     } as Response);
     const service=new MailService();
+    const verificationToken='a'.repeat(64);
+    await service.sendVerificationEmail('person@example.com',verificationToken);
     await service.sendPasswordResetEmail('person@example.com','reset-token');
     await service.sendEmailChangeEmail('person@example.com','change-token');
     const messages=fetchMock.mock.calls.map(call=>JSON.parse(String(call[1]?.body)));
-    expect(messages[0].text).toContain('https://usd-russia.ru/reset-password?token=reset-token');
-    expect(messages[1].text).toContain('https://usd-russia.ru/confirm-email-change?token=change-token');
+    const directLink='https://usd-russia.ru/verify-email#token='+verificationToken;
+    expect(messages[0].text).toContain(directLink);
+    expect(messages[0].html).toContain('href="'+directLink+'"');
+    expect(messages[0].html).not.toContain('api.usd-russia.ru/auth/verify-email');
+    expect(messages[1].text).toContain('https://usd-russia.ru/reset-password?token=reset-token');
+    expect(messages[2].text).toContain('https://usd-russia.ru/confirm-email-change?token=change-token');
     for(const msg of messages)expect(msg.text).not.toContain('https://app.usd-russia.ru');
   });
 
@@ -303,7 +309,7 @@ describe('MailService Resend delivery', () => {
     expect(mime).toContain('Subject: =?UTF-8?B?');
     const plainPart = mime.match(/Content-Type: text\/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=]+)/);
     expect(plainPart).not.toBeNull();
-    expect(Buffer.from(plainPart![1], 'base64').toString('utf8')).toContain('/verify-email?token=token-123');
+    expect(Buffer.from(plainPart![1], 'base64').toString('utf8')).toContain('/verify-email#token=token-123');
   });
 
   it('does not silently fall back to SMTP when Gmail configuration is partial', async () => {
