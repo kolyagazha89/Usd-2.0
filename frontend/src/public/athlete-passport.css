@@ -25,3 +25,5 @@
 .athlete-career__stages h3{margin:.25rem 0 .625rem}
 .athlete-career__stages ul>li{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem 1rem;flex-wrap:wrap;padding:.375rem 0}
 .athlete-career__stages li small{display:block;color:#aeb6c4}
+.ath-share-photo{display:flex;align-items:center;gap:8px;min-height:44px;margin-block:4px;color:var(--text);font-size:14px}
+.ath-share-status{display:inline-block;margin-inline-start:12px;color:var(--muted);font-size:14px}

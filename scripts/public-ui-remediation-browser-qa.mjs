@@ -114,7 +114,10 @@ try {
    if(awardsFailed)status=503;
   } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
    body={data:hallAwards.slice(-1),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
-  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[],registrations:[],sportAwardsVisible:true};
+  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[],registrations:[
+   {id:'career-2025',stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
+   {id:'career-2026',stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
+  ],sportAwardsVisible:true};
   else if (apiPath.startsWith('/media/')) return route.abort();
   await route.fulfill({status, json:body, headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'}});
  });
@@ -414,6 +417,27 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'profile overflow '+width);
   const identity=await page.locator('.ath-profile-info .ath-identity').boundingBox();
   assert.ok(identity.width>=120,'profile identity must have room at '+width);
+ }
+ await page.getByRole('button',{name:'Карьера',exact:true}).click();
+ await page.getByRole('heading',{name:'Спортивная карьера'}).waitFor();
+ await page.locator('.athlete-career').getByLabel('Сезон').selectOption('2025');
+ assert.equal(await page.locator('.athlete-career__stages > li').count(),1);
+ assert.ok(await page.locator('.athlete-career__stages > li').getByText(/2025/).first().isVisible());
+ await page.getByRole('button',{name:'Обзор',exact:true}).click();
+ const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Карточка для публикации'})});
+ await card.getByLabel('Содержание').selectOption('result-sport-award-24');
+ for(const [format,height] of [['square',1080],['portrait',1920]]){
+  await card.getByLabel('Формат').selectOption(format);
+  const event=page.waitForEvent('download');
+  await card.getByRole('button',{name:'Скачать PNG'}).click();
+  const download=await event;
+  const png=await readFile(await download.path());
+  assert.equal(png.readUInt32BE(16),1080);
+  assert.equal(png.readUInt32BE(20),height);
+  if(process.env.USD_HERO_QA_SCREENSHOTS){
+   await download.saveAs(process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-share-'+format+'.png');
+  }
+  await card.getByRole('status').getByText('Карточка скачана.').waitFor();
  }
  await page.getByRole('button',{name:'Награды',exact:true}).click();
  await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
