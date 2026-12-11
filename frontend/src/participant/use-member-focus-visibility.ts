@@ -5,9 +5,9 @@ const selector='.participant-portal.usd-member :is(input:not([type="checkbox"]):
 
 /** Correct native focus scrolling after layout, including a keyboard-driven
  * visual viewport resize. Never pin the page to the focused element on scroll. */
-export function useMemberFocusVisibility(mobile:boolean){
+export function useMemberFocusVisibility(){
  useEffect(()=>{
-  if(!mobile||typeof window==='undefined'||typeof window.requestAnimationFrame!=='function')return;
+  if(typeof window==='undefined'||typeof window.requestAnimationFrame!=='function')return;
   let frame=0;
   const viewport=window.visualViewport;
   const cancel=()=>{if(frame)window.cancelAnimationFrame(frame);frame=0};
@@ -39,5 +39,5 @@ export function useMemberFocusVisibility(mobile:boolean){
    window.removeEventListener('resize',schedule);
    viewport?.removeEventListener('resize',schedule);
   };
- },[mobile]);
+ },[]);
 }

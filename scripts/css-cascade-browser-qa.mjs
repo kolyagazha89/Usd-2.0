@@ -9,6 +9,7 @@ const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'packag
 const output=path.resolve('css-cascade-browser-qa');
 await mkdir(output,{recursive:true});
 const css=await readBuiltRouteCss(['index.html']);
+const partnerCss=await readBuiltRouteCss(['index.html','src/public/SectionContent.tsx']);
 const memberCss=await readBuiltRouteCss(['index.html','src/StaffPortal.tsx']);
 const adminCss=await readBuiltRouteCss(['index.html','src/StaffPortal.tsx','src/admin/AdminRoutes.tsx']);
 const browser=await chromium.launch(getBrowserLaunchOptions());
@@ -54,7 +55,7 @@ try{
   const page=await context.newPage();
   const cards=Array.from({length:6},(_,i)=>'<article class="usd-partner-card">Партнёр '+i+'</article>').join('');
   await page.setContent('<div class="usd usd-live"><div class="usd-partner-showcase--home"><section class="usd-partner-tier--regular"><div class="usd-partner-carousel" tabindex="0">'+cards+'</div></section></div><div class="usd-partner-showcase--full"><section class="usd-partner-tier--regular"><div class="usd-partner-grid">'+cards+'</div></section></div></div>');
-  await page.addStyleTag({content:css});
+  await page.addStyleTag({content:partnerCss});
   const row={surface:'partners',width};
   try{
    row.geometry=await page.evaluate(()=>{

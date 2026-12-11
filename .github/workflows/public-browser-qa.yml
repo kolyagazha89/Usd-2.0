@@ -54,7 +54,7 @@ jobs:
         if: matrix.suite == 'core-desktop'
         run: |
           node --test scripts/built-route-css.test.mjs
-          node scripts/public-entry-budget.mjs scripts/built-route-css.test.mjs
+          node scripts/public-entry-budget.mjs
       - name: Verify admin drawer touch gestures preserve routes and scrolling
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-drawer-swipe-browser-qa.mjs

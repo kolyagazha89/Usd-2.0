@@ -21,7 +21,7 @@ export default function ParticipantNavigation({tab,go}:{tab:ParticipantTab;go:(p
  // The first render must already choose the final portal destination.
  // A delayed effect can move the dock from content to body after paint on iOS.
  const mobile=useSyncExternalStore(subscribeToViewport,isMobileViewport,()=>false);
- useMemberFocusVisibility(mobile);
+ useMemberFocusVisibility();
  const items=[['overview','Обзор',LayoutDashboard],['profile','Профиль',UserRound],['cars','Мои автомобили',CarFront],['registrations','Регистрации',ClipboardCheck],['team','Команда',Users]] as const;
  const navigation=<nav className="participant-tabs participant-tabs-with-team" aria-label="Разделы личного кабинета">{items.map(([key,label,Icon])=><InternalLink key={key} href={'/participant?tab='+key} go={go} className={tab===key?'active':''} aria-current={tab===key?'page':undefined}><Icon size={19} aria-hidden="true"/><span>{label}</span></InternalLink>)}</nav>;
  return mobile?createPortal(<div className="participant-dock-viewport">{navigation}</div>,document.body):navigation;
