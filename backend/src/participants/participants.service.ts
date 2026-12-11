@@ -363,6 +363,7 @@ export class ParticipantsService {
           publicationConsentVersion: true,
           publicationRestrictions: true,
           mergeAsSource: { select: { targetId: true } },
+          disqualifications: {where: {status: 'ACTIVE'}, select: {scope: true, stageId: true, seasonId: true}},
 
           cars: {
             where: {
@@ -525,6 +526,10 @@ export class ParticipantsService {
               id: true,
               participantNumber: true,
               registeredAt: true,
+              source: true,
+              rulesVersion: true,
+              configurationConfirmation: {select: {versionId: true}},
+              configurationVersion: {select: {id: true, version: true, configurationId: true}},
 
               stage: {
                 select: {
@@ -559,7 +564,10 @@ export class ParticipantsService {
 
               // Only official published measurements; never expose notes, judge IDs or snapshots.
               results: {
-                where: { registration: { stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } } } },
+                where: {
+                  registration: { stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } } },
+                  OR: [{verificationStatus:'VERIFIED'}, {isHistorical:false, verificationStatus:'NOT_REQUIRED'}],
+                },
                 select: {
                   id: true, value: true, unit: true, place: true,
                   registrationClass: { select: { class: { select: {
@@ -597,7 +605,7 @@ export class ParticipantsService {
 
     const { mergeAsSource: _mergedAlias, publicationConsent: _c,
       publicationConsentAt: _at, publicationConsentVersion: _v,
-      publicationRestrictions: _restrictions, ...publicParticipant } = participant!;
+      publicationRestrictions: _restrictions, disqualifications, ...publicParticipant } = participant!;
     const showCars = mayPublish(participant, 'car', version);
     const showCarPhotos = mayPublish(participant, 'carPhoto', version);
     const sportAwardsVisible = mayPublish(participant, 'results', version);
@@ -611,12 +619,18 @@ export class ParticipantsService {
         ...car, photoUrl: showCarPhotos ? car.photoUrl : null,
       })) : [],
       registrations: sportAwardsVisible
-        ? (participant!.registrations?.map(registration => ({
-          ...registration,
-          car: showCars && registration.car?.isPublic && registration.car?.isActive
-            ? { ...registration.car, photoUrl: showCarPhotos ? registration.car.photoUrl : null }
-            : null,
-        })) ?? []) : [],
+        ? (participant!.registrations?.map(({source, configurationVersion, configurationConfirmation, ...registration}) => {
+          const carVisible = showCars && registration.car?.isPublic && registration.car?.isActive;
+          const blocked = (disqualifications ?? []).some(item => item.scope === 'FORMAT' ||
+            (item.scope === 'STAGE' && item.stageId === registration.stage.id) ||
+            (item.scope === 'SEASON' && item.seasonId === registration.stage.season.id));
+          const knownVersion = source !== 'IMPORT' || configurationConfirmation?.versionId === configurationVersion?.id;
+          return {
+            ...registration, results: blocked ? [] : registration.results,
+            configurationVersion: carVisible && knownVersion ? configurationVersion : null,
+            car: carVisible ? {...registration.car, photoUrl: showCarPhotos ? registration.car.photoUrl : null} : null,
+          };
+        }) ?? []) : [],
     };
   }
 

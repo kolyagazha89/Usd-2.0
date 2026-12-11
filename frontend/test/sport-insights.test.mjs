@@ -14,3 +14,14 @@ test('configuration timeline compares only confirmed versions and identical clas
  assert.equal(configurationTimeline(entries,points)[0].delta,2);
  assert.equal(configurationTimeline([{...entries[0],configurationSnapshot:{configurationPending:true,version:1}},entries[1]],points).length,0);
 });
+test('a change in measurement rules prevents a cross-version comparison',()=>{
+ const old={...point('old',2025,150),rulesVersion:'2025',registrationId:'a'};
+ const next={...point('next',2026,152),rulesVersion:'2026',registrationId:'b'};
+ const entries=[
+  {id:'a',configurationVersion:{configurationId:'cfg',version:1}},
+  {id:'b',configurationVersion:{configurationId:'cfg',version:2}}
+ ];
+ assert.equal(compareAthleteMeasurements([old],[next]).length,0);
+ assert.equal(configurationTimeline(entries,[old,next]).length,0);
+ assert.equal(configurationTimeline(entries,[old,{...next,rulesVersion:'2025'}])[0].delta,2);
+});

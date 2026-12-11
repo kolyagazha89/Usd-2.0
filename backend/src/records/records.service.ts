@@ -85,6 +85,7 @@ export class RecordsService {
           select: {
             id: true,
             participantNumber: true,
+            rulesVersion: true,
             source: true,
             participant: {
               select: {
@@ -651,11 +652,12 @@ export class RecordsService {
     }).then(async (records) => (await this.filterPublicRecordVisibility(records)).map((record) => this.sanitizePublicRecord(record)));
   }
 
-  async findCurrent() {
+  async findCurrent(classId?: string) {
     const startedAt = Date.now();
     return this.prisma.record.findMany({
       where: {
         isCurrent: true,
+        ...(classId ? {classId} : {}),
         result: {
           registration: {
             stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },

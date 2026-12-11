@@ -1,8 +1,12 @@
 import { SportAwardList, useSportAwards } from '../public/SportAwards';
 import ParticipantExternalAchievements from './ParticipantExternalAchievements';
+import AthleteCareer from '../public/AthleteCareer';
+import { Progress } from '../public/AthletePassport';
+import { memberSportEntries } from './member-sport-model';
 import { PremiumNavigation } from '../public/PremiumUI';
 
-export default function MemberSportAchievements({go}: {go: (path: string) => void}) {
+export default function MemberSportAchievements({go,registrations}: {go: (path: string) => void; registrations:unknown[]}) {
+  const entries = memberSportEntries(registrations);
   const awards = useSportAwards('/sport-achievements/me');
   return <PremiumNavigation.Provider value={go}>
     <section className="participant-section" aria-labelledby="own-sport-awards">
@@ -10,6 +14,8 @@ export default function MemberSportAchievements({go}: {go: (path: string) => voi
       {awards.summary && <p>Победы — {awards.summary.wins} · Подиумы — {awards.summary.podiums} · Рекорды — {awards.summary.records}</p>}
       <SportAwardList awards={awards} own/>
     </section>
+    <AthleteCareer entries={entries}/>
+    <Progress entries={entries}/>
     <ParticipantExternalAchievements/>
   </PremiumNavigation.Provider>;
 }
