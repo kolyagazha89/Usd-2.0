@@ -575,14 +575,29 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     }
     await this.schedulePendingConfigurations(now);
   }
+  private async enabledSportsTemplates() {
+    const {templates}=await this.listTemplates();
+    return templates.filter(template=>template.enabled&&template.key.startsWith('sport'));
+  }
+
   async scheduleSports(now=new Date()) {
     if (!this.transport.configured() || process.env.USD_VENUE_LAN_MODE==='true') return;
-    const events=await sportPushEvents(this.db,now);
-    if (!events.length) return;
-    const {templates}=await this.listTemplates();
+    const templates=await this.enabledSportsTemplates();
+    const events=await sportPushEvents(this.db,now,{enabledTemplates:templates.map(template=>template.key)});
     for(const {eventKey,userId,template} of events){
       const message=renderPushTemplate(templates,template);
       if(message)await this.enqueue({eventKey,category:'announcements',path:sportAccountPath,userIds:[userId],...message});
+    }
+  }
+
+  private async sportRecipients(now:Date,queuedKeys:string[]) {
+    try {
+      const templates=await this.enabledSportsTemplates();
+      const events=await sportPushEvents(this.db,now,{queuedKeys,enabledTemplates:templates.map(template=>template.key)});
+      return new Map(events.map(event=>[event.eventKey,event.userId]));
+    } catch {
+      this.logger.error('Sports PUSH eligibility check failed');
+      return null;
     }
   }
 
@@ -601,10 +616,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       include: { message: true },
     });
     const sportsKeys=[...new Set(rows.map(row=>row.message.eventKey).filter(key=>key.startsWith(sportEventPrefix)))];
-    const sportRecipients=sportsKeys.length
-      ? await sportPushEvents(this.db,now,sportsKeys).then(events=>new Map(events.map(event=>[event.eventKey,event.userId])),
-        ()=>{this.logger.error('Sports PUSH eligibility check failed');return null;})
-      : null;
+    const sportRecipients=sportsKeys.length?await this.sportRecipients(now,sportsKeys):null;
     for (const row of rows) {
       const sport=row.message.eventKey.startsWith(sportEventPrefix);
       if(sport&&!sportRecipients)continue;

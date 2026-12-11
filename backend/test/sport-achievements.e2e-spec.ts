@@ -20,7 +20,7 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
   let db: PrismaService;
   let service: SportAchievementsService;
   let fixtureCleared = false;
-  let originalSettings: {legal: Prisma.JsonValue; catalogs: Prisma.JsonValue} | null;
+  let originalSettings: {legal: Prisma.JsonValue; catalogs: Prisma.JsonValue; registration: Prisma.JsonValue} | null;
 
   beforeAll(async () => {
     const url = new URL(process.env.DATABASE_URL ?? '');
@@ -37,7 +37,7 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     }
     fixtureCleared = true;
     service = new SportAchievementsService(db);
-    originalSettings = await db.siteSettings.findUnique({where: {id: 'default'}, select: {legal: true, catalogs: true}});
+    originalSettings = await db.siteSettings.findUnique({where: {id: 'default'}, select: {legal: true, catalogs: true, registration:true}});
     await db.siteSettings.upsert({where: {id: 'default'}, update: {legal, catalogs: {}},
       create: {id: 'default', legal, branding: {}, homepage: {}, stream: {}, liveResults: {},
         navigation: {}, contacts: {}, social: {}, seo: {}, footer: {}, registration: {}}});
@@ -108,6 +108,7 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
       if (originalSettings) {
         await db.siteSettings.update({where: {id: 'default'}, data: {
           legal: originalSettings.legal as Prisma.InputJsonValue, catalogs: originalSettings.catalogs as Prisma.InputJsonValue,
+          registration: originalSettings.registration as Prisma.InputJsonValue,
         }});
       } else {
         await db.siteSettings.deleteMany({where: {id: 'default'}});
@@ -284,6 +285,9 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     ]));
     expect(candidates.some(event=>event.eventKey==='sport:record:sports-result-3')).toBe(false);
     expect(candidates.some(event=>event.eventKey==='sport:personal:sports-result-1')).toBe(true);
+    const filtered=await sportPushEvents(db,runAt,{enabledTemplates:['sportRecord']});
+    expect(filtered.map(event=>event.eventKey)).toEqual(['sport:record:sports-result-1']);
+    expect(await sportPushEvents(db,runAt,{enabledTemplates:[]})).toEqual([]);
     const send=jest.fn<(target:unknown,payload:{title:string;path:string})=>Promise<number>>(async()=>201);
     const push=new PushService(db,{configured:()=>true,send} as never,{} as never);
     await Promise.all([push.scheduleSports(runAt),push.scheduleSports(runAt)]);
@@ -292,9 +296,13 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     expect(enqueued.every(row=>row.deliveries.length===1)).toBe(true);
     await db.externalAchievement.update({where:{id:'sport-external-review'},data:{status:'REVOKED',reviewedAt:new Date(now.getTime()+1)}});
     await db.record.update({where:{id:'record-1'},data:{isCurrent:false}});
+    await db.siteSettings.update({where:{id:'default'},data:{registration:{pushTemplates:[
+      {key:'sportResults',enabled:false,title:'USD · Результаты опубликованы',body:'Синтетический шаблон'},
+    ]}}});
     await push.processQueue();
     expect(send.mock.calls.map(([,body])=>body.title)).not.toContain('USD · Достижение подтверждено');
     expect(send.mock.calls.map(([,body])=>body.title)).not.toContain('USD · Новый рекорд');
+    expect(send.mock.calls.map(([,body])=>body.title)).not.toContain('USD · Результаты опубликованы');
     expect(send.mock.calls.map(([,body])=>body.title)).toContain('USD · Личный рекорд');
     await push.scheduleSports(runAt);
     expect(await db.pushMessage.count({where:{title:'USD · Подтверждение отозвано'}})).toBe(1);

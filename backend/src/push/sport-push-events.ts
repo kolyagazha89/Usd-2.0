@@ -8,7 +8,9 @@ type SportEvent = {eventKey:string;userId:string;template:PushTemplateKey};
 export const sportEventPrefix='sport:';
 export const sportAccountPath='/participant?tab=profile&section=achievements';
 
-export async function sportPushEvents(db:PrismaService, now:Date, queuedKeys?:string[]) {
+export async function sportPushEvents(db:PrismaService, now:Date,
+  {queuedKeys,enabledTemplates}:{queuedKeys?:string[];enabledTemplates?:PushTemplateKey[]} = {}) {
+  if (queuedKeys?.length===0 || enabledTemplates?.length===0) return [];
   const since=new Date(now.getTime()-86400000);
   const [settings,classes]=await Promise.all([
     db.siteSettings.findUnique({where:{id:'default'},select:{catalogs:true}}),
@@ -72,6 +74,7 @@ export async function sportPushEvents(db:PrismaService, now:Date, queuedKeys?:st
     WHERE ${queuedKeys
       ? Prisma.sql`"eventKey" IN (${Prisma.join(queuedKeys)})`
       : Prisma.sql`NOT EXISTS(SELECT 1 FROM "PushMessage" m WHERE m."eventKey"=events."eventKey")`}
+    ${enabledTemplates?Prisma.sql`AND template IN (${Prisma.join(enabledTemplates)})`:Prisma.empty}
     ORDER BY "eventKey" LIMIT 200
   `;
 }
