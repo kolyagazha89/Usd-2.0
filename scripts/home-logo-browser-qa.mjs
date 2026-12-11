@@ -41,7 +41,8 @@ try{
   const reveal=page.getByRole('button',{name:'Reveal home',exact:true});
   const emblem=page.getByRole('button',{name:'Запустить визуальный импульс USD'});
   const art=page.locator('.usd-hero-emblem-art');
-  const currentAnimation=()=>art.evaluate(element=>getComputedStyle(element).animationName);
+  const visual=page.locator('.usd-hero-emblem-visual');
+  const currentAnimation=()=>visual.evaluate(element=>getComputedStyle(element).animationName);
   assert.equal(await currentAnimation(),'none','hidden home must not consume the intro');
   await reveal.click();
   const expected=reducedMotion==='reduce'?'none':'usd-home-emblem';
@@ -49,8 +50,8 @@ try{
   if(reducedMotion==='no-preference'){
    await art.evaluate(async img=>await img.decode());
    await page.screenshot({path:resolve(output,width+'-visible-intro.png')});
-   await art.evaluate(element=>Promise.all(element.getAnimations().map(animation=>animation.finished)));
-   assert.equal(await art.evaluate(element=>element.getAnimations().some(animation=>animation.playState==='running')),false,'intro has a finite duration');
+   await visual.evaluate(element=>Promise.all(element.getAnimations().map(animation=>animation.finished)));
+   assert.equal(await visual.evaluate(element=>element.getAnimations().some(animation=>animation.playState==='running')),false,'intro has a finite duration');
   }
   await emblem.focus();
   await page.keyboard.press('Enter');

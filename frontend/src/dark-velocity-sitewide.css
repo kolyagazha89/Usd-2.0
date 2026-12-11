@@ -239,21 +239,6 @@ body .usd-live .u-cinema-stage::after{
   border:1px solid rgba(255,38,72,.2);z-index:1;
   box-shadow:0 0 58px rgba(230,14,47,.08);pointer-events:none;
 }
-body .usd-live .usd-hero-frequency{
-  display:flex;position:absolute;left:50%;bottom:83px;z-index:3;
-  transform:translateX(-50%);height:42px;align-items:center;gap:5px;
-  pointer-events:none;opacity:.42;
-}
-body .usd-live .usd-hero-frequency i{
-  display:block;width:3px;height:18px;
-  border-radius:99px;background:linear-gradient(0deg,#6d1328,#ff3655);
-  transform-origin:center;animation:dv-equalize 1.8s ease-in-out infinite alternate;
-  animation-delay:-.4s;
-}
-body .usd-live .usd-hero-frequency i:nth-child(3n+1){height:34px;animation-delay:-1.2s}
-body .usd-live .usd-hero-frequency i:nth-child(4n+2){height:26px;animation-delay:-.75s}
-body .usd-live .usd-hero-frequency i:nth-child(5n+3){height:12px;animation-delay:-1.55s}
-body .usd-live .usd-hero-frequency i:nth-child(7n+4){height:40px;animation-delay:-.25s}
 body .usd-live .usd-hero-pulse-hint{
   position:absolute;bottom:38px;left:50%;transform:translateX(-50%);
   z-index:8;white-space:nowrap;max-width:90%;
@@ -459,17 +444,6 @@ body .usd-member :is(.registration-class-check:hover,.registration-direction:hov
   pointer-events:none;
 }
 body:not(:has(.usd-live,.usd-member)) .usd-scroll-progress{display:none}
-@keyframes dv-equalize{
-  0%{transform:scaleY(.38);opacity:.4}
-  100%{transform:scaleY(1.18);opacity:1}
-}
-@keyframes dv-hero-pulse{
-  0%,100%{box-shadow:0 0 0 0 rgba(241,29,61,.0)}
-  50%{box-shadow:0 0 0 12px rgba(241,29,61,.08)}
-}
-@media(prefers-reduced-motion:no-preference){
-  body .usd-live .u-cinema-stage::after{animation:dv-hero-pulse 5s ease-in-out infinite}
-}
 @media(max-width:1100px){
   body .usd-live .u-cinema-inner{grid-template-columns:minmax(260px,.95fr) minmax(0,1.05fr)!important}
   body .usd-live .u-cinema-copy h1.u-wordmark-title{font-size:clamp(46px,5.6vw,70px)!important}
@@ -514,7 +488,6 @@ body:not(:has(.usd-live,.usd-member)) .usd-scroll-progress{display:none}
   }
   body .usd-live .u-cinema-stage::before{inset:12% 6%;box-shadow:0 0 0 38px rgba(255,255,255,.007)}
   body .usd-live .u-cinema-stage::after{inset:25% 20%}
-  body .usd-live .usd-hero-frequency{bottom:50px;height:30px}
   body .usd-live .usd-hero-pulse-hint{bottom:19px;font-size:9px;letter-spacing:.09em}
   body .usd-live .u-cinema-right{display:none!important}
   body .usd-live .u-next-event{margin-top:16px!important;border-radius:17px!important}
@@ -531,7 +504,6 @@ body:not(:has(.usd-live,.usd-member)) .usd-scroll-progress{display:none}
   body .usd-live .usd-hero-kicker{font-size:10px;letter-spacing:.13em}
 }
 @media(prefers-reduced-motion:reduce){
-  body .usd-live .usd-hero-frequency i,body .usd-live .u-cinema-stage::after,
   body .usd-live .u-cinema-copy *,body .usd-live .usd-hero-kicker{animation:none!important}
   body .usd-live :is(.public-stage-card,.public-result-card,.public-record-card,.u-panel,.p-news-card),
   body .usd-member :is(.participant-car-card,.participant-stage-stat-card){transition:none!important}

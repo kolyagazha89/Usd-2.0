@@ -125,10 +125,25 @@ try {
   const intro=await motion.newPage();
   const assets=[];
   intro.on('request',request=>assets.push(new URL(request.url()).pathname));
-  await motion.route('**/*',route=>{
+  let releaseSettings;
+  const settingsReady=new Promise(resolve=>{releaseSettings=resolve});
+  const updatedSubtitle='Чемпионат по автозвуку. Обновлённые настройки.';
+  await motion.route('**/*',async route=>{
    const url=new URL(route.request().url());
-   if(url.origin===new URL(base).origin&&!url.pathname.startsWith('/api/'))return route.continue();
-   return route.abort();
+   const local=url.origin===new URL(base).origin;
+   const api=url.hostname==='api.usd-russia.ru'||url.pathname.startsWith('/api/');
+   if(api){
+    const headers={'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'};
+    if(url.pathname.endsWith('/site-settings/public')){
+     await settingsReady;
+     return route.fulfill({headers,json:{settings:{homepage:{heroSubtitle:updatedSubtitle}}}});
+    }
+    return route.fulfill({headers,json:[]});
+   }
+   if(!local)return route.abort();
+   // Slow the cold emblem response independently from CMS data.
+   if(width<740&&url.pathname.startsWith('/usd/usd-emblem'))await new Promise(resolve=>setTimeout(resolve,300));
+   return route.continue();
   });
   await intro.goto(base,{waitUntil:'domcontentloaded'});
   const emblem=intro.getByRole('button',{name:'Запустить визуальный импульс USD'});
@@ -137,7 +152,7 @@ try {
    const delay=selector=>parseFloat(getComputedStyle(document.querySelector(selector)).animationDelay);
    return [
     delay('.u-header-inner'),delay('.u-cinema-copy h1'),delay('.u-cinema-copy p'),
-    delay('.u-actions'),delay('.usd-hero-emblem-art'),
+    delay('.u-actions'),delay('.usd-hero-emblem-visual'),
    ];
   });
   assert.ok(delays[0]<delays[1]&&delays[1]<delays[2]&&delays[2]<delays[3], 'header, title, copy, actions share a staggered timeline');
@@ -145,9 +160,56 @@ try {
   assert.equal(await emblem.locator('img').count(),1);
   const dismiss=intro.getByRole('button',{name:'Только необходимые',exact:true});
   if(await dismiss.isVisible())await dismiss.click();
-  if(process.env.USD_HERO_QA_SCREENSHOTS){
-   await intro.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-'+width+'.png'});
+  await emblem.locator('img').evaluate(img=>img.decode());
+  await intro.evaluate(()=>document.fonts.ready);
+  const clip=await emblem.boundingBox();
+  assert.ok(clip&&clip.width>100&&clip.height>100);
+  const cueMs=delays[4]*1000;
+  let previousLuminance=0;
+  for(const [frame,time] of [['before',cueMs-12],['enter',cueMs+95],['ready',cueMs+400]]){
+   const opacity=await intro.evaluate(time=>{
+    const visual=document.querySelector('.usd-hero-emblem-visual');
+    const timeline=document.getAnimations().filter(animation=>/^usd-home-/.test(animation.animationName??''));
+    window.usdTestEmblemAnimation=visual.getAnimations()[0];
+    for(const animation of timeline){animation.pause();animation.currentTime=time;}
+    return Number(getComputedStyle(visual).opacity);
+   },time);
+   if(frame==='before')assert.equal(opacity,0,'emblem is transparent before its cue');
+   if(frame==='enter')assert.ok(opacity>0&&opacity<1,'emblem is visible while still fading');
+   if(frame==='ready')assert.equal(opacity,1);
+   const screenshot=await intro.screenshot({clip,scale:'css'});
+   const pixels=await intro.evaluate(async png=>{
+    const bitmap=await createImageBitmap(await(await fetch('data:image/png;base64,'+png)).blob());
+    const canvas=document.createElement('canvas');
+    canvas.width=bitmap.width;canvas.height=bitmap.height;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(bitmap,0,0);
+    const pixels=ctx.getImageData(0,0,bitmap.width,bitmap.height).data;
+    let bright=0,luminance=0;
+    for(let i=0;i<pixels.length;i+=4){
+     const foreground=Math.min(pixels[i],pixels[i+1],pixels[i+2]);
+     if(foreground>145)bright++;
+     luminance+=foreground;
+    }
+    return {bright,luminance:luminance/(pixels.length/4)};
+   },screenshot.toString('base64'));
+   if(frame==='before')assert.ok(pixels.bright<40,'no emblem pixels before the cue, found '+pixels.bright);
+   else assert.ok(pixels.luminance>previousLuminance+1,'emblem grows brighter during '+frame);
+   if(frame==='ready')assert.ok(pixels.bright>100,'fully visible emblem contains bright pixels');
+   previousLuminance=pixels.luminance;
+   if(process.env.USD_HERO_QA_SCREENSHOTS){
+    await intro.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-'+width+'-'+frame+'.png'});
+   }
   }
+  releaseSettings();
+  await intro.getByText(updatedSubtitle,{exact:true}).waitFor();
+  assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]===window.usdTestEmblemAnimation),true,
+   'CMS responses keep the same CSS animation');
+  await intro.evaluate(()=>{
+   for(const animation of document.getAnimations().filter(animation=>/^usd-home-/.test(animation.animationName??''))){
+    animation.play();animation.finish();
+   }
+  });
   await emblem.focus();
   await intro.keyboard.press('Enter');
   await emblem.locator('.usd-hero-impulse').waitFor();
@@ -157,6 +219,16 @@ try {
    await intro.waitForTimeout(2600);
    assert.ok(!assets.some(path=>/LogoShowcase|three\.module/.test(path)), 'mobile must never request the desktop WebGL code');
   }
+  await intro.getByRole('link',{name:'Календарь этапов',exact:true}).first().click();
+  await intro.waitForURL('**/stages');
+  await intro.goBack();
+  await emblem.waitFor();
+  assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]!==window.usdTestEmblemAnimation),true,
+   'returning to the homepage starts one new timeline');
+  await intro.reload();
+  await emblem.waitFor();
+  await emblem.locator('img').evaluate(img=>img.decode());
+  assert.equal(await emblem.locator('img').count(),1);
   await motion.close();
  }
  const page = await context.newPage();
@@ -166,7 +238,7 @@ try {
  holdSettings=new Promise(resolve=>{resolveSettings=resolve});
  await page.goto(base,{waitUntil:'domcontentloaded'});
  await page.getByRole('heading',{level:1}).waitFor();
- assert.equal(await page.locator('.usd-hero-emblem-art').evaluate(element=>getComputedStyle(element).animationName),'none');
+ assert.equal(await page.locator('.usd-hero-emblem-visual').evaluate(element=>getComputedStyle(element).animationName),'none');
  assert.ok(await page.getByRole('link',{name:'Календарь этапов',exact:true}).isVisible());
  const accept=page.getByRole('button',{name:'Только необходимые',exact:true});
  if(await accept.isVisible())await accept.click();
