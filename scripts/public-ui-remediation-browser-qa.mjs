@@ -97,8 +97,9 @@ try {
   else if (apiPath.startsWith('/results/stage/')) { body=rows; if(offline)status=503; }
   else if (apiPath==='/records/current') { body=[record]; if(recordsFailed)status=503; }
   else if (apiPath==='/participants/directory') {
-    const cursor=url.searchParams.get('cursor');
-    body=cursor?{data:people.slice(24),nextCursor:null}:{data:people.slice(0,24),nextCursor:people[23].id};
+    const cursor=url.searchParams.get('cursor'), direction=url.searchParams.get('directionId'), verified=url.searchParams.get('verified');
+    const data=direction||verified?people.slice(0,1):people;
+    body=cursor?{data:data.slice(24),nextCursor:null}:{data:data.slice(0,24),nextCursor:data.length>24?data[23].id:null};
   } else if (apiPath==='/sport-achievements/highlights') {
    body=url.searchParams.has('stageId')?[{id:'result-0',kind:'STAGE_WINNER'}]:
     url.searchParams.has('people')?[{id:publicPerson.id,kind:'CURRENT_RECORD'}]:[];
@@ -433,6 +434,12 @@ try {
  await athleteCards.nth(24).waitFor();
  assert.equal(await athleteCards.count(),25);
  assert.equal(calls.includes('/participants'),false);
+ await page.getByLabel('Направление').selectOption('spl');
+ await athleteCards.first().waitFor();
+ await page.waitForFunction(()=>document.querySelectorAll('a.ath-card').length===1);
+ assert.equal(new URL(page.url()).searchParams.get('directionId'),'spl');
+ await page.getByLabel('Подтверждения').selectOption('external');
+ assert.equal(new URL(page.url()).searchParams.get('verified'),'external');
  await page.goto(base+'/participants/public-athlete');
  await page.locator('.ath-profile-info h1').waitFor();
  for (const width of [320,375,390,430,768,1024,1280,1440,1920,2560]) {
@@ -467,7 +474,8 @@ try {
  await page.locator('.sport-award-card').getByText('Победитель этапа').waitFor();
  await page.getByText('Тестовое стороннее соревнование',{exact:true}).waitFor();
  await page.getByText('Чемпион USD',{exact:true}).waitFor();
- assert.equal(await page.locator('.sport-award-card a[href*="example.invalid"]').count(),0);
+ const externalAwards=page.locator('section').filter({has:page.getByRole('heading',{name:'Подтверждённые достижения в других форматах'})});
+ assert.equal(await externalAwards.locator('a[href*="example.invalid"]').count(),0);
  if(process.env.USD_HERO_QA_SCREENSHOTS){
   await page.setViewportSize({width:390,height:900});
   await page.getByRole('heading',{name:'Официальные достижения USD'}).scrollIntoViewIfNeeded();

@@ -32,7 +32,7 @@ function Metric({value,label}:{value:number;label:string}){return <div className
 function AthleteCard({p,badge}:{p:any;badge?:SportAwardKind}){
  const cars=publicGarage<any>(p.cars??[]),car=cars.find((c:any)=>c.photoUrl)??cars[0];
  return <Link to={'/participants/'+encodeURIComponent(p.id)} className="ath-card">
-  <div className="ath-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<><CarFront size={54} strokeWidth={1}/><span>ULTIMATE SOUND DESTRUCTION</span></>}/><span className="ath-cover-label">USD / Участник</span></div>
+  <div className="ath-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<><CarFront size={54} strokeWidth={1}/><span>ULTIMATE SOUND DESTRUCTION</span></>}/><span className="ath-cover-label">{p.hasUsdAppearances===true?'Выступает в USD':p.hasUsdAppearances===false?'Спортивное сообщество':'Спортивный профиль'}</span></div>
   <div className="ath-card-body"><Photo kind="participant" src={personPhoto(p)} alt={personName(p)} className="ath-avatar"/><div className="ath-identity"><h2>{personName(p)}</h2>{p.city&&<span><MapPin size={13}/>{p.city}</span>}{p.team&&<span>{p.team}</span>}{badge&&<SportBadge kind={badge}/>}</div><ArrowUpRight size={20} className="ath-arrow"/></div>
   <div className="ath-card-foot"><span>{car?carName(car):'Участник USD'}</span>{cars.length>1&&<small>+{cars.length-1} авто</small>}</div>
  </Link>;
@@ -44,8 +44,13 @@ export function AthleteCatalog(){
  const [sort, setSort] = usePublicQuery('sort', 'name');
  const [garage, setGarage] = usePublicQuery('garage');
  const [saved, setSaved] = usePublicQuery('saved');
+ const [directionId,setDirection]=usePublicQuery('directionId');
+ const [appearances,setAppearances]=usePublicQuery('appearances');
+ const [verified,setVerified]=usePublicQuery('verified');
+ const filtersResource=usePublicResource<{classes:{direction:{id:string;name:string}}[]}>('/sport-achievements/filters');
+ const directions=[...new Map((filtersResource.data?.classes??[]).map(row=>[row.direction.id,row.direction.name]))];
  const favorites = usePublicFavorites('athletes');
- const filters = new URLSearchParams({q:query,city,team,sort,garage});
+ const filters = new URLSearchParams({q:query,city,team,sort,garage,directionId,appearances:directionId?'':appearances,verified});
  if(saved) filters.set('ids', favorites.ids.join(','));
  const requested = filters.toString();
  const [debounced, setDebounced] = useState(requested);
@@ -59,7 +64,7 @@ export function AthleteCatalog(){
  const resource = usePublicResource<{data:any[];nextCursor:string|null}>('/participants/directory?'+debounced+'&cursor='+encodeURIComponent(cursor));
  const rows = [...new Map([...(current?.rows??[]),...(resource.data?.data??[])].map(person=>[person.id,person])).values()];
  const badges=useProfileBadges(rows.map(row=>row.id));
- const reset = ()=>{setQuery('');setCity('');setTeam('');setSort('name');setGarage('');setSaved('');};
+ const reset = ()=>{setQuery('');setCity('');setTeam('');setSort('name');setGarage('');setSaved('');setDirection('');setAppearances('');setVerified('');};
  return <div className="ath-shell">
   <section className="ath-filters" aria-label="Фильтры участников">
    <label className="ath-search"><Search size={20} aria-hidden/><input type="search" aria-label="Поиск участника" placeholder="Имя, город, команда, автомобиль" value={query} onChange={event=>setQuery(event.target.value)}/></label>
@@ -68,10 +73,21 @@ export function AthleteCatalog(){
     <label>Команда<input value={team} onChange={event=>setTeam(event.target.value)}/></label>
     <label>Сортировка<select value={sort} onChange={event=>setSort(event.target.value)}><option value="name">По имени</option><option value="city">По городу</option><option value="cars">По числу авто</option></select></label>
    </div>
+   <div className="ath-filter-row">
+    <label>Направление<select value={directionId} disabled={!directions.length} onChange={event=>setDirection(event.target.value)}><option value="">Все направления</option>
+     {directions.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+    <label>Выступления USD<select value={directionId?'usd':appearances} disabled={Boolean(directionId)} onChange={event=>setAppearances(event.target.value)}>
+     <option value="">Все профили</option><option value="usd">С выступлениями USD</option><option value="community">Сообщество без выступлений</option>
+    </select></label>
+    <label>Подтверждения<select value={verified} onChange={event=>setVerified(event.target.value)}>
+     <option value="">Все профили</option><option value="external">Со сторонними достижениями</option>
+    </select></label>
+   </div>
+   {filtersResource.failed&&<PublicReadError retry={filtersResource.retry}>Не удалось загрузить направления.</PublicReadError>}
    <div className="ath-filter-meta">
     <button type="button" aria-pressed={Boolean(garage)} onClick={()=>setGarage(garage?'':'1')}>С автомобилем</button>
     <button type="button" aria-pressed={Boolean(saved)} onClick={()=>setSaved(saved?'':'1')}>Избранные на этом устройстве ({favorites.ids.length})</button>
-    {(query||city||team||sort!=='name'||garage||saved)&&<button type="button" onClick={reset}>Сбросить фильтры</button>}
+    {(query||city||team||sort!=='name'||garage||saved||directionId||appearances||verified)&&<button type="button" onClick={reset}>Сбросить фильтры</button>}
    </div>
   </section>
   {resource.failed&&<PublicReadError retry={resource.retry} stale={rows.length>0}>Не удалось загрузить каталог участников.</PublicReadError>}

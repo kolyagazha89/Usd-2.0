@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
-import { publicAwardConsent } from './sport-publication';
+import { publicAwardConsent, verifiedSportResult } from './sport-publication';
 import { mayPublish, publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
 import { isRecordClassExcluded, recordClassVisibility } from '../records/record-publication';
@@ -271,16 +271,9 @@ export class SportAchievementsService {
         JOIN "Participant" p ON p.id = e."participantId"
         WHERE (m.place BETWEEN 1 AND 3
           ${includeRecords ? Prisma.sql`OR EXISTS (SELECT 1 FROM "Record" r WHERE r."resultId" = m.id)` : Prisma.empty})
-          AND (m."verificationStatus" = 'VERIFIED' OR (NOT m."isHistorical" AND m."verificationStatus" = 'NOT_REQUIRED'))
-          AND e.status = 'ACTIVE' AND NOT g."isDeleted"
-          AND g.status IN ('PUBLISHED', 'COMPLETED') AND g."resultsPublishedAt" IS NOT NULL
+          AND ${verifiedSportResult()}
           ${publication}
           AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId" = p.id)
-          AND NOT EXISTS (
-            SELECT 1 FROM "Disqualification" x WHERE x."participantId" = p.id AND x.status = 'ACTIVE'
-              AND (x.scope = 'FORMAT' OR (x.scope = 'STAGE' AND x."stageId" = g.id)
-                OR (x.scope = 'SEASON' AND x."seasonId" = g."seasonId"))
-          )
           ${restrictions}
       ), podium AS (
         SELECT DISTINCT ON ("participantId", "stageId", "classId") *

@@ -3,7 +3,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
 import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
-import { publicAwardConsent } from './sport-publication';
+import { publicAwardConsent, verifiedSportResult } from './sport-publication';
 
 type Actor = AuthenticatedRequest['user'];
 type Fields = Record<string, unknown>;
@@ -76,13 +76,7 @@ function verifiedParticipation() {
     JOIN "Stage" g ON g.id=e."stageId" AND g."seasonId"=sc."seasonId"
     JOIN "RegistrationClass" ec ON ec."registrationId"=e.id AND ec."classId"=sc."classId"
     JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
-    WHERE e."participantId"=p.id AND e.status='ACTIVE' AND NOT g."isDeleted"
-      AND g.status IN ('PUBLISHED','COMPLETED') AND g."resultsPublishedAt" IS NOT NULL
-      AND (m."verificationStatus"='VERIFIED' OR (NOT m."isHistorical" AND m."verificationStatus"='NOT_REQUIRED'))
-      AND NOT EXISTS (
-        SELECT 1 FROM "Disqualification" x WHERE x."participantId"=p.id AND x.status='ACTIVE'
-        AND (x.scope='FORMAT' OR (x.scope='SEASON' AND x."seasonId"=sc."seasonId") OR (x.scope='STAGE' AND x."stageId"=g.id))
-      )
+    WHERE e."participantId"=p.id AND ${verifiedSportResult()}
   ) AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId"=p.id)`;
 }
 

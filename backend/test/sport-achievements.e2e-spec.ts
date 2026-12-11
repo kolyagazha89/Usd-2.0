@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../src/generated/prisma/client';
+import { ParticipantsService } from '../src/participants/participants.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { SeasonClassificationsService } from '../src/sport-achievements/season-classifications.service';
 import { SportAchievementsService } from '../src/sport-achievements/sport-achievements.service';
@@ -135,6 +136,19 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     expect(await db.auditLog.count({where: {userId: marker, action: 'SPORT_ACHIEVEMENTS_CHECKED'}})).toBe(1);
   });
 
+
+
+  it('filters the directory by consent-aware appearances without fetching hidden fields', async () => {
+    const people=new ParticipantsService(db);
+    await db.participant.update({where:{id:'visible'},data:{city:'Тестовый город',publicationConsent:{identity:true,results:true,car:true}}});
+    const rows=(await people.findPublicDirectory({directionId:marker,sort:'cars',garage:'1'})).data;
+    expect(rows).toMatchObject([{id:'visible',hasUsdAppearances:true,city:null}]);
+    expect((await people.findPublicDirectory({q:'Тестовый город'})).data).toEqual([]);
+    expect((await people.findPublicDirectory({q:'synthetic car'})).data.map(row=>row.id)).toEqual(['visible']);
+    expect((await people.findPublicDirectory({appearances:'community'})).data).toEqual([]);
+    expect((await people.findPublicDirectory({sort:'city'})).data.find(row=>row.id==='closed')).toMatchObject({hasUsdAppearances:null});
+    expect((await people.findPublicDirectory({verified:'external'})).data).toEqual([]);
+  });
 
   it('publishes only a reviewed official classification and protects editions and privacy', async () => {
     const titles=new SeasonClassificationsService(db);

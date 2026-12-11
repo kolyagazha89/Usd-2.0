@@ -16,6 +16,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegistrationCountry } from '../generated/prisma/enums';
 import { isValidInternationalPhone, isValidRegistrationPlate } from './profile-validation';
+import {queryPublicDirectory,type DirectoryQuery} from './public-directory';
 import { assertVehicleCatalogSelection } from './vehicle-catalog-validation';
 
 const publicDirectorySelect = {
@@ -284,54 +285,22 @@ export class ParticipantsService {
     return this.directoryRows(rows, version);
   }
 
-  async findPublicDirectory(query: {cursor?: string; q?: string; city?: string; team?: string; garage?: string; sort?: string; ids?: string}) {
+  async findPublicDirectory(query: DirectoryQuery) {
     const version = await this.activePublicationVersion();
     if (!version) return {data: [], nextCursor: null};
-    const pageSize = 24;
-    const batchSize = 96;
-    const ids = query.ids?.slice(0, 8000).split(',').filter(id => /^[a-z0-9-]{1,64}$/i.test(id)).slice(0, 200);
-    const normalize = (value: string) => value.trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
-    const terms = normalize(query.q?.slice(0, 160) ?? '').split(/\s+/).filter(Boolean);
-    const ordered = query.sort === 'city' || query.sort === 'cars';
-    const cursor = /^[a-z0-9-]{1,64}$/i.test(query.cursor??'') ? query.cursor : undefined;
-    let position = ordered ? undefined : cursor;
-    const visible: ReturnType<ParticipantsService['directoryRows']> = [];
-    do {
-      const rows = await this.prisma.participant.findMany({
-        where: {
-          isPublic: true,
-          mergeAsSource: {is: null},
-          publicationConsentAt: {not: null},
-          publicationConsent: {path: ['identity'], equals: true},
-          ...(ids ? {id: {in: ids}} : {}),
-        },
-        orderBy: [{lastName: 'asc'}, {firstName: 'asc'}, {id: 'asc'}],
-        ...(position ? {cursor: {id: position}, skip: 1} : {}),
-        take: batchSize,
-        select: publicDirectorySelect,
+    const limit=24;
+    return this.prisma.$transaction(async tx=>{
+      const matches=await queryPublicDirectory(tx,version,query,limit+1);
+      const page=matches.slice(0,limit);
+      if(!page.length)return {data:[],nextCursor:null};
+      const people=await tx.participant.findMany({where:{id:{in:page.map(row=>row.id)}},select:publicDirectorySelect});
+      const visible=new Map(this.directoryRows(people,version).map(person=>[person.id,person]));
+      const data=page.flatMap(row=>{
+        const person=visible.get(row.id);
+        return person?[{...person,hasUsdAppearances:row.hasUsdAppearances}]:[];
       });
-      for (const person of this.directoryRows(rows, version)) {
-        if (query.garage === '1' && !person.cars.length) continue;
-        if (query.city && !normalize(person.city ?? '').includes(normalize(query.city.slice(0, 120)))) continue;
-        if (query.team && !normalize(person.team ?? '').includes(normalize(query.team.slice(0, 120)))) continue;
-        const searchable = normalize([
-          person.lastName, person.firstName, person.middleName, person.city, person.team,
-          ...person.cars.map(car => `${car.brand} ${car.model}`),
-        ].filter(Boolean).join(' '));
-        if (terms.every(term => searchable.includes(term))) visible.push(person);
-      }
-      position = rows.length === batchSize ? rows.at(-1)?.id : undefined;
-    } while (position && (ordered || visible.length <= pageSize));
-
-    if (ordered) {
-      const names = (person: typeof visible[number]) => `${person.lastName} ${person.firstName} ${person.middleName ?? ''}`;
-      visible.sort((a,b) => (query.sort === 'city'
-        ? (a.city || '\uffff').localeCompare(b.city || '\uffff', 'ru')
-        : b.cars.length - a.cars.length) || names(a).localeCompare(names(b), 'ru') || a.id.localeCompare(b.id));
-    }
-    const start = ordered && cursor ? visible.findIndex(person => person.id === cursor) + 1 : 0;
-    const data = visible.slice(start, start + pageSize);
-    return {data, nextCursor: visible.length > start + pageSize ? data.at(-1)?.id ?? null : null};
+      return {data,nextCursor:matches.length>limit?page.at(-1)!.id:null};
+    },{isolationLevel:'RepeatableRead'});
   }
 
   // =========================================================
