@@ -129,6 +129,11 @@ jobs:
           USD_RECORDS_PAYLOAD_TEST: '1'
         run: npm run test:e2e -- --runInBand --runTestsByPath test/records-public-payload.e2e-spec.ts
 
+      - name: Verify consent, official podiums, record history and pagination on PostgreSQL 18
+        env:
+          USD_SPORT_ACHIEVEMENTS_TEST: '1'
+        run: npm run test:e2e -- --runInBand --runTestsByPath test/sport-achievements.e2e-spec.ts
+
       - name: Verify own, public, admin and delegated-role profile contact privacy
         env:
           USD_PROFILE_PRIVACY_TEST: '1'

@@ -1,0 +1,151 @@
+import { NotFoundException } from '@nestjs/common';
+import type { Prisma } from '../src/generated/prisma/client';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { SportAchievementsService } from '../src/sport-achievements/sport-achievements.service';
+
+const suite = process.env.USD_SPORT_ACHIEVEMENTS_TEST === '1' ? describe : describe.skip;
+suite('sport achievements from published protocols on PostgreSQL 18', () => {
+  const marker = 'sport-fixture';
+  const date = new Date('2097-01-01T10:00:00Z');
+  const document = 'legal-document-photoProfileConsent-sport-fixture';
+  const legal = {
+    legalVersion: '7', legalApproved: true,
+    documents: {photoProfileConsent: {url: '/test/consent', targetId: document}},
+  };
+  let db: PrismaService;
+  let service: SportAchievementsService;
+  let fixtureCleared = false;
+  let originalSettings: {legal: Prisma.JsonValue; catalogs: Prisma.JsonValue} | null;
+
+  beforeAll(async () => {
+    const url = new URL(process.env.DATABASE_URL ?? '');
+    if (!['postgres:', 'postgresql:'].includes(url.protocol) || !['127.0.0.1', 'localhost'].includes(url.hostname) ||
+        !/^\/usd_(?:sport_test|identity_auth_ci)$/.test(url.pathname) || url.search || url.hash) {
+      throw new Error('Disposable loopback sports fixture database required');
+    }
+    db = new PrismaService();
+    await db.$connect();
+    const [row] = await db.$queryRaw<Array<{version: string}>>`SELECT current_setting('server_version_num') AS version`;
+    if (Number(row.version) < 180000 || Number(row.version) >= 190000) throw new Error('PostgreSQL 18 required');
+    if (await db.participant.count() || await db.season.count()) {
+      throw new Error('Nonempty sports fixture database');
+    }
+    fixtureCleared = true;
+    service = new SportAchievementsService(db);
+    originalSettings = await db.siteSettings.findUnique({where: {id: 'default'}, select: {legal: true, catalogs: true}});
+    await db.siteSettings.upsert({where: {id: 'default'}, update: {legal, catalogs: {}},
+      create: {id: 'default', legal, branding: {}, homepage: {}, stream: {}, liveResults: {},
+        navigation: {}, contacts: {}, social: {}, seo: {}, footer: {}, registration: {}}});
+    await db.user.create({data: {id: marker, email: 'sports-fixture@example.invalid', passwordHash: 'synthetic-only', role: 'ADMIN'}});
+    await db.season.create({data: {id: marker, name: 'Synthetic season', year: 2097}});
+    await db.direction.createMany({data: [{id: marker, name: 'SPL'}, {id: 'bass-fixture', name: 'Bass Race'}]});
+    await db.class.createMany({data: [
+      {id: marker, directionId: marker, code: 'SPORT-FIXTURE-SPL', name: 'SPL fixture'},
+      {id: 'bass-fixture', directionId: 'bass-fixture', code: 'SPORT-FIXTURE-BR', name: 'Bass Race fixture'},
+    ]});
+    await db.stage.createMany({data: [
+      {id: marker, seasonId: marker, name: 'Published stage', date, stageNumber: 1, status: 'COMPLETED', resultsPublishedAt: date},
+      {id: 'sport-unpublished', seasonId: marker, name: 'Unpublished stage', date, stageNumber: 2, status: 'PUBLISHED'},
+    ]});
+    await db.participant.createMany({data: ['visible', 'closed'].map(participant => ({
+      id: participant, firstName: 'Synthetic', lastName: participant, isPublic: true,
+      publicationConsent: {identity: true, results: participant === 'visible'},
+      publicationConsentAt: date, publicationConsentVersion: 'publication-v6@' + document,
+    }))});
+    await addResult(1);
+    await addResult(2, {place: 2});
+    await addResult(3, {classId: 'bass-fixture'});
+    await addResult(4, {participantId: 'closed'});
+    await addResult(5, {stageId: 'sport-unpublished'});
+    await addResult(6, {historical: true, verificationStatus: 'PENDING'});
+    await db.record.createMany({data: [
+      {id: 'record-1', classId: marker, resultId: 'sports-result-1', value: 155, unit: 'DB', achievedAt: date, isCurrent: true},
+      {id: 'record-2', classId: marker, resultId: 'sports-result-2', value: 150, unit: 'DB', achievedAt: date, isCurrent: false},
+      {id: 'record-3', classId: 'bass-fixture', resultId: 'sports-result-3', value: 150, unit: 'DB', achievedAt: date, isCurrent: true},
+      {id: 'record-6', classId: marker, resultId: 'sports-result-6', value: 151, unit: 'DB', achievedAt: date, isCurrent: false},
+    ]});
+  });
+
+  async function addResult(number: number, {
+    classId = marker, participantId = 'visible', stageId = marker, place = 1, historical = false,
+    verificationStatus = 'NOT_REQUIRED',
+  }: {classId?: string; participantId?: string; stageId?: string; place?: number; historical?: boolean;
+    verificationStatus?: 'NOT_REQUIRED' | 'PENDING' | 'VERIFIED'} = {}) {
+    const id = 'sports-result-' + number;
+    await db.car.create({data: {id, participantId, brand: 'Synthetic', model: 'Car', registrationNumber: 'SPORT-'+number}});
+    await db.carConfiguration.create({data: {id, carId: id, name: 'Synthetic configuration'}});
+    await db.carConfigurationVersion.create({data: {id, configurationId: id, version: 1}});
+    await db.registration.create({data: {id, participantId, carId: id, stageId, participantNumber: number,
+      configurationVersionId: id, configurationSnapshot: {}, source: 'PRE_REGISTRATION'}});
+    await db.registrationNumber.create({data: {id, registrationId: id, stageId, number, isPrimary: true}});
+    await db.registrationClass.create({data: {id, registrationId: id, classId, numberId: id}});
+    await db.result.create({data: {id, registrationId: id, registrationClassId: id, value: 155, unit: 'DB',
+      place, isHistorical: historical, verificationStatus}});
+  }
+
+  afterAll(async () => {
+    if (!db) return;
+    if (fixtureCleared) {
+      await db.record.deleteMany({where: {id: {startsWith: 'record-'}}});
+      await db.registration.deleteMany({where: {id: {startsWith: 'sports-result-'}}});
+      await db.car.deleteMany({where: {id: {startsWith: 'sports-result-'}}});
+      await db.disqualification.deleteMany({where: {issuedByUserId: marker}});
+      await db.user.deleteMany({where: {id: marker}});
+      await db.participant.deleteMany({where: {id: {in: ['visible', 'closed']}}});
+      await db.stage.deleteMany({where: {id: {in: [marker, 'sport-unpublished']}}});
+      await db.class.deleteMany({where: {id: {in: [marker, 'bass-fixture']}}});
+      await db.direction.deleteMany({where: {id: {in: [marker, 'bass-fixture']}}});
+      await db.season.deleteMany({where: {id: marker}});
+      if (originalSettings) {
+        await db.siteSettings.update({where: {id: 'default'}, data: {
+          legal: originalSettings.legal as Prisma.InputJsonValue, catalogs: originalSettings.catalogs as Prisma.InputJsonValue,
+        }});
+      } else {
+        await db.siteSettings.deleteMany({where: {id: 'default'}});
+      }
+    }
+    await db.$disconnect();
+  });
+
+  it('deduplicates podiums, includes history, excludes BassRace records and private or unapproved data', async () => {
+    const {data} = await service.list({year: '2097'});
+    expect(data.map(row => row.sourceId).sort()).toEqual(['record-1', 'record-2', 'sports-result-1', 'sports-result-3']);
+    expect(data.find(row => row.sourceId === 'record-1')?.kind).toBe('CURRENT_RECORD');
+    expect(data.find(row => row.sourceId === 'record-2')?.kind).toBe('FORMER_RECORD');
+    expect(data.every(row => row.participant.id === 'visible')).toBe(true);
+    expect((await service.list({directionId: marker, kind: 'STAGE_WINNER'})).data).toHaveLength(1);
+    await expect(service.forAthlete('closed', {})).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('recomputes after correction, verification and record visibility changes', async () => {
+    await db.result.update({where: {id: 'sports-result-1'}, data: {place: 5}});
+    expect((await service.list({classId: marker, kind: 'STAGE_PODIUM'})).data[0]?.sourceId).toBe('sports-result-2');
+    await db.result.update({where: {id: 'sports-result-6'}, data: {verificationStatus: 'VERIFIED'}});
+    expect((await service.list({kind: 'FORMER_RECORD'})).data.some(row => row.sourceId === 'record-6' && row.historical)).toBe(true);
+    await db.siteSettings.update({where: {id: 'default'}, data: {catalogs: {recordVisibility: {[marker]: false}}}});
+    expect((await service.list({kind: 'CURRENT_RECORD'})).data).toHaveLength(0);
+    await db.siteSettings.update({where: {id: 'default'}, data: {catalogs: {}}});
+    await db.disqualification.create({data: {id: marker, participantId: 'visible', scope: 'SEASON', seasonId: marker,
+      reason: 'Synthetic exclusion', issuedByUserId: marker}});
+    expect((await service.list({})).data).toHaveLength(0);
+    await db.disqualification.update({where: {id: marker}, data: {status: 'REVOKED'}});
+    expect((await service.list({})).data.length).toBeGreaterThan(0);
+  });
+
+  it('paginates same-timestamp historical records and applies consent withdrawal immediately', async () => {
+    for (let number = 7; number < 32; number++) {
+      await addResult(number, {historical: true, verificationStatus: 'VERIFIED'});
+      await db.record.create({data: {id: 'record-' + number, classId: marker, resultId: 'sports-result-' + number,
+        value: 150, unit: 'DB', achievedAt: date, isCurrent: false}});
+    }
+    const first = await service.forAthlete('visible', {kind: 'FORMER_RECORD'});
+    const next = await service.forAthlete('visible', {kind: 'FORMER_RECORD', cursor: first.nextCursor});
+    expect(first.data).toHaveLength(24);
+    expect(next.data).toHaveLength(3);
+    expect(new Set([...first.data, ...next.data].map(row => row.sourceId)).size).toBe(27);
+    expect(next.nextCursor).toBeNull();
+    await db.participant.update({where: {id: 'visible'}, data: {publicationConsent: {identity: true, results: false}}});
+    expect((await service.list({})).data).toHaveLength(0);
+    await expect(service.forAthlete('visible', {})).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
