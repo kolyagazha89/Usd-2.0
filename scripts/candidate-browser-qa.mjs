@@ -1867,6 +1867,10 @@ try{
      if(role==='ADMIN')await verifyAdminSearch(page,route,width,output);
      row.selectTextSpace=await verifySelectTextSpace(page);
      if(AxeBuilder){
+      const brandedControls=page.locator('.profile-match-logo, .participant-portal-header .public-brand');
+      if(await brandedControls.count()){
+       await page.getByRole('button',{name:/Личный кабинет.*перейти на/}).waitFor();
+      }
       const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
       row.axe={violations:axe.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))})),incomplete:axe.incomplete.length,passes:axe.passes.length};
       assert.equal(row.axe.violations.length,0,'WCAG A/AA violations: '+JSON.stringify(row.axe.violations));

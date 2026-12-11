@@ -59,8 +59,8 @@ export default function FirstLoginOnboarding({
  return <div className="profile-match-page usd-member">
   <div className="profile-match-shell">
    <header className="profile-match-brand">
-    <button type="button" className="profile-match-logo" onClick={onGoSite} aria-label="Перейти на официальный сайт USD">
-     <img src={portalLogo||'/usd/usd-original.png'} alt="USD" onError={e=>{if(!e.currentTarget.src.endsWith('/usd/usd-original.png'))e.currentTarget.src='/usd/usd-original.png'}}/>
+    <button type="button" className="profile-match-logo" onClick={onGoSite} aria-label="USD Личный кабинет — перейти на официальный сайт">
+     <img src={portalLogo||'/usd/usd-original.png'} alt="" onError={e=>{if(!e.currentTarget.src.endsWith('/usd/usd-original.png'))e.currentTarget.src='/usd/usd-original.png'}}/>
      <span><strong>USD</strong><small>ЛИЧНЫЙ КАБИНЕТ</small></span>
     </button>
     <div className="profile-match-header-actions">
