@@ -79,6 +79,8 @@ jobs:
       - name: Verify the public audit fixes with delayed and failed reads, paging and mobile reflow
         if: matrix.suite == 'core-mobile'
         run: node scripts/public-ui-remediation-browser-qa.mjs
+        env:
+          USD_HERO_QA_SCREENSHOTS: ${{ github.workspace }}/public-ui-remediation-frames
       - name: Check candidate public, participant and admin interfaces
         if: matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile'
         run: node scripts/candidate-browser-qa.mjs
@@ -125,6 +127,7 @@ jobs:
             css-cascade-browser-qa/
             account-security-browser-qa/
             home-logo-browser-qa/
+            public-ui-remediation-frames/
             partner-image-browser-qa/
             rules-browser-qa/
             team-management-browser-qa/

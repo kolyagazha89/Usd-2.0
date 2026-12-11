@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {resolve, extname, sep} from 'node:path';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
 
 // Run against the built frontend. All intercepted responses are synthetic.
 const require = createRequire(resolve(process.env.USD_BROWSER_TOOLING ?? 'node_modules', 'package.json'));
 const play = require('playwright');
 const {devices} = play;
+const screenshots=process.env.USD_HERO_QA_SCREENSHOTS;
+if(screenshots)await mkdir(screenshots,{recursive:true});
 const engine=process.env.USD_BROWSER_ENGINE??'chromium';
 assert.ok(['chromium','firefox','webkit'].includes(engine),'supported Playwright engine');
 // Serve only the built candidate; this regression suite never needs a deployed site.
@@ -142,7 +144,10 @@ try {
   const intro=await motion.newPage();
   const assets=[];
   intro.on('request',request=>assets.push(new URL(request.url()).pathname));
-  let releaseSettings;
+  let releaseSettings,releaseScene;
+  // Capture the entrance of the shipped artwork with the optional GPU scene
+  // still in flight. GPU readiness and pixel brightness differ across runners.
+  const sceneReady=new Promise(resolve=>{releaseScene=resolve;});
   const settingsReady=new Promise(resolve=>{releaseSettings=resolve});
   const updatedSubtitle='Чемпионат по автозвуку. Обновлённые настройки.';
   await motion.route('**/*',async route=>{
@@ -158,6 +163,7 @@ try {
     return route.fulfill({headers,json:[]});
    }
    if(!local)return route.abort();
+   if(width>=740&&/\/LogoShowcase-[^/]+\.js$/.test(url.pathname))await sceneReady;
    // Slow the cold emblem response independently from CMS data.
    if(width<740&&url.pathname.startsWith('/usd/usd-emblem'))await new Promise(resolve=>setTimeout(resolve,300));
    return route.continue();
@@ -194,7 +200,9 @@ try {
    if(frame==='before')assert.equal(opacity,0,'emblem is transparent before its cue');
    if(frame==='enter')assert.ok(opacity>0&&opacity<1,'emblem is visible while still fading');
    if(frame==='ready')assert.equal(opacity,1);
-   const screenshot=await intro.screenshot({clip,scale:'css'});
+   await intro.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const screenshot=await emblem.screenshot({scale:'css',
+    ...(screenshots?{path:screenshots+'/'+engine+'-'+width+'-'+frame+'-emblem.png'}:{})});
    const pixels=await intro.evaluate(async png=>{
     const bitmap=await createImageBitmap(await(await fetch('data:image/png;base64,'+png)).blob());
     const canvas=document.createElement('canvas');
@@ -212,12 +220,13 @@ try {
    },screenshot.toString('base64'));
    if(frame==='before')assert.ok(pixels.bright<40,'no emblem pixels before the cue, found '+pixels.bright);
    else assert.ok(pixels.luminance>previousLuminance+1,'emblem grows brighter during '+frame);
-   if(frame==='ready')assert.ok(pixels.bright>100,'fully visible emblem contains bright pixels');
+   if(frame==='ready')assert.ok(pixels.bright>100,`fully visible emblem at ${width}px has only ${pixels.bright} bright pixels`);
    previousLuminance=pixels.luminance;
    if(process.env.USD_HERO_QA_SCREENSHOTS){
     await intro.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-'+width+'-'+frame+'.png'});
    }
   }
+  releaseScene();
   releaseSettings();
   await intro.getByText(updatedSubtitle,{exact:true}).waitFor();
   assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]===window.usdTestEmblemAnimation),true,
