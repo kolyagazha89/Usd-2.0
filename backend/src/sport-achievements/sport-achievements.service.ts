@@ -8,7 +8,7 @@ import { isRecordClassExcluded, recordClassVisibility } from '../records/record-
 
 const AWARD_TYPES = ['STAGE_WINNER', 'STAGE_PODIUM', 'CURRENT_RECORD', 'FORMER_RECORD'] as const;
 type AwardType = (typeof AWARD_TYPES)[number];
-type Filters = {year?: number; directionId?: string; classId?: string; kind?: AwardType};
+type Filters = {year?: number; directionId?: string; classId?: string; carId?: string; kind?: AwardType};
 type PageQuery = Record<string, unknown>;
 type Actor = AuthenticatedRequest['user'];
 type Highlight = {id: string; kind: AwardType};
@@ -32,11 +32,11 @@ const PAGE_SIZE = 24;
 const awardSourceId = /^[a-zA-Z0-9_-]{1,120}$/;
 
 function readFilters(query: PageQuery): Filters {
-  const {year, directionId, classId, kind} = query;
+  const {year, directionId, classId, carId, kind} = query;
   if (year != null && (typeof year !== 'string' || !/^\d{4}$/.test(year))) {
     throw new BadRequestException('Укажите год сезона четырьмя цифрами');
   }
-  for (const id of [directionId, classId]) {
+  for (const id of [directionId, classId, carId]) {
     if (id != null && (typeof id !== 'string' || !awardSourceId.test(id))) {
       throw new BadRequestException('Некорректный фильтр достижений');
     }
@@ -46,7 +46,7 @@ function readFilters(query: PageQuery): Filters {
   }
   return {year: typeof year === 'string' ? Number(year) : undefined,
     directionId: directionId as string | undefined, classId: classId as string | undefined,
-    kind: kind as AwardType | undefined};
+    carId: carId as string | undefined, kind: kind as AwardType | undefined};
 }
 
 function readCursor(raw: unknown) {
@@ -81,6 +81,11 @@ function awardScope(filters: Filters, participantId?: string) {
     filters.year ? Prisma.sql`s.year = ${filters.year}::int` : Prisma.empty,
     filters.directionId ? Prisma.sql`c."directionId" = ${filters.directionId}` : Prisma.empty,
     filters.classId ? Prisma.sql`c.id = ${filters.classId}` : Prisma.empty,
+    filters.carId ? Prisma.sql`e."carId" = ${filters.carId} AND EXISTS (
+      SELECT 1 FROM "Car" car WHERE car.id = e."carId"
+      AND car."participantId" = p.id AND car."isPublic" AND car."isActive"
+      AND p."publicationConsent" @> '{"car":true}'::jsonb
+    )` : Prisma.empty,
   ].filter(fragment => fragment !== Prisma.empty);
 }
 

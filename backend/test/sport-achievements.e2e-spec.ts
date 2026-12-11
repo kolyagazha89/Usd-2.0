@@ -123,6 +123,7 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     expect(data.find(row => row.sourceId === 'record-2')?.kind).toBe('FORMER_RECORD');
     expect(data.every(row => row.participant.id === 'visible')).toBe(true);
     expect((await service.forAthlete('visible', {})).summary).toEqual({wins: 2, podiums: 2, records: 2});
+    expect((await service.forAthlete('visible', {carId:'sports-result-1'})).data).toEqual([]);
     expect(await service.totals({metric: 'wins', year: '2097'})).toMatchObject({
       data: [{id: 'visible', total: 2}], nextCursor: null,
     });
@@ -147,6 +148,8 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     await db.participant.update({where:{id:'visible'},data:{city:'Тестовый город',publicationConsent:{identity:true,results:true,car:true}}});
     const rows=(await people.findPublicDirectory({directionId:marker,sort:'cars',garage:'1'})).data;
     expect(rows).toMatchObject([{id:'visible',hasUsdAppearances:true,city:null}]);
+    expect((await service.forAthlete('visible', {carId:'sports-result-1'})).data.map(row=>row.sourceId).sort())
+      .toEqual(['record-1','sports-result-1']);
     expect((await people.findPublicDirectory({q:'Тестовый город'})).data).toEqual([]);
     expect((await people.findPublicDirectory({q:'synthetic car'})).data.map(row=>row.id)).toEqual(['visible']);
     expect((await people.findPublicDirectory({appearances:'community'})).data).toEqual([]);

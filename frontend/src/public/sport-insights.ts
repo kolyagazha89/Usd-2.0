@@ -33,3 +33,24 @@ export function configurationTimeline(entries:any[],points:Point[]){
  }
  return out.reverse();
 }
+
+export function configurationPerformance(entries:any[], points:Point[]){
+ const byId=new Map(entries.map(entry=>[entry.id,entry]));
+ const groups=new Map<string,{key:string;config:NonNullable<ReturnType<typeof version>>;latest:Point;
+  years:Set<number>;stages:Set<string>;best:Map<string,Point>;count:number}>();
+ for(const point of points){
+  if(!point.registrationId||!point.carId||!comparable(point))continue;
+  const config=version(byId.get(point.registrationId));
+  if(!config)continue;
+  const key=point.carId+'|'+config.key;
+  const group=groups.get(key)??{key,config,latest:point,years:new Set<number>(),stages:new Set<string>(),best:new Map<string,Point>(),count:0};
+  if(typeof point.year==='number')group.years.add(point.year);
+  group.stages.add(point.stageId);
+  group.count+=1;
+  if(point.date>group.latest.date)group.latest=point;
+  const measurement=keyOf(point),previous=group.best.get(measurement);
+  if(!previous||point.value>previous.value)group.best.set(measurement,point);
+  groups.set(key,group);
+ }
+ return [...groups.values()].sort((a,b)=>b.latest.date.localeCompare(a.latest.date)||b.config.version-a.config.version);
+}

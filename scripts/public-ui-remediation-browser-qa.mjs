@@ -29,6 +29,7 @@ const base = process.env.USD_QA_BASE ?? 'http://127.0.0.1:'+server.address().por
 const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
 const calendarStages=Array.from({length:25},(_,i)=>({...stage,id:i===0?stage.id:'calendar-'+i,name:i===24?'Уникальный этап поиска':'Аудит этапа '+i}));
 const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
+const carFixture={id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,configurations:[]};
 const privatePerson = {id:'closed-athlete',lastName:'Архивный',firstName:'Спортсмен',isPublic:true};
 const classRow = {id:'fixture-class',name:'Limited 2.0',direction:{name:'SPL'},unit:'DB'};
 const rows = [publicPerson, privatePerson].map((participant, i) => ({
@@ -126,10 +127,11 @@ try {
    if(awardsFailed)status=503;
   } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
    body={data:hallAwards.slice(-1),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
-  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[],registrations:[
-   {id:'career-2025',stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
-   {id:'career-2026',stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
+  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[carFixture],registrations:[
+   {id:'career-2025',car:carFixture,configurationVersion:{id:'version-1',configurationId:'sound-system',version:1},stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
+   {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
   ],sportAwardsVisible:true};
+  else if (apiPath==='/cars/'+carFixture.id) body={...carFixture,participant:publicPerson};
   else if (apiPath.startsWith('/media/')) return route.abort();
   await route.fulfill({status, json:body, headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'}});
  });
@@ -480,6 +482,23 @@ try {
   await page.setViewportSize({width:390,height:900});
   await page.getByRole('heading',{name:'Официальные достижения USD'}).scrollIntoViewIfNeeded();
   await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-passport-awards.png'});
+ }
+
+ await page.goto(base+'/cars/'+carFixture.id);
+ await page.getByRole('heading',{name:'История конфигураций',exact:true}).waitFor();
+ for(const width of [320,375,390,430,768,1024,1280,1440,1920,2560]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'car history overflow '+width);
+ }
+ await page.getByLabel('Сезон конфигурации').selectOption('2025');
+ assert.equal(await page.locator('.usd-config-version').count(),1);
+ assert.ok(await page.locator('.usd-config-version summary').getByText(/версия 1/).isVisible());
+ await page.getByRole('button',{name:'Показать достижения',exact:true}).click();
+ await page.locator('.passport-panel .sport-award-card').getByText('Победитель этапа',{exact:true}).waitFor();
+ if(process.env.USD_HERO_QA_SCREENSHOTS){
+  await page.setViewportSize({width:390,height:900});
+  await page.getByRole('heading',{name:'История конфигураций'}).scrollIntoViewIfNeeded();
+  await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-garage-history.png'});
  }
  assert.deepEqual(errors,[]);
  console.log(engine+': delayed settings, LIVE stale/retry/offline recovery, menu, stage ordering, document retry and keyboard scrolling, consent links, filters, pagination, Hall of Fame and Passport.');
