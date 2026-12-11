@@ -15,6 +15,7 @@ import {lockSiteSettings} from '../site-settings/catalog-concurrency';
 import {loadPushTemplates,pushTemplateRevision,renderPushTemplate,validatePushTemplates,type PushTemplateKey} from './push-templates';
 import { AuditService } from '../common/audit/audit.service';
 import { PushTransport } from './push.transport';
+import {sportAccountPath,sportEventPrefix,sportPushEvents} from './sport-push-events';
 import { safePushPath } from './push-endpoint';
 import { configurationStillPending } from '../registrations/pending-configuration';
 import type {
@@ -50,7 +51,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditService,
   ) {}
   onModuleInit() {
-    if (!this.transport.configured()) return;
+    if (!this.transport.configured() || process.env.USD_VENUE_LAN_MODE==='true') return;
     this.timer = setInterval(() => void this.tick(), 60000);
     this.timer.unref();
     void this.tick();
@@ -65,9 +66,13 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       await this.schedule();
       await this.scheduleProfileLinks();
       await this.scheduleCatalogRequests();
+      await this.scheduleSports().catch(()=>this.logger.error('Sports PUSH preparation failed'));
       await this.processQueue();
+      const expired={createdAt:{lt:new Date(Date.now()-90*86400000)}};
+      // Retain sports event keys for deduplication after republishing archived stages.
+      await this.db.pushDelivery.deleteMany({where:{message:{...expired,eventKey:{startsWith:sportEventPrefix}}}});
       await this.db.pushMessage.deleteMany({
-        where: { createdAt: { lt: new Date(Date.now() - 90 * 86400000) } },
+        where: {...expired,NOT:{eventKey:{startsWith:sportEventPrefix}}},
       });
     } catch {
       this.logger.error(
@@ -570,6 +575,17 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     }
     await this.schedulePendingConfigurations(now);
   }
+  async scheduleSports(now=new Date()) {
+    if (!this.transport.configured() || process.env.USD_VENUE_LAN_MODE==='true') return;
+    const events=await sportPushEvents(this.db,now);
+    if (!events.length) return;
+    const {templates}=await this.listTemplates();
+    for(const {eventKey,userId,template} of events){
+      const message=renderPushTemplate(templates,template);
+      if(message)await this.enqueue({eventKey,category:'announcements',path:sportAccountPath,userIds:[userId],...message});
+    }
+  }
+
   async processQueue() {
     if (!this.transport.configured()) return;
     const now = new Date();
@@ -584,7 +600,14 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       take: 50,
       include: { message: true },
     });
+    const sportsKeys=[...new Set(rows.map(row=>row.message.eventKey).filter(key=>key.startsWith(sportEventPrefix)))];
+    const sportRecipients=sportsKeys.length
+      ? await sportPushEvents(this.db,now,sportsKeys).then(events=>new Map(events.map(event=>[event.eventKey,event.userId])),
+        ()=>{this.logger.error('Sports PUSH eligibility check failed');return null;})
+      : null;
     for (const row of rows) {
+      const sport=row.message.eventKey.startsWith(sportEventPrefix);
+      if(sport&&!sportRecipients)continue;
       const claim = await this.db.pushDelivery.updateMany({
         where: {
           id: row.id,
@@ -620,6 +643,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       let skip =
         row.message.eventKey.startsWith('profile-linked:') ||
         !subscription ||
+        (sport&&sportRecipients?.get(row.message.eventKey)!==subscription.userId) ||
         !subscription.user.isActive ||
         !subscription.user.emailVerifiedAt ||
         !subscription[adminCategory(category) ? 'announcements' : category] ||

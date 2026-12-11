@@ -3,7 +3,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
 import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
-import { publicAwardConsent, verifiedSportResult } from './sport-publication';
+import { publicAwardConsent, verifiedSeasonParticipation } from './sport-publication';
 
 type Actor = AuthenticatedRequest['user'];
 type Fields = Record<string, unknown>;
@@ -70,15 +70,6 @@ function readPage(raw: unknown) {
   return {year: readYear(year), classId: identifier(classId), place: Number(place)};
 }
 
-function verifiedParticipation() {
-  return Prisma.sql`EXISTS (
-    SELECT 1 FROM "Registration" e
-    JOIN "Stage" g ON g.id=e."stageId" AND g."seasonId"=sc."seasonId"
-    JOIN "RegistrationClass" ec ON ec."registrationId"=e.id AND ec."classId"=sc."classId"
-    JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
-    WHERE e."participantId"=p.id AND ${verifiedSportResult()}
-  ) AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId"=p.id)`;
-}
 
 @Injectable()
 export class SeasonClassificationsService {
@@ -105,7 +96,7 @@ export class SeasonClassificationsService {
       JOIN "Participant" p ON p.id=e."participantId"
       WHERE sc."publishedAt" IS NOT NULL AND sc."closedAt" IS NULL
       AND ${owner ? Prisma.sql`TRUE` : publicAwardConsent(version)}
-      AND ${verifiedParticipation()}
+      AND ${verifiedSeasonParticipation()}
       ${year ? Prisma.sql`AND s.year=${year}::int` : Prisma.empty}
       ${classId ? Prisma.sql`AND c.id=${classId}` : Prisma.empty}
       ${directionId ? Prisma.sql`AND d.id=${directionId}` : Prisma.empty}
@@ -210,7 +201,7 @@ export class SeasonClassificationsService {
       SELECT COUNT(*)::int AS count FROM "SeasonClassification" sc
       JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
       JOIN "Participant" p ON p.id=e."participantId"
-      WHERE sc.id=${id} AND ${verifiedParticipation()}
+      WHERE sc.id=${id} AND ${verifiedSeasonParticipation()}
     `;
     if (!expected || row?.count!==expected) {
       throw new BadRequestException('Не у всех спортсменов есть подтверждённое выступление в этом сезоне и классе');

@@ -1,3 +1,6 @@
+import {jest} from '@jest/globals';
+import {PushService} from '../src/push/push.service';
+import {sportPushEvents} from '../src/push/sport-push-events';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../src/generated/prisma/client';
 import { ParticipantsService } from '../src/participants/participants.service';
@@ -95,7 +98,8 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
       await db.auditLog.deleteMany({where: {userId: marker, entity: 'SportAchievements'}});
       await db.auditLog.deleteMany({where: {userId: marker, entity: 'SeasonClassification'}});
       await db.seasonClassification.deleteMany({where:{seasonId:marker}});
-      await db.user.deleteMany({where: {id: marker}});
+      await db.pushMessage.deleteMany({where:{eventKey:{startsWith:'sport:'}}});
+      await db.user.deleteMany({where:{id:{in:[marker,'sport-push-account']}}});
       await db.participant.deleteMany({where: {OR: [{id: {in: ['visible', 'closed']}}, {id: {startsWith: 'sport-total-fixture-'}}]}});
       await db.stage.deleteMany({where: {id: {in: [marker, 'sport-unpublished']}}});
       await db.class.deleteMany({where: {id: {in: [marker, 'bass-fixture']}}});
@@ -231,6 +235,49 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     const last = await service.totals({metric: 'wins', year: '2097', cursor: first.nextCursor});
     expect(last).toMatchObject({data: [{id: ids[24], total: 1}, {id: ids[25], total: 1}], nextCursor: null});
     await expect(service.totals({metric: 'wins', cursor: 'invalid'})).rejects.toThrow('Некорректная страница');
+  });
+
+  it('deduplicates sports PUSH and revalidates official sources and opt-in at send time', async () => {
+    const now=new Date();
+    const earlier=new Date(now.getTime()-7*86400000);
+    await db.stage.update({where:{id:marker},data:{date:now,resultsPublishedAt:now}});
+    await db.stage.update({where:{id:'sport-unpublished'},data:{date:earlier,resultsPublishedAt:earlier}});
+    await addResult(200,{stageId:'sport-unpublished',historical:true,verificationStatus:'VERIFIED'});
+    await db.result.update({where:{id:'sports-result-200'},data:{value:140}});
+    await db.result.update({where:{id:'sports-result-1'},data:{place:1,value:157}});
+    await db.user.create({data:{id:'sport-push-account',email:'athlete-push@example.invalid',passwordHash:'synthetic',
+      participantId:'visible',emailVerifiedAt:now,role:'PARTICIPANT'}});
+    await db.pushSubscription.create({data:{id:'sport-push-device',userId:'sport-push-account',
+      endpoint:'https://example.invalid/synthetic-device',p256dh:'synthetic',auth:'synthetic',
+      consentVersion:'web-push-v1',announcements:true}});
+    await db.externalAchievement.create({data:{id:'sport-external-review',userId:'sport-push-account',fingerprint:'sport',
+      format:'Synthetic',event:'Synthetic',direction:'SPL',className:'Class',year:2097,result:'155',evidenceUrl:'',
+      status:'APPROVED',reviewedAt:now,reviewedById:marker}});
+    const runAt=new Date(now.getTime()+1000);
+    const candidates=await sportPushEvents(db,runAt);
+    expect(new Set(candidates.map(event=>event.template))).toEqual(new Set([
+      'sportResults','sportAward','sportRecord','sportPersonalBest','sportExternalApproved',
+    ]));
+    expect(candidates.some(event=>event.eventKey==='sport:record:sports-result-3')).toBe(false);
+    expect(candidates.some(event=>event.eventKey==='sport:personal:sports-result-1')).toBe(true);
+    const send=jest.fn<(target:unknown,payload:{title:string;path:string})=>Promise<number>>(async()=>201);
+    const push=new PushService(db,{configured:()=>true,send} as never,{} as never);
+    await Promise.all([push.scheduleSports(runAt),push.scheduleSports(runAt)]);
+    const enqueued=await db.pushMessage.findMany({where:{eventKey:{startsWith:'sport:'}},include:{deliveries:true}});
+    expect(enqueued).toHaveLength(candidates.length);
+    expect(enqueued.every(row=>row.deliveries.length===1)).toBe(true);
+    await db.externalAchievement.update({where:{id:'sport-external-review'},data:{status:'REVOKED',reviewedAt:new Date(now.getTime()+1)}});
+    await db.record.update({where:{id:'record-1'},data:{isCurrent:false}});
+    await push.processQueue();
+    expect(send.mock.calls.map(([,body])=>body.title)).not.toContain('USD · Достижение подтверждено');
+    expect(send.mock.calls.map(([,body])=>body.title)).not.toContain('USD · Новый рекорд');
+    expect(send.mock.calls.map(([,body])=>body.title)).toContain('USD · Личный рекорд');
+    await push.scheduleSports(runAt);
+    expect(await db.pushMessage.count({where:{title:'USD · Подтверждение отозвано'}})).toBe(1);
+    await db.pushSubscription.update({where:{id:'sport-push-device'},data:{announcements:false}});
+    await push.processQueue();
+    expect(send.mock.calls.map(([,body])=>body.title)).not.toContain('USD · Подтверждение отозвано');
+    expect((await sportPushEvents(db,runAt)).length).toBe(0);
   });
 
 });
