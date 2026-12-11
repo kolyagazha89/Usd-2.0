@@ -63,6 +63,20 @@ function readCursor(raw: unknown) {
 export class SportAchievementsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async filters() {
+    const [seasons, classes] = await Promise.all([
+      this.prisma.season.findMany({
+        where: {stages: {some: {isDeleted: false, status: {in: ['PUBLISHED','COMPLETED']}, resultsPublishedAt: {not: null}}}},
+        select: {year: true}, orderBy: {year: 'desc'},
+      }),
+      this.prisma.class.findMany({
+        select: {id: true, name: true, direction: {select: {id: true, name: true}}},
+        orderBy: [{direction: {sortOrder: 'asc'}}, {sortOrder: 'asc'}, {name: 'asc'}],
+      }),
+    ]);
+    return {years: seasons.map(row => row.year), classes};
+  }
+
   list(query: PageQuery) {
     return this.page(query);
   }
@@ -111,7 +125,15 @@ export class SportAchievementsService {
 
     // Join the official protocol and its retained record history. Only one podium
     // entry per athlete, class and stage survives, even across multiple vehicles.
-    const rows = await this.prisma.$queryRaw<Award[]>(Prisma.sql`
+    const withSummary = participantId && !cursor && !Object.values(filters).some(Boolean);
+    const summarySelection = withSummary ? Prisma.sql`, (
+      SELECT jsonb_build_object(
+        'wins', COUNT(*) FILTER (WHERE kind = 'STAGE_WINNER'),
+        'podiums', COUNT(*) FILTER (WHERE kind IN ('STAGE_WINNER','STAGE_PODIUM')),
+        'records', COUNT(*) FILTER (WHERE source = 'record')
+      ) FROM awards
+    ) AS summary` : Prisma.empty;
+    const rows = await this.prisma.$queryRaw<Array<Award & {summary?: {wins: number; podiums: number; records: number}}>>(Prisma.sql`
       WITH eligible AS (
         SELECT m.id, m.place, m.value::text, m.unit::text, m."isHistorical" AS historical,
           g.id AS "stageId", g.date, s.year AS season, p.id AS "participantId", c.id AS "classId",
@@ -160,16 +182,16 @@ export class SportAchievementsService {
         JOIN eligible m ON m.id = r."resultId" AND m."classId" = r."classId"
         WHERE true ${recordFilter}
       )
-      SELECT * FROM awards
+      SELECT * ${summarySelection} FROM awards
       WHERE true ${filters.kind ? Prisma.sql`AND kind = ${filters.kind}` : Prisma.empty} ${pagination}
       ORDER BY "occurredAt" DESC, source DESC, "sourceId" DESC
       LIMIT ${PAGE_SIZE + 1}
     `);
-    const data = rows.slice(0, PAGE_SIZE);
+    const data = rows.slice(0, PAGE_SIZE).map(({summary, ...award}) => award);
     const last = data.at(-1);
     const nextCursor = rows.length > PAGE_SIZE && last
       ? Buffer.from([last.occurredAt.toISOString(), last.source, last.sourceId].join('|')).toString('base64url')
       : null;
-    return {data, nextCursor};
+    return {data, nextCursor, ...(withSummary ? {summary: rows[0]?.summary ?? {wins: 0, podiums: 0, records: 0}} : {})};
   }
 }

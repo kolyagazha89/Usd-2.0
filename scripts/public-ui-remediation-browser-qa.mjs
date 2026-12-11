@@ -35,12 +35,18 @@ const rows = [publicPerson, privatePerson].map((participant, i) => ({
   id:'result-'+i,value:150-i,place:i+1,unit:'DB',registrationClass:{class:classRow},
   registration:{participant,stage},
 }));
+const hallAwards=Array.from({length:25},(_,i)=>({
+ source:i===24?'result':'record',sourceId:'sport-award-'+i,kind:i===24?'STAGE_WINNER':'FORMER_RECORD',
+ occurredAt:'2026-09-10T00:00:00.000Z',place:i===24?1:null,value:'155.0',unit:'DB',season:2026,
+ participant:publicPerson,stage,class:{id:classRow.id,name:classRow.name,directionId:'spl',direction:'SPL'},historical:i===0,
+}));
 const record = {id:'fixture-record',class:classRow,value:160,stage,participant:privatePerson};
 const people = Array.from({length:25}, (_,i)=>({ ...publicPerson, id:i===0?publicPerson.id:'athlete-'+i, cars:[] }));
 let offline = false;
 let holdSettings;
 let holdCalendar;
 let recordsFailed = false;
+let awardsFailed = false;
 let documentsFailed = false;
 let calendarFailed = false;
 let stageListFailed = false;
@@ -93,7 +99,16 @@ try {
   else if (apiPath==='/participants/directory') {
     const cursor=url.searchParams.get('cursor');
     body=cursor?{data:people.slice(24),nextCursor:null}:{data:people.slice(0,24),nextCursor:people[23].id};
-  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[],registrations:[]};
+  } else if (apiPath==='/sport-achievements/filters') body={years:[2026],classes:[{id:classRow.id,name:classRow.name,direction:{id:'spl',name:'SPL'}}]};
+  else if (apiPath==='/sport-achievements') {
+   const kind=url.searchParams.get('kind');
+   const data=kind?hallAwards.filter(row=>row.kind===kind):hallAwards;
+   const cursor=url.searchParams.get('cursor');
+   body=cursor?{data:data.slice(24),nextCursor:null}:{data:data.slice(0,24),nextCursor:data.length>24?'sport-cursor':null};
+   if(awardsFailed)status=503;
+  } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
+   body={data:hallAwards.slice(-1),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
+  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[],registrations:[],sportAwardsVisible:true};
   else if (apiPath.startsWith('/media/')) return route.abort();
   await route.fulfill({status, json:body, headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'}});
  });
@@ -279,6 +294,25 @@ try {
  await page.getByRole('button',{name:'Повторить загрузку'}).click();
  await page.locator('.public-record-card:not(.usd-skeleton *)').first().waitFor();
  assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
+ awardsFailed=true;
+ await page.getByRole('link',{name:'Зал славы',exact:true}).click();
+ await page.getByText('Не удалось загрузить достижения USD.').waitFor();
+ awardsFailed=false;
+ await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+ const awardCards=page.locator('.sport-award-card');
+ await awardCards.nth(23).waitFor();
+ assert.equal(await awardCards.count(),24);
+ await page.getByRole('button',{name:'Показать ещё достижения'}).click();
+ await awardCards.nth(24).waitFor();
+ await page.getByLabel('Достижение',{exact:true}).selectOption('STAGE_WINNER');
+ await page.waitForURL(url=>url.searchParams.get('kind')==='STAGE_WINNER');
+ await page.getByText('Победитель этапа',{exact:true}).last().waitFor();
+ assert.equal(await awardCards.count(),1);
+ const basis=awardCards.first().locator('summary');
+ await basis.focus();
+ await page.keyboard.press('Enter');
+ await awardCards.first().getByRole('link',{name:stage.name}).waitFor();
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'hall of fame fits mobile');
  await page.goto(base+'/participants');
  const athleteCards=page.locator('a.ath-card[href]');
  await athleteCards.first().waitFor();
@@ -295,6 +329,9 @@ try {
   const identity=await page.locator('.ath-profile-info .ath-identity').boundingBox();
   assert.ok(identity.width>=120,'profile identity must have room at '+width);
  }
+ await page.getByRole('button',{name:'Награды',exact:true}).click();
+ await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
+ await page.locator('.sport-award-card').getByText('Победитель этапа').waitFor();
  assert.deepEqual(errors,[]);
- console.log(engine+': delayed settings, LIVE stale/retry/offline recovery, menu, stage ordering, document retry and keyboard scrolling, consent links, filters, pagination, Passport.');
+ console.log(engine+': delayed settings, LIVE stale/retry/offline recovery, menu, stage ordering, document retry and keyboard scrolling, consent links, filters, pagination, Hall of Fame and Passport.');
 } finally { if(browser)await browser.close(); if(server)await new Promise(resolve=>server.close(resolve)); }

@@ -113,6 +113,8 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     expect(data.find(row => row.sourceId === 'record-1')?.kind).toBe('CURRENT_RECORD');
     expect(data.find(row => row.sourceId === 'record-2')?.kind).toBe('FORMER_RECORD');
     expect(data.every(row => row.participant.id === 'visible')).toBe(true);
+    expect((await service.forAthlete('visible', {})).summary).toEqual({wins: 2, podiums: 2, records: 2});
+    expect(await service.filters()).toMatchObject({years: [2097], classes: expect.arrayContaining([expect.objectContaining({id: marker})])});
     expect((await service.list({directionId: marker, kind: 'STAGE_WINNER'})).data).toHaveLength(1);
     await expect(service.forAthlete('closed', {})).rejects.toBeInstanceOf(NotFoundException);
   });

@@ -15,6 +15,13 @@ export class SportAchievementsController {
 
   @Public()
   @Header('Cache-Control', 'no-store')
+  @Get('filters')
+  filters() {
+    return this.achievements.filters();
+  }
+
+  @Public()
+  @Header('Cache-Control', 'no-store')
   @Get('athlete/:id')
   athlete(@Param('id') id: string, @Query() query: Record<string, unknown>) {
     return this.achievements.forAthlete(id, query);

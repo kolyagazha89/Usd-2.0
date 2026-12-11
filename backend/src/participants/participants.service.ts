@@ -599,15 +599,17 @@ export class ParticipantsService {
       publicationRestrictions: _restrictions, ...publicParticipant } = participant!;
     const showCars = mayPublish(participant, 'car', version);
     const showCarPhotos = mayPublish(participant, 'carPhoto', version);
+    const sportAwardsVisible = mayPublish(participant, 'results', version);
     return {
       ...publicParticipant,
+      sportAwardsVisible,
       team: mayPublish(participant, 'team', version) ? participant!.team : null,
       city: mayPublish(participant, 'city', version) ? participant!.city : null,
       photoUrl: mayPublish(participant, 'profilePhoto', version) ? participant!.photoUrl : null,
       cars: showCars ? participant!.cars.map(car => ({
         ...car, photoUrl: showCarPhotos ? car.photoUrl : null,
       })) : [],
-      registrations: mayPublish(participant, 'results', version)
+      registrations: sportAwardsVisible
         ? (participant!.registrations?.map(registration => ({
           ...registration,
           car: showCars && registration.car?.isPublic && registration.car?.isActive
