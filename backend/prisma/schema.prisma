@@ -53,6 +53,7 @@ model User {
   approvedProfileMerges    ParticipantMergeRedirect[] @relation("MergeAuthorizedBy")
   lastVerificationResendAt  DateTime?                @db.Timestamptz(3)
   participantId            String?                  @unique
+  externalAchievements     ExternalAchievement[]
   auditLogs                AuditLog[]
   disqualificationsIssued  Disqualification[]       @relation("DisqualificationIssuedBy")
   disqualificationsRevoked Disqualification[]       @relation("DisqualificationRevokedBy")
@@ -1267,4 +1268,38 @@ model LoginAttemptBucket {
   expiresAt DateTime @db.Timestamptz(3)
 
   @@index([expiresAt])
+}
+
+
+enum ExternalAchievementStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model ExternalAchievement {
+  id              String                    @id @default(uuid())
+  userId          String
+  fingerprint     String                    @db.VarChar(64)
+  format          String                    @db.VarChar(120)
+  event           String                    @db.VarChar(180)
+  year            Int
+  eventDate       DateTime?                 @db.Date
+  direction       String                    @db.VarChar(120)
+  className       String                    @db.VarChar(120)
+  result          String                    @db.VarChar(120)
+  place           Int?
+  title           String?                   @db.VarChar(120)
+  evidenceUrl     String                    @db.VarChar(2000)
+  publish         Boolean                   @default(false)
+  status          ExternalAchievementStatus @default(PENDING)
+  rejectionReason String?                   @db.VarChar(500)
+  revision        Int                       @default(1)
+  submittedAt     DateTime                  @default(now()) @db.Timestamptz(3)
+  reviewedAt      DateTime?                 @db.Timestamptz(3)
+  user            User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fingerprint])
+  @@index([userId, submittedAt, id])
+  @@index([status, submittedAt, id])
 }

@@ -154,7 +154,7 @@ export default function FirstLoginOnboarding({
     </section>}
 
     {canCreate&&<section className="profile-match-new" aria-labelledby="profile-match-new-title">
-     <div className="profile-match-new-heading"><span className="profile-match-new-icon"><UserRoundPlus size={23} aria-hidden="true"/></span><div><span className="profile-match-section-kicker">НОВЫЙ УЧАСТНИК</span><h2 id="profile-match-new-title">Впервые в USD?</h2><p>Если вы никогда не участвовали в USD, создайте новый профиль. Если выступали раньше, сначала найдите свою историю через поиск выше.</p></div></div>
+     <div className="profile-match-new-heading"><span className="profile-match-new-icon"><UserRoundPlus size={23} aria-hidden="true"/></span><div><span className="profile-match-section-kicker">НОВЫЙ УЧАСТНИК</span><h2 id="profile-match-new-title">Впервые в USD?</h2><p>Создайте спортивный профиль, даже если у вас ещё нет выступлений в USD. В профиле доступны USD ID, гараж, команда и достижения из других форматов. Если выступали раньше, сначала найдите свою историю через поиск выше.</p></div></div>
      {confirmNewProfile&&<div className="profile-match-new-fields">
       <label>Фамилия<input value={newLastName} onChange={e=>onNewLastNameChange(e.target.value)} autoComplete="family-name" placeholder="Иванов" required/></label>
       <label>Имя<input value={newFirstName} onChange={e=>onNewFirstNameChange(e.target.value)} autoComplete="given-name" placeholder="Иван" required/></label>

@@ -134,6 +134,11 @@ jobs:
           USD_SPORT_ACHIEVEMENTS_TEST: '1'
         run: npm run test:e2e -- --runInBand --runTestsByPath test/sport-achievements.e2e-spec.ts
 
+      - name: Verify external achievement privacy, moderation, ownership and LAN policy on PostgreSQL 18
+        env:
+          USD_SPORT_ACHIEVEMENTS_TEST: '1'
+        run: npm run test:e2e -- --runInBand --runTestsByPath test/external-achievements.e2e-spec.ts
+
       - name: Verify own, public, admin and delegated-role profile contact privacy
         env:
           USD_PROFILE_PRIVACY_TEST: '1'
