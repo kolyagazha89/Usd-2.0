@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
+import { publicAwardConsent } from './sport-publication';
 import { mayPublish, publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
 import { isRecordClassExcluded, recordClassVisibility } from '../records/record-publication';
@@ -62,6 +63,27 @@ function readCursor(raw: unknown) {
   return {occurredAt, source, sourceId};
 }
 
+function totalsCursor(raw: unknown) {
+  if (raw == null) return null;
+  if (typeof raw !== 'string' || raw.length > 200 || !/^[a-zA-Z0-9_-]+$/.test(raw)) {
+    throw new BadRequestException('Некорректная страница статистики');
+  }
+  const [total, id, ...rest] = Buffer.from(raw, 'base64url').toString('utf8').split('|');
+  if (rest.length || !/^[1-9]\d{0,8}$/.test(total) || !awardSourceId.test(id ?? '')) {
+    throw new BadRequestException('Некорректная страница статистики');
+  }
+  return {total: Number(total), id};
+}
+
+function awardScope(filters: Filters, participantId?: string) {
+  return [
+    participantId ? Prisma.sql`p.id = ${participantId}` : Prisma.empty,
+    filters.year ? Prisma.sql`s.year = ${filters.year}::int` : Prisma.empty,
+    filters.directionId ? Prisma.sql`c."directionId" = ${filters.directionId}` : Prisma.empty,
+    filters.classId ? Prisma.sql`c.id = ${filters.classId}` : Prisma.empty,
+  ].filter(fragment => fragment !== Prisma.empty);
+}
+
 @Injectable()
 export class SportAchievementsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -91,6 +113,35 @@ export class SportAchievementsService {
   forOwner(actor: Actor, query: PageQuery) {
     if (!actor.participantId) throw new ForbiddenException('Сначала создайте спортивный профиль');
     return this.page(query, actor.participantId, true);
+  }
+
+  async totals(query: PageQuery) {
+    const {metric} = query;
+    if (metric !== 'wins' && metric !== 'podiums') throw new BadRequestException('Неизвестный вид статистики');
+    const filters = readFilters(query);
+    const cursor = totalsCursor(query.cursor);
+    const settings = await this.settings();
+    const version = publicationVersion(settings?.legal);
+    if (!version) return {data: [], nextCursor: null};
+    const cte = await this.officialAwards(settings?.catalogs, version, awardScope(filters), false, false);
+    const rows = await this.prisma.$queryRaw<Array<{id: string; firstName: string; lastName: string; total: number}>>`
+      ${cte}, counted AS (
+        SELECT "participantId" AS id, COUNT(*)::int AS total
+        FROM awards
+        WHERE ${metric === 'wins' ? Prisma.sql`kind = 'STAGE_WINNER'` : Prisma.sql`true`}
+        GROUP BY "participantId"
+      )
+      SELECT counted.id, p."firstName", p."lastName", counted.total FROM counted JOIN "Participant" p ON p.id = counted.id
+      WHERE ${cursor ? Prisma.sql`(counted.total < ${cursor.total}::int OR
+        (counted.total = ${cursor.total}::int AND counted.id > ${cursor.id}))` : Prisma.sql`true`}
+      ORDER BY counted.total DESC, counted.id ASC
+      LIMIT ${PAGE_SIZE + 1}
+    `;
+    const data = rows.slice(0, PAGE_SIZE);
+    const last = data.at(-1);
+    const nextCursor = rows.length > PAGE_SIZE && last
+      ? Buffer.from([last.total, last.id].join('|')).toString('base64url') : null;
+    return {data, nextCursor};
   }
 
   async highlights(query: PageQuery): Promise<Highlight[]> {
@@ -163,13 +214,7 @@ export class SportAchievementsService {
     }
     if (!version && !onlyMine) return {data: [], nextCursor: null};
 
-    const scoped = [
-      participantId ? Prisma.sql`p.id = ${participantId}` : Prisma.empty,
-      filters.year ? Prisma.sql`s.year = ${filters.year}::int` : Prisma.empty,
-      filters.directionId ? Prisma.sql`c."directionId" = ${filters.directionId}` : Prisma.empty,
-      filters.classId ? Prisma.sql`c.id = ${filters.classId}` : Prisma.empty,
-    ].filter(fragment => fragment !== Prisma.empty);
-    const cte = await this.officialAwards(settings?.catalogs, version, scoped, onlyMine);
+    const cte = await this.officialAwards(settings?.catalogs, version, awardScope(filters, participantId), onlyMine);
     const pagination = cursor
       ? Prisma.sql`AND ("occurredAt", source, "sourceId") < (${cursor.occurredAt}, ${cursor.source}, ${cursor.sourceId})`
       : Prisma.empty;
@@ -198,19 +243,13 @@ export class SportAchievementsService {
   }
 
   // Keep the award sources identical for profiles, result cards and moderation.
-  private async officialAwards(catalogs: unknown, version: string | null, scoped: Prisma.Sql[], includePrivate=false) {
-    const classes = await this.prisma.class.findMany({
+  private async officialAwards(catalogs: unknown, version: string | null, scoped: Prisma.Sql[], includePrivate=false, includeRecords=true) {
+    const classes = includeRecords ? await this.prisma.class.findMany({
       select: {id: true, code: true, name: true, direction: {select: {name: true}}},
-    });
+    }) : [];
     const visibility = recordClassVisibility(catalogs);
     const hiddenRecords = classes.filter(row => visibility[row.id] === false || isRecordClassExcluded(row)).map(row => row.id);
-    const document = version?.slice(version.indexOf('@') + 1);
-    const publication = includePrivate ? Prisma.empty : Prisma.sql`
-          AND p."isPublic" AND p."publicationConsentAt" IS NOT NULL
-          AND p."publicationConsentVersion" ~ '^publication-v[^@]+@legal-document-photoProfileConsent-[A-Za-z0-9-]+$'
-          AND split_part(p."publicationConsentVersion", '@', 2) = ${document}
-          AND btrim(coalesce(p."publicationRestrictions", ''), E' \t\n\r') = ''
-          AND p."publicationConsent" @> '{"identity":true,"results":true}'::jsonb`;
+    const publication = includePrivate ? Prisma.empty : Prisma.sql`AND ${publicAwardConsent(version)}`;
     const restrictions = scoped.length ? Prisma.sql`AND ${Prisma.join(scoped, ' AND ')}` : Prisma.empty;
     const recordFilter = hiddenRecords.length
       ? Prisma.sql`AND r."classId" NOT IN (${Prisma.join(hiddenRecords)})`
@@ -230,7 +269,8 @@ export class SportAchievementsService {
         JOIN "Stage" g ON g.id = e."stageId"
         JOIN "Season" s ON s.id = g."seasonId"
         JOIN "Participant" p ON p.id = e."participantId"
-        WHERE (m.place BETWEEN 1 AND 3 OR EXISTS (SELECT 1 FROM "Record" r WHERE r."resultId" = m.id))
+        WHERE (m.place BETWEEN 1 AND 3
+          ${includeRecords ? Prisma.sql`OR EXISTS (SELECT 1 FROM "Record" r WHERE r."resultId" = m.id)` : Prisma.empty})
           AND (m."verificationStatus" = 'VERIFIED' OR (NOT m."isHistorical" AND m."verificationStatus" = 'NOT_REQUIRED'))
           AND e.status = 'ACTIVE' AND NOT g."isDeleted"
           AND g.status IN ('PUBLISHED', 'COMPLETED') AND g."resultsPublishedAt" IS NOT NULL
@@ -252,13 +292,13 @@ export class SportAchievementsService {
           CASE WHEN place = 1 THEN 'STAGE_WINNER' ELSE 'STAGE_PODIUM' END AS kind,
           date AS "occurredAt", "participantId", place, value, unit, participant, stage, class, season, historical
         FROM podium
-        UNION ALL
+        ${includeRecords ? Prisma.sql`UNION ALL
         SELECT r.id, 'record',
           CASE WHEN r."isCurrent" THEN 'CURRENT_RECORD' ELSE 'FORMER_RECORD' END,
           r."achievedAt", m."participantId", NULL, r.value::text, r.unit::text, m.participant, m.stage, m.class, m.season, m.historical
         FROM "Record" r
         JOIN eligible m ON m.id = r."resultId" AND m."classId" = r."classId"
-        WHERE true ${recordFilter}
+        WHERE true ${recordFilter}` : Prisma.empty}
       )
     `;
   }

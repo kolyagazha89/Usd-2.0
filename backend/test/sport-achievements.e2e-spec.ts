@@ -92,7 +92,7 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
       await db.disqualification.deleteMany({where: {issuedByUserId: marker}});
       await db.auditLog.deleteMany({where: {userId: marker, entity: 'SportAchievements'}});
       await db.user.deleteMany({where: {id: marker}});
-      await db.participant.deleteMany({where: {id: {in: ['visible', 'closed']}}});
+      await db.participant.deleteMany({where: {OR: [{id: {in: ['visible', 'closed']}}, {id: {startsWith: 'sport-total-fixture-'}}]}});
       await db.stage.deleteMany({where: {id: {in: [marker, 'sport-unpublished']}}});
       await db.class.deleteMany({where: {id: {in: [marker, 'bass-fixture']}}});
       await db.direction.deleteMany({where: {id: {in: [marker, 'bass-fixture']}}});
@@ -115,6 +115,12 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     expect(data.find(row => row.sourceId === 'record-2')?.kind).toBe('FORMER_RECORD');
     expect(data.every(row => row.participant.id === 'visible')).toBe(true);
     expect((await service.forAthlete('visible', {})).summary).toEqual({wins: 2, podiums: 2, records: 2});
+    expect(await service.totals({metric: 'wins', year: '2097'})).toMatchObject({
+      data: [{id: 'visible', total: 2}], nextCursor: null,
+    });
+    expect(await service.totals({metric: 'podiums', classId: marker})).toMatchObject({
+      data: [{id: 'visible', total: 1}], nextCursor: null,
+    });
     expect(await service.highlights({people: 'visible,closed'})).toEqual([{id: 'visible', kind: 'CURRENT_RECORD'}]);
     expect(await service.highlights({records: 'current'})).toEqual([{id: 'record-1', kind: 'CURRENT_RECORD'}]);
     expect(await service.highlights({stageId: marker})).toHaveLength(2);
@@ -156,5 +162,19 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     await db.participant.update({where: {id: 'visible'}, data: {publicationConsent: {identity: true, results: false}}});
     expect((await service.list({})).data).toHaveLength(0);
     await expect(service.forAthlete('visible', {})).rejects.toBeInstanceOf(NotFoundException);
+    expect((await service.totals({metric: 'wins'})).data).toEqual([]);
   });
+  it('paginates tied podium totals without exposing unavailable athletes', async () => {
+    const ids = Array.from({length: 26}, (_, index) => 'sport-total-fixture-' + String(index).padStart(2, '0'));
+    await db.participant.createMany({data: ids.map(id=>({id, firstName: 'Synthetic', lastName: id, isPublic: true,
+      publicationConsent: {identity: true, results: true}, publicationConsentAt: date,
+      publicationConsentVersion: 'publication-v6@' + document}))});
+    for (const [index, id] of ids.entries()) await addResult(100 + index, {participantId: id});
+    const first = await service.totals({metric: 'wins', year: '2097'});
+    expect(first.data.map(row=>row.id)).toEqual(ids.slice(0, 24));
+    const last = await service.totals({metric: 'wins', year: '2097', cursor: first.nextCursor});
+    expect(last).toMatchObject({data: [{id: ids[24], total: 1}, {id: ids[25], total: 1}], nextCursor: null});
+    await expect(service.totals({metric: 'wins', cursor: 'invalid'})).rejects.toThrow('Некорректная страница');
+  });
+
 });

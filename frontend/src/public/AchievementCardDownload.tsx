@@ -34,7 +34,7 @@ function cropPhoto(ctx: CanvasRenderingContext2D, image: HTMLImageElement, y: nu
 function drawCard(ctx: CanvasRenderingContext2D, height: number, name: string, card: ShareCard,
  emblem: HTMLImageElement, qr: HTMLCanvasElement, photo: HTMLImageElement | null) {
  const portrait=height===1920;
- const hero=portrait?280:216;
+ const hero=portrait?(photo?280:500):216;
  const footer=height-190;
  const measure=card.measure??'';
  const font='"Roboto Condensed", Arial, sans-serif';

@@ -106,6 +106,12 @@ try {
    body={data:[{id:'verified-external',format:'Тестовый формат',event:'Тестовое стороннее соревнование',
     year:2020,eventDate:null,direction:'SPL',className:'Synthetic SPL',result:'155 дБ',place:1,title:null}],nextCursor:null};
   } else if (apiPath==='/sport-achievements/filters') body={years:[2026],classes:[{id:classRow.id,name:classRow.name,direction:{id:'spl',name:'SPL'}}]};
+  else if (apiPath==='/sport-achievements/totals') {
+   const cursor=url.searchParams.get('cursor');
+   body=cursor?{data:[{...people[24],total:1}],nextCursor:null}:{
+    data:people.slice(0,24).map((person,i)=>({...person,total:i===0?2:1})),nextCursor:'totals-next',
+   };
+  }
   else if (apiPath==='/sport-achievements') {
    const kind=url.searchParams.get('kind');
    const data=kind?hallAwards.filter(row=>row.kind===kind):hallAwards;
@@ -401,6 +407,15 @@ try {
    await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-hall-'+width+'.png'});
   }
  }
+ await page.getByRole('button',{name:'Победы',exact:true}).click();
+ await page.locator('.sport-hall-totals li').first().waitFor();
+ assert.equal(await page.locator('.sport-hall-totals li').count(),24);
+ assert.equal(new URL(page.url()).searchParams.get('view'),'wins');
+ await page.getByRole('button',{name:'Показать ещё спортсменов'}).click();
+ await page.locator('.sport-hall-totals li').nth(24).waitFor();
+ await page.getByRole('button',{name:'Сравнение',exact:true}).click();
+ await page.getByRole('button',{name:'Сравнить спортсменов'}).click();
+ await page.getByRole('searchbox',{name:'Найти спортсмена для сравнения'}).waitFor();
  await page.goto(base+'/participants');
  const athleteCards=page.locator('a.ath-card[href]');
  await athleteCards.first().waitFor();

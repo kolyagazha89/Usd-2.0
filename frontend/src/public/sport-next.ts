@@ -41,7 +41,7 @@ export function stageGeography<T extends Stage>(stages:T[]){
  return [...groups.values()].sort((a,b)=>b.stages.length-a.stages.length||a.city.localeCompare(b.city,'ru'));
 }
 const eligible=(p:Point)=>Boolean(p.stageId&&p.classId&&p.unit)&&Number.isFinite(p.value)&&!/(bassrace|басс?рейс)/i.test((p.direction+' '+p.className).replace(/[^\p{L}\p{N}]/gu,''));
-const matchKey=(p:Point)=>JSON.stringify([p.stageId,p.classId,p.unit]);
+const matchKey=(p:Point)=>JSON.stringify([p.stageId,p.classId,p.unit,p.rulesVersion??null]);
 function bestByStage(points:Point[],year?:number){
  const map=new Map<string,Point>();
  for(const p of points){if(!eligible(p)||(year!==undefined&&p.year!==year))continue;const key=matchKey(p),old=map.get(key);if(!old||p.value>old.value)map.set(key,p)}

@@ -29,6 +29,13 @@ export class SportAchievementsController {
     return this.achievements.highlights(query);
   }
 
+  @Public()
+  @Header('Cache-Control', 'no-store')
+  @Get('totals')
+  totals(@Query() query: Record<string, unknown>) {
+    return this.achievements.totals(query);
+  }
+
   @Roles('PARTICIPANT')
   @Header('Cache-Control', 'no-store')
   @Get('me')
