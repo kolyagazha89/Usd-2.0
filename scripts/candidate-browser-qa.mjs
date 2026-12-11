@@ -269,6 +269,8 @@ try{
      if(role===null&&['/','/news','/news/news-image-fixture'].includes(route)){
       const article=route==='/news/news-image-fixture';
       const selector=article?'.p-article > img.p-article-cover':route==='/'?'.u-home-news .p-news-card .p-news-media > img.p-news-cover':'.p-news-card .p-news-media > img.p-news-cover';
+      // Below-the-fold cards request their images when the reader scrolls to them.
+      await page.locator(selector).first().scrollIntoViewIfNeeded();
       await page.waitForFunction(query=>{
        const image=document.querySelector(query);
        return image instanceof HTMLImageElement&&image.complete&&image.naturalWidth>0;

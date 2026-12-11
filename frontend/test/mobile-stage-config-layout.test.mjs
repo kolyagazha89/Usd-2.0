@@ -7,7 +7,7 @@ const app = read('../src/PublicSite.tsx');
 const staff = read('../src/StaffPortal.tsx');
 const editor = read('../src/admin/ConfigurationsPage.tsx');
 const stageCss = read('../src/approved-public-refresh.css');
-const siteCss = read('../src/sitewide-premium-2026.css');
+const siteCss = read('../src/admin/staff-components.css');
 
 test('mobile stages use one poster-and-details row with full-width actions',()=>{
   assert.match(app,/className="usd-stage-card-info"/,'stage title and location must be grouped independently from actions');

@@ -1,5 +1,5 @@
 import {useId,useRef,useState} from 'react';
-import {ChevronLeft, ChevronRight, ArrowUpRight} from 'lucide-react';
+import {ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ArrowUpRight} from 'lucide-react';
 import {Link} from './PremiumUI';
 import {safeHref} from './premium-model';
 import {partnerDescriptionPreview,visiblePartners,type PublicPartner} from './partner-model';
@@ -26,7 +26,7 @@ function PartnerDescription({description}:{description:string}){
   <p id={id}>{expanded?full:preview.text}{preview.truncated&&!expanded?'…':null}</p>
   {preview.truncated&&<button type="button" className="usd-partner-expand" aria-expanded={expanded}
     aria-controls={id} onClick={()=>setExpanded(value=>!value)}>
-    {expanded?'Свернуть':'Читать далее'} <span aria-hidden="true">{expanded?'↑':'↓'}</span>
+    {expanded?'Свернуть':'Читать далее'} {expanded?<ChevronUp size={16} aria-hidden/>:<ChevronDown size={16} aria-hidden/>}
   </button>}
  </div>;
 }

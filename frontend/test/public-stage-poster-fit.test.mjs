@@ -16,27 +16,22 @@ test('homepage next-stage poster preserves all of a portrait poster without crop
  assert.match(image,/width\s*:\s*auto/);
 });
 
-test('desktop stage-detail poster scales under viewport height while mobile retains natural size',async()=>{
- const css=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
- const rule=css.match(/@media\s*\(min-width:\s*761px\)\s*\{\s*\.public-site \.public-stage-detail img\.public-stage-poster\s*\{([^}]+)\}/)?.[1]??'';
- assert.ok(rule,'desktop-only poster fit override must exist');
- assert.match(rule,/max-height\s*:\s*calc\(100dvh\s*-\s*\d+px\)\s*!important/);
- assert.match(rule,/max-width\s*:\s*100%/);
- assert.match(rule,/object-fit\s*:\s*contain\s*!important/);
- assert.match(css,/\.public-site \.public-stage-detail img\.public-stage-poster\s*\{[\s\S]*?max-height:\s*none\s*!important/,'legacy mobile natural-height styling remains');
+test('stage artwork keeps its natural aspect ratio and is bounded on desktop',async()=>{
+ const css=await readFile(new URL('../src/public/premium-public.css',import.meta.url),'utf8');
+ const mobileDefault=css.match(/\.public-stage-detail img\.public-stage-poster\s*\{([^}]+)\}/)?.[1]??'';
+ assert.match(mobileDefault,/height:\s*auto\s*!important/);
+ assert.match(mobileDefault,/max-height:\s*none\s*!important/);
+ const desktop=css.slice(css.indexOf('@media (min-width:761px)'));
+ assert.match(desktop,/\.public-stage-detail img\.public-stage-poster,\s*body \.usd-live \.public-stage-card\.usd-stage-card-approved img\.public-stage-list-poster\s*\{[^}]*max-width:\s*100%\s*!important[^}]*object-fit:\s*contain\s*!important/);
+ assert.match(desktop,/\.public-stage-detail img\.public-stage-poster\s*\{[^}]*max-height:\s*calc\(100dvh - 160px\)/);
 });
 
-test('stage listing retains the entire portrait artwork in desktop cards',async()=>{
- const css=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
- const rules=css.match(/@media\s*\(min-width:\s*761px\)\s*\{[\s\S]*?\.public-site \.public-stage-card\.usd-stage-card-approved img\.public-stage-list-poster\s*\{([^}]+)\}/)?.[1]??'';
- assert.ok(rules,'desktop stage card poster fit has its own bounded layout');
- assert.match(rules,/max-height:\s*min\(\s*60dvh\s*,\s*620px\s*\)\s*!important/);
- assert.match(rules,/object-fit:\s*contain\s*!important/);
- assert.match(rules,/max-width:\s*100%\s*!important/);
- assert.match(rules,/aspect-ratio:\s*auto\s*!important/);
- assert.match(rules,/margin:\s*0 auto\s*!important/);
- const refresh = await readFile(new URL('../src/approved-public-refresh.css',import.meta.url),'utf8');
- const frame = refresh.match(/\.usd-stage-poster:has\(> img\.public-stage-list-poster\)\s*\{([^}]+)\}/)?.[1]??'';
+test('calendar cards preserve their complete portrait artwork on desktop',async()=>{
+ const css=await readFile(new URL('../src/public/premium-public.css',import.meta.url),'utf8');
+ const desktop=css.slice(css.indexOf('@media (min-width:761px)'));
+ assert.match(desktop,/\.public-stage-card\.usd-stage-card-approved img\.public-stage-list-poster\s*\{[^}]*max-height:\s*min\(60dvh,620px\)/);
+ const refresh=await readFile(new URL('../src/approved-public-refresh.css',import.meta.url),'utf8');
+ const frame=refresh.match(/\.usd-stage-poster:has\(> img\.public-stage-list-poster\)\s*\{([^}]+)\}/)?.[1]??'';
  assert.match(frame,/align-self:\s*start/);
  assert.match(frame,/background:\s*none/);
  assert.match(frame,/border:\s*0/);

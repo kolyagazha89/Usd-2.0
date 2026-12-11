@@ -19,7 +19,7 @@ test('full article image preserves its natural aspect and is bounded rather than
  const [markup,base,finish]=await Promise.all([
   source('../src/public/PublicCommunity.tsx'),
   source('../src/public/premium-public.css'),
-  source('../src/sitewide-premium-2026.css'),
+  source('../src/public/section-content.css'),
  ]);
  assert.match(markup,/className="p-article-cover"/);
  assert.doesNotMatch(base,/\.usd-live \.p-article-cover\{[^}]*height:440px/);

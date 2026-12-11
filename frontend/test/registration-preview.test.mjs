@@ -17,7 +17,7 @@ test('the member configurator keeps SUB, FRONT and REAR independent of competiti
   const editor=await readFile(new URL('../src/admin/ConfigurationsPage.tsx',import.meta.url),'utf8');
   assert.match(editor,/\['FRONT','SUB','REAR'\]/);
   assert.match(editor,/data-direction=\{direction\}/);
-  const refresh=await readFile(new URL('../src/approved-public-refresh.css',import.meta.url),'utf8');
+  const refresh=await readFile(new URL('../src/admin/staff-components.css',import.meta.url),'utf8');
   assert.match(refresh,/config-direction-workspace/);
   assert.doesNotMatch(refresh,/\[data-direction="BFSPL"\]/);
 });

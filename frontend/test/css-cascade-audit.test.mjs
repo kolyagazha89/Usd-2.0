@@ -51,7 +51,7 @@ test('partner carousels have one flex owner and no dormant grid track rules',asy
  const trackRules=rules(css,'dark-velocity-sitewide.css').filter(rule=>rule.selector===selector);
  assert.deepEqual(trackRules.flatMap(rule=>rule.decls.filter(d=>d.prop==='display').map(d=>d.value)),['flex']);
  assert.ok(!trackRules.some(rule=>rule.decls.some(d=>d.prop.startsWith('grid-'))));
- const directory=rules(css,'dark-velocity-sitewide.css').filter(rule=>rule.selector==='body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-grid');
+ const directory=rules(await read('public/section-content.css'),'public/section-content.css').filter(rule=>rule.selector==='body .usd-live .usd-partner-showcase--full :is(.usd-partner-tier--regular,.usd-partner-tier--studio) .usd-partner-grid');
  assert.deepEqual(directory.flatMap(rule=>rule.decls.filter(d=>d.prop==='grid-template-columns').map(d=>d.value)),['minmax(0,1fr)']);
 });
 

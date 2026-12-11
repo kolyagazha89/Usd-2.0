@@ -112,12 +112,6 @@ body .usd-live .usd-public-cars-approved .usd-car-card-approved{
   overflow:hidden;
   border-radius:14px!important;
 }
-body .usd-live .usd-public-cars-approved .usd-car-card-approved .p-car-photo{
-  width:100%!important;
-  height:180px!important;
-  object-fit:cover!important;
-  border-radius:10px 10px 0 0!important;
-}
 body .usd-live .usd-public-cars-approved .usd-car-card-approved>div:not(.p-car-photo){
   padding:14px 17px!important;
 }
@@ -156,7 +150,6 @@ body .usd-live .usd-public-teams-approved .usd-team-switch button.is-active{
   border-color:#9b3651;
   background:#4a1a2b;
 }
-body .usd-live .usd-public-teams-approved .team-public-directory{gap:13px!important}
 body .usd-live .usd-public-teams-approved .p-team-card{
   padding:17px 18px!important;
   gap:9px!important;
@@ -171,99 +164,11 @@ body .usd-live .usd-public-teams-approved .p-team-card h2{
 body .usd-live .usd-public-teams-approved .p-team-card p{font-size:12px!important;margin:0!important}
 body .usd-live .usd-public-teams-approved .p-team-card>span{margin-top:auto!important;color:#ff8699;font-size:12px}
 /* Contacts: real contact links appear above decoration on every viewport. */
-body .usd-live .usd-contact-approved .p-contacts{order:0;justify-content:flex-start}
-body .usd-live .usd-contact-approved .p-contact-story{order:1;min-height:0!important}
-body .usd-live .usd-contact-approved .p-contact-signal{height:75px!important;margin-top:18px!important}
-body .usd-live .usd-contact-approved .p-contact-story h2{font-size:clamp(24px,3vw,33px)!important;margin:15px 0!important}
-body .usd-live .usd-contact-approved .p-contacts>a,
-body .usd-live .usd-contact-approved .p-contacts>div:not(.p-empty){
-  padding:18px 23px 18px 0!important;
-  gap:7px!important;
-}
-body .usd-live .usd-contact-approved .p-contacts strong{font-size:clamp(16px,2.1vw,21px)!important}
 /* Partners: full-width lead, compact grids; preserve manual framing and original artwork. */
-body .usd-live .usd-partner-showcase--full .usd-partner-tier--general .usd-partner-grid{
-  display:grid!important;
-  grid-template-columns:minmax(0,1fr)!important;
-}
-body .usd-live .usd-partner-showcase--full .usd-partner-tier--general .usd-partner-card{
-  display:grid!important;
-  grid-template-columns:minmax(0,42%) minmax(0,1fr)!important;
-  column-gap:22px!important;
-  align-items:center!important;
-  min-height:0!important;
-  padding:20px!important;
-}
-body .usd-live .usd-partner-showcase--full .usd-partner-tier--general .usd-partner-badge{grid-column:1/-1}
-body .usd-live .usd-partner-showcase--full .usd-partner-tier--general .usd-partner-info{min-width:0}
-body .usd-live .usd-partner-showcase--full .usd-partner-card{
-  border-radius:14px!important;
-}
 /* PartnerImage already respects original LOGO / BANNER fit and manual zoom.
    Do not override its object-fit: a user-managed banner may require cover. */
-body .usd-live .usd-partner-showcase--full .usd-partner-card .usd-partner-info h3{
-  line-height:1.2!important;
-  overflow-wrap:anywhere;
-}
 /* Keep the existing Bass / Front / Rear editor regions as the source of truth. */
-body .usd-member .configuration-editor-page[data-member-view] .config-direction-workspace {
-  scroll-margin-top:94px;
-}
-body .usd-member .configuration-editor-page[data-member-view] .config-direction-workspace-head {
-  border-radius:12px;
-}
 /* Participant registration review: actual estimate, never a reserved sticker. */
-body .usd-member .registration-number-preview{
-  border:1px solid #48586b;
-  background:linear-gradient(145deg,#15222d,#1a1d2a);
-  border-radius:14px;
-  padding:17px;
-  margin-bottom:17px;
-  color:#f3f7fb;
-}
-body .usd-member .registration-number-preview-heading{
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  gap:12px;
-  flex-wrap:wrap;
-}
-body .usd-member .registration-number-preview-heading strong{display:block;font-size:16px}
-body .usd-member .registration-number-preview-heading small{display:block;color:#a6b9cb;font-size:11px;margin-top:4px}
-body .usd-member .registration-number-refresh{
-  background:#233142;
-  color:#e4eef6;
-  border:1px solid #455a70;
-  border-radius:8px;
-  font-size:12px;
-  min-height:36px;
-  padding:8px 12px;
-}
-body .usd-member .registration-number-preview-grid{
-  display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:10px;
-  margin:13px 0;
-}
-body .usd-member .registration-number-preview-grid>div{
-  border:1px solid #3c4c61;
-  border-radius:11px;
-  padding:12px;
-  background:#0e1824;
-}
-body .usd-member .registration-number-preview-grid span{display:block;font-size:11px;color:#b0c0cd}
-body .usd-member .registration-number-preview-grid strong{display:block;font-size:28px;line-height:1.15;margin-top:7px;color:#fff}
-body .usd-member .registration-number-preview-warning{
-  margin:10px 0 0!important;
-  padding:12px;
-  border:1px solid #714354;
-  border-radius:10px;
-  background:#301c27;
-  color:#ebcbd2;
-  font-size:12px;
-  line-height:1.6;
-}
-body .usd-member .registration-number-preview-warning strong{color:#fff}
 @media(max-width:900px){
   body .usd-live .public-stage-grid{grid-template-columns:minmax(0,1fr)!important}
 }
@@ -412,12 +317,6 @@ body .usd-member .registration-number-preview-warning strong{color:#fff}
     gap:0;
     min-height:128px!important;
   }
-  body .usd-live .usd-public-cars-approved .usd-car-card-approved .p-car-photo{
-    width:41%!important;flex:0 0 41%;
-    height:138px!important;
-    border-radius:11px 0 0 11px!important;
-    object-fit:cover!important;
-  }
   body .usd-live .usd-public-cars-approved .usd-car-card-approved>div:not(.p-car-photo){
     flex:1;
     min-width:0;
@@ -430,14 +329,6 @@ body .usd-member .registration-number-preview-warning strong{color:#fff}
   body .usd-live .usd-public-cars-approved .usd-car-card-approved span{font-size:11px!important}
   body .usd-live .usd-public-teams-approved .p-team-card{min-height:115px!important}
   body .usd-live .usd-contact-approved{display:flex!important;flex-direction:column!important;gap:12px!important}
-  body .usd-live .usd-contact-approved .p-contacts{order:0}
-  body .usd-live .usd-contact-approved .p-contact-story{order:1}
-  body .usd-live .usd-contact-approved .p-contact-story .p-contact-signal{height:60px!important}
-  body .usd-live .usd-partner-showcase--full .usd-partner-tier--general .usd-partner-card{
-    grid-template-columns:minmax(0,1fr)!important;
-    gap:12px!important;
-  }
-  body .usd-live .usd-partner-showcase--full .usd-partner-tier--general .usd-partner-badge{grid-column:auto}
 }
 @media(max-width:410px){
   body .usd-live .public-stage-card.usd-stage-card-approved{
@@ -447,6 +338,4 @@ body .usd-member .registration-number-preview-warning strong{color:#fff}
   }
   body .usd-live .usd-stage-card-approved h2{font-size:17px!important}
   body .usd-live .usd-stage-card-approved .public-stage-status{font-size:8px!important}
-  body .usd-member .registration-number-preview{padding:12px}
-  body .usd-member .registration-number-preview-grid strong{font-size:25px}
 }

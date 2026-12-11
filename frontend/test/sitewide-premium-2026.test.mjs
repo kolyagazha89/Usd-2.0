@@ -5,12 +5,12 @@ const read=path=>readFile(new URL(path,import.meta.url),'utf8');
 
 test('all three USD surfaces share the 2026 design system without turning admin dark',async()=>{
  const [entry,css,admin,publicCss,member]=await Promise.all([
-  Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),read('../src/sitewide-premium-2026.css'),
+  Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),Promise.all(['sitewide-premium-2026.css','admin/staff-components.css','public/account-forms.css'].map(file=>read('../src/'+file))).then(parts=>parts.join('\n')),
   read('../src/admin/admin-shell-layout.css'),read('../src/public/premium-public.css'),
   read('../src/participant/member-experience.css')]);
  const imports=[...entry.matchAll(/import\s+['"]([^'"]+\.css)['"]/g)].map(match=>match[1]);
  assert.deepEqual(imports.filter(path=>path.includes('sitewide')).slice(-2),['./sitewide-finish.css','./sitewide-premium-2026.css']);
- assert.deepEqual(imports.slice(-4),['./participant/mobile-polish.css','./participant/interface-refresh.css','./catalog.css','./admin/admin-shell-layout.css']);
+ assert.deepEqual(imports.slice(-5),['./participant/mobile-polish.css','./participant/interface-refresh.css','./catalog.css','./admin/staff-components.css','./admin/admin-shell-layout.css']);
  assert.match(css,/--usd-brand:#ed2638/);
  assert.match(css,/--usd-brand-soft:rgba\(237,38,56,\.14\)/);
  for(const selector of ['.usd-live','.usd-member','.app-shell','.public-page-heading','.public-page-kicker','.u-cinema-hero','.public-stage-card','.public-result-card','.public-record-card','.p-car-card','.registration-card','.configuration-editor-page','.participant-portal-main']){
@@ -77,7 +77,7 @@ test('mobile layout avoids blank rail, forced white member inputs and iOS zoom',
 
 test('public and member gallery have a single graphite surface contract without repainting admin',async()=>{
  const [css,legacy,member,admin]=await Promise.all([
-  read('../src/sitewide-premium-2026.css'),read('../src/public/premium-public.css'),
+  Promise.all([read('../src/sitewide-premium-2026.css'),read('../src/admin/staff-components.css')]).then(parts=>parts.join('\n')),read('../src/public/premium-public.css'),
   read('../src/participant/member-experience.css'),read('../src/admin/admin-shell-layout.css'),
  ]);
  for(const selector of ['.p-profile-banner','.p-car-banner','.p-system','.p-history-row',

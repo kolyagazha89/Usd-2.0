@@ -35,7 +35,7 @@ test('all public page families use one Dark Velocity finishing contract',async()
 });
 
 test('participant and account pages receive consistent graphite surface and focus treatment',async()=>{
-  const css=await read('../src/dark-velocity-sitewide.css');
+  const css=(await Promise.all([read('../src/dark-velocity-sitewide.css'),read('../src/admin/staff-components.css'),read('../src/public/account-forms.css')])).join('\n');
   for(const cls of ['.member-race-card','.member-pass-card','.member-garage-panel','.member-readiness','.usd-auth .login-card']){
     assert.ok(css.includes(cls),cls);
   }

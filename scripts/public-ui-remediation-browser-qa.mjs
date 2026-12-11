@@ -6,7 +6,10 @@ import {readFile} from 'node:fs/promises';
 
 // Run against the built frontend. All intercepted responses are synthetic.
 const require = createRequire(resolve(process.env.USD_BROWSER_TOOLING ?? 'node_modules', 'package.json'));
-const {chromium, devices} = require('playwright');
+const play = require('playwright');
+const {devices} = play;
+const engine=process.env.USD_BROWSER_ENGINE??'chromium';
+assert.ok(['chromium','firefox','webkit'].includes(engine),'supported Playwright engine');
 // Serve only the built candidate; this regression suite never needs a deployed site.
 const dist=resolve('frontend/dist');
 const contentTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2'};
@@ -38,13 +41,17 @@ let offline = false;
 let holdSettings;
 let holdCalendar;
 let recordsFailed = false;
+let documentsFailed = false;
 let calendarFailed = false;
 const calendarCalls=[];
 const calls = [];
 let browser;
 try {
- browser=await chromium.launch({executablePath:process.env.USD_CHROMIUM_PATH, args:['--no-sandbox']});
- const context = await browser.newContext({...devices['iPhone 13'], serviceWorkers:'block', reducedMotion:'reduce'});
+ const executablePath=process.env.USD_BROWSER_EXECUTABLE??(engine==='chromium'?process.env.USD_CHROMIUM_PATH:undefined);
+ browser=await play[engine].launch({executablePath,...engine==='chromium'?{args:['--no-sandbox']}:{}});
+
+ const descriptor=devices[engine==='firefox'?'Pixel 7':'iPhone 13'];
+ const context = await browser.newContext({...descriptor,...engine==='firefox'?{isMobile:false}:{},serviceWorkers:'block',reducedMotion:'reduce'});
  await context.route('**/*',async route=>{
   const request = route.request();
   const url = new URL(request.url());
@@ -57,7 +64,18 @@ try {
   let status = 200;
   if (apiPath==='/site-settings/public') {
     if(holdSettings) await holdSettings;
-    body = {settings:{liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true}}};
+    const documentSettings=url.searchParams.get('view')==='documents';
+    body = {settings:{
+      liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true},
+      ...(documentSettings?{legal:{legalApproved:true,privacyText:'1. Общие положения\n\nТекст политики.'}}:{})
+    }};
+    if(documentSettings&&documentsFailed)status=503;
+  } else if(apiPath==='/site-settings/documents/personalDataConsent'){
+    body={success:true,blocks:[{type:'table',rows:[
+      Array.from({length:8},(_,i)=>'Столбец '+(i+1)),
+      Array.from({length:8},(_,i)=>'Длинное••значение••поля••'+i),
+    ]}]};
+    if(documentsFailed)status=503;
   } else if (apiPath==='/stages/public'&&url.searchParams.get('view')==='calendar') {
     calendarCalls.push(Object.fromEntries(url.searchParams));
     if(holdCalendar)await holdCalendar;
@@ -94,8 +112,15 @@ try {
  offline=true;
  await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor({timeout:15000});
  assert.ok(await page.locator('[data-home-block="live-results"]').getByText('Архивный Спортсмен',{exact:true}).count());
+ const liveRetry=page.locator('.public-live-freshness').getByRole('button',{name:'Повторить загрузку'});
+ const liveRead=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/results/stage/'+stage.id));
+ await liveRetry.click();
+ await liveRead;
  offline=false;
- await page.locator('.public-live-freshness').getByRole('button',{name:'Повторить загрузку'}).click();
+ await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
+ await context.setOffline(true);
+ await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor();
+ await context.setOffline(false);
  await page.locator('.public-live-freshness [role="status"]').waitFor({state:'hidden'});
  // Skeleton articles deliberately share the layout classes of real cards.
  // Test the pending state separately, then count only actual stage cards.
@@ -150,6 +175,29 @@ try {
  assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
  assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),false);
  assert.equal(await page.locator('.public-stage-card[role="link"]').count(),0);
+ await stageCards.first().getByRole('link',{name:'Подробнее об этапе'}).click();
+ const stageActions=page.locator('.passport-event-hero .public-stage-actions');
+ await stageActions.waitFor();
+ await page.locator('.public-stage-detail-poster').waitFor();
+ const stageOrder=await page.evaluate(()=>{
+  const actions=document.querySelector('.passport-event-hero .public-stage-actions').getBoundingClientRect();
+  const poster=document.querySelector('.public-stage-detail-poster').getBoundingClientRect();
+  return {actionsBottom:actions.bottom,posterTop:poster.top};
+ });
+ assert.ok(stageOrder.actionsBottom<=stageOrder.posterTop+1,'stage actions precede the poster on mobile: '+JSON.stringify(stageOrder));
+ documentsFailed=true;
+ await page.goto(base+'/documents/personalDataConsent');
+ await page.getByText('Не удалось загрузить текст документа.',{exact:false}).waitFor();
+ assert.equal(await page.getByText('Документ не опубликован',{exact:true}).count(),0);
+ documentsFailed=false;
+ await page.locator('.public-legal-document').getByRole('button',{name:'Повторить загрузку'}).click();
+ const scrollRegion=page.getByRole('region',{name:'Таблица документа с горизонтальной прокруткой'});
+ await scrollRegion.waitFor();
+ assert.equal(await scrollRegion.getAttribute('tabindex'),'0');
+ await scrollRegion.focus();
+ assert.equal(await scrollRegion.evaluate(el=>document.activeElement===el),true);
+ await page.keyboard.press('ArrowRight');
+ await page.waitForFunction(()=>document.querySelector('.public-rules-table-wrap')?.scrollLeft>0);
  await page.goto(base+'/results?stageId='+stage.id);
  await page.locator('.public-result-card:not(.usd-skeleton *)').first().waitFor();
  assert.ok(await page.locator('a[href="/participants/public-athlete"]').count());
@@ -181,5 +229,5 @@ try {
   assert.ok(identity.width>=120,'profile identity must have room at '+width);
  }
  assert.deepEqual(errors,[]);
- console.log('Passed: delayed settings, LIVE stale/retry, inert menu, published links, URL filters, records retry, cursor pagination, Passport reflow.');
+ console.log(engine+': delayed settings, LIVE stale/retry/offline recovery, menu, stage ordering, document retry and keyboard scrolling, consent links, filters, pagination, Passport.');
 } finally { if(browser)await browser.close(); if(server)await new Promise(resolve=>server.close(resolve)); }

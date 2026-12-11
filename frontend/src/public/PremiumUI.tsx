@@ -23,17 +23,18 @@ export function Photo({src,alt,className='',fallback,kind,placeholderSrc,loading
  const url=[original,substitute].find(candidate=>candidate&&!failed.includes(candidate));
  return url?<img className={className} src={url} alt={alt} loading={loading} decoding="async" onError={()=>F(previous=>{const urls=previous.key===sourceKey?previous.urls:[];return {key:sourceKey,urls:urls.includes(url)?urls:[...urls,url]};})}/>:<div className={className+' p-photo-fallback'} role="img" aria-label={alt}>{fallback||initials(alt)}</div>;
 }
-export function NewsCard({post,eager=false}:{post:any;eager?:boolean}){return <Link to={'/news/'+encodeURIComponent(post.id)} className="p-news-card"><div className="p-news-media"><Photo src={post.photoUrl} loading={eager?'eager':'lazy'} alt={post.title} className="p-news-cover" fallback={<><span>USD / Новости</span><b>ГРОМЧЕ<br/>КАЖДЫЙ ДЕНЬ.</b><i aria-hidden/></>}/></div><div className="p-news-copy"><small>{post.publishedAt?stageDate(post.publishedAt):'USD / ЖУРНАЛ'}</small><h3>{post.title}</h3>{post.excerpt&&<p>{post.excerpt}</p>}<span className="p-news-read">Читать материал <b aria-hidden>↗</b></span></div></Link>}
+export function NewsCard({post,eager=false}:{post:any;eager?:boolean}){return <Link to={'/news/'+encodeURIComponent(post.id)} className="p-news-card"><div className="p-news-media"><Photo src={post.photoUrl} loading={eager?'eager':'lazy'} alt={post.title} className="p-news-cover" fallback={<><span>USD / Новости</span><b>ГРОМЧЕ<br/>КАЖДЫЙ ДЕНЬ.</b><i aria-hidden/></>}/></div><div className="p-news-copy"><small>{post.publishedAt?stageDate(post.publishedAt):'USD / ЖУРНАЛ'}</small><h3>{post.title}</h3>{post.excerpt&&<p>{post.excerpt}</p>}<span className="p-news-read">Читать материал <ArrowUpRight size={16} aria-hidden/></span></div></Link>}
 
-export function PublicReadError({children, retry, stale = false}: {
+export function PublicReadError({children, retry, stale = false, retryLabel = 'Повторить загрузку'}: {
   children: ReactNode;
   retry: () => void;
   stale?: boolean;
+  retryLabel?: string;
 }) {
   return <div className="p-error" role={stale ? 'status' : 'alert'}>
     <p>{children}</p>
     {stale && <p>Показаны данные последней успешной загрузки.</p>}
-    <button className="u-btn u-quiet" type="button" onClick={retry}>Повторить загрузку</button>
+    <button className="u-btn u-quiet" type="button" onClick={retry}>{retryLabel}</button>
   </div>;
 }
 

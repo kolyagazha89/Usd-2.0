@@ -17,73 +17,6 @@
 }
 
 /* Public pages: consistent spacing and form controls without changing the records' black theme. */
-.public-site .public-page {
-  box-sizing: border-box;
-  width: min(100%, 1500px);
-  margin-inline: auto;
-  padding: clamp(18px, 3vw, 36px);
-}
-.public-site .public-page > h1 {
-  line-height: 1.2;
-  overflow-wrap: anywhere;
-}
-.public-site .public-page p {
-  line-height: 1.6;
-}
-.public-site input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-.public-site select,
-.public-site textarea {
-  box-sizing: border-box;
-  max-width: 100%;
-  min-width: 0;
-  min-height: var(--usd-control-height);
-  border: 1px solid var(--usd-control-border);
-  border-radius: var(--usd-control-radius);
-  padding: 0 12px;
-  background: #fff;
-  color: #17191c;
-  font: inherit;
-  font-size: 14px;
-}
-.public-site textarea {
-  min-height: 112px;
-  padding-block: 11px;
-  line-height: 1.5;
-}
-.public-site input::placeholder,
-.public-site textarea::placeholder {
-  color: #858b92;
-}
-.public-site input:focus-visible,
-.public-site select:focus-visible,
-.public-site textarea:focus-visible {
-  outline: 3px solid var(--usd-control-focus);
-  outline-offset: 1px;
-  border-color: var(--red);
-}
-.public-site input[type="checkbox"],
-.public-site input[type="radio"] {
-  accent-color: var(--red);
-  width: 17px;
-  height: 17px;
-}
-.public-site .public-stage-actions,
-.public-site .public-stage-secondary,
-.public-site .public-footer-links {
-  flex-wrap: wrap;
-}
-.public-site .public-stage-actions > *,
-.public-site .public-stage-secondary > * {
-  min-width: 0;
-}
-.public-site img {
-  max-width: 100%;
-}
-.public-site .public-table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
 
 @media (max-width: 900px) {
   .main .content {
@@ -92,15 +25,6 @@
   .main .content .page-heading {
     flex-wrap: wrap;
     align-items: flex-start;
-  }
-  .main .content .dashboard-grid,
-  .main .content .race-command-grid,
-  .main .content .import-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .main .content .kpi-grid,
-  .main .content .kpi-grid.small {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 600px) {
@@ -121,12 +45,6 @@
   .main .content .inspection-toolbar > * {
     max-width: 100%;
   }
-  .main .content .kpi-grid,
-  .main .content .kpi-grid.small,
-  .main .content .quality-summary,
-  .main .content .dashboard-info-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .main .content .modal-backdrop {
     padding: 12px;
   }
@@ -135,18 +53,9 @@
     max-height: calc(100dvh - 24px);
     padding: 17px;
   }
-  .main .content .primary-button,
-  .main .content .secondary-button,
-  .main .content .danger-button {
-    max-width: 100%;
-  }
-  .public-site .public-page {
-    padding: 18px 14px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .main .content *,
-  .public-site * {
+  .main .content * {
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
     animation-duration: .01ms !important;
@@ -155,137 +64,6 @@
 }
 
 /* Shared upload affordances across settings, editorial pages and participant profiles. */
-.main .content .file-picker,
-.participant-portal .file-picker {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  max-width: 100%;
-  padding: 8px 13px;
-  border: 1px solid #c9cdd1;
-  border-radius: 10px;
-  background: #fff;
-  color: #25292d;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1.25;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color .14s ease, background-color .14s ease, color .14s ease;
-}
-.main .content .file-picker:hover,
-.main .content .file-picker:focus-within {
-  border-color: var(--red);
-  background: #f5f6f7;
-  color: var(--red-dark);
-}
-.main .content .file-picker,
-.participant-portal .file-picker {
-  position: relative;
-  overflow: hidden;
-}
-.main .content .file-picker input[type="file"],
-.participant-portal .file-picker input[type="file"] {
-  position: absolute !important;
-  inset: 0 !important;
-  display: block !important;
-  width: 100% !important;
-  height: 100% !important;
-  max-width: none !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  opacity: 0 !important;
-  cursor: pointer;
-}
-.main .content .file-picker:focus-within,
-.participant-portal .file-picker:focus-within {
-  outline: 3px solid var(--usd-control-focus);
-  outline-offset: 2px;
-}
-.participant-portal .file-picker {
-  border-color: #424850;
-  background: #202429;
-  color: #f2f3f5;
-}
-.participant-portal .file-picker:hover,
-.participant-portal .file-picker:focus-within {
-  border-color: var(--red);
-  background: #272b30;
-  color: #fff;
-}
-.main .content .media-file-picker {
-  display: grid;
-  gap: 7px;
-  min-width: 0;
-  max-width: 100%;
-  font-size: 12px;
-  font-weight: 700;
-}
-.main .content .media-file-picker input[type="file"],
-.modal-backdrop .poster-modal-content input[type="file"] {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 7px;
-  border: 1px dashed #c5c9ce;
-  border-radius: 10px;
-  background: #f8f9fa;
-  color: #444a51;
-  font: inherit;
-  font-size: 12px;
-}
-.main .content .media-file-picker input[type="file"]::file-selector-button,
-.modal-backdrop .poster-modal-content input[type="file"]::file-selector-button {
-  min-height: 30px;
-  margin-right: 10px;
-  padding: 6px 11px;
-  border: 1px solid #c9cdd1;
-  border-radius: 7px;
-  background: #fff;
-  color: #25292d;
-  font: inherit;
-  font-weight: 800;
-  cursor: pointer;
-}
-.main .content .media-file-picker input[type="file"]::file-selector-button:hover,
-.modal-backdrop .poster-modal-content input[type="file"]::file-selector-button:hover {
-  border-color: var(--red);
-  color: var(--red-dark);
-}
-.participant-portal input[type="file"] {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 7px;
-  border: 1px dashed rgba(255,255,255,.24);
-  border-radius: 10px;
-  background: rgba(255,255,255,.045);
-  color: #e8eaed;
-  font: inherit;
-  font-size: 12px;
-}
-.participant-portal input[type="file"]::file-selector-button {
-  min-height: 30px;
-  margin-right: 10px;
-  padding: 6px 11px;
-  border: 1px solid #424850;
-  border-radius: 7px;
-  background: #202429;
-  color: #f2f3f5;
-  font: inherit;
-  font-weight: 800;
-  cursor: pointer;
-}
-.participant-portal input[type="file"]::file-selector-button:hover {
-  border-color: var(--red);
-}
 
 
 /* Prevent iOS Safari form-focus zoom without disabling user pinch-to-zoom.
@@ -325,9 +103,6 @@
     max-width: 100%;
     min-width: 0;
   }
-  body .app-shell .main .content .resource-editor-heading { flex-direction: column; align-items: stretch; }
-  body .app-shell .main .content .resource-editor-heading > * { min-width: 0; max-width: 100%; }
-  body .app-shell .main .content .resource-editor-heading .secondary-button { width: 100%; }
   body .app-shell .main .content .detail-grid { grid-template-columns: minmax(0,1fr); }
   body .app-shell .main .content .detail-grid > * { min-width: 0; overflow-wrap: anywhere; }
   body .app-shell .main .content :is(.table-wrap,.data-table-wrap) { max-width: 100%; overflow-x: auto; }
@@ -336,20 +111,6 @@
 /* The mobile admin drawer is specified only in admin/admin-shell-layout.css. */
 
 /* Pending hardware after a competition: self-service from the participant account. */
-.pending-equipment-card{display:grid;gap:12px;min-width:0;padding:16px;border:1px solid #e4ac82;border-radius:16px;background:#fff8f0;color:#422c21}
-.pending-equipment-card>strong{font-size:15px;color:#522a21}
-.pending-equipment-card p{margin:0;line-height:1.6;color:#6b4836}
-.pending-equipment-card .pending-equipment-actions{display:flex;align-items:end;gap:10px;flex-wrap:wrap;min-width:0}
-.pending-equipment-card label{display:grid;gap:6px;min-width:190px;flex:1 1 210px;font-size:12px;font-weight:700}
-.pending-equipment-card select{display:block;min-width:0;width:100%;min-height:44px;border-radius:10px;background:#fff;color:#171717;border:1px solid #b8a69c;font-size:16px;box-sizing:border-box}
-.pending-equipment-card button{min-height:44px;max-width:100%;white-space:normal}
-.pending-equipment-card .form-error{margin:0}
-@media(max-width:560px){.pending-equipment-card{padding:12px}.pending-equipment-card .pending-equipment-actions button{width:100%}.pending-equipment-card label{min-width:0}}
 
 /* Participant landing state: missing post-stage equipment is a next-event gate, not a lost result. */
-.member-equipment-warning{display:flex;gap:12px;align-items:start;padding:16px;margin-bottom:18px;background:#fff8ec;border:1px solid #b87b34;border-radius:14px;color:#4e321d;min-width:0}
-.member-equipment-warning svg{flex:none;color:#a96725}
-.member-equipment-warning strong{font-size:15px}
-.member-equipment-warning p{margin:5px 0 0;line-height:1.5;font-size:13px;color:#64452c}
-@media(max-width:560px){.member-equipment-warning{padding:12px;gap:9px}}
 

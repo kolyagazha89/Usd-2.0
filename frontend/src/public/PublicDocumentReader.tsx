@@ -100,14 +100,14 @@ export default function PublicDocumentReader({documentKey,document}:{documentKey
       .finally(()=>{if(active)setBusy(false)});
     return ()=>{active=false};
   },[documentKey,knownDocumentKey,retry]);
-  if(!knownDocumentKey||documentStatus===404)return <><h1>Документ недоступен</h1><EmptyState title="Документ не опубликован">Файл ещё не утверждён организатором.</EmptyState><Link to="/documents">← К документам</Link></>;
+  if(!knownDocumentKey||documentStatus===404)return <><h1>Документ недоступен</h1><EmptyState title="Документ не опубликован">Файл ещё не утверждён организатором.</EmptyState><Link to="/documents">К документам</Link></>;
   const download=safeHref(document?.url);
   return <article className="public-legal-document" style={{maxWidth:1000,margin:'0 auto'}}>
-    <Link className="u-back" to="/documents">← Все документы</Link>
+    <Link className="u-back" to="/documents">Все документы</Link>
     <header style={{marginBottom:24}}>
       <h1>{LEGAL_DOCUMENT_LABELS[documentKey]}</h1>
       <p>Документ доступен для чтения прямо на сайте, без открытия Word или нового окна.</p>
-      {download&&<a className="u-btn u-quiet" href={download} rel="noopener noreferrer">Скачать оригинал Word ↓</a>}
+      {download&&<a className="u-btn u-quiet" href={download} rel="noopener noreferrer">Скачать оригинал Word</a>}
     </header>
     {busy?<PageSkeleton layout="document" label="Загружаем текст документа"/>
       :error?<PublicReadError retry={()=>setRetry(n=>n+1)}>{error}</PublicReadError>

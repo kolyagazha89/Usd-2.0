@@ -49,7 +49,12 @@ jobs:
           npm run build
       - name: Validate all browser QA shards and coverage are preserved
         if: matrix.suite == 'core-desktop'
-        run: node --test scripts/public-browser-qa-matrix.test.mjs scripts/built-route-css.test.mjs
+        run: node --test scripts/public-browser-qa-matrix.test.mjs
+      - name: Verify built route boundaries and public entry budgets
+        if: matrix.suite == 'core-desktop'
+        run: |
+          node --test scripts/built-route-css.test.mjs
+          node scripts/public-entry-budget.mjs scripts/built-route-css.test.mjs
       - name: Verify admin drawer touch gestures preserve routes and scrolling
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-drawer-swipe-browser-qa.mjs

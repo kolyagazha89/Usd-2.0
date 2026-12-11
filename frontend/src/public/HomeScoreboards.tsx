@@ -1,4 +1,4 @@
-import {ChevronLeft, ChevronRight} from 'lucide-react';
+import {ArrowUpRight, ChevronLeft, ChevronRight} from 'lucide-react';
 import LiveActivity from './LiveActivity';
 import {useEffect,useRef,useState,type MouseEvent,type PointerEvent} from 'react';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
@@ -139,7 +139,7 @@ export function RecordMinis({rows,bestId}:{rows:any[];bestId:string}){
        <b className="usd-record-podium__number">{publicResultValue(r.value)}<small>{publicResultUnit(cls.unit??r.unit,cls)}</small></b>
        <span className="usd-record-podium__class">{cls.name||'Класс не указан'}</span>
        <span className="usd-record-podium__holder">{recordHolderName(r)}</span>
-       <span className="usd-record-podium__corner" aria-hidden="true">↗</span>
+       <ArrowUpRight className="usd-record-podium__corner" size={16} aria-hidden/>
       </Link>;
      })}
     </div>)}

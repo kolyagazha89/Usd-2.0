@@ -4,10 +4,12 @@ import path from 'node:path';
 export async function verifyAdminSearch(page,route,width,output){
  if(['/admin/registrations?stageId=stage1','/admin/inspections?stageId=stage1'].includes(route)){
   const stage=page.locator('.event-ops-stage-drawer'),actions=page.locator('.event-ops-actions-drawer');
+  const metrics=page.locator('.event-ops-metrics-drawer');
   const viewKey=route.includes('inspections')?'inspections':'registrations';
-  const remembered=await page.evaluate(key=>['stageDrawer','actionsDrawer'].map(suffix=>JSON.parse(sessionStorage.getItem('usd:view:'+key+':'+suffix)??'false')),viewKey);
+  const remembered=await page.evaluate(key=>['stageDrawer','actionsDrawer','summaryDrawer'].map(suffix=>JSON.parse(sessionStorage.getItem('usd:view:'+key+':'+suffix)??'false')),viewKey);
   assert.equal(await stage.getAttribute('open')!==null,remembered[0],'stage controls restore explicit expansion, defaulting to collapsed');
   assert.equal(await actions.getAttribute('open')!==null,remembered[1],'actions restore explicit expansion, defaulting to collapsed');
+  assert.equal(await metrics.getAttribute('open')!==null,remembered[2],'summary restores explicit expansion, defaulting to collapsed');
   assert.equal(await page.locator('.event-ops-workflow-context').count(),0,'only the three section tabs remain in list navigation');
   assert.match(await page.locator('.event-ops-workflow-steps').innerText(),/Результаты/);
   if(await stage.getAttribute('open')===null){await stage.locator('summary').first().focus();await page.keyboard.press('Enter')}
@@ -15,6 +17,10 @@ export async function verifyAdminSearch(page,route,width,output){
   await stage.locator('summary').first().click();
   if(await actions.getAttribute('open')===null)await actions.locator('summary').first().click();await actions.locator('button').first().waitFor({state:'visible'});
   await actions.locator('summary').first().click();
+  // This context may have opened metrics on the preceding route. Verify
+  // restoration above, then measure the compact queue with panels closed.
+  if(await metrics.getAttribute('open')!==null)await metrics.locator('summary').click();
+  await metrics.locator('..').locator(':scope > details[open]').first().waitFor({state:'detached'});
   const consent=page.getByRole('button',{name:'Только необходимые',exact:true});if(await consent.isVisible())await consent.click();
   await page.evaluate(()=>scrollTo(0,0));
  }

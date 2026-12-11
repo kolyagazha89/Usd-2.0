@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {apiGet} from '../api';
-import {Link} from './PremiumUI';
+import {Link,PublicReadError} from './PremiumUI';
+import {PageSkeleton} from '../ui/PageSkeleton';
 import {publicResultValue,publicResultUnit} from '../public-result-utils';
 type Group={key:string;className:string;direction:string;unit:string;total:number;offset?:number;rows:{participantId:string;name:string;value:number;stageId:string;stageName:string;place:number}[]};
 type Board={year:number|null;years:number[];complete:boolean;stages:number;statistics:{participants:number;cities:number;teams:number;measurements:number};groups:Group[];cityCounts?:{name:string;participants:number}[]};
@@ -9,7 +10,7 @@ export default function PublicSeasonBoard(){
  useEffect(()=>{if(!open)return;let active=true;L(true);E(false);D(null);void apiGet<Board>('/results/season-board'+'?'+new URLSearchParams({year,class:group,offset:String(offset)})).then(r=>{if(active)D(r)}).catch(()=>{if(active)E(true)}).finally(()=>{if(active)L(false)});return()=>{active=false}},[open,year,retry,group,offset]);
  const active=data?.groups.find(g=>g.key===group)??data?.groups[0];
  return <section className="ath-panel usd-sport-insights"><div className="ath-section-title"><h3>Лучшие измерения сезона</h3></div><p>Сравнение в одном классе и единице измерения. Не официальный зачёт по очкам и не реестр рекордов. BassRace не входит в таблицу максимумов.</p><button className="u-btn u-quiet" type="button" aria-expanded={open} onClick={()=>O(v=>!v)}>{open?'Скрыть таблицу':'Открыть таблицу сезона'}</button>{open&&<>
- {loading&&<p role="status">Загружаем сезон…</p>}{error&&<p role="alert">Таблица недоступна. <button type="button" onClick={()=>R(v=>v+1)}>Повторить</button></p>}
+ {loading&&<PageSkeleton layout="table" compact label="Загружаем сезон"/>}{error&&<PublicReadError retry={()=>R(v=>v+1)}>Не удалось загрузить таблицу сезона.</PublicReadError>}
  {data&&<><label>Сезон<select value={String(data.year??'')} onChange={e=>{Y(e.target.value);G('');setOffset(0)}}>{data.years.length?data.years.map(y=><option key={y}>{y}</option>):<option value="">Нет опубликованных сезонов</option>}</select></label>
  {!data.complete?<p>Сезон превышает допустимый объём расчёта. Неполный рейтинг не публикуется.</p>:<><div className="ath-metrics">{[[data.stages,'Опубликованных этапов'],[data.statistics.participants,'Публичных участников'],[data.statistics.cities,'Городов в профилях'],[data.statistics.teams,'Команд в профилях'],[data.statistics.measurements,'Публичных измерений']].map(([value,label])=><div className="ath-metric" key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>
  {Boolean(data.cityCounts?.length)&&<details className="usd-head-to-head"><summary>География спортсменов сезона</summary><p>До 30 городов по числу уникальных спортсменов с разрешёнными к публикации городом и результатами. Это текущий город профиля, а не место каждого выступления.</p><ol className="usd-season-board">{data.cityCounts!.map((city,i)=><li key={city.name}><span>{i+1}</span><div>{city.name}</div><strong>{city.participants}</strong></li>)}</ol></details>}

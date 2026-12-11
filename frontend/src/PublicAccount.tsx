@@ -1,4 +1,5 @@
 import './public/premium-member.css';
+import './public/account-forms.css';
 import {usePublicResource} from './public/use-public-resource';
 import VerificationResend from './VerificationResend';
 import {useEffect, useRef, useState} from 'react';

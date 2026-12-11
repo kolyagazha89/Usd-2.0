@@ -38,7 +38,19 @@ function initialInstalledPath():string {
 }
 function AppRoutes(){
  // iOS Safari can pin /participant even when the manifest starts at /.
- const[user,setUser]=useState<User|null>(null),[booting,setBooting]=useState(true),[path,setPath]=useState(()=>initialInstalledPath()),[mobileOpen,setMobileOpen]=useState(false); useEffect(()=>{if(isVenueLan()&&location.pathname==='/venue/live')return;void getPublicSiteAsset('branding-faviconUrl').then(r=>{if(r?.url){let link=document.querySelector<HTMLLinkElement>('link[rel="icon"]');if(!link){link=document.createElement('link');link.rel='icon';document.head.appendChild(link)}link.href=r.url}}).catch(()=>{});},[]);
+ const[user,setUser]=useState<User|null>(null),[booting,setBooting]=useState(true),[path,setPath]=useState(()=>initialInstalledPath()),[mobileOpen,setMobileOpen]=useState(false);
+ const accountWorkspace=/^\/(?:admin|participant|offline-event|login|reset-password|confirm-email-change|verify-email)(?:[/?]|$)/.test(path);
+ useEffect(()=>{
+  if(!accountWorkspace)return;
+  let active=true;
+  void getPublicSiteAsset('branding-faviconUrl').then(({url})=>{
+   if(!active||!url)return;
+   let icon=document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+   if(!icon){icon=document.createElement('link');icon.rel='icon';document.head.appendChild(icon)}
+   icon.href=url;
+  }).catch(()=>{});
+  return()=>{active=false};
+ },[accountWorkspace]);
  useEffect(()=>{const route=path.split('?')[0];if(!/^\/(?:admin|participant|offline-event|login|reset-password|confirm-email-change|verify-email)(?:\/|$)/.test(route))return;document.title=route==='/offline-event'?'День соревнований — USD':route.startsWith('/admin')?'USD — Админ-панель':route==='/reset-password'?'Новый пароль — USD':route==='/confirm-email-change'?'Подтверждение email — USD':route==='/login'?'Вход — USD':route==='/participant/register'?'Регистрация на этап — USD':'USD — Ultimate Sound Destruction'},[path]);
  const {beforeNavigate,onHistoryNavigation}=useRouteScroll(path);
  useEffect(()=>{if(isVenueLan()&&location.pathname==='/venue/live'){setBooting(false)}else{refresh().then(r=>setUser(r?.user??null)).finally(()=>setBooting(false))}const f=()=>{onHistoryNavigation();const original=location.pathname+location.search;const next=venueEntryPath(original,isVenueLan());if(next!==original)history.replaceState({},'',next);setPath(next)};addEventListener('popstate',f);return()=>removeEventListener('popstate',f)},[]);

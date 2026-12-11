@@ -54,6 +54,7 @@ import {AlertTriangle, CheckCircle2, CalendarDays, CarFront, Check, ChevronRight
 import {apiDelete, apiGet, apiPatch, apiPost, listData, refresh, getMediaUrl, getPublicSiteAsset, findHistoricalProfileCandidates, linkHistoricalProfile, uploadEntityPhoto, releasePrivateMediaUrl, type Role, type User} from './api';
 import {displayCarName, displayPersonName, humanizeAuditKey, readBrandLogo, cacheBrandLogo, loadBrandLogo} from './app-display';
 import {PublicResultCards} from './PublicResultCards';
+import './admin/staff-components.css';
 import './admin/admin-shell-layout.css';
 
 const AdminRoutes=lazy(()=>import('./admin/AdminRoutes'));
