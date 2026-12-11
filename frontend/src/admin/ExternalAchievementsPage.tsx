@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { apiPatch, apiPost } from '../api';
 import { usePublicResource } from '../public/use-public-resource';
+import SeasonClassificationPanel from './SeasonClassificationPanel';
 import ExternalProof from '../achievements/ExternalProof';
 import ExternalAchievementDetails from '../achievements/ExternalAchievementDetails';
 import { externalStatusLabels, type ExternalPage, type ExternalSubmission } from '../achievements/external-achievement-model';
@@ -120,6 +121,7 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
 
   return <PageFrame title="Спортивные достижения">
     <OfficialAchievementsCheck/>
+    <SeasonClassificationPanel/>
     <section className="panel external-achievements" aria-label="Проверка достижений">
       <h2>Сторонние достижения</h2>
       <p>Сверьте результат и основание по протоколу организатора. Решение отображается в кабинете спортсмена.</p>

@@ -1,0 +1,230 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { AuthenticatedRequest } from '../auth/authenticated-request';
+import { Prisma } from '../generated/prisma/client';
+import { publicationVersion } from '../participants/publication-consent';
+import { PrismaService } from '../prisma/prisma.service';
+import { publicAwardConsent } from './sport-publication';
+
+type Actor = AuthenticatedRequest['user'];
+type Fields = Record<string, unknown>;
+type Entry = {participantId: string; place: number};
+type PublicTitle = {
+  id: string;
+  year: number;
+  classId: string;
+  className: string;
+  direction: string;
+  participantId: string;
+  firstName: string;
+  lastName: string;
+  protocolUrl: string;
+  place: number;
+};
+
+const safeId = /^[a-zA-Z0-9_-]{1,120}$/;
+const pageSize = 24;
+const editionDetails = {
+  season: {select: {year: true}},
+  class: {select: {name: true, direction: {select: {name: true}}}},
+  entries: {orderBy: {place: 'asc'}, include: {participant: {select: {id: true, firstName: true, lastName: true}}}},
+} as const;
+
+function identifier(value: unknown): string {
+  if (typeof value !== 'string' || !safeId.test(value)) throw new BadRequestException('Некорректный идентификатор');
+  return value;
+}
+
+function readYear(value: unknown) {
+  if ((typeof value !== 'string' && typeof value !== 'number') || !/^\d{4}$/.test(String(value))) {
+    throw new BadRequestException('Укажите год сезона четырьмя цифрами');
+  }
+  return Number(value);
+}
+
+function approvedProtocol(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 500) throw new BadRequestException('Укажите ссылку на итоговый протокол');
+  const url = URL.canParse(value) && new URL(value);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.href.length > 500) {
+    throw new BadRequestException('Укажите HTTPS-ссылку на утверждённый итоговый протокол');
+  }
+  return url.href;
+}
+
+function readEntries(value: unknown): Entry[] {
+  if (!Array.isArray(value) || !value.length || value.length > 3) throw new BadRequestException('Добавьте от одного до трёх призовых мест');
+  const entries = value.map((row: Fields | null)=>({participantId: identifier(row?.participantId), place: row?.place}));
+  if (new Set(entries.map(row=>row.participantId)).size !== entries.length ||
+    entries.some((row,index)=>row.place !== index+1)) {
+    throw new BadRequestException('Укажите спортсменов без повторов по порядку занятых мест');
+  }
+  return entries as Entry[];
+}
+
+function readPage(raw: unknown) {
+  if (raw == null) return null;
+  if (typeof raw !== 'string' || raw.length > 200 || !/^[a-zA-Z0-9_-]+$/.test(raw)) {
+    throw new BadRequestException('Некорректная страница титулов');
+  }
+  const [year, classId, place, ...rest] = Buffer.from(raw, 'base64url').toString('utf8').split('|');
+  if (rest.length || !/^[1-3]$/.test(place ?? '')) throw new BadRequestException('Некорректная страница титулов');
+  return {year: readYear(year), classId: identifier(classId), place: Number(place)};
+}
+
+function verifiedParticipation() {
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM "Registration" e
+    JOIN "Stage" g ON g.id=e."stageId" AND g."seasonId"=sc."seasonId"
+    JOIN "RegistrationClass" ec ON ec."registrationId"=e.id AND ec."classId"=sc."classId"
+    JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
+    WHERE e."participantId"=p.id AND e.status='ACTIVE' AND NOT g."isDeleted"
+      AND g.status IN ('PUBLISHED','COMPLETED') AND g."resultsPublishedAt" IS NOT NULL
+      AND (m."verificationStatus"='VERIFIED' OR (NOT m."isHistorical" AND m."verificationStatus"='NOT_REQUIRED'))
+      AND NOT EXISTS (
+        SELECT 1 FROM "Disqualification" x WHERE x."participantId"=p.id AND x.status='ACTIVE'
+        AND (x.scope='FORMAT' OR (x.scope='SEASON' AND x."seasonId"=sc."seasonId") OR (x.scope='STAGE' AND x."stageId"=g.id))
+      )
+  ) AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId"=p.id)`;
+}
+
+@Injectable()
+export class SeasonClassificationsService {
+  constructor(private readonly db: PrismaService) {}
+
+  async publicList(query: Fields, owner?: Actor) {
+    const year = query.year != null ? readYear(query.year) : null;
+    const classId = query.classId != null ? identifier(query.classId) : null;
+    const directionId = query.directionId != null ? identifier(query.directionId) : null;
+    if (owner && !owner.participantId) throw new ForbiddenException('Сначала создайте спортивный профиль');
+    const athleteId = owner ? identifier(owner.participantId) : query.athleteId != null ? identifier(query.athleteId) : null;
+    const cursor = readPage(query.cursor);
+    const settings = owner ? null : await this.db.siteSettings.findUnique({where:{id:'default'},select:{legal:true}});
+    const version = publicationVersion(settings?.legal);
+    if (!version && !owner) return {data: [], nextCursor: null};
+    const rows = await this.db.$queryRaw<PublicTitle[]>`
+      SELECT sc.id, s.year, c.id AS "classId", c.name AS "className", d.name AS direction,
+        p.id AS "participantId", p."firstName", p."lastName", sc."protocolUrl", e.place
+      FROM "SeasonClassification" sc
+      JOIN "Season" s ON s.id=sc."seasonId"
+      JOIN "Class" c ON c.id=sc."classId"
+      JOIN "Direction" d ON d.id=c."directionId"
+      JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
+      JOIN "Participant" p ON p.id=e."participantId"
+      WHERE sc."publishedAt" IS NOT NULL AND sc."closedAt" IS NULL
+      AND ${owner ? Prisma.sql`TRUE` : publicAwardConsent(version)}
+      AND ${verifiedParticipation()}
+      ${year ? Prisma.sql`AND s.year=${year}::int` : Prisma.empty}
+      ${classId ? Prisma.sql`AND c.id=${classId}` : Prisma.empty}
+      ${directionId ? Prisma.sql`AND d.id=${directionId}` : Prisma.empty}
+      ${athleteId ? Prisma.sql`AND p.id=${athleteId}` : Prisma.empty}
+      ${cursor ? Prisma.sql`AND (s.year < ${cursor.year}::int OR
+         (s.year = ${cursor.year}::int AND (c.id,e.place) > (${cursor.classId},${cursor.place}::int)))` : Prisma.empty}
+      ORDER BY s.year DESC,c.id ASC,e.place ASC LIMIT ${pageSize+1}
+    `;
+    const data = rows.slice(0,pageSize), last = data.at(-1);
+    return {data, nextCursor: rows.length>pageSize && last
+      ? Buffer.from([last.year,last.classId,last.place].join('|')).toString('base64url') : null};
+  }
+
+  editions(actor: Actor, query: Fields) {
+    this.admin(actor);
+    return this.db.seasonClassification.findMany({
+      where:{season:{year:readYear(query.year)}, classId:identifier(query.classId)},
+      include:editionDetails, orderBy:[{createdAt:'desc'},{id:'desc'}],take:30,
+    });
+  }
+
+  history(actor: Actor, id: string) {
+    this.admin(actor);
+    return this.db.auditLog.findMany({where:{entity:'SeasonClassification',entityId:identifier(id)},
+      select:{id:true,action:true,createdAt:true,metadata:true,user:{select:{name:true,email:true}}},
+      orderBy:[{createdAt:'desc'},{id:'desc'}],take:30});
+  }
+
+  async preview(actor: Actor, raw: Fields) {
+    this.admin(actor);
+    const year=readYear(raw?.year), classId=identifier(raw?.classId), protocolUrl=approvedProtocol(raw?.protocolUrl);
+    const entries=readEntries(raw?.entries);
+    return this.db.$transaction(async tx=>{
+      const season=await tx.season.findUnique({where:{year},select:{id:true}});
+      if (!season || !await tx.class.count({where:{id:classId}})) throw new BadRequestException('Сезон или класс не найден');
+      if (await tx.participant.count({where:{id:{in:entries.map(row=>row.participantId)}}})!==entries.length) {
+        throw new BadRequestException('Указан неизвестный спортсмен');
+      }
+      const draft=await tx.seasonClassification.create({data:{seasonId:season.id,classId,protocolUrl,entries:{create:entries}},
+        include:editionDetails});
+      await this.assertEligible(tx,draft.id,entries.length);
+      const current=await this.current(tx,season.id,classId);
+      await this.audit(tx,actor,'PREVIEWED',draft.id,{year,classId,protocolUrl});
+      return {...draft,currentId:current?.id??null};
+    });
+  }
+
+  async publish(actor: Actor, id: string, raw: Fields) {
+    this.admin(actor);
+    if (raw?.confirmed !== true) throw new BadRequestException('Подтвердите сверку с утверждённым итоговым протоколом');
+    const expected=raw.currentId === null ? null : identifier(raw.currentId);
+    return this.db.$transaction(async tx=>{
+      const draft=await tx.seasonClassification.findUnique({where:{id:identifier(id)},include:editionDetails});
+      if (!draft) throw new NotFoundException('Классификация не найдена');
+      await this.lock(tx,draft.seasonId,draft.classId);
+      const current=await this.current(tx,draft.seasonId,draft.classId);
+      if (current?.id===draft.id) return {id:draft.id,publishedAt:current.publishedAt};
+      if (draft.publishedAt || (current?.id??null)!==expected) throw new ConflictException('Публикация изменилась. Выполните предварительный просмотр снова');
+      await this.assertEligible(tx,draft.id,draft.entries.length);
+      const now=new Date();
+      if (current) {
+        await tx.seasonClassification.update({where:{id:current.id},data:{closedAt:now}});
+        await this.audit(tx,actor,'SUPERSEDED',current.id,{replacementId:draft.id});
+      }
+      await tx.seasonClassification.update({where:{id:draft.id},data:{publishedAt:now}});
+      await this.audit(tx,actor,'PUBLISHED',draft.id,{replacedId:current?.id??null,year:draft.season.year,classId:draft.classId});
+      return {id:draft.id,publishedAt:now};
+    });
+  }
+
+  async withdraw(actor: Actor, id: string, raw: Fields) {
+    this.admin(actor);
+    const reason=typeof raw?.reason==='string'?raw.reason.trim():'';
+    if (!reason || reason.length>500) throw new BadRequestException('Укажите причину отзыва (до 500 символов)');
+    return this.db.$transaction(async tx=>{
+      const edition=await tx.seasonClassification.findUnique({where:{id:identifier(id)}});
+      if (!edition) throw new NotFoundException('Классификация не найдена');
+      await this.lock(tx,edition.seasonId,edition.classId);
+      const changed=await tx.seasonClassification.updateMany({where:{id,publishedAt:{not:null},closedAt:null},data:{closedAt:new Date()}});
+      if (!changed.count) throw new ConflictException('Классификация уже снята с публикации');
+      await this.audit(tx,actor,'WITHDRAWN',id,{reason});
+      return {id};
+    });
+  }
+
+  private admin(actor: Actor) {
+    if (actor.role!=='ADMIN') throw new ForbiddenException('Доступно администратору');
+    if (process.env.USD_VENUE_LAN_MODE==='true') throw new ForbiddenException('Публикация титулов доступна в центральной системе');
+  }
+
+  private current(tx: Prisma.TransactionClient, seasonId: string, classId: string) {
+    return tx.seasonClassification.findFirst({where:{seasonId,classId,publishedAt:{not:null},closedAt:null},
+      select:{id:true,publishedAt:true}});
+  }
+
+  private async lock(tx: Prisma.TransactionClient, seasonId: string, classId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('sport-season-classification'),hashtext(${seasonId+':'+classId}))`;
+  }
+
+  private async assertEligible(tx: Prisma.TransactionClient, id: string, expected: number) {
+    const [row]=await tx.$queryRaw<Array<{count:number}>>`
+      SELECT COUNT(*)::int AS count FROM "SeasonClassification" sc
+      JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
+      JOIN "Participant" p ON p.id=e."participantId"
+      WHERE sc.id=${id} AND ${verifiedParticipation()}
+    `;
+    if (!expected || row?.count!==expected) {
+      throw new BadRequestException('Не у всех спортсменов есть подтверждённое выступление в этом сезоне и классе');
+    }
+  }
+
+  private audit(tx: Prisma.TransactionClient, actor: Actor, action: string, id: string, metadata: Prisma.InputJsonObject) {
+    return tx.auditLog.create({data:{action:'SEASON_CLASSIFICATION_'+action,entity:'SeasonClassification',
+      entityId:id,userId:actor.sub,metadata}});
+  }
+}

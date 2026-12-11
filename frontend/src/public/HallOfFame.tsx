@@ -4,6 +4,7 @@ import { EmptyState, Link, PublicReadError } from './PremiumUI';
 import { useState } from 'react';
 import { personName } from './premium-model';
 import PublicAthleteComparison from './PublicAthleteComparison';
+import SeasonTitles from './SeasonTitles';
 import { SportAwardList, useSportAwards } from './SportAwards';
 import { usePublicQuery } from './use-public-query';
 import { usePublicResource } from './use-public-resource';
@@ -38,7 +39,7 @@ export default function HallOfFame() {
   const [sportClass, setSportClass] = usePublicQuery('classId');
   const [kind, setKind] = usePublicQuery('kind');
   const [requestedView, setView] = usePublicQuery('view');
-  const view = requestedView==='wins'||requestedView==='podiums'||requestedView==='compare'?requestedView:'awards';
+  const view = requestedView==='wins'||requestedView==='podiums'||requestedView==='titles'||requestedView==='compare'?requestedView:'awards';
   const filters = usePublicResource<Filters>(view==='compare'?'':'/sport-achievements/filters');
   const classes = filters.data?.classes ?? [];
   const directions = [...new Map(classes.map(row => [row.direction.id, row.direction])).values()];
@@ -48,9 +49,8 @@ export default function HallOfFame() {
   const clear = () => {setYear(''); setDirection(''); setSportClass(''); setKind('');};
   return <div className="sport-hall">
     <p className="sport-hall-intro">Победители и призёры этапов, действующие рекордсмены и история рекордов USD.</p>
-    <p className="sport-hall-note">Сезонные титулы появятся после публикации утверждённой итоговой классификации.</p>
     <nav className="u-actions" aria-label="Разделы Зала славы">
-      {([['awards','Достижения'],['wins','Победы'],['podiums','Подиумы'],['compare','Сравнение']] as const).map(([id,label])=>
+      {([['awards','Достижения'],['wins','Победы'],['podiums','Подиумы'],['titles','Титулы сезонов'],['compare','Сравнение']] as const).map(([id,label])=>
         <button key={id} type="button" className="u-btn u-quiet" aria-pressed={view===id}
           onClick={()=>setView(id==='awards'?'':id)}>{label}</button>)}
     </nav>
@@ -77,6 +77,7 @@ export default function HallOfFame() {
     </section>}
     {view==='awards'&&<SportAwardList awards={awards} showAthlete/>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
+    {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete/>}
     {view==='compare'&&<PublicAthleteComparison/>}
   </div>;
 }

@@ -21,6 +21,7 @@ import {SportAwardList, useSportAwards} from './SportAwards';
 import {SportBadge, type SportAwardKind} from './SportBadge';
 import {useProfileBadges} from './use-sport-highlights';
 import PublicExternalAchievements from './PublicExternalAchievements';
+import SeasonTitles from './SeasonTitles';
 import {seasonPerformance} from './sport-insights';
 import './athlete-passport.css';
 
@@ -145,6 +146,9 @@ export function AthletePassport({entity,history,requestedCar=''}:{entity:any;his
  {tab==='awards'&&<>{entity.sportAwardsVisible&&<section className="ath-panel">
   <div className="ath-section-title"><Medal size={22} aria-hidden/><h3>Официальные достижения USD</h3></div>
   <SportAwardList awards={sportAwards}/>
- </section>}{entity.sportAwardsVisible&&<PublicExternalAchievements participantId={entity.id}/>}<section className="ath-panel"><div className="ath-section-title"><Medal size={22}/><h3>Личные вехи</h3></div>{summary.performances>0?<div className="ath-awards">{awards.filter(a=>a.earned).map(a=><div key={a.name}><a.Icon size={28}/><strong>{a.name}</strong><span>{a.description}</span></div>)}</div>:<EmptyState title="Нет опубликованных достижений"/>}<small>Вехи рассчитаны по опубликованным измерениям.</small></section></>}
+ </section>}{entity.sportAwardsVisible&&<>
+  <SeasonTitles key={entity.id} path={'/sport-achievements/classifications?athleteId='+encodeURIComponent(entity.id)}/>
+  <PublicExternalAchievements participantId={entity.id}/>
+ </>}<section className="ath-panel"><div className="ath-section-title"><Medal size={22}/><h3>Личные вехи</h3></div>{summary.performances>0?<div className="ath-awards">{awards.filter(a=>a.earned).map(a=><div key={a.name}><a.Icon size={28}/><strong>{a.name}</strong><span>{a.description}</span></div>)}</div>:<EmptyState title="Нет опубликованных достижений"/>}<small>Вехи рассчитаны по опубликованным измерениям.</small></section></>}
  </div>;
 }

@@ -112,6 +112,7 @@ model Participant {
   profileLinkRequests ProfileLinkRequest[]
   mergeAsSource       ParticipantMergeRedirect? @relation("MergeSource")
   mergeAsTarget       ParticipantMergeRedirect[] @relation("MergeTarget")
+  seasonClassificationEntries SeasonClassificationEntry[]
 
   @@index([lastName])
   @@index([firstName])
@@ -408,6 +409,7 @@ model Season {
   updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
   disqualifications Disqualification[]
   stages            Stage[]
+  sportClassifications SeasonClassification[]
 }
 
 model Stage {
@@ -481,10 +483,38 @@ model Class {
   records       Record[]
   registrations RegistrationClass[]
   stageClasses  StageClass[]
+  seasonClassifications SeasonClassification[]
 
   @@index([directionId])
   @@index([sortOrder])
   @@index([isActive])
+}
+
+model SeasonClassification {
+  id          String   @id @default(uuid())
+  seasonId    String
+  classId     String
+  protocolUrl String   @db.VarChar(500)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  closedAt    DateTime? @db.Timestamptz(3)
+  season      Season @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  class       Class @relation(fields: [classId], references: [id], onDelete: Restrict)
+  entries     SeasonClassificationEntry[]
+
+  @@index([seasonId, classId, createdAt])
+}
+
+model SeasonClassificationEntry {
+  classificationId String
+  participantId    String
+  place            Int
+  classification   SeasonClassification @relation(fields: [classificationId], references: [id], onDelete: Cascade)
+  participant      Participant @relation(fields: [participantId], references: [id], onDelete: Restrict)
+
+  @@id([classificationId, place])
+  @@unique([classificationId, participantId])
+  @@index([participantId])
 }
 
 model StageClass {

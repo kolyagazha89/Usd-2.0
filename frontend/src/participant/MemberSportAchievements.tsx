@@ -1,6 +1,7 @@
 import { SportAwardList, useSportAwards } from '../public/SportAwards';
 import ParticipantExternalAchievements from './ParticipantExternalAchievements';
 import AthleteCareer from '../public/AthleteCareer';
+import SeasonTitles from '../public/SeasonTitles';
 import { Progress } from '../public/AthletePassport';
 import { memberSportEntries } from './member-sport-model';
 import { PremiumNavigation } from '../public/PremiumUI';
@@ -14,6 +15,7 @@ export default function MemberSportAchievements({go,registrations}: {go: (path: 
       {awards.summary && <p>Победы — {awards.summary.wins} · Подиумы — {awards.summary.podiums} · Рекорды — {awards.summary.records}</p>}
       <SportAwardList awards={awards} own/>
     </section>
+    <SeasonTitles path="/sport-achievements/classifications/me"/>
     <AthleteCareer entries={entries}/>
     <Progress entries={entries}/>
     <ParticipantExternalAchievements/>

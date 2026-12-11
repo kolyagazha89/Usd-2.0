@@ -10,5 +10,6 @@ export function publicAwardConsent(version: string | null) {
     AND p."publicationConsentVersion" ~ '^publication-v[^@]+@legal-document-photoProfileConsent-[A-Za-z0-9-]+$'
     AND split_part(p."publicationConsentVersion", '@', 2) = ${document}
     AND btrim(coalesce(p."publicationRestrictions", ''), ${consentWhitespace}) = ''
+    AND jsonb_typeof(p."publicationConsent") = 'object'
     AND p."publicationConsent" @> '{"identity":true,"results":true}'::jsonb`;
 }

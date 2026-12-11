@@ -106,6 +106,11 @@ try {
    body={data:[{id:'verified-external',format:'Тестовый формат',event:'Тестовое стороннее соревнование',
     year:2020,eventDate:null,direction:'SPL',className:'Synthetic SPL',result:'155 дБ',place:1,title:null}],nextCursor:null};
   } else if (apiPath==='/sport-achievements/filters') body={years:[2026],classes:[{id:classRow.id,name:classRow.name,direction:{id:'spl',name:'SPL'}}]};
+  else if (apiPath==='/sport-achievements/classifications') {
+   body={data:[{id:'synthetic-classification',year:2026,classId:classRow.id,className:classRow.name,
+    direction:'SPL',participantId:publicPerson.id,firstName:publicPerson.firstName,lastName:publicPerson.lastName,
+    protocolUrl:'https://example.invalid/synthetic-final.pdf',place:1}],nextCursor:null};
+  }
   else if (apiPath==='/sport-achievements/totals') {
    const cursor=url.searchParams.get('cursor');
    body=cursor?{data:[{...people[24],total:1}],nextCursor:null}:{
@@ -413,6 +418,9 @@ try {
  assert.equal(new URL(page.url()).searchParams.get('view'),'wins');
  await page.getByRole('button',{name:'Показать ещё спортсменов'}).click();
  await page.locator('.sport-hall-totals li').nth(24).waitFor();
+ await page.getByRole('button',{name:'Титулы сезонов',exact:true}).click();
+ await page.getByRole('link',{name:'Утверждённый итоговый протокол'}).waitFor();
+ assert.equal(await page.getByText('Чемпион USD',{exact:true}).count(),1);
  await page.getByRole('button',{name:'Сравнение',exact:true}).click();
  await page.getByRole('button',{name:'Сравнить спортсменов'}).click();
  await page.getByRole('searchbox',{name:'Найти спортсмена для сравнения'}).waitFor();
@@ -458,6 +466,7 @@ try {
  await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
  await page.locator('.sport-award-card').getByText('Победитель этапа').waitFor();
  await page.getByText('Тестовое стороннее соревнование',{exact:true}).waitFor();
+ await page.getByText('Чемпион USD',{exact:true}).waitFor();
  assert.equal(await page.locator('.sport-award-card a[href*="example.invalid"]').count(),0);
  if(process.env.USD_HERO_QA_SCREENSHOTS){
   await page.setViewportSize({width:390,height:900});

@@ -1,6 +1,7 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { SeasonClassificationsService } from '../src/sport-achievements/season-classifications.service';
 import { SportAchievementsService } from '../src/sport-achievements/sport-achievements.service';
 
 const suite = process.env.USD_SPORT_ACHIEVEMENTS_TEST === '1' ? describe : describe.skip;
@@ -91,6 +92,8 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
       await db.car.deleteMany({where: {id: {startsWith: 'sports-result-'}}});
       await db.disqualification.deleteMany({where: {issuedByUserId: marker}});
       await db.auditLog.deleteMany({where: {userId: marker, entity: 'SportAchievements'}});
+      await db.auditLog.deleteMany({where: {userId: marker, entity: 'SeasonClassification'}});
+      await db.seasonClassification.deleteMany({where:{seasonId:marker}});
       await db.user.deleteMany({where: {id: marker}});
       await db.participant.deleteMany({where: {OR: [{id: {in: ['visible', 'closed']}}, {id: {startsWith: 'sport-total-fixture-'}}]}});
       await db.stage.deleteMany({where: {id: {in: [marker, 'sport-unpublished']}}});
@@ -132,6 +135,45 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     expect(await db.auditLog.count({where: {userId: marker, action: 'SPORT_ACHIEVEMENTS_CHECKED'}})).toBe(1);
   });
 
+
+  it('publishes only a reviewed official classification and protects editions and privacy', async () => {
+    const titles=new SeasonClassificationsService(db);
+    const admin={sub:marker,role:'ADMIN'} as const;
+    const owner={sub:'closed-owner',role:'PARTICIPANT',participantId:'closed'} as const;
+    const raw={
+      year:2097,classId:marker,protocolUrl:'https://example.invalid/approved-usd-final.pdf',
+      entries:[{participantId:'visible',place:1},{participantId:'closed',place:2}],
+    };
+    expect((await titles.publicList({})).data).toEqual([]);
+    await expect(titles.preview(owner,raw)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(titles.preview(admin,{...raw,entries:[{participantId:'missing',place:1}]})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(titles.preview(admin,{...raw,entries:[raw.entries[0],{...raw.entries[0],place:2}]})).rejects.toBeInstanceOf(BadRequestException);
+    const [first,other]=await Promise.all([titles.preview(admin,raw),titles.preview(admin,raw)]);
+    expect((await titles.publicList({})).data).toEqual([]);
+    await expect(titles.publish(admin,first.id,{confirmed:false,currentId:null})).rejects.toBeInstanceOf(BadRequestException);
+    const races=await Promise.allSettled([first,other].map(draft=>titles.publish(admin,draft.id,{confirmed:true,currentId:null})));
+    expect(races.filter(row=>row.status==='fulfilled')).toHaveLength(1);
+    expect(races.find(row=>row.status==='rejected')).toMatchObject({reason:expect.any(ConflictException)});
+    const visible=(await titles.publicList({year:'2097'})).data;
+    expect(visible).toMatchObject([{participantId:'visible',place:1}]);
+    expect((await titles.publicList({},owner)).data).toMatchObject([{participantId:'closed',place:2}]);
+    const edition=await titles.preview(admin,raw);
+    expect(edition.currentId).toBe(visible[0].id);
+    await titles.publish(admin,edition.id,{confirmed:true,currentId:edition.currentId});
+    expect(await titles.history(admin,visible[0].id)).toEqual(expect.arrayContaining([
+      expect.objectContaining({action:'SEASON_CLASSIFICATION_SUPERSEDED',user:expect.objectContaining({email:'sports-fixture@example.invalid'})})
+    ]));
+    await db.participant.update({where:{id:'visible'},data:{publicationRestrictions:'Private'}});
+    expect((await titles.publicList({})).data).toEqual([]);
+    await db.participant.update({where:{id:'visible'},data:{publicationRestrictions:'\u00a0\t'}});
+    expect((await titles.publicList({})).data).toHaveLength(1);
+    await db.participant.update({where:{id:'visible'},data:{publicationRestrictions:null}});
+    await titles.withdraw(admin,edition.id,{reason:'Synthetic source correction'});
+    expect((await titles.publicList({})).data).toEqual([]);
+    expect(await titles.history(admin,edition.id)).toEqual(expect.arrayContaining([
+      expect.objectContaining({action:'SEASON_CLASSIFICATION_WITHDRAWN',metadata:{reason:'Synthetic source correction'}})
+    ]));
+  });
   it('recomputes after correction, verification and record visibility changes', async () => {
     await db.result.update({where: {id: 'sports-result-1'}, data: {place: 5}});
     expect((await service.list({classId: marker, kind: 'STAGE_PODIUM'})).data[0]?.sourceId).toBe('sports-result-2');
