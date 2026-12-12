@@ -24,6 +24,10 @@ export class AdminSearchController{
   if(req.user?.role!=='ADMIN')throw new ForbiddenException('Глобальный поиск доступен только ADMIN');
   const raw=typeof input==='string'?input.trim().slice(0,120):'';
   const numbered=/^[№#]?\s*(\d{1,9})$/.exec(raw);
+  if(/^([a-f0-9]{48}|[a-f0-9-]{36})$/i.test(raw)){
+   const participants=await this.db.participant.findMany({where:{mergeAsSource:{is:null},OR:[{id:raw},{usdIdToken:raw.toLowerCase()}]},take:limit,select:personSelect});
+   return {...empty(),participants};
+  }
   const words=adminSearchTerms(raw);
   if(!words.length||(!numbered&&words.join('').length<2))return empty();
   const selectRegistration={id:true,stageId:true,participantNumber:true,participant:{select:personSelect},car:{select:{brand:true,model:true,registrationNumber:true}},stage:{select:{name:true}},numbers:{select:{number:true}},classes:{select:{number:{select:{number:true}},class:{select:{name:true,code:true,direction:{select:{name:true}}}}}}} as const;

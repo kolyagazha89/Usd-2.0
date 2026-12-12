@@ -24,6 +24,16 @@ describe('bounded global administrator search',()=>{
   for(const entry of Object.values(db))expect(entry.findMany).toHaveBeenCalledWith(expect.objectContaining({take:10,select:expect.any(Object)}));
   expect(JSON.stringify(db.participant.findMany.mock.calls)).not.toMatch(/phone|birthDate|email|publicationConsent/);
  });
+ it('searches a complete USD ID within the administrator projection',async()=>{
+  const token='a'.repeat(48);
+  await controller.search(admin,token.toUpperCase());
+  expect(db.participant.findMany).toHaveBeenCalledWith(expect.objectContaining({take:10,where:{
+   mergeAsSource:{is:null},OR:[{id:token.toUpperCase()},{usdIdToken:token}],
+  }}));
+  const select=(db.participant.findMany.mock.calls[0] as unknown as [{select:Record<string,boolean>}])[0].select;
+  expect(select).not.toHaveProperty('usdIdToken');
+  expect(db.registration.findMany).not.toHaveBeenCalled();
+ });
  it('rejects uninformative wildcard-only searches and maps mixed plates',()=>{
   expect(adminSearchTerms('%%%')).toEqual([]);
   expect(adminSearchTerms('Иванов Иван')).toEqual(['иванов','иван']);

@@ -10,3 +10,48 @@
 
 .external-proof{display:flex;flex-wrap:wrap;gap:.625rem;align-items:flex-start}
 .external-proof img{display:block;flex:0 0 100%;width:min(100%,36rem);height:auto;max-height:70vh;object-fit:contain;object-position:left}
+
+/* Sport desk: existing USD tokens adapt this surface to cabinet and admin. */
+.usd-sport-form{
+ padding:clamp(12px,2.4vw,24px);
+ border:1px solid var(--border,#3b4754);
+ border-radius:14px;
+ background:var(--panel-2,var(--usd-card,#171c24));
+ min-width:0;
+}
+.usd-sport-form :is(h3,p){margin:0}
+.usd-sport-form :is(input:not([type=checkbox]),select,textarea){min-height:44px;max-width:100%;font-size:1rem}
+.usd-sport-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;list-style:none;padding:0;margin:0}
+.usd-sport-steps>li{display:flex;align-items:center;gap:7px;min-width:0;padding:8px 0;border-bottom:2px solid var(--border,#3b4754);font-size:12px;overflow-wrap:anywhere}
+.usd-sport-steps>li>span{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;border:1px solid currentColor}
+.usd-sport-steps>li[aria-current=step]{border-bottom-color:#e43755}
+.usd-sport-steps>li[aria-current=step]>span{background:#a91f39;color:white;border-color:#a91f39}
+.usd-sport-steps>li[data-done=true]>span{border-color:transparent;background:var(--border,#3b4754)}
+.usd-sport-recap{display:grid;gap:5px;padding:12px 14px;border:1px solid var(--border,#3b4754);border-inline-start:3px solid #e43755;border-radius:9px;min-width:0;overflow-wrap:anywhere}
+.usd-sport-workspace-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.usd-sport-workspace-tabs [aria-pressed=true]{border-color:#b72946;color:#a91f39;font-weight:750}
+.external-achievements__entries>li{border-top-color:var(--border,#3b4754)}
+@media(max-width:480px){.usd-sport-steps>li{display:grid;align-content:start;gap:4px;font-size:11px}}
+.usd-sport-picker-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:7px}
+.usd-sport-picker-results>button{display:grid;gap:3px;text-align:left;justify-items:start;min-width:0;min-height:44px;white-space:normal}
+.usd-sport-picker-results>button>span{font-size:.8rem}
+.usd-sport-form{width:100%;max-width:60rem}
+.usd-sport-form :is(h3,legend),.external-achievements__entries>li{scroll-margin-block-start:calc(var(--usd-member-header-size,82px) + 1rem)}
+.usd-sport-form a,.usd-sport-form button,.usd-sport-workspace-tabs button{min-height:44px}
+.usd-sport-form :focus-visible,.usd-sport-workspace-tabs :focus-visible{outline:2px solid #e43755;outline-offset:3px}
+
+/* The public/cabinet fallback is graphite. Do not inherit it into the light desk. */
+body .app-shell .main .content .external-achievements .usd-sport-form{
+ --sport-panel-border:#cdd6e2;
+ background:#f6f8fc;
+ border-color:var(--sport-panel-border);
+ color:#182338;
+}
+body .app-shell .main .content .external-achievements :is(.usd-sport-steps>li,.usd-sport-recap){
+ border-color:#cdd6e2;
+ color:#182338;
+}
+body .app-shell .main .content .external-achievements .usd-sport-recap{border-inline-start-color:#a9223e}
+body .app-shell .main .content .external-achievements .usd-sport-steps>li[aria-current=step]{border-bottom-color:#b62542}
+body .app-shell .main .content .external-achievements .usd-sport-steps>li[data-done=true]>span{background:#e2e8f0;color:#25344a}
+body .app-shell .main .content .external-achievements a{color:#264c85;text-underline-offset:3px}

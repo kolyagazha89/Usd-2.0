@@ -11,6 +11,7 @@ export default function MemberSportAchievements({go,registrations,disqualificati
   const entries = memberSportEntries(registrations,disqualifications);
   const awards = useSportAwards('/sport-achievements/me');
   return <PremiumNavigation.Provider value={go}>
+    <ParticipantExternalAchievements/>
     <section className="participant-section" aria-labelledby="own-sport-awards">
       <h2 id="own-sport-awards">Официальные достижения USD</h2>
       {awards.summary && <p>Победы — {awards.summary.wins} · Подиумы — {awards.summary.podiums} · Рекорды — {awards.summary.records}</p>}
@@ -19,6 +20,5 @@ export default function MemberSportAchievements({go,registrations,disqualificati
     <SeasonTitles path="/sport-achievements/classifications/me"/>
     <AthleteCareer entries={entries}/>
     <Progress entries={entries}/>
-    <ParticipantExternalAchievements/>
   </PremiumNavigation.Provider>;
 }

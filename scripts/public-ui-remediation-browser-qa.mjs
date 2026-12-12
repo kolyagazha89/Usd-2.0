@@ -335,6 +335,7 @@ try {
  assert.equal(await stageCards.count(),12);
  const stageDrawer=page.locator('.usd-calendar-filters details');
  const stageSummary=stageDrawer.locator('summary');
+ if(screenshots)await page.locator('.usd-calendar-filters').screenshot({path:screenshots+'/'+engine+'-calendar-collapsed.png'});
  assert.equal(await stageDrawer.getAttribute('open'),null);
  assert.ok(await page.getByRole('searchbox',{name:'Поиск этапа'}).isVisible());
  await stageSummary.focus();
@@ -354,6 +355,7 @@ try {
  await toggle.click();
  const mobileHall=page.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:'Зал славы',exact:true});
  assert.ok(await mobileHall.isVisible(),'existing published menu shows Hall of Fame on mobile');
+ if(screenshots)await page.locator('.public-nav-links[data-open=true]').screenshot({path:screenshots+'/'+engine+'-menu-mobile.png'});
  assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),true);
  await page.keyboard.press('Escape');
  assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
@@ -462,7 +464,17 @@ try {
  assert.equal(await page.getByText('Чемпион USD',{exact:true}).count(),1);
  await page.getByRole('button',{name:'Сравнение',exact:true}).click();
  await page.getByRole('button',{name:'Сравнить спортсменов'}).click();
- await page.getByRole('searchbox',{name:'Найти спортсмена для сравнения'}).waitFor();
+ const comparisonSearch=page.getByRole('searchbox',{name:'Найти спортсмена для сравнения'});
+ await comparisonSearch.fill('Спортсмен');
+ const compareOptions=page.locator('.usd-compare-options>button');
+ await compareOptions.nth(2).waitFor();
+ await compareOptions.nth(0).click();
+ await compareOptions.nth(1).click();
+ assert.equal(await compareOptions.nth(2).isDisabled(),true,'a third athlete cannot silently replace the second');
+ await page.getByRole('button',{name:'Убрать спортсмена 1',exact:true}).click();
+ await compareOptions.nth(2).click();
+ assert.equal(await page.getByRole('button',{name:'Сравнить результаты',exact:true}).isEnabled(),true);
+ if(screenshots)await page.locator('.usd-compare-selected').screenshot({path:screenshots+'/'+engine+'-compare-slots.png'});
  await page.goto(base+'/participants');
  const athleteCards=page.locator('a.ath-card[href]');
  await athleteCards.first().waitFor();
@@ -498,6 +510,13 @@ try {
  await page.getByRole('button',{name:'Обзор',exact:true}).click();
  const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Карточка для публикации'})});
  await card.getByLabel('Содержание').selectOption('result-sport-award-24');
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ const preview=card.getByRole('img',{name:/Предпросмотр карточки/});
+ await preview.waitFor();
+ assert.equal(await preview.evaluate(img=>img.naturalWidth),1080);
+ if(screenshots)await card.screenshot({path:screenshots+'/'+engine+'-share-preview.png'});
+ await card.getByRole('button',{name:'Скрыть предпросмотр',exact:true}).click();
+ await preview.waitFor({state:'detached'});
  for(const [format,height] of [['square',1080],['portrait',1920]]){
   await card.getByLabel('Формат').selectOption(format);
   const event=page.waitForEvent('download');

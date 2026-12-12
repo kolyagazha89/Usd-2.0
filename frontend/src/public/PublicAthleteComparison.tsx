@@ -9,7 +9,7 @@ import {personName} from './premium-model';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
 import './sport-insights.css';
 export default function PublicAthleteComparison(){
- const [open,O]=useState(false),[query,Q]=useState(''),[selected,S]=useState<string[]>([]),[points,P]=useState<Point[][]|null>(null),[busy,B]=useState(false),[error,E]=useState(''),[year,Y]=useState('');
+ const [open,O]=useState(false),[query,Q]=useState(''),[slots,S]=useState<[string,string]>(['','']),[points,P]=useState<Point[][]|null>(null),[busy,B]=useState(false),[error,E]=useState(''),[year,Y]=useState('');
  const [search, setSearch] = useState('');
  const [chosen, setChosen] = useState<Record<string, any>>({});
  useEffect(() => {
@@ -18,8 +18,16 @@ export default function PublicAthleteComparison(){
  },[query]);
  const resource=usePublicResource<{data:any[]}>(open&&search?'/participants/directory?q='+encodeURIComponent(search):'');
  const people=Object.values(chosen);
+ const selected=slots.filter(Boolean);
  const request=useRef(0);useEffect(()=>()=>{request.current++},[]);
- const change=(id:string)=>{request.current++;B(false);P(null);E('');S(old=>old.includes(id)?old.filter(x=>x!==id):old.length<2?[...old,id]:[old[0],id])};
+ const change=(id:string,slot?:number)=>{
+  request.current++;B(false);P(null);E('');
+  S(old=>{
+   if(slot!==undefined)return slot===0?['',old[1]]:[old[0],''];
+   if(old.includes(id)||old.every(Boolean))return old;
+   return old[0]?[old[0],id]:[id,old[1]];
+  });
+ };
  const load=async()=>{if(selected.length!==2||busy)return;const token=++request.current;B(true);E('');P(null);Y('');
   try{const rows=await Promise.all(selected.map(id=>apiGet<any>('/participants/'+encodeURIComponent(id))));if(token===request.current)P(rows.map(x=>athletePoints((x?.data??x)?.registrations??[])));}
   catch{if(token===request.current)E('Не удалось получить оба публичных профиля. Возможно, один из них закрыт.')}
@@ -32,9 +40,15 @@ export default function PublicAthleteComparison(){
  return <section className="ath-panel usd-sport-insights"><button type="button" className="u-btn u-quiet" aria-expanded={open} onClick={()=>O(v=>!v)}>{open?'Скрыть сравнение':'Сравнить спортсменов'}</button>{open&&<>
  <p>Выберите два публичных профиля. Сравниваем лучшие опубликованные замеры по совпадающим классам, единицам и редакциям правил. BassRace исключён.</p>
  <input type="search" aria-label="Найти спортсмена для сравнения" placeholder="Имя, команда, автомобиль" value={query} onChange={e=>Q(e.target.value)}/>
- <div className="usd-compare-selected">{selected.map(id=><button type="button" className="u-btn u-quiet" key={id} onClick={()=>change(id)}>{personName(people.find(p=>p.id===id)??{})} ×</button>)}</div>
+ <div className="usd-compare-selected" aria-label="Выбрано спортсменов">
+  {slots.map((id,index)=><div className="usd-compare-slot" key={index}><small>Спортсмен {index+1}</small>
+   <strong>{id?personName(people.find(p=>p.id===id)??{}):'Не выбран'}</strong>
+   {id&&<button type="button" className="u-btn u-quiet" aria-label={'Убрать спортсмена '+(index+1)} onClick={()=>change(id,index)}>Убрать</button>}
+  </div>)}
+ </div>
+ {selected.length===2&&<p>Чтобы сравнить другого спортсмена, освободите одно место.</p>}
  {resource.failed&&<PublicReadError retry={resource.retry}>Не удалось найти участников.</PublicReadError>}
- <div className="usd-compare-options">{query.trim()&&resource.data?.data.slice(0,10).map(p=><button type="button" className="u-btn u-quiet" aria-pressed={selected.includes(p.id)} key={p.id} onClick={()=>{setChosen(prev=>({...prev,[p.id]:p}));change(p.id)}}>{personName(p)}</button>)}</div>
+ <div className="usd-compare-options">{query.trim()&&resource.data?.data.slice(0,10).map(p=><button type="button" className="u-btn u-quiet" aria-pressed={selected.includes(p.id)} disabled={selected.length===2||selected.includes(p.id)} key={p.id} onClick={()=>{setChosen(prev=>({...prev,[p.id]:p}));change(p.id)}}>{personName(p)}</button>)}</div>
  <button type="button" className="u-btn u-primary" disabled={selected.length!==2||busy} onClick={()=>void load()}>{busy?'Загрузка…':'Сравнить результаты'}</button>
  {error&&<p role="alert">{error}</p>}
  {points&&<><label>Сезон<select value={year} onChange={e=>Y(e.target.value)}><option value="">Все сезоны</option>{years.map(y=><option key={y}>{y}</option>)}</select></label>

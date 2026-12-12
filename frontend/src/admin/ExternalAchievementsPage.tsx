@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiPatch, apiPost } from '../api';
+import SportFormSteps from '../achievements/SportFormSteps';
+import {usePublicQuery} from '../public/use-public-query';
 import { usePublicResource } from '../public/use-public-resource';
 import SeasonClassificationPanel from './SeasonClassificationPanel';
 import ExternalProof from '../achievements/ExternalProof';
@@ -40,7 +42,7 @@ function OfficialAchievementsCheck() {
         <input id="official-check-year" type="number" value={year} min={1900} max={new Date().getFullYear()} disabled={busy}
           onChange={event => {setYear(event.target.value); setCheck(undefined);}}/>
       </div>
-      <button className="secondary-button" type="submit" disabled={busy}>{busy ? 'Сверяем…' : 'Пересчитать сводку'}</button>
+      <button className="secondary-button" type="submit" disabled={busy}>{busy ? 'Сверяем…' : 'Сверить достижения'}</button>
     </form>
     {error && <p role="alert">{error}</p>}
     {check && <p role="status">Победы — {check.wins} · Подиумы — {check.podiums} · Рекорды — {check.records}.
@@ -88,16 +90,21 @@ function ModerationHistory({id}: {id: string}) {
 }
 
 export default function ExternalAchievementsPage({PageFrame}: {PageFrame: ComponentType<{title: string; children?: ReactNode}>}) {
+  const [workspace,setWorkspace]=usePublicQuery('view','applications');
+  const view=workspace==='season'||workspace==='recheck'?workspace:'applications';
+  const [openReview,setOpenReview]=useState<string>();
+  const detailTitle=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{if(openReview&&view==='applications')detailTitle.current?.focus();},[openReview,view]);
   const [status, setStatus] = useState<Row['status'] | 'ALL'>('PENDING');
   const [page, setPage] = useState<{cursor: string; data: Row[]}>();
-  const [decisionForm, setDecisionForm] = useState<{id: string; decision: Exclude<Decision,'APPROVED'>; reason: string}>();
+  const [decisionForm, setDecisionForm] = useState<{id: string; decision: Decision; reason: string}>();
   const [distinct, setDistinct] = useState<string>();
   const [history, setHistory] = useState<string>();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [feedback, setFeedback] = useState({error: false, text: ''});
   const [busy, setBusy] = useState(false);
-  const result = usePublicResource<ExternalPage<Row>>(path + '?' + new URLSearchParams({status, q:query, ...(page ? {cursor:page.cursor} : {})}));
+  const result = usePublicResource<ExternalPage<Row>>(view==='applications'?path + '?' + new URLSearchParams({status, q:query, ...(page ? {cursor:page.cursor} : {})}):'');
   const rows = [...new Map([...(page?.data ?? []), ...(result.data?.data ?? [])].map(row => [row.id, row])).values()];
 
   async function review(row: Row, decision: Decision, reason?: string) {
@@ -111,6 +118,7 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
       setDecisionForm(undefined);
       setDistinct(undefined);
       setHistory(undefined);
+      setOpenReview(undefined);
       setFeedback({error: false, text: 'Решение сохранено.'});
     } catch (error) {
       setFeedback({error: true, text: error instanceof Error ? error.message : 'Не удалось сохранить решение.'});
@@ -120,13 +128,18 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
   }
 
   return <PageFrame title="Спортивные достижения">
-    <OfficialAchievementsCheck/>
-    <SeasonClassificationPanel/>
-    <section className="panel external-achievements" aria-label="Проверка достижений">
+    <nav className="usd-sport-workspace-tabs" aria-label="Разделы спортивных достижений">
+      {([['applications','Заявки спортсменов'],['season','Сезонные титулы'],['recheck','Сверка USD']] as const).map(([id,label])=><button
+        key={id} type="button" className="secondary-button" disabled={busy} aria-pressed={view===id}
+        onClick={()=>setWorkspace(id)}>{label}</button>)}
+    </nav>
+    {view==='recheck'&&<OfficialAchievementsCheck/>}
+    {view==='season'&&<SeasonClassificationPanel/>}
+    {view==='applications'&&<section className="panel external-achievements" aria-label="Проверка достижений">
       <h2>Сторонние достижения</h2>
       <p>Сверьте результат и основание по протоколу организатора. Решение отображается в кабинете спортсмена.</p>
       <form className="external-achievements__actions" onSubmit={event => {
-        event.preventDefault(); setQuery(search.trim()); setPage(undefined); setHistory(undefined); setDecisionForm(undefined); setDistinct(undefined);
+        event.preventDefault(); setOpenReview(undefined); setQuery(search.trim()); setPage(undefined); setHistory(undefined); setDecisionForm(undefined); setDistinct(undefined);
       }}>
         <label htmlFor="external-review-search">Спортсмен, формат или соревнование</label>
         <input id="external-review-search" type="search" maxLength={120} value={search} onChange={event => setSearch(event.target.value)}/>
@@ -134,7 +147,7 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
       </form>
       <label htmlFor="external-review-status">Статус проверки</label>
       <select id="external-review-status" disabled={busy} value={status} onChange={event => {
-        setStatus(event.target.value as Row['status'] | 'ALL'); setPage(undefined); setDecisionForm(undefined);
+        setStatus(event.target.value as Row['status'] | 'ALL'); setOpenReview(undefined); setPage(undefined); setDecisionForm(undefined);
       setDistinct(undefined);
       setHistory(undefined);
       }}>
@@ -150,7 +163,13 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
         {rows.map(row => <li key={row.id}>
           <ExternalAchievementDetails award={row}/>
           {row.user.participant && <p>Спортсмен — {row.user.participant.lastName} {row.user.participant.firstName}</p>}
-          <p>Подано {row.submittedAt ? <time dateTime={row.submittedAt}>{dateText(row.submittedAt)}</time> : '—'}</p>
+          <p><strong>{externalStatusLabels[row.status]}</strong> · Подано {row.submittedAt ? <time dateTime={row.submittedAt}>{dateText(row.submittedAt)}</time> : '—'}</p>
+          <button type="button" className={row.status==='PENDING'?'primary-button':'secondary-button'} aria-expanded={openReview===row.id} disabled={busy}
+            onClick={()=>{setOpenReview(openReview===row.id?undefined:row.id);setDecisionForm(undefined);setDistinct(undefined);setHistory(undefined);}}>{openReview===row.id?'Закрыть заявку':row.status==='PENDING'?'Открыть заявку на проверку':'Открыть решение'}</button>
+          {openReview===row.id&&<section className="usd-sport-form external-achievements__form" aria-label="Карточка проверки">
+          <SportFormSteps steps={['Проверить данные','Выбрать решение','Подтвердить']} current={decisionForm?.id===row.id?2:0}/>
+          <h3 ref={detailTitle} tabIndex={-1}>Подтверждение и решение</h3>
+          {!row.evidenceUrl&&!row.proofUpload&&<p role="status">К заявке не приложено подтверждение.</p>}
           {row.reviewedAt && <p>Решение от <time dateTime={row.reviewedAt}>{dateText(row.reviewedAt)}</time>
             {row.reviewedBy && <> · {row.reviewedBy.name || row.reviewedBy.email}</>}</p>}
           {row.evidenceUrl&&<a href={row.evidenceUrl} target="_blank" rel="noopener noreferrer">Открыть подтверждение (новая вкладка)</a>}
@@ -164,7 +183,7 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
           <div className="external-achievements__actions">
             {row.status === 'PENDING' && <>
               <button type="button" className="primary-button" disabled={busy || (row.duplicateWarning && distinct!==row.id)}
-                onClick={() => void review(row, 'APPROVED')}>Подтвердить</button>
+                onClick={() => setDecisionForm({id:row.id,decision:'APPROVED',reason:''})}>Одобрить</button>
               <button type="button" className="secondary-button" disabled={busy} onClick={() => setDecisionForm({id: row.id, decision:'REJECTED', reason: ''})}>Отклонить</button>
             </>}
             {row.status === 'APPROVED' && <button type="button" className="secondary-button" disabled={busy}
@@ -178,20 +197,23 @@ export default function ExternalAchievementsPage({PageFrame}: {PageFrame: Compon
           {decisionForm?.id === row.id && <form className="external-achievements__form" onSubmit={(event: FormEvent<HTMLFormElement>) => {
             event.preventDefault(); void review(row, decisionForm.decision, decisionForm.reason);
           }}>
+            {decisionForm.decision==='APPROVED'?<p>Результат получит статус «Подтверждено». В публичном паспорте он появится только при разрешении спортсмена.</p>:<>
             <label htmlFor="external-rejection">{decisionForm.decision === 'REJECTED' ? 'Причина отклонения'
               : decisionForm.decision === 'REVOKED' ? 'Причина отзыва' : 'Причина повторной проверки'}</label>
             <textarea id="external-rejection" autoFocus required maxLength={500} value={decisionForm.reason}
               onChange={event => setDecisionForm({...decisionForm, reason: event.target.value})}/>
+            </>}
             <div className="external-achievements__actions">
-              <button type="submit" className="primary-button" disabled={busy || !decisionForm.reason.trim()}>Отправить решение</button>
+              <button type="submit" className="primary-button" disabled={busy || (decisionForm.decision==='APPROVED'?Boolean(row.duplicateWarning&&distinct!==row.id):!decisionForm.reason.trim())}>Отправить решение</button>
               <button type="button" className="secondary-button" disabled={busy} onClick={() => setDecisionForm(undefined)}>Отмена</button>
             </div>
           </form>}
+          </section>}
         </li>)}
       </ul>
       {!result.loading && result.data?.nextCursor && <button className="secondary-button" type="button" disabled={busy} onClick={() => {
         if (result.data?.nextCursor) setPage({cursor: result.data.nextCursor, data: rows});
       }}>Показать ещё</button>}
-    </section>
+    </section>}
   </PageFrame>;
 }
