@@ -24,6 +24,18 @@ describe('public USD links after apex cutover',()=>{
    else process.env.USD_VENUE_LAN_MODE=old;
   }
  });
+ it('keeps synthetic candidate links inside the reserved CI origin',()=>{
+  const old=process.env.USD_SYNTHETIC_CANDIDATE;
+  try{
+   expect(()=>publicUsdSiteOrigin('https://usd-staging.invalid','production')).toThrow(/origin/i);
+   process.env.USD_SYNTHETIC_CANDIDATE='true';
+   expect(publicUsdSiteOrigin('https://usd-staging.invalid','production')).toBe('https://usd-staging.invalid');
+   expect(()=>publicUsdSiteOrigin(main,'production')).toThrow(/origin/i);
+  }finally{
+   if(old===undefined)delete process.env.USD_SYNTHETIC_CANDIDATE;
+   else process.env.USD_SYNTHETIC_CANDIDATE=old;
+  }
+ });
  it('keeps development and explicit test origins unchanged',()=>{
   expect(publicUsdSiteOrigin(undefined,'development')).toBe('http://localhost:5173');
   expect(publicUsdSiteOrigin('http://localhost:5174/','test')).toBe('http://localhost:5174');

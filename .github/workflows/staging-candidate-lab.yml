@@ -1,0 +1,51 @@
+name: USD isolated staging candidate lab
+on:
+  pull_request:
+    paths:
+      - 'deploy/staging/**'
+      - 'frontend/**'
+      - 'backend/**'
+      - 'deploy/home-pc/test-sport-history.sql'
+      - '.github/workflows/staging-candidate-lab.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: usd-staging-candidate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-frontend:
+    name: Exact candidate frontend / synthetic API
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Test release and isolation policy without Docker
+        run: python3 -m unittest discover -s deploy/staging -v
+      - name: Build exact candidate and check private runtime
+        env:
+          USD_EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$USD_EXPECTED_CANDIDATE"
+          bash deploy/staging/smoke.sh
+
+  isolated-api:
+    name: Exact candidate API / synthetic PostgreSQL 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run real API with isolated PG18 and fixtures
+        env:
+          USD_EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$USD_EXPECTED_CANDIDATE"
+          bash deploy/staging/api-smoke.sh

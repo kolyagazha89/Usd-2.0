@@ -1,0 +1,45 @@
+# Only for a disposable Docker host/runner. No network listeners on the host.
+name: usd-staging
+x-bounds: &bounds
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 64
+  cpus: 0.50
+  logging:
+    driver: json-file
+    options: {max-size: "5m", max-file: "2"}
+services:
+  frontend:
+    <<: *bounds
+    image: usd-staging-frontend:${USD_CANDIDATE_SHA:?Set an exact checkout SHA}
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        USD_RELEASE_SHA: ${USD_CANDIDATE_SHA:?Set an exact checkout SHA}
+        VITE_API_URL: https://usd-staging.invalid/__staging_api
+        VITE_PUBLIC_SITE_ORIGIN: https://usd-staging.invalid
+    mem_limit: 128m
+    networks: [private]
+  gateway:
+    <<: *bounds
+    image: nginx:1.27-alpine
+    depends_on: [frontend]
+    mem_limit: 96m
+    volumes:
+      - type: bind
+        source: ./gateway.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [private]
+  probe:
+    <<: *bounds
+    image: curlimages/curl:8.12.1
+    profiles: [probe]
+    mem_limit: 64m
+    networks: [private]
+networks:
+  private:
+    driver: bridge
+    internal: true

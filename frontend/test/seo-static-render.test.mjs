@@ -73,3 +73,32 @@ test('all public static pages include the real social banner and its exact dimen
  assert.equal(png.readUInt32BE(20),630);
  assert.ok(png.length<1024*1024,'preview must be lightweight');
 });
+
+test('synthetic staging never advertises indexing or the public sitemap', async () => {
+ const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const {generateStaticSeoPages}=await import('../scripts/generate-seo-pages.mjs');
+ const tmp=await mkdtemp(join(tmpdir(),'usd-candidate-seo-'));
+ const origin='https://usd-staging.invalid';
+ try{
+  await writeFile(join(tmp,'index.html'),html);
+  await writeFile(join(tmp,'robots.txt'),'User-agent: *\nSitemap: https://app.usd-russia.ru/sitemap.xml\n');
+  await generateStaticSeoPages(tmp,origin);
+  for(const path of staticSeoRoutes){
+   const page=await readFile(join(tmp,path==='/'?'index.html':path.slice(1)+'.html'),'utf8');
+   assert.match(page,/<meta name="robots" content="noindex, nofollow, noarchive">/);
+   assert.ok(page.includes('rel="canonical" href="'+origin+path+'"'));
+   assert.doesNotMatch(page,/https:\/\/(?:app\.)?usd-russia\.ru/);
+  }
+  assert.equal(await readFile(join(tmp,'robots.txt'),'utf8'),'User-agent: *\nDisallow: /\n');
+ }finally{await rm(tmp,{recursive:true,force:true});}
+});
+
+test('staging origin is exact and cannot be widened to a public or deceptive hostname', ()=>{
+ for(const bad of ['https://test.usd-russia.ru','http://usd-staging.invalid',
+                   'https://usd-staging.invalid.evil.example','https://usd-staging.invalid/',
+                   'https://usd-staging.invalid:8443','https://name@usd-staging.invalid']){
+  assert.throws(()=>renderSeoDocument(html,'/',bad),/origin/i);
+ }
+});

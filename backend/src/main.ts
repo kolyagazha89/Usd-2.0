@@ -16,8 +16,10 @@ import {
 import { SecurityMiddleware } from './common/security/security.middleware';
 import { withApprovedUsdApexOrigin } from './common/security/public-origin-policy';
 import { permitsAuthOrigin } from './common/security/auth-origin';
+import { assertSyntheticCandidate } from './common/staging-candidate';
 
 async function bootstrap() {
+  assertSyntheticCandidate(process.env);
   const isProduction = process.env.NODE_ENV === 'production';
 
   const jwtSecret = process.env.JWT_SECRET;
