@@ -107,6 +107,9 @@ jobs:
       - name: Build the exact runtime Dockerfile
         run: docker build -f backend/Dockerfile --build-arg USD_RELEASE_SHA=${{ github.sha }} -t usd-api-runtime-audit:pr backend
 
+      - name: Verify BuildKit npm cache offline against the committed lockfile
+        run: bash scripts/test-backend-build-cache.sh
+
       - name: Confirm effective UID and migration CLI without dev toolchain
         run: |
           docker run --rm --entrypoint sh usd-api-runtime-audit:pr -ec '
@@ -121,6 +124,9 @@ jobs:
             test ! -x node_modules/.bin/eslint
             test ! -e usd-research-corpus.json
             test ! -d dist/assistant
+            test ! -e /tmp/npm-retry.sh
+            test ! -e /app/docker/npm-retry.sh
+            test -z "${npm_config_maxsockets:-}"
           '
 
       - name: Verify native resource guard (wall time and RSS)
