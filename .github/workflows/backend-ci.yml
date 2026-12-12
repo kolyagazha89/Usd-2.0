@@ -57,6 +57,9 @@ jobs:
       - name: Generate CI JWT secret
         run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
+      - name: Verify bounded transport retries and permanent failure propagation
+        run: bash ../scripts/test-ci-backend-install.sh
+
       - name: Install dependencies
         id: install
         run: bash ../scripts/ci-backend-install.sh
