@@ -1,4 +1,4 @@
-/* USD race desk: one rail for global chrome, cards and first actions. */
+/* Public chrome and homepage: shared race rail. */
 body .usd-live{
  --race-rail:1344px;
  --race-gutter:clamp(16px,3.8vw,48px);
@@ -27,158 +27,21 @@ body .usd-live .public-page-heading h1{
  font-size:clamp(38px,4.4vw,62px)!important;line-height:1.04!important;text-wrap:pretty;
 }
 body .usd-live .public-page-heading>.u-btn{min-height:44px}
-body .usd-live :is(.usd-calendar-filters,.ath-filters,.sport-hall-workbar){
- padding:clamp(12px,1.35vw,18px);
- border:1px solid var(--race-line);border-radius:14px;
- background:var(--race-surface-deep);
-}
-body .usd-live :is(.u-home-content,.sport-hall,.ath-shell,.ath-overview-layout,.ath-overview-performance,.ath-overview-tools){min-width:0}
-body .usd-live .sport-hall{gap:var(--race-gap)}
-body .usd-live .sport-hall-intro{font-size:clamp(15px,1.3vw,17px);color:var(--race-secondary);line-height:1.55}
-body .usd-live .sport-hall-workbar{display:grid;gap:12px}
-body .usd-live .sport-hall-workbar nav.u-actions{margin:0;gap:7px}
-body .usd-live .sport-hall-workbar :is(nav button,summary){min-height:44px}
-body .usd-live .sport-hall-workbar .sport-hall-filter-pending{align-self:center;color:var(--race-secondary)}
-body .usd-live :is(.sport-award-card,.ath-panel,.ath-profile,.ath-card){background:var(--race-surface);border-color:var(--race-line)}
-body .usd-live .sport-award-card{gap:7px}
-body .usd-live .sport-award-card summary{color:var(--race-secondary)}
-body .usd-live .ath-overview-layout,body .usd-live :is(.ath-overview-performance,.ath-overview-tools){display:grid;gap:var(--race-gap);align-content:start}
-body .usd-live .ath-overview-performance>.u-actions{margin:0}
-body .usd-live .ath-filters .ath-search{min-height:46px}
-body .usd-live .score-stage-picker .public-stage-select{margin-bottom:0}
-body .usd-live .score-stage-picker{margin-bottom:var(--race-gap)}
-body .usd-live :is(.score-stage-hero,.score-class,.score-filters){background:var(--race-surface);border-color:var(--race-line)}
-body .usd-live .usd-stage-card-approved:hover,
-body .usd-live :is(.public-result-card,.public-record-card):hover{background:var(--race-surface)!important}
-body .usd-live .public-calendar-announcement{margin:0 0 12px}
-body .usd-live .p-article{max-width:84ch;margin-inline:auto}
 @media(min-width:761px){
  body .usd-live .u-cinema-hero,body .usd-live .u-cinema-inner{min-height:clamp(490px,64svh,690px)}
  body .usd-live .u-cinema-stage{min-height:clamp(440px,61svh,650px)}
  body .usd-live .u-cinema-copy{padding-bottom:18px}
  body .usd-live .u-cinema-hero::after{background:linear-gradient(0deg,#101821,transparent 19%),linear-gradient(90deg,#0d141b51,transparent 47%)!important}
- body .usd-live .usd-stage-card-approved .usd-stage-poster,
- body .usd-live .usd-stage-card-approved .usd-stage-poster:has(>img.public-stage-list-poster){
-  align-self:start;display:grid;place-items:center;aspect-ratio:3/4;
-  position:relative;background:#0e151d;border:1px solid var(--race-line);
- }
- body .usd-live .public-stage-card.usd-stage-card-approved .usd-stage-poster>:is(img.public-stage-list-poster,.public-stage-list-poster,.usd-sk-poster){
-  position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
-  min-height:0!important;max-height:none!important;margin:0!important;object-fit:contain!important;
- }
- body .usd-live .public-stage-card.usd-stage-card-approved .usd-stage-poster>.public-stage-list-poster-placeholder{display:flex!important;padding:clamp(9px,1.35vw,18px)}
- body .usd-live .usd-stage-card-approved .public-stage-actions>:is(button,a){min-height:44px!important;margin:0!important}
- body .usd-live :is(.usd-calendar-filters,.ath-filters,.score-filters){
-  display:grid!important;
-  grid-template-columns:minmax(0,1fr) max-content max-content;
-  gap:10px 14px;align-items:end;
- }
- body .usd-live :is(.usd-calendar-filters,.ath-filters,.score-filters)>.usd-filter-drawer{width:auto;align-self:end}
- body .usd-live :is(.usd-calendar-filters,.ath-filters,.score-filters):has(>.usd-filter-drawer[open])>.usd-filter-drawer{
-  grid-column:1/-1;grid-row:2;
- }
- body .usd-live :is(.usd-calendar-filters,.ath-filters,.score-filters)>.usd-filter-clear{justify-self:end}
- body .usd-live :is(.usd-calendar-filters,.score-filters)>.usd-filter-status,
- body .usd-live .score-filters>.score-count{min-height:44px}
- body .usd-live .usd-calendar-filters>.usd-filter-status{justify-content:end}
- body .usd-live .sport-hall-workbar{grid-template-columns:minmax(0,1fr) max-content}
- body .usd-live .sport-hall-workbar>.usd-filter-layout:has(>details[open]){grid-column:1/-1}
- body .usd-live .sport-hall .sport-award-list{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
- body .usd-live .ath-overview-layout:has(>.ath-overview-tools){grid-template-columns:minmax(0,1.85fr) minmax(0,1fr)}
- body .usd-live .ath-overview-tools .ath-garage-preview{grid-template-columns:repeat(2,minmax(0,1fr))}
- body .usd-live .usd-scoreboard{gap:var(--race-gap)}
- body .usd-live .score-stage-hero{padding:clamp(14px,1.8vw,24px);gap:16px;align-items:center}
- body .usd-live .score-stage-hero h2{font-size:clamp(26px,3.2vw,42px)}
- body .usd-live .score-stage-hero .score-stage-state{margin:5px 0}
- body .usd-live .score-stage-hero .score-stage-actions{margin-top:8px}
- body .usd-live .score-filters{padding:14px}
- body .usd-live .score-class{padding:clamp(12px,1.4vw,18px);gap:10px}
- body .usd-live .score-podium{max-width:none;gap:10px}
- body .usd-live .score-podium-slot{justify-content:start;padding:7px;border:1px solid var(--race-line);border-top:2px solid var(--medal);border-radius:8px;background:var(--race-surface-deep)}
- body .usd-live .score-medalist{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:7px}
- body .usd-live .score-medalist .score-medal-avatar{width:36px;height:36px}
- body .usd-live .score-medalist .score-medal-name{text-align:left}
- body .usd-live .score-medalist strong{font-size:21px}
- body .usd-live .score-medalist>small{grid-column:3;text-align:right}
- body .usd-live .score-step{display:flex;justify-content:center;align-items:center;gap:6px;min-height:0;height:auto!important;padding:3px;border:0;background:none;animation:none}
- body .usd-live .score-step b{font-size:12px}
- body .usd-live .score-step span{font-size:10px;letter-spacing:0}
 }
 @media(min-width:1150px){
- body .usd-live .sport-hall .sport-award-list{grid-template-columns:repeat(3,minmax(0,1fr))}
  body .usd-live .u-cinema-copy p{font-size:clamp(15px,1.3vw,19px)!important}
 }
 @media(max-width:760px){
- body .usd-live .score-stage-picker .public-stage-select{margin-bottom:0}
  body .usd-live .public-page-heading>.u-btn{width:auto}
 }
 body .usd-live .u-cinema-hero>.u-cinema-inner{z-index:2}
-@media(min-width:761px){body .usd-live .score-stage-picker .public-stage-select{max-width:none}}
 @media(min-width:1251px){
  body .usd-live .p-public-header .public-nav-links{gap:clamp(10px,1.15vw,18px)}
  body .usd-live .p-public-header .public-nav-links>a{font-size:clamp(12px,.93vw,14px)}
 }
-body .usd-live .sport-hall-intro-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
-body .usd-live .sport-hall-intro-bar>label{flex:1 1 100%;display:grid;gap:6px;max-width:42rem}
 body .usd-live .usd-latest-protocol-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px}
-body .usd-live .score-podium-panel>summary{
- width:fit-content;min-height:44px;align-content:center;cursor:pointer;color:var(--race-secondary);
- padding-inline:9px;border:1px solid var(--race-line);border-radius:8px;
-}
-body .usd-live .score-podium-panel[open]>summary{margin-bottom:10px}
-body .usd-live .score-podium-panel .score-podium-label{display:none}
-@media(min-width:761px){
- body .usd-live .public-stage-card.usd-stage-card-approved{grid-template-columns:minmax(0,30%) minmax(0,1fr)!important}
- body .usd-live .usd-stage-card-approved .usd-stage-poster{width:min(100%,205px)}
- body .usd-live .p-news-card .p-news-media{
-  position:relative;aspect-ratio:16/10;overflow:hidden;
- }
- body .usd-live .p-news-card .p-news-media > :is(img.p-news-cover,.p-news-cover.p-photo-fallback){
-  position:absolute;inset:0;width:100%!important;height:100%!important;min-height:0;
- }
- body .usd-live .public-page-community .u-grid[data-count="1"]>.p-news-card{
-  grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);min-height:0;
- }
- body .usd-live .public-page-community .u-grid[data-count="1"] .p-news-copy{align-self:center}
- body .usd-live .ath-cover{aspect-ratio:16/8}
- body .usd-live .public-record-card{padding:clamp(14px,1.7vw,22px)!important}
- body .usd-live .public-record-value{font-size:clamp(36px,4vw,56px)!important;margin-block:8px}
- body .usd-live .public-record-divider{margin-block:10px}
-}
-
-
-/* Read in the same order as keyboard focus. Secondary links share the button box. */
-body .usd-live .usd-stage-card-approved .public-stage-actions>:is(a,button){
- order:0!important;box-sizing:border-box;min-inline-size:0;
-}
-body .usd-live .usd-stage-card-approved .public-stage-actions svg{flex:none}
-@media(min-width:1180px){
- body .usd-live .usd-stage-card-approved .public-stage-actions{
-  display:grid!important;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  align-items:stretch;
- }
- body .usd-live .usd-stage-card-approved .public-stage-actions>:only-child,
- body .usd-live .usd-stage-card-approved .public-stage-actions:has(>:nth-child(3))>.public-stage-primary:first-child{grid-column:1/-1}
-}
-
-/* Editorial and legal pages use the same readable column from heading to body. */
-body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent)>.public-page-heading,
-body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent) .public-legal-document{
- width:100%;max-width:57rem;margin-inline:auto;box-sizing:border-box;
-}
-body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent) .public-legal-text>p{max-width:78ch}
-body .usd-live .p-article>.u-back{display:inline-flex;align-items:center;margin-bottom:8px;min-height:44px}
-body .usd-live .p-article>time{margin-top:0}
-body .usd-live .usd-contact-approved{align-items:start}
-body .usd-live .usd-contact-approved>:is(.p-contacts,.p-contact-story){width:100%;min-width:0}
-body .usd-live .usd-contact-approved .p-contacts strong{overflow-wrap:anywhere}
-body .usd-live .p-about-hero>img{max-width:min(100%,360px);justify-self:center}
-@media(max-width:760px){
- body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent)>.public-page-heading h1{
-  font-size:clamp(28px,8.6vw,36px)!important;
- }
- body .usd-live .p-about-hero{gap:12px;padding:20px!important}
- body .usd-live .p-about-hero>div{order:0}
- body .usd-live .p-about-hero>img{order:1;width:min(60%,180px)}
-}
