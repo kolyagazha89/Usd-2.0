@@ -100,5 +100,5 @@ read_api --fail http://stage-api:3000/results/stage/rehearsal-stage | python3 -c
 test "$(read_api -o /dev/null -w '%{http_code}' http://stage-api:3000/prisma/health)" = 401
 test "$(read_api -X POST -H 'Origin: https://usd-russia.ru' -o /dev/null -w '%{http_code}' http://stage-api:3000/auth/refresh)" = 403
 read_api -D - -o /dev/null http://stage-api:3000/auth/verify-email | tr -d '\r' | \
-  grep -fix "Location: $candidate_origin/verify-email?status=error"
+  grep -F -i -x -- "Location: $candidate_origin/verify-email?status=error"
 echo "USD synthetic candidate API and PostgreSQL 18 smoke passed ($sha)."
