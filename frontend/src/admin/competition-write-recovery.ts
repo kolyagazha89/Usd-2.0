@@ -27,6 +27,11 @@ export function matchSavedMeasurement(rows:unknown,attempt:MeasurementAttempt,ac
   (!placeExpected||Number(row.place)===Number(attempt.place))?'confirmed':'different';
 }
 
+export function isMeasurementReceipt(value:unknown,attempt:MeasurementAttempt,actor:string):boolean{
+ if(!value||typeof value!=='object'||Array.isArray(value)||typeof (value as Row).id!=='string')return false;
+ return matchSavedMeasurement([value],attempt,actor)==='confirmed';
+}
+
 export function matchSavedInspection(row:Row|null|undefined,attempt:InspectionAttempt,actor:string):RecoveryState{
  if(!row)return 'missing';
  return actor&&row.id&&(row.checkedByUserId??row.createdByUserId)===actor&&row.status===attempt.status&&

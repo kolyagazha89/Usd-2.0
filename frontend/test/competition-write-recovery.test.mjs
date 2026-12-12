@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows, summarizeBulkInspectionReadback, compareRegistrationClasses } from '../src/admin/competition-write-recovery.ts';
+import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows, summarizeBulkInspectionReadback, compareRegistrationClasses, isMeasurementReceipt } from '../src/admin/competition-write-recovery.ts';
 
 const request = { registrationId:'reg', registrationClassId:'class', value:'151,125', notes:' Fixture ', place:'' };
 const row = { id:'result', registration:{id:'reg'}, registrationClassId:'class', value:'151.125', notes:'Fixture', place:2, createdByUserId:'judge' };
@@ -80,4 +80,11 @@ test('class recovery distinguishes applied changes, unchanged state and a concur
  assert.equal(compareRegistrationClasses(row(['a','c','c']),attempt),'unknown');
  assert.equal(compareRegistrationClasses(row(['a','c'],{stageId:'other'}),attempt),'unknown');
  assert.equal(compareRegistrationClasses(row(['a','c'],{status:'CANCELLED'}),attempt),'unknown');
+});
+
+test('a successful HTTP envelope is not a measurement receipt',()=>{
+ assert.equal(isMeasurementReceipt({success:true},request,'judge'),false);
+ assert.equal(isMeasurementReceipt(row,request,'judge'),true);
+ assert.equal(isMeasurementReceipt({...row,createdByUserId:'someone-else'},request,'judge'),false);
+ assert.equal(isMeasurementReceipt({...row,registrationClassId:'other'},request,'judge'),false);
 });

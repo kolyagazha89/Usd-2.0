@@ -35,7 +35,7 @@ test('operator browser QA checks two searchable SPL values and still covers ordi
  assert.match(section,/second\.locator\('\.spl-search-option'\)\.click/);
  assert.match(section,/Сохранить оба результата'\}\)\.isDisabled\(\),true/);
  assert.match(section,/Сохранить оба результата'\}\)\.isDisabled\(\),false/);
- assert.match(section,/Оба результата сохранены/);
+ assert.match(section,/Протокол подтвердил все введённые замеры/);
  assert.match(section,/pair resets without leaving SPL/);
  assert.match(section,/other lane draft survives inspection/);
  assert.match(section,/edited class is refreshed before saving/);

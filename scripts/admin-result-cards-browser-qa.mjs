@@ -37,7 +37,7 @@ const browser=engine==='webkit'?await webkit.launch({headless:true}):await chrom
 try{
  for(const width of [320,390,402,1024,1440]){
   const context=await browser.newContext({viewport:{width,height:960},reducedMotion:'reduce',serviceWorkers:'block'});
-  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false,rejectSingleOnce=false,loseSingleResponse=false,failResultRead=false,failRoster=false;
+  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false,rejectSingleOnce=false,omitSingleReceipt=false,failResultRead=false,failRoster=false;
   let bulkScenario=false,bulkCommitted=false,failClassRead=false;
   const bulkDecision={id:'fixture-inspection',status:'PASSED',checkedByUserId:user.id};
   const pagingEntries=Array.from({length:27},(_,index)=>{const source=entries[index%entries.length],id=String(index+1);const participant={...source.registration.participant,id:'paging-person-'+id,lastName:'Тестовый '+id};const car={...source.registration.car,id:'paging-car-'+id,participant,participantId:participant.id};const registrationClass={...source.registrationClass,id:'paging-class-'+id,number:{number:index+1}};const registration={...source.registration,id:'paging-reg-'+id,participant,participantId:participant.id,car,carId:car.id,participantNumber:index+1,classes:[registrationClass],numbers:[{number:index+1}]};return {...source,id:'paging-result-'+id,registrationClassId:registrationClass.id,registrationClass,registration}});
@@ -64,7 +64,10 @@ try{
     if(rejectSingleOnce&&body.registrationClassId==='pending-class-2'){rejectSingleOnce=false;failResultRead=true;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Нет подтверждения записи'})});}
     assert.ok(registrationClass&&body.confirmed===true);assert.ok(!created.some(r=>r.registrationClassId===body.registrationClassId));submitted.push(body);
     data={id:'created-'+created.length,value:body.value,registrationClassId:registrationClass.id,registrationClass,registration,createdByUserId:user.id};created.push(data);
-    if(loseSingleResponse&&body.registrationClassId==='pending-class-2'){loseSingleResponse=false;return route.abort('failed');}
+    if(body.registrationClassId==='changed-registration-class'||
+     (omitSingleReceipt&&body.registrationClassId==='pending-class-2')){
+     omitSingleReceipt=false;return route.fulfill({status:201,contentType:'application/json',body:JSON.stringify({success:true})});
+    }
    }
    else if(req.method()==='POST'&&p==='/inspections/stage/'+stage.id+'/pass-pending'&&bulkScenario){
     assert.equal(bulkCommitted,false,'bulk confirmation is submitted once');bulkCommitted=true;failRoster=true;return route.abort('failed');
@@ -215,7 +218,7 @@ try{
       assert.equal(await pair.getByRole('button',{name:'Сохранить оба результата'}).isDisabled(),false);
       assert.ok(await pair.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'SPL editor has no horizontal overflow');
       await pair.getByRole('button',{name:'Сохранить оба результата'}).click();
-      await pair.getByText('Оба результата сохранены. Выберите следующих участников.').waitFor();
+      await pair.getByText('Протокол подтвердил все введённые замеры. Можно выбрать следующих участников.').waitFor();
       assert.equal(await pair.locator('.spl-selected-participant').count(),0,'pair resets without leaving SPL');
       assert.deepEqual(submitted.map(s=>s.registrationClassId),['pending-class-0','changed-registration-class']);
       await pair.getByRole('button',{name:'Сменить направление'}).click();
@@ -241,7 +244,7 @@ try{
       await wizard.getByRole('button',{name:'Сверить протокол'}).click();
       await page.waitForFunction(()=>!document.querySelector('.judging-entry-wizard [data-judging-confirm]')?.disabled);
       assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'151.1','refresh retains draft');
-      loseSingleResponse=true;
+      omitSingleReceipt=true;
       await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).click();
       await page.getByText('Сервер подтвердил измерение в протоколе. Повторная запись не нужна.').waitFor();
       assert.match(await wizard.getByRole('heading',{name:'Замер BFSPL'}).innerText(),/BFSPL/);

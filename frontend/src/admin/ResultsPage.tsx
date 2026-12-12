@@ -18,7 +18,7 @@ import {EventOperationsNavigation} from './EventOperationsNavigation';
 import BassRaceTextImport from './BassRaceTextImport';
 import SplPairEditor from './SplPairEditor';
 import {hasDayPermission} from './event-day-model';
-import {matchSavedMeasurement,needsWriteReadback,recoveryRows,type MeasurementAttempt} from './competition-write-recovery';
+import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback,recoveryRows,type MeasurementAttempt} from './competition-write-recovery';
 import {inspectionFromJudgingLink,rememberJudgingReturn,takeJudgingReturn,restoreSplInspectionSlots,type SplInspectionDraft} from './judging-inspection-return';
 import {
  canJudgeRegistration,judgingInspectionStatus,judgingNumbers,
@@ -193,12 +193,13 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
     if(!selected||!canJudgeRegistration(selected))throw new Error('Регистрация должна иметь действующий допуск');
     if(!directionJudgingClasses(selected,results,editor.direction).some(c=>c.id===v.registrationClassId))
      throw new Error('Результат для этого класса уже существует или класс не выбран');
-    await apiPost('/results',{
+    const receipt=await apiPost('/results',{
      registrationId:v.registrationId,registrationClassId:v.registrationClassId,value:Number(v.value),
      ...(v.place===''||v.place==null?{}:{place:Number(v.place)}),
      ...(v.notes?.trim()?{notes:v.notes.trim()}:{}),
      confirmed:true,
     });
+    if(!isMeasurementReceipt(receipt,v,user.id))throw new Error('Сервер не подтвердил точную запись замера');
    }
    const refreshed=await load();
    if(v.id)closeEditor();

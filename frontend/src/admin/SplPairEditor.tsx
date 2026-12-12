@@ -1,7 +1,7 @@
 import {useRef,useState} from 'react';
 import {ChevronLeft,CheckCircle2,ClipboardCheck,Trophy} from 'lucide-react';
 import {apiPost} from '../api';
-import {matchSavedMeasurement,needsWriteReadback} from './competition-write-recovery';
+import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback} from './competition-write-recovery';
 import {canSubmitSplPair,searchSplParticipants,judgingEntryClasses,automaticJudgingClass,submitSplPair,type SplEntry} from './results-operations-model';
 import type {SplInspectionDraft} from './judging-inspection-return';
 import './spl-pair-editor.css';
@@ -66,10 +66,11 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
   try{
    const outcomes=await submitSplPair(pending, async slot=>{
     try{
-     await apiPost('/results',{
+     const receipt=await apiPost('/results',{
       registrationId:slot.registrationId,registrationClassId:slot.registrationClassId,
       value:Number(slot.value.replace(',','.')),confirmed:true,
      });
+     if(!isMeasurementReceipt(receipt,slot,actorId))throw new Error('Сервер не подтвердил точную запись замера');
     }catch(error){
      const index=pending.indexOf(slot);
      if(index>=0&&needsWriteReadback(error))unresolved.current.set(index,{...slot});
