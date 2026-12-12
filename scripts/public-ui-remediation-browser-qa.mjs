@@ -145,8 +145,9 @@ try {
   const intro=await motion.newPage();
   const assets=[];
   intro.on('request',request=>assets.push(new URL(request.url()).pathname));
-  let releaseSettings;
+  let releaseSettings,releaseVisualScene;
   const settingsReady=new Promise(resolve=>{releaseSettings=resolve});
+  const visualSceneReady=new Promise(resolve=>{releaseVisualScene=resolve;});
   const updatedSubtitle='Чемпионат по автозвуку. Обновлённые настройки.';
   await motion.route('**/*',async route=>{
    const url=new URL(route.request().url());
@@ -161,6 +162,8 @@ try {
     return route.fulfill({headers,json:[]});
    }
    if(!local)return route.abort();
+   // Measure the artwork entrance even if GPU initialization is faster than the screenshot loop.
+   if(width>=1024&&/\/LogoShowcase-[^/]+\.js$/.test(url.pathname))await visualSceneReady;
    // Slow the cold emblem response independently from CMS data.
    if(width<740&&url.pathname.startsWith('/usd/usd-emblem'))await new Promise(resolve=>setTimeout(resolve,300));
    return route.continue();
@@ -224,6 +227,7 @@ try {
     await intro.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-'+width+'-'+frame+'.png'});
    }
   }
+  releaseVisualScene();
   releaseSettings();
   await intro.getByText(updatedSubtitle,{exact:true}).waitFor();
   assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]===window.usdTestEmblemAnimation),true,
@@ -239,7 +243,7 @@ try {
   await emblem.locator('.usd-hero-impulse').waitFor({state:'detached'});
   assert.equal(await emblem.evaluate(button=>document.activeElement===button),true);
   await intro.waitForTimeout(2600);
-  assert.ok(!assets.some(path=>/LogoShowcase|three\.module/.test(path)), 'home keeps the same original emblem instead of loading a replacement model');
+  if(width<740)assert.ok(!assets.some(path=>/LogoShowcase|three\.module/.test(path)), 'mobile must not load a desktop renderer');
   await intro.getByRole('link',{name:'Календарь этапов',exact:true}).first().click();
   await intro.waitForURL('**/stages');
   await intro.goBack();
@@ -269,6 +273,9 @@ try {
  resolveSettings();
  holdSettings=undefined;
  await page.locator('.public-live-freshness time').waitFor();
+ const latestProtocol=page.getByRole('link',{name:'Последний протокол',exact:true});
+ await latestProtocol.waitFor();
+ assert.equal(await latestProtocol.getAttribute('href'),'/results?stageId='+stage.id,'homepage links directly to the confirmed published protocol');
  offline=true;
  await page.locator('.public-live-freshness').getByText('Показаны данные последней успешной загрузки.').waitFor({timeout:15000});
  assert.ok(await page.locator('[data-home-block="live-results"]').getByText('Архивный Спортсмен',{exact:true}).count());
@@ -433,6 +440,13 @@ try {
  await hallDrawer.locator('summary').click();
  await hallDrawer.getByRole('combobox',{name:'Достижение',exact:true}).selectOption('STAGE_WINNER');
  await page.waitForURL(url=>url.searchParams.get('kind')==='STAGE_WINNER');
+ if(engine==='chromium'){
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  await page.getByRole('button',{name:'Скопировать ссылку на зачёт',exact:true}).click();
+  await page.getByRole('status').getByText('Ссылка скопирована',{exact:true}).waitFor();
+  assert.equal(new URL(await page.evaluate(()=>navigator.clipboard.readText())).searchParams.get('kind'),'STAGE_WINNER');
+ }
+
  await page.getByText('Победитель этапа',{exact:true}).last().waitFor();
  assert.equal(await awardCards.count(),1);
  const basis=awardCards.first().locator('summary');
@@ -442,6 +456,10 @@ try {
  for(const width of [320,375,390,430,768,1024,1101,1150,1280,1440,1920,2560]){
   await page.setViewportSize({width,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'hall of fame overflow '+width);
+  if(width>1100){
+   const rails=await page.evaluate(()=>({header:document.querySelector('.u-header-inner').getBoundingClientRect().left,page:document.querySelector('.p-inner-page').getBoundingClientRect().left}));
+   assert.ok(Math.abs(rails.header-rails.page)<1,'public heading and header share the same rail at '+width);
+  }
   if(width>1100){
    const menu=page.getByRole('navigation',{name:'Основная навигация'});
    const hall=menu.getByRole('link',{name:'Зал славы',exact:true});

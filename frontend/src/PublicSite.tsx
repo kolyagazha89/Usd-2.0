@@ -96,12 +96,12 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   const rowsByStage=new Map<string,any[]>();
   const read=await discoverPublishedResults(resultsCandidates,async id=>{
    const response=await apiGet<any>('/results/stage/'+encodeURIComponent(id));
-   const rows=selectHomepageResults(listData<any>(response)).slice(0,6);
-   rowsByStage.set(id,rows);
+   const rows=listData<any>(response);
+   rowsByStage.set(id,selectHomepageResults(rows).slice(0,6));
    return rows;
   });
-  if(!read.stageId&&read.failedIds.length)throw new Error('Results unavailable');
-  return rowsByStage.get(read.stageId??'')??EMPTY_ROWS;
+  if(read.failedIds.length)throw new Error('Results unavailable');
+  return {stageId:read.stageId,rows:rowsByStage.get(read.stageId??'')??EMPTY_ROWS};
  },[resultsCandidates]);
  const latest=usePublicLive(latestEnabled?'latest':'',0,readLatest);
  const liveSettings=settings.liveResults;
@@ -162,13 +162,12 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
  const recordsError=recordsRead.failed&&<PublicReadError retry={recordsRead.retry} stale={Boolean(recordsRead.data)}>Не удалось загрузить рекорды.</PublicReadError>;
  return <PremiumProvider go={go} placeholders={settings.branding?.placeholders}><div className="usd usd-live" data-home={page==='home'?'':undefined}><PublicMetadata path={path} settings={settings} stage={stageDetailData?.id===stageDetailId?stageDetailData:null}/><PremiumHeader route={route} go={go} user={user} items={navItems} settings={settings}/>
-  {page==='home'?<main id="public-content" tabIndex={-1} className="p-home-main"><PremiumHome settings={settings} stages={stages} results={latest.data??EMPTY_ROWS} records={records} teams={listData(teamsRead.data?.teams??teamsRead.data)} participants={listData(peopleRead.data)} liveResults={live.data??EMPTY_ROWS} liveResultsStageId={liveStageId} liveStageClasses={liveStageClasses} loading={settingsRead.loading} blocks={{settingsError, stagesError, recordsError, loadingStages:stagesRead.loading, loadingRecords:recordsRead.loading, loadingLatest:latest.loading||stagesRead.loading, latestError:(latest.failed&&<PublicReadError retry={latest.retry}>Не удалось загрузить последние результаты.</PublicReadError>), teamsError:teamsRead.failed&&<PublicReadError retry={teamsRead.retry}>Не удалось загрузить команды.</PublicReadError>, live, loadingTeams:teamsRead.loading}}/></main>:<main id="public-content" tabIndex={-1} className={"u-container public-page p-inner-page public-page-"+page}>
-   <div className="public-page-heading"><span className="public-page-kicker">USD · ОФИЦИАЛЬНЫЙ САЙТ</span>{!(/^\/(participants|news|cars|teams|documents)\/[^/]+$/.test(route))&&<h1>{pageTitle}</h1>}</div>
+  {page==='home'?<main id="public-content" tabIndex={-1} className="p-home-main"><PremiumHome settings={settings} stages={stages} results={latest.data?.rows??EMPTY_ROWS} latestProtocolStageId={latest.data?.stageId??''} records={records} teams={listData(teamsRead.data?.teams??teamsRead.data)} participants={listData(peopleRead.data)} liveResults={live.data??EMPTY_ROWS} liveResultsStageId={liveStageId} liveStageClasses={liveStageClasses} loading={settingsRead.loading} blocks={{settingsError, stagesError, recordsError, loadingStages:stagesRead.loading, loadingRecords:recordsRead.loading, loadingLatest:latest.loading||stagesRead.loading, latestError:(latest.failed&&<PublicReadError retry={latest.retry}>Не удалось загрузить последние результаты.</PublicReadError>), teamsError:teamsRead.failed&&<PublicReadError retry={teamsRead.retry}>Не удалось загрузить команды.</PublicReadError>, live, loadingTeams:teamsRead.loading}}/></main>:<main id="public-content" tabIndex={-1} className={"u-container public-page p-inner-page public-page-"+page}>
+   <div className="public-page-heading"><span className="public-page-kicker">USD · ОФИЦИАЛЬНЫЙ САЙТ</span>{!(/^\/(participants|news|cars|teams|documents)\/[^/]+$/.test(route))&&<h1>{pageTitle}</h1>}{page==='records'&&<Button to="/hall-of-fame" quiet>Зал славы</Button>}</div>
    {settingsError}{stagesError}{page==='stages'&&calendarFailed&&<PublicReadError retry={calendarRead.retry} stale={visibleCalendarStages.length>0}>Не удалось загрузить этапы.</PublicReadError>}{recordsError}{documentRead.failed&&<PublicReadError retry={documentRead.retry} stale={Boolean(documentRead.data)}>Не удалось загрузить документы.</PublicReadError>}
    <Suspense fallback={<PageSkeleton layout="cards" label="Загружаем раздел"/>}>
    <SectionContent>
    {page==='hall-of-fame'&&<HallOfFame/>}
-   {page==='records'&&<p><Button to="/hall-of-fame" quiet>Зал славы</Button></p>}
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
    {page==='community'&&<PublicCommunity key={path.split('?')[0]} path={path} settings={settings} loadingSettings={loading} settingsFailed={(settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data)}/>}
    {page==='not-found'&&<div className="p-empty"><p>Проверьте адрес страницы или вернитесь к календарю соревнований.</p><button className="u-btn" onClick={()=>go('/stages')}>Календарь этапов</button><Button to="/results" quiet>Результаты</Button></div>}

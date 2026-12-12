@@ -69,3 +69,37 @@
  .usd-hero-impulse{animation:none;opacity:.7}
  .u-home-content .u-panel,.u-next-event,.u-value-grid>a,.p-news-card{transition:none!important}
 }
+
+/* Centering belongs to geometry; button :active must never replace it. */
+body .usd-live .u-cinema-stage>.usd-hero-emblem{
+ left:50%;translate:-50% 0;transform:none;touch-action:manipulation;
+}
+@media(min-width:741px){
+ body .usd-live .u-cinema-stage>.usd-hero-emblem{top:50%;translate:-50% -50%;transform:none}
+}
+.usd-hero-emblem-visual{isolation:isolate}
+.usd-emblem-atmosphere{position:absolute;inset:-12% -14%;pointer-events:none;z-index:-1;display:none}
+.usd-emblem-smoke,.usd-emblem-lightning{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.usd-emblem-smoke{
+ background:radial-gradient(ellipse at 29% 56%,#9fafc57a,transparent 58%),radial-gradient(ellipse at 72% 61%,#a22f495c,transparent 58%);
+ filter:blur(19px);
+ mask-image:radial-gradient(ellipse,#000 25%,transparent 73%);
+}
+.usd-emblem-lightning{stroke:#f6bac3;stroke-width:1.75;stroke-linecap:round;filter:drop-shadow(0 0 4px #ff5279)}
+.usd-emblem-lightning path+path{stroke-width:.85}
+.usd-hero-emblem .u-logo-webgl{
+ position:absolute;display:block;inset:-25% auto auto -30%;width:160%;height:150%;
+ max-width:none;z-index:1;opacity:0;pointer-events:none;transition:opacity .55s ease;
+}
+.usd-hero-emblem-art{transition:opacity .55s ease}
+.usd-hero-emblem[data-scene-ready] .u-logo-webgl{opacity:1}
+.usd-hero-emblem[data-scene-ready] .usd-hero-emblem-art{opacity:0}
+.usd-hero-impulse{z-index:2}
+@media(prefers-reduced-motion:no-preference){
+ .usd-emblem-atmosphere{display:block}
+ .usd-emblem-smoke{animation:usd-emblem-vapour 1.65s 70ms ease-out both}
+ .usd-emblem-lightning{animation:usd-emblem-strike .65s 130ms ease-out both}
+ @keyframes usd-emblem-vapour{0%{opacity:0;transform:scale(.8) translateY(9%)}24%{opacity:.83}100%{opacity:0;transform:scale(1.13) translateY(-9%)}}
+ @keyframes usd-emblem-strike{0%{opacity:0}20%{opacity:.76}31%{opacity:.25}45%{opacity:.55}100%{opacity:0}}
+}
+@media(prefers-reduced-motion:reduce){.usd-hero-emblem-art,.usd-hero-emblem .u-logo-webgl{transition:none}}

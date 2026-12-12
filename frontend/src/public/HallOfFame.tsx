@@ -2,7 +2,7 @@ import CollapsibleFilters from '../CollapsibleFilters';
 import { sportAwardLabels } from './SportBadge';
 import { PageSkeleton } from '../ui/PageSkeleton';
 import { EmptyState, Link, PublicReadError } from './PremiumUI';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { personName } from './premium-model';
 import PublicAthleteComparison from './PublicAthleteComparison';
 import SeasonTitles from './SeasonTitles';
@@ -46,16 +46,31 @@ export default function HallOfFame() {
   const directions = [...new Map(classes.map(row => [row.direction.id, row.direction])).values()];
   const params = new URLSearchParams(Object.entries({year, directionId: direction, classId: sportClass, kind:view==='awards'?kind:''})
     .filter(([, value]) => value));
+  const [shareState,setShareState]=useState<'idle'|'copied'|'manual'>('idle');
+  const currentQuery=new URLSearchParams(view==='compare'?'':params);
+  if(view!=='awards')currentQuery.set('view',view);
+  const shareUrl=()=>new URL('/hall-of-fame'+(currentQuery.size?'?'+currentQuery:''),window.location.origin).href;
+  const shareKey=currentQuery.toString();
+  useEffect(()=>setShareState('idle'),[shareKey]);
+  const share=async()=>{
+    try{await navigator.clipboard.writeText(shareUrl());setShareState('copied');}
+    catch{setShareState('manual');}
+  };
   const awards = useSportAwards(view==='awards'?'/sport-achievements?' + params:'');
   const clear = () => {setYear(''); setDirection(''); setSportClass(''); setKind('');};
   return <div className="sport-hall">
-    <p className="sport-hall-intro">Победители и призёры этапов, действующие рекордсмены и история рекордов USD.</p>
-    <nav className="u-actions" aria-label="Разделы Зала славы">
+    <div className="sport-hall-intro-bar">
+      <p className="sport-hall-intro">Победители и призёры этапов, действующие рекордсмены и история рекордов USD.</p>
+      {view!=='compare'&&<button className="u-btn u-quiet" type="button" onClick={()=>void share()}>Скопировать ссылку на зачёт</button>}
+      {shareState==='copied'&&view!=='compare'&&<span role="status">Ссылка скопирована</span>}
+      {shareState==='manual'&&view!=='compare'&&<label>Ссылка на текущий зачёт<input value={shareUrl()} readOnly onFocus={event=>event.target.select()}/></label>}
+    </div>
+    <div className="sport-hall-workbar"><nav className="u-actions" aria-label="Разделы Зала славы">
       {([['awards','Достижения'],['wins','Победы'],['podiums','Подиумы'],['titles','Титулы сезонов'],['compare','Сравнение']] as const).map(([id,label])=>
         <button key={id} type="button" className="u-btn u-quiet" aria-pressed={view===id}
           onClick={()=>setView(id==='awards'?'':id)}>{label}</button>)}
     </nav>
-    {filters.loading && <PageSkeleton layout="cards" compact label="Загружаем фильтры"/>}
+    {filters.loading && <span className="sport-hall-filter-pending" role="status">Загружаем фильтры…</span>}
     {filters.failed && <PublicReadError retry={filters.retry}>Не удалось загрузить фильтры.</PublicReadError>}
     {filters.data && <div className="usd-filter-layout">
       <CollapsibleFilters theme="public" activeCount={params.size} compactGrid>
@@ -77,7 +92,7 @@ export default function HallOfFame() {
       </select></label>}
       </CollapsibleFilters>
       {Boolean(params.size) && <button className="u-btn u-quiet" type="button" onClick={clear}>Сбросить фильтры</button>}
-    </div>}
+    </div>}</div>
     {view==='awards'&&<SportAwardList awards={awards} showAthlete/>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
     {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete/>}

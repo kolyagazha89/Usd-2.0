@@ -48,7 +48,7 @@ export default function PublicScoreboard({rows,stage,children}:{rows:any[];stage
    </CollapsibleFilters>
    <div className="score-count"><span aria-live="polite">Найдено: {count}</span>{(scoreFilterCount>0||query)&&<button type="button" onClick={()=>{D('');C('');Q('');L(24)}}>Сбросить фильтры ×</button>}</div>
   </div>
-  {visible.length?visible.map(({group,shown})=><section className="score-class" key={group.key}><header className="score-class-heading"><div><div className="score-kicker">{group.direction} · {group.unit}</div><h3>{group.name}</h3></div><span>{group.rows.length} результатов</span></header>{!query.trim()&&<Podium group={group}/>}<h4 className="score-protocol-heading">Протокол класса</h4>{children(shown,r=>leaderGap(group,r))}</section>):<EmptyState title="Таких измерений не нашли">Измените запрос или сбросьте фильтры.</EmptyState>}
+  {visible.length?visible.map(({group,shown})=><section className="score-class" key={group.key}><header className="score-class-heading"><div><div className="score-kicker">{group.direction} · {group.unit}</div><h3>{group.name}</h3></div><span>{group.rows.length} результатов</span></header>{!query.trim()&&<details className="score-podium-panel"><summary>Пьедестал класса</summary><Podium group={group}/></details>}<h4 className="score-protocol-heading">Протокол класса</h4>{children(shown,r=>leaderGap(group,r))}</section>):<EmptyState title="Таких измерений не нашли">Измените запрос или сбросьте фильтры.</EmptyState>}
   {count>limit&&<div className="p-show-more"><button type="button" className="u-btn u-quiet" onClick={()=>L(n=>n+24)}>Показать ещё {Math.min(24,count-limit)}</button><span>{Math.min(limit,count)} из {count}</span></div>}
  </section>;
 }
