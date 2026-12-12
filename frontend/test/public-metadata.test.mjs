@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canonicalForRoute,openGraphImageUrl,publicImageAssetUrl,socialTitleForRoute} from '../src/public/metadata-model.ts';
+import {canonicalForRoute,openGraphImageUrl,publicImageAssetUrl,publicBrandingAssetUrl,socialTitleForRoute} from '../src/public/metadata-model.ts';
 
 const origin='https://app.usd-russia.ru';
 
@@ -61,11 +61,26 @@ test('public metadata clears stale CMS keywords and uses per-route social titles
  assert.match(shell,/socialTitleForRoute\(path,text,settings\.seo\?\.ogTitle\)/);
  assert.match(shell,/set\('keywords',home\?\(settings\.seo\?\.keywords\|\|''\):''\)/);
  assert.match(shell,/set\('robots',meta.indexable\?'index, follow':'noindex, nofollow'\)/);
- assert.match(shell,/publicImageAssetUrl\(settings\.branding\?\.faviconUrl/);
+ assert.match(shell,/publicBrandingAssetUrl\(settings\.branding\?\.faviconUrl/);
 });
 
 test('default share image is the branded social banner; custom CMS images still work',()=>{
  assert.equal(openGraphImageUrl(undefined,origin),origin+'/usd/usd-social-preview-v1.png');
  assert.equal(openGraphImageUrl('/usd/usd-show-hero.webp',origin),origin+'/usd/usd-social-preview-v1.png');
  assert.equal(openGraphImageUrl('/uploads/custom-banner.png',origin),origin+'/uploads/custom-banner.png');
+});
+
+test('branding resolves CMS media metadata to image bytes on the configured API',()=>{
+ const fallback='/usd/usd-emblem-192.webp';
+ const stored='/media/public/SITE_ASSET/branding-logoUrl';
+ assert.equal(publicBrandingAssetUrl(stored,origin,fallback,'https://api.usd-russia.ru'),
+  'https://api.usd-russia.ru/media/public-file/SITE_ASSET/branding-logoUrl');
+ assert.equal(publicBrandingAssetUrl(origin+stored,origin,fallback,'/venue-api'),
+  origin+'/venue-api/media/public-file/SITE_ASSET/branding-logoUrl');
+ assert.equal(publicBrandingAssetUrl('https://cdn.example.com/logo.webp',origin,fallback,'/venue-api'),
+  'https://cdn.example.com/logo.webp');
+ assert.equal(publicBrandingAssetUrl('',origin,fallback,'/venue-api'),origin+fallback);
+ assert.equal(publicBrandingAssetUrl('http://cdn.example.com/logo.webp',origin,fallback,'/venue-api'),origin+fallback);
+ assert.equal(publicBrandingAssetUrl('https://cdn.example.com'+stored,origin,fallback,'/venue-api'),
+  'https://cdn.example.com'+stored);
 });

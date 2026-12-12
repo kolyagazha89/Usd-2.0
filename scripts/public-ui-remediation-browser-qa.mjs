@@ -144,10 +144,7 @@ try {
   const intro=await motion.newPage();
   const assets=[];
   intro.on('request',request=>assets.push(new URL(request.url()).pathname));
-  let releaseSettings,releaseScene;
-  // Capture the entrance of the shipped artwork with the optional GPU scene
-  // still in flight. GPU readiness and pixel brightness differ across runners.
-  const sceneReady=new Promise(resolve=>{releaseScene=resolve;});
+  let releaseSettings;
   const settingsReady=new Promise(resolve=>{releaseSettings=resolve});
   const updatedSubtitle='Чемпионат по автозвуку. Обновлённые настройки.';
   await motion.route('**/*',async route=>{
@@ -163,7 +160,6 @@ try {
     return route.fulfill({headers,json:[]});
    }
    if(!local)return route.abort();
-   if(width>=740&&/\/LogoShowcase-[^/]+\.js$/.test(url.pathname))await sceneReady;
    // Slow the cold emblem response independently from CMS data.
    if(width<740&&url.pathname.startsWith('/usd/usd-emblem'))await new Promise(resolve=>setTimeout(resolve,300));
    return route.continue();
@@ -171,6 +167,7 @@ try {
   await intro.goto(base,{waitUntil:'domcontentloaded'});
   const emblem=intro.getByRole('button',{name:'Запустить визуальный импульс USD'});
   await emblem.waitFor();
+  await intro.locator('.usd-hero-emblem[data-hero-ready]').waitFor();
   const delays=await intro.evaluate(()=>{
    const delay=selector=>parseFloat(getComputedStyle(document.querySelector(selector)).animationDelay);
    return [
@@ -226,7 +223,6 @@ try {
     await intro.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-'+width+'-'+frame+'.png'});
    }
   }
-  releaseScene();
   releaseSettings();
   await intro.getByText(updatedSubtitle,{exact:true}).waitFor();
   assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]===window.usdTestEmblemAnimation),true,
@@ -241,14 +237,13 @@ try {
   await emblem.locator('.usd-hero-impulse').waitFor();
   await emblem.locator('.usd-hero-impulse').waitFor({state:'detached'});
   assert.equal(await emblem.evaluate(button=>document.activeElement===button),true);
-  if(width<740){
-   await intro.waitForTimeout(2600);
-   assert.ok(!assets.some(path=>/LogoShowcase|three\.module/.test(path)), 'mobile must never request the desktop WebGL code');
-  }
+  await intro.waitForTimeout(2600);
+  assert.ok(!assets.some(path=>/LogoShowcase|three\.module/.test(path)), 'home keeps the same original emblem instead of loading a replacement model');
   await intro.getByRole('link',{name:'Календарь этапов',exact:true}).first().click();
   await intro.waitForURL('**/stages');
   await intro.goBack();
   await emblem.waitFor();
+  await intro.locator('.usd-hero-emblem[data-hero-ready]').waitFor();
   assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]!==window.usdTestEmblemAnimation),true,
    'returning to the homepage starts one new timeline');
   await intro.reload();

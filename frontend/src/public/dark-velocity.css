@@ -33,12 +33,10 @@
 @media(max-width:700px){.u-cinema-hero>.usd-hero-backdrop{opacity:.12;mask-image:linear-gradient(180deg,#000,transparent 92%)}}
 @media(prefers-reduced-data:reduce){.u-cinema-hero>.usd-hero-backdrop{display:none}}
 
-.usd-live .usd-hero-emblem{padding:0;border:0;background:none;filter:none;aspect-ratio:529/474;z-index:8}
+.usd-live .usd-hero-emblem{padding:0;border:0;background:none;filter:none;aspect-ratio:529/474;z-index:8;animation:none}
 .usd-hero-emblem-visual{position:relative;display:block}
-.usd-hero-emblem-art{display:block;width:100%;height:auto;transition:opacity .24s}
-.usd-hero-emblem.is-webgl .usd-hero-emblem-art{opacity:0;transition-delay:100ms}
-.usd-hero-emblem .u-logo-webgl{position:absolute;inset:-25% auto auto -30%;width:160%;height:150%;max-width:none;z-index:2;opacity:0;pointer-events:none;transition:opacity .45s}
-.usd-hero-emblem.is-webgl .u-logo-webgl{opacity:1}
+.usd-hero-emblem:not([data-hero-ready]) .usd-hero-emblem-art{visibility:hidden}
+.usd-hero-emblem-art{display:block;width:100%;height:auto}
 .usd-hero-impulse{position:absolute;inset:30% 5% 22%;border:2px solid #ff687f;border-radius:50%;pointer-events:none;animation:usd-hero-impulse .62s ease-out both}
 @keyframes usd-hero-impulse{from{opacity:.9;transform:scale(.82)}to{opacity:0;transform:scale(1.42)}}
 @media(min-width:741px){
@@ -68,7 +66,6 @@
  }
 }
 @media(prefers-reduced-motion:reduce){
- .usd-hero-emblem-art,.usd-hero-emblem .u-logo-webgl{transition:none}
  .usd-hero-impulse{animation:none;opacity:.7}
  .u-home-content .u-panel,.u-next-event,.u-value-grid>a,.p-news-card{transition:none!important}
 }
