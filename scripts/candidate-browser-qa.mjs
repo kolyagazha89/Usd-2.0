@@ -1882,9 +1882,33 @@ try{
       assert.ok(footBox.y+footBox.height<=pickerBox.y+pickerBox.height+1,'catalog actions stay inside the dialog');
       await picker.getByRole('button',{name:'Добавить в бас',exact:true}).click();
       assert.equal(await workspace.locator('.config-row').count(),before+2,'catalog and manual equipment appear in the chosen direction');
-      const equipment=workspace.locator('.member-equipment-item').last();await equipment.locator('summary').click();
-      await equipment.getByLabel('Общее количество сабвуферов в системе',{exact:true}).fill('3');assert.equal(await equipment.locator('.member-equipment-quantity').innerText(),'3 шт.');await equipment.locator('summary').click();
-      assert.equal(await equipment.locator('input').first().isVisible(),false,'equipment parameters collapse into a readable card');
+      const equipment=workspace.locator('.member-equipment-item').last();
+      const summary=equipment.locator('summary');
+      const opened=equipment.and(page.locator('details[open]'));
+      const closed=equipment.and(page.locator('details:not([open])'));
+      const quantity=equipment.getByLabel('Общее количество сабвуферов в системе',{exact:true});
+      // Put the header in the usable viewport before the real pointer click.
+      // Scrolling only into view can leave it at the fixed mobile dock.
+      const clickEquipmentSummary=async()=>{
+       await summary.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+       await summary.click();
+      };
+      await closed.waitFor({state:'attached',timeout:3000});
+      await clickEquipmentSummary();
+      await opened.waitFor({state:'attached',timeout:3000});
+      await quantity.fill('3');
+      assert.equal(await equipment.locator('.member-equipment-quantity').innerText(),'3 шт.');
+      await clickEquipmentSummary();
+      await closed.waitFor({state:'attached',timeout:3000});
+      await equipment.locator('input').first().waitFor({state:'hidden',timeout:3000});
+      await quantity.waitFor({state:'hidden',timeout:3000});
+      await clickEquipmentSummary();
+      await opened.waitFor({state:'attached',timeout:3000});
+      await quantity.waitFor({state:'visible',timeout:3000});
+      assert.equal(await quantity.inputValue(),'3','equipment count survives collapsing and reopening the card');
+      await clickEquipmentSummary();
+      await closed.waitFor({state:'attached',timeout:3000});
+      await quantity.waitFor({state:'hidden',timeout:3000});
       if(width<=390){
        await page.setViewportSize({width,height:568});
        await workspace.getByRole('button',{name:'Добавить',exact:true}).first().click();
