@@ -59,7 +59,7 @@ jobs:
 
       - name: Install dependencies
         id: install
-        run: npm ci
+        run: bash ../scripts/ci-backend-install.sh
 
       - name: Check historical XLSX snapshot matches GitHub workbooks
         run: |

@@ -458,15 +458,23 @@ jobs:
           cd deploy/home-pc
           cp .env.example .env
           chmod 600 .env
-          # Direct ingress remains opt-in until the host is approved.
-          ! docker compose --env-file .env -f compose.yaml config --services | grep -qx caddy
-          docker compose --profile direct-edge --env-file .env -f compose.yaml config --services | grep -qx caddy
+          docker compose version
+          # Let Compose finish before examining output. An early grep -q can
+          # break its pipe, and negating a pipeline can mask a config error.
+          echo 'Checking default network exposure'
+          services="$(docker compose --env-file .env -f compose.yaml config --services | LC_ALL=C sort)"
+          [[ "$services" == $'api\ndb\nfrontend' ]] || { echo "Unexpected default services: $services"; exit 1; }
+          echo 'Checking opt-in direct ingress'
+          services="$(docker compose --profile direct-edge --env-file .env -f compose.yaml config --services | LC_ALL=C sort)"
+          [[ "$services" == $'api\ncaddy\ndb\nfrontend' ]] || { echo "Unexpected direct-edge services: $services"; exit 1; }
+          echo 'Checking local overlay'
           docker compose --env-file .env -f compose.yaml -f compose.local.yaml config --quiet
           # Release uses root-owned snapshots outside the project directory.
           # Ensure Compose still resolves .env and relative bind paths correctly.
           trusted="$(mktemp -d)"
           trap 'rm -rf "$trusted"' EXIT
           cp compose*.yaml "$trusted/"
+          echo 'Checking trusted overlay outside project'
           docker compose --project-directory "$PWD" --env-file "$PWD/.env" -f "$trusted/compose.yaml" -f "$trusted/compose.local.yaml" config --quiet
       - name: Verify read-only release readiness report and fail-closed policy tests
         run: |
