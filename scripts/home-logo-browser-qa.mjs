@@ -10,10 +10,10 @@ const output=resolve('home-logo-browser-qa');
 await mkdir(output,{recursive:true});
 const bundle=await mkdtemp(output+'/fixture-');
 const {build}=createRequire(resolve(root,'frontend/package.json'))('esbuild');
-await build({entryPoints:{fixture:resolve(root,'frontend/test/fixtures/logo-arrival.tsx')},bundle:true,splitting:true,jsx:'automatic',format:'esm',outdir:bundle,logLevel:'silent'});
+await build({entryPoints:{fixture:resolve(root,'frontend/test/fixtures/logo-arrival.tsx')},bundle:true,splitting:true,jsx:'automatic',format:'esm',outdir:bundle,external:['/usd/*'],loader:{'.woff2':'file'},logLevel:'silent'});
 const html='<!doctype html><html lang="ru"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body style="background:#0b0e13"><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>';
 const publicFolder=resolve(root,'frontend/public');
-const mime={'.png':'image/png','.webp':'image/webp','.css':'text/css','.js':'text/javascript'};
+const mime={'.woff2':'font/woff2','.png':'image/png','.webp':'image/webp','.css':'text/css','.js':'text/javascript'};
 const server=createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname;
@@ -37,7 +37,12 @@ try{
   const page=await context.newPage();
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(base);
+  const modelRequests=[];
+  page.on('request',request=>{if(/LogoShowcase|three\.module/.test(request.url()))modelRequests.push(request.url())});
+  let releaseArtwork;
+  const artworkHeld=new Promise(resolve=>{releaseArtwork=resolve;});
+  await page.route('**/usd/usd-emblem*.webp',async route=>{await artworkHeld;return route.continue()});
+  await page.goto(base,{waitUntil:'domcontentloaded'});
   const reveal=page.getByRole('button',{name:'Reveal home',exact:true});
   const emblem=page.getByRole('button',{name:'Запустить визуальный импульс USD'});
   const art=page.locator('.usd-hero-emblem-art');
@@ -45,6 +50,12 @@ try{
   const currentAnimation=()=>visual.evaluate(element=>getComputedStyle(element).animationName);
   assert.equal(await currentAnimation(),'none','hidden home must not consume the intro');
   await reveal.click();
+  assert.equal(await currentAnimation(),'none','slow artwork must not play an empty intro');
+  assert.equal(await emblem.evaluate(element=>getComputedStyle(element).animationName),'none',
+   'the outer emblem must not play a second legacy entrance');
+  releaseArtwork();
+  await art.evaluate(img=>img.decode());
+  await page.locator('.usd-hero-emblem[data-hero-ready]').waitFor();
   const expected=reducedMotion==='reduce'?'none':'usd-home-emblem';
   assert.equal(await currentAnimation(),expected);
   if(reducedMotion==='no-preference'){
@@ -61,6 +72,9 @@ try{
   await impulse.waitFor({state:'detached'});
   assert.equal(await emblem.evaluate(button=>document.activeElement===button),true);
   assert.equal(await emblem.locator('img').count(),1);
+  if(width===1440&&reducedMotion==='no-preference')await page.waitForTimeout(3000);
+  assert.deepEqual(modelRequests,[],'the original artwork must not be swapped by a delayed model');
+  assert.equal(await emblem.locator('canvas').count(),0);
   assert.deepEqual(errors,[]);
   report.cases.push({width,reducedMotion,status:'passed'});
   await context.close();

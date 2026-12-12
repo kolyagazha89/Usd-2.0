@@ -6,7 +6,8 @@ import PublicNavigation from '../navigation/PublicNavigation';
 import {hasAdminPanelAccess} from '../navigation/accountAccess';
 import {Link,PremiumNavigation,PremiumPlaceholders,type PhotoPlaceholders} from './PremiumUI';
 import type {User} from '../api';
-import {canonicalForRoute,DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,publicImageAssetUrl,socialTitleForRoute} from './metadata-model';
+import {getPublicMediaApiBase} from './public-entity-photo-url';
+import {canonicalForRoute,DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,publicBrandingAssetUrl,publicImageAssetUrl,socialTitleForRoute} from './metadata-model';
 import {publicSeoMetadata,structuredDataForPage,type SeoStage} from './seo-model';
 import {footerPublicNavigationGroups,mobileDockNavigationItems} from './navigation-model';
 const DOCK_ICONS:Record<string,typeof Home>={'/':Home,'/stages':CalendarDays,'/results':BarChart3,'/records':Trophy,'/participants':UserRound,'/teams':Users,'/news':Newspaper,'/rules':BookOpen,'/documents':FileText,'/partners':Handshake,'/cars':Car,'/about':Info,'/contacts':Phone};
@@ -15,8 +16,9 @@ const dockRouteActive=(route:string,path:string)=>route===path||(path!=='/'&&rou
 const FALLBACK_LOGO='/usd/usd-emblem-192.webp';
 function BrandingLogo({logoUrl,mobileLogoUrl,alt,lazy=false}:{logoUrl?:string;mobileLogoUrl?:string;alt:string;lazy?:boolean}){
  const [failed,setFailed]=useState(false);
- const logo=publicImageAssetUrl(logoUrl,location.origin,FALLBACK_LOGO);
- const mobile=mobileLogoUrl?publicImageAssetUrl(mobileLogoUrl,location.origin,FALLBACK_LOGO):'';
+ const apiBase=getPublicMediaApiBase();
+ const logo=publicBrandingAssetUrl(logoUrl,location.origin,FALLBACK_LOGO,apiBase);
+ const mobile=mobileLogoUrl?publicBrandingAssetUrl(mobileLogoUrl,location.origin,FALLBACK_LOGO,apiBase):'';
  useEffect(()=>setFailed(false),[logo,mobile]);
  const fallback=publicImageAssetUrl('',location.origin,FALLBACK_LOGO);
  return <picture>{!failed&&mobile&&<source media="(max-width: 680px)" srcSet={mobile}/>}<img className="u-logo" src={failed?fallback:logo} alt={alt} loading={lazy?'lazy':'eager'} width="529" height="474" onError={()=>setFailed(true)}/></picture>;
@@ -65,7 +67,7 @@ export function PublicMetadata({path,settings,stage}:{path:string;settings:any;s
   set('keywords',home?(settings.seo?.keywords||''):'');
   let icon=document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if(!icon){icon=document.createElement('link');icon.rel='icon';document.head.append(icon)}
-  icon.href=publicImageAssetUrl(settings.branding?.faviconUrl,location.origin,'/favicon.ico');
+  icon.href=publicBrandingAssetUrl(settings.branding?.faviconUrl,location.origin,'/favicon.ico',getPublicMediaApiBase());
   let canonical=document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
   if(!canonical){canonical=document.createElement('link');canonical.rel='canonical';document.head.append(canonical)}
   canonical.href=canonicalForRoute(path,settings.seo?.canonical,location.origin);

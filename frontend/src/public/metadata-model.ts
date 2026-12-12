@@ -46,6 +46,18 @@ export function publicImageAssetUrl(value:unknown,origin:string,fallbackPath:str
  }catch{return fallback}
 }
 
+/** Legacy CMS branding paths identify metadata, not image bytes. Keep static
+ * and CDN artwork intact, and use the configured API prefix for USD media. */
+export function publicBrandingAssetUrl(value:unknown,origin:string,fallbackPath:string,apiBase:string):string{
+ const safe=publicImageAssetUrl(value,origin,fallbackPath);
+ const image=new URL(safe),api=new URL(apiBase.replace(/\/+$/,'')+'/',origin);
+ const target=/^\/media\/public\/SITE_ASSET\/(branding-(?:logoUrl|mobileLogoUrl|faviconUrl))$/.exec(image.pathname);
+ if(!target||![new URL(origin).origin,api.origin].includes(image.origin))return safe;
+ const bytes=new URL('media/public-file/SITE_ASSET/'+target[1],api);
+ bytes.search=image.search;
+ return publicImageAssetUrl(bytes.href,origin,fallbackPath);
+}
+
 /** Shared default for server-rendered and client-side social metadata. */
 export const DEFAULT_SOCIAL_IMAGE = {
  path:'/usd/usd-social-preview-v1.png', width:1200, height:630,
