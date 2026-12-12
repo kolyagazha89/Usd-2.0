@@ -33,45 +33,53 @@ const racer=await json('POST','/registrations/on-site/profile',201,bearer,{
  firstName:'Проверка',lastName:'Браузерная',brand:'Lada',model:'Granta',registrationCountry:'RU',
  registrationNumber:'А557ВС77',privacyConsent:true,termsAccepted:true,
 });
-const registration=await json('POST','/registrations',201,bearer,{
- stageId:inspectionStage,participantId:racer.participantId,carId:racer.carId,classIds:[inspectionClass],
- source:'ON_SITE',rulesAccepted:true,privacyConsent:true,termsAccepted:true,protocolConsent:true,
-});
-assert.match(registration.id,/^[a-zA-Z0-9_-]+$/);
-const readPath='/inspections/registration/'+registration.id;
-const classPath=readPath+'/classes';
+assert.equal((await json('GET','/stages',200,bearer)).find(stage=>stage.id===inspectionStage)?.registrationOpen,false);
 const protocolPath='/results/admin/stage/'+inspectionStage;
 const rosterPath='/registrations?stageId='+inspectionStage+'&status=ACTIVE';
-assert.equal((await request('GET','/registrations/'+registration.id,bearer)).status,403,
- 'custom judge must not bypass the participant-ownership endpoint');
-assert.equal((await request('GET',readPath,bearer)).status,404,'fixture must start pending');
+assert.deepEqual(await json('GET',rosterPath,200,bearer),[],'fixture starts with no registration');
+let registration;
+const inspectionPath=()=>'/inspections/registration/'+(registration?.id??'');
+const classPath=()=>inspectionPath()+'/classes';
 
 const browser=await chromium.launch({args:['--disable-background-networking','--ignore-certificate-errors-spki-list='+pin]});
 try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  const external=new Set(), errors=[];
  let writes=0,readbacks=0,classWrites=0,classReadbacks=0,skippedRead=false,committedId='';
+ let intakeWrites=0,intakeReadbacks=0;
  let scoreWrites=0,scoreReadbacks=0,scoreClassId='',scoreId='';
  await context.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
   if(url.origin!==origin){external.add(url.origin);return route.abort('blockedbyclient')}
   const method=req.method();
-  const scopedWrite=method==='POST'&&['/__staging_api/inspections','/__staging_api/results'].includes(url.pathname)
-    ||method==='PATCH'&&url.pathname==='/__staging_api'+classPath;
+  const scopedWrite=method==='POST'&&['/__staging_api/registrations','/__staging_api/inspections','/__staging_api/results'].includes(url.pathname)
+    ||method==='PATCH'&&url.pathname==='/__staging_api'+classPath();
   const body=scopedWrite?req.postDataJSON():undefined;
-  const target=inspectionBrowserRoute(method,url,registration.id,body,scoreClassId);
+  const target=inspectionBrowserRoute(method,url,registration?.id??'',body,scoreClassId,racer);
   if(!target)return route.continue();
   try{
+   if(method==='POST'&&target==='/registrations'&&++intakeWrites!==1)throw new Error('browser attempted a second registration');
    if(method==='POST'&&target==='/inspections'&&++writes!==1)throw new Error('browser attempted a second decision');
    if(method==='POST'&&target==='/results'&&++scoreWrites!==1)throw new Error('browser attempted a second measurement');
    if(method==='PATCH'&&++classWrites!==1)throw new Error('browser attempted a second class update');
-   if(target===readPath&&committedId&&!skippedRead){
+   if(target===inspectionPath()&&committedId&&!skippedRead){
     skippedRead=true;
     return route.abort('failed');
    }
    const authorization=(await req.allHeaders()).authorization;
    if(!authorization)throw new Error('browser did not use an authenticated session');
    const response=await request(method,target,authorization,body);
+   if(method==='POST'&&target==='/registrations'){
+    assert.equal(response.status,201,'real API did not accept the on-site registration');
+    registration=await response.json();
+    assert.match(registration.id,/^[a-zA-Z0-9_-]+$/);
+    assert.equal(registration.source,'ON_SITE');
+    return route.abort('failed');
+   }
+   if(target==='/participants/lookup'&&response.ok){
+    const people=await response.json();
+    return route.fulfill({status:200,json:people.filter(person=>person.id===racer.participantId)});
+   }
    if(method==='POST'&&target==='/results'){
     assert.equal(response.status,201,'real API did not accept the measurement');
     const score=await response.json();
@@ -95,7 +103,8 @@ try{
     assert.deepEqual(changed.classes.map(row=>row.id),[replacementClass]);
     return route.abort('failed');
    }
-   if(target===readPath&&response.ok)readbacks++;
+   if(target===inspectionPath()&&response.ok)readbacks++;
+   if(target===rosterPath&&registration?.id&&response.ok)intakeReadbacks++;
    if(target===rosterPath&&classWrites===1&&response.ok)classReadbacks++;
    if(target===protocolPath&&scoreId&&response.ok)scoreReadbacks++;
    return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
@@ -103,7 +112,7 @@ try{
  });
  const page=await context.newPage();page.setDefaultTimeout(15000);
  page.on('pageerror',error=>errors.push(error.message));
- const view='/admin/inspections?stageId='+inspectionStage+'&registrationId='+registration.id;
+ const view='/admin/inspections?stageId='+inspectionStage+'&register=1';
  await page.goto(origin+'/login?next='+encodeURIComponent(view),{waitUntil:'domcontentloaded'});
  await page.locator('input[type="email"]').fill(email);
  await page.locator('input[type="password"]').fill(password);
@@ -113,6 +122,30 @@ try{
  await page.getByRole('button',{name:'Войти',exact:true}).click();
  assert.equal((await auth).status(),201);
  await page.waitForURL(url=>url.origin===origin&&url.pathname==='/admin/inspections');
+ const intake=page.locator('.walk-in-journey');
+ await intake.getByRole('searchbox',{name:'Поиск по ФИО, команде или телефону',exact:true}).fill('Браузерная');
+ await intake.locator('.registration-profile-choice').click();
+ await intake.getByRole('combobox',{name:'Автомобиль',exact:true}).click();
+ await intake.getByRole('option',{name:/Granta/}).click();
+ const consents=intake.locator('#walk-in-identity .consent-option input');
+ await consents.first().waitFor();
+ assert.equal(await consents.count(),4);
+ for(const box of await consents.all())await box.check();
+ await intake.getByRole('button',{name:'Продолжить',exact:true}).click();
+ await intake.locator('#walk-in-classes').getByRole('checkbox',{name:/Synthetic live class/}).check();
+ await intake.getByRole('button',{name:'Зарегистрировать и к инспекции',exact:true}).click();
+ await intake.getByText('Сервер подтвердил вашу регистрацию, состав классов и номер.',{exact:false}).waitFor();
+ assert.equal(intakeWrites,1);
+ assert.ok(intakeReadbacks>=1);
+ const registered=await json('GET',rosterPath,200,bearer);
+ assert.deepEqual(registered.map(row=>[row.id,row.status,row.source,row.carId,row.participantId,row.consentCapturedByUserId]),
+  [[registration.id,'ACTIVE','ON_SITE',racer.carId,racer.participantId,session.user.id]]);
+ assert.ok(registered[0].participantNumber>0);
+ assert.equal((await request('GET','/registrations/'+registration.id,bearer)).status,403,
+  'custom judge must not bypass the participant-ownership endpoint');
+ const readPath=inspectionPath();
+ assert.equal((await request('GET',readPath,bearer)).status,404,'fixture must start pending');
+ await intake.getByRole('button',{name:'Открыть сохранённую регистрацию',exact:true}).click();
  const card=page.locator('.inspection-operation-detail');
  await card.getByText('Инспекция ожидает проверки',{exact:true}).waitFor();
  await card.getByRole('button',{name:'Подтвердить: прошёл',exact:true}).click();
@@ -156,5 +189,5 @@ try{
   [[scoreId,registration.id,scoreClassId,153.125,session.user.id]]);
  assert.deepEqual([...external],[]);
  assert.deepEqual(errors,[]);
- console.log('Private HTTPS judge UI recovered a committed inspection, class change and measurement, with one write per action.');
+ console.log('Private HTTPS judge UI recovered a committed registration, inspection, class change and measurement, with one write per action.');
 }finally{await browser.close()}

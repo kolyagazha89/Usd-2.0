@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectionBrowserRoute, inspectionStage, replacementClass } from './inspection-browser-routes.mjs';
+import { inspectionBrowserRoute, inspectionStage, inspectionClass, replacementClass } from './inspection-browser-routes.mjs';
 
 const origin='https://usd-staging.invalid';
 const id='fixture-registration';
@@ -32,4 +32,19 @@ test('synthetic browser relay permits only its scoped reads and exact expected d
  assert.equal(scoreRoute('POST','/__staging_api/results',{...score,value:153.126}),null);
  assert.equal(scoreRoute('GET','/__staging_api/results/admin/stage/other'),null);
  assert.equal(route('GET','https://other.invalid/__staging_api/stages'),null);
+});
+
+test('intake relay permits only the synthetic profile, vehicle and exact consented stage registration',()=>{
+ const fixture={participantId:'fixture-person',carId:'fixture-car'};
+ const body={stageId:inspectionStage,...fixture,classIds:[inspectionClass],source:'ON_SITE',
+  rulesAccepted:true,privacyConsent:true,termsAccepted:true,protocolConsent:true};
+ const route=(method,path,payload)=>inspectionBrowserRoute(method,new URL(path,origin),'',payload,'',fixture);
+ assert.equal(route('GET','/__staging_api/participants/lookup'),'/participants/lookup');
+ assert.equal(route('GET','/__staging_api/participants/fixture-person/cars'),'/participants/fixture-person/cars');
+ assert.equal(route('GET','/__staging_api/participants/other/cars'),null);
+ assert.equal(route('POST','/__staging_api/registrations',body),'/registrations');
+ assert.equal(route('POST','/__staging_api/registrations',{...body,carId:'other'}),null);
+ assert.equal(route('POST','/__staging_api/registrations',{...body,privacyConsent:false}),null);
+ assert.equal(route('POST','/__staging_api/registrations',{...body,source:'PRE_REGISTRATION'}),null);
+ assert.equal(route('POST','/__staging_api/inspections',{registrationId:'',status:'PASSED'}),null);
 });
