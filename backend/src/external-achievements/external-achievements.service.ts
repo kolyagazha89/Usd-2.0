@@ -185,10 +185,10 @@ export class ExternalAchievementsService {
     const identity = eventIdentity(submission);
     const similar = rows.filter(row => eventIdentity(row) === identity);
     const exact = similar.find(row => row.eventDate?.getTime() === submission.eventDate?.getTime());
-    if (exact) throw new ConflictException({code: 'ACHIEVEMENT_DUPLICATE', achievementId: exact.id,
+    if (exact) throw new ConflictException({code: 'ACHIEVEMENT_DUPLICATE', achievementId: exact.id, existing: exact,
       message: 'Такое достижение уже добавлено. Откройте его для редактирования.'});
     if (similar.length && (raw as {confirmSeparateEvent?: unknown}).confirmSeparateEvent !== true) {
-      throw new ConflictException({code: 'ACHIEVEMENT_SIMILAR', achievementId: similar[0].id,
+      throw new ConflictException({code: 'ACHIEVEMENT_SIMILAR', achievementId: similar[0].id, existing: similar[0],
         message: 'Есть похожая заявка. Сверьте её. Для отдельного соревнования укажите дату и отправьте на проверку.'});
     }
     if (similar.length && !submission.eventDate) {

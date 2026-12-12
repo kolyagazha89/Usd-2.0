@@ -27,7 +27,7 @@ export default function MemberDashboard({participant,cars,registrations,disquali
  const allCarsRegistered=(s:any)=>active.length>0&&active.every(c=>registrations.some(r=>r.status!=='CANCELLED'&&(r.stageId??r.stage?.id)===s.id&&(r.carId??r.car?.id)===c.id));
  const entry=stage&&car?entryFor(stage,car.id):undefined;
  const allRegistered=stage&&allCarsRegistered(stage);
- const results=memberSportEntries(registrations).flatMap(r=>(r.results??[]).map((result:any)=>{const classItem=(r.classes??[]).find((c:any)=>c.id===result.registrationClassId)?.class??result.registrationClass?.class??{};return {...result,stage:r.stage,classItem,className:classItem.name||'Класс не указан'};})).sort((a,b)=>new Date(b.stage?.date??0).getTime()-new Date(a.stage?.date??0).getTime());
+ const results=memberSportEntries(registrations,disqualifications).flatMap(r=>(r.results??[]).map((result:any)=>{const classItem=(r.classes??[]).find((c:any)=>c.id===result.registrationClassId)?.class??result.registrationClass?.class??{};return {...result,stage:r.stage,classItem,className:classItem.name||'Класс не указан'};})).sort((a,b)=>new Date(b.stage?.date??0).getTime()-new Date(a.stage?.date??0).getTime());
  const directions=[['SUB','Бас'],['FRONT','Фронт'],['REAR','Тыл']] as const;
  const filled=(code:'SUB'|'FRONT'|'REAR')=>isDirectionConfigured(components,code);
  const hasUsableEquipment=(['SUB','FRONT','REAR'] as const).some(filled);

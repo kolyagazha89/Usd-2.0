@@ -1,3 +1,4 @@
+import CollapsibleFilters from '../CollapsibleFilters';
 import {AdminLoadMore} from './AdminLoadMore';
 import {AdminEntityLink,AdminRelatedEntities} from './AdminEntityLink';
 import {useEffect,useRef,useState} from 'react';
@@ -33,15 +34,18 @@ export function AuditPage({PageFrame,ErrorPanel,LoadingPage,Empty,roleName}:{Pag
  const entities=sorted([...defaultEntities,...options.entities,entity],auditEntityName);
  const actions=sorted([...options.actions,action,...(entity==='PublicSite'?['PUBLIC_PAGE_VIEW']:[])],auditActionName);
  const reset=()=>{setEntity('');setAction('');setDraft(emptyFilters);setFilters(emptyFilters);};
+ const auditFilterCount=[entity,action,filters.from,filters.to].filter(Boolean).length;
  const active=Boolean(entity||action||filters.search||filters.from||filters.to);
  return <PageFrame title="Журнал действий" subtitle="Кто, когда и что изменил в системе. История сохранена без изменений." action={<button type="button" className="secondary-button compact" disabled={loading||moreLoading} onClick={()=>void load()}><RefreshCw size={14}/>Обновить</button>}>
   <div className="audit-journal">
    <form className="audit-toolbar panel" aria-label="Фильтры журнала действий" onSubmit={e=>{e.preventDefault();setFilters({...draft,search:draft.search.trim()})}}>
+    <label>Автор / роль / email<input aria-label="Поиск по автору аудита" type="search" value={draft.search} maxLength={200} placeholder="Имя или роль сотрудника" onChange={e=>setDraft(v=>({...v,search:e.target.value}))}/></label>
+    <CollapsibleFilters activeCount={auditFilterCount} compactGrid>
     <label>Раздел<select value={entity} onChange={e=>{setEntity(e.target.value);setAction('');}}><option value="">Все разделы</option>{entities.map(x=><option key={x} value={x}>{auditEntityName(x)}</option>)}</select></label>
     <label>Действие<select value={action} onChange={e=>{setAction(e.target.value);}}><option value="">Все действия</option>{actions.map(x=><option key={x} value={x}>{auditActionName(x)}</option>)}</select></label>
-    <label>Автор / роль / email<input aria-label="Поиск по автору аудита" type="search" value={draft.search} maxLength={200} placeholder="Имя или роль сотрудника" onChange={e=>setDraft(v=>({...v,search:e.target.value}))}/></label>
     <label>Дата с (МСК)<input type="date" value={draft.from} max={draft.to||undefined} onChange={e=>setDraft(v=>({...v,from:e.target.value}))}/></label>
     <label>Дата по (МСК)<input type="date" value={draft.to} min={draft.from||undefined} onChange={e=>setDraft(v=>({...v,to:e.target.value}))}/></label>
+    </CollapsibleFilters>
     <div className="audit-filter-actions"><button className="primary-button compact" type="submit"><Search size={15}/>Найти</button>{(active||draft.search||draft.from||draft.to)&&<button type="button" className="secondary-button compact" onClick={reset}>Сбросить</button>}</div>
    </form>
    <div className="audit-journal-summary"><strong>{loading?'Загрузка…':error?'Журнал недоступен':total+' событий'}</strong><span>Новые события сверху · время МСК</span></div>

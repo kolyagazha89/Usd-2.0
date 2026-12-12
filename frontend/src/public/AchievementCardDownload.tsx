@@ -82,11 +82,12 @@ export default function AchievementCardDownload({name,profilePath,photoUrl,cards
  name: string; profilePath: string; photoUrl?: string | null; cards: ShareCard[];
 }){
  const [selected,setSelected]=useState(''), [format,setFormat]=useState('square');
+ const [preview,setPreview]=useState<string>('');
  const [withPhoto,setWithPhoto]=useState(false), [busy,setBusy]=useState(false), [message,setMessage]=useState('');
  const qr=useRef<HTMLCanvasElement>(null);
  const active=cards.find(card=>card.id===selected)??cards[0];
  const url=new URL(profilePath,window.location.origin).href;
- const save=async()=>{
+ const render=async(mode:'preview'|'download')=>{
   if(!active||!qr.current||busy)return;
   setBusy(true);
   setMessage('');
@@ -102,6 +103,11 @@ export default function AchievementCardDownload({name,profilePath,photoUrl,cards
    const ctx=canvas.getContext('2d');
    if(!ctx||!qr.current)throw new Error('canvas unavailable');
    drawCard(ctx,canvas.height,name,active,emblem,qr.current,photo);
+   if(mode==='preview'){
+    setPreview(canvas.toDataURL('image/png'));
+    setMessage(withPhoto&&!photo?'Предпросмотр без фото: фото не загрузилось.':'');
+    return;
+   }
    const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
    if(!blob)throw new Error('export unavailable');
    const object=URL.createObjectURL(blob);
@@ -118,11 +124,14 @@ export default function AchievementCardDownload({name,profilePath,photoUrl,cards
  return <section className="ath-panel">
   <div className="ath-section-title"><Download size={20} aria-hidden/><h3>Карточка для публикации</h3></div>
   <div className="ath-filter-row">
-   <label>Содержание<select value={active.id} onChange={event=>setSelected(event.target.value)}>{cards.map(card=><option key={card.id} value={card.id}>{card.title}{card.detail[0]?' · '+card.detail[0]:''}</option>)}</select></label>
-   <label>Формат<select value={format} onChange={event=>setFormat(event.target.value)}><option value="square">1:1 · Публикация</option><option value="portrait">9:16 · История</option></select></label>
+   <label>Содержание<select value={active.id} disabled={busy} onChange={event=>{setSelected(event.target.value);setPreview('');}}>{cards.map(card=><option key={card.id} value={card.id}>{card.title}{card.detail[0]?' · '+card.detail[0]:''}</option>)}</select></label>
+   <label>Формат<select value={format} disabled={busy} onChange={event=>{setFormat(event.target.value);setPreview('');}}><option value="square">1:1 · Публикация</option><option value="portrait">9:16 · История</option></select></label>
   </div>
-  {photoUrl&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} onChange={event=>setWithPhoto(event.target.checked)}/> Добавить опубликованное фото автомобиля</label>}
-  <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>void save()}>{busy?'Готовим карточку':'Скачать PNG'}</button>
+  {photoUrl&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} disabled={busy} onChange={event=>{setWithPhoto(event.target.checked);setPreview('');}}/> Добавить опубликованное фото автомобиля</label>}
+  <div className="u-actions"><button type="button" className="u-btn u-quiet" disabled={busy}
+   onClick={()=>preview?setPreview(''):void render('preview')}>{preview?'Скрыть предпросмотр':'Предпросмотр'}</button>
+   <button type="button" className="u-btn u-primary" disabled={busy} onClick={()=>void render('download')}>{busy?'Готовим карточку':'Скачать PNG'}</button></div>
+  {preview&&<figure className="usd-share-card-preview"><img src={preview} alt={'Предпросмотр карточки: '+active.title+' · '+name}/></figure>}
   <span className="ath-share-status" role="status">{message}</span>
   <div hidden><QRCodeCanvas ref={qr} value={url} size={160} marginSize={4}/></div>
  </section>;

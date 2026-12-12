@@ -33,7 +33,7 @@ const browser=await chromium.launch(getBrowserLaunchOptions());
 const report={cases:[]};
 try{
  for(const width of [390,1440])for(const reducedMotion of ['no-preference','reduce']){
-  const context=await browser.newContext({viewport:{width,height:844},reducedMotion});
+  const context=await browser.newContext({viewport:{width,height:844},hasTouch:width<740,isMobile:width<740,reducedMotion});
   const page=await context.newPage();
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -60,21 +60,43 @@ try{
   assert.equal(await currentAnimation(),expected);
   if(reducedMotion==='no-preference'){
    await art.evaluate(async img=>await img.decode());
+   assert.equal(await emblem.locator('.usd-emblem-lightning').evaluate(el=>getComputedStyle(el).animationName),'usd-emblem-strike');
+   assert.equal(await emblem.locator('.usd-emblem-smoke').evaluate(el=>getComputedStyle(el).animationName),'usd-emblem-vapour');
    await page.screenshot({path:resolve(output,width+'-visible-intro.png')});
    await visual.evaluate(element=>Promise.all(element.getAnimations().map(animation=>animation.finished)));
    assert.equal(await visual.evaluate(element=>element.getAnimations().some(animation=>animation.playState==='running')),false,'intro has a finite duration');
   }
+  if(width<740){
+   const initial=await emblem.boundingBox(),x=initial.x+initial.width/2,y=initial.y+initial.height/2;
+   const cdp=await context.newCDPSession(page);
+   await cdp.send('DOM.enable');await cdp.send('CSS.enable');
+   const {root}=await cdp.send('DOM.getDocument');
+   const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'.usd-hero-emblem'});
+   await cdp.send('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:['active']});
+   assert.ok(Math.abs((await emblem.boundingBox()).x-initial.x)<1,'pressed CSS must not replace the centering translation');
+   await cdp.send('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:[]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+   try {assert.ok(Math.abs((await emblem.boundingBox()).x-initial.x)<1,'mobile emblem does not jump on pointer-down');}
+   finally{await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}
+   assert.ok(Math.abs((await emblem.boundingBox()).x-initial.x)<1,'mobile emblem stays centred after tapping');
+  }
+  await emblem.locator('.usd-hero-impulse').waitFor({state:'detached'});
   await emblem.focus();
   await page.keyboard.press('Enter');
   const impulse=emblem.locator('.usd-hero-impulse');
-  await impulse.waitFor();
-  assert.equal(await impulse.evaluate(element=>getComputedStyle(element).animationName),reducedMotion==='reduce'?'none':'usd-hero-impulse');
+  await page.waitForFunction(expected=>{
+   const element=document.querySelector('.usd-hero-impulse');return element&&getComputedStyle(element).animationName===expected;
+  },reducedMotion==='reduce'?'none':'usd-hero-impulse');
   await impulse.waitFor({state:'detached'});
   assert.equal(await emblem.evaluate(button=>document.activeElement===button),true);
   assert.equal(await emblem.locator('img').count(),1);
-  if(width===1440&&reducedMotion==='no-preference')await page.waitForTimeout(3000);
-  assert.deepEqual(modelRequests,[],'the original artwork must not be swapped by a delayed model');
-  assert.equal(await emblem.locator('canvas').count(),0);
+  if(width<740||reducedMotion==='reduce'){
+   assert.deepEqual(modelRequests,[],'touch and reduced-motion must not request the 3D renderer');
+   assert.equal(await emblem.locator('canvas').count(),0);
+  }else{
+   await emblem.locator('canvas').waitFor({state:'attached'});
+   assert.equal(await emblem.locator('img').count(),1,'the original remains mounted for context loss and loading');
+  }
   assert.deepEqual(errors,[]);
   report.cases.push({width,reducedMotion,status:'passed'});
   await context.close();

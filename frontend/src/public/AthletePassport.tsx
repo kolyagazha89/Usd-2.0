@@ -1,3 +1,4 @@
+import CollapsibleFilters from '../CollapsibleFilters';
 import {usePublicQuery} from './use-public-query';
 import {usePublicResource} from './use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
@@ -64,31 +65,30 @@ export function AthleteCatalog(){
  const resource = usePublicResource<{data:any[];nextCursor:string|null}>('/participants/directory?'+debounced+'&cursor='+encodeURIComponent(cursor));
  const rows = [...new Map([...(current?.rows??[]),...(resource.data?.data??[])].map(person=>[person.id,person])).values()];
  const badges=useProfileBadges(rows.map(row=>row.id));
+ const directoryFilterCount=[city,team,sort!=='name',garage,saved,directionId,!directionId&&appearances,verified].filter(Boolean).length;
  const reset = ()=>{setQuery('');setCity('');setTeam('');setSort('name');setGarage('');setSaved('');setDirection('');setAppearances('');setVerified('');};
  return <div className="ath-shell">
   <section className="ath-filters" aria-label="Фильтры участников">
    <label className="ath-search"><Search size={20} aria-hidden/><input type="search" aria-label="Поиск участника" placeholder="Имя, город, команда, автомобиль" value={query} onChange={event=>setQuery(event.target.value)}/></label>
-   <div className="ath-filter-row">
+   <CollapsibleFilters theme="public" activeCount={directoryFilterCount} compactGrid>
     <label>Город<input value={city} onChange={event=>setCity(event.target.value)}/></label>
     <label>Команда<input value={team} onChange={event=>setTeam(event.target.value)}/></label>
     <label>Сортировка<select value={sort} onChange={event=>setSort(event.target.value)}><option value="name">По имени</option><option value="city">По городу</option><option value="cars">По числу авто</option></select></label>
-   </div>
-   <div className="ath-filter-row">
     <label>Направление<select value={directionId} disabled={!directions.length} onChange={event=>setDirection(event.target.value)}><option value="">Все направления</option>
      {directions.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
     <label>Выступления USD<select value={directionId?'usd':appearances} disabled={Boolean(directionId)} onChange={event=>setAppearances(event.target.value)}>
      <option value="">Все профили</option><option value="usd">С выступлениями USD</option><option value="community">Сообщество без выступлений</option>
     </select></label>
-    <label>Подтверждения<select value={verified} onChange={event=>setVerified(event.target.value)}>
+    <label>Сторонние достижения<select value={verified} onChange={event=>setVerified(event.target.value)}>
      <option value="">Все профили</option><option value="external">Со сторонними достижениями</option>
     </select></label>
-   </div>
-   {filtersResource.failed&&<PublicReadError retry={filtersResource.retry}>Не удалось загрузить направления.</PublicReadError>}
-   <div className="ath-filter-meta">
+   <div className="ath-filter-meta usd-filter-options">
     <button type="button" aria-pressed={Boolean(garage)} onClick={()=>setGarage(garage?'':'1')}>С автомобилем</button>
-    <button type="button" aria-pressed={Boolean(saved)} onClick={()=>setSaved(saved?'':'1')}>Избранные на этом устройстве ({favorites.ids.length})</button>
-    {(query||city||team||sort!=='name'||garage||saved||directionId||appearances||verified)&&<button type="button" onClick={reset}>Сбросить фильтры</button>}
+    <button type="button" aria-pressed={Boolean(saved)} onClick={()=>setSaved(saved?'':'1')}>Избранные ({favorites.ids.length})</button>
    </div>
+   </CollapsibleFilters>
+   {filtersResource.failed&&<PublicReadError retry={filtersResource.retry}>Не удалось загрузить направления.</PublicReadError>}
+   {(query||directoryFilterCount>0)&&<button className="u-btn u-quiet usd-filter-clear" type="button" onClick={reset}>Сбросить фильтры</button>}
   </section>
   {resource.failed&&<PublicReadError retry={resource.retry} stale={rows.length>0}>Не удалось загрузить каталог участников.</PublicReadError>}
   {rows.length>0&&<div className="ath-grid">{rows.map(person=><AthleteCard p={person} badge={badges.get(person.id)} key={person.id}/>)}</div>}
@@ -156,7 +156,7 @@ export function AthletePassport({entity,history,requestedCar=''}:{entity:any;his
  <section className="ath-profile"><div className="ath-profile-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<CarFront size={92} strokeWidth={.8}/>}/><span className="ath-cover-label">USD / Спортивный паспорт</span></div><div className="ath-profile-info"><Photo kind="participant" src={personPhoto(entity)} alt={personName(entity)} className="ath-profile-avatar"/><div className="ath-identity"><Eyebrow>УЧАСТНИК USD</Eyebrow><h1>{personName(entity)}</h1>{entity.city&&<span><MapPin size={15}/>{entity.city}</span>}{entity.team&&<Link className="u-text-link" to={'/teams/'+encodeURIComponent(entity.team)}>{entity.team}</Link>}</div><div className="ath-profile-actions"><button className="ath-share" type="button" title="Избранное сохраняется на этом устройстве" aria-pressed={favorites.ids.includes(entity.id)} onClick={()=>favorites.toggle(entity.id)}>{favorites.ids.includes(entity.id)?'В избранном':'В избранное'}</button>{favorites.writeFailed&&<span className="public-favorite-error" role="status">Не удалось сохранить на этом устройстве.</span>}<button className="ath-share" type="button" onClick={()=>void share()}><Share2 size={18}/> <span>Поделиться</span></button></div></div>{notice&&<p className="ath-notice" role="status">{notice}</p>}
  {summary.performances>0&&<div className="ath-metrics ath-profile-metrics"><Metric value={summary.stages} label="Этапов"/><Metric value={summary.performances} label="Выступлений"/>{sportAwards.summary&&<><Metric value={sportAwards.summary.wins} label="Побед"/><Metric value={sportAwards.summary.podiums} label="Подиумов"/></>}</div>}</section>
  <nav className="ath-tabs" aria-label="Разделы профиля">{tabs.map(t=><button type="button" key={t.id} aria-current={tab===t.id?'page':undefined} onClick={()=>T(t.id)}>{t.label}</button>)}</nav>
- {tab==='overview'&&<>{sportAwards.data.length>0&&<div className="u-actions">{[...new Set(sportAwards.data.map(award=>award.kind))].slice(0,3).map(kind=><SportBadge key={kind} kind={kind}/>)}<button type="button" className="u-btn u-quiet" onClick={()=>T('awards')}>Все награды</button></div>}{summary.bests.length>0&&<section className="ath-panel"><div className="ath-section-title"><Trophy size={22}/><h3>Лучшие измерения</h3></div><div className="ath-best-grid">{summary.bests.map(p=><div className="ath-best" key={p.direction+'|'+p.unit}><span>{p.direction}</span><strong>{publicResultValue(p.value)} <small>{unit(p)}</small></strong><span>{p.className} · {p.stage}</span></div>)}</div><small>Личные лучшие измерения, не официальные рекорды чемпионата.</small></section>}<Progress entries={entity.registrations??[]}/><SeasonPerformance points={summary.points}/><AchievementCardDownload name={personName(entity)} profilePath={'/participants/'+encodeURIComponent(entity.id)} cards={shareCards} photoUrl={car?carPhoto(car):null}/>{!summary.performances&&<EmptyState title="Публичных результатов пока нет">Спортивная статистика появится после публикации результатов и при наличии разрешения участника.</EmptyState>}{cars.length>0&&<section className="ath-panel"><div className="ath-section-title"><CarFront size={22}/><h3>Гараж</h3></div><div className="ath-garage-preview">{cars.slice(0,3).map((c:any)=><button type="button" className="ath-mini-car-button" key={c.id} onClick={()=>{G(c.id);T('garage')}}><Photo kind="car" src={carPhoto(c)} className="ath-mini-car" alt={carName(c)} fallback={<CarFront/>}/><strong>{carName(c)}</strong></button>)}</div><button type="button" className="u-btn u-quiet" onClick={()=>{G('');T('garage')}}>Все автомобили</button></section>}</>}
+ {tab==='overview'&&<div className="ath-overview-layout"><div className="ath-overview-performance">{sportAwards.data.length>0&&<div className="u-actions">{[...new Set(sportAwards.data.map(award=>award.kind))].slice(0,3).map(kind=><SportBadge key={kind} kind={kind}/>)}<button type="button" className="u-btn u-quiet" onClick={()=>T('awards')}>Все награды</button></div>}{summary.bests.length>0&&<section className="ath-panel"><div className="ath-section-title"><Trophy size={22}/><h3>Лучшие измерения</h3></div><div className="ath-best-grid">{summary.bests.map(p=><div className="ath-best" key={p.direction+'|'+p.unit}><span>{p.direction}</span><strong>{publicResultValue(p.value)} <small>{unit(p)}</small></strong><span>{p.className} · {p.stage}</span></div>)}</div><small>Личные лучшие измерения, не официальные рекорды чемпионата.</small></section>}<Progress entries={entity.registrations??[]}/><SeasonPerformance points={summary.points}/>{!summary.performances&&<EmptyState title="Публичных результатов пока нет">Спортивная статистика появится после публикации результатов и при наличии разрешения участника.</EmptyState>}</div>{(shareCards.length>0||cars.length>0)&&<div className="ath-overview-tools"><AchievementCardDownload name={personName(entity)} profilePath={'/participants/'+encodeURIComponent(entity.id)} cards={shareCards} photoUrl={car?carPhoto(car):null}/>{cars.length>0&&<section className="ath-panel"><div className="ath-section-title"><CarFront size={22}/><h3>Гараж</h3></div><div className="ath-garage-preview">{cars.slice(0,3).map((c:any)=><button type="button" className="ath-mini-car-button" key={c.id} onClick={()=>{G(c.id);T('garage')}}><Photo kind="car" src={carPhoto(c)} className="ath-mini-car" alt={carName(c)} fallback={<CarFront/>}/><strong>{carName(c)}</strong></button>)}</div><button type="button" className="u-btn u-quiet" onClick={()=>{G('');T('garage')}}>Все автомобили</button></section>}</div>}</div>}
  {tab==='career'&&<AthleteCareer entries={entity.registrations??[]}/>}
  {tab==='garage'&&<AthleteGarage person={entity} selected={garageCar} onSelect={G} renderProgress={entries=><><Progress entries={entries}/><ConfigurationTimeline entries={entries}/></>}/>}{tab==='results'&&history}
  {tab==='awards'&&<>{entity.sportAwardsVisible&&<section className="ath-panel">

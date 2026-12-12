@@ -168,6 +168,7 @@ try{
    const failuresSeen=new Set();
    let registrationCalendarFailures=0;
    let classificationEdition;
+   let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
    const dashboardCarWrites=[];
    let profileLinkRows=[
@@ -189,11 +190,26 @@ try{
       const response=url.pathname==='/auth/protocol-consent'?{accepted:true,legalReady:true,version:'fixture'}:{id:'reg1'};
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(response)});
      }
+     if(role==='PARTICIPANT'&&request.method()==='POST'&&url.pathname==='/media/prepare'&&JSON.parse(request.postData()||'{}').targetType==='EXTERNAL_ACHIEVEMENT_PROOF'){
+      return route.fulfill({json:{uploadToken:'synthetic-proof-upload'}});
+     }
+     if(role==='PARTICIPANT'&&request.method()==='PUT'&&url.pathname==='/media/upload'&&request.headers()['x-upload-token']==='synthetic-proof-upload'){
+      proofAttempts++;
+      return proofAttempts===1?route.fulfill({status:503,json:{message:'Загрузка прервалась. Повторите отправку.'}})
+       :route.fulfill({json:{proofUploadId:'00000000-0000-4000-8000-000000000001'}});
+     }
      if(role==='PARTICIPANT'&&request.method()==='POST'&&url.pathname==='/external-achievements/me'){
       const submitted=JSON.parse(request.postData());
       assert.equal(submitted.year,2020);
       assert.equal(submitted.publish,true);
       assert.equal(submitted.evidenceUrl,externalFixture.evidenceUrl);
+      assert.equal(submitted.proofUploadId,'00000000-0000-4000-8000-000000000001');
+      submissionAttempts++;
+      if(submissionAttempts===1)return route.fulfill({status:409,json:{code:'ACHIEVEMENT_SIMILAR',achievementId:'older-application',message:'Есть похожая заявка.',
+       existing:{id:'older-application',event:'Похожий этап за пределами списка',eventDate:'2020-06-18T00:00:00Z',className:externalFixture.className}}});
+      assert.equal(submitted.confirmSeparateEvent,true);
+      assert.equal(submitted.eventDate,'2020-06-17');
+      assert.equal(proofAttempts,2,'already uploaded proof is not uploaded again after a business conflict');
       return route.fulfill({status:201,json:{...externalFixture,...submitted}});
      }
      const seasonPath='/sport-achievements/classifications';
@@ -216,6 +232,9 @@ try{
        classificationEdition={...classificationEdition,closedAt:stage.date};
        return route.fulfill({json:classificationEdition});
       }
+     }
+     if(role==='ADMIN'&&request.method()==='GET'&&url.pathname==='/admin/search'){
+      return route.fulfill({json:{participants:[participant],cars:[],teams:[],stages:[],registrations:[]}});
      }
      if(role==='ADMIN'&&request.method()==='POST'&&url.pathname==='/sport-achievements/admin/recheck'){
       assert.deepEqual(JSON.parse(request.postData()),{});
@@ -273,7 +292,7 @@ try{
      await page.goto(base+route,{waitUntil:'networkidle'});
      await page.locator('.usd-live,.public-site,.login-page,.participant-portal,.profile-match-page,.app-shell,.usd-offline-page').first().waitFor();
      await page.waitForTimeout(100);
-     if(route.includes('/configurations')&&route.includes('&view=')){await page.getByRole('button',{name:route.startsWith('/participant')?'Состав и история':'Подробнее',exact:true}).click();await page.locator('.configuration-details-page').waitFor();row.configurationView='opened through UI'}
+     if(route.includes('/configurations')&&route.includes('&view=')){await page.getByRole('button',{name:route.startsWith('/participant')?'Состав и история':'Подробнее',exact:true}).click();await page.locator('.configuration-details-page .configuration-subpage-header').getByRole('heading',{level:1,name:/Соревновательная сборка/}).waitFor();row.configurationView='opened through UI'}
      if(route.includes('/configurations')&&route.includes('&edit=')){await page.getByRole('button',{name:'Редактировать',exact:true}).click();await page.locator('.configuration-editor-page').waitFor();row.configurationEditor='opened through UI; no saving'}
      Object.assign(row,await page.evaluate(()=>{
       const controls=[...document.querySelectorAll('input,select,textarea')].filter(e=>!['hidden','checkbox','radio','file'].includes(e.type)&&e.getBoundingClientRect().width>0);
@@ -1228,26 +1247,68 @@ try{
       assert.match(download.svg,/<path\b/);
       row.registrationPass='persisted registration, exact USD ID clipboard copy, inspection QR and SVG export';
      }
+     if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
+     if(role==='PARTICIPANT'&&route.includes('&edit=')){
+       const save=await page.locator('.config-editor-actions').boundingBox(),cookie=await notice.boundingBox();
+       assert.ok(save.y+save.height<=cookie.y,'save button remains above the cookie notice');
+      }
+      await page.evaluate(()=>scrollTo(0,0));
+     }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile&section=achievements'){
+      const consentChoice=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentChoice.isVisible())await consentChoice.click();
       const title=page.getByRole('heading',{name:'Достижения в других форматах',exact:true});
       await title.waitFor();
-      for(const [label,value] of [
-       ['Название формата',externalFixture.format],['Соревнование',externalFixture.event],['Год','2020'],
-       ['Направление',externalFixture.direction],['Класс',externalFixture.className],['Результат',externalFixture.result],
-       ['HTTPS-ссылка на протокол или документ',externalFixture.evidenceUrl],
-      ])await page.getByLabel(label,{exact:true}).fill(value);
+      await page.getByRole('button',{name:'Добавить достижение',exact:true}).click();
+      const form=page.locator('.external-achievements .usd-sport-form');
+      await form.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await form.screenshot({path:path.join(output,`PARTICIPANT-${width}-1-event.png`)});
+      for(const [label,value] of [['Название формата',externalFixture.format],['Соревнование',externalFixture.event],['Год','2020']])await form.getByLabel(label,{exact:true}).fill(value);
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      await form.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await form.screenshot({path:path.join(output,`PARTICIPANT-${width}-2-result.png`)});
+      for(const [label,value] of [['Направление',externalFixture.direction],['Класс',externalFixture.className],['Результат',externalFixture.result]])await form.getByLabel(label,{exact:true}).fill(value);
+      await form.getByRole('button',{name:'Назад',exact:true}).click();
+      assert.equal(await form.getByLabel('Соревнование',{exact:true}).inputValue(),externalFixture.event);
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      assert.equal(await form.getByLabel('Результат',{exact:true}).inputValue(),externalFixture.result);
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      await form.getByLabel('HTTPS-ссылка на протокол или документ',{exact:true}).fill(externalFixture.evidenceUrl);
+      await form.getByLabel('Файл подтверждения',{exact:true}).setInputFiles({name:'Протокол.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF synthetic browser fixture')});
       await page.getByRole('checkbox',{name:'Показывать подтверждённое достижение в публичном паспорте'}).check();
-      await page.getByRole('button',{name:'Отправить на проверку',exact:true}).click();
-      await page.getByText('Достижение отправлено на проверку.',{exact:true}).waitFor();
+      await form.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await form.screenshot({path:path.join(output,`PARTICIPANT-${width}-3-proof.png`)});
+      const submit=page.getByRole('button',{name:'Отправить на проверку',exact:true});
+      await submit.click();
+      await form.getByRole('alert').getByText('Загрузка прервалась. Повторите отправку.').waitFor();
+      await submit.click();
+      await form.getByText('Похожий этап за пределами списка',{exact:false}).waitFor();
+      assert.equal(await submit.isEnabled(),false);
+      await form.getByRole('button',{name:'Указать дату соревнования',exact:true}).click();
+      await form.getByLabel('Дата (необязательно)',{exact:true}).fill('2020-06-17');
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      await form.getByRole('checkbox',{name:'Это другое соревнование',exact:true}).check();
+      await submit.click();
+      await page.getByText('Достижение отправлено на проверку.',{exact:false}).waitFor();
+      await page.locator('.external-achievements').screenshot({path:path.join(output,`PARTICIPANT-${width}-4-submitted.png`)});
      }
      if(role==='ADMIN'&&route==='/admin/external-achievements'){
+      const consentChoice=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentChoice.isVisible())await consentChoice.click();
+      await page.getByRole('button',{name:'Сезонные титулы',exact:true}).click();
       const classification=page.getByRole('region',{name:'Итоговые классификации'});
-      await classification.getByRole('button',{name:'Управлять сезонными титулами'}).click();
       await classification.getByLabel('Сезон',{exact:true}).selectOption('2026');
       await classification.getByLabel('Класс',{exact:true}).selectOption(klass.id);
       await classification.getByLabel('Ссылка на утверждённый итоговый протокол').fill(seasonEdition.protocolUrl);
-      await classification.getByLabel('Идентификатор спортсмена · 1-е место').fill(participant.id);
-      await classification.getByRole('button',{name:'Проверить классификацию'}).click();
+      await classification.screenshot({path:path.join(output,`ADMIN-${width}-1-season-source.png`)});
+      await classification.getByRole('button',{name:'Далее',exact:true}).click();
+      await classification.getByLabel('1-е место · спортсмен').fill(participant.lastName);
+      await classification.getByRole('button',{name:/Тестовый Иван/}).click();
+      const titlePalette=await classification.locator('.usd-sport-form').evaluate(form=>({background:getComputedStyle(form).backgroundColor,color:getComputedStyle(form).color}));
+      assert.deepEqual(titlePalette,{background:'rgb(246, 248, 252)',color:'rgb(24, 35, 56)'},'season editor must remain light with dark text');
+      await classification.screenshot({path:path.join(output,`ADMIN-${width}-2-podium.png`)});
+      await classification.getByRole('button',{name:'Сохранить черновик и проверить'}).click();
       await classification.getByRole('heading',{name:/Предпросмотр/}).waitFor();
       await classification.screenshot({path:path.join(output,`ADMIN-${width}-season-classification-preview.png`)});
       const publish=classification.getByRole('button',{name:'Опубликовать титулы'});
@@ -1259,20 +1320,20 @@ try{
       await classification.getByLabel('Причина снятия публикации').fill('Тестовая замена протокола');
       await classification.getByRole('button',{name:'Подтвердить снятие'}).click();
       await classification.getByText('Публикация снята.',{exact:true}).waitFor();
-      await page.getByRole('heading',{name:'Тестовый чемпионат'}).waitFor();
-      await page.getByRole('button',{name:'Пересчитать сводку'}).click();
+      await page.getByRole('button',{name:'Сверка USD',exact:true}).click();
+      await page.getByRole('button',{name:'Сверить достижения',exact:true}).click();
       await page.getByText(/Победы — 1 · Подиумы — 2 · Рекорды — 3/).waitFor();
+      await page.getByRole('button',{name:'Заявки спортсменов',exact:true}).click();
+      await page.getByRole('heading',{name:'Тестовый чемпионат'}).waitFor();
+      assert.equal(await page.getByRole('button',{name:'Отклонить',exact:true}).count(),0);
+      await page.locator('[aria-label="Проверка достижений"]').screenshot({path:path.join(output,`ADMIN-${width}-3-queue.png`)});
+      await page.getByRole('button',{name:'Открыть заявку на проверку',exact:true}).click();
       await page.getByRole('button',{name:'Отклонить',exact:true}).click();
+      assert.equal(await page.getByRole('button',{name:'Отправить решение'}).isEnabled(),false);
       await page.getByLabel('Причина отклонения').fill('Уточнить протокол');
+      await page.getByRole('region',{name:'Карточка проверки'}).screenshot({path:path.join(output,`ADMIN-${width}-4-decision.png`)});
       await page.getByRole('button',{name:'Отправить решение'}).click();
       await page.getByText('Решение сохранено.',{exact:true}).waitFor();
-     }
-     if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
-     if(role==='PARTICIPANT'&&route.includes('&edit=')){
-       const save=await page.locator('.config-editor-actions').boundingBox(),cookie=await notice.boundingBox();
-       assert.ok(save.y+save.height<=cookie.y,'save button remains above the cookie notice');
-      }
-      await page.evaluate(()=>scrollTo(0,0));
      }
      if(role==='ADMIN'&&route==='/admin'&&[1440,390].includes(width)){
       await page.getByRole('button',{name:/Добавить автомобиль/}).click();

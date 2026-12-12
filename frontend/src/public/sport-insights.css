@@ -4,3 +4,6 @@
 .usd-config-version summary{min-height:44px;align-content:center;overflow-wrap:anywhere;cursor:pointer}
 .usd-config-version li{flex-wrap:wrap}
 .usd-config-version a{min-height:28px;overflow-wrap:anywhere}
+.usd-compare-selected{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.usd-compare-slot{display:grid;align-content:start;gap:6px;min-width:0;padding:12px;border:1px solid var(--usd-border,#3b4754);border-radius:8px;overflow-wrap:anywhere}
+.usd-compare-slot button{justify-self:start}

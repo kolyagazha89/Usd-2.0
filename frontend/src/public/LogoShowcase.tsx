@@ -226,7 +226,7 @@ function useLogoRenderer(active:boolean,host:RefObject<HTMLButtonElement|null>){
     const dust=new T.Points(pointGeometry,pointMaterial);scene.add(dust);
 
     let elapsed=0,last=0,pulseAt=-100,visible=true,targetX=0,targetY=0,smoothX=0,smoothY=0;
-    const hero=node!.closest('.u-cinema-hero') as HTMLElement;
+    const hero=node!.closest<HTMLElement>('.u-cinema-hero')??node!;
     function resize(){
      const r=node!.getBoundingClientRect();
      const width=Math.max(1,Math.round(r.width*1.6)),height=Math.max(1,Math.round(r.height*1.5));
@@ -240,8 +240,9 @@ function useLogoRenderer(active:boolean,host:RefObject<HTMLButtonElement|null>){
      const t=reduce.matches?0:elapsed;
      const amplitude=reduce.matches?0:Math.max(0,1-(t-pulseAt)/1.7);
      smoothX+=(targetX-smoothX)*.045;smoothY+=(targetY-smoothY)*.045;
-     model.rotation.y=reduce.matches?0:-.10+Math.sin(t*.42)*.20+smoothX*.19;
-     model.rotation.x=reduce.matches?0:-.045+Math.sin(t*.3+.4)*.05-smoothY*.065;
+     const follow=Math.min(1,t/1.1);
+     model.rotation.y=reduce.matches?0:follow*(-.10+Math.sin(t*.42)*.20+smoothX*.19);
+     model.rotation.x=reduce.matches?0:follow*(-.045+Math.sin(t*.3+.4)*.05-smoothY*.065);
      model.rotation.z=reduce.matches?0:Math.sin(t*.23)*.012;
      model.position.y=reduce.matches?0:Math.sin(t*.72)*.028;
      model.position.z=amplitude*Math.sin((t-pulseAt)*17)*.025;

@@ -33,9 +33,13 @@ export async function runPublicNavigation(){
     assertStage('alpha');
     assert.match(document.querySelector('.score-stage-hero h2')?.textContent??'',/Этап Альфа/);
     assert.ok(document.querySelector('.score-podium .score-place-1 .score-medalist'),'published winner appears in the class podium');
-    const splDirection=[...document.querySelectorAll<HTMLButtonElement>('.score-directions button')].find(button=>button.textContent==='SPL')!;
-    await click(splDirection);
-    assert.equal(splDirection.getAttribute('aria-pressed'),'true');
+    const scoreFilters=document.querySelector<HTMLDetailsElement>('.score-filters details')!;
+    assert.equal(scoreFilters.open,false,'result filters are collapsed initially');
+    await click(scoreFilters.querySelector('summary')!);
+    assert.equal(scoreFilters.open,true);
+    const splDirection=scoreFilters.querySelector<HTMLSelectElement>('select')!;
+    await act(async()=>{splDirection.value='SPL';splDirection.dispatchEvent(new window.Event('change',{bubbles:true}))});
+    assert.equal(new URLSearchParams(location.search).get('direction'),'SPL');
     const search=document.querySelector<HTMLInputElement>('.score-search input')!;
     await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value')!.set!.call(search,'несуществующий');search.dispatchEvent(new window.Event('input',{bubbles:true}))});await flush();
     assert.equal(document.querySelectorAll('.public-result-card').length,0,'search does not recalculate places or show unrelated rows');
@@ -52,7 +56,7 @@ export async function runPublicNavigation(){
     const nestedResults=[...beta.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes('Результаты этапа'))!;
     await act(async()=>nestedResults.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
     assert.equal(location.pathname,'/stages','a nested action must not trigger the parent card keyboard navigation');
-    await click([...beta.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.includes('Подробнее об этапе'))!);
+    await click([...beta.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.includes('Об этапе'))!);
     assert.equal(location.pathname,'/stages/beta');
     await click([...document.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes('Результаты этапа'))!);
     assert.equal(location.search,'?stageId=beta');
