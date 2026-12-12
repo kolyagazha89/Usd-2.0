@@ -36,8 +36,9 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
 
   async cleanupExpiredProofs() {
     // SET NULL on owner deletion preserves the storage cleanup receipt even
-    // when an older API deletes the account during rollback.
-    const where = {OR: [{expiresAt: {lt: new Date()}}, {userId: null}], externalAchievement: {is: null}};
+    // when an older API deletes the account during rollback. Wait for the
+    // original upload URL to expire, so an old PUT cannot recreate an orphan.
+    const where = {expiresAt: {lt: new Date()}, externalAchievement: {is: null}};
     const stale = await this.prisma.externalAchievementProofUpload.findMany({
       where, take: 16, orderBy: {expiresAt: 'asc'}, select: {id: true, userId: true},
     });

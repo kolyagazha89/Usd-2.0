@@ -187,6 +187,14 @@ jobs:
           docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -c 'CREATE TABLE schema_rehearsal_fixture (id integer PRIMARY KEY); INSERT INTO schema_rehearsal_fixture VALUES (42);'
           docker exec "$db" pg_dump -Fc --no-owner --no-acl -U usd -d usd > "$dump"
           bash deploy/home-pc/rehearse-schema-on-backup.sh "$dump" "usd-api-candidate:${{ github.sha }}"
+          if [[ "$sport_upgrade" == 1 ]]; then
+            # Build the actual predecessor client from its source (not from
+            # the candidate schema). Test rollback against a populated new DB.
+            git archive "$BASE_SHA" backend | tar -x -C "$baseline"
+            rollback_image="usd-api-rollback-base:$BASE_SHA"
+            docker build --build-arg USD_RELEASE_SHA="$BASE_SHA" -t "$rollback_image" "$baseline/backend"
+            bash deploy/home-pc/test-sport-media-rollback.sh "$rollback_image" "usd-api-candidate:${{ github.sha }}"
+          fi
           # Negative rehearsal: if Docker cannot remove the restored-data
           # volume, the helper must fail rather than print a misleading PASS.
           fakebin="$(mktemp -d)"

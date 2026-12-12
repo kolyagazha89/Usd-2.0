@@ -49,7 +49,7 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
     await db.$connect();
     const [row] = await db.$queryRaw<Array<{version: string}>>`SELECT current_setting('server_version_num') AS version`;
     if (Number(row.version) < 180000 || Number(row.version) >= 190000) throw new Error('PostgreSQL 18 required');
-    if (await db.externalAchievement.count() || await db.user.count() || await db.participant.count()) {
+    if (await db.externalAchievement.count() || await db.externalAchievementProofUpload.count() || await db.user.count() || await db.participant.count()) {
       throw new Error('Nonempty sports fixture database');
     }
     originalLegal = (await db.siteSettings.findUniqueOrThrow({where: {id: 'default'}})).legal;
@@ -80,7 +80,12 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
   afterAll(async () => {
     if (prepared) {
       await db.auditLog.deleteMany({where: {userId: {in: members}, entity: 'ExternalAchievement'}});
+      await db.externalAchievementProofUpload.updateMany({where: {userId: {in: members}}, data: {expiresAt: new Date(0)}});
       await db.user.deleteMany({where: {id: {in: members}}});
+      if (process.env.USD_SPORT_PROOF_TEST === '1') {
+        await media.cleanupExpiredProofs();
+        expect(await db.externalAchievementProofUpload.count()).toBe(0);
+      }
       await db.role.deleteMany({where: {id: 'external-delegated'}});
       await db.participant.deleteMany({where: {id: {in: [author, outsider]}}});
       await db.siteSettings.update({where: {id: 'default'}, data: {legal: originalLegal as Prisma.InputJsonValue}});
@@ -185,6 +190,7 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
     const upload=async(bytes:Buffer, status:number)=>{
       const prepared=await prepare();
       expect(prepared.objectUrl).toBeUndefined();
+      expect(prepared.uploadToken).toMatch(/^proof-[a-f0-9]{58}$/);
       return http.put('/media/upload').set('Authorization',auth(author)).set('X-Upload-Token',prepared.uploadToken)
         .set('Content-Type','application/pdf').send(bytes).expect(status);
     };
@@ -208,6 +214,8 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
     await http.get(preview).set('Authorization',auth(author)).expect('Content-Type','application/pdf')
       .expect('Content-Disposition',/attachment/).expect('Cache-Control','private, no-store').expect(200);
     await http.get(preview).set('Authorization',auth(admin)).expect(200);
+    const library=(await http.get('/media/library').set('Authorization',auth(admin)).expect(200)).body;
+    expect(library.items.some((item:{id:string})=>item.id===uploaded.proofUploadId)).toBe(false);
     await http.get('/media/public-file/EXTERNAL_ACHIEVEMENT_PROOF/'+award.id).expect(403);
     await http.get('/media/view/EXTERNAL_ACHIEVEMENT_PROOF/'+award.id).set('Authorization',auth(admin)).expect(403);
     await http.patch(own+'/'+award.id).set('Authorization',auth(author))
