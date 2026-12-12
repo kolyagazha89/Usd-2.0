@@ -1,7 +1,7 @@
 /** Public homepage copy: each label can be edited in CMS, these are fallback values only. */
 export const HOMEPAGE_COPY_FIELDS=[
  {key:'nextStageEyebrow',label:'Ближайший этап — подпись',fallback:'БЛИЖАЙШИЙ ЭТАП'},
- {key:'nextStageDetailsButton',label:'Ближайший этап — кнопка подробностей',fallback:'Подробнее об этапе'},
+ {key:'nextStageDetailsButton',label:'Ближайший этап — кнопка подробностей',fallback:'Об этапе'},
  {key:'nextStageRegistrationButton',label:'Ближайший этап — кнопка регистрации',fallback:'Регистрация на этап'},
  {key:'nextStageEmptyEyebrow',label:'Нет этапов — подпись',fallback:'СЛЕДУЮЩИЙ СТАРТ'},
  {key:'nextStageEmptyTitle',label:'Нет этапов — заголовок',fallback:'Скоро громче.'},

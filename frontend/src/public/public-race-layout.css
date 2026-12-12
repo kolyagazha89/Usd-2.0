@@ -145,3 +145,40 @@ body .usd-live .score-podium-panel .score-podium-label{display:none}
  body .usd-live .public-record-value{font-size:clamp(36px,4vw,56px)!important;margin-block:8px}
  body .usd-live .public-record-divider{margin-block:10px}
 }
+
+
+/* Read in the same order as keyboard focus. Secondary links share the button box. */
+body .usd-live .usd-stage-card-approved .public-stage-actions>:is(a,button){
+ order:0!important;box-sizing:border-box;min-inline-size:0;
+}
+body .usd-live .usd-stage-card-approved .public-stage-actions svg{flex:none}
+@media(min-width:1180px){
+ body .usd-live .usd-stage-card-approved .public-stage-actions{
+  display:grid!important;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch;
+ }
+ body .usd-live .usd-stage-card-approved .public-stage-actions>:only-child,
+ body .usd-live .usd-stage-card-approved .public-stage-actions:has(>:nth-child(3))>.public-stage-primary:first-child{grid-column:1/-1}
+}
+
+/* Editorial and legal pages use the same readable column from heading to body. */
+body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent)>.public-page-heading,
+body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent) .public-legal-document{
+ width:100%;max-width:57rem;margin-inline:auto;box-sizing:border-box;
+}
+body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent) .public-legal-text>p{max-width:78ch}
+body .usd-live .p-article>.u-back{display:inline-flex;align-items:center;margin-bottom:8px;min-height:44px}
+body .usd-live .p-article>time{margin-top:0}
+body .usd-live .usd-contact-approved{align-items:start}
+body .usd-live .usd-contact-approved>:is(.p-contacts,.p-contact-story){width:100%;min-width:0}
+body .usd-live .usd-contact-approved .p-contacts strong{overflow-wrap:anywhere}
+body .usd-live .p-about-hero>img{max-width:min(100%,360px);justify-self:center}
+@media(max-width:760px){
+ body .usd-live :is(.public-page-privacy,.public-page-terms,.public-page-consent)>.public-page-heading h1{
+  font-size:clamp(28px,8.6vw,36px)!important;
+ }
+ body .usd-live .p-about-hero{gap:12px;padding:20px!important}
+ body .usd-live .p-about-hero>div{order:0}
+ body .usd-live .p-about-hero>img{order:1;width:min(60%,180px)}
+}

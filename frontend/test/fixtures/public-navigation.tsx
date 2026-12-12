@@ -56,7 +56,7 @@ export async function runPublicNavigation(){
     const nestedResults=[...beta.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes('Результаты этапа'))!;
     await act(async()=>nestedResults.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
     assert.equal(location.pathname,'/stages','a nested action must not trigger the parent card keyboard navigation');
-    await click([...beta.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.includes('Подробнее об этапе'))!);
+    await click([...beta.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.includes('Об этапе'))!);
     assert.equal(location.pathname,'/stages/beta');
     await click([...document.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes('Результаты этапа'))!);
     assert.equal(location.search,'?stageId=beta');

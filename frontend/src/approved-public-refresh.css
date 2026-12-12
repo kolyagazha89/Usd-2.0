@@ -93,15 +93,17 @@ body .usd-live .usd-stage-card-approved .public-stage-actions{
   align-items:stretch!important;
   gap:8px!important;
 }
-body .usd-live .usd-stage-card-approved .public-stage-actions button{
+body .usd-live .usd-stage-card-approved .public-stage-actions > :is(a,button){
   width:100%!important;
   max-width:100%!important;
-  min-height:40px!important;
-  padding:10px 9px!important;
+  min-height:44px!important;
+  padding:10px 12px!important;
   font-size:12px!important;
   display:flex!important;
   align-items:center;
   justify-content:center;
+  gap:7px;
+  line-height:1.25;
   text-align:center;
 }
 /* Cars: tighter catalog cards; photos keep their natural subject framing. */
@@ -263,7 +265,7 @@ body .usd-live .usd-public-teams-approved .p-team-card>span{margin-top:auto!impo
     margin:0!important;
     padding:2px 0 0!important;
   }
-  body .usd-live .usd-stage-card-approved .public-stage-actions button{
+  body .usd-live .usd-stage-card-approved .public-stage-actions > :is(a,button){
     width:100%!important;
     min-height:44px!important;
     padding:11px 12px!important;
@@ -278,7 +280,7 @@ body .usd-live .usd-public-teams-approved .p-team-card>span{margin-top:auto!impo
   body .usd-live .usd-stage-card-approved .public-stage-actions .usd-stage-results:not(.public-stage-primary){order:1}
   body .usd-live .usd-stage-card-approved .public-stage-actions .usd-stage-more{
     order:2;
-    min-height:36px!important;
+    min-height:44px!important;
     background:transparent!important;
     border:0!important;
     box-shadow:none!important;

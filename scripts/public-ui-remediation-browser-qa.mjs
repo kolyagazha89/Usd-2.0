@@ -368,7 +368,31 @@ try {
  assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
  assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),false);
  assert.equal(await page.locator('.public-stage-card[role="link"]').count(),0);
- await stageCards.first().getByRole('link',{name:'Подробнее об этапе'}).click();
+ const verifyStageActions=async()=>{
+  const geometry=await stageCards.first().evaluate(card=>{
+   const actions=[...card.querySelectorAll('.public-stage-actions > :is(a,button)')];
+   return actions.map(action=>{
+    const rect=action.getBoundingClientRect();
+    const label=[...action.childNodes].find(node=>node.nodeType===Node.TEXT_NODE&&node.textContent.trim());
+    const range=document.createRange();range.selectNodeContents(label);
+    const text=range.getBoundingClientRect(),icon=action.querySelector('svg')?.getBoundingClientRect();
+    const minX=Math.min(text.left,icon?.left??text.left),maxX=Math.max(text.right,icon?.right??text.right);
+    return {text:label.textContent.trim(),height:rect.height,deltaY:Math.abs((text.top+text.bottom-rect.top-rect.bottom)/2),deltaX:Math.abs((minX+maxX-rect.left-rect.right)/2)};
+   });
+  });
+  const primary=geometry.findIndex(action=>action.text==='Результаты этапа');
+  const more=geometry.findIndex(action=>action.text==='Об этапе');
+  assert.ok(primary>=0&&more>primary,'primary action appears before stage details in DOM and keyboard order');
+  for(const action of geometry)assert.ok(action.height>=44&&action.deltaX<5&&action.deltaY<4,JSON.stringify(action));
+ };
+ await verifyStageActions();
+ const mobileSize=page.viewportSize();
+ await page.setViewportSize({width:1440,height:960});
+ await verifyStageActions();
+ if(screenshots)await stageCards.first().locator('.public-stage-actions').screenshot({path:screenshots+'/'+engine+'-stage-actions-desktop.png'});
+ await page.setViewportSize(mobileSize);
+ if(screenshots)await stageCards.first().locator('.public-stage-actions').screenshot({path:screenshots+'/'+engine+'-stage-actions-mobile.png'});
+ await stageCards.first().getByRole('link',{name:'Об этапе'}).click();
  const stageActions=page.locator('.passport-event-hero .public-stage-actions');
  await stageActions.waitFor();
  await page.locator('.public-stage-detail-poster').waitFor();

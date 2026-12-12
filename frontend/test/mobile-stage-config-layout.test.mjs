@@ -21,7 +21,7 @@ test('stage actions remain available according to registration and publication s
   const list=app.slice(app.indexOf('className="public-stage-grid"'),app.indexOf("{page==='stage-detail'&&"));
   assert.match(list,/s\.status!=='COMPLETED'&&s\.registrationOpen/);
   assert.match(list,/s\.resultsPublishedAt/);
-  assert.match(list,/Подробнее об этапе/);
+  assert.match(list,/Об этапе/);
   assert.match(list,/e\.stopPropagation\(\)/,'clicking a CTA must not also navigate via the card');
 });
 
