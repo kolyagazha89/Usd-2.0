@@ -38,7 +38,7 @@ try{
  for(const width of [320,390,402,1024,1440]){
   const context=await browser.newContext({viewport:{width,height:960},reducedMotion:'reduce',serviceWorkers:'block'});
   const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false,rejectSingleOnce=false,loseSingleResponse=false,failResultRead=false,failRoster=false;
-  let bulkScenario=false,bulkCommitted=false;
+  let bulkScenario=false,bulkCommitted=false,failClassRead=false;
   const bulkDecision={id:'fixture-inspection',status:'PASSED',checkedByUserId:user.id};
   const pagingEntries=Array.from({length:27},(_,index)=>{const source=entries[index%entries.length],id=String(index+1);const participant={...source.registration.participant,id:'paging-person-'+id,lastName:'Тестовый '+id};const car={...source.registration.car,id:'paging-car-'+id,participant,participantId:participant.id};const registrationClass={...source.registrationClass,id:'paging-class-'+id,number:{number:index+1}};const registration={...source.registration,id:'paging-reg-'+id,participant,participantId:participant.id,car,carId:car.id,participantNumber:index+1,classes:[registrationClass],numbers:[{number:index+1}]};return {...source,id:'paging-result-'+id,registrationClassId:registrationClass.id,registrationClass,registration}});
   const changedClass={id:'changed-spl-class',name:'Новый класс SPL',unit:'DB',direction:{id:'spl',name:'SPL'}};
@@ -57,7 +57,7 @@ try{
     return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'Результат заблокирован'})});
    }
    if(req.method()==='PATCH'&&p==='/inspections/registration/paging-reg-2/classes'){
-    assert.deepEqual([...req.postDataJSON().classIds].sort(),['changed-spl-class','class1']);if(!rejectedClassSave){rejectedClassSave=true;return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'Не удалось изменить класс — повторите попытку'})});}changedSpl=true;data={ok:true};
+    assert.deepEqual([...req.postDataJSON().classIds].sort(),['changed-spl-class','class1']);if(!rejectedClassSave){rejectedClassSave=true;return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({message:'Не удалось изменить класс — повторите попытку'})});}changedSpl=true;failClassRead=true;return route.abort('failed');
    }
    else if(req.method()==='POST'&&p==='/results'){
     const body=req.postDataJSON(),registration=registrations().find(r=>r.id===body.registrationId),registrationClass=registration?.classes.find(c=>c.id===body.registrationClassId);
@@ -74,6 +74,10 @@ try{
    else if(p==='/stages')data=[stage,alternate,completed];
    else if(p.startsWith('/results/admin/stage/')&&failResultRead)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Протокол недоступен'})});
    else if(p.startsWith('/results/admin/stage/'))data=(paging?[...pagingEntries,...created]:entries).map(row=>({...row,registration:{...row.registration,stageId:p.endsWith(completed.id)?completed.id:stage.id,stage:p.endsWith(completed.id)?completed:stage}}));
+   else if(req.method()==='GET'&&p==='/registrations/paging-reg-2'){
+    if(failClassRead)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Нет связи с сервером'})});
+    data=registrations().find(row=>row.id==='paging-reg-2');
+   }
    else if(p==='/registrations'&&failRoster)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Нет связи с сервером'})});
    else if(p==='/registrations'&&bulkScenario)data=entries.slice(0,bulkCommitted?3:2).map((entry,index)=>({
     ...entry.registration,stageInspection:bulkCommitted&&index===0?bulkDecision:null,
@@ -202,7 +206,13 @@ try{
       await inspection.getByText('Не удалось изменить класс — повторите попытку').waitFor();
       assert.equal(await inspection.isVisible(),true,'failed save keeps inspection open');
       assert.equal(await inspection.getByRole('combobox',{name:'Класс направления SPL',exact:true}).inputValue(),'changed-spl-class','failed save retains selected class');
-      await saveAndReturn.click();await pair.waitFor();
+      await saveAndReturn.click();
+      await inspection.getByText('Не удалось сверить классы.',{exact:false}).waitFor();
+      assert.equal(await saveAndReturn.isDisabled(),true,'unknown class update is not resubmitted');
+      failClassRead=false;
+      await inspection.getByRole('button',{name:'Сверить сохранение классов',exact:true}).click();
+      await pair.waitFor();
+
       assert.equal(await first.getByRole('textbox',{name:'Результат, дБ'}).inputValue(),'150,25','other lane draft survives inspection');
       assert.match(await second.locator('.spl-auto-class').innerText(),/Новый класс SPL/,'edited class is refreshed before saving');
       await second.getByRole('textbox',{name:'Результат, дБ'}).fill('151.5');

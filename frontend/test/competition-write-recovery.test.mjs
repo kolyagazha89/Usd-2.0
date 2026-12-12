@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows, summarizeBulkInspectionReadback } from '../src/admin/competition-write-recovery.ts';
+import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows, summarizeBulkInspectionReadback, compareRegistrationClasses } from '../src/admin/competition-write-recovery.ts';
 
 const request = { registrationId:'reg', registrationClassId:'class', value:'151,125', notes:' Fixture ', place:'' };
 const row = { id:'result', registration:{id:'reg'}, registrationClassId:'class', value:'151.125', notes:'Fixture', place:2, createdByUserId:'judge' };
@@ -69,4 +69,15 @@ test('bulk recovery counts only the original active stage cohort, never newly ar
  ];
  assert.deepEqual(summarizeBulkInspectionReadback(rows,attempt,'judge'),{confirmed:1,pending:1,different:1,unavailable:3});
  assert.equal(summarizeBulkInspectionReadback(null,attempt,'judge'),null);
+});
+
+test('class recovery distinguishes applied changes, unchanged state and a concurrent edit',()=>{
+ const attempt={registrationId:'reg',stageId:'stage',original:['a','b'],requested:['a','c']};
+ const row=(ids,extra={})=>({id:'reg',stageId:'stage',status:'ACTIVE',classes:ids.map(classId=>({classId})),...extra});
+ assert.equal(compareRegistrationClasses(row(['c','a']),attempt),'confirmed');
+ assert.equal(compareRegistrationClasses(row(['b','a']),attempt),'unchanged');
+ assert.equal(compareRegistrationClasses(row(['c']),attempt),'different');
+ assert.equal(compareRegistrationClasses(row(['a','c','c']),attempt),'unknown');
+ assert.equal(compareRegistrationClasses(row(['a','c'],{stageId:'other'}),attempt),'unknown');
+ assert.equal(compareRegistrationClasses(row(['a','c'],{status:'CANCELLED'}),attempt),'unknown');
 });

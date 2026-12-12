@@ -96,3 +96,14 @@ export function summarizeBulkInspectionReadback(value:unknown,attempt:BulkInspec
  }
  return counts;
 }
+
+export type ClassUpdateAttempt={registrationId:string;stageId:string;original:string[];requested:string[]};
+
+export function compareRegistrationClasses(row:Row|null|undefined,attempt:ClassUpdateAttempt){
+ if(!row||row.id!==attempt.registrationId||row.stageId!==attempt.stageId||row.status!=='ACTIVE'||
+  !Array.isArray(row.classes)||!row.classes.length)return 'unknown';
+ const classes=row.classes.map((item:Row)=>item?.classId??item?.class?.id);
+ if(classes.some(id=>typeof id!=='string'||!id)||new Set(classes).size!==classes.length)return 'unknown';
+ const equal=(ids:string[])=>classes.length===ids.length&&ids.every(id=>classes.includes(id));
+ return equal(attempt.requested)?'confirmed':equal(attempt.original)?'unchanged':'different';
+}
