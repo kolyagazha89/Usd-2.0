@@ -13,7 +13,7 @@ VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d45e','3a3fdd51-9cb8-4dcb-ae07-71afd3bd
 INSERT INTO "SiteSettings" (id,branding,homepage,stream,"liveResults",navigation,contacts,social,seo,legal,footer,registration,"updatedAt")
 VALUES ('default','{}','{}','{}','{}','{}',
  '{"email":"candidate-organizer@example.invalid"}','{}','{}',
- '{"legalApproved":true,"legalVersion":"synthetic-v1","ipName":"Synthetic organizer","privacyText":"Synthetic privacy","termsText":"Synthetic terms","consentText":"Synthetic consent","documents":{"officialProtocolConsent":{"targetId":"legal-document-officialProtocolConsent-candidate-only","url":"https://usd-staging.invalid/fixture-only.docx"}}}',
+ '{"legalApproved":true,"legalVersion":"synthetic-v1","ipName":"Synthetic organizer","operatorAddress":"Synthetic laboratory","personalDataEmail":"candidate-legal@example.invalid","privacyText":"Synthetic privacy","termsText":"Synthetic terms","consentText":"Synthetic consent","documents":{"officialProtocolConsent":{"targetId":"legal-document-officialProtocolConsent-candidate-only","url":"https://usd-staging.invalid/fixture-only.docx"}}}',
  '{}','{"rulesDocument":{"published":{"id":"candidate-rules","blocks":[{"type":"paragraph","text":"Synthetic rules"}]}}}',now())
 ON CONFLICT (id) DO UPDATE SET contacts=excluded.contacts,legal=excluded.legal,registration=excluded.registration,"updatedAt"=excluded."updatedAt";
 

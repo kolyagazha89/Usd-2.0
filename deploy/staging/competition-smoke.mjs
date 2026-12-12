@@ -37,6 +37,13 @@ async function login(type) {
 }
 
 assert.equal((await request('GET', '/release', 200)).revision, sha);
+// Exercise the public approval boundary used by the browser intake wizard, not the raw DB flag.
+const legal = (await request('GET', '/site-settings/public', 200)).settings.legal;
+assert.equal(legal.legalApproved, true, 'synthetic public settings must expose the approved intake documents');
+assert.equal(legal.legalVersion, 'synthetic-v1');
+for (const key of ['privacyText', 'consentText', 'termsText']) assert.ok(legal[key], key + ' must be public');
+assert.match(legal.documents.officialProtocolConsent.targetId, /^legal-document-officialProtocolConsent-/);
+assert.equal(legal.documents.officialProtocolConsent.url, origin + '/fixture-only.docx');
 const admin = await login('admin');
 const role = await request('POST', '/auth/admin/roles', 201, admin, {
   key: 'synthetic-stage-judge', name: 'Synthetic Stage Judge',
