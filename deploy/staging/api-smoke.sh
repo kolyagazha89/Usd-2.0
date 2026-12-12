@@ -25,10 +25,17 @@ test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.open
 docker network create --driver bridge --internal "$network" >/dev/null
 db_started=
 api_started=
+frontend_started=
+gateway_started=
+scratch=
+
 cleanup() {
+  if [[ -n "$gateway_started" ]]; then docker rm -f "$gateway_started" >/dev/null || true; fi
+  if [[ -n "$frontend_started" ]]; then docker rm -f "$frontend_started" >/dev/null || true; fi
   if [[ -n "$api_started" ]]; then docker rm -f "$api_started" >/dev/null || true; fi
   if [[ -n "$db_started" ]]; then docker rm -f "$db_started" >/dev/null || true; fi
   docker network rm "$network" >/dev/null || true
+  if [[ -n "$scratch" ]]; then rm -rf -- "$scratch"; fi
 }
 trap cleanup EXIT
 isolation=(--network "$network" --security-opt no-new-privileges:true --pids-limit 160)
@@ -102,3 +109,71 @@ test "$(read_api -X POST -H 'Origin: https://usd-russia.ru' -o /dev/null -w '%{h
 read_api -D - -o /dev/null http://stage-api:3000/auth/verify-email | tr -d '\r' | \
   grep -F -i -x -- "Location: $candidate_origin/verify-email?status=error"
 echo "USD synthetic candidate API and PostgreSQL 18 smoke passed ($sha)."
+
+# Verify deployed-like wire behavior of the two images on a private HTTPS origin.
+scratch=$(mktemp -d)
+mkdir -m 700 "$scratch/tls" "$scratch/probe"
+umask 077
+openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 \
+  -keyout "$scratch/tls/key.pem" -out "$scratch/tls/certificate.pem" \
+  -subj '/CN=usd-staging.invalid' -addext 'subjectAltName=DNS:usd-staging.invalid' \
+  2>"$scratch/tls/keygen.log"
+cp "$scratch/tls/certificate.pem" "$scratch/probe/candidate-ca.pem"
+touch "$scratch/probe/cookies.txt"
+
+docker pull nginx:1.27-alpine
+docker build --build-arg "USD_RELEASE_SHA=$sha" \
+  --build-arg "VITE_PUBLIC_SITE_ORIGIN=$candidate_origin" \
+  --build-arg "VITE_API_URL=$candidate_origin/__staging_api" \
+  --tag "usd-staging-frontend:$sha" frontend
+frontend_started=$(docker run --detach --name "$prefix-frontend" --network-alias stage-frontend \
+  "${isolation[@]}" --memory 128m --cpus .5 "usd-staging-frontend:$sha")
+gateway_started=$(docker run --detach --name "$prefix-gateway" --network-alias usd-staging.invalid \
+  "${isolation[@]}" --memory 128m --cpus .5 \
+  --mount "type=bind,src=$scratch/tls,dst=/lab-tls,readonly" \
+  --mount "type=bind,src=$PWD/deploy/staging/gateway-api-tls.conf,dst=/etc/nginx/conf.d/default.conf,readonly" \
+  nginx:1.27-alpine)
+for service_id in "$frontend_started" "$gateway_started" "$api_started" "$db_started"; do
+  test -n "$service_id"
+  test -z "$(docker port "$service_id")"
+done
+
+https_probe() {
+  docker run --rm "${isolation[@]}" --memory 64m --user "$(id -u):$(id -g)" \
+    --mount "type=bind,src=$scratch/probe,dst=/probe" "$probe" \
+    --silent --show-error --max-time 8 --cacert /probe/candidate-ca.pem "$@"
+}
+for attempt in {1..20}; do
+  if https_probe --fail "$candidate_origin/usd-release.json" >/dev/null; then break; fi
+  sleep 2
+done
+for route in /usd-release.json /__staging_api/release; do
+  https_probe --fail "$candidate_origin$route" | python3 -c \
+    'import json,sys; assert json.load(sys.stdin)=={"revision":sys.argv[1]}' "$sha"
+done
+test "$(https_probe -o /dev/null -w '%{http_code}' "$candidate_origin/stages")" = 200
+test "$(https_probe -o /dev/null -w '%{http_code}' "$candidate_origin/__staging_api/stages/public/rehearsal-stage")" = 200
+test "$(https_probe -X POST -o /dev/null -w '%{http_code}' "$candidate_origin/__staging_api/stages/venue/sync")" = 503
+
+fixture_password=$(openssl rand -hex 24)
+fixture_hash=$(docker run --rm --network none -e "USD_FIXTURE_PASSWORD=$fixture_password" --entrypoint node "$image" \
+  -e 'console.log(require("bcrypt").hashSync(process.env.USD_FIXTURE_PASSWORD, 10))')
+psql_in_lab -v hashed_password="$fixture_hash" <<'SQL' >/dev/null
+UPDATE "User"
+  SET "passwordHash" = :'hashed_password', "emailVerifiedAt" = now(), "isActive" = true
+  WHERE id = 'rehearsal-user' AND email = 'rehearsal@example.invalid';
+SQL
+
+login_request=$(python3 -c 'import json,sys; print(json.dumps({"email":"rehearsal@example.invalid", "password":sys.argv[1]}))' "$fixture_password")
+https_probe --fail -H "Origin: $candidate_origin" -H 'Content-Type: application/json' \
+  --data "$login_request" --cookie-jar /probe/cookies.txt "$candidate_origin/__staging_api/auth/login" >/dev/null
+python3 deploy/staging/session_probe.py "$scratch/probe/cookies.txt"
+
+token=$(https_probe --fail -X POST -H "Origin: $candidate_origin" --cookie /probe/cookies.txt \
+  --cookie-jar /probe/cookies.txt "$candidate_origin/__staging_api/auth/refresh" | python3 -c \
+  'import json,sys; d=json.load(sys.stdin); assert d["user"]["id"]=="rehearsal-user"; print(d["accessToken"])')
+test "$(https_probe -H "Authorization: Bearer $token" -o /dev/null -w '%{http_code}' "$candidate_origin/__staging_api/auth/sessions")" = 200
+https_probe --fail -X POST -H "Origin: $candidate_origin" --cookie /probe/cookies.txt \
+  --cookie-jar /probe/cookies.txt "$candidate_origin/__staging_api/auth/logout" >/dev/null
+test "$(https_probe -H "Authorization: Bearer $token" -o /dev/null -w '%{http_code}' "$candidate_origin/__staging_api/auth/sessions")" = 401
+echo "USD synthetic candidate HTTPS + refresh/revocation smoke passed ($sha)."
