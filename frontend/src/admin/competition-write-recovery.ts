@@ -71,3 +71,28 @@ export function matchSavedParticipantRegistration(rows:unknown,attempt:OnSiteAtt
   classIds.every((id:string,index:number)=>id===expected[index]);
  return exact?{state:'confirmed',registration:row}:{state:'different'};
 }
+
+export type BulkInspectionAttempt=InspectionAttempt&{stageId:string;ids:string[]};
+
+/** Compare only the cohort visible at confirmation; late arrivals are not evidence. */
+export function summarizeBulkInspectionReadback(value:unknown,attempt:BulkInspectionAttempt,actor:string){
+ const rows=recoveryRows(value);
+ if(!rows||!actor||!attempt.ids.length)return null;
+ const roster=new Map<string,Row[]>();
+ for(const row of rows){
+  if(row?.stageId!==attempt.stageId||row.status!=='ACTIVE'||typeof row.id!=='string')continue;
+  const previous=roster.get(row.id);
+  if(previous)previous.push(row);else roster.set(row.id,[row]);
+ }
+ const counts={confirmed:0,pending:0,different:0,unavailable:0};
+ for(const id of new Set(attempt.ids)){
+  const matches=roster.get(id);
+  if(matches?.length!==1){counts.unavailable++;continue}
+  const row=matches[0];
+  const result=matchSavedInspection(row.inspection??row.stageInspection,attempt,actor);
+  if(result==='missing')counts.pending++;
+  else if(result==='confirmed')counts.confirmed++;
+  else counts.different++;
+ }
+ return counts;
+}

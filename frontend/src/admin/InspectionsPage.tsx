@@ -13,12 +13,12 @@ import {AdminEntityLink} from './AdminEntityLink';
 import './form-journey.css';
 import {walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,searchWalkInProfiles,retainWalkInConfiguration} from './walk-in-form-journey';
 import {readViewState,useViewState,useEditorScroll,seasonYears,matchesSeason,stageYear} from './view-state';
-import {canOpenWalkInRegistration,filterInspections,summarizeInspections} from './event-ops-model';
+import {canOpenWalkInRegistration,filterInspections,isPendingInspection,summarizeInspections} from './event-ops-model';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
 import {judgingResultLink} from './results-operations-model';
 import {returnFromInspectionLink} from './judging-inspection-return';
 import {hasDayPermission} from './event-day-model';
-import {matchSavedInspection,matchSavedOnSiteRegistration,needsWriteReadback,recoveryRows,type InspectionAttempt,type OnSiteAttempt} from './competition-write-recovery';
+import {matchSavedInspection,matchSavedOnSiteRegistration,needsWriteReadback,recoveryRows,summarizeBulkInspectionReadback,type BulkInspectionAttempt,type InspectionAttempt,type OnSiteAttempt} from './competition-write-recovery';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {AlertTriangle,Check,ChevronLeft,ChevronRight,ClipboardCheck,Info,Loader2,Plus,RefreshCw,ScanQrCode,Search,Users,ShieldAlert,Trophy,UserRound,CarFront,CalendarDays,Flag,X} from 'lucide-react';
 import {apiGet,apiPatch,apiPost,listData,type User} from '../api';
@@ -213,7 +213,44 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
  const filtered=filterInspections(rows,selectedFilter,search);
  const incremental=useIncrementalRows('inspections:'+stageId,filtered,[search,selectedFilter].join('\0'));
 
- const passAll=async()=>{if(!pending)return;setLoading(true);setError('');try{await apiPost('/inspections/stage/'+encodeURIComponent(stageId)+'/pass-pending',{});setConfirmPassAll(false);await load()}catch(e){setError(e instanceof Error?e.message:'Не удалось массово завершить инспекции')}finally{setLoading(false)}};const failAll=async()=>{if(!pending||!failAllReason.trim()){setError('Укажите причину для массового отказа');return}setLoading(true);setError('');try{await apiPost('/inspections/stage/'+encodeURIComponent(stageId)+'/fail-pending',{notes:failAllReason.trim()});setConfirmFailAll(false);setFailAllReason('');await load()}catch(e){setError(e instanceof Error?e.message:'Не удалось массово завершить инспекции')}finally{setLoading(false)}};
+ const bulkGuard=useRef(false),bulkAttempt=useRef<BulkInspectionAttempt|null>(null);
+ const [bulkCheckNeeded,setBulkCheckNeeded]=useState(false),[bulkNotice,setBulkNotice]=useState('');
+ const checkBulk=async()=>{
+  const attempt=bulkAttempt.current;if(!attempt)return;
+  try{
+   const response=await apiGet('/registrations?stageId='+encodeURIComponent(attempt.stageId)+'&status=ACTIVE');
+   const items=recoveryRows(response);
+   const counts=summarizeBulkInspectionReadback(items,attempt,user.id);
+   if(!items||!counts)throw new Error('Список инспекций недоступен');
+   setRows(expandInspectionRows(items));bulkAttempt.current=null;setBulkCheckNeeded(false);setError('');
+   setBulkNotice(`Сверили исходный список: подтверждено ${counts.confirmed} из ${attempt.ids.length}, ожидают ${counts.pending}, другая отметка ${counts.different}, недоступно ${counts.unavailable}. Повторной отправки не было.`+
+    (counts.pending?' Перед новой массовой отметкой проверьте актуальную очередь: в ней могут быть новые участники.':''));
+  }catch{setError('Не удалось сверить массовую инспекцию. Кнопка сверки только обновляет список и не повторяет запись.')}
+ };
+ const recheckBulk=async()=>{
+  if(!bulkAttempt.current||bulkGuard.current)return;
+  bulkGuard.current=true;setLoading(true);
+  try{await checkBulk()}finally{bulkGuard.current=false;setLoading(false)}
+ };
+ const submitBulk=async(status:'PASSED'|'FAILED')=>{
+  if(readOnly||loading||bulkGuard.current||bulkAttempt.current)return;
+  const ids=rows.filter(isPendingInspection).map(row=>String(row.id));
+  const notes=status==='FAILED'?failAllReason.trim():'';
+  if(!ids.length)return;
+  if(status==='FAILED'&&!notes){setError('Укажите причину для массового отказа');return}
+  bulkGuard.current=true;setLoading(true);setError('');setBulkNotice('');
+  setConfirmPassAll(false);setConfirmFailAll(false);
+  try{
+   const result=await apiPost<{success:boolean;processed:number}>('/inspections/stage/'+encodeURIComponent(stageId)+(status==='PASSED'?'/pass-pending':'/fail-pending'),notes?{notes}:{});
+   if(result?.success!==true||!Number.isInteger(result.processed)||result.processed<0)throw new Error('Сервер не подтвердил массовую инспекцию');
+   setFailAllReason('');await load();setBulkNotice(`Сервер обработал регистраций: ${result.processed}.`);
+  }catch(e){
+   if(needsWriteReadback(e)){
+    bulkAttempt.current={stageId,ids,status,notes};setBulkCheckNeeded(true);setFailAllReason('');
+    await checkBulk();
+   }else setError(e instanceof Error?e.message:'Не удалось массово завершить инспекции');
+  }finally{bulkGuard.current=false;setLoading(false)}
+ };
  const selectedRegistration=rows.find(r=>r.id===selectedRegistrationId);const backToInspectionList=()=>{setSelectedRegistrationId('');const params=new URLSearchParams(location.search);params.delete('registrationId');params.delete('judgingDirection');params.delete('judgingReturn');history.replaceState({},'',location.pathname+(params.toString()?'?'+params.toString():''))};
  const closeWalkInRegistration=()=>{setRegisterOpen(false);const params=new URLSearchParams(location.search);if(params.has('register')){params.delete('register');history.replaceState({},'',location.pathname+(params.toString()?'?'+params.toString():''))}};
  useEditorScroll('inspections:'+stageId,Boolean(registerOpen||selectedRegistration),!loading);
@@ -236,8 +273,8 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
 
 
    <button className="secondary-button compact" disabled={loading} onClick={()=>void load()}><RefreshCw size={15}/>Обновить</button><button className="secondary-button compact event-ops-export" disabled={loading||pending>0||passed===0} title={pending>0?"Сначала завершите инспекции всех ожидающих участников":passed===0?"Нет участников с допуском":"Показать итоговый список допущенных на экране"} onClick={()=>setFilter("PASSED")}><ClipboardCheck size={15}/>Итоговый список допущенных ({passed})</button>
-   {!readOnly&&pending>0&&(confirmPassAll?<span className="inline-confirm-actions"><span>Отметить все ожидающие как прошедшие?</span><button className="primary-button compact" disabled={loading} onClick={()=>void passAll()}>Подтвердить</button><button className="secondary-button compact" disabled={loading} onClick={()=>setConfirmPassAll(false)}>Отмена</button></span>:<button className="primary-button compact" onClick={()=>{setConfirmFailAll(false);setFailAllReason('');setConfirmPassAll(true)}}><Check size={14}/>Прошли все ({pending})</button>)}
-   {!readOnly&&pending>0&&(confirmFailAll?<div className="inspection-bulk-fail"><label>Причина для всех ожидающих инспекций<textarea rows={2} value={failAllReason} onChange={e=>setFailAllReason(e.target.value)} placeholder="Общая причина отказа" required/></label><button className="danger-button compact" disabled={loading||!failAllReason.trim()} onClick={()=>void failAll()}>Подтвердить отказ</button><button className="secondary-button compact" disabled={loading} onClick={()=>{setConfirmFailAll(false);setFailAllReason("")}}>Отмена</button></div>:<button className="danger-button compact" onClick={()=>{setConfirmPassAll(false);setConfirmFailAll(true)}}><X size={14}/>Не прошли все ({pending})</button>)}
+   {!readOnly&&!bulkCheckNeeded&&pending>0&&(confirmPassAll?<span className="inline-confirm-actions"><span>Отметить все ожидающие как прошедшие?</span><button className="primary-button compact" disabled={loading} onClick={()=>void submitBulk('PASSED')}>Подтвердить</button><button className="secondary-button compact" disabled={loading} onClick={()=>setConfirmPassAll(false)}>Отмена</button></span>:<button className="primary-button compact" onClick={()=>{setConfirmFailAll(false);setFailAllReason('');setConfirmPassAll(true)}}><Check size={14}/>Прошли все ({pending})</button>)}
+   {!readOnly&&!bulkCheckNeeded&&pending>0&&(confirmFailAll?<div className="inspection-bulk-fail"><label>Причина для всех ожидающих инспекций<textarea rows={2} value={failAllReason} onChange={e=>setFailAllReason(e.target.value)} placeholder="Общая причина отказа" required/></label><button className="danger-button compact" disabled={loading||!failAllReason.trim()} onClick={()=>void submitBulk('FAILED')}>Подтвердить отказ</button><button className="secondary-button compact" disabled={loading} onClick={()=>{setConfirmFailAll(false);setFailAllReason("")}}>Отмена</button></div>:<button className="danger-button compact" onClick={()=>{setConfirmPassAll(false);setConfirmFailAll(true)}}><X size={14}/>Не прошли все ({pending})</button>)}
    <button type="button" className="secondary-button compact" onClick={()=>go('/admin/event-day?stageId='+encodeURIComponent(stageId))}>Участники и допуски</button>
   </div>
     </EventOperationsActions>
@@ -251,6 +288,9 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
     </div>
   {readOnly&&<div className="notice"><ClipboardCheck size={16}/><span>Этап завершён. Инспекции доступны только для просмотра — изменения отключены.</span></div>}
   {error&&<div className="notice"><AlertTriangle size={18}/><span>{error}</span></div>}
+  {bulkNotice&&<p className="notice" role="status">{bulkNotice}</p>}
+  {bulkCheckNeeded&&<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void recheckBulk()}><RefreshCw size={15}/>Сверить массовую инспекцию</button>}
+
 
   {!search.trim()&&<div id="event-ops-records" className="panel table-wrap event-ops-results" aria-busy={loading}>
    {loading?<LoadingPage small/>:filtered.length?<table className="data-table event-ops-compact-table" aria-label="Очередь инспекции выбранного этапа"><thead><tr><th>№</th><th>Участник</th><th>Автомобиль</th><th>Классы</th><th>Инспекция</th><th>Действие</th></tr></thead><tbody>{incremental.rows.map(r=><InspectionRow key={r.id} registration={r} readOnly={readOnly} displayCarName={displayCarName} onOpen={()=>openInspection(r.id)}/>)}</tbody></table>:<Empty text={rows.length?'В выбранной очереди ничего не найдено. Измените фильтр или поиск':'На выбранный этап нет активных регистраций'}/>}

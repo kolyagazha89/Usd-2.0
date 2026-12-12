@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows } from '../src/admin/competition-write-recovery.ts';
+import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows, summarizeBulkInspectionReadback } from '../src/admin/competition-write-recovery.ts';
 
 const request = { registrationId:'reg', registrationClassId:'class', value:'151,125', notes:' Fixture ', place:'' };
 const row = { id:'result', registration:{id:'reg'}, registrationClassId:'class', value:'151.125', notes:'Fixture', place:2, createdByUserId:'judge' };
@@ -55,4 +55,18 @@ test('participant confirmation requires their exact active preregistration and a
  assert.equal(matchSavedParticipantRegistration([{...reg,configurationVersionId:'other'}],attempt).state,'different');
  assert.equal(matchSavedParticipantRegistration(recoveryRows({success:true}),attempt).state,'unknown');
  assert.equal(matchSavedParticipantRegistration(recoveryRows({items:[]}),attempt).state,'missing');
+});
+
+test('bulk recovery counts only the original active stage cohort, never newly arrived cars',()=>{
+ const attempt={stageId:'stage',ids:['confirmed','pending','other','gone','moved','duplicate'],status:'FAILED',notes:'Fixture'};
+ const decision={id:'inspection',status:'FAILED',notes:'Fixture',checkedByUserId:'judge'};
+ const entry=(id,extra={})=>({id,stageId:'stage',status:'ACTIVE',...extra});
+ const rows=[
+  entry('confirmed',{stageInspection:decision}),entry('pending'),
+  entry('other',{inspection:{...decision,checkedByUserId:'different'}}),
+  entry('moved',{stageId:'other-stage',inspection:decision}),
+  entry('new',{inspection:decision}),entry('duplicate'),entry('duplicate',{inspection:decision}),
+ ];
+ assert.deepEqual(summarizeBulkInspectionReadback(rows,attempt,'judge'),{confirmed:1,pending:1,different:1,unavailable:3});
+ assert.equal(summarizeBulkInspectionReadback(null,attempt,'judge'),null);
 });
