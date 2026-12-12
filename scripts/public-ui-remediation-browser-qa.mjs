@@ -369,6 +369,10 @@ try {
  assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),false);
  assert.equal(await page.locator('.public-stage-card[role="link"]').count(),0);
  const verifyStageActions=async()=>{
+  const actions=stageCards.first().locator('.public-stage-actions');
+  await actions.getByRole('link',{name:'Об этапе',exact:true}).scrollIntoViewIfNeeded();
+  await actions.getByRole('link',{name:'Об этапе',exact:true}).waitFor({state:'visible'});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const geometry=await stageCards.first().evaluate(card=>{
    const actions=[...card.querySelectorAll('.public-stage-actions > :is(a,button)')];
    return actions.map(action=>{
