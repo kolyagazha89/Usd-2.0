@@ -1,3 +1,5 @@
+import { SYNTHETIC_ORIGIN } from './staging-candidate';
+
 /** Public address of the single USD organization after the owner approved apex cutover.
  * The protected Ubuntu release environment still identifies the old app host
  * internally for backup and deploy safety. That must not leak into new emails,
@@ -12,6 +14,10 @@ const USD_LEGACY_ORIGIN='https://app.usd-russia.ru';
 
 export function publicUsdSiteOrigin(configured?:string,runtime=process.env.NODE_ENV):string{
  const value=(configured??'').trim();
+ if(runtime==='production'&&process.env.USD_SYNTHETIC_CANDIDATE==='true'){
+  if(value!==SYNTHETIC_ORIGIN)throw new Error('Unapproved synthetic candidate public origin');
+  return SYNTHETIC_ORIGIN;
+ }
  // The independent venue LAN stack also runs NODE_ENV=production, but has
  // HTTPS on a private IP and intentionally no public DNS or external API.
  // Never rewrite its account/inspection links to the Internet.

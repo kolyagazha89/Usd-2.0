@@ -4,6 +4,8 @@ on:
     paths:
       - 'deploy/staging/**'
       - 'frontend/**'
+      - 'backend/**'
+      - 'deploy/home-pc/test-sport-history.sql'
       - '.github/workflows/staging-candidate-lab.yml'
 
 permissions:
@@ -31,3 +33,19 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$USD_EXPECTED_CANDIDATE"
           bash deploy/staging/smoke.sh
+
+  isolated-api:
+    name: Exact candidate API / synthetic PostgreSQL 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Run real API with isolated PG18 and fixtures
+        env:
+          USD_EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$USD_EXPECTED_CANDIDATE"
+          bash deploy/staging/api-smoke.sh
