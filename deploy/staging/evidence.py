@@ -11,7 +11,7 @@ CHECKS = {
     'api-browser': (
         'exact-image-revisions', 'isolated-pg18-migrations', 'private-rustfs-owner-roundtrip',
         'internal-https-session-refresh-and-revocation', 'chromium-390-1440',
-        'synthetic-competition-journey', 'public-results-privacy', 'real-browser-inspection-readback',
+        'synthetic-competition-journey', 'public-results-privacy', 'real-browser-inspection-readback', 'real-browser-class-readback',
     ),
 }
 

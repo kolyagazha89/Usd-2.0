@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { origin, inspectionStage, inspectionClass, inspectionBrowserRoute } from './inspection-browser-routes.mjs';
+import { origin, inspectionStage, inspectionClass, replacementClass, inspectionBrowserRoute } from './inspection-browser-routes.mjs';
 
 const require=createRequire('/tooling/browser-test.cjs');
 const {chromium}=require('playwright');
@@ -39,22 +39,29 @@ const registration=await json('POST','/registrations',201,bearer,{
 });
 assert.match(registration.id,/^[a-zA-Z0-9_-]+$/);
 const readPath='/inspections/registration/'+registration.id;
+const classPath=readPath+'/classes';
+const rosterPath='/registrations?stageId='+inspectionStage+'&status=ACTIVE';
+assert.equal((await request('GET','/registrations/'+registration.id,bearer)).status,403,
+ 'custom judge must not bypass the participant-ownership endpoint');
 assert.equal((await request('GET',readPath,bearer)).status,404,'fixture must start pending');
 
 const browser=await chromium.launch({args:['--disable-background-networking','--ignore-certificate-errors-spki-list='+pin]});
 try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  const external=new Set(), errors=[];
- let writes=0,readbacks=0,skippedRead=false,committedId='';
+ let writes=0,readbacks=0,classWrites=0,classReadbacks=0,skippedRead=false,committedId='';
  await context.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
   if(url.origin!==origin){external.add(url.origin);return route.abort('blockedbyclient')}
   const method=req.method();
-  const body=method==='POST'&&url.pathname==='/__staging_api/inspections'?req.postDataJSON():undefined;
+  const scopedWrite=method==='POST'&&url.pathname==='/__staging_api/inspections'
+    ||method==='PATCH'&&url.pathname==='/__staging_api'+classPath;
+  const body=scopedWrite?req.postDataJSON():undefined;
   const target=inspectionBrowserRoute(method,url,registration.id,body);
   if(!target)return route.continue();
   try{
    if(method==='POST'&&++writes!==1)throw new Error('browser attempted a second decision');
+   if(method==='PATCH'&&++classWrites!==1)throw new Error('browser attempted a second class update');
    if(target===readPath&&committedId&&!skippedRead){
     skippedRead=true;
     return route.abort('failed');
@@ -70,7 +77,15 @@ try{
     committedId=stored.id;
     return route.abort('failed');
    }
+   if(method==='PATCH'){
+    assert.equal(response.status,200,'real API did not accept the replacement class');
+    const changed=await response.json();
+    assert.equal(changed.registrationId,registration.id);
+    assert.deepEqual(changed.classes.map(row=>row.id),[replacementClass]);
+    return route.abort('failed');
+   }
    if(target===readPath&&response.ok)readbacks++;
+   if(target===rosterPath&&classWrites===1&&response.ok)classReadbacks++;
    return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
   }catch(error){errors.push(error.message);return route.abort('failed')}
  });
@@ -101,7 +116,18 @@ try{
  assert.equal(stored.id,committedId);
  assert.equal(stored.status,'PASSED');
  assert.equal(stored.checkedByUserId,session.user.id);
+ await card.getByRole('button',{name:'Изменить классы и направления',exact:true}).click();
+ await card.getByRole('combobox',{name:'Класс направления SPL',exact:true}).selectOption(replacementClass);
+ await card.getByRole('button',{name:'Сохранить классы',exact:true}).click();
+ await card.getByText('Сервер подтвердил обновлённые классы. Повторное сохранение не нужно.',{exact:true}).waitFor();
+ await card.getByText('Synthetic replacement class',{exact:true}).waitFor();
+ assert.equal(classWrites,1);
+ assert.ok(classReadbacks>=1);
+ const latest=(await json('GET',rosterPath,200,bearer)).find(row=>row.id===registration.id);
+ assert.deepEqual(latest.classes.map(row=>row.classId),[replacementClass]);
+ assert.equal(latest.inspection?.id,committedId,'changing class must preserve the admitted inspection');
+ assert.equal(latest.inspection?.status,'PASSED');
  assert.deepEqual([...external],[]);
  assert.deepEqual(errors,[]);
- console.log('Private HTTPS candidate judge UI confirmed a real inspection after its successful reply was dropped; one write.');
+ console.log('Private HTTPS judge UI recovered a committed inspection and class change, with one write per action.');
 }finally{await browser.close()}

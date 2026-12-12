@@ -22,3 +22,7 @@ INSERT INTO "Stage" (id,"seasonId","stageNumber",name,date,status,"registrationO
 VALUES ('3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','rehearsal-season',3,'Synthetic browser inspection',now(),'PUBLISHED',false,now());
 INSERT INTO "StageClass" (id,"stageId","classId")
 VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d45f','3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','fd906bcf-83de-4355-928e-ba9d8382a435');
+INSERT INTO "Class" (id,"directionId",code,name,"updatedAt")
+VALUES ('fd906bcf-83de-4355-928e-ba9d8382a436','rehearsal-direction','CANDIDATE-JUDGING-EDIT','Synthetic replacement class',now());
+INSERT INTO "StageClass" (id,"stageId","classId")
+VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d460','3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','fd906bcf-83de-4355-928e-ba9d8382a436');

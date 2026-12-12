@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectionBrowserRoute, inspectionStage } from './inspection-browser-routes.mjs';
+import { inspectionBrowserRoute, inspectionStage, replacementClass } from './inspection-browser-routes.mjs';
 
 const origin='https://usd-staging.invalid';
 const id='fixture-registration';
@@ -17,6 +17,12 @@ test('synthetic browser relay permits only its scoped reads and exact expected d
  assert.equal(route('POST','/__staging_api/inspections?other=1',{registrationId:id,status:'PASSED'}),null);
  assert.equal(route('POST','/__staging_api/inspections',{registrationId:id,status:'PASSED',notes:'unexpected'}),null);
  assert.equal(route('PATCH','/__staging_api/inspections/'+id),null);
+ assert.equal(route('GET','/__staging_api/stages/'+inspectionStage+'/classes'),'/stages/'+inspectionStage+'/classes');
+ const edit='/__staging_api/inspections/registration/'+id+'/classes';
+ assert.equal(route('PATCH',edit,{classIds:[replacementClass]}),'/inspections/registration/'+id+'/classes');
+ assert.equal(route('PATCH',edit,{classIds:[replacementClass,'other']}),null);
+ assert.equal(route('PATCH',edit.replace(id,'different'),{classIds:[replacementClass]}),null);
+ assert.equal(route('PATCH',edit+'?extra=1',{classIds:[replacementClass]}),null);
  assert.equal(route('POST','/__staging_api/results'),null);
  assert.equal(route('GET','https://other.invalid/__staging_api/stages'),null);
 });

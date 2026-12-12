@@ -40,7 +40,7 @@ assert.equal((await request('GET', '/release', 200)).revision, sha);
 const admin = await login('admin');
 const role = await request('POST', '/auth/admin/roles', 201, admin, {
   key: 'synthetic-stage-judge', name: 'Synthetic Stage Judge',
-  permissions: { stages: ['view'], registrations: ['create', 'view'], inspections: ['create', 'update', 'view'],
+  permissions: { stages: ['view'], classes: ['view'], registrations: ['create', 'view'], inspections: ['create', 'update', 'view'],
     results: ['create', 'view'] },
 });
 await request('PATCH', '/auth/admin/users/candidate-staff-judge/custom-role', 200, admin, { customRoleId: role.id });
