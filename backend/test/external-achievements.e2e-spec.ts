@@ -192,6 +192,9 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
     const bytes=Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\nxref\n0 2\n0000000000 65535 f\n0000000009 00000 n\ntrailer\n<< /Size 2 /Root 1 0 R >>\nstartxref\n43\n%%EOF\n');
     const uploaded=(await upload(bytes,200)).body;
     expect(uploaded.photoUrl).toBeUndefined();
+    // Rollback API reads every completed MediaUpload with the old enum.
+    // Private proofs must never occupy the legacy media table.
+    expect(await db.mediaUpload.findUnique({where:{id:uploaded.proofUploadId}})).toBeNull();
     await http.post(own).set('Authorization',auth(outsider))
       .send({...input,event:'Unauthorized upload reference',evidenceUrl:'',proofUploadId:uploaded.proofUploadId}).expect(404);
     const award=(await http.post(own).set('Authorization',auth(author))
