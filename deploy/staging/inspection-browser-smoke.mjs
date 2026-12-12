@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { origin, inspectionStage, inspectionClass, inspectionBrowserRoute } from './inspection-browser-routes.mjs';
+
+const require=createRequire('/tooling/browser-test.cjs');
+const {chromium}=require('playwright');
+const pin=process.env.USD_CANDIDATE_TLS_SPKI;
+const password=process.env.USD_CANDIDATE_JUDGE_PASSWORD;
+const sha=process.env.USD_EXPECTED_CANDIDATE;
+assert.match(pin??'',/^[A-Za-z0-9+/]{43}=$/);
+assert.match(password??'',/^[a-f0-9]{48}$/);
+assert.match(sha??'',/^[a-f0-9]{40}$/);
+const base='http://stage-api:3000';
+const email='candidate-judge@example.invalid';
+
+function request(method,path,bearer,body){
+ return fetch(base+path,{
+  method, redirect:'error', signal:AbortSignal.timeout(10000),
+  headers:{Origin:origin,...(bearer?{Authorization:bearer}:{}),...(body?{'Content-Type':'application/json'}:{})},
+  body:body?JSON.stringify(body):undefined,
+ });
+}
+async function json(method,path,status,bearer,body){
+ const response=await request(method,path,bearer,body);
+ assert.equal(response.status,status,method+' '+path+' returned an unexpected status');
+ return response.json();
+}
+assert.equal((await json('GET','/release',200)).revision,sha);
+const session=await json('POST','/auth/login',201,null,{email,password});
+assert.equal(session.user.id,'candidate-staff-judge');
+const bearer='Bearer '+session.accessToken;
+const racer=await json('POST','/registrations/on-site/profile',201,bearer,{
+ firstName:'Проверка',lastName:'Браузерная',brand:'Lada',model:'Granta',registrationCountry:'RU',
+ registrationNumber:'А557ВС77',privacyConsent:true,termsAccepted:true,
+});
+const registration=await json('POST','/registrations',201,bearer,{
+ stageId:inspectionStage,participantId:racer.participantId,carId:racer.carId,classIds:[inspectionClass],
+ source:'ON_SITE',rulesAccepted:true,privacyConsent:true,termsAccepted:true,protocolConsent:true,
+});
+assert.match(registration.id,/^[a-zA-Z0-9_-]+$/);
+const readPath='/inspections/registration/'+registration.id;
+assert.equal((await request('GET',readPath,bearer)).status,404,'fixture must start pending');
+
+const browser=await chromium.launch({args:['--disable-background-networking','--ignore-certificate-errors-spki-list='+pin]});
+try{
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
+ const external=new Set(), errors=[];
+ let writes=0,readbacks=0,committedId='';
+ await context.route('**/*',async route=>{
+  const req=route.request(), url=new URL(req.url());
+  if(url.origin!==origin){external.add(url.origin);return route.abort('blockedbyclient')}
+  const method=req.method();
+  const body=method==='POST'&&url.pathname==='/__staging_api/inspections'?req.postDataJSON():undefined;
+  const target=inspectionBrowserRoute(method,url,registration.id,body);
+  if(!target)return route.continue();
+  try{
+   if(method==='POST'&&++writes!==1)throw new Error('browser attempted a second decision');
+   const authorization=(await req.allHeaders()).authorization;
+   if(!authorization)throw new Error('browser did not use an authenticated session');
+   const response=await request(method,target,authorization,body);
+   if(method==='POST'){
+    assert.equal(response.status,201,'real API did not accept the browser decision');
+    const stored=await response.json();
+    assert.ok(stored.id,'real API did not return an inspection ID');
+    assert.equal(stored.status,'PASSED');
+    committedId=stored.id;
+    return route.abort('failed');
+   }
+   if(target===readPath&&response.ok)readbacks++;
+   return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+  }catch(error){errors.push(error.message);return route.abort('failed')}
+ });
+ const page=await context.newPage();page.setDefaultTimeout(15000);
+ page.on('pageerror',error=>errors.push(error.message));
+ const view='/admin/inspections?stageId='+inspectionStage+'&registrationId='+registration.id;
+ await page.goto(origin+'/login?next='+encodeURIComponent(view),{waitUntil:'domcontentloaded'});
+ await page.locator('input[type="email"]').fill(email);
+ await page.locator('input[type="password"]').fill(password);
+ const auth=page.waitForResponse(response=>response.url()===origin+'/__staging_api/auth/login');
+ const cookie=page.getByRole('button',{name:'Только необходимые',exact:true});
+ if(await cookie.isVisible())await cookie.click();
+ await page.getByRole('button',{name:'Войти',exact:true}).click();
+ assert.equal((await auth).status(),201);
+ await page.waitForURL(url=>url.origin===origin&&url.pathname==='/admin/inspections');
+ const card=page.locator('.inspection-operation-detail');
+ await card.getByText('Инспекция ожидает проверки',{exact:true}).waitFor();
+ await card.getByRole('button',{name:'Подтвердить: прошёл',exact:true}).click();
+ await card.getByText('Инспекция подтверждена сервером. Повторять запись не нужно.',{exact:true}).waitFor();
+ await card.getByText('Автомобиль допущен',{exact:true}).waitFor();
+ assert.equal(writes,1);
+ assert.ok(readbacks>=1);
+ const stored=await json('GET',readPath,200,bearer);
+ assert.equal(stored.id,committedId);
+ assert.equal(stored.status,'PASSED');
+ assert.equal(stored.checkedByUserId,session.user.id);
+ assert.deepEqual([...external],[]);
+ assert.deepEqual(errors,[]);
+ console.log('Private HTTPS candidate judge UI confirmed a real inspection after its successful reply was dropped; one write.');
+}finally{await browser.close()}

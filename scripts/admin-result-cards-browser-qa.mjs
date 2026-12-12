@@ -74,11 +74,7 @@ try{
    else if(p==='/stages')data=[stage,alternate,completed];
    else if(p.startsWith('/results/admin/stage/')&&failResultRead)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Протокол недоступен'})});
    else if(p.startsWith('/results/admin/stage/'))data=(paging?[...pagingEntries,...created]:entries).map(row=>({...row,registration:{...row.registration,stageId:p.endsWith(completed.id)?completed.id:stage.id,stage:p.endsWith(completed.id)?completed:stage}}));
-   else if(req.method()==='GET'&&p==='/registrations/paging-reg-2'){
-    if(failClassRead)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Нет связи с сервером'})});
-    data=registrations().find(row=>row.id==='paging-reg-2');
-   }
-   else if(p==='/registrations'&&failRoster)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Нет связи с сервером'})});
+   else if(p==='/registrations'&&(failRoster||failClassRead))return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Нет связи с сервером'})});
    else if(p==='/registrations'&&bulkScenario)data=entries.slice(0,bulkCommitted?3:2).map((entry,index)=>({
     ...entry.registration,stageInspection:bulkCommitted&&index===0?bulkDecision:null,
    }));

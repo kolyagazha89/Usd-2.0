@@ -116,7 +116,11 @@ function InspectionDetailPage({registration:r,stageName,user,readOnly,onBack,onS
  const readClassUpdate=async()=>{
   const attempt=pendingClassUpdate.current;if(!attempt)return;
   try{
-   const stored=await apiGet<any>('/registrations/'+encodeURIComponent(attempt.registrationId));
+   // Operational custom roles can read the stage roster, while the
+   // individual registration endpoint also enforces participant ownership.
+   const rows=recoveryRows(await apiGet('/registrations?stageId='+encodeURIComponent(attempt.stageId)+'&status=ACTIVE'));
+   const matches=rows?.filter(row=>row?.id===attempt.registrationId);
+   const stored=matches?.length===1?matches[0]:null;
    const state=compareRegistrationClasses(stored,attempt);
    if(state==='unknown')throw new Error('Сервер не вернул классы этой заявки');
    pendingClassUpdate.current=null;setClassCheckNeeded(false);

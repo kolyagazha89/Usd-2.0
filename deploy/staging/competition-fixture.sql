@@ -16,3 +16,9 @@ VALUES ('default','{}','{}','{}','{}','{}',
  '{"legalApproved":true,"legalVersion":"synthetic-v1","ipName":"Synthetic organizer","privacyText":"Synthetic privacy","termsText":"Synthetic terms","consentText":"Synthetic consent","documents":{"officialProtocolConsent":{"targetId":"legal-document-officialProtocolConsent-candidate-only","url":"https://usd-staging.invalid/fixture-only.docx"}}}',
  '{}','{"rulesDocument":{"published":{"id":"candidate-rules","blocks":[{"type":"paragraph","text":"Synthetic rules"}]}}}',now())
 ON CONFLICT (id) DO UPDATE SET contacts=excluded.contacts,legal=excluded.legal,registration=excluded.registration,"updatedAt"=excluded."updatedAt";
+
+-- Separate stage so the real browser decision does not mutate the CLI fixture.
+INSERT INTO "Stage" (id,"seasonId","stageNumber",name,date,status,"registrationOpen","updatedAt")
+VALUES ('3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','rehearsal-season',3,'Synthetic browser inspection',now(),'PUBLISHED',false,now());
+INSERT INTO "StageClass" (id,"stageId","classId")
+VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d45f','3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','fd906bcf-83de-4355-928e-ba9d8382a435');

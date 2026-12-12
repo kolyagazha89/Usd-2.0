@@ -258,3 +258,14 @@ docker run --rm "${isolation[@]}" --memory 256m \
   -e USD_SYNTHETIC_CANDIDATE=true -e "USD_EXPECTED_CANDIDATE=$sha" \
   -e "USD_CANDIDATE_ADMIN_PASSWORD=$staff_admin_password" -e "USD_CANDIDATE_JUDGE_PASSWORD=$staff_judge_password" \
   --entrypoint node "$image" /app/competition-smoke.mjs
+
+# Relay only allowlisted fixture routes inside the browser process.
+# The HTTPS gateway and current site routing are not changed.
+node --test deploy/staging/inspection-browser-routes.test.mjs
+docker run --rm --network "$network" --security-opt no-new-privileges:true \
+  --user pwuser --memory 1g --cpus 1.5 --pids-limit 256 --shm-size 128m \
+  --mount "type=bind,src=$scratch/tooling,dst=/tooling,readonly" \
+  --mount "type=bind,src=$PWD/deploy/staging/inspection-browser-smoke.mjs,dst=/inspection-browser-smoke.mjs,readonly" \
+  --mount "type=bind,src=$PWD/deploy/staging/inspection-browser-routes.mjs,dst=/inspection-browser-routes.mjs,readonly" \
+  -e "USD_CANDIDATE_TLS_SPKI=$candidate_pin" -e "USD_EXPECTED_CANDIDATE=$sha" \
+  -e "USD_CANDIDATE_JUDGE_PASSWORD=$staff_judge_password" "$browser_image" node /inspection-browser-smoke.mjs

@@ -1,0 +1,15 @@
+export const origin='https://usd-staging.invalid';
+export const inspectionStage='3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646';
+export const inspectionClass='fd906bcf-83de-4355-928e-ba9d8382a435';
+
+// This relay is local to one Playwright context, not a gateway route.
+export function inspectionBrowserRoute(method,url,id,body){
+ if(url.origin!==origin||!url.pathname.startsWith('/__staging_api/')||!/^[a-zA-Z0-9_-]+$/.test(id))return null;
+ const path=url.pathname.slice('/__staging_api'.length);
+ if(method==='GET'&&!url.search&&['/stages','/auth/me','/inspections/registration/'+id].includes(path))return path;
+ const scope='?stageId='+inspectionStage+'&status=ACTIVE';
+ if(method==='GET'&&path==='/registrations'&&url.search===scope)return path+scope;
+ if(method==='POST'&&path==='/inspections'&&!url.search&&body&&Object.keys(body).length===2
+    &&body.registrationId===id&&body.status==='PASSED')return path;
+ return null;
+}

@@ -1,0 +1,22 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { inspectionBrowserRoute, inspectionStage } from './inspection-browser-routes.mjs';
+
+const origin='https://usd-staging.invalid';
+const id='fixture-registration';
+const route=(method,path,body)=>inspectionBrowserRoute(method,new URL(path,origin),id,body);
+test('synthetic browser relay permits only its scoped reads and exact expected decision',()=>{
+ assert.equal(route('GET','/__staging_api/stages'),'/stages');
+ assert.equal(route('GET','/__staging_api/registrations?stageId='+inspectionStage+'&status=ACTIVE'),
+  '/registrations?stageId='+inspectionStage+'&status=ACTIVE');
+ assert.equal(route('GET','/__staging_api/inspections/registration/'+id),'/inspections/registration/'+id);
+ assert.equal(route('POST','/__staging_api/inspections',{registrationId:id,status:'PASSED'}),'/inspections');
+ assert.equal(route('GET','/__staging_api/registrations?stageId=wrong&status=ACTIVE'),null);
+ assert.equal(route('POST','/__staging_api/inspections',{registrationId:'other',status:'PASSED'}),null);
+ assert.equal(route('POST','/__staging_api/inspections',{registrationId:id,status:'FAILED'}),null);
+ assert.equal(route('POST','/__staging_api/inspections?other=1',{registrationId:id,status:'PASSED'}),null);
+ assert.equal(route('POST','/__staging_api/inspections',{registrationId:id,status:'PASSED',notes:'unexpected'}),null);
+ assert.equal(route('PATCH','/__staging_api/inspections/'+id),null);
+ assert.equal(route('POST','/__staging_api/results'),null);
+ assert.equal(route('GET','https://other.invalid/__staging_api/stages'),null);
+});
