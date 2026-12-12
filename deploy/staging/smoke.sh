@@ -22,6 +22,21 @@ trap 'compose down >/dev/null' EXIT
 compose pull gateway probe
 compose build frontend
 compose up --detach --no-build frontend gateway
+test "$(docker network inspect usd-staging_private --format '{{.Internal}} {{.Driver}}')" = 'true bridge'
+for service in frontend gateway; do
+  container=$(compose ps --quiet "$service")
+  test -n "$container"
+  docker inspect --type container "$container" | python3 -c '
+import json,sys
+item,=json.load(sys.stdin)
+network=item["NetworkSettings"]
+assert set(network["Networks"])=={"usd-staging_private"}, "wrong network attachment"
+assert not any((network["Ports"] or {}).values()), "unexpected published ports"
+assert not item["HostConfig"]["Privileged"], "unexpected privileged mode"
+'
+done
+test "$(docker image inspect "usd-staging-frontend:$sha" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$sha"
+
 request() {
   compose run --rm --no-deps -T probe --silent --show-error --max-time 8 "$@"
 }
@@ -31,7 +46,27 @@ for attempt in {1..20}; do
 done
 request --fail http://gateway/usd-release.json | python3 -c \
   'import json,sys; assert json.load(sys.stdin)=={"revision":sys.argv[1]}' "$sha"
-request --fail http://gateway/stages | grep '<title>' >/dev/null
+page=$(request --fail http://gateway/stages)
+grep -F '<title>' <<< "$page" >/dev/null
+grep -F '<meta name="robots" content="noindex, nofollow, noarchive">' <<< "$page" >/dev/null
+grep -F 'rel="canonical" href="https://usd-staging.invalid/stages"' <<< "$page" >/dev/null
+entry=$(python3 -c '
+from html.parser import HTMLParser
+import re,sys
+class Page(HTMLParser):
+    scripts=[]
+    def handle_starttag(self, name, attrs):
+        attrs=dict(attrs)
+        src=attrs.get("src","")
+        if name=="script" and attrs.get("type")=="module" and re.fullmatch(r"/assets/[A-Za-z0-9._-]+[.]js",src):
+            self.scripts.append(src)
+page=Page()
+page.feed(sys.stdin.read())
+entry,=page.scripts
+print(entry)
+' <<< "$page")
+request --fail "http://gateway${entry}" >/dev/null
+compose exec -T frontend sh -ec 'grep -F -l "https://usd-staging.invalid/__staging_api" /usr/share/nginx/html/assets/*.js >/dev/null'
 request --fail http://gateway/robots.txt | grep -Fx 'Disallow: /'
 request --fail -D - -o /dev/null http://gateway/stages | tr -d '\r' | grep -Fi 'X-Robots-Tag: noindex, nofollow, noarchive'
 request --fail http://gateway/__staging_api/status | python3 -c \
