@@ -82,6 +82,9 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  const method=request.method.toUpperCase();
  const name=context.getClass().name;
  if(name==='PushController')return (path==='/push/history'&&method==='GET')||(path==='/push/subscriptions'&&['GET','PUT'].includes(method))||(/^\/push\/subscriptions\/[^/]+$/.test(path)&&['PATCH','DELETE'].includes(method));
+ if(name==='SportAchievementsController')return path==='/sport-achievements/me'&&method==='GET';
+ if(name==='SeasonClassificationsController')return path==='/sport-achievements/classifications/me'&&method==='GET';
+ if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+(?:\/visibility)?$/.test(path)&&method==='PATCH');
  if(name==='AuthController')return !path.startsWith('/auth/admin/');
  if(name==='DisqualificationsController')return path==='/disqualifications/me'&&method==='GET';
  if(name==='TeamsController') {
@@ -113,12 +116,13 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   return false;
  }
  if(name==='MediaController') {
-  if(path==='/media/prepare'&&method==='POST')return ['PARTICIPANT_PHOTO','CAR_PHOTO'].includes(String(request.body?.targetType??'')) ||
+  if(path==='/media/prepare'&&method==='POST')return ['PARTICIPANT_PHOTO','CAR_PHOTO','EXTERNAL_ACHIEVEMENT_PROOF'].includes(String(request.body?.targetType??'')) ||
     (request.body?.targetType==='SITE_ASSET'&&String(request.body?.targetId??'').startsWith('team-post-'));
 
   if(path==='/media/complete'&&method==='POST')return true;
   if(path==='/media/upload'&&method==='PUT')return true;
   if(/^\/media\/view\/(participant_photo|car_photo)\/[^/]+$/.test(path)&&method==='GET')return true;
+  if(/^\/media\/private-file\/external_achievement_proof\/[^/]+$/.test(path)&&method==='GET')return true;
   if(/^\/media\/private-file\/site_asset\/team-post-[^/]+$/.test(path)&&method==='GET')return true;
   return false;
  }

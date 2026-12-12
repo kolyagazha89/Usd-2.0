@@ -11,10 +11,12 @@ import { randomBytes } from 'node:crypto';
 import { consentMatchesPublicationDocument, mayPublish, publicationVersion, readPublicationConsent, validatePublicationConsent } from './publication-consent';
 import { Prisma } from '../generated/prisma/client';
 import { normalizePlateNumber,canonicalPlateIdentity,plateAdvisoryKey } from './plate-identity';
+import { normalizeHistoricalLinkEmail } from '../auth/profile-link-diagnostics';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegistrationCountry } from '../generated/prisma/enums';
 import { isValidInternationalPhone, isValidRegistrationPlate } from './profile-validation';
+import {queryPublicDirectory,type DirectoryQuery} from './public-directory';
 import { assertVehicleCatalogSelection } from './vehicle-catalog-validation';
 
 const publicDirectorySelect = {
@@ -283,54 +285,22 @@ export class ParticipantsService {
     return this.directoryRows(rows, version);
   }
 
-  async findPublicDirectory(query: {cursor?: string; q?: string; city?: string; team?: string; garage?: string; sort?: string; ids?: string}) {
+  async findPublicDirectory(query: DirectoryQuery) {
     const version = await this.activePublicationVersion();
     if (!version) return {data: [], nextCursor: null};
-    const pageSize = 24;
-    const batchSize = 96;
-    const ids = query.ids?.slice(0, 8000).split(',').filter(id => /^[a-z0-9-]{1,64}$/i.test(id)).slice(0, 200);
-    const normalize = (value: string) => value.trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
-    const terms = normalize(query.q?.slice(0, 160) ?? '').split(/\s+/).filter(Boolean);
-    const ordered = query.sort === 'city' || query.sort === 'cars';
-    const cursor = /^[a-z0-9-]{1,64}$/i.test(query.cursor??'') ? query.cursor : undefined;
-    let position = ordered ? undefined : cursor;
-    const visible: ReturnType<ParticipantsService['directoryRows']> = [];
-    do {
-      const rows = await this.prisma.participant.findMany({
-        where: {
-          isPublic: true,
-          mergeAsSource: {is: null},
-          publicationConsentAt: {not: null},
-          publicationConsent: {path: ['identity'], equals: true},
-          ...(ids ? {id: {in: ids}} : {}),
-        },
-        orderBy: [{lastName: 'asc'}, {firstName: 'asc'}, {id: 'asc'}],
-        ...(position ? {cursor: {id: position}, skip: 1} : {}),
-        take: batchSize,
-        select: publicDirectorySelect,
+    const limit=24;
+    return this.prisma.$transaction(async tx=>{
+      const matches=await queryPublicDirectory(tx,version,query,limit+1);
+      const page=matches.slice(0,limit);
+      if(!page.length)return {data:[],nextCursor:null};
+      const people=await tx.participant.findMany({where:{id:{in:page.map(row=>row.id)}},select:publicDirectorySelect});
+      const visible=new Map(this.directoryRows(people,version).map(person=>[person.id,person]));
+      const data=page.flatMap(row=>{
+        const person=visible.get(row.id);
+        return person?[{...person,hasUsdAppearances:row.hasUsdAppearances}]:[];
       });
-      for (const person of this.directoryRows(rows, version)) {
-        if (query.garage === '1' && !person.cars.length) continue;
-        if (query.city && !normalize(person.city ?? '').includes(normalize(query.city.slice(0, 120)))) continue;
-        if (query.team && !normalize(person.team ?? '').includes(normalize(query.team.slice(0, 120)))) continue;
-        const searchable = normalize([
-          person.lastName, person.firstName, person.middleName, person.city, person.team,
-          ...person.cars.map(car => `${car.brand} ${car.model}`),
-        ].filter(Boolean).join(' '));
-        if (terms.every(term => searchable.includes(term))) visible.push(person);
-      }
-      position = rows.length === batchSize ? rows.at(-1)?.id : undefined;
-    } while (position && (ordered || visible.length <= pageSize));
-
-    if (ordered) {
-      const names = (person: typeof visible[number]) => `${person.lastName} ${person.firstName} ${person.middleName ?? ''}`;
-      visible.sort((a,b) => (query.sort === 'city'
-        ? (a.city || '\uffff').localeCompare(b.city || '\uffff', 'ru')
-        : b.cars.length - a.cars.length) || names(a).localeCompare(names(b), 'ru') || a.id.localeCompare(b.id));
-    }
-    const start = ordered && cursor ? visible.findIndex(person => person.id === cursor) + 1 : 0;
-    const data = visible.slice(start, start + pageSize);
-    return {data, nextCursor: visible.length > start + pageSize ? data.at(-1)?.id ?? null : null};
+      return {data,nextCursor:matches.length>limit?page.at(-1)!.id:null};
+    },{isolationLevel:'RepeatableRead'});
   }
 
   // =========================================================
@@ -362,6 +332,7 @@ export class ParticipantsService {
           publicationConsentVersion: true,
           publicationRestrictions: true,
           mergeAsSource: { select: { targetId: true } },
+          disqualifications: {where: {status: 'ACTIVE'}, select: {scope: true, stageId: true, seasonId: true}},
 
           cars: {
             where: {
@@ -524,6 +495,10 @@ export class ParticipantsService {
               id: true,
               participantNumber: true,
               registeredAt: true,
+              source: true,
+              rulesVersion: true,
+              configurationConfirmation: {select: {versionId: true}},
+              configurationVersion: {select: {id: true, version: true, configurationId: true}},
 
               stage: {
                 select: {
@@ -558,7 +533,10 @@ export class ParticipantsService {
 
               // Only official published measurements; never expose notes, judge IDs or snapshots.
               results: {
-                where: { registration: { stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } } } },
+                where: {
+                  registration: { stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } } },
+                  OR: [{verificationStatus:'VERIFIED'}, {isHistorical:false, verificationStatus:'NOT_REQUIRED'}],
+                },
                 select: {
                   id: true, value: true, unit: true, place: true,
                   registrationClass: { select: { class: { select: {
@@ -596,24 +574,32 @@ export class ParticipantsService {
 
     const { mergeAsSource: _mergedAlias, publicationConsent: _c,
       publicationConsentAt: _at, publicationConsentVersion: _v,
-      publicationRestrictions: _restrictions, ...publicParticipant } = participant!;
+      publicationRestrictions: _restrictions, disqualifications, ...publicParticipant } = participant!;
     const showCars = mayPublish(participant, 'car', version);
     const showCarPhotos = mayPublish(participant, 'carPhoto', version);
+    const sportAwardsVisible = mayPublish(participant, 'results', version);
     return {
       ...publicParticipant,
+      sportAwardsVisible,
       team: mayPublish(participant, 'team', version) ? participant!.team : null,
       city: mayPublish(participant, 'city', version) ? participant!.city : null,
       photoUrl: mayPublish(participant, 'profilePhoto', version) ? participant!.photoUrl : null,
       cars: showCars ? participant!.cars.map(car => ({
         ...car, photoUrl: showCarPhotos ? car.photoUrl : null,
       })) : [],
-      registrations: mayPublish(participant, 'results', version)
-        ? (participant!.registrations?.map(registration => ({
-          ...registration,
-          car: showCars && registration.car?.isPublic && registration.car?.isActive
-            ? { ...registration.car, photoUrl: showCarPhotos ? registration.car.photoUrl : null }
-            : null,
-        })) ?? []) : [],
+      registrations: sportAwardsVisible
+        ? (participant!.registrations?.map(({source, configurationVersion, configurationConfirmation, ...registration}) => {
+          const carVisible = showCars && registration.car?.isPublic && registration.car?.isActive;
+          const blocked = (disqualifications ?? []).some(item => item.scope === 'FORMAT' ||
+            (item.scope === 'STAGE' && item.stageId === registration.stage.id) ||
+            (item.scope === 'SEASON' && item.seasonId === registration.stage.season.id));
+          const knownVersion = source !== 'IMPORT' || configurationConfirmation?.versionId === configurationVersion?.id;
+          return {
+            ...registration, results: blocked ? [] : registration.results,
+            configurationVersion: carVisible && knownVersion ? configurationVersion : null,
+            car: carVisible ? {...registration.car, photoUrl: showCarPhotos ? registration.car.photoUrl : null} : null,
+          };
+        }) ?? []) : [],
     };
   }
 
@@ -832,6 +818,35 @@ export class ParticipantsService {
 
     return this.prisma.$transaction(
       async (tx) => {
+        // The signed session has a verified address. Confirm it still belongs to
+        // this account in the transaction before checking archive ownership.
+        const email = user.email;
+        if (email) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'claimant-user:'+user.id}))`;
+          const account = await tx.user.findUnique({
+            where: {id: user.id}, select: {email: true, emailVerifiedAt: true, isActive: true, participantId: true},
+          });
+          if (!account?.isActive || !account.emailVerifiedAt || account.participantId ||
+              normalizeHistoricalLinkEmail(account.email) !== normalizeHistoricalLinkEmail(email)) {
+            throw new ConflictException('Профиль или данные аккаунта уже изменились. Войдите повторно.');
+          }
+          const existing = await tx.$queryRaw<Array<{found: boolean}>>`
+            SELECT EXISTS (
+              SELECT 1 FROM "_ParticipantLegacyEmail" archived
+              JOIN "Participant" athlete ON athlete.id = archived."participantId"
+              WHERE lower(btrim(archived.email)) = ${normalizeHistoricalLinkEmail(email)}
+                AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId" = athlete.id)
+            ) AS found
+          `;
+          if (existing[0]?.found) {
+            throw new ConflictException({
+              code: 'ARCHIVE_PROFILE_EXISTS',
+              message: 'У этого аккаунта есть спортивная история. Найдите свою карточку по имени и привяжите её или отправьте заявку администратору.',
+            });
+          }
+          const claim = await tx.profileLinkRequest.findFirst({where: {claimantUserId: user.id, status: 'PENDING'}, select: {id: true}});
+          if (claim) throw new ConflictException('Дождитесь решения по заявке на привязку архивного профиля.');
+        }
         const participant =
           await tx.participant.create({
             data: {
@@ -851,6 +866,7 @@ export class ParticipantsService {
         const linked = await tx.user.updateMany({
           where: {
             id: user.id,
+            ...(email ? {email, emailVerifiedAt: {not: null}} : {}),
             participantId: null,
             isActive: true,
           },
@@ -2141,6 +2157,7 @@ export class ParticipantsService {
         },
         select: {
           id: true,
+          email: true,
           role: true,
           isActive: true,
           participantId: true,

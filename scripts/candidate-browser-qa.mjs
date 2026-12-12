@@ -46,6 +46,12 @@ const settings={news:[{id:'news-image-fixture',title:'Проверка полн�
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
+const externalFixture={id:'external-fixture',format:'Синтетический формат',event:'Тестовый чемпионат',
+ year:2020,eventDate:'2020-06-17T00:00:00Z',direction:'SPL',className:'Long class name '+ 'А'.repeat(32),
+ result:'155 дБ',place:1,title:'Победитель',evidenceUrl:'https://example.invalid/synthetic-proof.pdf',
+ status:'PENDING',publish:true,rejectionReason:null,revision:1,user:{participant}};
+const seasonEdition={id:'season-edition',season:{year:2026},class:klass,protocolUrl:'https://example.invalid/synthetic-final.pdf',
+ currentId:null,publishedAt:null,closedAt:null,entries:[{place:1,participant}]};
 const requests=new Set(),blocked=[];
 function dataFor(url,role){
  const p=url.pathname;
@@ -53,6 +59,14 @@ function dataFor(url,role){
  if(p==='/auth/refresh')return role?{accessToken:'browser-fixture-only',user:user(role)}:null;
  if(p==='/auth/me')return user(role);
  if(p==='/auth/profile/historical-candidates'&&role==='ONBOARDING')return {candidates:[{...participant,id:'p1',lastName:'Иванов',firstName:'Иван',canSelfLink:true,cars:[car],_count:{registrations:3}},{...participant,id:'p2',lastName:'Иванов',firstName:'Иван',canSelfLink:false,cars:[car],_count:{registrations:2}}]};
+ if(p==='/sport-achievements/me')return {data:[],nextCursor:null,summary:{wins:0,podiums:0,records:0}};
+ if(p==='/sport-achievements/filters')return {years:[2026],classes:[{id:klass.id,name:klass.name,direction:klass.direction}]};
+ if(p==='/sport-achievements')return {data:[{
+  source:'result',sourceId:'r1',kind:'STAGE_WINNER',occurredAt:stage.date,place:1,value:'150.25',unit:'DB',season:2026,
+  participant,stage,class:{id:klass.id,name:klass.name,directionId:klass.direction.id,direction:klass.direction.name},historical:false,
+ }],nextCursor:null};
+ if(p==='/external-achievements/me')return {data:[],nextCursor:null};
+ if(p==='/admin/external-achievements')return {data:[externalFixture],nextCursor:null};
  if(p==='/participants/me')return {participant};
  if(p==='/participants/me/usd-id')return {token:'b'.repeat(48),path:'/usd-id/'+'b'.repeat(48)};
  if(p==='/participants/me/historical-final-configuration')return {required:false};
@@ -138,9 +152,9 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
-const participantRoutes=[...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
-const adminRoutes=['/admin','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
+const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
 const browser=await chromium.launch(getBrowserLaunchOptions());
 try{
@@ -153,6 +167,7 @@ try{
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
    let registrationCalendarFailures=0;
+   let classificationEdition;
    const registrationWrites=[];
    const dashboardCarWrites=[];
    let profileLinkRows=[
@@ -173,6 +188,43 @@ try{
       registrationWrites.push({method:request.method(),path:url.pathname,body});
       const response=url.pathname==='/auth/protocol-consent'?{accepted:true,legalReady:true,version:'fixture'}:{id:'reg1'};
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(response)});
+     }
+     if(role==='PARTICIPANT'&&request.method()==='POST'&&url.pathname==='/external-achievements/me'){
+      const submitted=JSON.parse(request.postData());
+      assert.equal(submitted.year,2020);
+      assert.equal(submitted.publish,true);
+      assert.equal(submitted.evidenceUrl,externalFixture.evidenceUrl);
+      return route.fulfill({status:201,json:{...externalFixture,...submitted}});
+     }
+     const seasonPath='/sport-achievements/classifications';
+     if(role==='ADMIN'&&url.pathname.startsWith(seasonPath)){
+      if(url.pathname===seasonPath+'/editions')return route.fulfill({json:classificationEdition?[classificationEdition]:[]});
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/preview'){
+       const body=JSON.parse(request.postData());
+       assert.deepEqual(body,{year:'2026',classId:klass.id,protocolUrl:seasonEdition.protocolUrl,
+        entries:[{participantId:participant.id,place:1}]});
+       classificationEdition={...seasonEdition};
+       return route.fulfill({json:classificationEdition});
+      }
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/season-edition/publish'){
+       assert.deepEqual(JSON.parse(request.postData()),{confirmed:true,currentId:null});
+       classificationEdition={...seasonEdition,publishedAt:stage.date};
+       return route.fulfill({json:classificationEdition});
+      }
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/season-edition/withdraw'){
+       assert.deepEqual(JSON.parse(request.postData()),{reason:'Тестовая замена протокола'});
+       classificationEdition={...classificationEdition,closedAt:stage.date};
+       return route.fulfill({json:classificationEdition});
+      }
+     }
+     if(role==='ADMIN'&&request.method()==='POST'&&url.pathname==='/sport-achievements/admin/recheck'){
+      assert.deepEqual(JSON.parse(request.postData()),{});
+      return route.fulfill({status:201,json:{wins:1,podiums:2,records:3,checkedAt:stage.date}});
+     }
+     if(role==='ADMIN'&&request.method()==='PATCH'&&url.pathname==='/admin/external-achievements/external-fixture/review'){
+      const decision=JSON.parse(request.postData());
+      assert.deepEqual(decision,{decision:'REJECTED',reason:'Уточнить протокол',revision:1});
+      return route.fulfill({json:{...externalFixture,status:'REJECTED',rejectionReason:decision.reason,revision:2}});
      }
      if(role==='ADMIN'&&request.method()==='POST'&&url.pathname==='/participants/p1/cars'){
       dashboardCarWrites.push(JSON.parse(request.postData()||'{}'));
@@ -363,7 +415,10 @@ try{
      if(role==='PARTICIPANT'&&route.startsWith('/participant?tab=profile')){
       const selector=page.locator('.participant-profile-nav');
       await selector.waitFor({state:'visible'});
-      assert.equal(await selector.locator('a').count(),5,'five separate account settings destinations including consents');
+      const profileSections=await selector.locator('a').evaluateAll(elements=>elements.map(link=>
+       new URL(link.href).searchParams.get('section')).sort());
+      assert.deepEqual(profileSections,['achievements','consents','notifications','personal','security','sessions'],
+       'existing profile sections and sporting achievements each have a separate destination');
       const currentSection=new URL('https://usd.test'+route).searchParams.get('section')||'personal';
       assert.equal(await selector.locator('[aria-current="page"]').count(),1);
       assert.ok((await selector.locator('[aria-current="page"]').getAttribute('href')).endsWith('section='+currentSection));
@@ -383,7 +438,7 @@ try{
       }
       if(currentSection==='personal')assert.equal(await page.locator('section[aria-label="Отдельное согласие на публикацию официального протокола"]').count(),0);
       if(currentSection==='notifications')assert.equal(await page.locator('.newsletter-settings').count(),0,'PUSH settings must not duplicate marketing consent');
-      row.profileSections='separate personal, consents, credentials, devices and notification screens';
+      row.profileSections='separate personal, consents, credentials, devices, achievements and notification screens';
      }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile'){
       const surface=await page.locator('.participant-portal.usd-member').evaluate(el=>getComputedStyle(el).backgroundColor);
@@ -1173,6 +1228,45 @@ try{
       assert.match(download.svg,/<path\b/);
       row.registrationPass='persisted registration, exact USD ID clipboard copy, inspection QR and SVG export';
      }
+     if(role==='PARTICIPANT'&&route==='/participant?tab=profile&section=achievements'){
+      const title=page.getByRole('heading',{name:'Достижения в других форматах',exact:true});
+      await title.waitFor();
+      for(const [label,value] of [
+       ['Название формата',externalFixture.format],['Соревнование',externalFixture.event],['Год','2020'],
+       ['Направление',externalFixture.direction],['Класс',externalFixture.className],['Результат',externalFixture.result],
+       ['HTTPS-ссылка на протокол или документ',externalFixture.evidenceUrl],
+      ])await page.getByLabel(label,{exact:true}).fill(value);
+      await page.getByRole('checkbox',{name:'Показывать подтверждённое достижение в публичном паспорте'}).check();
+      await page.getByRole('button',{name:'Отправить на проверку',exact:true}).click();
+      await page.getByText('Достижение отправлено на проверку.',{exact:true}).waitFor();
+     }
+     if(role==='ADMIN'&&route==='/admin/external-achievements'){
+      const classification=page.getByRole('region',{name:'Итоговые классификации'});
+      await classification.getByRole('button',{name:'Управлять сезонными титулами'}).click();
+      await classification.getByLabel('Сезон',{exact:true}).selectOption('2026');
+      await classification.getByLabel('Класс',{exact:true}).selectOption(klass.id);
+      await classification.getByLabel('Ссылка на утверждённый итоговый протокол').fill(seasonEdition.protocolUrl);
+      await classification.getByLabel('Идентификатор спортсмена · 1-е место').fill(participant.id);
+      await classification.getByRole('button',{name:'Проверить классификацию'}).click();
+      await classification.getByRole('heading',{name:/Предпросмотр/}).waitFor();
+      await classification.screenshot({path:path.join(output,`ADMIN-${width}-season-classification-preview.png`)});
+      const publish=classification.getByRole('button',{name:'Опубликовать титулы'});
+      assert.equal(await publish.isEnabled(),false);
+      await classification.getByRole('checkbox',{name:'Подтверждаю места по утверждённому протоколу USD'}).check();
+      await publish.click();
+      await classification.getByText('Классификация опубликована.',{exact:true}).waitFor();
+      await classification.getByRole('button',{name:'Снять публикацию'}).click();
+      await classification.getByLabel('Причина снятия публикации').fill('Тестовая замена протокола');
+      await classification.getByRole('button',{name:'Подтвердить снятие'}).click();
+      await classification.getByText('Публикация снята.',{exact:true}).waitFor();
+      await page.getByRole('heading',{name:'Тестовый чемпионат'}).waitFor();
+      await page.getByRole('button',{name:'Пересчитать сводку'}).click();
+      await page.getByText(/Победы — 1 · Подиумы — 2 · Рекорды — 3/).waitFor();
+      await page.getByRole('button',{name:'Отклонить',exact:true}).click();
+      await page.getByLabel('Причина отклонения').fill('Уточнить протокол');
+      await page.getByRole('button',{name:'Отправить решение'}).click();
+      await page.getByText('Решение сохранено.',{exact:true}).waitFor();
+     }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
      if(role==='PARTICIPANT'&&route.includes('&edit=')){
        const save=await page.locator('.config-editor-actions').boundingBox(),cookie=await notice.boundingBox();
@@ -1773,6 +1867,11 @@ try{
      if(role==='ADMIN')await verifyAdminSearch(page,route,width,output);
      row.selectTextSpace=await verifySelectTextSpace(page);
      if(AxeBuilder){
+      const brandedControls=page.locator('.profile-match-logo, .participant-portal-header .public-brand');
+      if(await brandedControls.count()){
+       const name=await brandedControls.locator('strong').isVisible()?/личный кабинет/i:/USD/;
+       await brandedControls.and(page.getByRole('button',{name})).waitFor();
+      }
       const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
       row.axe={violations:axe.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))})),incomplete:axe.incomplete.length,passes:axe.passes.length};
       assert.equal(row.axe.violations.length,0,'WCAG A/AA violations: '+JSON.stringify(row.axe.violations));

@@ -101,18 +101,26 @@ jobs:
           docker exec usd-api-ci-app node -e "fetch('http://127.0.0.1:3000/release').then(r=>r.json()).then(v=>process.exit(v.revision==='${{ github.sha }}'?0:1)).catch(()=>process.exit(1))"
           docker exec usd-api-ci-app node -e \
             'const {Client}=require("pg");const c=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:3000});(async()=>{try{await c.connect();const r=await c.query("SELECT 1 AS ok");if(r.rows[0].ok!==1)process.exitCode=1;}finally{await c.end();}})().catch(()=>{process.exitCode=1;})'
+      - name: Prepare pinned Cosign for published predecessor verification
+        if: (github.event.pull_request.base.sha || github.event.before) == '1da7098327b98d43e5b71718339cb6b5811fdd95'
+        run: bash deploy/home-pc/install-ci-cosign.sh
       - name: Rehearse schema migration on a restored PostgreSQL 18 archive
         shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
         run: |
           set -Eeuo pipefail
           # This fixture is disposable and never contains production data.
           network="usd-schema-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           db="usd-schema-fixture-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           dump="$(mktemp)"
+          baseline="$(mktemp -d)"
           cleanup() {
             docker rm -f "$db" >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
             rm -f "$dump"
+            rm -rf "$baseline"
           }
           trap cleanup EXIT
           docker network create --internal "$network"
@@ -128,14 +136,78 @@ jobs:
           # A production backup already contains _prisma_migrations. A dump of
           # an arbitrary table in an unmigrated database is not a valid Prisma
           # upgrade rehearsal: Prisma correctly rejects it with P3005.
-          # First initialize the disposable source DB with the candidate's
-          # actual migration history, then add a user-data fixture and dump it.
+          # Initialize from the actual previous schema, not the candidate's
+          # already migrated schema. The subsequent restore must apply pending
+          # migrations against that archive. No live credentials or rows.
           db_url="postgresql://usd:disposable-ci-only@$db:5432/usd?schema=public"
-          docker run --rm --network "$network" -e DATABASE_URL="$db_url" \
+          source_mount=()
+          sport_upgrade=0
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            git archive "$BASE_SHA" backend/prisma | tar -x -C "$baseline"
+            test -f "$baseline/backend/prisma/schema.prisma"
+            source_mount=(--mount "type=bind,source=$baseline/backend/prisma,target=/app/prisma,readonly")
+            if [[ -f backend/prisma/migrations/20261211120000_external_achievements/migration.sql && ! -e "$baseline/backend/prisma/migrations/20261211120000_external_achievements" ]]; then
+              sport_upgrade=1
+            fi
+          else
+            echo "Manual/initial run: no prior ref available; verifying same-schema restore only."
+          fi
+          docker run --rm --network "$network" "${source_mount[@]}" -e DATABASE_URL="$db_url" \
             --entrypoint npx usd-api-candidate:${{ github.sha }} prisma migrate deploy
+          if [[ "$sport_upgrade" == 1 ]]; then
+            # Prove the installed migration policy accepts the actual Git diff
+            # and checksums from the restored predecessor's Prisma history.
+            python3 - "$BASE_SHA" "$GITHUB_SHA" "$db" <<'PY'
+          import importlib.util
+          from pathlib import Path
+          import sys
+          spec = importlib.util.spec_from_file_location("gate", "deploy/home-pc/safe-schema-migration.py")
+          gate = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(gate)
+          gate.SOURCE = Path.cwd()
+          pending, _ = gate.migration_state(*sys.argv[1:])
+          assert pending == sorted(gate.REVIEWED_SPORT_MIGRATIONS), pending
+          print("PASS: actual base/candidate diff and pre-upgrade Prisma checksums")
+          PY
+            # A representative historical sport graph, not just an empty DB.
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd < deploy/home-pc/test-sport-history.sql
+          fi
           docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -c 'CREATE TABLE schema_rehearsal_fixture (id integer PRIMARY KEY); INSERT INTO schema_rehearsal_fixture VALUES (42);'
           docker exec "$db" pg_dump -Fc --no-owner --no-acl -U usd -d usd > "$dump"
           bash deploy/home-pc/rehearse-schema-on-backup.sh "$dump" "usd-api-candidate:${{ github.sha }}"
+          if [[ "$sport_upgrade" == 1 ]]; then
+            # Build the actual predecessor client from its source (not from
+            # the candidate schema). Test rollback against a populated new DB.
+            git archive "$BASE_SHA" backend | tar -x -C "$baseline"
+            rollback_image="usd-api-rollback-base:$BASE_SHA"
+            docker build --build-arg USD_RELEASE_SHA="$BASE_SHA" -t "$rollback_image" "$baseline/backend"
+            docker pull rustfs/rustfs:1.0.4
+            bash deploy/home-pc/test-sport-media-rollback.sh "$rollback_image" "usd-api-candidate:${{ github.sha }}"
+            # Retain the source-build check above and separately prove rollback
+            # with the signed production artifact from publish run 48764462731.
+            if [[ "$BASE_SHA" == 1da7098327b98d43e5b71718339cb6b5811fdd95 ]]; then
+              published=ghcr.io/kolyagazha89/usd-2.0-api@sha256:b6cc1712d2b716d001cbc213bd84c399d96ebc3a825b54f1071a212b16c5ea3d
+              cosign verify --certificate-identity 'https://github.com/kolyagazha89/Usd-2.0/.github/workflows/publish-home-pc-images.yml@refs/heads/main' \
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+                -a "git_sha=$BASE_SHA" "$published" >/dev/null
+              docker pull "$published"
+              [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$published")" == "$BASE_SHA" ]]
+              # CI normally builds a synthetic merge. Exercise the exact PR head
+              # too, including a separate restore and image revision label.
+              [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+              git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$HEAD_SHA"
+              mkdir "$baseline/head"
+              git archive "$HEAD_SHA" backend | tar -x -C "$baseline/head"
+              exact="usd-api-candidate:$HEAD_SHA"
+              docker build --build-arg USD_RELEASE_SHA="$HEAD_SHA" -t "$exact" "$baseline/head/backend"
+              [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$exact")" == "$HEAD_SHA" ]]
+              echo "Rehearsing $published ($BASE_SHA) -> $HEAD_SHA -> $BASE_SHA"
+              bash deploy/home-pc/rehearse-schema-on-backup.sh "$dump" "$exact"
+              bash deploy/home-pc/test-sport-media-rollback.sh "$published" "$exact"
+            fi
+          fi
           # Negative rehearsal: if Docker cannot remove the restored-data
           # volume, the helper must fail rather than print a misleading PASS.
           fakebin="$(mktemp -d)"
@@ -206,6 +278,7 @@ jobs:
           bash -n deploy/home-pc/install-cosign.sh
           bash -n deploy/home-pc/release-approved.sh
           bash -n deploy/home-pc/rehearse-schema-on-backup.sh
+          bash -n deploy/home-pc/test-sport-media-rollback.sh
           bash -n deploy/home-pc/verify-media-backup.sh
           bash -n deploy/home-pc/verify-db-offsite-backup.sh
           bash -n deploy/home-pc/install-local-deployer.sh
@@ -399,15 +472,23 @@ jobs:
           cd deploy/home-pc
           cp .env.example .env
           chmod 600 .env
-          # Direct ingress remains opt-in until the host is approved.
-          ! docker compose --env-file .env -f compose.yaml config --services | grep -qx caddy
-          docker compose --profile direct-edge --env-file .env -f compose.yaml config --services | grep -qx caddy
+          docker compose version
+          # Let Compose finish before examining output. An early grep -q can
+          # break its pipe, and negating a pipeline can mask a config error.
+          echo 'Checking default network exposure'
+          services="$(docker compose --env-file .env -f compose.yaml config --services | LC_ALL=C sort)"
+          [[ "$services" == $'api\ndb\nfrontend' ]] || { echo "Unexpected default services: $services"; exit 1; }
+          echo 'Checking opt-in direct ingress'
+          services="$(docker compose --profile direct-edge --env-file .env -f compose.yaml config --services | LC_ALL=C sort)"
+          [[ "$services" == $'api\ncaddy\ndb\nfrontend' ]] || { echo "Unexpected direct-edge services: $services"; exit 1; }
+          echo 'Checking local overlay'
           docker compose --env-file .env -f compose.yaml -f compose.local.yaml config --quiet
           # Release uses root-owned snapshots outside the project directory.
           # Ensure Compose still resolves .env and relative bind paths correctly.
           trusted="$(mktemp -d)"
           trap 'rm -rf "$trusted"' EXIT
           cp compose*.yaml "$trusted/"
+          echo 'Checking trusted overlay outside project'
           docker compose --project-directory "$PWD" --env-file "$PWD/.env" -f "$trusted/compose.yaml" -f "$trusted/compose.local.yaml" config --quiet
       - name: Verify read-only release readiness report and fail-closed policy tests
         run: |

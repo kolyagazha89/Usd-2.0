@@ -53,12 +53,15 @@ model User {
   approvedProfileMerges    ParticipantMergeRedirect[] @relation("MergeAuthorizedBy")
   lastVerificationResendAt  DateTime?                @db.Timestamptz(3)
   participantId            String?                  @unique
+  externalAchievements     ExternalAchievement[]
+  externalAchievementReviews ExternalAchievement[]     @relation("ExternalAchievementReviewer")
   auditLogs                AuditLog[]
   disqualificationsIssued  Disqualification[]       @relation("DisqualificationIssuedBy")
   disqualificationsRevoked Disqualification[]       @relation("DisqualificationRevokedBy")
   emailVerificationTokens  EmailVerificationToken[]
   emailChangeTokens         EmailChangeToken[]
   mediaUploads              MediaUpload[]
+  externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
   stageInspectionsChecked  ParticipantStageInspection[] @relation("ParticipantStageInspectionCheckedBy")
@@ -110,6 +113,7 @@ model Participant {
   profileLinkRequests ProfileLinkRequest[]
   mergeAsSource       ParticipantMergeRedirect? @relation("MergeSource")
   mergeAsTarget       ParticipantMergeRedirect[] @relation("MergeTarget")
+  seasonClassificationEntries SeasonClassificationEntry[]
 
   @@index([lastName])
   @@index([firstName])
@@ -349,6 +353,7 @@ model MediaUpload {
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+
   @@index([userId])
   @@index([targetType, targetId])
   @@index([expiresAt])
@@ -359,6 +364,25 @@ enum MediaTargetType {
   PARTICIPANT_PHOTO
   CAR_PHOTO
   SITE_ASSET
+}
+
+// Private proof uploads deliberately do not share the legacy MediaUpload table.
+// Older deployed API versions can read that entire table during rollback.
+model ExternalAchievementProofUpload {
+  id          String    @id @default(uuid())
+  userId      String?
+  objectKey   String    @unique
+  contentType String
+  tokenHash   String    @unique
+  expiresAt   DateTime  @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  externalAchievement ExternalAchievement?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([completedAt])
 }
 
 model EmailChangeToken {
@@ -403,6 +427,7 @@ model Season {
   updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
   disqualifications Disqualification[]
   stages            Stage[]
+  sportClassifications SeasonClassification[]
 }
 
 model Stage {
@@ -476,10 +501,38 @@ model Class {
   records       Record[]
   registrations RegistrationClass[]
   stageClasses  StageClass[]
+  seasonClassifications SeasonClassification[]
 
   @@index([directionId])
   @@index([sortOrder])
   @@index([isActive])
+}
+
+model SeasonClassification {
+  id          String   @id @default(uuid())
+  seasonId    String
+  classId     String
+  protocolUrl String   @db.VarChar(500)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  closedAt    DateTime? @db.Timestamptz(3)
+  season      Season @relation(fields: [seasonId], references: [id], onDelete: Restrict)
+  class       Class @relation(fields: [classId], references: [id], onDelete: Restrict)
+  entries     SeasonClassificationEntry[]
+
+  @@index([seasonId, classId, createdAt])
+}
+
+model SeasonClassificationEntry {
+  classificationId String
+  participantId    String?
+  place            Int
+  classification   SeasonClassification @relation(fields: [classificationId], references: [id], onDelete: Cascade)
+  participant      Participant? @relation(fields: [participantId], references: [id], onDelete: SetNull)
+
+  @@id([classificationId, place])
+  @@unique([classificationId, participantId])
+  @@index([participantId])
 }
 
 model StageClass {
@@ -1267,4 +1320,46 @@ model LoginAttemptBucket {
   expiresAt DateTime @db.Timestamptz(3)
 
   @@index([expiresAt])
+}
+
+
+enum ExternalAchievementStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+model ExternalAchievement {
+  id              String                    @id @default(uuid())
+  userId          String
+  fingerprint     String                    @db.VarChar(64)
+  format          String                    @db.VarChar(120)
+  event           String                    @db.VarChar(180)
+  year            Int
+  eventDate       DateTime?                 @db.Date
+  direction       String                    @db.VarChar(120)
+  className       String                    @db.VarChar(120)
+  result          String                    @db.VarChar(120)
+  place           Int?
+  title           String?                   @db.VarChar(120)
+  evidenceUrl     String                    @db.VarChar(2000)
+  proofUploadId   String?                   @unique
+  proofUpload     ExternalAchievementProofUpload?              @relation(fields: [proofUploadId], references: [id], onDelete: SetNull)
+  publish         Boolean                   @default(false)
+  status          ExternalAchievementStatus @default(PENDING)
+  rejectionReason String?                   @db.VarChar(500)
+  revision        Int                       @default(1)
+  submittedAt     DateTime                  @default(now()) @db.Timestamptz(3)
+  reviewedAt      DateTime?                 @db.Timestamptz(3)
+  reviewedById    String?
+  reviewedBy      User?                     @relation("ExternalAchievementReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  duplicateWarning Boolean                  @default(false)
+  user            User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fingerprint])
+  @@index([userId, submittedAt, id])
+  @@index([userId, year])
+  @@index([reviewedById])
+  @@index([status, submittedAt, id])
 }

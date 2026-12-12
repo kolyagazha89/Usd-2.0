@@ -8,7 +8,7 @@ import {DEFAULT_SOCIAL_IMAGE,openGraphImageUrl} from '../src/public/metadata-mod
 // Server-visible, static content. Dynamic event URLs are listed by the live sitemap
 // and updated client-side; never pre-render a fake stage or private profile.
 export const staticSeoRoutes=[
- '/', '/stages', '/results', '/records', '/rules', '/participants',
+ '/', '/stages', '/results', '/records','/hall-of-fame', '/rules', '/participants',
  '/teams', '/cars', '/news', '/partners', '/documents', '/contacts',
  '/about', '/privacy', '/terms', '/consent',
 ];

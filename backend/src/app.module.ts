@@ -35,6 +35,8 @@ import { SiteSettingsModule } from './site-settings/site-settings.module';
 import { NormalizationDryRunModule } from './data-quality/normalization-dry-run.module';
 import { ComponentCatalogRequestsModule } from './component-catalog-requests/component-catalog-requests.module';
 import { TeamsModule } from './teams/teams.module';
+import { SportAchievementsModule } from './sport-achievements/sport-achievements.module';
+import { ExternalAchievementsModule } from './external-achievements/external-achievements.module';
 
 @Module({
   imports: [
@@ -68,6 +70,8 @@ import { TeamsModule } from './teams/teams.module';
     NormalizationDryRunModule,
     ComponentCatalogRequestsModule,
     TeamsModule,
+    SportAchievementsModule,
+    ExternalAchievementsModule,
     PushModule,
   ],
   controllers: [AppController],

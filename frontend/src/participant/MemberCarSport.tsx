@@ -1,3 +1,4 @@
+import type {ActiveDisqualification} from './disqualification-policy';
 import {useState} from 'react';
 import {TrendingUp} from 'lucide-react';
 import {Progress} from '../public/AthletePassport';
@@ -8,9 +9,9 @@ import {memberSportEntries} from './member-sport-model';
 import {memberEntriesForCar} from './interface-filters';
 import './interface-refresh.css';
 
-export default function MemberCarSport({carId,registrations}:{carId:string;registrations:any[]}){
+export default function MemberCarSport({carId,registrations,disqualifications}:{carId:string;registrations:any[];disqualifications?:ActiveDisqualification[]}){
  const [expanded,setExpanded]=useState(false);
- const entries=memberSportEntries(memberEntriesForCar(registrations,carId)),stats=athleteSummary(entries);
+ const entries=memberSportEntries(memberEntriesForCar(registrations,carId),disqualifications),stats=athleteSummary(entries);
  return <section className="member-car-sport" aria-label="Спортивная история автомобиля" onClick={event=>event.stopPropagation()}>
   <div className="member-car-metrics"><span><strong>{stats.stages}</strong> этапов</span><span><strong>{stats.performances}</strong> замеров</span><span><strong>{stats.podiums}</strong> подиумов</span></div>
   {stats.bests.length>0&&<div className="member-car-bests">{stats.bests.map(point=><div key={point.direction+'|'+point.unit}><small>{point.direction}</small><strong>{publicResultValue(point.value)} {publicResultUnit(point.unit,{name:point.className,direction:{name:point.direction}})}</strong></div>)}</div>}

@@ -17,3 +17,13 @@
 @media(prefers-reduced-motion:reduce){.ath-card{transition:none}}
 
 .ath-filters .ath-filter-row input { width:100%; min-height:var(--usd-control-min); padding:8px 12px; color:inherit; background:var(--usd-card); border:1px solid var(--usd-border); border-radius:var(--usd-round-md); font-size:1rem; }
+
+
+.athlete-career .ath-metric dd{margin:0;font:700 1.35rem 'Roboto Condensed',sans-serif}
+.athlete-career__stages,.athlete-career__stages ul{list-style:none;padding:0}
+.athlete-career__stages>li{border-inline-start:2px solid #633541;padding:.75rem 1rem;margin-block:1rem;overflow-wrap:anywhere}
+.athlete-career__stages h3{margin:.25rem 0 .625rem}
+.athlete-career__stages ul>li{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem 1rem;flex-wrap:wrap;padding:.375rem 0}
+.athlete-career__stages li small{display:block;color:#aeb6c4}
+.ath-share-photo{display:flex;align-items:center;gap:8px;min-height:44px;margin-block:4px;color:var(--text);font-size:14px}
+.ath-share-status{display:inline-block;margin-inline-start:12px;color:var(--muted);font-size:14px}

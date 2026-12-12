@@ -13,6 +13,7 @@ export const DEFAULT_PUBLIC_NAVIGATION = [
  {id:'cars',path:'/cars',label:'Автомобили',enabled:false,sortOrder:10},
  {id:'about',path:'/about',label:'О чемпионате',enabled:false,sortOrder:11},
  {id:'contacts',path:'/contacts',label:'Контакты',enabled:false,sortOrder:12},
+ {id:'hall-of-fame',path:'/hall-of-fame',label:'Зал славы',enabled:false,sortOrder:13},
 ] as const;
 export type PublicMenuItem={id:string;path:string;label:string;enabled:boolean;sortOrder:number};
 const allowed=new Map<string,typeof DEFAULT_PUBLIC_NAVIGATION[number]>(DEFAULT_PUBLIC_NAVIGATION.map(item=>[item.path,item]));
@@ -41,7 +42,7 @@ export function visiblePublicNavigationItems(navigation:SettingsNavigation):stri
  */
 export function footerPublicNavigationGroups(navigation:SettingsNavigation){
  const groups={competitions:[] as string[][],community:[] as string[][],information:[] as string[][]};
- const competitions=new Set(['/stages','/results','/records']);
+ const competitions=new Set(['/stages','/results','/records','/hall-of-fame']);
  const community=new Set(['/participants','/teams','/cars','/news','/partners']);
  const information=new Set(['/about','/rules','/documents','/contacts']);
  for(const entry of visiblePublicNavigationItems(navigation)){

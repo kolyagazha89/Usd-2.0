@@ -1,8 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {logoHaptic} from './logo-haptics';
+import type {RefObject} from 'react';
+import { useEffect, useRef, useState } from 'react';
 const logoUrl='/usd/usd-original.png';
-const staticLogoUrl='/usd/usd-emblem.webp';
-import './logo-showcase.css';
 
 const smokeVertex = `
 varying vec2 vUv;
@@ -157,26 +155,10 @@ function buildMechanicalLogo(T:any,image:HTMLImageElement,texture:any,model:any,
  return {bars,cone,speaker};
 }
 
-export default function LogoShowcase({active=true}:{active?:boolean}) {
- const host=useRef<HTMLButtonElement>(null);
+function useLogoRenderer(active:boolean,host:RefObject<HTMLButtonElement|null>){
  const canvas=useRef<HTMLCanvasElement>(null);
  const pulse=useRef<()=>void>(()=>{});
- const playback=useRef<()=>void>(()=>{});
  const [ready,setReady]=useState(false);
- const [boost,setBoost]=useState(0);
- const [motion,setMotion]=useState('loading');
- const [strike,setStrike]=useState(0),[arriving,setArriving]=useState(false);
- const introPlayed=useRef(false);
- useEffect(()=>{
-  if(!active){setArriving(false);return;}
-  if((!ready&&motion!=='fallback')||introPlayed.current||typeof matchMedia!=='function')return;
-  introPlayed.current=true;if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-  // Play once per home mount, after the loading overlay releases the hero.
-  setArriving(true);setStrike(n=>n+1);
-  const impact=setTimeout(()=>{pulse.current();setBoost(n=>n+1)},180);
-  const finish=setTimeout(()=>setArriving(false),1800);
-  return()=>{clearTimeout(impact);clearTimeout(finish)};
- },[active,ready,motion==='fallback']);
 
  useEffect(()=>{
   if(!active)return;
@@ -190,7 +172,6 @@ export default function LogoShowcase({active=true}:{active?:boolean}) {
   // Preserve a fast, accessible static logo on phones, low-memory devices and
   // reduced-motion/data connections. Never import Three.js in these cases.
   if(reduce.matches||small.matches||device.connection?.saveData===true||(device.deviceMemory!==undefined&&device.deviceMemory<4)){
-   setMotion('fallback');
    return;
   }
   async function init(){
@@ -244,7 +225,7 @@ export default function LogoShowcase({active=true}:{active?:boolean}) {
     const pointMaterial=ownMaterial(new T.PointsMaterial({size:small.matches?.009:.012,vertexColors:true,transparent:true,opacity:.58,depthWrite:false,blending:T.AdditiveBlending}));
     const dust=new T.Points(pointGeometry,pointMaterial);scene.add(dust);
 
-    let elapsed=0,last=0,pulseAt=-100,visible=true,manualPause=false,targetX=0,targetY=0,smoothX=0,smoothY=0;
+    let elapsed=0,last=0,pulseAt=-100,visible=true,targetX=0,targetY=0,smoothX=0,smoothY=0;
     const hero=node!.closest('.u-cinema-hero') as HTMLElement;
     function resize(){
      const r=node!.getBoundingClientRect();
@@ -282,18 +263,16 @@ export default function LogoShowcase({active=true}:{active?:boolean}) {
      renderer.render(scene,camera);
     }
     function sync(){
-     const running=visible&&!document.hidden&&!reduce.matches&&!manualPause;
+     const running=visible&&!document.hidden&&!reduce.matches;
      last=0;renderer.setAnimationLoop(running?draw:null);
      node!.dataset.motion=running?'running':reduce.matches?'reduced':'paused';
-     setMotion(node!.dataset.motion);
      if(!running)draw(performance.now());
     }
     const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(node!);
     const intersection=new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting??false;sync()},{threshold:.06});intersection.observe(node!);
     const pointer=(event:PointerEvent)=>{if(event.pointerType==='touch'||reduce.matches)return;const r=hero.getBoundingClientRect();targetX=Math.max(-1,Math.min(1,(event.clientX-r.left-r.width*.5)/(r.width*.5)));targetY=Math.max(-1,Math.min(1,(event.clientY-r.top-r.height*.5)/(r.height*.5)))};
     const leave=()=>{targetX=0;targetY=0};
-    const lost=(event:Event)=>{event.preventDefault();renderer.setAnimationLoop(null);if(!disposed){setReady(false);setMotion('fallback')}};
-    playback.current=()=>{manualPause=!manualPause;sync()};
+    const lost=(event:Event)=>{event.preventDefault();renderer.setAnimationLoop(null);if(!disposed){setReady(false);node!.dataset.motion='fallback'}};
     pulse.current=()=>{pulseAt=elapsed;if(reduce.matches){renderer.render(scene,camera)}};
     hero.addEventListener('pointermove',pointer,{passive:true});hero.addEventListener('pointerleave',leave);
     document.addEventListener('visibilitychange',sync);reduce.addEventListener('change',sync);surface!.addEventListener('webglcontextlost',lost);
@@ -302,27 +281,24 @@ export default function LogoShowcase({active=true}:{active?:boolean}) {
      hero.removeEventListener('pointermove',pointer);hero.removeEventListener('pointerleave',leave);
      document.removeEventListener('visibilitychange',sync);reduce.removeEventListener('change',sync);surface!.removeEventListener('webglcontextlost',lost);
      for(const r of geometryResources)r.dispose();for(const r of materialResources)r.dispose();for(const r of textures)r.dispose();
-     environment.dispose();renderer.dispose();pulse.current=()=>{};playback.current=()=>{};
+     environment.dispose();renderer.dispose();pulse.current=()=>{};
     };
     resize();draw(0);setReady(true);sync();
    }catch{
     renderer?.setAnimationLoop(null);renderer?.dispose();
-    if(!disposed){setReady(false);setMotion('fallback')}
+    if(!disposed){setReady(false);node!.dataset.motion='fallback'}
    }
   }
   init();
   return()=>{disposed=true;cleanup()};
  },[active]);
 
- return <><button ref={host}
-  className={'u-stage-emblem u-logo-showcase '+(ready?'is-webgl':'is-fallback')+(arriving?' is-arriving':'')}
-  aria-label="Запустить визуальный импульс"
-  data-motion={motion}
-  onClick={event=>{pulse.current();setBoost(n=>n+1);const reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;if(!reduced)setStrike(n=>n+1);logoHaptic(navigator,event.isTrusted,reduced)}}>
-  <img className="u-logo-static" src={staticLogoUrl} alt="USD — Ultimate Sound Destruction" width="529" height="474"/>
-  <canvas ref={canvas} className="u-logo-webgl" aria-hidden="true"/>
-  <span key={'pressure-'+boost} className={boost?'u-logo-pressure is-triggered':'u-logo-pressure'} aria-hidden="true"/>
-  <span className="u-logo-aura" aria-hidden="true"/>
-  {strike>0&&<span key={'strike-'+strike} className="u-logo-impact" aria-hidden="true"><svg viewBox="0 0 400 500" fill="none"><path className="u-lightning-main" d="M267 0L216 90L249 80L195 175L225 162L183 265L212 246L194 330"/><path className="u-lightning-branch" d="M225 162L298 132L281 177L334 161M216 90L141 108L163 150L114 170"/></svg><span className="u-logo-bloom"/><span className="u-logo-arrival-ring"/></span>}
- </button></>;
+ return {canvas,pulse,ready};
+}
+
+export default function LogoSurface({host,active,impulse,onReady}:{host:RefObject<HTMLButtonElement|null>;active:boolean;impulse:number;onReady:(ready:boolean)=>void}){
+ const {canvas,pulse,ready}=useLogoRenderer(active,host);
+ useEffect(()=>{onReady(ready);return()=>onReady(false)},[ready,onReady]);
+ useEffect(()=>{if(impulse>0)pulse.current()},[impulse,pulse]);
+ return <canvas ref={canvas} className="u-logo-webgl" aria-hidden="true"/>;
 }

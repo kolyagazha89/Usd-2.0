@@ -13,6 +13,71 @@ spec.loader.exec_module(module)
 
 
 class SafeSqlTests(unittest.TestCase):
+
+    def test_sport_platform_shipping_migration_bundle_is_exactly_reviewed(self):
+        """Use actual candidate SQL and the complete migration_state gate, not a clean DB."""
+        root = Path(__file__).parents[2] / "backend/prisma/migrations"
+        names = (
+            "20261211120000_external_achievements",
+            "20261211164000_external_achievement_review",
+            "20261211170000_external_achievement_proof",
+            "20261211182000_approved_season_classification",
+            "20261211184500_season_classification_participant_retention",
+        )
+        prefix = "backend/prisma/migrations/"
+        previous = "20261129000000_login_attempt_bucket"
+        old_path = prefix + previous + "/migration.sql"
+        old_body = (root / previous / "migration.sql").read_bytes()
+        candidate = {prefix + name + "/migration.sql":
+                     (root / name / "migration.sql").read_bytes() for name in names}
+        old, new = "a" * 40, "b" * 40
+
+        def check(files, *, applied=None, changed_history=False, media="t"):
+            paths = [old_path, *files]
+            changes = ["A\t" + path for path in files]
+            if changed_history:
+                changes.append("M\t" + old_path)
+            bodies = {old_path: old_body, **files}
+            with patch.object(module, "run", side_effect=[
+                "\n".join(changes), old_path, "\n".join(paths),
+            ]), patch.object(module.subprocess, "check_output",
+                             side_effect=lambda args, **kw: bodies[args[-1].split(":", 1)[1]]), \
+                 patch.object(module, "history", return_value=[
+                     {"name": previous, "sha": module.hashlib.sha256(old_body).hexdigest(),
+                      "finished": True, "rolled_back": False},
+                     *(applied or []),
+                 ]), patch.object(module, "query", return_value=media):
+                return module.migration_state(old, new, "db")
+
+        pending, expected = check(candidate)
+        self.assertEqual(pending, sorted(names))
+        self.assertEqual(set(expected), {previous, *names})
+        # Same candidate after apply: reconcile without re-running SQL.
+        applied = [{"name": name, "sha": expected[name], "finished": True,
+                    "rolled_back": False} for name in names]
+        self.assertEqual(check(candidate, applied=applied)[0], [])
+        # Unknown legacy upload types break older Prisma clients. Fail both
+        # before SQL and on a recovery attempt after successful migration.
+        for value in ("f", "", "unexpected"):
+            for history in (None, applied):
+                with self.subTest(media=value, applied=bool(history)), self.assertRaisesRegex(
+                        ValueError, "media rollback"):
+                    check(candidate, media=value, applied=history)
+        # Any changed byte, missing migration, extra migration, or modified old
+        # migration must fail closed even if the added SQL is otherwise valid.
+        first = next(iter(candidate))
+        for files in (
+            {**candidate, first: candidate[first] + b"\n-- changed bytes\n"},
+            {**candidate, first: candidate[first] + b'\nDROP TABLE "Participant";\n'},
+            {path: body for path, body in candidate.items() if path != first},
+            {**candidate, prefix + "20261211190000_unreviewed/migration.sql":
+             b'CREATE TABLE "Extra" ("id" TEXT PRIMARY KEY);'},
+        ):
+            with self.subTest(files=list(files)), self.assertRaises(ValueError):
+                check(files)
+        with self.assertRaises(ValueError):
+            check(candidate, changed_history=True)
+
     def test_schema_pin_is_atomic_in_systemd_writable_root_state(self):
         service = Path(__file__).with_name("usd-auto-deploy.service").read_text()
         builder = Path(__file__).with_name("auto-deploy.sh").read_text()

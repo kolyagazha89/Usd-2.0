@@ -1,4 +1,5 @@
 import { publishSportLinks } from '../participants/public-sport-links';
+import { isRecordClassExcluded, recordClassVisibility } from './record-publication';
 import {
   ConflictException,
   Injectable,
@@ -54,28 +55,16 @@ export class RecordsService {
     } as T;
   }
 
-  private isRecordClassExcluded(classItem: any): boolean {
-    const normalize = (value: unknown) => String(value ?? '').trim().toLocaleUpperCase('ru-RU').replace(/\s/g, '').replace(/[_-]/g, '');
-    const direction = normalize(classItem?.direction?.name);
-    const code = normalize(classItem?.code);
-    const name = normalize(classItem?.name);
-    // BassRace does not maintain all-time records. Storm Wall is not
-    // hard-coded out: if results exist, it may have records like other classes.
-    return direction.includes('BASSRACE') || code.includes('BASSRACE') || name.includes('BASSRACE');
-  }
-
   private async filterPublicRecordVisibility<T extends { class?: any; result?: any }>(records: T[]): Promise<T[]> {
     const row = await this.prisma.siteSettings.findUnique({
       where: { id: 'default' },
       select: { catalogs: true },
     });
-    const catalogs = row?.catalogs && typeof row.catalogs === 'object' ? row.catalogs as Record<string, any> : {};
-    const visibility = catalogs.recordVisibility && typeof catalogs.recordVisibility === 'object'
-      ? catalogs.recordVisibility as Record<string, boolean> : {};
+    const visibility = recordClassVisibility(row?.catalogs);
     const published = records.filter((record) => {
       const classItem = record.class ?? record.result?.registrationClass?.class;
       if (!classItem?.id) return false;
-      if (this.isRecordClassExcluded(classItem)) return false;
+      if (isRecordClassExcluded(classItem)) return false;
       const visible = visibility[classItem.id];
       return typeof visible === 'boolean' ? visible : true;
     });
@@ -96,6 +85,7 @@ export class RecordsService {
           select: {
             id: true,
             participantNumber: true,
+            rulesVersion: true,
             source: true,
             participant: {
               select: {
@@ -257,7 +247,7 @@ export class RecordsService {
       include: { direction: true },
     });
 
-    if (this.isRecordClassExcluded(classWithDirection)) {
+    if (isRecordClassExcluded(classWithDirection)) {
       await tx.record.updateMany({
         where: { classId, isCurrent: true },
         data: { isCurrent: false },
@@ -472,7 +462,7 @@ export class RecordsService {
       include: { direction: true },
     });
     if (!classItem) throw new NotFoundException('Класс не найден');
-    if (this.isRecordClassExcluded(classItem)) {
+    if (isRecordClassExcluded(classItem)) {
       throw new ConflictException('Для BassRace официальные рекорды не ведутся');
     }
 
@@ -662,11 +652,12 @@ export class RecordsService {
     }).then(async (records) => (await this.filterPublicRecordVisibility(records)).map((record) => this.sanitizePublicRecord(record)));
   }
 
-  async findCurrent() {
+  async findCurrent(classId?: string) {
     const startedAt = Date.now();
     return this.prisma.record.findMany({
       where: {
         isCurrent: true,
+        ...(classId ? {classId} : {}),
         result: {
           registration: {
             stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } },

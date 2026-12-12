@@ -1,3 +1,4 @@
+import type {ActiveDisqualification} from './disqualification-policy';
 import {memberSportEntries} from './member-sport-model';
 import MemberSportOverview from './MemberSportOverview';
 import {useState} from 'react';
@@ -10,10 +11,10 @@ import {stageDate} from '../public/premium-model';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
 import './member-result-cards.css';
 
-type Props={participant:any;cars:any[];registrations:any[];stages:any[];onGo:(path:string)=>void;onAddCar:()=>void;onRegistration:()=>void;onStageRegistration:(stage:any)=>void;registrationBlockForStage?:(stage:any)=>string|null;placeholders?:PhotoPlaceholders};
+type Props={participant:any;cars:any[];registrations:any[];disqualifications?:ActiveDisqualification[];stages:any[];onGo:(path:string)=>void;onAddCar:()=>void;onRegistration:()=>void;onStageRegistration:(stage:any)=>void;registrationBlockForStage?:(stage:any)=>string|null;placeholders?:PhotoPlaceholders};
 const name=(car:any)=>[car?.brand,car?.model].filter(Boolean).join(' ');
 const date=(value:any)=>stageDate(value,false);
-export default function MemberDashboard({participant,cars,registrations,stages,onGo,onAddCar,onRegistration,onStageRegistration,registrationBlockForStage=()=>null,placeholders}:Props){
+export default function MemberDashboard({participant,cars,registrations,disqualifications,stages,onGo,onAddCar,onRegistration,onStageRegistration,registrationBlockForStage=()=>null,placeholders}:Props){
  const [selectedCarId,setSelectedCarId]=useState('');
  const active=cars.filter(c=>c.isActive!==false),car=active.find(c=>c.id===selectedCarId)??active[0];
  const components=currentCarAudioComponents(car);
@@ -63,7 +64,7 @@ export default function MemberDashboard({participant,cars,registrations,stages,o
    <p className="member-readiness-footnote">Итоговый допуск к замерам подтверждает судья после инспекции.</p>
   </section>
   {(!car||!hasUsableEquipment)&&<ParticipantJourney car={car} stage={stage} registrations={registrations} go={onGo}/>}
-  <MemberSportOverview registrations={registrations} onHistory={onRegistration}/>
+  <MemberSportOverview registrations={registrations} disqualifications={disqualifications} onHistory={onRegistration}/>
   <button type="button" className="secondary-button member-events-link" onClick={()=>onGo('/participant?tab=profile&section=notifications')}>События и уведомления USD <ArrowUpRight size={16}/></button>
   <div className="member-home-secondary">
    <section className="member-garage-panel"><div className="member-section-title"><div><span className="eyebrow">ГАРАЖ USD</span><h2>Моя система</h2></div><button className="text-button" onClick={()=>onGo('/participant?tab=cars')}>Все автомобили<ArrowUpRight size={15}/></button></div>{active.length>1&&<div className="member-vehicle-selector" role="group" aria-label="Выберите автомобиль">{active.map(item=><button key={item.id} type="button" aria-pressed={item.id===car?.id} onClick={()=>setSelectedCarId(item.id)}>{name(item)||'Автомобиль'}</button>)}</div>}<div className="member-vehicle-surface"><div className="member-vehicle-copy"><span className="member-state">{car?'Текущий автомобиль':'Начните здесь'}</span><h3>{car?name(car):'Добавьте автомобиль'}</h3><p>{car?.registrationNumber||'Ваш автомобиль и оборудование для участия в USD'}</p></div><div className="member-vehicle-image"><Photo src={car?.photoUrl} placeholderSrc={placeholders?.car} alt={car?name(car):'Автомобиль USD'} className="member-garage-cover" fallback={<CarFront size={96} strokeWidth={1} aria-hidden="true"/>}/></div></div><div className="member-system-directions">{directions.map(([code,label])=><div key={code}><span>{code}<small>{label}</small></span><strong data-ready={filled(code)}>{!components?'Не проверено':filled(code)?<><CheckCircle2 size={14}/>Заполнено</>:'Не указано'}</strong></div>)}</div><div className="member-panel-actions"><button className="secondary-button" onClick={()=>car?onGo('/participant/configurations?carId='+encodeURIComponent(car.id)):onAddCar()}>{car?<Volume2 size={16}/>:<Plus size={16}/>} {car?'Настроить оборудование':'Добавить автомобиль'}<ArrowRight size={16}/></button></div></section>

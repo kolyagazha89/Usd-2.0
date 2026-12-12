@@ -281,6 +281,16 @@ export function getTeamPostPhotoUrl(targetId:string):string{
   return `${API_BASE}/media/public-file/SITE_ASSET/${encodeURIComponent(targetId)}`;
 }
 
+export async function uploadExternalAchievementProof(file:File){
+  const prepared=await prepareMediaUpload('EXTERNAL_ACHIEVEMENT_PROOF','me',file.type);
+  if(!prepared?.uploadToken)throw new Error('Сервер не подготовил загрузку документа');
+  const completed=await request<{proofUploadId?:string}>('/media/upload',{
+    method:'PUT',headers:{'Content-Type':file.type,'X-Upload-Token':prepared.uploadToken},body:file,
+  },false);
+  if(!completed.proofUploadId)throw new Error('Не удалось сохранить подтверждение');
+  return completed.proofUploadId;
+}
+
 export async function uploadEntityPhoto(targetType:'PARTICIPANT_PHOTO'|'CAR_PHOTO',targetId:string,file:File){
   const allowed=['image/jpeg','image/png','image/webp'];
   if(!allowed.includes(file.type))throw new Error('Разрешены только JPG, PNG и WebP');

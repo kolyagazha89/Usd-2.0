@@ -185,6 +185,7 @@ export function PushPreferences({adminProfileLinks=false}:{adminProfileLinks?:bo
           экране блокировки. В любое время можно изменить темы или отозвать
           согласие.
         </p>
+        <p className="push-help">Тема объявлений включает ваши результаты, рекорды и решения по спортивным заявкам.</p>
         {adminProfileLinks&&<p className="push-help">Включите тему «Новости, объявления и задачи ADMIN», чтобы получать запросы комплектующих, заявки на привязку и сообщения об успешной привязке.</p>}
       </div>
       {error && (

@@ -30,7 +30,7 @@ export default function PublicAthleteComparison(){
  const meetings=points?headToHead(points[0],points[1],year?Number(year):undefined):[];
  const names=selected.map(id=>personName(people.find(p=>p.id===id)??{}));
  return <section className="ath-panel usd-sport-insights"><button type="button" className="u-btn u-quiet" aria-expanded={open} onClick={()=>O(v=>!v)}>{open?'Скрыть сравнение':'Сравнить спортсменов'}</button>{open&&<>
- <p>Выберите два публичных профиля. Сравниваем лучшие опубликованные замеры только в одинаковых классах и единицах. BassRace исключён.</p>
+ <p>Выберите два публичных профиля. Сравниваем лучшие опубликованные замеры по совпадающим классам, единицам и редакциям правил. BassRace исключён.</p>
  <input type="search" aria-label="Найти спортсмена для сравнения" placeholder="Имя, команда, автомобиль" value={query} onChange={e=>Q(e.target.value)}/>
  <div className="usd-compare-selected">{selected.map(id=><button type="button" className="u-btn u-quiet" key={id} onClick={()=>change(id)}>{personName(people.find(p=>p.id===id)??{})} ×</button>)}</div>
  {resource.failed&&<PublicReadError retry={resource.retry}>Не удалось найти участников.</PublicReadError>}

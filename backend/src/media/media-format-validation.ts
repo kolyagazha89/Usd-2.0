@@ -168,3 +168,13 @@ export function validateDocxBytes(bytes: Buffer) {
   }
   if (offset !== footer || [...mandatory.values()].some(found => !found)) fail();
 }
+
+export function validatePdfBytes(bytes: Buffer) {
+  const header = bytes.subarray(0, 16).toString('ascii');
+  const trailer = bytes.subarray(Math.max(0, bytes.length - 1024)).toString('latin1');
+  const offset = /startxref[\r\n\t ]+(\d+)[\r\n\t ]+%%EOF[\r\n\t ]*$/.exec(trailer);
+  if (!/^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(header) || !offset ||
+      Number(offset[1]) < 8 || Number(offset[1]) >= bytes.length) {
+    throw new BadRequestException('Файл не является корректным PDF');
+  }
+}

@@ -11,7 +11,7 @@ const NO_LAN=new Set([
  'SystemHealthController',
  'GoogleController','ImportsController',
  'AdminDeletionController','HistoricalResultsController','NormalizationDryRunController',
- 'PushAdminController','AdminNotificationsController','MailController',
+ 'ExternalAchievementsController','PushAdminController','AdminNotificationsController','MailController',
 ]);
 const AUTH_WRITES=new Set(['/auth/login','/auth/refresh','/auth/logout']);
 export function isVenueApiAllowed(controller:string,method:string,pathname:string):boolean{

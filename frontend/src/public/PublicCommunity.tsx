@@ -1,8 +1,11 @@
 import {PublicReadError} from './PremiumUI';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {useEffect,useState} from 'react';
-import {AthleteCatalog,AthletePassport} from './AthletePassport';
+import {AthleteCatalog,AthletePassport,Progress} from './AthletePassport';
 import {GarageCarDetail} from './AthleteGarage';
+import {ConfigurationTimeline} from './SportInsights';
+import {usePublicResource} from './use-public-resource';
+import {carEntries} from './passport-model';
 import {ArrowUpRight,FileText} from 'lucide-react';
 import {apiGet,listData} from '../api';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
@@ -22,6 +25,20 @@ function PublicEntry({entry:r}:{entry:any}){
  return <article className="p-history-entry"><div className="p-history-row"><time>{stageDate(stage.date)}</time><div><h3>{stageId?<Link to={'/stages/'+encodeURIComponent(stageId)}>{stage.name||'Этап USD'}</Link>:stage.name||'Этап USD'}</h3><p>{r.car?carName(r.car):'Автомобиль не опубликован'} · {(r.classes??[]).map((c:any)=>c.class?.name).filter(Boolean).join(', ')}</p></div><button className="u-btn u-quiet" aria-expanded={open} aria-controls={regionId} onClick={()=>{O(!open);if(!open&&rows===null&&!loading)void load()}}>{open?'Скрыть результаты':'Показать результаты'}</button></div>{open&&<div className="p-entry-results" id={regionId} aria-label="Опубликованные результаты">{loading?<PageSkeleton layout="results" compact label="Загружаем результаты"/>:error?<div role="status"><p>{/не опубликованы|пока не опубликованы/i.test(error)?'Результаты этого этапа пока не опубликованы.':'Не удалось загрузить результаты.'}</p><button className="u-btn u-quiet" onClick={()=>void load()}>Попробовать ещё раз</button></div>:rows?.length?<ul>{rows.map((row:any)=>{const cls=row.registrationClass?.class??row.class??{};return <li key={row.id}><span>{cls.direction?.name}{cls.direction?.name?' · ':''}{cls.name||'Класс USD'}</span><strong>{publicResultValue(row.value)} <small>{publicResultUnit(row.unit??cls.unit,cls)}</small></strong><span>{row.place?row.place+' место':'Место не присвоено'}</span></li>})}</ul>:<p>Опубликованных результатов пока нет.</p>}{stageId&&<Link className="u-text-link" to={'/results?stageId='+encodeURIComponent(stageId)}>Все результаты этапа</Link>}</div>}</article>;
 }
 
+function PublicCarPassport({car}:{car:any}){
+ const owner=car.participant?.id;
+ const resource=usePublicResource<{registrations?:any[]}>(owner?'/participants/'+encodeURIComponent(owner):'');
+ const entries=carEntries(resource.data?.registrations??[],car.id);
+ return <>
+  {owner&&<Link className="u-back" to={'/participants/'+encodeURIComponent(owner)+'?garage='+encodeURIComponent(car.id)}>В гараж участника</Link>}
+  <GarageCarDetail car={car} person={car.participant} entries={entries} pageTitle progress={<>
+   {resource.loading&&<PageSkeleton layout="cards" compact label="Загружаем спортивную историю"/>}
+   {resource.failed&&<PublicReadError retry={resource.retry}>Не удалось загрузить спортивную историю автомобиля.</PublicReadError>}
+   {entries.length>0&&<><Progress entries={entries}/><ConfigurationTimeline entries={entries}/></>}
+  </>}/>
+ </>;
+}
+
 export default function PublicCommunity({path,settings,loadingSettings=false,settingsFailed=false}:{path:string;settings:any;loadingSettings?:boolean;settingsFailed?:boolean}){
  const segments=path.split('?')[0].split('/').filter(Boolean),kind=segments[0];let id='';try{id=decodeURIComponent(segments[1]??'')}catch{/* invalid share link */}
  const [entity,E]=useState<any>(null),[loading,L]=useState(()=>['participants','cars'].includes(kind)&&Boolean(id)),[error,F]=useState(''),[retry,R]=useState(0);
@@ -35,7 +52,7 @@ export default function PublicCommunity({path,settings,loadingSettings=false,set
  if(kind==='participants')return <AthleteCatalog/>;
  if(kind==='teams')return <PublicTeamsPage path={path}/>;
  if(kind==='cars'&&!id)return <><EmptyState title="Гаражи участников" action={<Button to="/participants?garage=1">Участники с публичными автомобилями</Button>}>Откройте спортивный профиль и вкладку «Гараж», чтобы посмотреть автомобиль и его аудиосистему.</EmptyState></>;
- if(kind==='cars'){if(!entity)return <><h1>Автомобиль недоступен</h1><EmptyState title="Автомобиль не найден">Владелец мог закрыть автомобиль для публичного просмотра.</EmptyState><Button to="/participants" quiet>Все участники</Button></>;return <>{entity.participant?.id&&<Link className="u-back" to={'/participants/'+encodeURIComponent(entity.participant.id)+'?garage='+encodeURIComponent(entity.id)}>В гараж участника</Link>}<GarageCarDetail car={entity} person={entity.participant} pageTitle/></>}
+ if(kind==='cars'){if(!entity)return <><h1>Автомобиль недоступен</h1><EmptyState title="Автомобиль не найден">Владелец мог закрыть автомобиль для публичного просмотра.</EmptyState><Button to="/participants" quiet>Все участники</Button></>;return <PublicCarPassport key={entity.id} car={entity}/>}
  if(kind==='news'){if(id)return post?<article className="p-article"><Link className="u-back" to="/news">Все новости</Link><time>{post.publishedAt?stageDate(post.publishedAt):'USD / Новости'}</time><h1>{post.title}</h1>{post.excerpt&&<p className="p-lead">{post.excerpt}</p>}<Photo src={post.photoUrl} alt={post.title} className="p-article-cover" fallback={<span>USD / Новости</span>}/><div className="p-prose">{String(post.body??'').split(/\n{2,}/).filter(Boolean).map((text,i)=><p key={i}>{text}</p>)}</div>{safeHref(post.url)&&<a className="u-btn u-quiet" href={safeHref(post.url)} target="_blank" rel="noopener noreferrer">Открыть источник</a>}</article>:<><h1>Новость недоступна</h1><EmptyState title="Материал не найден" action={<Button to="/news" quiet>Все новости</Button>}>Новость могла быть снята с публикации.</EmptyState></>;return news.length?<div className="u-grid u-grid-3" data-count={news.length}>{news.map(n=><NewsCard key={n.id} post={n}/>)}</div>:<EmptyState title="Новые истории уже на подходе">Опубликованные новости чемпионата появятся здесь.</EmptyState>}
  if(kind==='partners'){const partners=visiblePartners(settings.partners);return <>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}
  if(kind==='documents'&&id)return <PublicDocumentReader documentKey={id} document={settings.legal?.documents?.[id]}/>;

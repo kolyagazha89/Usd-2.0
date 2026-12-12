@@ -57,9 +57,14 @@ jobs:
       - name: Generate CI JWT secret
         run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
+      - name: Verify bounded transport retries and permanent failure propagation
+        run: |
+          bash ../scripts/test-ci-backend-install.sh
+          node --test ../scripts/test-backend-npm-network.mjs
+
       - name: Install dependencies
         id: install
-        run: npm ci
+        run: bash ../scripts/ci-backend-install.sh
 
       - name: Check historical XLSX snapshot matches GitHub workbooks
         run: |
@@ -101,8 +106,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Verify bounded voice asset downloads and rejection of invalid bytes
+        run: python3 -B backend/voice/test-install-assets.py
+
       - name: Build the exact runtime Dockerfile
         run: docker build -f backend/Dockerfile --build-arg USD_RELEASE_SHA=${{ github.sha }} -t usd-api-runtime-audit:pr backend
+
+      - name: Verify BuildKit npm cache offline against the committed lockfile
+        run: bash scripts/test-backend-build-cache.sh
 
       - name: Confirm effective UID and migration CLI without dev toolchain
         run: |
@@ -118,6 +129,9 @@ jobs:
             test ! -x node_modules/.bin/eslint
             test ! -e usd-research-corpus.json
             test ! -d dist/assistant
+            test ! -e /tmp/npm-retry.sh
+            test ! -e /app/docker/npm-retry.sh
+            test -z "${npm_config_maxsockets:-}"
           '
 
       - name: Verify native resource guard (wall time and RSS)
