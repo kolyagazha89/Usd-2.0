@@ -13,8 +13,20 @@ for ((attempt=1; attempt<=limit; attempt++)); do
   # Multiple conflicting codes, an audit finding, a failed lifecycle hook,
   # certificate, integrity, authorization or lockfile errors fail closed.
   code=$(awk '/^npm (error|ERR!) code / {print $4}' "$log" | sort -u)
+  # npm also reports a request deadline as FETCH_ERROR. Its other causes
+  # are not necessarily transient, so require the matching timeout line.
+  if [[ "$code" == FETCH_ERROR ]] && grep -Eq '^npm (error|ERR!) network timeout at: ' "$log"; then
+    code=ETIMEDOUT
+  fi
+  # npm 11's advisory POST often exits 1 with a warning and no code.
+  # A non-zero result from a completed audit must never be treated as an outage.
+  if [[ "$2" == audit && -z "$code" ]] &&
+     grep -Fxq 'npm error audit endpoint returned an error' "$log" &&
+     grep -Eq '^npm warn audit ((429|502|503|504) .* - POST |network timeout at: |request to .* failed, reason: (socket hang up$|.*(ETIMEDOUT|ECONNRESET|EAI_AGAIN)))' "$log"; then
+    code=AUDIT_TRANSPORT
+  fi
   case "$code" in
-    ETIMEDOUT|ERR_SOCKET_TIMEOUT|ECONNRESET|EAI_AGAIN|E429|E502|E503|E504) ;;
+    AUDIT_TRANSPORT|ETIMEDOUT|ERR_SOCKET_TIMEOUT|ECONNRESET|EAI_AGAIN|E429|E502|E503|E504) ;;
     *) exit "${status[0]}" ;;
   esac
   if (( attempt == limit )); then exit "${status[0]}"; fi

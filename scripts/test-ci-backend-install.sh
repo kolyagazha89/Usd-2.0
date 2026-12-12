@@ -11,6 +11,14 @@ echo "$*" >> "$calls"
 if [[ $(wc -l < "$calls") -eq $recover ]]; then exit 0; fi
 case "$fault" in
   mixed) printf 'npm error code ETIMEDOUT\nnpm error code EINTEGRITY\n' >&2 ;;
+  audit-*)
+    case "$fault" in
+      audit-reset) echo "npm warn audit request to https://example.invalid/ failed, reason: socket hang up" ;;
+      audit-timeout) echo "npm warn audit network timeout at: https://example.invalid/" ;;
+      audit-finding) echo "1 high severity vulnerability"; exit 1 ;;
+      *) echo "npm warn audit ${fault#audit-} response - POST https://example.invalid/" ;;
+    esac
+    echo "npm error audit endpoint returned an error" ;;
   unknown) echo 'npm error network failure' >&2 ;;
   *) echo "npm error code $fault" >&2 ;;
 esac
@@ -58,3 +66,10 @@ check EACCES 0 1/1 1 prune
 check EUSAGE 0 1/1 1 ci
 check E403 0 1/1 1 audit
 check UNABLE_TO_VERIFY_LEAF_SIGNATURE 0 1/1 1 ci
+
+check audit-reset 2 0/2 1 audit
+check audit-timeout 2 0/2 1 audit
+check audit-503 0 1/3 1 audit
+check audit-403 0 1/1 1 audit
+check audit-finding 0 1/1 1 audit --omit=dev --audit-level=high
+check FETCH_ERROR 0 1/1 1 ci

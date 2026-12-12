@@ -58,7 +58,9 @@ jobs:
         run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
       - name: Verify bounded transport retries and permanent failure propagation
-        run: bash ../scripts/test-ci-backend-install.sh
+        run: |
+          bash ../scripts/test-ci-backend-install.sh
+          node --test ../scripts/test-backend-npm-network.mjs
 
       - name: Install dependencies
         id: install
@@ -103,6 +105,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+
+      - name: Verify bounded voice asset downloads and rejection of invalid bytes
+        run: python3 -B backend/voice/test-install-assets.py
 
       - name: Build the exact runtime Dockerfile
         run: docker build -f backend/Dockerfile --build-arg USD_RELEASE_SHA=${{ github.sha }} -t usd-api-runtime-audit:pr backend
