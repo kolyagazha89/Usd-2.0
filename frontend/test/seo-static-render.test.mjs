@@ -102,3 +102,13 @@ test('staging origin is exact and cannot be widened to a public or deceptive hos
   assert.throws(()=>renderSeoDocument(html,'/',bad),/origin/i);
  }
 });
+
+test('the staging watermark is visible before hydration, outside the app root, and never present in public builds', () => {
+ const candidate=renderSeoDocument(html,'/stages','https://usd-staging.invalid');
+ assert.match(candidate,/<title>\[TEST\] /);
+ assert.match(candidate,/<aside id="usd-candidate-banner"[^>]*>.*Тестовый стенд USD.*Данные вымышлены.*<\/aside><div id="root">/);
+ for(const origin of ['https://usd-russia.ru','https://app.usd-russia.ru']){
+  const production=renderSeoDocument(html,'/stages',origin);
+  assert.doesNotMatch(production,/usd-candidate-banner|\[TEST\]|Тестовый стенд USD/);
+ }
+});

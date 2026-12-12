@@ -1,3 +1,4 @@
+import {environmentTitle} from './public/metadata-model';
 import {RouteBootSkeleton} from './ui/PageSkeleton';
 import {useRouteScroll} from './navigation/useRouteScroll';
 import {lazy, Suspense, useEffect, useState} from 'react';
@@ -51,7 +52,7 @@ function AppRoutes(){
   }).catch(()=>{});
   return()=>{active=false};
  },[accountWorkspace]);
- useEffect(()=>{const route=path.split('?')[0];if(!/^\/(?:admin|participant|offline-event|login|reset-password|confirm-email-change|verify-email)(?:\/|$)/.test(route))return;document.title=route==='/offline-event'?'День соревнований — USD':route.startsWith('/admin')?'USD — Админ-панель':route==='/reset-password'?'Новый пароль — USD':route==='/confirm-email-change'?'Подтверждение email — USD':route==='/login'?'Вход — USD':route==='/participant/register'?'Регистрация на этап — USD':'USD — Ultimate Sound Destruction'},[path]);
+ useEffect(()=>{const route=path.split('?')[0];if(!/^\/(?:admin|participant|offline-event|login|reset-password|confirm-email-change|verify-email)(?:\/|$)/.test(route))return;document.title=environmentTitle(route==='/offline-event'?'День соревнований — USD':route.startsWith('/admin')?'USD — Админ-панель':route==='/reset-password'?'Новый пароль — USD':route==='/confirm-email-change'?'Подтверждение email — USD':route==='/login'?'Вход — USD':route==='/participant/register'?'Регистрация на этап — USD':'USD — Ultimate Sound Destruction',location.origin)},[path]);
  const {beforeNavigate,onHistoryNavigation}=useRouteScroll(path);
  useEffect(()=>{if(isVenueLan()&&location.pathname==='/venue/live'){setBooting(false)}else{refresh().then(r=>setUser(r?.user??null)).finally(()=>setBooting(false))}const f=()=>{onHistoryNavigation();const original=location.pathname+location.search;const next=venueEntryPath(original,isVenueLan());if(next!==original)history.replaceState({},'',next);setPath(next)};addEventListener('popstate',f);return()=>removeEventListener('popstate',f)},[]);
  useEffect(()=>{const onExpired=()=>{setUser(null);const current=location.pathname+location.search;if(/^\/(?:admin|participant)(?:\/|\?|$)/.test(current)){const target='/login?next='+encodeURIComponent(current);history.replaceState({},'',target);setPath(target)}};window.addEventListener('usd:session-expired',onExpired);return()=>window.removeEventListener('usd:session-expired',onExpired)},[]);

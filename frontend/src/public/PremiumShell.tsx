@@ -7,7 +7,7 @@ import {hasAdminPanelAccess} from '../navigation/accountAccess';
 import {Link,PremiumNavigation,PremiumPlaceholders,type PhotoPlaceholders} from './PremiumUI';
 import type {User} from '../api';
 import {getPublicMediaApiBase} from './public-entity-photo-url';
-import {canonicalForRoute,DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,publicBrandingAssetUrl,publicImageAssetUrl,socialTitleForRoute,robotsDirective,SYNTHETIC_CANDIDATE_ORIGIN} from './metadata-model';
+import {canonicalForRoute,DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,publicBrandingAssetUrl,publicImageAssetUrl,socialTitleForRoute,environmentTitle,robotsDirective,SYNTHETIC_CANDIDATE_ORIGIN} from './metadata-model';
 import {publicSeoMetadata,structuredDataForPage,type SeoStage} from './seo-model';
 import {footerPublicNavigationGroups,mobileDockNavigationItems} from './navigation-model';
 const DOCK_ICONS:Record<string,typeof Home>={'/':Home,'/stages':CalendarDays,'/results':BarChart3,'/records':Trophy,'/participants':UserRound,'/teams':Users,'/news':Newspaper,'/rules':BookOpen,'/documents':FileText,'/partners':Handshake,'/cars':Car,'/about':Info,'/contacts':Phone};
@@ -41,7 +41,7 @@ export function PublicMetadata({path,settings,stage}:{path:string;settings:any;s
   const meta=publicSeoMetadata(path,stage);
   const home=path.split('?')[0]==='/';
   const text=home?(settings.seo?.title||meta.title):meta.title;
-  document.title=text;
+  document.title=environmentTitle(text,location.origin);
   const description=home?(settings.seo?.description||meta.description):meta.description;
   const set=(name:string,content:string,property=false)=>{
    let el=document.querySelector<HTMLMetaElement>('meta['+(property?'property':'name')+'="'+name+'"]');

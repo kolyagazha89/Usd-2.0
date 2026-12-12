@@ -11,8 +11,12 @@ const browser = await chromium.launch({
 });
 
 async function assertMetadata(page, path) {
+  const marker = page.getByRole('complementary', { name: 'Тестовая среда' });
+  await marker.waitFor();
+  assert.match(await marker.innerText(), /Тестовый стенд USD.*Данные вымышлены/);
   await page.waitForFunction(({ origin, path }) => {
-    return document.querySelector('meta[name="robots"]')?.content === 'noindex, nofollow, noarchive'
+    return document.title.startsWith('[TEST] ')
+      && document.querySelector('meta[name="robots"]')?.content === 'noindex, nofollow, noarchive'
       && document.querySelector('link[rel="canonical"]')?.href === origin + path
       && document.querySelector('#usd-public-structured-data') === null;
   }, { origin, path });
@@ -64,6 +68,9 @@ try {
       assert.deepEqual(pageErrors, [], 'unexpected browser exceptions');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         'candidate results must not cause horizontal overflow');
+      await page.goto(origin + '/login', { waitUntil: 'domcontentloaded' });
+      await page.getByRole('complementary', { name: 'Тестовая среда' }).waitFor();
+      await page.waitForFunction(() => document.title === '[TEST] Вход — USD');
       console.log('Private HTTPS candidate browser acceptance:', width, 'px');
     } finally { await context.close(); }
   }

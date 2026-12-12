@@ -1,6 +1,10 @@
 // Reserved origin of the synthetic CI candidate (not a public site).
 export const SYNTHETIC_CANDIDATE_ORIGIN = 'https://usd-staging.invalid';
 
+export function environmentTitle(title:string,origin:string):string{
+ return origin===SYNTHETIC_CANDIDATE_ORIGIN?'[TEST] '+title:title;
+}
+
 export function robotsDirective(indexable:boolean,origin:string):string{
  if(origin===SYNTHETIC_CANDIDATE_ORIGIN)return 'noindex, nofollow, noarchive';
  return indexable?'index, follow':'noindex, nofollow';
