@@ -11,14 +11,20 @@ db="$prefix-db"
 api="$prefix-api"
 image="usd-staging-api:$sha"
 probe=curlimages/curl:8.12.1
+storage_image=rustfs/rustfs:1.0.4
 candidate_origin=https://usd-staging.invalid
 root_pass=$(openssl rand -hex 32)
 app_pass=$(openssl rand -hex 32)
+storage_root_access=$(openssl rand -hex 16)
+storage_root_secret=$(openssl rand -hex 32)
+storage_app_access=$(openssl rand -hex 16)
+storage_app_secret=$(openssl rand -hex 32)
 db_url="postgresql://usd_candidate:$app_pass@stage-db:5432/usd_candidate?schema=public"
 
 # Pull/build before the isolated runtime, and never publish the candidate image.
 docker pull postgres:18-alpine
 docker pull "$probe"
+docker pull "$storage_image"
 docker build --build-arg "USD_RELEASE_SHA=$sha" --tag "$image" backend
 test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$sha"
 
@@ -27,12 +33,14 @@ db_started=
 api_started=
 frontend_started=
 gateway_started=
+storage_started=
 scratch=
 
 cleanup() {
   if [[ -n "$gateway_started" ]]; then docker rm -f "$gateway_started" >/dev/null || true; fi
   if [[ -n "$frontend_started" ]]; then docker rm -f "$frontend_started" >/dev/null || true; fi
   if [[ -n "$api_started" ]]; then docker rm -f "$api_started" >/dev/null || true; fi
+  if [[ -n "$storage_started" ]]; then docker rm -f "$storage_started" >/dev/null || true; fi
   if [[ -n "$db_started" ]]; then docker rm -f "$db_started" >/dev/null || true; fi
   docker network rm "$network" >/dev/null || true
   if [[ -n "$scratch" ]]; then rm -rf -- "$scratch"; fi
@@ -66,6 +74,20 @@ test "$(psql_in_lab -Atc 'SHOW server_version_num')" -ge 180000
 test "$(psql_in_lab -Atc "SELECT rolsuper FROM pg_roles WHERE rolname='usd_candidate'")" = f
 test "$(psql_in_lab -Atc 'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NULL')" = 0
 
+storage_started=$(docker run --detach --name "$prefix-storage" --network-alias stage-storage \
+  "${isolation[@]}" --user 10001:10001 --memory 512m --cpus 1.0 \
+  --tmpfs /data:rw,mode=0700,uid=10001,gid=10001,size=256m \
+  -e "RUSTFS_ACCESS_KEY=$storage_root_access" -e "RUSTFS_SECRET_KEY=$storage_root_secret" \
+  -e RUSTFS_ADDRESS=0.0.0.0:9000 -e RUSTFS_CONSOLE_ENABLE=false \
+  -e RUSTFS_HEALTH_ENDPOINT_ENABLE=true \
+  -e RUSTFS_REGION=us-east-1 -e RUSTFS_CHECK_UPDATE=false "$storage_image" /data)
+docker run --rm "${isolation[@]}" --memory 256m \
+  --mount "type=bind,src=$PWD/deploy/venue-lan/provision-rustfs.mjs,dst=/app/provision-rustfs.mjs,readonly" \
+  --mount "type=bind,src=$PWD/deploy/staging/provision-candidate-media.mjs,dst=/app/provision-candidate-media.mjs,readonly" \
+  -e USD_SYNTHETIC_CANDIDATE=true -e "USD_CANDIDATE_S3_ROOT_ACCESS=$storage_root_access" \
+  -e "USD_CANDIDATE_S3_ROOT_SECRET=$storage_root_secret" -e "USD_CANDIDATE_S3_APP_ACCESS=$storage_app_access" \
+  -e "USD_CANDIDATE_S3_APP_SECRET=$storage_app_secret" --entrypoint node "$image" /app/provision-candidate-media.mjs
+
 api_started=$(docker run --detach --name "$api" --network-alias stage-api "${isolation[@]}" \
   --memory 896m --cpus 1.5 \
   -e USD_SYNTHETIC_CANDIDATE=true -e NODE_ENV=production -e "DATABASE_URL=$db_url" \
@@ -76,9 +98,8 @@ api_started=$(docker run --detach --name "$api" --network-alias stage-api "${iso
   -e MAIL_PROVIDER=smtp -e MAIL_ACCOUNT_ONLY=true -e SMTP_EGRESS_ALLOWED=false \
   -e MAIL_CRITICAL_STAGE_NOTICES_ENABLED=false -e PUSH_ENABLED=false \
   -e S3_ENDPOINT=http://stage-storage:9000 -e S3_BUCKET=usd-candidate-media -e S3_FORCE_PATH_STYLE=true \
-  -e "S3_ACCESS_KEY_ID=$(openssl rand -hex 16)" -e "S3_SECRET_ACCESS_KEY=$(openssl rand -hex 32)" \
+  -e "S3_ACCESS_KEY_ID=$storage_app_access" -e "S3_SECRET_ACCESS_KEY=$storage_app_secret" \
   "$image")
-# No RustFS is started on this test tier; neither media operations nor delivery are tested.
 if [[ "$(docker network inspect "$network" --format '{{.Internal}}')" != true ]]; then
   echo 'Candidate API network is not internal' >&2
   exit 1
@@ -133,7 +154,7 @@ gateway_started=$(docker run --detach --name "$prefix-gateway" --network-alias u
   --mount "type=bind,src=$scratch/tls,dst=/lab-tls,readonly" \
   --mount "type=bind,src=$PWD/deploy/staging/gateway-api-tls.conf,dst=/etc/nginx/conf.d/default.conf,readonly" \
   nginx:1.27-alpine)
-for service_id in "$frontend_started" "$gateway_started" "$api_started" "$db_started"; do
+for service_id in "$frontend_started" "$gateway_started" "$api_started" "$db_started" "$storage_started"; do
   test -n "$service_id"
   test -z "$(docker port "$service_id")"
 done
@@ -173,6 +194,34 @@ token=$(https_probe --fail -X POST -H "Origin: $candidate_origin" --cookie /prob
   --cookie-jar /probe/cookies.txt "$candidate_origin/__staging_api/auth/refresh" | python3 -c \
   'import json,sys; d=json.load(sys.stdin); assert d["user"]["id"]=="rehearsal-user"; print(d["accessToken"])')
 test "$(https_probe -H "Authorization: Bearer $token" -o /dev/null -w '%{http_code}' "$candidate_origin/__staging_api/auth/sessions")" = 200
+# Small valid synthetic PNG, generated from fixed bytes. It belongs to the seeded car.
+python3 - "$scratch/probe/candidate.png" <<'PY2'
+from pathlib import Path
+import struct
+import sys
+import zlib
+
+def chunk(tag, data):
+    return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
+
+Path(sys.argv[1]).write_bytes(
+    b'\x89PNG\r\n\x1a\n'
+    + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0))
+    + chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00'))
+    + chunk(b'IEND', b'')
+)
+PY2
+upload_token=$(https_probe --fail -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+  --data '{"targetType":"CAR_PHOTO","targetId":"rehearsal-car","contentType":"image/png"}' \
+  "$candidate_origin/__staging_api/media/prepare" | python3 -c \
+  'import json,sys,urllib.parse; d=json.load(sys.stdin); u=urllib.parse.urlsplit(d["uploadUrl"]); assert u.netloc=="stage-storage:9000" and u.path.startswith("/usd-candidate-media/"); print(d["uploadToken"])')
+https_probe --fail -X PUT -H "Authorization: Bearer $token" -H 'Content-Type: image/png' \
+  -H "X-Upload-Token: $upload_token" --data-binary @/probe/candidate.png \
+  "$candidate_origin/__staging_api/media/upload" >/dev/null
+private_path="$candidate_origin/__staging_api/media/private-file/CAR_PHOTO/rehearsal-car"
+test "$(https_probe -o /dev/null -w '%{http_code}' "$private_path")" = 401
+https_probe --fail -H "Authorization: Bearer $token" "$private_path" | cmp "$scratch/probe/candidate.png" -
+echo "USD synthetic candidate RustFS media smoke passed ($sha)."
 https_probe --fail -X POST -H "Origin: $candidate_origin" --cookie /probe/cookies.txt \
   --cookie-jar /probe/cookies.txt "$candidate_origin/__staging_api/auth/logout" >/dev/null
 test "$(https_probe -H "Authorization: Bearer $token" -o /dev/null -w '%{http_code}' "$candidate_origin/__staging_api/auth/sessions")" = 401

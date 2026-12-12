@@ -6,6 +6,7 @@ on:
       - 'frontend/**'
       - 'backend/**'
       - 'deploy/home-pc/test-sport-history.sql'
+      - 'deploy/venue-lan/*provision-rustfs.mjs'
       - '.github/workflows/staging-candidate-lab.yml'
 
 permissions:
@@ -26,7 +27,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Test release and isolation policy without Docker
-        run: python3 -m unittest discover -s deploy/staging -v
+        run: |
+          python3 -m unittest discover -s deploy/staging -v
+          node --test deploy/venue-lan/test-provision-rustfs.mjs
       - name: Build exact candidate and check private runtime
         env:
           USD_EXPECTED_CANDIDATE: ${{ github.event.pull_request.head.sha }}

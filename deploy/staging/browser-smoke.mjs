@@ -54,7 +54,9 @@ try {
       await page.getByRole('button', { name: 'Результаты этапа', exact: true }).click();
       await page.waitForURL(origin + '/results?stageId=rehearsal-stage');
       const results = page.locator('.public-results-workspace[data-results-state="ready"]');
-      await results.getByText(/154[,.]12/).first().waitFor();
+      // Scoreboard renders layout-specific copies; the first DOM match can
+      // belong to the CSS-hidden desktop podium on a phone.
+      await results.getByText(/154[,.]12/).filter({ visible: true }).first().waitFor();
       await assertMetadata(page, '/results');
       assert.ok(realReads.has('/__staging_api/stages/public/rehearsal-stage'), 'stage was read from the real API');
       assert.ok(realReads.has('/__staging_api/results/stage/rehearsal-stage'), 'result was read from the real API');
