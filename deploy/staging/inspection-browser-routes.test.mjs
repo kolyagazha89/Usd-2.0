@@ -24,5 +24,12 @@ test('synthetic browser relay permits only its scoped reads and exact expected d
  assert.equal(route('PATCH',edit.replace(id,'different'),{classIds:[replacementClass]}),null);
  assert.equal(route('PATCH',edit+'?extra=1',{classIds:[replacementClass]}),null);
  assert.equal(route('POST','/__staging_api/results'),null);
+ const score={registrationId:id,registrationClassId:'fixture-class',value:153.125,confirmed:true};
+ const scoreRoute=(method,path,body)=>inspectionBrowserRoute(method,new URL(path,origin),id,body,'fixture-class');
+ assert.equal(scoreRoute('POST','/__staging_api/results',score),'/results');
+ assert.equal(scoreRoute('GET','/__staging_api/results/admin/stage/'+inspectionStage),'/results/admin/stage/'+inspectionStage);
+ assert.equal(scoreRoute('POST','/__staging_api/results',{...score,registrationClassId:'other'}),null);
+ assert.equal(scoreRoute('POST','/__staging_api/results',{...score,value:153.126}),null);
+ assert.equal(scoreRoute('GET','/__staging_api/results/admin/stage/other'),null);
  assert.equal(route('GET','https://other.invalid/__staging_api/stages'),null);
 });

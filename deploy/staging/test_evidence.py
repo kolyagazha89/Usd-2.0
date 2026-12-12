@@ -15,6 +15,7 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn('synthetic-competition-journey', item['checks'])
         self.assertIn('real-browser-inspection-readback', item['checks'])
         self.assertIn('real-browser-class-readback', item['checks'])
+        self.assertIn('real-browser-measurement-readback', item['checks'])
         self.assertIn('chromium-390-1440', item['checks'])
         self.assertNotIn('deployed', item['checks'])
         self.assertNotIn('synthetic-competition-journey',

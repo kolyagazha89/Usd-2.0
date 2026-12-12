@@ -40,6 +40,7 @@ const registration=await json('POST','/registrations',201,bearer,{
 assert.match(registration.id,/^[a-zA-Z0-9_-]+$/);
 const readPath='/inspections/registration/'+registration.id;
 const classPath=readPath+'/classes';
+const protocolPath='/results/admin/stage/'+inspectionStage;
 const rosterPath='/registrations?stageId='+inspectionStage+'&status=ACTIVE';
 assert.equal((await request('GET','/registrations/'+registration.id,bearer)).status,403,
  'custom judge must not bypass the participant-ownership endpoint');
@@ -50,17 +51,19 @@ try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  const external=new Set(), errors=[];
  let writes=0,readbacks=0,classWrites=0,classReadbacks=0,skippedRead=false,committedId='';
+ let scoreWrites=0,scoreReadbacks=0,scoreClassId='',scoreId='';
  await context.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
   if(url.origin!==origin){external.add(url.origin);return route.abort('blockedbyclient')}
   const method=req.method();
-  const scopedWrite=method==='POST'&&url.pathname==='/__staging_api/inspections'
+  const scopedWrite=method==='POST'&&['/__staging_api/inspections','/__staging_api/results'].includes(url.pathname)
     ||method==='PATCH'&&url.pathname==='/__staging_api'+classPath;
   const body=scopedWrite?req.postDataJSON():undefined;
-  const target=inspectionBrowserRoute(method,url,registration.id,body);
+  const target=inspectionBrowserRoute(method,url,registration.id,body,scoreClassId);
   if(!target)return route.continue();
   try{
-   if(method==='POST'&&++writes!==1)throw new Error('browser attempted a second decision');
+   if(method==='POST'&&target==='/inspections'&&++writes!==1)throw new Error('browser attempted a second decision');
+   if(method==='POST'&&target==='/results'&&++scoreWrites!==1)throw new Error('browser attempted a second measurement');
    if(method==='PATCH'&&++classWrites!==1)throw new Error('browser attempted a second class update');
    if(target===readPath&&committedId&&!skippedRead){
     skippedRead=true;
@@ -69,6 +72,14 @@ try{
    const authorization=(await req.allHeaders()).authorization;
    if(!authorization)throw new Error('browser did not use an authenticated session');
    const response=await request(method,target,authorization,body);
+   if(method==='POST'&&target==='/results'){
+    assert.equal(response.status,201,'real API did not accept the measurement');
+    const score=await response.json();
+    assert.equal(Number(score.value),153.125);
+    assert.ok(score.id);
+    scoreId=score.id;
+    return route.abort('failed');
+   }
    if(method==='POST'){
     assert.equal(response.status,201,'real API did not accept the browser decision');
     const stored=await response.json();
@@ -86,6 +97,7 @@ try{
    }
    if(target===readPath&&response.ok)readbacks++;
    if(target===rosterPath&&classWrites===1&&response.ok)classReadbacks++;
+   if(target===protocolPath&&scoreId&&response.ok)scoreReadbacks++;
    return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
   }catch(error){errors.push(error.message);return route.abort('failed')}
  });
@@ -117,7 +129,8 @@ try{
  assert.equal(stored.status,'PASSED');
  assert.equal(stored.checkedByUserId,session.user.id);
  await card.getByRole('button',{name:'Изменить классы и направления',exact:true}).click();
- await card.getByRole('combobox',{name:'Класс направления SPL',exact:true}).selectOption(replacementClass);
+ await card.getByRole('combobox',{name:'Класс направления SPL',exact:true}).selectOption('');
+ await card.getByRole('combobox',{name:'Класс направления BFSPL',exact:true}).selectOption(replacementClass);
  await card.getByRole('button',{name:'Сохранить классы',exact:true}).click();
  await card.getByText('Сервер подтвердил обновлённые классы. Повторное сохранение не нужно.',{exact:true}).waitFor();
  await card.getByText('Synthetic replacement class',{exact:true}).waitFor();
@@ -127,7 +140,21 @@ try{
  assert.deepEqual(latest.classes.map(row=>row.classId),[replacementClass]);
  assert.equal(latest.inspection?.id,committedId,'changing class must preserve the admitted inspection');
  assert.equal(latest.inspection?.status,'PASSED');
+ scoreClassId=latest.classes[0].id;
+ assert.match(scoreClassId,/^[a-zA-Z0-9_-]+$/);
+ await card.getByRole('button',{name:'Перейти к судейству этого участника',exact:true}).click();
+ await page.waitForURL(url=>url.origin===origin&&url.pathname==='/admin/results');
+ const wizard=page.locator('.judging-entry-wizard');
+ await wizard.getByRole('heading',{name:'Замер BFSPL',exact:true}).waitFor();
+ await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('153.125');
+ await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение',exact:true}).click();
+ await page.getByText('Сервер подтвердил измерение в протоколе. Повторная запись не нужна.',{exact:true}).waitFor();
+ assert.equal(scoreWrites,1);
+ assert.ok(scoreReadbacks>=1);
+ const scores=await json('GET',protocolPath,200,bearer);
+ assert.deepEqual(scores.map(row=>[row.id,row.registrationId,row.registrationClassId,Number(row.value),row.createdByUserId]),
+  [[scoreId,registration.id,scoreClassId,153.125,session.user.id]]);
  assert.deepEqual([...external],[]);
  assert.deepEqual(errors,[]);
- console.log('Private HTTPS judge UI recovered a committed inspection and class change, with one write per action.');
+ console.log('Private HTTPS judge UI recovered a committed inspection, class change and measurement, with one write per action.');
 }finally{await browser.close()}
