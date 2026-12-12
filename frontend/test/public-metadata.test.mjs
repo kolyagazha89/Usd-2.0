@@ -60,7 +60,7 @@ test('public metadata clears stale CMS keywords and uses per-route social titles
  const shell=await readFile(new URL('../src/public/PremiumShell.tsx',import.meta.url),'utf8');
  assert.match(shell,/socialTitleForRoute\(path,text,settings\.seo\?\.ogTitle\)/);
  assert.match(shell,/set\('keywords',home\?\(settings\.seo\?\.keywords\|\|''\):''\)/);
- assert.match(shell,/set\('robots',meta.indexable\?'index, follow':'noindex, nofollow'\)/);
+ assert.match(shell,/set\('robots',robotsDirective\(meta.indexable,location.origin\)\)/);
  assert.match(shell,/publicBrandingAssetUrl\(settings\.branding\?\.faviconUrl/);
 });
 
@@ -83,4 +83,12 @@ test('branding resolves CMS media metadata to image bytes on the configured API'
  assert.equal(publicBrandingAssetUrl('http://cdn.example.com/logo.webp',origin,fallback,'/venue-api'),origin+fallback);
  assert.equal(publicBrandingAssetUrl('https://cdn.example.com'+stored,origin,fallback,'/venue-api'),
   'https://cdn.example.com'+stored);
+});
+
+test('hydrated staging metadata stays noindex for otherwise indexable routes', async () => {
+ const {robotsDirective} = await import('../src/public/metadata-model.ts');
+ assert.equal(robotsDirective(true, 'https://usd-staging.invalid'), 'noindex, nofollow, noarchive');
+ assert.equal(robotsDirective(false, 'https://usd-staging.invalid'), 'noindex, nofollow, noarchive');
+ assert.equal(robotsDirective(true, 'https://usd-russia.ru'), 'index, follow');
+ assert.equal(robotsDirective(false, 'https://usd-russia.ru'), 'noindex, nofollow');
 });

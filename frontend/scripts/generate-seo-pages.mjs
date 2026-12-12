@@ -3,7 +3,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {publicSeoMetadata,structuredDataForPage} from '../src/public/seo-model.ts';
-import {DEFAULT_SOCIAL_IMAGE,openGraphImageUrl} from '../src/public/metadata-model.ts';
+import {DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,robotsDirective,SYNTHETIC_CANDIDATE_ORIGIN} from '../src/public/metadata-model.ts';
 
 // Server-visible, static content. Dynamic event URLs are listed by the live sitemap
 // and updated client-side; never pre-render a fake stage or private profile.
@@ -14,12 +14,10 @@ export const staticSeoRoutes=[
 ];
 const PRERELEASE_SITE='https://app.usd-russia.ru';
 const PRIMARY_SITE='https://usd-russia.ru';
-// Reserved test hostname only; the production image workflow cannot select it.
-const SYNTHETIC_CANDIDATE_SITE='https://usd-staging.invalid';
 // Build-time selection only: no untrusted host or arbitrary external canonical URL.
 export function approvedSeoOrigin(value=process.env.VITE_PUBLIC_SITE_ORIGIN){
  const origin=value||PRERELEASE_SITE;
- if(origin!==PRERELEASE_SITE&&origin!==PRIMARY_SITE&&origin!==SYNTHETIC_CANDIDATE_SITE)
+ if(origin!==PRERELEASE_SITE&&origin!==PRIMARY_SITE&&origin!==SYNTHETIC_CANDIDATE_ORIGIN)
   throw new Error('Unapproved public canonical origin');
  return origin;
 }
@@ -37,12 +35,12 @@ export function renderSeoDocument(source,route,origin=PRERELEASE_SITE){
   .replace(/<meta property="og:title"[^>]*>/i,'<meta property="og:title" content="'+title+'">')
   .replace(/<meta property="og:description"[^>]*>/i,'<meta property="og:description" content="'+description+'">');
  if(updated===source)throw new Error('The Vite HTML document did not contain SEO fields');
- const staging=origin===SYNTHETIC_CANDIDATE_SITE;
+ const staging=origin===SYNTHETIC_CANDIDATE_ORIGIN;
  const schema=staging?null:structuredDataForPage(route,null,origin);
  const jsonLd=schema?'<script id="usd-public-structured-data" type="application/ld+json">'+JSON.stringify(schema).replace(/</g,'\\u003c')+'</script>':'';
  const heroPreload=route==='/'?'<link rel="preload" as="image" imagesrcset="'+HERO_EMBLEM_SRCSET+'" imagesizes="'+HERO_EMBLEM_SIZES+'" fetchpriority="high">':'';
  return updated.replace('</head>',heroPreload+'<link rel="canonical" href="'+htmlEscape(canonical)+'">'+
-  '<meta name="robots" content="'+(staging?'noindex, nofollow, noarchive':'index, follow')+'">'+
+  '<meta name="robots" content="'+robotsDirective(seo.indexable,origin)+'">'+
   '<meta property="og:url" content="'+htmlEscape(canonical)+'">'+
   '<meta property="og:image" content="'+htmlEscape(openGraphImageUrl(undefined,origin))+'">'+
   '<meta property="og:image:type" content="image/png">'+
@@ -65,7 +63,7 @@ export async function generateStaticSeoPages(root=resolve('dist'),siteOrigin=pro
  // robots.txt must advertise the same sitemap origin as the pre-rendered
  // canonical/OG URLs. Keep all privacy and disallow directives unchanged.
  const robotsFile=resolve(root,'robots.txt');
- if(origin===SYNTHETIC_CANDIDATE_SITE){
+ if(origin===SYNTHETIC_CANDIDATE_ORIGIN){
   await writeFile(robotsFile,'User-agent: *\nDisallow: /\n','utf8');
   return;
  }

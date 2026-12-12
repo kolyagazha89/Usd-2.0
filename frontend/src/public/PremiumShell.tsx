@@ -7,7 +7,7 @@ import {hasAdminPanelAccess} from '../navigation/accountAccess';
 import {Link,PremiumNavigation,PremiumPlaceholders,type PhotoPlaceholders} from './PremiumUI';
 import type {User} from '../api';
 import {getPublicMediaApiBase} from './public-entity-photo-url';
-import {canonicalForRoute,DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,publicBrandingAssetUrl,publicImageAssetUrl,socialTitleForRoute} from './metadata-model';
+import {canonicalForRoute,DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,publicBrandingAssetUrl,publicImageAssetUrl,socialTitleForRoute,robotsDirective,SYNTHETIC_CANDIDATE_ORIGIN} from './metadata-model';
 import {publicSeoMetadata,structuredDataForPage,type SeoStage} from './seo-model';
 import {footerPublicNavigationGroups,mobileDockNavigationItems} from './navigation-model';
 const DOCK_ICONS:Record<string,typeof Home>={'/':Home,'/stages':CalendarDays,'/results':BarChart3,'/records':Trophy,'/participants':UserRound,'/teams':Users,'/news':Newspaper,'/rules':BookOpen,'/documents':FileText,'/partners':Handshake,'/cars':Car,'/about':Info,'/contacts':Phone};
@@ -49,7 +49,8 @@ export function PublicMetadata({path,settings,stage}:{path:string;settings:any;s
    el.content=content;
   };
   set('description',description);
-  set('robots',meta.indexable?'index, follow':'noindex, nofollow');
+  const staging=location.origin===SYNTHETIC_CANDIDATE_ORIGIN;
+  set('robots',robotsDirective(meta.indexable,location.origin));
   set('og:title',socialTitleForRoute(path,text,settings.seo?.ogTitle),true);
   set('og:description',home?(settings.seo?.ogDescription||description):description,true);
   set('og:type',stage&&meta.indexable?'article':'website',true);
@@ -72,7 +73,7 @@ export function PublicMetadata({path,settings,stage}:{path:string;settings:any;s
   if(!canonical){canonical=document.createElement('link');canonical.rel='canonical';document.head.append(canonical)}
   canonical.href=canonicalForRoute(path,settings.seo?.canonical,location.origin);
   set('og:url',canonical.href,true);
-  const schema=meta.indexable?structuredDataForPage(path,stage,location.origin):null;
+  const schema=meta.indexable&&!staging?structuredDataForPage(path,stage,location.origin):null;
   let script=document.querySelector<HTMLScriptElement>('script#usd-public-structured-data');
   if(schema){
    if(!script){script=document.createElement('script');script.id='usd-public-structured-data';script.type='application/ld+json';document.head.append(script)}

@@ -177,3 +177,19 @@ https_probe --fail -X POST -H "Origin: $candidate_origin" --cookie /probe/cookie
   --cookie-jar /probe/cookies.txt "$candidate_origin/__staging_api/auth/logout" >/dev/null
 test "$(https_probe -H "Authorization: Bearer $token" -o /dev/null -w '%{http_code}' "$candidate_origin/__staging_api/auth/sessions")" = 401
 echo "USD synthetic candidate HTTPS + refresh/revocation smoke passed ($sha)."
+
+# Use the same pinned Chromium image/version as the main UI QA, but no host port.
+browser_image=mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+docker pull "$browser_image"
+mkdir -m 755 "$scratch/tooling"
+docker run --rm --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$scratch/tooling,dst=/tooling" \
+  -e npm_config_cache=/tooling/.npm "$browser_image" \
+  npm install --prefix /tooling --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.64.1
+candidate_pin=$(openssl x509 -in "$scratch/tls/certificate.pem" -pubkey -noout | \
+  openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
+docker run --rm --network "$network" --security-opt no-new-privileges:true \
+  --user pwuser --memory 1g --cpus 1.5 --pids-limit 256 --shm-size 128m \
+  --mount "type=bind,src=$scratch/tooling,dst=/tooling,readonly" \
+  --mount "type=bind,src=$PWD/deploy/staging/browser-smoke.mjs,dst=/browser-smoke.mjs,readonly" \
+  -e "USD_CANDIDATE_TLS_SPKI=$candidate_pin" "$browser_image" node /browser-smoke.mjs
