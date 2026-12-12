@@ -9,11 +9,11 @@ import {fileURLToPath} from 'node:url';
 
 const VENUE=Object.freeze({
  bucket:'usd-venue-media',endpoint:'http://rustfs:9000',policy:'usd-venue-media-only',
- prefix:'VENUE_S3_',label:'VENUE',
+ prefix:'VENUE_S3_',errorPrefix:'USD VENUE MEDIA FAILED AT ',
 });
 const CANDIDATE=Object.freeze({
  bucket:'usd-candidate-media',endpoint:'http://stage-storage:9000',policy:'usd-candidate-media-only',
- prefix:'USD_CANDIDATE_S3_',label:'CANDIDATE',
+ prefix:'USD_CANDIDATE_S3_',errorPrefix:'USD CANDIDATE MEDIA FAILED AT ',
 });
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const hmac=(key,value)=>createHmac('sha256',key).update(value).digest();
@@ -152,7 +152,7 @@ async function provisionMedia(profile,env,{
  startupTimeoutMs=210000,
 }={}){
  const {root,app}=mediaCredentials(profile,env,endpoint);
- const {bucket:bucketName,policy:policyName}=profile;
+ const {bucket:bucketName,policy:policyName,endpoint:ENDPOINT}=profile;
  let phase='root-readiness';
  try{
  const opts={endpoint,now,profile};
@@ -166,7 +166,7 @@ async function provisionMedia(profile,env,{
  while(!ready&&Date.now()<=deadline){
   try{
    const remaining=Math.max(1,deadline-Date.now());
-   const probe=await fetcher(endpoint+'/health/ready',{
+   const probe=await fetcher(ENDPOINT+'/health/ready',{
     method:'GET',signal:AbortSignal.timeout(Math.min(5000,remaining)),
    });
    const probeStatus=probe.status;
@@ -268,7 +268,7 @@ async function provisionMedia(profile,env,{
  }catch(error){
   // Exact safe operation and HTTP status, never raw HTTP bodies, URLs or keys.
   const code=error instanceof Error?error.message.match(/HTTP [1-5][0-9]{2}|NETWORK [A-Z0-9_]+/)?.[0]:null;
-  throw new Error('USD '+profile.label+' MEDIA FAILED AT '+phase+(code?' ['+code+']':''));
+  throw new Error(profile.errorPrefix+phase+(code?' ['+code+']':''));
  }
 }
 export const provisionVenueMedia=(env,options)=>provisionMedia(VENUE,env,options);

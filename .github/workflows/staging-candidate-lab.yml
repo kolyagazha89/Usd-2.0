@@ -37,6 +37,18 @@ jobs:
           test "$(git rev-parse HEAD)" = "$USD_EXPECTED_CANDIDATE"
           bash deploy/staging/smoke.sh
 
+      - name: Record synthetic frontend evidence after successful smoke
+        env:
+          USD_CANDIDATE_PR: ${{ github.event.pull_request.number }}
+        run: |
+          python3 deploy/staging/evidence.py frontend "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"             "$USD_CANDIDATE_PR" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/candidate-frontend.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usd-staging-frontend-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate-frontend.json
+          if-no-files-found: error
+          retention-days: 7
+
   isolated-api:
     name: Exact candidate API / synthetic PostgreSQL 18
     runs-on: ubuntu-latest
@@ -52,3 +64,15 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$USD_EXPECTED_CANDIDATE"
           bash deploy/staging/api-smoke.sh
+
+      - name: Record synthetic API/browser evidence after successful smoke
+        env:
+          USD_CANDIDATE_PR: ${{ github.event.pull_request.number }}
+        run: |
+          python3 deploy/staging/evidence.py api-browser "$(git rev-parse HEAD)" "$(git rev-parse HEAD^{tree})"             "$USD_CANDIDATE_PR" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/candidate-api-browser.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usd-staging-api-browser-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate-api-browser.json
+          if-no-files-found: error
+          retention-days: 7
