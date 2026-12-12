@@ -16,7 +16,7 @@
 @media(max-width:480px){.ath-shell{gap:15px}.ath-grid{grid-template-columns:1fr;gap:12px}.ath-hero{padding:20px}.ath-hero h2{font-size:34px}.ath-metric{padding:8px 7px}.ath-metric span{font-size:11px}.ath-metric strong{font-size:26px}.ath-profile-info{grid-template-columns:auto minmax(0,1fr);gap:12px;padding:15px}.ath-profile-actions{grid-column:1/-1}.ath-profile-avatar{width:64px;height:64px}.ath-share{padding:10px;min-width:44px}.ath-share span{font-size:12px}.ath-profile-metrics{padding:10px 8px;grid-template-columns:repeat(2,minmax(0,1fr))}.ath-tabs button{font-size:12px}.ath-garage-preview{grid-template-columns:repeat(2,minmax(0,1fr))}.ath-filter-row label{flex-basis:125px}}
 @media(prefers-reduced-motion:reduce){.ath-card{transition:none}}
 
-.ath-filters .ath-filter-row input { width:100%; min-height:var(--usd-control-min); padding:8px 12px; color:inherit; background:var(--usd-card); border:1px solid var(--usd-border); border-radius:var(--usd-round-md); font-size:1rem; }
+.ath-filters .usd-filter-content input { width:100%; min-height:var(--usd-control-min); padding:8px 12px; color:inherit; background:var(--usd-card); border:1px solid var(--usd-border); border-radius:var(--usd-round-md); font-size:1rem; }
 
 
 .athlete-career .ath-metric dd{margin:0;font:700 1.35rem 'Roboto Condensed',sans-serif}
@@ -27,3 +27,6 @@
 .athlete-career__stages li small{display:block;color:#aeb6c4}
 .ath-share-photo{display:flex;align-items:center;gap:8px;min-height:44px;margin-block:4px;color:var(--text);font-size:14px}
 .ath-share-status{display:inline-block;margin-inline-start:12px;color:var(--muted);font-size:14px}
+
+.ath-filters .usd-filter-options button[aria-pressed=true]{border:1px solid currentColor}
+.ath-filters .usd-filter-options button{border:1px solid var(--ath-line);border-radius:8px;min-height:44px}

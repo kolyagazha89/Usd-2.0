@@ -81,3 +81,13 @@ test('mobile dock uses CMS entries and an independent account action instead of 
  assert.doesNotMatch(shell,/\[\[Home,'\/'/);
  assert.match(css,/grid-template-columns:repeat\(var\(--usd-dock-columns,4\)/);
 });
+
+test('Hall of Fame follows records in defaults and existing published menus',()=>{
+ const published={items:[{path:'/records',label:'Наши рекорды',enabled:true,sortOrder:3},{path:'/participants',enabled:true,sortOrder:4}]};
+ const expected=[['/records','Наши рекорды'],['/hall-of-fame','Зал славы'],['/participants','Участники']];
+ assert.deepEqual(visiblePublicNavigationItems(published),expected);
+ const defaults=visiblePublicNavigationItems(undefined);
+ assert.deepEqual(defaults[defaults.findIndex(([path])=>path==='/records')+1],expected[1]);
+ assert.equal(editablePublicNavigationItems(published).find(item=>item.path==='/hall-of-fame')?.enabled,true);
+ assert.deepEqual(visiblePublicNavigationItems({items:[...published.items,{path:'/hall-of-fame',enabled:false,sortOrder:5}]}),[expected[0],expected[2]]);
+});

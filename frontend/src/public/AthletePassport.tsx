@@ -1,3 +1,4 @@
+import CollapsibleFilters from '../CollapsibleFilters';
 import {usePublicQuery} from './use-public-query';
 import {usePublicResource} from './use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
@@ -64,31 +65,30 @@ export function AthleteCatalog(){
  const resource = usePublicResource<{data:any[];nextCursor:string|null}>('/participants/directory?'+debounced+'&cursor='+encodeURIComponent(cursor));
  const rows = [...new Map([...(current?.rows??[]),...(resource.data?.data??[])].map(person=>[person.id,person])).values()];
  const badges=useProfileBadges(rows.map(row=>row.id));
+ const directoryFilterCount=[city,team,sort!=='name',garage,saved,directionId,!directionId&&appearances,verified].filter(Boolean).length;
  const reset = ()=>{setQuery('');setCity('');setTeam('');setSort('name');setGarage('');setSaved('');setDirection('');setAppearances('');setVerified('');};
  return <div className="ath-shell">
   <section className="ath-filters" aria-label="Фильтры участников">
    <label className="ath-search"><Search size={20} aria-hidden/><input type="search" aria-label="Поиск участника" placeholder="Имя, город, команда, автомобиль" value={query} onChange={event=>setQuery(event.target.value)}/></label>
-   <div className="ath-filter-row">
+   <CollapsibleFilters theme="public" activeCount={directoryFilterCount} compactGrid>
     <label>Город<input value={city} onChange={event=>setCity(event.target.value)}/></label>
     <label>Команда<input value={team} onChange={event=>setTeam(event.target.value)}/></label>
     <label>Сортировка<select value={sort} onChange={event=>setSort(event.target.value)}><option value="name">По имени</option><option value="city">По городу</option><option value="cars">По числу авто</option></select></label>
-   </div>
-   <div className="ath-filter-row">
     <label>Направление<select value={directionId} disabled={!directions.length} onChange={event=>setDirection(event.target.value)}><option value="">Все направления</option>
      {directions.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
     <label>Выступления USD<select value={directionId?'usd':appearances} disabled={Boolean(directionId)} onChange={event=>setAppearances(event.target.value)}>
      <option value="">Все профили</option><option value="usd">С выступлениями USD</option><option value="community">Сообщество без выступлений</option>
     </select></label>
-    <label>Подтверждения<select value={verified} onChange={event=>setVerified(event.target.value)}>
+    <label>Сторонние достижения<select value={verified} onChange={event=>setVerified(event.target.value)}>
      <option value="">Все профили</option><option value="external">Со сторонними достижениями</option>
     </select></label>
-   </div>
-   {filtersResource.failed&&<PublicReadError retry={filtersResource.retry}>Не удалось загрузить направления.</PublicReadError>}
-   <div className="ath-filter-meta">
+   <div className="ath-filter-meta usd-filter-options">
     <button type="button" aria-pressed={Boolean(garage)} onClick={()=>setGarage(garage?'':'1')}>С автомобилем</button>
-    <button type="button" aria-pressed={Boolean(saved)} onClick={()=>setSaved(saved?'':'1')}>Избранные на этом устройстве ({favorites.ids.length})</button>
-    {(query||city||team||sort!=='name'||garage||saved||directionId||appearances||verified)&&<button type="button" onClick={reset}>Сбросить фильтры</button>}
+    <button type="button" aria-pressed={Boolean(saved)} onClick={()=>setSaved(saved?'':'1')}>Избранные ({favorites.ids.length})</button>
    </div>
+   </CollapsibleFilters>
+   {filtersResource.failed&&<PublicReadError retry={filtersResource.retry}>Не удалось загрузить направления.</PublicReadError>}
+   {(query||directoryFilterCount>0)&&<button className="u-btn u-quiet usd-filter-clear" type="button" onClick={reset}>Сбросить фильтры</button>}
   </section>
   {resource.failed&&<PublicReadError retry={resource.retry} stale={rows.length>0}>Не удалось загрузить каталог участников.</PublicReadError>}
   {rows.length>0&&<div className="ath-grid">{rows.map(person=><AthleteCard p={person} badge={badges.get(person.id)} key={person.id}/>)}</div>}

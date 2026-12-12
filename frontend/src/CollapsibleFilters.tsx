@@ -7,6 +7,7 @@ type CollapsibleFiltersProps={
  theme?:'admin'|'public';
  className?:string;
  label?:string;
+ compactGrid?:boolean;
 };
 
 /**
@@ -14,9 +15,9 @@ type CollapsibleFiltersProps={
  * Native <details> retains its open state while controlled filter values change,
  * with an always-visible badge to show active filters when closed.
  */
-export default function CollapsibleFilters({children,activeCount=0,theme='admin',className='',label='Фильтры'}:CollapsibleFiltersProps){
+export default function CollapsibleFilters({children,activeCount=0,theme='admin',className='',label='Фильтры',compactGrid=false}:CollapsibleFiltersProps){
  const count=Math.max(0,Math.floor(Number.isFinite(activeCount)?activeCount:0));
- return <details className={['usd-filter-drawer','usd-filter-theme-'+theme,className].filter(Boolean).join(' ')}>
+ return <details className={['usd-filter-drawer','usd-filter-theme-'+theme,compactGrid?'usd-filter-compact-grid':'',className].filter(Boolean).join(' ')}>
   <summary className="usd-filter-trigger">
    <span>{label}</span>
    {count>0&&<span className="usd-filter-active-count" aria-label={'Активных фильтров: '+count}>{count}</span>}

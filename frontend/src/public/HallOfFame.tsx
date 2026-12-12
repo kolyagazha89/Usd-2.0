@@ -1,3 +1,4 @@
+import CollapsibleFilters from '../CollapsibleFilters';
 import { sportAwardLabels } from './SportBadge';
 import { PageSkeleton } from '../ui/PageSkeleton';
 import { EmptyState, Link, PublicReadError } from './PremiumUI';
@@ -56,25 +57,27 @@ export default function HallOfFame() {
     </nav>
     {filters.loading && <PageSkeleton layout="cards" compact label="Загружаем фильтры"/>}
     {filters.failed && <PublicReadError retry={filters.retry}>Не удалось загрузить фильтры.</PublicReadError>}
-    {filters.data && <section className="sport-hall-filters" aria-label="Фильтры достижений">
-      <div><label htmlFor="sport-season">Сезон</label><select id="sport-season" value={year} onChange={event => setYear(event.target.value)}>
+    {filters.data && <div className="usd-filter-layout">
+      <CollapsibleFilters theme="public" activeCount={params.size} compactGrid>
+      <label>Сезон<select id="sport-season" value={year} onChange={event => setYear(event.target.value)}>
         <option value="">Все сезоны</option>
         {filters.data.years.map(value => <option key={value} value={value}>{value}</option>)}
-      </select></div>
-      <div><label htmlFor="sport-direction">Направление</label><select id="sport-direction" value={direction} onChange={event => {setDirection(event.target.value); setSportClass('');}}>
+      </select></label>
+      <label>Направление<select id="sport-direction" value={direction} onChange={event => {setDirection(event.target.value); setSportClass('');}}>
         <option value="">Все направления</option>
         {directions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </select></div>
-      <div><label htmlFor="sport-class">Класс</label><select id="sport-class" value={sportClass} onChange={event => setSportClass(event.target.value)}>
+      </select></label>
+      <label>Класс<select id="sport-class" value={sportClass} onChange={event => setSportClass(event.target.value)}>
         <option value="">Все классы</option>
         {classes.filter(row => !direction || row.direction.id === direction).map(row => <option key={row.id} value={row.id}>{direction ? row.name : row.direction.name + ' · ' + row.name}</option>)}
-      </select></div>
-      {view==='awards'&&<div><label htmlFor="sport-kind">Достижение</label><select id="sport-kind" value={kind} onChange={event => setKind(event.target.value)}>
+      </select></label>
+      {view==='awards'&&<label>Достижение<select id="sport-kind" value={kind} onChange={event => setKind(event.target.value)}>
         <option value="">Все достижения</option>
         {Object.entries(sportAwardLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-      </select></div>}
+      </select></label>}
+      </CollapsibleFilters>
       {Boolean(params.size) && <button className="u-btn u-quiet" type="button" onClick={clear}>Сбросить фильтры</button>}
-    </section>}
+    </div>}
     {view==='awards'&&<SportAwardList awards={awards} showAthlete/>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
     {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete/>}

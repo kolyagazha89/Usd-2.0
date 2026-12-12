@@ -77,6 +77,7 @@ try {
     const documentSettings=url.searchParams.get('view')==='documents';
     body = {settings:{
       liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true},
+      navigation:{items:[['/','Главная'],['/stages','Этапы'],['/results','Результаты'],['/records','Рекорды'],['/participants','Участники'],['/news','Новости'],['/rules','Регламент'],['/documents','Документы'],['/partners','Партнёры'],['/contacts','Контакты']].map(([path,label],sortOrder)=>({path,label,enabled:true,sortOrder}))},
       ...(documentSettings?{legal:{legalApproved:true,privacyText:'1. Общие положения\n\nТекст политики.'}}:{})
     }};
     if(documentSettings&&documentsFailed)status=503;
@@ -332,11 +333,27 @@ try {
  await stageCards.nth(11).waitFor();
  await stageSkeleton.waitFor({state:'detached'});
  assert.equal(await stageCards.count(),12);
- const stageFilters=page.locator('.usd-discovery-controls .usd-discovery-filters');
- assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).display),'grid','guest calendar loads its mobile discovery styles without visiting the cabinet');
+ const stageDrawer=page.locator('.usd-calendar-filters details');
+ const stageSummary=stageDrawer.locator('summary');
+ assert.equal(await stageDrawer.getAttribute('open'),null);
+ assert.ok(await page.getByRole('searchbox',{name:'Поиск этапа'}).isVisible());
+ await stageSummary.focus();
+ await page.keyboard.press('Enter');
+ const stageFilters=stageDrawer.locator('.usd-filter-content');
+ assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).display),'grid');
  assert.equal(await stageFilters.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'mobile public filter grid has two columns');
+ const stageStatus=stageDrawer.getByRole('combobox',{name:'Статус этапа'});
+ await stageStatus.selectOption('completed');
+ await stageSummary.click();
+ assert.ok(await stageSummary.getByLabel('Активных фильтров: 1').isVisible());
+ await stageSummary.click();
+ assert.equal(await stageStatus.inputValue(),'completed');
+ await page.getByRole('button',{name:'Сбросить фильтры',exact:true}).click();
+ assert.equal(await stageStatus.inputValue(),'all');
  const toggle=page.getByRole('button',{name:'Открыть меню',exact:true});
  await toggle.click();
+ const mobileHall=page.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:'Зал славы',exact:true});
+ assert.ok(await mobileHall.isVisible(),'existing published menu shows Hall of Fame on mobile');
  assert.equal(await page.locator('#public-content').evaluate(element=>element.inert),true);
  await page.keyboard.press('Escape');
  assert.equal(await toggle.evaluate(el=>document.activeElement===el),true);
@@ -384,7 +401,12 @@ try {
  assert.ok(await page.locator('a[href="/participants/public-athlete"]').count());
  await page.locator('.public-result-card').getByText('Победитель этапа',{exact:true}).waitFor();
  assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
- await page.getByRole('textbox',{name:'Поиск по измерениям'}).fill('архивный');
+ const scoreDrawer=page.locator('.score-filters details');
+ assert.equal(await scoreDrawer.getAttribute('open'),null);
+ await scoreDrawer.locator('summary').click();
+ await scoreDrawer.getByRole('combobox',{name:'Направление'}).selectOption('SPL');
+ assert.equal(new URL(page.url()).searchParams.get('direction'),'SPL');
+ await page.getByRole('searchbox',{name:'Поиск по измерениям'}).fill('архивный');
  await page.waitForURL(url=>url.searchParams.get('q')==='архивный');
  recordsFailed=true;
  await page.goto(base+'/records');
@@ -395,7 +417,7 @@ try {
  await page.locator('.public-record-card:not(.usd-skeleton *)').first().waitFor();
  assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
  awardsFailed=true;
- await page.getByRole('link',{name:'Зал славы',exact:true}).click();
+ await page.locator('main').getByRole('link',{name:'Зал славы',exact:true}).click();
  await page.getByText('Не удалось загрузить достижения USD.').waitFor();
  awardsFailed=false;
  await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
@@ -404,7 +426,10 @@ try {
  assert.equal(await awardCards.count(),24);
  await page.getByRole('button',{name:'Показать ещё достижения'}).click();
  await awardCards.nth(24).waitFor();
- await page.getByLabel('Достижение',{exact:true}).selectOption('STAGE_WINNER');
+ const hallDrawer=page.locator('.sport-hall details.usd-filter-drawer');
+ assert.equal(await hallDrawer.getAttribute('open'),null);
+ await hallDrawer.locator('summary').click();
+ await hallDrawer.getByRole('combobox',{name:'Достижение',exact:true}).selectOption('STAGE_WINNER');
  await page.waitForURL(url=>url.searchParams.get('kind')==='STAGE_WINNER');
  await page.getByText('Победитель этапа',{exact:true}).last().waitFor();
  assert.equal(await awardCards.count(),1);
@@ -412,9 +437,16 @@ try {
  await basis.focus();
  await page.keyboard.press('Enter');
  await awardCards.first().getByRole('link',{name:stage.name}).waitFor();
- for(const width of [320,375,390,430,768,1024,1280,1440,1920,2560]){
+ for(const width of [320,375,390,430,768,1024,1101,1150,1280,1440,1920,2560]){
   await page.setViewportSize({width,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'hall of fame overflow '+width);
+  if(width>1100){
+   const menu=page.getByRole('navigation',{name:'Основная навигация'});
+   const hall=menu.getByRole('link',{name:'Зал славы',exact:true});
+   const box=await hall.boundingBox();
+   assert.ok(box&&box.x>=0&&box.x+box.width<=width,'Hall of Fame link fits desktop menu '+width);
+   assert.equal(await hall.getAttribute('aria-current'),'page');
+  }
   if(process.env.USD_HERO_QA_SCREENSHOTS&&[390,1440].includes(width)){
    await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-hall-'+width+'.png'});
   }
@@ -440,15 +472,19 @@ try {
  await athleteCards.nth(24).waitFor();
  assert.equal(await athleteCards.count(),25);
  assert.equal(calls.includes('/participants'),false);
- await page.getByLabel('Направление').selectOption('spl');
+ const directoryDrawer=page.locator('.ath-filters details');
+ assert.equal(await directoryDrawer.getAttribute('open'),null);
+ assert.ok(await page.getByRole('searchbox',{name:'Поиск участника',exact:true}).isVisible());
+ await directoryDrawer.locator('summary').click();
+ await directoryDrawer.getByRole('combobox',{name:'Направление',exact:true}).selectOption('spl');
  await athleteCards.first().waitFor();
  await page.waitForFunction(()=>document.querySelectorAll('a.ath-card').length===1);
  assert.equal(new URL(page.url()).searchParams.get('directionId'),'spl');
- await page.getByLabel('Подтверждения').selectOption('external');
+ await directoryDrawer.getByRole('combobox',{name:'Сторонние достижения',exact:true}).selectOption('external');
  assert.equal(new URL(page.url()).searchParams.get('verified'),'external');
  await page.goto(base+'/participants/public-athlete');
  await page.locator('.ath-profile-info h1').waitFor();
- for (const width of [320,375,390,430,768,1024,1280,1440,1920,2560]) {
+ for (const width of [320,375,390,430,768,1024,1101,1150,1280,1440,1920,2560]) {
   await page.setViewportSize({width,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'profile overflow '+width);
   const identity=await page.locator('.ath-profile-info .ath-identity').boundingBox();
@@ -490,7 +526,7 @@ try {
 
  await page.goto(base+'/cars/'+carFixture.id);
  await page.getByRole('heading',{name:'История конфигураций',exact:true}).waitFor();
- for(const width of [320,375,390,430,768,1024,1280,1440,1920,2560]){
+ for(const width of [320,375,390,430,768,1024,1101,1150,1280,1440,1920,2560]){
   await page.setViewportSize({width,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'car history overflow '+width);
  }

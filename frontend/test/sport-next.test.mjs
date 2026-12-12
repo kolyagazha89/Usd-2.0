@@ -31,5 +31,5 @@ test('public calendar keeps filters and cards without a duplicate geography pane
  const source=readFileSync(new URL('../src/PublicSite.tsx',import.meta.url),'utf8');
  assert.doesNotMatch(source,/\bStageGeography\b/);
  assert.ok(source.includes('className="public-stage-grid"'));
- assert.ok(source.includes('className="usd-discovery-controls"'));
+ assert.ok(source.includes('className="usd-filter-layout usd-calendar-filters"'));
 });

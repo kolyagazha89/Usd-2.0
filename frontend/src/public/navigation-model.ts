@@ -4,16 +4,16 @@ export const DEFAULT_PUBLIC_NAVIGATION = [
  {id:'stages',path:'/stages',label:'Этапы',enabled:true,sortOrder:1},
  {id:'results',path:'/results',label:'Результаты',enabled:true,sortOrder:2},
  {id:'records',path:'/records',label:'Рекорды',enabled:true,sortOrder:3},
- {id:'participants',path:'/participants',label:'Участники',enabled:true,sortOrder:4},
- {id:'teams',path:'/teams',label:'Команды',enabled:true,sortOrder:5},
- {id:'news',path:'/news',label:'Новости',enabled:true,sortOrder:6},
- {id:'rules',path:'/rules',label:'Регламент',enabled:true,sortOrder:7},
- {id:'documents',path:'/documents',label:'Документы',enabled:true,sortOrder:8},
- {id:'partners',path:'/partners',label:'Партнёры',enabled:false,sortOrder:9},
- {id:'cars',path:'/cars',label:'Автомобили',enabled:false,sortOrder:10},
- {id:'about',path:'/about',label:'О чемпионате',enabled:false,sortOrder:11},
- {id:'contacts',path:'/contacts',label:'Контакты',enabled:false,sortOrder:12},
- {id:'hall-of-fame',path:'/hall-of-fame',label:'Зал славы',enabled:false,sortOrder:13},
+ {id:'hall-of-fame',path:'/hall-of-fame',label:'Зал славы',enabled:true,sortOrder:4},
+ {id:'participants',path:'/participants',label:'Участники',enabled:true,sortOrder:5},
+ {id:'teams',path:'/teams',label:'Команды',enabled:true,sortOrder:6},
+ {id:'news',path:'/news',label:'Новости',enabled:true,sortOrder:7},
+ {id:'rules',path:'/rules',label:'Регламент',enabled:true,sortOrder:8},
+ {id:'documents',path:'/documents',label:'Документы',enabled:true,sortOrder:9},
+ {id:'partners',path:'/partners',label:'Партнёры',enabled:false,sortOrder:10},
+ {id:'cars',path:'/cars',label:'Автомобили',enabled:false,sortOrder:11},
+ {id:'about',path:'/about',label:'О чемпионате',enabled:false,sortOrder:12},
+ {id:'contacts',path:'/contacts',label:'Контакты',enabled:false,sortOrder:13},
 ] as const;
 export type PublicMenuItem={id:string;path:string;label:string;enabled:boolean;sortOrder:number};
 const allowed=new Map<string,typeof DEFAULT_PUBLIC_NAVIGATION[number]>(DEFAULT_PUBLIC_NAVIGATION.map(item=>[item.path,item]));
@@ -22,7 +22,7 @@ function savedRows(navigation:SettingsNavigation):PublicMenuItem[]|null{
  const rows=navigation?.items;
  if(!Array.isArray(rows)||rows.length===0)return null;
  const seen=new Set<string>();
- return rows.flatMap((value:unknown,index:number)=>{
+ const saved=rows.flatMap((value:unknown,index:number)=>{
   if(!value||typeof value!=='object')return [];
   const item=value as Record<string,unknown>;
   const def=allowed.get(String(item.path??''));
@@ -31,6 +31,13 @@ function savedRows(navigation:SettingsNavigation):PublicMenuItem[]|null{
   return [{id:def.id,path:def.path,label:typeof item.label==='string'&&item.label.trim()?item.label.trim():def.label,
    enabled:item.enabled!==false,sortOrder:typeof item.sortOrder==='number'&&Number.isFinite(item.sortOrder)?item.sortOrder:index}];
  }).sort((a,b)=>a.sortOrder-b.sortOrder);
+ // Existing published menus predate this section. Put it beside visible
+ // records once, but never override an explicitly enabled/hidden CMS row.
+ const records=saved.findIndex(item=>item.path==='/records'&&item.enabled);
+ if(records>=0&&!seen.has('/hall-of-fame')){
+  saved.splice(records+1,0,{...allowed.get('/hall-of-fame')!,sortOrder:saved[records].sortOrder});
+ }
+ return saved;
 }
 /** A missing/legacy menu uses defaults. An explicitly hidden menu stays hidden. */
 export function visiblePublicNavigationItems(navigation:SettingsNavigation):string[][]{
