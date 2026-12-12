@@ -242,3 +242,19 @@ docker run --rm --network "$network" --security-opt no-new-privileges:true \
   --mount "type=bind,src=$scratch/tooling,dst=/tooling,readonly" \
   --mount "type=bind,src=$PWD/deploy/staging/browser-smoke.mjs,dst=/browser-smoke.mjs,readonly" \
   -e "USD_CANDIDATE_TLS_SPKI=$candidate_pin" "$browser_image" node /browser-smoke.mjs
+
+# Exercise the competition write path in the real image, with no public gateway routes
+# added for staff writes. No auth tokens or real identities enter logs or fixtures.
+staff_admin_password=$(openssl rand -hex 24)
+staff_judge_password=$(openssl rand -hex 24)
+staff_hash() {
+  docker run --rm --network none -e "USD_FIXTURE_PASSWORD=$1" --entrypoint node "$image" \
+    -e 'console.log(require("bcrypt").hashSync(process.env.USD_FIXTURE_PASSWORD, 10))'
+}
+psql_in_lab -v admin_hash="$(staff_hash "$staff_admin_password")" \
+  -v judge_hash="$(staff_hash "$staff_judge_password")" < deploy/staging/competition-fixture.sql >/dev/null
+docker run --rm "${isolation[@]}" --memory 256m \
+  --mount "type=bind,src=$PWD/deploy/staging/competition-smoke.mjs,dst=/app/competition-smoke.mjs,readonly" \
+  -e USD_SYNTHETIC_CANDIDATE=true -e "USD_EXPECTED_CANDIDATE=$sha" \
+  -e "USD_CANDIDATE_ADMIN_PASSWORD=$staff_admin_password" -e "USD_CANDIDATE_JUDGE_PASSWORD=$staff_judge_password" \
+  --entrypoint node "$image" /app/competition-smoke.mjs

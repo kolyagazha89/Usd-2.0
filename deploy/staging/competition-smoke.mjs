@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+
+assert.equal(process.env.USD_SYNTHETIC_CANDIDATE, 'true', 'only the isolated candidate lab is supported');
+const sha = process.env.USD_EXPECTED_CANDIDATE;
+assert.match(sha ?? '', /^[a-f0-9]{40}$/);
+const base = 'http://stage-api:3000';
+const origin = 'https://usd-staging.invalid';
+const stage = '3a3fdd51-9cb8-4dcb-ae07-71afd3bdc645';
+const klass = 'fd906bcf-83de-4355-928e-ba9d8382a435';
+
+async function request(method, path, status, token, body) {
+  const response = await fetch(base + path, {
+    method,
+    headers: {
+      Origin: origin,
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
+    redirect: 'error',
+  });
+  assert.equal(response.status, status, method + ' ' + path + ' returned an unexpected status');
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
+
+async function login(type) {
+  const password = process.env['USD_CANDIDATE_' + type.toUpperCase() + '_PASSWORD'];
+  assert.ok(/^[a-f0-9]{48}$/.test(password ?? ''), 'missing generated smoke credential');
+  const session = await request('POST', '/auth/login', 201, null, {
+    email: 'candidate-' + type + '@example.invalid', password,
+  });
+  assert.equal(session.user.id, 'candidate-staff-' + type);
+  assert.ok(session.accessToken);
+  return session.accessToken;
+}
+
+assert.equal((await request('GET', '/release', 200)).revision, sha);
+const admin = await login('admin');
+const role = await request('POST', '/auth/admin/roles', 201, admin, {
+  key: 'synthetic-stage-judge', name: 'Synthetic Stage Judge',
+  permissions: { registrations: ['create', 'view'], inspections: ['create', 'update', 'view'],
+    results: ['create', 'view'] },
+});
+await request('PATCH', '/auth/admin/users/candidate-staff-judge/custom-role', 200, admin, { customRoleId: role.id });
+const judge = await login('judge');
+
+const profile = {
+  firstName: 'Кандидат', lastName: 'Синтетический', brand: 'Lada', model: 'Granta',
+  registrationCountry: 'RU', registrationNumber: 'А555ВС77', privacyConsent: true, termsAccepted: true,
+};
+await request('POST', '/registrations/on-site/profile', 401, null, profile);
+const racer = await request('POST', '/registrations/on-site/profile', 201, judge, profile);
+await request('POST', '/registrations/on-site/profile', 409, judge, profile);
+const payload = {
+  stageId: stage, participantId: racer.participantId, carId: racer.carId,
+  classIds: [klass], source: 'ON_SITE', rulesAccepted: true,
+  privacyConsent: true, termsAccepted: true, protocolConsent: true,
+};
+const registration = await request('POST', '/registrations', 201, judge, payload);
+assert.equal(registration.source, 'ON_SITE');
+assert.equal(registration.status, 'ACTIVE');
+assert.ok(registration.participantNumber > 0);
+assert.deepEqual(registration.classes.map(row => row.classId), [klass]);
+await request('POST', '/registrations', 409, judge, payload);
+const input = { registrationId: registration.id, registrationClassId: registration.classes[0].id,
+  value: 151.125, confirmed: true };
+await request('POST', '/results', 409, judge, input);
+await request('POST', '/inspections', 400, judge, { registrationId: registration.id, status: 'FAILED' });
+const decision = await request('POST', '/inspections', 201, judge, {
+  registrationId: registration.id, status: 'FAILED', notes: 'Synthetic fixture correction needed',
+});
+await request('POST', '/results', 409, judge, input);
+await request('PATCH', '/inspections/' + decision.id, 200, judge, {
+  status: 'PASSED', notes: 'Synthetic fixture correction complete',
+});
+const result = await request('POST', '/results', 201, judge, input);
+assert.equal(Number(result.value), 151.125);
+await request('POST', '/results', 409, judge, input);
+await request('PATCH', '/results/' + result.id, 403, judge, { value: 152.125 });
+await request('GET', '/results/stage/' + stage, 404);
+const publish = { published: true, confirmed: true };
+await request('POST', '/stages/' + stage + '/results-publication', 403, judge, publish);
+const edited = await request('PATCH', '/results/' + result.id, 200, admin, { value: 152.125 });
+assert.equal(Number(edited.value), 152.125);
+await request('POST', '/stages/' + stage + '/results-publication', 201, admin, publish);
+const official = await request('GET', '/results/stage/' + stage, 200);
+assert.deepEqual(official.map(row => [row.id, Number(row.value)]), [[result.id, 152.125]]);
+assert.equal(Object.hasOwn(official[0].registration.car, 'registrationNumber'), false);
+assert.equal(Object.hasOwn(official[0].registration.participant, 'phone'), false);
+assert.ok(!JSON.stringify(official).includes('@example.invalid'));
+console.log('Synthetic competition acceptance: gate registration, inspection, judge score, admin correction and public privacy verified.');
