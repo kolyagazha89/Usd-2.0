@@ -5,7 +5,7 @@ import { Public } from '../auth/public.decorator';
 import { Roles } from '../auth/roles.decorator';
 import { PrepareUploadDto, CompleteUploadDto } from './dto/prepare-upload.dto';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
-import { MediaTargetType } from '../generated/prisma/enums';
+import { MediaTargetType } from './media-target-type';
 
 @Controller('media')
 export class MediaController {

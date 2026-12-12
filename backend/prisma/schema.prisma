@@ -61,6 +61,7 @@ model User {
   emailVerificationTokens  EmailVerificationToken[]
   emailChangeTokens         EmailChangeToken[]
   mediaUploads              MediaUpload[]
+  externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
   stageInspectionsChecked  ParticipantStageInspection[] @relation("ParticipantStageInspectionCheckedBy")
@@ -352,7 +353,6 @@ model MediaUpload {
   createdAt   DateTime  @default(now()) @db.Timestamptz(3)
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  externalAchievement ExternalAchievement?
 
   @@index([userId])
   @@index([targetType, targetId])
@@ -364,7 +364,25 @@ enum MediaTargetType {
   PARTICIPANT_PHOTO
   CAR_PHOTO
   SITE_ASSET
-  EXTERNAL_ACHIEVEMENT_PROOF
+}
+
+// Private proof uploads deliberately do not share the legacy MediaUpload table.
+// Older deployed API versions can read that entire table during rollback.
+model ExternalAchievementProofUpload {
+  id          String    @id @default(uuid())
+  userId      String?
+  objectKey   String    @unique
+  contentType String
+  tokenHash   String    @unique
+  expiresAt   DateTime  @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  externalAchievement ExternalAchievement?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([completedAt])
 }
 
 model EmailChangeToken {
@@ -1327,7 +1345,7 @@ model ExternalAchievement {
   title           String?                   @db.VarChar(120)
   evidenceUrl     String                    @db.VarChar(2000)
   proofUploadId   String?                   @unique
-  proofUpload     MediaUpload?              @relation(fields: [proofUploadId], references: [id], onDelete: SetNull)
+  proofUpload     ExternalAchievementProofUpload?              @relation(fields: [proofUploadId], references: [id], onDelete: SetNull)
   publish         Boolean                   @default(false)
   status          ExternalAchievementStatus @default(PENDING)
   rejectionReason String?                   @db.VarChar(500)

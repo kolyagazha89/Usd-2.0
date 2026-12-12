@@ -96,7 +96,7 @@ export class ExternalAchievementsService {
       });
       if (!updated.count) throw new ConflictException('Достижение уже изменилось. Обновите список.');
       if (current.proofUploadId && submission.proofUploadId !== undefined && submission.proofUploadId !== current.proofUploadId) {
-        await tx.mediaUpload.updateMany({where: {id: current.proofUploadId, userId}, data: {expiresAt: new Date()}});
+        await tx.externalAchievementProofUpload.updateMany({where: {id: current.proofUploadId, userId}, data: {expiresAt: new Date()}});
       }
       await this.audit(tx, actor.sub, id, 'EXTERNAL_ACHIEVEMENT_RESUBMITTED', {revision: revision + 1});
       return tx.externalAchievement.findUniqueOrThrow({where: {id}, select: privateFields});
@@ -166,8 +166,8 @@ export class ExternalAchievementsService {
 
   private async assertProofOwnership(tx: Prisma.TransactionClient, userId: string, id?: string | null) {
     if (!id) return;
-    const file = await tx.mediaUpload.findFirst({
-      where: {id, userId, targetType: 'EXTERNAL_ACHIEVEMENT_PROOF', completedAt: {not: null},
+    const file = await tx.externalAchievementProofUpload.findFirst({
+      where: {id, userId, completedAt: {not: null},
         expiresAt: {gt: new Date()}, externalAchievement: {is: null}},
       select: {id: true},
     });

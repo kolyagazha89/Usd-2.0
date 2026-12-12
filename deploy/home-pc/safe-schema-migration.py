@@ -52,7 +52,7 @@ DEFAULT = r"(?:CURRENT_TIMESTAMP|true|false|-?[0-9]+|'[A-Za-z0-9_ -]{0,120}')"
 REVIEWED_SPORT_MIGRATIONS = {
     "20261211120000_external_achievements": "7101af6248531821c0c4d85a6efa6f9020dec4a88176cf1013aca6ad063f0650",
     "20261211164000_external_achievement_review": "e441d6514900ee9705afe9b0a916cf180041d2a8148b9e288ce8cd6cac9b5a2d",
-    "20261211170000_external_achievement_proof": "194b522b84068c43432bfe1a578f35d8ba036b86f18b6d80fc560e8f5df1d1f2",
+    "20261211170000_external_achievement_proof": "e63c4b9df373c7f7c7bff93c92868981350714ae766c84ec33312cb4e083dee4",
     "20261211182000_approved_season_classification": "00027de948465484804c999b43863a80a5d39c07eb1059de96ba2501935e5c66",
     "20261211184500_season_classification_participant_retention": "05bbb064835307b5d0191ba12582f5effafed652a91495d60712ef5d83ec5f13",
 }

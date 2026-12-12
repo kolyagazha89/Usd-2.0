@@ -1,5 +1,5 @@
 import { IsEnum, IsIn, IsString, IsUUID, MaxLength } from 'class-validator';
-import { MediaTargetType } from '../../generated/prisma/enums';
+import { MediaTargetType } from '../media-target-type';
 
 export class PrepareUploadDto {
   @IsEnum(MediaTargetType)

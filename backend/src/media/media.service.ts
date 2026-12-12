@@ -2,7 +2,7 @@ import {fullTeamManagement} from '../teams/team-management.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { MediaTargetType } from '../generated/prisma/enums';
+import { MediaTargetType } from './media-target-type';
 import { teamPostIdFromAssetKey, teamPhotoKeys } from '../teams/team-photo-keys';
 import { mayPublish, publicationVersion } from '../participants/publication-consent';
 import { validateImageBytes, validateDocxBytes, validatePdfBytes } from './media-format-validation';
@@ -35,17 +35,19 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   }
 
   async cleanupExpiredProofs() {
-    const where = {targetType: PROOF_TYPE, expiresAt: {lt: new Date()}, externalAchievement: {is: null}};
-    const stale = await this.prisma.mediaUpload.findMany({
+    // SET NULL on owner deletion preserves the storage cleanup receipt even
+    // when an older API deletes the account during rollback.
+    const where = {OR: [{expiresAt: {lt: new Date()}}, {userId: null}], externalAchievement: {is: null}};
+    const stale = await this.prisma.externalAchievementProofUpload.findMany({
       where, take: 16, orderBy: {expiresAt: 'asc'}, select: {id: true, userId: true},
     });
     for (const candidate of stale) {
       await this.prisma.$transaction(async tx => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'external-achievements:'+candidate.userId}))`;
-        const file = await tx.mediaUpload.findFirst({where: {...where, id: candidate.id}, select: {objectKey: true}});
+        const file = await tx.externalAchievementProofUpload.findFirst({where: {...where, id: candidate.id}, select: {objectKey: true}});
         if (!file) return;
         const pending = await this.deleteStoredObjects([file.objectKey]);
-        if (!pending.length) await tx.mediaUpload.delete({where: {id: candidate.id}});
+        if (!pending.length) await tx.externalAchievementProofUpload.delete({where: {id: candidate.id}});
       }, {timeout: 20000});
     }
   }
@@ -73,6 +75,18 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
 
   private hashToken(value: string) {
     return crypto.createHash('sha256').update(value).digest('hex');
+  }
+
+  private async findUpload(uploadToken: string) {
+    if (typeof uploadToken !== 'string') return null;
+    const tokenHash = this.hashToken(uploadToken);
+    if (!uploadToken.startsWith('proof-')) {
+      return this.prisma.mediaUpload.findUnique({where: {tokenHash}});
+    }
+    const proof = await this.prisma.externalAchievementProofUpload.findUnique({where: {tokenHash}});
+    // A deleted owner cannot complete a pending upload.
+    if (!proof?.userId) return null;
+    return {...proof, userId: proof.userId, targetId: proof.userId, targetType: PROOF_TYPE};
   }
 
   private awsEncode(value: string) {
@@ -235,11 +249,17 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       });
       if (alias) throw new ConflictException('Нельзя изменить фото объединённого исторического профиля.');
     }
-    const token = crypto.randomBytes(32).toString('hex');
+    // Disjoint token namespaces let legacy media continue using the same API.
+    const token = targetType === PROOF_TYPE ? 'proof-' + crypto.randomBytes(29).toString('hex') : crypto.randomBytes(32).toString('hex');
     const prefix = targetType === MediaTargetType.PARTICIPANT_PHOTO ? 'participants' : targetType === MediaTargetType.CAR_PHOTO ? 'cars' : targetType === PROOF_TYPE ? 'private-achievements' : 'site';
-    const key = `usd/${prefix}/${targetId}/${crypto.randomUUID()}`;
+    const key = targetType === PROOF_TYPE ? `usd/${prefix}/${crypto.randomUUID()}` : `usd/${prefix}/${targetId}/${crypto.randomUUID()}`;
     const expiresIn = Math.min(Math.max(Number(process.env.S3_UPLOAD_EXPIRES_SECONDS ?? 600), 60), 900);
-    await this.prisma.mediaUpload.create({ data: { userId, targetType, targetId, objectKey: key, contentType: contentType.toLowerCase(), tokenHash: this.hashToken(token), expiresAt: new Date(Date.now() + expiresIn * 1000) } });
+    const data = {userId, objectKey: key, contentType: contentType.toLowerCase(), tokenHash: this.hashToken(token), expiresAt: new Date(Date.now() + expiresIn * 1000)};
+    if (targetType === PROOF_TYPE) {
+      await this.prisma.externalAchievementProofUpload.create({data});
+    } else {
+      await this.prisma.mediaUpload.create({data: {...data, targetType, targetId}});
+    }
     return {
       uploadToken: token,
       uploadUrl: this.presignedUrl('PUT', key, contentType.toLowerCase(), expiresIn),
@@ -376,10 +396,10 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       if (process.env.USD_VENUE_LAN_MODE === 'true') throw new ForbiddenException('Подтверждения доступны в центральной системе');
       const achievement = await this.prisma.externalAchievement.findFirst({
         where: {id: targetId, ...(role === 'ADMIN' ? {} : {userId})},
-        select: {proofUpload: {select: {objectKey: true, contentType: true, targetType: true, completedAt: true}}},
+        select: {proofUpload: {select: {objectKey: true, contentType: true, completedAt: true}}},
       });
       const file = achievement?.proofUpload;
-      if (!file?.completedAt || file.targetType !== PROOF_TYPE) throw new NotFoundException('Подтверждение не найдено');
+      if (!file?.completedAt) throw new NotFoundException('Подтверждение не найдено');
       return {body: await this.readStoredMedia(file.objectKey), contentType: file.contentType};
     }
     // Private site assets may include unpublished legal documents; require ADMIN.
@@ -557,7 +577,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   async listMediaLibrary(role: string, canManageSiteAssets = false) {
     if (role !== 'ADMIN' && !canManageSiteAssets) throw new ForbiddenException('Нет разрешения на просмотр медиатеки');
     const uploads = await this.prisma.mediaUpload.findMany({
-      where: { completedAt: { not: null }, targetType: {not: PROOF_TYPE} },
+      where: { completedAt: { not: null } },
       orderBy: [{ completedAt: 'desc' }, { createdAt: 'desc' }],
       select: { id: true, targetType: true, targetId: true, contentType: true, completedAt: true, createdAt: true, objectKey: true },
     });
@@ -675,9 +695,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (!Buffer.isBuffer(body) || body.length <= 0 || body.length > MAX_IMAGE_BYTES) {
       throw new BadRequestException('Размер файла должен быть от 1 байта до 10 MB');
     }
-    const upload = await this.prisma.mediaUpload.findUnique({
-      where: { tokenHash: this.hashToken(uploadToken) },
-    });
+    const upload = await this.findUpload(uploadToken);
     if (!upload || (upload.userId !== userId && role !== 'ADMIN') || upload.completedAt || upload.expiresAt < new Date()) {
       throw new BadRequestException('Недействительная загрузка');
     }
@@ -703,7 +721,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
 
   async complete(userId: string, role: string, uploadToken: string, canManageSiteAssets = false) {
     this.assertWritableMediaMode();
-    const upload = await this.prisma.mediaUpload.findUnique({ where: { tokenHash: this.hashToken(uploadToken) } });
+    const upload = await this.findUpload(uploadToken);
     if (!upload || upload.userId !== userId && role !== 'ADMIN' || upload.completedAt || upload.expiresAt < new Date()) throw new BadRequestException('Недействительная загрузка');
     await this.ensureTargetAccess(userId, role, upload.targetType, upload.targetId, canManageSiteAssets);
     // Fail before publishing to S3; retain the transactional, lock-protected
@@ -756,10 +774,16 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       // token before either transaction commits. Exactly one may publish;
       // a losing transaction must not overwrite the winning final objectKey
       // or change the vehicle's photo URL.
-      const claimed = await tx.mediaUpload.updateMany({
-        where: { id: upload.id, completedAt: null, objectKey: upload.objectKey, ...(upload.targetType === PROOF_TYPE ? {expiresAt: {gt: new Date()}} : {}) },
-        data: { objectKey: finalKey, completedAt: new Date() },
-      });
+      const claimWhere = {id: upload.id, completedAt: null, objectKey: upload.objectKey};
+      const claimData = {objectKey: finalKey, completedAt: new Date()};
+      if (upload.targetType === PROOF_TYPE) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'external-achievements:'+upload.userId}))`;
+      }
+      const claimed = upload.targetType === PROOF_TYPE
+        ? await tx.externalAchievementProofUpload.updateMany({
+            where: {...claimWhere, userId: upload.userId, expiresAt: {gt: new Date()}}, data: claimData,
+          })
+        : await tx.mediaUpload.updateMany({where: claimWhere, data: claimData});
       if (claimed.count !== 1) {
         throw new ConflictException('Загрузка уже завершена другим запросом');
       }

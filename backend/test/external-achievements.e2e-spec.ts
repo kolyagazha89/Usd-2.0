@@ -195,6 +195,9 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
     // Rollback API reads every completed MediaUpload with the old enum.
     // Private proofs must never occupy the legacy media table.
     expect(await db.mediaUpload.findUnique({where:{id:uploaded.proofUploadId}})).toBeNull();
+    expect(await db.externalAchievementProofUpload.findUnique({where:{id:uploaded.proofUploadId}})).toMatchObject({
+      userId:author, contentType:'application/pdf', completedAt:expect.any(Date),
+    });
     await http.post(own).set('Authorization',auth(outsider))
       .send({...input,event:'Unauthorized upload reference',evidenceUrl:'',proofUploadId:uploaded.proofUploadId}).expect(404);
     const award=(await http.post(own).set('Authorization',auth(author))
@@ -211,7 +214,7 @@ suite('external achievement HTTP moderation on PostgreSQL 18', () => {
       .send({...input,event:'PDF evidence',proofUploadId:null,revision:award.revision}).expect(200);
     await http.get(preview).set('Authorization',auth(author)).expect(404);
     await media.cleanupExpiredProofs();
-    expect(await db.mediaUpload.findUnique({where:{id:uploaded.proofUploadId}})).toBeNull();
+    expect(await db.externalAchievementProofUpload.findUnique({where:{id:uploaded.proofUploadId}})).toBeNull();
   });
 
 });
