@@ -101,9 +101,13 @@ jobs:
           docker exec usd-api-ci-app node -e "fetch('http://127.0.0.1:3000/release').then(r=>r.json()).then(v=>process.exit(v.revision==='${{ github.sha }}'?0:1)).catch(()=>process.exit(1))"
           docker exec usd-api-ci-app node -e \
             'const {Client}=require("pg");const c=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:3000});(async()=>{try{await c.connect();const r=await c.query("SELECT 1 AS ok");if(r.rows[0].ok!==1)process.exitCode=1;}finally{await c.end();}})().catch(()=>{process.exitCode=1;})'
+      - name: Prepare pinned Cosign for published predecessor verification
+        if: (github.event.pull_request.base.sha || github.event.before) == '1da7098327b98d43e5b71718339cb6b5811fdd95'
+        run: bash deploy/home-pc/install-ci-cosign.sh
       - name: Rehearse schema migration on a restored PostgreSQL 18 archive
         shell: bash
         env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
         run: |
           set -Eeuo pipefail
@@ -193,7 +197,30 @@ jobs:
             git archive "$BASE_SHA" backend | tar -x -C "$baseline"
             rollback_image="usd-api-rollback-base:$BASE_SHA"
             docker build --build-arg USD_RELEASE_SHA="$BASE_SHA" -t "$rollback_image" "$baseline/backend"
+            docker pull rustfs/rustfs:1.0.4
             bash deploy/home-pc/test-sport-media-rollback.sh "$rollback_image" "usd-api-candidate:${{ github.sha }}"
+            # Retain the source-build check above and separately prove rollback
+            # with the signed production artifact from publish run 48764462731.
+            if [[ "$BASE_SHA" == 1da7098327b98d43e5b71718339cb6b5811fdd95 ]]; then
+              published=ghcr.io/kolyagazha89/usd-2.0-api@sha256:b6cc1712d2b716d001cbc213bd84c399d96ebc3a825b54f1071a212b16c5ea3d
+              cosign verify --certificate-identity 'https://github.com/kolyagazha89/Usd-2.0/.github/workflows/publish-home-pc-images.yml@refs/heads/main' \
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+                -a "git_sha=$BASE_SHA" "$published" >/dev/null
+              docker pull "$published"
+              [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$published")" == "$BASE_SHA" ]]
+              # CI normally builds a synthetic merge. Exercise the exact PR head
+              # too, including a separate restore and image revision label.
+              [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+              git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$HEAD_SHA"
+              mkdir "$baseline/head"
+              git archive "$HEAD_SHA" backend | tar -x -C "$baseline/head"
+              exact="usd-api-candidate:$HEAD_SHA"
+              docker build --build-arg USD_RELEASE_SHA="$HEAD_SHA" -t "$exact" "$baseline/head/backend"
+              [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$exact")" == "$HEAD_SHA" ]]
+              echo "Rehearsing $published ($BASE_SHA) -> $HEAD_SHA -> $BASE_SHA"
+              bash deploy/home-pc/rehearse-schema-on-backup.sh "$dump" "$exact"
+              bash deploy/home-pc/test-sport-media-rollback.sh "$published" "$exact"
+            fi
           fi
           # Negative rehearsal: if Docker cannot remove the restored-data
           # volume, the helper must fail rather than print a misleading PASS.
@@ -265,6 +292,7 @@ jobs:
           bash -n deploy/home-pc/install-cosign.sh
           bash -n deploy/home-pc/release-approved.sh
           bash -n deploy/home-pc/rehearse-schema-on-backup.sh
+          bash -n deploy/home-pc/test-sport-media-rollback.sh
           bash -n deploy/home-pc/verify-media-backup.sh
           bash -n deploy/home-pc/verify-db-offsite-backup.sh
           bash -n deploy/home-pc/install-local-deployer.sh
