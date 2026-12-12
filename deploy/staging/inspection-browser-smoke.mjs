@@ -45,7 +45,7 @@ const browser=await chromium.launch({args:['--disable-background-networking','--
 try{
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ru-RU',serviceWorkers:'block'});
  const external=new Set(), errors=[];
- let writes=0,readbacks=0,committedId='';
+ let writes=0,readbacks=0,skippedRead=false,committedId='';
  await context.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
   if(url.origin!==origin){external.add(url.origin);return route.abort('blockedbyclient')}
@@ -55,6 +55,10 @@ try{
   if(!target)return route.continue();
   try{
    if(method==='POST'&&++writes!==1)throw new Error('browser attempted a second decision');
+   if(target===readPath&&committedId&&!skippedRead){
+    skippedRead=true;
+    return route.abort('failed');
+   }
    const authorization=(await req.allHeaders()).authorization;
    if(!authorization)throw new Error('browser did not use an authenticated session');
    const response=await request(method,target,authorization,body);
@@ -85,9 +89,13 @@ try{
  const card=page.locator('.inspection-operation-detail');
  await card.getByText('Инспекция ожидает проверки',{exact:true}).waitFor();
  await card.getByRole('button',{name:'Подтвердить: прошёл',exact:true}).click();
+ await card.getByText('Не удалось сверить допуск.',{exact:false}).waitFor();
+ assert.equal(await card.getByRole('button',{name:'Подтвердить: прошёл',exact:true}).isDisabled(),true);
+ await card.getByRole('button',{name:'Сверить сохранение инспекции',exact:true}).click();
  await card.getByText('Инспекция подтверждена сервером. Повторять запись не нужно.',{exact:true}).waitFor();
  await card.getByText('Автомобиль допущен',{exact:true}).waitFor();
  assert.equal(writes,1);
+ assert.equal(skippedRead,true);
  assert.ok(readbacks>=1);
  const stored=await json('GET',readPath,200,bearer);
  assert.equal(stored.id,committedId);

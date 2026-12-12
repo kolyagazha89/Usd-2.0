@@ -192,6 +192,30 @@ test('registration search and configuration errors are local to the action',asyn
     assert.match(document.body.textContent,/Инспекция подтверждена сервером/);
    }finally{await unmount();globalThis.__formGet=oldGet;delete globalThis.__formPost}
   });
+  await t.test('unconfirmed success is read back and a refreshed roster replaces the local decision',async()=>{
+   const oldGet=globalThis.__formGet;
+   let writes=0,reads=0;
+   globalThis.__formPost=async()=>{writes++;return {success:true}};
+   globalThis.__formGet=async url=>{
+    if(url!=='/inspections/registration/reg')return oldGet(url);
+    reads++;
+    return {id:'decision',registrationId:'reg',status:'PASSED',checkedByUserId:'admin',notes:null};
+   };
+   function Fixture(){
+    const [registration,setRegistration]=React.useState({id:'reg',stageId:'stage',classes:[],car:{id:'car'}});
+    return React.createElement(InspectionDetailPage,{registration,user:{id:'admin',role:'ADMIN'},readOnly:false,onBack(){},
+     onSaved:async()=>setRegistration({...registration,inspection:{id:'decision',status:'FAILED',checkedByUserId:'other',notes:'Свежая отметка'}}),
+     go(){},displayCarName:()=>''});
+   }
+   await mount(React.createElement(Fixture));try{
+    await click(button('Подтвердить: прошёл'));
+    assert.equal(writes,1);
+    assert.equal(reads,1);
+    assert.match(document.body.textContent,/Допуск не пройден/);
+    await click(button('Не прошёл'));
+    assert.equal(document.querySelector('.inspection-confirm-box textarea').value,'Свежая отметка');
+   }finally{await unmount();globalThis.__formGet=oldGet;delete globalThis.__formPost}
+  });
   await t.test('judging editor displays server feedback beside confirmation',async()=>{
    await mount(React.createElement(ResultEditor,{value:{id:'result',registrationId:'reg',value:120},registrations:[],results:[],saving:false,protocolReady:true,error:'Ошибка записи измерения',onClose(){},onSubmit:async()=>{},displayCarName:()=>'',enumLabel:String}));try{
     assert.match(document.querySelector('.judging-submit [role="alert"]')?.textContent??'',/Ошибка записи измерения/);
