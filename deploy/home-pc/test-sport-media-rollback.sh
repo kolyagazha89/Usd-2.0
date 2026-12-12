@@ -17,11 +17,14 @@ url="postgresql://usd:$password@$db:5432/usd?schema=public"
 network_created=0
 volume_created=0
 container_created=0
+app_created=0
+app="$network-api"
 storage_created=0
 storage="$network-storage"
 cleanup() {
   local status=$? failed=0
   trap - EXIT
+  if [[ "$app_created" == 1 ]] && ! docker rm -f "$app" >/dev/null 2>&1; then failed=1; fi
   if [[ "$storage_created" == 1 ]] && ! docker rm -f "$storage" >/dev/null 2>&1; then failed=1; fi
   if [[ "$container_created" == 1 ]] && ! docker rm -f "$db" >/dev/null 2>&1; then failed=1; fi
   if [[ "$volume_created" == 1 ]] && ! docker volume rm "$volume" >/dev/null 2>&1; then failed=1; fi
@@ -66,6 +69,7 @@ enum_snapshot() {
 before="$(enum_snapshot)"
 [[ "$before" == '["PARTICIPANT_PHOTO", "CAR_PHOTO", "SITE_LOGO", "SITE_MOBILE_LOGO", "SITE_FAVICON", "SITE_IMAGE", "SITE_ASSET"]' ]] ||
   { echo 'Unexpected predecessor MediaTargetType catalog' >&2; exit 1; }
+sql < "$(dirname "$0")/test-sport-history.sql"
 sql <<'SQL'
 INSERT INTO "Participant" (id,"firstName","lastName","updatedAt")
 VALUES ('rollback-athlete','Synthetic','Athlete',now());
@@ -105,6 +109,28 @@ media_check() {
     -e DATABASE_URL="$url" -e PHASE="$2" --entrypoint node "$1" < "$(dirname "$0")/test-sport-media-roundtrip.cjs"
 }
 media_check "$new" upload
+# Exercise the real runtime command as well as importing the old client.
+revision="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$old")"
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+docker run --pull never -d --name "$app" --network "$network" --memory=512m --memory-swap=512m \
+  -e NODE_ENV=production -e DATABASE_URL="$url" -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e JWT_ISSUER=usd-2.0-api -e JWT_AUDIENCE=usd-2.0-client -e AUTH_COOKIE_SECURE=true \
+  -e CORS_ORIGINS=https://app.usd-russia.ru -e CSRF_TRUSTED_ORIGINS=https://app.usd-russia.ru \
+  -e S3_ACCESS_KEY_ID="$access" -e S3_SECRET_ACCESS_KEY="$secret" -e S3_REGION=us-east-1 \
+  -e S3_ENDPOINT="http://$storage:9000" -e S3_BUCKET=usd-rollback -e S3_FORCE_PATH_STYLE=true "$old" >/dev/null
+app_created=1
+ready=0
+for attempt in $(seq 1 45); do
+  if docker exec "$app" node -e '
+    fetch("http://127.0.0.1:3000/release", {signal: AbortSignal.timeout(2000)})
+      .then(r => r.json()).then(data => process.exit(data.revision === process.argv[1] ? 0 : 1))
+      .catch(() => process.exit(1))' "$revision"; then ready=1; break; fi
+  sleep 2
+done
+[[ "$ready" == 1 ]] || { echo 'Predecessor API startup/revision check failed' >&2; exit 1; }
+echo "PASS: predecessor API booted on upgraded PostgreSQL, /release verified $revision"
+docker rm -f "$app" >/dev/null
+app_created=0
 media_check "$old" rollback
 [[ "$(legacy_rows)" == "$original" ]]
 docker exec "$db" createdb -U usd restored

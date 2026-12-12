@@ -32,7 +32,7 @@ class SafeSqlTests(unittest.TestCase):
                      (root / name / "migration.sql").read_bytes() for name in names}
         old, new = "a" * 40, "b" * 40
 
-        def check(files, *, applied=None, changed_history=False):
+        def check(files, *, applied=None, changed_history=False, media="t"):
             paths = [old_path, *files]
             changes = ["A\t" + path for path in files]
             if changed_history:
@@ -46,7 +46,7 @@ class SafeSqlTests(unittest.TestCase):
                      {"name": previous, "sha": module.hashlib.sha256(old_body).hexdigest(),
                       "finished": True, "rolled_back": False},
                      *(applied or []),
-                 ]):
+                 ]), patch.object(module, "query", return_value=media):
                 return module.migration_state(old, new, "db")
 
         pending, expected = check(candidate)
@@ -56,6 +56,13 @@ class SafeSqlTests(unittest.TestCase):
         applied = [{"name": name, "sha": expected[name], "finished": True,
                     "rolled_back": False} for name in names]
         self.assertEqual(check(candidate, applied=applied)[0], [])
+        # Unknown legacy upload types break older Prisma clients. Fail both
+        # before SQL and on a recovery attempt after successful migration.
+        for value in ("f", "", "unexpected"):
+            for history in (None, applied):
+                with self.subTest(media=value, applied=bool(history)), self.assertRaisesRegex(
+                        ValueError, "media rollback"):
+                    check(candidate, media=value, applied=history)
         # Any changed byte, missing migration, extra migration, or modified old
         # migration must fail closed even if the added SQL is otherwise valid.
         first = next(iter(candidate))

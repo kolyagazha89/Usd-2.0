@@ -172,21 +172,7 @@ jobs:
           print("PASS: actual base/candidate diff and pre-upgrade Prisma checksums")
           PY
             # A representative historical sport graph, not just an empty DB.
-            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd <<'SQL'
-          INSERT INTO "Participant" (id,"firstName","lastName","updatedAt") VALUES ('rehearsal-athlete','Synthetic','Athlete',now());
-          INSERT INTO "User" (id,email,"passwordHash","participantId","updatedAt") VALUES ('rehearsal-user','rehearsal@example.invalid','not-a-password','rehearsal-athlete',now());
-          INSERT INTO "Direction" (id,name,"updatedAt") VALUES ('rehearsal-direction','SPL',now());
-          INSERT INTO "Class" (id,"directionId",code,name,"updatedAt") VALUES ('rehearsal-class','rehearsal-direction','REHEARSAL','Synthetic class',now());
-          INSERT INTO "Season" (id,name,year,"updatedAt") VALUES ('rehearsal-season','Synthetic season',2025,now());
-          INSERT INTO "Stage" (id,"seasonId","stageNumber",name,date,status,"resultsPublishedAt","updatedAt") VALUES ('rehearsal-stage','rehearsal-season',1,'Synthetic stage','2025-08-01','COMPLETED',now(),now());
-          INSERT INTO "Car" (id,"participantId",brand,model,"registrationNumber","updatedAt") VALUES ('rehearsal-car','rehearsal-athlete','Lada','Vesta','A123AA72',now());
-          INSERT INTO "CarConfiguration" (id,"carId",name,"updatedAt") VALUES ('rehearsal-config','rehearsal-car','Historical configuration',now());
-          INSERT INTO "CarConfigurationVersion" (id,"configurationId",version,"additionalDescription") VALUES ('rehearsal-version','rehearsal-config',1,'Preserve this history');
-          INSERT INTO "Registration" (id,"stageId","participantId","carId","configurationVersionId","configurationSnapshot","participantNumber",source) VALUES ('rehearsal-registration','rehearsal-stage','rehearsal-athlete','rehearsal-car','rehearsal-version','{"historical":true}',42,'IMPORT');
-          INSERT INTO "RegistrationNumber" (id,"stageId","registrationId",number,"isPrimary") VALUES ('rehearsal-number','rehearsal-stage','rehearsal-registration',42,true);
-          INSERT INTO "RegistrationClass" (id,"registrationId","classId","numberId") VALUES ('rehearsal-regclass','rehearsal-registration','rehearsal-class','rehearsal-number');
-          INSERT INTO "Result" (id,"registrationId","registrationClassId",value,unit,place,"isHistorical","verificationStatus","updatedAt") VALUES ('rehearsal-result','rehearsal-registration','rehearsal-regclass',154.120,'DB',1,true,'VERIFIED',now());
-          SQL
+            docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd < deploy/home-pc/test-sport-history.sql
           fi
           docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -c 'CREATE TABLE schema_rehearsal_fixture (id integer PRIMARY KEY); INSERT INTO schema_rehearsal_fixture VALUES (42);'
           docker exec "$db" pg_dump -Fc --no-owner --no-acl -U usd -d usd > "$dump"

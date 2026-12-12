@@ -43,8 +43,8 @@ TYPE = r"(?:TEXT|VARCHAR\([1-9][0-9]{0,4}\)|INTEGER|BIGINT|SMALLINT|BOOLEAN|TIME
 DEFAULT = r"(?:CURRENT_TIMESTAMP|true|false|-?[0-9]+|'[A-Za-z0-9_ -]{0,120}')"
 
 
-# PR #723: five previously unreleased DDL migrations; four affect only new
-# tables/types, and the proof migration appends one MediaTargetType enum value.
+# PR #723: five previously unreleased DDL migrations. Private evidence has
+# a dedicated table. Legacy MediaUpload and MediaTargetType stay unchanged.
 # No existing application rows are updated or deleted. The last migration
 # changes the FK on the new, initially empty classification-entry table only.
 # These exact bytes are reviewed together, not a generic ENUM/ALTER/DROP permit.
@@ -301,6 +301,26 @@ def review_unchanged_history(source: str, db: str) -> None:
     verify_live_history(expected, set(expected), set(), db)
 
 
+def verify_sport_media_rollback(db: str) -> None:
+    """Check actual catalog and rows without disclosing keys or account data."""
+    # The October SQL migrations left four extra SITE_* labels in PostgreSQL.
+    # Prisma 1da70983 can only deserialize three labels, even on a later
+    # recovery attempt. No completed or pending private upload may leak here.
+    compatible = query(db, """
+        SELECT (SELECT array_agg(enumlabel::text ORDER BY enumsortorder)
+                FROM pg_enum WHERE enumtypid = 'public."MediaTargetType"'::regtype)
+               = ARRAY['PARTICIPANT_PHOTO', 'CAR_PHOTO', 'SITE_LOGO',
+                       'SITE_MOBILE_LOGO', 'SITE_FAVICON', 'SITE_IMAGE', 'SITE_ASSET']
+          AND NOT EXISTS (
+            SELECT 1 FROM public."MediaUpload"
+             WHERE "targetType"::text NOT IN ('PARTICIPANT_PHOTO', 'CAR_PHOTO', 'SITE_ASSET')
+                OR "objectKey" LIKE 'usd/private-achievements/%'
+          )
+    """)
+    if compatible != "t":
+        raise ValueError("Unsafe media rollback: review legacy enum and upload inventory")
+
+
 def migration_state(old: str, new: str, db: str) -> tuple[list[str], dict[str, str]]:
     statuses = run("git", "-C", str(SOURCE), "diff", "--name-status", old, new,
                    "--", "backend/prisma").splitlines()
@@ -344,7 +364,10 @@ def migration_state(old: str, new: str, db: str) -> tuple[list[str], dict[str, s
                 check_additive_sql(body.decode("utf-8"))
     if not old_names or len(expected) != len(old_names) + len(added):
         raise ValueError("Candidate migration set is not an additive continuation")
-    return verify_live_history(expected, old_names, set(added), db), expected
+    pending = verify_live_history(expected, old_names, set(added), db)
+    if reviewed_sport:
+        verify_sport_media_rollback(db)
+    return pending, expected
 
 
 def run_migration(image: str, api: str, runtime_url: str) -> None:

@@ -45,6 +45,20 @@ async function check() {
   const phase = process.env.PHASE;
   assert.ok(['upload', 'rollback', 'restored'].includes(phase));
   if (phase === 'upload') await upload();
+  const result = await db.result.findUniqueOrThrow({
+    where: {id: 'rehearsal-result'}, include: {registration: true},
+  });
+  assert.equal(result.isHistorical, true);
+  assert.equal(result.verificationStatus, 'VERIFIED');
+  assert.equal(result.value.toFixed(3), '154.120');
+  assert.equal(result.place, 1);
+  assert.equal(result.registration.participantNumber, 42);
+  assert.deepEqual(result.registration.configurationSnapshot, {historical: true});
+  const version = await db.carConfigurationVersion.findUniqueOrThrow({
+    where: {id: result.registration.configurationVersionId},
+  });
+  assert.equal(version.additionalDescription, 'Preserve this history');
+  console.log('PASS: ' + phase + ' verified historical result, registration and configuration');
   const expected = ['CAR_PHOTO', 'PARTICIPANT_PHOTO', 'SITE_ASSET'].map(kind => ['media-' + kind, kind]);
   const inventory = rows => rows.map(row => [row.id, row.targetType]).sort();
   assert.deepEqual(inventory(await db.mediaUpload.findMany()), expected);
