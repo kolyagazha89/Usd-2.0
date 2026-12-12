@@ -42,7 +42,7 @@ test('participant navigation and three-step registration preserve choices and su
     });
     const workflow=await import(pathToFileURL(outfile).href);
     await workflow.runParticipantNavigation();
-    for(const mode of ['saved','lost','unsaved','other-stage','other-car','other-configuration','other-classes','rejected','cancelled','unavailable','invalid'])await t.test('registration response: '+mode,()=>workflow.runRegistrationJourney(mode));
+    for(const mode of ['saved','lost','lost-then-recovered','unsaved','other-stage','other-car','other-configuration','other-classes','rejected','cancelled','unavailable','invalid'])await t.test('registration response: '+mode,()=>workflow.runRegistrationJourney(mode));
     await workflow.runDashboardAvailability();
     await workflow.runFullyRegisteredStage();
     await workflow.runUnavailableStageRegistration();

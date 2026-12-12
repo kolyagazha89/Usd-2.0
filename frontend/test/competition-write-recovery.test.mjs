@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { matchSavedMeasurement, matchSavedInspection, needsWriteReadback, matchSavedOnSiteRegistration, matchSavedParticipantRegistration, recoveryRows } from '../src/admin/competition-write-recovery.ts';
+
+const request = { registrationId:'reg', registrationClassId:'class', value:'151,125', notes:' Fixture ', place:'' };
+const row = { id:'result', registration:{id:'reg'}, registrationClassId:'class', value:'151.125', notes:'Fixture', place:2, createdByUserId:'judge' };
+
+test('measurement recovery requires exact decision, scope, and acting account',()=>{
+ assert.equal(matchSavedMeasurement([row],request,'judge'),'confirmed');
+ assert.equal(matchSavedMeasurement([row],{...request,notes:'Other'},'judge'),'different');
+ assert.equal(matchSavedMeasurement([row],{...request,place:1},'judge'),'different');
+ assert.equal(matchSavedMeasurement([row],{...request,value:'151,126'},'judge'),'different');
+ assert.equal(matchSavedMeasurement([row],request,'different-judge'),'different');
+ assert.equal(matchSavedMeasurement([{...row,createdByUserId:null}],request,'judge'),'different');
+ assert.equal(matchSavedMeasurement([{...row,registration:{id:'other'}}],request,'judge'),'missing');
+ assert.equal(matchSavedMeasurement([{...row,isHistorical:true}],request,'judge'),'different');
+ assert.equal(matchSavedMeasurement([row,{...row,id:'second'}],request,'judge'),'different');
+ assert.equal(matchSavedMeasurement(null,request,'judge'),'unknown');
+});
+
+test('inspection checks status, comment and same judge; a different decision never counts as success',()=>{
+ const decision={id:'inspection',status:'FAILED',notes:'Fixture',checkedByUserId:'judge'};
+ assert.equal(matchSavedInspection(decision,{status:'FAILED',notes:' Fixture '},'judge'),'confirmed');
+ assert.equal(matchSavedInspection(decision,{status:'PASSED',notes:'Fixture'},'judge'),'different');
+ assert.equal(matchSavedInspection(decision,{status:'FAILED',notes:'Other'},'judge'),'different');
+ assert.equal(matchSavedInspection(decision,{status:'FAILED',notes:'Fixture'},'admin'),'different');
+ assert.equal(matchSavedInspection(null,{status:'FAILED'},'judge'),'missing');
+});
+
+test('only uncertain transport, server failures, or a duplicate conflict need read-back',()=>{
+ for(const error of [Error('lost response'),{status:408},{status:409},{status:503},null])
+  assert.equal(needsWriteReadback(error),true);
+ for(const status of [400,401,403,404,422,429]) assert.equal(needsWriteReadback({status}),false);
+});
+
+test('on-site recovery accepts one active record matching vehicle, person, actor and exact classes',()=>{
+ const intent={stageId:'stage',participantId:'person',carId:'car',classIds:['b','a']};
+ const reg={id:'registration',stageId:'stage',participantId:'person',carId:'car',source:'ON_SITE',status:'ACTIVE',
+  consentCapturedByUserId:'judge',classes:[{classId:'a'},{classId:'b'}]};
+ assert.equal(matchSavedOnSiteRegistration([reg],intent,'judge').registration?.id,'registration');
+ assert.equal(matchSavedOnSiteRegistration([{...reg,classes:[{classId:'a'}]}],intent,'judge').state,'different');
+ assert.equal(matchSavedOnSiteRegistration([{...reg,consentCapturedByUserId:'other'}],intent,'judge').state,'different');
+ assert.equal(matchSavedOnSiteRegistration([{...reg,stageId:'other'}],intent,'judge').state,'missing');
+ assert.equal(matchSavedOnSiteRegistration([{...reg,status:'CANCELLED'}],intent,'judge').state,'missing');
+ assert.equal(matchSavedOnSiteRegistration([reg,{...reg,id:'dupe'}],intent,'judge').state,'different');
+});
+
+test('participant confirmation requires their exact active preregistration and an authoritative list',()=>{
+ const attempt={stageId:'stage',participantId:'person',carId:'car',classIds:['b','a'],configurationVersionId:'build'};
+ const reg={id:'entry',stageId:'stage',participantId:'person',carId:'car',source:'PRE_REGISTRATION',status:'ACTIVE',
+  configurationVersionId:'build',classes:[{classId:'a'},{classId:'b'}]};
+ assert.equal(matchSavedParticipantRegistration([reg],attempt).state,'confirmed');
+ assert.equal(matchSavedParticipantRegistration([{...reg,participantId:'other'}],attempt).state,'different');
+ assert.equal(matchSavedParticipantRegistration([{...reg,source:'ON_SITE'}],attempt).state,'different');
+ assert.equal(matchSavedParticipantRegistration([{...reg,configurationVersionId:'other'}],attempt).state,'different');
+ assert.equal(matchSavedParticipantRegistration(recoveryRows({success:true}),attempt).state,'unknown');
+ assert.equal(matchSavedParticipantRegistration(recoveryRows({items:[]}),attempt).state,'missing');
+});

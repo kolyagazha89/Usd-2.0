@@ -1,16 +1,17 @@
 import {useRef,useState} from 'react';
 import {ChevronLeft,CheckCircle2,ClipboardCheck,Trophy} from 'lucide-react';
 import {apiPost} from '../api';
+import {matchSavedMeasurement,needsWriteReadback} from './competition-write-recovery';
 import {canSubmitSplPair,searchSplParticipants,judgingEntryClasses,automaticJudgingClass,submitSplPair,type SplEntry} from './results-operations-model';
 import type {SplInspectionDraft} from './judging-inspection-return';
 import './spl-pair-editor.css';
 
 const empty=():SplEntry=>({registrationId:'',registrationClassId:'',value:''});
-type Props={registrations:any[];results:any[];initialId?:string;initialSlots?:SplEntry[];onInspection?:(registrationId:string,draft:SplInspectionDraft)=>void;onClose:()=>void;onSingle?:()=>void;reload:()=>Promise<boolean>};
+type Props={registrations:any[];results:any[];initialId?:string;initialSlots?:SplEntry[];onInspection?:(registrationId:string,draft:SplInspectionDraft)=>void;onClose:()=>void;onSingle?:()=>void;reload:()=>Promise<any[]|null>;actorId:string};
 const person=(r:any)=>[r?.participant?.lastName,r?.participant?.firstName,r?.participant?.middleName].filter(Boolean).join(' ');
 const number=(r:any)=>r?.participantNumber??'—';
 
-export default function SplPairEditor({registrations,results,initialId,initialSlots,onInspection,onClose,onSingle,reload}:Props){
+export default function SplPairEditor({registrations,results,initialId,initialSlots,onInspection,onClose,onSingle,reload,actorId}:Props){
  const [slots,setSlots]=useState<SplEntry[]>(()=>{
   if(initialSlots?.length===2)return initialSlots.map(s=>({...s}));
   const reg=registrations.find(r=>r.id===initialId),classes=judgingEntryClasses(reg,results,'spl');
@@ -23,6 +24,7 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
  const [fresh,setFresh]=useState(true);
  const [notice,setNotice]=useState('');
  const guard=useRef(false);
+ const unresolved=useRef(new Map<number,SplEntry>());
  const pending=slots.map((s,i)=>saved[i]?empty():s);
  const valid=canSubmitSplPair(pending,registrations,results);
  const allDone=saved.some(Boolean)&&slots.every((s,i)=>saved[i]||!s.registrationId);
@@ -30,32 +32,60 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
   setSlots(old=>old.map((s,j)=>i===j?v:s));
   setErrors(old=>old.map((s,j)=>i===j?'':s));
  };
+ const reconcile=async(confirmed: Set<number>)=>{
+  const rows=await reload();setFresh(Boolean(rows));
+  if(!rows)return;
+  let foundAfterReadback=false;
+  for(const [index,attempt] of unresolved.current){
+   const state=matchSavedMeasurement(rows,attempt,actorId);
+   if(state==='confirmed'){
+    confirmed.add(index);foundAfterReadback=true;
+    setErrors(old=>old.map((message,i)=>i===index?'':message));
+   }else if(state==='different'){
+    setErrors(old=>old.map((message,i)=>i===index?'В протоколе другая запись. Ничего не перезаписано.':message));
+   }
+  }
+  unresolved.current.clear();
+  setSaved(old=>old.map((done,index)=>done||confirmed.has(index)));
+  const complete=slots.every((slot,index)=>!slot.registrationId||saved[index]||confirmed.has(index));
+  if(complete&&slots.some(slot=>slot.registrationId)){
+   const pair=slots.filter(slot=>slot.registrationId).length===2;
+   setNotice(foundAfterReadback?'Протокол подтвердил все введённые замеры. Можно выбрать следующих участников.':
+    pair?'Оба результата сохранены. Выберите следующих участников.':'Результат сохранён. Выберите следующих участников.');
+   reset();
+  }
+ };
  const refresh=async()=>{
   if(guard.current)return;
   guard.current=true;setBusy(true);
-  try{setFresh(await reload())}finally{guard.current=false;setBusy(false)}
+  try{await reconcile(new Set())}finally{guard.current=false;setBusy(false)}
  };
  const save=async()=>{
-  if(guard.current||!fresh||!valid)return;
+  if(guard.current||!fresh||!valid||unresolved.current.size)return;
   guard.current=true;setBusy(true);setNotice('');setErrors(['','']);
   try{
-   const outcomes=await submitSplPair(pending,s=>apiPost('/results',{
-    registrationId:s.registrationId,registrationClassId:s.registrationClassId,
-    value:Number(s.value.replace(',','.')),confirmed:true,
-   }));
-   setSaved(old=>old.map((s,i)=>s||outcomes.some(o=>o.index===i&&o.ok)));
-   setErrors(old=>old.map((s,i)=>{const outcome=outcomes.find(o=>o.index===i);return outcome&&!outcome.ok?outcome.error:s}));
-   const refreshed=await reload();setFresh(refreshed);
-   if(refreshed&&outcomes.length&&outcomes.every(o=>o.ok)){
-    setNotice(outcomes.length===2?'Оба результата сохранены. Выберите следующих участников.':'Результат сохранён. Выберите следующих участников.');
-    reset();
-   }
+   const outcomes=await submitSplPair(pending, async slot=>{
+    try{
+     await apiPost('/results',{
+      registrationId:slot.registrationId,registrationClassId:slot.registrationClassId,
+      value:Number(slot.value.replace(',','.')),confirmed:true,
+     });
+    }catch(error){
+     const index=pending.indexOf(slot);
+     if(index>=0&&needsWriteReadback(error))unresolved.current.set(index,{...slot});
+     throw error;
+    }
+   });
+   const confirmed=new Set(outcomes.filter(item=>item.ok).map(item=>item.index));
+   setSaved(old=>old.map((done,index)=>done||confirmed.has(index)));
+   setErrors(old=>old.map((message,index)=>{const outcome=outcomes.find(item=>item.index===index);return outcome&&!outcome.ok?outcome.error:message}));
+   await reconcile(confirmed);
   }finally{guard.current=false;setBusy(false)}
  };
- const reset=()=>{setSlots([empty(),empty()]);setTerms(['','']);setSaved([false,false]);setErrors(['',''])};
+ const reset=()=>{unresolved.current.clear();setSlots([empty(),empty()]);setTerms(['','']);setSaved([false,false]);setErrors(['',''])};
  return <section className="panel resource-editor-page spl-pair-editor" aria-label="Внесение результатов SPL">
   <div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Замер SPL</h2><p>Два участника на одном экране. Можно сохранить и один замер.</p></div>
-   <div className="page-actions">{onSingle&&<button type="button" className="secondary-button" disabled={busy} onClick={onSingle}>Сменить направление</button>}<button type="button" className="secondary-button" disabled={busy} onClick={onClose}><ChevronLeft size={16}/>К протоколу</button></div>
+   <div className="page-actions">{onSingle&&<button type="button" className="secondary-button" disabled={busy||(!fresh&&unresolved.current.size>0)} onClick={onSingle}>Сменить направление</button>}<button type="button" className="secondary-button" disabled={busy} onClick={onClose}><ChevronLeft size={16}/>К протоколу</button></div>
   </div>
   {notice&&<p className="notice" role="status">{notice}</p>}
   <div className="spl-pair-grid">{slots.map((slot,i)=>{
@@ -64,7 +94,7 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
    const available=judgingEntryClasses(selected,results,'spl');
    const options=searchSplParticipants(registrations,results,terms[i],other);
    const exists=!!slot.registrationClassId&&results.some(r=>(r.registrationId??r.registration?.id)===slot.registrationId&&(r.registrationClassId??r.registrationClass?.id)===slot.registrationClassId);
-   return <fieldset key={i} className="spl-pair-lane" disabled={busy||saved[i]}><legend>Участник {i+1}</legend>
+   return <fieldset key={i} className="spl-pair-lane" disabled={busy||saved[i]||(!fresh&&unresolved.current.has(i))}><legend>Участник {i+1}</legend>
     {saved[i]?<div className="notice" role="status"><CheckCircle2 size={18}/>№{number(selected)} · {person(selected)} · {slot.value} дБ — сохранено</div>:<>
     {selected?<div className="spl-selected-participant">
      <div><strong>№{number(selected)} · {person(selected)}</strong><small>{[selected.car?.brand,selected.car?.model,selected.car?.registrationNumber].filter(Boolean).join(' · ')}</small></div>
@@ -88,7 +118,7 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
     </>}
    </fieldset>;
   })}</div>
-  {!fresh&&<p className="judging-data-error" role="alert">Не удалось обновить протокол. Перед повторным внесением обновите данные.</p>}
+  {!fresh&&<p className="judging-data-error" role="alert">Не удалось сверить протокол. Введённые значения сохранены в форме. Сначала обновите данные.</p>}
   <div className="page-actions spl-pair-actions">
    {!fresh&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void refresh()}>Обновить протокол</button>}
    {allDone?<button type="button" className="primary-button" disabled={busy||!fresh} onClick={reset}>Следующие участники</button>:<button type="button" className="primary-button" disabled={busy||!fresh||!valid} onClick={()=>void save()}><Trophy size={18}/>{busy?'Сохраняем…':pending.filter(s=>s.registrationId).length===2?'Сохранить оба результата':'Сохранить результат'}</button>}

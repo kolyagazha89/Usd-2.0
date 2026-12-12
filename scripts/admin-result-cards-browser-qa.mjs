@@ -37,7 +37,7 @@ const browser=engine==='webkit'?await webkit.launch({headless:true}):await chrom
 try{
  for(const width of [320,390,402,1024,1440]){
   const context=await browser.newContext({viewport:{width,height:960},reducedMotion:'reduce',serviceWorkers:'block'});
-  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false,rejectSingleOnce=false,failResultRead=false,failRoster=false;
+  const writes=[],errors=[],created=[],submitted=[];let paging=false,changedSpl=false,rejectedClassSave=false,rejectSingleOnce=false,loseSingleResponse=false,failResultRead=false,failRoster=false;
   const pagingEntries=Array.from({length:27},(_,index)=>{const source=entries[index%entries.length],id=String(index+1);const participant={...source.registration.participant,id:'paging-person-'+id,lastName:'Тестовый '+id};const car={...source.registration.car,id:'paging-car-'+id,participant,participantId:participant.id};const registrationClass={...source.registrationClass,id:'paging-class-'+id,number:{number:index+1}};const registration={...source.registration,id:'paging-reg-'+id,participant,participantId:participant.id,car,carId:car.id,participantNumber:index+1,classes:[registrationClass],numbers:[{number:index+1}]};return {...source,id:'paging-result-'+id,registrationClassId:registrationClass.id,registrationClass,registration}});
   const changedClass={id:'changed-spl-class',name:'Новый класс SPL',unit:'DB',direction:{id:'spl',name:'SPL'}};
   const registrations=()=>(paging?pagingEntries:entries).map((row,index)=>index<3&&paging?{...row.registration,classes:[...row.registration.classes,(index===1&&changedSpl?{id:'changed-registration-class',classId:changedClass.id,class:changedClass}:{id:'pending-class-'+index,classId:'pending-class-'+index,class:{id:'pending-class-'+index,name:'Свободный класс',unit:'DB',direction:{id:index===2?'bfspl':'spl',name:index===2?'BFSPL':'SPL'}}})]}:row.registration);
@@ -61,7 +61,8 @@ try{
     const body=req.postDataJSON(),registration=registrations().find(r=>r.id===body.registrationId),registrationClass=registration?.classes.find(c=>c.id===body.registrationClassId);
     if(rejectSingleOnce&&body.registrationClassId==='pending-class-2'){rejectSingleOnce=false;failResultRead=true;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Нет подтверждения записи'})});}
     assert.ok(registrationClass&&body.confirmed===true);assert.ok(!created.some(r=>r.registrationClassId===body.registrationClassId));submitted.push(body);
-    data={id:'created-'+created.length,value:body.value,registrationClassId:registrationClass.id,registrationClass,registration};created.push(data);
+    data={id:'created-'+created.length,value:body.value,registrationClassId:registrationClass.id,registrationClass,registration,createdByUserId:user.id};created.push(data);
+    if(loseSingleResponse&&body.registrationClassId==='pending-class-2'){loseSingleResponse=false;return route.abort('failed');}
    }
    else if(p==='/auth/refresh')data={accessToken:'qa-only',user};
    else if(p==='/auth/me')data=user;
@@ -219,15 +220,16 @@ try{
       assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
       rejectSingleOnce=true;
       await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).click();
-      await wizard.getByText(/Перед повторным сохранением обновите протокол/).waitFor();
+      await wizard.getByText(/Не удалось сверить измерение/).waitFor();
       assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'151.1','failed write retains draft');
       assert.equal(await wizard.locator('[data-judging-confirm]').isDisabled(),true,'no second write on stale protocol');
       failResultRead=false;
-      await page.locator('.error-panel').getByRole('button',{name:'Повторить'}).click();
+      await wizard.getByRole('button',{name:'Сверить протокол'}).click();
       await page.waitForFunction(()=>!document.querySelector('.judging-entry-wizard [data-judging-confirm]')?.disabled);
       assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'151.1','refresh retains draft');
+      loseSingleResponse=true;
       await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).click();
-      await page.getByText('Результат сохранён. Можно вносить следующий.').waitFor();
+      await page.getByText('Сервер подтвердил измерение в протоколе. Повторная запись не нужна.').waitFor();
       assert.match(await wizard.getByRole('heading',{name:'Замер BFSPL'}).innerText(),/BFSPL/);
       assert.equal(await wizard.getByRole('searchbox',{name:'Поиск участника по номеру или ФИО'}).inputValue(),'','single entry resets without leaving BFSPL');
       assert.deepEqual(submitted.map(s=>s.registrationClassId),['pending-class-0','changed-registration-class','pending-class-2']);

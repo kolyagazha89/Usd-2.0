@@ -90,7 +90,7 @@ export async function runRegistrationJourney(mode='saved'){
  const car={id:'flow-car',brand:'Lada',model:'Vesta',isActive:true};
  const cls={id:'flow-class',name:'Limited 2.0',code:'LIMITED_2_0',direction:{name:'SPL'}};
  const version={id:'flow-version',version:1,audioComponents:[{direction:'SUB',type:'SUBWOOFER',brand:'Test',model:'12',quantity:1}]};
- let submissions=0;let submitted:any=null;let releaseOld:((value:any)=>void)|null=null;let firstConfigurationRequest=true;
+ let submissions=0;let readbackFailures=0;let submitted:any=null;let releaseOld:((value:any)=>void)|null=null;let firstConfigurationRequest=true;
  state.__getPublic=async(path:string)=>{
   if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',phone:'+79001111008'}};
   if(path==='/stages/public')return [stage];
@@ -98,8 +98,8 @@ export async function runRegistrationJourney(mode='saved'){
   if(path==='/participants/me/usd-id')return {token:'a'.repeat(48)};
   if(path==='/registrations/me'){
    if(!submitted||mode==='unsaved'||mode==='invalid')return [];
-   if(mode==='unavailable')throw new Error('Не удалось проверить заявку');
-   return [{id:'flow-registration',stage,stageId:mode==='other-stage'?'other-stage':stage.id,car,carId:mode==='other-car'?'other-car':car.id,configurationVersionId:mode==='other-configuration'?'stale-version':version.id,status:mode==='cancelled'?'CANCELLED':'ACTIVE',participant:{lastName:'Тестовый',firstName:'Иван'},participantNumber:7,numbers:[{id:'n7',number:7},{id:'n8',number:8}],classes:[{id:'c7',classId:mode==='other-classes'?'stale-class':cls.id,numberId:'n7',class:cls}]}];
+   if(mode==='unavailable'||(mode==='lost-then-recovered'&&readbackFailures++===0))throw new Error('Не удалось проверить заявку');
+   return [{id:'flow-registration',participantId:'p1',source:'PRE_REGISTRATION',stage,stageId:mode==='other-stage'?'other-stage':stage.id,car,carId:mode==='other-car'?'other-car':car.id,configurationVersionId:mode==='other-configuration'?'stale-version':version.id,status:mode==='cancelled'?'CANCELLED':'ACTIVE',participant:{lastName:'Тестовый',firstName:'Иван'},participantNumber:7,numbers:[{id:'n7',number:7},{id:'n8',number:8}],classes:[{id:'c7',classId:mode==='other-classes'?'stale-class':cls.id,numberId:'n7',class:cls}]}];
   }
   if(path==='/stages/flow-stage/classes')return [{classId:cls.id,class:cls}];
   if(path==='/cars/flow-car/configurations'){if(firstConfigurationRequest){firstConfigurationRequest=false;return new Promise(resolve=>{releaseOld=resolve})}return [{id:'flow-configuration',name:'На сезон',versions:[version]}]}
@@ -147,7 +147,12 @@ export async function runRegistrationJourney(mode='saved'){
   assert.equal(button('Подтвердить регистрацию').disabled,false);await click(button('Подтвердить регистрацию'));
   assert.deepEqual(submitted,{stageId:stage.id,participantId:'p1',carId:car.id,configurationVersionId:version.id,classIds:[cls.id],source:'PRE_REGISTRATION',rulesAccepted:true});
   assert.equal(submissions,1,'a lost response never automatically repeats the POST');
-  if(mode==='saved'||mode==='lost'){
+  if(mode==='lost-then-recovered'){
+   assert.equal(location.pathname,'/participant/register');
+   await click(button('Проверить сохранение заявки'));
+   assert.equal(submissions,1,'manual read-back is not a second POST');
+  }
+  if(mode==='saved'||mode==='lost'||mode==='lost-then-recovered'){
    assert.equal(location.pathname,'/participant/registration-success',mode);
    assert.equal(new URLSearchParams(location.search).get('registrationId'),'flow-registration');
    assert.match(document.querySelector('.usd-registration-success h1')?.textContent??'',/Регистрация успешно сохранена/);
