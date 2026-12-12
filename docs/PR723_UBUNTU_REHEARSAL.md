@@ -1,6 +1,46 @@
 # PR #723 · Проверка перед обновлением Ubuntu
 
-Команды выполняет оператор на Ubuntu USD после проверки конкретного коммита и содержимого запускаемых файлов. Первый блок читает рабочую БД, создаёт резервные копии и запускает тесты в отдельных контейнерах. Миграции выполняются только на копии и синтетических данных. Установка helpers, изменение политик, публикация образов и запуск релиза в него не входят.
+Команды выполняет оператор на Ubuntu USD после проверки конкретного коммита и содержимого запускаемых файлов. Блок 1 читает рабочую БД, создаёт резервные копии и запускает тесты в отдельных контейнерах. Миграции выполняются только на копии и синтетических данных. Установка helpers, изменение политик, публикация образов и запуск релиза в него не входят.
+
+## 0. Проверка только сборки после ETIMEDOUT
+
+Для проверки сети на Ubuntu можно отдельно собрать образ без запуска сервисов, обращения к БД и изменения каталога действующей установки. Введите полный SHA с успешными проверками из PR. Этот блок использует чистую копию ветки в закрытом каталоге. Блок 1 остаётся самостоятельным и обязательным для допуска.
+
+```bash
+read -r -p 'Проверенный SHA из PR #723: ' SHA
+sudo bash -seu -o pipefail -- "$SHA" <<'BUILD_ONLY'
+umask 077
+sha=$1
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+exec 9>/run/lock/usd-home-deploy.lock
+flock -n 9 || { echo 'Занята блокировка USD'; exit 75; }
+export DOCKER_BUILDKIT=1
+docker buildx version
+docker buildx inspect
+df -h "$(docker info --format '{{.DockerRootDir}}')"
+free -h
+[[ "$(df -Pk "$(docker info --format '{{.DockerRootDir}}')" | awk 'NR==2 {print $4}')" -ge 8388608 ]]
+[[ "$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)" -ge 1536 ]]
+root=$(mktemp -d /root/usd-build-723.XXXXXXXX)
+echo "Закрытый каталог сборки $root"
+git clone --no-checkout --single-branch --branch feat/usd-sporting-achievements https://github.com/kolyagazha89/Usd-2.0.git "$root/src"
+cd "$root/src"
+[[ "$(git rev-parse HEAD)" == "$sha" ]]
+(umask 022 && git checkout --detach "$sha")
+[[ -z "$(git status --porcelain)" ]]
+docker build --load --progress=plain --build-arg USD_RELEASE_SHA="$sha" --iidfile "$root/api.id" ./backend
+candidate=$(cat "$root/api.id")
+[[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$candidate")" == "$sha" ]]
+bash scripts/test-backend-build-cache.sh
+git diff --exit-code HEAD -- backend/package-lock.json
+echo "PASS: сборка и проверка кэша для $sha. БД не использовалась."
+BUILD_ONLY
+```
+
+- Нужны Docker с BuildKit, плагин Buildx, доступ к реестрам и запас ресурсов. Команды не переключают рабочие контейнеры. Для повторной попытки используйте тот же Docker daemon и builder. Не очищайте кэш, не добавляйте `--no-cache` и не меняйте реестр или настройки TLS.
+- На этапе установки действуют максимум пять соединений npm на один источник, таймаут HTTP-запроса 600 000 мс, до двух внутренних повторов загрузки и до трёх полных запусков `npm ci` с паузами 10 и 20 секунд при явном сетевом сбое. Это таймаут запроса, вся сборка может идти дольше. В логе при повторе видны причина, номер попытки и пауза. Сам по себе код 146 не разрешает повтор.
+- BuildKit повторно использует скачанные пакеты из `usd-backend-npm-v1` даже после незавершённой установки. Сохраняется только содержимое npm-кэша. При проверке кэша архив watchpack читается в отдельном шаге без сети и сверяется по SHA-512 из lockfile. На повторном запуске шаг может отображаться как CACHED. Для первой загрузки, аудита, APT и голосовых файлов по-прежнему нужен интернет.
+- При отказе остановитесь. Запишите SHA, название шага и код ошибки. Отделяйте загрузку базового образа от APT, npm, Prisma и голосовых файлов. Ошибки подписи, сертификата, целостности и несовпадение lockfile требуют расследования. Не публикуйте приватные логи, токены или URL с параметрами доступа. Старый образ и старый SHA не дают допуска.
 
 ## 1. Репетиция принятого SHA
 
@@ -23,7 +63,7 @@ cd "$root/src"
 [[ "$(git rev-parse HEAD)" == "$sha" ]]
 [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$old" ]]
 git merge-base --is-ancestor "$old" "$sha"
-git checkout --detach "$sha"
+(umask 022 && git checkout --detach "$sha")
 [[ -z "$(git status --porcelain)" ]]
 [[ "$(git rev-parse "$old:backend/prisma")" == "$(cat /var/lib/usd-deployer/schema-pin)" ]]
 exec 9>/run/lock/usd-home-deploy.lock
@@ -58,7 +98,9 @@ print('PASS: expected five pending migrations and readable media inventory')
 PY
 docker image inspect postgres:18-alpine >/dev/null
 docker image inspect rustfs/rustfs:1.0.4 >/dev/null 2>&1 || docker pull rustfs/rustfs:1.0.4
-docker build --build-arg USD_RELEASE_SHA="$sha" --iidfile "$root/api.id" ./backend
+export DOCKER_BUILDKIT=1
+docker buildx version
+docker build --load --progress=plain --build-arg USD_RELEASE_SHA="$sha" --iidfile "$root/api.id" ./backend
 candidate=$(cat "$root/api.id")
 [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$candidate")" == "$sha" ]]
 bash deploy/home-pc/test-sport-media-rollback.sh "$prior_id" "$candidate"
