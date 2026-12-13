@@ -21,3 +21,10 @@ test('does not infer an install from pending, historic placeholder, post-stage c
   {audioComponents:[{type:'SUBWOOFER',brand:'sub1',model:'sub1'}]},
  ])expect(snapshotHasCatalogModel(value,'SUBWOOFER','sub1')).toBe(false);
 });
+test('catalog-only categories never infer power or processor installs from a same-name or misfiled snapshot',()=>{
+ for(const category of ['DSP','BATTERY','GENERATOR','WIRING','ACCESSORY'] as const){
+  expect(equipmentSnapshotField(category)).toBeNull();
+  expect(snapshotHasCatalogModel({audioComponents:[{catalogEntryId:'sample',type:'OTHER'}],
+   batteries:[{brand:'sample',model:'sample'}]},category,'sample')).toBe(false);
+ }
+});

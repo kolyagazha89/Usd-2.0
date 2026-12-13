@@ -55,6 +55,7 @@ function installedPart(model:PublicEquipmentModel){
 
 function recordedPart(model:PublicEquipmentModel){
  const field=equipmentSnapshotField(model.category);
+ if(!field)return Prisma.sql`FALSE`;
  const parts=Prisma.sql`registration."configurationSnapshot" -> ${field}::text`;
  return Prisma.sql`EXISTS(SELECT 1 FROM jsonb_array_elements(
   CASE WHEN jsonb_typeof(${parts})='array' THEN ${parts} ELSE '[]'::jsonb END) part
@@ -92,6 +93,9 @@ export class PublicEquipmentService{
    const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{catalogs:true,legal:true}});
    const model=findPublicEquipment(settings?.catalogs,id);
    if(!model)throw new NotFoundException('Модель не найдена');
+   // The inventory has these categories, but older system versions store their
+   // power and DSP details as free text. Never infer a verified link from it.
+   if(!equipmentSnapshotField(model.category))return {model,evidenceScope:'CATALOG_ONLY',installations:[],results:[],moreInstallations:false,moreResults:false};
    const version=publicationVersion(settings?.legal),document=version?.slice(version.indexOf('@'));
    if(!document||!isDocumentSuffix(document))return {model,installations:[],results:[],moreInstallations:false,moreResults:false};
    const [cars,results]=await Promise.all([

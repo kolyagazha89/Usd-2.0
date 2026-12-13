@@ -64,3 +64,9 @@ test('brand directories group public models by exact stable spelling and never i
  expect(filterEquipmentBrand(rows,'Альфа').map(model=>model.id).sort()).toEqual(['amp','one']);
  expect(filterEquipmentBrand(rows,'Old')).toEqual([]);
 });
+test('existing verified catalog categories include power, wiring and processors without remapping IDs',()=>{
+ const keys=['DSP','BATTERY','GENERATOR','WIRING','ACCESSORY'] as const;
+ const rows=normalizeEquipmentCatalog(catalog(keys.map(category=>({id:'model-'+category,category,brand:'Synthetic',model:category})),[]));
+ expect(rows.map(row=>row.category).sort()).toEqual([...keys].sort());
+ expect(filterEquipmentBrand(rows,'synthetic')).toHaveLength(5);
+});

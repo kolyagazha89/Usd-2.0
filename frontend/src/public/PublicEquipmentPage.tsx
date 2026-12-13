@@ -7,14 +7,14 @@ import {PageSkeleton} from '../ui/PageSkeleton';
 import {stageDate} from './premium-model';
 import './public-equipment.css';
 
-const categories={HEAD_UNIT:'Головные устройства',AMPLIFIER:'Усилители',SUBWOOFER:'Сабвуферы',AUDIO_COMPONENT:'Акустика'};
+const categories={HEAD_UNIT:'Головные устройства',AMPLIFIER:'Усилители',SUBWOOFER:'Сабвуферы',AUDIO_COMPONENT:'Акустика',DSP:'Процессоры / DSP',BATTERY:'Аккумуляторы',GENERATOR:'Генераторы',WIRING:'Проводка',ACCESSORY:'Аксессуары'};
 type Category=keyof typeof categories;
 type Model={id:string;brand:string;model:string;category:Category;evidence:{url:string;checkedOn:string}|null;specs:{name:string;value:string}[]};
 type Install={id:string;brand:string;model:string};
 type Measurement={id:string;stageId:string;stageName:string;date:string;classId:string;className:string;direction:string;
  unit:'DB'|'MPS';value:string;carId:string;brand:string;model:string};
 type Listing={enabled:boolean;items:Model[];total:number;hasMore:boolean};
-type Detail={model:Model;installations:Install[];results:Measurement[];moreInstallations:boolean;moreResults:boolean};
+type Detail={model:Model;evidenceScope?:'CATALOG_ONLY';installations:Install[];results:Measurement[];moreInstallations:boolean;moreResults:boolean};
 const uid=(value:string)=>encodeURIComponent(value);
 const decimal=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 const unit=(key:Measurement['unit'])=>key==='MPS'?'м/с':'дБ';
@@ -133,7 +133,7 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
   Модель недоступна или её не удалось загрузить. <Link className="u-text-link" to="/equipment">В каталог</Link>
  </PublicReadError>;
  if(!resource.data)return null;
- const {model,installations,results,moreInstallations,moreResults}=resource.data;
+ const {model,installations,results,moreInstallations,moreResults,evidenceScope}=resource.data;
  const source=model.evidence?.url.startsWith('https://')?model.evidence:null;
  const units=['DB','MPS'] as const;
  return <div className="public-equipment public-equipment-detail">
@@ -141,8 +141,10 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
   <section className="u-panel public-equipment-hero"><small>{categories[model.category]}</small>
    <h1>{model.brand} {model.model}</h1>
    <Link className="u-text-link" to={'/equipment?brand='+uid(model.brand)}>Другие модели {model.brand}</Link>
-   <div className="u-actions"><a className="u-btn u-primary" href="#equipment-installs">Установки</a>
-    <a className="u-btn u-quiet" href="#equipment-results">Замеры</a><a className="u-btn u-quiet" href="#equipment-reviews">Отзывы</a></div>
+   <div className="u-actions">
+    {evidenceScope!=='CATALOG_ONLY'&&<><a className="u-btn u-primary" href="#equipment-installs">Установки</a>
+     <a className="u-btn u-quiet" href="#equipment-results">Замеры</a></>}
+    <a className="u-btn u-quiet" href="#equipment-reviews">Отзывы</a></div>
   </section>
   {resource.failed&&<PublicReadError retry={resource.retry} stale>Не удалось обновить карточку.</PublicReadError>}
   <section className="u-panel public-equipment-card" aria-label="Характеристики">
@@ -151,6 +153,9 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
     <p>Проверенные характеристики пока не добавлены.</p>}
    {source&&<p><a className="u-text-link" href={source.url} target="_blank" rel="noopener noreferrer">Источник <ArrowUpRight size={16} aria-hidden/></a> · Сверено {stageDate(source.checkedOn)}</p>}
   </section>
+  {evidenceScope==='CATALOG_ONLY'?<section className="u-panel public-equipment-card" aria-label="Данные об установках">
+   <h2>Пока только характеристики</h2><p>Для этой категории версии систем ещё не привязаны к моделям из справочника. Совпадение названий не подтверждает установку или результат.</p>
+  </section>:<>
   <section className="u-panel public-equipment-card" id="equipment-installs" aria-label="Установки">
    <h2><CarFront size={22} aria-hidden/> В гаражах USD</h2>
    <p>Здесь только текущие открытые системы, где модель выбрана из каталога.</p>
@@ -182,6 +187,7 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
    })}
    {pages(base,params,'results',moreResults,'Страницы официальных замеров')}
   </section>
+  </>}
   <PublicEquipmentReviews key={accountId??'guest'} id={model.id} accountId={accountId}/>
  </div>;
 }

@@ -6,6 +6,7 @@ export function equipmentSnapshotField(category:EquipmentCategory){
   case 'AMPLIFIER':return 'amplifiers';
   case 'SUBWOOFER':
   case 'AUDIO_COMPONENT':return 'audioComponents';
+  default:return null;
  }
 }
 
@@ -13,7 +14,9 @@ export function snapshotHasCatalogModel(value:unknown,category:EquipmentCategory
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const snapshot=value as Record<string,unknown>;
  if(snapshot.configurationPending===true||snapshot.legacyImport===true||snapshot.configurationAvailable===false)return false;
- const parts=snapshot[equipmentSnapshotField(category)];
+ const field=equipmentSnapshotField(category);
+ if(!field)return false;
+ const parts=snapshot[field];
  return Array.isArray(parts)&&parts.some(part=>{
   if(!part||typeof part!=='object'||Array.isArray(part)||part.catalogEntryId!==id)return false;
   if(category==='SUBWOOFER')return part.type==='SUBWOOFER';

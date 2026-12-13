@@ -1,4 +1,4 @@
-export const equipmentCategories=['HEAD_UNIT','AMPLIFIER','SUBWOOFER','AUDIO_COMPONENT'] as const;
+export const equipmentCategories=['HEAD_UNIT','AMPLIFIER','SUBWOOFER','AUDIO_COMPONENT','DSP','BATTERY','GENERATOR','WIRING','ACCESSORY'] as const;
 export type EquipmentCategory=typeof equipmentCategories[number];
 export type PublicEquipmentModel={
  id:string;brand:string;model:string;category:EquipmentCategory;

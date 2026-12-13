@@ -197,7 +197,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
@@ -456,6 +456,12 @@ try{
       const items=url.searchParams.get('q')&&!('alphard'.includes(url.searchParams.get('q').toLowerCase()))?[]:[{name:'Alphard',models:1,categories:['SUBWOOFER']}];
       return route.fulfill({json:{enabled:true,items,total:items.length,hasMore:false}});
      }
+     if(routePath==='/equipment/candidate-power-device'||(routePath==='/equipment'&&url.searchParams.get('category')==='GENERATOR')){
+      const model={id:'candidate-power-device',brand:'Synthetic power',model:'Тестовый генератор',category:'GENERATOR',evidence:null,specs:[]};
+      if(routePath==='/equipment')return route.fulfill({json:{enabled:true,items:[model],total:1,hasMore:false}});
+      return route.fulfill({json:{model,evidenceScope:'CATALOG_ONLY',installations:[],results:[],moreInstallations:false,moreResults:false}});
+     }
+     if(routePath==='/equipment/candidate-power-device/reviews')return route.fulfill({json:{items:[],count:0,average:null,hasMore:false}});
      if(routePath==='/equipment'||routePath==='/equipment/candidate-equipment-model'){
       const model={id:'candidate-equipment-model',brand:'Alphard',model:'Reference 12',category:'SUBWOOFER',
        evidence:{url:'https://manufacturer.example/reference',checkedOn:'2026-12-13'},specs:[{name:'Размер',value:'12 дюймов'}]};
@@ -1860,6 +1866,14 @@ try{
       await scores.getByRole('link',{name:'м/с',exact:true}).click();
       await scores.getByText('Для выбранных условий опубликованных замеров нет.',{exact:true}).waitFor();
       assert.equal(await scores.getByText('154,12 дБ',{exact:true}).count(),0);
+     }
+     if(role===null&&route==='/equipment?category=GENERATOR'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
+      const catalog=page.getByRole('region',{name:'Каталог оборудования',exact:true});
+      await catalog.getByRole('heading',{name:'Synthetic power Тестовый генератор'}).getByRole('link').click();
+      await page.getByRole('region',{name:'Данные об установках',exact:true}).getByRole('heading',{name:'Пока только характеристики'}).waitFor();
+      assert.equal(await page.getByRole('region',{name:'Официальные замеры',exact:true}).count(),0);
+      row.powerCatalog='catalog-only no derived sports evidence';
      }
      if(role===null&&route==='/equipment?view=brands'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();

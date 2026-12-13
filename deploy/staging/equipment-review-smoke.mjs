@@ -24,7 +24,8 @@ const modelId='market-qa-equipment-review-synthetic',title='Synthetic brand';
 const cfg=(await request('GET','/site-settings',200,admin)).settings.catalogs;
 await request('PATCH','/site-settings',200,admin,{catalogs:{_revision:cfg._revision,
  componentBrands:[...(cfg.componentBrands??[]),{id:'review-synthetic-brand',name:title,category:'SUBWOOFER',isActive:true}],
- componentModels:[...(cfg.componentModels??[]),{id:modelId,brand:title,model:'Synthetic model',category:'SUBWOOFER',isActive:true}],
+ componentModels:[...(cfg.componentModels??[]),{id:modelId,brand:title,model:'Synthetic model',category:'SUBWOOFER',isActive:true},
+  {id:'candidate-power-device',brand:'Synthetic power',model:'Synthetic alternator',category:'GENERATOR',isActive:true}],
 }});
 const pub='/equipment/'+modelId+'/reviews',my=pub+'/me',moderate='/equipment/admin/reviews';
 const text={rating:4,body:'Synthetic installation account for equipment moderation.',consent:true};
@@ -88,3 +89,10 @@ const applicationDraft=(await request('GET','/site-settings',200,admin)).setting
 assert.equal(applicationDraft.isPublished,false);
 assert.ok(!(await request('GET','/site-settings/public',200)).settings.partners.some(row=>row.id===reviewed.partnerId));
 console.log('Studio applications: private account history, explicit editorial decision, idempotency and unpublished partner draft only.');
+
+const generators=await request('GET','/equipment?category=GENERATOR',200);
+assert.ok(generators.items.some(row=>row.id==='candidate-power-device'));
+const power=await request('GET','/equipment/candidate-power-device',200);
+assert.equal(power.evidenceScope,'CATALOG_ONLY');
+assert.deepEqual(power.installations,[]);assert.deepEqual(power.results,[]);
+console.log('Full equipment catalog: normalized existing categories; no implied installations or official results from power free text.');
