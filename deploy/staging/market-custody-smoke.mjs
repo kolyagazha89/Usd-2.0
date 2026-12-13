@@ -114,3 +114,34 @@ assert.deepEqual(custodyOrders.map(row=>row.state).sort(),['ISSUED','RELEASED'])
 const fromOffline=(await request('GET',marketAdmin+'/inventory/'+refill.inventoryId,200,admin)).items.filter(row=>row.kind==='OFFLINE_ISSUE');
 assert.equal(fromOffline.length,1);assert.equal(fromOffline[0].orderId,localFirst.order.id);
 console.log('Market offline custody: central hold survives expiry, other claims denied, signed complete journal deducts once on import, unissued stock returns to central control.');
+
+const preorders=market+'/sandbox/preorders',preorderAdmin=marketAdmin+'/sandbox/preorders';
+const preorderCatalog=market+'/sandbox/products/'+testProduct.id+'/preorders';
+const futureDay=(days)=>new Date(Date.now()+3*3600000+days*86400000).toISOString().slice(0,10);
+const config={skuId:shopVariant.id,limit:1,closesOn:futureDay(3),plannedOn:futureDay(10),isActive:true};
+await request('POST',preorderAdmin,403,judge,config);
+const offer=await request('POST',preorderAdmin,201,admin,config);
+assert.ok((await request('GET',preorderCatalog,200)).items.some(row=>row.id===offer.id&&row.available===1));
+const beforeInterest=(await request('GET',market+'/catalog/'+testProduct.id,200)).variants.find(row=>row.id===shopVariant.id).points[0]?.available??0;
+const requestInterest=(offerId,n)=>({offerId,quantity:1,requestKey:'9eec7750-c914-4baa-9766-5a38c3257a5'+n});
+const interestRace=await Promise.all([[member,requestInterest(offer.id,1)],[judge,requestInterest(offer.id,2)]].map(async([buyer,input])=>{
+ const response=await fetch(base+preorders,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+buyer,'Content-Type':'application/json'},
+  body:JSON.stringify(input),signal:AbortSignal.timeout(10000),redirect:'error'});
+ return {buyer,input,status:response.status,body:await response.json()};
+}));
+assert.deepEqual(interestRace.map(row=>row.status).sort(),[201,409],'one interest slot, no stock operation');
+const interest=interestRace.find(row=>row.status===201),waitlist=interestRace.find(row=>row.status===409);
+assert.equal((await request('POST',preorders,201,interest.buyer,interest.input)).id,interest.body.id);
+assert.ok(!(await request('GET',preorderCatalog,200)).items.some(row=>row.id===offer.id));
+await request('POST',preorderAdmin,409,admin,{...config,plannedOn:futureDay(11)});
+const cancel=preorders+'/me/'+interest.body.id+'/cancel';
+await request('PATCH',cancel,404,waitlist.buyer,{});
+assert.equal((await request('PATCH',cancel,200,interest.buyer,{})).state,'CANCELLED');
+assert.equal((await request('PATCH',cancel,200,interest.buyer,{})).state,'CANCELLED');
+const savedInterest=await request('POST',preorders,201,waitlist.buyer,waitlist.input);
+assert.equal(savedInterest.state,'REQUESTED');
+await request('PATCH',preorderAdmin+'/'+offer.id+'/stop',200,admin,{});
+assert.ok(!(await request('GET',preorderCatalog,200)).items.some(row=>row.id===offer.id));
+assert.ok((await request('GET',preorders+'/me',200,waitlist.buyer)).items.some(row=>row.id===savedInterest.id&&row.state==='REQUESTED'));
+assert.equal((await request('GET',market+'/catalog/'+testProduct.id,200)).variants.find(row=>row.id===shopVariant.id).points[0]?.available??0,beforeInterest);
+console.log('Market preorder interest: last slot has one winner, owner can cancel once, dates locked while claimed, no change to physical or reserved stock.');

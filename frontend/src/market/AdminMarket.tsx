@@ -1,3 +1,4 @@
+import {MarketPreorderAdmin} from './MarketPreorders';
 import MarketCustody from './MarketCustody';
 import MarketSettlement from './MarketSettlement';
 import {MarketShipmentDesk} from './MarketShipment';
@@ -38,7 +39,7 @@ function roubles(value:string){
 function formValue(form:FormData,name:string){return String(form.get(name)??'').trim()}
 
 export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
- const [tab,setTab]=useState<'catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'>('catalog'),[page,setPage]=useState(0);
+ const [tab,setTab]=useState<'catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'>('catalog'),[page,setPage]=useState(0);
  const [coverProduct,setCoverProduct]=useState('');
  const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
@@ -92,7 +93,7 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
    {resource.loading&&!resource.data&&<p role="status">Загружаем магазин…</p>}
    {resource.failed&&!resource.data&&<p role="alert">Тестовый магазин недоступен. <button className="secondary-button" type="button" onClick={resource.retry}>Повторить</button></p>}
    {resource.data&&<>
-    <nav className="garage-journal-actions" aria-label="Управление USD Market">{([['catalog','Товары'],['stock','Остатки'],['points','Точки получения'],['issue','Тестовая выдача'],['returns','Тестовые возвраты'],['transfers','Перемещения'],['stockReport','Отчёт по складу'],['receiving','Поставки'],['counts','Инвентаризация'],['labels','Этикетки'],['deskAccess','Сотрудники выдачи'],['shipments','Доставка'],['settlement','Сверка оплат'],['custody','Автономная выдача']] as const).filter(([id])=>id==='custody'?status.data?.offline:!['issue','returns','transfers','stockReport','receiving','counts','labels','deskAccess','shipments','settlement'].includes(id)||status.data?.sandbox).map(([id,label])=>
+    <nav className="garage-journal-actions" aria-label="Управление USD Market">{([['catalog','Товары'],['stock','Остатки'],['points','Точки получения'],['issue','Тестовая выдача'],['returns','Тестовые возвраты'],['transfers','Перемещения'],['stockReport','Отчёт по складу'],['receiving','Поставки'],['counts','Инвентаризация'],['labels','Этикетки'],['deskAccess','Сотрудники выдачи'],['shipments','Доставка'],['settlement','Сверка оплат'],['custody','Автономная выдача'],['preorder','Предзаказы']] as const).filter(([id])=>id==='custody'?status.data?.offline:!['issue','returns','transfers','stockReport','receiving','counts','labels','deskAccess','shipments','settlement','preorder'].includes(id)||status.data?.sandbox).map(([id,label])=>
      <button key={id} type="button" className={tab===id?'primary-button':'secondary-button'} aria-pressed={tab===id}
       disabled={busy} onClick={()=>{setTab(id);setEditor(null);setCoverProduct('');setError('');setNotice('')}}>{label}</button>)}</nav>
     {notice&&<p role="status">{notice}</p>}
@@ -180,6 +181,7 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
     {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
     {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers points={points} variants={variants} onChange={resource.retry}/>}
     {tab==='stockReport'&&status.data?.sandbox&&<MarketStockReport points={points}/>}
+    {tab==='preorder'&&status.data?.sandbox&&<MarketPreorderAdmin variants={variants}/>}
     {tab==='custody'&&status.data?.offline&&<MarketCustody points={points}/>}
     {tab==='settlement'&&status.data?.sandbox&&<MarketSettlement/>}
     {tab==='shipments'&&status.data?.sandbox&&<MarketShipmentDesk onChange={resource.retry}/>}
@@ -187,7 +189,7 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
     {tab==='labels'&&status.data?.sandbox&&<MarketLabels variants={variants}/>}
     {tab==='counts'&&status.data?.sandbox&&<MarketCounts points={points} variants={variants} onChange={resource.retry}/>}
     {tab==='receiving'&&status.data?.sandbox&&<MarketReceiving points={points} variants={variants} onChange={resource.retry}/>}
-    {(tab==='stock'||tab==='catalog'||tab==='labels')&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
+    {(tab==='stock'||tab==='catalog'||tab==='labels'||tab==='preorder')&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
      <button type="button" className="secondary-button" disabled={!page||busy} onClick={()=>setPage(n=>n-1)}>Назад</button>
      <button type="button" className="secondary-button" disabled={!resource.data.hasMore||busy} onClick={()=>setPage(n=>n+1)}>Дальше</button>
     </nav>}

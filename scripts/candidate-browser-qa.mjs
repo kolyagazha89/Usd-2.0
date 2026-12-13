@@ -203,6 +203,7 @@ participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
 participantRoutes.push('/market/orders/fixture-return-order');
 participantRoutes.push('/market/orders/fixture-courier-order','/market/orders/fixture-offline-order');
+participantRoutes.push('/market/product/fixture-shirt','/market/orders?view=preorders');
 participantRoutes.push('/partners?view=studios&apply=1');
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 adminRoutes.push('/admin/components?tab=reviews');
@@ -221,7 +222,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null,marketShipment=null,marketCustody=null;
+   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null,marketShipment=null,marketCustody=null,marketPreorder=null,preorderListing=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -386,6 +387,37 @@ try{
        return route.fulfill({json:{id:'fixture-offline-order',state:'TEST_PAID',payment:'SIMULATED',currency:'RUB',totalMinor:170000,
         warehouse:point,createdAt:stage.date,expiresAt:stage.date,
         lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:0,subtotalMinor:170000}]}});
+      }
+      if(method==='GET'&&routePath==='/market/sandbox/products/fixture-shirt/preorders'){
+       return route.fulfill({json:{simulation:true,items:[{id:'test-interest',skuId:variant.id,variant:variant.variant,available:4,
+        closesOn:'2026-11-26',plannedOn:'2026-12-02'}]}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/preorders'){
+       const body=request.postDataJSON();
+       assert.equal(body.offerId,'test-interest');assert.equal(body.quantity,1);assert.match(body.requestKey,/^[a-f0-9-]{36}$/);
+       marketPreorder={id:'fixture-request',quantity:1,plannedOn:'2026-12-02',state:'REQUESTED',
+        offer:{closesOn:'2026-11-26',isActive:true,sku:{variant:variant.variant,product:{title:product.title}}}};
+       return route.fulfill({status:201,json:marketPreorder});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/preorders/me'){
+       return route.fulfill({json:{simulation:true,items:marketPreorder?[marketPreorder]:[],hasMore:false}});
+      }
+      if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/sandbox/preorders/me/fixture-request/cancel'){
+       assert.ok(marketPreorder);
+       marketPreorder={...marketPreorder,state:'CANCELLED'};
+       return route.fulfill({json:marketPreorder});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/preorders')){
+       if(method==='GET')return route.fulfill({json:{items:preorderListing?[preorderListing]:[],hasMore:false,simulation:true}});
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.deepEqual(data,{skuId:variant.id,limit:10,closesOn:'2026-11-26',plannedOn:'2026-12-02',isActive:true});
+        preorderListing={id:'test-interest',...data,claimed:0,sku:{code:variant.code,variant:variant.variant,product:{title:product.title}}};
+        return route.fulfill({status:201,json:preorderListing});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/preorders/test-interest/stop');
+       preorderListing={...preorderListing,isActive:false};
+       return route.fulfill({json:preorderListing});
       }
       if(role==='PARTICIPANT'&&routePath.startsWith('/market/sandbox/orders/fixture-offline-order')){
        if(routePath.endsWith('/offline-claim'))return route.fulfill({json:{simulation:true,expiresAt:'2026-11-21T18:00:00.000Z',
@@ -1946,6 +1978,21 @@ try{
       assert.equal(await offline.getByRole('button',{name:'Показать QR и PIN',exact:true}).count(),0);
       await offline.screenshot({path:path.join(output,`MARKET-OFFLINE-QR-${width}.png`)});
      }
+     if(role==='PARTICIPANT'&&route==='/market/product/fixture-shirt'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const offered=page.getByRole('region',{name:'Тестовый предзаказ',exact:true});
+      await offered.getByRole('button',{name:'Записать тестовую заявку',exact:true}).click();
+      await offered.getByText('Заявка записана.',{exact:false}).waitFor();
+      await offered.screenshot({path:path.join(output,`MARKET-PREORDER-${width}.png`)});
+     }
+     if(role==='PARTICIPANT'&&route==='/market/orders?view=preorders'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const own=page.getByRole('region',{name:'Мои тестовые предзаказы',exact:true});
+      await own.getByRole('button',{name:'Отозвать заявку',exact:true}).click();
+      await own.getByText('Заявка отменена.',{exact:true}).waitFor();
+     }
      if((role===null||role==='PARTICIPANT')&&route==='/market/desk'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await essential.isVisible())await essential.click();
@@ -2126,6 +2173,19 @@ try{
        buffer:Buffer.from(JSON.stringify({journal:[],seal:{fixture:true}}))});
       await receipt.getByRole('button',{name:'Подтвердить сверку журнала',exact:true}).click();
       await offlineAdmin.getByText('Журнал принят. Выдано: 0. Возвращено в онлайн-выдачу: 1.',{exact:true}).waitFor();
+
+      const preorderTab=page.getByRole('button',{name:'Предзаказы',exact:true});
+      await preorderTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await preorderTab.click();
+      const preorders=page.getByRole('region',{name:'Тестовые предзаказы магазина',exact:true});
+      const terms=preorders.getByRole('form',{name:'Настроить сбор предзаказов',exact:true});
+      await terms.getByRole('combobox',{name:'Вариант для предзаказа',exact:true}).selectOption('fixture-sku');
+      await terms.getByRole('spinbutton',{name:'Лимит единиц под заявки, шт.',exact:true}).fill('10');
+      await terms.getByLabel('Принимать заявки до',{exact:true}).fill('2026-11-26');
+      await terms.getByLabel('Ориентир поступления',{exact:true}).fill('2026-12-02');
+      await terms.getByRole('button',{name:'Открыть сбор заявок',exact:true}).click();
+      await preorders.getByText('Сбор тестовых заявок открыт. Остатки не изменились.',{exact:true}).waitFor();
+      await preorders.getByRole('button',{name:'Закрыть сбор заявок',exact:true}).click();
+      await preorders.getByText('Сбор закрыт. Принятые заявки остались в истории.',{exact:true}).waitFor();
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();

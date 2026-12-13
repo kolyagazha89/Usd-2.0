@@ -73,6 +73,7 @@ model User {
   marketInventoryCounts       MarketInventoryCount[]
   marketIssueGrants           MarketIssueGrant[]
   marketShipmentEvents        MarketSandboxShipmentEvent[]
+  marketPreorders             MarketPreorderRequest[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -1639,6 +1640,7 @@ model MarketSku {
   transfers   MarketTransfer[]
 
   receivingLots MarketReceivingLot[]
+  preorderOffer MarketPreorderOffer?
 
 }
 
@@ -2113,4 +2115,43 @@ model MarketOfflineOrder {
 
   @@id([batchId, orderId])
   @@index([orderId, state])
+}
+
+
+enum MarketPreorderState {
+  REQUESTED
+  CANCELLED
+}
+
+model MarketPreorderOffer {
+  id        String                  @id @default(uuid())
+  skuId     String                  @unique
+  limit     Int
+  claimed   Int                     @default(0)
+  closesOn  String                  @db.VarChar(10)
+  plannedOn String                  @db.VarChar(10)
+  isActive  Boolean                 @default(false)
+  createdAt DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime                @updatedAt @db.Timestamptz(3)
+  sku       MarketSku               @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  requests  MarketPreorderRequest[]
+
+  @@index([closesOn, isActive])
+}
+
+model MarketPreorderRequest {
+  id          String               @id @default(uuid())
+  offerId     String
+  userId      String?
+  quantity    Int
+  requestKey  String               @db.VarChar(36)
+  plannedOn   String               @db.VarChar(10)
+  state       MarketPreorderState  @default(REQUESTED)
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+  cancelledAt DateTime?            @db.Timestamptz(3)
+  offer       MarketPreorderOffer  @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  user        User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, requestKey])
+  @@index([offerId, state])
 }

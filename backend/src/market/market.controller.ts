@@ -1,3 +1,5 @@
+import {MarketPreorderDto,MarketPreorderOfferDto} from './market-preorder.dto';
+import {MarketPreorderService} from './market-preorder.service';
 import {MarketCustodyDto,MarketCustodyCloseDto} from './market-custody.dto';
 import {MarketCustodyService} from './market-custody.service';
 import {MarketSettlementService} from './market-settlement.service';
@@ -29,7 +31,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){const sandbox=marketSandboxEnabled();return {enabled:marketPilotEnabled(),sandbox,
@@ -109,6 +111,21 @@ export class MarketController{
  returnDecision(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDecisionDto){
   return this.returns.decide(req.user,id,dto);
  }
+
+ @Public() @Header('Cache-Control','no-store') @Get('sandbox/products/:id/preorders')
+ preorderOffers(@Param('id') id:string){return this.preorders.publicOffers(id);}
+ @Roles('PARTICIPANT') @Post('sandbox/preorders')
+ requestPreorder(@Req() req:AuthenticatedRequest,@Body() dto:MarketPreorderDto){return this.preorders.request(req.user,dto);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/preorders/me')
+ myPreorders(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.preorders.mine(req.user,page);}
+ @Roles('PARTICIPANT') @Patch('sandbox/preorders/me/:id/cancel')
+ cancelPreorder(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.preorders.cancel(req.user,id);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/preorders')
+ preorderQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.preorders.queue(req.user,page);}
+ @Roles('ADMIN') @Post('admin/sandbox/preorders')
+ configurePreorder(@Req() req:AuthenticatedRequest,@Body() dto:MarketPreorderOfferDto){return this.preorders.terms(req.user,dto);}
+ @Roles('ADMIN') @Patch('admin/sandbox/preorders/:id/stop')
+ stopPreorder(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.preorders.stop(req.user,id);}
 
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/orders/:id/offline-claim')
  ownerOfflineClaim(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.custody.ownerClaim(req.user,id);}

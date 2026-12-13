@@ -1,6 +1,7 @@
 import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
 import {MarketReturnRequest} from './MarketReturns';
 import {MarketShipmentTrack} from './MarketShipment';
+import {MarketProductPreorder,MarketMyPreorders} from './MarketPreorders';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowUpRight,Package,Search,ShoppingBag} from 'lucide-react';
 import {apiPatch,apiPost,type User} from '../api';
@@ -70,7 +71,7 @@ function Products({path,go}:{path:string;go:(path:string)=>void}){
  </section>;
 }
 
-function ProductView({id,cart,onAdd}:{id:string;cart:Cart;onAdd:(cart:Cart)=>void}){
+function ProductView({id,cart,onAdd,account,sandbox}:{id:string;cart:Cart;onAdd:(cart:Cart)=>void;account?:User|null;sandbox?:boolean}){
  const product=usePublicResource<Product>('/market/catalog/'+uid(id)),points=usePublicResource<Point[]>('/market/points');
  const [variant,setVariant]=useState(''),[point,setPoint]=useState(cart.point?.id??'');
  const [quantity,setQuantity]=useState('1'),[failure,setFailure]=useState(''),[feedback,setFeedback]=useState('');
@@ -109,6 +110,7 @@ function ProductView({id,cart,onAdd}:{id:string;cart:Cart;onAdd:(cart:Cart)=>voi
    {failure&&<p role="alert">{failure}</p>}
    {feedback&&<p role="status">{feedback} <Link className="u-text-link" to="/market/cart">Открыть корзину</Link></p>}
   </article>
+  {sandbox&&<MarketProductPreorder product={id} sku={sku.id} account={account}/>}
  </section>;
 }
 
@@ -153,8 +155,9 @@ function Basket({cart,onCart,account,go}:{cart:Cart;onCart:(cart:Cart)=>void;acc
 }
 
 function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;path:string;sandbox?:boolean}){
- const page=pageNumber(new URLSearchParams(path.split('?')[1]??'').get('page'));
- const history=usePublicResource<Orders>(account&&!id?shopUrl('/market/orders/me',{page:String(page)}):'');
+ const query=new URLSearchParams(path.split('?')[1]??'');
+ const page=pageNumber(query.get('page')),preorderView=!id&&sandbox&&query.get('view')==='preorders';
+ const history=usePublicResource<Orders>(account&&!id&&!preorderView?shopUrl('/market/orders/me',{page:String(page)}):'');
  const detail=usePublicResource<Order>(account&&id?'/market/orders/me/'+uid(id):'');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
  const [updated,setUpdated]=useState<Order|null>(null);
@@ -192,7 +195,12 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
  </section>;
- return <section className="p-section" aria-label="Мои заказы"><h2>Мои заказы</h2>
+ return <section className="p-section" aria-label="Мои заказы">
+  {sandbox&&<nav className="u-actions" aria-label="История покупок и предзаказов">
+   <Link className={preorderView?'u-btn u-quiet':'u-btn u-primary'} aria-current={!preorderView?'page':undefined} to="/market/orders">Заказы</Link>
+   <Link className={preorderView?'u-btn u-primary':'u-btn u-quiet'} aria-current={preorderView?'page':undefined} to="/market/orders?view=preorders">Предзаказы</Link>
+  </nav>}
+  {preorderView?<MarketMyPreorders/>:<><h2>Мои заказы</h2>
   {!history.data?.items.length&&<EmptyState title="Тестовых заказов нет" action={<Button to="/market">К каталогу</Button>}/>}
   <ul className="usd-market-lines">{history.data?.items.map(order=><li className="u-panel" key={order.id}>
    <div><strong>№{order.id.slice(0,8)}</strong><p>{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p></div>
@@ -202,6 +210,7 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
    {page>0&&<Link className="u-btn u-quiet" to={shopUrl('/market/orders',{page:page===1?null:String(page-1)})}>Назад</Link>}
    {history.data?.hasMore&&<Link className="u-btn u-quiet" to={shopUrl('/market/orders',{page:String(page+1)})}>Дальше</Link>}
   </nav>}
+  </>}
  </section>;
 }
 
@@ -226,7 +235,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox}:{path:str
    desk.loading&&!desk.data?<Loading/>:desk.failed?<PublicReadError retry={desk.retry}>Не удалось проверить доступ к выдаче.</PublicReadError>:
    desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator/>:
    <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
-   product?<ProductView key={product} id={product} cart={cart} onAdd={updateCart}/>:
+   product?<ProductView key={product} id={product} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
    parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
    parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox}/>:
    <Products path={path} go={go}/>}

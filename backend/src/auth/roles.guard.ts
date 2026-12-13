@@ -86,7 +86,10 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='SportAchievementsController')return path==='/sport-achievements/me'&&method==='GET';
  if(name==='SeasonClassificationsController')return path==='/sport-achievements/classifications/me'&&method==='GET';
  if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+(?:\/visibility)?$/.test(path)&&method==='PATCH');
- if(name==='MarketController')return deskRoute(method,path)||(path==='/market/orders'&&method==='POST')
+ if(name==='MarketController')return (path==='/market/sandbox/preorders'&&method==='POST')
+  ||(path==='/market/sandbox/preorders/me'&&method==='GET')
+  ||(/^\/market\/sandbox\/preorders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
+  ||deskRoute(method,path)||(path==='/market/orders'&&method==='POST')
   ||(/^\/market\/orders\/me(?:\/[^/]+)?$/.test(path)&&method==='GET')
   ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
   ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns|shipment|offline-claim))?$/.test(path)&&method==='GET')
