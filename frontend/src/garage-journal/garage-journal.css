@@ -40,3 +40,5 @@
 .public-garage-journal .garage-article-body{max-width:76ch;font-size:1.08rem;line-height:1.7}
 
 .garage-editor .garage-article-photo img,.garage-editor .garage-photo-placeholder{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;background:#121923}
+
+@media (max-width:760px){.garage-editor :is(input,textarea,button){scroll-margin-block:96px}}

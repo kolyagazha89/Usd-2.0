@@ -1319,23 +1319,27 @@ try{
       const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await keepEssential.isVisible())await keepEssential.click();
       const journal=page.getByRole('region',{name:'Бортжурнал',exact:true});
-      await journal.getByRole('button',{name:'Новая статья'}).click();
+      const activate=async control=>{
+       await control.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+       await control.click();
+      };
+      await activate(journal.getByRole('button',{name:'Новая статья'}));
       await journal.getByLabel('Заголовок статьи',{exact:true}).fill('Тестовая статья');
       await journal.getByLabel('Абзац 1',{exact:true}).fill('Поставил новый корпус и проверил крепление.');
-      await journal.getByRole('button',{name:'Добавить подзаголовок'}).click();
+      await activate(journal.getByRole('button',{name:'Добавить подзаголовок'}));
       await journal.getByLabel('Подзаголовок 2',{exact:true}).fill('Что изменилось');
       await journal.getByLabel('Добавить фото',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:pngFixture});
       await journal.getByLabel('Подпись к фото',{exact:true}).fill('Фото корпуса');
       await journal.getByRole('img',{name:/Фото к статье/}).evaluate(img=>img.decode());
-      await journal.getByRole('button',{name:'Переместить блок 3 выше'}).click();
+      await activate(journal.getByRole('button',{name:'Переместить блок 3 выше'}));
       await journal.getByLabel('Подзаголовок 3',{exact:true}).waitFor();
       const editor=journal.getByRole('region',{name:'Редактор статьи'});
       await editor.getByRole('img',{name:/Фото к статье/}).waitFor();
       await editor.evaluate(node=>window.scrollTo(0,node.getBoundingClientRect().top+scrollY-85));
       await page.screenshot({path:path.join(output,`GARAGE-${width}-editor.png`)});
-      await journal.getByRole('button',{name:'Предпросмотр'}).click();
+      await activate(journal.getByRole('button',{name:'Предпросмотр'}));
       await journal.getByRole('heading',{name:'Что изменилось',exact:true}).waitFor();
-      await journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}).click();
+      await activate(journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}));
       await journal.getByText('Статья опубликована.',{exact:true}).waitFor();
       await journal.getByText(/Опубликована ·/).waitFor();
      }
