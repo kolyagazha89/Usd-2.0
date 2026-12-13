@@ -68,6 +68,8 @@ model User {
   garageArticleReactions      GarageArticleReaction[]
   garageArticleComments       GarageArticleComment[]
   garageArticleReports        GarageArticleReport[]
+  marketOrders                MarketOrder[]
+  marketStockMovements        MarketStockMovement[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -1558,4 +1560,131 @@ model ExternalAchievement {
   @@index([userId, year])
   @@index([reviewedById])
   @@index([status, submittedAt, id])
+}
+
+enum MarketOrderState {
+  HELD
+  CANCELLED
+  EXPIRED
+}
+
+enum MarketMovementKind {
+  ADJUSTMENT
+  RESERVE
+  RELEASE
+}
+
+model MarketProduct {
+  id          String      @id @default(uuid())
+  title       String      @db.VarChar(120)
+  description String      @default("") @db.VarChar(2400)
+  category    String      @db.VarChar(48)
+  isActive    Boolean     @default(false)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+  variants    MarketSku[]
+
+  @@index([isActive, category, title])
+}
+
+model MarketSku {
+  id         String            @id @default(uuid())
+  productId  String
+  code       String            @unique @db.VarChar(64)
+  variant    String            @db.VarChar(100)
+  barcode    String?           @unique @db.VarChar(40)
+  priceMinor Int
+  currency   String            @default("RUB") @db.VarChar(3)
+  isActive   Boolean           @default(true)
+  updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
+  product    MarketProduct     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  inventory  MarketInventory[]
+
+  @@index([productId, isActive])
+}
+
+model MarketWarehouse {
+  id         String            @id @default(uuid())
+  name       String            @db.VarChar(120)
+  pickupNote String            @default("") @db.VarChar(240)
+  isActive   Boolean           @default(false)
+  updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
+  inventory  MarketInventory[]
+  orders     MarketOrder[]
+}
+
+model MarketInventory {
+  id          String                @id @default(uuid())
+  skuId       String
+  warehouseId String
+  onHand      Int                   @default(0)
+  reserved    Int                   @default(0)
+  updatedAt   DateTime              @updatedAt @db.Timestamptz(3)
+  sku         MarketSku             @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  warehouse   MarketWarehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  orderLines  MarketOrderLine[]
+  movements   MarketStockMovement[]
+
+  @@unique([skuId, warehouseId])
+  @@index([warehouseId])
+}
+
+model MarketOrder {
+  id          String                @id @default(uuid())
+  userId      String?
+  warehouseId String
+  requestKey  String                @db.VarChar(36)
+  state       MarketOrderState      @default(HELD)
+  currency    String                @db.VarChar(3)
+  totalMinor  Int
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime              @db.Timestamptz(3)
+  closedAt    DateTime?             @db.Timestamptz(3)
+  user        User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  warehouse   MarketWarehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  lines       MarketOrderLine[]
+  movements   MarketStockMovement[]
+
+  @@unique([userId, requestKey])
+  @@index([state, expiresAt])
+  @@index([userId, createdAt])
+}
+
+model MarketOrderLine {
+  id            String          @id @default(uuid())
+  orderId       String
+  inventoryId   String
+  skuCode       String          @db.VarChar(64)
+  title         String          @db.VarChar(120)
+  variant       String          @db.VarChar(100)
+  priceMinor    Int
+  quantity      Int
+  subtotalMinor Int
+  order         MarketOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  inventory     MarketInventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, inventoryId])
+  @@index([inventoryId])
+}
+
+model MarketStockMovement {
+  id           String             @id @default(uuid())
+  inventoryId  String
+  actorUserId  String?
+  orderId      String?
+  kind         MarketMovementKind
+  reason       String             @db.VarChar(240)
+  requestKey   String?            @db.VarChar(36)
+  onHandDelta  Int                @default(0)
+  reservedDelta Int               @default(0)
+  onHandAfter  Int
+  reservedAfter Int
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  inventory    MarketInventory    @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  actor        User?              @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  order        MarketOrder?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, inventoryId, kind])
+  @@unique([actorUserId, requestKey])
+  @@index([inventoryId, createdAt])
 }

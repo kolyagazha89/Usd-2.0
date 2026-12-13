@@ -1,0 +1,213 @@
+import {useEffect,useState,type FormEvent} from 'react';
+import {ArrowUpRight,Package,Search,ShoppingBag} from 'lucide-react';
+import {apiPatch,apiPost,type User} from '../api';
+import {Button,EmptyState,Link,PublicReadError} from '../public/PremiumUI';
+import {usePublicResource} from '../public/use-public-resource';
+import {PageSkeleton} from '../ui/PageSkeleton';
+import {emptyCart,marketCartAdd,marketCategories,marketTime,orderState,price,readCart,writeCart,
+ type Cart,type Catalog,type Order,type Orders,type Point,type Product} from './market-model';
+import './public-market.css';
+
+const uid=(value:string)=>encodeURIComponent(value);
+const message=(error:unknown,fallback:string)=>error instanceof Error?error.message:fallback;
+const pageNumber=(raw:string|null)=>raw&&/^(0|[1-9]\d?)$/.test(raw)?Number(raw):0;
+function shopUrl(path:string,params:Record<string,string|null>={}){
+ const query=new URLSearchParams();
+ for(const [key,value] of Object.entries(params))if(value)query.set(key,value);
+ return query.size?path+'?'+query.toString():path;
+}
+function Pilot(){
+ return <p className="usd-market-notice"><Package size={18} aria-hidden/> Тестовый магазин. Оплата и выдача товара отключены.</p>;
+}
+function Loading(){return <PageSkeleton layout="cards" label="Загружаем USD Market"/>}
+
+function Products({path,go}:{path:string;go:(path:string)=>void}){
+ const params=new URLSearchParams(path.split('?')[1]??''),q=params.get('q')??'',selected=params.get('category')??'';
+ const current=pageNumber(params.get('page')),category=Object.hasOwn(marketCategories,selected)?selected:'';
+ const [search,setSearch]=useState(q),[categoryForm,setCategoryForm]=useState(category);
+ const catalog=usePublicResource<Catalog>(shopUrl('/market/catalog',{q,category,page:current?String(current):null}));
+ useEffect(()=>{setSearch(q);setCategoryForm(category)},[q,category]);
+ const submit=(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();go(shopUrl('/market',{q:search.trim(),category:categoryForm}))};
+ if(catalog.loading&&!catalog.data)return <Loading/>;
+ if(catalog.failed&&!catalog.data)return <PublicReadError retry={catalog.retry}>Не удалось загрузить каталог магазина.</PublicReadError>;
+ if(!catalog.data?.enabled)return <EmptyState title="Магазин пока недоступен"/>;
+ return <section className="p-section" aria-label="Каталог USD Market">
+  <h2>Собственный мерч USD</h2>
+  <form role="search" aria-label="Поиск мерча" className="u-panel usd-market-search" onSubmit={submit}>
+   <label>Товар или артикул<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Например, футболка"/></label>
+   <label>Категория<select value={categoryForm} onChange={event=>setCategoryForm(event.target.value)}>
+    <option value="">Все категории</option>{Object.entries(marketCategories).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+   </select></label>
+   <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/> Найти</button>
+   {(q||category)&&<Link className="u-btn u-quiet" to="/market">Сбросить</Link>}
+  </form>
+  {catalog.failed&&<PublicReadError retry={catalog.retry} stale>Не удалось обновить каталог.</PublicReadError>}
+  {catalog.data.items.length===0&&<EmptyState title="Товаров по запросу нет" action={<Button to="/market" quiet>Сбросить фильтры</Button>}/>}
+  <div className="usd-market-grid">{catalog.data.items.map(product=>{
+   const minimum=Math.min(...product.variants.map(sku=>sku.priceMinor));
+   const any=product.variants.some(sku=>sku.points.some(point=>point.available>0));
+   return <article className="u-panel usd-market-card" key={product.id}>
+    <div className="usd-market-card-icon"><ShoppingBag size={36} strokeWidth={1.4} aria-hidden/></div>
+    <small>{marketCategories[product.category]}</small>
+    <h3><Link to={'/market/product/'+uid(product.id)}>{product.title}</Link></h3>
+    <p>{product.description}</p>
+    <strong>{product.variants.length>1?'от ':''}{price(minimum)}</strong><small>{any?'Есть в наличии':'Нет в наличии'}</small>
+    <Link className="u-text-link" to={'/market/product/'+uid(product.id)}>Выбрать вариант <ArrowUpRight size={16} aria-hidden/></Link>
+   </article>;
+  })}</div>
+  {(current>0||catalog.data.hasMore)&&<nav className="u-actions" aria-label="Страницы каталога мерча">
+   {current>0&&<Link className="u-btn u-quiet" to={shopUrl('/market',{q,category,page:current===1?null:String(current-1)})}>Назад</Link>}
+   {catalog.data.hasMore&&<Link className="u-btn u-quiet" to={shopUrl('/market',{q,category,page:String(current+1)})}>Дальше</Link>}
+  </nav>}
+ </section>;
+}
+
+function ProductView({id,cart,onAdd}:{id:string;cart:Cart;onAdd:(cart:Cart)=>void}){
+ const product=usePublicResource<Product>('/market/catalog/'+uid(id)),points=usePublicResource<Point[]>('/market/points');
+ const [variant,setVariant]=useState(''),[point,setPoint]=useState(cart.point?.id??'');
+ const [quantity,setQuantity]=useState('1'),[failure,setFailure]=useState(''),[feedback,setFeedback]=useState('');
+ const sku=product.data?.variants.find(item=>item.id===variant)??product.data?.variants[0],places=points.data??[];
+ const selected=places.find(item=>item.id===point)??(places.length===1?places[0]:undefined);
+ const available=sku?.points.find(item=>item.id===selected?.id)?.available??0;
+ if((product.loading&&!product.data)||(points.loading&&!points.data))return <Loading/>;
+ if(product.failed&&!product.data)return <PublicReadError retry={product.retry}>Товар недоступен. <Link className="u-text-link" to="/market">В каталог</Link></PublicReadError>;
+ if(!product.data||!sku)return null;
+ const item=product.data;
+ return <section className="p-section usd-market-detail" aria-label="Карточка товара">
+  <Link className="u-back" to="/market">К каталогу</Link>
+  <article className="u-panel usd-market-card">
+   <small>{marketCategories[item.category]}</small><h1>{item.title}</h1>
+   <p>{item.description}</p><strong className="usd-market-price">{price(sku.priceMinor)}</strong>
+   {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить точки получения.</PublicReadError>}
+   <form className="usd-market-form" aria-label="Выбор варианта" onSubmit={event=>{
+    event.preventDefault();setFailure('');setFeedback('');
+    if(!selected)return;
+    try{onAdd(marketCartAdd(cart,item,sku,selected,Number(quantity)));setFeedback('Товар добавлен в корзину.')}
+    catch(e){setFailure(message(e,'Не удалось добавить товар.'))}
+   }}>
+    <label>Вариант<select value={sku.id} onChange={event=>{setVariant(event.target.value);setQuantity('1');setFeedback('');setFailure('')}}>
+     {item.variants.map(row=><option key={row.id} value={row.id}>{row.variant}</option>)}
+    </select></label>
+    <label>Точка получения<select value={selected?.id??''} onChange={event=>{setPoint(event.target.value);setQuantity('1');setFeedback('');setFailure('')}} required>
+     <option value="">Выберите точку</option>{places.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
+    </select></label>
+    {selected&&<p>{selected.pickupNote} {available?'В наличии: '+available+' шт.':'Этого варианта сейчас нет.'}</p>}
+    <label>Количество<input type="number" inputMode="numeric" min={1} max={Math.max(1,Math.min(available,25))} step={1} required value={quantity}
+     onChange={event=>setQuantity(event.target.value)}/></label>
+    <button type="submit" className="u-btn u-primary" disabled={!selected||!available}><ShoppingBag size={17} aria-hidden/> В корзину</button>
+   </form>
+   {failure&&<p role="alert">{failure}</p>}
+   {feedback&&<p role="status">{feedback} <Link className="u-text-link" to="/market/cart">Открыть корзину</Link></p>}
+  </article>
+ </section>;
+}
+
+function Basket({cart,onCart,account,go}:{cart:Cart;onCart:(cart:Cart)=>void;account?:User|null;go:(path:string)=>void}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ if(!cart.lines.length||!cart.point)return <EmptyState title="Корзина пуста" action={<Button to="/market">Выбрать мерч</Button>}/>;
+ const point=cart.point,total=cart.lines.reduce((sum,line)=>sum+line.priceMinor*line.quantity,0);
+ async function reserve(){
+  if(!account||busy)return;
+  setBusy(true);setError('');
+  const requestKey=cart.requestKey??crypto.randomUUID();
+  onCart({...cart,requestKey});
+  try{
+   const order=await apiPost<Order>('/market/orders',{warehouseId:point.id,requestKey,quotedTotalMinor:total,items:cart.lines.map(line=>({skuId:line.skuId,quantity:line.quantity}))});
+   onCart(emptyCart());go('/market/orders/'+uid(order.id));
+  }catch(e){setError(message(e,'Не удалось сохранить тестовый заказ.'))}
+  finally{setBusy(false)}
+ }
+ return <section className="p-section usd-market-basket" aria-label="Корзина">
+  <h2>Корзина</h2><p>Точка получения: {point.name}</p>
+  <ul className="usd-market-lines">{cart.lines.map(line=><li className="u-panel" key={line.skuId}>
+   <div><h3>{line.title}</h3><small>{line.variant} · {price(line.priceMinor)} за шт.</small></div>
+   <label>Количество<input type="number" inputMode="numeric" min={1} max={Math.max(1,Math.min(line.available,25))} step={1} value={line.quantity} disabled={busy}
+    onChange={event=>{const quantity=Number(event.target.value);if(Number.isSafeInteger(quantity)&&quantity>=1&&quantity<=Math.min(line.available,25)){
+     onCart({...cart,requestKey:null,lines:cart.lines.map(old=>old.skuId===line.skuId?{...old,quantity}:old)});
+    }}}/></label>
+   <strong>{price(line.priceMinor*line.quantity)}</strong>
+   <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>{
+    const lines=cart.lines.filter(item=>item.skuId!==line.skuId);
+    onCart(lines.length?{...cart,lines,requestKey:null}:emptyCart());
+   }}>Убрать</button>
+  </li>)}</ul>
+  <p className="usd-market-price">Предварительно: {price(total)}</p>
+  <p>Перед резервом сверяем актуальный остаток и цену. Оплаты не будет.</p>
+  {error&&<p role="alert">{error}</p>}
+  <div className="u-actions">{account?<button type="button" className="u-btn u-primary" disabled={busy} onClick={()=>void reserve()}>
+   {busy?'Резервируем…':'Оформить тестовый резерв'}</button>:
+   <Link className="u-btn u-primary" to="/login?next=%2Fmarket%2Fcart">Войти для оформления</Link>}
+   <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>onCart(emptyCart())}>Очистить корзину</button>
+  </div>
+ </section>;
+}
+
+function OrderHistory({account,id,path}:{account?:User|null;id?:string;path:string}){
+ const page=pageNumber(new URLSearchParams(path.split('?')[1]??'').get('page'));
+ const history=usePublicResource<Orders>(account&&!id?shopUrl('/market/orders/me',{page:String(page)}):'');
+ const detail=usePublicResource<Order>(account&&id?'/market/orders/me/'+uid(id):'');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
+ const [updated,setUpdated]=useState<Order|null>(null);
+ if(!account)return <EmptyState title="Войдите, чтобы увидеть свои заказы" action={<Button to="/login?next=%2Fmarket%2Forders">Войти в USD</Button>}/>;
+ const data=id?detail:history;
+ if(data.loading&&!data.data)return <Loading/>;
+ if(data.failed&&!data.data)return <PublicReadError retry={data.retry}>Не удалось загрузить тестовый заказ.</PublicReadError>;
+ const order=updated??detail.data;
+ async function cancel(value:Order){
+  if(busy)return;
+  setBusy(true);setError('');
+  try{setUpdated(await apiPatch<Order>('/market/orders/me/'+uid(value.id)+'/cancel',{}));setConfirm(false)}
+  catch(e){setError(message(e,'Не удалось отменить резерв.'))}
+  finally{setBusy(false)}
+ }
+ if(id&&order)return <section className="p-section usd-market-order" aria-label="Тестовый заказ">
+  <Link className="u-back" to="/market/orders">К моим заказам</Link>
+  <div className="u-panel usd-market-card"><h2>Тестовый заказ №{order.id.slice(0,8)}</h2>
+   <p role="status">{orderState[order.state]}</p><p>{order.warehouse.name}</p>
+   {order.state==='HELD'&&<p>Резерв до {marketTime(order.expiresAt)} по времени устройства.</p>}
+   <ul className="usd-market-order-items">{order.lines.map(line=><li key={line.id}>
+    <span>{line.title} · {line.variant} · {line.quantity} шт.</span><strong>{price(line.subtotalMinor)}</strong>
+   </li>)}</ul>
+   <strong className="usd-market-price">{price(order.totalMinor)}</strong>
+   <p>Оплата не принималась.</p>
+   {error&&<p role="alert">{error}</p>}
+   {order.state==='HELD'&&<div className="u-actions">{confirm?<><span>Отменить резерв?</span>
+    <button type="button" className="u-btn u-primary" disabled={busy} onClick={()=>void cancel(order)}>Подтвердить отмену</button>
+    <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>setConfirm(false)}>Оставить резерв</button></>:
+    <button type="button" className="u-btn u-quiet" onClick={()=>setConfirm(true)}>Отменить резерв</button>}
+   </div>}
+  </div>
+ </section>;
+ return <section className="p-section" aria-label="Мои заказы"><h2>Мои заказы</h2>
+  {!history.data?.items.length&&<EmptyState title="Тестовых заказов нет" action={<Button to="/market">К каталогу</Button>}/>}
+  <ul className="usd-market-lines">{history.data?.items.map(order=><li className="u-panel" key={order.id}>
+   <div><strong>№{order.id.slice(0,8)}</strong><p>{orderState[order.state]} · {marketTime(order.createdAt)}</p></div>
+   <strong>{price(order.totalMinor)}</strong><Link className="u-btn u-quiet" to={'/market/orders/'+uid(order.id)}>Открыть заказ</Link>
+  </li>)}</ul>
+  {(page>0||history.data?.hasMore)&&<nav className="u-actions" aria-label="Страницы заказов">
+   {page>0&&<Link className="u-btn u-quiet" to={shopUrl('/market/orders',{page:page===1?null:String(page-1)})}>Назад</Link>}
+   {history.data?.hasMore&&<Link className="u-btn u-quiet" to={shopUrl('/market/orders',{page:String(page+1)})}>Дальше</Link>}
+  </nav>}
+ </section>;
+}
+
+export default function PublicMarket({path,go,account,enabled}:{path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean}){
+ const [cart,setCart]=useState(readCart);
+ const updateCart=(next:Cart)=>{setCart(next);writeCart(next)};
+ const route=path.split('?')[0],parts=route.split('/').filter(Boolean),product=parts[1]==='product'?parts[2]:undefined;
+ const count=cart.lines.reduce((sum,line)=>sum+line.quantity,0);
+ if(!enabled)return <EmptyState title="USD Market пока недоступен" action={<Button to="/" quiet>На главную</Button>}/>;
+ return <div className="usd-market">
+  <Pilot/>
+  <nav className="u-actions usd-market-tabs" aria-label="Разделы USD Market">
+   <Link className={'u-btn '+(route==='/market'||product?'u-primary':'u-quiet')} aria-current={route==='/market'||product?'page':undefined} to="/market">Каталог</Link>
+   <Link className={'u-btn '+(route==='/market/cart'?'u-primary':'u-quiet')} aria-current={route==='/market/cart'?'page':undefined} to="/market/cart">Корзина{count?' · '+count:''}</Link>
+   <Link className={'u-btn '+(parts[1]==='orders'?'u-primary':'u-quiet')} aria-current={parts[1]==='orders'?'page':undefined} to="/market/orders">Мои заказы</Link>
+   {account?.role==='ADMIN'&&<Link className="u-btn u-quiet" to="/admin/market">Управление</Link>}
+  </nav>
+  {product?<ProductView key={product} id={product} cart={cart} onAdd={updateCart}/>:
+   parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
+   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account}/>:
+   <Products path={path} go={go}/>}
+ </div>;
+}

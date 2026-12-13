@@ -1,3 +1,4 @@
+import { MarketModule } from './market/market.module';
 import { AudioToolsModule } from './audio-tools/audio-tools.module';
 import { PublicEquipmentModule } from './equipment/public-equipment.module';
 import { GarageJournalModule } from './garage-journal/garage-journal.module';
@@ -56,6 +57,7 @@ import { ExternalAchievementsModule } from './external-achievements/external-ach
     GarageJournalModule,
     PublicEquipmentModule,
     AudioToolsModule,
+    MarketModule,
     RegistrationsModule,
     InspectionsModule,
     ResultsModule,

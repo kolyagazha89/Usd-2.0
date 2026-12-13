@@ -42,7 +42,7 @@ const rulesBlocks=[
  {type:'heading',level:2,text:'Раздел Б'},
  {type:'list-item',ordered:true,level:0,text:'Новый список'},
 ];
-const settings={features:{audioTools:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
+const settings={features:{audioTools:true,marketPilot:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
@@ -191,9 +191,9 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/tools?tool=energy','/news','/news?feed=garage','/news?feed=garage&view=following','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
-const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
+const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
 const browser=await chromium.launch(getBrowserLaunchOptions());
 try{
@@ -209,7 +209,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,projectStep=null,liked=false,ownComment=null,reportOpen=true,savedTool=null;
+   let journalOwner=null,garageUpload='',following=false,projectStep=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -242,6 +242,39 @@ try{
       return route.fulfill({json:{success:true,targetId:garageUpload}});
      }
      if(routePath.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
+     if(routePath.startsWith('/market/')){
+      const point={id:'fixture-point',name:'Тестовая точка USD',pickupNote:'Выдача отключена'};
+      const variant={id:'fixture-sku',code:'USD-SHIRT-M',variant:'Чёрная · M',priceMinor:170000,points:[{id:point.id,available:marketAvailable}]};
+      const product={id:'fixture-shirt',title:'Футболка USD',description:'Демонстрационная карточка собственного мерча',category:'CLOTHING',variants:[variant]};
+      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true}});
+      if(method==='GET'&&routePath==='/market/catalog')return route.fulfill({json:{enabled:true,items:[product],hasMore:false}});
+      if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:product});
+      if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:[point]});
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/orders'){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.deepEqual(body.items,[{skuId:variant.id,quantity:1}]);assert.equal(body.quotedTotalMinor,170000);assert.equal(body.warehouseId,point.id);
+       marketOrder={id:'fixture-order',state:'HELD',payment:'TEST_DISABLED',currency:'RUB',totalMinor:170000,warehouse:point,
+        createdAt:stage.date,expiresAt:'2026-11-21T12:15:00Z',lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,
+         priceMinor:170000,quantity:1,subtotalMinor:170000}]};
+       return route.fulfill({status:201,json:marketOrder});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me')return route.fulfill({json:{enabled:true,items:marketOrder?[marketOrder]:[],hasMore:false}});
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-order'&&marketOrder)return route.fulfill({json:marketOrder});
+      if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/orders/me/fixture-order/cancel'&&marketOrder){
+       marketOrder={...marketOrder,state:'CANCELLED'};return route.fulfill({json:marketOrder});
+      }
+      if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin')return route.fulfill({json:{points:[{...point,isActive:true}],hasMore:false,
+       products:[{...product,isActive:true,variants:[{...variant,isActive:true,inventory:[{id:'fixture-inventory',warehouseId:point.id,onHand:marketAvailable,reserved:0}]}]}],
+      }});
+      if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/inventory/fixture-inventory')return route.fulfill({json:{hasMore:false,items:marketAvailable>2?[{
+       id:'fixture-move',kind:'ADJUSTMENT',reason:'Тестовый приход',onHandAfter:marketAvailable,reservedAfter:0,createdAt:stage.date}]:[],
+      }});
+      if(role==='ADMIN'&&method==='POST'&&routePath==='/market/admin/adjust'){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.equal(body.skuId,variant.id);assert.equal(body.warehouseId,point.id);assert.equal(body.delta,1);assert.equal(body.reason,'Тестовый приход');
+       marketAvailable++;return route.fulfill({status:201,json:{id:'fixture-move',onHandAfter:marketAvailable,reservedAfter:0}});
+      }
+     }
      if(method==='POST'&&routePath==='/audio-tools/calculate'){
       const input=JSON.parse(request.postData()||'{}');
       const samples={
@@ -1447,6 +1480,43 @@ try{
       await follow.and(page.locator('[aria-pressed="false"]')).waitFor();
       await journal.getByRole('link',{name:'Мои подписки',exact:true}).click();
       await feed.getByText('В подписках пока нет опубликованных статей.').waitFor();
+     }
+     if((role===null||role==='PARTICIPANT')&&route==='/market'){
+      const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentMarket.isVisible())await consentMarket.click();
+      const clickMarket=async button=>{await button.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await button.click()};
+      const catalog=page.getByRole('region',{name:'Каталог USD Market'});
+      await clickMarket(catalog.getByRole('link',{name:'Выбрать вариант',exact:true}));
+      const product=page.getByRole('region',{name:'Карточка товара'});
+      await product.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
+      await clickMarket(product.getByRole('button',{name:'В корзину',exact:true}));
+      await clickMarket(product.getByRole('link',{name:'Открыть корзину',exact:true}));
+      const cart=page.getByRole('region',{name:'Корзина',exact:true});
+      await cart.getByRole('heading',{name:'Футболка USD'}).waitFor();
+      if(role===null){
+       await cart.getByRole('link',{name:'Войти для оформления'}).waitFor();
+      }else{
+       await clickMarket(cart.getByRole('button',{name:'Оформить тестовый резерв',exact:true}));
+       const order=page.getByRole('region',{name:'Тестовый заказ'});
+       await order.getByText('В тестовом резерве',{exact:true}).waitFor();
+       await order.getByText('Оплата не принималась.',{exact:true}).waitFor();
+       await order.screenshot({path:path.join(output,`GARAGE-${width}-market.png`)});
+       await clickMarket(order.getByRole('button',{name:'Отменить резерв',exact:true}));
+       await clickMarket(order.getByRole('button',{name:'Подтвердить отмену',exact:true}));
+       await order.getByText('Отменён',{exact:true}).waitFor();
+      }
+     }
+     if(role==='ADMIN'&&route==='/admin/market'){
+      const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentMarket.isVisible())await consentMarket.click();
+      await page.getByRole('button',{name:'Остатки',exact:true}).click();
+      const stock=page.getByRole('form',{name:'Движение товара',exact:true});
+      await stock.getByRole('combobox',{name:'Точка получения',exact:true}).selectOption('fixture-point');
+      await stock.getByRole('combobox',{name:'Вариант товара',exact:true}).selectOption('fixture-sku');
+      await stock.getByRole('spinbutton',{name:'Количество',exact:true}).fill('1');
+      await stock.getByRole('textbox',{name:'Причина',exact:true}).fill('Тестовый приход');
+      await stock.getByRole('button',{name:'Записать движение',exact:true}).click();
+      await page.getByRole('region',{name:'История движений',exact:true}).getByText(/Тестовый приход/).waitFor();
      }
      if((role===null||role==='PARTICIPANT')&&route==='/tools?tool=energy'){
       const panel=page.getByRole('region',{name:'Калькуляторы USD'});

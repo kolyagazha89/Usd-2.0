@@ -91,7 +91,7 @@ docker run --rm "${isolation[@]}" --memory 256m \
 api_started=$(docker run --detach --name "$api" --network-alias stage-api "${isolation[@]}" \
   --memory 896m --cpus 1.5 \
   -e USD_SYNTHETIC_CANDIDATE=true -e NODE_ENV=production -e "DATABASE_URL=$db_url" \
-  -e USD_GARAGE_JOURNAL_ENABLED=true -e USD_PUBLIC_EQUIPMENT_ENABLED=true -e USD_AUDIO_TOOLS_ENABLED=true \
+  -e USD_GARAGE_JOURNAL_ENABLED=true -e USD_PUBLIC_EQUIPMENT_ENABLED=true -e USD_AUDIO_TOOLS_ENABLED=true -e USD_MARKET_PILOT_ENABLED=true \
   -e "JWT_SECRET=$(openssl rand -hex 48)" -e JWT_ISSUER=usd-candidate-api -e JWT_AUDIENCE=usd-candidate-client \
   -e AUTH_COOKIE_SECURE=true -e AUTH_COOKIE_NAME=usd_candidate_refresh \
   -e "FRONTEND_URL=$candidate_origin" -e "CORS_ORIGINS=$candidate_origin" -e "CSRF_TRUSTED_ORIGINS=$candidate_origin" \

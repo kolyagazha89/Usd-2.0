@@ -1,3 +1,4 @@
+import {marketPilotEnabled} from '../market/market-reservation.service';
 import {audioToolsEnabled} from '../audio-tools/audio-tools.service';
 import {publicEquipmentEnabled} from '../equipment/public-equipment.service';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
@@ -400,7 +401,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        features:{publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled()},
+        features:{publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled(),marketPilot:marketPilotEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {
           ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),

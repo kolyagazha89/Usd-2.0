@@ -5,7 +5,7 @@ import {VENUE_ADMIN_HOME,venueAdminMenuAllowed} from './venue-admin-mode';
 import {bindAdminDrawerSwipe} from '../navigation/admin-drawer-swipe';
 import {useEffect,useRef,useState} from 'react';
 import {AlertTriangle,BarChart3,Bell,CalendarDays,CarFront,ChevronRight,ClipboardCheck,Database,FileClock,FileInput,Flag, Gauge,History,Layers,LayoutDashboard,LockKeyhole,LogOut,Mail,Menu,Package,Settings2,ShieldAlert,Trophy,UserRound,Users,X,ArrowUpRight,FileText,WifiOff} from 'lucide-react';
-import {getPublicSiteAsset,type Role,type User} from '../api';
+import {apiGet,getPublicSiteAsset,type Role,type User} from '../api';
 
 const nav=[
  {section:'Рабочий стол',label:'Уведомления',path:'/admin/inbox',icon:Bell,roles:['ADMIN']},
@@ -35,6 +35,7 @@ const nav=[
 
  // Публичные материалы сайта
  {section:'Контент сайта',label:'Бортжурнал',path:'/admin/garage-journal',icon:FileText,roles:['ADMIN']},
+ {section:'Контент сайта',label:'USD Market',path:'/admin/market',icon:Package,roles:['ADMIN']},
  {section:'Контент сайта',label:'Новости',path:'/admin/news',icon:Bell,roles:['ADMIN']},
  {section:'Контент сайта',label:'Партнёры',path:'/admin/partners',icon:Users,roles:['ADMIN']},
  {section:'Контент сайта',label:'Регламент и правила',path:'/admin/rules',icon:FileClock,roles:['ADMIN']},
@@ -119,7 +120,15 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
 
  const[logo,setLogo]=useState(readBrandLogo());
  useEffect(()=>{let active=true;getPublicSiteAsset('branding-logoUrl').then(r=>{if(!active||!r?.url)return;cacheBrandLogo(r.url);setLogo(r.url);}).catch(()=>{});return()=>{active=false}},[]);
- const visibleNav=nav.filter(x=>{if(!venueAdminMenuAllowed(x.path,venueMode)||(x.path==='/admin/system-health'&&user.role!=='ADMIN'))return false;if(user.role==='ADMIN')return true;if(user.customRoleId){const module=navPermissionModule(x.path);return Boolean(module&&user.customRole?.permissions?.[module]?.includes('view'))}return x.roles.includes(user.role)});
+ const [marketPilot,setMarketPilot]=useState(false);
+ useEffect(()=>{
+  if(venueMode||user.role!=='ADMIN')return;
+  let live=true;
+  apiGet<{enabled:boolean}>('/market/status').then(info=>{if(live)setMarketPilot(info.enabled===true)}).catch(()=>{});
+  return()=>{live=false};
+ },[venueMode,user.role]);
+ const visibleNav=nav.filter(x=>{if(x.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;
+  if(!venueAdminMenuAllowed(x.path,venueMode)||(x.path==='/admin/system-health'&&user.role!=='ADMIN'))return false;if(user.role==='ADMIN')return true;if(user.customRoleId){const module=navPermissionModule(x.path);return Boolean(module&&user.customRole?.permissions?.[module]?.includes('view'))}return x.roles.includes(user.role)});
  const sections=[...new Set(visibleNav.map(x=>x.section))];
  const activeItem=visibleNav.find(x=>x.path===routePath)||visibleNav.find(x=>x.path!=='/admin'&&routePath.startsWith(x.path+'/'));
  const activeSection=activeItem?.section;

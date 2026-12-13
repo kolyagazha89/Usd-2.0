@@ -1,0 +1,168 @@
+import {useState,type ComponentType,type FormEvent} from 'react';
+import {apiPatch,apiPost} from '../api';
+import {usePublicResource} from '../public/use-public-resource';
+import {marketCategories,marketTime,price,type MarketCategory,type Point} from './market-model';
+import './admin-market.css';
+
+type Stock={id?:string;warehouseId:string;onHand:number;reserved:number};
+type Sku={id:string;code:string;variant:string;barcode:string|null;priceMinor:number;isActive:boolean;inventory:Stock[]};
+type Product={id:string;title:string;description:string;category:MarketCategory;isActive:boolean;variants:Sku[]};
+type Warehouse=Point&{isActive:boolean};
+type AdminCatalog={products:Product[];points:Warehouse[];hasMore:boolean};
+type Movement={id:string;kind:'ADJUSTMENT'|'RESERVE'|'RELEASE';reason:string;onHandDelta:number;reservedDelta:number;onHandAfter:number;reservedAfter:number;createdAt:string};
+type MovePage={items:Movement[];hasMore:boolean};
+type Editor={type:'product';item?:Product}|{type:'point';item?:Warehouse}|{type:'sku';product:Product;item?:Sku};
+const endpoint='/market/admin',uid=(value:string)=>encodeURIComponent(value);
+const movementType={ADJUSTMENT:'Корректировка',RESERVE:'Резерв',RELEASE:'Снятие резерва'} as const;
+
+function roubles(value:string){
+ const text=value.trim();
+ if(!/^\d+(?:[.,]\d{1,2})?$/.test(text))throw new Error('Введите цену в рублях, не больше двух знаков после запятой.');
+ const [whole,decimals='']=text.replace(',','.').split('.');
+ const minor=Number(whole)*100+Number(decimals.padEnd(2,'0'));
+ if(!Number.isSafeInteger(minor)||minor<1||minor>10_000_000)throw new Error('Укажите цену от 0,01 до 100 000 рублей.');
+ return minor;
+}
+function formValue(form:FormData,name:string){return String(form.get(name)??'').trim()}
+
+export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
+ const [tab,setTab]=useState<'catalog'|'stock'|'points'>('catalog'),[page,setPage]=useState(0);
+ const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
+ const [adjustKey,setAdjustKey]=useState<string|null>(null);
+ const resource=usePublicResource<AdminCatalog>(endpoint+'?page='+page);
+ const products=resource.data?.products??[],points=resource.data?.points??[];
+ const variants=products.flatMap(product=>product.variants.map(sku=>({sku,title:product.title})));
+ const inventory=variants.find(item=>item.sku.id===selectedSku)?.sku.inventory.find(stock=>stock.warehouseId===selectedPoint);
+ const movements=usePublicResource<MovePage>(tab==='stock'&&inventory?.id?endpoint+'/inventory/'+uid(inventory.id)+'?page='+movementPage:'');
+ const open=(edit:Editor)=>{setError('');setNotice('');setEditor(edit)};
+ async function commit(fn:()=>Promise<unknown>,done:string){
+  if(busy)return false;
+  setBusy(true);setError('');setNotice('');
+  try{await fn();setNotice(done);resource.retry();if(inventory?.id)movements.retry();return true}
+  catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить данные магазина');return false}
+  finally{setBusy(false)}
+ }
+ async function saveEditor(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(!editor)return;
+  const form=new FormData(event.currentTarget),isActive=form.has('active');
+  if(editor.type==='product'){
+   const data={title:formValue(form,'title'),description:formValue(form,'description'),category:formValue(form,'category'),isActive};
+   if(await commit(()=>editor.item?apiPatch(endpoint+'/products/'+uid(editor.item.id),data):apiPost(endpoint+'/products',data),'Товар сохранён.'))setEditor(null);
+  }else if(editor.type==='point'){
+   const data={name:formValue(form,'name'),pickupNote:formValue(form,'note'),isActive};
+   if(await commit(()=>editor.item?apiPatch(endpoint+'/points/'+uid(editor.item.id),data):apiPost(endpoint+'/points',data),'Точка сохранена.'))setEditor(null);
+  }else{
+   if(await commit(()=>{
+    const data={code:formValue(form,'code').toUpperCase(),variant:formValue(form,'variant'),barcode:formValue(form,'barcode')||null,
+     priceMinor:roubles(formValue(form,'price')),isActive};
+    return editor.item?apiPatch(endpoint+'/variants/'+uid(editor.item.id),data):apiPost(endpoint+'/products/'+uid(editor.product.id)+'/variants',data);
+   },'Вариант сохранён.'))setEditor(null);
+  }
+ }
+ async function adjust(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(!selectedSku||!selectedPoint)return;
+  const target=event.currentTarget,form=new FormData(target),amount=Number(formValue(form,'amount')),reason=formValue(form,'reason');
+  if(!Number.isSafeInteger(amount)||amount<1||!reason){setError('Укажите целое количество и причину.');return}
+  const requestKey=adjustKey??crypto.randomUUID();
+  setAdjustKey(requestKey);
+  const delta=formValue(form,'direction')==='subtract'?-amount:amount;
+  if(await commit(()=>apiPost(endpoint+'/adjust',{skuId:selectedSku,warehouseId:selectedPoint,delta,reason,requestKey}),'Движение записано.')){
+   setAdjustKey(null);target.reset();setMovementPage(0);
+  }
+ }
+ return <PageFrame title="USD Market" subtitle="Тестовый каталог и склад; оплата отключена">
+  <section className="panel usd-market-admin">
+   {resource.loading&&!resource.data&&<p role="status">Загружаем магазин…</p>}
+   {resource.failed&&!resource.data&&<p role="alert">Тестовый магазин недоступен. <button className="secondary-button" type="button" onClick={resource.retry}>Повторить</button></p>}
+   {resource.data&&<>
+    <nav className="garage-journal-actions" aria-label="Управление USD Market">{([['catalog','Товары'],['stock','Остатки'],['points','Точки получения']] as const).map(([id,label])=>
+     <button key={id} type="button" className={tab===id?'primary-button':'secondary-button'} aria-pressed={tab===id}
+      disabled={busy} onClick={()=>{setTab(id);setEditor(null);setError('');setNotice('')}}>{label}</button>)}</nav>
+    {notice&&<p role="status">{notice}</p>}
+    {error&&<p role="alert" className="form-error-inline">{error}</p>}
+    {editor&&<form key={JSON.stringify(editor)} className="usd-market-admin-form" onSubmit={event=>void saveEditor(event)} aria-label="Редактор магазина">
+     <fieldset disabled={busy}>
+      {editor.type==='product'?<>
+       <h2>{editor.item?'Изменить товар':'Новый товар'}</h2>
+       <label>Название товара<input name="title" defaultValue={editor.item?.title??''} maxLength={120} required/></label>
+       <label>Категория<select name="category" defaultValue={editor.item?.category??'CLOTHING'}>
+        {Object.entries(marketCategories).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+       </select></label>
+       <label>Описание<textarea name="description" rows={3} maxLength={2400} defaultValue={editor.item?.description??''}/></label>
+       <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??false}/> Показывать в каталоге</label>
+      </>:editor.type==='point'?<>
+       <h2>{editor.item?'Изменить точку':'Новая точка получения'}</h2>
+       <label>Название точки<input name="name" defaultValue={editor.item?.name??''} maxLength={120} required/></label>
+       <label>Примечание<textarea name="note" rows={3} maxLength={240} defaultValue={editor.item?.pickupNote??''}/></label>
+       <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??false}/> Доступна для тестового резерва</label>
+      </>:<>
+       <h2>{editor.item?'Изменить вариант':'Новый вариант'}: {editor.product.title}</h2>
+       <label>Артикул SKU<input name="code" defaultValue={editor.item?.code??''} autoCapitalize="characters" maxLength={64} required/></label>
+       <label>Цвет или размер<input name="variant" defaultValue={editor.item?.variant??''} maxLength={100} required/></label>
+       <label>Штрихкод<input name="barcode" inputMode="numeric" defaultValue={editor.item?.barcode??''} maxLength={40}/></label>
+       <label>Цена, ₽<input name="price" inputMode="decimal" defaultValue={editor.item?String(editor.item.priceMinor/100):''} maxLength={10} required/></label>
+       <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??true}/> Вариант доступен</label>
+      </>}
+      <div className="garage-journal-actions"><button type="submit" className="primary-button">Сохранить</button>
+       <button type="button" className="secondary-button" onClick={()=>setEditor(null)}>Отмена</button></div>
+     </fieldset>
+    </form>}
+    {tab==='catalog'&&<>
+     <button type="button" className="primary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'product'})}>Добавить товар</button>
+     {!products.length&&<p>Тестовых товаров пока нет.</p>}
+     <div className="usd-market-admin-list">{products.map(product=><article key={product.id}>
+      <h3>{product.title}</h3><small>{marketCategories[product.category]} · {product.isActive?'В каталоге':'Скрыт'}</small>
+      <div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'product',item:product})}>Изменить товар</button>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'sku',product})}>Добавить вариант</button></div>
+      <ul>{product.variants.map(sku=><li key={sku.id}><span>{sku.code} · {sku.variant} · {price(sku.priceMinor)}{sku.isActive?'':' · отключён'}</span>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'sku',product,item:sku})}>Изменить вариант</button></li>)}</ul>
+     </article>)}</div>
+    </>}
+    {tab==='points'&&<>
+     <button type="button" className="primary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'point'})}>Добавить точку</button>
+     <div className="usd-market-admin-list">{points.map(point=><article key={point.id}><h3>{point.name}</h3>
+      <p>{point.isActive?'Доступна':'Закрыта'} · {point.pickupNote}</p>
+      <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'point',item:point})}>Изменить точку</button>
+     </article>)}</div>
+    </>}
+    {tab==='stock'&&<>
+     <form className="usd-market-admin-form" onSubmit={event=>void adjust(event)} aria-label="Движение товара" onChange={()=>setAdjustKey(null)}>
+      <fieldset disabled={busy}>
+       <h2>Движение товара</h2>
+       <label>Точка получения<select value={selectedPoint} required onChange={event=>{setSelectedPoint(event.target.value);setMovementPage(0)}}>
+        <option value="">Выберите точку</option>{points.map(point=><option key={point.id} value={point.id}>{point.name}</option>)}
+       </select></label>
+       <label>Вариант товара<select value={selectedSku} required onChange={event=>{setSelectedSku(event.target.value);setMovementPage(0)}}>
+        <option value="">Выберите SKU</option>{variants.map(({sku,title})=><option key={sku.id} value={sku.id}>{sku.code} · {title} · {sku.variant}</option>)}
+       </select></label>
+       {selectedSku&&selectedPoint&&<p>На складе: {inventory?.onHand??0} · В резерве: {inventory?.reserved??0} · Доступно: {(inventory?.onHand??0)-(inventory?.reserved??0)}</p>}
+       <label>Операция<select name="direction"><option value="add">Приход</option><option value="subtract">Списание</option></select></label>
+       <label>Количество<input name="amount" type="number" inputMode="numeric" min={1} max={1000000} step={1} required/></label>
+       <label>Причина<input name="reason" maxLength={240} required/></label>
+       <button type="submit" className="primary-button" disabled={!selectedSku||!selectedPoint}>Записать движение</button>
+      </fieldset>
+     </form>
+     {inventory?.id&&<section aria-label="История движений"><h2>История движений</h2>
+      {movements.loading&&!movements.data&&<p role="status">Загружаем историю…</p>}
+      {movements.failed&&<p role="alert">Не удалось загрузить историю. <button type="button" className="secondary-button" onClick={movements.retry}>Повторить</button></p>}
+      <ul>{movements.data?.items.map(move=><li key={move.id}>
+       <strong>{movementType[move.kind]}</strong> · {marketTime(move.createdAt)} · {move.reason}
+       {' · остаток '+move.onHandAfter+', резерв '+move.reservedAfter}
+      </li>)}</ul>
+      {(movementPage>0||movements.data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы движений">
+       <button type="button" className="secondary-button" disabled={!movementPage} onClick={()=>setMovementPage(n=>n-1)}>Назад</button>
+       <button type="button" className="secondary-button" disabled={!movements.data?.hasMore} onClick={()=>setMovementPage(n=>n+1)}>Дальше</button>
+      </nav>}
+     </section>}
+    </>}
+    {tab!=='points'&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
+     <button type="button" className="secondary-button" disabled={!page||busy} onClick={()=>setPage(n=>n-1)}>Назад</button>
+     <button type="button" className="secondary-button" disabled={!resource.data.hasMore||busy} onClick={()=>setPage(n=>n+1)}>Дальше</button>
+    </nav>}
+   </>}
+  </section>
+ </PageFrame>;
+}

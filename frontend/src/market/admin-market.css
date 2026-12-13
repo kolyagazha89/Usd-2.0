@@ -1,0 +1,13 @@
+.usd-market-admin{display:grid;gap:1rem;min-width:0}
+.usd-market-admin :is(h2,h3,p){margin:.3rem 0;overflow-wrap:anywhere}
+.usd-market-admin-form,.usd-market-admin-list{display:grid;gap:.75rem;min-width:0}
+.usd-market-admin-form{padding:1rem;border:1px solid #dfe5ec;border-radius:12px;background:#fff;color:#152435}
+.usd-market-admin-form fieldset{margin:0;padding:0;border:0;display:grid;gap:.65rem;min-width:0}
+.usd-market-admin-form label{display:grid;gap:.35rem;font-weight:650}
+.usd-market-admin-form .usd-market-check{display:flex;align-items:center;gap:.5rem}
+.usd-market-admin-form :is(input:not([type=checkbox]),textarea,select){min-height:44px;width:100%;min-width:0}
+.usd-market-admin-list article{border:1px solid #dfe5ec;border-radius:12px;padding:1rem;display:grid;gap:.6rem;min-width:0}
+.usd-market-admin-list ul{margin:0;padding-left:1rem}
+.usd-market-admin-list li{padding:.3rem 0;overflow-wrap:anywhere}
+.usd-market-admin-list li button{margin-left:.5rem}
+.usd-market-admin button{min-height:44px;scroll-margin-block:96px}
