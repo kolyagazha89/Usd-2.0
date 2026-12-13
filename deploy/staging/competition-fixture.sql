@@ -43,3 +43,11 @@ VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d461','3a3fdd51-9cb8-4dcb-ae07-71afd3bd
 UPDATE "Participant" SET "publicationConsent"='{"identity":true,"car":true,"carPhoto":true}',
  "publicationConsentAt"=now(), "publicationConsentVersion"='publication-vsynthetic-v1@legal-document-photoProfileConsent-garage-only'
 WHERE id='rehearsal-athlete';
+
+-- Equipment catalog and event-day snapshot, only in the isolated candidate.
+UPDATE "SiteSettings" SET catalogs=COALESCE(catalogs,'{}'::jsonb)||'{"componentBrands":[{"id":"candidate-equipment-brand","name":"Synthetic audio","category":"SUBWOOFER","isActive":true}],"componentModels":[{"id":"candidate-equipment-model","brand":"Synthetic audio","model":"Reference 12","category":"SUBWOOFER","isActive":true,"evidence":{"url":"https://manufacturer.example/reference","checkedOn":"2026-12-13"},"specs":[{"name":"Размер","value":"12 дюймов"}]}]}'::jsonb WHERE id='default';
+UPDATE "Participant" SET "publicationConsent"="publicationConsent"||'{"results":true}'::jsonb WHERE id='rehearsal-athlete';
+INSERT INTO "CarAudioComponent" (id,"versionId","catalogEntryId",brand,model,type,direction)
+VALUES ('candidate-equipment-install','rehearsal-version','candidate-equipment-model','Synthetic audio','Reference 12','SUBWOOFER','SUB');
+UPDATE "Registration" SET "configurationSnapshot"="configurationSnapshot"||'{"audioComponents":[{"catalogEntryId":"candidate-equipment-model","type":"SUBWOOFER"}]}'::jsonb
+WHERE id='rehearsal-registration';

@@ -1,3 +1,4 @@
+import {publicEquipmentEnabled} from '../equipment/public-equipment.service';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
 import {catalogRevision, lockSiteSettings} from './catalog-concurrency';
 import {siteContentRevision} from './site-content-concurrency';
@@ -398,6 +399,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
+        features:{publicEquipment:publicEquipmentEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {
           ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),

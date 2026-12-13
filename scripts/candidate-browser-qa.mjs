@@ -191,7 +191,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news?feed=garage','/news?feed=garage&view=following','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/news','/news?feed=garage','/news?feed=garage&view=following','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -242,6 +242,20 @@ try{
       return route.fulfill({json:{success:true,targetId:garageUpload}});
      }
      if(routePath.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
+     if(routePath==='/equipment'||routePath==='/equipment/candidate-equipment-model'){
+      const model={id:'candidate-equipment-model',brand:'Alphard',model:'Reference 12',category:'SUBWOOFER',
+       evidence:{url:'https://manufacturer.example/reference',checkedOn:'2026-12-13'},specs:[{name:'Размер',value:'12 дюймов'}]};
+      const params=url.searchParams;
+      if(routePath==='/equipment'){
+       const items=!params.get('q')||'alphard reference 12'.includes(params.get('q').toLowerCase())?[model]:[];
+       return route.fulfill({json:{enabled:true,items,total:items.length,hasMore:false}});
+      }
+      const resultRows=params.get('unit')==='MPS'?[]:[{
+       id:'fixture-equipment-score',stageId:'stage1',stageName:stage.name,date:stage.date,classId:'class1',className:'Limited 2.0',
+       direction:'SPL',unit:'DB',value:'154.120',carId:'car1',brand:'Lada',model:'Vesta',
+      }];
+      return route.fulfill({json:{model,installations:[{id:'car1',brand:'Lada',model:'Vesta'}],results:resultRows,moreInstallations:false,moreResults:false}});
+     }
      if(routePath.startsWith('/garage-journal/')){
       const journalPath='/garage-journal/cars/car1';
       const payload=['POST','PATCH'].includes(method)?JSON.parse(request.postData()||'{}'):null;
@@ -787,6 +801,18 @@ try{
       await first.getByLabel('Название марки').fill('Fixture edit — unsaved');
       await first.getByRole('button',{name:'Отмена'}).click();
       assert.equal(await first.getByLabel('Название марки').count(),0);
+      const consentCatalog=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentCatalog.isVisible())await consentCatalog.click();
+      const modelPane=page.getByRole('navigation',{name:'Разделы справочника'}).getByRole('button',{name:'Модели',exact:true});
+      if(await modelPane.isVisible())await modelPane.click();
+      const modelLine=page.locator('.catalog-models-pane .catalog-manage-row').first();
+      await modelLine.getByRole('button',{name:'Редактировать',exact:true}).click();
+      await modelLine.getByText('Публичные характеристики и источник',{exact:true}).click();
+      await modelLine.getByRole('textbox',{name:'Ссылка на источник',exact:true}).fill('https://manufacturer.example/fixture');
+      await modelLine.getByRole('textbox',{name:'Характеристики',exact:true}).fill('Размер: 12 дюймов');
+      await modelLine.getByRole('button',{name:'Отмена',exact:true}).click();
+      assert.equal(await page.locator('.public-equipment-evidence-editor').count(),0,'evidence editor closes without committing changes');
+
       const workspace=page.getByRole('group',{name:'Рабочие вкладки каталога'});
       assert.equal(await workspace.getByRole('button',{name:'Каталог',exact:true}).getAttribute('aria-pressed'),'true');
       assert.equal(await page.locator('.catalog-import-panel').count(),0,'CSV import is not mixed into the catalog list');
@@ -1395,6 +1421,25 @@ try{
       await follow.and(page.locator('[aria-pressed="false"]')).waitFor();
       await journal.getByRole('link',{name:'Мои подписки',exact:true}).click();
       await feed.getByText('В подписках пока нет опубликованных статей.').waitFor();
+     }
+     if(role===null&&route==='/equipment'){
+      const catalog=page.getByRole('region',{name:'Каталог оборудования',exact:true});
+      const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await keepEssential.isVisible())await keepEssential.click();
+      await catalog.getByRole('searchbox',{name:'Модель или марка',exact:true}).fill('Reference');
+      await catalog.getByRole('combobox',{name:'Категория',exact:true}).selectOption('SUBWOOFER');
+      await catalog.getByRole('button',{name:'Найти',exact:true}).click();
+      await page.waitForURL(address=>address.searchParams.get('q')==='Reference'&&address.searchParams.get('category')==='SUBWOOFER');
+      await catalog.getByRole('link',{name:'Карточка модели',exact:true}).click();
+      await page.getByRole('heading',{name:'Alphard Reference 12',level:1}).waitFor();
+      await page.getByRole('region',{name:'Характеристики',exact:true}).getByText('12 дюймов',{exact:true}).waitFor();
+      await page.getByRole('region',{name:'Установки',exact:true}).getByRole('link',{name:'Lada Vesta'}).waitFor();
+      const scores=page.getByRole('region',{name:'Официальные замеры',exact:true});
+      await scores.getByText('154,12 дБ',{exact:true}).waitFor();
+      await page.locator('.public-equipment-detail').screenshot({path:path.join(output,`GARAGE-${width}-equipment.png`)});
+      await scores.getByRole('link',{name:'м/с',exact:true}).click();
+      await scores.getByText('Для выбранных условий опубликованных замеров нет.',{exact:true}).waitFor();
+      assert.equal(await scores.getByText('154,12 дБ',{exact:true}).count(),0);
      }
      if(role===null&&route==='/news?feed=garage&view=following'){
       const feed=page.getByRole('region',{name:'Лента бортжурналов'});

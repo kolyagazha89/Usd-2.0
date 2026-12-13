@@ -322,4 +322,20 @@ const priorHistoricalRegistration=await request('GET','/registrations/rehearsal-
 assert.equal(priorHistoricalRegistration.configurationVersionId,earlier.id,'publishing a new system version does not rewrite a historical registration');
 const officialHistory=await request('GET','/results/stage/rehearsal-stage',200);
 assert.ok(officialHistory.some(row=>row.id==='rehearsal-result'&&Number(row.value)===154.12));
+const equipmentPath='/equipment/candidate-equipment-model';
+const catalog=await request('GET','/equipment?q=reference&category=SUBWOOFER',200);
+assert.deepEqual(catalog.items.map(item=>item.id),['candidate-equipment-model']);
+assert.equal((await request('GET',equipmentPath,200)).model.specs[0].value,'12 дюймов');
+const modelPage=await request('GET',equipmentPath+'?unit=DB',200);
+assert.deepEqual(modelPage.installations.map(item=>item.id),['rehearsal-car']);
+assert.deepEqual(modelPage.results.map(item=>item.id),['rehearsal-result']);
+assert.ok(!JSON.stringify(modelPage).includes('registrationNumber'));
+assert.ok(!Object.hasOwn(modelPage.results[0],'snapshot'));
+assert.deepEqual((await request('GET',equipmentPath+'?unit=MPS',200)).results,[]);
+await request('PATCH','/cars/rehearsal-car',200,member,{isPublic:false});
+const hiddenEquipment=await request('GET',equipmentPath,200);
+assert.deepEqual(hiddenEquipment.installations,[]);assert.deepEqual(hiddenEquipment.results,[]);
+await request('PATCH','/cars/rehearsal-car',200,member,{isPublic:true});
+console.log('Public equipment smoke: one catalog identity, current open install, immutable event-day record, unit filter and revoked car visibility.');
+
 console.log('Synthetic Garage acceptance: mixed editor, private image, direct publication, private follow/unfollow feed, admin removal, isolated project and personal measurements, preserved sports history.');
