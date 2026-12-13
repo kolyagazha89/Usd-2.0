@@ -11,6 +11,7 @@ import MarketLabels from './MarketLabels';
 import MarketCounts from './MarketCounts';
 import MarketReceiving from './MarketReceiving';
 import MarketStockReport from './MarketStockReport';
+import MarketStockJournal from './MarketStockJournal';
 import MarketProductCover from './MarketProductCover';
 import MarketTransfers from './MarketTransfers';
 import {MarketReturnDesk} from './MarketReturns';
@@ -207,6 +208,7 @@ export default function AdminMarket({PageFrame,routePath}:{PageFrame:ComponentTy
     {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
     {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers points={points} variants={variants} onChange={resource.retry}/>}
     {tab==='stockReport'&&status.data?.sandbox&&<MarketStockReport points={points}/>}
+    {tab==='stockJournal'&&status.data?.sandbox&&<MarketStockJournal points={points}/>}
     {tab==='preorder'&&status.data?.sandbox&&<MarketPreorderAdmin variants={variants}/>}
     {tab==='custody'&&status.data?.offline&&<MarketCustody points={points}/>}
     {tab==='settlement'&&status.data?.sandbox&&<MarketSettlement/>}

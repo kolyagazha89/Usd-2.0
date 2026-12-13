@@ -563,6 +563,22 @@ try{
        }
        return route.fulfill({json:{suppliers:[supplier],lots:[],hasMore:false}});
       }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/stock-journal')){
+       const from=url.searchParams.get('from')??'2026-12-01',to=url.searchParams.get('to')??'2026-12-13';
+       const matches=url.searchParams.get('sku')===variant.code&&url.searchParams.get('kind')==='CYCLE_COUNT'
+        &&url.searchParams.get('warehouse')===point.id;
+       if(routePath.endsWith('/export')){
+        assert.equal(matches,true,'CSV must use the applied filters, not an unsaved search field');
+        assert.equal(url.searchParams.has('page'),false);
+        return route.fulfill({json:{csv:'Точка;Операция\r\nСклад;Сверка инвентаризации\r\n',rows:1,truncated:false,simulation:true}});
+       }
+       const kinds=[{id:'CYCLE_COUNT',label:'Сверка инвентаризации'}];
+       const items=!url.searchParams.has('sku')||matches?[{id:'journal-fixture',createdAt:'2026-12-13T10:00:00Z',
+        label:kinds[0].label,warehouse:point.name,code:variant.code,title:product.title,variant:variant.variant,
+        reason:'Фактически на полке три единицы',operator:'Тестовый сотрудник',
+        onHandDelta:-1,reservedDelta:0,quarantineDelta:0,onHandAfter:3,reservedAfter:2}]:[];
+       return route.fulfill({json:{items,kinds,from,to,hasMore:false,simulation:true}});
+      }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/stock-report')){
        const counts={onHand:3,reserved:2,available:1,quarantine:1,incoming:4};
        if(routePath.endsWith('/export'))return route.fulfill({json:{csv:'Точка;Доступно\r\nSynthetic;1\r\n',rows:1,truncated:false,simulation:true}});
@@ -2166,6 +2182,30 @@ try{
       await stockReport.getByRole('spinbutton',{name:'Доступно не больше, шт.',exact:true}).fill('0');
       await stockReport.getByRole('button',{name:'Показать остатки',exact:true}).click();
       await stockReport.getByText('Для выбранных условий остатков нет.',{exact:true}).waitFor();
+      const journalTab=page.getByRole('button',{name:'Журнал движений',exact:true});
+      await journalTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await journalTab.click();
+      const journal=page.getByRole('region',{name:'Журнал складских движений'});
+      const journalEntries=journal.getByRole('region',{name:'Записи складских движений'});
+      await journalEntries.getByText('Фактически на полке три единицы',{exact:true}).waitFor();
+      await journal.getByLabel('С даты',{exact:true}).fill('2026-12-11');
+      await journal.getByLabel('Точка',{exact:true}).selectOption('fixture-point');
+      const skuFilter=journal.getByLabel('Артикул варианта',{exact:true});
+      await skuFilter.fill(await journalEntries.getByText(/^USD-SHIRT-/).innerText());
+      await journal.getByLabel('Тип движения',{exact:true}).selectOption('CYCLE_COUNT');
+      await journal.getByRole('button',{name:'Показать движения',exact:true}).click();
+      await journalEntries.getByText('Сотрудник: Тестовый сотрудник',{exact:true}).waitFor();
+      if(AxeBuilder){
+       const axe=await new AxeBuilder({page}).include('section[aria-label="Журнал складских движений"]')
+        .withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+       assert.deepEqual(axe.violations.map(item=>item.id),[],'stock journal has no scoped WCAG A/AA violations');
+      }
+      await journalEntries.screenshot({path:path.join(output,`USD-MARKET-JOURNAL-${width}.png`)});
+      await skuFilter.fill('NO-MATCH');
+      const journalDownload=page.waitForEvent('download');
+      await journal.getByRole('button',{name:'Скачать CSV журнала',exact:true}).click();
+      assert.equal((await journalDownload).suggestedFilename(),'USD-Market-движения-тест.csv');
+      await journal.getByRole('button',{name:'Показать движения',exact:true}).click();
+      await journal.getByText('За выбранный период таких движений нет.',{exact:true}).waitFor();
       const receivingTab=page.getByRole('button',{name:'Поставки',exact:true});
       await receivingTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await receivingTab.click();
       const receiving=page.getByRole('region',{name:'Поставщики и приходные партии',exact:true});

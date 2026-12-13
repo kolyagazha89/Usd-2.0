@@ -214,3 +214,18 @@ const sharedPoint=await request('GET',orderDesk+'?event=other-test-stage&warehou
 assert.equal(sharedPoint.total,0,'another stage at the same pickup point must not claim this advance order');
 await request('GET',orderDesk+'?unissued=1',400,admin);
 console.log('Market event handoff report: exact stage from checkout, issued and outstanding paid units separated, no spill across a shared pickup point.');
+
+const journalPath=marketAdmin+'/sandbox/stock-journal';
+const journalScope='?warehouse='+marketPoint.id+'&sku=SYNTHETIC-OFFLINE-M';
+await request('GET',journalPath+journalScope,403,judge);
+const journal=(await request('GET',journalPath+journalScope,200,admin));
+assert.equal(journal.timeZone,'Europe/Moscow');
+assert.ok(journal.items.every(row=>row.code==='SYNTHETIC-OFFLINE-M'&&row.warehouse==='Synthetic offline pickup'));
+assert.equal(journal.items.filter(row=>row.kind==='ADJUSTMENT').length,2);
+assert.equal(journal.items.filter(row=>row.kind==='OFFLINE_ISSUE').length,1);
+assert.ok(journal.items.some(row=>row.kind==='RESERVE'&&row.operator===null));
+const adjustmentExport=await request('GET',journalPath+'/export'+journalScope+'&kind=ADJUSTMENT',200,admin);
+assert.equal(adjustmentExport.rows,2);
+assert.match(adjustmentExport.csv,/Synthetic catalogue filter stock/);
+assert.doesNotMatch(adjustmentExport.csv,/Synthetic shipping fixture|example\.invalid|OFFLINE_ISSUE/);
+console.log('Market movement journal: same warehouse/SKU and operation filters, chronological audit and export, no contact or buyer identity.');

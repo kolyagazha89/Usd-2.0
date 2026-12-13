@@ -98,6 +98,17 @@ export class MarketController{
   return this.reports.export(req.user,warehouse,lowAt);
  }
 
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/stock-journal')
+ stockJournal(@Req() req:AuthenticatedRequest,@Query('from') from?:string,@Query('to') to?:string,
+  @Query('warehouse') warehouse?:string,@Query('sku') sku?:string,@Query('kind') kind?:string,@Query('page') page?:string){
+  return this.reports.journal(req.user,{from,to,warehouse,sku,kind,page});
+ }
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/stock-journal/export')
+ stockJournalExport(@Req() req:AuthenticatedRequest,@Query('from') from?:string,@Query('to') to?:string,
+  @Query('warehouse') warehouse?:string,@Query('sku') sku?:string,@Query('kind') kind?:string){
+  return this.reports.journalExport(req.user,{from,to,warehouse,sku,kind});
+ }
+
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/transfers')
  transferQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.transfers.queue(req.user,page);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/transfers')

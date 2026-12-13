@@ -1,5 +1,5 @@
 export type MarketAreaId='catalog'|'stock'|'fulfillment'|'finance';
-export type MarketTab='catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'|'orders';
+export type MarketTab='catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'stockJournal'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'|'orders';
 type Tab={id:MarketTab;label:string;sandbox?:true;offline?:true};
 type MarketArea={id:MarketAreaId;label:string;tabs:Tab[]};
 const areas:MarketArea[]=[
@@ -9,6 +9,7 @@ const areas:MarketArea[]=[
  {id:'stock',label:'Склад',tabs:[
   {id:'stock',label:'Остатки'},{id:'receiving',label:'Поставки',sandbox:true},{id:'transfers',label:'Перемещения',sandbox:true},
   {id:'counts',label:'Инвентаризация',sandbox:true},{id:'stockReport',label:'Отчёт по складу',sandbox:true},
+  {id:'stockJournal',label:'Журнал движений',sandbox:true},
  ]},
  {id:'fulfillment',label:'Получение',tabs:[
   {id:'points',label:'Точки получения'},{id:'orders',label:'Заказы',sandbox:true},{id:'issue',label:'Тестовая выдача',sandbox:true},
