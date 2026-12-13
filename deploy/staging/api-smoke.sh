@@ -36,6 +36,7 @@ gateway_started=
 storage_started=
 competition_started=
 market_started=
+fulfillment_started=
 equipment_started=
 community_started=
 lab_started=
@@ -45,6 +46,7 @@ cleanup() {
   if [[ -n "$lab_started" ]]; then docker rm -f "$lab_started" >/dev/null || true; fi
   if [[ -n "$community_started" ]]; then docker rm -f "$community_started" >/dev/null || true; fi
   if [[ -n "$equipment_started" ]]; then docker rm -f "$equipment_started" >/dev/null || true; fi
+  if [[ -n "$fulfillment_started" ]]; then docker rm -f "$fulfillment_started" >/dev/null || true; fi
   if [[ -n "$market_started" ]]; then docker rm -f "$market_started" >/dev/null || true; fi
   if [[ -n "$competition_started" ]]; then docker rm -f "$competition_started" >/dev/null || true; fi
   if [[ -n "$gateway_started" ]]; then docker rm -f "$gateway_started" >/dev/null || true; fi
@@ -281,6 +283,9 @@ competition_started=$(start_smoke_client competition-client competition-smoke.mj
 docker exec "$competition_started" node /app/staging-smoke.mjs
 market_started=$(start_smoke_client market-client market-smoke.mjs)
 docker exec "$market_started" node /app/staging-smoke.mjs
+# Keep courier and finance flows isolated, without raising the API bucket.
+fulfillment_started=$(start_smoke_client fulfillment-client market-fulfillment-smoke.mjs)
+docker exec "$fulfillment_started" node /app/staging-smoke.mjs
 equipment_started=$(start_smoke_client equipment-client equipment-review-smoke.mjs)
 docker exec "$equipment_started" node /app/staging-smoke.mjs
 community_started=$(start_smoke_client community-client community-follow-smoke.mjs)
