@@ -179,6 +179,10 @@ export class MarketController{
  testSettlement(@Req() req:AuthenticatedRequest,@Query('from') from?:string,@Query('to') to?:string){
   return this.settlement.report(req.user,from,to);
  }
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/settlement/demand')
+ testDemand(@Req() req:AuthenticatedRequest,@Query('from') from?:string,@Query('to') to?:string){
+  return this.settlement.demand(req.user,from,to);
+ }
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/settlement/export')
  exportTestSettlement(@Req() req:AuthenticatedRequest,@Query('from') from?:string,@Query('to') to?:string){
   return this.settlement.export(req.user,from,to);

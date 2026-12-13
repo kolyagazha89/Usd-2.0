@@ -2,6 +2,7 @@ import {useState,type FormEvent} from 'react';
 import {apiGet} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {price} from './market-model';
+import MarketDemand from './MarketDemand';
 
 type Amounts={approved:number;declined:number;grossMinor:number;refunds:number;refundMinor:number};
 type Report={from:string;to:string;days:number;simulation:true;daily:(Amounts&{date:string})[];
@@ -64,6 +65,7 @@ export default function MarketSettlement(){
     <div><dt>Разница за период</dt><dd>{price(report.totals.netTestMinor)}</dd></div>
     <div><dt>Средняя тестовая оплата</dt><dd>{report.totals.meanMinor===null?'Н/д':price(report.totals.meanMinor)}</dd></div>
    </dl>
+   <MarketDemand from={report.from} to={report.to}/>
    <p>Возвраты считаются по дате возврата, даже если исходный заказ был оплачен раньше. Разница за период не означает прибыль.</p>
    {!report.daily.length?<p>За выбранный период тестовых операций нет.</p>:<div className="table-wrap usd-market-report-scroll" role="region" aria-label="Дни тестовой сверки" tabIndex={0}>
     <table className="data-table"><thead><tr>{['Дата','Одобрено','Отклонено','Оплаты','Возвраты','Разница'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>

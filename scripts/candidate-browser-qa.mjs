@@ -357,6 +357,11 @@ try{
        if(routePath.endsWith('/export'))return route.fulfill({json:{csv:'Дата (МСК);Оплаты (тест)\r\n2026-11-20;4690,00\r\n',rows:1,from:'2026-11-01',to:'2026-11-21',simulation:true}});
        const from=url.searchParams.get('from')??'2026-11-01',to=url.searchParams.get('to')??'2026-11-21';
        const preceding=to<'2026-11-20';
+       if(routePath.endsWith('/demand')){
+        const counts=preceding?{reservations:0,converted:0,awaiting:0,paidOrders:0,knownBuyers:0,repeatBuyers:0,conversionPct:null,repeatPct:null}
+         :{reservations:5,converted:3,awaiting:1,paidOrders:4,knownBuyers:3,repeatBuyers:2,conversionPct:60,repeatPct:66.7};
+        return route.fulfill({json:{from,to,timeZone:'Europe/Moscow',simulation:true,...counts}});
+       }
        return route.fulfill({json:{from,to,days:21,daily:preceding?[]:[day],simulation:true,
         totals:preceding?{approved:0,declined:0,grossMinor:0,refunds:0,refundMinor:0,netTestMinor:0,meanMinor:null}:
          {...day,netTestMinor:419000,meanMinor:156333}}});
@@ -2300,6 +2305,15 @@ try{
       await page.reload();
       const settle=page.getByRole('region',{name:'Сверка тестовых оплат',exact:true});
       await settle.getByRole('region',{name:'Дни тестовой сверки',exact:true}).getByRole('table').waitFor();
+      const demand=settle.getByRole('region',{name:'Резервы и повторные покупки',exact:true});
+      await demand.getByText('3 · 60%',{exact:true}).waitFor();
+      await demand.getByText('2 · 66,7%',{exact:true}).waitFor();
+      if(AxeBuilder){
+       const axe=await new AxeBuilder({page}).include('section[aria-label="Резервы и повторные покупки"]')
+        .withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+       assert.deepEqual(axe.violations.map(item=>item.id),[],'Market demand has no scoped WCAG violations');
+      }
+      await demand.screenshot({path:path.join(output,`USD-MARKET-DEMAND-${width}.png`)});
       const exportIntent=page.waitForEvent('download');
       await settle.getByRole('button',{name:'Скачать CSV сверки',exact:true}).click();
       assert.equal((await exportIntent).suggestedFilename(),'USD-Market-тестовые-оплаты.csv');
@@ -2307,6 +2321,7 @@ try{
       await settle.getByLabel('По дату',{exact:true}).fill('2026-11-19');
       await settle.getByRole('button',{name:'Показать сверку',exact:true}).click();
       await settle.getByText('За выбранный период тестовых операций нет.',{exact:true}).waitFor();
+      await demand.getByText('0 · Н/д',{exact:true}).last().waitFor();
 
       await chooseArea('Получение');
       const offlineTab=page.getByRole('button',{name:'Автономная выдача',exact:true});
