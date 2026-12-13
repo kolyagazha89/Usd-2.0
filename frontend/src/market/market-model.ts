@@ -4,6 +4,20 @@ export type Point={id:string;name:string;pickupNote:string};
 export type Sku={id:string;code:string;variant:string;priceMinor:number;points:{id:string;available:number}[]};
 export type Product={id:string;title:string;description:string;category:MarketCategory;coverAssetId?:string|null;variants:Sku[]};
 export type Catalog={enabled:boolean;items:Product[];hasMore:boolean};
+type CatalogFilters={q:string;category:MarketCategory|'';point:string;inStock:boolean;page:number};
+export function catalogFilters(path:string):CatalogFilters{
+ const params=new URLSearchParams(path.split('?')[1]??''),category=params.get('category')??'';
+ const rawPoint=params.get('point')??'',rawPage=params.get('page')??'';
+ const point=/^[a-z0-9_-]{1,128}$/i.test(rawPoint)?rawPoint:'';
+ return {q:(params.get('q')??'').trim().slice(0,100),category:Object.hasOwn(marketCategories,category)?category as MarketCategory:'',
+  point,inStock:!point&&params.get('inStock')==='1',page:/^(0|[1-9]\d?)$/.test(rawPage)?Number(rawPage):0};
+}
+export function catalogParams({q,category,point,inStock,page}:CatalogFilters){
+ return {q:q||null,category:category||null,point:point||null,inStock:!point&&inStock?'1':null,page:page?String(page):null};
+}
+export function availableCatalogVariants(variants:Sku[],{point,inStock}:Pick<CatalogFilters,'point'|'inStock'>){
+ return point||inStock?variants.filter(sku=>sku.points.some(place=>place.available>0&&(!point||place.id===point))):variants;
+}
 export type CartLine={skuId:string;title:string;variant:string;priceMinor:number;quantity:number;available:number};
 export type Cart={point:Point|null;lines:CartLine[];requestKey:string|null};
 export type Order={id:string;state:'HELD'|'CANCELLED'|'EXPIRED'|'TEST_PAID';totalMinor:number;currency:'RUB';payment:'TEST_DISABLED'|'SIMULATED';

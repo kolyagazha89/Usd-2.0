@@ -68,7 +68,14 @@ const offlinePurchase=async(counter)=>{
 };
 const refill=await request('POST',adjustPath,201,admin,{...stockInput,delta:2,
  reason:'Synthetic offline fixture',requestKey:'39700427-68db-4c53-8d81-19e9c2f35d95'});
+const catalogue=market+'/catalog?category=CLOTHING';
+const pointFilter='&point='+marketPoint.id;
+const stockOffer=await request('GET',catalogue+pointFilter+'&q='+encodeURIComponent('Чёрная · M'),200);
+assert.deepEqual(stockOffer.items.find(row=>row.id===testProduct.id).variants.map(row=>row.id),[shopVariant.id]);
+assert.ok(!(await request('GET',catalogue+'&point=synthetic-point-absent&q=SYNTHETIC-OFFLINE-M',200)).items.length);
 const localFirst=await offlinePurchase(1),localSecond=await offlinePurchase(2);
+assert.ok(!(await request('GET',catalogue+pointFilter+'&q=SYNTHETIC-OFFLINE-M',200)).items.length,'fully reserved stock is not available');
+assert.ok((await request('GET',catalogue+'&q=SYNTHETIC-OFFLINE-M',200)).items.some(row=>row.id===testProduct.id),'unfiltered catalogue retains a sold-out article');
 const previousPin=(await request('POST',localSecond.endpoint+'/issue-code',201,member,{})).pin;
 const terminal=generateKeyPairSync('ed25519');
 const signedFor=(domain,value,key)=>sign(null,Buffer.from(domain+'\n'+JSON.stringify(value)),key).toString('base64url');
@@ -166,6 +173,14 @@ assert.equal(publishedVariants.find(row=>row.code==='SYNTHETIC-BATCH-L').points.
 assert.equal((await request('GET',market+'/orders/me/'+localFirst.order.id,200,member)).lines[0].priceMinor,210000);
 assert.equal((await request('GET',variantsCsv,200,admin)).rows,2);
 console.log('Market CSV variants: preview, stale conflict, exact atomic import, unchanged historical quotes and stock.');
+
+await request('POST',adjustPath,201,admin,{...stockInput,delta:1,reason:'Synthetic catalogue filter stock',
+ requestKey:'39700427-68db-4c53-8d81-19e9c2f35d96'});
+const sameSku=await request('GET',catalogue+pointFilter+'&inStock=1&q='+encodeURIComponent('Чёрная M'),200);
+assert.deepEqual(sameSku.items.find(row=>row.id===testProduct.id).variants.map(row=>row.id),[shopVariant.id]);
+assert.ok(!(await request('GET',catalogue+pointFilter+'&q=SYNTHETIC-BATCH-L',200)).items.length,
+ 'stock on another SKU of one product cannot satisfy the filter');
+console.log('Market public catalogue: exact variation and active pickup point; fully reserved stock excluded before paging, with no cross-SKU match.');
 
 const orderDesk=marketAdmin+'/sandbox/order-board';
 await request('GET',orderDesk,403,judge);

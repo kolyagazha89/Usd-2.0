@@ -8,7 +8,7 @@ import {apiPatch,apiPost,type User} from '../api';
 import {Button,EmptyState,Link,Photo,PublicReadError} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
-import {emptyCart,marketCartAdd,marketCategories,marketTime,orderState,price,readCart,writeCart,
+import {availableCatalogVariants,catalogFilters,catalogParams,emptyCart,marketCartAdd,marketCategories,marketTime,orderState,price,readCart,writeCart,
  type Cart,type Catalog,type Order,type Orders,type Point,type Product} from './market-model';
 import {MarketPickupCode,MarketPickupDesk} from './MarketPickup';
 import {MarketSandboxCheckout} from './MarketSandboxCheckout';
@@ -29,67 +29,95 @@ const getPublicMarketPhotoUrl=(assetKey:string)=>getPublicMediaApiBase()+'/media
 function Loading(){return <PageSkeleton layout="cards" label="Загружаем USD Market"/>}
 
 function Products({path,go}:{path:string;go:(path:string)=>void}){
- const params=new URLSearchParams(path.split('?')[1]??''),q=params.get('q')??'',selected=params.get('category')??'';
- const current=pageNumber(params.get('page')),category=Object.hasOwn(marketCategories,selected)?selected:'';
+ const filters=catalogFilters(path),{q,category,point,inStock,page:current}=filters;
  const [search,setSearch]=useState(q),[categoryForm,setCategoryForm]=useState(category);
- const catalog=usePublicResource<Catalog>(shopUrl('/market/catalog',{q,category,page:current?String(current):null}));
- useEffect(()=>{setSearch(q);setCategoryForm(category)},[q,category]);
- const submit=(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();go(shopUrl('/market',{q:search.trim(),category:categoryForm}))};
- if(catalog.loading&&!catalog.data)return <Loading/>;
- if(catalog.failed&&!catalog.data)return <PublicReadError retry={catalog.retry}>Не удалось загрузить каталог магазина.</PublicReadError>;
- if(!catalog.data?.enabled)return <EmptyState title="Магазин пока недоступен"/>;
+ const [pointForm,setPointForm]=useState(point),[stockForm,setStockForm]=useState(inStock);
+ const catalog=usePublicResource<Catalog>(shopUrl('/market/catalog',catalogParams(filters)));
+ const points=usePublicResource<Point[]>('/market/points');
+ useEffect(()=>{setSearch(q);setCategoryForm(category);setPointForm(point);setStockForm(inStock)},[q,category,point,inStock]);
+ const submit=(event:FormEvent<HTMLFormElement>)=>{
+  event.preventDefault();
+  go(shopUrl('/market',catalogParams({q:search.trim(),category:categoryForm,point:pointForm,inStock:stockForm,page:0})));
+ };
+ if(catalog.data&&!catalog.data.enabled)return <EmptyState title="Магазин пока недоступен"/>;
+ const selectedPoint=points.data?.find(row=>row.id===point),pointMissing=Boolean(point&&points.data&&!selectedPoint);
+ const items=(catalog.data?.items??[]).flatMap(product=>{
+  const variants=availableCatalogVariants(product.variants,filters);
+  return variants.length?[{product,variants}]:[];
+ });
  return <section className="p-section" aria-label="Каталог USD Market">
   <h2>Собственный мерч USD</h2>
   <form role="search" aria-label="Поиск мерча" className="u-panel usd-market-search" onSubmit={submit}>
-   <label>Товар или артикул<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Например, футболка"/></label>
-   <label>Категория<select value={categoryForm} onChange={event=>setCategoryForm(event.target.value)}>
+   <label className="usd-market-search-query">Товар, вариант или артикул<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Футболка, XL или SKU"/></label>
+   <label>Категория<select value={categoryForm} onChange={event=>setCategoryForm(event.target.value as typeof category)}>
     <option value="">Все категории</option>{Object.entries(marketCategories).map(([id,label])=><option key={id} value={id}>{label}</option>)}
    </select></label>
-   <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/> Найти</button>
-   {(q||category)&&<Link className="u-btn u-quiet" to="/market">Сбросить</Link>}
+   <label>Точка получения<select value={pointForm} onChange={event=>setPointForm(event.target.value)} disabled={points.loading&&!points.data}>
+    <option value="">Все точки</option>
+    {pointForm&&!points.data?.some(row=>row.id===pointForm)&&<option value={pointForm}>{points.loading?'Загружаем точку…':'Точка недоступна'}</option>}
+    {points.data?.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
+   </select></label>
+   <label>Наличие<select value={pointForm||stockForm?'1':''} disabled={Boolean(pointForm)} onChange={event=>setStockForm(event.target.value==='1')}>
+    <option value="">Все товары</option><option value="1">Только в наличии</option>
+   </select></label>
+   <div className="u-actions usd-market-filter-actions">
+    <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/> Найти</button>
+    {(q||category||point||inStock)&&<Link className="u-btn u-quiet" to="/market">Сбросить</Link>}
+   </div>
+   {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить список точек.</PublicReadError>}
   </form>
-  {catalog.failed&&<PublicReadError retry={catalog.retry} stale>Не удалось обновить каталог.</PublicReadError>}
-  {catalog.data.items.length===0&&<EmptyState title="Товаров по запросу нет" action={<Button to="/market" quiet>Сбросить фильтры</Button>}/>}
-  <div className="usd-market-grid">{catalog.data.items.map(product=>{
-   const minimum=Math.min(...product.variants.map(sku=>sku.priceMinor));
-   const any=product.variants.some(sku=>sku.points.some(point=>point.available>0));
+  {selectedPoint&&<p className="usd-market-filter-summary">В наличии в точке «{selectedPoint.name}»</p>}
+  {inStock&&<p className="usd-market-filter-summary">Товары в наличии</p>}
+  {catalog.loading&&!catalog.data&&<Loading/>}
+  {catalog.failed&&<PublicReadError retry={catalog.retry} stale={Boolean(catalog.data)}>Не удалось загрузить каталог магазина.</PublicReadError>}
+  {catalog.data&&items.length===0&&<EmptyState title={pointMissing?'Точка получения больше недоступна':'Товаров по запросу нет'} action={<Button to="/market" quiet>Сбросить фильтры</Button>}/>}
+  <div className="usd-market-grid">{items.map(({product,variants})=>{
+   const minimum=Math.min(...variants.map(sku=>sku.priceMinor));
+   const any=variants.some(sku=>sku.points.some(place=>place.available>0&&(!point||place.id===point)));
+   const detail=shopUrl('/market/product/'+uid(product.id),catalogParams(filters));
    return <article className="u-panel usd-market-card" key={product.id}>
     <div className="usd-market-card-icon">{product.coverAssetId?
      <Photo className="usd-market-cover" src={getPublicMarketPhotoUrl(product.coverAssetId)} alt={product.title} loading="lazy"
       fallback={<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}/>:<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}</div>
     <small>{marketCategories[product.category]}</small>
-    <h3><Link to={'/market/product/'+uid(product.id)}>{product.title}</Link></h3>
+    <h3><Link to={detail}>{product.title}</Link></h3>
     <p>{product.description}</p>
-    <strong>{product.variants.length>1?'от ':''}{price(minimum)}</strong><small>{any?'Есть в наличии':'Нет в наличии'}</small>
-    <Link className="u-text-link" to={'/market/product/'+uid(product.id)}>Выбрать вариант <ArrowUpRight size={16} aria-hidden/></Link>
+    <strong>{variants.some(sku=>sku.priceMinor!==minimum)?'от ':''}{price(minimum)}</strong><small>{any?'Есть в наличии':'Нет в наличии'}</small>
+    <Link className="u-text-link" to={detail}>Выбрать вариант <ArrowUpRight size={16} aria-hidden/></Link>
    </article>;
   })}</div>
-  {(current>0||catalog.data.hasMore)&&<nav className="u-actions" aria-label="Страницы каталога мерча">
-   {current>0&&<Link className="u-btn u-quiet" to={shopUrl('/market',{q,category,page:current===1?null:String(current-1)})}>Назад</Link>}
-   {catalog.data.hasMore&&<Link className="u-btn u-quiet" to={shopUrl('/market',{q,category,page:String(current+1)})}>Дальше</Link>}
+  {(current>0||catalog.data?.hasMore)&&<nav className="u-actions" aria-label="Страницы каталога мерча">
+   {current>0&&<Link className="u-btn u-quiet" to={shopUrl('/market',catalogParams({...filters,page:current-1}))}>Назад</Link>}
+   {catalog.data?.hasMore&&<Link className="u-btn u-quiet" to={shopUrl('/market',catalogParams({...filters,page:current+1}))}>Дальше</Link>}
   </nav>}
  </section>;
 }
 
-function ProductView({id,cart,onAdd,account,sandbox}:{id:string;cart:Cart;onAdd:(cart:Cart)=>void;account?:User|null;sandbox?:boolean}){
+function ProductView({id,path,cart,onAdd,account,sandbox}:{id:string;path:string;cart:Cart;onAdd:(cart:Cart)=>void;account?:User|null;sandbox?:boolean}){
+ const filters=catalogFilters(path),back=shopUrl('/market',catalogParams(filters));
  const product=usePublicResource<Product>('/market/catalog/'+uid(id)),points=usePublicResource<Point[]>('/market/points');
- const [variant,setVariant]=useState(''),[point,setPoint]=useState(cart.point?.id??'');
+ const [variant,setVariant]=useState(''),[point,setPoint]=useState(filters.point||cart.point?.id||'');
  const [quantity,setQuantity]=useState('1'),[failure,setFailure]=useState(''),[feedback,setFeedback]=useState('');
- const sku=product.data?.variants.find(item=>item.id===variant)??product.data?.variants[0],places=points.data??[];
- const selected=places.find(item=>item.id===point)??(places.length===1?places[0]:undefined);
+ const variants=product.data?.variants??[],places=points.data??[];
+ const selected=places.find(item=>item.id===point)??(!point&&places.length===1?places[0]:undefined);
+ const preferred=availableCatalogVariants(variants,{point:selected?.id??'',inStock:filters.inStock});
+ const needle=filters.q.toLocaleLowerCase('ru');
+ const sku=variants.find(item=>item.id===variant)??(needle?preferred.find(item=>
+  [item.code,item.variant].some(label=>label.toLocaleLowerCase('ru').includes(needle))):undefined)??preferred[0]??variants[0];
  const available=sku?.points.find(item=>item.id===selected?.id)?.available??0;
  if((product.loading&&!product.data)||(points.loading&&!points.data))return <Loading/>;
- if(product.failed&&!product.data)return <PublicReadError retry={product.retry}>Товар недоступен. <Link className="u-text-link" to="/market">В каталог</Link></PublicReadError>;
+ if(product.failed&&!product.data)return <PublicReadError retry={product.retry}>Товар недоступен. <Link className="u-text-link" to={back}>В каталог</Link></PublicReadError>;
  if(!product.data||!sku)return null;
  const item=product.data;
  return <section className="p-section usd-market-detail" aria-label="Карточка товара">
-  <Link className="u-back" to="/market">К каталогу</Link>
+  <Link className="u-back" to={back}>К каталогу</Link>
   <article className="u-panel usd-market-card">
    <small>{marketCategories[item.category]}</small><h1>{item.title}</h1>
    {item.coverAssetId&&<Photo className="usd-market-cover usd-market-cover-detail" src={getPublicMarketPhotoUrl(item.coverAssetId)}
     alt={item.title} fallback={<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}/>}
    <p>{item.description}</p><strong className="usd-market-price">{price(sku.priceMinor)}</strong>
    {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить точки получения.</PublicReadError>}
+   {point&&!selected&&points.data&&<p role="status">Эта точка больше недоступна. Выберите другую.</p>}
    <form className="usd-market-form" aria-label="Выбор варианта" onSubmit={event=>{
     event.preventDefault();setFailure('');setFeedback('');
     if(!selected)return;
@@ -235,7 +263,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox}:{path:str
    desk.loading&&!desk.data?<Loading/>:desk.failed?<PublicReadError retry={desk.retry}>Не удалось проверить доступ к выдаче.</PublicReadError>:
    desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator/>:
    <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
-   product?<ProductView key={product} id={product} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
+   product?<ProductView key={JSON.stringify([product,catalogFilters(path).point])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
    parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
    parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox}/>:
    <Products path={path} go={go}/>}

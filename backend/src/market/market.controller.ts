@@ -40,8 +40,9 @@ export class MarketController{
  status(){const sandbox=marketSandboxEnabled();return {enabled:marketPilotEnabled(),sandbox,
   ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
- catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string){
-  return this.catalogService.catalog(page,category,q);
+ catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string,
+  @Query('point') point?:string,@Query('inStock') inStock?:string){
+  return this.catalogService.catalog(page,category,q,point,inStock);
  }
  @Public() @Header('Cache-Control','no-store') @Get('catalog/:id')
  product(@Param('id') id:string){return this.catalogService.product(id);}

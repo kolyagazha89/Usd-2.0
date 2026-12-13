@@ -197,7 +197,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/hall-of-fame?view=compare','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/hall-of-fame?view=compare','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market?category=CLOTHING','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
@@ -454,9 +454,20 @@ try{
       }
       if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true,offline:role==='ADMIN'}});
 
-      if(method==='GET'&&routePath==='/market/catalog')return route.fulfill({json:{enabled:true,items:[product],hasMore:false}});
-      if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:product});
-      if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:[point]});
+      const filteredMerch=comparisonScreen.searchParams.get('category')==='CLOTHING';
+      const stagePoint={id:'fixture-stage-point',name:'Тестовая точка этапа',pickupNote:'Выдача отключена'};
+      const xl={id:'fixture-sku-xl',code:'USD-SHIRT-XL',variant:'Чёрная · XL',priceMinor:210000,points:[{id:stagePoint.id,available:4}]};
+      if(method==='GET'&&routePath==='/market/catalog'){
+       const filterPoint=url.searchParams.get('point');
+       if(filterPoint){
+        assert.equal(filterPoint,stagePoint.id);assert.equal(url.searchParams.get('q'),'XL');
+        assert.equal(url.searchParams.get('category'),'CLOTHING');
+        return route.fulfill({json:{enabled:true,items:[{...product,variants:[xl]}],hasMore:false}});
+       }
+       return route.fulfill({json:{enabled:true,items:[filteredMerch?{...product,variants:[variant,xl]}:product],hasMore:false}});
+      }
+      if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:filteredMerch?{...product,variants:[variant,xl]}:product});
+      if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:filteredMerch?[point,stagePoint]:[point]});
       if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/orders'){
        const body=JSON.parse(request.postData()||'{}');
        assert.deepEqual(body.items,[{skuId:variant.id,quantity:1}]);assert.equal(body.quotedTotalMinor,170000);assert.equal(body.warehouseId,point.id);
@@ -1922,6 +1933,32 @@ try{
       await follow.and(page.locator('[aria-pressed="false"]')).waitFor();
       await journal.getByRole('link',{name:'Мои подписки',exact:true}).click();
       await feed.getByText('В подписках пока нет опубликованных статей.').waitFor();
+     }
+     if(role===null&&route==='/market?category=CLOTHING'){
+      const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentMarket.isVisible())await consentMarket.click();
+      const catalog=page.getByRole('region',{name:'Каталог USD Market'});
+      const click=async locator=>{await locator.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await locator.click()};
+      const search=catalog.getByRole('searchbox',{name:'Товар, вариант или артикул',exact:true});
+      const point=catalog.getByRole('combobox',{name:'Точка получения',exact:true});
+      await search.fill('XL');
+      await point.selectOption('fixture-stage-point');
+      assert.equal(await catalog.getByRole('combobox',{name:'Наличие',exact:true}).isDisabled(),true);
+      await click(catalog.getByRole('button',{name:'Найти',exact:true}));
+      await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
+      await catalog.getByText(/2.100.*₽/).waitFor();
+      await catalog.screenshot({path:path.join(output,`USD-MARKET-FILTERED-${width}.png`)});
+      await click(catalog.getByRole('link',{name:'Выбрать вариант',exact:true}));
+      const detail=page.getByRole('region',{name:'Карточка товара'});
+      await detail.getByText('В наличии: 4 шт.',{exact:false}).waitFor();
+      assert.equal(await detail.getByRole('combobox',{name:'Вариант',exact:true}).inputValue(),'fixture-sku-xl');
+      assert.equal(await detail.getByRole('combobox',{name:'Точка получения',exact:true}).inputValue(),'fixture-stage-point');
+      await click(detail.getByRole('link',{name:'К каталогу',exact:true}));
+      await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
+      assert.equal(await search.inputValue(),'XL');
+      await click(catalog.getByRole('link',{name:'Сбросить',exact:true}));
+      await page.waitForURL(url=>url.pathname==='/market'&&!url.search);
+      await page.waitForFunction(()=>document.querySelector('.usd-market-search input[type="search"]')?.value==='');
      }
      if((role===null||role==='PARTICIPANT')&&route==='/market'){
       const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});

@@ -54,14 +54,22 @@ function uniqueConflict(error:unknown):never{
 export class MarketCatalogService{
  constructor(private readonly db:PrismaService){}
 
- async catalog(page?:string,category?:string,q?:string){
+ async catalog(page?:string,category?:string,q?:string,point?:string,inStock?:string){
   if(!marketPilotEnabled())return {enabled:false,items:[],hasMore:false};
   const position=marketPage(page),query=plain(q,'Сократите запрос до 100 символов',100,false);
   if(category&&!(marketCategories as readonly string[]).includes(category))throw new BadRequestException('Категория недоступна');
-  const rows=await this.db.marketProduct.findMany({where:{isActive:true,...(category?{category}:{}),
-   ...(query?{OR:[{title:{contains:query,mode:'insensitive'}},{variants:{some:{code:{contains:query,mode:'insensitive'},isActive:true}}}]}:{}),
-   variants:{some:{isActive:true,currency:marketCurrency}},
-  },select:publicSelect,orderBy:[{title:'asc'},{id:'asc'}],skip:position*pageSize,take:pageSize+1});
+  if(point!==undefined&&(typeof point!=='string'||!/^[a-z0-9_-]{1,128}$/i.test(point)))throw new BadRequestException('Некорректная точка получения');
+  if(inStock!==undefined&&inStock!=='1')throw new BadRequestException('Некорректный фильтр наличия');
+  const inventory:Prisma.MarketInventoryWhereInput|undefined=point||inStock?{
+   ...(point?{warehouseId:point}:{}),warehouse:{isActive:true},onHand:{gt:this.db.marketInventory.fields.reserved},
+  }:undefined;
+  const contains={contains:query,mode:'insensitive' as const};
+  const variants:Prisma.MarketSkuWhereInput={isActive:true,currency:marketCurrency,
+   ...(query?{OR:[{product:{title:contains}},{code:contains},{variant:contains}]}:{}),
+   ...(inventory?{inventory:{some:inventory}}:{})};
+  const select={...publicSelect,variants:{...publicSelect.variants,where:variants}};
+  const rows=await this.db.marketProduct.findMany({where:{isActive:true,...(category?{category}:{}),variants:{some:variants}},
+   select,orderBy:[{title:'asc'},{id:'asc'}],skip:position*pageSize,take:pageSize+1});
   return {enabled:true,items:rows.slice(0,pageSize).map(publicItem),hasMore:rows.length>pageSize&&position<99};
  }
 
