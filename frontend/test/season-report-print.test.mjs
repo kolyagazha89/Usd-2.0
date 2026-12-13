@@ -27,6 +27,7 @@ test('print rules preserve actual tables and hide admin controls in a readable A
  assert.match(css,/\.season-report-table-wrap\{overflow:visible/);
  assert.match(css,/\.season-report-table-wrap thead\{display:table-header-group/);
  assert.match(css,/break-inside:avoid/);
+ assert.match(css,/thead th\{position:static!important/);
 });
 
 test('candidate browser covers season report printing with synthetic server-only data',async()=>{

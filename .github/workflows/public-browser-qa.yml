@@ -124,6 +124,8 @@ jobs:
           path: |
             candidate-browser-qa/ADMIN-*-season-report-filtered.png
             candidate-browser-qa/ADMIN-*-season-report-trends.png
+            candidate-browser-qa/ADMIN-*-season-report-directions.png
+            candidate-browser-qa/ADMIN-*-season-report-classes.png
             candidate-browser-qa/USD-season-report-synthetic.pdf
             candidate-browser-qa/USD-season-trends-synthetic.pdf
           if-no-files-found: error

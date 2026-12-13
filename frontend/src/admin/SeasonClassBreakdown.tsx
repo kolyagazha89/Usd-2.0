@@ -22,7 +22,7 @@ export default function SeasonClassBreakdown({directions,filtered}:{directions:D
    {directions.map(direction=><div className="season-report-direction" key={direction.id}>
     <h3>{direction.name}</h3>
     <p>{direction.athletes} уникальных спортсменов · {direction.classEntries} заявок в классы · {direction.actualAthletes} с результатами</p>
-    <div className="season-report-table-wrap">
+    <div className="season-report-table-wrap season-detail-scroll" role="region" aria-label={'Статистика классов · '+direction.name} tabIndex={0}>
      <table className="season-class-detail-table" aria-label={'Классы '+direction.name}>
       <thead><tr>{columns.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{direction.classes.map(({id,name,athletes,classEntries,actualAthletes,detail})=><tr key={id}>

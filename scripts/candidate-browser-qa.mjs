@@ -93,23 +93,31 @@ function dataFor(url,role){
  if(p==='/statistics/data-quality/report')return {issues:[],counts:{total:0,error:0,warning:0,info:0},healthy:true};
  if(p==='/statistics/stages/stage1')return {stage:{...stage,resultsPublishedAt:null},stats:{teamParticipation:{totalParticipants:1,preliminaryParticipants:1,teams:[{key:'id:team-fixture',name:'USD Team',participants:1,preliminaryParticipants:1}]},registrations:1,participants:1,cars:1,appearances:1,inspections:{total:0,pending:1,passed:0,failed:0},registrationClasses:[{class:klass,registrations:1,participants:1,cars:1}],pendingConfigurations:[],inspectionDetails:[],pendingRegistrations:[{registrationId:'reg1',participantNumber:1,participant}],classResults:[{class:klass,results:[{id:'result1',place:1,value:'151.2',unit:'DB',participant,participantNumber:1,car,teamAtInspection:'USD Team'}]}]}};
  if(p==='/statistics/season-report/s1'){
-  const allStages=[{id:'stage1',name:'Кубок USD',stageNumber:1,registered:2,actual:1},{id:'stage2',name:'Финал USD',stageNumber:2,registered:1,actual:1}];
+  const allStages=[{id:'stage1',name:'Кубок USD',stageNumber:1,registered:2,actual:2},{id:'stage2',name:'Финал USD',stageNumber:2,registered:1,actual:1}];
   const selection=url.searchParams.get('stages'),direction=url.searchParams.get('direction'),klass=url.searchParams.get('class'),team=url.searchParams.get('team');
   assert.ok(selection===null||selection==='2','admin selects only the requested stage for analytics and print');
   const spl={id:'dir1',name:'SPL'},bfspl={id:'dir2',name:'BFSPL'},limited={id:'class1',name:'Limited 2.0',directionId:spl.id},gate={id:'class2',name:'Gate 1',directionId:bfspl.id},club={id:'team1',name:'USD Team'};
   if(direction||klass||team)assert.deepEqual([selection,direction,klass,team],['2',spl.id,limited.id,club.id],'all selected filters reach the same server request');
   const stages=(selection?allStages.slice(1):allStages).map(stage=>team?{...stage,actual:0}:stage);
-  const registered=selection?1:3,actual=team?0:stages.length;
+  const registered=selection?1:2,actual=team?0:stages.length,unique=selection?actual:2;
+  const appearances=stages.reduce((sum,stage)=>sum+stage.actual,0);
   const stageTrends={
-   completedStages:stages.length,stagesWithResults:actual,appearances:actual,averagePerStage:actual?1:null,
-   frequency:{one:selection&&!team?1:0,two:selection?0:1,threePlus:0},
+   completedStages:stages.length,stagesWithResults:actual,appearances,averagePerStage:actual?appearances/actual:null,
+   frequency:{one:team?0:1,two:selection?0:1,threePlus:0},
    stages:stages.map(row=>({name:row.name,stageNumber:row.stageNumber,athletes:row.actual||null})),
-   transitions:selection?[]:[{fromStageNumber:1,toStageNumber:2,base:1,returned:1,percent:100}],
+   transitions:selection?[]:[{fromStageNumber:1,toStageNumber:2,base:2,returned:1,percent:50}],
   };
   const report={
    season:{id:'s1',name:'Сезон 2026',year:2026},generatedAt:'2026-11-09T10:00:00.000Z',
-   totals:{stages:stages.length,registered,registrations:registered,classEntries:registered,actualParticipants:selection?actual:1,results:actual,teams:1,podiums:Math.min(1,actual),records:0},
-   stages,stageTrends,directions:[{id:'dir1',name:'SPL',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual,classes:[{id:'class1',name:'Limited 2.0',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual,detail:{stagesWithResults:actual,averageAthletesPerStage:actual?1:null,winningAppearances:actual?1:null,best:actual?[{unit:'DB',value:selection?151.2:152.8}]:[],bassRace:false}}]}],
+   totals:{stages:stages.length,registered,registrations:selection?1:3,classEntries:selection?1:3,actualParticipants:unique,results:appearances,teams:1,podiums:Math.min(1,actual),records:0},
+   stages,stageTrends,directions:[
+    {...spl,athletes:1,classEntries:stages.length,actualAthletes:actual?1:0,results:actual,
+     classes:[{...limited,athletes:1,classEntries:stages.length,actualAthletes:actual?1:0,results:actual,
+      detail:{stagesWithResults:actual,averageAthletesPerStage:actual?1:null,winningAppearances:actual?1:null,best:actual?[{unit:'DB',value:selection?151.2:152.8}]:[],bassRace:false}}]},
+    ...(!selection?[{...bfspl,athletes:1,classEntries:1,actualAthletes:1,results:1,
+     classes:[{...gate,athletes:1,classEntries:1,actualAthletes:1,results:1,
+      detail:{stagesWithResults:1,averageAthletesPerStage:1,winningAppearances:1,best:[{unit:'DB',value:145.4}],bassRace:false}}]}]:[]),
+   ],
    notes:['Только опубликованные исходные данные USD. Не отображать фиктивные платежи.'],
   };
   const result={success:true,availableStages:allStages,facets:{directions:[spl,bfspl],classes:[limited,gate],teams:[club]},
@@ -117,11 +125,17 @@ function dataFor(url,role){
   if(url.searchParams.get('compare')!=='s0')return result;
   assert.equal(selection,null);
   const oldStages=[{stageNumber:1,name:'Открытие 2025',athletes:2},{stageNumber:2,name:'Финал 2025',athletes:null}];
-  const baseline={...report,season:{id:'s0',name:'Сезон 2025',year:2025},stageTrends:{
+  const baseline={...report,season:{id:'s0',name:'Сезон 2025',year:2025},
+   totals:{...report.totals,actualParticipants:2},
+   directions:[{...report.directions[0],athletes:2,classEntries:2,actualAthletes:2,classes:report.directions[0].classes.map(row=>({...row,athletes:2,actualAthletes:2}))}],
+   stageTrends:{
    completedStages:2,stagesWithResults:1,appearances:2,averagePerStage:2,frequency:{one:2,two:0,threePlus:0},
    stages:oldStages,transitions:[{fromStageNumber:1,toStageNumber:2,base:2,returned:null,percent:null}],
   }};
-  return {...result,comparison:{baseline,current:report,changes:Object.fromEntries(Object.keys(report.totals).map(key=>[key,{difference:0,percent:0}]))}};
+  return {...result,comparison:{baseline,current:report,changes:Object.fromEntries(Object.keys(report.totals).map(key=>{
+   const difference=report.totals[key]-baseline.totals[key];
+   return [key,{difference,percent:baseline.totals[key]?Math.round(10000*difference/baseline.totals[key])/100:null}];
+  }))}};
  }
  if(p==='/statistics/participants')return [participant];
  if(p==='/statistics/participants/p1')return {participant,stats:{registrations:1}};
@@ -856,9 +870,16 @@ try{
        assert.equal(mobileMetrics.firstCellLabel,'С заявками');
        assert.ok(mobileMetrics.fullWidth<=mobileMetrics.viewport,'report card stays within iPhone viewport');
       }
+      const directionTable=doc.getByRole('table',{name:'Участие по направлениям'});
+      const splDirection=directionTable.getByRole('row',{name:/^SPL/});
+      await splDirection.getByText('50%',{exact:true}).waitFor();
+      assert.equal(await splDirection.locator('svg rect').last().getAttribute('width'),'50');
       const classTable=doc.getByRole('table',{name:'Классы SPL'});
       await classTable.getByText('152,8 дБ',{exact:true}).waitFor();
       assert.equal(await classTable.locator('tbody td[data-label="Этапов с результатами"]').innerText(),'2');
+      for(const scrollRegion of [directionTable.locator('..'),classTable.locator('..')]){
+       assert.equal(await scrollRegion.getAttribute('tabindex'),'0','wide table overflow is keyboard-accessible');
+      }
       if(width<=390){
        const dimensions=await classTable.evaluate(table=>[getComputedStyle(table).display,table.getBoundingClientRect().right,document.documentElement.clientWidth]);
        assert.equal(dimensions[0],'block');
@@ -875,6 +896,8 @@ try{
       assert.equal(printed.sidebar,'none','ADMIN sidebar must disappear from PDF');
       assert.equal(printed.heading,'none','interactive heading must not print');
       assert.equal(printed.overflow,'visible','season tables must not clip in PDF');
+      assert.equal(await directionTable.locator('thead th').first().evaluate(el=>getComputedStyle(el).position),'static',
+       'sticky headers must not move or cover data rows when a scrolled page prints');
       assert.equal(await doc.locator('.season-report-table-wrap table').first().evaluate(el=>getComputedStyle(el).display),
        'table','print stylesheet must restore real table layout after mobile card CSS');
       await page.emulateMedia({media:'screen'});
@@ -906,6 +929,7 @@ try{
       await stageFilter.getByRole('button',{name:'Применить фильтры'}).click();
       await doc.getByText('Команда: USD Team',{exact:true}).waitFor();
       assert.equal(await doc.locator('.season-report-metric').filter({hasText:'Спортсменов с результатами'}).locator('strong').innerText(),'0');
+      assert.equal(await directionTable.locator('tbody td[data-label="Доля с результатами"]').innerText(),'н/д','without measured athletes there is no denominator');
       assert.equal(await classTable.locator('tbody td[data-label="Лучший замер"]').innerText(),'н/д','empty team scope hides the unfiltered class maximum');
       await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-filtered.png`),fullPage:true});
       await page.emulateMedia({media:'print'});
@@ -921,16 +945,20 @@ try{
       await doc.getByText('Этапы: весь сезон',{exact:true}).waitFor();
       assert.equal(await doc.getByText('1. Кубок USD',{exact:true}).isVisible(),true);
       const trends=doc.getByRole('region',{name:'Динамика и возвращаемость'});
-      await trends.getByRole('table',{name:'Переходы между этапами'}).getByText('100%',{exact:true}).waitFor();
+      await trends.getByRole('table',{name:'Переходы между этапами'}).getByText('50%',{exact:true}).waitFor();
       await page.getByRole('combobox',{name:'Сравнить с',exact:true}).selectOption('s0');
       const ordinal=trends.getByRole('table',{name:'Сравнение посещаемости по номерам этапов'});
       await ordinal.waitFor();
       const last=ordinal.getByRole('row',{name:/Этап № 2/});
       assert.match(await last.innerText(),/н\/д/,'archive without results must not look like zero attendance');
+      await directionTable.getByText('-1 · -50%',{exact:true}).waitFor();
       const returning=trends.getByRole('table',{name:'Переходы между этапами'});
-      assert.match(await returning.innerText(),/н\/д[\s\S]*100%/,'return rates render side by side for the same adjacent stages');
+      assert.match(await returning.innerText(),/н\/д[\s\S]*50%/,'return rates render side by side for the same adjacent stages');
+      await doc.getByRole('region',{name:'Сводка по направлениям'}).screenshot({path:path.join(output,`ADMIN-${width}-season-report-directions.png`)});
+      await classTable.screenshot({path:path.join(output,`ADMIN-${width}-season-report-classes.png`)});
       await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-trends.png`),fullPage:true});
       await page.emulateMedia({media:'print'});
+      assert.equal(await directionTable.getByText('-1 · -50%',{exact:true}).isVisible(),true,'direction comparison remains in PDF');
       assert.equal(await classTable.getByText('152,8 дБ',{exact:true}).isVisible(),true,'class maximum remains visible in PDF');
       assert.equal(await returning.isVisible(),true,'the comparison is preserved in the printable document');
       if(width===1440){

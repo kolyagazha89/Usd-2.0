@@ -1,3 +1,4 @@
+import SeasonDirectionCoverage from './SeasonDirectionCoverage';
 import SeasonClassBreakdown,{type SeasonClassRow} from './SeasonClassBreakdown';
 import SeasonParticipation from './SeasonParticipation';
 import SeasonStageTrends,{type StageTrends} from './SeasonStageTrends';
@@ -117,6 +118,7 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
    <section className="season-report-section"><h2>Этапы сезона</h2>{report.stages.length>0&&<p className="season-stage-legend">На полосе: <span>с заявками</span> <b>с результатами</b></p>}<div className="season-report-table-wrap"><table><thead><tr><th>Этап</th><th>Спортсмены с заявками</th><th>С результатами</th></tr></thead><tbody>{report.stages.map(stage=><tr key={stage.id}><th scope="row"><AdminEntityLink kind="stage" id={stage.id}>{stage.stageNumber}. {stage.name}</AdminEntityLink></th><td data-label="С заявками">{stage.registered}</td><td data-label="С результатами"><span>{stage.actual}</span><svg className="season-stage-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
      <rect width={stage.registered*100/chartMax} height="8" rx="2" fill="#cbd5e1"/><rect width={stage.actual*100/chartMax} height="8" rx="2" fill="#aa1936"/>
     </svg></td></tr>)}</tbody></table></div></section>
+   <SeasonDirectionCoverage current={report} baseline={comparison?.baseline}/>
    <SeasonClassBreakdown directions={report.directions} filtered={Boolean(facetCount||appliedStages.length)}/>
 
    {comparison&&<section className="season-report-section" aria-label="Сравнение классов двух сезонов">
