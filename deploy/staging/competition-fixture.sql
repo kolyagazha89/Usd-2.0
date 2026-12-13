@@ -3,9 +3,10 @@ INSERT INTO "User" (id,email,"passwordHash",role,"isActive","emailVerifiedAt","u
 VALUES
  ('candidate-staff-admin','candidate-admin@example.invalid', :'admin_hash','ADMIN',true,now(),now()),
  ('candidate-staff-judge','candidate-judge@example.invalid', :'judge_hash','PARTICIPANT',true,now(),now());
-UPDATE "Season" SET status = 'ACTIVE' WHERE id = 'rehearsal-season';
+INSERT INTO "Season" (id,name,year,status,"updatedAt")
+VALUES ('0c186039-4b2f-4fa2-91d2-8c919074ab53','Synthetic competition report season',2097,'ACTIVE',now());
 INSERT INTO "Stage" (id,"seasonId","stageNumber",name,date,status,"registrationOpen","updatedAt")
-VALUES ('3a3fdd51-9cb8-4dcb-ae07-71afd3bdc645','rehearsal-season',2,'Synthetic live competition',now(),'PUBLISHED',false,now());
+VALUES ('3a3fdd51-9cb8-4dcb-ae07-71afd3bdc645','0c186039-4b2f-4fa2-91d2-8c919074ab53',2,'Synthetic live competition',now(),'PUBLISHED',false,now());
 INSERT INTO "Class" (id,"directionId",code,name,"updatedAt")
 VALUES ('fd906bcf-83de-4355-928e-ba9d8382a435','rehearsal-direction','CANDIDATE-JUDGING','Synthetic live class',now());
 INSERT INTO "StageClass" (id,"stageId","classId")
@@ -19,7 +20,7 @@ ON CONFLICT (id) DO UPDATE SET contacts=excluded.contacts,legal=excluded.legal,r
 
 -- Separate stage so the real browser decision does not mutate the CLI fixture.
 INSERT INTO "Stage" (id,"seasonId","stageNumber",name,date,status,"registrationOpen","updatedAt")
-VALUES ('3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','rehearsal-season',3,'Synthetic browser inspection',now(),'PUBLISHED',false,now());
+VALUES ('3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','0c186039-4b2f-4fa2-91d2-8c919074ab53',3,'Synthetic browser inspection',now(),'PUBLISHED',false,now());
 INSERT INTO "StageClass" (id,"stageId","classId")
 VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d45f','3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','fd906bcf-83de-4355-928e-ba9d8382a435');
 INSERT INTO "Direction" (id,name,"updatedAt") VALUES ('candidate-browser-bfspl','BFSPL',now());

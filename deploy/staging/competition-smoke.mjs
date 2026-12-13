@@ -97,4 +97,16 @@ assert.deepEqual(official.map(row => [row.id, Number(row.value)]), [[result.id, 
 assert.equal(Object.hasOwn(official[0].registration.car, 'registrationNumber'), false);
 assert.equal(Object.hasOwn(official[0].registration.participant, 'phone'), false);
 assert.ok(!JSON.stringify(official).includes('@example.invalid'));
+const seasonReportPath='/statistics/season-report/0c186039-4b2f-4fa2-91d2-8c919074ab53';
+await request('GET',seasonReportPath+'?stages=2',403,judge);
+const stageReport=await request('GET',seasonReportPath+'?stages=2',200,admin);
+assert.deepEqual(stageReport.availableStages.map(row=>row.stageNumber),[2,3]);
+assert.deepEqual(stageReport.report.stages.map(row=>[row.id,row.registered,row.actual]),[[stage,1,1]]);
+assert.equal(stageReport.report.totals.registrations,1);
+assert.equal(stageReport.report.totals.results,1);
+const emptyStageReport=await request('GET',seasonReportPath+'?stages=3',200,admin);
+assert.deepEqual(emptyStageReport.report.stages.map(row=>[row.stageNumber,row.registered,row.actual]),[[3,0,0]]);
+assert.equal(emptyStageReport.report.totals.results,0);
+await request('GET',seasonReportPath+'?stages=4',400,admin);
+console.log('Synthetic season report acceptance: ADMIN stage filtering, empty stage and invalid stage verified.');
 console.log('Synthetic competition acceptance: gate registration, inspection, judge score, admin correction and public privacy verified.');

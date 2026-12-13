@@ -44,8 +44,8 @@ export class StatisticsController {
   }
 
   @Get('season-report/:seasonId')
-  getSeasonReport(@Param('seasonId') seasonId:string,@Query('compare') compare?:string){
-    return this.seasonReportsService.getReport(seasonId,compare);
+  getSeasonReport(@Param('seasonId') seasonId:string,@Query('compare') compare?:string,@Query('stages') stages?:string){
+    return this.seasonReportsService.getReport(seasonId,compare,stages);
   }
 
   @Get('dashboard')

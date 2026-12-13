@@ -67,3 +67,22 @@
  body:has(.usd-season-report-page) .season-report-table-wrap td::before{display:none!important}
 
 }
+
+.season-stage-filter{flex-basis:100%;border:1px solid #dae1e8;border-radius:12px;background:#fff;color:#243245}
+.season-stage-filter summary{min-height:44px;padding:12px 14px;cursor:pointer;font-weight:650}
+.season-stage-filter fieldset{margin:0;padding:4px 14px 12px;border:0;min-width:0}
+.season-stage-filter legend{padding:0;font-weight:650}
+.season-stage-filter fieldset p{margin:4px 0 10px;color:#516073}
+.season-stage-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;max-height:16rem;overflow:auto}
+.season-stage-choices label{display:flex;flex-direction:row;align-items:center;min-height:44px;min-width:0;gap:8px;border:1px solid #dfe5ec;border-radius:8px;padding:6px 10px;font-weight:500;overflow-wrap:anywhere}
+.season-stage-choices input{flex-shrink:0;width:18px;height:18px;accent-color:#aa1936}
+.season-stage-actions,.season-report-scope{display:flex;flex-wrap:wrap;gap:8px 16px}
+.season-stage-actions{padding:0 14px 14px}.season-stage-actions button{min-height:44px}
+.season-report-scope{margin:0 0 12px;color:#334155;font-size:13px;font-weight:650}
+.season-report-coverage{padding:10px 12px;border-left:3px solid #aa1936;background:#fff3f5}
+.season-stage-bar{width:72px;height:8px;max-width:28%;margin-left:8px;vertical-align:middle}
+@media print{.season-report-scope,.season-report-coverage{break-inside:avoid-page}.season-stage-bar{print-color-adjust:exact}}
+.season-stage-legend{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font-size:12px;color:#516073}
+.season-stage-legend :is(span,b)::before{content:"";display:inline-block;width:12px;height:7px;margin-right:5px;border-radius:2px;background:#cbd5e1}
+.season-stage-legend b::before{background:#aa1936}
+@media print{.season-stage-legend{print-color-adjust:exact}}

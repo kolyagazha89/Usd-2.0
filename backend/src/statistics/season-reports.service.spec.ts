@@ -49,3 +49,47 @@ describe('SeasonReportsService comparison safety',()=>{
   }
  });
 });
+
+describe('SeasonReportsService selected stages',()=>{
+ const old='00000000-0000-4000-8000-000000000002';
+ const stage=(seasonId:string,id:string,stageNumber:number)=>({id,seasonId,stageNumber,name:id,status:'COMPLETED',date:new Date('2026-05-01')});
+ function fixture(){
+  const stages=[stage(ID,'included',1),stage(ID,'excluded',2),stage(old,'baseline-one',1)];
+  return {
+   season:{findMany:jest.fn<any>().mockResolvedValue([{id:ID,year:2026},{id:old,year:2025}])},
+   stage:{findMany:jest.fn<any>().mockResolvedValue(stages)},
+   registration:{findMany:jest.fn<any>().mockResolvedValue(stages.map(s=>({
+    id:'registration-'+s.id,stageId:s.id,participantId:'person-'+s.id,status:'ACTIVE',participantNumber:1,source:'ON_SITE',
+    participant:{city:s.id},classes:[],
+   })))},
+   record:{findMany:jest.fn<any>().mockResolvedValue([...stages.map(s=>({
+    id:'record-'+s.id,seasonId:s.seasonId,stageId:s.id,class:{direction:{name:'SPL'}},
+   })),{id:'unattributed',stageId:null,seasonId:ID,class:{direction:{name:'SPL'}}}])},
+  };
+ }
+ it('uses the same stage selection for totals, tables, geography and the comparison',async()=>{
+  const db=fixture();
+  const data=await new SeasonReportsService(db as any).getReport(ID,old,'1');
+  expect(data.availableStages.map(s=>s.id)).toEqual(['included','excluded']);
+  expect(data.report.stages.map(s=>s.id)).toEqual(['included']);
+  expect(data.report.totals).toMatchObject({stages:1,registered:1,records:1});
+  expect(data.report.participation.cities).toEqual([{name:'included',participants:1}]);
+  expect(data.comparison?.baseline.stages.map(s=>s.id)).toEqual(['baseline-one']);
+  expect(db.record.findMany).toHaveBeenCalledTimes(1);
+ });
+ it('never compares against an incomplete baseline as if the missing stage had zero attendance',async()=>{
+  const data=await new SeasonReportsService(fixture() as any).getReport(ID,old,'1,2');
+  expect(data.comparison).toBeUndefined();
+  expect(data.report.stages).toHaveLength(2);
+  expect(data.comparisonUnavailable).toEqual({missingStageNumbers:[2]});
+ });
+ it('rejects invalid stage filters before reading data, and unknown stages instead of showing zeroes',async()=>{
+  const db=fixture();
+  const service=new SeasonReportsService(db as any);
+  for(const value of ['1,','0','1,1','2.0',['1']]){
+   await expect(service.getReport(ID,undefined,value)).rejects.toBeInstanceOf(BadRequestException);
+  }
+  expect(db.season.findMany).not.toHaveBeenCalled();
+  await expect(service.getReport(ID,undefined,'3')).rejects.toBeInstanceOf(BadRequestException);
+ });
+});

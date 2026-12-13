@@ -9,7 +9,7 @@ test('season report exposes PDF printing only for a loaded real report',async()=
  assert.match(source,/title="Отчёт по сезону"/);
  assert.match(source,/window\.print\(\)/);
  assert.match(source,/Печать\s*\/\s*PDF/);
- assert.match(source,/disabled=\{!report\|\|busy\|\|loading\}/);
+ assert.match(source,/disabled=\{!report\|\|busy\|\|loading\|\|changing\|\|dirty\}/);
  assert.match(source,/className="usd-season-report-page"/);
  assert.match(source,/className="season-report-document"/);
  assert.match(source,/comparison\.changes\[key\]/);
