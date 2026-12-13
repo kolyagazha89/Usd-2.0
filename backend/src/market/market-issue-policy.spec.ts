@@ -1,4 +1,4 @@
-import {generateIssuePin,issuePinDigest,issuePinMatches,issueEligibility} from './market-issue-policy';
+import {chooseIssueQuantities,generateIssuePin,issuePinDigest,issuePinMatches,issueEligibility} from './market-issue-policy';
 
 test('order pickup codes are independent of USD identity and bound to the order',()=>{
  const pin=generateIssuePin();
@@ -18,4 +18,15 @@ test('only test-paid orders at their assigned pickup location can be issued',()=
  expect(issueEligibility({...order,checkout:{...order.checkout,method:'COURIER'}},'stage-id')).toBe(false);
  expect(issueEligibility({...order,checkout:{...order.checkout,warehouseId:'bad'}},'stage-id')).toBe(false);
  expect(issueEligibility({...order,checkout:{...order.checkout,method:'PICKUP',eventId:null}},null)).toBe(true);
+});
+
+test('partial issue preserves unselected quantities and rejects unknown, duplicate or excessive lines',()=>{
+ const lines=[{id:'one',quantity:5,issuedQuantity:2},{id:'two',quantity:1,issuedQuantity:1},{id:'three',quantity:1,issuedQuantity:0}];
+ expect(chooseIssueQuantities(lines,[{lineId:'one',quantity:1}])).toMatchObject({complete:false,selected:[{id:'one',selectedQuantity:1}]});
+ expect(chooseIssueQuantities(lines).complete).toBe(true);
+ expect(()=>chooseIssueQuantities(lines,[])).toThrow();
+ expect(()=>chooseIssueQuantities(lines,[{lineId:'one',quantity:4}])).toThrow();
+ expect(()=>chooseIssueQuantities(lines,[{lineId:'two',quantity:1}])).toThrow();
+ expect(()=>chooseIssueQuantities(lines,[{lineId:'one',quantity:1},{lineId:'one',quantity:1}])).toThrow();
+ expect(()=>chooseIssueQuantities(lines,[{lineId:'unknown',quantity:1}])).toThrow();
 });

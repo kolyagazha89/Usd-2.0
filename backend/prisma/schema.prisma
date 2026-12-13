@@ -1674,6 +1674,7 @@ model MarketOrderLine {
   variant       String          @db.VarChar(100)
   priceMinor    Int
   quantity      Int
+  issuedQuantity Int             @default(0)
   subtotalMinor Int
   order         MarketOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   inventory     MarketInventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
@@ -1689,6 +1690,7 @@ model MarketStockMovement {
   orderId      String?
   kind         MarketMovementKind
   reason       String             @db.VarChar(240)
+  operationKey String             @default("") @db.VarChar(36)
   requestKey   String?            @db.VarChar(36)
   onHandDelta  Int                @default(0)
   reservedDelta Int               @default(0)
@@ -1699,7 +1701,7 @@ model MarketStockMovement {
   actor        User?              @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
   order        MarketOrder?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
-  @@unique([orderId, inventoryId, kind])
+  @@unique([orderId, inventoryId, kind, operationKey])
   @@unique([actorUserId, requestKey])
   @@index([inventoryId, createdAt])
 }
@@ -1754,6 +1756,7 @@ model MarketSandboxIssue {
   salt       String      @db.VarChar(36)
   expiresAt  DateTime    @db.Timestamptz(3)
   attempts   Int         @default(0)
+  consumedAt DateTime?   @db.Timestamptz(3)
   issuedAt   DateTime?   @db.Timestamptz(3)
   issuedById String?
   order      MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)

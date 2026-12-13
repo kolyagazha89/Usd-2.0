@@ -8,7 +8,7 @@ type Actor=AuthenticatedRequest['user'];
 type Counts={onHand:number;reserved:number};
 const reserveMinutes=15;
 const pageSize=20;
-const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,subtotalMinor:true} as const;
+const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,issuedQuantity:true,subtotalMinor:true} as const;
 const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,
  sandboxIssue:{select:{issuedAt:true}},warehouse:{select:{id:true,name:true,pickupNote:true}},lines:{select:linesSelect,orderBy:{skuCode:'asc' as const}},
 } as const;

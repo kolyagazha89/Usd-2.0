@@ -4,7 +4,7 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import type {MarketIssueDto} from './market-issue.dto';
-import {generateIssuePin,issueCodeDurationMs,issueEligibility,issueMaxAttempts,issuePinDigest,issuePinMatches} from './market-issue-policy';
+import {chooseIssueQuantities,generateIssuePin,issueCodeDurationMs,issueEligibility,issueMaxAttempts,issuePinDigest,issuePinMatches} from './market-issue-policy';
 import {marketKey} from './market-reservation.service';
 import {requireMarketSandbox} from './market-sandbox.service';
 
@@ -12,8 +12,8 @@ type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
 const select={id:true,state:true,warehouseId:true,
  checkout:{select:{method:true,warehouseId:true,eventId:true,locationLabel:true}},
- sandboxIssue:{select:{pinDigest:true,salt:true,expiresAt:true,attempts:true,issuedAt:true}},
- lines:{select:{inventoryId:true,title:true,variant:true,quantity:true,inventory:{select:{skuId:true}}}},
+ sandboxIssue:{select:{pinDigest:true,salt:true,expiresAt:true,attempts:true,issuedAt:true,consumedAt:true}},
+ lines:{select:{id:true,inventoryId:true,title:true,variant:true,quantity:true,issuedQuantity:true,inventory:{select:{skuId:true}}}},
 } as const;
 
 @Injectable()
@@ -38,10 +38,11 @@ export class MarketIssueService{
   if(admin&&actor.role!=='ADMIN')throw new ForbiddenException();
   const {order,eligible}=await this.order(this.db,marketKey(id),admin?undefined:actor.sub);
   const proof=order.sandboxIssue;
-  if(!admin)return {eligible,issuedAt:proof?.issuedAt??null};
+  const partial=order.lines.some(line=>line.issuedQuantity>0)&&!proof?.issuedAt;
+  if(!admin)return {eligible,issuedAt:proof?.issuedAt??null,partial};
   if(!eligible&&!proof?.issuedAt)throw new NotFoundException('Заказ не доступен для тестовой выдачи');
-  return {eligible,issuedAt:proof?.issuedAt??null,location:order.checkout?.locationLabel,
-   method:order.checkout?.method,items:order.lines.map(({title,variant,quantity})=>({title,variant,quantity}))};
+  return {eligible,issuedAt:proof?.issuedAt??null,partial,location:order.checkout?.locationLabel,
+   method:order.checkout?.method,items:order.lines.map(({id,title,variant,quantity,issuedQuantity})=>({id,title,variant,quantity,issuedQuantity}))};
  }
  async issueCode(actor:Actor,id:string){
   requireMarketSandbox();id=marketKey(id);
@@ -55,9 +56,9 @@ export class MarketIssueService{
     throw new ConflictException('Лимит попыток исчерпан. Дождитесь окончания срока кода.');
    }
    const pin=generateIssuePin(),salt=randomUUID(),pinDigest=issuePinDigest(id,salt,pin);
-   const validWindow=old&&old.expiresAt.getTime()>now;
+   const validWindow=old&&old.expiresAt.getTime()>now&&!old.consumedAt;
    const data={pinDigest,salt,expiresAt:validWindow?old.expiresAt:new Date(now+issueCodeDurationMs),
-    attempts:validWindow?old.attempts:0};
+    attempts:validWindow?old.attempts:0,consumedAt:null};
    await tx.marketSandboxIssue.upsert({where:{orderId:id},create:{...data,orderId:id},update:data});
    return {pin,expiresAt:data.expiresAt,simulation:true};
   });
@@ -71,29 +72,35 @@ export class MarketIssueService{
    const {order,eligible}=await this.order(tx,id);
    const code=order.sandboxIssue,now=new Date();
    if(code?.issuedAt)return {kind:'issued' as const};
+   if(code?.consumedAt)return {kind:'consumed' as const};
    if(!eligible||!order.lines.length||!code||code.expiresAt<=now||code.attempts>=issueMaxAttempts)return {kind:'invalid' as const};
    if(!issuePinMatches(code.pinDigest,id,code.salt,input.pin)){
     await tx.marketSandboxIssue.update({where:{orderId:id},data:{attempts:{increment:1}}});
     return {kind:'invalid' as const};
    }
    // Use the same SKU lock order as reserve and release.
-   const sorted=[...order.lines].sort((a,b)=>a.inventory.skuId<b.inventory.skuId?-1:a.inventory.skuId>b.inventory.skuId?1:0);
+   const scope=chooseIssueQuantities(order.lines,input.items);
+   const operationKey=randomUUID();
+   const sorted=scope.selected.sort((a,b)=>a.inventory.skuId<b.inventory.skuId?-1:a.inventory.skuId>b.inventory.skuId?1:0);
    for(const line of sorted){
+    const quantity=line.selectedQuantity;
     const changed=await tx.marketInventory.updateMany({
-     where:{id:line.inventoryId,warehouseId:order.warehouseId,onHand:{gte:line.quantity},reserved:{gte:line.quantity}},
-     data:{onHand:{decrement:line.quantity},reserved:{decrement:line.quantity}},
+     where:{id:line.inventoryId,warehouseId:order.warehouseId,onHand:{gte:quantity},reserved:{gte:quantity}},
+     data:{onHand:{decrement:quantity},reserved:{decrement:quantity}},
     });
     if(changed.count!==1)throw new ConflictException('Остаток не совпадает. Выдача не проводилась.');
     const after=await tx.marketInventory.findUniqueOrThrow({where:{id:line.inventoryId},select:{onHand:true,reserved:true}});
+    await tx.marketOrderLine.update({where:{id:line.id},data:{issuedQuantity:{increment:quantity}}});
     await tx.marketStockMovement.create({data:{inventoryId:line.inventoryId,orderId:id,actorUserId:actor.sub,
-     kind:'ISSUE',reason:'Тестовая выдача заказа',onHandDelta:-line.quantity,reservedDelta:-line.quantity,
+     kind:'ISSUE',operationKey,reason:scope.complete?'Тестовая выдача заказа':'Частичная тестовая выдача',onHandDelta:-quantity,reservedDelta:-quantity,
      onHandAfter:after.onHand,reservedAfter:after.reserved}});
    }
-   await tx.marketSandboxIssue.update({where:{orderId:id},data:{issuedAt:now,issuedById:actor.sub,pinDigest:'',salt:''}});
-   return {kind:'success' as const,issuedAt:now};
+   await tx.marketSandboxIssue.update({where:{orderId:id},data:{issuedAt:scope.complete?now:null,consumedAt:now,issuedById:actor.sub,pinDigest:'',salt:''}});
+   return {kind:'success' as const,issuedAt:scope.complete?now:null,partial:!scope.complete};
   });
   if(result.kind==='issued')throw new ConflictException('Тестовый заказ уже выдан. Остатки не изменились.');
+  if(result.kind==='consumed')throw new ConflictException('Код уже использован для части заказа. Нужен новый код.');
   if(result.kind==='invalid')throw new ConflictException('Код неверный, истёк или больше не доступен.');
-  return {issuedAt:result.issuedAt,simulation:true};
+  return {issuedAt:result.issuedAt,partial:result.partial,simulation:true};
  }
 }

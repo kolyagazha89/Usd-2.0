@@ -11,16 +11,17 @@ const saved=Object.fromEntries(env.map(key=>[key,process.env[key]]));
 beforeEach(()=>{for(const key of env)process.env[key]=key==='USD_VENUE_LAN_MODE'?'false':'true';});
 afterEach(()=>{for(const [key,value] of Object.entries(saved)){if(value===undefined)delete process.env[key];else process.env[key]=value;}});
 
-function scenario(overrides:Partial<{attempts:number;expiresAt:Date;issuedAt:Date|null}>={}){
- const proof={pinDigest:issuePinDigest(id,salt,pin),salt,attempts:0,expiresAt:new Date(Date.now()+45000),issuedAt:null,...overrides};
+function scenario(overrides:Partial<{attempts:number;expiresAt:Date;issuedAt:Date|null;consumedAt:Date|null}>={}){
+ const proof={pinDigest:issuePinDigest(id,salt,pin),salt,attempts:0,expiresAt:new Date(Date.now()+45000),issuedAt:null,consumedAt:null,...overrides};
  const order={id,state:'TEST_PAID',warehouseId:'point',checkout:{warehouseId:'point',method:'PICKUP',eventId:null,locationLabel:'Тестовая точка'},
-  sandboxIssue:proof,lines:[{inventoryId:'z',title:'Товар A',variant:'S',quantity:1,inventory:{skuId:'a'}},
-   {inventoryId:'a',title:'Товар B',variant:'L',quantity:2,inventory:{skuId:'b'}}]};
+  sandboxIssue:proof,lines:[{id:'one',issuedQuantity:0,inventoryId:'z',title:'Товар A',variant:'S',quantity:1,inventory:{skuId:'a'}},
+   {id:'two',issuedQuantity:0,inventoryId:'a',title:'Товар B',variant:'L',quantity:2,inventory:{skuId:'b'}}]};
  const tx={
   $queryRaw:jest.fn<(arg:Record<string,Record<string,unknown>>)=>Promise<unknown>>().mockResolvedValue([{id}]),
   marketOrder:{findFirst:jest.fn<(arg:Record<string,Record<string,unknown>>)=>Promise<unknown>>().mockResolvedValue(order)},
   marketSandboxIssue:{update:jest.fn<(arg:Record<string,Record<string,unknown>>)=>Promise<unknown>>().mockResolvedValue({}),upsert:jest.fn<(arg:Record<string,Record<string,unknown>>)=>Promise<unknown>>().mockResolvedValue({})},
   marketInventory:{updateMany:jest.fn<(arg:Record<string,Record<string,unknown>>)=>Promise<unknown>>().mockResolvedValue({count:1}),findUniqueOrThrow:jest.fn<(arg:Record<string,Record<string,unknown>>)=>Promise<unknown>>().mockResolvedValue({onHand:8,reserved:0})},
+  marketOrderLine:{update:jest.fn<(arg:Record<string,Record<string,unknown>>)=>Promise<unknown>>().mockResolvedValue({})},
   marketStockMovement:{create:jest.fn<(arg:Record<string,Record<string,unknown>>)=>Promise<unknown>>().mockResolvedValue({})},
  };
  const committed=jest.fn(),rolledBack=jest.fn();
@@ -44,7 +45,7 @@ test('successful redemption matches reserve lock order, records both movements a
  await expect(service.redeem(clerk,id,{pin,confirmed:true})).resolves.toMatchObject({simulation:true,issuedAt:expect.any(Date)});
  expect(tx.marketInventory.updateMany.mock.calls.map(([arg])=>arg.where.id)).toEqual(['z','a']);
  expect(tx.marketStockMovement.create.mock.calls.map(([arg])=>[arg.data.kind,arg.data.onHandDelta,arg.data.reservedDelta])).toEqual([['ISSUE',-1,-1],['ISSUE',-2,-2]]);
- expect(tx.marketSandboxIssue.update).toHaveBeenCalledWith({where:{orderId:id},data:{issuedAt:expect.any(Date),issuedById:'admin',pinDigest:'',salt:''}});
+ expect(tx.marketSandboxIssue.update).toHaveBeenCalledWith({where:{orderId:id},data:{issuedAt:expect.any(Date),consumedAt:expect.any(Date),issuedById:'admin',pinDigest:'',salt:''}});
 });
 test('stock inconsistency aborts the transaction and leaves the code usable; consumed codes cannot charge again',async()=>{
  const {service,tx,rolledBack}=scenario();
@@ -62,4 +63,18 @@ test('participant cannot redeem and all operations are disabled outside the isol
  process.env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED='false';
  await expect(service.issueCode(buyer,id)).rejects.toBeInstanceOf(NotFoundException);
  expect(tx.$queryRaw).not.toHaveBeenCalled();
+});
+
+test('partial checkout consumes the code but leaves the remainder reserved',async()=>{
+ const {service,tx}=scenario();
+ await expect(service.redeem(clerk,id,{pin,confirmed:true,items:[{lineId:'two',quantity:1}]}))
+  .resolves.toEqual({issuedAt:null,partial:true,simulation:true});
+ expect(tx.marketInventory.updateMany).toHaveBeenCalledTimes(1);
+ expect(tx.marketOrderLine.update).toHaveBeenCalledWith({where:{id:'two'},data:{issuedQuantity:{increment:1}}});
+ expect(tx.marketSandboxIssue.update).toHaveBeenCalledWith({where:{orderId:id},data:{
+  issuedAt:null,consumedAt:expect.any(Date),issuedById:'admin',pinDigest:'',salt:'',
+ }});
+ const consumed=scenario({consumedAt:new Date()});
+ await expect(consumed.service.redeem(clerk,id,{pin,confirmed:true})).rejects.toBeInstanceOf(ConflictException);
+ expect(consumed.tx.marketInventory.updateMany).not.toHaveBeenCalled();
 });

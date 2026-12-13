@@ -8,7 +8,7 @@ export type CartLine={skuId:string;title:string;variant:string;priceMinor:number
 export type Cart={point:Point|null;lines:CartLine[];requestKey:string|null};
 export type Order={id:string;state:'HELD'|'CANCELLED'|'EXPIRED'|'TEST_PAID';totalMinor:number;currency:'RUB';payment:'TEST_DISABLED'|'SIMULATED';
  warehouse:Point;createdAt:string;expiresAt:string;closedAt:string|null;issuedAt?:string|null;lines:{id:string;skuCode:string;title:string;variant:string;
- priceMinor:number;quantity:number;subtotalMinor:number}[]};
+ priceMinor:number;quantity:number;issuedQuantity?:number;subtotalMinor:number}[]};
 export type Orders={enabled:boolean;items:Order[];hasMore:boolean};
 const cartKey='usd:market:pilot-cart-v1';
 export const emptyCart=():Cart=>({point:null,lines:[],requestKey:null});

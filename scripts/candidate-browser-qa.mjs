@@ -298,12 +298,13 @@ try{
        marketOrder={...marketOrder,state:'CANCELLED'};return route.fulfill({json:marketOrder});
       }
       if(role==='ADMIN'&&routePath==='/market/admin/sandbox/issue/12345678-9abc-4def-8abc-123456789abc'){
+       const lineId='12345678-9abc-4def-8abc-123456789ab1';
        if(method==='GET')return route.fulfill({json:{method:'EVENT',location:'Тестовый этап USD',eligible:true,issuedAt:null,
-        items:[{title:product.title,variant:variant.variant,quantity:1}]}});
+        items:[{id:lineId,title:product.title,variant:variant.variant,quantity:2,issuedQuantity:0}]}});
        if(method==='POST'){
         const data=request.postDataJSON();
-        assert.deepEqual(data,{pin:'0123456789',confirmed:true});
-        return route.fulfill({status:201,json:{issuedAt:stage.date,simulation:true}});
+        assert.deepEqual(data,{pin:'0123456789',confirmed:true,items:[{lineId,quantity:1}]});
+        return route.fulfill({status:201,json:{issuedAt:null,partial:true,simulation:true}});
        }
       }
       if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin')return route.fulfill({json:{points:[{...point,isActive:true}],hasMore:false,
@@ -1627,8 +1628,10 @@ try{
       const desk=page.getByRole('region',{name:'Тестовая выдача',exact:true});
       await desk.getByRole('textbox',{name:'Номер или QR заказа'}).fill('USD-MARKET/1/12345678-9abc-4def-8abc-123456789abc/0123456789');
       await desk.getByRole('button',{name:'Найти тестовый заказ'}).click();
+      await desk.getByRole('spinbutton',{name:/К выдаче:/}).fill('1');
       await desk.getByRole('button',{name:'Подтвердить тестовую выдачу'}).click();
-      await desk.getByText(/Тестовый заказ уже выдан/).waitFor();
+      await desk.getByText(/Часть тестового заказа выдана/).waitFor();
+      await desk.getByText(/выдано 1 из 2/).waitFor();
      }
      if((role===null||role==='PARTICIPANT')&&route==='/tools?tool=energy'){
       const panel=page.getByRole('region',{name:'Калькуляторы USD'});

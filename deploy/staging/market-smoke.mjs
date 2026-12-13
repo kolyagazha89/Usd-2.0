@@ -168,3 +168,29 @@ assert.equal(issueLedger.length,1);
 assert.equal(issueLedger[0].onHandDelta,-1);assert.equal(issueLedger[0].reservedDelta,-1);
 await request('POST',pickup+'/issue-code',409,member,{});
 console.log('Market pickup simulation: stage-only eligibility, private owner QR/PIN, rotation, double-confirmation race with exactly one stock deduction, no sports mutation.');
+
+const extra=await request('POST',adjustPath,201,admin,{...stockInput,skuId:shopVariant.id,delta:2,
+ reason:'Synthetic partial pickup fixture',requestKey:'39700427-68db-4c53-8d81-19e9c2f35d93'});
+const partOrder=await request('POST',market+'/orders',201,member,{warehouseId:marketPoint.id,quotedTotalMinor:shopVariant.priceMinor*2,
+ items:[{skuId:shopVariant.id,quantity:2}],requestKey:'9eec7750-c914-4baa-9766-5a38c3257a35'});
+const part=market+'/sandbox/orders/'+partOrder.id,partDesk=marketAdmin+'/sandbox/issue/'+partOrder.id;
+const partPlan=await request('POST',part+'/plan',201,member,{method:'PICKUP',expectedTotalMinor:partOrder.totalMinor});
+await request('POST',part+simulate,201,member,{...approval,totalMinor:partPlan.totalMinor,version:partPlan.version});
+const partRows=(await request('GET',partDesk,200,admin)).items;
+const partCode=await request('POST',part+'/issue-code',201,member,{});
+const selection={pin:partCode.pin,confirmed:true,items:[{lineId:partRows[0].id,quantity:1}]};
+await request('POST',partDesk,409,admin,{...selection,items:[{lineId:partRows[0].id,quantity:3}]});
+const firstIssue=await request('POST',partDesk,201,admin,selection);
+assert.deepEqual(firstIssue,{issuedAt:null,partial:true,simulation:true});
+await request('POST',partDesk,409,admin,selection);
+assert.equal((await request('GET',partDesk,200,admin)).items[0].issuedQuantity,1);
+assert.equal((await request('GET',part+'/issue',200,member)).partial,true);
+const firstLedger=(await request('GET',marketAdmin+'/inventory/'+extra.inventoryId,200,admin)).items.filter(row=>row.kind==='ISSUE'&&row.orderId===partOrder.id);
+assert.equal(firstLedger.length,1);assert.equal(firstLedger[0].reservedAfter,2,'other paid courier reserve and unissued pickup each hold one unit');
+const freshPartCode=await request('POST',part+'/issue-code',201,member,{});
+const lastIssue=await request('POST',partDesk,201,admin,{pin:freshPartCode.pin,confirmed:true});
+assert.ok(lastIssue.issuedAt);assert.equal(lastIssue.partial,false);
+const finalLedger=(await request('GET',marketAdmin+'/inventory/'+extra.inventoryId,200,admin)).items.filter(row=>row.kind==='ISSUE'&&row.orderId===partOrder.id);
+assert.equal(finalLedger.length,2);
+assert.ok(finalLedger.every(row=>row.onHandDelta===-1&&row.reservedDelta===-1));
+console.log('Market partial issue: exact quantities, consumed codes require rotation, unissued units remain reserved, separate stock records.');

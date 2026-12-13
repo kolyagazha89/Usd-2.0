@@ -12,8 +12,8 @@ export function parseMarketPickup(value:string){
  if(prefix==='USD-MARKET'&&version==='1'&&uuidPattern.test(id)&&pinPattern.test(pin)&&!rest.length)return {id,pin};
  return null;
 }
-type Proof={eligible:boolean;issuedAt:string|null};
-type Preview=Proof&{location:string;method:'PICKUP'|'EVENT';items:{title:string;variant:string;quantity:number}[]};
+type Proof={eligible:boolean;issuedAt:string|null;partial?:boolean};
+type Preview=Proof&{location:string;method:'PICKUP'|'EVENT';items:{id:string;title:string;variant:string;quantity:number;issuedQuantity?:number}[]};
 type Code={pin:string;expiresAt:string;simulation:true};
 
 export function MarketPickupCode({id}:{id:string}){
@@ -31,7 +31,7 @@ export function MarketPickupCode({id}:{id:string}){
  if(status.data?.issuedAt)return <section className="u-panel usd-market-card"><h3>Тестовый заказ выдан</h3><p>{marketTime(status.data.issuedAt)} · Реальный товар не выдавался.</p></section>;
  if(!status.data?.eligible)return null;
  return <section className="u-panel usd-market-card" aria-label="Код тестовой выдачи">
-  <h3>Код тестовой выдачи</h3><p>Это код конкретного заказа, а не USD ID. Покажите его сотруднику магазина, не публикуйте.</p>
+  <h3>Код тестовой выдачи</h3>{status.data.partial&&<p role="status">Часть заказа выдана. Для оставшихся позиций нужен новый код.</p>}<p>Это код конкретного заказа, а не USD ID. Покажите его сотруднику магазина, не публикуйте.</p>
   {code&&<div className="usd-market-pickup-qr">
    <QRCodeSVG value={orderQr(id,code.pin)} size={176} level="M" marginSize={3} role="img" aria-label="Одноразовый QR-код тестового заказа"/>
    <div><p>PIN: <strong>{code.pin}</strong></p><p>Действует до {marketTime(code.expiresAt)}.</p>
@@ -46,11 +46,15 @@ export function MarketPickupCode({id}:{id:string}){
 
 export function MarketPickupDesk({onIssued}:{onIssued:()=>void}){
  const [id,setId]=useState(''),[pin,setPin]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [selected,setSelected]=useState<Record<string,number>>({});
+ const remaining=preview?.items.filter(row=>(row.issuedQuantity??0)<row.quantity)??[];
+ const choosingPart=remaining.some(row=>selected[row.id]!==undefined&&selected[row.id]!==row.quantity-(row.issuedQuantity??0));
+ const chosen=remaining.flatMap(row=>{const quantity=selected[row.id]??row.quantity-(row.issuedQuantity??0);return quantity>0?[{lineId:row.id,quantity}]:[]});
  const endpoint=(key:string)=>'/market/admin/sandbox/issue/'+encodeURIComponent(key);
  function change(value:string){
   const pair=parseMarketPickup(value);
-  setPreview(null);setError('');
+  setPreview(null);setError('');setNotice('');setSelected({});
   setId(pair?.id??value);
   setPin(pair?.pin??'');
  }
@@ -81,18 +85,20 @@ export function MarketPickupDesk({onIssued}:{onIssued:()=>void}){
  async function find(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   if(busy||!uuidPattern.test(id.trim()))return;
-  setBusy(true);setError('');setPreview(null);
+  setBusy(true);setError('');setNotice('');setSelected({});setPreview(null);
   try{setPreview(await apiGet<Preview>(endpoint(id.trim())))}
   catch(e){setError(e instanceof Error?e.message:'Тестовый заказ не найден.')}
   finally{setBusy(false)}
  }
  async function redeem(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(busy||!preview?.eligible||preview.issuedAt||!pinPattern.test(pin))return;
+  if(busy||!preview?.eligible||preview.issuedAt||!pinPattern.test(pin)||!chosen.length)return;
   setBusy(true);setError('');
   try{
-   const result=await apiPost<{issuedAt:string}>(endpoint(id.trim()),{pin,confirmed:true});
-   setPreview({...preview,issuedAt:result.issuedAt});setPin('');onIssued();
+   const result=await apiPost<{issuedAt:string|null;partial?:boolean}>(endpoint(id.trim()),{pin,confirmed:true,...(choosingPart?{items:chosen}:{})});
+   const items=preview.items.map(row=>({...row,issuedQuantity:Math.min(row.quantity,(row.issuedQuantity??0)+(chosen.find(line=>line.lineId===row.id)?.quantity??0))}));
+   setPreview({...preview,items,issuedAt:result.issuedAt,partial:result.partial});setPin('');setSelected({});onIssued();
+   if(result.partial)setNotice('Часть тестового заказа выдана. Запросите новый PIN для остатка.');
   }catch(e){setError(e instanceof Error?e.message:'Не удалось подтвердить выдачу.')}
   finally{setBusy(false)}
  }
@@ -104,11 +110,16 @@ export function MarketPickupDesk({onIssued}:{onIssued:()=>void}){
    <button className="secondary-button" type="submit" disabled={busy||!uuidPattern.test(id.trim())}>Найти тестовый заказ</button>
   </form>
   {error&&<p role="alert">{error}</p>}
+  {notice&&<p role="status">{notice}</p>}
   {preview&&<div className="usd-market-admin-card"><h3>{preview.method==='EVENT'?'Выдача на этапе':'Самовывоз'} · {preview.location}</h3>
-   <ul>{preview.items.map((item,i)=><li key={i}>{item.title} · {item.variant} · {item.quantity} шт.</li>)}</ul>
+   <ul>{preview.items.map((item,i)=><li key={item.id??i}>{item.title} · {item.variant} · выдано {item.issuedQuantity??0} из {item.quantity}</li>)}</ul>
    {preview.issuedAt?<p role="status">Тестовый заказ уже выдан · {marketTime(preview.issuedAt)}</p>:<form className="usd-market-admin-form" onSubmit={event=>void redeem(event)}>
+    {remaining.map((row,index)=>row.id&&<label key={row.id}>К выдаче: {row.title} · {row.variant} ({index+1})<input type="number" min={0} step={1}
+     max={row.quantity-(row.issuedQuantity??0)} value={selected[row.id]??row.quantity-(row.issuedQuantity??0)} disabled={busy}
+     onChange={event=>setSelected(prev=>({...prev,[row.id]:Math.max(0,Math.min(row.quantity-(row.issuedQuantity??0),Math.floor(Number(event.target.value)||0)))}))}/>
+    </label>)}
     <label>PIN заказа<input value={pin} onChange={event=>setPin(event.target.value.replace(/\D/g,'').slice(0,10))} inputMode="numeric" autoComplete="off" disabled={busy}/></label>
-    <button className="primary-button" type="submit" disabled={busy||!preview.eligible||!pinPattern.test(pin)}>Подтвердить тестовую выдачу</button>
+    <button className="primary-button" type="submit" disabled={busy||!preview.eligible||!pinPattern.test(pin)||!chosen.length}>Подтвердить тестовую выдачу</button>
    </form>}
   </div>}
  </section>;
