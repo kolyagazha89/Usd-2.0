@@ -297,3 +297,20 @@ assert.equal(stockCsv.rows,1);assert.equal(stockCsv.truncated,false);
 assert.match(stockCsv.csv,/"Synthetic second stock point"/);
 assert.match(stockCsv.csv,/"В карантине"/);
 console.log('Market reports: warehouse filters, available stock independent of reserves, low threshold and scoped CSV.');
+
+const supplierUrl=marketAdmin+'/sandbox/suppliers',receiptUrl=marketAdmin+'/sandbox/receiving';
+const supplies=await request('POST',supplierUrl,201,admin,{name:'Synthetic supplier',isActive:true});
+const lotData={skuId:shopVariant.id,warehouseId:extraPoint.id,supplierId:supplies.id,batchCode:'SYNTHETIC-LOT-1',
+ receivedOn:'2026-12-13',quantity:2,unitCostMinor:60000,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055407'};
+await request('POST',receiptUrl,403,member,lotData);
+const beforeReceiving=await stockAt(extraPoint.id);
+const lot=await request('POST',receiptUrl,201,admin,lotData);
+assert.equal(lot.unitCostMinor,60000);
+assert.equal(await stockAt(extraPoint.id),beforeReceiving+2);
+assert.equal((await request('POST',receiptUrl,201,admin,lotData)).id,lot.id);
+await request('POST',receiptUrl,409,admin,{...lotData,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055408'});
+assert.equal(await stockAt(extraPoint.id),beforeReceiving+2,'repeated physical receipt never doubles stock');
+assert.ok(!(JSON.stringify(await request('GET',productPath,200))).includes('unitCostMinor'));
+await request('PATCH',supplierUrl+'/'+supplies.id,200,admin,{name:'Synthetic supplier',isActive:false});
+await request('POST',receiptUrl,404,admin,{...lotData,batchCode:'SYNTHETIC-LOT-2',requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055409'});
+console.log('Market lots: supplier, batch, frozen acquisition cost, idempotent receiving, rollback on duplicate, cost never public.');

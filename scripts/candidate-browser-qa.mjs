@@ -346,6 +346,17 @@ try{
        if(assetKey!==null)assert.match(assetKey,/^market-product-fixture-shirt-[0-9a-f-]{36}$/);
        return route.fulfill({json:{id:'fixture-shirt',coverAssetId:assetKey}});
       }
+      if(role==='ADMIN'&&routePath==='/market/admin/sandbox/receiving'){
+       const supplier={id:'fixture-supplier',name:'Тестовый поставщик USD',isActive:true};
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.equal(data.skuId,variant.id);assert.equal(data.warehouseId,point.id);assert.equal(data.supplierId,supplier.id);
+        assert.equal(data.batchCode,'LOT-23');assert.equal(data.receivedOn,'2026-12-13');assert.equal(data.quantity,2);
+        assert.equal(data.unitCostMinor,60000);
+        return route.fulfill({status:201,json:{id:'fixture-lot'}});
+       }
+       return route.fulfill({json:{suppliers:[supplier],lots:[],hasMore:false}});
+      }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/stock-report')){
        const counts={onHand:3,reserved:2,available:1,quarantine:1,incoming:4};
        if(routePath.endsWith('/export'))return route.fulfill({json:{csv:'Точка;Доступно\r\nSynthetic;1\r\n',rows:1,truncated:false,simulation:true}});
@@ -1796,6 +1807,21 @@ try{
       await stockReport.getByRole('spinbutton',{name:'Доступно не больше, шт.',exact:true}).fill('0');
       await stockReport.getByRole('button',{name:'Показать остатки',exact:true}).click();
       await stockReport.getByText('Для выбранных условий остатков нет.',{exact:true}).waitFor();
+      const receivingTab=page.getByRole('button',{name:'Поставки',exact:true});
+      await receivingTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await receivingTab.click();
+      const receiving=page.getByRole('region',{name:'Поставщики и приходные партии',exact:true});
+      const lotForm=receiving.getByRole('form',{name:'Приход новой партии'});
+      await lotForm.getByRole('combobox',{name:'Поставщик',exact:true}).selectOption('fixture-supplier');
+      await lotForm.getByRole('combobox',{name:'Товар',exact:true}).selectOption('fixture-sku');
+      await lotForm.getByRole('combobox',{name:'Склад',exact:true}).selectOption('fixture-point');
+      await lotForm.getByRole('textbox',{name:'Код партии'}).fill('LOT-23');
+      await lotForm.getByLabel('Дата прихода',{exact:true}).fill('2026-12-13');
+      await lotForm.getByRole('spinbutton',{name:'Количество'}).fill('2');
+      await lotForm.getByRole('textbox',{name:'Закупка за штуку, ₽'}).fill('600');
+      const saveLot=lotForm.getByRole('button',{name:'Записать тестовый приход',exact:true});
+      await saveLot.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await saveLot.click();
+      await receiving.getByText('Тестовый приход записан. Остаток обновлён один раз.',{exact:true}).waitFor();
+
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
       await page.getByRole('button',{name:'Фото товара',exact:true}).click();

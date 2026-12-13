@@ -1596,6 +1596,7 @@ enum MarketMovementKind {
   TRANSFER_OUT
   TRANSFER_IN
   TRANSFER_RETURN
+  LOT_RECEIVE
 }
 
 model MarketProduct {
@@ -1629,6 +1630,8 @@ model MarketSku {
   @@index([productId, isActive])
   transfers   MarketTransfer[]
 
+  receivingLots MarketReceivingLot[]
+
 }
 
 model MarketWarehouse {
@@ -1641,6 +1644,8 @@ model MarketWarehouse {
   orders     MarketOrder[]
   transfersOut MarketTransfer[] @relation("MarketTransferFrom")
   transfersIn  MarketTransfer[] @relation("MarketTransferTo")
+
+  receivingLots MarketReceivingLot[]
 
 }
 
@@ -1709,6 +1714,7 @@ model MarketStockMovement {
   actorUserId  String?
   orderId      String?
   transferId   String?
+  receivingLotId String? @unique
   kind         MarketMovementKind
   reason       String             @db.VarChar(240)
   operationKey String             @default("") @db.VarChar(36)
@@ -1724,6 +1730,8 @@ model MarketStockMovement {
   order        MarketOrder?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
   transfer     MarketTransfer?    @relation(fields: [transferId], references: [id], onDelete: Restrict)
+
+  receivingLot MarketReceivingLot? @relation(fields: [receivingLotId], references: [id], onDelete: Restrict)
 
   @@unique([transferId, kind])
   @@unique([orderId, inventoryId, kind, operationKey])
@@ -1948,4 +1956,33 @@ model MarketTransfer {
   movements    MarketStockMovement[]
 
   @@index([state, createdAt])
+}
+
+model MarketSupplier {
+  id          String               @id @default(uuid())
+  name        String               @db.VarChar(120)
+  nameKey     String               @unique @db.VarChar(120)
+  isActive    Boolean              @default(true)
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+  lots        MarketReceivingLot[]
+}
+
+model MarketReceivingLot {
+  id            String             @id @default(uuid())
+  skuId         String
+  warehouseId   String
+  supplierId    String
+  batchCode     String             @db.VarChar(64)
+  requestKey    String             @unique @db.VarChar(36)
+  quantity      Int
+  unitCostMinor Int
+  receivedOn    String             @db.VarChar(10)
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+  sku           MarketSku          @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  warehouse     MarketWarehouse    @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  supplier      MarketSupplier     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  movement      MarketStockMovement?
+
+  @@unique([supplierId, batchCode, skuId, warehouseId])
+  @@index([receivedOn, createdAt])
 }
