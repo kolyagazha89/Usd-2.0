@@ -317,6 +317,15 @@ try{
         warehouse:point,createdAt:stage.date,expiresAt:stage.date,deliveredAt:stage.date,
         lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:1,subtotalMinor:170000}]}});
       }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/settlement')){
+       const day={date:'2026-11-20',approved:3,declined:2,grossMinor:469000,refunds:1,refundMinor:50000};
+       if(routePath.endsWith('/export'))return route.fulfill({json:{csv:'Дата (МСК);Оплаты (тест)\r\n2026-11-20;4690,00\r\n',rows:1,from:'2026-11-01',to:'2026-11-21',simulation:true}});
+       const from=url.searchParams.get('from')??'2026-11-01',to=url.searchParams.get('to')??'2026-11-21';
+       const preceding=to<'2026-11-20';
+       return route.fulfill({json:{from,to,days:21,daily:preceding?[]:[day],simulation:true,
+        totals:preceding?{approved:0,declined:0,grossMinor:0,refunds:0,refundMinor:0,netTestMinor:0,meanMinor:null}:
+         {...day,netTestMinor:419000,meanMinor:156333}}});
+      }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/shipments')){
        if(method==='GET'){
         const state=url.searchParams.get('state');
@@ -1995,6 +2004,18 @@ try{
        await courier.getByText(result,{exact:true}).waitFor();
       }
       await courier.getByText('USD-TST-ABBABBABBABB',{exact:true}).waitFor();
+
+      const settleTab=page.getByRole('button',{name:'Сверка оплат',exact:true});
+      await settleTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await settleTab.click();
+      const settle=page.getByRole('region',{name:'Сверка тестовых оплат',exact:true});
+      await settle.getByRole('region',{name:'Дни тестовой сверки',exact:true}).getByRole('table').waitFor();
+      const exportIntent=page.waitForEvent('download');
+      await settle.getByRole('button',{name:'Скачать CSV сверки',exact:true}).click();
+      assert.equal((await exportIntent).suggestedFilename(),'USD-Market-тестовые-оплаты.csv');
+      await settle.screenshot({path:path.join(output,`MARKET-SETTLEMENT-${width}.png`)});
+      await settle.getByLabel('По дату',{exact:true}).fill('2026-11-19');
+      await settle.getByRole('button',{name:'Показать сверку',exact:true}).click();
+      await settle.getByText('За выбранный период тестовых операций нет.',{exact:true}).waitFor();
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();

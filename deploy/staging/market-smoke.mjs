@@ -406,3 +406,20 @@ assert.equal((await request('POST',sandbox+'/returns',201,member,claim)).state,'
 const courierLedger=(await request('GET',marketAdmin+'/inventory/'+refill.inventoryId,200,admin)).items.filter(row=>row.kind==='COURIER_SEND');
 assert.equal(courierLedger.length,1);assert.equal(courierLedger[0].onHandDelta,-1);assert.equal(courierLedger[0].reservedDelta,-1);
 console.log('Market courier simulation: pack holds reserve, dispatch books once with stable synthetic tracking, delivery unlocks return, no address or provider.');
+
+const settlementDesk=marketAdmin+'/sandbox/settlement';
+await request('GET',settlementDesk,403,judge);
+const financial=await request('GET',settlementDesk,200,admin);
+assert.equal(financial.simulation,true);
+assert.equal(financial.timeZone,'Europe/Moscow');
+assert.ok(financial.totals.approved>=3);
+assert.equal(financial.totals.declined,1);
+assert.equal(financial.totals.refunds,2,'a merely requested refund is not a reconciliation event');
+assert.equal(financial.totals.netTestMinor,financial.totals.grossMinor-financial.totals.refundMinor);
+assert.equal(financial.totals.grossMinor,financial.daily.reduce((sum,row)=>sum+row.grossMinor,0));
+assert.ok(!JSON.stringify(financial).includes('example.invalid'));
+const settledCsv=await request('GET',settlementDesk+'/export?from='+financial.from+'&to='+financial.to,200,admin);
+assert.equal(settledCsv.rows,financial.daily.length);
+assert.match(settledCsv.csv,/Одобрено \(тест\)/);
+await request('GET',settlementDesk+'?from=2026-02-31&to='+financial.to,400,admin);
+console.log('Market synthetic reconciliation: approved payments, declines and posted returns remain distinct; requested returns and sport payments are excluded.');

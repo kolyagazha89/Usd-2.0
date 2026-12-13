@@ -1,3 +1,4 @@
+import {MarketSettlementService} from './market-settlement.service';
 import {MarketShipmentDto} from './market-shipment.dto';
 import {MarketShipmentService} from './market-shipment.service';
 import {MarketIssueGrantDto} from './market-desk.dto';
@@ -26,7 +27,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
@@ -104,6 +105,15 @@ export class MarketController{
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch('admin/sandbox/returns/:id')
  returnDecision(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDecisionDto){
   return this.returns.decide(req.user,id,dto);
+ }
+
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/settlement')
+ testSettlement(@Req() req:AuthenticatedRequest,@Query('from') from?:string,@Query('to') to?:string){
+  return this.settlement.report(req.user,from,to);
+ }
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/settlement/export')
+ exportTestSettlement(@Req() req:AuthenticatedRequest,@Query('from') from?:string,@Query('to') to?:string){
+  return this.settlement.export(req.user,from,to);
  }
 
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/orders/:id/shipment')
