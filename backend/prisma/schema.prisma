@@ -690,6 +690,8 @@ model Stage {
   @@index([registrationOpen])
   @@index([status])
   venueSyncAuthorizations VenueSyncAuthorization[]
+  marketOfflineBatches MarketOfflineBatch[]
+
 }
 
 model Direction {
@@ -1602,6 +1604,7 @@ enum MarketMovementKind {
   LOT_RECEIVE
   CYCLE_COUNT
   COURIER_SEND
+  OFFLINE_ISSUE
 }
 
 model MarketProduct {
@@ -1652,6 +1655,7 @@ model MarketWarehouse {
 
   receivingLots MarketReceivingLot[]
   issueGrants MarketIssueGrant[]
+  offlineBatches MarketOfflineBatch[]
 
 }
 
@@ -1689,6 +1693,7 @@ model MarketOrder {
   movements   MarketStockMovement[]
   checkout    MarketSandboxCheckout?
   shipment    MarketSandboxShipment?
+  offlineLocks MarketOfflineOrder[]
   sandboxIssue MarketSandboxIssue?
   sandboxReturns MarketSandboxReturn[]
 
@@ -2069,4 +2074,43 @@ model MarketSandboxShipmentEvent {
 
   @@unique([orderId, requestKey])
   @@unique([orderId, revision])
+}
+
+
+enum MarketOfflineOrderState {
+  HELD
+  ISSUED
+  RELEASED
+}
+
+model MarketOfflineBatch {
+  id            String               @id @default(uuid())
+  stageId       String
+  warehouseId   String
+  terminalId    String               @db.VarChar(128)
+  centrePem     String
+  manifest      Json
+  startsAt      DateTime             @db.Timestamptz(3)
+  expiresAt     DateTime             @db.Timestamptz(3)
+  closedAt      DateTime?            @db.Timestamptz(3)
+  closureDigest String?              @db.VarChar(64)
+  createdAt     DateTime             @default(now()) @db.Timestamptz(3)
+  stage         Stage                @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  warehouse     MarketWarehouse      @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  orders        MarketOfflineOrder[]
+
+  @@index([stageId, createdAt])
+}
+
+model MarketOfflineOrder {
+  batchId        String
+  orderId        String
+  state          MarketOfflineOrderState @default(HELD)
+  issuedAt       DateTime?               @db.Timestamptz(3)
+  receiptDigest  String?                 @db.VarChar(64)
+  batch          MarketOfflineBatch      @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  order          MarketOrder             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([batchId, orderId])
+  @@index([orderId, state])
 }

@@ -89,7 +89,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='MarketController')return deskRoute(method,path)||(path==='/market/orders'&&method==='POST')
   ||(/^\/market\/orders\/me(?:\/[^/]+)?$/.test(path)&&method==='GET')
   ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
-  ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns|shipment))?$/.test(path)&&method==='GET')
+  ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns|shipment|offline-claim))?$/.test(path)&&method==='GET')
   ||(/^\/market\/sandbox\/orders\/[^/]+\/(?:plan|simulate|issue-code|returns)$/.test(path)&&method==='POST');
  if(name==='StudioApplicationsController')return path==='/studio-applications/me'&&['GET','POST'].includes(method);
  if(name==='PublicEquipmentController')return (/^\/equipment\/[^/]+\/reviews\/me$/.test(path)&&['GET','PUT','DELETE'].includes(method));

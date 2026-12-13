@@ -37,6 +37,7 @@ storage_started=
 competition_started=
 market_started=
 fulfillment_started=
+custody_started=
 equipment_started=
 community_started=
 lab_started=
@@ -46,6 +47,7 @@ cleanup() {
   if [[ -n "$lab_started" ]]; then docker rm -f "$lab_started" >/dev/null || true; fi
   if [[ -n "$community_started" ]]; then docker rm -f "$community_started" >/dev/null || true; fi
   if [[ -n "$equipment_started" ]]; then docker rm -f "$equipment_started" >/dev/null || true; fi
+  if [[ -n "$custody_started" ]]; then docker rm -f "$custody_started" >/dev/null || true; fi
   if [[ -n "$fulfillment_started" ]]; then docker rm -f "$fulfillment_started" >/dev/null || true; fi
   if [[ -n "$market_started" ]]; then docker rm -f "$market_started" >/dev/null || true; fi
   if [[ -n "$competition_started" ]]; then docker rm -f "$competition_started" >/dev/null || true; fi
@@ -105,6 +107,9 @@ api_started=$(docker run --detach --name "$api" --network-alias stage-api "${iso
   -e USD_SYNTHETIC_CANDIDATE=true -e NODE_ENV=production -e "DATABASE_URL=$db_url" \
   -e USD_GARAGE_JOURNAL_ENABLED=true -e USD_PUBLIC_EQUIPMENT_ENABLED=true -e USD_AUDIO_TOOLS_ENABLED=true -e USD_MARKET_PILOT_ENABLED=true \
   -e USD_MARKET_SANDBOX_CHECKOUT_ENABLED=true -e USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID=3a3fdd51-9cb8-4dcb-ae07-71afd3bdc645 \
+  -e USD_MARKET_SYNTHETIC_OFFLINE_ENABLED=true \
+  -e "USD_MARKET_SYNTHETIC_OFFLINE_SIGNING_PEM_B64=$(openssl genpkey -algorithm Ed25519 | base64 -w0)" \
+  -e "USD_MARKET_SYNTHETIC_OFFLINE_TOKEN_KEY=$(openssl rand -hex 32)" \
   -e "JWT_SECRET=$(openssl rand -hex 48)" -e JWT_ISSUER=usd-candidate-api -e JWT_AUDIENCE=usd-candidate-client \
   -e AUTH_COOKIE_SECURE=true -e AUTH_COOKIE_NAME=usd_candidate_refresh \
   -e "FRONTEND_URL=$candidate_origin" -e "CORS_ORIGINS=$candidate_origin" -e "CSRF_TRUSTED_ORIGINS=$candidate_origin" \
@@ -286,6 +291,8 @@ docker exec "$market_started" node /app/staging-smoke.mjs
 # Keep courier and finance flows isolated, without raising the API bucket.
 fulfillment_started=$(start_smoke_client fulfillment-client market-fulfillment-smoke.mjs)
 docker exec "$fulfillment_started" node /app/staging-smoke.mjs
+custody_started=$(start_smoke_client custody-client market-custody-smoke.mjs)
+docker exec "$custody_started" node /app/staging-smoke.mjs
 equipment_started=$(start_smoke_client equipment-client equipment-review-smoke.mjs)
 docker exec "$equipment_started" node /app/staging-smoke.mjs
 community_started=$(start_smoke_client community-client community-follow-smoke.mjs)

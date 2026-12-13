@@ -12,9 +12,31 @@ export function parseMarketPickup(value:string){
  if(prefix==='USD-MARKET'&&version==='1'&&uuidPattern.test(id)&&pinPattern.test(pin)&&!rest.length)return {id,pin};
  return null;
 }
-type Proof={eligible:boolean;issuedAt:string|null;partial?:boolean};
+type Proof={eligible:boolean;issuedAt:string|null;partial?:boolean;offlineCustody?:boolean};
 type Preview=Proof&{location:string;method:'PICKUP'|'EVENT';items:{id:string;title:string;variant:string;quantity:number;issuedQuantity?:number}[]};
 type Code={pin:string;expiresAt:string;simulation:true};
+
+function MarketLocalCode({id,refresh}:{id:string;refresh:()=>void}){
+ const [code,setCode]=useState<{qr:string;expiresAt:string}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function show(){
+  if(busy)return;
+  setBusy(true);setError('');setCode(null);
+  try{setCode(await apiGet('/market/sandbox/orders/'+encodeURIComponent(id)+'/offline-claim'))}
+  catch(e){setError(e instanceof Error?e.message:'Локальный код пока недоступен.')}
+  finally{setBusy(false)}
+ }
+ return <section className="u-panel usd-market-card" aria-label="Локальный тестовый QR">
+  <h3>Локальный QR тестового заказа</h3>
+  <p>Заказ закреплён за терминалом этапа. Покажите отдельный QR на этой точке. Обычный USD ID и онлайн-PIN не подойдут.</p>
+  {code&&<div className="usd-market-pickup-qr">
+   <QRCodeSVG value={code.qr} size={176} level="M" marginSize={4} role="img" aria-label="Локальный QR-код тестового заказа"/>
+   <p>Действует до {marketTime(code.expiresAt)}. Не публикуйте его.</p>
+  </div>}
+  {error&&<p role="alert">{error}</p>}
+  <div className="u-actions"><button className="u-btn u-quiet" type="button" disabled={busy} onClick={()=>void show()}>Показать локальный QR</button>
+   <button className="u-btn u-quiet" type="button" onClick={()=>{setCode(null);refresh()}}>Обновить статус</button></div>
+ </section>;
+}
 
 export function MarketPickupCode({id}:{id:string}){
  const path='/market/sandbox/orders/'+encodeURIComponent(id)+'/issue';
@@ -29,6 +51,7 @@ export function MarketPickupCode({id}:{id:string}){
  if(status.loading&&!status.data)return <p role="status">Проверяем тестовую выдачу…</p>;
  if(status.failed&&!status.data)return <p role="alert">Статус выдачи недоступен. <button className="u-btn u-quiet" onClick={status.retry}>Повторить</button></p>;
  if(status.data?.issuedAt)return <section className="u-panel usd-market-card"><h3>Тестовый заказ выдан</h3><p>{marketTime(status.data.issuedAt)} · Реальный товар не выдавался.</p></section>;
+ if(status.data?.offlineCustody)return <MarketLocalCode id={id} refresh={status.retry}/>;
  if(!status.data?.eligible)return null;
  return <section className="u-panel usd-market-card" aria-label="Код тестовой выдачи">
   <h3>Код тестовой выдачи</h3>{status.data.partial&&<p role="status">Часть заказа выдана. Для оставшихся позиций нужен новый код.</p>}<p>Это код конкретного заказа, а не USD ID. Покажите его сотруднику магазина, не публикуйте.</p>

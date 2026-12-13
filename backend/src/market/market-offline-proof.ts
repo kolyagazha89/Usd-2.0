@@ -1,4 +1,4 @@
-import {createHash,createPublicKey,randomBytes,sign,timingSafeEqual,verify,type KeyObject} from 'node:crypto';
+import {createHash,createHmac,createPublicKey,randomBytes,sign,timingSafeEqual,verify,type KeyObject} from 'node:crypto';
 
 // Sandbox protocol only: this module exports no HTTP route and does not
 // authorize issuing any real order. A durable, exclusive lease is still required.
@@ -15,8 +15,8 @@ type PickupOrder={id:string;digest:string;lines:{id:string;label:string;quantity
 type Manifest=OfflineScope&{format:1;orders:PickupOrder[]};
 type Receipt={leaseId:string;stageId:string;terminalId:string;orderId:string;issuedAt:string;sequence:number;previous:string;
  lines:{id:string;quantity:number}[]};
-type SignedManifest={manifest:Manifest;signature:string};
-type SignedReceipt={receipt:Receipt;signature:string};
+export type SignedManifest={manifest:Manifest;signature:string};
+export type SignedReceipt={receipt:Receipt;signature:string};
 type ScopeLookup={stageId:string;terminalId:string};
 const verified=Symbol('Verified Market manifest');
 type Opened={readonly [verified]:true;readonly manifest:Manifest;readonly station:KeyObject};
@@ -51,10 +51,18 @@ function verifiedSignature(domain:string,payload:unknown,signature:unknown,key:K
  }
 }
 const claimHash=(leaseId:string,orderId:string,secret:string)=>hash('USD_MARKET_OFFLINE_CLAIM_V1\n'+leaseId+'\n'+orderId+'\n'+secret);
+function forSecret(leaseId:string,orderId:string,secret:string){
+ return {qr:'USD-MARKET-OFFLINE/1/'+leaseId+'/'+orderId+'/'+secret,digest:claimHash(leaseId,orderId,secret)};
+}
 export function createOfflineClaim(leaseId:string,orderId:string){
  id(leaseId);id(orderId);
- const secret=randomBytes(32).toString('base64url');
- return {qr:'USD-MARKET-OFFLINE/1/'+leaseId+'/'+orderId+'/'+secret,digest:claimHash(leaseId,orderId,secret)};
+ return forSecret(leaseId,orderId,randomBytes(32).toString('base64url'));
+}
+export function deriveOfflineClaim(leaseId:string,orderId:string,key:Buffer){
+ id(leaseId);id(orderId);
+ if(key.length!==32)throw new Error('Включите отдельный ключ тестовых QR.');
+ const secret=createHmac('sha256',key).update('USD-MARKET-TEST-ORDER-TOKEN-V1\n'+leaseId+'\n'+orderId).digest('base64url');
+ return forSecret(leaseId,orderId,secret);
 }
 
 function clean(input:Manifest):Manifest{
@@ -186,4 +194,42 @@ export function planOfflineImport(local:Opened,checkpoint:MarketOfflineCheckpoin
   next:{leaseId:checkpoint.leaseId,count:journal.length,lastDigest:journal.length?receiptHash(journal[journal.length-1]):''},
   add:issued.slice(checkpoint.count),
  };
+}
+
+const closureDomain='USD_MARKET_OFFLINE_CLOSURE_V1';
+type Closure={leaseId:string;stageId:string;terminalId:string;count:number;lastDigest:string;closedAt:string};
+export type SignedClosure={closure:Closure;signature:string};
+
+export function sealOfflineJournal(local:Opened,rows:SignedReceipt[],key:KeyObject,now:Date):SignedClosure{
+ requireOpened(local);
+ const {manifest}=local;
+ if(!Number.isFinite(now.getTime())||now.getTime()<date(manifest.expiresAt))throw new Error('Печать доступна после окончания смены.');
+ if(createPublicKey(privateKey(key)).export({format:'der',type:'spki'}).compare(local.station.export({format:'der',type:'spki'}))!==0){
+  throw new Error('Это не ключ назначенного терминала.');
+ }
+ reviewOfflineJournal(local,rows);
+ const closure={leaseId:manifest.leaseId,stageId:manifest.stageId,terminalId:manifest.terminalId,
+  count:rows.length,lastDigest:rows.length?receiptHash(rows[rows.length-1]):'',closedAt:now.toISOString()};
+ return {closure,signature:stamped(closureDomain,closure,key)};
+}
+export function checkOfflineClosure(local:Opened,rows:SignedReceipt[],value:SignedClosure,now:Date){
+ requireOpened(local);
+ shape(value,['closure','signature']);shape(value.closure,['leaseId','stageId','terminalId','count','lastDigest','closedAt']);
+ const {manifest}=local,{closure}=value;
+ id(closure.leaseId);id(closure.stageId);id(closure.terminalId);
+ const sealed=date(closure.closedAt),end=date(manifest.expiresAt);
+ if(!Number.isFinite(now.getTime())||sealed<end||now.getTime()<end||sealed>now.getTime()){
+  throw new Error('Сверка доступна только после окончания и подписанного закрытия смены.');
+ }
+ if(closure.leaseId!==manifest.leaseId||closure.stageId!==manifest.stageId||closure.terminalId!==manifest.terminalId||
+  !Number.isSafeInteger(closure.count)||closure.count<0||
+  (closure.count===0?closure.lastDigest!=='':typeof closure.lastDigest!=='string'||!sha.test(closure.lastDigest))){
+  throw new Error('Подписанное закрытие относится к другой смене или повреждено.');
+ }
+ verifiedSignature(closureDomain,closure,value.signature,local.station);
+ const issued=reviewOfflineJournal(local,rows);
+ if(closure.count!==rows.length||closure.lastDigest!==(rows.length?receiptHash(rows[rows.length-1]):'')){
+  throw new Error('Закрытие не совпадает с полным журналом.');
+ }
+ return issued;
 }

@@ -16,6 +16,7 @@ function operatorScope(order:{warehouseId:string;checkout:{warehouseId:string;me
  return deskOrderScope(order.warehouseId,order.checkout,process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID||null);
 }
 const select={id:true,state:true,warehouseId:true,
+ offlineLocks:{where:{state:'HELD' as const},take:1,select:{batchId:true}},
  checkout:{select:{method:true,warehouseId:true,eventId:true,locationLabel:true}},
  sandboxIssue:{select:{pinDigest:true,salt:true,expiresAt:true,attempts:true,issuedAt:true,consumedAt:true}},
  lines:{select:{id:true,inventoryId:true,title:true,variant:true,quantity:true,issuedQuantity:true,inventory:{select:{skuId:true}}}},
@@ -36,7 +37,7 @@ export class MarketIssueService{
   const stage=(order.checkout?.method==='EVENT'&&process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID)
    ?await tx.stage.findFirst({where:{id:process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID,
       isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):null;
-  return {order,eligible:issueEligibility(order,stage?.id??null)};
+  return {order,eligible:!order.offlineLocks?.length&&issueEligibility(order,stage?.id??null)};
  }
  private async authorizeDesk(db:Db,actor:Actor,order:Parameters<typeof operatorScope>[0],lock:boolean){
   if(actor.role==='ADMIN')return;
@@ -63,7 +64,7 @@ export class MarketIssueService{
   if(mode==='operator')await this.authorizeDesk(this.db,actor,order,false);
   const proof=order.sandboxIssue;
   const partial=order.lines.some(line=>line.issuedQuantity>0)&&!proof?.issuedAt;
-  if(!mode)return {eligible,issuedAt:proof?.issuedAt??null,partial};
+  if(!mode)return {eligible,issuedAt:proof?.issuedAt??null,partial,...(order.offlineLocks?.length?{offlineCustody:true}:{})};
   if(!eligible&&!proof?.issuedAt)throw new NotFoundException('Заказ не доступен для тестовой выдачи');
   return {eligible,issuedAt:proof?.issuedAt??null,partial,location:order.checkout?.locationLabel,
    method:order.checkout?.method,items:order.lines.map(({id,title,variant,quantity,issuedQuantity})=>({id,title,variant,quantity,issuedQuantity}))};

@@ -1,3 +1,5 @@
+import {MarketCustodyDto,MarketCustodyCloseDto} from './market-custody.dto';
+import {MarketCustodyService} from './market-custody.service';
 import {MarketSettlementService} from './market-settlement.service';
 import {MarketShipmentDto} from './market-shipment.dto';
 import {MarketShipmentService} from './market-shipment.service';
@@ -27,10 +29,11 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
- status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
+ status(){const sandbox=marketSandboxEnabled();return {enabled:marketPilotEnabled(),sandbox,
+  ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
  catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string){
   return this.catalogService.catalog(page,category,q);
@@ -105,6 +108,21 @@ export class MarketController{
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch('admin/sandbox/returns/:id')
  returnDecision(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDecisionDto){
   return this.returns.decide(req.user,id,dto);
+ }
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/orders/:id/offline-claim')
+ ownerOfflineClaim(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.custody.ownerClaim(req.user,id);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/offline-custody')
+ offlineBatches(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.custody.list(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/offline-custody/options')
+ offlineOptions(@Req() req:AuthenticatedRequest,@Query('warehouse') warehouse?:string){return this.custody.options(req.user,warehouse);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/offline-custody/:id/package')
+ savedOfflinePackage(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.custody.package(req.user,id);}
+ @Roles('ADMIN') @Post('admin/sandbox/offline-custody')
+ allocateOffline(@Req() req:AuthenticatedRequest,@Body() dto:MarketCustodyDto){return this.custody.allocate(req.user,dto);}
+ @Roles('ADMIN') @Patch('admin/sandbox/offline-custody/:id/close')
+ reconcileOffline(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketCustodyCloseDto){
+  return this.custody.close(req.user,id,dto);
  }
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/settlement')

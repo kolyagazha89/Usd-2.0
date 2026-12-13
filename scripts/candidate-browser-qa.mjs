@@ -202,7 +202,7 @@ const participantRoutes=['/participant?tab=profile&section=achievements',...publ
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
 participantRoutes.push('/market/orders/fixture-return-order');
-participantRoutes.push('/market/orders/fixture-courier-order');
+participantRoutes.push('/market/orders/fixture-courier-order','/market/orders/fixture-offline-order');
 participantRoutes.push('/partners?view=studios&apply=1');
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 adminRoutes.push('/admin/components?tab=reviews');
@@ -221,7 +221,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null,marketShipment=null;
+   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null,marketShipment=null,marketCustody=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -365,7 +365,38 @@ try{
        marketGrant={...marketGrant,revokedAt:stage.date};
        return route.fulfill({json:marketGrant});
       }
-      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true}});
+      if(role==='PARTICIPANT'&&routePath==='/market/orders/me/fixture-offline-order'){
+       return route.fulfill({json:{id:'fixture-offline-order',state:'TEST_PAID',payment:'SIMULATED',currency:'RUB',totalMinor:170000,
+        warehouse:point,createdAt:stage.date,expiresAt:stage.date,
+        lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:0,subtotalMinor:170000}]}});
+      }
+      if(role==='PARTICIPANT'&&routePath.startsWith('/market/sandbox/orders/fixture-offline-order')){
+       if(routePath.endsWith('/offline-claim'))return route.fulfill({json:{simulation:true,expiresAt:'2026-11-21T18:00:00.000Z',
+        qr:'USD-MARKET-OFFLINE/1/fixture-batch/fixture-offline-order/'+'o'.repeat(43)}});
+       if(routePath.endsWith('/issue'))return route.fulfill({json:{eligible:false,issuedAt:null,partial:false,offlineCustody:true}});
+       if(routePath.endsWith('/shipment'))return route.fulfill({json:{courier:false,shipment:null,simulation:true}});
+       return route.fulfill({json:{enabled:false,options:[],state:'TEST_PAID'}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/offline-custody')){
+       const stageCard={id:'stage1',name:'Тестовый этап USD'};
+       if(routePath.endsWith('/options'))return route.fulfill({json:{stage:stageCard,
+        items:url.searchParams.get('warehouse')&&!marketCustody?[{id:'fixture-batch-order',lines:[{title:product.title,variant:variant.variant,quantity:1}]}]:[]}});
+       if(method==='GET')return route.fulfill({json:{items:marketCustody?[marketCustody]:[],hasMore:false,simulation:true}});
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.equal(data.stageId,stageCard.id);assert.equal(data.warehouseId,point.id);assert.equal(data.terminalId,'stage-terminal-1');
+        assert.equal(data.stationPem,'SYNTHETIC PUBLIC KEY');assert.deepEqual(data.orderIds,['fixture-batch-order']);
+        marketCustody={id:'fixture-batch',expiresAt:data.expiresAt,closedAt:null,warehouse:{name:point.name},
+         orders:[{orderId:'fixture-batch-order',state:'HELD'}]};
+        return route.fulfill({status:201,json:{id:marketCustody.id,manifest:{fixture:true},publicKey:'DEMO ONLY',simulation:true}});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/offline-custody/fixture-batch/close');
+       assert.deepEqual(request.postDataJSON(),{journal:[],seal:{fixture:true}});
+       marketCustody={...marketCustody,closedAt:stage.date,orders:[{orderId:'fixture-batch-order',state:'RELEASED'}]};
+       return route.fulfill({json:{issued:0,released:1,simulation:true}});
+      }
+      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true,offline:role==='ADMIN'}});
+
       if(method==='GET'&&routePath==='/market/catalog')return route.fulfill({json:{enabled:true,items:[product],hasMore:false}});
       if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:product});
       if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:[point]});
@@ -1856,6 +1887,15 @@ try{
       await tracked.getByRole('status').getByText('Доставлено',{exact:true}).waitFor();
       await tracked.screenshot({path:path.join(output,`MARKET-COURIER-${width}.png`)});
      }
+     if(role==='PARTICIPANT'&&route==='/market/orders/fixture-offline-order'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const offline=page.getByRole('region',{name:'Локальный тестовый QR',exact:true});
+      await offline.getByRole('button',{name:'Показать локальный QR',exact:true}).click();
+      await offline.getByRole('img',{name:'Локальный QR-код тестового заказа',exact:true}).waitFor();
+      assert.equal(await offline.getByRole('button',{name:'Показать QR и PIN',exact:true}).count(),0);
+      await offline.screenshot({path:path.join(output,`MARKET-OFFLINE-QR-${width}.png`)});
+     }
      if((role===null||role==='PARTICIPANT')&&route==='/market/desk'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await essential.isVisible())await essential.click();
@@ -2016,6 +2056,26 @@ try{
       await settle.getByLabel('По дату',{exact:true}).fill('2026-11-19');
       await settle.getByRole('button',{name:'Показать сверку',exact:true}).click();
       await settle.getByText('За выбранный период тестовых операций нет.',{exact:true}).waitFor();
+
+      const offlineTab=page.getByRole('button',{name:'Автономная выдача',exact:true});
+      await offlineTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await offlineTab.click();
+      const offlineAdmin=page.getByRole('region',{name:'Репетиция автономной выдачи',exact:true});
+      const pack=offlineAdmin.getByRole('form',{name:'Пакет тестового терминала',exact:true});
+      await pack.getByRole('combobox',{name:'Точка этапа',exact:true}).selectOption('fixture-point');
+      await pack.getByRole('textbox',{name:'Имя терминала',exact:true}).fill('stage-terminal-1');
+      await pack.getByRole('textbox',{name:'Открытый ключ тестового терминала',exact:true}).fill('SYNTHETIC PUBLIC KEY');
+      await pack.getByRole('checkbox',{name:/Футболка USD/}).check();
+      const batchDownload=page.waitForEvent('download');
+      const packButton=pack.getByRole('button',{name:'Скачать пакет и закрепить заказы',exact:true});
+      await packButton.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await packButton.click();
+      assert.match((await batchDownload).suggestedFilename(),/^USD-Market-репетиция-.*\.json$/);
+      await offlineAdmin.getByText('Пакет скачан. Выбранные заказы остались в резерве у терминала.',{exact:true}).waitFor();
+      await offlineAdmin.getByRole('button',{name:'Принять журнал',exact:true}).click();
+      const receipt=offlineAdmin.getByRole('form',{name:'Импорт подписанного журнала',exact:true});
+      await receipt.getByLabel('Журнал с подписью закрытия',{exact:true}).setInputFiles({name:'fixture-journal.json',mimeType:'application/json',
+       buffer:Buffer.from(JSON.stringify({journal:[],seal:{fixture:true}}))});
+      await receipt.getByRole('button',{name:'Подтвердить сверку журнала',exact:true}).click();
+      await offlineAdmin.getByText('Журнал принят. Выдано: 0. Возвращено в онлайн-выдачу: 1.',{exact:true}).waitFor();
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
