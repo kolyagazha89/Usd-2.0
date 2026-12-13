@@ -14,3 +14,27 @@
 .garage-journal-warning{border-inline-start:3px solid #aa1936;padding:.6rem .8rem;background:#fff4f6;color:#633047;overflow-wrap:anywhere}
 .garage-journal-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .public-garage-journal .garage-journal-list>li{border-color:var(--u-line,#3e4047)}
+
+.garage-editor-blocks,.garage-article-body{display:grid;gap:14px;min-width:0}
+.garage-editor-block{background:#121923;border:1px solid #536173;border-radius:12px;padding:12px;min-width:0}
+.garage-editor-block-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.garage-editor-tools{display:flex;gap:4px;flex-wrap:wrap}
+.garage-editor-tools button{width:44px;height:44px;display:grid;place-items:center;background:transparent;color:inherit;border:1px solid #536173;border-radius:8px}
+.garage-editor-tools button:disabled{opacity:.55}
+.garage-editor-file{display:inline-flex!important;align-items:center;gap:.45rem;min-height:44px;position:relative;cursor:pointer}
+.garage-editor-file:focus-within{outline:2px solid currentColor}
+.garage-editor-file input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;padding:0!important}
+.garage-article-photo{margin:0;min-width:0}
+.garage-article-photo img{display:block;width:100%;max-height:520px;object-fit:contain;background:#121923;border-radius:10px}
+.garage-article-photo figcaption,.garage-photo-error{display:block;margin:.5rem 0;font-size:.875rem}
+.garage-article-excerpt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.garage-editor-preview,.garage-news-card>div{padding:1rem}
+.garage-news-tabs{margin-bottom:1.6rem}
+.garage-news-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:1rem;margin:1rem 0}
+.garage-news-card{overflow:hidden;min-width:0}
+.garage-news-card img{aspect-ratio:16/9;object-fit:cover;border-radius:0}
+.garage-news-card figcaption{display:none}
+.garage-news-card h3{margin:.5rem 0;overflow-wrap:anywhere}
+.garage-news-card p{overflow-wrap:anywhere}
+.public-garage-journal article.u-panel{padding:clamp(16px,3vw,34px)}
+.public-garage-journal .garage-article-body{max-width:76ch;font-size:1.08rem;line-height:1.7}

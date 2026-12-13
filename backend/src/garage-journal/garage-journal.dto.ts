@@ -1,4 +1,4 @@
-import {IsBoolean,IsIn,IsInt,IsOptional,IsString,MaxLength,Min,IsUUID} from 'class-validator';
+import {IsArray,ArrayMaxSize,IsIn,IsInt,IsOptional,IsString,MaxLength,Min,IsUUID} from 'class-validator';
 
 export class GarageJournalDraftDto {
  @IsUUID('4') requestKey!:string;
@@ -7,13 +7,13 @@ export class GarageJournalDraftDto {
 }
 export class GarageJournalOwnerDto {
  @IsInt() @Min(1) version!:number;
- @IsIn(['EDIT','SUBMIT','WITHDRAW']) action!:'EDIT'|'SUBMIT'|'WITHDRAW';
- @IsOptional() @IsBoolean() publicationConfirmed?:boolean;
+ @IsIn(['EDIT','PUBLISH','WITHDRAW']) action!:'EDIT'|'PUBLISH'|'WITHDRAW';
+ @IsOptional() @IsArray() @ArrayMaxSize(40) blocks?:unknown[];
  @IsOptional() @IsString() @MaxLength(120) title?:string;
  @IsOptional() @IsString() @MaxLength(4000) body?:string;
 }
 export class GarageJournalReviewDto {
  @IsInt() @Min(1) version!:number;
- @IsIn(['APPROVE','REJECT']) action!:'APPROVE'|'REJECT';
+ @IsIn(['HIDE']) action!:'HIDE';
  @IsOptional() @IsString() @MaxLength(600) reason?:string;
 }

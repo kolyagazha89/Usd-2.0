@@ -9,7 +9,7 @@ const actor={sub:'owner-user',role:'PARTICIPANT'} as const;
 const moderator={sub:'admin-user',role:'ADMIN'} as const;
 const car={isPublic:true,isActive:true,participantId:'owner-athlete',participant:{isPublic:true,publicationConsentAt:new Date(),publicationConsentVersion:recorded,
  publicationConsent:{identity:true,car:true},mergeAsSource:null}};
-const pending={carId:'car',ownerParticipantId:'owner-athlete',status:'PENDING',version:2,submittedPublicationVersion:recorded,car};
+const pending={carId:'car',ownerParticipantId:'owner-athlete',status:'PUBLISHED',version:2,submittedPublicationVersion:recorded,car,body:'Текст',publishedAt:new Date()};
 
 function fixture(){
  const tx={
@@ -19,6 +19,7 @@ function fixture(){
    findMany:jest.fn<any>().mockResolvedValue([]),updateMany:jest.fn<any>().mockResolvedValue({count:1}),
    upsert:jest.fn<any>().mockResolvedValue({id:'journal',status:'DRAFT'}),findFirstOrThrow:jest.fn<any>().mockResolvedValue({id:'journal'}),
    findUniqueOrThrow:jest.fn<any>().mockResolvedValue({id:'journal'})},
+  garageJournalPhotoUpload:{count:jest.fn<any>().mockResolvedValue(0)},
   auditLog:{create:jest.fn<any>().mockResolvedValue({id:'audit'})},
  };
  const db={...tx,$transaction:jest.fn<any>().mockImplementation(async (run:any)=>run(tx))};
@@ -60,41 +61,51 @@ describe('garage journal access, moderation and publication',()=>{
   await service.published('car');
   expect(tx.garageJournalEntry.findMany).toHaveBeenCalledWith(expect.objectContaining({
    where:{carId:'car',ownerParticipantId:'owner-athlete',status:'PUBLISHED',publishedAt:{not:null},submittedPublicationVersion:{endsWith:'@'+doc}},
-   select:{id:true,title:true,body:true,publishedAt:true},
+   select:{id:true,title:true,body:true,blocks:true,publishedAt:true},
   }));
   tx.car.findUnique.mockResolvedValueOnce({...car,isPublic:false});
   await expect(service.published('car')).rejects.toBeInstanceOf(NotFoundException);
   expect(tx.garageJournalEntry.findMany).toHaveBeenCalledTimes(1);
  });
- it('blocks submission without an explicit decision and prevents stale saves',async()=>{
+ it('lets the owner publish immediately and still rejects a private car and stale version',async()=>{
   const {tx,service}=fixture();
-  tx.garageJournalEntry.findFirst.mockResolvedValue({...pending,status:'DRAFT',version:1});
-  await expect(service.ownerAction(actor,'car','journal',{version:1,action:'SUBMIT'})).rejects.toBeInstanceOf(BadRequestException);
-  await expect(service.ownerAction(actor,'car','journal',{version:2,action:'WITHDRAW'})).rejects.toBeInstanceOf(ConflictException);
+  tx.garageJournalEntry.findFirst.mockResolvedValue({...pending,status:'DRAFT',version:1,car:{...car,isPublic:false}});
+  await expect(service.ownerAction(actor,'car','journal',{version:1,action:'PUBLISH'})).rejects.toBeInstanceOf(BadRequestException);
+  tx.garageJournalEntry.findFirst.mockResolvedValue({...pending,status:'DRAFT',version:1,car});
+  await expect(service.ownerAction(actor,'car','journal',{version:2,action:'PUBLISH'})).rejects.toBeInstanceOf(ConflictException);
   expect(tx.garageJournalEntry.updateMany).not.toHaveBeenCalled();
-  await service.ownerAction(actor,'car','journal',{version:1,action:'SUBMIT',publicationConfirmed:true});
+  await service.ownerAction(actor,'car','journal',{version:1,action:'PUBLISH'});
   expect(tx.garageJournalEntry.updateMany).toHaveBeenCalledWith(expect.objectContaining({
    where:expect.objectContaining({id:'journal',status:'DRAFT',version:1}),
-   data:expect.objectContaining({status:'PENDING',submittedPublicationVersion:recorded,publishedAt:null}),
+   data:expect.objectContaining({status:'PUBLISHED',submittedPublicationVersion:recorded,publishedAt:expect.any(Date)}),
   }));
  });
- it('only lets an administrator review the submitted revision and rechecks consent',async()=>{
+ it('admits only ADMIN takedowns, not approval of drafts',async()=>{
   const {tx,service}=fixture();
-  await expect(service.moderate(actor,'journal',{version:2,action:'APPROVE'})).rejects.toBeInstanceOf(ForbiddenException);
-  tx.garageJournalEntry.findUnique.mockResolvedValueOnce({...pending,submittedPublicationVersion:recorded+'-old'});
-  await expect(service.moderate(moderator,'journal',{version:2,action:'APPROVE'})).rejects.toBeInstanceOf(ConflictException);
+  await expect(service.moderate(actor,'journal',{version:2,action:'HIDE',reason:'Причина'})).rejects.toBeInstanceOf(ForbiddenException);
+  await expect(service.moderate(moderator,'journal',{version:2,action:'HIDE'})).rejects.toBeInstanceOf(BadRequestException);
   expect(tx.garageJournalEntry.updateMany).not.toHaveBeenCalled();
-  await service.moderate(moderator,'journal',{version:2,action:'APPROVE'});
+  await service.moderate(moderator,'journal',{version:2,action:'HIDE',reason:'Уточните описание'});
   expect(tx.garageJournalEntry.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-   where:{id:'journal',version:2,status:'PENDING'},data:expect.objectContaining({status:'PUBLISHED'}),
+   where:{id:'journal',version:2,status:'PUBLISHED'},data:expect.objectContaining({status:'DRAFT',publishedAt:null}),
   }));
  });
- it('withdraws or edits published content without keeping public status or old consent',async()=>{
+ it('lets the owner withdraw a published story and removes its exposure data',async()=>{
   const {tx,service}=fixture();
-  tx.garageJournalEntry.findFirst.mockResolvedValue({...pending,status:'PUBLISHED'});
-  await service.ownerAction(actor,'car','journal',{action:'EDIT',version:2,title:'Правка',body:'Новый текст.'});
+  await service.ownerAction(actor,'car','journal',{action:'WITHDRAW',version:2});
   expect(tx.garageJournalEntry.updateMany).toHaveBeenCalledWith(expect.objectContaining({
    data:expect.objectContaining({status:'DRAFT',publishedAt:null,submittedPublicationVersion:null}),
   }));
  });
+ it('projects only visible feed cards, never exposes transferred cars or draft details',async()=>{
+  const {tx,service}=fixture();
+  tx.garageJournalEntry.findMany.mockResolvedValue([
+   {...pending,id:'post',title:'История',body:'Абзац',car:{...car,id:'car',brand:'Lada',model:'Vesta'}},
+   {...pending,id:'old-post',title:'Чужая история',ownerParticipantId:'other',car:{...car,id:'car',brand:'Lada',model:'Vesta'}},
+  ]);
+  const result=await service.feed();
+  expect(result.items).toEqual([{id:'post',title:'История',publishedAt:pending.publishedAt,description:'Абзац',
+   car:{id:'car',brand:'Lada',model:'Vesta'},cover:undefined}]);
+ });
+
 });

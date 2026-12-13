@@ -40,6 +40,6 @@ VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d461','3a3fdd51-9cb8-4dcb-ae07-71afd3bd
 
 -- Rehearsal owner explicitly opts in to public car/profile visibility for this
 -- disposable journal pilot. No legal setting or consent is imported from production.
-UPDATE "Participant" SET "publicationConsent"='{"identity":true,"car":true}',
+UPDATE "Participant" SET "publicationConsent"='{"identity":true,"car":true,"carPhoto":true}',
  "publicationConsentAt"=now(), "publicationConsentVersion"='publication-vsynthetic-v1@legal-document-photoProfileConsent-garage-only'
 WHERE id='rehearsal-athlete';

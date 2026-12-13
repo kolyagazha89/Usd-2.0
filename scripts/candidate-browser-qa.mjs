@@ -191,7 +191,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news?feed=garage','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -209,9 +209,14 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null;
-   let journalReview={id:'journal-demo-review',title:'Новый корпус',body:'Запись из тестовой мастерской',status:'PENDING',version:2,
-    submittedAt:stage.date,updatedAt:stage.date,publishedAt:null,reviewReason:null,car:{id:'car1',brand:'Lada',model:'Vesta'}};
+   let journalOwner=null,garageUpload='';
+   const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
+   const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
+   const pngFixture=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+   const article={id:articleId,title:'Первый этап сборки',body:'Проверили крепление и питание.',
+    blocks:[{kind:'heading',text:'После установки'},{kind:'image',assetId:imageId,alt:'Тестовый сабвуфер',caption:'Новый корпус'},
+     {kind:'paragraph',text:'Проверили крепление и питание. <em>Только текст</em>'}],publishedAt:stage.date};
+   let journalReview={...article,status:'PUBLISHED',version:2,updatedAt:stage.date,reviewReason:null,car:{id:'car1',brand:'Lada',model:'Vesta'}};
    const dashboardCarWrites=[];
    let profileLinkRows=[
     {id:'link-1',status:'PENDING',createdAt:stage.date,note:'Документы первого участника',claimant:{id:'u1',email:'first@example.test'},participant},
@@ -225,31 +230,51 @@ try{
     if(request.resourceType()==='image')return route.fulfill({contentType:'image/svg+xml',body:url.pathname.includes('SITE_ASSET')?'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><text x="0" y="64" fill="#fff" font-family="Arial,sans-serif" font-weight="800" font-size="76">USD</text></svg>':'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#171d28"/><text x="60" y="130" fill="#fff" font-size="70">USD</text></svg>'});
     if(isCandidateApiRequest(url)){
      const method=request.method(),routePath=url.pathname;
+     if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/media/prepare'){
+      const input=JSON.parse(request.postData()||'{}');
+      if(input.targetType==='SITE_ASSET'&&input.targetId.startsWith('garage-journal-')){
+       garageUpload=input.targetId;
+       return route.fulfill({json:{uploadToken:'demo-garage-upload'}});
+      }
+     }
+     if(role==='PARTICIPANT'&&method==='PUT'&&routePath==='/media/upload'&&request.headers()['x-upload-token']==='demo-garage-upload'){
+      return route.fulfill({json:{success:true,targetId:garageUpload}});
+     }
+     if(routePath.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
      if(routePath.startsWith('/garage-journal/')){
       const journalPath='/garage-journal/cars/car1';
       const payload=['POST','PATCH'].includes(method)?JSON.parse(request.postData()||'{}'):null;
       const response=(items,extra={})=>route.fulfill({json:{enabled:true,items,hasMore:false,...extra}});
-      if(method==='GET'&&routePath===journalPath+'/public')return response([{id:'published-fixture',title:'Первый этап сборки',
-       body:'Проверили крепление и питание. <em>Только текст</em>',publishedAt:stage.date}]);
+      if(method==='GET'&&(routePath===journalPath+'/public'||routePath===journalPath+'/public/'+articleId))return response([article]);
+      if(method==='GET'&&routePath==='/garage-journal/public/feed')return response([{
+       id:articleId,title:article.title,description:article.body,cover:article.blocks[1],publishedAt:article.publishedAt,car:{id:'car1',brand:'Lada',model:'Vesta'},
+      }]);
       if(role==='PARTICIPANT'){
        if(method==='GET'&&routePath===journalPath+'/mine')return response(journalOwner?[journalOwner]:[],{canSubmit:true});
        if(method==='POST'&&routePath===journalPath+'/entries'){
         assert.match(payload.requestKey,/^[a-f0-9-]{36}$/);
-        assert.equal(payload.title,'Тестовый черновик');
-        journalOwner={id:'journal-demo-owned',title:payload.title,body:payload.body,version:1,status:'DRAFT',updatedAt:stage.date};
+        assert.equal(payload.title,'Тестовая статья');
+        journalOwner={id:articleId,title:payload.title,body:'Черновик статьи',version:1,status:'DRAFT',updatedAt:stage.date};
         return route.fulfill({status:201,json:journalOwner});
        }
-       if(method==='PATCH'&&routePath===journalPath+'/entries/journal-demo-owned'){
-        assert.deepEqual(payload,{action:'SUBMIT',version:1,publicationConfirmed:true});
-        journalOwner={...journalOwner,version:2,status:'PENDING'};
+       if(method==='PATCH'&&routePath===journalPath+'/entries/'+articleId){
+        if(payload.action==='EDIT'){
+         assert.equal(payload.version,1);
+         assert.deepEqual(payload.blocks.map(block=>block.kind),['paragraph','image','heading']);
+         assert.equal(payload.blocks[1].caption,'Фото корпуса');
+         journalOwner={...journalOwner,body:payload.blocks[0].text,blocks:payload.blocks,version:2};
+        }else{
+         assert.deepEqual(payload,{action:'PUBLISH',version:2});
+         journalOwner={...journalOwner,version:3,status:'PUBLISHED',publishedAt:stage.date};
+        }
         return route.fulfill({json:journalOwner});
        }
       }
       if(role==='ADMIN'){
-       if(method==='GET'&&routePath==='/garage-journal/admin')return response(journalReview.status==='PENDING'?[journalReview]:[]);
-       if(method==='PATCH'&&routePath==='/garage-journal/admin/journal-demo-review'){
-        assert.deepEqual(payload,{action:'APPROVE',version:2});
-        journalReview={...journalReview,version:3,status:'PUBLISHED'};
+       if(method==='GET'&&routePath==='/garage-journal/admin')return response(journalReview.status==='PUBLISHED'?[journalReview]:[]);
+       if(method==='PATCH'&&routePath==='/garage-journal/admin/'+articleId){
+        assert.deepEqual(payload,{action:'HIDE',version:2,reason:'Тестовое снятие'});
+        journalReview={...journalReview,version:3,status:'DRAFT'};
         return route.fulfill({json:journalReview});
        }
       }
@@ -1273,30 +1298,43 @@ try{
       assert.match(await page.locator('.p-car-banner').innerText(),/Lada Vesta/);
       const journal=page.getByRole('region',{name:'Бортжурнал автомобиля'});
       await journal.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
-      assert.equal(await journal.locator('em').count(),0,'authored journal bodies remain plain text');
-      assert.match(await journal.innerText(),/Только текст/);
-      await journal.screenshot({path:path.join(output,`GARAGE-${width}-public.png`)});
+     }
+     if(role===null&&route==='/news?feed=garage'){
+      const feed=page.getByRole('region',{name:'Лента бортжурналов'});
+      await feed.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      await feed.getByRole('img',{name:'Тестовый сабвуфер'}).waitFor();
+      await feed.screenshot({path:path.join(output,`GARAGE-${width}-feed.png`)});
+      await feed.getByRole('link',{name:'Читать статью',exact:true}).click();
+      const article=page.getByRole('region',{name:'Бортжурнал автомобиля'});
+      await article.getByRole('heading',{name:'После установки'}).waitFor();
+      assert.equal(await article.locator('em').count(),0,'authored article blocks render as plain text');
+      assert.match(await article.innerText(),/Только текст/);
+      await article.getByRole('img',{name:'Тестовый сабвуфер'}).waitFor();
+      await article.screenshot({path:path.join(output,`GARAGE-${width}-public.png`)});
      }
      if(role==='PARTICIPANT'&&route==='/participant/car?carId=car1'){
       const journal=page.getByRole('region',{name:'Бортжурнал',exact:true});
-      await journal.getByRole('button',{name:'Новая запись'}).click();
-      await journal.getByLabel('Заголовок',{exact:true}).fill('Тестовый черновик');
-      await journal.getByLabel('Что изменилось',{exact:true}).fill('Поставил новый корпус и проверил крепление.');
-      await journal.getByRole('button',{name:'Сохранить черновик'}).click();
-      await journal.getByRole('heading',{name:'Тестовый черновик'}).waitFor();
-      await journal.getByRole('button',{name:'Отправить на проверку'}).click();
-      const confirmation=journal.getByRole('button',{name:'Подтвердить отправку'});
-      assert.equal(await confirmation.isDisabled(),true);
-      await journal.getByRole('checkbox',{name:/Разрешаю показать/}).check();
-      await confirmation.click();
-      await journal.getByText('Запись отправлена на проверку.',{exact:true}).waitFor();
-      await journal.getByText(/На проверке ·/).waitFor();
-      await journal.screenshot({path:path.join(output,`GARAGE-${width}-owner.png`)});
+      await journal.getByRole('button',{name:'Новая статья'}).click();
+      await journal.getByLabel('Заголовок статьи',{exact:true}).fill('Тестовая статья');
+      await journal.getByLabel('Абзац 1',{exact:true}).fill('Поставил новый корпус и проверил крепление.');
+      await journal.getByRole('button',{name:'Добавить подзаголовок'}).click();
+      await journal.getByLabel('Подзаголовок 2',{exact:true}).fill('Что изменилось');
+      await journal.getByLabel('Добавить фото',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:pngFixture});
+      await journal.getByLabel('Подпись к фото',{exact:true}).fill('Фото корпуса');
+      await journal.getByRole('button',{name:'Переместить блок 3 выше'}).click();
+      await journal.getByRole('region',{name:'Редактор статьи'}).screenshot({path:path.join(output,`GARAGE-${width}-editor.png`)});
+      await journal.getByRole('button',{name:'Предпросмотр'}).click();
+      await journal.getByRole('heading',{name:'Что изменилось',exact:true}).waitFor();
+      await journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}).click();
+      await journal.getByText('Статья опубликована.',{exact:true}).waitFor();
+      await journal.getByText(/Опубликована ·/).waitFor();
      }
      if(role==='ADMIN'&&route==='/admin/garage-journal'){
-      await page.getByRole('heading',{name:'Новый корпус'}).waitFor();
-      await page.getByRole('button',{name:'Опубликовать',exact:true}).click();
-      await page.getByText('Запись опубликована.',{exact:true}).waitFor();
+      await page.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      await page.getByRole('button',{name:'Снять с публикации',exact:true}).click();
+      await page.getByLabel('Причина для владельца').fill('Тестовое снятие');
+      await page.getByRole('button',{name:'Снять статью',exact:true}).click();
+      await page.getByText('Статья снята с публикации.',{exact:true}).waitFor();
      }
      if(route==='/stages/stage1'){
       const labels=await page.locator('.public-stage-poster-placeholder').evaluateAll(posters=>posters.flatMap(poster=>[...poster.children].map(child=>{const r=child.getBoundingClientRect();return {top:r.top,bottom:r.bottom}})));

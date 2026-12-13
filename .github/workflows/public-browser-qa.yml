@@ -131,6 +131,14 @@ jobs:
             candidate-browser-qa/USD-season-trends-synthetic.pdf
           if-no-files-found: error
           retention-days: 7
+      - name: Save Garage article editor and feed previews
+        if: success() && (matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile')
+        uses: actions/upload-artifact@v4
+        with:
+          name: usd-garage-article-preview-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: candidate-browser-qa/GARAGE-*-*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Save candidate screenshots and structured report
         if: always()
         uses: actions/upload-artifact@v4

@@ -18,15 +18,13 @@ describe('garage journal policy',()=>{
   expect(canPublishGarageJournal(car,null)).toBe(false);
   expect(canPublishGarageJournal(car,'publication-v7@legal-document-photoProfileConsent-replaced')).toBe(false);
  });
- it('cannot publish by editing or submitting; published edits are reviewed again',()=>{
-  expect(journalTransition('DRAFT','owner','SUBMIT')).toBe('PENDING');
-  expect(journalTransition('PENDING','moderator','APPROVE')).toBe('PUBLISHED');
-  expect(journalTransition('PUBLISHED','owner','EDIT')).toBe('DRAFT');
+ it('lets an owner publish directly and limits moderation to taking a published post down',()=>{
+  expect(journalTransition('DRAFT','owner','PUBLISH')).toBe('PUBLISHED');
+  expect(journalTransition('PUBLISHED','owner','EDIT')).toBe('PUBLISHED');
   expect(journalTransition('PUBLISHED','owner','WITHDRAW')).toBe('DRAFT');
-  expect(journalTransition('PENDING','moderator','REJECT')).toBe('DRAFT');
-  expect(journalTransition('PUBLISHED','moderator','REJECT')).toBe('DRAFT');
-  expect(journalTransition('DRAFT','moderator','APPROVE')).toBeNull();
-  expect(journalTransition('PENDING','owner','APPROVE')).toBeNull();
+  expect(journalTransition('PUBLISHED','moderator','HIDE')).toBe('DRAFT');
+  expect(journalTransition('DRAFT','moderator','PUBLISH')).toBeNull();
+  expect(journalTransition('PENDING','owner','PUBLISH')).toBe('PUBLISHED');
  });
  it('bounds and normalizes plain authored text server-side',()=>{
   expect(normalizeJournalText('  Новый короб  ','  Замер\r\nСборка  ')).toEqual({title:'Новый короб',body:'Замер\nСборка'});

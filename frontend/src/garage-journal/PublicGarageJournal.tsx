@@ -1,17 +1,22 @@
 import {useState} from 'react';
-import {journalCarPath,journalDate,type PublicEntry,useJournalPage} from './journal-api';
+import {Button,Link} from '../public/PremiumUI';
+import {journalCarPath,journalDate,journalLink,type PublicEntry,useJournalPage} from './journal-api';
+import ArticleBody from './ArticleBody';
 import './garage-journal.css';
 
-export default function PublicGarageJournal({carId}:{carId:string}){
+export default function PublicGarageJournal({carId,entryId}:{carId:string;entryId?:string}){
  const [page,setPage]=useState(0);
- const {data}=useJournalPage<PublicEntry>(journalCarPath(carId)+'/public?page='+page);
+ const {data,error}=useJournalPage<PublicEntry>(journalCarPath(carId)+'/public'+(entryId?'/'+encodeURIComponent(entryId):'?page='+page));
+ if(entryId&&error)return <section className="p-section" aria-label="Бортжурнал автомобиля"><h2>Статья недоступна</h2><Button quiet to={'/cars/'+encodeURIComponent(carId)}>К бортжурналу</Button></section>;
  if(!data?.enabled||(!data.items.length&&!page))return null;
  return <section className="p-section garage-journal public-garage-journal" aria-label="Бортжурнал автомобиля">
-  <h2>Бортжурнал</h2><p>История сборки от владельца машины. Это не официальные результаты соревнований.</p>
-  <ul className="garage-journal-list">{data.items.map(entry=><li className="u-panel" key={entry.id}>
-   <small>{journalDate(entry.publishedAt)}</small><h3>{entry.title}</h3><p className="garage-journal-text">{entry.body}</p>
-  </li>)}</ul>
-  {(page>0||data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы бортжурнала">
+  {entryId?<Link className="u-back" to={'/cars/'+encodeURIComponent(carId)}>Все статьи машины</Link>:<><h2>Бортжурнал</h2><p>История сборки от владельца машины.</p></>}
+  <div className="garage-journal-list">{data.items.map(entry=><article className="u-panel" key={entry.id}>
+   <small>{journalDate(entry.publishedAt)}</small>
+   {entryId?<><h2>{entry.title}</h2><ArticleBody blocks={entry.blocks} body={entry.body}/></>:
+    <><h3><Link to={journalLink(carId,entry.id)}>{entry.title}</Link></h3>{entry.body&&<p className="garage-article-excerpt">{entry.body}</p>}<Link className="u-text-link" to={journalLink(carId,entry.id)}>Читать статью</Link></>}
+  </article>)}</div>
+  {!entryId&&(page>0||data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы бортжурнала">
    <button type="button" className="u-btn u-quiet" disabled={!page} onClick={()=>setPage(page-1)}>Назад</button>
    <button type="button" className="u-btn u-quiet" disabled={!data.hasMore} onClick={()=>setPage(page+1)}>Дальше</button>
   </nav>}

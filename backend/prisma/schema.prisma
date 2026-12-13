@@ -61,6 +61,7 @@ model User {
   emailVerificationTokens  EmailVerificationToken[]
   emailChangeTokens         EmailChangeToken[]
   mediaUploads              MediaUpload[]
+  garageJournalPhotoUploads  GarageJournalPhotoUpload[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -207,6 +208,7 @@ model GarageJournalEntry {
   requestKey                 String              @db.VarChar(36)
   title                      String              @db.VarChar(120)
   body                       String              @db.VarChar(4000)
+  blocks                     Json?
   status                     GarageJournalStatus @default(DRAFT)
   version                    Int                 @default(1)
   reviewReason               String?             @db.VarChar(600)
@@ -216,11 +218,30 @@ model GarageJournalEntry {
   createdAt                  DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt                  DateTime            @updatedAt @db.Timestamptz(3)
   car                        Car                 @relation(fields: [carId], references: [id], onDelete: Cascade)
+  photos                     GarageJournalPhotoUpload[]
 
   @@unique([carId, ownerParticipantId, requestKey])
   @@index([carId, status, publishedAt, id])
   @@index([carId, updatedAt, id])
   @@index([status, submittedAt, id])
+}
+
+model GarageJournalPhotoUpload {
+  id          String    @id @default(uuid())
+  userId      String?
+  entryId     String?
+  targetId    String    @unique
+  objectKey   String    @unique
+  contentType String
+  tokenHash   String    @unique
+  expiresAt   DateTime  @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  entry       GarageJournalEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
+
+  @@index([entryId])
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model CarConfiguration {

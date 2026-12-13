@@ -173,8 +173,8 @@ assert.deepEqual(compare.comparison.baseline.retention,{
 console.log('Synthetic season report acceptance: ADMIN stage filtering, empty stage and invalid stage verified.');
 console.log('Synthetic competition acceptance: gate registration, inspection, judge score, admin correction and public privacy verified.');
 
-// Real, isolated journey: a garage owner drafts, consents, gets moderated and
-// withdraws without changing the existing official measurement or configuration.
+// Disposable DB/RustFS only: owner publishes a real mixed article in one
+// action, feed and article match, ADMIN can hide it without changing sport.
 const garagePassword=process.env.USD_CANDIDATE_GARAGE_PASSWORD;
 assert.match(garagePassword??'',/^[a-f0-9]{48}$/);
 const member=(await request('POST','/auth/login',201,null,{email:'rehearsal@example.invalid',password:garagePassword})).accessToken;
@@ -190,21 +190,41 @@ const repeated=await request('POST',journal+'/entries',201,member,draftData);
 assert.equal(repeated.id,draft.id);
 assert.equal((await request('GET',journal+'/mine',200,member)).items.length,1);
 const url=journal+'/entries/'+draft.id;
-await request('PATCH',url,400,member,{action:'SUBMIT',version:draft.version});
-const submitted=await request('PATCH',url,200,member,{action:'SUBMIT',version:draft.version,publicationConfirmed:true});
-assert.equal(submitted.status,'PENDING');
-assert.deepEqual((await request('GET',journal+'/public',200)).items,[]);
-await request('PATCH','/garage-journal/admin/'+submitted.id,403,member,{action:'APPROVE',version:submitted.version});
-const queue=await request('GET','/garage-journal/admin',200,admin);
-assert.equal(queue.items[0].id,submitted.id);
-const posted=await request('PATCH','/garage-journal/admin/'+submitted.id,200,admin,{action:'APPROVE',version:submitted.version});
+const targetId='garage-journal-'+draft.id+'-60cd026f-4e16-4b55-a14d-26db6a321fd3';
+const media='/media/public-file/SITE_ASSET/'+targetId;
+const upload=await request('POST','/media/prepare',201,member,{targetType:'SITE_ASSET',targetId,contentType:'image/png'});
+assert.ok(upload.uploadToken);
+assert.equal(Object.hasOwn(upload,'objectUrl'),false);
+const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+const stored=await fetch(base+'/media/upload',{method:'PUT',headers:{Origin:origin,Authorization:'Bearer '+member,
+ 'Content-Type':'image/png','X-Upload-Token':upload.uploadToken},body:bytes,signal:AbortSignal.timeout(10000)});
+assert.equal(stored.status,200);
+assert.equal((await stored.json()).targetId,targetId);
+const file=async(path,status,token)=>{
+ const result=await fetch(base+path,{headers:{Origin:origin,...(token?{Authorization:'Bearer '+token}:{})},signal:AbortSignal.timeout(10000)});
+ assert.equal(result.status,status,path);
+ if(result.ok){assert.match(result.headers.get('cache-control')??'',/no-store/);assert.deepEqual(Buffer.from(await result.arrayBuffer()),bytes);}
+};
+await file('/media/private-file/SITE_ASSET/'+targetId,200,member);
+await file(media,404);
+const blocks=[{kind:'heading',text:'Enclosure and amplifier'}, {kind:'image',assetId:targetId,caption:'Synthetic image',alt:'Test pixel'},
+ {kind:'paragraph',text:'No official measurement was updated.'}];
+const editedStory=await request('PATCH',url,200,member,{action:'EDIT',version:draft.version,title:draftData.title,blocks});
+const posted=await request('PATCH',url,200,member,{action:'PUBLISH',version:editedStory.version});
 assert.equal(posted.status,'PUBLISHED');
-const journalPublic=(await request('GET',journal+'/public',200)).items;
-assert.deepEqual(Object.keys(journalPublic[0]).sort(),['body','id','publishedAt','title']);
-assert.equal(journalPublic[0].title,draftData.title);
-await request('PATCH',url,409,member,{action:'WITHDRAW',version:submitted.version});
-await request('PATCH',url,200,member,{action:'WITHDRAW',version:posted.version});
-assert.deepEqual((await request('GET',journal+'/public',200)).items,[]);
+const journalPublic=(await request('GET',journal+'/public/'+posted.id,200)).items;
+assert.deepEqual(Object.keys(journalPublic[0]).sort(),['blocks','body','id','publishedAt','title']);
+assert.deepEqual(journalPublic[0].blocks,blocks);
+assert.equal((await request('GET','/garage-journal/public/feed',200)).items[0].id,posted.id);
+await file(media,200);
+await request('GET','/media/public/SITE_ASSET/'+targetId,403);
+await request('PATCH',url,409,member,{action:'WITHDRAW',version:editedStory.version});
+await request('PATCH','/garage-journal/admin/'+posted.id,403,member,{action:'HIDE',version:posted.version,reason:'Synthetic complaint'});
+assert.equal((await request('GET','/garage-journal/admin',200,admin)).items[0].id,posted.id);
+await request('PATCH','/garage-journal/admin/'+posted.id,200,admin,{action:'HIDE',version:posted.version,reason:'Synthetic complaint'});
+assert.deepEqual((await request('GET','/garage-journal/public/feed',200)).items,[]);
+await request('GET',journal+'/public/'+posted.id,404);
+await file(media,404);
 const officialHistory=await request('GET','/results/stage/rehearsal-stage',200);
 assert.ok(officialHistory.some(row=>row.id==='rehearsal-result'&&Number(row.value)===154.12));
-console.log('Synthetic Garage acceptance: private draft, idempotency, moderation, strict public projection, stale version and withdrawal verified.');
+console.log('Synthetic Garage acceptance: mixed editor, private image, direct publication, feed, admin removal and preserved sports history.');

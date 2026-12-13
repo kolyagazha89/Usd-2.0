@@ -1,14 +1,18 @@
 import {useEffect,useState} from 'react';
 import {apiGet} from '../api';
 
-export type PublicEntry={id:string;title:string;body:string;publishedAt:string|null};
+export type ArticleBlock={kind:'paragraph'|'heading';text:string}|{kind:'image';assetId:string;alt:string;caption:string};
+export type ArticlePhoto=Extract<ArticleBlock,{kind:'image'}>;
+export type PublicEntry={id:string;title:string;body:string;blocks?:ArticleBlock[]|null;publishedAt:string|null};
+export type FeedEntry={id:string;title:string;publishedAt:string;description:string;cover?:ArticlePhoto;car:{id:string;brand:string;model:string}};
 export type JournalEntry=PublicEntry&{status:'DRAFT'|'PENDING'|'PUBLISHED';version:number;reviewReason:string|null;updatedAt:string};
 export type ModeratorEntry=JournalEntry&{submittedAt:string|null;car:{id:string;brand:string;model:string}};
 export type JournalPage<T>={enabled:boolean;items:T[];hasMore:boolean;canSubmit?:boolean};
 export const journalCarPath=(id:string)=>'/garage-journal/cars/'+encodeURIComponent(id);
+export const journalLink=(carId:string,entryId:string)=>'/cars/'+encodeURIComponent(carId)+'?journal='+encodeURIComponent(entryId);
 export const journalMessage=(error:unknown,fallback:string)=>error instanceof Error?error.message:fallback;
 export const journalDate=(value?:string|null)=>value?new Date(value).toLocaleDateString('ru-RU',{year:'numeric',month:'long',day:'numeric'}):'';
-export const journalStatus={DRAFT:'Черновик',PENDING:'На проверке',PUBLISHED:'Опубликована'} as const;
+export const journalStatus={DRAFT:'Черновик',PENDING:'Черновик',PUBLISHED:'Опубликована'} as const;
 
 export function useJournalPage<T>(path:string){
  if((window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)path='';

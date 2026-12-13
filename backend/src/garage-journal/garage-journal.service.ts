@@ -1,12 +1,13 @@
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
-import {consentMatchesPublicationDocument,publicationVersion} from '../participants/publication-consent';
+import {mayPublish,publicationVersion} from '../participants/publication-consent';
 import {PrismaService} from '../prisma/prisma.service';
 import type {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto} from './garage-journal.dto';
+import {normalizeArticleBlocks,readArticleBlocks,type ArticleBlock} from './journal-content';
 import {canPublishGarageJournal,journalTransition,normalizeJournalText} from './journal-policy';
 
-const publicSelect={id:true,title:true,body:true,publishedAt:true} as const;
+const publicSelect={id:true,title:true,body:true,blocks:true,publishedAt:true} as const;
 const ownerSelect={...publicSelect,status:true,version:true,reviewReason:true,updatedAt:true} as const;
 const visibility={
  isPublic:true,isActive:true,participantId:true,participant:{select:{
@@ -55,7 +56,7 @@ export class GarageJournalService {
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
 
- async published(carId:string,page?:string){
+ async published(carId:string,page?:string,id?:string){
   if(!this.enabled())return this.empty();
   this.carKey(carId);
   const position=this.page(page);
@@ -64,10 +65,41 @@ export class GarageJournalService {
    // No distinction between a nonexistent, hidden, retired or unconsented vehicle.
    if(!car||!canPublishGarageJournal(car,version)||!version)throw new NotFoundException('Автомобиль не найден');
    const document=version.slice(version.indexOf('@'));
-   const rows=await tx.garageJournalEntry.findMany({where:{carId,ownerParticipantId:car.participantId,status:'PUBLISHED',publishedAt:{not:null},
+   const rows=await tx.garageJournalEntry.findMany({where:{...(id?{id}:{}),carId,ownerParticipantId:car.participantId,status:'PUBLISHED',publishedAt:{not:null},
     submittedPublicationVersion:{endsWith:document}},select:publicSelect,
     orderBy:[{publishedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1});
-   return {enabled:true,items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
+   if(id&&!rows.length)throw new NotFoundException('Статья недоступна');
+   const showImages=mayPublish(car.participant,'carPhoto',version);
+   return {enabled:true,items:rows.slice(0,limit).map(row=>({...row,blocks:readArticleBlocks(row.blocks,row.id,row.body,showImages)})),
+    hasMore:!id&&rows.length>limit&&position<99};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
+ async feed(page?:string){
+  if(!this.enabled())return this.empty();
+  const position=this.page(page);
+  return this.db.$transaction(async tx=>{
+   const version=await this.currentConsent(tx);
+   if(!version)return {enabled:true,items:[],hasMore:false};
+   const document=version.slice(version.indexOf('@'));
+   const rows=await tx.garageJournalEntry.findMany({where:{
+    status:'PUBLISHED',publishedAt:{not:null},submittedPublicationVersion:{endsWith:document},
+    car:{isActive:true,isPublic:true,participant:{
+     isPublic:true,mergeAsSource:null,publicationConsentAt:{not:null},publicationConsentVersion:{endsWith:document},
+     AND:[{OR:[{publicationRestrictions:null},{publicationRestrictions:''}]},
+      {publicationConsent:{path:['identity'],equals:true}},{publicationConsent:{path:['car'],equals:true}}],
+    }},
+   },select:{...publicSelect,ownerParticipantId:true,car:{select:{...visibility,id:true,brand:true,model:true}}},
+    orderBy:[{submittedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1});
+   const items=rows.slice(0,limit).flatMap(row=>{
+    if(row.ownerParticipantId!==row.car.participantId||!canPublishGarageJournal(row.car,version))return [];
+    const blocks=readArticleBlocks(row.blocks,row.id,row.body,mayPublish(row.car.participant,'carPhoto',version));
+    const cover=blocks.find(block=>block.kind==='image');
+    const description=blocks.flatMap(block=>block.kind==='paragraph'?[block.text]:[]).join(' ').slice(0,220);
+    return [{id:row.id,title:row.title,publishedAt:row.publishedAt,description,cover,
+     car:{id:row.car.id,brand:row.car.brand,model:row.car.model}}];
+   });
+   return {enabled:true,items,hasMore:rows.length>limit&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
 
@@ -92,19 +124,36 @@ export class GarageJournalService {
    const where={id,carId,ownerParticipantId:current.participantId,car:this.ownerWhere(actor,carId)};
    const entry=await tx.garageJournalEntry.findFirst({where,select:{...ownerSelect,car:{select:visibility}}});
    if(!entry)throw new NotFoundException('Запись не найдена');
-   const status=journalTransition(entry.status,'owner',input.action);
+   let status=journalTransition(entry.status,'owner',input.action);
    if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
+   if(input.action==='PUBLISH'&&entry.reviewReason)throw new BadRequestException('Измените запись перед повторной публикацией.');
+   let blocks:ArticleBlock[]|undefined;
+   let text:{title?:string;body?:string}={};
+   if(input.action==='EDIT'){
+    if(input.blocks!==undefined){
+     blocks=normalizeArticleBlocks(input.blocks,id);
+     const summary=blocks.filter(block=>block.kind!=='image').map(block=>block.text).join(' ').slice(0,4000);
+     text={title:normalizeJournalText(input.title,'draft').title,body:summary};
+    }else text=normalizeJournalText(input.title,input.body);
+   }
+   const finalBlocks=blocks??readArticleBlocks(entry.blocks,id,entry.body);
+   const photos=finalBlocks.filter(block=>block.kind==='image').map(block=>block.assetId);
+   if(photos.length&&(input.action==='PUBLISH'||blocks)){
+    const completed=await tx.garageJournalPhotoUpload.count({where:{entryId:id,userId:actor.sub,targetId:{in:photos},completedAt:{not:null}}});
+    if(completed!==photos.length)throw new BadRequestException('Дождитесь загрузки фотографий в статье.');
+   }
    let version:string|null=null;
-   if(status==='PENDING'){
+   if(status==='PUBLISHED'){
     version=await this.currentConsent(tx);
-    if(input.publicationConfirmed!==true||!canPublishGarageJournal(entry.car,version)){
-     throw new BadRequestException('Подтвердите публикацию записи и проверьте публичность профиля и автомобиля.');
+    if(!canPublishGarageJournal(entry.car,version)||!finalBlocks.length||(photos.length&&!mayPublish(entry.car.participant,'carPhoto',version))){
+     if(input.action==='EDIT'){status='DRAFT';version=null;}
+     else throw new BadRequestException('Чтобы опубликовать статью, откройте профиль и машину. Для статьи с фото разрешите показ фотографий автомобиля.');
     }
    }
-   const text=input.action==='EDIT'?normalizeJournalText(input.title,input.body):{};
+   const date=status==='PUBLISHED'?(entry.publishedAt??new Date()):null;
    const changed=await tx.garageJournalEntry.updateMany({where:{...where,status:entry.status,version:input.version},data:{
-    ...text,status,version:{increment:1},publishedAt:null,reviewReason:null,submittedPublicationVersion:version,
-    submittedAt:status==='PENDING'?new Date():null,
+    ...text,...(blocks?{blocks}:{}),status,version:{increment:1},publishedAt:date,reviewReason:null,submittedPublicationVersion:version,
+    submittedAt:date,
    }});
    if(changed.count!==1)throw new ConflictException('Запись изменилась. Обновите список.');
    await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_'+input.action,entity:'GarageJournalEntry',entityId:id,metadata:{carId,status}}});
@@ -112,41 +161,30 @@ export class GarageJournalService {
   });
  }
 
- async moderation(actor:Actor,mode?:string,page?:string){
+ async moderation(actor:Actor,page?:string){
   this.requireAdmin(actor);
   if(!this.enabled())return this.empty();
-  const status=mode==='published'?'PUBLISHED':'PENDING';
   const position=this.page(page);
-  const rows=await this.db.garageJournalEntry.findMany({where:{status},select:{
-   ...ownerSelect,submittedAt:true,car:{select:{id:true,brand:true,model:true}},
-  },orderBy:[{submittedAt:'asc'},{id:'asc'}],skip:position*limit,take:limit+1});
+  const rows=await this.db.garageJournalEntry.findMany({where:{status:'PUBLISHED'},select:{
+   ...ownerSelect,car:{select:{id:true,brand:true,model:true}},
+  },orderBy:[{submittedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1});
   return {enabled:true,items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
  }
 
  async moderate(actor:Actor,id:string,input:GarageJournalReviewDto){
   this.requireEnabled();this.requireAdmin(actor);
   const reason=input.reason?.trim();
-  if(input.action==='REJECT'&&!reason)throw new BadRequestException('Укажите причину отклонения или снятия с публикации.');
+  if(!reason)throw new BadRequestException('Укажите причину снятия с публикации.');
   return this.db.$transaction(async tx=>{
-   const entry=await tx.garageJournalEntry.findUnique({where:{id},select:{
-    carId:true,ownerParticipantId:true,status:true,version:true,submittedPublicationVersion:true,car:{select:visibility},
-   }});
+   const entry=await tx.garageJournalEntry.findUnique({where:{id},select:{carId:true,status:true,version:true}});
    if(!entry)throw new NotFoundException('Запись не найдена');
    const status=journalTransition(entry.status,'moderator',input.action);
    if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
-   if(status==='PUBLISHED'){
-    const version=await this.currentConsent(tx);
-    if(entry.ownerParticipantId!==entry.car.participantId||!canPublishGarageJournal(entry.car,version)||!consentMatchesPublicationDocument(entry.submittedPublicationVersion,version)){
-     throw new ConflictException('Публикация больше не разрешена. Владелец должен подать запись заново.');
-    }
-   }
    const changed=await tx.garageJournalEntry.updateMany({where:{id,version:input.version,status:entry.status},data:{
-    status,version:{increment:1},publishedAt:status==='PUBLISHED'?new Date():null,
-    reviewReason:status==='DRAFT'?reason:null,
-    ...(status==='DRAFT'?{submittedAt:null,submittedPublicationVersion:null}:{}),
+    status,version:{increment:1},publishedAt:null,reviewReason:reason,submittedAt:null,submittedPublicationVersion:null,
    }});
    if(changed.count!==1)throw new ConflictException('Запись изменилась. Обновите список.');
-   await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_'+input.action,entity:'GarageJournalEntry',entityId:id,metadata:{carId:entry.carId,status}}});
+   await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_HIDE',entity:'GarageJournalEntry',entityId:id,metadata:{carId:entry.carId,status}}});
    return tx.garageJournalEntry.findUniqueOrThrow({where:{id},select:ownerSelect});
   });
  }

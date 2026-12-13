@@ -2,7 +2,7 @@ import {BadRequestException} from '@nestjs/common';
 import {mayPublish} from '../participants/publication-consent';
 
 export type JournalStatus='DRAFT'|'PENDING'|'PUBLISHED';
-export type JournalAction='EDIT'|'SUBMIT'|'WITHDRAW'|'APPROVE'|'REJECT';
+export type JournalAction='EDIT'|'PUBLISH'|'WITHDRAW'|'HIDE';
 type Owner=NonNullable<Parameters<typeof mayPublish>[0]>&{mergeAsSource?:unknown};
 type Car={isPublic:boolean;isActive:boolean;participant:Owner};
 export function canPublishGarageJournal(car:Car|null,version:string|null){
@@ -12,12 +12,12 @@ export function canPublishGarageJournal(car:Car|null,version:string|null){
 
 export function journalTransition(status:JournalStatus,actor:'owner'|'moderator',action:JournalAction):JournalStatus|null{
  if(actor==='owner'){
-  if(action==='EDIT'||(action==='WITHDRAW'&&status!=='DRAFT'))return 'DRAFT';
-  if(action==='SUBMIT'&&status==='DRAFT')return 'PENDING';
+  if(action==='EDIT')return status==='PUBLISHED'?'PUBLISHED':'DRAFT';
+  if(action==='WITHDRAW'&&status!=='DRAFT')return 'DRAFT';
+  if(action==='PUBLISH')return 'PUBLISHED';
   return null;
  }
- if(action==='APPROVE'&&status==='PENDING')return 'PUBLISHED';
- if(action==='REJECT'&&status!=='DRAFT')return 'DRAFT';
+ if(action==='HIDE'&&status==='PUBLISHED')return 'DRAFT';
  return null;
 }
 

@@ -1,63 +1,87 @@
 import {useId,useState} from 'react';
-import {apiPatch,apiPost} from '../api';
-import {journalCarPath,journalDate,journalMessage,journalStatus,type JournalEntry,useJournalPage} from './journal-api';
+import {apiPatch,apiPost,uploadGarageJournalPhoto} from '../api';
+import {journalCarPath,journalDate,journalLink,journalMessage,journalStatus,type JournalEntry,useJournalPage} from './journal-api';
+import JournalEditor,{type EditorDocument} from './JournalEditor';
 import './garage-journal.css';
 
-type Editor={entry?:JournalEntry;title:string;body:string;requestKey?:string};
+type Editor=EditorDocument&{entry?:JournalEntry;requestKey:string};
 export default function MemberGarageJournal({carId}:{carId:string}){
  const base=journalCarPath(carId),titleId=useId();
  const [page,setPage]=useState(0);
  const {data,error,refresh}=useJournalPage<JournalEntry>(base+'/mine?page='+page);
- const [editor,setEditor]=useState<Editor|null>(null),[submit,setSubmit]=useState<JournalEntry|null>(null),[confirmed,setConfirmed]=useState(false);
+ const [editor,setEditor]=useState<Editor|null>(null);
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');
- const run=async(action:()=>Promise<unknown>,message:string,done?:()=>void)=>{
+ const run=async(action:()=>Promise<string>)=>{
   if(busy)return;setBusy(true);setFailure('');setNotice('');
-  try{await action();done?.();setNotice(message);refresh();}
-  catch(e){setFailure(journalMessage(e,'Не удалось сохранить запись. Проверьте соединение и повторите.'))}
+  try{setNotice(await action());refresh()}
+  catch(e){setFailure(journalMessage(e,'Не удалось сохранить статью. Повторите попытку.'))}
   finally{setBusy(false)}
  };
- const action=(entry:JournalEntry,type:'SUBMIT'|'WITHDRAW',publicationConfirmed=false)=>apiPatch(base+'/entries/'+encodeURIComponent(entry.id),
-  {action:type,version:entry.version,...(type==='SUBMIT'?{publicationConfirmed}:{})});
+ const action=(entry:JournalEntry,type:'PUBLISH'|'WITHDRAW')=>apiPatch<JournalEntry>(base+'/entries/'+encodeURIComponent(entry.id),
+  {action:type,version:entry.version});
+ const ensureDraft=(draft:Editor)=>draft.entry?Promise.resolve(draft.entry):apiPost<JournalEntry>(base+'/entries',{
+  requestKey:draft.requestKey,title:draft.title.trim()||'Без заголовка',body:'Черновик статьи',
+ });
+ const save=(publish:boolean)=>{
+  if(!editor)return;
+  void run(async()=>{
+   const blocks=editor.blocks.filter(block=>block.kind==='image'||block.text.trim());
+   if(editor.title.trim().length>120)throw new Error('Сократите заголовок до 120 символов.');
+   if(publish&&!blocks.length)throw new Error('Добавьте в статью текст или фото.');
+   const draft=await ensureDraft(editor);
+   setEditor({...editor,entry:draft});
+   const saved=await apiPatch<JournalEntry>(base+'/entries/'+encodeURIComponent(draft.id),
+    {action:'EDIT',version:draft.version,title:editor.title,blocks});
+   setEditor({...editor,entry:saved});
+   const result=publish&&saved.status!=='PUBLISHED'?await action(saved,'PUBLISH'):saved;
+   setEditor(null);setPage(0);
+   return result.status==='PUBLISHED'?(draft.status==='PUBLISHED'?'Изменения опубликованы.':'Статья опубликована.'):'Черновик сохранён.';
+  });
+ };
+ const photos=(files:File[])=>{
+  if(!editor||!files.length||busy)return;
+  void run(async()=>{
+   const available=Math.min(8-editor.blocks.filter(block=>block.kind==='image').length,40-editor.blocks.length);
+   if(files.length>available)throw new Error('В статье помещается до 8 фотографий и 40 блоков.');
+   const draft=await ensureDraft(editor);
+   const blocks=[...editor.blocks];
+   try{
+    for(const file of files){
+     const assetId=await uploadGarageJournalPhoto(draft.id,file);
+     blocks.push({kind:'image',assetId,caption:'',alt:'Фото к статье «'+(editor.title.trim().slice(0,120)||'Бортжурнал')+'»'});
+    }
+   }finally{setEditor({...editor,entry:draft,blocks})}
+   return files.length===1?'Фото добавлено.':'Фотографии добавлены.';
+  });
+ };
  if(!data&&!error)return null;
  if(!data&&error)return <section className="participant-section garage-journal"><h2>Бортжурнал</h2><p role="alert">Не удалось загрузить записи.</p><button className="secondary-button" onClick={refresh}>Повторить</button></section>;
  if(!data?.enabled)return null;
  return <section className="participant-section garage-journal" aria-labelledby={titleId} aria-busy={busy}>
   <header className="garage-journal-heading"><div><span className="eyebrow">USD GARAGE</span><h2 id={titleId}>Бортжурнал</h2>
-   <p>Пишите, как менялась система. Записи не меняют конфигурации и результаты соревнований.</p></div>
-   {!editor&&<button type="button" className="primary-button" disabled={busy} onClick={()=>{setEditor({title:'',body:'',requestKey:crypto.randomUUID()});setSubmit(null);setFailure('')}}>Новая запись</button>}</header>
+   <p>Покажите, как менялась система: текст, фото и история сборки.</p></div>
+   {!editor&&<button type="button" className="primary-button" disabled={busy} onClick={()=>{setEditor({title:'',blocks:[{kind:'paragraph',text:''}],requestKey:crypto.randomUUID()});setFailure('')}}>Новая статья</button>}</header>
   {notice&&<p role="status">{notice}</p>}
   {failure&&<p role="alert" className="garage-journal-warning">{failure} <button type="button" className="secondary-button" disabled={busy} onClick={refresh}>Обновить список</button></p>}
-  {editor&&<form className="garage-journal-form" onSubmit={event=>{
-   event.preventDefault();
-   const body={title:editor.title,body:editor.body};
-   const savedDraft=editor.entry;
-   void run(()=>savedDraft?apiPatch(base+'/entries/'+encodeURIComponent(savedDraft.id),{action:'EDIT',version:savedDraft.version,...body}):
-    apiPost(base+'/entries',{requestKey:editor.requestKey,...body}),'Черновик сохранён.',()=>{setEditor(null);setPage(0)});
-  }}>
-   <h3>{editor.entry?'Изменить запись':'Новый черновик'}</h3>
-   {editor.entry?.status!=='DRAFT'&&editor.entry&&<p className="garage-journal-warning">Сохранение вернёт запись в черновики. Чтобы показать исправления, отправьте её на проверку заново.</p>}
-   <label>Заголовок<input required maxLength={120} value={editor.title} disabled={busy} onChange={event=>setEditor({...editor,title:event.target.value})}/></label>
-   <label>Что изменилось<textarea required rows={5} maxLength={4000} value={editor.body} disabled={busy} onChange={event=>setEditor({...editor,body:event.target.value})}/></label>
-   <small>Не указывайте личные телефоны, адреса и госномера.</small>
-   <div className="garage-journal-actions"><button className="primary-button" disabled={busy}>Сохранить черновик</button>
-    <button type="button" className="secondary-button" disabled={busy} onClick={()=>{setEditor(null);setFailure('')}}>Закрыть</button></div>
-  </form>}
-  {!data.canSubmit&&<p className="garage-journal-warning">Черновики доступны. Для отправки на проверку сделайте профиль и автомобиль публичными и проверьте согласия на публикацию.</p>}
-  {!data.items.length&&!editor&&<p>Записей пока нет. Начните с того, что собрали или поменяли в машине.</p>}
-  <ul className="garage-journal-list">{data.items.map(entry=><li key={entry.id}>
+  {editor&&<JournalEditor key={editor.requestKey} document={editor} change={d=>setEditor({...editor,...d})} addPhotos={photos}
+   save={()=>save(false)} publish={()=>save(true)} close={()=>setEditor(null)} busy={busy} published={editor.entry?.status==='PUBLISHED'} canPublish={Boolean(data.canSubmit)}/>}
+  {!data.canSubmit&&<p className="garage-journal-warning">Сейчас доступны черновики. Чтобы публиковать, откройте профиль и автомобиль.</p>}
+  {!data.items.length&&!editor&&<p>Статей пока нет. Начните с того, что собрали или поменяли в машине.</p>}
+  <ul className="garage-journal-list">{data.items.filter(entry=>entry.id!==editor?.entry?.id).map(entry=><li key={entry.id}>
    <small>{journalStatus[entry.status]} · {journalDate(entry.updatedAt)}</small><h3>{entry.title}</h3>
-   <p className="garage-journal-text">{entry.body}</p>
-   {entry.reviewReason&&<p className="garage-journal-warning">Комментарий модератора: {entry.reviewReason}</p>}
+   {entry.body&&<p className="garage-article-excerpt">{entry.body}</p>}
+   {entry.reviewReason&&<p className="garage-journal-warning">Снято администратором: {entry.reviewReason}</p>}
    <div className="garage-journal-actions">
-    <button type="button" className="secondary-button" disabled={busy} onClick={()=>{setEditor({entry,title:entry.title,body:entry.body});setSubmit(null)}}>Редактировать</button>
-    {entry.status==='DRAFT'&&data.canSubmit&&<button type="button" className="primary-button" disabled={busy} onClick={()=>{setConfirmed(false);setSubmit(entry);setEditor(null)}}>Отправить на проверку</button>}
-    {entry.status!=='DRAFT'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void run(()=>action(entry,'WITHDRAW'),'Запись возвращена в черновики.')}>{entry.status==='PENDING'?'Отозвать с проверки':'Снять с публикации'}</button>}
+    <button type="button" className="secondary-button" disabled={busy} onClick={()=>setEditor({
+     entry,title:entry.title,blocks:entry.blocks??[{kind:'paragraph',text:entry.body}],requestKey:crypto.randomUUID(),
+    })}>Редактировать</button>
+    {entry.status!=='PUBLISHED'&&data.canSubmit&&!entry.reviewReason&&<button type="button" className="primary-button" disabled={busy}
+     onClick={()=>void run(async()=>{await action(entry,'PUBLISH');return 'Статья опубликована.'})}>Опубликовать</button>}
+    {entry.status==='PUBLISHED'&&<>
+     <a className="secondary-button" href={journalLink(carId,entry.id)}>Открыть статью</a>
+     <button type="button" className="secondary-button" disabled={busy} onClick={()=>void run(async()=>{await action(entry,'WITHDRAW');return 'Статья скрыта.'})}>Снять с публикации</button>
+    </>}
    </div>
-   {submit?.id===entry.id&&<form className="garage-journal-form" onSubmit={event=>{event.preventDefault();if(confirmed)void run(()=>action(submit,'SUBMIT',true),'Запись отправлена на проверку.',()=>setSubmit(null))}}>
-    <label className="garage-journal-consent"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event=>setConfirmed(event.target.checked)}/>Разрешаю показать эту запись в публичной карточке моей машины после проверки.</label>
-    <div className="garage-journal-actions"><button className="primary-button" disabled={busy||!confirmed}>Подтвердить отправку</button>
-     <button type="button" className="secondary-button" disabled={busy} onClick={()=>setSubmit(null)}>Отмена</button></div>
-   </form>}
   </li>)}</ul>
   {(page>0||data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы бортжурнала">
    <button type="button" disabled={!page||busy} className="secondary-button" onClick={()=>setPage(page-1)}>Назад</button>

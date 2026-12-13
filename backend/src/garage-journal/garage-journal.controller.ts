@@ -13,6 +13,16 @@ export class GarageJournalController {
  @Get('cars/:carId/public')
  published(@Param('carId') carId:string,@Query('page') page?:string){return this.service.published(carId,page);}
 
+ @Public()
+ @Header('Cache-Control','no-store')
+ @Get('cars/:carId/public/:id')
+ article(@Param('carId') carId:string,@Param('id') id:string){return this.service.published(carId,undefined,id);}
+
+ @Public()
+ @Header('Cache-Control','no-store')
+ @Get('public/feed')
+ feed(@Query('page') page?:string){return this.service.feed(page);}
+
  @Roles('PARTICIPANT')
  @Header('Cache-Control','no-store')
  @Get('cars/:carId/mine')
@@ -31,7 +41,7 @@ export class GarageJournalController {
  @Roles('ADMIN')
  @Header('Cache-Control','no-store')
  @Get('admin')
- moderation(@Req() req:AuthenticatedRequest,@Query('mode') mode?:string,@Query('page') page?:string){return this.service.moderation(req.user,mode,page);}
+ moderation(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.moderation(req.user,page);}
 
  @Roles('ADMIN')
  @Patch('admin/:id')
