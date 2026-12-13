@@ -209,7 +209,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,projectStep=null;
+   let journalOwner=null,garageUpload='',following=false,projectStep=null,liked=false,ownComment=null,reportOpen=true;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -246,6 +246,37 @@ try{
       const journalPath='/garage-journal/cars/car1';
       const payload=['POST','PATCH'].includes(method)?JSON.parse(request.postData()||'{}'):null;
       const response=(items,extra={})=>route.fulfill({json:{enabled:true,items,hasMore:false,...extra}});
+      const discussionPath=journalPath+'/articles/'+articleId;
+      const sampleComment={id:'comment-fixture',author:'Участник USD',body:'Как закрепили корпус?',createdAt:stage.date,updatedAt:stage.date};
+      if(method==='GET'&&(routePath===discussionPath+'/discussion'||routePath===discussionPath+'/discussion/me')){
+       return response([...(ownComment?[ownComment]:[]),sampleComment],{likes:liked?1:0,...(role?{liked}:{})});
+      }
+      if(role==='PARTICIPANT'&&routePath===discussionPath+'/reaction'&&['PUT','DELETE'].includes(method)){
+       liked=method==='PUT';return route.fulfill({json:{liked,likes:liked?1:0}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath===discussionPath+'/comments'){
+       assert.equal(payload.body,'Подскажите объём короба.');
+       ownComment={...sampleComment,id:'my-comment',mine:true,version:1,body:payload.body};
+       return route.fulfill({status:201,json:{id:ownComment.id,version:1}});
+      }
+      if(role==='PARTICIPANT'&&method==='PATCH'&&routePath===discussionPath+'/comments/my-comment'){
+       assert.deepEqual(payload,{action:'EDIT',version:1,body:'Какой итоговый объём короба?'});
+       ownComment={...ownComment,body:payload.body,version:2};
+       return route.fulfill({json:{id:ownComment.id,version:2}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath===discussionPath+'/reports'){
+       assert.deepEqual(payload,{commentId:'comment-fixture',reason:'OTHER',note:'Тестовая жалоба'});
+       return route.fulfill({status:201,json:{received:true}});
+      }
+      if(role==='ADMIN'&&method==='GET'&&routePath==='/garage-journal/admin/reports')return response(reportOpen?[{
+       id:'discussion-report',reason:'SPAM',note:'Проверка очереди модератора',createdAt:stage.date,commentId:sampleComment.id,
+       entry:{id:articleId,title:article.title,version:2,status:'PUBLISHED',car:{id:'car1',brand:'Lada',model:'Vesta'}},
+       comment:{body:sampleComment.body,state:'VISIBLE'},
+      }]:[]);
+      if(role==='ADMIN'&&method==='PATCH'&&routePath==='/garage-journal/admin/reports/discussion-report'){
+       assert.deepEqual(payload,{action:'HIDE',note:'Тестовое решение'});reportOpen=false;
+       return route.fulfill({json:{resolved:true}});
+      }
       if(method==='GET'&&(routePath===journalPath+'/public'||routePath===journalPath+'/public/'+articleId))return response([article]);
       const card={id:articleId,title:article.title,description:article.body,cover:article.blocks[1],publishedAt:article.publishedAt,car:{id:'car1',brand:'Lada',model:'Vesta'}};
       if(method==='GET'&&routePath==='/garage-journal/public/feed')return response([card]);
@@ -1342,6 +1373,23 @@ try{
       await feed.screenshot({path:path.join(output,`GARAGE-${width}-following.png`)});
       await feed.getByRole('link',{name:'Читать статью',exact:true}).click();
       await follow.and(page.locator('[aria-pressed="true"]')).waitFor();
+      const discussion=page.getByRole('region',{name:'Обсуждение',exact:true});
+      const discuss=async el=>{await el.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await el.click()};
+      await discuss(discussion.getByRole('button',{name:'Отметка «Нравится», 0'}));
+      await discussion.getByRole('button',{name:'Отметка «Нравится», 1'}).and(page.locator('[aria-pressed="true"]')).waitFor();
+      await discussion.getByLabel('Комментарий',{exact:true}).fill('Подскажите объём короба.');
+      await discuss(discussion.getByRole('button',{name:'Отправить комментарий'}));
+      await discussion.getByText('Подскажите объём короба.',{exact:true}).waitFor();
+      await discuss(discussion.getByRole('button',{name:'Изменить комментарий'}));
+      await discussion.getByRole('textbox',{name:'Текст комментария',exact:true}).fill('Какой итоговый объём короба?');
+      await discuss(discussion.getByRole('button',{name:'Сохранить',exact:true}));
+      await discussion.getByText('Какой итоговый объём короба?',{exact:true}).waitFor();
+      await discussion.screenshot({path:path.join(output,`GARAGE-${width}-discussion.png`)});
+      await discuss(discussion.getByRole('button',{name:'Пожаловаться на комментарий'}));
+      await discussion.getByRole('combobox',{name:'Причина жалобы',exact:true}).selectOption('OTHER');
+      await discussion.getByLabel('Дополнение',{exact:true}).fill('Тестовая жалоба');
+      await discuss(discussion.getByRole('button',{name:'Отправить жалобу',exact:true}));
+      await discussion.getByText('Жалоба отправлена модератору.',{exact:true}).waitFor();
       await follow.evaluate(node=>node.scrollIntoView({block:'center'}));
       await follow.click();
       await follow.and(page.locator('[aria-pressed="false"]')).waitFor();
@@ -1367,6 +1415,10 @@ try{
       assert.match(await article.innerText(),/Только текст/);
       await article.getByRole('img',{name:'Тестовый сабвуфер'}).waitFor();
       await article.screenshot({path:path.join(output,`GARAGE-${width}-public.png`)});
+      const discussion=article.getByRole('region',{name:'Обсуждение',exact:true});
+      await discussion.getByText('Как закрепили корпус?',{exact:true}).waitFor();
+      await discussion.getByRole('link',{name:/Войти и оценить/}).waitFor();
+      assert.equal(await discussion.getByRole('textbox').count(),0,'guest thread is read-only');
      }
      if(role==='PARTICIPANT'&&route==='/participant/car?carId=car1'){
       const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
@@ -1428,6 +1480,13 @@ try{
       await page.getByLabel('Причина для владельца').fill('Тестовое снятие');
       await page.getByRole('button',{name:'Снять статью',exact:true}).click();
       await page.getByText('Статья снята с публикации.',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Жалобы',exact:true}).click();
+      await page.getByText('Проверка очереди модератора',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Скрыть комментарий',exact:true}).click();
+      await page.getByLabel('Причина решения',{exact:true}).fill('Тестовое решение');
+      await page.screenshot({path:path.join(output,`GARAGE-${width}-report.png`)});
+      await page.getByRole('button',{name:'Подтвердить скрытие',exact:true}).click();
+      await page.getByText('Открытых жалоб нет.',{exact:true}).waitFor();
      }
      if(route==='/stages/stage1'){
       const labels=await page.locator('.public-stage-poster-placeholder').evaluateAll(posters=>posters.flatMap(poster=>[...poster.children].map(child=>{const r=child.getBoundingClientRect();return {top:r.top,bottom:r.bottom}})));

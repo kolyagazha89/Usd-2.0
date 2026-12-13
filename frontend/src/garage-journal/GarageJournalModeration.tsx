@@ -1,11 +1,13 @@
 import {useState,type ComponentType} from 'react';
 import {apiPatch} from '../api';
 import {journalDate,journalMessage,type ModeratorEntry,useJournalPage} from './journal-api';
+import GarageDiscussionModeration from './GarageDiscussionModeration';
 import ArticleBody from './ArticleBody';
 import './garage-journal.css';
 
 export default function GarageJournalModeration({PageFrame}:{PageFrame:ComponentType<any>}){
- const [page,setPage]=useState(0),{data,error,refresh}=useJournalPage<ModeratorEntry>('/garage-journal/admin?page='+page);
+ const [tab,setTab]=useState<'articles'|'reports'>('articles');
+ const [page,setPage]=useState(0),{data,error,refresh}=useJournalPage<ModeratorEntry>(tab==='articles'?'/garage-journal/admin?page='+page:'');
  const [selected,setSelected]=useState<string|null>(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState<{error:boolean;text:string}|null>(null);
  async function hide(entry:ModeratorEntry){
   if(busy||!reason.trim())return;setBusy(true);setFeedback(null);
@@ -17,6 +19,11 @@ export default function GarageJournalModeration({PageFrame}:{PageFrame:Component
  }
  return <PageFrame title="Модерация бортжурнала" subtitle="Опубликованные статьи владельцев автомобилей">
   <section className="panel garage-journal" aria-busy={busy}>
+   <nav className="garage-journal-actions" aria-label="Вкладки модерации">
+    <button type="button" className={tab==='articles'?'primary-button':'secondary-button'} aria-pressed={tab==='articles'} disabled={busy} onClick={()=>setTab('articles')}>Статьи</button>
+    <button type="button" className={tab==='reports'?'primary-button':'secondary-button'} aria-pressed={tab==='reports'} disabled={busy} onClick={()=>setTab('reports')}>Жалобы</button>
+   </nav>
+   {tab==='reports'?<GarageDiscussionModeration onChange={refresh}/>:<>
    {!data&&!error&&<p role="status">Загружаем статьи…</p>}
    {Boolean(error)&&<p role="alert">Не удалось загрузить статьи. <button className="secondary-button" onClick={refresh}>Повторить</button></p>}
    {data&&!data.enabled&&<p>Пилот бортжурнала пока отключён.</p>}
@@ -36,6 +43,7 @@ export default function GarageJournalModeration({PageFrame}:{PageFrame:Component
      <button type="button" disabled={busy||!page} className="secondary-button" onClick={()=>setPage(page-1)}>Назад</button>
      <button type="button" disabled={busy||!data.hasMore} className="secondary-button" onClick={()=>setPage(page+1)}>Дальше</button>
     </nav>}
+   </>}
    </>}
   </section>
  </PageFrame>;

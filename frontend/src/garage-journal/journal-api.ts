@@ -15,15 +15,15 @@ export const journalMessage=(error:unknown,fallback:string)=>error instanceof Er
 export const journalDate=(value?:string|null)=>value?new Date(value).toLocaleDateString('ru-RU',{year:'numeric',month:'long',day:'numeric'}):'';
 export const journalStatus={DRAFT:'Черновик',PENDING:'Черновик',PUBLISHED:'Опубликована'} as const;
 
-export function useJournalPage<T>(path:string){
+export function useJournalPage<T,Response extends JournalPage<T>=JournalPage<T>>(path:string){
  if((window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)path='';
 
- const [state,setState]=useState<{path:string;data:JournalPage<T>|null;error:unknown}>({path:'',data:null,error:null});
+ const [state,setState]=useState<{path:string;data:Response|null;error:unknown}>({path:'',data:null,error:null});
  const [serial,refresh]=useState(0);
  useEffect(()=>{
   if(!path)return;
   let live=true;
-  apiGet<JournalPage<T>>(path).then(data=>{if(live)setState({path,data,error:null})}).catch(error=>{if(live)setState({path,data:null,error})});
+  apiGet<Response>(path).then(data=>{if(live)setState({path,data,error:null})}).catch(error=>{if(live)setState({path,data:null,error})});
   return()=>{live=false};
  },[path,serial]);
  return {data:state.path===path?state.data:null,error:state.path===path?state.error:null,refresh:()=>refresh(n=>n+1)};

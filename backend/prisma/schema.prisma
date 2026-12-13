@@ -64,6 +64,9 @@ model User {
   garageJournalPhotoUploads  GarageJournalPhotoUpload[]
   garageCarFollows            GarageCarFollow[]
   garageProjectSteps          GarageProjectStep[]
+  garageArticleReactions      GarageArticleReaction[]
+  garageArticleComments       GarageArticleComment[]
+  garageArticleReports        GarageArticleReport[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -262,11 +265,87 @@ model GarageJournalEntry {
   updatedAt                  DateTime            @updatedAt @db.Timestamptz(3)
   car                        Car                 @relation(fields: [carId], references: [id], onDelete: Cascade)
   photos                     GarageJournalPhotoUpload[]
+  reactions                  GarageArticleReaction[]
+  comments                   GarageArticleComment[]
+  reports                    GarageArticleReport[]
 
   @@unique([carId, ownerParticipantId, requestKey])
   @@index([carId, status, publishedAt, id])
   @@index([carId, updatedAt, id])
   @@index([status, submittedAt, id])
+}
+
+enum GarageCommentState {
+  VISIBLE
+  REMOVED
+  HIDDEN
+}
+
+enum GarageReportState {
+  OPEN
+  CLOSED
+}
+
+enum GarageReportReason {
+  SPAM
+  ABUSE
+  OTHER
+}
+
+enum GarageReportDecision {
+  DISMISS
+  HIDE
+}
+
+model GarageArticleReaction {
+  entryId String
+  userId  String
+  entry   GarageJournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  user    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([entryId, userId])
+  @@index([userId])
+}
+
+model GarageArticleComment {
+  id         String               @id @default(uuid())
+  entryId    String
+  userId     String
+  requestKey String               @db.VarChar(36)
+  body       String               @db.VarChar(1200)
+  state      GarageCommentState   @default(VISIBLE)
+  version    Int                  @default(1)
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
+  entry      GarageJournalEntry   @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reports    GarageArticleReport[]
+
+  @@unique([entryId, userId, requestKey])
+  @@index([entryId, state, createdAt, id])
+  @@index([userId, createdAt])
+}
+
+model GarageArticleReport {
+  id         String                @id @default(uuid())
+  entryId    String
+  userId     String
+  targetKey  String                @db.VarChar(140)
+  commentId  String?
+  reason     GarageReportReason
+  note       String                @default("") @db.VarChar(600)
+  state      GarageReportState     @default(OPEN)
+  decision   GarageReportDecision?
+  createdAt  DateTime              @default(now()) @db.Timestamptz(3)
+  resolvedAt DateTime?             @db.Timestamptz(3)
+  entry      GarageJournalEntry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment    GarageArticleComment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, userId, targetKey])
+  @@index([state, createdAt, id])
+  @@index([userId, createdAt])
+  @@index([commentId])
 }
 
 model GarageJournalPhotoUpload {

@@ -61,18 +61,31 @@ export class GarageJournalService {
   this.carKey(carId);
   const position=this.page(page);
   return this.db.$transaction(async tx=>{
-   const [car,version]=await Promise.all([tx.car.findUnique({where:{id:carId},select:visibility}),this.currentConsent(tx)]);
-   // No distinction between a nonexistent, hidden, retired or unconsented vehicle.
-   if(!car||!canPublishGarageJournal(car,version)||!version)throw new NotFoundException('Автомобиль не найден');
-   const document=version.slice(version.indexOf('@'));
-   const rows=await tx.garageJournalEntry.findMany({where:{...(id?{id}:{}),carId,ownerParticipantId:car.participantId,status:'PUBLISHED',publishedAt:{not:null},
-    submittedPublicationVersion:{endsWith:document}},select:publicSelect,
+   const {car,version,where}=await this.publicationScope(tx,carId);
+   const rows=await tx.garageJournalEntry.findMany({where:{...where,...(id?{id}:{})},select:publicSelect,
     orderBy:[{publishedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1});
    if(id&&!rows.length)throw new NotFoundException('Статья недоступна');
    const showImages=mayPublish(car.participant,'carPhoto',version);
    return {enabled:true,items:rows.slice(0,limit).map(row=>({...row,blocks:readArticleBlocks(row.blocks,row.id,row.body,showImages)})),
     hasMore:!id&&rows.length>limit&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
+ private async publicationScope(db:Db,carId:string){
+  const [car,version]=await Promise.all([db.car.findUnique({where:{id:carId},select:visibility}),this.currentConsent(db)]);
+  // No distinction between a nonexistent, hidden, retired or unconsented vehicle.
+  if(!car||!canPublishGarageJournal(car,version)||!version)throw new NotFoundException('Автомобиль не найден');
+  const where:Prisma.GarageJournalEntryWhereInput={carId,ownerParticipantId:car.participantId,status:'PUBLISHED',publishedAt:{not:null},
+   submittedPublicationVersion:{endsWith:version.slice(version.indexOf('@'))}};
+  return {car,version,where};
+ }
+
+ async requirePublicStory(db:Db,carId:string,id:string){
+  this.requireEnabled();this.carKey(carId);this.carKey(id);
+  const {where,version}=await this.publicationScope(db,carId);
+  const entry=await db.garageJournalEntry.findFirst({where:{...where,id},select:{id:true,carId:true,version:true}});
+  if(!entry)throw new NotFoundException('Статья недоступна');
+  return {entry,consentVersion:version};
  }
 
  async feed(page?:string){
@@ -237,19 +250,22 @@ export class GarageJournalService {
 
  async moderate(actor:Actor,id:string,input:GarageJournalReviewDto){
   this.requireEnabled();this.requireAdmin(actor);
+  return this.db.$transaction(tx=>this.hideArticle(tx,actor,id,input));
+ }
+
+ async hideArticle(tx:Db,actor:Actor,id:string,input:GarageJournalReviewDto){
+  this.requireEnabled();this.requireAdmin(actor);
   const reason=input.reason?.trim();
   if(!reason)throw new BadRequestException('Укажите причину снятия с публикации.');
-  return this.db.$transaction(async tx=>{
-   const entry=await tx.garageJournalEntry.findUnique({where:{id},select:{carId:true,status:true,version:true}});
-   if(!entry)throw new NotFoundException('Запись не найдена');
-   const status=journalTransition(entry.status,'moderator',input.action);
-   if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
-   const changed=await tx.garageJournalEntry.updateMany({where:{id,version:input.version,status:entry.status},data:{
-    status,version:{increment:1},publishedAt:null,reviewReason:reason,submittedAt:null,submittedPublicationVersion:null,
-   }});
-   if(changed.count!==1)throw new ConflictException('Запись изменилась. Обновите список.');
-   await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_HIDE',entity:'GarageJournalEntry',entityId:id,metadata:{carId:entry.carId,status}}});
-   return tx.garageJournalEntry.findUniqueOrThrow({where:{id},select:ownerSelect});
-  });
+  const entry=await tx.garageJournalEntry.findUnique({where:{id},select:{carId:true,status:true,version:true}});
+  if(!entry)throw new NotFoundException('Запись не найдена');
+  const status=journalTransition(entry.status,'moderator',input.action);
+  if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
+  const changed=await tx.garageJournalEntry.updateMany({where:{id,version:input.version,status:entry.status},data:{
+   status,version:{increment:1},publishedAt:null,reviewReason:reason,submittedAt:null,submittedPublicationVersion:null,
+  }});
+  if(changed.count!==1)throw new ConflictException('Запись изменилась. Обновите список.');
+  await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_HIDE',entity:'GarageJournalEntry',entityId:id,metadata:{carId:entry.carId,status}}});
+  return tx.garageJournalEntry.findUniqueOrThrow({where:{id},select:ownerSelect});
  }
 }

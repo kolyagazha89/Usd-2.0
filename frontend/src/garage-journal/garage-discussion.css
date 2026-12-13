@@ -1,0 +1,13 @@
+.garage-discussion{margin-block:1.75rem;min-width:0}
+.garage-discussion .u-btn{min-height:44px;scroll-margin-block:96px}
+.garage-discussion h3{margin:0}
+.garage-discussion-list{display:grid;gap:.75rem;list-style:none;padding:0}
+.garage-discussion-list>li,.garage-discussion-form{padding:clamp(.875rem,2vw,1.4rem);min-width:0}
+.garage-discussion-list p,.garage-report-quote{white-space:pre-wrap;overflow-wrap:anywhere}
+.garage-discussion-form,.garage-discussion-edit,.garage-discussion label{display:grid;gap:.625rem}
+.garage-discussion-form{margin-block:.75rem;justify-items:start}
+.garage-discussion-form label{width:100%}
+.garage-discussion :is(textarea,select){width:100%;min-height:44px;color:#eff3fa;background:#131821;border:1px solid #536173;border-radius:8px;
+ padding:.625rem;font:inherit;scroll-margin-block:96px}
+.garage-discussion textarea{resize:vertical}
+.garage-report-quote{margin:.5rem 0;padding:.4rem .8rem;border-inline-start:2px solid currentColor}
