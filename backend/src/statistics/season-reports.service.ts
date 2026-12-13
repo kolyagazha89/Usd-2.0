@@ -1,12 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { compareSeasons, summarizeSeason } from './season-summary';
+import {measuredSeasonAthletes,readSeasonRetention,summarizeSeasonRetention} from './season-retention';
 import { appliedSeasonFilters, seasonReportFacets, scopeSeasonEntries, type SeasonFilters } from './season-report-filters';
 
 @Injectable()
 export class SeasonReportsService {
  constructor(private readonly prisma:PrismaService){}
- /** Batch reads: four queries regardless of the number of athletes or stages. */
+ /** Four report reads plus one historical batch for both cohorts; no per-athlete queries. */
  async getReport(seasonId:string,comparisonSeasonId?:string,stageFilter?:unknown,filters:SeasonFilters={}){
   const validId=(value:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
   if(!validId(seasonId)||(comparisonSeasonId!==undefined&&(!validId(comparisonSeasonId)||comparisonSeasonId===seasonId))){
@@ -34,7 +35,7 @@ export class SeasonReportsService {
      participant:{select:{createdAt:true,city:true,team:true}},
      classes:{select:{id:true,classId:true,numberId:true,
       class:{select:{id:true,name:true,sortOrder:true,direction:{select:{id:true,name:true,sortOrder:true}}}},
-      results:{select:{id:true,place:true,value:true,unit:true,verificationStatus:true}},
+      results:{select:{id:true,place:true,value:true,unit:true,verificationStatus:true,isHistorical:true}},
      }},
     },
    }),
@@ -53,7 +54,7 @@ export class SeasonReportsService {
   const currentFacets=seasonReportFacets(registrations.filter(row=>stageSeason.get(row.stageId)===seasonId));
   const appliedFilters=appliedSeasonFilters(currentFacets,filters);
   if(!appliedFilters)throw new BadRequestException('Направление, класс или команда не найдены в выбранном сезоне');
-  const reports=ids.map(id=>{
+  const scopedReports=ids.map(id=>{
    const season=seasons.find(item=>item.id===id);
    if(!season)throw new NotFoundException('Сезон не найден');
    const scope=stages.filter(stage=>stage.seasonId===id&&(!selected.size||selected.has(stage.stageNumber)));
@@ -66,8 +67,13 @@ export class SeasonReportsService {
    const report=summarizeSeason({season,stages:scope,...scoped});
    if(filters.teamId)report.notes.push('Команда определяется на момент инспекции. Рекорды без связи с результатом этой команды не включены.');
    if(filters.directionId||filters.classId||filters.teamId)report.notes.push('Число этапов относится к выбранному периоду, остальные показатели учитывают фильтры.');
-   return report;
+   return {report,year:season.year,participantIds:measuredSeasonAthletes(scope,scoped.registrations)};
   });
+  const historical=await readSeasonRetention(this.prisma,scopedReports.map(({year,participantIds})=>({year,participantIds})));
+  const byYear=new Map(historical.map(row=>[row.year,row]));
+  const reports=scopedReports.map(({report,year,participantIds})=>({
+   ...report,retention:summarizeSeasonRetention(participantIds.length,byYear.get(year)),
+  }));
   const result={success:true,report:reports[0],availableStages,facets:currentFacets,appliedFilters};
   if(!comparisonSeasonId)return result;
   const baselineNumbers=new Set(reports[1].stages.map(stage=>stage.stageNumber));

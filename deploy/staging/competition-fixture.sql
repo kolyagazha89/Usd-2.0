@@ -28,3 +28,12 @@ INSERT INTO "Class" (id,"directionId",code,name,"updatedAt")
 VALUES ('fd906bcf-83de-4355-928e-ba9d8382a436','candidate-browser-bfspl','CANDIDATE-JUDGING-EDIT','Synthetic replacement class',now());
 INSERT INTO "StageClass" (id,"stageId","classId")
 VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d460','3a3fdd51-9cb8-4dcb-ae07-71afd3bdc646','fd906bcf-83de-4355-928e-ba9d8382a436');
+
+-- A prior season with a stage date deliberately not in that year. Its distinct
+-- direction proves archive lookup is by season ownership, not the current filter or date.
+INSERT INTO "Season" (id,name,year,status,"updatedAt")
+VALUES ('0c186039-4b2f-4fa2-91d2-8c919074ab54','Synthetic earlier competition season',2024,'ACTIVE',now());
+INSERT INTO "Stage" (id,"seasonId","stageNumber",name,date,status,"registrationOpen","updatedAt")
+VALUES ('3a3fdd51-9cb8-4dcb-ae07-71afd3bdc647','0c186039-4b2f-4fa2-91d2-8c919074ab54',2,'Synthetic earlier competition',now(),'PUBLISHED',false,now());
+INSERT INTO "StageClass" (id,"stageId","classId")
+VALUES ('45ae8066-0d46-408b-8f7e-3c7513f8d461','3a3fdd51-9cb8-4dcb-ae07-71afd3bdc647','fd906bcf-83de-4355-928e-ba9d8382a436');

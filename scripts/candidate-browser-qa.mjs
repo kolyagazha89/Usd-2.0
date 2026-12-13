@@ -110,7 +110,7 @@ function dataFor(url,role){
   const report={
    season:{id:'s1',name:'Сезон 2026',year:2026},generatedAt:'2026-11-09T10:00:00.000Z',
    totals:{stages:stages.length,registered,registrations:selection?1:3,classEntries:selection?1:3,actualParticipants:unique,results:appearances,teams:1,podiums:Math.min(1,actual),records:0},
-   stages,stageTrends,directions:[
+   stages,stageTrends,retention:{measuredAthletes:unique,withPriorResult:team?null:1,withoutPriorResult:team?null:unique-1,priorStageCount:4,priorStagesWithResults:2},directions:[
     {...spl,athletes:1,classEntries:stages.length,actualAthletes:actual?1:0,results:actual,
      classes:[{...limited,athletes:1,classEntries:stages.length,actualAthletes:actual?1:0,results:actual,
       detail:{stagesWithResults:actual,averageAthletesPerStage:actual?1:null,winningAppearances:actual?1:null,best:actual?[{unit:'DB',value:selection?151.2:152.8}]:[],bassRace:false}}]},
@@ -127,6 +127,7 @@ function dataFor(url,role){
   const oldStages=[{stageNumber:1,name:'Открытие 2025',athletes:2},{stageNumber:2,name:'Финал 2025',athletes:null}];
   const baseline={...report,season:{id:'s0',name:'Сезон 2025',year:2025},
    totals:{...report.totals,actualParticipants:2},
+   retention:{measuredAthletes:2,withPriorResult:null,withoutPriorResult:null,priorStageCount:1,priorStagesWithResults:0},
    directions:[{...report.directions[0],athletes:2,classEntries:2,actualAthletes:2,classes:report.directions[0].classes.map(row=>({...row,athletes:2,actualAthletes:2}))}],
    stageTrends:{
    completedStages:2,stagesWithResults:1,appearances:2,averagePerStage:2,frequency:{one:2,two:0,threePlus:0},
@@ -874,6 +875,12 @@ try{
       const splDirection=directionTable.getByRole('row',{name:/^SPL/});
       await splDirection.getByText('50%',{exact:true}).waitFor();
       assert.equal(await splDirection.locator('svg rect').last().getAttribute('width'),'50');
+      const retention=doc.getByRole('region',{name:'Возвращаемость между сезонами'});
+      const retentionTable=retention.getByRole('table',{name:'Спортсмены по истории результатов'});
+      const past=retentionTable.getByRole('row',{name:/С результатом в более раннем сезоне/});
+      const noPast=retentionTable.getByRole('row',{name:/Без более ранней записи в архиве/});
+      assert.equal(await past.locator('td').first().innerText(),'1');
+      assert.equal(await noPast.locator('td').first().innerText(),'1');
       const classTable=doc.getByRole('table',{name:'Классы SPL'});
       await classTable.getByText('152,8 дБ',{exact:true}).waitFor();
       assert.equal(await classTable.locator('tbody td[data-label="Этапов с результатами"]').innerText(),'2');
@@ -931,6 +938,7 @@ try{
       assert.equal(await doc.locator('.season-report-metric').filter({hasText:'Спортсменов с результатами'}).locator('strong').innerText(),'0');
       assert.equal(await directionTable.locator('tbody td[data-label="Доля с результатами"]').innerText(),'н/д','without measured athletes there is no denominator');
       assert.equal(await classTable.locator('tbody td[data-label="Лучший замер"]').innerText(),'н/д','empty team scope hides the unfiltered class maximum');
+      assert.equal(await past.locator('td').first().innerText(),'н/д','no measured athletes cannot be classified');
       await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-filtered.png`),fullPage:true});
       await page.emulateMedia({media:'print'});
       assert.equal(await doc.getByText('Направление: SPL',{exact:true}).isVisible(),true);
@@ -952,6 +960,10 @@ try{
       const last=ordinal.getByRole('row',{name:/Этап № 2/});
       assert.match(await last.innerText(),/н\/д/,'archive without results must not look like zero attendance');
       await directionTable.getByText('-1 · -50%',{exact:true}).waitFor();
+      assert.deepEqual(await past.locator('td').allInnerTexts(),['1','н/д','н/д'],'missing prior protocols never show fabricated changes');
+      assert.match(await retention.innerText(),/2025: результаты есть у 0 из 1/);
+      await retention.screenshot({path:path.join(output,`ADMIN-${width}-season-report-retention.png`)});
+
       const returning=trends.getByRole('table',{name:'Переходы между этапами'});
       assert.match(await returning.innerText(),/н\/д[\s\S]*50%/,'return rates render side by side for the same adjacent stages');
       await doc.getByRole('region',{name:'Сводка по направлениям'}).screenshot({path:path.join(output,`ADMIN-${width}-season-report-directions.png`)});
@@ -959,6 +971,7 @@ try{
       await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-trends.png`),fullPage:true});
       await page.emulateMedia({media:'print'});
       assert.equal(await directionTable.getByText('-1 · -50%',{exact:true}).isVisible(),true,'direction comparison remains in PDF');
+      assert.equal(await retentionTable.isVisible(),true,'archived participation cohorts and coverage stay in print');
       assert.equal(await classTable.getByText('152,8 дБ',{exact:true}).isVisible(),true,'class maximum remains visible in PDF');
       assert.equal(await returning.isVisible(),true,'the comparison is preserved in the printable document');
       if(width===1440){

@@ -118,3 +118,7 @@
 }
 
 .season-direction-history{display:block;color:#516073;font-weight:400}
+
+.season-retention > p{color:#516073}
+.season-retention .season-report-coverage{margin:12px 0}
+.season-retention .season-report-table-wrap th{overflow-wrap:anywhere}

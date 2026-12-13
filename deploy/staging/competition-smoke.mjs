@@ -124,6 +124,32 @@ assert.equal(classFiltered.appliedFilters.class.id,klass);
 assert.equal(classFiltered.appliedFilters.direction.id,sportDirection.id);
 assert.equal(classFiltered.report.totals.results,1);
 await request('GET',seasonReportPath+'?stages=2&team=unknown-synthetic-team',400,admin);
+assert.deepEqual(classFiltered.report.retention,{
+ measuredAthletes:1,withPriorResult:0,withoutPriorResult:1,priorStageCount:1,priorStagesWithResults:1,
+});
+assert.equal(emptyStageReport.report.retention.withPriorResult,null);
+const priorSeason='0c186039-4b2f-4fa2-91d2-8c919074ab54';
+const priorStage='3a3fdd51-9cb8-4dcb-ae07-71afd3bdc647';
+const priorClass='fd906bcf-83de-4355-928e-ba9d8382a436';
+const priorRegistration=await request('POST','/registrations',201,judge,{
+ ...payload,stageId:priorStage,classIds:[priorClass],
+});
+await request('POST','/inspections',201,judge,{registrationId:priorRegistration.id,status:'PASSED'});
+await request('POST','/results',201,judge,{
+ registrationId:priorRegistration.id,registrationClassId:priorRegistration.classes[0].id,value:145.4,confirmed:true,
+});
+await request('PATCH','/stages/'+priorStage,200,admin,{status:'COMPLETED'});
+const scope=await request('GET',seasonReportPath+'?stages=2&direction='+encodeURIComponent(sportDirection.id)+'&class='+klass,200,admin);
+assert.deepEqual(scope.report.retention,{
+ measuredAthletes:1,withPriorResult:1,withoutPriorResult:0,priorStageCount:2,priorStagesWithResults:2,
+},'a prior result in another direction is still counted');
+assert.ok(!JSON.stringify(scope.report.retention).includes(racer.participantId));
+const compare=await request('GET',seasonReportPath+'?stages=2&compare='+priorSeason,200,admin);
+assert.equal(compare.report.retention.withPriorResult,1);
+assert.deepEqual(compare.comparison.baseline.retention,{
+ measuredAthletes:1,withPriorResult:null,withoutPriorResult:null,priorStageCount:0,priorStagesWithResults:0,
+},'oldest season with no earlier results does not invent a debut');
+
 
 console.log('Synthetic season report acceptance: ADMIN stage filtering, empty stage and invalid stage verified.');
 console.log('Synthetic competition acceptance: gate registration, inspection, judge score, admin correction and public privacy verified.');

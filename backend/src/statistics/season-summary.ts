@@ -1,6 +1,7 @@
 import {createSeasonClassDetail,type ClassReportResult} from './season-class-detail';
 import {summarizeParticipation} from './season-participation';
 import {summarizeStageTrends} from './season-stage-trends';
+import type {summarizeSeasonRetention} from './season-retention';
 /** Read-only season aggregates from USD registrations/results. No inferred payments.
  * A person is counted once per season even when they own multiple BassRace numbers.
  */
@@ -33,6 +34,7 @@ export type SeasonReport={
  directions:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number;detail:ReturnType<ReturnType<typeof createSeasonClassDetail>['summary']>}>}>;
  participation:ReturnType<typeof summarizeParticipation>;
  stageTrends:ReturnType<typeof summarizeStageTrends>;
+ retention?:ReturnType<typeof summarizeSeasonRetention>;
  notes:string[];
 };
 const uniq=(items:Iterable<string>)=>new Set(items).size;

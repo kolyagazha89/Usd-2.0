@@ -5,6 +5,7 @@ export type ClassReportResult = {
  value?:unknown;
  unit?:string;
  verificationStatus?:string;
+ isHistorical?:boolean;
 };
 
 export function createSeasonClassDetail(direction:string,className:string){

@@ -29,6 +29,7 @@ describe('SeasonReportsService comparison safety',()=>{
   const db:any={
    season:{findMany:jest.fn()},stage:{findMany:jest.fn()},
    registration:{findMany:jest.fn()},record:{findMany:jest.fn()},
+   $queryRaw:jest.fn<any>().mockResolvedValue([{year:2026,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0},{year:2025,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0}]),
   };
   db.season.findMany.mockResolvedValue([
     {id:ID,name:'2026',year:2026},{id:old,name:'2025',year:2025},
@@ -56,6 +57,7 @@ describe('SeasonReportsService selected stages',()=>{
  function fixture(){
   const stages=[stage(ID,'included',1),stage(ID,'excluded',2),stage(old,'baseline-one',1)];
   return {
+   $queryRaw:jest.fn<any>().mockResolvedValue([{year:2026,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0},{year:2025,priorStageCount:0,priorStagesWithResults:0,returningAthletes:0}]),
    season:{findMany:jest.fn<any>().mockResolvedValue([{id:ID,year:2026},{id:old,year:2025}])},
    stage:{findMany:jest.fn<any>().mockResolvedValue(stages)},
    registration:{findMany:jest.fn<any>().mockResolvedValue(stages.map(s=>({
@@ -76,6 +78,26 @@ describe('SeasonReportsService selected stages',()=>{
   expect(data.report.participation.cities).toEqual([{name:'included',participants:1}]);
   expect(data.comparison?.baseline.stages.map(s=>s.id)).toEqual(['baseline-one']);
   expect(db.record.findMany).toHaveBeenCalledTimes(1);
+ });
+ it('queries one history batch for the selected stages and uses unrestricted earlier results',async()=>{
+  const db=fixture();
+  const inputs=[
+   {id:'active',stageId:'included',participantId:'kept',status:'ACTIVE',participant:{city:null},classes:[
+    {classId:'same',numberId:'n1',class:{id:'same',name:'Limited',sortOrder:1,direction:{id:'dir',name:'SPL',sortOrder:1}},results:[{id:'one',place:1,verificationStatus:'NOT_REQUIRED'}]},
+    {classId:'same',numberId:'n2',class:{id:'same',name:'Limited',sortOrder:1,direction:{id:'dir',name:'SPL',sortOrder:1}},results:[{id:'two',place:2,verificationStatus:'NOT_REQUIRED'}]},
+   ]},
+   {id:'excluded',stageId:'excluded',participantId:'other',status:'ACTIVE',participant:{city:null},classes:[]},
+  ];
+  db.registration.findMany.mockResolvedValue(inputs);
+  db.$queryRaw.mockResolvedValue([{year:2026,priorStageCount:2,priorStagesWithResults:1,returningAthletes:1}]);
+  const data=await new SeasonReportsService(db as any).getReport(ID,undefined,'1',{directionId:'dir'});
+  expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+  const [query,values]=db.$queryRaw.mock.calls[0];
+  expect(query.join('')).toMatch(/s.year < \(SELECT max\(year\) FROM scope\)/);
+  expect(query.join('')).not.toMatch(/teamIdAtInspection|classId|stageNumber/);
+  expect(JSON.parse(values)).toEqual([{year:2026,participantIds:['kept']}]);
+  expect(data.report.retention).toEqual({measuredAthletes:1,withPriorResult:1,withoutPriorResult:0,priorStageCount:2,priorStagesWithResults:1});
+  expect(JSON.stringify(data.report.retention)).not.toContain('kept');
  });
  it('never compares against an incomplete baseline as if the missing stage had zero attendance',async()=>{
   const data=await new SeasonReportsService(fixture() as any).getReport(ID,old,'1,2');

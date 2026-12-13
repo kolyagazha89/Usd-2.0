@@ -1,3 +1,4 @@
+import SeasonRetention,{type RetentionStats} from './SeasonRetention';
 import SeasonDirectionCoverage from './SeasonDirectionCoverage';
 import SeasonClassBreakdown,{type SeasonClassRow} from './SeasonClassBreakdown';
 import SeasonParticipation from './SeasonParticipation';
@@ -16,6 +17,7 @@ type SeasonReport={
  directions:Array<{id:string;name:string;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:SeasonClassRow[]}>;
  participation?:React.ComponentProps<typeof SeasonParticipation>['data'];
  stageTrends?:StageTrends;
+ retention?:RetentionStats;
  notes:string[];
 };
 type StageOption={id:string;name:string;stageNumber:number};
@@ -132,6 +134,7 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
      </tr>)}
     </tbody></table></div>
    </section>}
+   {report.retention&&<SeasonRetention current={{data:report.retention,year:report.season.year}} baseline={comparison?.baseline.retention?{data:comparison.baseline.retention,year:comparison.baseline.season.year}:undefined}/>}
    {report.stageTrends&&<SeasonStageTrends data={report.stageTrends} year={report.season.year} baseline={comparison?.baseline.stageTrends?{data:comparison.baseline.stageTrends,year:comparison.baseline.season.year}:undefined}/>}
    {report.participation&&<SeasonParticipation key={report.season.id} data={report.participation}/>}
    <p className="season-report-notes">{report.notes.join(' ')}</p>
