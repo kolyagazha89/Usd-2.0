@@ -197,7 +197,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/hall-of-fame?view=compare','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
@@ -244,6 +244,23 @@ try{
     if(request.resourceType()==='image')return route.fulfill({contentType:'image/svg+xml',body:url.pathname.includes('SITE_ASSET')?'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><text x="0" y="64" fill="#fff" font-family="Arial,sans-serif" font-weight="800" font-size="76">USD</text></svg>':'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#171d28"/><text x="60" y="130" fill="#fff" font-size="70">USD</text></svg>'});
     if(isCandidateApiRequest(url)){
      const method=request.method(),routePath=url.pathname;
+     const comparisonScreen=new URL(context.pages()[0]?.url()??base,base);
+     if(method==='GET'&&comparisonScreen.pathname==='/hall-of-fame'&&comparisonScreen.searchParams.get('view')==='compare'){
+      const comparisonProfiles=[
+       {id:'p1',firstName:'Иван',lastName:'Тестовый',city:'Тюмень',value:150.25,year:2026,rulesVersion:'2026-A'},
+       {id:'p2compare',firstName:'Пётр',lastName:'Тестовый',city:'Казань',value:152.1,year:2026,rulesVersion:'2026-A'},
+       {id:'p3compare',firstName:'Антон',lastName:'Тестовый',city:'Тюмень',value:0,year:2026,rulesVersion:'2026-A'},
+       {id:'p4compare',firstName:'Олег',lastName:'Тестовый',city:'Омск',value:160,year:2025,rulesVersion:'2025-B'},
+      ];
+      if(routePath==='/participants/directory')return route.fulfill({json:{data:comparisonProfiles.map(({id,firstName,lastName,city})=>({id,firstName,lastName,city}))}});
+      const match=comparisonProfiles.find(row=>routePath==='/participants/'+row.id);
+      if(match){
+       const {id,firstName,lastName,city,value,year,rulesVersion}=match;
+       return route.fulfill({json:{id,firstName,lastName,city,registrations:[{...registration,rulesVersion,
+        stage:{...stage,season:{...season,year}},
+        results:[{id:'comparison-'+id,value,unit:'DB',place:1,registrationClass:{class:klass}}]}]}});
+      }
+     }
      if(method==='GET'&&routePath==='/site-settings/public'){
       const active=new URL(context.pages()[0]?.url()??base,base);
       if(active.pathname==='/partners'&&active.searchParams.get('view')==='studios'){
@@ -1715,6 +1732,39 @@ try{
       assert.equal(await page.locator('.participant-loading').count(),0);
       await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
       await page.getByRole('button',{name:'Перейти к классам',exact:true}).waitFor();row.registrationRecovery='503 calendar retry restores registration';
+     }
+     if(role===null&&route==='/hall-of-fame?view=compare'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const compare=page.getByRole('region',{name:'Сравнение спортсменов USD',exact:true});
+      await compare.getByRole('searchbox',{name:'Найти спортсмена для сравнения',exact:true}).fill('Тестовый');
+      for(const name of ['Иван','Пётр','Антон','Олег']){
+       await compare.getByRole('button',{name:new RegExp(name)}).click();
+      }
+      await compare.getByText('Выбрано 4 из 4',{exact:true}).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('athletes'),'p1,p2compare,p3compare,p4compare');
+      await compare.getByRole('button',{name:'Сравнить результаты',exact:true}).click();
+      const results=compare.getByRole('region',{name:'Лучшие сопоставимые замеры',exact:true});
+      await results.getByText('Н/д',{exact:true}).waitFor();
+      await results.getByText('0',{exact:true}).waitFor();
+      assert.equal(await results.getByText('160',{exact:true}).count(),0);
+      assert.equal(await results.getByRole('link',{name:'Кубок USD',exact:true}).count(),3);
+      await compare.getByRole('combobox',{name:'Сезон сравнения',exact:true}).selectOption('2025');
+      await results.getByText('Нет сопоставимых опубликованных результатов.',{exact:true}).waitFor();
+      await compare.getByRole('combobox',{name:'Сезон сравнения',exact:true}).selectOption('2026');
+      await results.getByText('0',{exact:true}).waitFor();
+      await compare.screenshot({path:path.join(output,`USD-COMPARE-${width}.png`)});
+      await results.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      if(width<=600){
+       const visible=await results.evaluate(node=>{
+        const dock=document.querySelector('.u-mobile-dock');
+        return !dock||node.getBoundingClientRect().bottom<=dock.getBoundingClientRect().top;
+       });
+       assert.ok(visible,'comparison card is fully readable above the mobile navigation');
+      }
+      await results.screenshot({path:path.join(output,`USD-COMPARE-RESULTS-${width}.png`)});
+      await compare.getByRole('button',{name:'Убрать спортсмена 4',exact:true}).click();
+      await compare.getByText('Выбрано 3 из 4',{exact:true}).waitFor();
      }
      if(route==='/participants/p1'){
       assert.match(await page.locator('.ath-profile').innerText(),/Тестовый Иван/);

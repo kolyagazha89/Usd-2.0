@@ -96,6 +96,6 @@ export default function HallOfFame() {
     {view==='awards'&&<SportAwardList awards={awards} showAthlete/>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
     {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete/>}
-    {view==='compare'&&<PublicAthleteComparison/>}
+    {view==='compare'&&<PublicAthleteComparison initialOpen shareable/>}
   </div>;
 }

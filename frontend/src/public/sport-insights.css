@@ -7,3 +7,13 @@
 .usd-compare-selected{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .usd-compare-slot{display:grid;align-content:start;gap:6px;min-width:0;padding:12px;border:1px solid var(--usd-border,#3b4754);border-radius:8px;overflow-wrap:anywhere}
 .usd-compare-slot button{justify-self:start}
+.usd-compare-overview,.usd-compare-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;min-width:0}
+.usd-compare-overview dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0}
+.usd-compare-overview dt,.usd-compare-block small{color:#b1bac8;font-size:12px;overflow-wrap:anywhere}
+.usd-compare-overview dd{margin:2px 0;font-weight:700}
+.usd-compare-block{display:grid;gap:7px;padding:12px;border:1px solid var(--usd-border,#3b4754);border-radius:8px;min-width:0;margin-block:8px}
+.usd-compare-block h5{margin:0;font-size:1rem}
+.usd-compare-values>div{display:grid;align-content:start;gap:2px;min-width:0;overflow-wrap:anywhere}
+.usd-compare-options button{display:inline-grid;text-align:left;overflow-wrap:anywhere;white-space:normal}
+.usd-compare-options small{color:#b1bac8}
+.usd-compare-measurements h4{margin-bottom:0}
