@@ -19,6 +19,8 @@ test('judge and admin can use personal cabinet and their distinct staff navigati
  assert.equal(accountLanding(judge,'/participant/register?stageId=123'),'/participant/register?stageId=123');
  assert.equal(accountLanding(judge,'/admin/results'),'/admin/results');
  assert.equal(accountLanding(participant,'/admin/results'),'/participant');
+ assert.equal(accountLanding(participant,'/market/desk'),'/market/desk');
+ assert.equal(accountLanding(participant,'/market/desk/nope'),'/participant');
  assert.equal(accountLanding(judge,'//example.com'),'/participant');
  assert.equal(accountLanding(admin,null,true),'/admin');
  assert.equal(accountLanding(admin,null),'/admin');

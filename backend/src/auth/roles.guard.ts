@@ -10,6 +10,7 @@ import type { Request } from 'express';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import {isVenueApiAllowed} from './venue-route-policy';
+import {deskRoute} from '../market/market-desk-policy';
 
 type PermissionAction = 'view' | 'create' | 'update' | 'delete';
 type PermissionMap = Record<string, unknown>;
@@ -85,7 +86,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='SportAchievementsController')return path==='/sport-achievements/me'&&method==='GET';
  if(name==='SeasonClassificationsController')return path==='/sport-achievements/classifications/me'&&method==='GET';
  if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+(?:\/visibility)?$/.test(path)&&method==='PATCH');
- if(name==='MarketController')return (path==='/market/orders'&&method==='POST')
+ if(name==='MarketController')return deskRoute(method,path)||(path==='/market/orders'&&method==='POST')
   ||(/^\/market\/orders\/me(?:\/[^/]+)?$/.test(path)&&method==='GET')
   ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
   ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns))?$/.test(path)&&method==='GET')

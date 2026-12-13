@@ -146,6 +146,22 @@ const stagePlan=await request('POST',pickup+'/plan',201,member,{method:'EVENT',e
 await request('POST',pickup+simulate,201,member,{...approval,totalMinor:stagePlan.totalMinor,version:stagePlan.version});
 await request('POST',pickup+'/issue-code',404,judge,{});
 await request('GET',desk,403,member);
+const operatorDesk=market+'/sandbox/desk',operatorOrder=operatorDesk+'/'+stageOrder.id;
+const grants=marketAdmin+'/sandbox/issue-grants';
+const grantInput={email:'candidate-judge@example.invalid',warehouseId:marketPoint.id,method:'PICKUP'};
+await request('GET',operatorDesk,401);
+assert.deepEqual(await request('GET',operatorDesk,200,judge),{enabled:false});
+await request('GET',operatorOrder,404,judge);
+await request('POST',grants,403,judge,grantInput);
+const unrelated=await request('POST',grants,201,admin,grantInput);
+assert.equal(unrelated.method,'PICKUP');
+assert.deepEqual(await request('GET',operatorDesk,200,judge),{enabled:true});
+await request('GET',operatorOrder,404,judge);
+const matching=await request('POST',grants,201,admin,{...grantInput,method:'EVENT'});
+const restricted=await request('GET',operatorOrder,200,judge);
+assert.equal(restricted.method,'EVENT');
+assert.ok(!['totalMinor','userId','warehouseId','email','pin','pinDigest'].some(key=>key in restricted));
+await request('GET',marketAdmin+'/sandbox/stock-report',403,judge);
 const preview=await request('GET',desk,200,admin);
 assert.equal(preview.method,'EVENT');
 assert.equal(preview.items[0].quantity,1);
@@ -157,8 +173,8 @@ const wrong=oldPin===token.pin?(token.pin[0]==='0'?'1':'0')+token.pin.slice(1):o
 await request('POST',desk,400,admin,{pin:'USD-ID',confirmed:true});
 await request('POST',desk,409,admin,{pin:wrong,confirmed:true});
 assert.equal((await request('GET',desk,200,admin)).issuedAt,null);
-const both=await Promise.all([201,409].map(async()=>await fetch(base+desk,{method:'POST',
- headers:{Origin:origin,Authorization:'Bearer '+admin,'Content-Type':'application/json'},
+const both=await Promise.all([[desk,admin],[operatorOrder,judge]].map(async([path,bearer])=>await fetch(base+path,{method:'POST',
+ headers:{Origin:origin,Authorization:'Bearer '+bearer,'Content-Type':'application/json'},
  body:JSON.stringify({pin:token.pin,confirmed:true}),signal:AbortSignal.timeout(10000),redirect:'error'})));
 assert.deepEqual(both.map(response=>response.status).sort(),[201,409]);
 assert.ok((await request('GET',pickup+'/issue',200,member)).issuedAt);
@@ -167,6 +183,12 @@ const issueLedger=(await request('GET',marketAdmin+'/inventory/'+refill.inventor
 assert.equal(issueLedger.length,1);
 assert.equal(issueLedger[0].onHandDelta,-1);assert.equal(issueLedger[0].reservedDelta,-1);
 await request('POST',pickup+'/issue-code',409,member,{});
+await request('PATCH',grants+'/'+matching.id+'/revoke',200,admin,{});
+await request('GET',operatorOrder,404,judge);
+await request('POST',operatorOrder,404,judge,{pin:token.pin,confirmed:true});
+await request('PATCH',grants+'/'+unrelated.id+'/revoke',200,admin,{});
+assert.deepEqual(await request('GET',operatorDesk,200,judge),{enabled:false});
+console.log('Market desk: explicit point/fulfillment grant, stripped operator view, no stock report access, immediate revoke, shared issue lock.');
 console.log('Market pickup simulation: stage-only eligibility, private owner QR/PIN, rotation, double-confirmation race with exactly one stock deduction, no sports mutation.');
 
 const extra=await request('POST',adjustPath,201,admin,{...stockInput,skuId:shopVariant.id,delta:2,

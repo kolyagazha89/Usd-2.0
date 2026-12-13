@@ -71,6 +71,7 @@ model User {
   marketOrders                MarketOrder[]
   marketStockMovements        MarketStockMovement[]
   marketInventoryCounts       MarketInventoryCount[]
+  marketIssueGrants           MarketIssueGrant[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -1648,6 +1649,7 @@ model MarketWarehouse {
   transfersIn  MarketTransfer[] @relation("MarketTransferTo")
 
   receivingLots MarketReceivingLot[]
+  issueGrants MarketIssueGrant[]
 
 }
 
@@ -2010,4 +2012,21 @@ model MarketInventoryCount {
   movement        MarketStockMovement?
 
   @@index([inventoryId, createdAt])
+}
+
+
+model MarketIssueGrant {
+  id          String              @id @default(uuid())
+  userId      String
+  warehouseId String
+  method      MarketSandboxMethod
+  eventRef    String              @default("") @db.VarChar(128)
+  expiresAt   DateTime            @db.Timestamptz(3)
+  revokedAt   DateTime?           @db.Timestamptz(3)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  warehouse   MarketWarehouse     @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, warehouseId, method, eventRef])
+  @@index([userId, expiresAt])
 }

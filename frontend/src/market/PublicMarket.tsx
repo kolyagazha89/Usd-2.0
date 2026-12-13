@@ -8,7 +8,7 @@ import {usePublicResource} from '../public/use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {emptyCart,marketCartAdd,marketCategories,marketTime,orderState,price,readCart,writeCart,
  type Cart,type Catalog,type Order,type Orders,type Point,type Product} from './market-model';
-import {MarketPickupCode} from './MarketPickup';
+import {MarketPickupCode,MarketPickupDesk} from './MarketPickup';
 import {MarketSandboxCheckout} from './MarketSandboxCheckout';
 import './public-market.css';
 
@@ -207,6 +207,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox}:{path:str
  const [cart,setCart]=useState(readCart);
  const updateCart=(next:Cart)=>{setCart(next);writeCart(next)};
  const route=path.split('?')[0],parts=route.split('/').filter(Boolean),product=parts[1]==='product'?parts[2]:undefined;
+ const desk=usePublicResource<{enabled:boolean}>(account&&enabled&&sandbox?'/market/sandbox/desk':'');
  const count=cart.lines.reduce((sum,line)=>sum+line.quantity,0);
  if(!enabled)return <EmptyState title="USD Market пока недоступен" action={<Button to="/" quiet>На главную</Button>}/>;
  return <div className="usd-market">
@@ -215,9 +216,15 @@ export default function PublicMarket({path,go,account,enabled,sandbox}:{path:str
    <Link className={'u-btn '+(route==='/market'||product?'u-primary':'u-quiet')} aria-current={route==='/market'||product?'page':undefined} to="/market">Каталог</Link>
    <Link className={'u-btn '+(route==='/market/cart'?'u-primary':'u-quiet')} aria-current={route==='/market/cart'?'page':undefined} to="/market/cart">Корзина{count?' · '+count:''}</Link>
    <Link className={'u-btn '+(parts[1]==='orders'?'u-primary':'u-quiet')} aria-current={parts[1]==='orders'?'page':undefined} to="/market/orders">Мои заказы</Link>
+   {desk.data?.enabled&&<Link className={'u-btn '+(parts[1]==='desk'?'u-primary':'u-quiet')} aria-current={parts[1]==='desk'?'page':undefined} to="/market/desk">Выдача</Link>}
    {account?.role==='ADMIN'&&<Link className="u-btn u-quiet" to="/admin/market">Управление</Link>}
   </nav>
-  {product?<ProductView key={product} id={product} cart={cart} onAdd={updateCart}/>:
+  {parts[1]==='desk'?(!sandbox?<EmptyState title="Тестовая выдача не открыта"/>:
+   !account?<EmptyState title="Войдите как сотрудник выдачи" action={<Button to="/login?next=%2Fmarket%2Fdesk">Войти в USD</Button>}/>:
+   desk.loading&&!desk.data?<Loading/>:desk.failed?<PublicReadError retry={desk.retry}>Не удалось проверить доступ к выдаче.</PublicReadError>:
+   desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator/>:
+   <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
+   product?<ProductView key={product} id={product} cart={cart} onAdd={updateCart}/>:
    parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
    parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox}/>:
    <Products path={path} go={go}/>}

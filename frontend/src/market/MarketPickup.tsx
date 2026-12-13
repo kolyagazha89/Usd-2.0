@@ -44,14 +44,15 @@ export function MarketPickupCode({id}:{id:string}){
  </section>;
 }
 
-export function MarketPickupDesk({onIssued}:{onIssued:()=>void}){
+export function MarketPickupDesk({onIssued,operator=false}:{onIssued:()=>void;operator?:boolean}){
  const [id,setId]=useState(''),[pin,setPin]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selected,setSelected]=useState<Record<string,number>>({});
  const remaining=preview?.items.filter(row=>(row.issuedQuantity??0)<row.quantity)??[];
  const choosingPart=remaining.some(row=>selected[row.id]!==undefined&&selected[row.id]!==row.quantity-(row.issuedQuantity??0));
  const chosen=remaining.flatMap(row=>{const quantity=selected[row.id]??row.quantity-(row.issuedQuantity??0);return quantity>0?[{lineId:row.id,quantity}]:[]});
- const endpoint=(key:string)=>'/market/admin/sandbox/issue/'+encodeURIComponent(key);
+ const endpoint=(key:string)=>(operator?'/market/sandbox/desk/':'/market/admin/sandbox/issue/')+encodeURIComponent(key);
+ const formStyle=operator?'u-panel usd-market-desk-form':'usd-market-admin-form';
  function change(value:string){
   const pair=parseMarketPickup(value);
   setPreview(null);setError('');setNotice('');setSelected({});
@@ -104,22 +105,22 @@ export function MarketPickupDesk({onIssued}:{onIssued:()=>void}){
  }
  return <section aria-label="Тестовая выдача">
   <h2>Тестовая выдача</h2><p>Магазин не меняет допуск и результаты этапа. USD ID не подтверждает выдачу.</p>
-  <form className="usd-market-admin-form" onSubmit={event=>void find(event)}>
+  <form className={formStyle} onSubmit={event=>void find(event)}>
    <label>Номер или QR заказа<input value={id} disabled={busy} onChange={event=>change(event.target.value)} maxLength={70} autoComplete="off" autoCapitalize="none" spellCheck={false}/></label>
    <label>Фото QR заказа<input type="file" accept="image/*" capture="environment" disabled={busy} onChange={event=>void scanPhoto(event)}/></label>
-   <button className="secondary-button" type="submit" disabled={busy||!uuidPattern.test(id.trim())}>Найти тестовый заказ</button>
+   <button className={operator?"u-btn u-quiet":"secondary-button"} type="submit" disabled={busy||!uuidPattern.test(id.trim())}>Найти тестовый заказ</button>
   </form>
   {error&&<p role="alert">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
   {preview&&<div className="usd-market-admin-card"><h3>{preview.method==='EVENT'?'Выдача на этапе':'Самовывоз'} · {preview.location}</h3>
    <ul>{preview.items.map((item,i)=><li key={item.id??i}>{item.title} · {item.variant} · выдано {item.issuedQuantity??0} из {item.quantity}</li>)}</ul>
-   {preview.issuedAt?<p role="status">Тестовый заказ уже выдан · {marketTime(preview.issuedAt)}</p>:<form className="usd-market-admin-form" onSubmit={event=>void redeem(event)}>
+   {preview.issuedAt?<p role="status">Тестовый заказ уже выдан · {marketTime(preview.issuedAt)}</p>:<form className={formStyle} onSubmit={event=>void redeem(event)}>
     {remaining.map((row,index)=>row.id&&<label key={row.id}>К выдаче: {row.title} · {row.variant} ({index+1})<input type="number" min={0} step={1}
      max={row.quantity-(row.issuedQuantity??0)} value={selected[row.id]??row.quantity-(row.issuedQuantity??0)} disabled={busy}
      onChange={event=>setSelected(prev=>({...prev,[row.id]:Math.max(0,Math.min(row.quantity-(row.issuedQuantity??0),Math.floor(Number(event.target.value)||0)))}))}/>
     </label>)}
     <label>PIN заказа<input value={pin} onChange={event=>setPin(event.target.value.replace(/\D/g,'').slice(0,10))} inputMode="numeric" autoComplete="off" disabled={busy}/></label>
-    <button className="primary-button" type="submit" disabled={busy||!preview.eligible||!pinPattern.test(pin)||!chosen.length}>Подтвердить тестовую выдачу</button>
+    <button className={operator?"u-btn u-primary":"primary-button"} type="submit" disabled={busy||!preview.eligible||!pinPattern.test(pin)||!chosen.length}>Подтвердить тестовую выдачу</button>
    </form>}
   </div>}
  </section>;

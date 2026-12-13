@@ -1,3 +1,5 @@
+import {MarketIssueGrantDto} from './market-desk.dto';
+import {MarketDeskService} from './market-desk.service';
 import {MarketCountDto} from './market-count.dto';
 import {MarketCountService} from './market-count.service';
 import {MarketLotDto,MarketSupplierDto} from './market-receiving.dto';
@@ -22,7 +24,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
@@ -101,6 +103,19 @@ export class MarketController{
  returnDecision(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDecisionDto){
   return this.returns.decide(req.user,id,dto);
  }
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/desk')
+ deskAvailability(@Req() req:AuthenticatedRequest){return this.desk.eligibility(req.user);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/desk/:id')
+ deskPreview(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.issue.status(req.user,id,'operator');}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/desk/:id')
+ deskIssue(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketIssueDto){return this.issue.redeem(req.user,id,dto,'operator');}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/issue-grants')
+ issueGrants(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.desk.list(req.user,page);}
+ @Roles('ADMIN') @Post('admin/sandbox/issue-grants')
+ issueGrant(@Req() req:AuthenticatedRequest,@Body() dto:MarketIssueGrantDto){return this.desk.grant(req.user,dto);}
+ @Roles('ADMIN') @Patch('admin/sandbox/issue-grants/:id/revoke')
+ revokeIssueGrant(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.desk.revoke(req.user,id);}
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/issue/:id')
  issuePreview(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.issue.status(req.user,id,true);}

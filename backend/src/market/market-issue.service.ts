@@ -6,10 +6,15 @@ import {PrismaService} from '../prisma/prisma.service';
 import type {MarketIssueDto} from './market-issue.dto';
 import {chooseIssueQuantities,generateIssuePin,issueCodeDurationMs,issueEligibility,issueMaxAttempts,issuePinDigest,issuePinMatches} from './market-issue-policy';
 import {marketKey} from './market-reservation.service';
+import {deskOrderScope} from './market-desk-policy';
 import {requireMarketSandbox} from './market-sandbox.service';
 
 type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
+type DeskMode='admin'|'operator';
+function operatorScope(order:{warehouseId:string;checkout:{warehouseId:string;method:string;eventId:string|null}|null}){
+ return deskOrderScope(order.warehouseId,order.checkout,process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID||null);
+}
 const select={id:true,state:true,warehouseId:true,
  checkout:{select:{method:true,warehouseId:true,eventId:true,locationLabel:true}},
  sandboxIssue:{select:{pinDigest:true,salt:true,expiresAt:true,attempts:true,issuedAt:true,consumedAt:true}},
@@ -33,13 +38,32 @@ export class MarketIssueService{
       isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):null;
   return {order,eligible:issueEligibility(order,stage?.id??null)};
  }
- async status(actor:Actor,id:string,admin=false){
+ private async authorizeDesk(db:Db,actor:Actor,order:Parameters<typeof operatorScope>[0],lock:boolean){
+  if(actor.role==='ADMIN')return;
+  const scope=operatorScope(order);
+  const missing=()=>new NotFoundException('Тестовый заказ не найден');
+  if(!scope)throw missing();
+  const {warehouseId,method,eventRef}=scope;
+  // Share the live grant row with the redeem transaction. Revocation and
+  // account/point deactivation wait for in-flight issue and deny the next one.
+  const grant=lock?await db.$queryRaw<{id:string}[]>`
+   SELECT g.id FROM "MarketIssueGrant" g
+   JOIN "User" u ON u.id=g."userId" JOIN "MarketWarehouse" w ON w.id=g."warehouseId"
+   WHERE g."userId"=${actor.sub} AND g."warehouseId"=${warehouseId} AND g.method::text=${method}
+    AND g."eventRef"=${eventRef} AND g."revokedAt" IS NULL AND g."expiresAt">clock_timestamp()
+    AND u."isActive"=true AND u."emailVerifiedAt" IS NOT NULL AND w."isActive"=true
+   FOR SHARE OF g,u,w`:await db.marketIssueGrant.findMany({where:{userId:actor.sub,...scope,revokedAt:null,expiresAt:{gt:new Date()},
+    user:{isActive:true,emailVerifiedAt:{not:null}},warehouse:{isActive:true}},select:{id:true},take:1});
+  if(!grant.length)throw missing();
+ }
+ async status(actor:Actor,id:string,mode:boolean|DeskMode=false){
   requireMarketSandbox();
-  if(admin&&actor.role!=='ADMIN')throw new ForbiddenException();
-  const {order,eligible}=await this.order(this.db,marketKey(id),admin?undefined:actor.sub);
+  if((mode===true||mode==='admin')&&actor.role!=='ADMIN')throw new ForbiddenException();
+  const {order,eligible}=await this.order(this.db,marketKey(id),mode?undefined:actor.sub);
+  if(mode==='operator')await this.authorizeDesk(this.db,actor,order,false);
   const proof=order.sandboxIssue;
   const partial=order.lines.some(line=>line.issuedQuantity>0)&&!proof?.issuedAt;
-  if(!admin)return {eligible,issuedAt:proof?.issuedAt??null,partial};
+  if(!mode)return {eligible,issuedAt:proof?.issuedAt??null,partial};
   if(!eligible&&!proof?.issuedAt)throw new NotFoundException('Заказ не доступен для тестовой выдачи');
   return {eligible,issuedAt:proof?.issuedAt??null,partial,location:order.checkout?.locationLabel,
    method:order.checkout?.method,items:order.lines.map(({id,title,variant,quantity,issuedQuantity})=>({id,title,variant,quantity,issuedQuantity}))};
@@ -63,13 +87,14 @@ export class MarketIssueService{
    return {pin,expiresAt:data.expiresAt,simulation:true};
   });
  }
- async redeem(actor:Actor,id:string,input:MarketIssueDto){
+ async redeem(actor:Actor,id:string,input:MarketIssueDto,mode:DeskMode='admin'){
   requireMarketSandbox();id=marketKey(id);
-  if(actor.role!=='ADMIN')throw new ForbiddenException();
+  if(mode==='admin'&&actor.role!=='ADMIN')throw new ForbiddenException();
   if(input.confirmed!==true)throw new ConflictException('Подтвердите тестовую выдачу');
   const result=await this.db.$transaction(async tx=>{
    await this.lock(tx,id);
    const {order,eligible}=await this.order(tx,id);
+   if(mode==='operator')await this.authorizeDesk(tx,actor,order,true);
    const code=order.sandboxIssue,now=new Date();
    if(code?.issuedAt)return {kind:'issued' as const};
    if(code?.consumedAt)return {kind:'consumed' as const};

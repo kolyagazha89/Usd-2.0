@@ -197,7 +197,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
@@ -220,7 +220,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null;
+   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -295,6 +295,29 @@ try{
         return route.fulfill({status:201,json:{id:'buyer-return',state:'REQUESTED'}});
        }
        return route.fulfill({json:{simulation:true,sandboxReturns:[],lines:[line]}});
+      }
+      if(method==='GET'&&routePath==='/market/sandbox/desk'){
+       return route.fulfill({json:{enabled:role==='PARTICIPANT'&&new URL(context.pages()[0]?.url()??base,base).pathname==='/market/desk'}});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/sandbox/desk/12345678-9abc-4def-8abc-123456789abc'){
+       const lineId='12345678-9abc-4def-8abc-123456789ab1';
+       if(method==='GET')return route.fulfill({json:{eligible:true,issuedAt:null,partial:false,method:'EVENT',location:'Тестовый этап USD',
+        items:[{id:lineId,title:product.title,variant:variant.variant,quantity:1,issuedQuantity:0}]}});
+       assert.deepEqual(request.postDataJSON(),{pin:'0123456789',confirmed:true});
+       return route.fulfill({status:201,json:{issuedAt:stage.date,partial:false,simulation:true}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/issue-grants')){
+       if(method==='GET')return route.fulfill({json:{items:marketGrant?[marketGrant]:[],eventAvailable:true,hasMore:false}});
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.deepEqual(data,{email:'staff@example.invalid',warehouseId:point.id,method:'EVENT'});
+        marketGrant={id:'fixture-grant',user:{name:'Тестовый сотрудник',email:data.email},warehouse:{name:point.name},
+         method:'EVENT',expiresAt:new Date(Date.parse(stage.date)+86400000).toISOString(),revokedAt:null};
+        return route.fulfill({status:201,json:marketGrant});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/issue-grants/fixture-grant/revoke');
+       marketGrant={...marketGrant,revokedAt:stage.date};
+       return route.fulfill({json:marketGrant});
       }
       if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true}});
       if(method==='GET'&&routePath==='/market/catalog')return route.fulfill({json:{enabled:true,items:[product],hasMore:false}});
@@ -1777,6 +1800,23 @@ try{
       await returns.screenshot({path:path.join(output,`MARKET-${width}-returns.png`)});
       row.marketReturn='issued-item-only return request, no real refund';
      }
+     if((role===null||role==='PARTICIPANT')&&route==='/market/desk'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      if(role===null){
+       await page.getByRole('link',{name:'Войти в USD',exact:true}).waitFor();
+       assert.equal(await page.getByRole('textbox',{name:'Номер или QR заказа',exact:true}).count(),0);
+      }else{
+       const desk=page.getByRole('region',{name:'Тестовая выдача',exact:true});
+       await desk.getByRole('textbox',{name:'Номер или QR заказа',exact:true}).fill('USD-MARKET/1/12345678-9abc-4def-8abc-123456789abc/0123456789');
+       await desk.getByRole('button',{name:'Найти тестовый заказ',exact:true}).click();
+       await desk.getByText('Выдача на этапе · Тестовый этап USD',{exact:true}).waitFor();
+       assert.equal(await page.getByRole('link',{name:'Управление',exact:true}).count(),0);
+       await desk.getByRole('button',{name:'Подтвердить тестовую выдачу',exact:true}).click();
+       await desk.getByText(/Тестовый заказ уже выдан/).waitFor();
+       await desk.screenshot({path:path.join(output,`MARKET-DESK-${width}.png`)});
+      }
+     }
      if(role==='ADMIN'&&route==='/admin/market'){
       const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await consentMarket.isVisible())await consentMarket.click();
@@ -1882,6 +1922,18 @@ try{
       await labelPreview.getByRole('img',{name:'Штрихкод EAN-13 4006381333931',exact:true}).waitFor();
       await labelPreview.getByText('USD-SHIRT-L',{exact:true}).waitFor();
       await labelPreview.screenshot({path:path.join(output,`MARKET-EAN-${width}.png`)});
+
+      const accessTab=page.getByRole('button',{name:'Сотрудники выдачи',exact:true});
+      await accessTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await accessTab.click();
+      const access=page.getByRole('region',{name:'Сотрудники тестовой выдачи',exact:true});
+      const grant=access.getByRole('form',{name:'Выдать доступ сотруднику',exact:true});
+      await grant.getByRole('textbox',{name:'Почта аккаунта USD',exact:true}).fill('staff@example.invalid');
+      await grant.getByRole('combobox',{name:'Точка выдачи',exact:true}).selectOption('fixture-point');
+      await grant.getByRole('combobox',{name:'Способ получения',exact:true}).selectOption('EVENT');
+      await grant.getByRole('button',{name:'Открыть доступ на 24 часа',exact:true}).click();
+      await access.getByText('Доступ к тестовой выдаче открыт на 24 часа.',{exact:true}).waitFor();
+      await access.getByRole('button',{name:'Отозвать доступ',exact:true}).click();
+      await access.getByText('Доступ к тестовой выдаче отозван.',{exact:true}).waitFor();
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
