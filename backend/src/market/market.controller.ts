@@ -1,3 +1,5 @@
+import {MarketReturnDto,MarketReturnDecisionDto} from './market-return.dto';
+import {MarketReturnService} from './market-return.service';
 import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Public} from '../auth/public.decorator';
@@ -13,7 +15,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
@@ -46,6 +48,19 @@ export class MarketController{
  issueStatus(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.issue.status(req.user,id);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/orders/:id/issue-code')
  issueCode(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.issue.issueCode(req.user,id);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/orders/:id/returns')
+ returnStatus(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.returns.list(req.user,id);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/orders/:id/returns')
+ returnRequest(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDto){return this.returns.request(req.user,id,dto);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/returns')
+ returnQueue(@Req() req:AuthenticatedRequest,@Query('state') state?:string,@Query('page') page?:string){
+  return this.returns.queue(req.user,state,page);
+ }
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch('admin/sandbox/returns/:id')
+ returnDecision(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDecisionDto){
+  return this.returns.decide(req.user,id,dto);
+ }
+
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/issue/:id')
  issuePreview(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.issue.status(req.user,id,true);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/issue/:id')

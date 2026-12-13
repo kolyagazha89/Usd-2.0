@@ -1,3 +1,4 @@
+import {MarketReturnRequest} from './MarketReturns';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowUpRight,Package,Search,ShoppingBag} from 'lucide-react';
 import {apiPatch,apiPost,type User} from '../api';
@@ -181,6 +182,7 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
   </div>
   {sandbox&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>setUpdated({...order,state:'TEST_PAID',payment:'SIMULATED'})}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
+  {sandbox&&order.state==='TEST_PAID'&&(order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
  </section>;
  return <section className="p-section" aria-label="Мои заказы"><h2>Мои заказы</h2>
   {!history.data?.items.length&&<EmptyState title="Тестовых заказов нет" action={<Button to="/market">К каталогу</Button>}/>}

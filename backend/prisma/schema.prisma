@@ -1585,6 +1585,9 @@ enum MarketMovementKind {
   RESERVE
   RELEASE
   ISSUE
+  QUARANTINE
+  RETURN_RESTOCK
+  RETURN_SCRAP
 }
 
 model MarketProduct {
@@ -1659,6 +1662,7 @@ model MarketOrder {
   movements   MarketStockMovement[]
   checkout    MarketSandboxCheckout?
   sandboxIssue MarketSandboxIssue?
+  sandboxReturns MarketSandboxReturn[]
 
   @@unique([userId, requestKey])
   @@index([state, expiresAt])
@@ -1676,6 +1680,7 @@ model MarketOrderLine {
   quantity      Int
   issuedQuantity Int             @default(0)
   subtotalMinor Int
+  sandboxReturns MarketSandboxReturn[]
   order         MarketOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   inventory     MarketInventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
 
@@ -1808,4 +1813,39 @@ model CommunityTeamFollow {
 
   @@id([userId, teamId])
   @@index([teamId])
+}
+
+enum MarketSandboxReturnState {
+  REQUESTED
+  QUARANTINED
+  TEST_REFUNDED
+  REJECTED
+}
+
+enum MarketSandboxReturnDisposition {
+  RESTOCK
+  SCRAP
+}
+
+model MarketSandboxReturn {
+  id             String                          @id @default(uuid())
+  orderId        String
+  lineId         String
+  requestKey     String                          @db.VarChar(36)
+  quantity       Int
+  creditMinor    Int
+  reason         String                          @db.VarChar(300)
+  state          MarketSandboxReturnState         @default(REQUESTED)
+  disposition    MarketSandboxReturnDisposition?
+  decisionReason String?                         @db.VarChar(240)
+  revision       Int                             @default(1)
+  createdAt      DateTime                        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                        @updatedAt @db.Timestamptz(3)
+  resolvedAt     DateTime?                       @db.Timestamptz(3)
+  order          MarketOrder                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  line           MarketOrderLine                 @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, requestKey])
+  @@index([lineId, state])
+  @@index([state, updatedAt])
 }

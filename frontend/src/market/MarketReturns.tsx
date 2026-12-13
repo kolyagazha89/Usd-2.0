@@ -1,0 +1,100 @@
+import {useState,type FormEvent} from 'react';
+import {apiPatch,apiPost} from '../api';
+import {usePublicResource} from '../public/use-public-resource';
+import {marketTime,price} from './market-model';
+
+type State='REQUESTED'|'QUARANTINED'|'TEST_REFUNDED'|'REJECTED';
+type Action='RECEIVE'|'REJECT'|'RESTOCK'|'SCRAP';
+type Line={id:string;title:string;variant:string;priceMinor:number;issuedQuantity:number};
+type Case={id:string;orderId:string;lineId:string;quantity:number;creditMinor:number;state:State;revision:number;
+ reason:string;decisionReason:string|null;disposition:'RESTOCK'|'SCRAP'|null;createdAt:string;line:{title:string;variant:string}};
+type Receipt={lines:Line[];sandboxReturns:Case[];simulation:true};
+const status={REQUESTED:'Заявка на возврат',QUARANTINED:'Принят в карантин',TEST_REFUNDED:'Тестовый возврат оформлен',REJECTED:'Отклонён'} as const;
+
+export function MarketReturnRequest({orderId}:{orderId:string}){
+ const path='/market/sandbox/orders/'+encodeURIComponent(orderId)+'/returns';
+ const data=usePublicResource<Receipt>(path);
+ const [selected,setSelected]=useState(''),[quantity,setQuantity]=useState(1),[reason,setReason]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[key,setKey]=useState<string|null>(null);
+ const cases=data.data?.sandboxReturns??[];
+ const available=(data.data?.lines??[]).map(line=>({...line,left:line.issuedQuantity-
+  cases.filter(row=>row.lineId===line.id&&row.state!=='REJECTED').reduce((n,row)=>n+row.quantity,0)})).filter(line=>line.left>0);
+ const line=available.find(row=>row.id===selected)??available[0];
+ function change(){setKey(null);setError('');setNotice('')}
+ async function submit(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(!line||busy||!reason.trim()||!Number.isInteger(quantity)||quantity<1||quantity>line.left)return;
+  setBusy(true);setError('');setNotice('');
+  const requestKey=key??crypto.randomUUID();setKey(requestKey);
+  try{
+   await apiPost(path,{lineId:line.id,quantity,reason:reason.trim(),requestKey});
+   setNotice('Заявка на тестовый возврат отправлена.');setKey(null);setReason('');setQuantity(1);data.retry();
+  }catch(e){setError(e instanceof Error?e.message:'Не удалось оформить заявку.');data.retry()}
+  finally{setBusy(false)}
+ }
+ return <section className="u-panel usd-market-card usd-market-returns" aria-label="Тестовые возвраты заказа">
+  <h3>Тестовые возвраты</h3><p>Возврат относится только к выданным товарам. Это симуляция: деньги не возвращаются.</p>
+  {data.loading&&!data.data&&<p role="status">Загружаем возвраты…</p>}
+  {data.failed&&<p role="alert">Возвраты недоступны. <button className="u-btn u-quiet" onClick={data.retry}>Повторить</button></p>}
+  {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+  {cases.length>0&&<ul className="usd-market-return-list">{cases.map(row=><li key={row.id}><strong>{row.line.title} · {row.line.variant} · {row.quantity} шт.</strong>
+    <p>{status[row.state]} · {price(row.creditMinor)} за товары</p>{row.decisionReason&&<p>{row.decisionReason}</p>}</li>)}</ul>}
+  {line&&<form className="usd-market-form" aria-label="Заявка на тестовый возврат" onSubmit={event=>void submit(event)}>
+   <label>Товар<select value={line.id} disabled={busy} onChange={event=>{setSelected(event.target.value);setQuantity(1);change()}}>
+    {available.map(row=><option value={row.id} key={row.id}>{row.title} · {row.variant} · до {row.left} шт.</option>)}
+   </select></label>
+   <label>Количество<input type="number" value={quantity} min={1} max={line.left} step={1} disabled={busy} onChange={event=>{setQuantity(Number(event.target.value));change()}}/></label>
+   <label>Причина<input maxLength={300} value={reason} onChange={event=>{setReason(event.target.value);change()}} disabled={busy}/></label>
+   <p>Тестовая сумма за товары: {price(Math.max(0,quantity)*line.priceMinor)}</p>
+   <button className="u-btn u-quiet" type="submit" disabled={busy||!reason.trim()||quantity<1||quantity>line.left}>Запросить тестовый возврат</button>
+  </form>}
+  {data.data&&!line&&!cases.length&&<p>Пока нет выданных позиций, доступных для возврата.</p>}
+ </section>;
+}
+
+export function MarketReturnDesk({onStockChange}:{onStockChange:()=>void}){
+ const endpoint='/market/admin/sandbox/returns';
+ const [filter,setFilter]=useState<State>('REQUESTED'),[page,setPage]=useState(0),[choice,setChoice]=useState<{id:string;action:Action}|null>(null),[reason,setReason]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const resource=usePublicResource<{items:Case[];hasMore:boolean}>(endpoint+'?state='+filter+'&page='+page);
+ const options=(row:Case):[Action,string][]=>row.state==='REQUESTED'?[['RECEIVE','Принять в карантин'],['REJECT','Отклонить']]:
+  row.state==='QUARANTINED'?[['RESTOCK','Годен: вернуть на склад'],['SCRAP','Брак: списать']]:[];
+ const needReason=choice?.action==='REJECT'||choice?.action==='SCRAP';
+ async function apply(event:FormEvent<HTMLFormElement>,row:Case){
+  event.preventDefault();
+  if(!choice||choice.id!==row.id||busy||needReason&&!reason.trim())return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   const next=await apiPatch<Case>(endpoint+'/'+encodeURIComponent(row.id),{action:choice.action,revision:row.revision,...(reason.trim()?{reason:reason.trim()}:{})});
+   setNotice(status[next.state]+'.');setChoice(null);setReason('');resource.retry();onStockChange();
+  }catch(e){setError(e instanceof Error?e.message:'Не удалось завершить операцию.');resource.retry()}
+  finally{setBusy(false)}
+ }
+ return <section aria-label="Возвраты магазина" className="usd-market-returns">
+  <h2>Тестовые возвраты</h2><p>До проверки товар в карантине. В доступный остаток возвращается только годный товар. Платёжный сервис не подключён.</p>
+  <label>Статус возврата<select value={filter} disabled={busy} onChange={event=>{setFilter(event.target.value as State);setPage(0);setChoice(null);setReason('');setNotice('');setError('')}}>
+   {(Object.entries(status) as [State,string][]).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+  </select></label>
+  {resource.loading&&!resource.data&&<p role="status">Загружаем заявки…</p>}
+  {resource.failed&&<p role="alert">Не удалось загрузить заявки. <button className="secondary-button" onClick={resource.retry}>Повторить</button></p>}
+  {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+  {resource.data?.items.length===0&&<p>В этом статусе возвратов нет.</p>}
+  {resource.data?.items.map(row=><article key={row.id} className="panel usd-market-return-card">
+   <h3>{row.line.title} · {row.line.variant}</h3>
+   <p>{row.quantity} шт. · {price(row.creditMinor)} за товары · заказ №{row.orderId.slice(0,8)}</p>
+   <p>{marketTime(row.createdAt)} · {row.reason}</p>
+   {row.decisionReason&&<p>Решение: {row.decisionReason}</p>}
+   <div className="garage-journal-actions">{options(row).map(([action,label])=><button type="button" className="secondary-button" key={action}
+     disabled={busy} onClick={()=>{setChoice({id:row.id,action});setReason('')}}>{label}</button>)}</div>
+   {choice?.id===row.id&&<form className="usd-market-admin-form" onSubmit={event=>void apply(event,row)}>
+    {needReason&&<label>Причина решения<input value={reason} onChange={event=>setReason(event.target.value)} maxLength={240} required disabled={busy}/></label>}
+    <button className="primary-button" type="submit" disabled={busy||needReason&&!reason.trim()}>Подтвердить: {options(row).find(([action])=>action===choice.action)?.[1]}</button>
+    <button className="secondary-button" type="button" disabled={busy} onClick={()=>setChoice(null)}>Отмена</button>
+   </form>}
+  </article>)}
+  {(page>0||resource.data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы возвратов">
+   <button className="secondary-button" disabled={!page||busy} onClick={()=>setPage(value=>value-1)}>Назад</button>
+   <button className="secondary-button" disabled={!resource.data?.hasMore||busy} onClick={()=>setPage(value=>value+1)}>Дальше</button>
+  </nav>}
+ </section>;
+}

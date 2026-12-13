@@ -198,6 +198,7 @@ const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?st
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
+participantRoutes.push('/market/orders/fixture-return-order');
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 adminRoutes.push('/admin/components?tab=reviews');
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -252,6 +253,28 @@ try{
       const point={id:'fixture-point',name:'Тестовая точка USD',pickupNote:'Выдача отключена'};
       const variant={id:'fixture-sku',code:'USD-SHIRT-M',variant:'Чёрная · M',priceMinor:170000,points:[{id:point.id,available:marketAvailable}]};
       const product={id:'fixture-shirt',title:'Футболка USD',description:'Демонстрационная карточка собственного мерча',category:'CLOTHING',variants:[variant]};
+      if(role==='PARTICIPANT'&&routePath==='/market/orders/me/fixture-return-order'){
+       return route.fulfill({json:{id:'fixture-return-order',state:'TEST_PAID',issuedAt:stage.date,payment:'SIMULATED',currency:'RUB',
+        totalMinor:170000,warehouse:point,createdAt:stage.date,expiresAt:stage.date,
+        lines:[{id:'return-buyer-line',title:product.title,variant:variant.variant,skuCode:variant.code,
+         quantity:1,issuedQuantity:1,priceMinor:170000,subtotalMinor:170000}]}});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/sandbox/orders/fixture-return-order'){
+       return route.fulfill({json:{enabled:true,options:[],state:'TEST_PAID',plan:null}});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/sandbox/orders/fixture-return-order/issue'){
+       return route.fulfill({json:{eligible:true,issuedAt:stage.date}});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/sandbox/orders/fixture-return-order/returns'){
+       const line={id:'return-buyer-line',title:product.title,variant:variant.variant,priceMinor:170000,issuedQuantity:1};
+       if(method==='POST'){
+        const requestBody=request.postDataJSON();
+        assert.equal(requestBody.lineId,line.id);
+        assert.equal(requestBody.quantity,1);assert.equal(requestBody.reason,'Тестовый возврат покупателя');
+        return route.fulfill({status:201,json:{id:'buyer-return',state:'REQUESTED'}});
+       }
+       return route.fulfill({json:{simulation:true,sandboxReturns:[],lines:[line]}});
+      }
       if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true}});
       if(method==='GET'&&routePath==='/market/catalog')return route.fulfill({json:{enabled:true,items:[product],hasMore:false}});
       if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:product});
@@ -296,6 +319,14 @@ try{
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-order'&&marketOrder)return route.fulfill({json:marketOrder});
       if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/orders/me/fixture-order/cancel'&&marketOrder){
        marketOrder={...marketOrder,state:'CANCELLED'};return route.fulfill({json:marketOrder});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/returns')){
+       const syntheticReturn={id:'return-fixture',orderId:'12345678-fixture',lineId:'line-fixture',quantity:1,creditMinor:170000,
+        reason:'Тестовый возврат',state:'REQUESTED',revision:1,decisionReason:null,disposition:null,createdAt:stage.date,
+        line:{title:product.title,variant:variant.variant}};
+       if(method==='GET')return route.fulfill({json:{items:[syntheticReturn],hasMore:false}});
+       assert.deepEqual(request.postDataJSON(),{action:'RECEIVE',revision:1});
+       return route.fulfill({json:{...syntheticReturn,state:'QUARANTINED',revision:2}});
       }
       if(role==='ADMIN'&&routePath==='/market/admin/sandbox/issue/12345678-9abc-4def-8abc-123456789abc'){
        const lineId='12345678-9abc-4def-8abc-123456789ab1';
@@ -1613,6 +1644,18 @@ try{
        }
       }
      }
+     if(role==='PARTICIPANT'&&route==='/market/orders/fixture-return-order'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const returns=page.getByRole('region',{name:'Тестовые возвраты заказа',exact:true});
+      const form=returns.getByRole('form',{name:'Заявка на тестовый возврат',exact:true});
+      await form.getByRole('textbox',{name:'Причина',exact:true}).fill('Тестовый возврат покупателя');
+      const send=form.getByRole('button',{name:'Запросить тестовый возврат',exact:true});
+      await send.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await send.click();
+      await returns.getByText('Заявка на тестовый возврат отправлена.',{exact:true}).waitFor();
+      await returns.screenshot({path:path.join(output,`MARKET-${width}-returns.png`)});
+      row.marketReturn='issued-item-only return request, no real refund';
+     }
      if(role==='ADMIN'&&route==='/admin/market'){
       const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await consentMarket.isVisible())await consentMarket.click();
@@ -1632,6 +1675,12 @@ try{
       await desk.getByRole('button',{name:'Подтвердить тестовую выдачу'}).click();
       await desk.getByText(/Часть тестового заказа выдана/).waitFor();
       await desk.getByText(/выдано 1 из 2/).waitFor();
+      const returnsTab=page.getByRole('button',{name:'Тестовые возвраты',exact:true});
+      await returnsTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await returnsTab.click();
+      const returns=page.getByRole('region',{name:'Возвраты магазина',exact:true});
+      await returns.getByRole('button',{name:'Принять в карантин',exact:true}).click();
+      await returns.getByRole('button',{name:'Подтвердить: Принять в карантин',exact:true}).click();
+      await returns.getByRole('status').getByText('Принят в карантин.',{exact:true}).waitFor();
      }
      if((role===null||role==='PARTICIPANT')&&route==='/tools?tool=energy'){
       const panel=page.getByRole('region',{name:'Калькуляторы USD'});

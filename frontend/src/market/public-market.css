@@ -30,3 +30,7 @@
 .usd-market-pickup-qr{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-block:12px}
 .usd-market-pickup-qr svg{display:block;max-width:100%;height:auto;border-radius:8px;background:#fff}
 .usd-market-pickup-qr code{overflow-wrap:anywhere}
+.usd-market-returns,.usd-market-return-list,.usd-market-return-card{display:grid;gap:12px;min-width:0}
+.usd-market-return-list{padding:0;list-style:none}
+.usd-market-return-list li,.usd-market-return-card{padding:14px;border:1px solid var(--border,#303b40);border-radius:8px;overflow-wrap:anywhere}
+.usd-market-returns label select{min-height:44px}

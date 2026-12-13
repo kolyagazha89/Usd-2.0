@@ -194,3 +194,31 @@ const finalLedger=(await request('GET',marketAdmin+'/inventory/'+extra.inventory
 assert.equal(finalLedger.length,2);
 assert.ok(finalLedger.every(row=>row.onHandDelta===-1&&row.reservedDelta===-1));
 console.log('Market partial issue: exact quantities, consumed codes require rotation, unissued units remain reserved, separate stock records.');
+
+const returnsPath=part+'/returns',returnAdmin=marketAdmin+'/sandbox/returns';
+const returnInput={lineId:partRows[0].id,quantity:1,reason:'Synthetic partial return',
+ requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055401'};
+await request('POST',returnsPath,404,judge,returnInput);
+const preReturn=(await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available;
+const returned=await request('POST',returnsPath,201,member,returnInput);
+assert.equal(returned.creditMinor,shopVariant.priceMinor);
+assert.equal((await request('POST',returnsPath,201,member,returnInput)).id,returned.id);
+await request('POST',returnsPath,409,member,{...returnInput,quantity:2,
+ requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055402'});
+const work=returnAdmin+'/'+returned.id;
+await request('PATCH',work,403,member,{action:'RECEIVE',revision:returned.revision});
+await request('PATCH',work,409,admin,{action:'RESTOCK',revision:returned.revision});
+const quarantined=await request('PATCH',work,200,admin,{action:'RECEIVE',revision:returned.revision});
+assert.equal(quarantined.state,'QUARANTINED');
+assert.equal((await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available,preReturn);
+const refunded=await request('PATCH',work,200,admin,{action:'RESTOCK',revision:quarantined.revision});
+assert.equal(refunded.state,'TEST_REFUNDED');
+await request('PATCH',work,409,admin,{action:'RESTOCK',revision:quarantined.revision});
+assert.equal((await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available,preReturn+1);
+const scraps=await request('POST',returnsPath,201,member,{...returnInput,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055403'});
+const damaged=await request('PATCH',returnAdmin+'/'+scraps.id,200,admin,{action:'RECEIVE',revision:scraps.revision});
+const scrap=await request('PATCH',returnAdmin+'/'+scraps.id,200,admin,{action:'SCRAP',revision:damaged.revision,reason:'Synthetic defect'});
+assert.equal(scrap.disposition,'SCRAP');
+assert.equal((await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available,preReturn+1);
+assert.deepEqual((await request('GET',returnsPath,200,member)).sandboxReturns.map(row=>row.state),['TEST_REFUNDED','TEST_REFUNDED']);
+console.log('Market returns: partial credit from frozen sale price, quarantine excluded from available stock, restock once or scrap, no real provider.');
