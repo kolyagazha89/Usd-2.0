@@ -145,3 +145,24 @@ assert.ok(!(await request('GET',preorderCatalog,200)).items.some(row=>row.id===o
 assert.ok((await request('GET',preorders+'/me',200,waitlist.buyer)).items.some(row=>row.id===savedInterest.id&&row.state==='REQUESTED'));
 assert.equal((await request('GET',market+'/catalog/'+testProduct.id,200)).variants.find(row=>row.id===shopVariant.id).points[0]?.available??0,beforeInterest);
 console.log('Market preorder interest: last slot has one winner, owner can cancel once, dates locked while claimed, no change to physical or reserved stock.');
+
+const variantsCsv=marketAdmin+'/sandbox/products/'+testProduct.id+'/variants.csv';
+const header='SKU;Вариант;Штрихкод;Цена_коп;Активен\r\n';
+const batchCsv=header+'SYNTHETIC-OFFLINE-M;Чёрная M;;220000;1\r\nSYNTHETIC-BATCH-L;Чёрная L;4006381333931;200000;1\r\n';
+await request('GET',variantsCsv,403,judge);
+assert.equal((await request('GET',variantsCsv,200,admin)).rows,1);
+await request('POST',variantsCsv+'/preview',400,admin,{csv:batchCsv+'SYNTHETIC-BATCH-L;Duplicate;;200000;1\r\n'});
+const prepared=await request('POST',variantsCsv+'/preview',201,admin,{csv:batchCsv});
+assert.deepEqual(prepared.summary,{create:1,update:1,unchanged:0,conflicts:0});
+await request('PATCH',marketAdmin+'/variants/'+shopVariant.id,200,admin,{code:'SYNTHETIC-OFFLINE-M',variant:'Чёрная M',priceMinor:215000,isActive:true});
+await request('POST',variantsCsv+'/import',409,admin,{csv:batchCsv,revision:prepared.revision});
+assert.equal((await request('GET',variantsCsv,200,admin)).rows,1,'stale preview cannot partially import a new SKU');
+const refreshed=await request('POST',variantsCsv+'/preview',201,admin,{csv:batchCsv});
+const csvApply=await request('POST',variantsCsv+'/import',201,admin,{csv:batchCsv,revision:refreshed.revision});
+assert.equal(csvApply.summary.create,1);assert.equal(csvApply.summary.update,1);
+const publishedVariants=(await request('GET',market+'/catalog/'+testProduct.id,200)).variants;
+assert.equal(publishedVariants.find(row=>row.code==='SYNTHETIC-OFFLINE-M').priceMinor,220000);
+assert.equal(publishedVariants.find(row=>row.code==='SYNTHETIC-BATCH-L').points.length,0);
+assert.equal((await request('GET',market+'/orders/me/'+localFirst.order.id,200,member)).lines[0].priceMinor,210000);
+assert.equal((await request('GET',variantsCsv,200,admin)).rows,2);
+console.log('Market CSV variants: preview, stale conflict, exact atomic import, unchanged historical quotes and stock.');

@@ -1,3 +1,5 @@
+import {MarketVariantCsvDto,MarketVariantCsvCommitDto} from './market-variant-import.dto';
+import {MarketVariantImportService} from './market-variant-import.service';
 import {MarketPreorderDto,MarketPreorderOfferDto} from './market-preorder.dto';
 import {MarketPreorderService} from './market-preorder.service';
 import {MarketCustodyDto,MarketCustodyCloseDto} from './market-custody.dto';
@@ -31,7 +33,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){const sandbox=marketSandboxEnabled();return {enabled:marketPilotEnabled(),sandbox,
@@ -120,6 +122,17 @@ export class MarketController{
  myPreorders(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.preorders.mine(req.user,page);}
  @Roles('PARTICIPANT') @Patch('sandbox/preorders/me/:id/cancel')
  cancelPreorder(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.preorders.cancel(req.user,id);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/products/:productId/variants.csv')
+ exportVariantCsv(@Req() req:AuthenticatedRequest,@Param('productId') productId:string){return this.variantImport.export(req.user,productId);}
+ @Roles('ADMIN') @Post('admin/sandbox/products/:productId/variants.csv/preview')
+ previewVariantCsv(@Req() req:AuthenticatedRequest,@Param('productId') productId:string,@Body() dto:MarketVariantCsvDto){
+  return this.variantImport.preview(req.user,productId,dto.csv);
+ }
+ @Roles('ADMIN') @Post('admin/sandbox/products/:productId/variants.csv/import')
+ commitVariantCsv(@Req() req:AuthenticatedRequest,@Param('productId') productId:string,@Body() dto:MarketVariantCsvCommitDto){
+  return this.variantImport.commit(req.user,productId,dto.csv,dto.revision);
+ }
+
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/preorders')
  preorderQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.preorders.queue(req.user,page);}
  @Roles('ADMIN') @Post('admin/sandbox/preorders')

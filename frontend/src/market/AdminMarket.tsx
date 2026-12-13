@@ -1,3 +1,4 @@
+import MarketVariantCsv from './MarketVariantCsv';
 import {MarketPreorderAdmin} from './MarketPreorders';
 import MarketCustody from './MarketCustody';
 import MarketSettlement from './MarketSettlement';
@@ -40,7 +41,7 @@ function formValue(form:FormData,name:string){return String(form.get(name)??'').
 
 export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
  const [tab,setTab]=useState<'catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'>('catalog'),[page,setPage]=useState(0);
- const [coverProduct,setCoverProduct]=useState('');
+ const [coverProduct,setCoverProduct]=useState(''),[csvProduct,setCsvProduct]=useState('');
  const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
@@ -95,7 +96,7 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
    {resource.data&&<>
     <nav className="garage-journal-actions" aria-label="Управление USD Market">{([['catalog','Товары'],['stock','Остатки'],['points','Точки получения'],['issue','Тестовая выдача'],['returns','Тестовые возвраты'],['transfers','Перемещения'],['stockReport','Отчёт по складу'],['receiving','Поставки'],['counts','Инвентаризация'],['labels','Этикетки'],['deskAccess','Сотрудники выдачи'],['shipments','Доставка'],['settlement','Сверка оплат'],['custody','Автономная выдача'],['preorder','Предзаказы']] as const).filter(([id])=>id==='custody'?status.data?.offline:!['issue','returns','transfers','stockReport','receiving','counts','labels','deskAccess','shipments','settlement','preorder'].includes(id)||status.data?.sandbox).map(([id,label])=>
      <button key={id} type="button" className={tab===id?'primary-button':'secondary-button'} aria-pressed={tab===id}
-      disabled={busy} onClick={()=>{setTab(id);setEditor(null);setCoverProduct('');setError('');setNotice('')}}>{label}</button>)}</nav>
+      disabled={busy} onClick={()=>{setTab(id);setEditor(null);setCoverProduct('');setCsvProduct('');setError('');setNotice('')}}>{label}</button>)}</nav>
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert" className="form-error-inline">{error}</p>}
     {editor&&<form key={JSON.stringify(editor)} className="usd-market-admin-form" onSubmit={event=>void saveEditor(event)} aria-label="Редактор магазина">
@@ -133,7 +134,11 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
       <div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'product',item:product})}>Изменить товар</button>
        <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'sku',product})}>Добавить вариант</button>
        <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} aria-expanded={coverProduct===product.id}
-        onClick={()=>setCoverProduct(current=>current===product.id?'':product.id)}>Фото товара</button></div>
+        onClick={()=>setCoverProduct(current=>current===product.id?'':product.id)}>Фото товара</button>
+       {status.data?.sandbox&&<button type="button" className="secondary-button" disabled={busy||Boolean(editor)} aria-expanded={csvProduct===product.id}
+        onClick={()=>setCsvProduct(current=>current===product.id?'':product.id)}>Варианты CSV</button>}
+      </div>
+      {status.data?.sandbox&&csvProduct===product.id&&<MarketVariantCsv key={product.id} id={product.id} onChange={resource.retry}/>}
       {coverProduct===product.id&&<MarketProductCover key={product.id} id={product.id} title={product.title}
        initialAsset={product.coverAssetId??null} onChange={resource.retry}/>}
       <ul>{product.variants.map(sku=><li key={sku.id}><span>{sku.code} · {sku.variant} · {price(sku.priceMinor)}{sku.isActive?'':' · отключён'}</span>

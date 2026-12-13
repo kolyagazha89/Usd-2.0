@@ -490,6 +490,18 @@ try{
       if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/orders/me/fixture-order/cancel'&&marketOrder){
        marketOrder={...marketOrder,state:'CANCELLED'};return route.fulfill({json:marketOrder});
       }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/products/fixture-shirt/variants.csv')){
+       const uploaded=request.postDataJSON?.();
+       const header='SKU;Вариант;Штрихкод;Цена_коп;Активен\r\n';
+       const row={code:'USD-SHIRT-NEW',variant:'Чёрная · S',priceMinor:145000,isActive:true};
+       const summary={create:1,update:0,unchanged:0,conflicts:0};
+       if(method==='GET')return route.fulfill({json:{csv:header+'USD-SHIRT-M;Чёрная M;;170000;1\r\n',rows:1,truncated:false,simulation:true}});
+       assert.equal(uploaded.csv,header+'USD-SHIRT-NEW;Чёрная · S;;145000;1\r\n');
+       if(routePath.endsWith('/preview'))return route.fulfill({status:201,json:{title:product.title,items:[{action:'create',row,before:null}],
+        summary,revision:'b'.repeat(64),simulation:true}});
+       assert.equal(uploaded.revision,'b'.repeat(64));
+       return route.fulfill({status:201,json:{summary,simulation:true}});
+      }
       if(role==='ADMIN'&&method==='PATCH'&&routePath==='/market/admin/products/fixture-shirt/cover'){
        const {assetKey}=request.postDataJSON();
        if(assetKey!==null)assert.match(assetKey,/^market-product-fixture-shirt-[0-9a-f-]{36}$/);
@@ -2189,6 +2201,19 @@ try{
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
+      const variantsCsv=page.getByRole('button',{name:'Варианты CSV',exact:true});
+      await variantsCsv.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await variantsCsv.click();
+      const batchCsv=page.getByRole('region',{name:'CSV вариантов товара',exact:true});
+      const templateLink=page.waitForEvent('download');
+      await batchCsv.getByRole('button',{name:'Скачать шаблон',exact:true}).click();
+      assert.equal((await templateLink).suggestedFilename(),'USD-Market-шаблон-CSV.csv');
+      await batchCsv.getByLabel('Файл вариантов CSV',{exact:true}).setInputFiles({name:'fixture-variants.csv',mimeType:'text/csv',
+       buffer:Buffer.from('SKU;Вариант;Штрихкод;Цена_коп;Активен\r\nUSD-SHIRT-NEW;Чёрная · S;;145000;1\r\n')});
+      await batchCsv.getByText('Добавим: 1. Обновим: 0. Без изменений: 0. Конфликты: 0.',{exact:true}).waitFor();
+      await batchCsv.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await batchCsv.screenshot({path:path.join(output,`MARKET-CSV-${width}.png`)});
+      await batchCsv.getByRole('button',{name:'Применить изменения',exact:true}).click();
+      await batchCsv.getByText('Импорт готов. Добавлено: 1. Обновлено: 0. Остатки не менялись.',{exact:true}).waitFor();
       await page.getByRole('button',{name:'Фото товара',exact:true}).click();
       const cover=page.getByRole('form',{name:'Обложка товара',exact:true});
       await cover.getByLabel('Выбрать фото товара',{exact:true}).setInputFiles({name:'fixture-merch.png',mimeType:'image/png',buffer:pngFixture});
