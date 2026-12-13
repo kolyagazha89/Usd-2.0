@@ -131,9 +131,28 @@ assert.equal(emptyStageReport.report.retention.withPriorResult,null);
 const priorSeason='0c186039-4b2f-4fa2-91d2-8c919074ab54';
 const priorStage='3a3fdd51-9cb8-4dcb-ae07-71afd3bdc647';
 const priorClass='fd906bcf-83de-4355-928e-ba9d8382a436';
-const priorRegistration=await request('POST','/registrations',201,judge,{
- ...payload,stageId:priorStage,classIds:[priorClass],
+const priorPayload={...payload,stageId:priorStage,classIds:[priorClass]};
+// The first event's provisional equipment was intentional. Prove the existing
+// next-stage guard, then complete that registration through the real workflow.
+const pending=await request('POST','/registrations',409,judge,priorPayload);
+assert.equal(pending.code,'PREVIOUS_CONFIGURATION_REQUIRED');
+assert.equal(pending.registrationId,registration.id);
+const documented=await request('POST','/cars/'+racer.carId+'/configurations',201,admin,{
+ name:'Synthetic cross-season equipment',
+ headUnits:[],amplifiers:[],batteries:[],generators:[],
+ audioComponents:[
+  {brand:'Synthetic',model:'Subwoofer',type:'SUBWOOFER',direction:'SUB',quantity:1},
+  {brand:'Synthetic',model:'Front speaker',type:'MIDBASS',direction:'FRONT',quantity:1},
+ ],
 });
+const configurationVersionId=documented.versions[0].id;
+const completion=await request('PATCH','/registrations/'+registration.id+'/configuration',200,admin,{configurationVersionId});
+assert.equal(completion.configurationPending,false);
+const preserved=await request('GET','/registrations/'+registration.id,200,admin);
+assert.equal(preserved.configurationVersionId,registration.configurationVersionId,'completion does not rewrite the event-day version');
+assert.equal(preserved.configurationSnapshot.postStageCompletion.versionId,configurationVersionId);
+assert.equal(Number(preserved.results[0].value),152.125,'the earlier score is unchanged');
+const priorRegistration=await request('POST','/registrations',201,judge,{...priorPayload,configurationVersionId});
 await request('POST','/inspections',201,judge,{registrationId:priorRegistration.id,status:'PASSED'});
 await request('POST','/results',201,judge,{
  registrationId:priorRegistration.id,registrationClassId:priorRegistration.classes[0].id,value:145.4,confirmed:true,
