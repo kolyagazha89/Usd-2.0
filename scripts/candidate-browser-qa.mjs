@@ -324,6 +324,15 @@ try{
       if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/orders/me/fixture-order/cancel'&&marketOrder){
        marketOrder={...marketOrder,state:'CANCELLED'};return route.fulfill({json:marketOrder});
       }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/transfers')){
+       const syntheticTransfer={id:'transfer-fixture',state:'IN_TRANSIT',quantity:1,sku:{code:variant.code,variant:variant.variant,product:{title:product.title}},
+        from:{name:point.name},to:{name:'Тестовая вторая точка'},reason:'Тестовая отправка',createdAt:stage.date,closedAt:null,closedReason:null};
+       if(method==='GET')return route.fulfill({json:{items:[syntheticTransfer],hasMore:false}});
+       if(method==='PATCH'){
+        assert.deepEqual(request.postDataJSON(),{action:'RECEIVE',reason:'Сверено тестовое количество'});
+        return route.fulfill({json:{...syntheticTransfer,state:'RECEIVED',closedAt:stage.date}});
+       }
+      }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/returns')){
        const syntheticReturn={id:'return-fixture',orderId:'12345678-fixture',lineId:'line-fixture',quantity:1,creditMinor:170000,
         reason:'Тестовый возврат',state:'REQUESTED',revision:1,decisionReason:null,disposition:null,createdAt:stage.date,
@@ -1729,6 +1738,15 @@ try{
       await returns.getByRole('button',{name:'Принять в карантин',exact:true}).click();
       await returns.getByRole('button',{name:'Подтвердить: Принять в карантин',exact:true}).click();
       await returns.getByRole('status').getByText('Принят в карантин.',{exact:true}).waitFor();
+      const transferTab=page.getByRole('button',{name:'Перемещения',exact:true});
+      await transferTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await transferTab.click();
+      const transit=page.getByRole('region',{name:'Перемещения товара',exact:true});
+      await transit.getByText('В пути',{exact:false}).first().waitFor();
+      await transit.getByRole('button',{name:'Принять на точке',exact:true}).click();
+      await transit.getByRole('textbox',{name:'Причина завершения',exact:true}).fill('Сверено тестовое количество');
+      await transit.getByRole('button',{name:'Подтвердить приёмку',exact:true}).click();
+      await transit.getByText('Принято на точке.',{exact:true}).waitFor();
+      await transit.screenshot({path:path.join(output,`MARKET-TRANSFER-${width}.png`)});
      }
      if((role===null||role==='PARTICIPANT')&&route==='/tools?tool=energy'){
       const panel=page.getByRole('region',{name:'Калькуляторы USD'});

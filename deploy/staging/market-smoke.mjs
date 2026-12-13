@@ -227,3 +227,30 @@ assert.equal(scrap.disposition,'SCRAP');
 assert.equal((await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available,preReturn+1);
 assert.deepEqual((await request('GET',returnsPath,200,member)).sandboxReturns.map(row=>row.state),['TEST_REFUNDED','TEST_REFUNDED']);
 console.log('Market returns: partial credit from frozen sale price, quarantine excluded from available stock, restock once or scrap, no real provider.');
+
+const extraPoint=await request('POST',marketAdmin+'/points',201,admin,{name:'Synthetic second stock point',pickupNote:'Test only',isActive:true});
+await request('POST',adjustPath,201,admin,{...stockInput,skuId:shopVariant.id,delta:3,
+ reason:'Synthetic transfer stock',requestKey:'39700427-68db-4c53-8d81-19e9c2f35d94'});
+const transferDesk=marketAdmin+'/sandbox/transfers';
+const transferInput={skuId:shopVariant.id,fromId:marketPoint.id,toId:extraPoint.id,quantity:2,
+ reason:'Synthetic warehouse dispatch',requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055404'};
+const stockAt=async pointId=>(await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points.find(row=>row.id===pointId)?.available??0;
+const sourceBefore=await stockAt(marketPoint.id);
+await request('POST',transferDesk,403,member,transferInput);
+await request('POST',transferDesk,409,admin,{...transferInput,quantity:100,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055405'});
+const sent=await request('POST',transferDesk,201,admin,transferInput);
+assert.equal(sent.state,'IN_TRANSIT');
+assert.equal((await request('POST',transferDesk,201,admin,transferInput)).id,sent.id);
+assert.equal(await stockAt(marketPoint.id),sourceBefore-2);
+assert.equal(await stockAt(extraPoint.id),0);
+const accepted=await request('PATCH',transferDesk+'/'+sent.id,200,admin,{action:'RECEIVE',reason:'Synthetic counted stock'});
+await request('PATCH',transferDesk+'/'+sent.id,200,admin,{action:'RECEIVE',reason:'Retry only'});
+await request('PATCH',transferDesk+'/'+sent.id,409,admin,{action:'RETURN',reason:'Invalid second direction'});
+assert.equal(accepted.state,'RECEIVED');
+assert.equal(await stockAt(extraPoint.id),2);
+const secondTransfer=await request('POST',transferDesk,201,admin,{...transferInput,quantity:1,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055406'});
+assert.equal(await stockAt(marketPoint.id),sourceBefore-3);
+await request('PATCH',transferDesk+'/'+secondTransfer.id,200,admin,{action:'RETURN',reason:'Synthetic undelivered return'});
+assert.equal(await stockAt(marketPoint.id),sourceBefore-2);
+assert.equal(await stockAt(extraPoint.id),2);
+console.log('Market transfers: reserved units stay held, in-transit units not sellable, receipt and return recorded once.');

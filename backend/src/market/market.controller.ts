@@ -1,3 +1,5 @@
+import {MarketTransferDto,MarketTransferDecisionDto} from './market-transfer.dto';
+import {MarketTransferService} from './market-transfer.service';
 import {MarketReturnDto,MarketReturnDecisionDto} from './market-return.dto';
 import {MarketReturnService} from './market-return.service';
 import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req} from '@nestjs/common';
@@ -15,7 +17,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
@@ -52,6 +54,15 @@ export class MarketController{
  returnStatus(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.returns.list(req.user,id);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/orders/:id/returns')
  returnRequest(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDto){return this.returns.request(req.user,id,dto);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/transfers')
+ transferQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.transfers.queue(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/transfers')
+ dispatchTransfer(@Req() req:AuthenticatedRequest,@Body() dto:MarketTransferDto){return this.transfers.dispatch(req.user,dto);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch('admin/sandbox/transfers/:id')
+ closeTransfer(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketTransferDecisionDto){
+  return this.transfers.close(req.user,id,dto);
+ }
+
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/returns')
  returnQueue(@Req() req:AuthenticatedRequest,@Query('state') state?:string,@Query('page') page?:string){
   return this.returns.queue(req.user,state,page);

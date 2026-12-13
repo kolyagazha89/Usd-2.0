@@ -1591,6 +1591,9 @@ enum MarketMovementKind {
   QUARANTINE
   RETURN_RESTOCK
   RETURN_SCRAP
+  TRANSFER_OUT
+  TRANSFER_IN
+  TRANSFER_RETURN
 }
 
 model MarketProduct {
@@ -1620,6 +1623,8 @@ model MarketSku {
   inventory  MarketInventory[]
 
   @@index([productId, isActive])
+  transfers   MarketTransfer[]
+
 }
 
 model MarketWarehouse {
@@ -1630,6 +1635,9 @@ model MarketWarehouse {
   updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
   inventory  MarketInventory[]
   orders     MarketOrder[]
+  transfersOut MarketTransfer[] @relation("MarketTransferFrom")
+  transfersIn  MarketTransfer[] @relation("MarketTransferTo")
+
 }
 
 model MarketInventory {
@@ -1696,6 +1704,7 @@ model MarketStockMovement {
   inventoryId  String
   actorUserId  String?
   orderId      String?
+  transferId   String?
   kind         MarketMovementKind
   reason       String             @db.VarChar(240)
   operationKey String             @default("") @db.VarChar(36)
@@ -1710,6 +1719,9 @@ model MarketStockMovement {
   actor        User?              @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
   order        MarketOrder?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
+  transfer     MarketTransfer?    @relation(fields: [transferId], references: [id], onDelete: Restrict)
+
+  @@unique([transferId, kind])
   @@unique([orderId, inventoryId, kind, operationKey])
   @@unique([actorUserId, requestKey])
   @@index([inventoryId, createdAt])
@@ -1905,5 +1917,31 @@ model StudioApplication {
   user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, nameKey])
+  @@index([state, createdAt])
+}
+
+enum MarketTransferState {
+  IN_TRANSIT
+  RECEIVED
+  RETURNED
+}
+
+model MarketTransfer {
+  id           String              @id @default(uuid())
+  skuId        String
+  fromId       String
+  toId         String
+  quantity     Int
+  requestKey   String              @unique @db.VarChar(36)
+  state        MarketTransferState @default(IN_TRANSIT)
+  reason       String              @db.VarChar(240)
+  closedReason String?             @db.VarChar(240)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  closedAt     DateTime?           @db.Timestamptz(3)
+  sku          MarketSku           @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  from         MarketWarehouse    @relation("MarketTransferFrom", fields: [fromId], references: [id], onDelete: Restrict)
+  to           MarketWarehouse    @relation("MarketTransferTo", fields: [toId], references: [id], onDelete: Restrict)
+  movements    MarketStockMovement[]
+
   @@index([state, createdAt])
 }
