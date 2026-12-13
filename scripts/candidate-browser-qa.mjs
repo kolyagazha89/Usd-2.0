@@ -573,7 +573,9 @@ try{
        if(method==='PATCH'&&routePath===journalPath+'/entries/'+articleId){
         if(payload.action==='EDIT'){
          assert.equal(payload.version,1);
-         assert.deepEqual(payload.blocks.map(block=>block.kind),['paragraph','image','heading']);
+         assert.deepEqual(payload.blocks.map(block=>block.kind),['paragraph','image','heading','quote','list','link']);
+         assert.deepEqual(payload.blocks[4].items,['Короб','Усилитель']);
+         assert.equal(payload.blocks[5].href,'https://example.invalid/fixture-build');
          assert.equal(payload.blocks[1].caption,'Фото корпуса');
          journalOwner={...journalOwner,body:payload.blocks[0].text,blocks:payload.blocks,version:2};
         }else{
@@ -2002,12 +2004,26 @@ try{
       await journal.getByRole('img',{name:/Фото к статье/}).evaluate(img=>img.decode());
       await activate(journal.getByRole('button',{name:'Переместить блок 3 выше'}));
       await journal.getByLabel('Подзаголовок 3',{exact:true}).waitFor();
+      await activate(journal.getByRole('button',{name:'Добавить цитату',exact:true}));
+      await journal.getByLabel('Цитата 4',{exact:true}).fill('Сборка стала тише на ходу.');
+      await activate(journal.getByRole('button',{name:'Добавить список',exact:true}));
+      await journal.getByLabel('Пункт 1 блока 5',{exact:true}).fill('Короб');
+      await activate(journal.getByRole('button',{name:'Добавить пункт',exact:true}));
+      await journal.getByLabel('Пункт 2 блока 5',{exact:true}).fill('Усилитель');
+      await activate(journal.getByRole('button',{name:'Добавить ссылку',exact:true}));
+      await journal.getByLabel('Текст ссылки 6',{exact:true}).fill('Документы сборки');
+      await journal.getByLabel('HTTPS-ссылка 6',{exact:true}).fill('https://example.invalid/fixture-build');
       const editor=journal.getByRole('region',{name:'Редактор статьи'});
       await editor.getByRole('img',{name:/Фото к статье/}).waitFor();
       await editor.evaluate(node=>window.scrollTo(0,node.getBoundingClientRect().top+scrollY-85));
       await page.screenshot({path:path.join(output,`GARAGE-${width}-editor.png`)});
       await activate(journal.getByRole('button',{name:'Предпросмотр'}));
       await journal.getByRole('heading',{name:'Что изменилось',exact:true}).waitFor();
+      await journal.locator('blockquote').getByText('Сборка стала тише на ходу.').waitFor();
+      await journal.locator('.garage-article-points').getByText('Усилитель',{exact:true}).waitFor();
+      assert.equal(await journal.getByRole('link',{name:'Документы сборки',exact:true}).getAttribute('href'),'https://example.invalid/fixture-build');
+      await editor.screenshot({path:path.join(output,`GARAGE-${width}-rich-preview.png`)});
+
       await activate(journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}));
       await journal.getByText('Статья опубликована.',{exact:true}).waitFor();
       await journal.getByText(/Опубликована ·/).waitFor();

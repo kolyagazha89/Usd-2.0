@@ -25,7 +25,14 @@ export default function MemberGarageJournal({carId}:{carId:string}){
  const save=(publish:boolean)=>{
   if(!editor)return;
   void run(async()=>{
-   const blocks=editor.blocks.filter(block=>block.kind==='image'||block.text.trim());
+   const blocks=editor.blocks.flatMap((block):typeof editor.blocks=>{
+    if(block.kind==='image')return [block];
+    if(block.kind==='list'){
+     const items=block.items.map(row=>row.trim()).filter(Boolean);return items.length?[{...block,items}]:[];
+    }
+    if(block.kind==='link')return block.text.trim()||block.href.trim()?[{...block,text:block.text.trim(),href:block.href.trim()}]:[];
+    return block.text.trim()?[block]:[];
+   });
    if(editor.title.trim().length>120)throw new Error('Сократите заголовок до 120 символов.');
    if(publish&&!blocks.length)throw new Error('Добавьте в статью текст или фото.');
    const draft=await ensureDraft(editor);

@@ -1,7 +1,9 @@
 import {BadRequestException} from '@nestjs/common';
 
 export type ArticleBlock =
- | {kind:'paragraph'|'heading';text:string}
+ | {kind:'paragraph'|'heading'|'quote';text:string}
+ | {kind:'list';items:string[]}
+ | {kind:'link';text:string;href:string}
  | {kind:'image';assetId:string;alt:string;caption:string};
 
 const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
@@ -16,20 +18,36 @@ function text(input:unknown,limit:number,optional=false){
  if(value.length>limit||unsafe.test(value)||(!optional&&!value))throw new BadRequestException('Проверьте длину блока статьи.');
  return value;
 }
+function articleLink(raw:unknown){
+ if(typeof raw!=='string'||raw.length>1000||/\s|\\/.test(raw))throw new BadRequestException('Укажите HTTPS-ссылку.');
+ try{
+  const url=new URL(raw);
+  if(url.protocol!=='https:'||!url.hostname||url.username||url.password)throw Error();
+  return url.href;
+ }catch{throw new BadRequestException('Укажите HTTPS-ссылку без логина и пароля.');}
+}
+export function articleBlockText(block:ArticleBlock){
+ return block.kind==='image'?block.caption:block.kind==='list'?block.items.join(' '):block.text;
+}
 export function normalizeArticleBlocks(raw:unknown,entryId?:string):ArticleBlock[]{
  if(!Array.isArray(raw)||raw.length>40)throw new BadRequestException('В статье может быть до 40 блоков.');
  const seen=new Set<string>();
  const blocks=raw.map((value):ArticleBlock=>{
   if(!value||typeof value!=='object'||Array.isArray(value))throw new BadRequestException('Некорректный блок статьи.');
   const {kind}=value;
-  if(kind==='paragraph'||kind==='heading')return {kind,text:text(value.text,kind==='heading'?120:2500)};
+  if(kind==='paragraph'||kind==='heading'||kind==='quote')return {kind,text:text(value.text,kind==='heading'?120:kind==='quote'?1000:2500)};
+  if(kind==='list'){
+   if(!Array.isArray(value.items)||!value.items.length||value.items.length>12)throw new BadRequestException('Добавьте от 1 до 12 пунктов списка.');
+   return {kind,items:value.items.map((row:unknown)=>text(row,240))};
+  }
+  if(kind==='link')return {kind,text:text(value.text,140),href:articleLink(value.href)};
   if(kind!=='image'||typeof value.assetId!=='string'||!entryId||garagePhotoEntryId(value.assetId)!==entryId||seen.has(value.assetId)){
    throw new BadRequestException('Добавьте фотографии, загруженные в эту статью.');
   }
   seen.add(value.assetId);
   return {kind,assetId:value.assetId,alt:text(value.alt,180),caption:text(value.caption??'',240,true)};
  });
- if(seen.size>8||blocks.reduce((n,block)=>n+(block.kind==='image'?block.caption.length+block.alt.length:block.text.length),0)>12000){
+ if(seen.size>8||blocks.reduce((n,block)=>n+(block.kind==='image'?block.caption.length+block.alt.length:articleBlockText(block).length+(block.kind==='link'?block.href.length:0)),0)>12000){
   throw new BadRequestException('В статье помещается до 8 фотографий и 12 000 знаков.');
  }
  return blocks;

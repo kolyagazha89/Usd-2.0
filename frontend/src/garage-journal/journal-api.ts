@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {apiGet} from '../api';
 
-export type ArticleBlock={kind:'paragraph'|'heading';text:string}|{kind:'image';assetId:string;alt:string;caption:string};
+export type ArticleBlock={kind:'paragraph'|'heading'|'quote';text:string}|{kind:'list';items:string[]}|{kind:'link';text:string;href:string}|{kind:'image';assetId:string;alt:string;caption:string};
 export type ArticlePhoto=Extract<ArticleBlock,{kind:'image'}>;
 export type PublicEntry={id:string;title:string;body:string;blocks?:ArticleBlock[]|null;publishedAt:string|null};
 export type FeedEntry={id:string;title:string;publishedAt:string;description:string;cover?:ArticlePhoto;car:{id:string;brand:string;model:string}};

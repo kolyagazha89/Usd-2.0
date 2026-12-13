@@ -208,7 +208,9 @@ const file=async(path,status,token)=>{
 await file('/media/private-file/SITE_ASSET/'+targetId,200,member);
 await file(media,404);
 const blocks=[{kind:'heading',text:'Enclosure and amplifier'}, {kind:'image',assetId:targetId,caption:'Synthetic image',alt:'Test pixel'},
- {kind:'paragraph',text:'No official measurement was updated.'}];
+ {kind:'paragraph',text:'No official measurement was updated.'},
+ {kind:'list',items:['Test enclosure','Test amplifier']},{kind:'quote',text:'Synthetic observation'},
+ {kind:'link',text:'Test source',href:'https://example.invalid/journal'}];
 const editedStory=await request('PATCH',url,200,member,{action:'EDIT',version:draft.version,title:draftData.title,blocks});
 const posted=await request('PATCH',url,200,member,{action:'PUBLISH',version:editedStory.version});
 assert.equal(posted.status,'PUBLISHED');

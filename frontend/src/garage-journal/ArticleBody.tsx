@@ -1,3 +1,5 @@
+import {ArrowUpRight} from 'lucide-react';
+import {safeHref} from '../public/premium-model';
 import {useEffect,useState} from 'react';
 import {getPrivateMediaObjectUrl,getPublicGaragePhotoUrl,releasePrivateMediaUrl} from '../api';
 import type {ArticleBlock,ArticlePhoto} from './journal-api';
@@ -27,6 +29,11 @@ export function JournalPhoto({block,privatePreview=false}:{block:ArticlePhoto;pr
 export default function ArticleBody({blocks,body='',privatePreview=false}:{blocks?:ArticleBlock[]|null;body?:string;privatePreview?:boolean}){
  return <div className="garage-article-body">{(blocks??[{kind:'paragraph' as const,text:body}]).map((block,index)=>
   block.kind==='image'?<JournalPhoto key={block.assetId} block={block} privatePreview={privatePreview}/>:
-  block.kind==='heading'?<h4 key={index}>{block.text}</h4>:<p key={index} className="garage-journal-text">{block.text}</p>,
+  block.kind==='heading'?<h4 key={index}>{block.text}</h4>:
+  block.kind==='quote'?<blockquote key={index} className="garage-article-quote">{block.text}</blockquote>:
+  block.kind==='list'?<ul key={index} className="garage-article-points">{block.items.filter(Boolean).map((text,index)=><li key={index}>{text}</li>)}</ul>:
+  block.kind==='link'?<p key={index}>{/^https:\/\//i.test(block.href)&&safeHref(block.href)?
+   <a className="u-text-link garage-article-link" href={safeHref(block.href)} target="_blank" rel="noopener noreferrer">{block.text}<ArrowUpRight size={16} aria-hidden/></a>:block.text}</p>:
+  <p key={index} className="garage-journal-text">{block.text}</p>,
  )}</div>;
 }

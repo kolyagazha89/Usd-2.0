@@ -6,7 +6,7 @@ import {Prisma} from '../generated/prisma/client';
 import {mayPublish,publicationVersion} from '../participants/publication-consent';
 import {PrismaService} from '../prisma/prisma.service';
 import type {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto} from './garage-journal.dto';
-import {normalizeArticleBlocks,readArticleBlocks,type ArticleBlock} from './journal-content';
+import {articleBlockText,normalizeArticleBlocks,readArticleBlocks,type ArticleBlock} from './journal-content';
 import {canPublishGarageJournal,journalTransition,normalizeJournalText} from './journal-policy';
 
 const publicSelect={id:true,title:true,body:true,blocks:true,publishedAt:true} as const;
@@ -115,7 +115,7 @@ export class GarageJournalService {
     if(row.ownerParticipantId!==row.car.participantId||!canPublishGarageJournal(row.car,version))return [];
     const blocks=readArticleBlocks(row.blocks,row.id,row.body,mayPublish(row.car.participant,'carPhoto',version));
     const cover=blocks.find(block=>block.kind==='image');
-    const description=blocks.flatMap(block=>block.kind==='paragraph'?[block.text]:[]).join(' ').slice(0,220);
+    const description=blocks.filter(block=>block.kind!=='image'&&block.kind!=='heading').map(articleBlockText).join(' ').slice(0,220);
     return [{id:row.id,title:row.title,publishedAt:row.publishedAt,description,cover,
      car:{id:row.car.id,brand:row.car.brand,model:row.car.model}}];
    });
@@ -212,7 +212,7 @@ export class GarageJournalService {
    if(input.action==='EDIT'){
     if(input.blocks!==undefined){
      blocks=normalizeArticleBlocks(input.blocks,id);
-     const summary=blocks.filter(block=>block.kind!=='image').map(block=>block.text).join(' ').slice(0,4000);
+     const summary=blocks.filter(block=>block.kind!=='image').map(articleBlockText).join(' ').slice(0,4000);
      text={title:normalizeJournalText(input.title,'draft').title,body:summary};
     }else text=normalizeJournalText(input.title,input.body);
    }

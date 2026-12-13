@@ -59,3 +59,9 @@
 .garage-followed-cars .u-btn{min-height:44px}
 .garage-followed-list{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:.65rem 0 0}
 .garage-followed-cars p{margin:.65rem 0 0}
+.garage-editor-list-row{display:flex;align-items:end;gap:8px;min-width:0}
+.garage-editor-list-row label{flex:1;min-width:0}
+.garage-editor-list-row button{min-width:44px;min-height:44px}
+.garage-article-quote{margin:0;padding:12px 16px;border-inline-start:3px solid #e52e51;white-space:pre-wrap;overflow-wrap:anywhere}
+.garage-article-points li{overflow-wrap:anywhere}
+.garage-article-link{min-height:44px;white-space:normal;overflow-wrap:anywhere}

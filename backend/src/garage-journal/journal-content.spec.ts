@@ -20,3 +20,16 @@ describe('structured journal articles',()=>{
   expect(readArticleBlocks(null,article,'Старая запись')).toEqual([{kind:'paragraph',text:'Старая запись'}]);
  });
 });
+
+test('rich editorial blocks are plain text; active or credential URLs are rejected',()=>{
+ const input=[{kind:'quote',text:'  Держит крепко. '},{kind:'list',items:[' Крепление ', 'Разъёмы']},
+  {kind:'link',text:'Инструкция',href:'https://example.invalid/manual'}];
+ expect(normalizeArticleBlocks(input,article)).toEqual([
+  {kind:'quote',text:'Держит крепко.'},{kind:'list',items:['Крепление','Разъёмы']},
+  {kind:'link',text:'Инструкция',href:'https://example.invalid/manual'},
+ ]);
+ for(const href of ['javascript:evil','http://example.invalid','https://user:pass@example.invalid','https://example.invalid/a b']){
+  expect(()=>normalizeArticleBlocks([{kind:'link',text:'Перейти',href}],article)).toThrow();
+ }
+ expect(()=>normalizeArticleBlocks([{kind:'list',items:Array(13).fill('Пункт')}],article)).toThrow();
+});
