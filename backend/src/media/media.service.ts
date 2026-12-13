@@ -30,6 +30,9 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (process.env.NODE_ENV === 'test' || process.env.USD_VENUE_LAN_MODE === 'true' || !process.env.S3_ENDPOINT) return;
     this.proofCleanup = setInterval(() => {
       void this.cleanupExpiredProofs().catch(() => this.logger.warn('Private proof cleanup deferred'));
+      if(process.env.USD_GARAGE_JOURNAL_ENABLED==='true'){
+        void this.cleanupExpiredGaragePhotos().catch(()=>this.logger.warn('Garage photo cleanup deferred'));
+      }
     }, 15 * 60 * 1000).unref();
   }
 
@@ -53,6 +56,21 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
         const pending = await this.deleteStoredObjects([file.objectKey]);
         if (!pending.length) await tx.externalAchievementProofUpload.delete({where: {id: candidate.id}});
       }, {timeout: 20000});
+    }
+  }
+
+  async cleanupExpiredGaragePhotos(){
+    const where={expiresAt:{lt:new Date()},OR:[{entryId:null},{userId:null},{completedAt:null}]};
+    const stale=await this.prisma.garageJournalPhotoUpload.findMany({
+      where,take:16,orderBy:{expiresAt:'asc'},select:{id:true,objectKey:true},
+    });
+    for(const file of stale){
+      await this.prisma.$transaction(async tx=>{
+        const current=await tx.garageJournalPhotoUpload.findFirst({where:{...where,id:file.id},select:{objectKey:true}});
+        if(!current||current.objectKey!==file.objectKey)return;
+        const pending=await this.deleteStoredObjects([current.objectKey]);
+        if(!pending.length)await tx.garageJournalPhotoUpload.deleteMany({where:{...where,id:file.id,objectKey:current.objectKey}});
+      },{timeout:20000});
     }
   }
 

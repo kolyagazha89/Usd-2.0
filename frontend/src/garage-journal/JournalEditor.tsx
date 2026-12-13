@@ -32,7 +32,7 @@ export default function JournalEditor({document,change,addPhotos,save,publish,cl
       <button type="button" disabled={busy} aria-label={'Удалить блок '+(index+1)} onClick={()=>change({...document,blocks:blocks.filter((_,i)=>i!==index)})}><Trash2 size={17}/></button>
      </div></div>
     {block.kind==='image'?<>
-     <JournalPhoto block={block} privatePreview/>
+     <JournalPhoto block={{...block,caption:''}} privatePreview/>
      <label>Подпись к фото<input value={block.caption} maxLength={240} disabled={busy} onChange={event=>update(index,{...block,caption:event.target.value})}/></label>
      <label>Описание фото для доступности<input value={block.alt} maxLength={180} disabled={busy} onChange={event=>update(index,{...block,alt:event.target.value})}/></label>
     </>:block.kind==='heading'?<label>Подзаголовок {index+1}<input value={block.text} maxLength={120} disabled={busy} onChange={event=>update(index,{...block,text:event.target.value})}/></label>:

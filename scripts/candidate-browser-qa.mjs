@@ -212,7 +212,7 @@ try{
    let journalOwner=null,garageUpload='';
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
-   const pngFixture=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+   const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
    const article={id:articleId,title:'Первый этап сборки',body:'Проверили крепление и питание.',
     blocks:[{kind:'heading',text:'После установки'},{kind:'image',assetId:imageId,alt:'Тестовый сабвуфер',caption:'Новый корпус'},
      {kind:'paragraph',text:'Проверили крепление и питание. <em>Только текст</em>'}],publishedAt:stage.date};
@@ -227,6 +227,7 @@ try{
     // Tall synthetic artwork intentionally exposes portrait cropping on mobile.
     if(url.pathname==='/__qa_news_portrait.svg')return route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200"><rect width="800" height="1200" fill="#1b2934"/><rect y="1050" width="800" height="150" fill="#ec2949"/><text x="50" y="1140" font-size="65" fill="white">END OF PHOTO</text></svg>'});
     if(url.origin===base)return route.continue();
+    if(url.pathname.startsWith('/media/public-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
     if(request.resourceType()==='image')return route.fulfill({contentType:'image/svg+xml',body:url.pathname.includes('SITE_ASSET')?'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><text x="0" y="64" fill="#fff" font-family="Arial,sans-serif" font-weight="800" font-size="76">USD</text></svg>':'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#171d28"/><text x="60" y="130" fill="#fff" font-size="70">USD</text></svg>'});
     if(isCandidateApiRequest(url)){
      const method=request.method(),routePath=url.pathname;
@@ -1303,6 +1304,8 @@ try{
       const feed=page.getByRole('region',{name:'Лента бортжурналов'});
       await feed.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
       await feed.getByRole('img',{name:'Тестовый сабвуфер'}).waitFor();
+      const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await keepEssential.isVisible())await keepEssential.click();
       await feed.screenshot({path:path.join(output,`GARAGE-${width}-feed.png`)});
       await feed.getByRole('link',{name:'Читать статью',exact:true}).click();
       const article=page.getByRole('region',{name:'Бортжурнал автомобиля'});
@@ -1313,6 +1316,8 @@ try{
       await article.screenshot({path:path.join(output,`GARAGE-${width}-public.png`)});
      }
      if(role==='PARTICIPANT'&&route==='/participant/car?carId=car1'){
+      const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await keepEssential.isVisible())await keepEssential.click();
       const journal=page.getByRole('region',{name:'Бортжурнал',exact:true});
       await journal.getByRole('button',{name:'Новая статья'}).click();
       await journal.getByLabel('Заголовок статьи',{exact:true}).fill('Тестовая статья');
@@ -1321,8 +1326,13 @@ try{
       await journal.getByLabel('Подзаголовок 2',{exact:true}).fill('Что изменилось');
       await journal.getByLabel('Добавить фото',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:pngFixture});
       await journal.getByLabel('Подпись к фото',{exact:true}).fill('Фото корпуса');
+      await journal.getByRole('img',{name:/Фото к статье/}).evaluate(img=>img.decode());
       await journal.getByRole('button',{name:'Переместить блок 3 выше'}).click();
-      await journal.getByRole('region',{name:'Редактор статьи'}).screenshot({path:path.join(output,`GARAGE-${width}-editor.png`)});
+      await journal.getByLabel('Подзаголовок 3',{exact:true}).waitFor();
+      const editor=journal.getByRole('region',{name:'Редактор статьи'});
+      await editor.getByRole('img',{name:/Фото к статье/}).waitFor();
+      await editor.evaluate(node=>window.scrollTo(0,node.getBoundingClientRect().top+scrollY-85));
+      await page.screenshot({path:path.join(output,`GARAGE-${width}-editor.png`)});
       await journal.getByRole('button',{name:'Предпросмотр'}).click();
       await journal.getByRole('heading',{name:'Что изменилось',exact:true}).waitFor();
       await journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}).click();

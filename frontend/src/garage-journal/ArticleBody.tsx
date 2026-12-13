@@ -19,7 +19,7 @@ export function JournalPhoto({block,privatePreview=false}:{block:ArticlePhoto;pr
  const photo=privatePreview?src:getPublicGaragePhotoUrl(block.assetId);
  return <figure className="garage-article-photo">
   {photo&&!failed?<img src={photo} alt={block.alt} loading="lazy" decoding="async" onError={()=>setFailed(true)}/>:
-   failed?<span className="garage-photo-error">Фото недоступно{privatePreview&&<button type="button" className="secondary-button" onClick={()=>retry(n=>n+1)}>Повторить</button>}</span>:null}
+   failed?<span className="garage-photo-error">Фото недоступно{privatePreview&&<button type="button" className="secondary-button" onClick={()=>retry(n=>n+1)}>Повторить</button>}</span>:<span className="garage-photo-placeholder" aria-hidden="true"/>}
   {block.caption&&<figcaption>{block.caption}</figcaption>}
  </figure>;
 }
