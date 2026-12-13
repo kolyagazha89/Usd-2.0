@@ -335,6 +335,14 @@ try{
         warehouse:point,createdAt:stage.date,expiresAt:stage.date,deliveredAt:stage.date,
         lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:1,subtotalMinor:170000}]}});
       }
+      if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/sandbox/order-board'){
+       const q=url.searchParams.get('q');
+       if(q)assert.deepEqual([q,url.searchParams.get('method'),url.searchParams.get('state')],['1234','EVENT','TEST_PAID']);
+       const order={id:'12345678-9abc-4def-8abc-123456789abc',state:'TEST_PAID',method:'EVENT',grossMinor:170000,createdAt:stage.date,
+        warehouse:point.name,pointLabel:'Тестовый этап USD',fulfillment:{status:'AT_POINT',handed:0,total:2},returns:{pending:1,posted:0,denied:0},
+        items:[{id:'one',title:product.title,variant:variant.variant,quantity:2,issuedQuantity:0}]};
+       return route.fulfill({json:{items:[order],total:1,hasMore:false,simulation:true}});
+      }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/settlement')){
        const day={date:'2026-11-20',approved:3,declined:2,grossMinor:469000,refunds:1,refundMinor:50000};
        if(routePath.endsWith('/export'))return route.fulfill({json:{csv:'Дата (МСК);Оплаты (тест)\r\n2026-11-20;4690,00\r\n',rows:1,from:'2026-11-01',to:'2026-11-21',simulation:true}});
@@ -2025,6 +2033,14 @@ try{
      if(role==='ADMIN'&&route==='/admin/market'){
       const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await consentMarket.isVisible())await consentMarket.click();
+      const areas=page.getByRole('navigation',{name:'Области управления USD Market',exact:true});
+      const chooseArea=async label=>{
+       const item=areas.getByRole('button',{name:label,exact:true});
+       await item.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+       await item.click();
+      };
+      assert.equal(await page.getByRole('button',{name:'Автономная выдача',exact:true}).count(),0,'catalog does not render unrelated market actions');
+      await chooseArea('Склад');
       await page.getByRole('button',{name:'Остатки',exact:true}).click();
       const stock=page.getByRole('form',{name:'Движение товара',exact:true});
       await stock.getByRole('combobox',{name:'Точка получения',exact:true}).selectOption('fixture-point');
@@ -2033,8 +2049,21 @@ try{
       await stock.getByRole('textbox',{name:'Причина',exact:true}).fill('Тестовый приход');
       await stock.getByRole('button',{name:'Записать движение',exact:true}).click();
       await page.getByRole('region',{name:'История движений',exact:true}).getByText(/Тестовый приход/).waitFor();
-      await page.getByRole('button',{name:'Тестовая выдача',exact:true}).click();
+      await chooseArea('Получение');
+      await page.getByRole('button',{name:'Заказы',exact:true}).click();
+      const board=page.getByRole('region',{name:'Тестовые заказы USD Market',exact:true});
+      const filters=board.getByRole('form',{name:'Фильтры тестовых заказов',exact:true});
+      await filters.getByRole('searchbox',{name:'Номер заказа',exact:true}).fill('1234');
+      await filters.getByRole('combobox',{name:'Оплата и резерв',exact:true}).selectOption('TEST_PAID');
+      await filters.getByRole('combobox',{name:'Способ получения',exact:true}).selectOption('EVENT');
+      await filters.getByRole('button',{name:'Найти заказы',exact:true}).click();
+      await board.getByRole('heading',{name:'Заказ №12345678',exact:true}).waitFor();
+      await board.getByText('В работе: 1 · Завершено: 0',{exact:true}).waitFor();
+      await board.screenshot({path:path.join(output,`MARKET-ORDER-BOARD-${width}.png`)});
+      await board.getByRole('button',{name:'Открыть в выдаче',exact:true}).click();
+      assert.equal(new URL(page.url()).searchParams.get('tab'),'issue');
       const desk=page.getByRole('region',{name:'Тестовая выдача',exact:true});
+      assert.equal(await desk.getByRole('textbox',{name:'Номер или QR заказа'}).inputValue(),'12345678-9abc-4def-8abc-123456789abc');
       await desk.getByRole('textbox',{name:'Номер или QR заказа'}).fill('USD-MARKET/1/12345678-9abc-4def-8abc-123456789abc/0123456789');
       await desk.getByRole('button',{name:'Найти тестовый заказ'}).click();
       await desk.getByRole('spinbutton',{name:/К выдаче:/}).fill('1');
@@ -2047,6 +2076,7 @@ try{
       await returns.getByRole('button',{name:'Принять в карантин',exact:true}).click();
       await returns.getByRole('button',{name:'Подтвердить: Принять в карантин',exact:true}).click();
       await returns.getByRole('status').getByText('Принят в карантин.',{exact:true}).waitFor();
+      await chooseArea('Склад');
       const transferTab=page.getByRole('button',{name:'Перемещения',exact:true});
       await transferTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await transferTab.click();
       const transit=page.getByRole('region',{name:'Перемещения товара',exact:true});
@@ -2103,6 +2133,7 @@ try{
       await countPanel.getByText('Сверка тестовой полки',{exact:true}).waitFor();
       await countPanel.screenshot({path:path.join(output,`MARKET-COUNT-${width}.png`)});
 
+      await chooseArea('Каталог');
       const labelTab=page.getByRole('button',{name:'Этикетки',exact:true});
       await labelTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await labelTab.click();
       const labels=page.getByRole('region',{name:'Этикетки USD Market',exact:true});
@@ -2128,6 +2159,7 @@ try{
       await labelPreview.getByText('USD-SHIRT-L',{exact:true}).waitFor();
       await labelPreview.screenshot({path:path.join(output,`MARKET-EAN-${width}.png`)});
 
+      await chooseArea('Получение');
       const accessTab=page.getByRole('button',{name:'Сотрудники выдачи',exact:true});
       await accessTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await accessTab.click();
       const access=page.getByRole('region',{name:'Сотрудники тестовой выдачи',exact:true});
@@ -2154,8 +2186,9 @@ try{
       }
       await courier.getByText('USD-TST-ABBABBABBABB',{exact:true}).waitFor();
 
-      const settleTab=page.getByRole('button',{name:'Сверка оплат',exact:true});
-      await settleTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await settleTab.click();
+      await chooseArea('Оплаты');
+      assert.equal(new URL(page.url()).searchParams.get('tab'),'settlement');
+      await page.reload();
       const settle=page.getByRole('region',{name:'Сверка тестовых оплат',exact:true});
       await settle.getByRole('region',{name:'Дни тестовой сверки',exact:true}).getByRole('table').waitFor();
       const exportIntent=page.waitForEvent('download');
@@ -2166,6 +2199,7 @@ try{
       await settle.getByRole('button',{name:'Показать сверку',exact:true}).click();
       await settle.getByText('За выбранный период тестовых операций нет.',{exact:true}).waitFor();
 
+      await chooseArea('Получение');
       const offlineTab=page.getByRole('button',{name:'Автономная выдача',exact:true});
       await offlineTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await offlineTab.click();
       const offlineAdmin=page.getByRole('region',{name:'Репетиция автономной выдачи',exact:true});
@@ -2186,6 +2220,8 @@ try{
       await receipt.getByRole('button',{name:'Подтвердить сверку журнала',exact:true}).click();
       await offlineAdmin.getByText('Журнал принят. Выдано: 0. Возвращено в онлайн-выдачу: 1.',{exact:true}).waitFor();
 
+      await chooseArea('Каталог');
+      await areas.screenshot({path:path.join(output,`MARKET-AREAS-${width}.png`)});
       const preorderTab=page.getByRole('button',{name:'Предзаказы',exact:true});
       await preorderTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await preorderTab.click();
       const preorders=page.getByRole('region',{name:'Тестовые предзаказы магазина',exact:true});

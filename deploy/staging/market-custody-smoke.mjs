@@ -166,3 +166,17 @@ assert.equal(publishedVariants.find(row=>row.code==='SYNTHETIC-BATCH-L').points.
 assert.equal((await request('GET',market+'/orders/me/'+localFirst.order.id,200,member)).lines[0].priceMinor,210000);
 assert.equal((await request('GET',variantsCsv,200,admin)).rows,2);
 console.log('Market CSV variants: preview, stale conflict, exact atomic import, unchanged historical quotes and stock.');
+
+const orderDesk=marketAdmin+'/sandbox/order-board';
+await request('GET',orderDesk,403,judge);
+await request('GET',orderDesk+'?q=fixture%40example.invalid',400,admin);
+const firstBoard=(await request('GET',orderDesk+'?state=TEST_PAID&method=EVENT&warehouse='+marketPoint.id+'&q='+localFirst.order.id.slice(0,8),200,admin));
+assert.equal(firstBoard.total,1);
+assert.deepEqual(firstBoard.items[0].fulfillment,{status:'ISSUED',handed:1,total:1});
+assert.ok(!['email','userId','customer','pin','pinDigest'].some(key=>key in firstBoard.items[0]));
+const secondBoard=(await request('GET',orderDesk+'?state=TEST_PAID&method=EVENT&warehouse='+marketPoint.id+'&q='+localSecond.order.id.slice(0,8),200,admin));
+assert.deepEqual(secondBoard.items[0].fulfillment,{status:'AT_POINT',handed:0,total:1});
+assert.equal(secondBoard.items[0].grossMinor,210000);
+assert.deepEqual(secondBoard.items[0].returns,{pending:0,posted:0,denied:0});
+assert.equal((await request('GET',orderDesk+'?state=TEST_PAID&method=COURIER&warehouse='+marketPoint.id,200,admin)).total,0);
+console.log('Market order board: exact stage/warehouse and number filters; paid, offline fulfillment and returns remain separate; no customer contacts or PIN.');

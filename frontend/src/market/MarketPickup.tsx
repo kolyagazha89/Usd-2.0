@@ -67,8 +67,8 @@ export function MarketPickupCode({id}:{id:string}){
  </section>;
 }
 
-export function MarketPickupDesk({onIssued,operator=false}:{onIssued:()=>void;operator?:boolean}){
- const [id,setId]=useState(''),[pin,setPin]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
+export function MarketPickupDesk({onIssued,operator=false,initialOrder=''}:{onIssued:()=>void;operator?:boolean;initialOrder?:string}){
+ const [id,setId]=useState(uuidPattern.test(initialOrder)?initialOrder:''),[pin,setPin]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selected,setSelected]=useState<Record<string,number>>({});
  const remaining=preview?.items.filter(row=>(row.issuedQuantity??0)<row.quantity)??[];

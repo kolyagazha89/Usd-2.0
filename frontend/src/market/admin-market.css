@@ -29,3 +29,9 @@
  .usd-market-label-paper{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:2mm;background:#fff;color:#000}
  .usd-market-label-card{break-inside:avoid;width:58mm;min-height:44mm;print-color-adjust:exact}
 }
+.usd-market-areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px;min-width:0}
+.usd-market-areas button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.usd-market-area-tabs{padding:9px;border:1px solid #dfe5ec;border-radius:10px;min-width:0}
+.usd-market-order-board-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;margin:0}
+.usd-market-order-board-info>div{min-width:0;padding:10px;border:1px solid #dfe5ec;border-radius:8px;overflow-wrap:anywhere}
+.usd-market-order-board-info dd{margin:4px 0;font-weight:650}

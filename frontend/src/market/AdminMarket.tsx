@@ -1,3 +1,6 @@
+import MarketOrderBoard from './MarketOrderBoard';
+import {marketWorkspace,resolveMarketTab,selectMarketArea,type MarketAreaId,type MarketTab} from './market-workspace-nav';
+import {usePublicQuery} from '../public/use-public-query';
 import MarketVariantCsv from './MarketVariantCsv';
 import {MarketPreorderAdmin} from './MarketPreorders';
 import MarketCustody from './MarketCustody';
@@ -39,13 +42,23 @@ function roubles(value:string){
 }
 function formValue(form:FormData,name:string){return String(form.get(name)??'').trim()}
 
-export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
- const [tab,setTab]=useState<'catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'>('catalog'),[page,setPage]=useState(0);
+export default function AdminMarket({PageFrame,routePath}:{PageFrame:ComponentType<any>;routePath:string}){
+ const [requested,setRequested]=usePublicQuery('tab','catalog',routePath),[page,setPage]=useState(0);
+ const [remembered,setRemembered]=useState<Partial<Record<MarketAreaId,MarketTab>>>({});
+ const [requestedOrder,setRequestedOrder]=usePublicQuery('order','',routePath);
  const [coverProduct,setCoverProduct]=useState(''),[csvProduct,setCsvProduct]=useState('');
  const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
  const status=usePublicResource<{sandbox?:boolean;offline?:boolean}>('/market/status');
+ const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true);
+ const {area,tab:activeTab}=resolveMarketTab(groups,requested),tab=activeTab.id;
+ const changeTab=(next:MarketTab,orderId='')=>{
+  if(tab===next&&!orderId)return;
+  const destination=resolveMarketTab(groups,next);
+  setRemembered(old=>({...old,[area.id]:tab,[destination.area.id]:next}));
+  setRequested(next);setRequestedOrder(next==='issue'?orderId:'');setEditor(null);setCoverProduct('');setCsvProduct('');setError('');setNotice('');
+ };
  const resource=usePublicResource<AdminCatalog>(endpoint+'?page='+page);
  const products=resource.data?.products??[],points=resource.data?.points??[];
  const variants=products.flatMap(product=>product.variants.map(sku=>({sku,title:product.title})));
@@ -93,10 +106,17 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
   <section className="panel usd-market-admin">
    {resource.loading&&!resource.data&&<p role="status">Загружаем магазин…</p>}
    {resource.failed&&!resource.data&&<p role="alert">Тестовый магазин недоступен. <button className="secondary-button" type="button" onClick={resource.retry}>Повторить</button></p>}
-   {resource.data&&<>
-    <nav className="garage-journal-actions" aria-label="Управление USD Market">{([['catalog','Товары'],['stock','Остатки'],['points','Точки получения'],['issue','Тестовая выдача'],['returns','Тестовые возвраты'],['transfers','Перемещения'],['stockReport','Отчёт по складу'],['receiving','Поставки'],['counts','Инвентаризация'],['labels','Этикетки'],['deskAccess','Сотрудники выдачи'],['shipments','Доставка'],['settlement','Сверка оплат'],['custody','Автономная выдача'],['preorder','Предзаказы']] as const).filter(([id])=>id==='custody'?status.data?.offline:!['issue','returns','transfers','stockReport','receiving','counts','labels','deskAccess','shipments','settlement','preorder'].includes(id)||status.data?.sandbox).map(([id,label])=>
-     <button key={id} type="button" className={tab===id?'primary-button':'secondary-button'} aria-pressed={tab===id}
-      disabled={busy} onClick={()=>{setTab(id);setEditor(null);setCoverProduct('');setCsvProduct('');setError('');setNotice('')}}>{label}</button>)}</nav>
+   {resource.data&&status.loading&&requested!=='catalog'&&<p role="status">Загружаем раздел…</p>}
+   {resource.data&&(!status.loading||requested==='catalog')&&<>
+    <nav className="usd-market-areas" aria-label="Области управления USD Market">
+     {groups.map(group=><button type="button" key={group.id} aria-pressed={group.id===area.id}
+      className={group.id===area.id?'primary-button':'secondary-button'} disabled={busy}
+      onClick={()=>changeTab(selectMarketArea(groups,group.id,remembered))}>{group.label}</button>)}
+    </nav>
+    {area.tabs.length>1&&<nav className="garage-journal-actions usd-market-area-tabs" aria-label="Разделы выбранной области">
+     {area.tabs.map(item=><button type="button" key={item.id} aria-pressed={item.id===tab}
+      className={item.id===tab?'primary-button':'secondary-button'} disabled={busy} onClick={()=>changeTab(item.id)}>{item.label}</button>)}
+    </nav>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert" className="form-error-inline">{error}</p>}
     {editor&&<form key={JSON.stringify(editor)} className="usd-market-admin-form" onSubmit={event=>void saveEditor(event)} aria-label="Редактор магазина">
@@ -182,7 +202,8 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
       </nav>}
      </section>}
     </>}
-    {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk onIssued={resource.retry}/>}
+    {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
+    {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry}/>}
     {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
     {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers points={points} variants={variants} onChange={resource.retry}/>}
     {tab==='stockReport'&&status.data?.sandbox&&<MarketStockReport points={points}/>}
