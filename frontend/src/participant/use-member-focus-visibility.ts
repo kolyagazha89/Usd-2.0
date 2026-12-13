@@ -30,12 +30,16 @@ export function useMemberFocusVisibility(){
   const onFocus=(event:FocusEvent)=>{
    if(event.target instanceof HTMLElement&&event.target.matches(selector))schedule();
   };
+  // A deferred correction for a text field must not move the page under
+  // a tapped action. A newly focused input schedules its own correction.
+  document.addEventListener('pointerdown',cancel,true);
   document.addEventListener('focusin',onFocus);
   window.addEventListener('resize',schedule);
   viewport?.addEventListener('resize',schedule);
   return()=>{
    cancel();
    document.removeEventListener('focusin',onFocus);
+   document.removeEventListener('pointerdown',cancel,true);
    window.removeEventListener('resize',schedule);
    viewport?.removeEventListener('resize',schedule);
   };

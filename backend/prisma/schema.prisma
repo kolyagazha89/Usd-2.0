@@ -63,6 +63,7 @@ model User {
   mediaUploads              MediaUpload[]
   garageJournalPhotoUploads  GarageJournalPhotoUpload[]
   garageCarFollows            GarageCarFollow[]
+  garageProjectSteps          GarageProjectStep[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -187,6 +188,7 @@ model Car {
   configurations     CarConfiguration[]
   garageJournal      GarageJournalEntry[]
   garageFollowers    GarageCarFollow[]
+  garageProjectSteps GarageProjectStep[]
   registrations      Registration[]
 
   @@index([participantId])
@@ -206,6 +208,34 @@ model GarageCarFollow {
 
   @@id([userId, carId])
   @@index([carId])
+}
+
+model GarageProjectStep {
+  id                 String   @id @default(uuid())
+  carId              String
+  ownerParticipantId String
+  ownerUserId        String
+  requestKey         String   @db.VarChar(36)
+  title              String   @db.VarChar(120)
+  happenedOn         String   @db.VarChar(10)
+  note               String   @default("") @db.VarChar(1200)
+  version            Int      @default(1)
+  // Immutable references/labels for past assemblies; these are not sport snapshots.
+  beforeVersionId    String?
+  afterVersionId     String?
+  beforeVersionLabel String?
+  afterVersionLabel  String?
+  beforeRead         Json?
+  afterRead          Json?
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+  car                Car      @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  owner              User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@unique([carId, ownerParticipantId, requestKey])
+  @@index([carId, ownerParticipantId, happenedOn, id])
+  @@index([ownerUserId])
 }
 
 enum GarageJournalStatus {

@@ -2,8 +2,13 @@ import {useViewState} from './view-state';
 
 export function EventOperationsStagePicker({viewKey,stageId,stageName,children}:{viewKey:string;stageId:string;stageName?:string;children:React.ReactNode}){
  const [expanded,setExpanded]=useViewState(viewKey+':stageDrawer',false);
- return <details className="event-ops-stage-drawer" open={!stageId||expanded} onToggle={event=>{if(stageId)setExpanded(event.currentTarget.open)}}>
-  <summary title={'Этап и фильтры: '+(stageName||'Выберите этап')}><strong>Этап</strong><span>{stageName||'Выберите этап'}</span></summary>
+ // Only a deliberate summary activation changes this preference. Native toggle
+ // events are queued and can arrive after a forced-open picker changes stage.
+ return <details className="event-ops-stage-drawer" open={!stageId||expanded}>
+  <summary title={'Этап и фильтры: '+(stageName||'Выберите этап')} onClick={event=>{
+   event.preventDefault();
+   if(stageId)setExpanded(previous=>!previous);
+  }}><strong>Этап</strong><span>{stageName||'Выберите этап'}</span></summary>
   {children}
  </details>;
 }

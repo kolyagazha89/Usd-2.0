@@ -209,7 +209,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false;
+   let journalOwner=null,garageUpload='',following=false,projectStep=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -256,6 +256,26 @@ try{
         if(method==='PUT')following=true;
         if(method==='DELETE')following=false;
         return route.fulfill({json:{following}});
+       }
+       if(method==='GET'&&routePath===journalPath+'/project/versions')return response([
+        {id:'version-before',label:'SPL · версия 1'},{id:'version-after',label:'SPL · версия 2'},
+       ]);
+       if(method==='GET'&&routePath===journalPath+'/project')return response(projectStep?[projectStep]:[]);
+       if(method==='POST'&&routePath===journalPath+'/project'){
+        assert.equal(payload.title,'Новый короб');
+        assert.equal(payload.beforeVersionId,'version-before');
+        assert.equal(payload.afterVersionId,'version-after');
+        assert.deepEqual(payload.before,{value:150.1,unit:'DB',frequency:41,device:'Term-LAB',conditions:'Двери закрыты'});
+        assert.deepEqual(payload.after,{...payload.before,value:152.38});
+        projectStep={...payload,id:'step-fixture',version:1,beforeVersionLabel:'SPL · версия 1',
+         afterVersionLabel:'SPL · версия 2',delta:{value:2.28,unit:'DB'}};
+        return route.fulfill({status:201,json:projectStep});
+       }
+       if(method==='PATCH'&&routePath===journalPath+'/project/step-fixture'){
+        assert.equal(payload.version,1);
+        assert.equal(payload.after.conditions,'Открыта дверь');
+        projectStep={...projectStep,...payload,version:2,delta:null};
+        return route.fulfill({json:projectStep});
        }
        if(method==='GET'&&routePath===journalPath+'/mine')return response(journalOwner?[journalOwner]:[],{canSubmit:true});
        if(method==='POST'&&routePath===journalPath+'/entries'){
@@ -1375,6 +1395,32 @@ try{
       await activate(journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}));
       await journal.getByText('Статья опубликована.',{exact:true}).waitFor();
       await journal.getByText(/Опубликована ·/).waitFor();
+      const project=page.getByRole('region',{name:'Проект машины',exact:true});
+      await activate(project.getByRole('button',{name:'Новый этап',exact:true}));
+      await project.getByLabel('Название этапа',{exact:true}).fill('Новый короб');
+      await project.getByLabel('Дата этапа',{exact:true}).fill('2026-12-13');
+      await project.getByLabel('Что изменили',{exact:true}).fill('Заменили корпус. Сравнили на одной частоте.');
+      const before=project.getByRole('group',{name:'До',exact:true});
+      const after=project.getByRole('group',{name:'После',exact:true});
+      await before.getByLabel('Версия системы до',{exact:true}).selectOption('version-before');
+      await after.getByLabel('Версия системы после',{exact:true}).selectOption('version-after');
+      await activate(before.getByRole('button',{name:'Добавить замер до',exact:true}));
+      await before.getByLabel('Значение до',{exact:true}).fill('150,1');
+      await before.getByLabel('Прибор до',{exact:true}).fill('Term-LAB');
+      await before.getByLabel('Частота до',{exact:true}).fill('41');
+      await before.getByLabel('Условия до',{exact:true}).fill('Двери закрыты');
+      await activate(after.getByRole('button',{name:'Добавить замер после',exact:true}));
+      await activate(after.getByRole('button',{name:'Повторить условия «до»',exact:true}));
+      await after.getByLabel('Значение после',{exact:true}).fill('152,38');
+      await activate(project.getByRole('button',{name:'Сохранить этап',exact:true}));
+      await project.getByText('+2,28 дБ',{exact:true}).waitFor();
+      await project.screenshot({path:path.join(output,`GARAGE-${width}-project.png`)});
+      await activate(project.getByRole('button',{name:'Изменить этап: Новый короб',exact:true}));
+      await after.getByLabel('Условия после',{exact:true}).fill('Открыта дверь');
+      await activate(project.getByRole('button',{name:'Сохранить этап',exact:true}));
+      await project.getByText(/Без сравнения/).waitFor();
+      assert.equal(await project.getByText('+2,28 дБ',{exact:true}).count(),0);
+
      }
      if(role==='ADMIN'&&route==='/admin/garage-journal'){
       await page.getByRole('heading',{name:'Первый этап сборки'}).waitFor();

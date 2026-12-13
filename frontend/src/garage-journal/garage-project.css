@@ -1,0 +1,25 @@
+.garage-project{margin-block:1.25rem;min-width:0}
+.garage-project h2,.garage-project h3{margin:.35rem 0}
+.garage-project :is(p,small,span){overflow-wrap:anywhere}
+.garage-project-private,.garage-project-delta{display:flex;align-items:center;gap:.45rem}
+.garage-project-private svg,.garage-project-delta svg{flex:none}
+.garage-project-empty,.garage-project-card,.garage-project-form{border:1px solid #536173;border-radius:12px;padding:clamp(.85rem,2vw,1.3rem);background:#121923;min-width:0}
+.garage-project-empty{display:flex;align-items:center;gap:12px}
+.garage-project-empty svg{flex:none}
+.garage-project-empty p{margin:0}
+.garage-project-list,.garage-project-form-controls,.garage-project-reading,.garage-project-fields{display:grid;gap:.75rem;min-width:0}
+.garage-project-form{margin:1rem 0}
+.garage-project-form-controls{border:0;padding:0;margin:0}
+.garage-project-fields{border:1px solid #536173;margin:0;border-radius:10px;padding:.75rem;align-content:start}
+.garage-project-fields legend{font-weight:750;padding-inline:.4rem}
+.garage-project-comparison,.garage-project-input-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+.garage-project-reading{gap:.35rem;padding:.75rem;border-radius:10px;background:#1a2534}
+.garage-project-reading b{font-size:clamp(1.3rem,3vw,2rem);line-height:1.15;font-variant-numeric:tabular-nums}
+.garage-project-reading b small{font-size:.875rem}
+.garage-project-note{white-space:pre-wrap}
+.garage-project-card time{font-size:.85rem}
+.garage-project button{min-height:44px;scroll-margin-block:96px}
+.garage-project label{display:grid;gap:.35rem;font-weight:650}
+.garage-project :is(input,textarea,select){min-height:44px;width:100%;min-width:0;scroll-margin-block:96px}
+.garage-project textarea{resize:vertical}
+@media (max-width:660px){.garage-project-comparison,.garage-project-input-pair{grid-template-columns:minmax(0,1fr)}}

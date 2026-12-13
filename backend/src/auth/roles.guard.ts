@@ -88,6 +88,9 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='GarageJournalController')return (/^\/garage-journal\/feed\/following(?:\/cars)?$/.test(path)&&method==='GET')
   ||(/^\/garage-journal\/cars\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))
   ||(/^\/garage-journal\/cars\/[^/]+\/mine$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/project$/.test(path)&&['GET','POST'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/versions$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/[^/]+$/.test(path)&&method==='PATCH')
   ||(/^\/garage-journal\/cars\/[^/]+\/entries$/.test(path)&&method==='POST')
   ||(/^\/garage-journal\/cars\/[^/]+\/entries\/[^/]+$/.test(path)&&method==='PATCH');
  if(name==='AuthController')return !path.startsWith('/auth/admin/');

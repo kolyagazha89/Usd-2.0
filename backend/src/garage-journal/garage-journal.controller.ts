@@ -3,11 +3,13 @@ import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto} from './garage-journal.dto';
+import {CreateGarageProjectStepDto,UpdateGarageProjectStepDto} from './garage-project.dto';
+import {GarageProjectService} from './garage-project.service';
 import {GarageJournalService} from './garage-journal.service';
 
 @Controller('garage-journal')
 export class GarageJournalController {
- constructor(private readonly service:GarageJournalService){}
+ constructor(private readonly service:GarageJournalService,private readonly project:GarageProjectService){}
  @Public()
  @Header('Cache-Control','no-store')
  @Get('cars/:carId/public')
@@ -59,6 +61,32 @@ export class GarageJournalController {
  @Patch('cars/:carId/entries/:id')
  edit(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string,@Body() dto:GarageJournalOwnerDto){
   return this.service.ownerAction(req.user,carId,id,dto);
+ }
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get('cars/:carId/project')
+ projectSteps(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Query('page') page?:string){
+  return this.project.list(req.user,carId,page);
+ }
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get('cars/:carId/project/versions')
+ projectVersions(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Query('page') page?:string){
+  return this.project.versions(req.user,carId,page);
+ }
+
+ @Roles('PARTICIPANT')
+ @Post('cars/:carId/project')
+ addProjectStep(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Body() dto:CreateGarageProjectStepDto){
+  return this.project.create(req.user,carId,dto);
+ }
+
+ @Roles('PARTICIPANT')
+ @Patch('cars/:carId/project/:id')
+ editProjectStep(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string,@Body() dto:UpdateGarageProjectStepDto){
+  return this.project.update(req.user,carId,id,dto);
  }
 
  @Roles('ADMIN')
