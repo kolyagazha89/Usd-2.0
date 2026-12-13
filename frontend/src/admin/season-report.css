@@ -89,3 +89,9 @@
 .season-facet-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
 .season-facet-controls label{min-width:0}
 .season-facet-controls select{width:100%;min-width:0;min-height:44px}
+.season-stage-trends>p{color:#516073}
+.season-stage-trends .season-report-table-wrap+*{margin-top:20px}
+.season-stage-trends td small{display:block;color:#536477;margin-top:3px}
+.season-trend-extremes{display:grid;gap:6px;overflow-wrap:anywhere}
+@media print{.season-trend-extremes,.season-trend-coverage{break-inside:avoid-page}}
+.season-stage-trends td>span{min-width:0;overflow-wrap:anywhere}

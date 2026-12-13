@@ -100,13 +100,28 @@ function dataFor(url,role){
   if(direction||klass||team)assert.deepEqual([selection,direction,klass,team],['2',spl.id,limited.id,club.id],'all selected filters reach the same server request');
   const stages=(selection?allStages.slice(1):allStages).map(stage=>team?{...stage,actual:0}:stage);
   const registered=selection?1:3,actual=team?0:stages.length;
-  return {success:true,availableStages:allStages,facets:{directions:[spl,bfspl],classes:[limited,gate],teams:[club]},
-   appliedFilters:{direction:direction?spl:undefined,class:klass?limited:undefined,team:team?club:undefined},report:{
+  const stageTrends={
+   completedStages:stages.length,stagesWithResults:actual,appearances:actual,averagePerStage:actual?1:null,
+   frequency:{one:selection&&!team?1:0,two:selection?0:1,threePlus:0},
+   stages:stages.map(row=>({name:row.name,stageNumber:row.stageNumber,athletes:row.actual||null})),
+   transitions:selection?[]:[{fromStageNumber:1,toStageNumber:2,base:1,returned:1,percent:100}],
+  };
+  const report={
    season:{id:'s1',name:'Сезон 2026',year:2026},generatedAt:'2026-11-09T10:00:00.000Z',
-   totals:{stages:stages.length,registered,registrations:registered,classEntries:registered,actualParticipants:actual,results:actual,teams:1,podiums:Math.min(1,actual),records:0},
-   stages,directions:[{id:'dir1',name:'SPL',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual,classes:[{id:'class1',name:'Limited 2.0',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual}]}],
+   totals:{stages:stages.length,registered,registrations:registered,classEntries:registered,actualParticipants:selection?actual:1,results:actual,teams:1,podiums:Math.min(1,actual),records:0},
+   stages,stageTrends,directions:[{id:'dir1',name:'SPL',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual,classes:[{id:'class1',name:'Limited 2.0',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual}]}],
    notes:['Только опубликованные исходные данные USD. Не отображать фиктивные платежи.'],
+  };
+  const result={success:true,availableStages:allStages,facets:{directions:[spl,bfspl],classes:[limited,gate],teams:[club]},
+   appliedFilters:{direction:direction?spl:undefined,class:klass?limited:undefined,team:team?club:undefined},report};
+  if(url.searchParams.get('compare')!=='s0')return result;
+  assert.equal(selection,null);
+  const oldStages=[{stageNumber:1,name:'Открытие 2025',athletes:2},{stageNumber:2,name:'Финал 2025',athletes:null}];
+  const baseline={...report,season:{id:'s0',name:'Сезон 2025',year:2025},stageTrends:{
+   completedStages:2,stagesWithResults:1,appearances:2,averagePerStage:2,frequency:{one:2,two:0,threePlus:0},
+   stages:oldStages,transitions:[{fromStageNumber:1,toStageNumber:2,base:2,returned:null,percent:null}],
   }};
+  return {...result,comparison:{baseline,current:report,changes:Object.fromEntries(Object.keys(report.totals).map(key=>[key,{difference:0,percent:0}]))}};
  }
  if(p==='/statistics/participants')return [participant];
  if(p==='/statistics/participants/p1')return {participant,stats:{registrations:1}};
@@ -117,7 +132,7 @@ function dataFor(url,role){
  if(p==='/stages'||p==='/stages/public')return [stage];
  if(p.endsWith('/classes'))return p.startsWith('/stages/')?[{id:'sc1',classId:'class1',class:klass}]:[klass];
  if(p==='/stages/stage1'||p==='/stages/public/stage1')return stage;
- if(p==='/seasons')return [season];
+ if(p==='/seasons')return [season,{id:'s0',name:'Сезон 2025',year:2025,status:'ARCHIVED'}];
  if(p==='/directions')return [klass.direction];
  if(p==='/admin/participants')return [participant,{...participant,id:'p2',firstName:'Пётр',lastName:'Петров'}];
  if(p==='/admin/profile-links')return [];
@@ -828,7 +843,7 @@ try{
      if(role==='ADMIN'&&route==='/admin/season-report'){
       const doc=page.locator('.season-report-document');
       await doc.waitFor({state:'visible'});
-      assert.equal(await page.locator('.season-report-metric').count(),9,'season report retains all real KPI slots');
+      assert.equal(await doc.locator(':scope > .season-report-metrics .season-report-metric').count(),9,'season report retains all real KPI slots');
       if(width<=390){
        const card=doc.locator('.season-report-table-wrap table').first();
        const mobileMetrics=await card.evaluate(table=>({
@@ -895,7 +910,23 @@ try{
       await stageFilter.getByRole('button',{name:'Сбросить фильтры',exact:true}).click();
       await doc.getByText('Этапы: весь сезон',{exact:true}).waitFor();
       assert.equal(await doc.getByText('1. Кубок USD',{exact:true}).isVisible(),true);
-      row.seasonReport='stage, direction, class and team filters scope KPIs and printed PDF; reset restores all stages';
+      const trends=doc.getByRole('region',{name:'Динамика и возвращаемость'});
+      await trends.getByRole('table',{name:'Переходы между этапами'}).getByText('100%',{exact:true}).waitFor();
+      await page.getByRole('combobox',{name:'Сравнить с',exact:true}).selectOption('s0');
+      const ordinal=trends.getByRole('table',{name:'Сравнение посещаемости по номерам этапов'});
+      await ordinal.waitFor();
+      const last=ordinal.getByRole('row',{name:/Этап № 2/});
+      assert.match(await last.innerText(),/н\/д/,'archive without results must not look like zero attendance');
+      const returning=trends.getByRole('table',{name:'Переходы между этапами'});
+      assert.match(await returning.innerText(),/н\/д[\s\S]*100%/,'return rates render side by side for the same adjacent stages');
+      await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-trends.png`),fullPage:true});
+      await page.emulateMedia({media:'print'});
+      assert.equal(await returning.isVisible(),true,'the comparison is preserved in the printable document');
+      if(width===1440){
+       await page.pdf({path:path.join(output,'USD-season-trends-synthetic.pdf'),preferCSSPageSize:true,printBackground:true});
+      }
+      await page.emulateMedia({media:'screen'});
+      row.seasonReport='filters scope KPIs and PDF; ordinal comparison distinguishes no data from observed returns';
      }
      if(role==='ADMIN'&&route.startsWith('/admin/stage-report')){
       await page.locator('.usd-report-document').waitFor({state:'visible'});

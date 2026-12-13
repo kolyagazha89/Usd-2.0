@@ -1,4 +1,5 @@
 import {summarizeParticipation} from './season-participation';
+import {summarizeStageTrends} from './season-stage-trends';
 /** Read-only season aggregates from USD registrations/results. No inferred payments.
  * A person is counted once per season even when they own multiple BassRace numbers.
  */
@@ -30,6 +31,7 @@ export type SeasonReport={
  totals:{stages:number;registered:number;registrations:number;classEntries:number;actualParticipants:number;results:number;teams:number;podiums:number;records:number};
  directions:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number}>}>;
  participation:ReturnType<typeof summarizeParticipation>;
+ stageTrends:ReturnType<typeof summarizeStageTrends>;
  notes:string[];
 };
 const uniq=(items:Iterable<string>)=>new Set(items).size;
@@ -96,6 +98,7 @@ export function summarizeSeason(input:SeasonSummaryInput):SeasonReport {
    })),
   })),
   participation:summarizeParticipation(input.stages,input.registrations),
+  stageTrends:summarizeStageTrends(input.stages,enrolled),
   notes:['Заявки: активные регистрации; участие: только при наличии результата в классе.','Один спортсмен учитывается один раз в сезоне, независимо от количества классов и дополнительных номеров BassRace.','Фактические платежи и неявки не вычисляются без подтверждённых данных.'],
  };
 }

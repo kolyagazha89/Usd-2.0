@@ -123,7 +123,9 @@ jobs:
           name: usd-season-report-preview-${{ matrix.suite }}-${{ github.run_attempt }}
           path: |
             candidate-browser-qa/ADMIN-*-season-report-filtered.png
+            candidate-browser-qa/ADMIN-*-season-report-trends.png
             candidate-browser-qa/USD-season-report-synthetic.pdf
+            candidate-browser-qa/USD-season-trends-synthetic.pdf
           if-no-files-found: error
           retention-days: 7
       - name: Save candidate screenshots and structured report
