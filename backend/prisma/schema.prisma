@@ -70,6 +70,7 @@ model User {
   garageArticleReports        GarageArticleReport[]
   marketOrders                MarketOrder[]
   marketStockMovements        MarketStockMovement[]
+  marketInventoryCounts       MarketInventoryCount[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -1597,6 +1598,7 @@ enum MarketMovementKind {
   TRANSFER_IN
   TRANSFER_RETURN
   LOT_RECEIVE
+  CYCLE_COUNT
 }
 
 model MarketProduct {
@@ -1660,6 +1662,7 @@ model MarketInventory {
   warehouse   MarketWarehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   orderLines  MarketOrderLine[]
   movements   MarketStockMovement[]
+  counts      MarketInventoryCount[]
 
   @@unique([skuId, warehouseId])
   @@index([warehouseId])
@@ -1715,6 +1718,7 @@ model MarketStockMovement {
   orderId      String?
   transferId   String?
   receivingLotId String? @unique
+  inventoryCountId String? @unique
   kind         MarketMovementKind
   reason       String             @db.VarChar(240)
   operationKey String             @default("") @db.VarChar(36)
@@ -1732,6 +1736,7 @@ model MarketStockMovement {
   transfer     MarketTransfer?    @relation(fields: [transferId], references: [id], onDelete: Restrict)
 
   receivingLot MarketReceivingLot? @relation(fields: [receivingLotId], references: [id], onDelete: Restrict)
+  inventoryCount MarketInventoryCount? @relation(fields: [inventoryCountId], references: [id], onDelete: Restrict)
 
   @@unique([transferId, kind])
   @@unique([orderId, inventoryId, kind, operationKey])
@@ -1985,4 +1990,24 @@ model MarketReceivingLot {
 
   @@unique([supplierId, batchCode, skuId, warehouseId])
   @@index([receivedOn, createdAt])
+}
+
+
+model MarketInventoryCount {
+  id              String               @id @default(uuid())
+  inventoryId     String
+  actorUserId     String?
+  actorLabel      String               @db.VarChar(120)
+  requestKey      String               @unique @db.VarChar(36)
+  expectedVersion DateTime             @db.Timestamptz(3)
+  expectedOnHand  Int
+  reserved        Int
+  countedOnHand   Int
+  reason          String               @db.VarChar(240)
+  createdAt       DateTime             @default(now()) @db.Timestamptz(3)
+  inventory       MarketInventory      @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  actor           User?                @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  movement        MarketStockMovement?
+
+  @@index([inventoryId, createdAt])
 }

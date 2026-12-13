@@ -1,3 +1,4 @@
+import {MarketCountService} from './market-count.service';
 import {MarketReceivingService} from './market-receiving.service';
 import {MarketReportService} from './market-report.service';
 import {MarketTransferService} from './market-transfer.service';
@@ -9,5 +10,5 @@ import {MarketSandboxService} from './market-sandbox.service';
 import {MarketController} from './market.controller';
 import {MarketReservationService} from './market-reservation.service';
 
-@Module({controllers:[MarketController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketReportService,MarketReceivingService]})
+@Module({controllers:[MarketController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketReportService,MarketReceivingService,MarketCountService]})
 export class MarketModule{}

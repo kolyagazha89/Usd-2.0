@@ -314,3 +314,38 @@ assert.ok(!(JSON.stringify(await request('GET',productPath,200))).includes('unit
 await request('PATCH',supplierUrl+'/'+supplies.id,200,admin,{name:'Synthetic supplier',isActive:false});
 await request('POST',receiptUrl,404,admin,{...lotData,batchCode:'SYNTHETIC-LOT-2',requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055409'});
 console.log('Market lots: supplier, batch, frozen acquisition cost, idempotent receiving, rollback on duplicate, cost never public.');
+
+const countDesk=marketAdmin+'/sandbox/counts';
+const countSheet=countDesk+'/'+extraPoint.id+'/'+shopVariant.id;
+await request('GET',countSheet,403,member);
+const snapshot=(await request('GET',countSheet,200,admin)).stock;
+assert.equal(snapshot.onHand,beforeReceiving+2);
+const countInput={inventoryId:snapshot.id,version:snapshot.version,expectedOnHand:snapshot.onHand,
+ expectedReserved:snapshot.reserved,countedOnHand:snapshot.onHand-1,reason:'Synthetic counted stock variance',
+ requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055410'};
+await request('POST',countDesk,403,member,countInput);
+const counted=await request('POST',countDesk,201,admin,countInput);
+assert.equal((await request('POST',countDesk,201,admin,countInput)).id,counted.id);
+await request('POST',countDesk,409,admin,{...countInput,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055411'});
+const synced=await request('GET',countSheet,200,admin);
+assert.equal(synced.stock.onHand,snapshot.onHand-1);
+assert.equal(synced.stock.reserved,snapshot.reserved);
+assert.equal(synced.counts.length,1);
+await request('POST',countDesk,201,admin,{...countInput,version:synced.stock.version,
+ expectedOnHand:synced.stock.onHand,countedOnHand:synced.stock.onHand,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055412'});
+const agreed=await request('GET',countSheet,200,admin);
+assert.equal(agreed.counts.length,2);
+assert.ok(agreed.counts.some(row=>row.countedOnHand===row.expectedOnHand));
+assert.equal((await request('GET',marketAdmin+'/inventory/'+snapshot.id,200,admin)).items.filter(row=>row.kind==='CYCLE_COUNT').length,1);
+const competingCounts=await Promise.all([0,1].map(offset=>fetch(base+countDesk,{
+ method:'POST',headers:{Origin:origin,Authorization:'Bearer '+admin,'Content-Type':'application/json'},
+ body:JSON.stringify({...countInput,version:agreed.stock.version,expectedOnHand:agreed.stock.onHand,
+  countedOnHand:agreed.stock.onHand+1+offset,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa05541'+(3+offset)}),
+ signal:AbortSignal.timeout(10000),redirect:'error',
+})));
+assert.deepEqual(competingCounts.map(response=>response.status).sort(),[201,409],'same snapshot may only be reconciled once');
+const afterRace=await request('GET',countSheet,200,admin);
+assert.equal(afterRace.stock.reserved,snapshot.reserved);
+assert.equal(afterRace.counts.length,3);
+assert.equal((await request('GET',marketAdmin+'/inventory/'+snapshot.id,200,admin)).items.filter(row=>row.kind==='CYCLE_COUNT').length,2);
+console.log('Market cycle count: parallel updates serialize, stale counts conflict, retries replay, zero variance leaves no movement, reserve unchanged.');

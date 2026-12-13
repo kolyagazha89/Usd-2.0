@@ -1,3 +1,5 @@
+import {MarketCountDto} from './market-count.dto';
+import {MarketCountService} from './market-count.service';
 import {MarketLotDto,MarketSupplierDto} from './market-receiving.dto';
 import {MarketReceivingService} from './market-receiving.service';
 import {MarketReportService} from './market-report.service';
@@ -20,7 +22,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
@@ -57,6 +59,13 @@ export class MarketController{
  returnStatus(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.returns.list(req.user,id);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/orders/:id/returns')
  returnRequest(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDto){return this.returns.request(req.user,id,dto);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/counts/:warehouseId/:skuId')
+ countSheet(@Req() req:AuthenticatedRequest,@Param('warehouseId') warehouseId:string,@Param('skuId') skuId:string,@Query('page') page?:string){
+  return this.counts.load(req.user,skuId,warehouseId,page);
+ }
+ @Roles('ADMIN') @Post('admin/sandbox/counts')
+ recordCount(@Req() req:AuthenticatedRequest,@Body() dto:MarketCountDto){return this.counts.record(req.user,dto);}
+
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/receiving')
  receiptQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.receiving.queue(req.user,page);}
  @Roles('ADMIN') @Post('admin/sandbox/receiving')

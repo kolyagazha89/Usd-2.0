@@ -220,7 +220,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null;
+   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -345,6 +345,21 @@ try{
        const {assetKey}=request.postDataJSON();
        if(assetKey!==null)assert.match(assetKey,/^market-product-fixture-shirt-[0-9a-f-]{36}$/);
        return route.fulfill({json:{id:'fixture-shirt',coverAssetId:assetKey}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/counts')){
+       const version='2026-12-13T10:00:00.000Z',next='2026-12-13T10:03:00.000Z';
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.equal(data.inventoryId,'fixture-inventory');assert.equal(data.version,version);
+        assert.equal(data.expectedOnHand,4);assert.equal(data.expectedReserved,2);assert.equal(data.countedOnHand,3);
+        assert.equal(data.reason,'Сверка тестовой полки');assert.match(data.requestKey,/^[0-9a-f-]{36}$/);
+        marketCount={id:'fixture-count',actorLabel:'Тестовый сотрудник',expectedOnHand:4,reserved:2,countedOnHand:3,
+         reason:data.reason,createdAt:next};
+        return route.fulfill({status:201,json:marketCount});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/counts/'+point.id+'/'+variant.id);
+       return route.fulfill({json:{stock:{id:'fixture-inventory',onHand:marketCount?3:4,reserved:2,version:marketCount?next:version},
+        counts:marketCount?[marketCount]:[],hasMore:false}});
       }
       if(role==='ADMIN'&&routePath==='/market/admin/sandbox/receiving'){
        const supplier={id:'fixture-supplier',name:'Тестовый поставщик USD',isActive:true};
@@ -1821,6 +1836,27 @@ try{
       const saveLot=lotForm.getByRole('button',{name:'Записать тестовый приход',exact:true});
       await saveLot.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await saveLot.click();
       await receiving.getByText('Тестовый приход записан. Остаток обновлён один раз.',{exact:true}).waitFor();
+
+      const countTab=page.getByRole('button',{name:'Инвентаризация',exact:true});
+      await countTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await countTab.click();
+      const countPanel=page.getByRole('region',{name:'Инвентаризация USD Market',exact:true});
+      const picker=countPanel.getByRole('form',{name:'Позиция для сверки',exact:true});
+      await picker.getByRole('combobox',{name:'Точка',exact:true}).selectOption('fixture-point');
+      await picker.getByRole('combobox',{name:'Товар',exact:true}).selectOption('fixture-sku');
+      await picker.getByRole('button',{name:'Открыть сверку',exact:true}).click();
+      const countForm=countPanel.getByRole('form',{name:'Сверка физического остатка',exact:true});
+      const shelf=countForm.getByRole('spinbutton',{name:'Фактически на полке, шт.',exact:true});
+      await shelf.fill('1');
+      await countForm.getByRole('textbox',{name:'Причина сверки',exact:true}).fill('Сверка тестовой полки');
+      await countForm.getByText('Насчитано меньше резерва. Проверьте полку и заказы.',{exact:true}).waitFor();
+      const submitCount=countForm.getByRole('button',{name:'Подтвердить сверку',exact:true});
+      assert.equal(await submitCount.isDisabled(),true);
+      await shelf.fill('3');
+      await countForm.getByText('Изменение на полке: -1 шт. Резерв не изменится.',{exact:true}).waitFor();
+      await submitCount.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await submitCount.click();
+      await countPanel.getByText('Сверка записана. Изменение на полке: -1 шт.',{exact:true}).waitFor();
+      await countPanel.getByText('Сверка тестовой полки',{exact:true}).waitFor();
+      await countPanel.screenshot({path:path.join(output,`MARKET-COUNT-${width}.png`)});
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
