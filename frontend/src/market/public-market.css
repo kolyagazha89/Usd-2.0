@@ -44,3 +44,6 @@
 .usd-market-desk-form label{display:grid;gap:6px;min-width:0}
 .usd-market-desk-form :is(input,button){min-height:44px;min-width:0}
 .usd-market-desk-form input{width:100%;padding:.55rem .65rem;background:var(--panel2,#10181c);color:inherit;border:1px solid var(--border,#303b40);border-radius:8px}
+
+.usd-market-payment-breakdown{display:grid;min-width:0;gap:.45rem;padding:.85rem;border:1px solid #536173;border-radius:10px;font-variant-numeric:tabular-nums}
+.usd-market-payment-breakdown :is(h3,p,dl){margin:0}

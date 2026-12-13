@@ -333,6 +333,7 @@ try{
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-courier-order'){
        return route.fulfill({json:{id:'fixture-courier-order',state:'TEST_PAID',payment:'SIMULATED',currency:'RUB',totalMinor:170000,
         warehouse:point,createdAt:stage.date,expiresAt:stage.date,deliveredAt:stage.date,
+        testPayment:{method:'COURIER',locationLabel:'Тестовый город',goodsMinor:170000,feeMinor:29000,totalMinor:199000,currency:'RUB',approvedAt:stage.date},
         lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:1,subtotalMinor:170000}]}});
       }
       if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/sandbox/order-board'){
@@ -498,7 +499,9 @@ try{
        const body=JSON.parse(request.postData()||'{}');
        assert.equal(body.confirmed,true);assert.equal(body.totalMinor,170000);assert.equal(body.version,1);
        const outcome=body.status==='APPROVE'?'APPROVED':'DECLINED';
-       if(outcome==='APPROVED')marketOrder={...marketOrder,state:'TEST_PAID',payment:'SIMULATED'};
+       if(outcome==='APPROVED')marketOrder={...marketOrder,state:'TEST_PAID',payment:'SIMULATED',testPayment:{method:marketPlan.method,
+        locationLabel:marketPlan.locationLabel,goodsMinor:marketPlan.goodsMinor,feeMinor:marketPlan.feeMinor,totalMinor:marketPlan.totalMinor,
+        currency:marketPlan.currency,approvedAt:stage.date}};
        return route.fulfill({status:201,json:{id:'event-fixture',outcome,totalMinor:170000,currency:'RUB',simulation:true}});
       }
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-order/issue'){
@@ -1995,6 +1998,7 @@ try{
         await confirm.check();
         await clickMarket(sandbox.getByRole('button',{name:'Симулировать успех',exact:true}));
         await sandbox.getByText('Симуляция завершена. Реальные деньги не списаны.',{exact:true}).waitFor();
+        await order.getByRole('region',{name:'Сумма тестового заказа',exact:true}).getByText('Без доплаты',{exact:true}).waitFor();
         await sandbox.screenshot({path:path.join(output,`GARAGE-${width}-market-sandbox.png`)});
         await clickMarket(order.getByRole('button',{name:'Показать QR и PIN',exact:true}));
         await order.getByRole('img',{name:'Одноразовый QR-код тестового заказа'}).waitFor();
@@ -2020,6 +2024,13 @@ try{
       row.marketReturn='issued-item-only return request, no real refund';
      }
      if(role==='PARTICIPANT'&&route==='/market/orders/fixture-courier-order'){
+      const summary=page.getByRole('region',{name:'Сумма тестового заказа',exact:true});
+      await summary.getByText(/1.700.*₽/).waitFor();
+      await summary.getByText(/290.*₽/).waitFor();
+      await summary.getByText(/1.990.*₽/).waitFor();
+      await summary.getByText(/Это не кассовый чек/).waitFor();
+      await summary.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await summary.screenshot({path:path.join(output,`USD-MARKET-BUYER-PAYMENT-${width}.png`)});
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await essential.isVisible())await essential.click();
       const tracked=page.getByRole('region',{name:'Тестовая доставка заказа',exact:true});

@@ -8,7 +8,7 @@ import {apiPatch,apiPost,type User} from '../api';
 import {Button,EmptyState,Link,Photo,PublicReadError} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
-import {availableCatalogVariants,catalogFilters,catalogParams,emptyCart,marketCartAdd,marketCategories,marketTime,orderState,price,readCart,writeCart,
+import {availableCatalogVariants,catalogFilters,catalogParams,emptyCart,marketCartAdd,marketCategories,marketMethod,marketTime,orderState,price,readCart,writeCart,
  type Cart,type Catalog,type Order,type Orders,type Point,type Product} from './market-model';
 import {MarketPickupCode,MarketPickupDesk} from './MarketPickup';
 import {MarketSandboxCheckout} from './MarketSandboxCheckout';
@@ -209,8 +209,18 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
    <ul className="usd-market-order-items">{order.lines.map(line=><li key={line.id}>
     <span>{line.title} · {line.variant} · {line.quantity} шт.{line.issuedQuantity?' · тестово выдано: '+line.issuedQuantity:''}</span><strong>{price(line.subtotalMinor)}</strong>
    </li>)}</ul>
-   <strong className="usd-market-price">{price(order.totalMinor)}</strong>
+   {order.testPayment?<section className="usd-market-payment-breakdown" aria-label="Сумма тестового заказа">
+    <h3>Сумма тестового заказа</h3>
+    <p>{marketMethod[order.testPayment.method]} · {order.testPayment.locationLabel}</p>
+    <dl className="usd-market-quote">
+     <div><dt>Товары</dt><dd>{price(order.testPayment.goodsMinor)}</dd></div>
+     <div><dt>Доставка</dt><dd>{order.testPayment.feeMinor?price(order.testPayment.feeMinor):'Без доплаты'}</dd></div>
+     <div><dt>Итого в симуляции</dt><dd><strong>{price(order.testPayment.totalMinor)}</strong></dd></div>
+    </dl>
+    <small>Подтверждено <time dateTime={order.testPayment.approvedAt}>{marketTime(order.testPayment.approvedAt)}</time>. Это не кассовый чек.</small>
+   </section>:<p><span>Товары: </span><strong className="usd-market-price">{price(order.totalMinor)}</strong></p>}
    <p>{order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
+   {detail.failed&&<PublicReadError retry={detail.retry} stale>Не удалось обновить заказ.</PublicReadError>}
    {error&&<p role="alert">{error}</p>}
    {order.state==='HELD'&&<div className="u-actions">{confirm?<><span>Отменить резерв?</span>
     <button type="button" className="u-btn u-primary" disabled={busy} onClick={()=>void cancel(order)}>Подтвердить отмену</button>
@@ -218,7 +228,7 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
     <button type="button" className="u-btn u-quiet" onClick={()=>setConfirm(true)}>Отменить резерв</button>}
    </div>}
   </div>
-  {sandbox&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>setUpdated({...order,state:'TEST_PAID',payment:'SIMULATED'})}/>}
+  {sandbox&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
@@ -231,8 +241,9 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
   {preorderView?<MarketMyPreorders/>:<><h2>Мои заказы</h2>
   {!history.data?.items.length&&<EmptyState title="Тестовых заказов нет" action={<Button to="/market">К каталогу</Button>}/>}
   <ul className="usd-market-lines">{history.data?.items.map(order=><li className="u-panel" key={order.id}>
-   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p></div>
-   <strong>{price(order.totalMinor)}</strong><Link className="u-btn u-quiet" to={'/market/orders/'+uid(order.id)}>Открыть заказ</Link>
+   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p>
+    {order.testPayment&&<small>{marketMethod[order.testPayment.method]} · {order.testPayment.locationLabel}</small>}</div>
+   <strong>{order.testPayment?'Итого в симуляции: ':'Товары: '}{price(order.testPayment?.totalMinor??order.totalMinor)}</strong><Link className="u-btn u-quiet" to={'/market/orders/'+uid(order.id)}>Открыть заказ</Link>
   </li>)}</ul>
   {(page>0||history.data?.hasMore)&&<nav className="u-actions" aria-label="Страницы заказов">
    {page>0&&<Link className="u-btn u-quiet" to={shopUrl('/market/orders',{page:page===1?null:String(page-1)})}>Назад</Link>}

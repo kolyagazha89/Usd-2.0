@@ -11,7 +11,10 @@ const pageSize=20;
 const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,issuedQuantity:true,subtotalMinor:true} as const;
 const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,
  sandboxIssue:{select:{issuedAt:true}},shipment:{select:{deliveredAt:true}},warehouse:{select:{id:true,name:true,pickupNote:true}},lines:{select:linesSelect,orderBy:{skuCode:'asc' as const}},
-} as const;
+ checkout:{select:{method:true,locationLabel:true,goodsMinor:true,feeMinor:true,totalMinor:true,currency:true,
+  events:{where:{outcome:'APPROVED'},orderBy:[{createdAt:'asc'},{id:'asc'}],take:1,select:{totalMinor:true,currency:true,createdAt:true}},
+ }},
+} satisfies Prisma.MarketOrderSelect;
 type Order=Prisma.MarketOrderGetPayload<{select:typeof orderSelect}>;
 
 export function marketPilotEnabled(){
@@ -28,8 +31,16 @@ export function marketPage(raw?:string){
  if(raw!==undefined&&(typeof raw!=='string'||!/^(0|[1-9]\d?)$/.test(raw)))throw new BadRequestException('Некорректная страница магазина');
  return Number(raw??0);
 }
-function receipt({sandboxIssue,shipment,...order}:Order){
- return {...order,issuedAt:sandboxIssue?.issuedAt??null,deliveredAt:shipment?.deliveredAt??null,payment:order.state==='TEST_PAID'?'SIMULATED' as const:'TEST_DISABLED' as const};
+function receipt({sandboxIssue,shipment,checkout,...order}:Order){
+ const event=checkout?.events[0];
+ const testPayment=order.state==='TEST_PAID'&&checkout&&event&&
+  checkout.goodsMinor===order.totalMinor&&checkout.feeMinor>=0&&checkout.goodsMinor+checkout.feeMinor===checkout.totalMinor&&
+  checkout.totalMinor===event.totalMinor&&checkout.currency===event.currency&&checkout.currency===order.currency?{
+   method:checkout.method,locationLabel:checkout.locationLabel,goodsMinor:checkout.goodsMinor,feeMinor:checkout.feeMinor,
+   totalMinor:event.totalMinor,currency:event.currency,approvedAt:event.createdAt,
+  }:null;
+ return {...order,issuedAt:sandboxIssue?.issuedAt??null,deliveredAt:shipment?.deliveredAt??null,
+  payment:order.state==='TEST_PAID'?'SIMULATED' as const:'TEST_DISABLED' as const,testPayment};
 }
 type ReserveInput={warehouseId:string;requestKey:string;items:unknown;quotedTotalMinor:number};
 

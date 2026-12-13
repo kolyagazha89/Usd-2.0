@@ -59,7 +59,7 @@ const sandboxOrder=await request('POST',market+'/orders',201,member,{warehouseId
 const sandbox=market+'/sandbox/orders/'+sandboxOrder.id;
 const quote=(await request('GET',sandbox,200,member)).options.find(item=>item.method==='COURIER'&&item.destination==='DEMO_CITY');
 const plan=await request('POST',sandbox+'/plan',201,member,{method:'COURIER',destination:'DEMO_CITY',expectedTotalMinor:quote.totalMinor});
-await request('POST',sandbox+'/simulate',201,member,{status:'APPROVE',confirmed:true,currency:'RUB',totalMinor:plan.totalMinor,
+const approved=await request('POST',sandbox+'/simulate',201,member,{status:'APPROVE',confirmed:true,currency:'RUB',totalMinor:plan.totalMinor,
  version:plan.version,requestKey:'2194a2bb-a791-4a0f-8b5d-72c11d964aab'});
 const reportPath=marketAdmin+'/sandbox/stock-report';
 
@@ -92,7 +92,16 @@ assert.equal(courierLine.issuedQuantity,0,'a dispatched parcel is not delivered 
 const claim={lineId:courierLine.id,quantity:1,reason:'Synthetic delivered parcel return',requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055425'};
 await request('POST',sandbox+'/returns',409,member,claim);
 assert.equal((await request('PATCH',courierWork,200,admin,courierAction('DELIVER',2,6))).shipment.state,'DELIVERED');
-assert.ok((await request('GET',market+'/orders/me/'+sandboxOrder.id,200,member)).deliveredAt);
+const ownerOrderPath=market+'/orders/me/'+sandboxOrder.id;
+const ownerOrder=await request('GET',ownerOrderPath,200,member);
+assert.ok(ownerOrder.deliveredAt);
+assert.equal(ownerOrder.totalMinor,offer.priceMinor,'frozen goods still match the reserved lines');
+assert.deepEqual(ownerOrder.testPayment,{method:'COURIER',locationLabel:plan.locationLabel,goodsMinor:offer.priceMinor,
+ feeMinor:plan.feeMinor,totalMinor:approved.totalMinor,currency:approved.currency,approvedAt:approved.createdAt});
+assert.ok(ownerOrder.testPayment.feeMinor>0);
+assert.ok(!['checkout','userId','customerEmail','events'].some(key=>key in ownerOrder));
+await request('GET',ownerOrderPath,404,judge);
+console.log('Market buyer history: owner sees frozen goods plus approved simulated delivery fee and timestamp after reload; no internal payment ids and no access from another user.');
 assert.equal((await request('POST',sandbox+'/returns',201,member,claim)).state,'REQUESTED');
 const courierLedger=(await request('GET',marketAdmin+'/inventory/'+refill.inventoryId,200,admin)).items.filter(row=>row.kind==='COURIER_SEND');
 assert.equal(courierLedger.length,1);assert.equal(courierLedger[0].onHandDelta,-1);assert.equal(courierLedger[0].reservedDelta,-1);

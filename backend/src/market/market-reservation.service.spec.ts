@@ -73,3 +73,28 @@ test('a new order never reserves at a different price than the cart quote',async
  await expect(service.reserve(actor,{...post,quotedTotalMinor:1})).rejects.toBeInstanceOf(ConflictException);
  expect(tx.marketOrder.create).not.toHaveBeenCalled();
 });
+
+test('private purchase receipt shows the frozen approved fee and total without provider or checkout identifiers',async()=>{
+ const {tx,service}=fixture();
+ const createdAt=new Date('2026-12-10T12:06:00Z');
+ tx.marketOrder.findFirst.mockResolvedValueOnce({...order,state:'TEST_PAID',totalMinor:170000,currency:'RUB',checkout:{
+  id:'not-public',method:'COURIER',locationLabel:'Тестовый город',goodsMinor:170000,feeMinor:29000,totalMinor:199000,currency:'RUB',
+  events:[{id:'secret-payment-object',totalMinor:199000,currency:'RUB',createdAt}],
+ }});
+ const result=await service.detail(actor,order.id) as any;
+ expect(result.totalMinor).toBe(170000);
+ expect(result.testPayment).toEqual({method:'COURIER',locationLabel:'Тестовый город',goodsMinor:170000,feeMinor:29000,
+  totalMinor:199000,currency:'RUB',approvedAt:createdAt});
+ expect(result.checkout).toBeUndefined();
+ expect(tx.marketOrder.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{id:order.id,userId:actor.sub},
+  select:expect.objectContaining({checkout:{select:expect.objectContaining({events:expect.objectContaining({where:{outcome:'APPROVED'},take:1})})}}),
+ }));
+});
+test('a held or inconsistent amount has no test payment receipt',async()=>{
+ const {tx,service}=fixture();
+ const checkout={method:'EVENT',locationLabel:'Тестовый этап',goodsMinor:100000,feeMinor:0,totalMinor:100000,currency:'RUB',
+  events:[{totalMinor:99999,currency:'RUB',createdAt:new Date()}]};
+ tx.marketOrder.findFirst.mockResolvedValueOnce({...order,state:'HELD',totalMinor:100000,currency:'RUB',checkout});
+ tx.marketOrder.findFirst.mockResolvedValueOnce({...order,state:'TEST_PAID',totalMinor:100000,currency:'RUB',checkout});
+ for(let i=0;i<2;i++)expect((await service.detail(actor,order.id) as any).testPayment).toBeNull();
+});
