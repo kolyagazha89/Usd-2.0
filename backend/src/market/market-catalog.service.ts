@@ -1,3 +1,4 @@
+import {attachMarketPhoto} from './market-photo-policy';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -10,14 +11,14 @@ type Actor=AuthenticatedRequest['user'];
 type Counts={onHand:number;reserved:number};
 const pageSize=20;
 const publicSelect={
- id:true,title:true,category:true,description:true,
+ id:true,title:true,category:true,description:true,coverUpload:{select:{targetId:true}},
  variants:{where:{isActive:true,currency:marketCurrency},select:{id:true,code:true,variant:true,priceMinor:true,
   inventory:{where:{warehouse:{isActive:true}},select:{warehouseId:true,onHand:true,reserved:true}},
  },orderBy:[{priceMinor:'asc' as const},{id:'asc' as const}]},
 } satisfies Prisma.MarketProductSelect;
 type Product=Prisma.MarketProductGetPayload<{select:typeof publicSelect}>;
-function publicItem({variants,...product}:Product){
- return {...product,variants:variants.map(({inventory,...sku})=>({...sku,
+function publicItem({variants,coverUpload,...product}:Product){
+ return {...product,coverAssetId:coverUpload?.targetId??null,variants:variants.map(({inventory,...sku})=>({...sku,
   points:inventory.map(row=>({id:row.warehouseId,available:availableUnits(row)})),
  }))};
 }
@@ -82,13 +83,13 @@ export class MarketCatalogService{
   admin(actor);
   const position=marketPage(page);
   const [products,points]=await Promise.all([
-   this.db.marketProduct.findMany({select:{id:true,title:true,category:true,description:true,isActive:true,
+   this.db.marketProduct.findMany({select:{id:true,title:true,category:true,description:true,isActive:true,coverUpload:{select:{targetId:true}},
     variants:{select:{id:true,code:true,variant:true,barcode:true,priceMinor:true,isActive:true,
      inventory:{select:{id:true,warehouseId:true,onHand:true,reserved:true}}},orderBy:{code:'asc'}}},
     orderBy:[{title:'asc'},{id:'asc'}],skip:position*pageSize,take:pageSize+1}),
    this.db.marketWarehouse.findMany({select:{id:true,name:true,pickupNote:true,isActive:true},orderBy:{name:'asc'},take:50}),
   ]);
-  return {products:products.slice(0,pageSize),points,hasMore:products.length>pageSize&&position<99};
+  return {products:products.slice(0,pageSize).map(({coverUpload,...item})=>({...item,coverAssetId:coverUpload?.targetId??null})),points,hasMore:products.length>pageSize&&position<99};
  }
 
  async addProduct(actor:Actor,input:MarketProductDto){
@@ -101,6 +102,25 @@ export class MarketCatalogService{
   const changed=await this.db.marketProduct.updateMany({where:{id:marketKey(id)},data:productData(input)});
   if(!changed.count)throw new NotFoundException('Товар недоступен');
   return {id};
+ }
+
+ async cover(actor:Actor,id:string,assetKey:string|null|undefined){
+  admin(actor);id=marketKey(id);
+  if(assetKey===undefined||assetKey==='')throw new BadRequestException('Укажите новое фото или очистите обложку.');
+  return this.db.$transaction(async tx=>{
+   let coverUploadId:string|null=null;
+   if(assetKey){
+    attachMarketPhoto(id,assetKey);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'market-cover:'+assetKey}))`;
+    const upload=await tx.mediaUpload.findFirst({where:{targetType:'SITE_ASSET',targetId:assetKey,completedAt:{not:null},
+     contentType:{in:['image/jpeg','image/png','image/webp']}},select:{id:true},orderBy:{completedAt:'desc'}});
+    if(!upload)throw new BadRequestException('Сначала загрузите изображение товара.');
+    coverUploadId=upload.id;
+   }
+   const changed=await tx.marketProduct.updateMany({where:{id},data:{coverUploadId}});
+   if(!changed.count)throw new NotFoundException('Товар недоступен');
+   return {id,coverAssetId:assetKey};
+  });
  }
 
  async addSku(actor:Actor,productId:string,input:MarketSkuDto){

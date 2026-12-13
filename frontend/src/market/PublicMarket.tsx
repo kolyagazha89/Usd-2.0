@@ -1,8 +1,9 @@
+import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
 import {MarketReturnRequest} from './MarketReturns';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowUpRight,Package,Search,ShoppingBag} from 'lucide-react';
 import {apiPatch,apiPost,type User} from '../api';
-import {Button,EmptyState,Link,PublicReadError} from '../public/PremiumUI';
+import {Button,EmptyState,Link,Photo,PublicReadError} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {emptyCart,marketCartAdd,marketCategories,marketTime,orderState,price,readCart,writeCart,
@@ -22,6 +23,7 @@ function shopUrl(path:string,params:Record<string,string|null>={}){
 function Pilot(){
  return <p className="usd-market-notice"><Package size={18} aria-hidden/> Тестовый магазин. Оплата и выдача товара отключены.</p>;
 }
+const getPublicMarketPhotoUrl=(assetKey:string)=>getPublicMediaApiBase()+'/media/public-file/SITE_ASSET/'+encodeURIComponent(assetKey);
 function Loading(){return <PageSkeleton layout="cards" label="Загружаем USD Market"/>}
 
 function Products({path,go}:{path:string;go:(path:string)=>void}){
@@ -50,7 +52,9 @@ function Products({path,go}:{path:string;go:(path:string)=>void}){
    const minimum=Math.min(...product.variants.map(sku=>sku.priceMinor));
    const any=product.variants.some(sku=>sku.points.some(point=>point.available>0));
    return <article className="u-panel usd-market-card" key={product.id}>
-    <div className="usd-market-card-icon"><ShoppingBag size={36} strokeWidth={1.4} aria-hidden/></div>
+    <div className="usd-market-card-icon">{product.coverAssetId?
+     <Photo className="usd-market-cover" src={getPublicMarketPhotoUrl(product.coverAssetId)} alt={product.title} loading="lazy"
+      fallback={<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}/>:<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}</div>
     <small>{marketCategories[product.category]}</small>
     <h3><Link to={'/market/product/'+uid(product.id)}>{product.title}</Link></h3>
     <p>{product.description}</p>
@@ -80,6 +84,8 @@ function ProductView({id,cart,onAdd}:{id:string;cart:Cart;onAdd:(cart:Cart)=>voi
   <Link className="u-back" to="/market">К каталогу</Link>
   <article className="u-panel usd-market-card">
    <small>{marketCategories[item.category]}</small><h1>{item.title}</h1>
+   {item.coverAssetId&&<Photo className="usd-market-cover usd-market-cover-detail" src={getPublicMarketPhotoUrl(item.coverAssetId)}
+    alt={item.title} fallback={<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}/>}
    <p>{item.description}</p><strong className="usd-market-price">{price(sku.priceMinor)}</strong>
    {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить точки получения.</PublicReadError>}
    <form className="usd-market-form" aria-label="Выбор варианта" onSubmit={event=>{

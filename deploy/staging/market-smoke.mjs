@@ -254,3 +254,33 @@ await request('PATCH',transferDesk+'/'+secondTransfer.id,200,admin,{action:'RETU
 assert.equal(await stockAt(marketPoint.id),sourceBefore-2);
 assert.equal(await stockAt(extraPoint.id),2);
 console.log('Market transfers: reserved units stay held, in-transit units not sellable, receipt and return recorded once.');
+
+const coverKey='market-product-'+marketProduct.id+'-6a5294f8-18c0-4191-9d1e-d8d712a7df28';
+const coverPath=marketAdmin+'/products/'+marketProduct.id+'/cover';
+const photoRoute='/media/public-file/SITE_ASSET/'+coverKey;
+const coverInput={targetType:'SITE_ASSET',targetId:coverKey,contentType:'image/png'};
+await request('POST','/media/prepare',403,member,coverInput);
+const draftCover=await request('POST','/media/prepare',201,admin,coverInput);
+assert.ok(draftCover.uploadToken);
+const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+const upload=await fetch(base+'/media/upload',{method:'PUT',headers:{Origin:origin,Authorization:'Bearer '+admin,
+ 'Content-Type':'image/png','X-Upload-Token':draftCover.uploadToken},body:pixel,signal:AbortSignal.timeout(10000)});
+assert.equal(upload.status,200);
+await request('GET',photoRoute,404);
+await request('GET','/media/public/SITE_ASSET/'+coverKey,403);
+const photo=async(path,status,token)=>{
+ const res=await fetch(base+path,{headers:{Origin:origin,...(token?{Authorization:'Bearer '+token}:{})},signal:AbortSignal.timeout(10000)});
+ assert.equal(res.status,status,path);
+ if(status===200){assert.equal(res.headers.get('content-type'),'image/png');assert.match(res.headers.get('cache-control')??'',/no-store/);
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()),pixel);}
+};
+await photo('/media/private-file/SITE_ASSET/'+coverKey,200,admin);
+await request('PATCH',coverPath,200,admin,{assetKey:coverKey});
+assert.equal((await request('GET',productPath,200)).coverAssetId,coverKey);
+await photo(photoRoute,200);
+await request('PATCH',marketAdmin+'/products/'+marketProduct.id,200,admin,{...productPayload,isActive:false});
+await request('GET',photoRoute,404);
+await request('PATCH',marketAdmin+'/products/'+marketProduct.id,200,admin,productPayload);
+await request('PATCH',coverPath,200,admin,{assetKey:null});
+await request('GET',photoRoute,404);
+console.log('Market product cover: image-only upload, admin preview, published item bound to one exact asset, hidden and removed covers unavailable.');

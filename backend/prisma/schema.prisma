@@ -570,6 +570,8 @@ model MediaUpload {
   @@index([targetType, targetId])
   @@index([expiresAt])
   @@index([completedAt])
+  marketCover MarketProduct?
+
 }
 
 enum MediaTargetType {
@@ -1605,6 +1607,8 @@ model MarketProduct {
   createdAt   DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
   variants    MarketSku[]
+  coverUploadId String? @unique
+  coverUpload MediaUpload? @relation(fields: [coverUploadId], references: [id], onDelete: SetNull)
 
   @@index([isActive, category, title])
 }

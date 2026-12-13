@@ -9,7 +9,7 @@ import {Roles} from '../auth/roles.decorator';
 import {MarketIssueService} from './market-issue.service';
 import {MarketIssueDto} from './market-issue.dto';
 import {MarketCatalogService} from './market-catalog.service';
-import {MarketAdjustDto,MarketProductDto,MarketReserveDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
+import {MarketAdjustDto,MarketCoverDto,MarketProductDto,MarketReserveDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
 import {MarketSandboxPlanDto,MarketSandboxPayDto} from './market-sandbox.dto';
 import {marketSandboxEnabled} from './market-sandbox-policy';
 import {MarketSandboxService} from './market-sandbox.service';
@@ -83,6 +83,8 @@ export class MarketController{
  addProduct(@Req() req:AuthenticatedRequest,@Body() dto:MarketProductDto){return this.catalogService.addProduct(req.user,dto);}
  @Roles('ADMIN') @Patch('admin/products/:id')
  editProduct(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketProductDto){return this.catalogService.editProduct(req.user,id,dto);}
+ @Roles('ADMIN') @Patch('admin/products/:id/cover')
+ updateCover(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketCoverDto){return this.catalogService.cover(req.user,id,dto.assetKey);}
  @Roles('ADMIN') @Post('admin/products/:id/variants')
  addSku(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSkuDto){return this.catalogService.addSku(req.user,id,dto);}
  @Roles('ADMIN') @Patch('admin/variants/:id')

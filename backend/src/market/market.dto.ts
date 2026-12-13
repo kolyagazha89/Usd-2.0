@@ -33,3 +33,7 @@ export class MarketReserveDto{
  @IsUUID('4') requestKey!:string;
  @IsArray() @ArrayMaxSize(60) items!:unknown[];
 }
+
+export class MarketCoverDto{
+ @IsOptional() @IsString() @MaxLength(100) assetKey?:string|null;
+}

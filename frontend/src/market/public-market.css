@@ -34,3 +34,6 @@
 .usd-market-return-list{padding:0;list-style:none}
 .usd-market-return-list li,.usd-market-return-card{padding:14px;border:1px solid var(--border,#303b40);border-radius:8px;overflow-wrap:anywhere}
 .usd-market-returns label select{min-height:44px}
+.usd-market-card-icon:has(.usd-market-cover){width:100%;height:auto;aspect-ratio:4/3;min-height:0;overflow:hidden;background:var(--panel2,#10181c)}
+.usd-market-cover{display:block;width:100%;height:100%;object-fit:contain}
+.usd-market-cover-detail{aspect-ratio:4/3;max-height:420px;object-fit:contain;background:var(--panel2,#10181c);border-radius:8px}

@@ -46,9 +46,9 @@ const settings={features:{communityFollows:true,audioTools:true,marketPilot:true
 settings.news.push({id:'wiki-fixture',title:'Расчёт объёма короба',excerpt:'Практическая инструкция редакции.',body:'Проверьте внутренние размеры и полезный объём.',
  isPublished:true,publishedAt:'2026-11-18T10:00:00Z',wiki:{topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-17',
  sources:[{label:'Технический источник USD',href:'https://example.invalid/fixture-wiki'}]}});
-settings.partners=[...(settings.partners??[]),{id:'studio-fixture',name:'Тестовая студия USD',tier:'STUDIO',isActive:true,isPublished:true,
+const studioFixture={id:'studio-fixture',name:'Тестовая студия USD',tier:'STUDIO',isActive:true,isPublished:true,
  description:'Синтетическое портфолио, не реальная студия.',studioProfile:{city:'Тюмень',verifiedOn:'2026-12-11',
- services:['Установка','Настройка'],contactUrl:'https://example.invalid/studio/contact',portfolioUrl:'https://example.invalid/studio/portfolio'}}];
+ services:['Установка','Настройка'],contactUrl:'https://example.invalid/studio/contact',portfolioUrl:'https://example.invalid/studio/portfolio'}};
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
@@ -238,10 +238,27 @@ try{
     // Tall synthetic artwork intentionally exposes portrait cropping on mobile.
     if(url.pathname==='/__qa_news_portrait.svg')return route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200"><rect width="800" height="1200" fill="#1b2934"/><rect y="1050" width="800" height="150" fill="#ec2949"/><text x="50" y="1140" font-size="65" fill="white">END OF PHOTO</text></svg>'});
     if(url.origin===base)return route.continue();
+    if(url.pathname.startsWith('/media/public-file/SITE_ASSET/market-product-'))return route.fulfill({contentType:'image/png',body:pngFixture});
     if(url.pathname.startsWith('/media/public-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
     if(request.resourceType()==='image')return route.fulfill({contentType:'image/svg+xml',body:url.pathname.includes('SITE_ASSET')?'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><text x="0" y="64" fill="#fff" font-family="Arial,sans-serif" font-weight="800" font-size="76">USD</text></svg>':'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#171d28"/><text x="60" y="130" fill="#fff" font-size="70">USD</text></svg>'});
     if(isCandidateApiRequest(url)){
      const method=request.method(),routePath=url.pathname;
+     if(method==='GET'&&routePath==='/site-settings/public'){
+      const active=new URL(context.pages()[0]?.url()??base,base);
+      if(active.pathname==='/partners'&&active.searchParams.get('view')==='studios'){
+       return route.fulfill({json:{settings:{...settings,partners:[...(settings.partners??[]),studioFixture]}}});
+      }
+     }
+     if(role==='ADMIN'&&method==='POST'&&routePath==='/media/prepare'){
+      const input=request.postDataJSON();
+      if(input.targetId?.startsWith('market-product-'))return route.fulfill({json:{uploadToken:'demo-market-cover'}});
+     }
+     if(role==='ADMIN'&&method==='PUT'&&routePath==='/media/upload'&&request.headers()['x-upload-token']==='demo-market-cover'){
+      return route.fulfill({json:{success:true}});
+     }
+     if(role==='ADMIN'&&routePath.startsWith('/media/private-file/SITE_ASSET/market-product-')){
+      return route.fulfill({contentType:'image/png',body:pngFixture});
+     }
      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/media/prepare'){
       const input=JSON.parse(request.postData()||'{}');
       if(input.targetType==='SITE_ASSET'&&input.targetId.startsWith('garage-journal-')){
@@ -256,7 +273,7 @@ try{
      if(routePath.startsWith('/market/')){
       const point={id:'fixture-point',name:'Тестовая точка USD',pickupNote:'Выдача отключена'};
       const variant={id:'fixture-sku',code:'USD-SHIRT-M',variant:'Чёрная · M',priceMinor:170000,points:[{id:point.id,available:marketAvailable}]};
-      const product={id:'fixture-shirt',title:'Футболка USD',description:'Демонстрационная карточка собственного мерча',category:'CLOTHING',variants:[variant]};
+      const product={id:'fixture-shirt',title:'Футболка USD',description:'Демонстрационная карточка собственного мерча',category:'CLOTHING',variants:[variant],coverAssetId:'market-product-12345678-9abc-4def-8abc-123456789abc-12345678-9abc-4def-8abc-123456789ab1'};
       if(role==='PARTICIPANT'&&routePath==='/market/orders/me/fixture-return-order'){
        return route.fulfill({json:{id:'fixture-return-order',state:'TEST_PAID',issuedAt:stage.date,payment:'SIMULATED',currency:'RUB',
         totalMinor:170000,warehouse:point,createdAt:stage.date,expiresAt:stage.date,
@@ -323,6 +340,11 @@ try{
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-order'&&marketOrder)return route.fulfill({json:marketOrder});
       if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/orders/me/fixture-order/cancel'&&marketOrder){
        marketOrder={...marketOrder,state:'CANCELLED'};return route.fulfill({json:marketOrder});
+      }
+      if(role==='ADMIN'&&method==='PATCH'&&routePath==='/market/admin/products/fixture-shirt/cover'){
+       const {assetKey}=request.postDataJSON();
+       if(assetKey!==null)assert.match(assetKey,/^market-product-fixture-shirt-[0-9a-f-]{36}$/);
+       return route.fulfill({json:{id:'fixture-shirt',coverAssetId:assetKey}});
       }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/transfers')){
        const syntheticTransfer={id:'transfer-fixture',state:'IN_TRANSIT',quantity:1,sku:{code:variant.code,variant:variant.variant,product:{title:product.title}},
@@ -1665,6 +1687,7 @@ try{
       const catalog=page.getByRole('region',{name:'Каталог USD Market'});
       await clickMarket(catalog.getByRole('link',{name:'Выбрать вариант',exact:true}));
       const product=page.getByRole('region',{name:'Карточка товара'});
+      await product.getByRole('img',{name:'Футболка USD',exact:true}).evaluate(node=>node.decode());
       await product.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
       await clickMarket(product.getByRole('button',{name:'В корзину',exact:true}));
       await clickMarket(product.getByRole('link',{name:'Открыть корзину',exact:true}));
@@ -1747,6 +1770,16 @@ try{
       await transit.getByRole('button',{name:'Подтвердить приёмку',exact:true}).click();
       await transit.getByText('Принято на точке.',{exact:true}).waitFor();
       await transit.screenshot({path:path.join(output,`MARKET-TRANSFER-${width}.png`)});
+      const items=page.getByRole('button',{name:'Товары',exact:true});
+      await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
+      await page.getByRole('button',{name:'Фото товара',exact:true}).click();
+      const cover=page.getByRole('form',{name:'Обложка товара',exact:true});
+      await cover.getByLabel('Выбрать фото товара',{exact:true}).setInputFiles({name:'fixture-merch.png',mimeType:'image/png',buffer:pngFixture});
+      await cover.getByRole('img',{name:'Предпросмотр фото товара',exact:true}).evaluate(node=>node.decode());
+      await cover.getByRole('button',{name:'Сохранить фото',exact:true}).click();
+      await cover.getByText('Фото товара сохранено.',{exact:true}).waitFor();
+      await cover.getByRole('button',{name:'Убрать фото',exact:true}).click();
+      await cover.getByText('Фото убрано из карточки.',{exact:true}).waitFor();
      }
      if((role===null||role==='PARTICIPANT')&&route==='/tools?tool=energy'){
       const panel=page.getByRole('region',{name:'Калькуляторы USD'});

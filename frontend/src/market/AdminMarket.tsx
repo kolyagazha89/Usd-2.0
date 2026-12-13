@@ -1,3 +1,4 @@
+import MarketProductCover from './MarketProductCover';
 import MarketTransfers from './MarketTransfers';
 import {MarketReturnDesk} from './MarketReturns';
 import {useState,type ComponentType,type FormEvent} from 'react';
@@ -9,7 +10,7 @@ import './admin-market.css';
 
 type Stock={id?:string;warehouseId:string;onHand:number;reserved:number};
 type Sku={id:string;code:string;variant:string;barcode:string|null;priceMinor:number;isActive:boolean;inventory:Stock[]};
-type Product={id:string;title:string;description:string;category:MarketCategory;isActive:boolean;variants:Sku[]};
+type Product={id:string;title:string;description:string;category:MarketCategory;isActive:boolean;coverAssetId?:string|null;variants:Sku[]};
 type Warehouse=Point&{isActive:boolean};
 type AdminCatalog={products:Product[];points:Warehouse[];hasMore:boolean};
 type Movement={id:string;kind:'ADJUSTMENT'|'RESERVE'|'RELEASE'|'ISSUE'|'QUARANTINE'|'RETURN_RESTOCK'|'RETURN_SCRAP'|'TRANSFER_OUT'|'TRANSFER_IN'|'TRANSFER_RETURN';reason:string;onHandDelta:number;reservedDelta:number;quarantineDelta?:number;onHandAfter:number;reservedAfter:number;createdAt:string};
@@ -30,6 +31,7 @@ function formValue(form:FormData,name:string){return String(form.get(name)??'').
 
 export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
  const [tab,setTab]=useState<'catalog'|'stock'|'points'|'issue'|'returns'|'transfers'>('catalog'),[page,setPage]=useState(0);
+ const [coverProduct,setCoverProduct]=useState('');
  const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
@@ -84,7 +86,7 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
    {resource.data&&<>
     <nav className="garage-journal-actions" aria-label="Управление USD Market">{([['catalog','Товары'],['stock','Остатки'],['points','Точки получения'],['issue','Тестовая выдача'],['returns','Тестовые возвраты'],['transfers','Перемещения']] as const).filter(([id])=>!['issue','returns','transfers'].includes(id)||status.data?.sandbox).map(([id,label])=>
      <button key={id} type="button" className={tab===id?'primary-button':'secondary-button'} aria-pressed={tab===id}
-      disabled={busy} onClick={()=>{setTab(id);setEditor(null);setError('');setNotice('')}}>{label}</button>)}</nav>
+      disabled={busy} onClick={()=>{setTab(id);setEditor(null);setCoverProduct('');setError('');setNotice('')}}>{label}</button>)}</nav>
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert" className="form-error-inline">{error}</p>}
     {editor&&<form key={JSON.stringify(editor)} className="usd-market-admin-form" onSubmit={event=>void saveEditor(event)} aria-label="Редактор магазина">
@@ -120,7 +122,11 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
      <div className="usd-market-admin-list">{products.map(product=><article key={product.id}>
       <h3>{product.title}</h3><small>{marketCategories[product.category]} · {product.isActive?'В каталоге':'Скрыт'}</small>
       <div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'product',item:product})}>Изменить товар</button>
-       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'sku',product})}>Добавить вариант</button></div>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'sku',product})}>Добавить вариант</button>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} aria-expanded={coverProduct===product.id}
+        onClick={()=>setCoverProduct(current=>current===product.id?'':product.id)}>Фото товара</button></div>
+      {coverProduct===product.id&&<MarketProductCover key={product.id} id={product.id} title={product.title}
+       initialAsset={product.coverAssetId??null} onChange={resource.retry}/>}
       <ul>{product.variants.map(sku=><li key={sku.id}><span>{sku.code} · {sku.variant} · {price(sku.priceMinor)}{sku.isActive?'':' · отключён'}</span>
        <button type="button" className="secondary-button" disabled={busy||Boolean(editor)} onClick={()=>open({type:'sku',product,item:sku})}>Изменить вариант</button></li>)}</ul>
      </article>)}</div>

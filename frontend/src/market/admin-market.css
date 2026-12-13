@@ -11,3 +11,4 @@
 .usd-market-admin-list li{padding:.3rem 0;overflow-wrap:anywhere}
 .usd-market-admin-list li button{margin-left:.5rem}
 .usd-market-admin button{min-height:44px;scroll-margin-block:96px}
+.usd-market-admin-cover{max-width:min(360px,100%);height:180px;object-fit:contain;border-radius:8px}

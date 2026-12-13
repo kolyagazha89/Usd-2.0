@@ -1,3 +1,5 @@
+import {isMarketPhotoTarget,marketPhotoProduct} from '../market/market-photo-policy';
+import {marketPilotEnabled} from '../market/market-reservation.service';
 import {fullTeamManagement} from '../teams/team-management.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import * as crypto from 'crypto';
@@ -214,6 +216,16 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       })) throw new ForbiddenException('Подтверждение можно загрузить только для своего профиля');
       return;
     }
+    if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
+      const id=marketPhotoProduct(targetId);
+      if(!marketPilotEnabled()||!id)throw new NotFoundException('Фото магазина недоступно');
+      if(role!=='ADMIN')throw new ForbiddenException('Фотографии магазина управляет администратор');
+      if(!await this.prisma.marketProduct.findUnique({where:{id},select:{id:true}}))throw new NotFoundException('Товар недоступен');
+      if(!allowReviewPreview&&await this.prisma.mediaUpload.findFirst({where:{targetType,targetId,completedAt:{not:null}},select:{id:true}})){
+        throw new ConflictException('Эта фотография уже загружена. Добавьте новую.');
+      }
+      return;
+    }
     if (targetType === MediaTargetType.SITE_ASSET && isGaragePhotoTarget(targetId)) {
       if(process.env.USD_GARAGE_JOURNAL_ENABLED!=='true'||process.env.USD_VENUE_LAN_MODE==='true')throw new NotFoundException('Бортжурнал недоступен');
       const id=garagePhotoEntryId(targetId);
@@ -275,7 +287,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
 
   async prepare(userId: string, role: string, targetType: MediaTargetType, targetId: string, contentType: string, canManageSiteAssets = false) {
     this.assertWritableMediaMode();
-    if (targetType === MediaTargetType.SITE_ASSET && (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId)) &&
+    if (targetType === MediaTargetType.SITE_ASSET && (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId)) &&
         !ALLOWED_IMAGE_TYPES.has(contentType.toLowerCase())) {
       throw new BadRequestException('Для фотографий разрешены только JPG, PNG и WebP');
     }
@@ -375,7 +387,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   async getSignedPublicMediaUrl(targetType: MediaTargetType, targetId: string) {
     // A presigned S3 URL cannot be revoked immediately if a team moderator
     // removes the publication. Public team photos must use the checked proxy.
-    if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId)) throw new ForbiddenException('Для фото используется защищённая выдача');
+    if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId)) throw new ForbiddenException('Для фото используется защищённая выдача');
     if (targetType !== MediaTargetType.SITE_ASSET) {
       throw new ForbiddenException('Публичная выдача разрешена только для файлов сайта');
     }
@@ -488,6 +500,14 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getPublicMediaFile(targetType: MediaTargetType, targetId: string) {
+    if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
+      const id=marketPhotoProduct(targetId);
+      if(!id||!marketPilotEnabled())throw new NotFoundException('Фотография товара недоступна');
+      const product=await this.prisma.marketProduct.findFirst({where:{id,isActive:true,variants:{some:{isActive:true,currency:'RUB'}},
+        coverUpload:{targetId,targetType,completedAt:{not:null}}},select:{coverUpload:{select:{objectKey:true,contentType:true}}}});
+      if(!product?.coverUpload)throw new NotFoundException('Фотография товара недоступна');
+      return {body:await this.readStoredMedia(product.coverUpload.objectKey),contentType:product.coverUpload.contentType};
+    }
     if (targetType === MediaTargetType.SITE_ASSET) {
       if (!(await this.isPublishedRulesDocument(targetId))) {
         if(isGaragePhotoTarget(targetId))throw new NotFoundException('Фотография не найдена');
@@ -550,7 +570,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   async getSignedViewUrl(userId: string, role: string, targetType: MediaTargetType, targetId: string, canManageSiteAssets = false) {
     if (targetType === PROOF_TYPE) throw new ForbiddenException('Подтверждение доступно только через защищённую выдачу');
     // Even draft previews stay behind authenticated /media/private-file.
-    if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId)) throw new ForbiddenException('Фото черновиков доступны только через защищённую выдачу');
+    if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId)) throw new ForbiddenException('Фото черновиков доступны только через защищённую выдачу');
     await this.ensureTargetAccess(userId, role, targetType, targetId, canManageSiteAssets, false, true);
 
     const upload = await this.prisma.mediaUpload.findFirst({
@@ -665,6 +685,10 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       return true;
     });
     const referenced = await this.getReferencedSiteAssetIds();
+    if(latest.some(upload=>upload.targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(upload.targetId))){
+      const covers=await this.prisma.marketProduct.findMany({where:{coverUploadId:{not:null}},select:{coverUpload:{select:{targetId:true}}}});
+      for(const row of covers)if(row.coverUpload)referenced.add(row.coverUpload.targetId);
+    }
     const archivedParticipantIds=latest.filter(item=>item.targetType===MediaTargetType.PARTICIPANT_PHOTO).map(item=>item.targetId);
     const archived=archivedParticipantIds.length
       ?await this.prisma.participantMergeRedirect.findMany({
@@ -723,6 +747,12 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
         await tx.participant.updateMany({ where: { id: normalizedTargetId }, data: { photoUrl: null } });
       } else if (targetType === MediaTargetType.CAR_PHOTO) {
         await tx.car.updateMany({ where: { id: normalizedTargetId }, data: { photoUrl: null } });
+      }
+      if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(normalizedTargetId)){
+        if(role!=='ADMIN')throw new ForbiddenException('Фото магазина управляет администратор');
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'market-cover:'+normalizedTargetId}))`;
+        const linked=await tx.marketProduct.findFirst({where:{coverUpload:{targetId:normalizedTargetId}},select:{id:true}});
+        if(linked)throw new ConflictException('Сначала уберите обложку из карточки товара.');
       }
       await tx.mediaUpload.deleteMany({ where: { targetType, targetId: normalizedTargetId, completedAt: { not: null } } });
     });
