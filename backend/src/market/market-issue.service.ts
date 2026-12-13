@@ -1,0 +1,99 @@
+import {randomUUID} from 'node:crypto';
+import {ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
+import type {AuthenticatedRequest} from '../auth/authenticated-request';
+import {Prisma} from '../generated/prisma/client';
+import {PrismaService} from '../prisma/prisma.service';
+import type {MarketIssueDto} from './market-issue.dto';
+import {generateIssuePin,issueCodeDurationMs,issueEligibility,issueMaxAttempts,issuePinDigest,issuePinMatches} from './market-issue-policy';
+import {marketKey} from './market-reservation.service';
+import {requireMarketSandbox} from './market-sandbox.service';
+
+type Actor=AuthenticatedRequest['user'];
+type Db=Prisma.TransactionClient;
+const select={id:true,state:true,warehouseId:true,
+ checkout:{select:{method:true,warehouseId:true,eventId:true,locationLabel:true}},
+ sandboxIssue:{select:{pinDigest:true,salt:true,expiresAt:true,attempts:true,issuedAt:true}},
+ lines:{select:{inventoryId:true,title:true,variant:true,quantity:true,inventory:{select:{skuId:true}}}},
+} as const;
+
+@Injectable()
+export class MarketIssueService{
+ constructor(private readonly db:PrismaService){}
+ private async lock(tx:Db,id:string,owner?:string){
+  const found=owner
+   ?await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketOrder" WHERE id=${id} AND "userId"=${owner} FOR UPDATE`
+   :await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketOrder" WHERE id=${id} FOR UPDATE`;
+  if(!found.length)throw new NotFoundException('Тестовый заказ не найден');
+ }
+ private async order(tx:Db,id:string,owner?:string){
+  const order=await tx.marketOrder.findFirst({where:{id,...(owner?{userId:owner}:{})},select});
+  if(!order)throw new NotFoundException('Тестовый заказ не найден');
+  const stage=(order.checkout?.method==='EVENT'&&process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID)
+   ?await tx.stage.findFirst({where:{id:process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID,
+      isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):null;
+  return {order,eligible:issueEligibility(order,stage?.id??null)};
+ }
+ async status(actor:Actor,id:string,admin=false){
+  requireMarketSandbox();
+  if(admin&&actor.role!=='ADMIN')throw new ForbiddenException();
+  const {order,eligible}=await this.order(this.db,marketKey(id),admin?undefined:actor.sub);
+  const proof=order.sandboxIssue;
+  if(!admin)return {eligible,issuedAt:proof?.issuedAt??null};
+  if(!eligible&&!proof?.issuedAt)throw new NotFoundException('Заказ не доступен для тестовой выдачи');
+  return {eligible,issuedAt:proof?.issuedAt??null,location:order.checkout?.locationLabel,
+   method:order.checkout?.method,items:order.lines.map(({title,variant,quantity})=>({title,variant,quantity}))};
+ }
+ async issueCode(actor:Actor,id:string){
+  requireMarketSandbox();id=marketKey(id);
+  return this.db.$transaction(async tx=>{
+   await this.lock(tx,id,actor.sub);
+   const {order,eligible}=await this.order(tx,id,actor.sub);
+   if(!eligible||order.sandboxIssue?.issuedAt)throw new ConflictException('Тестовый заказ недоступен для выдачи');
+   const old=order.sandboxIssue;
+   const now=Date.now();
+   if(old&&old.expiresAt.getTime()>now&&old.attempts>=issueMaxAttempts){
+    throw new ConflictException('Лимит попыток исчерпан. Дождитесь окончания срока кода.');
+   }
+   const pin=generateIssuePin(),salt=randomUUID(),pinDigest=issuePinDigest(id,salt,pin);
+   const validWindow=old&&old.expiresAt.getTime()>now;
+   const data={pinDigest,salt,expiresAt:validWindow?old.expiresAt:new Date(now+issueCodeDurationMs),
+    attempts:validWindow?old.attempts:0};
+   await tx.marketSandboxIssue.upsert({where:{orderId:id},create:{...data,orderId:id},update:data});
+   return {pin,expiresAt:data.expiresAt,simulation:true};
+  });
+ }
+ async redeem(actor:Actor,id:string,input:MarketIssueDto){
+  requireMarketSandbox();id=marketKey(id);
+  if(actor.role!=='ADMIN')throw new ForbiddenException();
+  if(input.confirmed!==true)throw new ConflictException('Подтвердите тестовую выдачу');
+  const result=await this.db.$transaction(async tx=>{
+   await this.lock(tx,id);
+   const {order,eligible}=await this.order(tx,id);
+   const code=order.sandboxIssue,now=new Date();
+   if(code?.issuedAt)return {kind:'issued' as const};
+   if(!eligible||!order.lines.length||!code||code.expiresAt<=now||code.attempts>=issueMaxAttempts)return {kind:'invalid' as const};
+   if(!issuePinMatches(code.pinDigest,id,code.salt,input.pin)){
+    await tx.marketSandboxIssue.update({where:{orderId:id},data:{attempts:{increment:1}}});
+    return {kind:'invalid' as const};
+   }
+   // Use the same SKU lock order as reserve and release.
+   const sorted=[...order.lines].sort((a,b)=>a.inventory.skuId<b.inventory.skuId?-1:a.inventory.skuId>b.inventory.skuId?1:0);
+   for(const line of sorted){
+    const changed=await tx.marketInventory.updateMany({
+     where:{id:line.inventoryId,warehouseId:order.warehouseId,onHand:{gte:line.quantity},reserved:{gte:line.quantity}},
+     data:{onHand:{decrement:line.quantity},reserved:{decrement:line.quantity}},
+    });
+    if(changed.count!==1)throw new ConflictException('Остаток не совпадает. Выдача не проводилась.');
+    const after=await tx.marketInventory.findUniqueOrThrow({where:{id:line.inventoryId},select:{onHand:true,reserved:true}});
+    await tx.marketStockMovement.create({data:{inventoryId:line.inventoryId,orderId:id,actorUserId:actor.sub,
+     kind:'ISSUE',reason:'Тестовая выдача заказа',onHandDelta:-line.quantity,reservedDelta:-line.quantity,
+     onHandAfter:after.onHand,reservedAfter:after.reserved}});
+   }
+   await tx.marketSandboxIssue.update({where:{orderId:id},data:{issuedAt:now,issuedById:actor.sub,pinDigest:'',salt:''}});
+   return {kind:'success' as const,issuedAt:now};
+  });
+  if(result.kind==='issued')throw new ConflictException('Тестовый заказ уже выдан. Остатки не изменились.');
+  if(result.kind==='invalid')throw new ConflictException('Код неверный, истёк или больше не доступен.');
+  return {issuedAt:result.issuedAt,simulation:true};
+ }
+}

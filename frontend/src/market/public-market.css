@@ -27,3 +27,6 @@
 .usd-market-quote dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
 .usd-market .usd-market-sandbox-check{display:flex;align-items:flex-start;gap:.6rem;font-weight:600}
 .usd-market .usd-market-sandbox-check input{width:20px;min-height:20px;margin-top:.18rem;flex:none}
+.usd-market-pickup-qr{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-block:12px}
+.usd-market-pickup-qr svg{display:block;max-width:100%;height:auto;border-radius:8px;background:#fff}
+.usd-market-pickup-qr code{overflow-wrap:anywhere}

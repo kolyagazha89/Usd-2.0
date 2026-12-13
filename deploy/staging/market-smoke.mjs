@@ -133,3 +133,38 @@ assert.equal(testPaid.payment,'SIMULATED');assert.equal(testPaid.state,'TEST_PAI
 assert.equal((await request('PATCH',market+'/orders/me/'+sandboxOrder.id+'/cancel',200,member,{})).state,'TEST_PAID');
 assert.equal((await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available,0);
 console.log('Market checkout simulation: choices including synthetic stage, explicit totals, decline, approve once, no real provider or release of paid hold.');
+
+assert.equal((await request('GET',sandbox+'/issue',200,member)).eligible,false,'courier order has no pickup code');
+await request('POST',sandbox+'/issue-code',409,member,{});
+const refill=await request('POST',adjustPath,201,admin,{...stockInput,skuId:shopVariant.id,
+ reason:'Synthetic pickup fixture',requestKey:'39700427-68db-4c53-8d81-19e9c2f35d92'});
+const stageOrder=await request('POST',market+'/orders',201,member,{warehouseId:marketPoint.id,quotedTotalMinor:shopVariant.priceMinor,
+ items:[{skuId:shopVariant.id,quantity:1}],requestKey:'9eec7750-c914-4baa-9766-5a38c3257a34'});
+const pickup=market+'/sandbox/orders/'+stageOrder.id,desk=marketAdmin+'/sandbox/issue/'+stageOrder.id;
+await request('POST',pickup+'/issue-code',409,member,{});
+const stagePlan=await request('POST',pickup+'/plan',201,member,{method:'EVENT',expectedTotalMinor:shopVariant.priceMinor});
+await request('POST',pickup+simulate,201,member,{...approval,totalMinor:stagePlan.totalMinor,version:stagePlan.version});
+await request('POST',pickup+'/issue-code',404,judge,{});
+await request('GET',desk,403,member);
+const preview=await request('GET',desk,200,admin);
+assert.equal(preview.method,'EVENT');
+assert.equal(preview.items[0].quantity,1);
+assert.ok(!('pin' in preview)&&!('userId' in preview));
+const oldPin=(await request('POST',pickup+'/issue-code',201,member,{})).pin;
+const token=await request('POST',pickup+'/issue-code',201,member,{});
+assert.match(token.pin,/^\d{10}$/);
+const wrong=oldPin===token.pin?(token.pin[0]==='0'?'1':'0')+token.pin.slice(1):oldPin;
+await request('POST',desk,400,admin,{pin:'USD-ID',confirmed:true});
+await request('POST',desk,409,admin,{pin:wrong,confirmed:true});
+assert.equal((await request('GET',desk,200,admin)).issuedAt,null);
+const both=await Promise.all([201,409].map(async()=>await fetch(base+desk,{method:'POST',
+ headers:{Origin:origin,Authorization:'Bearer '+admin,'Content-Type':'application/json'},
+ body:JSON.stringify({pin:token.pin,confirmed:true}),signal:AbortSignal.timeout(10000),redirect:'error'})));
+assert.deepEqual(both.map(response=>response.status).sort(),[201,409]);
+assert.ok((await request('GET',pickup+'/issue',200,member)).issuedAt);
+assert.ok((await request('GET',market+'/orders/me/'+stageOrder.id,200,member)).issuedAt);
+const issueLedger=(await request('GET',marketAdmin+'/inventory/'+refill.inventoryId,200,admin)).items.filter(row=>row.kind==='ISSUE');
+assert.equal(issueLedger.length,1);
+assert.equal(issueLedger[0].onHandDelta,-1);assert.equal(issueLedger[0].reservedDelta,-1);
+await request('POST',pickup+'/issue-code',409,member,{});
+console.log('Market pickup simulation: stage-only eligibility, private owner QR/PIN, rotation, double-confirmation race with exactly one stock deduction, no sports mutation.');

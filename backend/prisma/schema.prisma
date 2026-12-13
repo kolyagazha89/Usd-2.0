@@ -91,6 +91,8 @@ model User {
   @@index([role])
   @@index([isActive])
   @@index([emailVerifiedAt])
+  marketSandboxIssues MarketSandboxIssue[]
+
 }
 
 model Participant {
@@ -1573,6 +1575,7 @@ enum MarketMovementKind {
   ADJUSTMENT
   RESERVE
   RELEASE
+  ISSUE
 }
 
 model MarketProduct {
@@ -1646,6 +1649,7 @@ model MarketOrder {
   lines       MarketOrderLine[]
   movements   MarketStockMovement[]
   checkout    MarketSandboxCheckout?
+  sandboxIssue MarketSandboxIssue?
 
   @@unique([userId, requestKey])
   @@index([state, expiresAt])
@@ -1733,4 +1737,16 @@ model MarketSandboxPaymentEvent {
 
   @@unique([checkoutId, requestKey])
   @@index([checkoutId, createdAt])
+}
+
+model MarketSandboxIssue {
+  orderId    String      @id
+  pinDigest  String      @db.VarChar(64)
+  salt       String      @db.VarChar(36)
+  expiresAt  DateTime    @db.Timestamptz(3)
+  attempts   Int         @default(0)
+  issuedAt   DateTime?   @db.Timestamptz(3)
+  issuedById String?
+  order      MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  issuedBy   User?       @relation(fields: [issuedById], references: [id], onDelete: SetNull)
 }

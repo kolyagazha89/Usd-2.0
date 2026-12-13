@@ -2,18 +2,21 @@ import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req} from '@nestjs/com
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
+import {MarketIssueService} from './market-issue.service';
+import {MarketIssueDto} from './market-issue.dto';
 import {MarketCatalogService} from './market-catalog.service';
 import {MarketAdjustDto,MarketProductDto,MarketReserveDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
 import {MarketSandboxPlanDto,MarketSandboxPayDto} from './market-sandbox.dto';
+import {marketSandboxEnabled} from './market-sandbox-policy';
 import {MarketSandboxService} from './market-sandbox.service';
 import {marketPilotEnabled,MarketReservationService} from './market-reservation.service';
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
- status(){return {enabled:marketPilotEnabled()};}
+ status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
  catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string){
   return this.catalogService.catalog(page,category,q);
@@ -38,6 +41,15 @@ export class MarketController{
  sandboxPlan(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSandboxPlanDto){return this.sandbox.plan(req.user,id,dto);}
  @Roles('PARTICIPANT') @Post('sandbox/orders/:id/simulate')
  sandboxPay(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSandboxPayDto){return this.sandbox.simulate(req.user,id,dto);}
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/orders/:id/issue')
+ issueStatus(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.issue.status(req.user,id);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/orders/:id/issue-code')
+ issueCode(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.issue.issueCode(req.user,id);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/issue/:id')
+ issuePreview(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.issue.status(req.user,id,true);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/issue/:id')
+ issueOrder(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketIssueDto){return this.issue.redeem(req.user,id,dto);}
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin')
  manage(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.catalogService.manage(req.user,page);}

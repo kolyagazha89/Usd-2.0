@@ -10,7 +10,7 @@ const reserveMinutes=15;
 const pageSize=20;
 const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,subtotalMinor:true} as const;
 const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,
- warehouse:{select:{id:true,name:true,pickupNote:true}},lines:{select:linesSelect,orderBy:{skuCode:'asc' as const}},
+ sandboxIssue:{select:{issuedAt:true}},warehouse:{select:{id:true,name:true,pickupNote:true}},lines:{select:linesSelect,orderBy:{skuCode:'asc' as const}},
 } as const;
 type Order=Prisma.MarketOrderGetPayload<{select:typeof orderSelect}>;
 
@@ -28,8 +28,8 @@ export function marketPage(raw?:string){
  if(raw!==undefined&&(typeof raw!=='string'||!/^(0|[1-9]\d?)$/.test(raw)))throw new BadRequestException('Некорректная страница магазина');
  return Number(raw??0);
 }
-function receipt(order:Order){
- return {...order,payment:order.state==='TEST_PAID'?'SIMULATED' as const:'TEST_DISABLED' as const};
+function receipt({sandboxIssue,...order}:Order){
+ return {...order,issuedAt:sandboxIssue?.issuedAt??null,payment:order.state==='TEST_PAID'?'SIMULATED' as const:'TEST_DISABLED' as const};
 }
 type ReserveInput={warehouseId:string;requestKey:string;items:unknown;quotedTotalMinor:number};
 

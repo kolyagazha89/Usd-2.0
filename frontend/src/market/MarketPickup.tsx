@@ -1,0 +1,115 @@
+import {useState,type FormEvent,type ChangeEvent} from 'react';
+import {QRCodeSVG} from 'qrcode.react';
+import {apiGet,apiPost} from '../api';
+import {usePublicResource} from '../public/use-public-resource';
+import {marketTime} from './market-model';
+
+const pinPattern=/^\d{10}$/;
+const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const orderQr=(id:string,pin:string)=>'USD-MARKET/1/'+id+'/'+pin;
+export function parseMarketPickup(value:string){
+ const [prefix,version,id,pin,...rest]=value.trim().split('/');
+ if(prefix==='USD-MARKET'&&version==='1'&&uuidPattern.test(id)&&pinPattern.test(pin)&&!rest.length)return {id,pin};
+ return null;
+}
+type Proof={eligible:boolean;issuedAt:string|null};
+type Preview=Proof&{location:string;method:'PICKUP'|'EVENT';items:{title:string;variant:string;quantity:number}[]};
+type Code={pin:string;expiresAt:string;simulation:true};
+
+export function MarketPickupCode({id}:{id:string}){
+ const path='/market/sandbox/orders/'+encodeURIComponent(id)+'/issue';
+ const status=usePublicResource<Proof>(path),[code,setCode]=useState<Code|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function show(){
+  if(busy)return;
+  setBusy(true);setError('');setCode(null);
+  try{setCode(await apiPost<Code>(path+'-code',{}))}
+  catch(e){setError(e instanceof Error?e.message:'Код не готов.');status.retry()}
+  finally{setBusy(false)}
+ }
+ if(status.loading&&!status.data)return <p role="status">Проверяем тестовую выдачу…</p>;
+ if(status.failed&&!status.data)return <p role="alert">Статус выдачи недоступен. <button className="u-btn u-quiet" onClick={status.retry}>Повторить</button></p>;
+ if(status.data?.issuedAt)return <section className="u-panel usd-market-card"><h3>Тестовый заказ выдан</h3><p>{marketTime(status.data.issuedAt)} · Реальный товар не выдавался.</p></section>;
+ if(!status.data?.eligible)return null;
+ return <section className="u-panel usd-market-card" aria-label="Код тестовой выдачи">
+  <h3>Код тестовой выдачи</h3><p>Это код конкретного заказа, а не USD ID. Покажите его сотруднику магазина, не публикуйте.</p>
+  {code&&<div className="usd-market-pickup-qr">
+   <QRCodeSVG value={orderQr(id,code.pin)} size={176} level="M" marginSize={3} role="img" aria-label="Одноразовый QR-код тестового заказа"/>
+   <div><p>PIN: <strong>{code.pin}</strong></p><p>Действует до {marketTime(code.expiresAt)}.</p>
+    <details><summary>Номер заказа для ручного ввода</summary><code>{id}</code></details>
+   </div>
+  </div>}
+  {error&&<p role="alert">{error}</p>}
+  <div className="u-actions"><button className="u-btn u-quiet" type="button" disabled={busy} onClick={()=>void show()}>{code?'Выпустить новый код':'Показать QR и PIN'}</button>
+   <button className="u-btn u-quiet" type="button" onClick={()=>{setCode(null);status.retry()}}>Обновить статус</button></div>
+ </section>;
+}
+
+export function MarketPickupDesk({onIssued}:{onIssued:()=>void}){
+ const [id,setId]=useState(''),[pin,setPin]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const endpoint=(key:string)=>'/market/admin/sandbox/issue/'+encodeURIComponent(key);
+ function change(value:string){
+  const pair=parseMarketPickup(value);
+  setPreview(null);setError('');
+  setId(pair?.id??value);
+  setPin(pair?.pin??'');
+ }
+ async function scanPhoto(event:ChangeEvent<HTMLInputElement>){
+  const file=event.target.files?.[0];event.target.value='';
+  if(!file||busy)return;
+  setBusy(true);setError('');
+  try{
+   if(file.size>15*1024*1024)throw new Error('Для распознавания выберите изображение до 15 МБ.');
+   const src=URL.createObjectURL(file),img=new Image();
+   try{
+    img.src=src;await img.decode();
+    const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    if(!ctx)throw new Error('Распознавание фото недоступно.');
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    const {default:read}=await import('jsqr');
+    const data=read(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height);
+    if(!data||!parseMarketPickup(data.data))throw new Error('На фото не найден QR заказа USD Market. Введите номер и PIN вручную.');
+    change(data.data);
+   }finally{URL.revokeObjectURL(src)}
+  }catch(e){setError(e instanceof Error?e.message:'Не удалось прочитать QR заказа.')}
+  finally{setBusy(false)}
+ }
+ async function find(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(busy||!uuidPattern.test(id.trim()))return;
+  setBusy(true);setError('');setPreview(null);
+  try{setPreview(await apiGet<Preview>(endpoint(id.trim())))}
+  catch(e){setError(e instanceof Error?e.message:'Тестовый заказ не найден.')}
+  finally{setBusy(false)}
+ }
+ async function redeem(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(busy||!preview?.eligible||preview.issuedAt||!pinPattern.test(pin))return;
+  setBusy(true);setError('');
+  try{
+   const result=await apiPost<{issuedAt:string}>(endpoint(id.trim()),{pin,confirmed:true});
+   setPreview({...preview,issuedAt:result.issuedAt});setPin('');onIssued();
+  }catch(e){setError(e instanceof Error?e.message:'Не удалось подтвердить выдачу.')}
+  finally{setBusy(false)}
+ }
+ return <section aria-label="Тестовая выдача">
+  <h2>Тестовая выдача</h2><p>Магазин не меняет допуск и результаты этапа. USD ID не подтверждает выдачу.</p>
+  <form className="usd-market-admin-form" onSubmit={event=>void find(event)}>
+   <label>Номер или QR заказа<input value={id} disabled={busy} onChange={event=>change(event.target.value)} maxLength={70} autoComplete="off" autoCapitalize="none" spellCheck={false}/></label>
+   <label>Фото QR заказа<input type="file" accept="image/*" capture="environment" disabled={busy} onChange={event=>void scanPhoto(event)}/></label>
+   <button className="secondary-button" type="submit" disabled={busy||!uuidPattern.test(id.trim())}>Найти тестовый заказ</button>
+  </form>
+  {error&&<p role="alert">{error}</p>}
+  {preview&&<div className="usd-market-admin-card"><h3>{preview.method==='EVENT'?'Выдача на этапе':'Самовывоз'} · {preview.location}</h3>
+   <ul>{preview.items.map((item,i)=><li key={i}>{item.title} · {item.variant} · {item.quantity} шт.</li>)}</ul>
+   {preview.issuedAt?<p role="status">Тестовый заказ уже выдан · {marketTime(preview.issuedAt)}</p>:<form className="usd-market-admin-form" onSubmit={event=>void redeem(event)}>
+    <label>PIN заказа<input value={pin} onChange={event=>setPin(event.target.value.replace(/\D/g,'').slice(0,10))} inputMode="numeric" autoComplete="off" disabled={busy}/></label>
+    <button className="primary-button" type="submit" disabled={busy||!preview.eligible||!pinPattern.test(pin)}>Подтвердить тестовую выдачу</button>
+   </form>}
+  </div>}
+ </section>;
+}

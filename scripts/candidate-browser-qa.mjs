@@ -246,7 +246,7 @@ try{
       const point={id:'fixture-point',name:'Тестовая точка USD',pickupNote:'Выдача отключена'};
       const variant={id:'fixture-sku',code:'USD-SHIRT-M',variant:'Чёрная · M',priceMinor:170000,points:[{id:point.id,available:marketAvailable}]};
       const product={id:'fixture-shirt',title:'Футболка USD',description:'Демонстрационная карточка собственного мерча',category:'CLOTHING',variants:[variant]};
-      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true}});
+      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true}});
       if(method==='GET'&&routePath==='/market/catalog')return route.fulfill({json:{enabled:true,items:[product],hasMore:false}});
       if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:product});
       if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:[point]});
@@ -280,10 +280,25 @@ try{
        if(outcome==='APPROVED')marketOrder={...marketOrder,state:'TEST_PAID',payment:'SIMULATED'};
        return route.fulfill({status:201,json:{id:'event-fixture',outcome,totalMinor:170000,currency:'RUB',simulation:true}});
       }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-order/issue'){
+       return route.fulfill({json:{eligible:marketOrder?.state==='TEST_PAID',issuedAt:null}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/orders/fixture-order/issue-code'){
+       return route.fulfill({status:201,json:{pin:'0123456789',expiresAt:'2026-11-21T12:15:00Z',simulation:true}});
+      }
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me')return route.fulfill({json:{enabled:true,items:marketOrder?[marketOrder]:[],hasMore:false}});
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-order'&&marketOrder)return route.fulfill({json:marketOrder});
       if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/orders/me/fixture-order/cancel'&&marketOrder){
        marketOrder={...marketOrder,state:'CANCELLED'};return route.fulfill({json:marketOrder});
+      }
+      if(role==='ADMIN'&&routePath==='/market/admin/sandbox/issue/12345678-9abc-4def-8abc-123456789abc'){
+       if(method==='GET')return route.fulfill({json:{method:'EVENT',location:'Тестовый этап USD',eligible:true,issuedAt:null,
+        items:[{title:product.title,variant:variant.variant,quantity:1}]}});
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.deepEqual(data,{pin:'0123456789',confirmed:true});
+        return route.fulfill({status:201,json:{issuedAt:stage.date,simulation:true}});
+       }
       }
       if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin')return route.fulfill({json:{points:[{...point,isActive:true}],hasMore:false,
        products:[{...product,isActive:true,variants:[{...variant,isActive:true,inventory:[{id:'fixture-inventory',warehouseId:point.id,onHand:marketAvailable,reserved:0}]}]}],
@@ -1535,6 +1550,10 @@ try{
         await clickMarket(sandbox.getByRole('button',{name:'Симулировать успех',exact:true}));
         await sandbox.getByText('Симуляция завершена. Реальные деньги не списаны.',{exact:true}).waitFor();
         await sandbox.screenshot({path:path.join(output,`GARAGE-${width}-market-sandbox.png`)});
+        await clickMarket(order.getByRole('button',{name:'Показать QR и PIN',exact:true}));
+        await order.getByRole('img',{name:'Одноразовый QR-код тестового заказа'}).waitFor();
+        await order.getByText('0123456789',{exact:true}).waitFor();
+        await order.getByRole('region',{name:'Код тестовой выдачи',exact:true}).screenshot({path:path.join(output,`GARAGE-${width}-market-pickup.png`)});
        }else{
         await clickMarket(order.getByRole('button',{name:'Отменить резерв',exact:true}));
         await clickMarket(order.getByRole('button',{name:'Подтвердить отмену',exact:true}));
@@ -1553,6 +1572,12 @@ try{
       await stock.getByRole('textbox',{name:'Причина',exact:true}).fill('Тестовый приход');
       await stock.getByRole('button',{name:'Записать движение',exact:true}).click();
       await page.getByRole('region',{name:'История движений',exact:true}).getByText(/Тестовый приход/).waitFor();
+      await page.getByRole('button',{name:'Тестовая выдача',exact:true}).click();
+      const desk=page.getByRole('region',{name:'Тестовая выдача',exact:true});
+      await desk.getByRole('textbox',{name:'Номер или QR заказа'}).fill('USD-MARKET/1/12345678-9abc-4def-8abc-123456789abc/0123456789');
+      await desk.getByRole('button',{name:'Найти тестовый заказ'}).click();
+      await desk.getByRole('button',{name:'Подтвердить тестовую выдачу'}).click();
+      await desk.getByText(/Тестовый заказ уже выдан/).waitFor();
      }
      if((role===null||role==='PARTICIPANT')&&route==='/tools?tool=energy'){
       const panel=page.getByRole('region',{name:'Калькуляторы USD'});
