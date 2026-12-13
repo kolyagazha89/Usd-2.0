@@ -11,7 +11,7 @@ type Sku={id:string;code:string;variant:string;barcode:string|null;priceMinor:nu
 type Product={id:string;title:string;description:string;category:MarketCategory;isActive:boolean;variants:Sku[]};
 type Warehouse=Point&{isActive:boolean};
 type AdminCatalog={products:Product[];points:Warehouse[];hasMore:boolean};
-type Movement={id:string;kind:'ADJUSTMENT'|'RESERVE'|'RELEASE'|'ISSUE'|'QUARANTINE'|'RETURN_RESTOCK'|'RETURN_SCRAP';reason:string;onHandDelta:number;reservedDelta:number;onHandAfter:number;reservedAfter:number;createdAt:string};
+type Movement={id:string;kind:'ADJUSTMENT'|'RESERVE'|'RELEASE'|'ISSUE'|'QUARANTINE'|'RETURN_RESTOCK'|'RETURN_SCRAP';reason:string;onHandDelta:number;reservedDelta:number;quarantineDelta?:number;onHandAfter:number;reservedAfter:number;createdAt:string};
 type MovePage={items:Movement[];hasMore:boolean};
 type Editor={type:'product';item?:Product}|{type:'point';item?:Warehouse}|{type:'sku';product:Product;item?:Sku};
 const endpoint='/market/admin',uid=(value:string)=>encodeURIComponent(value);
@@ -153,7 +153,7 @@ export default function AdminMarket({PageFrame}:{PageFrame:ComponentType<any>}){
       {movements.failed&&<p role="alert">Не удалось загрузить историю. <button type="button" className="secondary-button" onClick={movements.retry}>Повторить</button></p>}
       <ul>{movements.data?.items.map(move=><li key={move.id}>
        <strong>{movementType[move.kind]}</strong> · {marketTime(move.createdAt)} · {move.reason}
-       {' · остаток '+move.onHandAfter+', резерв '+move.reservedAfter}
+       {' · остаток '+move.onHandAfter+', резерв '+move.reservedAfter+(move.quarantineDelta?' · карантин '+(move.quarantineDelta>0?'+':'')+move.quarantineDelta:'')}
       </li>)}</ul>
       {(movementPage>0||movements.data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы движений">
        <button type="button" className="secondary-button" disabled={!movementPage} onClick={()=>setMovementPage(n=>n-1)}>Назад</button>

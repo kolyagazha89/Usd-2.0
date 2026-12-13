@@ -95,3 +95,25 @@ export function findPublicEquipment(value:unknown,id:string):PublicEquipmentMode
  }
  return null;
 }
+
+const brandKey=(value:string)=>fold(value.normalize('NFKC').trim().replace(/\s+/gu,' '));
+export function filterEquipmentBrand(rows:PublicEquipmentModel[],brand:string){
+ const key=brandKey(brand);
+ return key?rows.filter(row=>brandKey(row.brand)===key):rows;
+}
+export function publicEquipmentBrands(rows:PublicEquipmentModel[],query:string){
+ const buckets=new Map<string,{name:string;models:number;categories:Set<EquipmentCategory>}>();
+ for(const model of rows){
+  const key=brandKey(model.brand);
+  const item=buckets.get(key)??{name:model.brand,models:0,categories:new Set<EquipmentCategory>()};
+  item.models++;item.categories.add(model.category);
+  // Pick a stable display variant rather than depending on category order.
+  if(model.brand!==item.name&&model.brand===model.brand[0]?.toLocaleUpperCase('ru')+model.brand.slice(1))item.name=model.brand;
+  buckets.set(key,item);
+ }
+ const requested=brandKey(query);
+ return Array.from(buckets.entries()).filter(([key])=>key.includes(requested)).map(([,row])=>{
+  const categories=equipmentCategories.filter(category=>row.categories.has(category));
+  return {name:row.name,models:row.models,categories};
+ }).sort((a,b)=>sort.compare(a.name,b.name));
+}

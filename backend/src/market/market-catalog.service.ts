@@ -169,7 +169,7 @@ export class MarketCatalogService{
  async movements(actor:Actor,inventoryId:string,page?:string){
   admin(actor);const position=marketPage(page);
   const items=await this.db.marketStockMovement.findMany({where:{inventoryId:marketKey(inventoryId)},
-   select:{id:true,kind:true,reason:true,onHandDelta:true,reservedDelta:true,onHandAfter:true,reservedAfter:true,createdAt:true,orderId:true},
+   select:{id:true,kind:true,reason:true,onHandDelta:true,reservedDelta:true,quarantineDelta:true,onHandAfter:true,reservedAfter:true,createdAt:true,orderId:true},
    orderBy:[{createdAt:'desc'},{id:'desc'}],skip:position*pageSize,take:pageSize+1});
   return {items:items.slice(0,pageSize),hasMore:items.length>pageSize&&position<99};
  }

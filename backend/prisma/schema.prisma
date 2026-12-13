@@ -1699,6 +1699,7 @@ model MarketStockMovement {
   operationKey String             @default("") @db.VarChar(36)
   requestKey   String?            @db.VarChar(36)
   onHandDelta  Int                @default(0)
+  quarantineDelta Int             @default(0)
   reservedDelta Int               @default(0)
   onHandAfter  Int
   reservedAfter Int

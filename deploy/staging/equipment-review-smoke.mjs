@@ -54,3 +54,20 @@ assert.equal((await request('GET',my,200,member)).review.state,'HIDDEN');
 await request('DELETE',my,200,member);
 assert.equal((await request('GET',my,200,member)).review,null);
 console.log('Equipment review pilot: owner-only drafts, edit-vs-approval race protection, no public identifiers, only published ratings, audited moderation and owner removal.');
+
+const brands=await request('GET','/equipment/brands?q=Synthetic',200);
+assert.ok(brands.items.some(row=>row.name==='Synthetic audio'));
+const brandCatalog=await request('GET','/equipment?brand=Synthetic%20audio',200);
+assert.ok(brandCatalog.items.length>0&&brandCatalog.items.every(row=>row.brand==='Synthetic audio'));
+const beforeStudio=(await request('GET','/site-settings',200,admin)).settings;
+const profile={city:'Synthetic City',services:['Synthetic installation'],verifiedOn:'2026-12-11',
+ contactUrl:'https://example.invalid/contact',portfolioUrl:'https://example.invalid/portfolio',internal:'do not expose'};
+const studio={id:'isolated-pro-studio',name:'Synthetic studio',tier:'STUDIO',isActive:true,isPublished:false,studioProfile:profile};
+const draftStudio=await request('PATCH','/site-settings',200,admin,{_partnersRevision:beforeStudio._partnersRevision,
+ partners:[...(beforeStudio.partners??[]),studio]});
+assert.ok(!(await request('GET','/site-settings/public',200)).settings.partners.some(row=>row.id===studio.id));
+await request('PATCH','/site-settings',200,admin,{_partnersRevision:draftStudio.settings._partnersRevision,
+ partners:[...(beforeStudio.partners??[]),{...studio,isPublished:true}]});
+const publishedStudio=(await request('GET','/site-settings/public',200)).settings.partners.find(row=>row.id===studio.id);
+assert.deepEqual(Object.keys(publishedStudio.studioProfile).sort(),['city','contactUrl','portfolioUrl','services','verifiedOn']);
+console.log('Brands and Pro: exact canonical brand filtering, verified studio profiles visible only after editorial publication.');

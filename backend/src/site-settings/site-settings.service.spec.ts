@@ -402,6 +402,19 @@ describe('SiteSettingsService partner CMS safety', () => {
     return { service: new SiteSettingsService(withSettingsTransaction(prisma)), prisma };
   };
 
+  it('only exposes verified studio profiles after publication and projects known public fields', async () => {
+    const {service}=makeService();
+    const meta={city:'Тюмень',verifiedOn:'2026-11-10',services:['Установка'],contactUrl:'https://example.invalid/contact',
+      portfolioUrl:'https://example.invalid/portfolio',editorEmail:'private@example.invalid'};
+    const draft={id:'studio-1',name:'Тестовая студия',tier:'STUDIO',isActive:true,isPublished:false,studioProfile:meta};
+    await updateContentSettings(service,{partners:[draft]},'admin');
+    expect((await service.getPublic()).settings.partners).toHaveLength(0);
+    await expect(updateContentSettings(service,{partners:[{...draft,isPublished:true,studioProfile:{...meta,city:''}}]},'admin')).rejects.toThrow(BadRequestException);
+    await updateContentSettings(service,{partners:[{...draft,isPublished:true}]},'admin');
+    expect((await service.getPublic()).settings.partners[0].studioProfile).toEqual({
+      city:meta.city,verifiedOn:meta.verifiedOn,services:meta.services,contactUrl:meta.contactUrl,portfolioUrl:meta.portfolioUrl,
+    });
+  });
   it('publishes all three tiers but never leaks internal CMS metadata', async () => {
     const { service } = makeService();
     const partners = (['GENERAL', 'PREMIUM', 'REGULAR'] as const).map((tier, index) => ({

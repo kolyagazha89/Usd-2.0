@@ -89,6 +89,7 @@ export class MarketReturnService{
     const stock=counts[0];if(!stock)throw new ConflictException('Остаток не найден.');
     await tx.marketStockMovement.create({data:{inventoryId,actorUserId:actor.sub,orderId:row.orderId,kind:action.movement,
      operationKey:id,reason:'Симуляция возврата · '+row.quantity+' шт.',onHandDelta:action.onHandDelta*row.quantity,
+     quarantineDelta:action.state==='QUARANTINED'?row.quantity:-row.quantity,
      onHandAfter:stock.onHand,reservedAfter:stock.reserved}});
    }
    return tx.marketSandboxReturn.update({where:{id},data:{state:action.state,disposition:action.disposition,

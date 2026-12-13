@@ -12,10 +12,12 @@ export class PublicEquipmentController{
  @Public()
  @Header('Cache-Control','no-store')
  @Get()
- list(@Query('q') q?:string,@Query('category') category?:string,@Query('page') page?:string){
-  return this.service.list(q,category,page);
+ list(@Query('q') q?:string,@Query('category') category?:string,@Query('page') page?:string,@Query('brand') brand?:string){
+  return this.service.list(q,category,page,brand);
  }
 
+ @Public() @Header('Cache-Control','no-store') @Get('brands')
+ brands(@Query('q') q?:string,@Query('page') page?:string){return this.service.brands(q,page);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/reviews')
  reviewQueue(@Req() req:AuthenticatedRequest,@Query('state') state?:string,@Query('page') page?:string){
   return this.reviews.manage(req.user,state,page);

@@ -39,25 +39,66 @@ function pages(base:string,params:URLSearchParams,key:string,hasMore:boolean,lab
  </nav>;
 }
 
+type Brand={name:string;models:number;categories:(keyof typeof categories)[]};
+function EquipmentDirectoryTabs({brands}:{brands:boolean}){
+ return <nav className="u-actions public-equipment-pages" aria-label="Разделы оборудования">
+  <Link className={'u-btn '+(!brands?'u-primary':'u-quiet')} aria-current={!brands?'page':undefined} to="/equipment">Модели</Link>
+  <Link className={'u-btn '+(brands?'u-primary':'u-quiet')} aria-current={brands?'page':undefined} to="/equipment?view=brands">Производители</Link>
+  <Link className="u-btn u-quiet" to="/partners?view=studios">Студии USD Pro</Link>
+ </nav>;
+}
+
+function Brands({path,go}:{path:string;go:(path:string)=>void}){
+ const params=queryOf(path),q=params.get('q')??'',current=page(params.get('page'));
+ const query=new URLSearchParams();if(q)query.set('q',q);if(current)query.set('page',String(current));
+ const resource=usePublicResource<{enabled:boolean;items:Brand[];total:number;hasMore:boolean}>('/equipment/brands?'+query.toString());
+ const [search,setSearch]=useState(q);
+ useEffect(()=>setSearch(q),[q]);
+ function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();go(withParams('/equipment',new URLSearchParams(),{view:'brands',q:search.trim()||null}));}
+ return <section className="p-section public-equipment" aria-label="Производители оборудования">
+  <EquipmentDirectoryTabs brands/>
+  <p className="p-lead">Производители из общего справочника USD. Откройте модели, чтобы увидеть проверенные характеристики и публичные установки.</p>
+  <form role="search" className="u-panel public-equipment-search" onSubmit={submit} aria-label="Поиск производителей">
+   <label>Название производителя<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Например, Alphard"/></label>
+   <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/>Найти производителя</button>
+   {q&&<Link className="u-btn u-quiet" to="/equipment?view=brands">Сбросить</Link>}
+  </form>
+  {resource.loading&&!resource.data&&<PageSkeleton layout="cards" compact label="Загружаем производителей"/>}
+  {resource.failed&&<PublicReadError retry={resource.retry} stale={Boolean(resource.data)}>Не удалось загрузить производителей.</PublicReadError>}
+  {resource.data&&<><p role="status">Найдено производителей: {resource.data.total}</p>
+   {!resource.data.items.length&&<EmptyState title={resource.data.enabled?'По запросу ничего не нашли':'Справочник пока недоступен'}/>}
+   <div className="public-equipment-grid">{resource.data.items.map(brand=><article className="u-panel public-equipment-card" key={brand.name}>
+    <small>Моделей: {brand.models}</small><h2><Link to={'/equipment?brand='+uid(brand.name)}>{brand.name}</Link></h2>
+    <p>{brand.categories.map(key=>categories[key]).join(' · ')}</p>
+    <Link className="u-text-link" to={'/equipment?brand='+uid(brand.name)}>Смотреть модели <ArrowUpRight size={16} aria-hidden/></Link>
+   </article>)}</div>
+   {pages('/equipment',params,'page',resource.data.hasMore,'Страницы производителей')}
+  </>}
+ </section>;
+}
+
 function Catalog({path,go}:{path:string;go:(path:string)=>void}){
- const params=queryOf(path),q=params.get('q')??'',category=params.get('category')??'',current=page(params.get('page'));
+ const params=queryOf(path),q=params.get('q')??'',brand=params.get('brand')??'',category=params.get('category')??'',current=page(params.get('page'));
  const safeCategory=Object.hasOwn(categories,category)?category:'';
  const [search,setSearch]=useState(q),[selected,setSelected]=useState(safeCategory);
  useEffect(()=>{setSearch(q);setSelected(safeCategory)},[q,safeCategory]);
  const filter=new URLSearchParams();
  if(q)filter.set('q',q);
+ if(brand)filter.set('brand',brand);
  if(safeCategory)filter.set('category',safeCategory);
  if(current)filter.set('page',String(current));
  const resource=usePublicResource<Listing>('/equipment?'+filter.toString());
  function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  go(withParams('/equipment',new URLSearchParams(),{q:search.trim()||null,category:selected||null}));
+  go(withParams('/equipment',new URLSearchParams(),{q:search.trim()||null,category:selected||null,brand:brand||null}));
  }
  if(resource.loading&&!resource.data)return <PageSkeleton layout="cards" label="Загружаем каталог оборудования"/>;
  if(resource.failed&&!resource.data)return <PublicReadError retry={resource.retry}>Не удалось загрузить каталог оборудования.</PublicReadError>;
  if(!resource.data?.enabled)return <EmptyState title="Каталог пока недоступен" action={<Button to="/participants?garage=1" quiet>Смотреть гаражи</Button>}/>;
  const data=resource.data;
  return <section className="p-section public-equipment" aria-label="Каталог оборудования">
+  <EquipmentDirectoryTabs brands={false}/>
+  {brand&&<div className="u-actions"><span>Производитель: <strong>{brand}</strong></span><Link className="u-btn u-quiet" to="/equipment?view=brands">Все производители</Link></div>}
   <p className="p-lead">Справочник USD с моделями, которые можно встретить в сборках участников.</p>
   <form role="search" className="u-panel public-equipment-search" onSubmit={submit} aria-label="Поиск оборудования">
    <label>Модель или марка<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Например, сабвуфер"/></label>
@@ -65,7 +106,7 @@ function Catalog({path,go}:{path:string;go:(path:string)=>void}){
     <option value="">Все категории</option>{Object.entries(categories).map(([id,title])=><option key={id} value={id}>{title}</option>)}
    </select></label>
    <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/>Найти</button>
-   {(q||safeCategory)&&<Link className="u-btn u-quiet" to="/equipment">Сбросить</Link>}
+   {(q||safeCategory||brand)&&<Link className="u-btn u-quiet" to={brand?'/equipment?brand='+uid(brand):'/equipment'}>Сбросить</Link>}
   </form>
   {resource.failed&&<PublicReadError retry={resource.retry} stale>Не удалось обновить каталог.</PublicReadError>}
   <p role="status">Найдено моделей: {data.total}</p>
@@ -99,6 +140,7 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
   <Link className="u-back" to="/equipment">К каталогу оборудования</Link>
   <section className="u-panel public-equipment-hero"><small>{categories[model.category]}</small>
    <h1>{model.brand} {model.model}</h1>
+   <Link className="u-text-link" to={'/equipment?brand='+uid(model.brand)}>Другие модели {model.brand}</Link>
    <div className="u-actions"><a className="u-btn u-primary" href="#equipment-installs">Установки</a>
     <a className="u-btn u-quiet" href="#equipment-results">Замеры</a><a className="u-btn u-quiet" href="#equipment-reviews">Отзывы</a></div>
   </section>
@@ -146,6 +188,6 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
 
 export default function PublicEquipmentPage({path,go,accountId}:{path:string;go:(path:string)=>void;accountId?:string}){
  const id=path.split('?')[0].split('/')[2];
- if(!id)return <Catalog path={path} go={go}/>;
+ if(!id)return queryOf(path).get('view')==='brands'?<Brands path={path} go={go}/>:<Catalog path={path} go={go}/>;
  return /^[a-z0-9_-]{1,128}$/i.test(id)?<ModelDetail key={id} id={id} path={path} accountId={accountId}/>:<EmptyState title="Модель не найдена" action={<Button to="/equipment" quiet>В каталог</Button>}/>;
 }

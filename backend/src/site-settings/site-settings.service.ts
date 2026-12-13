@@ -1,3 +1,4 @@
+import {readStudioProfile} from './studio-profile';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
@@ -155,6 +156,10 @@ export class SiteSettingsService{
         throw new BadRequestException('Укажите статус публикации и видимости партнёра.');
       if(item.sortOrder!==undefined&&(!Number.isSafeInteger(item.sortOrder)||Number(item.sortOrder)<0||Number(item.sortOrder)>100000))
         throw new BadRequestException('Некорректный порядок партнёра.');
+      if(item.studioProfile!==undefined&&item.studioProfile!==null&&
+        (item.tier!=='STUDIO'||item.isPublished!==false&&!readStudioProfile(item.studioProfile))){
+        throw new BadRequestException('Для публикации в USD Pro заполните город, услуги, дату проверки и HTTPS-контакт студии.');
+      }
       if(item.imageLayout!==undefined&&!readPartnerImageLayout(item.imageLayout))
         throw new BadRequestException('Проверьте оформление изображения партнёра: пропорции, масштаб и положение.');
       if(!text('website',2048))throw new BadRequestException('Некорректная ссылка партнёра.');
@@ -418,9 +423,10 @@ export class SiteSettingsService{
         partners: s.partners.filter((partner: any) => partner && typeof partner === 'object' && !Array.isArray(partner) && partner.isActive !== false && partner.isPublished !== false)
           .map((partner: any) => {
             const imageLayout = readPartnerImageLayout(partner.imageLayout);
+            const studioProfile=partner.tier==='STUDIO'?readStudioProfile(partner.studioProfile):null;
             return { ...Object.fromEntries(Object.entries(partner).filter(([key]) =>
               ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
-              ...(imageLayout ? { imageLayout } : {}) };
+              ...(imageLayout ? { imageLayout } : {}),...(studioProfile?{studioProfile}:{}) };
           }),
         news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
           (item.wiki===undefined||item.wiki===null||visibleWikiArticle(item))).map((item: any) => ({

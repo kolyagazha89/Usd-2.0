@@ -1,4 +1,4 @@
-import {findPublicEquipment,normalizeEquipmentCatalog,searchPublicEquipment} from './public-equipment-model';
+import {filterEquipmentBrand,publicEquipmentBrands,findPublicEquipment,normalizeEquipmentCatalog,searchPublicEquipment} from './public-equipment-model';
 
 const brand={id:'br1',name:'Альфа',category:'SUBWOOFER',isActive:true};
 const entry={id:'one',brand:'Альфа',model:'Ёлка 12',category:'SUBWOOFER',isActive:true};
@@ -49,4 +49,18 @@ test('retains validated evidence and exact specs, strips arbitrary model metadat
   specs:[{name:'Диаметр',value:'12 дюймов'}]}]));
  expect(invalid[0].evidence).toBeNull();
  expect(invalid[0].specs).toEqual([]);
+});
+
+test('brand directories group public models by exact stable spelling and never include hidden or merged models',()=>{
+ const rows=normalizeEquipmentCatalog(catalog([
+  entry,{...entry,id:'amp',brand:'альфа',model:'Amp',category:'AMPLIFIER'},
+  {...entry,id:'old',brand:'Old',model:'Archived',isArchived:true},
+  {...entry,id:'x',brand:'Альфа Pro',model:'Sub'},
+ ]));
+ expect(publicEquipmentBrands(rows,'альфа')).toEqual([
+  {name:'Альфа',models:2,categories:['AMPLIFIER','SUBWOOFER']},
+  {name:'Альфа Pro',models:1,categories:['SUBWOOFER']},
+ ]);
+ expect(filterEquipmentBrand(rows,'Альфа').map(model=>model.id).sort()).toEqual(['amp','one']);
+ expect(filterEquipmentBrand(rows,'Old')).toEqual([]);
 });

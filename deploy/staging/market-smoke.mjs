@@ -210,9 +210,14 @@ await request('PATCH',work,403,member,{action:'RECEIVE',revision:returned.revisi
 await request('PATCH',work,409,admin,{action:'RESTOCK',revision:returned.revision});
 const quarantined=await request('PATCH',work,200,admin,{action:'RECEIVE',revision:returned.revision});
 assert.equal(quarantined.state,'QUARANTINED');
+const quarantineMovement=(await request('GET',marketAdmin+'/inventory/'+extra.inventoryId,200,admin)).items.find(row=>row.kind==='QUARANTINE');
+assert.equal(quarantineMovement.quarantineDelta,1);assert.equal(quarantineMovement.onHandDelta,0);
+
 assert.equal((await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available,preReturn);
 const refunded=await request('PATCH',work,200,admin,{action:'RESTOCK',revision:quarantined.revision});
 assert.equal(refunded.state,'TEST_REFUNDED');
+const gradingMovement=(await request('GET',marketAdmin+'/inventory/'+extra.inventoryId,200,admin)).items.find(row=>row.kind==='RETURN_RESTOCK');
+assert.equal(gradingMovement.quarantineDelta,-1);assert.equal(gradingMovement.onHandDelta,1);
 await request('PATCH',work,409,admin,{action:'RESTOCK',revision:quarantined.revision});
 assert.equal((await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available,preReturn+1);
 const scraps=await request('POST',returnsPath,201,member,{...returnInput,requestKey:'0c82669f-e7ca-43d3-83ea-0a6efa055403'});

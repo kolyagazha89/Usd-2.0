@@ -1,3 +1,4 @@
+import {StudioEditorial} from '../studios/StudioEditorial';
 import './content-draft.css';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import CollapsibleFilters from '../CollapsibleFilters';
@@ -46,7 +47,10 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
    let item={...(modal?.id?modal:{}),id:modal?.id??crypto.randomUUID(),name:String(v.name??'').trim(),
     description:String(v.description??'').trim(),tier:v.tier||'REGULAR',website:String(v.website??'').trim(),
     isActive:v.isActive!==false,isPublished:v.isPublished!==false,sortOrder:Number(v.sortOrder??0),
-    photoUrl:modal?.photoUrl??null,imageLayout:v.imageLayout};
+    photoUrl:modal?.photoUrl??null,imageLayout:v.imageLayout,
+    ...(v.tier==='STUDIO'&&v.studioProfile?{studioProfile:{...v.studioProfile,
+     services:v.studioProfile.services.map((value:string)=>value.trim()).filter(Boolean)}}:
+     modal?.studioProfile?{studioProfile:null}:{})};
    if(v.file instanceof File){
     const validationError=validateImageUpload(v.file);
     if(validationError)throw new Error(validationError);
@@ -99,6 +103,7 @@ function PartnerForm({value,saving,onSubmit}:{value:any;saving:boolean;onSubmit:
  return <form className="form modal-form" onSubmit={e=>{e.preventDefault();if(!saving&&imageValid&&!fileError)void onSubmit(v)}}><fieldset className="content-draft-fields" disabled={saving}>
   <div className="form-grid-2"><label>Название<input maxLength={160} value={v.name??''} onChange={e=>setV({...v,name:e.target.value})} required/></label><label>Уровень<select value={v.tier??'REGULAR'} onChange={e=>setV({...v,tier:e.target.value})}><option value="GENERAL">Генеральный</option><option value="PREMIUM">Премиальный</option><option value="REGULAR">Обычный</option><option value="STUDIO">Студии-партнёры</option></select></label></div>
   <label>Описание<textarea maxLength={3000} value={v.description??''} onChange={e=>setV({...v,description:e.target.value})}/></label>
+  {v.tier==='STUDIO'&&<StudioEditorial value={v.studioProfile??null} onChange={studioProfile=>setV({...v,studioProfile})}/>}
   <label>Сайт<input type="url" maxLength={2048} value={v.website??''} onChange={e=>setV({...v,website:e.target.value})} placeholder="https://"/></label>
   <div className="form-grid-2"><label>Порядок<input type="number" min={0} max={100000} step={1} value={v.sortOrder??0} onChange={e=>setV({...v,sortOrder:Number(e.target.value)})}/></label><label className="checkbox-row"><input type="checkbox" checked={v.isActive!==false} onChange={e=>setV({...v,isActive:e.target.checked})}/>Активен</label></div>
   <label className="checkbox-row"><input type="checkbox" checked={v.isPublished!==false} onChange={e=>setV({...v,isPublished:e.target.checked})}/>Опубликован на сайте</label>

@@ -46,6 +46,9 @@ const settings={features:{communityFollows:true,audioTools:true,marketPilot:true
 settings.news.push({id:'wiki-fixture',title:'Расчёт объёма короба',excerpt:'Практическая инструкция редакции.',body:'Проверьте внутренние размеры и полезный объём.',
  isPublished:true,publishedAt:'2026-11-18T10:00:00Z',wiki:{topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-17',
  sources:[{label:'Технический источник USD',href:'https://example.invalid/fixture-wiki'}]}});
+settings.partners=[...(settings.partners??[]),{id:'studio-fixture',name:'Тестовая студия USD',tier:'STUDIO',isActive:true,isPublished:true,
+ description:'Синтетическое портфолио, не реальная студия.',studioProfile:{city:'Тюмень',verifiedOn:'2026-12-11',
+ services:['Установка','Настройка'],contactUrl:'https://example.invalid/studio/contact',portfolioUrl:'https://example.invalid/studio/portfolio'}}];
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
@@ -194,7 +197,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
@@ -393,6 +396,10 @@ try{
       }
       if(routePath==='/equipment/admin/reviews')return route.fulfill({json:{items:[draft],hasMore:false}});
       return route.fulfill({json:{items:[published],count:1,average:5,hasMore:false}});
+     }
+     if(routePath==='/equipment/brands'){
+      const items=url.searchParams.get('q')&&!('alphard'.includes(url.searchParams.get('q').toLowerCase()))?[]:[{name:'Alphard',models:1,categories:['SUBWOOFER']}];
+      return route.fulfill({json:{enabled:true,items,total:items.length,hasMore:false}});
      }
      if(routePath==='/equipment'||routePath==='/equipment/candidate-equipment-model'){
       const model={id:'candidate-equipment-model',brand:'Alphard',model:'Reference 12',category:'SUBWOOFER',
@@ -1759,6 +1766,32 @@ try{
       await scores.getByRole('link',{name:'м/с',exact:true}).click();
       await scores.getByText('Для выбранных условий опубликованных замеров нет.',{exact:true}).waitFor();
       assert.equal(await scores.getByText('154,12 дБ',{exact:true}).count(),0);
+     }
+     if(role===null&&route==='/equipment?view=brands'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
+      const brands=page.getByRole('region',{name:'Производители оборудования',exact:true});
+      await brands.getByRole('searchbox',{name:'Название производителя'}).fill('Alphard');
+      await brands.getByRole('button',{name:'Найти производителя'}).click();
+      await page.waitForURL(/q=Alphard/);
+      await brands.getByRole('heading',{name:'Alphard',exact:true}).waitFor();
+      await brands.screenshot({path:path.join(output,`BRANDS-${width}.png`)});
+      await brands.getByRole('link',{name:'Смотреть модели',exact:true}).click();
+      await page.waitForURL(/brand=Alphard/);
+      await page.getByRole('region',{name:'Каталог оборудования',exact:true}).getByText('Производитель:',{exact:false}).first().waitFor();
+     }
+     if(role===null&&route==='/partners?view=studios'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
+      const studios=page.getByRole('region',{name:'Каталог студий USD Pro'});
+      await studios.getByRole('combobox',{name:'Город',exact:true}).selectOption('Тюмень');
+      await studios.getByRole('button',{name:'Найти студию'}).click();
+      await page.waitForURL(url=>url.searchParams.get('city')==='Тюмень');
+      await studios.getByRole('link',{name:'Открыть карточку'}).click();
+      await page.getByRole('heading',{name:'Тестовая студия USD'}).waitFor();
+      const studio=page.getByRole('article',{name:'Карточка студии'});
+      assert.equal(await studio.getByRole('link',{name:'Открыть контакт'}).getAttribute('href'),'https://example.invalid/studio/contact');
+      await studio.screenshot({path:path.join(output,`STUDIOS-${width}.png`)});
+      await studio.getByRole('link',{name:'Все студии USD Pro'}).click();
+      await studios.waitFor();
      }
      if(role==='PARTICIPANT'&&['/participants/p1?community=1','/teams/USD%20Follow%20Team'].includes(route)){
       const team=route.startsWith('/teams');
