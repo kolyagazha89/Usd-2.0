@@ -1,3 +1,4 @@
+import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
 import {useState,type FormEvent} from 'react';
 import {ArrowUpRight,MapPin,Speaker} from 'lucide-react';
@@ -13,7 +14,7 @@ export function PartnerAreaTabs({studios}:{studios:boolean}){
  </nav>;
 }
 
-export function StudioDirectory({rows,path,go}:{rows:PublicPartner[];path:string;go:(path:string)=>void}){
+export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string}){
  const params=new URLSearchParams(path.split('?')[1]??''),city=params.get('city')??'',selected=params.get('studio')??'';
  const [search,setSearch]=useState(params.get('q')??''),[filter,setFilter]=useState(city);
  const studios=rows.filter(row=>row.tier==='STUDIO'&&row.id&&row.studioProfile?.contactUrl);
@@ -25,6 +26,7 @@ export function StudioDirectory({rows,path,go}:{rows:PublicPartner[];path:string
   const next=new URLSearchParams({view:'studios'});if(search.trim())next.set('q',search.trim());if(filter)next.set('city',filter);
   go('/partners?'+next.toString());
  }
+ if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId}/>;
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
   return <article className="p-article" aria-label="Карточка студии">
@@ -57,6 +59,6 @@ export function StudioDirectory({rows,path,go}:{rows:PublicPartner[];path:string
    <p>{row.studioProfile!.services.join(' · ')}</p>
    <Link to={studioPath+'&studio='+encodeURIComponent(row.id!)} className="u-btn u-quiet">Открыть карточку <ArrowUpRight size={16} aria-hidden/></Link>
   </article>)}</div>
-  <div className="u-actions"><Link className="u-btn u-quiet" to="/contacts?topic=partnership">Запросить включение студии</Link></div>
+  <div className="u-actions"><Link className="u-btn u-quiet" to={studioPath+'&apply=1'}>Запросить включение студии</Link></div>
  </section>;
 }

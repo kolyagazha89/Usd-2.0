@@ -202,6 +202,7 @@ const participantRoutes=['/participant?tab=profile&section=achievements',...publ
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
 participantRoutes.push('/market/orders/fixture-return-order');
+participantRoutes.push('/partners?view=studios&apply=1');
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 adminRoutes.push('/admin/components?tab=reviews');
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -396,6 +397,22 @@ try{
       }
       if(routePath==='/equipment/admin/reviews')return route.fulfill({json:{items:[draft],hasMore:false}});
       return route.fulfill({json:{items:[published],count:1,average:5,hasMore:false}});
+     }
+     if(routePath.startsWith('/studio-applications/')){
+      const profile={city:'Тюмень',services:['Установка'],contactUrl:'https://example.invalid/pro-applicant'};
+      const draft={id:'studio-application-fixture',name:'Заявка студии USD',profile,state:'PENDING',partnerId:null,
+       description:'Синтетическое портфолио.',decisionReason:null};
+      if(role==='PARTICIPANT'&&routePath==='/studio-applications/me'){
+       if(method==='GET')return route.fulfill({json:{items:[]}});
+       assert.deepEqual(request.postDataJSON(),{name:draft.name,city:profile.city,services:profile.services,
+        contactUrl:profile.contactUrl,portfolioUrl:'',description:'',acknowledged:true});
+       return route.fulfill({status:201,json:draft});
+      }
+      if(role==='ADMIN'&&routePath==='/studio-applications/admin')return route.fulfill({json:{items:[draft],hasMore:false}});
+      if(role==='ADMIN'&&routePath==='/studio-applications/admin/studio-application-fixture'){
+       assert.deepEqual(request.postDataJSON(),{action:'ACCEPT',reason:'Тестовая проверка контакта.'});
+       return route.fulfill({json:{...draft,state:'ACCEPTED',partnerId:'studio-partner-fixture'}});
+      }
      }
      if(routePath==='/equipment/brands'){
       const items=url.searchParams.get('q')&&!('alphard'.includes(url.searchParams.get('q').toLowerCase()))?[]:[{name:'Alphard',models:1,categories:['SUBWOOFER']}];
@@ -952,6 +969,12 @@ try{
       await page.getByRole('button',{name:'Сбросить фильтры партнёров'}).click();
       assert.equal(await visibility.inputValue(),'all');
       row.partnerFilters='hidden/published partner filtering without write';
+      await page.getByRole('button',{name:'Заявки студий USD Pro',exact:true}).click();
+      const reviews=page.getByRole('region',{name:'Заявки студий USD Pro',exact:true});
+      await reviews.getByRole('button',{name:'Одобрить в черновик',exact:true}).click();
+      await reviews.getByRole('textbox',{name:'Комментарий для студии'}).fill('Тестовая проверка контакта.');
+      await reviews.getByRole('button',{name:'Сохранить решение'}).click();
+      await reviews.getByText('Создан черновик партнёра. На сайте он пока не виден.',{exact:true}).waitFor();
      }
      if(role==='ADMIN'&&['/admin/stages','/admin/participants','/admin/cars'].includes(route)){
       const table=page.locator('.usd-universal-table').first();
@@ -1778,6 +1801,19 @@ try{
       await brands.getByRole('link',{name:'Смотреть модели',exact:true}).click();
       await page.waitForURL(/brand=Alphard/);
       await page.getByRole('region',{name:'Каталог оборудования',exact:true}).getByText('Производитель:',{exact:false}).first().waitFor();
+     }
+     if(role==='PARTICIPANT'&&route==='/partners?view=studios&apply=1'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
+      const form=page.getByRole('region',{name:'Заявка студии USD Pro',exact:true});
+      await form.getByRole('textbox',{name:'Название студии',exact:true}).fill('Заявка студии USD');
+      await form.getByRole('textbox',{name:'Город',exact:true}).fill('Тюмень');
+      await form.getByRole('textbox',{name:'Услуги через точку с запятой',exact:true}).fill('Установка');
+      await form.getByRole('textbox',{name:'Публичный контакт (HTTPS)',exact:true}).fill('https://example.invalid/pro-applicant');
+      await form.getByRole('checkbox',{name:/Разрешаю редакции/}).check();
+      const submit=form.getByRole('button',{name:'Отправить заявку',exact:true});
+      await submit.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await submit.click();
+      await form.getByText('Заявка передана редакции. Карточка пока не опубликована.',{exact:true}).waitFor();
+      await form.screenshot({path:path.join(output,`STUDIO-APPLICATION-${width}.png`)});
      }
      if(role===null&&route==='/partners?view=studios'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();

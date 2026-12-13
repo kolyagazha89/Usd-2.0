@@ -1,0 +1,86 @@
+import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
+import type {AuthenticatedRequest} from '../auth/authenticated-request';
+import {Prisma} from '../generated/prisma/client';
+import {PrismaService} from '../prisma/prisma.service';
+import {lockSiteSettings} from './catalog-concurrency';
+import {normalizeStudioApplication,studioApplicationIdentity} from './studio-applications-policy';
+import type {StudioApplyDto,StudioDecisionDto} from './studio-applications.dto';
+import {readStudioProfile} from './studio-profile';
+
+type Actor=AuthenticatedRequest['user'];
+const select={id:true,name:true,profile:true,description:true,state:true,partnerId:true,decisionReason:true,createdAt:true,resolvedAt:true} as const;
+const limit=12;
+function requireAvailable(){if(process.env.USD_VENUE_LAN_MODE==='true')throw new NotFoundException('Каталог студий недоступен в офлайн-режиме этапа');}
+function admin(actor:Actor){requireAvailable();if(actor.role!=='ADMIN')throw new ForbiddenException();}
+function at(value?:string){
+ if(value!==undefined&&!/^(0|[1-9]\d?)$/.test(value))throw new BadRequestException('Некорректная страница заявок.');
+ return Number(value??0);
+}
+
+@Injectable()
+export class StudioApplicationsService{
+ constructor(private readonly db:PrismaService){}
+ async mine(actor:Actor){
+  requireAvailable();
+  return {items:await this.db.studioApplication.findMany({where:{userId:actor.sub},select,orderBy:{createdAt:'desc'},take:25})};
+ }
+ async submit(actor:Actor,input:StudioApplyDto){
+  requireAvailable();
+  const data=normalizeStudioApplication(input);
+  return this.db.$transaction(async tx=>{
+   // Serialise applicant limits, even when two tabs submit at the same time.
+   const user=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND "isActive"=true FOR UPDATE`;
+   if(!user.length)throw new ForbiddenException();
+   const key={userId:actor.sub,nameKey:data.nameKey};
+   const existing=await tx.studioApplication.findUnique({where:{userId_nameKey:key},select});
+   if(existing)return existing;
+   const pending=await tx.studioApplication.count({where:{userId:actor.sub,state:'PENDING'}});
+   if(pending>=5)throw new ConflictException('У вас уже пять открытых заявок. Дождитесь решения редакции.');
+   return tx.studioApplication.create({data:{...data,userId:actor.sub},select});
+  });
+ }
+ async queue(actor:Actor,page?:string){
+  admin(actor);const position=at(page);
+  const rows=await this.db.studioApplication.findMany({where:{state:'PENDING'},select,
+   orderBy:[{createdAt:'asc'},{id:'asc'}],skip:position*limit,take:limit+1});
+  return {items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
+ }
+ async decide(actor:Actor,id:string,input:StudioDecisionDto){
+  admin(actor);
+  if(!/^[a-z0-9_-]{1,128}$/i.test(id))throw new NotFoundException('Заявка не найдена.');
+  const reason=input.reason?.trim()??'';
+  if(!reason||reason.length>400||/[\x00-\x1f\x7f]/.test(reason))throw new BadRequestException('Напишите основание решения.');
+  return this.db.$transaction(async tx=>{
+   await lockSiteSettings(tx);
+   const request=await tx.studioApplication.findUnique({where:{id},select:{...select,nameKey:true}});
+   if(!request)throw new NotFoundException('Заявка не найдена.');
+   if(request.state!=='PENDING')throw new ConflictException('Заявка уже рассмотрена.');
+   const now=new Date(),verifiedOn=now.toISOString().slice(0,10);
+   let partnerId:string|null=null;
+   if(input.action==='ACCEPT'){
+    const raw=typeof request.profile==='object'&&request.profile!==null&&!Array.isArray(request.profile)?request.profile:{};
+    const studioProfile=readStudioProfile({...raw,verifiedOn},now.getTime());
+    if(!studioProfile)throw new ConflictException('Данные студии не прошли проверку.');
+    const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
+    if(!settings)throw new ConflictException('Сначала сохраните настройки раздела «Партнёры».');
+    const partners=Array.isArray(settings.partners)?settings.partners:[];
+    if(partners.length>=200)throw new ConflictException('Достигнут предел карточек партнёров.');
+    const existing=partners.find(row=>{
+     if(!row||typeof row!=='object'||Array.isArray(row)||row.tier!=='STUDIO'||typeof row.name!=='string')return false;
+     const profile=readStudioProfile(row.studioProfile,now.getTime());
+     return profile&&studioApplicationIdentity(row.name,profile.city)===request.nameKey;
+    });
+    if(existing)throw new ConflictException('В этом городе такая студия уже есть в редакции. Проверьте прежнюю карточку.');
+    partnerId='studio-'+request.id;
+    const draft={id:partnerId,name:request.name,description:request.description,tier:'STUDIO',website:studioProfile.contactUrl,
+     isPublished:false,isActive:true,sortOrder:0,studioProfile};
+    await tx.siteSettings.update({where:{id:'default'},data:{partners:[...partners,draft] as Prisma.InputJsonArray}});
+   }
+   const state=input.action==='ACCEPT'?'ACCEPTED':'DECLINED';
+   const result=await tx.studioApplication.update({where:{id},data:{state,partnerId,decisionReason:reason,resolvedAt:now},select});
+   await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_APPLICATION_'+state,entity:'StudioApplication',entityId:id,
+    metadata:{partnerId,published:false}}});
+   return result;
+  });
+ }
+}

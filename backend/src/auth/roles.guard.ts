@@ -90,6 +90,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
   ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns))?$/.test(path)&&method==='GET')
   ||(/^\/market\/sandbox\/orders\/[^/]+\/(?:plan|simulate|issue-code|returns)$/.test(path)&&method==='POST');
+ if(name==='StudioApplicationsController')return path==='/studio-applications/me'&&['GET','POST'].includes(method);
  if(name==='PublicEquipmentController')return (/^\/equipment\/[^/]+\/reviews\/me$/.test(path)&&['GET','PUT','DELETE'].includes(method));
  if(name==='AudioToolsController')return (/^\/audio-tools\/cars\/[^/]+\/saved$/.test(path)&&['GET','POST'].includes(method))
   ||(/^\/audio-tools\/cars\/[^/]+\/saved\/[^/]+$/.test(path)&&method==='DELETE');

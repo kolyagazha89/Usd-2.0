@@ -71,3 +71,20 @@ await request('PATCH','/site-settings',200,admin,{_partnersRevision:draftStudio.
 const publishedStudio=(await request('GET','/site-settings/public',200)).settings.partners.find(row=>row.id===studio.id);
 assert.deepEqual(Object.keys(publishedStudio.studioProfile).sort(),['city','contactUrl','portfolioUrl','services','verifiedOn']);
 console.log('Brands and Pro: exact canonical brand filtering, verified studio profiles visible only after editorial publication.');
+
+const applicationPath='/studio-applications/me',applicationDesk='/studio-applications/admin';
+const application={name:'Synthetic application studio',city:'Synthetic City',services:['Synthetic wiring'],
+ contactUrl:'https://example.invalid/application/contact',description:'Synthetic application; do not contact.',acknowledged:true};
+await request('POST',applicationPath,401,null,application);
+await request('POST',applicationPath,400,member,{...application,acknowledged:false});
+const applicationId=(await request('POST',applicationPath,201,member,application)).id;
+assert.equal((await request('POST',applicationPath,201,member,application)).id,applicationId);
+assert.deepEqual((await request('GET',applicationPath,200,judge)).items,[]);
+await request('GET',applicationDesk,403,member);
+const reviewed=(await request('PATCH',applicationDesk+'/'+applicationId,200,admin,{action:'ACCEPT',reason:'Synthetic contact reviewed.'}));
+assert.equal(reviewed.state,'ACCEPTED');assert.ok(reviewed.partnerId);
+await request('PATCH',applicationDesk+'/'+applicationId,409,admin,{action:'ACCEPT',reason:'No duplicate draft.'});
+const applicationDraft=(await request('GET','/site-settings',200,admin)).settings.partners.find(row=>row.id===reviewed.partnerId);
+assert.equal(applicationDraft.isPublished,false);
+assert.ok(!(await request('GET','/site-settings/public',200)).settings.partners.some(row=>row.id===reviewed.partnerId));
+console.log('Studio applications: private account history, explicit editorial decision, idempotency and unpublished partner draft only.');

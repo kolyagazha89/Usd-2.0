@@ -98,6 +98,8 @@ model User {
   athleteSubscriptions CommunityAthleteFollow[]
   teamSubscriptions CommunityTeamFollow[]
 
+  studioApplications StudioApplication[]
+
 }
 
 model Participant {
@@ -1879,5 +1881,29 @@ model GarageLabConfirmation {
   step        GarageProjectStep  @relation(fields: [stepId], references: [id], onDelete: Cascade)
 
   @@unique([stepId, stepVersion, side])
+  @@index([state, createdAt])
+}
+
+enum StudioApplicationState {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+model StudioApplication {
+  id             String                 @id @default(uuid())
+  userId         String
+  name           String                 @db.VarChar(120)
+  nameKey        String                 @db.VarChar(220)
+  profile        Json
+  description    String                 @default("") @db.VarChar(1000)
+  state          StudioApplicationState @default(PENDING)
+  partnerId      String?                @db.VarChar(100)
+  decisionReason String?                @db.VarChar(400)
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+  resolvedAt     DateTime?              @db.Timestamptz(3)
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, nameKey])
   @@index([state, createdAt])
 }

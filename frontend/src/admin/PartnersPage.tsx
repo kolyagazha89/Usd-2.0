@@ -1,3 +1,4 @@
+import {StudioApplicationReview} from '../studios/StudioApplications';
 import {StudioEditorial} from '../studios/StudioEditorial';
 import './content-draft.css';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
@@ -19,6 +20,7 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
  const[partners,setPartners]=useState<any[]>([]),[partnersRevision,setPartnersRevision]=useState(''),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[modal,setModal]=useState<any|null>(null),[modalError,setModalError]=useState(''),[confirmHideId,setConfirmHideId]=useState('');
  useEditorScroll('partners',modal!==null,!loading);
  const [loaded,setLoaded]=useState(false);
+ const [studioQueue,setStudioQueue]=useState(false);
  const load=async()=>{
   setLoading(true);setError('');
   try{
@@ -91,6 +93,9 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
    <div className="partner-workbench-footer"><span role="status">Показано {visiblePartners.length} из {partners.length}</span>{(query||tierFilter!=='all'||visibilityFilter!=='all')&&<button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Сбросить фильтры партнёров</button>}</div>
   </div>
   
+  <div className="garage-journal-actions"><button type="button" className="secondary-button" aria-expanded={studioQueue}
+   onClick={()=>setStudioQueue(value=>!value)}>{studioQueue?'Скрыть заявки студий':'Заявки студий USD Pro'}</button></div>
+  {studioQueue&&<StudioApplicationReview onChange={()=>void load()}/>}
   <div className="panel table-wrap">{loading?<LoadingPage small/>:error&&!partners.length?null:visiblePartners.length?<table className="data-table"><thead><tr><th>Партнёр</th><th>Уровень</th><th>Описание</th><th>Сайт</th><th>Статус</th><th/></tr></thead><tbody>{pagination.rows.map((p:any)=><tr key={p.id}><td data-label="Партнёр"><div className="admin-partner-identity">{p.photoUrl&&<img src={p.photoUrl} alt="" loading="lazy"/>}<strong>{p.name}</strong></div></td><td data-label="Уровень"><span className={'badge admin-partner-tier admin-partner-tier--'+String(p.tier??'REGULAR').toLowerCase()}>{tierName(p.tier)}</span></td><td data-label="Описание">{p.description||'—'}</td><td data-label="Сайт">{p.website||'—'}</td><td data-label="Статус"><span className={'badge '+(p.isActive&&p.isPublished!==false?'good':'')}>{!p.isActive?'Скрыт':p.isPublished===false?'Черновик':'Опубликован'}</span></td><td data-label="Действия" className="row-actions"><button type="button" className="icon-button partner-edit-action" aria-label={'Редактировать партнёра '+p.name} onClick={()=>{setModal(p);setModalError("")}} title="Изменить"><Pencil size={15}/></button>{p.isActive&&(confirmHideId===p.id?<span className="inline-confirm-actions"><span>Скрыть партнёра?</span><button className="danger-button compact" onClick={()=>void remove(p.id)}>Подтвердить</button><button className="secondary-button compact" onClick={()=>setConfirmHideId("")}>Отмена</button></span>:<button className="secondary-button compact" onClick={()=>setConfirmHideId(p.id)}>Скрыть</button>)}</td></tr>)}</tbody></table>:partners.length?<div className="partner-workbench-empty"><Empty text="Партнёры по выбранным фильтрам не найдены"/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Показать всех партнёров</button></div>:<Empty text="Партнёров пока нет"/>}</div>
   {!loading&&<AdminLoadMore label="партнёров" total={visiblePartners.length} shown={pagination.rows.length} onMore={pagination.showMore}/>}
 </>}</PageFrame>
