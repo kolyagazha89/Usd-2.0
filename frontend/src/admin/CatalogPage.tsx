@@ -1,3 +1,4 @@
+import {AdminEquipmentReviews} from '../equipment/EquipmentReviews';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {CatalogWorkspace} from './CatalogWorkspace';
 import {SearchableSelect} from './FormComponents';
@@ -31,9 +32,10 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  const [brand,setBrand]=useState(''),[category,setCategory]=useState<CatalogCategory>('HEAD_UNIT'),[modelBrand,setModelBrand]=useState(''),[model,setModel]=useState(''),[confirmRemoveKey,setConfirmRemoveKey]=useState(''),[requests,setRequests]=useState<any[]>([]),[requestBusy,setRequestBusy]=useState(''),[requestNote,setRequestNote]=useState<Record<string,string>>({}),[lifecycleFilter,setLifecycleFilter]=useState<'ALL'|'ACTIVE'|'DISCONTINUED'>('ALL');
  const [activityFilter,setActivityFilter]=useState<'ALL'|'ENABLED'|'DISABLED'|'ARCHIVED'>('ALL');
  const [mergeSource,setMergeSource]=useState(''),[mergeTarget,setMergeTarget]=useState(''),[mergeScope,setMergeScope]=useState('CATEGORY'),[mergePreview,setMergePreview]=useState<any>(null);
- const requestedTab=new URLSearchParams(routePath.split('?')[1]??'').get('tab')==='requests'?'requests':'catalog';
+ const desiredTab=new URLSearchParams(routePath.split('?')[1]??'').get('tab');
+ const requestedTab=desiredTab==='reviews'||desiredTab==='requests'?desiredTab:'catalog';
  const [workspace,setWorkspace]=useState<'browse'|'manage'|'import'>('browse');
- const [tab,setTab]=useState<'catalog'|'requests'>(requestedTab),[requestStatus,setRequestStatus]=useState('PENDING'),[requestCategory,setRequestCategory]=useState('ALL'),[requestQuery,setRequestQuery]=useState(''),[requestError,setRequestError]=useState('');
+ const [tab,setTab]=useState<'catalog'|'requests'|'reviews'>(requestedTab),[requestStatus,setRequestStatus]=useState('PENDING'),[requestCategory,setRequestCategory]=useState('ALL'),[requestQuery,setRequestQuery]=useState(''),[requestError,setRequestError]=useState('');
  const [editor,setEditor]=useState<{kind:'brand'|'model';id:string;value:string;brand:string;
   evidence?:{url:string;checkedOn:string;specs:string;initial:string;dirty:boolean}}|null>(null);
  const editModelEvidence=(item:any)=>{
@@ -191,7 +193,8 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  if(loading)return <PageFrame title={vibration?'Виброизоляция':'Комплектующие'} subtitle="Управляемый справочник для конфигураций автомобилей"><LoadingPage/></PageFrame>;
  return <PageFrame className={!vibration?'catalog-workspace-page':undefined} title={vibration?'Виброизоляция':'Комплектующие'} subtitle={vibration?'Марки виброизоляции, доступные при описании конфигурации автомобиля':'Каталог марок и моделей оборудования автозвука по категориям'} action={<button className="secondary-button compact" onClick={()=>void load()}><RefreshCw size={14}/>Обновить</button>}>
  {error&&<div className="form-error"><AlertTriangle size={16}/><span>{error}</span></div>}{notice&&<div className="notice"><CheckCircle2 size={16}/>{notice}</div>}
- {!vibration&&<nav className="catalog-category-tabs" aria-label="Разделы комплектующих"><button type="button" className={'secondary-button compact '+(tab==='catalog'?'active':'')} aria-pressed={tab==='catalog'} onClick={()=>setTab('catalog')}>Каталог</button><button type="button" className={'secondary-button compact '+(tab==='requests'?'active':'')} aria-pressed={tab==='requests'} onClick={()=>setTab('requests')}>Запросы · {requests.filter(x=>x.status==='PENDING').length}</button></nav>}
+ {!vibration&&<nav className="catalog-category-tabs" aria-label="Разделы комплектующих"><button type="button" className={'secondary-button compact '+(tab==='catalog'?'active':'')} aria-pressed={tab==='catalog'} onClick={()=>setTab('catalog')}>Каталог</button><button type="button" className={'secondary-button compact '+(tab==='requests'?'active':'')} aria-pressed={tab==='requests'} onClick={()=>setTab('requests')}>Запросы · {requests.filter(x=>x.status==='PENDING').length}</button><button type="button" className={'secondary-button compact '+(tab==='reviews'?'active':'')} aria-pressed={tab==='reviews'} onClick={()=>setTab('reviews')}>Отзывы</button></nav>}
+ {!vibration&&tab==='reviews'&&<AdminEquipmentReviews/>}
  {!vibration&&tab==='catalog'&&<nav className="catalog-workspace-tabs" role="group" aria-label="Рабочие вкладки каталога">
   <button type="button" aria-pressed={workspace==='browse'} className={workspace==='browse'?'active':''} onClick={()=>setWorkspace('browse')}>Каталог</button>
   <button type="button" aria-pressed={workspace==='manage'} className={workspace==='manage'?'active':''} onClick={()=>setWorkspace('manage')}>Управление</button>

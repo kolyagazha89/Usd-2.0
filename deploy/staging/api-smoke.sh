@@ -36,9 +36,11 @@ gateway_started=
 storage_started=
 competition_started=
 market_started=
+equipment_started=
 scratch=
 
 cleanup() {
+  if [[ -n "$equipment_started" ]]; then docker rm -f "$equipment_started" >/dev/null || true; fi
   if [[ -n "$market_started" ]]; then docker rm -f "$market_started" >/dev/null || true; fi
   if [[ -n "$competition_started" ]]; then docker rm -f "$competition_started" >/dev/null || true; fi
   if [[ -n "$gateway_started" ]]; then docker rm -f "$gateway_started" >/dev/null || true; fi
@@ -259,7 +261,7 @@ staff_hash() {
 }
 psql_in_lab -v admin_hash="$(staff_hash "$staff_admin_password")" \
   -v judge_hash="$(staff_hash "$staff_judge_password")" < deploy/staging/competition-fixture.sql >/dev/null
-# Hold both isolated client addresses until Chromium completes. An exited CLI
+# Hold the isolated client addresses until Chromium completes. An exited CLI
 # container could give its IP (and full API rate-limit bucket) to Chromium.
 # Each independent synthetic client still runs with production rate limits.
 start_smoke_client() {
@@ -275,6 +277,8 @@ competition_started=$(start_smoke_client competition-client competition-smoke.mj
 docker exec "$competition_started" node /app/staging-smoke.mjs
 market_started=$(start_smoke_client market-client market-smoke.mjs)
 docker exec "$market_started" node /app/staging-smoke.mjs
+equipment_started=$(start_smoke_client equipment-client equipment-review-smoke.mjs)
+docker exec "$equipment_started" node /app/staging-smoke.mjs
 
 # Relay only allowlisted fixture routes inside the browser process.
 # The HTTPS gateway and current site routing are not changed.

@@ -1,3 +1,4 @@
+import {PublicEquipmentReviews} from '../equipment/EquipmentReviews';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowUpRight,AudioLines,CarFront,Filter,Search} from 'lucide-react';
 import {Button,EmptyState,Link,PublicReadError} from './PremiumUI';
@@ -79,7 +80,7 @@ function Catalog({path,go}:{path:string;go:(path:string)=>void}){
  </section>;
 }
 
-function ModelDetail({id,path}:{id:string;path:string}){
+function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:string}){
  const selected=queryOf(path),base='/equipment/'+uid(id);
  const params=new URLSearchParams();
  for(const key of ['installs','results'])if(page(selected.get(key)))params.set(key,String(page(selected.get(key))));
@@ -99,7 +100,7 @@ function ModelDetail({id,path}:{id:string;path:string}){
   <section className="u-panel public-equipment-hero"><small>{categories[model.category]}</small>
    <h1>{model.brand} {model.model}</h1>
    <div className="u-actions"><a className="u-btn u-primary" href="#equipment-installs">Установки</a>
-    <a className="u-btn u-quiet" href="#equipment-results">Замеры</a></div>
+    <a className="u-btn u-quiet" href="#equipment-results">Замеры</a><a className="u-btn u-quiet" href="#equipment-reviews">Отзывы</a></div>
   </section>
   {resource.failed&&<PublicReadError retry={resource.retry} stale>Не удалось обновить карточку.</PublicReadError>}
   <section className="u-panel public-equipment-card" aria-label="Характеристики">
@@ -139,11 +140,12 @@ function ModelDetail({id,path}:{id:string;path:string}){
    })}
    {pages(base,params,'results',moreResults,'Страницы официальных замеров')}
   </section>
+  <PublicEquipmentReviews key={accountId??'guest'} id={model.id} accountId={accountId}/>
  </div>;
 }
 
-export default function PublicEquipmentPage({path,go}:{path:string;go:(path:string)=>void}){
+export default function PublicEquipmentPage({path,go,accountId}:{path:string;go:(path:string)=>void;accountId?:string}){
  const id=path.split('?')[0].split('/')[2];
  if(!id)return <Catalog path={path} go={go}/>;
- return /^[a-z0-9_-]{1,128}$/i.test(id)?<ModelDetail key={id} id={id} path={path}/>:<EmptyState title="Модель не найдена" action={<Button to="/equipment" quiet>В каталог</Button>}/>;
+ return /^[a-z0-9_-]{1,128}$/i.test(id)?<ModelDetail key={id} id={id} path={path} accountId={accountId}/>:<EmptyState title="Модель не найдена" action={<Button to="/equipment" quiet>В каталог</Button>}/>;
 }

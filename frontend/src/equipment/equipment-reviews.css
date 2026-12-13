@@ -1,0 +1,10 @@
+.usd-equipment-reviews{display:grid;gap:14px;min-width:0}
+.usd-equipment-review-form{display:grid;gap:12px;max-width:680px;margin-top:8px}
+.usd-equipment-review-form label:not(.usd-equipment-review-consent),.usd-equipment-reviews>label{display:grid;gap:6px;max-width:680px}
+.usd-equipment-review-form textarea,.usd-equipment-review-form select,.usd-equipment-reviews>label select{min-height:44px;width:100%;max-width:100%}
+.usd .usd-equipment-review-form select,.usd .usd-equipment-review-form textarea{padding:9px 12px;border:1px solid var(--border,#303b40);border-radius:8px;background:var(--panel2,#10181c)}
+.usd-equipment-review-consent{display:flex;align-items:center;gap:10px;min-height:44px}
+.usd-equipment-review-consent input{inline-size:20px;block-size:20px;flex:none}
+.usd-equipment-review-list li{display:block}
+.usd-equipment-review-list p,.usd-equipment-review-admin-card p{white-space:pre-wrap;overflow-wrap:anywhere}
+.usd-equipment-review-list time{margin-inline:8px}

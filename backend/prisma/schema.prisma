@@ -93,6 +93,8 @@ model User {
   @@index([emailVerifiedAt])
   marketSandboxIssues MarketSandboxIssue[]
 
+  equipmentReviews EquipmentReview[]
+
 }
 
 model Participant {
@@ -1749,4 +1751,29 @@ model MarketSandboxIssue {
   issuedById String?
   order      MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   issuedBy   User?       @relation(fields: [issuedById], references: [id], onDelete: SetNull)
+}
+
+enum EquipmentReviewState {
+  PENDING
+  PUBLISHED
+  HIDDEN
+}
+
+model EquipmentReview {
+  id             String                @id @default(uuid())
+  catalogId      String                @db.VarChar(128)
+  userId         String
+  rating         Int
+  body           String                @db.VarChar(2000)
+  revision       Int                   @default(1)
+  state          EquipmentReviewState  @default(PENDING)
+  decisionReason String?               @db.VarChar(240)
+  publishedAt    DateTime?              @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @db.Timestamptz(3)
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([catalogId, userId])
+  @@index([catalogId, state, publishedAt])
+  @@index([state, updatedAt])
 }

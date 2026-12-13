@@ -196,7 +196,9 @@ function dataFor(url,role){
 }
 const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
+participantRoutes.push('/equipment/candidate-equipment-model');
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
+adminRoutes.push('/admin/components?tab=reviews');
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
 const browser=await chromium.launch(getBrowserLaunchOptions());
 try{
@@ -340,6 +342,24 @@ try{
         output:{inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50},assumption:'continuous-output'};
        return route.fulfill({status:201,json:savedTool});
       }
+     }
+     if(routePath.startsWith('/equipment/candidate-equipment-model/reviews')||routePath==='/equipment/admin/reviews'||routePath==='/equipment/admin/reviews/review-draft'){
+      const published={id:'review-live',rating:5,body:'Тестовый опыт использования модели в автомобиле.',publishedAt:stage.date};
+      const draft={id:'review-draft',rating:4,body:'Тестовый опыт установки в двери автомобиля.',modelName:'Alphard Reference 12',state:'PENDING',revision:1,decisionReason:null,publishedAt:null};
+      if(routePath==='/equipment/candidate-equipment-model/reviews/me'){
+       if(method==='PUT'){
+        const data=request.postDataJSON();
+        assert.deepEqual(data,{rating:4,body:draft.body,consent:true});
+        return route.fulfill({json:draft});
+       }
+       return route.fulfill({json:{review:null}});
+      }
+      if(routePath==='/equipment/admin/reviews/review-draft'&&method==='PATCH'){
+       assert.deepEqual(request.postDataJSON(),{action:'PUBLISH',revision:1});
+       return route.fulfill({json:{id:draft.id,state:'PUBLISHED'}});
+      }
+      if(routePath==='/equipment/admin/reviews')return route.fulfill({json:{items:[draft],hasMore:false}});
+      return route.fulfill({json:{items:[published],count:1,average:5,hasMore:false}});
      }
      if(routePath==='/equipment'||routePath==='/equipment/candidate-equipment-model'){
       const model={id:'candidate-equipment-model',brand:'Alphard',model:'Reference 12',category:'SUBWOOFER',
@@ -1649,6 +1669,31 @@ try{
       await scores.getByRole('link',{name:'м/с',exact:true}).click();
       await scores.getByText('Для выбранных условий опубликованных замеров нет.',{exact:true}).waitFor();
       assert.equal(await scores.getByText('154,12 дБ',{exact:true}).count(),0);
+     }
+     if(role==='PARTICIPANT'&&route==='/equipment/candidate-equipment-model'){
+      const reviews=page.getByRole('region',{name:'Отзывы об оборудовании',exact:true});
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      await reviews.getByText('Тестовый опыт использования модели в автомобиле.',{exact:true}).waitFor();
+      const open=reviews.getByRole('button',{name:'Мой отзыв',exact:true});
+      await open.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await open.click();
+      const form=reviews.getByRole('form',{name:'Ваш отзыв об оборудовании'});
+      await form.getByRole('combobox',{name:'Оценка'}).selectOption('4');
+      await form.getByRole('textbox',{name:'Опыт использования'}).fill('Тестовый опыт установки в двери автомобиля.');
+      await form.getByRole('checkbox',{name:/После проверки отзыв/}).check();
+      const submit=form.getByRole('button',{name:'Отправить редакции',exact:true});
+      await submit.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await submit.click();
+      await reviews.getByText('Отзыв отправлен редакции.',{exact:true}).waitFor();
+      await reviews.screenshot({path:path.join(output,`EQUIPMENT-${width}-reviews.png`)});
+      row.equipmentReview='review is separate from results and publication is explicit';
+     }
+     if(role==='ADMIN'&&route==='/admin/components?tab=reviews'){
+      const desk=page.getByRole('region',{name:'Модерация отзывов',exact:true});
+      await desk.getByRole('heading',{name:'Alphard Reference 12',exact:true}).waitFor();
+      const publish=desk.getByRole('button',{name:'Опубликовать отзыв',exact:true});
+      await publish.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await publish.click();
+      await desk.getByText('Отзыв опубликован.',{exact:true}).waitFor();
+      row.equipmentReviewModeration='existing catalog moderation and explicit publication';
      }
      if(role===null&&route==='/news?feed=wiki'){
       const wiki=page.getByRole('region',{name:'База знаний USD',exact:true});
