@@ -1,0 +1,39 @@
+import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req} from '@nestjs/common';
+import {Public} from '../auth/public.decorator';
+import {Roles} from '../auth/roles.decorator';
+import type {AuthenticatedRequest} from '../auth/authenticated-request';
+import {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto} from './garage-journal.dto';
+import {GarageJournalService} from './garage-journal.service';
+
+@Controller('garage-journal')
+export class GarageJournalController {
+ constructor(private readonly service:GarageJournalService){}
+ @Public()
+ @Header('Cache-Control','no-store')
+ @Get('cars/:carId/public')
+ published(@Param('carId') carId:string,@Query('page') page?:string){return this.service.published(carId,page);}
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','no-store')
+ @Get('cars/:carId/mine')
+ mine(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Query('page') page?:string){return this.service.mine(req.user,carId,page);}
+
+ @Roles('PARTICIPANT')
+ @Post('cars/:carId/entries')
+ create(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Body() dto:GarageJournalDraftDto){return this.service.create(req.user,carId,dto);}
+
+ @Roles('PARTICIPANT')
+ @Patch('cars/:carId/entries/:id')
+ edit(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string,@Body() dto:GarageJournalOwnerDto){
+  return this.service.ownerAction(req.user,carId,id,dto);
+ }
+
+ @Roles('ADMIN')
+ @Header('Cache-Control','no-store')
+ @Get('admin')
+ moderation(@Req() req:AuthenticatedRequest,@Query('mode') mode?:string,@Query('page') page?:string){return this.service.moderation(req.user,mode,page);}
+
+ @Roles('ADMIN')
+ @Patch('admin/:id')
+ moderate(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:GarageJournalReviewDto){return this.service.moderate(req.user,id,dto);}
+}

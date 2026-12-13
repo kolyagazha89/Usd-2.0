@@ -1,3 +1,4 @@
+import { GarageJournalModule } from './garage-journal/garage-journal.module';
 import {SystemHealthModule} from './system-health/system-health.module';
 import { SeoModule } from './seo/seo.module';
 import {AdminNotificationsModule} from './admin-notifications/admin-notifications.module';
@@ -50,6 +51,7 @@ import { ExternalAchievementsModule } from './external-achievements/external-ach
     StagesModule,
     ClassesModule,
     ParticipantsModule,
+    GarageJournalModule,
     RegistrationsModule,
     InspectionsModule,
     ResultsModule,

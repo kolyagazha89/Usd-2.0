@@ -193,13 +193,13 @@ function dataFor(url,role){
 }
 const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
-const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
+const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
 const browser=await chromium.launch(getBrowserLaunchOptions());
 try{
  for(const width of qaOptions.widths){
   for(const [role,routeSet]of [[null,publicRoutes],['PARTICIPANT',participantRoutes],['ONBOARDING',['/participant']],['ADMIN',adminRoutes]]){
-   const routes=[1440,390].includes(width)?(role===null?[...routeSet,'/participant/register?stageId=stage1']:routeSet):(role===null?['/','/stages','/results?stageId=stage1','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participant/register?stageId=stage1','/consent','/participants/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A']:role==='PARTICIPANT'?['/participants','/participants/p1','/participants/missing','/participants/offline','/stages/offline','/teams/USD%20Team','/cars','/cars/car1','/stages','/results?stageId=stage1','/participant','/participant?tab=profile','/participant/registration-success?registrationId=reg1','/participant/configurations?carId=car1&edit=config1','/participant/register?stageId=stage1']:role==='ONBOARDING'?['/participant']:['/admin','/admin/event-day?stageId=stage1','/admin/registrations','/admin/inspections','/admin/results?stageId=stage1','/admin/notifications','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/data-quality','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/cars/new','/admin/components','/admin/vehicle-catalog']);
+   const routes=[1440,390].includes(width)?(role===null?[...routeSet,'/participant/register?stageId=stage1']:routeSet):(role===null?['/','/stages','/results?stageId=stage1','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participant/register?stageId=stage1','/consent','/participants/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A']:role==='PARTICIPANT'?['/participants','/participants/p1','/participants/missing','/participants/offline','/stages/offline','/teams/USD%20Team','/cars','/cars/car1','/stages','/results?stageId=stage1','/participant','/participant?tab=profile','/participant/registration-success?registrationId=reg1','/participant/configurations?carId=car1&edit=config1','/participant/register?stageId=stage1']:role==='ONBOARDING'?['/participant']:['/admin','/admin/event-day?stageId=stage1','/admin/registrations','/admin/inspections','/admin/results?stageId=stage1','/admin/notifications','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/garage-journal','/admin/data-quality','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/cars/new','/admin/components','/admin/vehicle-catalog']);
    // Layout checks exercise the supported accessible experience. Software WebGL
    // can starve the CI renderer; graphics acceptance needs a separate browser.
    const reducedMotion='reduce';
@@ -209,6 +209,9 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
+   let journalOwner=null;
+   let journalReview={id:'journal-demo-review',title:'Новый корпус',body:'Запись из тестовой мастерской',status:'PENDING',version:2,
+    submittedAt:stage.date,updatedAt:stage.date,publishedAt:null,reviewReason:null,car:{id:'car1',brand:'Lada',model:'Vesta'}};
    const dashboardCarWrites=[];
    let profileLinkRows=[
     {id:'link-1',status:'PENDING',createdAt:stage.date,note:'Документы первого участника',claimant:{id:'u1',email:'first@example.test'},participant},
@@ -221,6 +224,37 @@ try{
     if(url.origin===base)return route.continue();
     if(request.resourceType()==='image')return route.fulfill({contentType:'image/svg+xml',body:url.pathname.includes('SITE_ASSET')?'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><text x="0" y="64" fill="#fff" font-family="Arial,sans-serif" font-weight="800" font-size="76">USD</text></svg>':'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#171d28"/><text x="60" y="130" fill="#fff" font-size="70">USD</text></svg>'});
     if(isCandidateApiRequest(url)){
+     const method=request.method(),routePath=url.pathname;
+     if(routePath.startsWith('/garage-journal/')){
+      const journalPath='/garage-journal/cars/car1';
+      const payload=['POST','PATCH'].includes(method)?JSON.parse(request.postData()||'{}'):null;
+      const response=(items,extra={})=>route.fulfill({json:{enabled:true,items,hasMore:false,...extra}});
+      if(method==='GET'&&routePath===journalPath+'/public')return response([{id:'published-fixture',title:'Первый этап сборки',
+       body:'Проверили крепление и питание. <em>Только текст</em>',publishedAt:stage.date}]);
+      if(role==='PARTICIPANT'){
+       if(method==='GET'&&routePath===journalPath+'/mine')return response(journalOwner?[journalOwner]:[],{canSubmit:true});
+       if(method==='POST'&&routePath===journalPath+'/entries'){
+        assert.match(payload.requestKey,/^[a-f0-9-]{36}$/);
+        assert.equal(payload.title,'Тестовый черновик');
+        journalOwner={id:'journal-demo-owned',title:payload.title,body:payload.body,version:1,status:'DRAFT',updatedAt:stage.date};
+        return route.fulfill({status:201,json:journalOwner});
+       }
+       if(method==='PATCH'&&routePath===journalPath+'/entries/journal-demo-owned'){
+        assert.deepEqual(payload,{action:'SUBMIT',version:1,publicationConfirmed:true});
+        journalOwner={...journalOwner,version:2,status:'PENDING'};
+        return route.fulfill({json:journalOwner});
+       }
+      }
+      if(role==='ADMIN'){
+       if(method==='GET'&&routePath==='/garage-journal/admin')return response(journalReview.status==='PENDING'?[journalReview]:[]);
+       if(method==='PATCH'&&routePath==='/garage-journal/admin/journal-demo-review'){
+        assert.deepEqual(payload,{action:'APPROVE',version:2});
+        journalReview={...journalReview,version:3,status:'PUBLISHED'};
+        return route.fulfill({json:journalReview});
+       }
+      }
+      return route.fulfill({status:404,json:{message:'Не найдено'}});
+     }
      // Registration writes in this QA are synthetic, not forwarded to production.
      const isStageRegistration=role==='PARTICIPANT'&&request.frame().url().includes('/participant/register?stageId=stage1');
      if(isStageRegistration&&((request.method()==='PATCH'&&url.pathname==='/auth/protocol-consent')||(request.method()==='POST'&&url.pathname==='/registrations/me'))){
@@ -1235,7 +1269,35 @@ try{
       assert.equal(await page.locator('.passport-car-card').count(),1);
       row.publicGarage='inline vehicle passport, equipment, measured results, return to garage';
      }
-     if(route==='/cars/car1')assert.match(await page.locator('.p-car-banner').innerText(),/Lada Vesta/);
+     if(route==='/cars/car1'){
+      assert.match(await page.locator('.p-car-banner').innerText(),/Lada Vesta/);
+      const journal=page.getByRole('region',{name:'Бортжурнал автомобиля'});
+      await journal.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      assert.equal(await journal.locator('em').count(),0,'authored journal bodies remain plain text');
+      assert.match(await journal.innerText(),/Только текст/);
+      await journal.screenshot({path:path.join(output,`GARAGE-${width}-public.png`)});
+     }
+     if(role==='PARTICIPANT'&&route==='/participant/car?carId=car1'){
+      const journal=page.getByRole('region',{name:'Бортжурнал',exact:true});
+      await journal.getByRole('button',{name:'Новая запись'}).click();
+      await journal.getByLabel('Заголовок',{exact:true}).fill('Тестовый черновик');
+      await journal.getByLabel('Что изменилось',{exact:true}).fill('Поставил новый корпус и проверил крепление.');
+      await journal.getByRole('button',{name:'Сохранить черновик'}).click();
+      await journal.getByRole('heading',{name:'Тестовый черновик'}).waitFor();
+      await journal.getByRole('button',{name:'Отправить на проверку'}).click();
+      const confirmation=journal.getByRole('button',{name:'Подтвердить отправку'});
+      assert.equal(await confirmation.isDisabled(),true);
+      await journal.getByRole('checkbox',{name:/Разрешаю показать/}).check();
+      await confirmation.click();
+      await journal.getByText('Запись отправлена на проверку.',{exact:true}).waitFor();
+      await journal.getByText(/На проверке ·/).waitFor();
+      await journal.screenshot({path:path.join(output,`GARAGE-${width}-owner.png`)});
+     }
+     if(role==='ADMIN'&&route==='/admin/garage-journal'){
+      await page.getByRole('heading',{name:'Новый корпус'}).waitFor();
+      await page.getByRole('button',{name:'Опубликовать',exact:true}).click();
+      await page.getByText('Запись опубликована.',{exact:true}).waitFor();
+     }
      if(route==='/stages/stage1'){
       const labels=await page.locator('.public-stage-poster-placeholder').evaluateAll(posters=>posters.flatMap(poster=>[...poster.children].map(child=>{const r=child.getBoundingClientRect();return {top:r.top,bottom:r.bottom}})));
       assert.equal(labels.length,5,'stage fixture must render all five fallback poster labels');

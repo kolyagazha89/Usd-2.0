@@ -1,0 +1,153 @@
+import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
+import type {AuthenticatedRequest} from '../auth/authenticated-request';
+import {Prisma} from '../generated/prisma/client';
+import {consentMatchesPublicationDocument,publicationVersion} from '../participants/publication-consent';
+import {PrismaService} from '../prisma/prisma.service';
+import type {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto} from './garage-journal.dto';
+import {canPublishGarageJournal,journalTransition,normalizeJournalText} from './journal-policy';
+
+const publicSelect={id:true,title:true,body:true,publishedAt:true} as const;
+const ownerSelect={...publicSelect,status:true,version:true,reviewReason:true,updatedAt:true} as const;
+const visibility={
+ isPublic:true,isActive:true,participantId:true,participant:{select:{
+  isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,
+  publicationRestrictions:true,mergeAsSource:{select:{targetId:true}},
+ }},
+} as const;
+type Actor=AuthenticatedRequest['user'];
+type Db=Prisma.TransactionClient;
+const limit=20;
+
+@Injectable()
+export class GarageJournalService {
+ constructor(private readonly db:PrismaService){}
+ enabled(){
+  return process.env.USD_GARAGE_JOURNAL_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true';
+ }
+ private requireEnabled(){if(!this.enabled())throw new NotFoundException('Бортжурнал недоступен');}
+ private carKey(carId:string){if(!/^[a-z0-9_-]{1,128}$/i.test(carId))throw new NotFoundException('Автомобиль не найден');}
+ private ownerWhere(actor:Actor,carId:string){
+  return {id:carId,isActive:true,participant:{mergeAsSource:null,user:{id:actor.sub,isActive:true}}} satisfies Prisma.CarWhereInput;
+ }
+ private requireAdmin(actor:Actor){if(actor.role!=='ADMIN')throw new ForbiddenException('Раздел доступен только администратору');}
+ private async currentConsent(db:Db){
+  const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{legal:true}});
+  return publicationVersion(settings?.legal);
+ }
+ private page(value?:string){
+  if(value!==undefined&&!/^(?:0|[1-9]\d?)$/.test(value))throw new BadRequestException('Некорректная страница бортжурнала');
+  return Number(value??0);
+ }
+ private empty(){return {enabled:false,items:[],hasMore:false};}
+
+ async mine(actor:Actor,carId:string,page?:string){
+  if(!this.enabled())return this.empty();
+  this.carKey(carId);
+  const position=this.page(page);
+  return this.db.$transaction(async tx=>{
+   const car=await tx.car.findFirst({where:this.ownerWhere(actor,carId),select:visibility});
+   if(!car)throw new NotFoundException('Автомобиль не найден');
+   const [version,rows]=await Promise.all([
+    this.currentConsent(tx),tx.garageJournalEntry.findMany({where:{carId,ownerParticipantId:car.participantId},select:ownerSelect,
+     orderBy:[{updatedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1}),
+   ]);
+   return {enabled:true,canSubmit:canPublishGarageJournal(car,version),items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
+ async published(carId:string,page?:string){
+  if(!this.enabled())return this.empty();
+  this.carKey(carId);
+  const position=this.page(page);
+  return this.db.$transaction(async tx=>{
+   const [car,version]=await Promise.all([tx.car.findUnique({where:{id:carId},select:visibility}),this.currentConsent(tx)]);
+   // No distinction between a nonexistent, hidden, retired or unconsented vehicle.
+   if(!car||!canPublishGarageJournal(car,version)||!version)throw new NotFoundException('Автомобиль не найден');
+   const document=version.slice(version.indexOf('@'));
+   const rows=await tx.garageJournalEntry.findMany({where:{carId,ownerParticipantId:car.participantId,status:'PUBLISHED',publishedAt:{not:null},
+    submittedPublicationVersion:{endsWith:document}},select:publicSelect,
+    orderBy:[{publishedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1});
+   return {enabled:true,items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
+ async create(actor:Actor,carId:string,input:GarageJournalDraftDto){
+  this.requireEnabled();this.carKey(carId);
+  const text=normalizeJournalText(input.title,input.body);
+  return this.db.$transaction(async tx=>{
+   const own=await tx.car.findFirst({where:this.ownerWhere(actor,carId),select:{id:true,participantId:true}});
+   if(!own)throw new NotFoundException('Автомобиль не найден');
+   return tx.garageJournalEntry.upsert({
+    where:{carId_ownerParticipantId_requestKey:{carId,ownerParticipantId:own.participantId,requestKey:input.requestKey}},
+    create:{carId,ownerParticipantId:own.participantId,requestKey:input.requestKey,...text},update:{},select:ownerSelect,
+   });
+  });
+ }
+
+ async ownerAction(actor:Actor,carId:string,id:string,input:GarageJournalOwnerDto){
+  this.requireEnabled();this.carKey(carId);
+  return this.db.$transaction(async tx=>{
+   const current=await tx.car.findFirst({where:this.ownerWhere(actor,carId),select:{participantId:true}});
+   if(!current)throw new NotFoundException('Запись не найдена');
+   const where={id,carId,ownerParticipantId:current.participantId,car:this.ownerWhere(actor,carId)};
+   const entry=await tx.garageJournalEntry.findFirst({where,select:{...ownerSelect,car:{select:visibility}}});
+   if(!entry)throw new NotFoundException('Запись не найдена');
+   const status=journalTransition(entry.status,'owner',input.action);
+   if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
+   let version:string|null=null;
+   if(status==='PENDING'){
+    version=await this.currentConsent(tx);
+    if(input.publicationConfirmed!==true||!canPublishGarageJournal(entry.car,version)){
+     throw new BadRequestException('Подтвердите публикацию записи и проверьте публичность профиля и автомобиля.');
+    }
+   }
+   const text=input.action==='EDIT'?normalizeJournalText(input.title,input.body):{};
+   const changed=await tx.garageJournalEntry.updateMany({where:{...where,status:entry.status,version:input.version},data:{
+    ...text,status,version:{increment:1},publishedAt:null,reviewReason:null,submittedPublicationVersion:version,
+    submittedAt:status==='PENDING'?new Date():null,
+   }});
+   if(changed.count!==1)throw new ConflictException('Запись изменилась. Обновите список.');
+   await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_'+input.action,entity:'GarageJournalEntry',entityId:id,metadata:{carId,status}}});
+   return tx.garageJournalEntry.findFirstOrThrow({where,select:ownerSelect});
+  });
+ }
+
+ async moderation(actor:Actor,mode?:string,page?:string){
+  this.requireAdmin(actor);
+  if(!this.enabled())return this.empty();
+  const status=mode==='published'?'PUBLISHED':'PENDING';
+  const position=this.page(page);
+  const rows=await this.db.garageJournalEntry.findMany({where:{status},select:{
+   ...ownerSelect,submittedAt:true,car:{select:{id:true,brand:true,model:true}},
+  },orderBy:[{submittedAt:'asc'},{id:'asc'}],skip:position*limit,take:limit+1});
+  return {enabled:true,items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
+ }
+
+ async moderate(actor:Actor,id:string,input:GarageJournalReviewDto){
+  this.requireEnabled();this.requireAdmin(actor);
+  const reason=input.reason?.trim();
+  if(input.action==='REJECT'&&!reason)throw new BadRequestException('Укажите причину отклонения или снятия с публикации.');
+  return this.db.$transaction(async tx=>{
+   const entry=await tx.garageJournalEntry.findUnique({where:{id},select:{
+    carId:true,ownerParticipantId:true,status:true,version:true,submittedPublicationVersion:true,car:{select:visibility},
+   }});
+   if(!entry)throw new NotFoundException('Запись не найдена');
+   const status=journalTransition(entry.status,'moderator',input.action);
+   if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
+   if(status==='PUBLISHED'){
+    const version=await this.currentConsent(tx);
+    if(entry.ownerParticipantId!==entry.car.participantId||!canPublishGarageJournal(entry.car,version)||!consentMatchesPublicationDocument(entry.submittedPublicationVersion,version)){
+     throw new ConflictException('Публикация больше не разрешена. Владелец должен подать запись заново.');
+    }
+   }
+   const changed=await tx.garageJournalEntry.updateMany({where:{id,version:input.version,status:entry.status},data:{
+    status,version:{increment:1},publishedAt:status==='PUBLISHED'?new Date():null,
+    reviewReason:status==='DRAFT'?reason:null,
+    ...(status==='DRAFT'?{submittedAt:null,submittedPublicationVersion:null}:{}),
+   }});
+   if(changed.count!==1)throw new ConflictException('Запись изменилась. Обновите список.');
+   await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_'+input.action,entity:'GarageJournalEntry',entityId:id,metadata:{carId:entry.carId,status}}});
+   return tx.garageJournalEntry.findUniqueOrThrow({where:{id},select:ownerSelect});
+  });
+ }
+}

@@ -172,3 +172,39 @@ assert.deepEqual(compare.comparison.baseline.retention,{
 
 console.log('Synthetic season report acceptance: ADMIN stage filtering, empty stage and invalid stage verified.');
 console.log('Synthetic competition acceptance: gate registration, inspection, judge score, admin correction and public privacy verified.');
+
+// Real, isolated journey: a garage owner drafts, consents, gets moderated and
+// withdraws without changing the existing official measurement or configuration.
+const garagePassword=process.env.USD_CANDIDATE_GARAGE_PASSWORD;
+assert.match(garagePassword??'',/^[a-f0-9]{48}$/);
+const member=(await request('POST','/auth/login',201,null,{email:'rehearsal@example.invalid',password:garagePassword})).accessToken;
+assert.ok(member);
+const journal='/garage-journal/cars/rehearsal-car';
+assert.deepEqual((await request('GET',journal+'/public',200)).items,[]);
+await request('GET',journal+'/mine',401);
+await request('GET','/garage-journal/cars/'+racer.carId+'/mine',404,member);
+const draftData={requestKey:'9c620775-30d3-4f82-b158-07e94dd04d06',title:'Synthetic enclosure',body:'Only a test owner’s comment.'};
+const draft=await request('POST',journal+'/entries',201,member,draftData);
+assert.equal(draft.status,'DRAFT');
+const repeated=await request('POST',journal+'/entries',201,member,draftData);
+assert.equal(repeated.id,draft.id);
+assert.equal((await request('GET',journal+'/mine',200,member)).items.length,1);
+const url=journal+'/entries/'+draft.id;
+await request('PATCH',url,400,member,{action:'SUBMIT',version:draft.version});
+const submitted=await request('PATCH',url,200,member,{action:'SUBMIT',version:draft.version,publicationConfirmed:true});
+assert.equal(submitted.status,'PENDING');
+assert.deepEqual((await request('GET',journal+'/public',200)).items,[]);
+await request('PATCH','/garage-journal/admin/'+submitted.id,403,member,{action:'APPROVE',version:submitted.version});
+const queue=await request('GET','/garage-journal/admin',200,admin);
+assert.equal(queue.items[0].id,submitted.id);
+const posted=await request('PATCH','/garage-journal/admin/'+submitted.id,200,admin,{action:'APPROVE',version:submitted.version});
+assert.equal(posted.status,'PUBLISHED');
+const journalPublic=(await request('GET',journal+'/public',200)).items;
+assert.deepEqual(Object.keys(journalPublic[0]).sort(),['body','id','publishedAt','title']);
+assert.equal(journalPublic[0].title,draftData.title);
+await request('PATCH',url,409,member,{action:'WITHDRAW',version:submitted.version});
+await request('PATCH',url,200,member,{action:'WITHDRAW',version:posted.version});
+assert.deepEqual((await request('GET',journal+'/public',200)).items,[]);
+const officialHistory=await request('GET','/results/stage/rehearsal-stage',200);
+assert.ok(officialHistory.some(row=>row.id==='rehearsal-result'&&Number(row.value)===154.12));
+console.log('Synthetic Garage acceptance: private draft, idempotency, moderation, strict public projection, stale version and withdrawal verified.');

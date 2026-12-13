@@ -1,3 +1,4 @@
+import GarageJournalModeration from '../garage-journal/GarageJournalModeration';
 import ExternalAchievementsPage from './ExternalAchievementsPage';
 import './entity-navigation.css';
 import {VENUE_ADMIN_HOME,venueAdminRouteAllowed} from './venue-admin-mode';
@@ -71,6 +72,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(path.startsWith('/admin/disqualifications'))return <DisqualificationsPage PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} displayPersonName={displayPersonName} roleName={roleName} enumLabel={enumLabel}/>;
   if(path.startsWith('/admin/historical-results'))return <HistoricalPage PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} PanelTitle={PanelTitle} EntityDetailModal={EntityDetailModal} enumLabel={enumLabel} formatDate={formatDate}/>;
   if(path.startsWith('/admin/import'))return <ImportPage path={path} go={go} PageFrame={PageFrame} PanelTitle={PanelTitle} Empty={Empty} enumLabel={enumLabel}/>;
+  if(path.split('?')[0]==='/admin/garage-journal')return user.role==='ADMIN'?<GarageJournalModeration PageFrame={PageFrame}/>:<PageFrame title="Бортжурнал" subtitle="Раздел доступен только ADMIN"/>;
   if(path.startsWith('/admin/external-achievements'))return user.role==='ADMIN'?<ExternalAchievementsPage PageFrame={PageFrame}/>:<PageFrame title="Сторонние достижения" subtitle="Раздел доступен только ADMIN"/>;
   if(path.startsWith('/admin/records'))return <RecordsPage user={user} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} EntityDetailModal={EntityDetailModal} displayCarName={displayCarName} formatDate={formatDate}/>;
   if(path.startsWith('/admin/season-report'))return <SeasonReportPage PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel}/>;

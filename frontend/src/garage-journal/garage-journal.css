@@ -1,0 +1,16 @@
+.garage-journal{min-width:0;margin-block:1.25rem}
+.garage-journal-heading,.garage-journal-actions{display:flex;flex-wrap:wrap;gap:.625rem;align-items:center}
+.garage-journal-heading{justify-content:space-between}
+.garage-journal-heading h2,.garage-journal-list h3{margin:.35rem 0}
+.garage-journal-actions button{min-height:44px}
+.garage-journal-list{display:grid;gap:.875rem;list-style:none;padding:0}
+.garage-journal-list>li,.garage-journal-form{padding:1rem;border:1px solid #dfe5ec;border-radius:12px;min-width:0}
+.garage-journal-form{display:grid;gap:.75rem;margin:.75rem 0}
+.garage-journal-form label{display:grid;gap:.4rem;font-weight:650}
+.garage-journal-form input:not([type=checkbox]),.garage-journal-form textarea{width:100%;min-height:44px;padding:.65rem;border:1px solid #cad4e0;border-radius:8px;background:#fff;color:#182538;font:inherit}
+.garage-journal-form textarea{resize:vertical}
+.garage-journal-form .garage-journal-consent{display:flex;align-items:flex-start;gap:.625rem}
+.garage-journal-consent input{margin-top:.25rem;flex-shrink:0}
+.garage-journal-warning{border-inline-start:3px solid #aa1936;padding:.6rem .8rem;background:#fff4f6;color:#633047;overflow-wrap:anywhere}
+.garage-journal-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.public-garage-journal .garage-journal-list>li{border-color:var(--u-line,#3e4047)}

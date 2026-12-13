@@ -91,6 +91,7 @@ docker run --rm "${isolation[@]}" --memory 256m \
 api_started=$(docker run --detach --name "$api" --network-alias stage-api "${isolation[@]}" \
   --memory 896m --cpus 1.5 \
   -e USD_SYNTHETIC_CANDIDATE=true -e NODE_ENV=production -e "DATABASE_URL=$db_url" \
+  -e USD_GARAGE_JOURNAL_ENABLED=true \
   -e "JWT_SECRET=$(openssl rand -hex 48)" -e JWT_ISSUER=usd-candidate-api -e JWT_AUDIENCE=usd-candidate-client \
   -e AUTH_COOKIE_SECURE=true -e AUTH_COOKIE_NAME=usd_candidate_refresh \
   -e "FRONTEND_URL=$candidate_origin" -e "CORS_ORIGINS=$candidate_origin" -e "CSRF_TRUSTED_ORIGINS=$candidate_origin" \
@@ -257,6 +258,7 @@ docker run --rm "${isolation[@]}" --memory 256m \
   --mount "type=bind,src=$PWD/deploy/staging/competition-smoke.mjs,dst=/app/competition-smoke.mjs,readonly" \
   -e USD_SYNTHETIC_CANDIDATE=true -e "USD_EXPECTED_CANDIDATE=$sha" \
   -e "USD_CANDIDATE_ADMIN_PASSWORD=$staff_admin_password" -e "USD_CANDIDATE_JUDGE_PASSWORD=$staff_judge_password" \
+  -e "USD_CANDIDATE_GARAGE_PASSWORD=$fixture_password" \
   --entrypoint node "$image" /app/competition-smoke.mjs
 
 # Relay only allowlisted fixture routes inside the browser process.

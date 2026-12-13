@@ -85,6 +85,9 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='SportAchievementsController')return path==='/sport-achievements/me'&&method==='GET';
  if(name==='SeasonClassificationsController')return path==='/sport-achievements/classifications/me'&&method==='GET';
  if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+(?:\/visibility)?$/.test(path)&&method==='PATCH');
+ if(name==='GarageJournalController')return (/^\/garage-journal\/cars\/[^/]+\/mine$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/entries$/.test(path)&&method==='POST')
+  ||(/^\/garage-journal\/cars\/[^/]+\/entries\/[^/]+$/.test(path)&&method==='PATCH');
  if(name==='AuthController')return !path.startsWith('/auth/admin/');
  if(name==='DisqualificationsController')return path==='/disqualifications/me'&&method==='GET';
  if(name==='TeamsController') {

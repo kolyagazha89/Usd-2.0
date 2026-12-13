@@ -183,6 +183,7 @@ model Car {
   isPublic           Boolean            @default(true)
   participant        Participant        @relation(fields: [participantId], references: [id])
   configurations     CarConfiguration[]
+  garageJournal      GarageJournalEntry[]
   registrations      Registration[]
 
   @@index([participantId])
@@ -191,6 +192,35 @@ model Car {
   @@index([registrationNumber])
   @@index([isPublic])
   @@index([isActive])
+}
+
+enum GarageJournalStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+}
+
+model GarageJournalEntry {
+  id                         String              @id @default(uuid())
+  carId                      String
+  ownerParticipantId         String
+  requestKey                 String              @db.VarChar(36)
+  title                      String              @db.VarChar(120)
+  body                       String              @db.VarChar(4000)
+  status                     GarageJournalStatus @default(DRAFT)
+  version                    Int                 @default(1)
+  reviewReason               String?             @db.VarChar(600)
+  submittedPublicationVersion String?
+  submittedAt                DateTime?           @db.Timestamptz(3)
+  publishedAt                DateTime?           @db.Timestamptz(3)
+  createdAt                  DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime            @updatedAt @db.Timestamptz(3)
+  car                        Car                 @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  @@unique([carId, ownerParticipantId, requestKey])
+  @@index([carId, status, publishedAt, id])
+  @@index([carId, updatedAt, id])
+  @@index([status, submittedAt, id])
 }
 
 model CarConfiguration {

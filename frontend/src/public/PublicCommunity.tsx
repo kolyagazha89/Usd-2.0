@@ -1,3 +1,4 @@
+import PublicGarageJournal from '../garage-journal/PublicGarageJournal';
 import {PublicReadError} from './PremiumUI';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {useEffect,useState} from 'react';
@@ -36,6 +37,7 @@ function PublicCarPassport({car}:{car:any}){
    {resource.failed&&<PublicReadError retry={resource.retry}>Не удалось загрузить спортивную историю автомобиля.</PublicReadError>}
    {entries.length>0&&<><Progress entries={entries}/><ConfigurationTimeline entries={entries}/></>}
   </>}/>
+  <PublicGarageJournal carId={car.id}/>
  </>;
 }
 
