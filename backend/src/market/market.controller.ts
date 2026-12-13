@@ -1,3 +1,5 @@
+import {MarketShipmentDto} from './market-shipment.dto';
+import {MarketShipmentService} from './market-shipment.service';
 import {MarketIssueGrantDto} from './market-desk.dto';
 import {MarketDeskService} from './market-desk.service';
 import {MarketCountDto} from './market-count.dto';
@@ -24,7 +26,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
@@ -102,6 +104,17 @@ export class MarketController{
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch('admin/sandbox/returns/:id')
  returnDecision(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDecisionDto){
   return this.returns.decide(req.user,id,dto);
+ }
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/orders/:id/shipment')
+ ownerShipment(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.shipments.mine(req.user,id);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/shipments')
+ shipmentQueue(@Req() req:AuthenticatedRequest,@Query('state') state?:string,@Query('page') page?:string){
+  return this.shipments.queue(req.user,state,page);
+ }
+ @Roles('ADMIN') @Patch('admin/sandbox/shipments/:id')
+ shipmentState(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketShipmentDto){
+  return this.shipments.change(req.user,id,dto);
  }
 
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/desk')

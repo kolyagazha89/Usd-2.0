@@ -72,6 +72,7 @@ model User {
   marketStockMovements        MarketStockMovement[]
   marketInventoryCounts       MarketInventoryCount[]
   marketIssueGrants           MarketIssueGrant[]
+  marketShipmentEvents        MarketSandboxShipmentEvent[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -1600,6 +1601,7 @@ enum MarketMovementKind {
   TRANSFER_RETURN
   LOT_RECEIVE
   CYCLE_COUNT
+  COURIER_SEND
 }
 
 model MarketProduct {
@@ -1686,6 +1688,7 @@ model MarketOrder {
   lines       MarketOrderLine[]
   movements   MarketStockMovement[]
   checkout    MarketSandboxCheckout?
+  shipment    MarketSandboxShipment?
   sandboxIssue MarketSandboxIssue?
   sandboxReturns MarketSandboxReturn[]
 
@@ -2029,4 +2032,41 @@ model MarketIssueGrant {
 
   @@unique([userId, warehouseId, method, eventRef])
   @@index([userId, expiresAt])
+}
+
+
+enum MarketShipmentState {
+  PACKED
+  SENT
+  DELIVERED
+}
+
+model MarketSandboxShipment {
+  orderId      String                        @id
+  state        MarketShipmentState
+  revision     Int
+  trackingCode String                        @unique @db.VarChar(20)
+  packedAt     DateTime                      @db.Timestamptz(3)
+  sentAt       DateTime?                     @db.Timestamptz(3)
+  deliveredAt  DateTime?                     @db.Timestamptz(3)
+  updatedAt    DateTime                      @updatedAt @db.Timestamptz(3)
+  order        MarketOrder                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events       MarketSandboxShipmentEvent[]
+
+  @@index([state, updatedAt])
+}
+
+model MarketSandboxShipmentEvent {
+  id          String                @id @default(uuid())
+  orderId     String
+  requestKey  String                @db.VarChar(36)
+  actorUserId String?
+  state       MarketShipmentState
+  revision    Int
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  shipment    MarketSandboxShipment @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+  actor       User?                 @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, requestKey])
+  @@unique([orderId, revision])
 }

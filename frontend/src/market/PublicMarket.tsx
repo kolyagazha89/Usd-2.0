@@ -1,5 +1,6 @@
 import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
 import {MarketReturnRequest} from './MarketReturns';
+import {MarketShipmentTrack} from './MarketShipment';
 import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowUpRight,Package,Search,ShoppingBag} from 'lucide-react';
 import {apiPatch,apiPost,type User} from '../api';
@@ -172,7 +173,7 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
  if(id&&order)return <section className="p-section usd-market-order" aria-label="Тестовый заказ">
   <Link className="u-back" to="/market/orders">К моим заказам</Link>
   <div className="u-panel usd-market-card"><h2>Тестовый заказ №{order.id.slice(0,8)}</h2>
-   <p role="status">{order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p><p>{order.warehouse.name}</p>
+   <p role="status">{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p><p>{order.warehouse.name}</p>
    {order.state==='HELD'&&<p>Резерв до {marketTime(order.expiresAt)} по времени устройства.</p>}
    <ul className="usd-market-order-items">{order.lines.map(line=><li key={line.id}>
     <span>{line.title} · {line.variant} · {line.quantity} шт.{line.issuedQuantity?' · тестово выдано: '+line.issuedQuantity:''}</span><strong>{price(line.subtotalMinor)}</strong>
@@ -187,13 +188,14 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
    </div>}
   </div>
   {sandbox&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>setUpdated({...order,state:'TEST_PAID',payment:'SIMULATED'})}/>}
+  {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
-  {sandbox&&order.state==='TEST_PAID'&&(order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
+  {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
  </section>;
  return <section className="p-section" aria-label="Мои заказы"><h2>Мои заказы</h2>
   {!history.data?.items.length&&<EmptyState title="Тестовых заказов нет" action={<Button to="/market">К каталогу</Button>}/>}
   <ul className="usd-market-lines">{history.data?.items.map(order=><li className="u-panel" key={order.id}>
-   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p></div>
+   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p></div>
    <strong>{price(order.totalMinor)}</strong><Link className="u-btn u-quiet" to={'/market/orders/'+uid(order.id)}>Открыть заказ</Link>
   </li>)}</ul>
   {(page>0||history.data?.hasMore)&&<nav className="u-actions" aria-label="Страницы заказов">

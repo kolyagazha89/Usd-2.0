@@ -202,6 +202,7 @@ const participantRoutes=['/participant?tab=profile&section=achievements',...publ
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
 participantRoutes.push('/market/orders/fixture-return-order');
+participantRoutes.push('/market/orders/fixture-courier-order');
 participantRoutes.push('/partners?view=studios&apply=1');
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 adminRoutes.push('/admin/components?tab=reviews');
@@ -220,7 +221,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null;
+   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null,marketShipment=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -295,6 +296,42 @@ try{
         return route.fulfill({status:201,json:{id:'buyer-return',state:'REQUESTED'}});
        }
        return route.fulfill({json:{simulation:true,sandboxReturns:[],lines:[line]}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order/returns'){
+       return route.fulfill({json:{simulation:true,sandboxReturns:[],
+        lines:[{id:'one',title:product.title,variant:variant.variant,priceMinor:170000,issuedQuantity:1}]}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order'){
+       return route.fulfill({json:{enabled:true,options:[],state:'TEST_PAID',
+        plan:{method:'COURIER',locationLabel:'Демо-город',feeMinor:29000,goodsMinor:170000,totalMinor:199000,currency:'RUB',version:1,destination:'DEMO_CITY'}}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order/issue'){
+       return route.fulfill({json:{eligible:false,issuedAt:null,partial:false}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order/shipment'){
+       return route.fulfill({json:{courier:true,location:'Демо-город',simulation:true,shipment:{state:'DELIVERED',revision:3,
+        trackingCode:'USD-TST-ABBABBABBABB',packedAt:stage.date,sentAt:stage.date,deliveredAt:stage.date}}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-courier-order'){
+       return route.fulfill({json:{id:'fixture-courier-order',state:'TEST_PAID',payment:'SIMULATED',currency:'RUB',totalMinor:170000,
+        warehouse:point,createdAt:stage.date,expiresAt:stage.date,deliveredAt:stage.date,
+        lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:1,subtotalMinor:170000}]}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/shipments')){
+       if(method==='GET'){
+        const state=url.searchParams.get('state');
+        const parcel={id:'fixture-courier-order',warehouse:point.name,location:'Демо-город',createdAt:stage.date,shipment:marketShipment,
+         items:[{id:'fixture-courier-line',title:product.title,variant:variant.variant,quantity:1}]};
+        return route.fulfill({json:{items:state===(marketShipment?.state??'AWAITING')?[parcel]:[],hasMore:false,simulation:true}});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/shipments/fixture-courier-order');
+       const {action,revision,requestKey}=request.postDataJSON();
+       assert.match(requestKey,/^[a-f0-9-]{36}$/);
+       assert.equal(revision,marketShipment?.revision??0);
+       assert.equal(action,['PACK','SEND','DELIVER'][revision]);
+       marketShipment={trackingCode:'USD-TST-ABBABBABBABB',state:['PACKED','SENT','DELIVERED'][revision],revision:revision+1,
+        packedAt:stage.date,sentAt:revision>=1?stage.date:null,deliveredAt:revision>=2?stage.date:null};
+       return route.fulfill({json:{shipment:marketShipment,simulation:true}});
       }
       if(method==='GET'&&routePath==='/market/sandbox/desk'){
        return route.fulfill({json:{enabled:role==='PARTICIPANT'&&new URL(context.pages()[0]?.url()??base,base).pathname==='/market/desk'}});
@@ -1800,6 +1837,16 @@ try{
       await returns.screenshot({path:path.join(output,`MARKET-${width}-returns.png`)});
       row.marketReturn='issued-item-only return request, no real refund';
      }
+     if(role==='PARTICIPANT'&&route==='/market/orders/fixture-courier-order'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const tracked=page.getByRole('region',{name:'Тестовая доставка заказа',exact:true});
+      await tracked.getByRole('status').getByText('Доставлено',{exact:true}).waitFor();
+      await tracked.getByText('USD-TST-ABBABBABBABB',{exact:true}).waitFor();
+      await tracked.getByRole('button',{name:'Обновить статус доставки',exact:true}).click();
+      await tracked.getByRole('status').getByText('Доставлено',{exact:true}).waitFor();
+      await tracked.screenshot({path:path.join(output,`MARKET-COURIER-${width}.png`)});
+     }
      if((role===null||role==='PARTICIPANT')&&route==='/market/desk'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await essential.isVisible())await essential.click();
@@ -1934,6 +1981,20 @@ try{
       await access.getByText('Доступ к тестовой выдаче открыт на 24 часа.',{exact:true}).waitFor();
       await access.getByRole('button',{name:'Отозвать доступ',exact:true}).click();
       await access.getByText('Доступ к тестовой выдаче отозван.',{exact:true}).waitFor();
+
+      const shippingTab=page.getByRole('button',{name:'Доставка',exact:true});
+      await shippingTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await shippingTab.click();
+      const courier=page.getByRole('region',{name:'Тестовые отправления',exact:true});
+      for(const [label,result] of [
+       ['Отметить сборку','Тестовый заказ: собрано.'],
+       ['Отметить отправку','Тестовый заказ: в пути.'],
+       ['Отметить получение','Тестовый заказ: доставлено.'],
+      ]){
+       await courier.getByRole('button',{name:label,exact:true}).click();
+       await courier.getByRole('button',{name:'Подтвердить: '+label.toLowerCase(),exact:true}).click();
+       await courier.getByText(result,{exact:true}).waitFor();
+      }
+      await courier.getByText('USD-TST-ABBABBABBABB',{exact:true}).waitFor();
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
