@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {Calculator,Plus,Save,Trash2} from 'lucide-react';
+import {BookOpen,Calculator,Plus,Save,Trash2} from 'lucide-react';
 import {apiGet,apiPost,listData} from '../api';
 import {Button,EmptyState,Link} from '../public/PremiumUI';
 import {audioDecimal,descriptions,fields,orderedToolValues,toolKind,toolLink,toolOrder,tools,type SavedTool,type ToolKind,type ToolResult,type Wiring} from './audio-tool-model';
@@ -147,5 +147,6 @@ export default function PublicAudioTools({path,enabled,accountId}:{path:string;e
     to={toolLink(item,car)} key={item}>{tools[item].title}</Link>)}
   </nav>
   <PublicCalculator key={JSON.stringify([kind,accountId,car])} kind={kind} carId={car} accountId={accountId}/>
+  <div className="u-actions"><Link className="u-btn u-quiet" to="/news?feed=wiki"><BookOpen size={16} aria-hidden/>Инструкции USD Wiki</Link></div>
  </section>;
 }

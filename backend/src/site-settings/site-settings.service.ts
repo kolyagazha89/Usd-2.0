@@ -1,3 +1,4 @@
+import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
 import {audioToolsEnabled} from '../audio-tools/audio-tools.service';
@@ -218,6 +219,10 @@ export class SiteSettingsService{
         ||item.publishedAt!==undefined&&item.publishedAt!==null&&!validDate(item.publishedAt)
         ||item.isPublished===true&&!validDate(item.publishedAt))
         throw new BadRequestException('Неверная дата публикации новости.');
+      if(item.wiki!==null&&item.wiki!==undefined&&item.isPublished===true&&
+         (!readWikiEditorial(item.wiki)||typeof item.body!=='string'||!item.body.trim())){
+        throw new BadRequestException('Для публикации в USD Wiki заполните текст, автора, дату проверки и от 1 до 5 источников HTTPS.');
+      }
       for(const field of ['url','photoUrl']){
         const value=item[field];
         if(value===undefined||value===null||value==='')continue;
@@ -417,9 +422,12 @@ export class SiteSettingsService{
               ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
               ...(imageLayout ? { imageLayout } : {}) };
           }),
-        news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false)
-          .map((item: any) => Object.fromEntries(Object.entries(item).filter(([key])=>
-            ['id','title','excerpt','body','photoUrl','url','isPublished','publishedAt','createdAt'].includes(key)))),
+        news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
+          (item.wiki===undefined||item.wiki===null||visibleWikiArticle(item))).map((item: any) => ({
+            ...Object.fromEntries(Object.entries(item).filter(([key])=>
+              ['id','title','excerpt','body','photoUrl','url','isPublished','publishedAt','createdAt'].includes(key))),
+            ...(item.wiki ? {wiki:readWikiEditorial(item.wiki)} : {}),
+          })),
         legal: {
           legalApproved: publicLegalApproved,
           legalVersion: publicLegalApproved ? (legal.legalVersion ?? null) : null,

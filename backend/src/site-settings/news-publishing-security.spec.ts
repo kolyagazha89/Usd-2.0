@@ -68,6 +68,21 @@ describe('CMS news publication security',()=>{
   expect((await service.getPublic()).settings.news).toEqual([]);
   expect((await service.getAdmin()).settings.news[0].publishedAt).toBe('2026-11-10T09:00:00Z');
  });
+ it('keeps Wiki drafts private, requires editorial evidence, and strips private source metadata',async()=>{
+  const {service}=cms();
+  const wiki={topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-09',
+   sources:[{label:'Инструкция производителя',href:'https://example.invalid/instructions',internalNote:'not public'}]};
+  const article={...story,id:'wiki-instructions',wiki};
+  await store(service,[article]);
+  expect((await service.getPublic()).settings.news).toEqual([]);
+  const published={...article,isPublished:true,publishedAt:'2026-11-10T09:00:00Z'};
+  await expect(store(service,[{...published,wiki:{...wiki,sources:[]}}])).rejects.toThrow(BadRequestException);
+  await store(service,[published]);
+  expect((await service.getPublic()).settings.news[0].wiki).toEqual({...wiki,
+   sources:[{label:'Инструкция производителя',href:'https://example.invalid/instructions'}]});
+  await store(service,[{...published,isPublished:false}]);
+  expect((await service.getPublic()).settings.news).toEqual([]);
+ });
  it('legacy unchanged items remain roundtrippable, but new malformed items cannot ride along',async()=>{
   const legacy={title:'Imported historical news',body:'Legacy',photoUrl:'/old.png'};
   const {service}=cms({news:[legacy]});

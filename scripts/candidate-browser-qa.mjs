@@ -43,6 +43,9 @@ const rulesBlocks=[
  {type:'list-item',ordered:true,level:0,text:'Новый список'},
 ];
 const settings={features:{audioTools:true,marketPilot:true,marketSandbox:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
+settings.news.push({id:'wiki-fixture',title:'Расчёт объёма короба',excerpt:'Практическая инструкция редакции.',body:'Проверьте внутренние размеры и полезный объём.',
+ isPublished:true,publishedAt:'2026-11-18T10:00:00Z',wiki:{topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-17',
+ sources:[{label:'Технический источник USD',href:'https://example.invalid/fixture-wiki'}]}});
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
@@ -191,7 +194,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -832,6 +835,14 @@ try{
       await page.getByRole('button',{name:'Сбросить фильтры новостей'}).click();
       assert.equal(await search.inputValue(),'');
       row.newsFilters='draft/published filter, search, reset; no publication changes';
+      const create=page.getByRole('button',{name:'Создать новость',exact:true});
+      await create.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await create.click();
+      await page.getByRole('combobox',{name:'Раздел публикации'}).selectOption('wiki');
+      await page.getByRole('textbox',{name:'Имя автора для сайта'}).fill('Редакция USD');
+      await page.getByRole('button',{name:'Добавить источник'}).click();
+      await page.getByRole('textbox',{name:'HTTPS-ссылка 2'}).waitFor();
+      assert.equal(await page.getByRole('checkbox',{name:'Опубликована на сайте'}).isChecked(),false);
+      row.wikiEditor='existing editor, Wiki topic, byline, source fields and private draft by default';
      }
      if(role==='ADMIN'&&route==='/admin/partners'){
       const drawer=page.locator('.partner-workbench-toolbar .usd-filter-drawer');
@@ -1638,6 +1649,28 @@ try{
       await scores.getByRole('link',{name:'м/с',exact:true}).click();
       await scores.getByText('Для выбранных условий опубликованных замеров нет.',{exact:true}).waitFor();
       assert.equal(await scores.getByText('154,12 дБ',{exact:true}).count(),0);
+     }
+     if(role===null&&route==='/news?feed=wiki'){
+      const wiki=page.getByRole('region',{name:'База знаний USD',exact:true});
+      const search=wiki.getByRole('searchbox',{name:'Поиск по базе знаний'});
+      await search.fill('объема');
+      const story=wiki.getByRole('link',{name:'Расчёт объёма короба'});
+      await story.waitFor();
+      await search.fill('нет такого запроса');
+      await wiki.getByText('Не нашли материалов по этому запросу').waitFor();
+      await search.clear();
+      await wiki.getByRole('link',{name:'Установка',exact:true}).click();
+      await page.waitForURL(/topic=INSTALLATION/);
+      await wiki.screenshot({path:path.join(output,`WIKI-${width}-catalog.png`)});
+      await story.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await story.click();
+      await page.getByRole('heading',{name:'Расчёт объёма короба',exact:true}).waitFor();
+      await page.getByText('Редакция USD',{exact:false}).first().waitFor();
+      const sources=page.getByRole('region',{name:'Источники статьи',exact:true});
+      assert.equal(await sources.getByRole('link',{name:'Технический источник USD'}).getAttribute('href'),'https://example.invalid/fixture-wiki');
+      await page.locator('.p-article').screenshot({path:path.join(output,`WIKI-${width}-article.png`)});
+      await page.getByRole('link',{name:'К базе знаний',exact:true}).click();
+      await wiki.waitFor();
+      row.wiki='shareable topic, Russian search, authored article with verified date and source';
      }
      if(role===null&&route==='/news?feed=garage&view=following'){
       const feed=page.getByRole('region',{name:'Лента бортжурналов'});

@@ -25,16 +25,17 @@ function FollowedCars(){
  </section>;
 }
 
-export default function GarageNewsFeed({showGarage,following,accountId,official}:{showGarage:boolean;following:boolean;accountId?:string;official:ReactNode}){
+export default function GarageNewsFeed({showGarage,following,accountId,official,showWiki=false}:{showGarage:boolean;following:boolean;accountId?:string;official:ReactNode;showWiki?:boolean}){
  const [page,setPage]=useState(0);
  const signedOut=following&&!accountId;
  const feedPath=following?'/garage-journal/feed/following':'/garage-journal/public/feed';
  const {data,error,refresh}=useJournalPage<FeedEntry>(signedOut?'':feedPath+'?page='+page);
  return <>
-  {(data?.enabled||showGarage)&&<nav className="garage-journal-actions garage-news-tabs" aria-label="Ленты USD">
-   <Link className={'u-btn '+(!showGarage?'u-primary':'u-quiet')} aria-current={!showGarage?'page':undefined} to="/news">Новости USD</Link>
-   <Link className={'u-btn '+(showGarage?'u-primary':'u-quiet')} aria-current={showGarage?'page':undefined} to="/news?feed=garage">Бортжурналы</Link>
-  </nav>}
+  <nav className="garage-journal-actions garage-news-tabs" aria-label="Ленты USD">
+   <Link className={'u-btn '+(!showGarage&&!showWiki?'u-primary':'u-quiet')} aria-current={!showGarage&&!showWiki?'page':undefined} to="/news">Новости USD</Link>
+   {(data?.enabled||showGarage)&&<Link className={'u-btn '+(showGarage?'u-primary':'u-quiet')} aria-current={showGarage?'page':undefined} to="/news?feed=garage">Бортжурналы</Link>}
+   <Link className={'u-btn '+(showWiki?'u-primary':'u-quiet')} aria-current={showWiki?'page':undefined} to="/news?feed=wiki">USD Wiki</Link>
+  </nav>
   {!showGarage?official:<section className="p-section garage-news" aria-label="Лента бортжурналов">
    <div className="garage-journal-heading garage-reader-heading">
     <div><h2>{following?'Мои подписки':'Истории из гаражей'}</h2><p>{following?'Новые статьи от машин, за которыми ты следишь.':'Новые сборки и доработки от владельцев машин.'}</p></div>

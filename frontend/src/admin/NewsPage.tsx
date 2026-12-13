@@ -1,3 +1,5 @@
+import {WikiEditorialFields} from '../wiki/WikiEditorialFields';
+import {WikiByline,WikiSources} from '../wiki/PublicWiki';
 import './content-draft.css';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {useEditorScroll} from './view-state';
@@ -88,7 +90,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
  const previewImage=previewPhoto||editing?.photoUrl;
  const visibleItems=filterNewsItems(items,query,publicationFilter);
  const publishedCount=items.filter(item=>item.isPublished!==false).length;
- return <PageFrame title="Новости" subtitle="Черновики, предпросмотр и публикация новостей USD"
+ return <PageFrame title="Новости" subtitle="Новости USD и база знаний: черновики, предпросмотр, публикация"
   action={<button type="button" className="primary-button compact" disabled={saving||loading||!settings}
    onClick={()=>openEditor(newNewsDraft())}><Plus size={15}/>Создать новость</button>}>
   {error&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{error}</span>{!settings&&<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void load()}>Повторить загрузку новостей</button>}</div>}
@@ -97,10 +99,11 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
    <PanelTitle title={editing.id?'Редактировать новость':'Новая новость · черновик'} icon={Bell}/>
    <p className="settings-help">Новая новость не появляется на сайте до явной публикации. Сначала проверьте текст и изображение.</p>
    <div className="settings-form-grid">
+    <WikiEditorialFields value={editing.wiki??null} onChange={wiki=>setEditing({...editing,wiki})}/>
     <label>Заголовок<input value={editing.title??''} maxLength={160} required
      onChange={e=>setEditing({...editing,title:e.target.value})}/></label>
-    <label>Ссылка на материал (HTTPS)<input type="url" value={editing.url??''} placeholder="https://…"
-     onChange={e=>setEditing({...editing,url:e.target.value})}/></label>
+    {!editing.wiki&&<label>Ссылка на материал (HTTPS)<input type="url" value={editing.url??''} placeholder="https://…"
+     onChange={e=>setEditing({...editing,url:e.target.value})}/></label>}
     <label className="settings-field-wide">Краткое описание<textarea rows={3} maxLength={500}
      value={editing.excerpt??''} onChange={e=>setEditing({...editing,excerpt:e.target.value})}/></label>
     <label className="settings-field-wide">Полный текст<textarea rows={6}
@@ -120,6 +123,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
     <h3>{String(editing.title??'').trim()||'Заголовок новости'}</h3>
     {editing.excerpt&&<p>{editing.excerpt}</p>}
     {editing.body&&<p style={{whiteSpace:'pre-wrap'}}>{editing.body}</p>}
+    {editing.wiki&&<><WikiByline editorial={editing.wiki}/><WikiSources editorial={editing.wiki}/></>}
    </section>}
    <div className="page-actions">
     <button type="button" className="primary-button compact" disabled={saving}
@@ -139,7 +143,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
   <div className="panel table-wrap news-workbench-results">{loading?<LoadingPage small/>:visibleItems.length?<table className="data-table">
    <thead><tr><th>Заголовок</th><th>Дата</th><th>Статус</th><th>Действия</th></tr></thead>
    <tbody>{visibleItems.map((n:any)=><tr key={n.id}>
-    <td data-label="Заголовок"><strong>{n.title}</strong><small className="table-sub">{n.excerpt}</small></td>
+    <td data-label="Заголовок"><strong>{n.title}</strong><small className="table-sub">{n.wiki?'USD Wiki · ':''}{n.excerpt}</small></td>
     <td data-label="Дата">{n.publishedAt?formatDate(n.publishedAt):'Не опубликована'}</td>
     <td data-label="Статус"><span className={'badge '+(n.isPublished!==false?'good':'')}>{n.isPublished===false?'Черновик':'Опубликована'}</span></td>
     <td className="row-actions">
