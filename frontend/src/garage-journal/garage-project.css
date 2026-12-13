@@ -23,3 +23,8 @@
 .garage-project :is(input,textarea,select){min-height:44px;width:100%;min-width:0;scroll-margin-block:96px}
 .garage-project textarea{resize:vertical}
 @media (max-width:660px){.garage-project-comparison,.garage-project-input-pair{grid-template-columns:minmax(0,1fr)}}
+.garage-project-lab{display:grid;gap:12px;padding:8px 0 0}
+.garage-project-lab>button{justify-self:start;min-height:44px}
+.garage-project-lab>section{display:grid;gap:10px;padding:14px;border:1px solid #49515d;border-radius:10px}
+.garage-project-lab .garage-lab-consent{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 10px;border:1px solid #49515d;border-radius:8px;background:#1a2029;color:#f4f7f9}
+.garage-project-lab .garage-lab-consent input{inline-size:20px;block-size:20px;flex:none}

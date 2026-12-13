@@ -103,6 +103,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(/^\/garage-journal\/cars\/[^/]+\/mine$/.test(path)&&method==='GET')
   ||(/^\/garage-journal\/cars\/[^/]+\/project$/.test(path)&&['GET','POST'].includes(method))
   ||(/^\/garage-journal\/cars\/[^/]+\/project\/versions$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/[^/]+\/lab$/.test(path)&&['GET','POST'].includes(method))
   ||(/^\/garage-journal\/cars\/[^/]+\/project\/[^/]+$/.test(path)&&method==='PATCH')
   ||(/^\/garage-journal\/cars\/[^/]+\/entries$/.test(path)&&method==='POST')
   ||(/^\/garage-journal\/cars\/[^/]+\/entries\/[^/]+$/.test(path)&&method==='PATCH');

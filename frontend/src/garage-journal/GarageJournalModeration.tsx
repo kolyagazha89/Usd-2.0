@@ -1,3 +1,4 @@
+import {GarageLabDesk} from './GarageLab';
 import {useState,type ComponentType} from 'react';
 import {apiPatch} from '../api';
 import {journalDate,journalMessage,type ModeratorEntry,useJournalPage} from './journal-api';
@@ -6,7 +7,7 @@ import ArticleBody from './ArticleBody';
 import './garage-journal.css';
 
 export default function GarageJournalModeration({PageFrame}:{PageFrame:ComponentType<any>}){
- const [tab,setTab]=useState<'articles'|'reports'>('articles');
+ const [tab,setTab]=useState<'articles'|'reports'|'lab'>('articles');
  const [page,setPage]=useState(0),{data,error,refresh}=useJournalPage<ModeratorEntry>(tab==='articles'?'/garage-journal/admin?page='+page:'');
  const [selected,setSelected]=useState<string|null>(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState<{error:boolean;text:string}|null>(null);
  async function hide(entry:ModeratorEntry){
@@ -22,8 +23,9 @@ export default function GarageJournalModeration({PageFrame}:{PageFrame:Component
    <nav className="garage-journal-actions" aria-label="Вкладки модерации">
     <button type="button" className={tab==='articles'?'primary-button':'secondary-button'} aria-pressed={tab==='articles'} disabled={busy} onClick={()=>setTab('articles')}>Статьи</button>
     <button type="button" className={tab==='reports'?'primary-button':'secondary-button'} aria-pressed={tab==='reports'} disabled={busy} onClick={()=>setTab('reports')}>Жалобы</button>
+    <button type="button" className={tab==='lab'?'primary-button':'secondary-button'} aria-pressed={tab==='lab'} disabled={busy} onClick={()=>setTab('lab')}>Замеры Lab</button>
    </nav>
-   {tab==='reports'?<GarageDiscussionModeration onChange={refresh}/>:<>
+   {tab==='lab'?<GarageLabDesk/>:tab==='reports'?<GarageDiscussionModeration onChange={refresh}/>:<>
    {!data&&!error&&<p role="status">Загружаем статьи…</p>}
    {Boolean(error)&&<p role="alert">Не удалось загрузить статьи. <button className="secondary-button" onClick={refresh}>Повторить</button></p>}
    {data&&!data.enabled&&<p>Пилот бортжурнала пока отключён.</p>}

@@ -38,9 +38,11 @@ competition_started=
 market_started=
 equipment_started=
 community_started=
+lab_started=
 scratch=
 
 cleanup() {
+  if [[ -n "$lab_started" ]]; then docker rm -f "$lab_started" >/dev/null || true; fi
   if [[ -n "$community_started" ]]; then docker rm -f "$community_started" >/dev/null || true; fi
   if [[ -n "$equipment_started" ]]; then docker rm -f "$equipment_started" >/dev/null || true; fi
   if [[ -n "$market_started" ]]; then docker rm -f "$market_started" >/dev/null || true; fi
@@ -283,6 +285,8 @@ equipment_started=$(start_smoke_client equipment-client equipment-review-smoke.m
 docker exec "$equipment_started" node /app/staging-smoke.mjs
 community_started=$(start_smoke_client community-client community-follow-smoke.mjs)
 docker exec "$community_started" node /app/staging-smoke.mjs
+lab_started=$(start_smoke_client lab-client lab-confirmation-smoke.mjs)
+docker exec "$lab_started" node /app/staging-smoke.mjs
 
 # Relay only allowlisted fixture routes inside the browser process.
 # The HTTPS gateway and current site routing are not changed.

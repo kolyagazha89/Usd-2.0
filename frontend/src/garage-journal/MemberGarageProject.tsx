@@ -1,3 +1,4 @@
+import {GarageLabRequest} from './GarageLab';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {ArrowRight,Gauge,LockKeyhole,Plus,Wrench} from 'lucide-react';
 import {apiGet,apiPatch,apiPost} from '../api';
@@ -162,7 +163,7 @@ export default function MemberGarageProject({carId,go}:{carId:string;go:(path:st
     <Plus size={18} aria-hidden/> Новый этап
    </button>
   </header>
-  <p className="garage-project-private"><LockKeyhole size={16} aria-hidden/> Видно только вам. Личные замеры не идут в зачёт или рекорды.</p>
+  <p className="garage-project-private"><LockKeyhole size={16} aria-hidden/> Замеры приватны и не идут в зачёт или рекорды. Организатор увидит только замер, который вы передадите на проверку.</p>
   {feedback&&<p role="status">{feedback}</p>}
   {failure&&<p tabIndex={-1} ref={problem} role="alert" className="garage-journal-warning">{failure}</p>}
   {draft&&<form className="garage-project-form" onSubmit={event=>void save(event)} aria-labelledby={editorId}>
@@ -188,7 +189,9 @@ export default function MemberGarageProject({carId,go}:{carId:string;go:(path:st
    </fieldset>
   </form>}
   {!data.items.length&&!draft&&<div className="garage-project-empty"><Wrench size={24} aria-hidden/><p>Начните с первой доработки. Замеры можно добавить позже.</p></div>}
-  <div className="garage-project-list">{data.items.map(step=><ProjectCard key={step.id} step={step} editing={editing} onEdit={()=>{if(!busy)open(step)}}/>)}</div>
+  <div className="garage-project-list">{data.items.map(step=><div key={step.id}><ProjectCard step={step} editing={editing} onEdit={()=>{if(!busy)open(step)}}/>
+   {!editing&&(step.before||step.after)&&<GarageLabRequest path={base+'/'+uid(step.id)+'/lab'} version={step.version} before={Boolean(step.before)} after={Boolean(step.after)}
+    key={step.version}/>}</div>)}</div>
   {(page>0||data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы проекта">
    <button type="button" className="secondary-button" disabled={!page||editing} onClick={()=>setPage(page-1)}>Назад</button>
    <button type="button" className="secondary-button" disabled={!data.hasMore||editing} onClick={()=>setPage(page+1)}>Дальше</button>

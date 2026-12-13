@@ -1,3 +1,5 @@
+import {GarageLabService} from './garage-lab.service';
+import {GarageLabDecisionDto,GarageLabRequestDto} from './garage-lab.dto';
 import {CommunityFollowService} from './community-follow.service';
 import {Body,Controller,Delete,Get,Header,Param,Patch,Post,Put,Query,Req} from '@nestjs/common';
 import {Public} from '../auth/public.decorator';
@@ -10,7 +12,7 @@ import {GarageJournalService} from './garage-journal.service';
 
 @Controller('garage-journal')
 export class GarageJournalController {
- constructor(private readonly service:GarageJournalService,private readonly project:GarageProjectService,private readonly community:CommunityFollowService){}
+ constructor(private readonly service:GarageJournalService,private readonly project:GarageProjectService,private readonly community:CommunityFollowService,private readonly lab:GarageLabService){}
  @Public()
  @Header('Cache-Control','no-store')
  @Get('cars/:carId/public')
@@ -25,6 +27,19 @@ export class GarageJournalController {
  @Header('Cache-Control','no-store')
  @Get('public/feed')
  feed(@Query('page') page?:string){return this.service.feed(page);}
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('cars/:carId/project/:id/lab')
+ listLab(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string){return this.lab.list(req.user,carId,id);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('cars/:carId/project/:id/lab')
+ submitLab(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string,@Body() dto:GarageLabRequestDto){
+  return this.lab.submit(req.user,carId,id,dto);
+ }
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/lab')
+ labQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.lab.queue(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch('admin/lab/:id')
+ labDecision(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:GarageLabDecisionDto){
+  return this.lab.decide(req.user,id,dto);
+ }
 
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('feed/following/teams')
  followedTeamNews(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.community.teamNews(req.user,page);}

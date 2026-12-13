@@ -249,6 +249,7 @@ model GarageProjectStep {
   updatedAt          DateTime @updatedAt @db.Timestamptz(3)
   car                Car      @relation(fields: [carId], references: [id], onDelete: Cascade)
 
+  labConfirmations   GarageLabConfirmation[]
   owner              User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
 
   @@unique([carId, ownerParticipantId, requestKey])
@@ -1848,4 +1849,34 @@ model MarketSandboxReturn {
   @@unique([orderId, requestKey])
   @@index([lineId, state])
   @@index([state, updatedAt])
+}
+
+enum GarageLabSide {
+  BEFORE
+  AFTER
+}
+
+enum GarageLabState {
+  PENDING
+  CONFIRMED
+  DECLINED
+}
+
+model GarageLabConfirmation {
+  id          String            @id @default(uuid())
+  stepId      String
+  stepVersion Int
+  side        GarageLabSide
+  reading     Json
+  systemLabel String            @db.VarChar(180)
+  evidenceUrl String            @db.VarChar(500)
+  contextNote String            @default("") @db.VarChar(400)
+  state       GarageLabState     @default(PENDING)
+  reviewNote  String?            @db.VarChar(400)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  resolvedAt  DateTime?          @db.Timestamptz(3)
+  step        GarageProjectStep  @relation(fields: [stepId], references: [id], onDelete: Cascade)
+
+  @@unique([stepId, stepVersion, side])
+  @@index([state, createdAt])
 }

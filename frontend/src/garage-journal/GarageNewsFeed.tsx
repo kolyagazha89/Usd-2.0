@@ -50,7 +50,7 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
    {!signedOut&&!data&&!error&&<p role="status">Загружаем статьи…</p>}
    {Boolean(error)&&<p role="alert">Не удалось загрузить ленту. <button className="u-btn u-quiet" onClick={refresh}>Повторить</button></p>}
    {data?.items.length===0&&<div className="u-panel garage-feed-empty">
-    <p>{!data.enabled?'Бортжурналы пока недоступны.':following?'В подписках пока нет опубликованных бортжурналов.':'Опубликованных статей пока нет.'}</p>
+    <p>{!data.enabled?'Бортжурналы пока недоступны.':following?'В подписках пока нет опубликованных статей.':'Опубликованных статей пока нет.'}</p>
     {following&&data.enabled&&<Link className="u-btn u-quiet" to="/news?feed=garage">Найти интересные машины</Link>}
    </div>}
    <div className="garage-news-grid">{data?.items.map(story=><article className="u-panel garage-news-card" key={story.id}>

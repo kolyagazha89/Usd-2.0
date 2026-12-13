@@ -216,7 +216,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null;
+   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -473,6 +473,14 @@ try{
         if(method==='DELETE')following=false;
         return route.fulfill({json:{following}});
        }
+       if(routePath===journalPath+'/project/step-fixture/lab'){
+        if(method==='POST'){
+         assert.deepEqual(payload,{version:2,side:'AFTER',evidenceUrl:'https://example.invalid/synthetic-proof',note:'',acknowledged:true});
+         labPending={id:'lab-fixture',side:'AFTER',state:'PENDING',reading:projectStep.after,systemLabel:projectStep.afterVersionLabel};
+         return route.fulfill({status:201,json:labPending});
+        }
+        return route.fulfill({json:{items:labPending?[labPending]:[]}});
+       }
        if(method==='GET'&&routePath===journalPath+'/project/versions')return response([
         {id:'version-before',label:'SPL · версия 1'},{id:'version-after',label:'SPL · версия 2'},
        ]);
@@ -514,6 +522,16 @@ try{
        }
       }
       if(role==='ADMIN'){
+       if(method==='GET'&&routePath==='/garage-journal/admin/lab')return route.fulfill({json:{items:[{
+        id:'lab-fixture',side:'AFTER',state:'PENDING',stepVersion:2,evidenceUrl:'https://example.invalid/synthetic-proof',
+        step:{title:'Новый короб',version:2,car:{brand:'Lada',model:'Vesta'},happenedOn:'2026-12-13'},
+        reading:{value:152.38,unit:'DB',frequency:41,device:'Term-LAB',conditions:'Открыта дверь'},
+        systemLabel:'SPL · версия 2',contextNote:'',
+       }],hasMore:false}});
+       if(method==='PATCH'&&routePath==='/garage-journal/admin/lab/lab-fixture'){
+        assert.deepEqual(payload,{state:'CONFIRMED',note:'Сверен тестовый замер.'});
+        return route.fulfill({json:{id:'lab-fixture',state:'CONFIRMED'}});
+       }
        if(method==='GET'&&routePath==='/garage-journal/admin')return response(journalReview.status==='PUBLISHED'?[journalReview]:[]);
        if(method==='PATCH'&&routePath==='/garage-journal/admin/'+articleId){
         assert.deepEqual(payload,{action:'HIDE',version:2,reason:'Тестовое снятие'});
@@ -1880,6 +1898,15 @@ try{
       await activate(project.getByRole('button',{name:'Сохранить этап',exact:true}));
       await project.getByText(/Без сравнения/).waitFor();
       assert.equal(await project.getByText('+2,28 дБ',{exact:true}).count(),0);
+      await activate(project.getByRole('button',{name:'Подтверждение замеров',exact:true}));
+      const lab=project.getByRole('region',{name:'Подтверждение замеров USD Lab',exact:true});
+      const labForm=lab.getByRole('form',{name:'Передать личный замер'});
+      await labForm.getByRole('combobox',{name:'Какой замер'}).selectOption('AFTER');
+      await labForm.getByRole('textbox',{name:'HTTPS-ссылка на подтверждение'}).fill('https://example.invalid/synthetic-proof');
+      await labForm.getByRole('checkbox',{name:/Передаю организатору/}).check();
+      await activate(labForm.getByRole('button',{name:'Передать организатору',exact:true}));
+      await lab.getByText('Замер передан организатору. В зачёт USD он не пойдёт.',{exact:true}).waitFor();
+      await lab.screenshot({path:path.join(output,`LAB-${width}-owner.png`)});
 
      }
      if(role==='ADMIN'&&route==='/admin/garage-journal'){
@@ -1895,6 +1922,15 @@ try{
       await page.screenshot({path:path.join(output,`GARAGE-${width}-report.png`)});
       await page.getByRole('button',{name:'Подтвердить скрытие',exact:true}).click();
       await page.getByText('Открытых жалоб нет.',{exact:true}).waitFor();
+      const tab=page.getByRole('button',{name:'Замеры Lab',exact:true});
+      await tab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await tab.click();
+      const lab=page.getByRole('region',{name:'Проверка замеров USD Lab',exact:true});
+      await lab.getByRole('heading',{name:'Lada Vesta · Новый короб',exact:true}).waitFor();
+      await lab.getByRole('button',{name:'Подтвердить вне зачёта',exact:true}).click();
+      await lab.getByRole('textbox',{name:'Основание решения',exact:true}).fill('Сверен тестовый замер.');
+      await lab.getByRole('button',{name:'Сохранить решение',exact:true}).click();
+      await lab.getByText('Замер подтверждён вне зачёта.',{exact:true}).waitFor();
+      await lab.screenshot({path:path.join(output,`LAB-${width}-admin.png`)});
      }
      if(route==='/stages/stage1'){
       const labels=await page.locator('.public-stage-poster-placeholder').evaluateAll(posters=>posters.flatMap(poster=>[...poster.children].map(child=>{const r=child.getBoundingClientRect();return {top:r.top,bottom:r.bottom}})));
