@@ -8,6 +8,7 @@ export type FeedEntry={id:string;title:string;publishedAt:string;description:str
 export type JournalEntry=PublicEntry&{status:'DRAFT'|'PENDING'|'PUBLISHED';version:number;reviewReason:string|null;updatedAt:string};
 export type ModeratorEntry=JournalEntry&{submittedAt:string|null;car:{id:string;brand:string;model:string}};
 export type JournalPage<T>={enabled:boolean;items:T[];hasMore:boolean;canSubmit?:boolean};
+export const garageFollowingLink='/news?feed=garage&view=following';
 export const journalCarPath=(id:string)=>'/garage-journal/cars/'+encodeURIComponent(id);
 export const journalLink=(carId:string,entryId:string)=>'/cars/'+encodeURIComponent(carId)+'?journal='+encodeURIComponent(entryId);
 export const journalMessage=(error:unknown,fallback:string)=>error instanceof Error?error.message:fallback;

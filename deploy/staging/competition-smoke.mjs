@@ -216,6 +216,35 @@ const journalPublic=(await request('GET',journal+'/public/'+posted.id,200)).item
 assert.deepEqual(Object.keys(journalPublic[0]).sort(),['blocks','body','id','publishedAt','title']);
 assert.deepEqual(journalPublic[0].blocks,blocks);
 assert.equal((await request('GET','/garage-journal/public/feed',200)).items[0].id,posted.id);
+const follow=journal+'/follow',followingFeed='/garage-journal/feed/following';
+await request('GET',followingFeed,401);
+const followCars=followingFeed+'/cars';
+await request('GET',followCars,401);
+await request('GET',follow,401);
+await request('PUT','/garage-journal/cars/'+racer.carId+'/follow',404,judge,{});
+assert.deepEqual((await request('GET',followingFeed,200,judge)).items,[]);
+await Promise.all([request('PUT',follow,200,judge,{}),request('PUT',follow,200,judge,{})]);
+assert.deepEqual(await request('GET',follow,200,judge),{following:true});
+assert.deepEqual((await request('GET',followingFeed,200,judge)).items.map(item=>item.id),[posted.id]);
+const carList=(await request('GET',followCars,200,judge)).items;
+assert.deepEqual(carList.map(item=>item.id),['rehearsal-car']);
+assert.deepEqual(Object.keys(carList[0]).sort(),['brand','id','model']);
+assert.deepEqual((await request('GET',followCars,200,member)).items,[]);
+await request('PATCH','/cars/rehearsal-car',200,member,{isPublic:false});
+assert.deepEqual((await request('GET',followCars,200,judge)).items,[]);
+assert.deepEqual((await request('GET',followingFeed,200,judge)).items,[]);
+await request('GET',follow,404,judge);
+await request('PATCH','/cars/rehearsal-car',200,member,{isPublic:true});
+assert.deepEqual((await request('GET',followingFeed,200,judge)).items.map(item=>item.id),[posted.id]);
+
+assert.deepEqual((await request('GET',followingFeed,200,member)).items,[],'another account must not inherit follows');
+await request('DELETE',follow,200,judge);
+await request('DELETE',follow,200,judge);
+assert.deepEqual((await request('GET',followCars,200,judge)).items,[]);
+assert.deepEqual((await request('GET',followingFeed,200,judge)).items,[]);
+assert.equal((await request('GET','/garage-journal/public/feed',200)).items[0].id,posted.id);
+await request('PUT',follow,200,judge,{});
+
 await file(media,200);
 await request('GET','/media/public/SITE_ASSET/'+targetId,403);
 await request('PATCH',url,409,member,{action:'WITHDRAW',version:editedStory.version});
@@ -223,8 +252,9 @@ await request('PATCH','/garage-journal/admin/'+posted.id,403,member,{action:'HID
 assert.equal((await request('GET','/garage-journal/admin',200,admin)).items[0].id,posted.id);
 await request('PATCH','/garage-journal/admin/'+posted.id,200,admin,{action:'HIDE',version:posted.version,reason:'Synthetic complaint'});
 assert.deepEqual((await request('GET','/garage-journal/public/feed',200)).items,[]);
+assert.deepEqual((await request('GET',followingFeed,200,judge)).items,[],'moderator removal also clears the personalized feed');
 await request('GET',journal+'/public/'+posted.id,404);
 await file(media,404);
 const officialHistory=await request('GET','/results/stage/rehearsal-stage',200);
 assert.ok(officialHistory.some(row=>row.id==='rehearsal-result'&&Number(row.value)===154.12));
-console.log('Synthetic Garage acceptance: mixed editor, private image, direct publication, feed, admin removal and preserved sports history.');
+console.log('Synthetic Garage acceptance: mixed editor, private image, direct publication, private follow/unfollow feed, admin removal and preserved sports history.');

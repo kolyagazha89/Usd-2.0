@@ -1,25 +1,59 @@
 import {useState,type ReactNode} from 'react';
 import {Link} from '../public/PremiumUI';
-import {journalDate,journalLink,type FeedEntry,useJournalPage} from './journal-api';
+import {garageFollowingLink,journalDate,journalLink,type FeedEntry,useJournalPage} from './journal-api';
 import {JournalPhoto} from './ArticleBody';
 import './garage-journal.css';
 
-export default function GarageNewsFeed({showGarage,official}:{showGarage:boolean;official:ReactNode}){
+function FollowedCars(){
+ const [open,setOpen]=useState(false),[page,setPage]=useState(0);
+ const {data,error,refresh}=useJournalPage<FeedEntry['car']>(open?'/garage-journal/feed/following/cars?page='+page:'');
+ return <section className="u-panel garage-followed-cars" aria-label="Машины в подписках">
+  <button type="button" className="u-btn u-quiet" aria-expanded={open} aria-controls="garage-followed-cars"
+   onClick={()=>setOpen(!open)}>{open?'Скрыть машины':'Машины в подписках'}</button>
+  <div id="garage-followed-cars" hidden={!open}>
+   {!data&&!error&&<p role="status">Загружаем машины…</p>}
+   {Boolean(error)&&<p role="alert">Не удалось загрузить машины. <button type="button" className="u-btn u-quiet" onClick={refresh}>Повторить</button></p>}
+   {data?.items.length===0&&!page&&<p>Пока нет открытых машин в подписках.</p>}
+   {Boolean(data?.items.length)&&<ul className="garage-followed-list">{data?.items.map(car=><li key={car.id}>
+    <Link className="u-btn u-quiet" to={'/cars/'+encodeURIComponent(car.id)}>{car.brand} {car.model}</Link>
+   </li>)}</ul>}
+   {(page>0||data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы списка машин">
+    <button type="button" className="u-btn u-quiet" disabled={!page} onClick={()=>setPage(page-1)}>Назад</button>
+    <button type="button" className="u-btn u-quiet" disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Дальше</button>
+   </nav>}
+  </div>
+ </section>;
+}
+
+export default function GarageNewsFeed({showGarage,following,accountId,official}:{showGarage:boolean;following:boolean;accountId?:string;official:ReactNode}){
  const [page,setPage]=useState(0);
- const {data,error,refresh}=useJournalPage<FeedEntry>('/garage-journal/public/feed?page='+page);
+ const signedOut=following&&!accountId;
+ const feedPath=following?'/garage-journal/feed/following':'/garage-journal/public/feed';
+ const {data,error,refresh}=useJournalPage<FeedEntry>(signedOut?'':feedPath+'?page='+page);
  return <>
   {(data?.enabled||showGarage)&&<nav className="garage-journal-actions garage-news-tabs" aria-label="Ленты USD">
    <Link className={'u-btn '+(!showGarage?'u-primary':'u-quiet')} aria-current={!showGarage?'page':undefined} to="/news">Новости USD</Link>
    <Link className={'u-btn '+(showGarage?'u-primary':'u-quiet')} aria-current={showGarage?'page':undefined} to="/news?feed=garage">Бортжурналы</Link>
   </nav>}
   {!showGarage?official:<section className="p-section garage-news" aria-label="Лента бортжурналов">
-   <h2>Истории из гаражей</h2><p>Новые сборки и доработки от владельцев машин.</p>
-   {!data&&!error&&<p role="status">Загружаем статьи…</p>}
+   <div className="garage-journal-heading garage-reader-heading">
+    <div><h2>{following?'Мои подписки':'Истории из гаражей'}</h2><p>{following?'Новые статьи от машин, за которыми ты следишь.':'Новые сборки и доработки от владельцев машин.'}</p></div>
+    <nav className="garage-journal-actions garage-feed-filter" aria-label="Показать бортжурналы">
+     <Link className={'u-btn '+(!following?'u-primary':'u-quiet')} aria-current={!following?'page':undefined} to="/news?feed=garage">Все статьи</Link>
+     <Link className={'u-btn '+(following?'u-primary':'u-quiet')} aria-current={following?'page':undefined} to={garageFollowingLink}>Мои подписки</Link>
+    </nav>
+   </div>
+   {signedOut&&<div className="u-panel garage-feed-empty"><p>Войди, чтобы читать статьи машин, на которые ты подписан.</p><Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(garageFollowingLink)}>Войти в USD</Link></div>}
+   {following&&data?.enabled&&<FollowedCars/>}
+   {!signedOut&&!data&&!error&&<p role="status">Загружаем статьи…</p>}
    {Boolean(error)&&<p role="alert">Не удалось загрузить ленту. <button className="u-btn u-quiet" onClick={refresh}>Повторить</button></p>}
-   {data?.items.length===0&&<p>Опубликованных статей пока нет.</p>}
+   {data?.items.length===0&&<div className="u-panel garage-feed-empty">
+    <p>{!data.enabled?'Бортжурналы пока недоступны.':following?'В подписках пока нет опубликованных статей.':'Опубликованных статей пока нет.'}</p>
+    {following&&data.enabled&&<Link className="u-btn u-quiet" to="/news?feed=garage">Найти интересные машины</Link>}
+   </div>}
    <div className="garage-news-grid">{data?.items.map(story=><article className="u-panel garage-news-card" key={story.id}>
     {story.cover&&<JournalPhoto block={story.cover}/>}
-    <div><small>{story.car.brand} {story.car.model} · {journalDate(story.publishedAt)}</small>
+    <div><small><Link className="u-text-link" to={'/cars/'+encodeURIComponent(story.car.id)}>{story.car.brand} {story.car.model}</Link> · {journalDate(story.publishedAt)}</small>
      <h3><Link to={journalLink(story.car.id,story.id)}>{story.title}</Link></h3>
      {story.description&&<p>{story.description}</p>}
      <Link className="u-text-link" to={journalLink(story.car.id,story.id)}>Читать статью</Link></div>

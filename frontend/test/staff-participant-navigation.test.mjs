@@ -57,3 +57,13 @@ test('participant registration uses self-scoped routes even for custom staff rol
  assert.match(controller,/participantId: request\.user\.participantId/);
  assert.match(controller,/this\.asParticipant\(request\)/);
 });
+
+test('login returns only to the Garage public routes used by the follow flow',()=>{
+ const user={role:'PARTICIPANT'};
+ for(const route of ['/cars/car1','/cars/car1?journal=story','/news?feed=garage&view=following']){
+  assert.equal(accountLanding(user,route),route);
+ }
+ for(const route of ['/cars/../admin','/cars/%2e%2e','/cars/car1?journal=x&next=//outside.test','/news?next=//outside.test']){
+  assert.equal(accountLanding(user,route),'/participant');
+ }
+});

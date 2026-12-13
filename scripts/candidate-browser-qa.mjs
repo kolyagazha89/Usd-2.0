@@ -191,7 +191,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news?feed=garage','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news?feed=garage','/news?feed=garage&view=following','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -209,7 +209,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='';
+   let journalOwner=null,garageUpload='',following=false;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -247,10 +247,16 @@ try{
       const payload=['POST','PATCH'].includes(method)?JSON.parse(request.postData()||'{}'):null;
       const response=(items,extra={})=>route.fulfill({json:{enabled:true,items,hasMore:false,...extra}});
       if(method==='GET'&&(routePath===journalPath+'/public'||routePath===journalPath+'/public/'+articleId))return response([article]);
-      if(method==='GET'&&routePath==='/garage-journal/public/feed')return response([{
-       id:articleId,title:article.title,description:article.body,cover:article.blocks[1],publishedAt:article.publishedAt,car:{id:'car1',brand:'Lada',model:'Vesta'},
-      }]);
+      const card={id:articleId,title:article.title,description:article.body,cover:article.blocks[1],publishedAt:article.publishedAt,car:{id:'car1',brand:'Lada',model:'Vesta'}};
+      if(method==='GET'&&routePath==='/garage-journal/public/feed')return response([card]);
       if(role==='PARTICIPANT'){
+       if(method==='GET'&&routePath==='/garage-journal/feed/following/cars')return response(following?[card.car]:[]);
+       if(method==='GET'&&routePath==='/garage-journal/feed/following')return response(following?[card]:[]);
+       if(routePath===journalPath+'/follow'){
+        if(method==='PUT')following=true;
+        if(method==='DELETE')following=false;
+        return route.fulfill({json:{following}});
+       }
        if(method==='GET'&&routePath===journalPath+'/mine')return response(journalOwner?[journalOwner]:[],{canSubmit:true});
        if(method==='POST'&&routePath===journalPath+'/entries'){
         assert.match(payload.requestKey,/^[a-f0-9-]{36}$/);
@@ -1299,6 +1305,33 @@ try{
       assert.match(await page.locator('.p-car-banner').innerText(),/Lada Vesta/);
       const journal=page.getByRole('region',{name:'Бортжурнал автомобиля'});
       await journal.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+     }
+     if(role==='PARTICIPANT'&&route==='/cars/car1'){
+      const journal=page.getByRole('region',{name:'Бортжурнал автомобиля'});
+      const follow=journal.getByRole('button',{name:'Подписка на машину',exact:true});
+      const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await keepEssential.isVisible())await keepEssential.click();
+      await follow.evaluate(node=>node.scrollIntoView({block:'center'}));
+      await follow.click();
+      await follow.and(page.locator('[aria-pressed="true"]')).waitFor();
+      await journal.getByRole('link',{name:'Мои подписки',exact:true}).click();
+      const feed=page.getByRole('region',{name:'Лента бортжурналов'});
+      await feed.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      await feed.getByRole('button',{name:'Машины в подписках'}).click();
+      await feed.getByRole('region',{name:'Машины в подписках'}).getByRole('link',{name:'Lada Vesta'}).waitFor();
+      await feed.screenshot({path:path.join(output,`GARAGE-${width}-following.png`)});
+      await feed.getByRole('link',{name:'Читать статью',exact:true}).click();
+      await follow.and(page.locator('[aria-pressed="true"]')).waitFor();
+      await follow.evaluate(node=>node.scrollIntoView({block:'center'}));
+      await follow.click();
+      await follow.and(page.locator('[aria-pressed="false"]')).waitFor();
+      await journal.getByRole('link',{name:'Мои подписки',exact:true}).click();
+      await feed.getByText('В подписках пока нет опубликованных статей.').waitFor();
+     }
+     if(role===null&&route==='/news?feed=garage&view=following'){
+      const feed=page.getByRole('region',{name:'Лента бортжурналов'});
+      await feed.getByRole('link',{name:'Войти в USD',exact:true}).waitFor();
+      assert.equal(await feed.getByRole('heading',{name:'Первый этап сборки'}).count(),0);
      }
      if(role===null&&route==='/news?feed=garage'){
       const feed=page.getByRole('region',{name:'Лента бортжурналов'});

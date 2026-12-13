@@ -13,12 +13,13 @@ const pending={carId:'car',ownerParticipantId:'owner-athlete',status:'PUBLISHED'
 
 function fixture(){
  const tx={
-  car:{findFirst:jest.fn<any>().mockResolvedValue(car),findUnique:jest.fn<any>().mockResolvedValue(car)},
+  car:{findMany:jest.fn<any>().mockResolvedValue([]),findFirst:jest.fn<any>().mockResolvedValue(car),findUnique:jest.fn<any>().mockResolvedValue(car)},
   siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(settings)},
   garageJournalEntry:{findFirst:jest.fn<any>().mockResolvedValue(pending),findUnique:jest.fn<any>().mockResolvedValue(pending),
    findMany:jest.fn<any>().mockResolvedValue([]),updateMany:jest.fn<any>().mockResolvedValue({count:1}),
    upsert:jest.fn<any>().mockResolvedValue({id:'journal',status:'DRAFT'}),findFirstOrThrow:jest.fn<any>().mockResolvedValue({id:'journal'}),
    findUniqueOrThrow:jest.fn<any>().mockResolvedValue({id:'journal'})},
+  garageCarFollow:{findUnique:jest.fn<any>().mockResolvedValue(null),createMany:jest.fn<any>().mockResolvedValue({count:1}),deleteMany:jest.fn<any>().mockResolvedValue({count:1})},
   garageJournalPhotoUpload:{count:jest.fn<any>().mockResolvedValue(0)},
   auditLog:{create:jest.fn<any>().mockResolvedValue({id:'audit'})},
  };
@@ -106,6 +107,58 @@ describe('garage journal access, moderation and publication',()=>{
   const result=await service.feed();
   expect(result.items).toEqual([{id:'post',title:'История',publishedAt:pending.publishedAt,description:'Абзац',
    car:{id:'car',brand:'Lada',model:'Vesta'},cover:undefined}]);
+ });
+
+ it('writes and removes a single car follow under the authenticated account',async()=>{
+  const {tx,service}=fixture();
+  const key={userId:actor.sub,carId:'car'};
+  await expect(service.followState(actor,'car')).resolves.toEqual({following:false});
+  await expect(service.followCar(actor,'car')).resolves.toEqual({following:true});
+  await expect(service.followCar(actor,'car')).resolves.toEqual({following:true});
+  expect(tx.garageCarFollow.createMany).toHaveBeenLastCalledWith({data:[key],skipDuplicates:true});
+  await expect(service.unfollowCar(actor,'car')).resolves.toEqual({following:false});
+  expect(tx.garageCarFollow.deleteMany).toHaveBeenCalledWith({where:key});
+ });
+
+ it('cannot subscribe to a hidden car or one without publication consent',async()=>{
+  const {tx,service}=fixture();
+  tx.car.findUnique.mockResolvedValueOnce({...car,isPublic:false}).mockResolvedValueOnce({...car,
+   participant:{...car.participant,publicationConsent:{identity:true,car:false}},
+  });
+  await expect(service.followCar(actor,'car')).rejects.toBeInstanceOf(NotFoundException);
+  await expect(service.followState(actor,'car')).rejects.toBeInstanceOf(NotFoundException);
+  expect(tx.garageCarFollow.createMany).not.toHaveBeenCalled();
+  expect(tx.garageCarFollow.findUnique).not.toHaveBeenCalled();
+ });
+
+ it('uses the same publication filter for the public and per-account feeds',async()=>{
+  const {tx,service}=fixture();
+  await service.feed();
+  await service.followingFeed(actor);
+  const [unfiltered,personal]=tx.garageJournalEntry.findMany.mock.calls.map(([arg]:any)=>arg.where);
+  expect(personal).toEqual({...unfiltered,car:{...unfiltered.car,garageFollowers:{some:{userId:actor.sub}}}});
+  expect(personal.status).toBe('PUBLISHED');
+ });
+
+ it('does not access follows in LAN mode',async()=>{
+  const {db,service}=fixture();
+  process.env.USD_VENUE_LAN_MODE='true';
+  await expect(service.followCar(actor,'car')).rejects.toBeInstanceOf(NotFoundException);
+  await expect(service.followingFeed(actor)).resolves.toMatchObject({enabled:false});
+  expect(db.$transaction).not.toHaveBeenCalled();
+ });
+
+ it('lists only public followed cars for the authenticated account, including cars without articles',async()=>{
+  const {tx,service}=fixture();
+  tx.car.findMany.mockResolvedValue([
+   {...car,id:'car',brand:'Lada',model:'Vesta',registrationNumber:'private'},
+   {...car,id:'hidden-car',isPublic:false,brand:'Lada',model:'Hidden'},
+  ]);
+  const result=await service.followedCars(actor);
+  expect(result.items).toEqual([{id:'car',brand:'Lada',model:'Vesta'}]);
+  expect(tx.car.findMany).toHaveBeenCalledWith(expect.objectContaining({
+   where:expect.objectContaining({garageFollowers:{some:{userId:actor.sub}},isPublic:true,isActive:true}),
+  }));
  });
 
 });

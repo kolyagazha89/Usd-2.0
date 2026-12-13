@@ -1,4 +1,4 @@
-import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req} from '@nestjs/common';
+import {Body,Controller,Delete,Get,Header,Param,Patch,Post,Put,Query,Req} from '@nestjs/common';
 import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -22,6 +22,29 @@ export class GarageJournalController {
  @Header('Cache-Control','no-store')
  @Get('public/feed')
  feed(@Query('page') page?:string){return this.service.feed(page);}
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get('feed/following')
+ following(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.followingFeed(req.user,page);}
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get('feed/following/cars')
+ followedCars(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.followedCars(req.user,page);}
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get('cars/:carId/follow')
+ followState(@Req() req:AuthenticatedRequest,@Param('carId') carId:string){return this.service.followState(req.user,carId);}
+
+ @Roles('PARTICIPANT')
+ @Put('cars/:carId/follow')
+ follow(@Req() req:AuthenticatedRequest,@Param('carId') carId:string){return this.service.followCar(req.user,carId);}
+
+ @Roles('PARTICIPANT')
+ @Delete('cars/:carId/follow')
+ unfollow(@Req() req:AuthenticatedRequest,@Param('carId') carId:string){return this.service.unfollowCar(req.user,carId);}
 
  @Roles('PARTICIPANT')
  @Header('Cache-Control','no-store')

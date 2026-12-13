@@ -76,6 +76,14 @@ export class GarageJournalService {
  }
 
  async feed(page?:string){
+  return this.readFeed(page);
+ }
+
+ async followingFeed(actor:Actor,page?:string){
+  return this.readFeed(page,actor.sub);
+ }
+
+ private async readFeed(page?:string,userId?:string){
   if(!this.enabled())return this.empty();
   const position=this.page(page);
   return this.db.$transaction(async tx=>{
@@ -84,11 +92,7 @@ export class GarageJournalService {
    const document=version.slice(version.indexOf('@'));
    const rows=await tx.garageJournalEntry.findMany({where:{
     status:'PUBLISHED',publishedAt:{not:null},submittedPublicationVersion:{endsWith:document},
-    car:{isActive:true,isPublic:true,participant:{
-     isPublic:true,mergeAsSource:null,publicationConsentAt:{not:null},publicationConsentVersion:{endsWith:document},
-     AND:[{OR:[{publicationRestrictions:null},{publicationRestrictions:''}]},
-      {publicationConsent:{path:['identity'],equals:true}},{publicationConsent:{path:['car'],equals:true}}],
-    }},
+    car:{...this.publicCarWhere(document),...(userId?{garageFollowers:{some:{userId}}}:{})},
    },select:{...publicSelect,ownerParticipantId:true,car:{select:{...visibility,id:true,brand:true,model:true}}},
     orderBy:[{submittedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1});
    const items=rows.slice(0,limit).flatMap(row=>{
@@ -101,6 +105,66 @@ export class GarageJournalService {
    });
    return {enabled:true,items,hasMore:rows.length>limit&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
+ private publicCarWhere(document:string):Prisma.CarWhereInput{
+  return {isActive:true,isPublic:true,participant:{
+   isPublic:true,mergeAsSource:null,publicationConsentAt:{not:null},publicationConsentVersion:{endsWith:document},
+   AND:[{OR:[{publicationRestrictions:null},{publicationRestrictions:''}]},
+    {publicationConsent:{path:['identity'],equals:true}},{publicationConsent:{path:['car'],equals:true}}],
+  }};
+ }
+
+ async followedCars(actor:Actor,page?:string){
+  if(!this.enabled())return this.empty();
+  const position=this.page(page);
+  return this.db.$transaction(async tx=>{
+   const version=await this.currentConsent(tx);
+   if(!version)return {enabled:true,items:[],hasMore:false};
+   const document=version.slice(version.indexOf('@'));
+   const rows=await tx.car.findMany({
+    where:{...this.publicCarWhere(document),garageFollowers:{some:{userId:actor.sub}}},
+    select:{...visibility,id:true,brand:true,model:true},
+    orderBy:[{brand:'asc'},{model:'asc'},{id:'asc'}],skip:position*limit,take:limit+1,
+   });
+   const items=rows.slice(0,limit).filter(car=>canPublishGarageJournal(car,version))
+    .map(({id,brand,model})=>({id,brand,model}));
+   return {enabled:true,items,hasMore:rows.length>limit&&position<99};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
+ private async requireFollowableCar(db:Db,carId:string){
+  const [car,version]=await Promise.all([
+   db.car.findUnique({where:{id:carId},select:visibility}),this.currentConsent(db),
+  ]);
+  if(!car||!canPublishGarageJournal(car,version))throw new NotFoundException('Автомобиль не найден');
+ }
+
+ async followState(actor:Actor,carId:string){
+  this.requireEnabled();this.carKey(carId);
+  return this.db.$transaction(async tx=>{
+   await this.requireFollowableCar(tx,carId);
+   const follow=await tx.garageCarFollow.findUnique({
+    where:{userId_carId:{userId:actor.sub,carId}},select:{carId:true},
+   });
+   return {following:Boolean(follow)};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
+ async followCar(actor:Actor,carId:string){
+  this.requireEnabled();this.carKey(carId);
+  return this.db.$transaction(async tx=>{
+   await this.requireFollowableCar(tx,carId);
+   const key={userId:actor.sub,carId};
+   await tx.garageCarFollow.createMany({data:[key],skipDuplicates:true});
+   return {following:true};
+  });
+ }
+
+ async unfollowCar(actor:Actor,carId:string){
+  this.requireEnabled();this.carKey(carId);
+  await this.db.garageCarFollow.deleteMany({where:{userId:actor.sub,carId}});
+  return {following:false};
  }
 
  async create(actor:Actor,carId:string,input:GarageJournalDraftDto){

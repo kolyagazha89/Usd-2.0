@@ -62,6 +62,7 @@ model User {
   emailChangeTokens         EmailChangeToken[]
   mediaUploads              MediaUpload[]
   garageJournalPhotoUploads  GarageJournalPhotoUpload[]
+  garageCarFollows            GarageCarFollow[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -185,6 +186,7 @@ model Car {
   participant        Participant        @relation(fields: [participantId], references: [id])
   configurations     CarConfiguration[]
   garageJournal      GarageJournalEntry[]
+  garageFollowers    GarageCarFollow[]
   registrations      Registration[]
 
   @@index([participantId])
@@ -193,6 +195,17 @@ model Car {
   @@index([registrationNumber])
   @@index([isPublic])
   @@index([isActive])
+}
+
+model GarageCarFollow {
+  userId    String
+  carId     String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  car       Car      @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  @@id([userId, carId])
+  @@index([carId])
 }
 
 enum GarageJournalStatus {

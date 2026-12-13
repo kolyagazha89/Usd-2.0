@@ -42,3 +42,20 @@
 .garage-editor .garage-article-photo img,.garage-editor .garage-photo-placeholder{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;background:#121923}
 
 @media (max-width:760px){.garage-editor :is(input,textarea,button){scroll-margin-block:96px}}
+
+.garage-reader-heading{gap:.9rem 1.5rem;margin-bottom:1rem}
+.garage-reader-heading p{margin:.25rem 0 0}
+.garage-reader-heading .u-back{margin-bottom:0}
+.garage-follow .u-btn,.garage-feed-filter .u-btn,.garage-follow-link{min-height:44px}
+.garage-follow-link{display:inline-flex;align-items:center}
+.garage-follow .u-btn[aria-disabled=true]{opacity:.75}
+.garage-follow [role=alert]{margin:.6rem 0 0}
+.garage-feed-filter [aria-current=page]{font-weight:700}
+.garage-feed-empty{padding:clamp(1rem,3vw,1.5rem);margin-block:1rem}
+.garage-feed-empty p{margin:0 0 .75rem}
+.garage-feed-empty p:last-child{margin:0}
+.garage-news-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
+.garage-followed-cars{padding:.75rem;min-width:0;margin-block:1rem}
+.garage-followed-cars .u-btn{min-height:44px}
+.garage-followed-list{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:.65rem 0 0}
+.garage-followed-cars p{margin:.65rem 0 0}
