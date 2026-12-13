@@ -407,7 +407,7 @@ try{
        }
       }
       if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin')return route.fulfill({json:{points:[{...point,isActive:true}],hasMore:false,
-       products:[{...product,isActive:true,variants:[{...variant,isActive:true,inventory:[{id:'fixture-inventory',warehouseId:point.id,onHand:marketAvailable,reserved:0}]}]}],
+       products:[{...product,isActive:true,variants:[{...variant,isActive:true,inventory:[{id:'fixture-inventory',warehouseId:point.id,onHand:marketAvailable,reserved:0}]},{...variant,id:'fixture-label-ean',code:'USD-SHIRT-L',variant:'Чёрная · L',barcode:'4006381333931',isActive:true,inventory:[]}]}],
       }});
       if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/inventory/fixture-inventory')return route.fulfill({json:{hasMore:false,items:marketAvailable>2?[{
        id:'fixture-move',kind:'ADJUSTMENT',reason:'Тестовый приход',onHandAfter:marketAvailable,reservedAfter:0,createdAt:stage.date}]:[],
@@ -1857,6 +1857,31 @@ try{
       await countPanel.getByText('Сверка записана. Изменение на полке: -1 шт.',{exact:true}).waitFor();
       await countPanel.getByText('Сверка тестовой полки',{exact:true}).waitFor();
       await countPanel.screenshot({path:path.join(output,`MARKET-COUNT-${width}.png`)});
+
+      const labelTab=page.getByRole('button',{name:'Этикетки',exact:true});
+      await labelTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await labelTab.click();
+      const labels=page.getByRole('region',{name:'Этикетки USD Market',exact:true});
+      const format=labels.getByRole('form',{name:'Параметры этикетки',exact:true});
+      await format.getByRole('combobox',{name:'Вариант для этикетки',exact:true}).selectOption('fixture-sku');
+      await format.getByRole('spinbutton',{name:'Число копий',exact:true}).fill('2');
+      const labelPreview=labels.getByRole('region',{name:'Предпросмотр этикетки',exact:true});
+      await labelPreview.getByText('USD-SHIRT-M',{exact:true}).waitFor();
+      assert.equal(await page.locator('.usd-market-label-paper svg').count(),2);
+      assert.equal(await page.locator('.usd-market-label-paper').isVisible(),false);
+      await page.evaluate(()=>{window.print=()=>document.body.dataset.marketPrint='called'});
+      await format.getByRole('button',{name:'Печать этикеток',exact:true}).click();
+      assert.equal(await page.locator('body').getAttribute('data-market-print'),'called');
+      await page.emulateMedia({media:'print'});
+      assert.equal(await page.locator('.usd-market-label-paper').isVisible(),true);
+      assert.equal(await labels.isVisible(),false,'the admin interface must not appear on the print sheet');
+      const pdf=await page.pdf({path:path.join(output,`MARKET-LABEL-${width}.pdf`),format:'A4',printBackground:true});
+      assert.ok(pdf.length>3000);
+      await page.emulateMedia({media:'screen'});
+      await labelPreview.screenshot({path:path.join(output,`MARKET-LABEL-${width}.png`)});
+      await format.getByRole('combobox',{name:'Вариант для этикетки',exact:true}).selectOption('fixture-label-ean');
+      await labelPreview.getByRole('img',{name:'Штрихкод EAN-13 4006381333931',exact:true}).waitFor();
+      await labelPreview.getByText('USD-SHIRT-L',{exact:true}).waitFor();
+      await labelPreview.screenshot({path:path.join(output,`MARKET-EAN-${width}.png`)});
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();

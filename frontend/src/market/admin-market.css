@@ -18,3 +18,14 @@
 .usd-market-report-scroll{min-width:0;max-width:100%;overflow-x:auto}
 .usd-market-report-scroll th small{display:block;font-weight:400}
 .usd-market-report-scroll table{min-width:680px}
+.usd-market-label-card{box-sizing:border-box;display:grid;justify-items:center;align-content:center;gap:2px;text-align:center;width:min(58mm,100%);min-height:44mm;min-width:0;padding:2.5mm;border:1px dashed #7e8993;background:#fff;color:#161616;overflow-wrap:anywhere}
+.usd-market-label-card small{letter-spacing:.13em;font-weight:700}
+.usd-market-label-card :is(strong,span,code){max-width:100%;font-size:11px;line-height:1.15}
+.usd-market-label-ean,.usd-market-label-qr{display:block;max-width:100%;height:auto}
+.usd-market-label-qr{width:26mm}
+.usd-market-label-paper{display:none}
+@media print{
+ body:has(>.usd-market-label-paper)>:not(.usd-market-label-paper){display:none!important}
+ .usd-market-label-paper{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:2mm;background:#fff;color:#000}
+ .usd-market-label-card{break-inside:avoid;width:58mm;min-height:44mm;print-color-adjust:exact}
+}
