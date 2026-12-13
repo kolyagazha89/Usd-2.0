@@ -52,7 +52,9 @@ const shopVariant=await request('POST',marketAdmin+'/products/'+merchandise.id+'
 const marketPoint=await request('POST',marketAdmin+'/points',201,admin,{name:'Synthetic courier stock',pickupNote:'Test only',isActive:true});
 const refill=await request('POST',marketAdmin+'/adjust',201,admin,{warehouseId:marketPoint.id,skuId:shopVariant.id,
  delta:2,reason:'Synthetic shipping fixture',requestKey:'39700427-68db-4c53-8d81-19e9c2f35d96'});
-const sandboxOrder=await request('POST',market+'/orders',201,member,{warehouseId:marketPoint.id,quotedTotalMinor:shopVariant.priceMinor,
+const offer=(await request('GET',market+'/catalog/'+merchandise.id,200)).variants.find(item=>item.id===shopVariant.id);
+assert.equal(offer.priceMinor,180000,'a SKU mutation returns only its id, so use the published quote');
+const sandboxOrder=await request('POST',market+'/orders',201,member,{warehouseId:marketPoint.id,quotedTotalMinor:offer.priceMinor,
  items:[{skuId:shopVariant.id,quantity:1}],requestKey:'9eec7750-c914-4baa-9766-5a38c3257a43'});
 const sandbox=market+'/sandbox/orders/'+sandboxOrder.id;
 const quote=(await request('GET',sandbox,200,member)).options.find(item=>item.method==='COURIER'&&item.destination==='DEMO_CITY');
