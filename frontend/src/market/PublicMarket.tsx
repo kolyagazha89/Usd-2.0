@@ -6,6 +6,7 @@ import {usePublicResource} from '../public/use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {emptyCart,marketCartAdd,marketCategories,marketTime,orderState,price,readCart,writeCart,
  type Cart,type Catalog,type Order,type Orders,type Point,type Product} from './market-model';
+import {MarketSandboxCheckout} from './MarketSandboxCheckout';
 import './public-market.css';
 
 const uid=(value:string)=>encodeURIComponent(value);
@@ -142,7 +143,7 @@ function Basket({cart,onCart,account,go}:{cart:Cart;onCart:(cart:Cart)=>void;acc
  </section>;
 }
 
-function OrderHistory({account,id,path}:{account?:User|null;id?:string;path:string}){
+function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;path:string;sandbox?:boolean}){
  const page=pageNumber(new URLSearchParams(path.split('?')[1]??'').get('page'));
  const history=usePublicResource<Orders>(account&&!id?shopUrl('/market/orders/me',{page:String(page)}):'');
  const detail=usePublicResource<Order>(account&&id?'/market/orders/me/'+uid(id):'');
@@ -169,7 +170,7 @@ function OrderHistory({account,id,path}:{account?:User|null;id?:string;path:stri
     <span>{line.title} · {line.variant} · {line.quantity} шт.</span><strong>{price(line.subtotalMinor)}</strong>
    </li>)}</ul>
    <strong className="usd-market-price">{price(order.totalMinor)}</strong>
-   <p>Оплата не принималась.</p>
+   <p>{order.state==='TEST_PAID'?'Списаний не было. Выдача товара отключена.':'Оплата не принималась.'}</p>
    {error&&<p role="alert">{error}</p>}
    {order.state==='HELD'&&<div className="u-actions">{confirm?<><span>Отменить резерв?</span>
     <button type="button" className="u-btn u-primary" disabled={busy} onClick={()=>void cancel(order)}>Подтвердить отмену</button>
@@ -177,6 +178,7 @@ function OrderHistory({account,id,path}:{account?:User|null;id?:string;path:stri
     <button type="button" className="u-btn u-quiet" onClick={()=>setConfirm(true)}>Отменить резерв</button>}
    </div>}
   </div>
+  {sandbox&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>setUpdated({...order,state:'TEST_PAID',payment:'SIMULATED'})}/>}
  </section>;
  return <section className="p-section" aria-label="Мои заказы"><h2>Мои заказы</h2>
   {!history.data?.items.length&&<EmptyState title="Тестовых заказов нет" action={<Button to="/market">К каталогу</Button>}/>}
@@ -191,7 +193,7 @@ function OrderHistory({account,id,path}:{account?:User|null;id?:string;path:stri
  </section>;
 }
 
-export default function PublicMarket({path,go,account,enabled}:{path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean}){
+export default function PublicMarket({path,go,account,enabled,sandbox}:{path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean;sandbox?:boolean}){
  const [cart,setCart]=useState(readCart);
  const updateCart=(next:Cart)=>{setCart(next);writeCart(next)};
  const route=path.split('?')[0],parts=route.split('/').filter(Boolean),product=parts[1]==='product'?parts[2]:undefined;
@@ -207,7 +209,7 @@ export default function PublicMarket({path,go,account,enabled}:{path:string;go:(
   </nav>
   {product?<ProductView key={product} id={product} cart={cart} onAdd={updateCart}/>:
    parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
-   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account}/>:
+   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox}/>:
    <Products path={path} go={go}/>}
  </div>;
 }

@@ -1,3 +1,4 @@
+import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
 import {audioToolsEnabled} from '../audio-tools/audio-tools.service';
 import {publicEquipmentEnabled} from '../equipment/public-equipment.service';
@@ -401,7 +402,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        features:{publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled(),marketPilot:marketPilotEnabled()},
+        features:{publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled(),marketPilot:marketPilotEnabled(),marketSandbox:marketSandboxEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {
           ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),

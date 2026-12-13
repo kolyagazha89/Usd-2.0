@@ -34,9 +34,13 @@ api_started=
 frontend_started=
 gateway_started=
 storage_started=
+competition_started=
+market_started=
 scratch=
 
 cleanup() {
+  if [[ -n "$market_started" ]]; then docker rm -f "$market_started" >/dev/null || true; fi
+  if [[ -n "$competition_started" ]]; then docker rm -f "$competition_started" >/dev/null || true; fi
   if [[ -n "$gateway_started" ]]; then docker rm -f "$gateway_started" >/dev/null || true; fi
   if [[ -n "$frontend_started" ]]; then docker rm -f "$frontend_started" >/dev/null || true; fi
   if [[ -n "$api_started" ]]; then docker rm -f "$api_started" >/dev/null || true; fi
@@ -92,6 +96,7 @@ api_started=$(docker run --detach --name "$api" --network-alias stage-api "${iso
   --memory 896m --cpus 1.5 \
   -e USD_SYNTHETIC_CANDIDATE=true -e NODE_ENV=production -e "DATABASE_URL=$db_url" \
   -e USD_GARAGE_JOURNAL_ENABLED=true -e USD_PUBLIC_EQUIPMENT_ENABLED=true -e USD_AUDIO_TOOLS_ENABLED=true -e USD_MARKET_PILOT_ENABLED=true \
+  -e USD_MARKET_SANDBOX_CHECKOUT_ENABLED=true -e USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID=3a3fdd51-9cb8-4dcb-ae07-71afd3bdc645 \
   -e "JWT_SECRET=$(openssl rand -hex 48)" -e JWT_ISSUER=usd-candidate-api -e JWT_AUDIENCE=usd-candidate-client \
   -e AUTH_COOKIE_SECURE=true -e AUTH_COOKIE_NAME=usd_candidate_refresh \
   -e "FRONTEND_URL=$candidate_origin" -e "CORS_ORIGINS=$candidate_origin" -e "CSRF_TRUSTED_ORIGINS=$candidate_origin" \
@@ -254,12 +259,22 @@ staff_hash() {
 }
 psql_in_lab -v admin_hash="$(staff_hash "$staff_admin_password")" \
   -v judge_hash="$(staff_hash "$staff_judge_password")" < deploy/staging/competition-fixture.sql >/dev/null
-docker run --rm "${isolation[@]}" --memory 256m \
-  --mount "type=bind,src=$PWD/deploy/staging/competition-smoke.mjs,dst=/app/competition-smoke.mjs,readonly" \
-  -e USD_SYNTHETIC_CANDIDATE=true -e "USD_EXPECTED_CANDIDATE=$sha" \
-  -e "USD_CANDIDATE_ADMIN_PASSWORD=$staff_admin_password" -e "USD_CANDIDATE_JUDGE_PASSWORD=$staff_judge_password" \
-  -e "USD_CANDIDATE_GARAGE_PASSWORD=$fixture_password" \
-  --entrypoint node "$image" /app/competition-smoke.mjs
+# Hold both isolated client addresses until Chromium completes. An exited CLI
+# container could give its IP (and full API rate-limit bucket) to Chromium.
+# Each independent synthetic client still runs with production rate limits.
+start_smoke_client() {
+  local name="$1" script="$2"
+  docker run --detach --name "$prefix-$name" "${isolation[@]}" --memory 256m \
+    --mount "type=bind,src=$PWD/deploy/staging/$script,dst=/app/staging-smoke.mjs,readonly" \
+    -e USD_SYNTHETIC_CANDIDATE=true -e "USD_EXPECTED_CANDIDATE=$sha" \
+    -e "USD_CANDIDATE_ADMIN_PASSWORD=$staff_admin_password" -e "USD_CANDIDATE_JUDGE_PASSWORD=$staff_judge_password" \
+    -e "USD_CANDIDATE_GARAGE_PASSWORD=$fixture_password" \
+    --entrypoint node "$image" -e 'setInterval(()=>{},2147483647)'
+}
+competition_started=$(start_smoke_client competition-client competition-smoke.mjs)
+docker exec "$competition_started" node /app/staging-smoke.mjs
+market_started=$(start_smoke_client market-client market-smoke.mjs)
+docker exec "$market_started" node /app/staging-smoke.mjs
 
 # Relay only allowlisted fixture routes inside the browser process.
 # The HTTPS gateway and current site routing are not changed.

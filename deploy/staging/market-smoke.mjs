@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+
+assert.equal(process.env.USD_SYNTHETIC_CANDIDATE, 'true', 'only the isolated candidate lab is supported');
+const sha = process.env.USD_EXPECTED_CANDIDATE;
+assert.match(sha ?? '', /^[a-f0-9]{40}$/);
+const base = 'http://stage-api:3000';
+const origin = 'https://usd-staging.invalid';
+const stage = '3a3fdd51-9cb8-4dcb-ae07-71afd3bdc645';
+
+async function request(method, path, status, token, body) {
+  const response = await fetch(base + path, {
+    method,
+    headers: {
+      Origin: origin,
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
+    redirect: 'error',
+  });
+  assert.equal(response.status, status, method + ' ' + path + ' returned an unexpected status');
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
+
+async function login(type) {
+  const password = process.env['USD_CANDIDATE_' + type.toUpperCase() + '_PASSWORD'];
+  assert.ok(/^[a-f0-9]{48}$/.test(password ?? ''), 'missing generated smoke credential');
+  const session = await request('POST', '/auth/login', 201, null, {
+    email: 'candidate-' + type + '@example.invalid', password,
+  });
+  assert.equal(session.user.id, 'candidate-staff-' + type);
+  assert.ok(session.accessToken);
+  return session.accessToken;
+}
+
+
+assert.equal((await request('GET','/release',200)).revision,sha);
+const admin=await login('admin');
+const judge=await login('judge');
+const garagePassword=process.env.USD_CANDIDATE_GARAGE_PASSWORD;
+assert.match(garagePassword??'',/^[a-f0-9]{48}$/);
+const member=(await request('POST','/auth/login',201,null,{email:'rehearsal@example.invalid',password:garagePassword})).accessToken;
+assert.ok(member);
+
+const marketAdmin='/market/admin',market='/market';
+const productPayload={title:'Synthetic USD shirt',description:'Isolated test item, not an offer',category:'CLOTHING',isActive:true};
+await request('POST',marketAdmin+'/products',403,member,productPayload);
+const marketProduct=await request('POST',marketAdmin+'/products',201,admin,productPayload);
+const initialSku={code:'SYNTHETIC-SHIRT-M',variant:'Чёрная · M',priceMinor:170000,isActive:true};
+const marketSku=await request('POST',marketAdmin+'/products/'+marketProduct.id+'/variants',201,admin,initialSku);
+const marketPoint=await request('POST',marketAdmin+'/points',201,admin,{name:'Synthetic pickup',pickupNote:'Test location only',isActive:true});
+const adjustPath=marketAdmin+'/adjust',stockInput={warehouseId:marketPoint.id,skuId:marketSku.id,delta:1,reason:'Synthetic opening balance',
+ requestKey:'39700427-68db-4c53-8d81-19e9c2f35d8e'};
+const registeredStock=await request('POST',adjustPath,201,admin,stockInput);
+assert.equal((await request('POST',adjustPath,201,admin,stockInput)).id,registeredStock.id);
+const productPath=market+'/catalog/'+marketProduct.id;
+assert.equal((await request('GET',productPath,200)).variants[0].points[0].available,1);
+const marketOrder={warehouseId:marketPoint.id,quotedTotalMinor:170000,items:[{skuId:marketSku.id,quantity:1}],
+ requestKey:'9eec7750-c914-4baa-9766-5a38c3257a30'};
+await request('POST',market+'/orders',401,null,marketOrder);
+await request('POST',market+'/orders',409,member,{...marketOrder,quotedTotalMinor:1});
+async function competingReservation(token,input){
+ const response=await fetch(base+market+'/orders',{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+token,'Content-Type':'application/json'},
+  body:JSON.stringify(input),signal:AbortSignal.timeout(10000),redirect:'error'});
+ return {token,input,status:response.status,body:await response.json()};
+}
+const race=await Promise.all([competingReservation(member,marketOrder),competingReservation(judge,{
+ ...marketOrder,requestKey:'9eec7750-c914-4baa-9766-5a38c3257a31',
+})]);
+assert.deepEqual(race.map(entry=>entry.status).sort(),[201,409],'exactly one buyer holds the last synthetic unit');
+const winner=race.find(entry=>entry.status===201),loser=race.find(entry=>entry.status===409);
+const orderUrl=market+'/orders/me/'+winner.body.id;
+assert.equal(winner.body.payment,'TEST_DISABLED');
+assert.equal((await request('POST',market+'/orders',201,winner.token,winner.input)).id,winner.body.id);
+assert.equal((await request('GET',productPath,200)).variants[0].points[0].available,0);
+await request('GET',orderUrl,404,loser.token);
+await request('POST',adjustPath,409,admin,{...stockInput,delta:-1,requestKey:'39700427-68db-4c53-8d81-19e9c2f35d8f'});
+await request('PATCH',marketAdmin+'/variants/'+marketSku.id,200,admin,{...initialSku,priceMinor:190000});
+const frozen=await request('GET',orderUrl,200,winner.token);
+assert.equal(frozen.totalMinor,170000);
+assert.equal(frozen.lines[0].priceMinor,170000);
+await request('PATCH',orderUrl+'/cancel',404,loser.token,{});
+assert.equal((await request('PATCH',orderUrl+'/cancel',200,winner.token,{})).state,'CANCELLED');
+assert.equal((await request('PATCH',orderUrl+'/cancel',200,winner.token,{})).state,'CANCELLED');
+assert.equal((await request('GET',productPath,200)).variants[0].points[0].available,1);
+const ledger=(await request('GET',marketAdmin+'/inventory/'+registeredStock.inventoryId,200,admin)).items;
+assert.deepEqual(ledger.map(item=>item.kind).sort(),['ADJUSTMENT','RELEASE','RESERVE']);
+
+const secondary=await request('POST',marketAdmin+'/products/'+marketProduct.id+'/variants',201,admin,{
+ ...initialSku,code:'SYNTHETIC-SHIRT-L',variant:'Чёрная · L',priceMinor:200000});
+const pair=[marketSku.id,secondary.id].sort();
+if(pair[0]===secondary.id){
+ await request('POST',adjustPath,201,admin,{...stockInput,skuId:secondary.id,requestKey:'39700427-68db-4c53-8d81-19e9c2f35d90'});
+ await request('POST',adjustPath,201,admin,{...stockInput,delta:-1,requestKey:'39700427-68db-4c53-8d81-19e9c2f35d91'});
+}
+await request('POST',market+'/orders',409,member,{warehouseId:marketPoint.id,quotedTotalMinor:390000,
+ items:pair.map(skuId=>({skuId,quantity:1})),requestKey:'9eec7750-c914-4baa-9766-5a38c3257a32'});
+const afterRollback=(await request('GET',productPath,200)).variants;
+assert.equal(afterRollback.find(item=>item.id===pair[0]).points[0].available,1,'failed second SKU rolls back the first inventory write');
+console.log('Market pilot: isolated catalog and receiving, one winner for last stock, immutable quote, account isolation, idempotent release and multi-SKU rollback; payment disabled.');
+
+const shopVariant=afterRollback.find(item=>item.id===pair[0]);
+const sandboxOrder=await request('POST',market+'/orders',201,member,{warehouseId:marketPoint.id,quotedTotalMinor:shopVariant.priceMinor,
+ items:[{skuId:shopVariant.id,quantity:1}],requestKey:'9eec7750-c914-4baa-9766-5a38c3257a33'});
+const sandbox=market+'/sandbox/orders/'+sandboxOrder.id;
+await request('GET',sandbox,401);
+await request('GET',sandbox,404,judge);
+const options=(await request('GET',sandbox,200,member)).options;
+assert.deepEqual(options.map(row=>row.method),['PICKUP','EVENT','COURIER','COURIER']);
+assert.ok(options.some(row=>row.method==='EVENT'&&row.eventId===stage));
+const pickupPlan=await request('POST',sandbox+'/plan',201,member,{method:'PICKUP',expectedTotalMinor:shopVariant.priceMinor});
+await request('POST',sandbox+'/plan',400,member,{method:'COURIER',destination:'unexpected-address',expectedTotalMinor:12345});
+const courierOption=options.find(row=>row.destination==='DEMO_CITY');
+const courierPlan=await request('POST',sandbox+'/plan',201,member,{method:'COURIER',destination:'DEMO_CITY',expectedTotalMinor:courierOption.totalMinor});
+assert.equal(courierPlan.feeMinor,29000);
+const simulate='/simulate';
+const approval={confirmed:true,status:'APPROVE',currency:'RUB',totalMinor:courierPlan.totalMinor,version:courierPlan.version,
+ requestKey:'2194a2bb-a791-4a0f-8b5d-72c11d964aa7'};
+await request('POST',sandbox+simulate,401,null,approval);
+await request('POST',sandbox+simulate,404,judge,approval);
+await request('POST',sandbox+simulate,409,member,{...approval,version:pickupPlan.version});
+await request('POST',sandbox+simulate,409,member,{...approval,totalMinor:1});
+assert.equal((await request('POST',sandbox+simulate,201,member,{...approval,status:'DECLINE',
+ requestKey:'2194a2bb-a791-4a0f-8b5d-72c11d964aa6'})).outcome,'DECLINED');
+assert.equal((await request('GET',market+'/orders/me/'+sandboxOrder.id,200,member)).state,'HELD');
+const approvalReceipt=await request('POST',sandbox+simulate,201,member,approval);
+assert.equal(approvalReceipt.outcome,'APPROVED');assert.equal(approvalReceipt.simulation,true);
+assert.equal((await request('POST',sandbox+simulate,201,member,approval)).id,approvalReceipt.id,'same event does not pay or reserve twice');
+const testPaid=await request('GET',market+'/orders/me/'+sandboxOrder.id,200,member);
+assert.equal(testPaid.payment,'SIMULATED');assert.equal(testPaid.state,'TEST_PAID');
+assert.equal((await request('PATCH',market+'/orders/me/'+sandboxOrder.id+'/cancel',200,member,{})).state,'TEST_PAID');
+assert.equal((await request('GET',productPath,200)).variants.find(item=>item.id===shopVariant.id).points[0].available,0);
+console.log('Market checkout simulation: choices including synthetic stage, explicit totals, decline, approve once, no real provider or release of paid hold.');

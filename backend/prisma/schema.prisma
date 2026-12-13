@@ -1566,6 +1566,7 @@ enum MarketOrderState {
   HELD
   CANCELLED
   EXPIRED
+  TEST_PAID
 }
 
 enum MarketMovementKind {
@@ -1644,6 +1645,7 @@ model MarketOrder {
   warehouse   MarketWarehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   lines       MarketOrderLine[]
   movements   MarketStockMovement[]
+  checkout    MarketSandboxCheckout?
 
   @@unique([userId, requestKey])
   @@index([state, expiresAt])
@@ -1687,4 +1689,48 @@ model MarketStockMovement {
   @@unique([orderId, inventoryId, kind])
   @@unique([actorUserId, requestKey])
   @@index([inventoryId, createdAt])
+}
+
+enum MarketSandboxMethod {
+  PICKUP
+  EVENT
+  COURIER
+}
+
+enum MarketSandboxOutcome {
+  APPROVED
+  DECLINED
+}
+
+model MarketSandboxCheckout {
+  id           String                     @id @default(uuid())
+  orderId      String                     @unique
+  version      Int                        @default(1)
+  method       MarketSandboxMethod
+  warehouseId  String
+  eventId      String?
+  destination  String?                    @db.VarChar(24)
+  locationLabel String                    @db.VarChar(160)
+  goodsMinor   Int
+  feeMinor     Int
+  totalMinor   Int
+  currency     String                     @db.VarChar(3)
+  createdAt    DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                   @updatedAt @db.Timestamptz(3)
+  order        MarketOrder                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events       MarketSandboxPaymentEvent[]
+}
+
+model MarketSandboxPaymentEvent {
+  id         String               @id @default(uuid())
+  checkoutId String
+  requestKey String               @db.VarChar(36)
+  outcome    MarketSandboxOutcome
+  totalMinor Int
+  currency   String               @db.VarChar(3)
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  checkout   MarketSandboxCheckout @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+
+  @@unique([checkoutId, requestKey])
+  @@index([checkoutId, createdAt])
 }

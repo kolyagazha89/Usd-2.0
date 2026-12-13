@@ -29,7 +29,7 @@ export function marketPage(raw?:string){
  return Number(raw??0);
 }
 function receipt(order:Order){
- return {...order,payment:'TEST_DISABLED' as const};
+ return {...order,payment:order.state==='TEST_PAID'?'SIMULATED' as const:'TEST_DISABLED' as const};
 }
 type ReserveInput={warehouseId:string;requestKey:string;items:unknown;quotedTotalMinor:number};
 

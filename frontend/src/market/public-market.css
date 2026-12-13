@@ -21,3 +21,9 @@
 .usd-market-lines>li input{max-width:110px}
 .usd-market-order-items>li{padding:.75rem 0;border-bottom:1px solid #536173}
 @media (max-width:680px){.usd-market-search{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.usd-market-search label{grid-column:span 2}}
+.usd-market-sandbox{margin-top:1rem}
+.usd-market-quote{display:grid;gap:.45rem;margin:.5rem 0}
+.usd-market-quote div{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.usd-market-quote dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+.usd-market .usd-market-sandbox-check{display:flex;align-items:flex-start;gap:.6rem;font-weight:600}
+.usd-market .usd-market-sandbox-check input{width:20px;min-height:20px;margin-top:.18rem;flex:none}

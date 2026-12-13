@@ -4,11 +4,13 @@ import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
 import {MarketCatalogService} from './market-catalog.service';
 import {MarketAdjustDto,MarketProductDto,MarketReserveDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
+import {MarketSandboxPlanDto,MarketSandboxPayDto} from './market-sandbox.dto';
+import {MarketSandboxService} from './market-sandbox.service';
 import {marketPilotEnabled,MarketReservationService} from './market-reservation.service';
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){return {enabled:marketPilotEnabled()};}
@@ -29,6 +31,13 @@ export class MarketController{
  order(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reservation.detail(req.user,id);}
  @Roles('PARTICIPANT') @Patch('orders/me/:id/cancel')
  cancel(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reservation.cancel(req.user,id);}
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/orders/:id')
+ sandboxChoices(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.sandbox.choices(req.user,id);}
+ @Roles('PARTICIPANT') @Post('sandbox/orders/:id/plan')
+ sandboxPlan(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSandboxPlanDto){return this.sandbox.plan(req.user,id,dto);}
+ @Roles('PARTICIPANT') @Post('sandbox/orders/:id/simulate')
+ sandboxPay(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSandboxPayDto){return this.sandbox.simulate(req.user,id,dto);}
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin')
  manage(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.catalogService.manage(req.user,page);}

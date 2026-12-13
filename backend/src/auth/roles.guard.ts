@@ -87,7 +87,9 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+(?:\/visibility)?$/.test(path)&&method==='PATCH');
  if(name==='MarketController')return (path==='/market/orders'&&method==='POST')
   ||(/^\/market\/orders\/me(?:\/[^/]+)?$/.test(path)&&method==='GET')
-  ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH');
+  ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
+  ||(/^\/market\/sandbox\/orders\/[^/]+$/.test(path)&&method==='GET')
+  ||(/^\/market\/sandbox\/orders\/[^/]+\/(?:plan|simulate)$/.test(path)&&method==='POST');
  if(name==='AudioToolsController')return (/^\/audio-tools\/cars\/[^/]+\/saved$/.test(path)&&['GET','POST'].includes(method))
   ||(/^\/audio-tools\/cars\/[^/]+\/saved\/[^/]+$/.test(path)&&method==='DELETE');
  if(name==='GarageDiscussionController')return (/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/discussion\/me$/.test(path)&&method==='GET')

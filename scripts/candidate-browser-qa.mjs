@@ -42,7 +42,7 @@ const rulesBlocks=[
  {type:'heading',level:2,text:'Раздел Б'},
  {type:'list-item',ordered:true,level:0,text:'Новый список'},
 ];
-const settings={features:{audioTools:true,marketPilot:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
+const settings={features:{audioTools:true,marketPilot:true,marketSandbox:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
@@ -209,7 +209,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,projectStep=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2;
+   let journalOwner=null,garageUpload='',following=false,projectStep=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -257,6 +257,28 @@ try{
         createdAt:stage.date,expiresAt:'2026-11-21T12:15:00Z',lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,
          priceMinor:170000,quantity:1,subtotalMinor:170000}]};
        return route.fulfill({status:201,json:marketOrder});
+      }
+      const quote=(delivery,locationLabel,feeMinor,destination=null)=>({
+       method:delivery,locationLabel,feeMinor,goodsMinor:170000,totalMinor:170000+feeMinor,currency:'RUB',destination,
+       warehouseId:'fixture-point',eventId:delivery==='EVENT'?'stage1':null,
+      });
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-order'&&marketOrder){
+       return route.fulfill({json:{enabled:true,options:marketOrder.state==='HELD'?[
+        quote('PICKUP','Тестовая точка USD',0),quote('EVENT','Тестовый этап USD',0),quote('COURIER','Тестовый город',29000,'DEMO_CITY'),
+       ]:[],plan:marketPlan,state:marketOrder.state}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/orders/fixture-order/plan'){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.deepEqual(body,{method:'EVENT',expectedTotalMinor:170000});
+       marketPlan={...quote('EVENT','Тестовый этап USD',0),id:'market-plan',version:1};
+       return route.fulfill({status:201,json:marketPlan});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/orders/fixture-order/simulate'&&marketPlan){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.equal(body.confirmed,true);assert.equal(body.totalMinor,170000);assert.equal(body.version,1);
+       const outcome=body.status==='APPROVE'?'APPROVED':'DECLINED';
+       if(outcome==='APPROVED')marketOrder={...marketOrder,state:'TEST_PAID',payment:'SIMULATED'};
+       return route.fulfill({status:201,json:{id:'event-fixture',outcome,totalMinor:170000,currency:'RUB',simulation:true}});
       }
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me')return route.fulfill({json:{enabled:true,items:marketOrder?[marketOrder]:[],hasMore:false}});
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-order'&&marketOrder)return route.fulfill({json:marketOrder});
@@ -1501,9 +1523,23 @@ try{
        await order.getByText('В тестовом резерве',{exact:true}).waitFor();
        await order.getByText('Оплата не принималась.',{exact:true}).waitFor();
        await order.screenshot({path:path.join(output,`GARAGE-${width}-market.png`)});
-       await clickMarket(order.getByRole('button',{name:'Отменить резерв',exact:true}));
-       await clickMarket(order.getByRole('button',{name:'Подтвердить отмену',exact:true}));
-       await order.getByText('Отменён',{exact:true}).waitFor();
+       if(width===390||width===1440){
+        const sandbox=order.getByRole('region',{name:'Тестовая оплата и получение'});
+        await sandbox.getByRole('combobox',{name:'Как получить тестовый заказ',exact:true}).selectOption('EVENT:');
+        await clickMarket(sandbox.getByRole('button',{name:'Подтвердить способ и сумму',exact:true}));
+        const confirm=sandbox.getByRole('checkbox',{name:/Подтверждаю тестовую операцию/});
+        await confirm.check();
+        await clickMarket(sandbox.getByRole('button',{name:'Симулировать отказ',exact:true}));
+        await sandbox.getByText(/Симуляция отклонена/).waitFor();
+        await confirm.check();
+        await clickMarket(sandbox.getByRole('button',{name:'Симулировать успех',exact:true}));
+        await sandbox.getByText('Симуляция завершена. Реальные деньги не списаны.',{exact:true}).waitFor();
+        await sandbox.screenshot({path:path.join(output,`GARAGE-${width}-market-sandbox.png`)});
+       }else{
+        await clickMarket(order.getByRole('button',{name:'Отменить резерв',exact:true}));
+        await clickMarket(order.getByRole('button',{name:'Подтвердить отмену',exact:true}));
+        await order.getByText('Отменён',{exact:true}).waitFor();
+       }
       }
      }
      if(role==='ADMIN'&&route==='/admin/market'){
