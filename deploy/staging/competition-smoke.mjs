@@ -108,6 +108,10 @@ assert.equal(stageReport.report.totals.registrations,1);
 assert.equal(stageReport.report.totals.results,1);
 assert.deepEqual(stageReport.report.stageTrends.frequency,{one:1,two:0,threePlus:0});
 assert.equal(stageReport.report.stageTrends.averagePerStage,1);
+const detail=stageReport.report.directions.flatMap(direction=>direction.classes).find(row=>row.id===klass)?.detail;
+assert.deepEqual(detail,{
+ stagesWithResults:1,averageAthletesPerStage:1,winningAppearances:1,best:[{unit:'DB',value:152.125}],bassRace:false,
+});
 const emptyStageReport=await request('GET',seasonReportPath+'?stages=3',200,admin);
 assert.deepEqual(emptyStageReport.report.stages.map(row=>[row.stageNumber,row.registered,row.actual]),[[3,0,0]]);
 assert.equal(emptyStageReport.report.totals.results,0);

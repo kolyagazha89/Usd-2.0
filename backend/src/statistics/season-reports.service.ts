@@ -34,7 +34,7 @@ export class SeasonReportsService {
      participant:{select:{createdAt:true,city:true,team:true}},
      classes:{select:{id:true,classId:true,numberId:true,
       class:{select:{id:true,name:true,sortOrder:true,direction:{select:{id:true,name:true,sortOrder:true}}}},
-      results:{select:{id:true,place:true}},
+      results:{select:{id:true,place:true,value:true,unit:true,verificationStatus:true}},
      }},
     },
    }),

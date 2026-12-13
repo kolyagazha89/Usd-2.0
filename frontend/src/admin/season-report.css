@@ -95,3 +95,12 @@
 .season-trend-extremes{display:grid;gap:6px;overflow-wrap:anywhere}
 @media print{.season-trend-extremes,.season-trend-coverage{break-inside:avoid-page}}
 .season-stage-trends td>span{min-width:0;overflow-wrap:anywhere}
+
+.season-report-table-wrap .season-class-detail-table{min-width:655px}
+.season-class-score{display:block;white-space:nowrap}
+@media (max-width:760px){
+ .season-report-table-wrap .season-class-detail-table{min-width:0}
+}
+@media print{
+ .season-report-section h2,.season-report-direction h3{break-after:avoid-page}
+}

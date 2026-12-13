@@ -109,7 +109,7 @@ function dataFor(url,role){
   const report={
    season:{id:'s1',name:'Сезон 2026',year:2026},generatedAt:'2026-11-09T10:00:00.000Z',
    totals:{stages:stages.length,registered,registrations:registered,classEntries:registered,actualParticipants:selection?actual:1,results:actual,teams:1,podiums:Math.min(1,actual),records:0},
-   stages,stageTrends,directions:[{id:'dir1',name:'SPL',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual,classes:[{id:'class1',name:'Limited 2.0',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual}]}],
+   stages,stageTrends,directions:[{id:'dir1',name:'SPL',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual,classes:[{id:'class1',name:'Limited 2.0',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual,detail:{stagesWithResults:actual,averageAthletesPerStage:actual?1:null,winningAppearances:actual?1:null,best:actual?[{unit:'DB',value:selection?151.2:152.8}]:[],bassRace:false}}]}],
    notes:['Только опубликованные исходные данные USD. Не отображать фиктивные платежи.'],
   };
   const result={success:true,availableStages:allStages,facets:{directions:[spl,bfspl],classes:[limited,gate],teams:[club]},
@@ -856,6 +856,14 @@ try{
        assert.equal(mobileMetrics.firstCellLabel,'С заявками');
        assert.ok(mobileMetrics.fullWidth<=mobileMetrics.viewport,'report card stays within iPhone viewport');
       }
+      const classTable=doc.getByRole('table',{name:'Классы SPL'});
+      await classTable.getByText('152,8 дБ',{exact:true}).waitFor();
+      assert.equal(await classTable.locator('tbody td[data-label="Этапов с результатами"]').innerText(),'2');
+      if(width<=390){
+       const dimensions=await classTable.evaluate(table=>[getComputedStyle(table).display,table.getBoundingClientRect().right,document.documentElement.clientWidth]);
+       assert.equal(dimensions[0],'block');
+       assert.ok(dimensions[1]<=dimensions[2],'expanded class detail fits a phone without sideways scrolling');
+      }
       const printButton=page.getByRole('button',{name:/Печать \/ PDF/});
       assert.equal(await printButton.isDisabled(),false,'print action only enabled after report is ready');
       await page.emulateMedia({media:'print'});
@@ -881,6 +889,7 @@ try{
       assert.equal(await doc.getByText('1. Кубок USD',{exact:true}).count(),0);
       assert.equal(await doc.locator('.season-report-metric').filter({hasText:'Уникальных спортсменов с заявкой'}).locator('strong').innerText(),'1');
       assert.equal(await printButton.isDisabled(),false,'the matching report can be printed');
+      assert.equal(await classTable.getByText('151,2 дБ',{exact:true}).isVisible(),true,'stage scope applies to the class maximum');
       await page.emulateMedia({media:'print'});
       assert.equal(await doc.getByText('Этапы: 2. Финал USD',{exact:true}).isVisible(),true,'PDF includes the applied stage scope');
       assert.equal(await stageFilter.isVisible(),false,'PDF omits interactive filters');
@@ -897,6 +906,7 @@ try{
       await stageFilter.getByRole('button',{name:'Применить фильтры'}).click();
       await doc.getByText('Команда: USD Team',{exact:true}).waitFor();
       assert.equal(await doc.locator('.season-report-metric').filter({hasText:'Спортсменов с результатами'}).locator('strong').innerText(),'0');
+      assert.equal(await classTable.locator('tbody td[data-label="Лучший замер"]').innerText(),'н/д','empty team scope hides the unfiltered class maximum');
       await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-filtered.png`),fullPage:true});
       await page.emulateMedia({media:'print'});
       assert.equal(await doc.getByText('Направление: SPL',{exact:true}).isVisible(),true);
@@ -921,6 +931,7 @@ try{
       assert.match(await returning.innerText(),/н\/д[\s\S]*100%/,'return rates render side by side for the same adjacent stages');
       await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-trends.png`),fullPage:true});
       await page.emulateMedia({media:'print'});
+      assert.equal(await classTable.getByText('152,8 дБ',{exact:true}).isVisible(),true,'class maximum remains visible in PDF');
       assert.equal(await returning.isVisible(),true,'the comparison is preserved in the printable document');
       if(width===1440){
        await page.pdf({path:path.join(output,'USD-season-trends-synthetic.pdf'),preferCSSPageSize:true,printBackground:true});

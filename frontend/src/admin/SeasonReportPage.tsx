@@ -1,3 +1,4 @@
+import SeasonClassBreakdown,{type SeasonClassRow} from './SeasonClassBreakdown';
 import SeasonParticipation from './SeasonParticipation';
 import SeasonStageTrends,{type StageTrends} from './SeasonStageTrends';
 import {AdminEntityLink} from './AdminEntityLink';
@@ -11,7 +12,7 @@ type Totals={stages:number;registered:number;registrations:number;classEntries:n
 type SeasonReport={
  season:{id:string;name:string;year:number};generatedAt:string;totals:Totals;
  stages:Array<{id:string;name:string;stageNumber:number;registered:number;actual:number}>;
- directions:Array<{id:string;name:string;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:Array<{id:string;name:string;athletes:number;classEntries:number;actualAthletes:number;results:number}>}>;
+ directions:Array<{id:string;name:string;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:SeasonClassRow[]}>;
  participation?:React.ComponentProps<typeof SeasonParticipation>['data'];
  stageTrends?:StageTrends;
  notes:string[];
@@ -116,7 +117,7 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
    <section className="season-report-section"><h2>Этапы сезона</h2>{report.stages.length>0&&<p className="season-stage-legend">На полосе: <span>с заявками</span> <b>с результатами</b></p>}<div className="season-report-table-wrap"><table><thead><tr><th>Этап</th><th>Спортсмены с заявками</th><th>С результатами</th></tr></thead><tbody>{report.stages.map(stage=><tr key={stage.id}><th scope="row"><AdminEntityLink kind="stage" id={stage.id}>{stage.stageNumber}. {stage.name}</AdminEntityLink></th><td data-label="С заявками">{stage.registered}</td><td data-label="С результатами"><span>{stage.actual}</span><svg className="season-stage-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
      <rect width={stage.registered*100/chartMax} height="8" rx="2" fill="#cbd5e1"/><rect width={stage.actual*100/chartMax} height="8" rx="2" fill="#aa1936"/>
     </svg></td></tr>)}</tbody></table></div></section>
-   <section className="season-report-section"><h2>Направления и классы</h2>{report.directions.length===0?<p>{facetCount||appliedStages.length?'Нет заявок в классы по выбранным фильтрам.':'Нет зарегистрированных классов в сезоне.'}</p>:report.directions.map(direction=><div className="season-report-direction" key={direction.id}><h3>{direction.name}</h3><p>{direction.athletes} уникальных спортсменов · {direction.classEntries} заявок в классы · {direction.actualAthletes} с результатами</p><div className="season-report-table-wrap"><table><thead><tr><th>Класс</th><th>Спортсменов</th><th>Заявок</th><th>С результатами</th></tr></thead><tbody>{direction.classes.map(item=><tr key={item.id}><th scope="row">{item.name}</th><td data-label="Спортсменов">{item.athletes}</td><td data-label="Заявок">{item.classEntries}</td><td data-label="С результатами">{item.actualAthletes}</td></tr>)}</tbody></table></div></div>)}</section>
+   <SeasonClassBreakdown directions={report.directions} filtered={Boolean(facetCount||appliedStages.length)}/>
 
    {comparison&&<section className="season-report-section" aria-label="Сравнение классов двух сезонов">
     <h2>Динамика по классам · {comparison.baseline.season.year} → {report.season.year}</h2>

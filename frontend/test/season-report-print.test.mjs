@@ -38,9 +38,11 @@ test('candidate browser covers season report printing with synthetic server-only
 });
 
 test('mobile season tables become labelled cards, while printed PDF retains actual tables',async()=>{
- const [page,css]=await Promise.all([file('../src/admin/SeasonReportPage.tsx'),file('../src/admin/season-report.css')]);
+ const [page,css,classes]=await Promise.all([file('../src/admin/SeasonReportPage.tsx'),file('../src/admin/season-report.css'),file('../src/admin/SeasonClassBreakdown.tsx')]);
  assert.match(page,/data-label="С заявками"/);
- assert.match(page,/data-label="Спортсменов"/);
+ assert.match(page,/<SeasonClassBreakdown directions=\{report.directions\}/);
+ assert.match(classes,/Лучший замер/);
+ assert.match(classes,/data-label=\{columns\[7\]\}/);
  assert.match(page,/data-label="Базовый сезон"/);
  assert.match(css,/@media\(max-width:600px\)[\s\S]*season-report-table-wrap tbody\{display:grid/);
  assert.match(css,/\.season-report-table-wrap tbody td::before\{content:attr\(data-label\)/);
