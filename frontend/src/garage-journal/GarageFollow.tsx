@@ -6,9 +6,7 @@ import {garageFollowingLink,journalCarPath,journalLink} from './journal-api';
 
 type FollowState={following:boolean};
 
-export default function GarageFollow({carId,entryId,accountId}:{carId:string;entryId?:string;accountId?:string}){
- const endpoint=journalCarPath(carId)+'/follow';
- const returnTo=entryId?journalLink(carId,entryId):'/cars/'+encodeURIComponent(carId);
+export function FollowTarget({endpoint,returnTo,accountId,label}:{endpoint:string;returnTo:string;accountId?:string;label:string}){
  const [following,setFollowing]=useState<boolean|null>(null);
  const [pending,setPending]=useState(false);
  const [error,setError]=useState('');
@@ -44,7 +42,7 @@ export default function GarageFollow({carId,entryId,accountId}:{carId:string;ent
  if(!available)return null;
  return <div className="garage-follow">
   <div className="garage-journal-actions">
-   {following!==null?<button type="button" className={'u-btn '+(following?'u-quiet':'u-primary')} aria-label="Подписка на машину"
+   {following!==null?<button type="button" className={'u-btn '+(following?'u-quiet':'u-primary')} aria-label={label}
     aria-pressed={following} aria-disabled={pending||undefined} onClick={()=>void toggle()}>
     {following?<BookmarkCheck size={16} aria-hidden/>:<Bookmark size={16} aria-hidden/>}
     {pending?'Сохраняем…':following?'Вы подписаны':'Подписаться'}
@@ -53,4 +51,10 @@ export default function GarageFollow({carId,entryId,accountId}:{carId:string;ent
   </div>
   {error&&<p role="alert">{error}</p>}
  </div>;
+}
+
+export default function GarageFollow({carId,entryId,accountId}:{carId:string;entryId?:string;accountId?:string}){
+ const endpoint=journalCarPath(carId)+'/follow';
+ const returnTo=entryId?journalLink(carId,entryId):'/cars/'+encodeURIComponent(carId);
+ return <FollowTarget key={JSON.stringify([carId,accountId])} endpoint={endpoint} returnTo={returnTo} accountId={accountId} label="Подписка на машину"/>;
 }

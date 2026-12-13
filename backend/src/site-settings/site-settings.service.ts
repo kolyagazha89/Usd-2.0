@@ -407,7 +407,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        features:{publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled(),marketPilot:marketPilotEnabled(),marketSandbox:marketSandboxEnabled()},
+        features:{communityFollows:process.env.USD_GARAGE_JOURNAL_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true',publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled(),marketPilot:marketPilotEnabled(),marketSandbox:marketSandboxEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {
           ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),

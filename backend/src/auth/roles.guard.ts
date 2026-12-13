@@ -97,7 +97,8 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/(?:comments|reports)$/.test(path)&&method==='POST')
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+$/.test(path)&&method==='PATCH');
- if(name==='GarageJournalController')return (/^\/garage-journal\/feed\/following(?:\/cars)?$/.test(path)&&method==='GET')
+ if(name==='GarageJournalController')return (/^\/garage-journal\/feed\/following(?:\/(?:cars|teams))?$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/community\/(?:athletes|teams)\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))
   ||(/^\/garage-journal\/cars\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))
   ||(/^\/garage-journal\/cars\/[^/]+\/mine$/.test(path)&&method==='GET')
   ||(/^\/garage-journal\/cars\/[^/]+\/project$/.test(path)&&['GET','POST'].includes(method))

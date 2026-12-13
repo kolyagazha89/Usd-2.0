@@ -42,7 +42,7 @@ const rulesBlocks=[
  {type:'heading',level:2,text:'Раздел Б'},
  {type:'list-item',ordered:true,level:0,text:'Новый список'},
 ];
-const settings={features:{audioTools:true,marketPilot:true,marketSandbox:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
+const settings={features:{communityFollows:true,audioTools:true,marketPilot:true,marketSandbox:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
 settings.news.push({id:'wiki-fixture',title:'Расчёт объёма короба',excerpt:'Практическая инструкция редакции.',body:'Проверьте внутренние размеры и полезный объём.',
  isPublished:true,publishedAt:'2026-11-18T10:00:00Z',wiki:{topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-17',
  sources:[{label:'Технический источник USD',href:'https://example.invalid/fixture-wiki'}]}});
@@ -197,6 +197,7 @@ function dataFor(url,role){
 const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/tools?tool=energy','/market','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
+participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 adminRoutes.push('/admin/components?tab=reviews');
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -214,7 +215,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,projectStep=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null;
+   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -375,6 +376,11 @@ try{
       }];
       return route.fulfill({json:{model,installations:[{id:'car1',brand:'Lada',model:'Vesta'}],results:resultRows,moreInstallations:false,moreResults:false}});
      }
+     if(role==='PARTICIPANT'&&context.pages()[0]?.url().includes('/teams/USD%20Follow%20Team')){
+      if(routePath==='/teams/mode')return route.fulfill({json:{fullManagement:true}});
+      if(routePath==='/teams/public')return route.fulfill({json:[{id:'team-follow',name:'USD Follow Team',isActive:true,
+       description:'Синтетическая команда',members:[],historicalMembers:[],posts:[]}]});
+     }
      if(routePath.startsWith('/garage-journal/')){
       const journalPath='/garage-journal/cars/car1';
       const payload=['POST','PATCH'].includes(method)?JSON.parse(request.postData()||'{}'):null;
@@ -415,7 +421,21 @@ try{
       if(method==='GET'&&routePath==='/garage-journal/public/feed')return response([card]);
       if(role==='PARTICIPANT'){
        if(method==='GET'&&routePath==='/garage-journal/feed/following/cars')return response(following?[card.car]:[]);
-       if(method==='GET'&&routePath==='/garage-journal/feed/following')return response(following?[card]:[]);
+       if(method==='GET'&&routePath==='/garage-journal/feed/following')return response(following||athleteFollowing?[card]:[]);
+       if(method==='GET'&&routePath==='/garage-journal/feed/following/teams')return response(teamFollowing?[{
+        id:'team-post-follow',kind:'NEWS',title:'Тестовая новость команды',excerpt:'Открытая публикация USD.',publishedAt:stage.date,
+        team:{id:'team-follow',name:'USD Follow Team'},
+       }]:[]);
+       if(routePath==='/garage-journal/community/athletes/p1/follow'){
+        if(method==='PUT')athleteFollowing=true;
+        if(method==='DELETE')athleteFollowing=false;
+        return route.fulfill({json:{following:athleteFollowing}});
+       }
+       if(routePath==='/garage-journal/community/teams/team-follow/follow'){
+        if(method==='PUT')teamFollowing=true;
+        if(method==='DELETE')teamFollowing=false;
+        return route.fulfill({json:{following:teamFollowing}});
+       }
        if(routePath===journalPath+'/follow'){
         if(method==='PUT')following=true;
         if(method==='DELETE')following=false;
@@ -1669,6 +1689,21 @@ try{
       await scores.getByRole('link',{name:'м/с',exact:true}).click();
       await scores.getByText('Для выбранных условий опубликованных замеров нет.',{exact:true}).waitFor();
       assert.equal(await scores.getByText('154,12 дБ',{exact:true}).count(),0);
+     }
+     if(role==='PARTICIPANT'&&['/participants/p1?community=1','/teams/USD%20Follow%20Team'].includes(route)){
+      const team=route.startsWith('/teams');
+      const section=page.getByRole('region',{name:team?'Обновления команды':'Обновления спортсмена',exact:true});
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const f=section.getByRole('button',{name:team?'Подписка на команду':'Подписка на спортсмена',exact:true});
+      await f.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await f.click();
+      await section.getByText('Вы подписаны',{exact:true}).waitFor();
+      const subscribed=section.getByRole('link',{name:'Мои подписки',exact:true});
+      await subscribed.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await subscribed.click();
+      if(team)await page.getByRole('region',{name:'Новости команд в подписках'}).getByRole('heading',{name:'Тестовая новость команды'}).waitFor();
+      else await page.getByRole('region',{name:'Лента бортжурналов'}).getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      row.communityFollow=team?'published team news in private account feed':'individual athlete updates in private account feed';
+      await page.getByRole('region',{name:team?'Новости команд в подписках':'Лента бортжурналов'}).screenshot({path:path.join(output,`COMMUNITY-${width}-${team?'team':'athlete'}.png`)});
      }
      if(role==='PARTICIPANT'&&route==='/equipment/candidate-equipment-model'){
       const reviews=page.getByRole('region',{name:'Отзывы об оборудовании',exact:true});

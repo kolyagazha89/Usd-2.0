@@ -136,7 +136,9 @@ describe('garage journal access, moderation and publication',()=>{
   await service.feed();
   await service.followingFeed(actor);
   const [unfiltered,personal]=tx.garageJournalEntry.findMany.mock.calls.map(([arg]:any)=>arg.where);
-  expect(personal).toEqual({...unfiltered,car:{...unfiltered.car,garageFollowers:{some:{userId:actor.sub}}}});
+  expect(personal).toEqual({...unfiltered,car:{...unfiltered.car,OR:[
+    {garageFollowers:{some:{userId:actor.sub}}},{participant:{communityFollowers:{some:{userId:actor.sub}}}},
+  ]}});
   expect(personal.status).toBe('PUBLISHED');
  });
 

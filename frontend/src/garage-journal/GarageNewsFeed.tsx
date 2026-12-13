@@ -1,3 +1,4 @@
+import FollowedTeamNews from './FollowedTeamNews';
 import {useState,type ReactNode} from 'react';
 import {Link} from '../public/PremiumUI';
 import {garageFollowingLink,journalDate,journalLink,type FeedEntry,useJournalPage} from './journal-api';
@@ -38,7 +39,7 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
   </nav>
   {!showGarage?official:<section className="p-section garage-news" aria-label="Лента бортжурналов">
    <div className="garage-journal-heading garage-reader-heading">
-    <div><h2>{following?'Мои подписки':'Истории из гаражей'}</h2><p>{following?'Новые статьи от машин, за которыми ты следишь.':'Новые сборки и доработки от владельцев машин.'}</p></div>
+    <div><h2>{following?'Мои подписки':'Истории из гаражей'}</h2><p>{following?'Статьи из гаражей, подписки на спортсменов и новости команд.':'Новые сборки и доработки от владельцев машин.'}</p></div>
     <nav className="garage-journal-actions garage-feed-filter" aria-label="Показать бортжурналы">
      <Link className={'u-btn '+(!following?'u-primary':'u-quiet')} aria-current={!following?'page':undefined} to="/news?feed=garage">Все статьи</Link>
      <Link className={'u-btn '+(following?'u-primary':'u-quiet')} aria-current={following?'page':undefined} to={garageFollowingLink}>Мои подписки</Link>
@@ -49,7 +50,7 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
    {!signedOut&&!data&&!error&&<p role="status">Загружаем статьи…</p>}
    {Boolean(error)&&<p role="alert">Не удалось загрузить ленту. <button className="u-btn u-quiet" onClick={refresh}>Повторить</button></p>}
    {data?.items.length===0&&<div className="u-panel garage-feed-empty">
-    <p>{!data.enabled?'Бортжурналы пока недоступны.':following?'В подписках пока нет опубликованных статей.':'Опубликованных статей пока нет.'}</p>
+    <p>{!data.enabled?'Бортжурналы пока недоступны.':following?'В подписках пока нет опубликованных бортжурналов.':'Опубликованных статей пока нет.'}</p>
     {following&&data.enabled&&<Link className="u-btn u-quiet" to="/news?feed=garage">Найти интересные машины</Link>}
    </div>}
    <div className="garage-news-grid">{data?.items.map(story=><article className="u-panel garage-news-card" key={story.id}>
@@ -64,5 +65,6 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
     <button type="button" className="u-btn u-quiet" disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Дальше</button>
    </nav>}
   </section>}
+  {showGarage&&following&&accountId&&<FollowedTeamNews key={accountId}/>}
  </>;
 }

@@ -95,6 +95,9 @@ model User {
 
   equipmentReviews EquipmentReview[]
 
+  athleteSubscriptions CommunityAthleteFollow[]
+  teamSubscriptions CommunityTeamFollow[]
+
 }
 
 model Participant {
@@ -132,6 +135,8 @@ model Participant {
   @@index([firstName])
   @@index([team])
   @@index([city])
+  communityFollowers CommunityAthleteFollow[]
+
 }
 
 // Normalized teams are independent of Participant.team, which retains archive text.
@@ -147,6 +152,8 @@ model Team {
   commander       User?            @relation(fields: [commanderUserId], references: [id], onDelete: SetNull)
   memberships     TeamMembership[]
   posts           TeamPost[]
+  communityFollowers CommunityTeamFollow[]
+
 }
 
 model TeamMembership {
@@ -1776,4 +1783,26 @@ model EquipmentReview {
   @@unique([catalogId, userId])
   @@index([catalogId, state, publishedAt])
   @@index([state, updatedAt])
+}
+
+model CommunityAthleteFollow {
+  userId        String
+  participantId String
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@id([userId, participantId])
+  @@index([participantId])
+}
+
+model CommunityTeamFollow {
+  userId    String
+  teamId    String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([userId, teamId])
+  @@index([teamId])
 }

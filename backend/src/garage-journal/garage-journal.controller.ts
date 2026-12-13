@@ -1,3 +1,4 @@
+import {CommunityFollowService} from './community-follow.service';
 import {Body,Controller,Delete,Get,Header,Param,Patch,Post,Put,Query,Req} from '@nestjs/common';
 import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
@@ -9,7 +10,7 @@ import {GarageJournalService} from './garage-journal.service';
 
 @Controller('garage-journal')
 export class GarageJournalController {
- constructor(private readonly service:GarageJournalService,private readonly project:GarageProjectService){}
+ constructor(private readonly service:GarageJournalService,private readonly project:GarageProjectService,private readonly community:CommunityFollowService){}
  @Public()
  @Header('Cache-Control','no-store')
  @Get('cars/:carId/public')
@@ -25,6 +26,14 @@ export class GarageJournalController {
  @Get('public/feed')
  feed(@Query('page') page?:string){return this.service.feed(page);}
 
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('feed/following/teams')
+ followedTeamNews(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.community.teamNews(req.user,page);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('community/:kind/:id/follow')
+ communityState(@Req() req:AuthenticatedRequest,@Param('kind') kind:string,@Param('id') id:string){return this.community.action(req.user,kind,id,'read');}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Put('community/:kind/:id/follow')
+ communityFollow(@Req() req:AuthenticatedRequest,@Param('kind') kind:string,@Param('id') id:string){return this.community.action(req.user,kind,id,'follow');}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Delete('community/:kind/:id/follow')
+ communityUnfollow(@Req() req:AuthenticatedRequest,@Param('kind') kind:string,@Param('id') id:string){return this.community.action(req.user,kind,id,'unfollow');}
  @Roles('PARTICIPANT')
  @Header('Cache-Control','private, no-store')
  @Get('feed/following')

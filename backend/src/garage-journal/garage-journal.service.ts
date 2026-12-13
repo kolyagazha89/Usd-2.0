@@ -1,3 +1,5 @@
+import {communityGarageFollowing} from './community-follow-policy';
+import {fullTeamManagement} from '../teams/team-management.service';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -103,9 +105,10 @@ export class GarageJournalService {
    const version=await this.currentConsent(tx);
    if(!version)return {enabled:true,items:[],hasMore:false};
    const document=version.slice(version.indexOf('@'));
+   const following=userId?communityGarageFollowing(userId,await fullTeamManagement(tx)):{};
    const rows=await tx.garageJournalEntry.findMany({where:{
     status:'PUBLISHED',publishedAt:{not:null},submittedPublicationVersion:{endsWith:document},
-    car:{...this.publicCarWhere(document),...(userId?{garageFollowers:{some:{userId}}}:{})},
+    car:{...this.publicCarWhere(document),...following},
    },select:{...publicSelect,ownerParticipantId:true,car:{select:{...visibility,id:true,brand:true,model:true}}},
     orderBy:[{submittedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1});
    const items=rows.slice(0,limit).flatMap(row=>{
