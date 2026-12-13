@@ -336,12 +336,15 @@ try{
         lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:1,subtotalMinor:170000}]}});
       }
       if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/sandbox/order-board'){
-       const q=url.searchParams.get('q');
+       const q=url.searchParams.get('q'),event=url.searchParams.get('event');
        if(q)assert.deepEqual([q,url.searchParams.get('method'),url.searchParams.get('state')],['1234','EVENT','TEST_PAID']);
+       if(event)assert.deepEqual([event,url.searchParams.get('unissued')],['stage1','1']);
        const order={id:'12345678-9abc-4def-8abc-123456789abc',state:'TEST_PAID',method:'EVENT',grossMinor:170000,createdAt:stage.date,
-        warehouse:point.name,pointLabel:'Тестовый этап USD',fulfillment:{status:'AT_POINT',handed:0,total:2},returns:{pending:1,posted:0,denied:0},
+        warehouse:point.name,pointLabel:'Тестовый этап USD',eventId:'stage1',fulfillment:{status:'AT_POINT',handed:0,total:2},returns:{pending:1,posted:0,denied:0},
         items:[{id:'one',title:product.title,variant:variant.variant,quantity:2,issuedQuantity:0}]};
-       return route.fulfill({json:{items:[order],total:1,hasMore:false,simulation:true}});
+       const eventSummary=event?{paidOrders:1,unissuedOrders:1,orderedUnits:2,issuedUnits:0,remainingUnits:2}:null;
+       return route.fulfill({json:{items:[order],total:1,hasMore:false,simulation:true,eventSummary,
+        events:[{id:'stage1',label:'Тестовый этап USD',date:stage.date}]}});
       }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/settlement')){
        const day={date:'2026-11-20',approved:3,declined:2,grossMinor:469000,refunds:1,refundMinor:50000};
@@ -2096,6 +2099,16 @@ try{
       await filters.getByRole('button',{name:'Найти заказы',exact:true}).click();
       await board.getByRole('heading',{name:'Заказ №12345678',exact:true}).waitFor();
       await board.getByText('В работе: 1 · Завершено: 0',{exact:true}).waitFor();
+      await filters.getByRole('combobox',{name:'Этап',exact:true}).selectOption('stage1');
+      assert.equal(await filters.getByRole('combobox',{name:'Способ получения',exact:true}).isDisabled(),true);
+      await filters.getByRole('combobox',{name:'Выдача на этапе',exact:true}).selectOption('1');
+      assert.equal(await filters.getByRole('combobox',{name:'Оплата и резерв',exact:true}).isDisabled(),true);
+      await filters.getByRole('button',{name:'Найти заказы',exact:true}).click();
+      const summary=board.getByRole('region',{name:'Сводка выдачи по этапу',exact:true});
+      await summary.getByText('1 заказ · остаток 2 шт.',{exact:true}).waitFor();
+      await summary.getByText(/до загрузки журнала/).waitFor();
+      await summary.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await summary.screenshot({path:path.join(output,`MARKET-STAGE-HANDOFF-${width}.png`)});
       await board.screenshot({path:path.join(output,`MARKET-ORDER-BOARD-${width}.png`)});
       await board.getByRole('button',{name:'Открыть в выдаче',exact:true}).click();
       assert.equal(new URL(page.url()).searchParams.get('tab'),'issue');

@@ -195,3 +195,15 @@ assert.equal(secondBoard.items[0].grossMinor,210000);
 assert.deepEqual(secondBoard.items[0].returns,{pending:0,posted:0,denied:0});
 assert.equal((await request('GET',orderDesk+'?state=TEST_PAID&method=COURIER&warehouse='+marketPoint.id,200,admin)).total,0);
 console.log('Market order board: exact stage/warehouse and number filters; paid, offline fulfillment and returns remain separate; no customer contacts or PIN.');
+
+const stageBoard=await request('GET',orderDesk+'?event='+stage+'&warehouse='+marketPoint.id,200,admin);
+assert.equal(stageBoard.total,2);
+assert.ok(stageBoard.events.some(item=>item.id===stage&&item.label));
+assert.deepEqual(stageBoard.eventSummary,{paidOrders:2,unissuedOrders:1,orderedUnits:2,issuedUnits:1,remainingUnits:1});
+const pendingStage=await request('GET',orderDesk+'?event='+stage+'&warehouse='+marketPoint.id+'&unissued=1',200,admin);
+assert.deepEqual(pendingStage.items.map(item=>item.id),[localSecond.order.id]);
+assert.deepEqual(pendingStage.eventSummary,{paidOrders:1,unissuedOrders:1,orderedUnits:1,issuedUnits:0,remainingUnits:1});
+const sharedPoint=await request('GET',orderDesk+'?event=other-test-stage&warehouse='+marketPoint.id,200,admin);
+assert.equal(sharedPoint.total,0,'another stage at the same pickup point must not claim this advance order');
+await request('GET',orderDesk+'?unissued=1',400,admin);
+console.log('Market event handoff report: exact stage from checkout, issued and outstanding paid units separated, no spill across a shared pickup point.');

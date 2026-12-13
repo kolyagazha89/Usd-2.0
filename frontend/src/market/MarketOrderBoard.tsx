@@ -1,4 +1,5 @@
-import {useState,type FormEvent} from 'react';
+import {useEffect,useState,type FormEvent} from 'react';
+import {countLabel} from '../public/premium-model';
 import {usePublicResource} from '../public/use-public-resource';
 import {marketTime,price} from './market-model';
 
@@ -7,21 +8,29 @@ const methods={PICKUP:'Самовывоз',EVENT:'Выдача на этапе',
 const status={NOT_READY:'Недоступно до оплаты',AT_TERMINAL:'У локального терминала',DELIVERED:'Доставлен',SENT:'В пути',PACKED:'Собран',
  AWAITING_PACK:'Ожидает сборки',ISSUED:'Выдан',PARTIAL:'Выдан частично',AT_POINT:'Ожидает выдачи',NO_PLAN:'Нет способа получения'} as const;
 type Row={id:string;state:keyof typeof states;method:Exclude<keyof typeof methods,'NONE'>|null;grossMinor:number;createdAt:string;expiresAt:string|null;
- warehouse:string;pointLabel:string|null;fulfillment:{status:keyof typeof status;handed:number;total:number};
+ warehouse:string;pointLabel:string|null;eventId?:string|null;fulfillment:{status:keyof typeof status;handed:number;total:number};
  returns:{pending:number;posted:number;denied:number};
  items:{id:string;title:string;variant:string;quantity:number;issuedQuantity:number}[]};
-type Filter={q:string;state:string;method:string;warehouse:string};
-const empty:Filter={q:'',state:'',method:'',warehouse:''};
+type Filter={q:string;state:string;method:string;warehouse:string;event:string;unissued:string};
+type BoardEvent={id:string;label:string;date?:string|null};
+type EventSummary={paidOrders:number;unissuedOrders:number;orderedUnits:number;issuedUnits:number;remainingUnits:number};
+const empty:Filter={q:'',state:'',method:'',warehouse:'',event:'',unissued:''};
+const ordersLabel=(n:number)=>countLabel(n,'заказ','заказа','заказов');
+const eventDate=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'});
+const eventLabel=(item:BoardEvent)=>item.label+(item.date?' · '+eventDate.format(new Date(item.date)):'');
 
 export default function MarketOrderBoard({points,onIssue}:{points:{id:string;name:string}[];onIssue:(id:string)=>void}){
  const [draft,setDraft]=useState<Filter>(empty),[filter,setFilter]=useState<Filter>(empty),[page,setPage]=useState(0);
  const query=new URLSearchParams(Object.entries(filter).filter(([,value])=>value));
  query.set('page',String(page));
- const data=usePublicResource<{items:Row[];total:number;hasMore:boolean}>('/market/admin/sandbox/order-board?'+query.toString());
+ const data=usePublicResource<{items:Row[];total:number;hasMore:boolean;events:BoardEvent[];eventSummary:EventSummary|null}>('/market/admin/sandbox/order-board?'+query.toString());
+ const [events,setEvents]=useState<BoardEvent[]>([]);
+ useEffect(()=>{if(data.data?.events)setEvents(data.data.events)},[data.data?.events]);
+ const event=events.find(item=>item.id===filter.event),summary=data.data?.eventSummary;
  const valid=!draft.q.trim()||/^[a-z0-9-]{4,36}$/i.test(draft.q.trim());
  function apply(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!valid)return;
-  setPage(0);setFilter({...draft,q:draft.q.trim()});
+  setPage(0);setFilter({...draft,q:draft.q.trim(),method:draft.event?'EVENT':draft.method,state:draft.unissued?'TEST_PAID':draft.state});
  }
  function reset(){setPage(0);setDraft(empty);setFilter(empty)}
  return <section className="usd-market-returns" aria-label="Тестовые заказы USD Market">
@@ -29,15 +38,23 @@ export default function MarketOrderBoard({points,onIssue}:{points:{id:string;nam
   <form className="usd-market-admin-form" aria-label="Фильтры тестовых заказов" onSubmit={apply}>
    <div className="form-grid-2">
     <label>Номер заказа<input type="search" value={draft.q} maxLength={36} placeholder="Первые 4 символа" onChange={event=>setDraft({...draft,q:event.target.value})}/></label>
-    <label>Оплата и резерв<select value={draft.state} onChange={event=>setDraft({...draft,state:event.target.value})}>
+    <label>Оплата и резерв<select value={draft.unissued?'TEST_PAID':draft.state} disabled={Boolean(draft.unissued)} onChange={event=>setDraft({...draft,state:event.target.value})}>
      <option value="">Все статусы</option>{Object.entries(states).map(([id,label])=><option key={id} value={id}>{label}</option>)}
     </select></label>
-    <label>Способ получения<select value={draft.method} onChange={event=>setDraft({...draft,method:event.target.value})}>
+    <label>Способ получения<select value={draft.event?'EVENT':draft.method} disabled={Boolean(draft.event)} onChange={event=>setDraft({...draft,method:event.target.value})}>
      <option value="">Все способы</option>{Object.entries(methods).map(([id,label])=><option key={id} value={id}>{label}</option>)}
     </select></label>
     <label>Точка<select value={draft.warehouse} onChange={event=>setDraft({...draft,warehouse:event.target.value})}>
      <option value="">Все точки</option>{points.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>
+    <label>Этап<select value={draft.event} onChange={change=>{
+     const value=change.target.value;setDraft({...draft,event:value,unissued:value?draft.unissued:''});
+    }}>
+     <option value="">Все этапы</option>{events.map(item=><option key={item.id} value={item.id}>{eventLabel(item)}</option>)}
+    </select></label>
+    {draft.event&&<label>Выдача на этапе<select value={draft.unissued} onChange={event=>setDraft({...draft,unissued:event.target.value})}>
+     <option value="">Все заказы</option><option value="1">Не выданы полностью</option>
+    </select></label>}
    </div>
    {!valid&&<p role="status">Введите от четырёх символов номера. Поиск по контактам не используется.</p>}
    <div className="garage-journal-actions">
@@ -49,6 +66,15 @@ export default function MarketOrderBoard({points,onIssue}:{points:{id:string;nam
   {data.failed&&<p role="alert">Заказы не загружены. <button className="secondary-button" onClick={data.retry}>Повторить</button></p>}
   {!data.loading&&!data.failed&&data.data&&<>
    <p role="status">Найдено заказов: {data.data.total}</p>
+   {filter.event&&summary&&<section className="usd-market-event-summary" aria-label="Сводка выдачи по этапу">
+    <h3>{event?eventLabel(event):'Выбранный этап'}</h3>
+    <dl className="usd-market-order-board-info">
+     <div><dt>Тестово оплачено</dt><dd>{ordersLabel(summary.paidOrders)} · {summary.orderedUnits} шт.</dd></div>
+     <div><dt>Выдача подтверждена</dt><dd>{summary.issuedUnits} шт.</dd></div>
+     <div><dt>Выданы не полностью</dt><dd>{ordersLabel(summary.unissuedOrders)} · остаток {summary.remainingUnits} шт.</dd></div>
+    </dl>
+    <small>Итог по выбранным фильтрам за все страницы. Товар у локального терминала считается неподтверждённым до загрузки журнала.</small>
+   </section>}
    {!data.data.items.length&&<p>Тестовых заказов по фильтрам нет.</p>}
    <div className="usd-market-admin-list">{data.data.items.map(row=><article key={row.id}>
     <small>{row.warehouse} · {marketTime(row.createdAt)}</small>
@@ -62,7 +88,7 @@ export default function MarketOrderBoard({points,onIssue}:{points:{id:string;nam
       {row.returns.denied>0&&<small>Отклонено: {row.returns.denied}</small>}</div>
     </dl>
     <details><summary>Состав заказа · {row.fulfillment.total} шт.</summary><ul>
-     {row.items.map(item=><li key={item.id}>{item.title} · {item.variant} · {item.quantity} шт.</li>)}
+     {row.items.map(item=><li key={item.id}>{item.title} · {item.variant} · {item.quantity} шт.{row.method==='EVENT'&&item.issuedQuantity>0?' · подтверждено ' + item.issuedQuantity + ' шт.':''}</li>)}
     </ul></details>
     {['AT_POINT','PARTIAL'].includes(row.fulfillment.status)&&<button type="button" className="secondary-button"
      onClick={()=>onIssue(row.id)}>Открыть в выдаче</button>}

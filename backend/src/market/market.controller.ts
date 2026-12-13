@@ -137,8 +137,9 @@ export class MarketController{
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/order-board')
  listSandboxOrders(@Req() req:AuthenticatedRequest,@Query('q') q?:string,@Query('state') state?:string,
-  @Query('method') method?:string,@Query('warehouse') warehouse?:string,@Query('page') page?:string){
-  return this.board.list(req.user,{q,state,method,warehouse,page});
+  @Query('method') method?:string,@Query('warehouse') warehouse?:string,@Query('event') event?:string,
+  @Query('unissued') unissued?:string,@Query('page') page?:string){
+  return this.board.list(req.user,{q,state,method,warehouse,event,unissued,page});
  }
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/preorders')

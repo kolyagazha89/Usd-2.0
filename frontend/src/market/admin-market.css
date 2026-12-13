@@ -35,3 +35,6 @@
 .usd-market-order-board-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;margin:0}
 .usd-market-order-board-info>div{min-width:0;padding:10px;border:1px solid #dfe5ec;border-radius:8px;overflow-wrap:anywhere}
 .usd-market-order-board-info dd{margin:4px 0;font-weight:650}
+
+.usd-market-event-summary{display:grid;gap:.45rem;padding:1rem;border:1px solid var(--border,#d6dde4);border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.usd-market-event-summary h3,.usd-market-event-summary dl{margin:0}
