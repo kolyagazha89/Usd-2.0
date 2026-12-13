@@ -1,3 +1,4 @@
+import { AudioToolsModule } from './audio-tools/audio-tools.module';
 import { PublicEquipmentModule } from './equipment/public-equipment.module';
 import { GarageJournalModule } from './garage-journal/garage-journal.module';
 import {SystemHealthModule} from './system-health/system-health.module';
@@ -54,6 +55,7 @@ import { ExternalAchievementsModule } from './external-achievements/external-ach
     ParticipantsModule,
     GarageJournalModule,
     PublicEquipmentModule,
+    AudioToolsModule,
     RegistrationsModule,
     InspectionsModule,
     ResultsModule,

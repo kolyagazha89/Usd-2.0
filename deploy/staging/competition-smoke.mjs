@@ -339,3 +339,20 @@ await request('PATCH','/cars/rehearsal-car',200,member,{isPublic:true});
 console.log('Public equipment smoke: one catalog identity, current open install, immutable event-day record, unit filter and revoked car visibility.');
 
 console.log('Synthetic Garage acceptance: mixed editor, private image, direct publication, private follow/unfollow feed, admin removal, isolated project and personal measurements, preserved sports history.');
+
+const toolsApi='/audio-tools',carTools=toolsApi+'/cars/rehearsal-car/saved';
+const toolRequest={kind:'energy',inputs:{outputWatts:1000,voltage:12.5,efficiencyPct:80,runHours:0.5}};
+const computed=await request('POST',toolsApi+'/calculate',200,null,toolRequest);
+assert.deepEqual(computed.values,{inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50});
+await request('GET',carTools,401);
+await request('GET',carTools,404,judge);
+const saveCalculation={...toolRequest,title:'Synthetic power calculation',requestKey:'24dfe205-6ba2-474f-8870-89bb33430eaa'};
+await request('POST',carTools,404,judge,saveCalculation);
+const savedCalculation=await request('POST',carTools,201,member,saveCalculation);
+assert.equal(savedCalculation.formulaVersion,'usd-audio-v1');
+assert.deepEqual(savedCalculation.output,computed.values);
+assert.equal((await request('POST',carTools,201,member,saveCalculation)).id,savedCalculation.id);
+assert.deepEqual((await request('GET',carTools,200,member)).items.map(item=>item.id),[savedCalculation.id]);
+await request('DELETE',carTools+'/'+savedCalculation.id,200,member);
+assert.deepEqual((await request('GET',carTools,200,member)).items,[]);
+console.log('Audio tools smoke: public calculation, private idempotent storage, ownership, and deletion.');

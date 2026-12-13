@@ -1,3 +1,4 @@
+import {audioToolsEnabled} from '../audio-tools/audio-tools.service';
 import {publicEquipmentEnabled} from '../equipment/public-equipment.service';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
 import {catalogRevision, lockSiteSettings} from './catalog-concurrency';
@@ -399,7 +400,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        features:{publicEquipment:publicEquipmentEnabled()},
+        features:{publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {
           ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),

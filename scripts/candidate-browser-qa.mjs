@@ -42,7 +42,7 @@ const rulesBlocks=[
  {type:'heading',level:2,text:'Раздел Б'},
  {type:'list-item',ordered:true,level:0,text:'Новый список'},
 ];
-const settings={news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
+const settings={features:{audioTools:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
@@ -191,7 +191,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/news','/news?feed=garage','/news?feed=garage&view=following','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/tools?tool=energy','/news','/news?feed=garage','/news?feed=garage&view=following','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -209,7 +209,7 @@ try{
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
    const registrationWrites=[];
-   let journalOwner=null,garageUpload='',following=false,projectStep=null,liked=false,ownComment=null,reportOpen=true;
+   let journalOwner=null,garageUpload='',following=false,projectStep=null,liked=false,ownComment=null,reportOpen=true,savedTool=null;
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -242,6 +242,32 @@ try{
       return route.fulfill({json:{success:true,targetId:garageUpload}});
      }
      if(routePath.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
+     if(method==='POST'&&routePath==='/audio-tools/calculate'){
+      const input=JSON.parse(request.postData()||'{}');
+      const samples={
+       energy:{inputs:{outputWatts:1000,voltage:12.5,efficiencyPct:80,runHours:0.5},
+        values:{inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50},assumption:'continuous-output'},
+       impedance:{inputs:{wiring:'series',groups:[{wiring:'parallel',coils:[4,4]}]},
+        values:{ohms:2,groupOhms:[2]},assumption:'nominal-load'},
+       'box-volume':{inputs:{widthCm:50,heightCm:40,depthCm:30,panelMm:18,driverLitres:0,portLitres:0,bracingLitres:0},
+        values:{netLitres:44.589,grossLitres:44.589,displacedLitres:0},assumption:'rectangular-net-volume'},
+       port:{inputs:{netLitres:70,diameterCm:10,frequencyHz:35},values:{physicalLengthCm:19.995,endCorrectionCm:7.3},assumption:'one-flanged-round-port'},
+      };
+      const sample=samples[input.kind];
+      assert.deepEqual(input.inputs,sample.inputs);
+      return route.fulfill({json:{...input,formulaVersion:'usd-audio-v1',values:sample.values,assumption:sample.assumption}});
+     }
+     if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/car1/saved'){
+      if(method==='GET')return route.fulfill({json:{enabled:true,items:savedTool?[savedTool]:[],hasMore:false}});
+      if(method==='POST'){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.equal(body.kind,'energy');assert.equal(body.title,'Расчёт тока');
+       assert.deepEqual(body.inputs,{outputWatts:1000,voltage:12.5,efficiencyPct:80,runHours:0.5});
+       savedTool={id:'saved-tool',title:body.title,kind:body.kind,input:body.inputs,createdAt:stage.date,formulaVersion:'usd-audio-v1',
+        output:{inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50},assumption:'continuous-output'};
+       return route.fulfill({status:201,json:savedTool});
+      }
+     }
      if(routePath==='/equipment'||routePath==='/equipment/candidate-equipment-model'){
       const model={id:'candidate-equipment-model',brand:'Alphard',model:'Reference 12',category:'SUBWOOFER',
        evidence:{url:'https://manufacturer.example/reference',checkedOn:'2026-12-13'},specs:[{name:'Размер',value:'12 дюймов'}]};
@@ -1421,6 +1447,47 @@ try{
       await follow.and(page.locator('[aria-pressed="false"]')).waitFor();
       await journal.getByRole('link',{name:'Мои подписки',exact:true}).click();
       await feed.getByText('В подписках пока нет опубликованных статей.').waitFor();
+     }
+     if((role===null||role==='PARTICIPANT')&&route==='/tools?tool=energy'){
+      const panel=page.getByRole('region',{name:'Калькуляторы USD'});
+      const consentTool=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentTool.isVisible())await consentTool.click();
+      const calculator=panel.getByRole('form',{name:'Энергопотребление',exact:true});
+      await calculator.getByRole('textbox',{name:'Напряжение источника, В',exact:true}).fill('12,5');
+      const calculate=calculator.getByRole('button',{name:'Рассчитать',exact:true});
+      await calculate.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await calculate.click();
+      const resultRegion=panel.getByRole('region',{name:'Результат расчёта',exact:true});
+      await resultRegion.getByText('100 А',{exact:true}).waitFor();
+      await resultRegion.getByText('625 Вт·ч',{exact:true}).waitFor();
+      if(role==='PARTICIPANT'){
+       const store=resultRegion.getByRole('form',{name:'Сохранение расчёта',exact:true});
+       await store.getByRole('combobox',{name:'Автомобиль',exact:true}).selectOption('car1');
+       await store.getByRole('textbox',{name:'Название расчёта',exact:true}).fill('Расчёт тока');
+       const submit=store.getByRole('button',{name:'Сохранить в гараже',exact:true});
+       await submit.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+       await submit.click();
+       await store.getByRole('link',{name:'Открыть гараж',exact:true}).waitFor();
+       await panel.screenshot({path:path.join(output,`GARAGE-${width}-tools.png`)});
+       await store.getByRole('link',{name:'Открыть гараж',exact:true}).click();
+       const saved=page.getByRole('region',{name:'Расчёты в гараже',exact:true});
+       await saved.getByRole('heading',{name:'Расчёт тока',exact:true}).waitFor();
+       await saved.getByText('100 А',{exact:true}).waitFor();
+      }else{
+       await resultRegion.getByRole('link',{name:'Войти, чтобы сохранить',exact:true}).waitFor();
+       assert.equal(await resultRegion.getByRole('form',{name:'Сохранение расчёта',exact:true}).count(),0);
+       for(const [kind,label,value] of [
+        ['impedance','Сопротивление','2 Ом'],['box-volume','Объём короба','44,589 л'],['port','Фазоинвертор','19,995 см'],
+       ]){
+        const tab=panel.getByRole('navigation',{name:'Выбор калькулятора'}).getByRole('link',{name:label,exact:true});
+        await tab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await tab.click();
+        await page.waitForURL(address=>address.searchParams.get('tool')===kind);
+        const button=panel.getByRole('form',{name:label,exact:true}).getByRole('button',{name:'Рассчитать',exact:true});
+        await button.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await button.click();
+        await resultRegion.getByText(value,{exact:true}).first().waitFor();
+       }
+
+      }
      }
      if(role===null&&route==='/equipment'){
       const catalog=page.getByRole('region',{name:'Каталог оборудования',exact:true});

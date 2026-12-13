@@ -67,3 +67,11 @@ test('login returns only to the Garage public routes used by the follow flow',()
   assert.equal(accountLanding(user,route),'/participant');
  }
 });
+
+test('calculator sign-in restores only the known tool and optional car key',()=>{
+ const user={role:'PARTICIPANT'};
+ assert.equal(accountLanding(user,'/tools?tool=box-volume&car=car1'),'/tools?tool=box-volume&car=car1');
+ assert.equal(accountLanding(user,'/tools?tool=port'),'/tools?tool=port');
+ assert.equal(accountLanding(user,'/tools?tool=port&car=//elsewhere.test'),'/participant');
+ assert.equal(accountLanding(user,'/tools?tool=port&next=/admin'),'/participant');
+});

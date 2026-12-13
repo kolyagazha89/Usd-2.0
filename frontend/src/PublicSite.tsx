@@ -32,6 +32,7 @@ const SectionContent=lazy(()=>import('./public/SectionContent'));
 const PublicRulesPage=lazy(()=>import('./PublicRulesPage'));
 const PublicCommunity=lazy(()=>import('./public/PublicCommunity'));
 const PublicEquipmentPage=lazy(()=>import('./public/PublicEquipmentPage'));
+const PublicAudioTools=lazy(()=>import('./audio-tools/PublicAudioTools'));
 const PublicEventCenter=lazy(()=>import('./public/PublicEventCenter'));
 const EMPTY_SETTINGS = {};
 const EMPTY_ROWS: any[] = [];
@@ -61,7 +62,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const [autoDiscoverResults,setAutoDiscoverResults]=useState(()=>!new URLSearchParams(location.search).has('stageId'));
  const [stageDetailLoading,setStageDetailLoading]=useState(false),[stageDetailSettledId,setStageDetailSettledId]=useState<string|null>(null),[stageDetailError,setStageDetailError]=useState(''),[stageDetailRetry,setStageDetailRetry]=useState(0),[stageDetailData,setStageDetailData]=useState<any>(null);
  useEffect(()=>{if(path.split('?')[0]!=='/results')return;const query=new URLSearchParams(path.split('?')[1]??'');setSelectedStageId(query.get('stageId')??'');setAutoDiscoverResults(!query.has('stageId'))},[path]);
- const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=/^\/equipment(?:\/[^/]+)?$/.test(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))?'community':route==='/'?'home':'not-found';
+ const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=route==='/tools'?'tools':/^\/equipment(?:\/[^/]+)?$/.test(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))?'community':route==='/'?'home':'not-found';
  const settingsRead=usePublicResource<any>('/site-settings/public?view=site');
  const requiresDocuments=['rules','stage-detail','privacy','terms','consent'].includes(page)||route==='/documents';
  const documentRead=usePublicResource<any>(requiresDocuments?'/site-settings/public?view=documents':'');
@@ -157,7 +158,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const publicStages=stages.filter((s:any)=>s.status==='PUBLISHED'||s.status==='COMPLETED');
  const navItems=visiblePublicNavigationItems(settings.navigation);
  const formatStageDate=(value:any)=>{const d=new Date(value);return Number.isNaN(d.getTime())?'Дата уточняется':new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(d)};
- const pageTitle=page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1]):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
+ const pageTitle=page==='tools'?'Калькуляторы USD':page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1]):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
  const preliminaryNews=publishedNews(settings.news).find(post=>/предварительн.*календар/iu.test(post.title));
  const settingsError=settingsRead.failed&&<PublicReadError retry={settingsRead.retry} stale={Boolean(settingsRead.data)}>Не удалось загрузить настройки сайта.</PublicReadError>;
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
@@ -170,6 +171,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
    <SectionContent>
    {page==='hall-of-fame'&&<HallOfFame/>}
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
+   {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} accountId={user?.id}/>)}
    {page==='equipment'&&<PublicEquipmentPage path={path} go={go}/>}
    {page==='community'&&<PublicCommunity key={path.split('?')[0]} accountId={user?.id} path={path} settings={settings} loadingSettings={loading} settingsFailed={(settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data)}/>}
    {page==='not-found'&&<div className="p-empty"><p>Проверьте адрес страницы или вернитесь к календарю соревнований.</p><button className="u-btn" onClick={()=>go('/stages')}>Календарь этапов</button><Button to="/results" quiet>Результаты</Button></div>}

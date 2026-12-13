@@ -64,6 +64,7 @@ model User {
   garageJournalPhotoUploads  GarageJournalPhotoUpload[]
   garageCarFollows            GarageCarFollow[]
   garageProjectSteps          GarageProjectStep[]
+  garageCalculations          GarageCalculation[]
   garageArticleReactions      GarageArticleReaction[]
   garageArticleComments       GarageArticleComment[]
   garageArticleReports        GarageArticleReport[]
@@ -192,6 +193,7 @@ model Car {
   garageJournal      GarageJournalEntry[]
   garageFollowers    GarageCarFollow[]
   garageProjectSteps GarageProjectStep[]
+  garageCalculations GarageCalculation[]
   registrations      Registration[]
 
   @@index([participantId])
@@ -238,6 +240,27 @@ model GarageProjectStep {
 
   @@unique([carId, ownerParticipantId, requestKey])
   @@index([carId, ownerParticipantId, happenedOn, id])
+  @@index([ownerUserId])
+}
+
+model GarageCalculation {
+  id                 String   @id @default(uuid())
+  carId              String
+  ownerUserId        String
+  ownerParticipantId String
+  requestKey         String   @db.VarChar(36)
+  kind               String   @db.VarChar(24)
+  title              String   @db.VarChar(120)
+  formulaVersion     String   @db.VarChar(32)
+  input              Json
+  output             Json
+  assumption         String   @db.VarChar(48)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  car                Car      @relation(fields: [carId], references: [id], onDelete: Cascade)
+  owner              User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@unique([carId, ownerUserId, requestKey])
+  @@index([carId, ownerUserId, createdAt, id])
   @@index([ownerUserId])
 }
 
