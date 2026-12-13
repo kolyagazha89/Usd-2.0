@@ -284,3 +284,16 @@ await request('PATCH',marketAdmin+'/products/'+marketProduct.id,200,admin,produc
 await request('PATCH',coverPath,200,admin,{assetKey:null});
 await request('GET',photoRoute,404);
 console.log('Market product cover: image-only upload, admin preview, published item bound to one exact asset, hidden and removed covers unavailable.');
+
+const reportPath=marketAdmin+'/sandbox/stock-report';
+await request('GET',reportPath,403,member);
+const warehouseOnly=(await request('GET',reportPath+'?warehouse='+extraPoint.id,200,admin));
+assert.equal(warehouseOnly.summary.rows,1);
+assert.equal(warehouseOnly.summary.available,2);
+assert.equal(warehouseOnly.items[0].warehouse,'Synthetic second stock point');
+assert.equal((await request('GET',reportPath+'?warehouse='+extraPoint.id+'&lowAt=0',200,admin)).summary.rows,0);
+const stockCsv=await request('GET',reportPath+'/export?warehouse='+extraPoint.id,200,admin);
+assert.equal(stockCsv.rows,1);assert.equal(stockCsv.truncated,false);
+assert.match(stockCsv.csv,/"Synthetic second stock point"/);
+assert.match(stockCsv.csv,/"В карантине"/);
+console.log('Market reports: warehouse filters, available stock independent of reserves, low threshold and scoped CSV.');

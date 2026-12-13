@@ -1,3 +1,4 @@
+import {MarketReportService} from './market-report.service';
 import {MarketTransferDto,MarketTransferDecisionDto} from './market-transfer.dto';
 import {MarketTransferService} from './market-transfer.service';
 import {MarketReturnDto,MarketReturnDecisionDto} from './market-return.dto';
@@ -17,7 +18,7 @@ import {marketPilotEnabled,MarketReservationService} from './market-reservation.
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  status(){return {enabled:marketPilotEnabled(),sandbox:marketSandboxEnabled()};}
@@ -54,6 +55,15 @@ export class MarketController{
  returnStatus(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.returns.list(req.user,id);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/orders/:id/returns')
  returnRequest(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDto){return this.returns.request(req.user,id,dto);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/stock-report')
+ stockReport(@Req() req:AuthenticatedRequest,@Query('warehouse') warehouse?:string,@Query('lowAt') lowAt?:string,@Query('page') page?:string){
+  return this.reports.report(req.user,warehouse,lowAt,page);
+ }
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/stock-report/export')
+ stockReportExport(@Req() req:AuthenticatedRequest,@Query('warehouse') warehouse?:string,@Query('lowAt') lowAt?:string){
+  return this.reports.export(req.user,warehouse,lowAt);
+ }
+
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/transfers')
  transferQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.transfers.queue(req.user,page);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/transfers')

@@ -1,3 +1,4 @@
+import {MarketReportService} from './market-report.service';
 import {MarketTransferService} from './market-transfer.service';
 import {MarketReturnService} from './market-return.service';
 import {Module} from '@nestjs/common';
@@ -7,5 +8,5 @@ import {MarketSandboxService} from './market-sandbox.service';
 import {MarketController} from './market.controller';
 import {MarketReservationService} from './market-reservation.service';
 
-@Module({controllers:[MarketController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService]})
+@Module({controllers:[MarketController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketReportService]})
 export class MarketModule{}

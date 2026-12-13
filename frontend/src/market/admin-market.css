@@ -12,3 +12,9 @@
 .usd-market-admin-list li button{margin-left:.5rem}
 .usd-market-admin button{min-height:44px;scroll-margin-block:96px}
 .usd-market-admin-cover{max-width:min(360px,100%);height:180px;object-fit:contain;border-radius:8px}
+.usd-market-stock-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:0}
+.usd-market-stock-summary>div{border:1px solid var(--border,#d8dfe6);border-radius:8px;padding:12px}
+.usd-market-stock-summary dd{font-size:1.35rem;font-weight:700;margin:3px 0 0}
+.usd-market-report-scroll{min-width:0;max-width:100%;overflow-x:auto}
+.usd-market-report-scroll th small{display:block;font-weight:400}
+.usd-market-report-scroll table{min-width:680px}

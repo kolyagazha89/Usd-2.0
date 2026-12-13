@@ -346,6 +346,13 @@ try{
        if(assetKey!==null)assert.match(assetKey,/^market-product-fixture-shirt-[0-9a-f-]{36}$/);
        return route.fulfill({json:{id:'fixture-shirt',coverAssetId:assetKey}});
       }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/stock-report')){
+       const counts={onHand:3,reserved:2,available:1,quarantine:1,incoming:4};
+       if(routePath.endsWith('/export'))return route.fulfill({json:{csv:'Точка;Доступно\r\nSynthetic;1\r\n',rows:1,truncated:false,simulation:true}});
+       const items=url.searchParams.get('lowAt')==='0'?[]:[{...counts,skuId:variant.id,warehouseId:point.id,
+        code:variant.code,title:product.title,variant:variant.variant,warehouse:point.name,active:true}];
+       return route.fulfill({json:{items,summary:{rows:items.length,...counts},hasMore:false,simulation:true}});
+      }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/transfers')){
        const syntheticTransfer={id:'transfer-fixture',state:'IN_TRANSIT',quantity:1,sku:{code:variant.code,variant:variant.variant,product:{title:product.title}},
         from:{name:point.name},to:{name:'Тестовая вторая точка'},reason:'Тестовая отправка',createdAt:stage.date,closedAt:null,closedReason:null};
@@ -1770,6 +1777,17 @@ try{
       await transit.getByRole('button',{name:'Подтвердить приёмку',exact:true}).click();
       await transit.getByText('Принято на точке.',{exact:true}).waitFor();
       await transit.screenshot({path:path.join(output,`MARKET-TRANSFER-${width}.png`)});
+      const reports=page.getByRole('button',{name:'Отчёт по складу',exact:true});
+      await reports.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await reports.click();
+      const stockReport=page.getByRole('region',{name:'Складской отчёт',exact:true});
+      await stockReport.getByRole('region',{name:'Таблица складских остатков'}).getByText(/Футболка USD/).waitFor();
+      const downloadIntent=page.waitForEvent('download');
+      await stockReport.getByRole('button',{name:'Скачать CSV по фильтрам'}).click();
+      assert.equal((await downloadIntent).suggestedFilename(),'USD-Market-остатки-тест.csv');
+      await stockReport.getByRole('checkbox',{name:'Только низкий остаток',exact:true}).check();
+      await stockReport.getByRole('spinbutton',{name:'Доступно не больше, шт.',exact:true}).fill('0');
+      await stockReport.getByRole('button',{name:'Показать остатки',exact:true}).click();
+      await stockReport.getByText('Для выбранных условий остатков нет.',{exact:true}).waitFor();
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
       await page.getByRole('button',{name:'Фото товара',exact:true}).click();
