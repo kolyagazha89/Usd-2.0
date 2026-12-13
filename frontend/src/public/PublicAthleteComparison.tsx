@@ -80,12 +80,12 @@ export default function PublicAthleteComparison({initialOpen=false,shareable=fal
    {query.trim().length>=2&&searchPending&&<p role="status">Ищем спортсменов…</p>}
    {resource.failed&&!searchPending&&<PublicReadError retry={resource.retry}>Не удалось найти участников.</PublicReadError>}
    {search.length>=2&&!resource.failed&&!searchPending&&resource.data?.data.length===0&&<p>Спортсмены не найдены.</p>}
-   <div className="usd-compare-options" aria-label="Найденные спортсмены">{!searchPending&&query.trim().length>=2&&resource.data?.data.slice(0,12).map(person=>
+   <div className="usd-compare-options" role="group" aria-label="Найденные спортсмены">{!searchPending&&query.trim().length>=2&&resource.data?.data.slice(0,12).map(person=>
     <button type="button" className="u-btn u-quiet" aria-pressed={selected.includes(person.id)} disabled={selected.length>=comparisonLimit||selected.includes(person.id)}
      key={person.id} onClick={()=>{setChoices(prev=>({...prev,[person.id]:person}));apply(comparisonCandidates([...selected,person.id]));}}>
       <span>{personName(person)}</span>{(person.city||person.team)&&<small>{[person.city,person.team].filter(Boolean).join(' · ')}</small>}
     </button>)}</div>
-   <div className="usd-compare-selected" aria-label="Выбрано спортсменов">
+   <div className="usd-compare-selected" role="group" aria-label="Выбрано спортсменов">
     {Array.from({length:comparisonLimit},(_,index)=>{
      const id=selected[index];return <div className="usd-compare-slot" key={index}><small>Спортсмен {index+1}</small>
       <strong>{id?label(id,index):'Не выбран'}</strong>

@@ -17,3 +17,12 @@
 .usd-compare-options button{display:inline-grid;text-align:left;overflow-wrap:anywhere;white-space:normal}
 .usd-compare-options small{color:#b1bac8}
 .usd-compare-measurements h4{margin-bottom:0}
+
+/* Keep the pointer target fixed when a result appears underneath the cursor. */
+body .usd-live .usd-sport-insights .u-btn:hover{transform:none}
+.usd-sport-insights :is(.u-btn,input,select){scroll-margin-block:96px}
+@media(max-width:600px){
+ .usd-compare-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .usd-compare-options button{min-width:0;min-height:52px;padding:8px 10px;justify-content:start;align-content:center;gap:3px}
+ .usd-compare-options button :is(span,small){min-width:0;overflow-wrap:anywhere}
+}

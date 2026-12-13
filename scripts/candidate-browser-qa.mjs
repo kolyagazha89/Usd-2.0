@@ -215,6 +215,11 @@ try{
    const routes=[1440,390].includes(width)?(role===null?[...routeSet,'/participant/register?stageId=stage1']:routeSet):(role===null?['/','/stages','/results?stageId=stage1','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participant/register?stageId=stage1','/consent','/participants/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A']:role==='PARTICIPANT'?['/participants','/participants/p1','/participants/missing','/participants/offline','/stages/offline','/teams/USD%20Team','/cars','/cars/car1','/stages','/results?stageId=stage1','/participant','/participant?tab=profile','/participant/registration-success?registrationId=reg1','/participant/configurations?carId=car1&edit=config1','/participant/register?stageId=stage1']:role==='ONBOARDING'?['/participant']:['/admin','/admin/event-day?stageId=stage1','/admin/registrations','/admin/inspections','/admin/results?stageId=stage1','/admin/notifications','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/garage-journal','/admin/data-quality','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/cars/new','/admin/components','/admin/vehicle-catalog']);
    // Layout checks exercise the supported accessible experience. Software WebGL
    // can starve the CI renderer; graphics acceptance needs a separate browser.
+   if(![390,1440].includes(width)){
+    if(role===null)routes.push('/hall-of-fame?view=compare','/market?category=CLOTHING');
+    if(role==='PARTICIPANT')routes.push('/hall-of-fame?view=compare','/market/orders/fixture-courier-order');
+    if(role==='ADMIN')routes.push('/admin/market');
+   }
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
@@ -1808,9 +1813,12 @@ try{
       const compare=page.getByRole('region',{name:'Сравнение спортсменов USD',exact:true});
       await compare.getByRole('searchbox',{name:'Найти спортсмена для сравнения',exact:true}).fill('Тестовый');
       for(const name of ['Иван','Пётр','Антон','Олег']){
-       await compare.getByRole('button',{name:new RegExp(name)}).click();
+       const options=compare.getByRole('group',{name:'Найденные спортсмены',exact:true});
+       await options.getByRole('button',{name:new RegExp(name)}).click();
       }
       await compare.getByText('Выбрано 4 из 4',{exact:true}).waitFor();
+      const selection=compare.getByRole('group',{name:'Выбрано спортсменов',exact:true});
+      assert.equal(await selection.getByRole('button',{name:/Убрать спортсмена/}).count(),4);
       assert.equal(new URL(page.url()).searchParams.get('athletes'),'p1,p2compare,p3compare,p4compare');
       await compare.getByRole('button',{name:'Сравнить результаты',exact:true}).click();
       const results=compare.getByRole('region',{name:'Лучшие сопоставимые замеры',exact:true});
