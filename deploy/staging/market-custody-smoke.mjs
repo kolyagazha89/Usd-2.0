@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 
 assert.equal(process.env.USD_SYNTHETIC_CANDIDATE, 'true', 'only the isolated candidate lab is supported');
 const sha = process.env.USD_EXPECTED_CANDIDATE;
@@ -174,10 +174,17 @@ assert.equal((await request('GET',market+'/orders/me/'+localFirst.order.id,200,m
 assert.equal((await request('GET',variantsCsv,200,admin)).rows,2);
 console.log('Market CSV variants: preview, stale conflict, exact atomic import, unchanged historical quotes and stock.');
 
-await request('POST',adjustPath,201,admin,{...stockInput,delta:1,reason:'Synthetic catalogue filter stock',
- requestKey:'39700427-68db-4c53-8d81-19e9c2f35d96'});
+// The stage smokes share one database and ADMIN. The stock replay key is
+// scoped to that operator, not to the script, warehouse or variant.
+const restockInput={...stockInput,delta:1,reason:'Synthetic catalogue filter stock',requestKey:randomUUID()};
+const restock=await request('POST',adjustPath,201,admin,restockInput);
+assert.equal(restock.inventoryId,refill.inventoryId,'receipt must belong to this point and variant');
+assert.notEqual(restock.id,refill.id,'restock must create a new movement');
+assert.equal(restock.onHandAfter-restock.reservedAfter,1,'one unit is available besides the paid reserve');
+assert.deepEqual(await request('POST',adjustPath,201,admin,restockInput),restock,'that same movement replays once');
 const sameSku=await request('GET',catalogue+pointFilter+'&inStock=1&q='+encodeURIComponent('Чёрная M'),200);
-assert.deepEqual(sameSku.items.find(row=>row.id===testProduct.id).variants.map(row=>row.id),[shopVariant.id]);
+assert.deepEqual(sameSku.items.find(row=>row.id===testProduct.id)?.variants.map(row=>row.id),[shopVariant.id],
+ 'the in-stock result must include exactly the variant that matched the search');
 assert.ok(!(await request('GET',catalogue+pointFilter+'&q=SYNTHETIC-BATCH-L',200)).items.length,
  'stock on another SKU of one product cannot satisfy the filter');
 console.log('Market public catalogue: exact variation and active pickup point; fully reserved stock excluded before paging, with no cross-SKU match.');
