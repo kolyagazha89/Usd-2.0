@@ -108,5 +108,13 @@ const emptyStageReport=await request('GET',seasonReportPath+'?stages=3',200,admi
 assert.deepEqual(emptyStageReport.report.stages.map(row=>[row.stageNumber,row.registered,row.actual]),[[3,0,0]]);
 assert.equal(emptyStageReport.report.totals.results,0);
 await request('GET',seasonReportPath+'?stages=4',400,admin);
+const sportDirection=stageReport.facets.directions[0];
+assert.ok(sportDirection?.id);
+const classFiltered=await request('GET',seasonReportPath+'?stages=2&direction='+encodeURIComponent(sportDirection.id)+'&class='+klass,200,admin);
+assert.equal(classFiltered.appliedFilters.class.id,klass);
+assert.equal(classFiltered.appliedFilters.direction.id,sportDirection.id);
+assert.equal(classFiltered.report.totals.results,1);
+await request('GET',seasonReportPath+'?stages=2&team=unknown-synthetic-team',400,admin);
+
 console.log('Synthetic season report acceptance: ADMIN stage filtering, empty stage and invalid stage verified.');
 console.log('Synthetic competition acceptance: gate registration, inspection, judge score, admin correction and public privacy verified.');

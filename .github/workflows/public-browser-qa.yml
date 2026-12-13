@@ -116,6 +116,16 @@ jobs:
       - name: Verify signup email recovery and resend cooldown across screen sizes
         if: matrix.suite == 'accounts'
         run: node scripts/verification-resend-browser-qa.mjs
+      - name: Save the synthetic season report preview
+        if: success() && (matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile')
+        uses: actions/upload-artifact@v4
+        with:
+          name: usd-season-report-preview-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: |
+            candidate-browser-qa/ADMIN-*-season-report-filtered.png
+            candidate-browser-qa/USD-season-report-synthetic.pdf
+          if-no-files-found: error
+          retention-days: 7
       - name: Save candidate screenshots and structured report
         if: always()
         uses: actions/upload-artifact@v4

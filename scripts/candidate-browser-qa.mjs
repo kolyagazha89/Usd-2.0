@@ -94,13 +94,17 @@ function dataFor(url,role){
  if(p==='/statistics/stages/stage1')return {stage:{...stage,resultsPublishedAt:null},stats:{teamParticipation:{totalParticipants:1,preliminaryParticipants:1,teams:[{key:'id:team-fixture',name:'USD Team',participants:1,preliminaryParticipants:1}]},registrations:1,participants:1,cars:1,appearances:1,inspections:{total:0,pending:1,passed:0,failed:0},registrationClasses:[{class:klass,registrations:1,participants:1,cars:1}],pendingConfigurations:[],inspectionDetails:[],pendingRegistrations:[{registrationId:'reg1',participantNumber:1,participant}],classResults:[{class:klass,results:[{id:'result1',place:1,value:'151.2',unit:'DB',participant,participantNumber:1,car,teamAtInspection:'USD Team'}]}]}};
  if(p==='/statistics/season-report/s1'){
   const allStages=[{id:'stage1',name:'Кубок USD',stageNumber:1,registered:2,actual:1},{id:'stage2',name:'Финал USD',stageNumber:2,registered:1,actual:1}];
-  const selection=url.searchParams.get('stages');
+  const selection=url.searchParams.get('stages'),direction=url.searchParams.get('direction'),klass=url.searchParams.get('class'),team=url.searchParams.get('team');
   assert.ok(selection===null||selection==='2','admin selects only the requested stage for analytics and print');
-  const stages=selection?allStages.slice(1):allStages,registered=selection?1:3;
-  return {success:true,availableStages:allStages,report:{
+  const spl={id:'dir1',name:'SPL'},bfspl={id:'dir2',name:'BFSPL'},limited={id:'class1',name:'Limited 2.0',directionId:spl.id},gate={id:'class2',name:'Gate 1',directionId:bfspl.id},club={id:'team1',name:'USD Team'};
+  if(direction||klass||team)assert.deepEqual([selection,direction,klass,team],['2',spl.id,limited.id,club.id],'all selected filters reach the same server request');
+  const stages=(selection?allStages.slice(1):allStages).map(stage=>team?{...stage,actual:0}:stage);
+  const registered=selection?1:3,actual=team?0:stages.length;
+  return {success:true,availableStages:allStages,facets:{directions:[spl,bfspl],classes:[limited,gate],teams:[club]},
+   appliedFilters:{direction:direction?spl:undefined,class:klass?limited:undefined,team:team?club:undefined},report:{
    season:{id:'s1',name:'Сезон 2026',year:2026},generatedAt:'2026-11-09T10:00:00.000Z',
-   totals:{stages:stages.length,registered,registrations:registered,classEntries:registered,actualParticipants:stages.length,results:stages.length,teams:1,podiums:1,records:0},
-   stages,directions:[{id:'dir1',name:'SPL',athletes:registered,classEntries:registered,actualAthletes:stages.length,results:stages.length,classes:[{id:'class1',name:'Limited 2.0',athletes:registered,classEntries:registered,actualAthletes:stages.length,results:stages.length}]}],
+   totals:{stages:stages.length,registered,registrations:registered,classEntries:registered,actualParticipants:actual,results:actual,teams:1,podiums:Math.min(1,actual),records:0},
+   stages,directions:[{id:'dir1',name:'SPL',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual,classes:[{id:'class1',name:'Limited 2.0',athletes:registered,classEntries:registered,actualAthletes:actual,results:actual}]}],
    notes:['Только опубликованные исходные данные USD. Не отображать фиктивные платежи.'],
   }};
  }
@@ -856,7 +860,7 @@ try{
       await stageFilter.getByRole('checkbox',{name:'2. Финал USD'}).check();
       assert.equal(await printButton.isDisabled(),true,'pending stage changes cannot print a stale snapshot');
       const request=page.waitForRequest(req=>new URL(req.url()).searchParams.get('stages')==='2');
-      await stageFilter.getByRole('button',{name:'Применить этапы'}).click();
+      await stageFilter.getByRole('button',{name:'Применить фильтры'}).click();
       await request;
       await doc.getByText('Этапы: 2. Финал USD',{exact:true}).waitFor();
       assert.equal(await doc.getByText('1. Кубок USD',{exact:true}).count(),0);
@@ -866,10 +870,32 @@ try{
       assert.equal(await doc.getByText('Этапы: 2. Финал USD',{exact:true}).isVisible(),true,'PDF includes the applied stage scope');
       assert.equal(await stageFilter.isVisible(),false,'PDF omits interactive filters');
       await page.emulateMedia({media:'screen'});
-      await stageFilter.getByRole('button',{name:'Все этапы',exact:true}).click();
+      const direction=stageFilter.getByRole('combobox',{name:'Направление',exact:true});
+      const reportClass=stageFilter.getByRole('combobox',{name:'Класс',exact:true});
+      await direction.selectOption('dir2');
+      await reportClass.selectOption('class2');
+      await direction.selectOption('dir1');
+      assert.equal(await reportClass.inputValue(),'','class from a different direction is cleared');
+      await reportClass.selectOption('class1');
+      await stageFilter.getByRole('combobox',{name:'Команда',exact:true}).selectOption('team1');
+      assert.equal(await printButton.isDisabled(),true);
+      await stageFilter.getByRole('button',{name:'Применить фильтры'}).click();
+      await doc.getByText('Команда: USD Team',{exact:true}).waitFor();
+      assert.equal(await doc.locator('.season-report-metric').filter({hasText:'Спортсменов с результатами'}).locator('strong').innerText(),'0');
+      await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-filtered.png`),fullPage:true});
+      await page.emulateMedia({media:'print'});
+      assert.equal(await doc.getByText('Направление: SPL',{exact:true}).isVisible(),true);
+      assert.equal(await doc.getByText('Класс: Limited 2.0',{exact:true}).isVisible(),true);
+      assert.equal(await doc.getByText('Команда: USD Team',{exact:true}).isVisible(),true);
+      if(width===1440){
+       const pdf=await page.pdf({path:path.join(output,'USD-season-report-synthetic.pdf'),preferCSSPageSize:true,printBackground:true});
+       assert.equal(pdf.subarray(0,5).toString(),'%PDF-','Chromium exports the filtered, synthetic report as PDF');
+      }
+      await page.emulateMedia({media:'screen'});
+      await stageFilter.getByRole('button',{name:'Сбросить фильтры',exact:true}).click();
       await doc.getByText('Этапы: весь сезон',{exact:true}).waitFor();
       assert.equal(await doc.getByText('1. Кубок USD',{exact:true}).isVisible(),true);
-      row.seasonReport='stage filter scopes KPI, stage rows and printed PDF; reset restores all stages';
+      row.seasonReport='stage, direction, class and team filters scope KPIs and printed PDF; reset restores all stages';
      }
      if(role==='ADMIN'&&route.startsWith('/admin/stage-report')){
       await page.locator('.usd-report-document').waitFor({state:'visible'});

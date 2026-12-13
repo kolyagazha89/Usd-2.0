@@ -1,12 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { compareSeasons, summarizeSeason } from './season-summary';
+import { appliedSeasonFilters, seasonReportFacets, scopeSeasonEntries, type SeasonFilters } from './season-report-filters';
 
 @Injectable()
 export class SeasonReportsService {
  constructor(private readonly prisma:PrismaService){}
  /** Batch reads: four queries regardless of the number of athletes or stages. */
- async getReport(seasonId:string,comparisonSeasonId?:string,stageFilter?:unknown){
+ async getReport(seasonId:string,comparisonSeasonId?:string,stageFilter?:unknown,filters:SeasonFilters={}){
   const validId=(value:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
   if(!validId(seasonId)||(comparisonSeasonId!==undefined&&(!validId(comparisonSeasonId)||comparisonSeasonId===seasonId))){
    throw new BadRequestException('Выберите два разных действительных сезона для сравнения');
@@ -18,6 +19,9 @@ export class SeasonReportsService {
   if(stageNumbers.length>50||new Set(stageNumbers).size!==stageNumbers.length){
    throw new BadRequestException('Выберите до 50 разных этапов');
   }
+  if(Object.values(filters).some(value=>value!==undefined&&(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(value)))){
+   throw new BadRequestException('Недействительный фильтр направления, класса или команды');
+  }
   const selected=new Set(stageNumbers);
   const numberFilter=selected.size?{stageNumber:{in:stageNumbers}}:{};
   const ids=[...new Set([seasonId,comparisonSeasonId].filter((id):id is string=>Boolean(id)))];
@@ -25,7 +29,7 @@ export class SeasonReportsService {
    this.prisma.season.findMany({where:{id:{in:ids}},select:{id:true,name:true,year:true}}),
    this.prisma.stage.findMany({where:{seasonId:{in:ids},isDeleted:false},select:{id:true,seasonId:true,stageNumber:true,name:true,status:true,date:true,city:true},orderBy:[{seasonId:'asc'},{stageNumber:'asc'}]}),
    this.prisma.registration.findMany({
-    where:{stage:{seasonId:{in:ids},isDeleted:false,...numberFilter}},
+    where:{stage:{seasonId:{in:ids},isDeleted:false}},
     select:{id:true,stageId:true,participantId:true,status:true,source:true,participantNumber:true,teamIdAtInspection:true,teamNameAtInspection:true,
      participant:{select:{createdAt:true,city:true,team:true}},
      classes:{select:{id:true,classId:true,numberId:true,
@@ -36,7 +40,7 @@ export class SeasonReportsService {
    }),
    this.prisma.record.findMany({
     where:{seasonId:{in:ids},...(selected.size?{stage:{isDeleted:false,...numberFilter}}:{})},
-    select:{id:true,seasonId:true,stageId:true,class:{select:{direction:{select:{name:true}}}}},
+    select:{id:true,seasonId:true,stageId:true,classId:true,resultId:true,class:{select:{direction:{select:{id:true,name:true}}}}},
    }),
   ]);
   const currentStages=stages.filter(stage=>stage.seasonId===seasonId);
@@ -45,22 +49,34 @@ export class SeasonReportsService {
    throw new BadRequestException('В выбранном сезоне нет одного или нескольких этапов');
   }
   const availableStages=currentStages.map(({id,name,stageNumber})=>({id,name,stageNumber}));
+  const stageSeason=new Map(stages.map(stage=>[stage.id,stage.seasonId]));
+  const currentFacets=seasonReportFacets(registrations.filter(row=>stageSeason.get(row.stageId)===seasonId));
+  const appliedFilters=appliedSeasonFilters(currentFacets,filters);
+  if(!appliedFilters)throw new BadRequestException('Направление, класс или команда не найдены в выбранном сезоне');
   const reports=ids.map(id=>{
    const season=seasons.find(item=>item.id===id);
    if(!season)throw new NotFoundException('Сезон не найден');
    const scope=stages.filter(stage=>stage.seasonId===id&&(!selected.size||selected.has(stage.stageNumber)));
    const scopeIds=new Set(scope.map(stage=>stage.id));
-   return summarizeSeason({
-    season,stages:scope,
-    registrations:registrations.filter(row=>scopeIds.has(row.stageId)),
-    records:records.filter(record=>record.seasonId===id&&(!selected.size||(record.stageId!==null&&scopeIds.has(record.stageId)))),
-   });
+   const scoped=scopeSeasonEntries(
+    registrations.filter(row=>scopeIds.has(row.stageId)),
+    records.filter(record=>record.seasonId===id&&(!selected.size||(record.stageId!==null&&scopeIds.has(record.stageId)))),
+    filters,
+   );
+   const report=summarizeSeason({season,stages:scope,...scoped});
+   if(filters.teamId)report.notes.push('Команда определяется на момент инспекции. Рекорды без связи с результатом этой команды не включены.');
+   if(filters.directionId||filters.classId||filters.teamId)report.notes.push('Число этапов относится к выбранному периоду, остальные показатели учитывают фильтры.');
+   return report;
   });
-  const result={success:true,report:reports[0],availableStages};
+  const result={success:true,report:reports[0],availableStages,facets:currentFacets,appliedFilters};
   if(!comparisonSeasonId)return result;
   const baselineNumbers=new Set(reports[1].stages.map(stage=>stage.stageNumber));
   const missingStageNumbers=stageNumbers.filter(number=>!baselineNumbers.has(number)).sort((a,b)=>a-b);
   if(missingStageNumbers.length)return {...result,comparisonUnavailable:{missingStageNumbers}};
+  if(Object.values(filters).some(Boolean)){
+   const baselineFacets=seasonReportFacets(registrations.filter(row=>stageSeason.get(row.stageId)===comparisonSeasonId));
+   if(!appliedSeasonFilters(baselineFacets,filters))return {...result,comparisonUnavailable:{missingFilters:true}};
+  }
   return {...result,comparison:compareSeasons(reports[1],reports[0])};
  }
 }
