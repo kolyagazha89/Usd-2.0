@@ -67,7 +67,7 @@ export default function HallOfFame() {
     </div>
     <div className="sport-hall-workbar"><nav className="u-actions" aria-label="Разделы Зала славы">
       {([['awards','Достижения'],['wins','Победы'],['podiums','Подиумы'],['titles','Титулы сезонов'],['compare','Сравнение']] as const).map(([id,label])=>
-        <button key={id} type="button" className="u-btn u-quiet" aria-pressed={view===id}
+        <button key={id} type="button" className={view===id?'u-btn u-primary':'u-btn u-quiet'} aria-pressed={view===id}
           onClick={()=>setView(id==='awards'?'':id)}>{label}</button>)}
     </nav>
     {filters.loading && <span className="sport-hall-filter-pending" role="status">Загружаем фильтры…</span>}

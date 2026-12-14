@@ -1898,6 +1898,18 @@ try{
      if(role===null&&route==='/hall-of-fame?view=compare'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await essential.isVisible())await essential.click();
+      const sections=page.getByRole('navigation',{name:'Разделы Зала славы'});
+      for(const name of ['Победы','Сравнение']){
+       const tab=sections.getByRole('button',{name,exact:true});
+       await tab.press('Enter');
+       await sections.getByRole('button',{name,exact:true,pressed:true}).waitFor();
+       assert.equal(await sections.locator('[aria-pressed=true]').count(),1);
+       const colors=await sections.locator('button').evaluateAll(nodes=>nodes.map(el=>{
+        const s=getComputedStyle(el);
+        return {active:el.getAttribute('aria-pressed')==='true',paint:[s.backgroundImage,s.backgroundColor,s.borderColor,s.color].join('|')};
+       }));
+       assert.ok(colors.every(row=>row.active||row.paint!==colors.find(item=>item.active).paint),'active section must differ without relying on focus');
+      }
       const compare=page.getByRole('region',{name:'Сравнение спортсменов USD',exact:true});
       await compare.getByRole('searchbox',{name:'Найти спортсмена для сравнения',exact:true}).fill('Тестовый');
       for(const name of ['Иван','Пётр','Антон','Олег']){
@@ -1908,7 +1920,15 @@ try{
       const selection=compare.getByRole('group',{name:'Выбрано спортсменов',exact:true});
       assert.equal(await selection.getByRole('button',{name:/Убрать спортсмена/}).count(),4);
       assert.equal(new URL(page.url()).searchParams.get('athletes'),'p1,p2compare,p3compare,p4compare');
-      await compare.getByRole('button',{name:'Сравнить результаты',exact:true}).click();
+      await compare.getByRole('button',{name:'Сравнить результаты',exact:true}).press('Enter');
+      const heading=compare.getByRole('heading',{name:'Результаты сравнения',exact:true});
+      await heading.waitFor();
+      await page.waitForFunction(()=>document.activeElement?.textContent==='Результаты сравнения');
+      assert.ok(await heading.evaluate(node=>{
+       const r=node.getBoundingClientRect();
+       return r.top>=0&&r.bottom<=innerHeight&&node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      }),'keyboard focus must land above the dock, clear of the header');
+
       const results=compare.getByRole('region',{name:'Лучшие сопоставимые замеры',exact:true});
       await results.getByText('Н/д',{exact:true}).waitFor();
       await results.getByText('0',{exact:true}).waitFor();
@@ -1928,6 +1948,17 @@ try{
        assert.ok(visible,'comparison card is fully readable above the mobile navigation');
       }
       await results.screenshot({path:path.join(output,`USD-COMPARE-RESULTS-${width}.png`)});
+      const names=await selection.locator('strong').allTextContents();
+      for(const link of [compare.locator('.usd-compare-overview a').first(),results.getByRole('link',{name:'Кубок USD',exact:true}).first()]){
+       const destination=await link.getAttribute('href');
+       await link.click();
+       await page.waitForURL(url=>url.pathname+url.search===destination);
+       await page.goBack();
+       await results.getByText('0',{exact:true}).waitFor();
+       assert.equal(await compare.getByRole('combobox',{name:'Сезон сравнения',exact:true}).inputValue(),'2026');
+       assert.deepEqual(await selection.locator('strong').allTextContents(),names);
+       assert.equal(new URL(page.url()).searchParams.get('view'),'compare');
+      }
       await compare.getByRole('button',{name:'Убрать спортсмена 4',exact:true}).click();
       await compare.getByText('Выбрано 3 из 4',{exact:true}).waitFor();
      }
