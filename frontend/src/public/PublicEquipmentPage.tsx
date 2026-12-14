@@ -1,10 +1,12 @@
 import {PublicEquipmentReviews} from '../equipment/EquipmentReviews';
 import {useEffect,useState,type FormEvent} from 'react';
-import {ArrowUpRight,AudioLines,CarFront,Filter,Search} from 'lucide-react';
+import {ArrowUpRight,AudioLines,Calculator,CarFront,Filter,Search} from 'lucide-react';
 import {Button,EmptyState,Link,PublicReadError} from './PremiumUI';
 import {usePublicResource} from './use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {stageDate} from './premium-model';
+import {toolLink} from '../audio-tools/audio-tool-model';
+import {equipmentCalculation} from '../audio-tools/equipment-calculation';
 import './public-equipment.css';
 
 const categories={HEAD_UNIT:'Головные устройства',AMPLIFIER:'Усилители',SUBWOOFER:'Сабвуферы',AUDIO_COMPONENT:'Акустика',DSP:'Процессоры / DSP',BATTERY:'Аккумуляторы',GENERATOR:'Генераторы',WIRING:'Проводка',ACCESSORY:'Аксессуары'};
@@ -96,6 +98,7 @@ function Catalog({path,go}:{path:string;go:(path:string)=>void}){
  if(resource.failed&&!resource.data)return <PublicReadError retry={resource.retry}>Не удалось загрузить каталог оборудования.</PublicReadError>;
  if(!resource.data?.enabled)return <EmptyState title="Каталог пока недоступен" action={<Button to="/participants?garage=1" quiet>Смотреть гаражи</Button>}/>;
  const data=resource.data;
+ const detailPath=(id:string)=>'/equipment/'+uid(id)+(filter.size?'?'+filter:'');
  return <section className="p-section public-equipment" aria-label="Каталог оборудования">
   <EquipmentDirectoryTabs brands={false}/>
   {brand&&<div className="u-actions"><span>Производитель: <strong>{brand}</strong></span><Link className="u-btn u-quiet" to="/equipment?view=brands">Все производители</Link></div>}
@@ -114,14 +117,14 @@ function Catalog({path,go}:{path:string;go:(path:string)=>void}){
    Попробуйте другую часть названия или оставьте все категории.
   </EmptyState>}
   <div className="public-equipment-grid">{data.items.map(model=><article className="u-panel public-equipment-card" key={model.id}>
-   <small>{categories[model.category]}</small><h2><Link to={'/equipment/'+uid(model.id)}>{model.brand} {model.model}</Link></h2>
-   <Link className="u-text-link" to={'/equipment/'+uid(model.id)}>Карточка модели <ArrowUpRight size={16} aria-hidden/></Link>
+   <small>{categories[model.category]}</small><h2><Link to={detailPath(model.id)}>{model.brand} {model.model}</Link></h2>
+   <Link className="u-text-link" to={detailPath(model.id)}>Карточка модели <ArrowUpRight size={16} aria-hidden/></Link>
   </article>)}</div>
   {pages('/equipment',filter,'page',data.hasMore,'Страницы каталога')}
  </section>;
 }
 
-function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:string}){
+function ModelDetail({id,path,accountId,toolsEnabled}:{id:string;path:string;accountId?:string;toolsEnabled:boolean}){
  const selected=queryOf(path),base='/equipment/'+uid(id);
  const params=new URLSearchParams();
  for(const key of ['installs','results'])if(page(selected.get(key)))params.set(key,String(page(selected.get(key))));
@@ -136,15 +139,21 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
  const {model,installations,results,moreInstallations,moreResults,evidenceScope}=resource.data;
  const source=model.evidence?.url.startsWith('https://')?model.evidence:null;
  const units=['DB','MPS'] as const;
+ const sourceFilters=new URLSearchParams();
+ for(const key of ['q','brand','category','page']){const value=selected.get(key);if(value)sourceFilters.set(key,value)}
+ const back=withParams('/equipment',sourceFilters,{});
+ const detailParams=new URLSearchParams([...sourceFilters,...params]);
+ const calculation=toolsEnabled?equipmentCalculation(model.category):null;
  return <div className="public-equipment public-equipment-detail">
-  <Link className="u-back" to="/equipment">К каталогу оборудования</Link>
+  <Link className="u-back" to={back}>К каталогу оборудования</Link>
   <section className="u-panel public-equipment-hero"><small>{categories[model.category]}</small>
    <h1>{model.brand} {model.model}</h1>
    <Link className="u-text-link" to={'/equipment?brand='+uid(model.brand)}>Другие модели {model.brand}</Link>
    <div className="u-actions">
     {evidenceScope!=='CATALOG_ONLY'&&<><a className="u-btn u-primary" href="#equipment-installs">Установки</a>
      <a className="u-btn u-quiet" href="#equipment-results">Замеры</a></>}
-    <a className="u-btn u-quiet" href="#equipment-reviews">Отзывы</a></div>
+    <a className="u-btn u-quiet" href="#equipment-reviews">Отзывы</a>
+    {calculation&&<Link className="u-btn u-quiet" to={toolLink(calculation.kind)}><Calculator size={16} aria-hidden/>{calculation.action}</Link>}</div>
   </section>
   {resource.failed&&<PublicReadError retry={resource.retry} stale>Не удалось обновить карточку.</PublicReadError>}
   <section className="u-panel public-equipment-card" aria-label="Характеристики">
@@ -161,16 +170,16 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
    <p>Здесь только текущие открытые системы, где модель выбрана из каталога.</p>
    {!installations.length&&<p>Подтверждённых открытых установок пока нет.</p>}
    <ul className="public-equipment-items">{installations.map(car=><li key={car.id}><Link to={'/cars/'+uid(car.id)} className="u-text-link">{car.brand} {car.model}</Link></li>)}</ul>
-   {pages(base,params,'installs',moreInstallations,'Страницы установок')}
+   {pages(base,detailParams,'installs',moreInstallations,'Страницы установок')}
   </section>
   <section className="u-panel public-equipment-card" id="equipment-results" aria-label="Официальные замеры">
    <h2>Официальные замеры</h2><p>Модель указана в составе системы на день этапа. Замер относится ко всей сборке, а не к отдельному компоненту.</p>
    <nav className="u-actions public-equipment-pages" aria-label="Единицы измерения">
     <Filter size={16} aria-hidden/>
-    <Link className="u-btn u-quiet" aria-current={!params.has('unit')?'page':undefined} to={withParams(base,params,{unit:null,results:null})}>Все единицы</Link>
+    <Link className="u-btn u-quiet" aria-current={!params.has('unit')?'page':undefined} to={withParams(base,detailParams,{unit:null,results:null})}>Все единицы</Link>
     {units.map(key=><Link className="u-btn u-quiet" key={key} aria-current={params.get('unit')===key?'page':undefined}
-     to={withParams(base,params,{unit:key,results:null})}>{unit(key)}</Link>)}
-    {params.has('class')&&<Link className="u-btn u-quiet" to={withParams(base,params,{class:null,results:null})}>Все классы</Link>}
+     to={withParams(base,detailParams,{unit:key,results:null})}>{unit(key)}</Link>)}
+    {params.has('class')&&<Link className="u-btn u-quiet" to={withParams(base,detailParams,{class:null,results:null})}>Все классы</Link>}
    </nav>
    {!results.length&&<p>Для выбранных условий опубликованных замеров нет.</p>}
    {units.map(key=>{
@@ -179,21 +188,21 @@ function ModelDetail({id,path,accountId}:{id:string;path:string;accountId?:strin
      <h3>{unit(key)}</h3>
      <ul className="public-equipment-items">{group.map(result=><li key={result.id}>
       <div><strong>{decimal.format(Number(result.value))} {unit(result.unit)}</strong>
-       <small><Link className="u-text-link" to={withParams(base,params,{class:result.classId,results:null})}>{result.direction} · {result.className}</Link></small></div>
+       <small><Link className="u-text-link" to={withParams(base,detailParams,{class:result.classId,results:null})}>{result.direction} · {result.className}</Link></small></div>
       <div><Link className="u-text-link" to={'/cars/'+uid(result.carId)}>{result.brand} {result.model}</Link>
        <small><Link className="u-text-link" to={'/results?stageId='+uid(result.stageId)}>{result.stageName} · {stageDate(result.date)}</Link></small></div>
      </li>)}</ul>
     </div>;
    })}
-   {pages(base,params,'results',moreResults,'Страницы официальных замеров')}
+   {pages(base,detailParams,'results',moreResults,'Страницы официальных замеров')}
   </section>
   </>}
   <PublicEquipmentReviews key={accountId??'guest'} id={model.id} accountId={accountId}/>
  </div>;
 }
 
-export default function PublicEquipmentPage({path,go,accountId}:{path:string;go:(path:string)=>void;accountId?:string}){
+export default function PublicEquipmentPage({path,go,accountId,toolsEnabled=false}:{path:string;go:(path:string)=>void;accountId?:string;toolsEnabled?:boolean}){
  const id=path.split('?')[0].split('/')[2];
  if(!id)return queryOf(path).get('view')==='brands'?<Brands path={path} go={go}/>:<Catalog path={path} go={go}/>;
- return /^[a-z0-9_-]{1,128}$/i.test(id)?<ModelDetail key={id} id={id} path={path} accountId={accountId}/>:<EmptyState title="Модель не найдена" action={<Button to="/equipment" quiet>В каталог</Button>}/>;
+ return /^[a-z0-9_-]{1,128}$/i.test(id)?<ModelDetail key={id} id={id} path={path} accountId={accountId} toolsEnabled={toolsEnabled}/>:<EmptyState title="Модель не найдена" action={<Button to="/equipment" quiet>В каталог</Button>}/>;
 }

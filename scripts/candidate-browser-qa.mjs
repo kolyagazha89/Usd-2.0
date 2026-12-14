@@ -2533,6 +2533,19 @@ try{
       const panel=page.getByRole('region',{name:'Калькуляторы USD'});
       const consentTool=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await consentTool.isVisible())await consentTool.click();
+      if(role==='PARTICIPANT'){
+       await page.goto(base+'/equipment?category=GENERATOR');
+       const model=page.getByRole('link',{name:'Карточка модели',exact:true});
+       await model.click();
+       await page.getByRole('heading',{name:'Synthetic power Тестовый генератор',level:1}).waitFor();
+       await page.getByRole('link',{name:'Оценить потребление системы',exact:true}).click();
+       await page.waitForURL(address=>address.pathname==='/tools'&&address.searchParams.get('tool')==='energy');
+       const guide=panel.getByRole('link',{name:'USD Wiki: Установка',exact:true});
+       await guide.click();
+       await page.getByRole('navigation',{name:'Темы базы знаний'}).getByRole('link',{name:'Установка',exact:true}).waitFor();
+       assert.equal(await page.getByRole('navigation',{name:'Темы базы знаний'}).getByRole('link',{name:'Установка',exact:true}).getAttribute('aria-current'),'page');
+       await page.goBack();
+      }
       const calculator=panel.getByRole('form',{name:'Энергопотребление',exact:true});
       await calculator.getByRole('textbox',{name:'Напряжение источника, В',exact:true}).fill('12,5');
       const calculate=calculator.getByRole('button',{name:'Рассчитать',exact:true});
@@ -2590,6 +2603,10 @@ try{
       await scores.getByRole('link',{name:'м/с',exact:true}).click();
       await scores.getByText('Для выбранных условий опубликованных замеров нет.',{exact:true}).waitFor();
       assert.equal(await scores.getByText('154,12 дБ',{exact:true}).count(),0);
+      await page.getByRole('link',{name:'Рассчитать сопротивление',exact:true}).waitFor();
+      await page.getByRole('link',{name:'К каталогу оборудования',exact:true}).click();
+      await page.waitForURL(address=>address.pathname==='/equipment'&&address.searchParams.get('q')==='Reference'&&address.searchParams.get('category')==='SUBWOOFER');
+      assert.equal(await catalog.getByRole('searchbox',{name:'Модель или марка',exact:true}).inputValue(),'Reference');
      }
      if(role===null&&route==='/equipment?category=GENERATOR'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
