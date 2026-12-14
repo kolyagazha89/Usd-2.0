@@ -171,7 +171,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,initialScop
        onClick={()=>setConfirmDeleteId(n.id)} title="Удалить"><Trash2 size={14}/></button>}
     </td>
    </tr>)}</tbody>
-  </table>:!settings?null:items.length?<div className="news-workbench-empty"><Empty text="По выбранным фильтрам новости не найдены."/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all');setScope('all')}}>Показать все материалы</button></div>:<Empty text="Новостей пока нет. Создайте первую публикацию."/>}</div>
+  </table>:!settings?null:items.length?<div className="news-workbench-empty"><Empty text="По выбранным фильтрам новости не найдены."/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all');setScope('all')}}>{scope==='wiki'?'Показать все материалы':'Показать все новости'}</button></div>:<Empty text="Новостей пока нет. Создайте первую публикацию."/>}</div>
  </PageFrame>
 }
 
