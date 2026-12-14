@@ -1,3 +1,4 @@
+import {useJudgingExit} from '../navigation/judgingExit';
 import PendingQueueTools from './PendingQueueTools';
 import {OperationDetailCard} from './OperationDetailCard';
 import {EventOperationsStagePicker,EventOperationsActions,EventOperationsSummary} from './EventOperationsControls';
@@ -260,7 +261,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
   <EventOperationsNavigation current="results" locked={guardStageLinks} stageId={stageId} stageName={stage.name} registrationId={selectedRegistration?.id} participantNumber={selectedRegistration?.participantNumber} showListJump={!editor&&!detail} compact={editor===null} go={go}/>
   {readOnly&&<p className="notice">Этап в архиве. Результаты доступны для просмотра.</p>}
   {notice&&<div ref={actionFeedback} tabIndex={-1} className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
-  {error&&!(editor?.mode==='spl'&&pairLocked)&&<ErrorPanel message={error} retry={needsResultCheck?refreshResultEditor:load}/>}
+  {error&&!needsResultCheck&&!(editor?.mode==='spl'&&pairLocked)&&<ErrorPanel message={error} retry={load}/>}
   {editor?.mode==='directions'?<section className="panel resource-editor-page judging-direction-picker" aria-label="Выбор направления"><div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Выберите направление</h2><p>Выбор действует для следующих замеров.</p></div><button type="button" className="secondary-button" onClick={closeEditor}><ChevronLeft size={16}/>К протоколу</button></div><div className="judging-direction-grid">{directions.map(d=><button type="button" className="secondary-button" key={d.key} onClick={()=>chooseDirection(d.key)} disabled={loading||!pendingReady}><strong>{d.name}</strong><small>{d.count} · {d.key==='spl'?'парный замер':'одиночный замер'}</small><ChevronRight size={17}/></button>)}</div>{!directions.length&&<p>Нет доступных участников для замера.</p>}<p className="judging-quick-help">BassRace — импорт итогового протокола из действий этапа.</p></section>:
    editor?.mode==='spl'?<SplPairEditor onGuardChange={setPairLocked} registrations={registrations} results={results} initialId={editor.registrationId} initialSlots={editor.initialSlots} onClose={closeEditor} reload={loadSnapshot} actorId={user.id} onSingle={chooseAnother} onInspection={hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined}/>:
    editor!==null?<ResultEditor needsResultCheck={needsResultCheck} key={editor.id??editor.direction+':'+(editor.cycle??0)} value={editor} saving={saving} protocolReady={!!editor.id||(!loading&&pendingReady&&!needsResultCheck)} error={editorError} onReload={refreshResultEditor}
@@ -376,6 +377,7 @@ function ResultEditor({needsResultCheck,value,registrations,results,saving,proto
   Number(v.value)>=0&&(v.place===''||v.place===undefined||
   (Number.isInteger(Number(v.place))&&Number(v.place)>=1&&Number(v.place)<=999));
  const editable=!!v.id;
+ const checkButton=useJudgingExit(!editable&&(saving||needsResultCheck),saving);
  const judgingSteps=['Допущенный участник','Класс регистрации','Измерение и проверка'] as const;
  const needsClassChoice=available.length>1;
  const visibleSteps=[0,...(needsClassChoice?[1]:[]),2];
@@ -395,9 +397,10 @@ function ResultEditor({needsResultCheck,value,registrations,results,saving,proto
    <h2>{editable?'Исправление результата':'Замер '+directionName}</h2>
    <p>{editable?'Изменить существующий результат может только ADMIN. Исправление фиксируется в аудите.':
     'Выберите участника, класс подставится автоматически.'}</p>
-  </div><button type="button" className="secondary-button" onClick={needsResultCheck?()=>void onReload():onClose} disabled={saving}>
+  </div><button type="button" className="secondary-button" ref={checkButton} onClick={needsResultCheck?()=>void onReload():onClose} disabled={saving}>
    {needsResultCheck?<><RefreshCw size={16}/>Сверить протокол</>:<><ChevronLeft size={16}/>К протоколу</>}
   </button></div>
+  {needsResultCheck&&<ActionError message={error}/>}
   {!editable&&<div className="page-actions judging-entry-actions">{onDirection&&<button type="button" className="secondary-button" onClick={onDirection} disabled={saving}>Сменить направление</button>}{selected&&onInspection&&<button type="button" className="secondary-button" onClick={()=>onInspection(selected.id)} disabled={saving}><ClipboardCheck size={16}/>К инспекции</button>}</div>}
   <form className="form judging-entry-form" noValidate
    onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement)e.preventDefault()}}
@@ -455,7 +458,7 @@ function ResultEditor({needsResultCheck,value,registrations,results,saving,proto
      onChange={e=>setV({...v,notes:e.target.value})}/></label>
    </fieldset>
    {judgingStep===2&&selected&&<div className="form-wizard-review judging-entry-review" role="status"><strong>Проверьте измерение</strong><p>№{judgingNumbers(selected).join(' / ')} · {participantName(selected.participant)} · {shortCar(selected.car)}</p><p>{available.find(c=>c.id===v.registrationClassId)?.class?.name??'Укажите класс'} · {v.value??'—'} {enumLabel(available.find(c=>c.id===v.registrationClassId)?.class?.unit??'DB')}</p></div>}
-   <div className="judging-submit"><ActionError message={error}/>{!protocolReady&&!saving&&<p role="status">Перед сохранением получите актуальный протокол. Введённые данные останутся в форме.</p>}{!protocolReady&&!saving&&!needsResultCheck&&<button type="button" className="secondary-button" onClick={()=>void onReload()}><RefreshCw size={15}/>Сверить протокол</button>}<p>{judgingStep===2?'Измерение сохранится в протоколе этапа. Редактировать и удалять результаты может только ADMIN.':'Введённые данные сохраняются при переходе назад. Результат пока не отправлен.'}</p>
+   <div className="judging-submit">{!needsResultCheck&&<ActionError message={error}/>}{!protocolReady&&!saving&&<p role="status">Перед сохранением получите актуальный протокол. Введённые данные останутся в форме.</p>}{!protocolReady&&!saving&&!needsResultCheck&&<button type="button" className="secondary-button" onClick={()=>void onReload()}><RefreshCw size={15}/>Сверить протокол</button>}<p>{judgingStep===2?'Измерение сохранится в протоколе этапа. Редактировать и удалять результаты может только ADMIN.':'Введённые данные сохраняются при переходе назад. Результат пока не отправлен.'}</p>
     {!editable&&judgingStep>0&&<button type="button" className="secondary-button" disabled={saving||needsResultCheck} onClick={()=>setJudgingStep(judgingStep===2&&needsClassChoice?1:0)}>Назад</button>}
     {!editable&&judgingStep<2?<button className="primary-button" type="button" disabled={saving||needsResultCheck||!judgingReady[judgingStep]} onClick={nextJudgingStep}>Продолжить <ChevronRight size={16}/></button>:<button className="primary-button" type="button" data-judging-confirm="true" onClick={submitJudging} disabled={saving||needsResultCheck||!protocolReady||!valid||(!editable&&(!selected||!available.some(c=>c.id===v.registrationClassId)))}>
      <Trophy size={16}/>{saving?'Сохраняем…':!protocolReady?'Обновите протокол':editable?'Сохранить исправление':'Подтвердить и сохранить измерение'}

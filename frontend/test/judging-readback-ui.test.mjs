@@ -20,7 +20,7 @@ test('judging editors keep uncertain measurements until a read, not a second wri
  });
  Object.assign(globalThis,globals);
  const outfile=path.join(scratch,'editors.mjs');
- await build({stdin:{contents:"export {default as Pair} from './SplPairEditor'; export {ResultEditor as Single} from './ResultsPage';",resolveDir:path.join(base,'../src/admin')},
+ await build({stdin:{contents:"export {allowJudgingExit,allowJudgingHistoryChange,routeState} from '../navigation/judgingExit'; export {default as Pair} from './SplPairEditor'; export {ResultEditor as Single} from './ResultsPage';",resolveDir:path.join(base,'../src/admin')},
   bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},
   plugins:[{name:'readback-fixture',setup(build){
    build.onLoad({filter:/ResultsPage\.tsx$/},async({path})=>({loader:'tsx',contents:await readFile(path,'utf8')+'\nexport {ResultEditor};'}));
@@ -29,7 +29,7 @@ test('judging editors keep uncertain measurements until a read, not a second wri
     return {loader:'ts',contents:names.map(name=>'export const '+name+'='+(name==='apiPost'?'(...args)=>globalThis.__judgingPost(...args)':'()=>{throw Error("unexpected API")}')+';').join('\n')};
    });
   }}]});
- const {Pair,Single}=await import(pathToFileURL(outfile).href);
+ const {Pair,Single,allowJudgingExit,allowJudgingHistoryChange,routeState}=await import(pathToFileURL(outfile).href);
  const {act,createElement:h,useState}=await import('react');
  const {createRoot}=await import('react-dom/client');
  const root=createRoot(document.querySelector('#root'));
@@ -53,11 +53,31 @@ test('judging editors keep uncertain measurements until a read, not a second wri
   return h(Pair,{onGuardChange:trackGuard,registrations:[reg('a'),reg('b')],results,initialSlots:slots,actorId:'judge',onClose:()=>closed++,
    onSingle:()=>closed++,onInspection:()=>closed++,reload:async()=>{reads++;if(protocol)setResults(protocol);return protocol}});
  }
+ const unloadBlocked=()=>!window.dispatchEvent(new window.Event('beforeunload',{cancelable:true}));
+ let exitAllowed=false,prompts=0;
+ window.confirm=message=>{
+  assert.match(message,/Выйти без сверки/);
+  prompts++;
+  return exitAllowed;
+ };
+ const verifyPending=()=>{
+  assert.equal(unloadBlocked(),true);
+  assert.equal(allowJudgingExit(),false);
+  exitAllowed=true;assert.equal(allowJudgingExit(),true);exitAllowed=false;
+  assert.equal(document.activeElement,button(/Сверить протокол/));
+ };
+ const verifyReleased=()=>{
+  const count=prompts;
+  assert.equal(unloadBlocked(),false);
+  assert.equal(allowJudgingExit(),true);
+  assert.equal(prompts,count);
+ };
  await t.test('both writes lose responses; back checks again; only missing lane is manually retried',async()=>{
   await act(async()=>root.render(h(Fixture)));
+  verifyReleased();
   await click(/Сохранить оба/);
   assert.deepEqual(writes,['a','b']);
-  assert.equal(locked,true);
+  assert.equal(locked,true);verifyPending();
   assert.ok(button(/Сменить направление/).disabled);
   assert.ok(button(/К инспекции/).matches(':disabled'));
   await click(/Сверить протокол|К протоколу/);
@@ -65,6 +85,7 @@ test('judging editors keep uncertain measurements until a read, not a second wri
   assert.deepEqual([...document.querySelectorAll('.spl-pair-value')].map(e=>e.value),['151','152']);
   protocol=[row(slots[0])];
   await click(/Сверить протокол|К протоколу/);
+  verifyReleased();
   assert.equal(reads,3);assert.equal(closed,0);assert.equal(locked,false);assert.deepEqual(writes,['a','b']);
   assert.match(document.body.textContent,/151 дБ — сохранено/);
   assert.equal(document.querySelector('.spl-pair-value').value,'152');
@@ -87,13 +108,32 @@ test('judging editors keep uncertain measurements until a read, not a second wri
   const props={value:{direction:'bfspl',registrationId:'a',value:153},registrations:[reg('a','BFSPL')],results:[],
    saving:false,error:'',onReload:async()=>{reads++},onClose:()=>closed++,onSubmit:async()=>assert.fail('automatic submission'),
    displayCarName:()=>'',enumLabel:()=>'',directionName:'BFSPL'};
+  const history=window.history;
+  history.replaceState({usdScrollY:42},'', '/admin/stages');
+  history.pushState(routeState(),'', '/admin/results');
+  const current=history.state;
   await act(async()=>root.render(h(Single,{...props,needsResultCheck:true,protocolReady:false})));
+  verifyPending();
+  const go=history.go,moves=[];
+  history.go=delta=>moves.push(delta);
+  try{
+   history.replaceState({usdRoutePosition:0},'', '/admin/stages');
+   assert.equal(allowJudgingHistoryChange(),false);
+   history.replaceState(current,'','/admin/results');
+   assert.equal(allowJudgingHistoryChange(),false);
+   history.replaceState({usdRoutePosition:2},'', '/admin/inspections');
+   assert.equal(allowJudgingHistoryChange(),false);
+   assert.deepEqual(moves,[1,-1]);
+   history.replaceState(current,'','/admin/results');
+  }finally{history.go=go}
+
   await click(/Сверить протокол|К протоколу/);
   assert.equal(reads,1);assert.equal(closed,0);
   const score=document.querySelector('input[inputmode=decimal]');
   assert.equal(score.value,'153');assert.ok(score.matches(':disabled'));
   assert.ok(button(/^Назад$/).disabled);
   await act(async()=>root.render(h(Single,{...props,needsResultCheck:false,protocolReady:true})));
+  verifyReleased();
   assert.equal(score.matches(':disabled'),false);
   await click(/К протоколу/);assert.equal(closed,1);
  });

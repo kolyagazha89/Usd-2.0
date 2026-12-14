@@ -1,3 +1,4 @@
+import {useJudgingExit} from '../navigation/judgingExit';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {ChevronLeft,CheckCircle2,ClipboardCheck,RefreshCw,Trophy} from 'lucide-react';
 import {apiPost} from '../api';
@@ -27,6 +28,7 @@ export default function SplPairEditor({onGuardChange,registrations,results,initi
  const unresolved=useRef(new Map<number,SplEntry>());
  const needsCheck=!fresh&&unresolved.current.size>0;
  const locked=busy||needsCheck;
+ const checkButton=useJudgingExit(locked,busy);
  useLayoutEffect(()=>{
   onGuardChange?.(locked);
   return ()=>onGuardChange?.(false);
@@ -96,10 +98,11 @@ export default function SplPairEditor({onGuardChange,registrations,results,initi
  const reset=()=>{unresolved.current.clear();setSlots([empty(),empty()]);setTerms(['','']);setSaved([false,false]);setErrors(['',''])};
  return <section className="panel resource-editor-page spl-pair-editor" aria-label="Внесение результатов SPL">
   <div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Замер SPL</h2><p>Два участника на одном экране. Можно сохранить и один замер.</p></div>
-   <div className="page-actions">{onSingle&&<button type="button" className="secondary-button" disabled={locked} onClick={onSingle}>Сменить направление</button>}<button type="button" className="secondary-button" disabled={busy} onClick={needsCheck?()=>void refresh():onClose}>
+   <div className="page-actions">{onSingle&&<button type="button" className="secondary-button" disabled={locked} onClick={onSingle}>Сменить направление</button>}<button type="button" className="secondary-button" ref={checkButton} disabled={busy} onClick={needsCheck?()=>void refresh():onClose}>
     {needsCheck?<><RefreshCw size={16}/>Сверить протокол</>:<><ChevronLeft size={16}/>К протоколу</>}
    </button></div>
   </div>
+  {needsCheck&&<p className="judging-data-error" role="alert">Не удалось сверить протокол. Значения остались в форме. Сверка не отправит замеры повторно.</p>}
   {notice&&<p className="notice" role="status">{notice}</p>}
   <div className="spl-pair-grid">{slots.map((slot,i)=>{
    const selected=registrations.find(r=>r.id===slot.registrationId);
@@ -127,11 +130,11 @@ export default function SplPairEditor({onGuardChange,registrations,results,initi
     {selected&&available.length>1&&<label>Класс SPL<select value={slot.registrationClassId} onChange={e=>change(i,{...slot,registrationClassId:e.target.value,value:''})}><option value="">Выберите класс</option>{available.map(c=><option key={c.id} value={c.id}>{c.class.name}</option>)}</select></label>}
     <label>Результат, дБ<input className="spl-pair-value" type="text" inputMode="decimal" disabled={!slot.registrationClassId||exists} placeholder="150,0" value={slot.value} onChange={e=>change(i,{...slot,value:e.target.value})}/></label>
     {exists&&<p role="alert">Этот результат уже есть в протоколе. Сверьте его перед новым вводом.</p>}
-    {errors[i]&&<p className="judging-data-error" role="alert">{errors[i]}</p>}
+    {errors[i]&&!unresolved.current.has(i)&&<p className="judging-data-error" role="alert">{errors[i]}</p>}
     </>}
    </fieldset>;
   })}</div>
-  {!fresh&&<p className="judging-data-error" role="alert">Не удалось сверить протокол. Значения остались в форме. Обновите протокол: замеры повторно не отправятся.</p>}
+  {!fresh&&!needsCheck&&<p className="judging-data-error" role="alert">Не удалось сверить протокол. Значения остались в форме. Обновите протокол: замеры повторно не отправятся.</p>}
   <div className="page-actions spl-pair-actions">
    {!fresh&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void refresh()}>Обновить протокол</button>}
    {allDone?<button type="button" className="primary-button" disabled={busy||!fresh} onClick={reset}>Следующие участники</button>:<button type="button" className="primary-button" disabled={busy||!fresh||!valid} onClick={()=>void save()}><Trophy size={18}/>{busy?'Сохраняем…':pending.filter(s=>s.registrationId).length===2?'Сохранить оба результата':'Сохранить результат'}</button>}
