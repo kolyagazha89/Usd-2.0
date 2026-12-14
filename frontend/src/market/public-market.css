@@ -47,3 +47,5 @@
 
 .usd-market-payment-breakdown{display:grid;min-width:0;gap:.45rem;padding:.85rem;border:1px solid #536173;border-radius:10px;font-variant-numeric:tabular-nums}
 .usd-market-payment-breakdown :is(h3,p,dl){margin:0}
+
+.usd-market-intro{max-width:65ch;white-space:pre-line;overflow-wrap:anywhere}

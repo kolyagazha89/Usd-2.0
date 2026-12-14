@@ -1,3 +1,4 @@
+import {readMarketStorefront} from './market-storefront-policy';
 import {BadRequestException,ConflictException,Injectable,Logger,NotFoundException,OnModuleDestroy,OnModuleInit} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -6,7 +7,6 @@ import {normalizeMarketBasket,orderPriceSnapshot,reservationCloseState} from './
 
 type Actor=AuthenticatedRequest['user'];
 type Counts={onHand:number;reserved:number};
-const reserveMinutes=15;
 const pageSize=20;
 const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,issuedQuantity:true,subtotalMinor:true} as const;
 const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,
@@ -78,6 +78,8 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
    const snapshot=orderPriceSnapshot(basket,inventory.map(row=>({id:row.skuId,sku:row.sku.code,title:row.sku.product.title,
     variant:row.sku.variant,priceMinor:row.sku.priceMinor,currency:row.sku.currency,active:row.sku.isActive&&row.sku.product.isActive})));
    if(snapshot.totalMinor!==input.quotedTotalMinor)throw new ConflictException('Цена изменилась. Добавьте товар в корзину заново.');
+   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{market:true}});
+   const {reserveMinutes}=readMarketStorefront(settings?.market);
    const order=await tx.marketOrder.create({data:{warehouseId,userId:actor.sub,requestKey:input.requestKey,state:'HELD',
     currency:snapshot.currency,totalMinor:snapshot.totalMinor,expiresAt:new Date(Date.now()+reserveMinutes*60_000),
     lines:{create:snapshot.lines.map(({skuId,sku,...fields})=>({...fields,skuCode:sku,inventoryId:bySku.get(skuId)!.id}))},

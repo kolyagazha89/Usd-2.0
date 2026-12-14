@@ -43,7 +43,7 @@ function roubles(value:string){
 }
 function formValue(form:FormData,name:string){return String(form.get(name)??'').trim()}
 
-export default function AdminMarket({PageFrame,routePath}:{PageFrame:ComponentType<any>;routePath:string}){
+export default function AdminMarket({PageFrame,routePath,go}:{PageFrame:ComponentType<any>;routePath:string;go:(path:string)=>void}){
  const [requested,setRequested]=usePublicQuery('tab','catalog',routePath),[page,setPage]=useState(0);
  const [remembered,setRemembered]=useState<Partial<Record<MarketAreaId,MarketTab>>>({});
  const [requestedOrder,setRequestedOrder]=usePublicQuery('order','',routePath);
@@ -105,6 +105,8 @@ export default function AdminMarket({PageFrame,routePath}:{PageFrame:ComponentTy
  }
  return <PageFrame title="USD Market" subtitle="Тестовый каталог и склад; оплата отключена">
   <section className="panel usd-market-admin">
+   <div className="garage-journal-actions"><button type="button" className="secondary-button"
+    onClick={()=>go('/admin/site-settings?section=market')}>Настройки витрины и резерва</button></div>
    {resource.loading&&!resource.data&&<p role="status">Загружаем магазин…</p>}
    {resource.failed&&!resource.data&&<p role="alert">Тестовый магазин недоступен. <button className="secondary-button" type="button" onClick={resource.retry}>Повторить</button></p>}
    {resource.data&&status.loading&&requested!=='catalog'&&<p role="status">Загружаем раздел…</p>}

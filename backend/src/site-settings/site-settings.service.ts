@@ -1,3 +1,4 @@
+import {parseMarketStorefront,readMarketStorefront,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
@@ -20,10 +21,12 @@ export type SiteSettingsShape = {
   stream:{enabled:boolean;provider:'YOUTUBE'|'VK'|'RUTUBE'|'CUSTOM';url:string;embedUrl:string;title:string;autoShowOnStageDay:boolean;showChat:boolean};
   liveResults:{enabled:boolean;stageId:string|null;refreshSeconds:number;showOnlyPublished:boolean};
   navigation:{items:Array<{id:string;label:string;path:string;enabled:boolean;sortOrder:number}>};
+  market:MarketStorefront;
   contacts:Record<string,string>;social:Record<string,string>;seo:Record<string,string>;legal:Record<string,any>;footer:Record<string,string>;registration:Record<string,unknown>;catalogs:Record<string,unknown>;partners:Array<Record<string,unknown>>;news:Array<Record<string,unknown>>;updatedAt?:string;
 };
 
 const DEFAULTS:SiteSettingsShape={
+  market:storefrontDefaults,
   branding:{siteName:'USD',logoUrl:null,splashLogoUrl:null,mobileLogoUrl:null,faviconUrl:null,organizationName:'USD Russia',placeholders:{participant:null,car:null,stage:null}},
   homepage:{blocks:[
     {id:'hero',enabled:true,title:null},{id:'next-stage',enabled:true,title:'Ближайший этап'},{id:'values',enabled:true,title:'Почему USD'},
@@ -360,6 +363,7 @@ export class SiteSettingsService{
   }
   private shape(row:any):SiteSettingsShape{
     return {
+      market:readMarketStorefront(row?.market),
       branding:this.merge(DEFAULTS.branding,row?.branding),homepage:this.homepageWithBlocks(row?.homepage),
       stream:this.merge(DEFAULTS.stream,row?.stream),liveResults:this.merge(DEFAULTS.liveResults,row?.liveResults),
       navigation:this.merge(DEFAULTS.navigation,row?.navigation),
@@ -383,7 +387,7 @@ export class SiteSettingsService{
       blocks: published.blocks,
     };
   }
-  async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners)}};}
+  async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
   async getPublic(view?: string) {
     const s = this.shape(await this.prisma.siteSettings.findUnique({ where: { id: 'default' } }));
     const legal = s.legal as Record<string, any>;
@@ -412,6 +416,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
+        market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro},
         features:{communityFollows:process.env.USD_GARAGE_JOURNAL_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true',publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled(),marketPilot:marketPilotEnabled(),marketSandbox:marketSandboxEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {
@@ -526,7 +531,7 @@ export class SiteSettingsService{
     });
   }
   async update(input:Partial<SiteSettingsShape>,userId:string){
-    const sections = Object.keys(input ?? {});
+    const sections = Object.keys(input ?? {}).filter(key=>key!=='_marketRevision');
     let phase: 'read' | 'merge' | 'upsert' | 'audit' = 'read';
     try {
       return await this.prisma.$transaction(async tx=>{
@@ -536,11 +541,13 @@ export class SiteSettingsService{
       // Compare-and-swap under the same PostgreSQL advisory transaction lock.
       // A stale ADMIN page must not silently replace another ADMIN's news,
       // partner logo layout, publishing status or historical CMS content.
-      const contentInput=input as Partial<SiteSettingsShape>&{_newsRevision?:string;_partnersRevision?:string};
+      const contentInput=input as Partial<SiteSettingsShape>&{_newsRevision?:string;_partnersRevision?:string;_marketRevision?:string};
       if(input.news!==undefined&&contentInput._newsRevision!==siteContentRevision(current.news))
         throw new ConflictException('Новости изменились другим администратором. Обновите страницу и повторите действие.');
       if(input.partners!==undefined&&contentInput._partnersRevision!==siteContentRevision(current.partners))
         throw new ConflictException('Партнёры изменились другим администратором. Обновите страницу и повторите действие.');
+      if(input.market!==undefined&&contentInput._marketRevision!==siteContentRevision([current.market]))
+        throw new ConflictException('Настройки магазина изменились. Обновите страницу и повторите действие.');
       const incomingCatalogs=input.catalogs && typeof input.catalogs==='object' ? {...input.catalogs} : undefined;
       if(incomingCatalogs && ('componentBrands' in incomingCatalogs || 'componentModels' in incomingCatalogs || 'vehicleDirectory' in incomingCatalogs) && incomingCatalogs._revision!==catalogRevision(currentRow?.catalogs)) throw new ConflictException('Справочник изменился. Обновите страницу и повторите действие.');
       if(incomingCatalogs) delete incomingCatalogs._revision;
@@ -593,6 +600,7 @@ export class SiteSettingsService{
         legal = { ...currentLegal, legalApproved: false, legalApprovedAt: null, legalApprovedBy: null };
       }
       const next={
+        market:input.market===undefined?current.market:parseMarketStorefront(input.market),
         branding:this.merge(current.branding,input.branding),homepage:this.merge(current.homepage,input.homepage),
         stream:this.merge(current.stream,input.stream),liveResults:this.merge(current.liveResults,input.liveResults),
         navigation:this.merge(current.navigation,input.navigation),contacts:input.contacts??current.contacts,
@@ -614,7 +622,7 @@ export class SiteSettingsService{
       phase = 'audit';
       await tx.auditLog.create({data:{userId,action:'SITE_SETTINGS_UPDATED',entity:'SiteSettings',entityId:'default',metadata:{sections}}});
       const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row.catalogs)};
-      return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners)}};
+      return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};
       });
     } catch (error) {
       // Expected validation errors remain 4xx and are not logged as server failures.

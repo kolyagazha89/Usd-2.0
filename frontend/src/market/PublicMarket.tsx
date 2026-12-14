@@ -28,7 +28,8 @@ function Pilot(){
 const getPublicMarketPhotoUrl=(assetKey:string)=>getPublicMediaApiBase()+'/media/public-file/SITE_ASSET/'+encodeURIComponent(assetKey);
 function Loading(){return <PageSkeleton layout="cards" label="Загружаем USD Market"/>}
 
-function Products({path,go}:{path:string;go:(path:string)=>void}){
+type StorefrontCopy={catalogTitle?:string;catalogIntro?:string};
+function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:StorefrontCopy}){
  const filters=catalogFilters(path),{q,category,point,inStock,page:current}=filters;
  const [search,setSearch]=useState(q),[categoryForm,setCategoryForm]=useState(category);
  const [pointForm,setPointForm]=useState(point),[stockForm,setStockForm]=useState(inStock);
@@ -46,7 +47,8 @@ function Products({path,go}:{path:string;go:(path:string)=>void}){
   return variants.length?[{product,variants}]:[];
  });
  return <section className="p-section" aria-label="Каталог USD Market">
-  <h2>Собственный мерч USD</h2>
+  <h2>{copy?.catalogTitle||'Собственный мерч USD'}</h2>
+  {copy?.catalogIntro&&<p className="usd-market-intro">{copy.catalogIntro}</p>}
   <form role="search" aria-label="Поиск мерча" className="u-panel usd-market-search" onSubmit={submit}>
    <label className="usd-market-search-query">Товар, вариант или артикул<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Футболка, XL или SKU"/></label>
    <label>Категория<select value={categoryForm} onChange={event=>setCategoryForm(event.target.value as typeof category)}>
@@ -253,7 +255,7 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
  </section>;
 }
 
-export default function PublicMarket({path,go,account,enabled,sandbox}:{path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean;sandbox?:boolean}){
+export default function PublicMarket({path,go,account,enabled,sandbox,copy}:{path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean;sandbox?:boolean;copy?:StorefrontCopy}){
  const [cart,setCart]=useState(readCart);
  const updateCart=(next:Cart)=>{setCart(next);writeCart(next)};
  const route=path.split('?')[0],parts=route.split('/').filter(Boolean),product=parts[1]==='product'?parts[2]:undefined;
@@ -277,6 +279,6 @@ export default function PublicMarket({path,go,account,enabled,sandbox}:{path:str
    product?<ProductView key={JSON.stringify([product,catalogFilters(path).point])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
    parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
    parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox}/>:
-   <Products path={path} go={go}/>}
+   <Products path={path} go={go} copy={copy}/>}
  </div>;
 }

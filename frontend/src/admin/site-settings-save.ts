@@ -1,4 +1,4 @@
-const IMMUTABLE_METADATA = new Set(['updatedAt', '_newsRevision', '_partnersRevision']);
+const IMMUTABLE_METADATA = new Set(['updatedAt', '_newsRevision', '_partnersRevision', '_marketRevision']);
 
 /**
  * Form drafts can outlive changes made by other admins and independent CMS
@@ -15,5 +15,6 @@ export function siteSettingsChangedSections(
   }
   if (Object.prototype.hasOwnProperty.call(result, 'news')) result._newsRevision = current._newsRevision;
   if (Object.prototype.hasOwnProperty.call(result, 'partners')) result._partnersRevision = current._partnersRevision;
+  if (Object.prototype.hasOwnProperty.call(result, 'market')) result._marketRevision = previous._marketRevision;
   return result;
 }

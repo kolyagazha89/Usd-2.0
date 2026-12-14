@@ -13,6 +13,7 @@ const inventory=(id:string)=>({id:'inv-'+id,onHand:3,reserved:0,skuId:id,
 function fixture(){
  const tx={
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'buyer'}]),
+  siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(null)},
   marketWarehouse:{findFirst:jest.fn<any>().mockResolvedValue({id:'point'})},
   marketInventory:{findMany:jest.fn<any>().mockResolvedValue([inventory('b'),inventory('a')])},
   marketOrder:{findUnique:jest.fn<any>().mockResolvedValue(null),findFirst:jest.fn<any>().mockResolvedValue(order),
@@ -30,6 +31,7 @@ test('same receipt returns existing order without moving stock',async()=>{
  const {tx,service}=fixture();tx.marketOrder.findUnique.mockResolvedValueOnce(order);
  await expect(service.reserve(actor,post)).resolves.toMatchObject({id:'order1'});
  expect(tx.marketOrder.create).not.toHaveBeenCalled();expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
+ expect(tx.siteSettings.findUnique).not.toHaveBeenCalled();
 });
 
 test('orders stock updates by SKU and records the exact frozen prices and count',async()=>{
@@ -97,4 +99,14 @@ test('a held or inconsistent amount has no test payment receipt',async()=>{
  tx.marketOrder.findFirst.mockResolvedValueOnce({...order,state:'HELD',totalMinor:100000,currency:'RUB',checkout});
  tx.marketOrder.findFirst.mockResolvedValueOnce({...order,state:'TEST_PAID',totalMinor:100000,currency:'RUB',checkout});
  for(let i=0;i<2;i++)expect((await service.detail(actor,order.id) as any).testPayment).toBeNull();
+});
+
+test('uses the saved duration for a new reservation and persists its exact expiration',async()=>{
+ const {tx,service}=fixture();
+ tx.siteSettings.findUnique.mockResolvedValueOnce({market:{reserveMinutes:25}});
+ const start=Date.now();
+ await service.reserve(actor,post);
+ const stored=(tx.marketOrder.create.mock.calls[0][0] as any).data.expiresAt.getTime();
+ expect(stored).toBeGreaterThanOrEqual(start+25*60_000);
+ expect(stored).toBeLessThanOrEqual(Date.now()+25*60_000);
 });

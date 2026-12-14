@@ -1,0 +1,1 @@
+ALTER TABLE "SiteSettings" ADD COLUMN "market" JSONB NOT NULL DEFAULT '{}';

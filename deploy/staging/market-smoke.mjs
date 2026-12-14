@@ -73,6 +73,20 @@ assert.deepEqual(race.map(entry=>entry.status).sort(),[201,409],'exactly one buy
 const winner=race.find(entry=>entry.status===201),loser=race.find(entry=>entry.status===409);
 const orderUrl=market+'/orders/me/'+winner.body.id;
 assert.equal(winner.body.payment,'TEST_DISABLED');
+const settingsPath='/site-settings';
+const settingsBefore=(await request('GET',settingsPath,200,admin)).settings;
+const storefront={catalogTitle:'Тестовая коллекция USD',catalogIntro:'Вымышленная витрина',reserveMinutes:25};
+const settingPatch={market:storefront,_marketRevision:settingsBefore._marketRevision};
+await request('PATCH',settingsPath,403,member,settingPatch);
+await request('PATCH',settingsPath,400,admin,{...settingPatch,market:{...storefront,reserveMinutes:61}});
+const savedStore=(await request('PATCH',settingsPath,200,admin,settingPatch)).settings;
+assert.deepEqual(savedStore.market,storefront);
+await request('PATCH',settingsPath,409,admin,settingPatch);
+const publicStore=(await request('GET',settingsPath+'/public?view=site',200)).settings;
+assert.deepEqual(publicStore.market,{catalogTitle:storefront.catalogTitle,catalogIntro:storefront.catalogIntro});
+assert.equal(publicStore._marketRevision,undefined);
+assert.equal((await request('GET',orderUrl,200,winner.token)).expiresAt,winner.body.expiresAt,'a saved setting does not move an existing expiration');
+
 assert.equal((await request('POST',market+'/orders',201,winner.token,winner.input)).id,winner.body.id);
 assert.equal((await request('GET',productPath,200)).variants[0].points[0].available,0);
 await request('GET',orderUrl,404,loser.token);
@@ -104,6 +118,10 @@ console.log('Market pilot: isolated catalog and receiving, one winner for last s
 const shopVariant=afterRollback.find(item=>item.id===pair[0]);
 const sandboxOrder=await request('POST',market+'/orders',201,member,{warehouseId:marketPoint.id,quotedTotalMinor:shopVariant.priceMinor,
  items:[{skuId:shopVariant.id,quantity:1}],requestKey:'9eec7750-c914-4baa-9766-5a38c3257a33'});
+const life=Date.parse(sandboxOrder.expiresAt)-Date.parse(sandboxOrder.createdAt);
+assert.ok(Math.abs(life-25*60_000)<10_000,'new reserve uses the changed duration');
+await request('PATCH',settingsPath,200,admin,{market:settingsBefore.market,_marketRevision:savedStore._marketRevision});
+console.log('Market storefront settings: admin-only CMS save, conflict handling, public copy, and new-order duration without moving existing expiry.');
 const sandbox=market+'/sandbox/orders/'+sandboxOrder.id;
 await request('GET',sandbox,401);
 await request('GET',sandbox,404,judge);

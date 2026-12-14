@@ -14,6 +14,7 @@ export const SITE_SETTING_SECTIONS=[
  {id:'seo',title:'SEO',fields:['title','description','keywords','ogTitle','ogDescription','ogImage','canonical']},
  {id:'legal',title:'Документы',fields:['ipName','inn','ogrnip','operatorAddress','personalDataEmail','privacyText','consentText','termsText']},
  {id:'registration',title:'Регистрация',fields:['price','additionalClassPrice','introText','successText','rulesText']},
+ {id:'market',title:'USD Market',fields:['catalogTitle','catalogIntro','reserveMinutes']},
  {id:'footer',title:'Подвал',fields:['copyright','text','description','phone','email']},
 ] as const;
 export type SiteSettingSection=(typeof SITE_SETTING_SECTIONS)[number]['id'];

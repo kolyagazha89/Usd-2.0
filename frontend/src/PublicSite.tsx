@@ -172,7 +172,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
    <SectionContent>
    {page==='hall-of-fame'&&<HallOfFame/>}
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
-   {page==='market'&&(settingsRead.loading?<PageSkeleton layout="cards" label="Загружаем USD Market"/>:<PublicMarket path={path} go={go} account={user} enabled={settings?.features?.marketPilot===true} sandbox={settings?.features?.marketSandbox===true}/>)}
+   {page==='market'&&(settingsRead.loading?<PageSkeleton layout="cards" label="Загружаем USD Market"/>:<PublicMarket path={path} go={go} account={user} enabled={settings?.features?.marketPilot===true} sandbox={settings?.features?.marketSandbox===true} copy={settings?.market}/>)}
    {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} accountId={user?.id}/>)}
    {page==='equipment'&&<PublicEquipmentPage path={path} go={go} accountId={user?.id}/>}
    {page==='community'&&<PublicCommunity key={path.split('?')[0]} accountId={user?.id} path={path} go={go} settings={settings} loadingSettings={loading} settingsFailed={(settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data)}/>}
