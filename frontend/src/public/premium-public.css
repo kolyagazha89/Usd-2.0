@@ -326,3 +326,14 @@ body .usd-live .public-stage-address { color:var(--usd-muted); }
   .usd-live .passport-event .public-stage-detail-poster { order:1; justify-self:center; }
   .usd-live .passport-event .public-stage-detail-copy > :not(.passport-back,.passport-event-hero) { order:2; }
 }
+
+/* A fully populated CMS menu may be wider than one row. Never cover the brand. */
+@media(min-width:1101px){
+ body .usd-live .p-public-header .u-container.u-header-inner{height:auto}
+ body .usd-live .p-public-header .public-nav .public-nav-links{flex-wrap:wrap;row-gap:0;max-height:50dvh;overflow-y:auto}
+ body .usd-live .p-public-header .public-nav-links:has(>a:nth-child(13)){column-gap:14px;padding-block:4px}
+ body .usd-live .p-public-header .public-nav-links:has(>a:nth-child(13))>a:not(.public-nav-login){display:flex;align-items:center;min-height:44px;padding-block:8px}
+}
+@media(max-width:1100px){
+ body .usd-live .p-public-header .public-nav-links[data-open=true]>a{white-space:normal;overflow-wrap:anywhere}
+}

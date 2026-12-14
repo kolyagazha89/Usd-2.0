@@ -566,6 +566,19 @@ describe('SiteSettingsService public navigation CMS', () => {
     expect((await service.getPublic()).settings.navigation.items.every(item => !item.enabled)).toBe(true);
   });
 
+  it('supports all public menu routes together but rejects an extra undeclared path', async () => {
+    const {service}=makeService();
+    const routes=['/','/stages','/results','/records','/participants','/teams','/news','/rules','/documents',
+      '/partners','/cars','/about','/contacts','/hall-of-fame','/equipment','/tools','/market'];
+    const items=routes.map((path,sortOrder)=>({id:path.slice(1)||'home',label:'Пункт '+sortOrder,path,sortOrder,enabled:true}));
+    await service.update({navigation:{items}},'admin-1');
+    expect((await service.getPublic()).settings.navigation.items).toEqual(items);
+    const extra={...items[0],id:'admin',path:'/admin'};
+    await expect(service.update({navigation:{items:[...items,extra]}},'admin-1')).rejects.toThrow(BadRequestException);
+    await expect(service.update({navigation:{items:[extra]}},'admin-1')).rejects.toThrow(BadRequestException);
+    expect((await service.getPublic()).settings.navigation.items).toEqual(items);
+  });
+
   it('rejects unsafe, duplicated or malformed navigation before database writes', async () => {
     const { service, prisma } = makeService();
     const good = { id: 'news', path: '/news', label: 'Новости', enabled: true, sortOrder: 0 };

@@ -157,7 +157,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   new URLSearchParams({stageId:selectedStageId}).toString():'');
  const recordBadges=useSportHighlights(page==='records'&&records.length?'records=current':'');
  const publicStages=stages.filter((s:any)=>s.status==='PUBLISHED'||s.status==='COMPLETED');
- const navItems=visiblePublicNavigationItems(settings.navigation).filter(([url])=>!url.startsWith('/market')||(settings?.features?.marketPilot===true&&settings?.market?.storefrontPaused!==true));
+ const navItems=visiblePublicNavigationItems(settings.navigation,settings);
  const formatStageDate=(value:any)=>{const d=new Date(value);return Number.isNaN(d.getTime())?'Дата уточняется':new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(d)};
  const pageTitle=page==='market'?'USD Market':page==='tools'?'Калькуляторы USD':page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1]):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
  const preliminaryNews=publishedNews(settings.news).find(post=>/предварительн.*календар/iu.test(post.title));

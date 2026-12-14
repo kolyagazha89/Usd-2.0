@@ -51,7 +51,7 @@ test('footer uses CMS labels, order and visibility instead of hard-coded extra r
 test('public footer renders CMS menu groups without hiding mandatory legal documents',async()=>{
  const {readFile}=await import('node:fs/promises');
  const shell=await readFile(new URL('../src/public/PremiumShell.tsx',import.meta.url),'utf8');
- assert.match(shell,/footerPublicNavigationGroups\(settings\?\.navigation\)/);
+ assert.match(shell,/footerPublicNavigationGroups\(settings\?\.navigation,settings\)/);
  for(const group of ['competitions','community','information'])assert.match(shell,new RegExp('footerLinks\\.'+group+'\\.map'));
  for(const legal of ['/privacy','/terms','/consent'])assert.ok(shell.includes("'"+legal+"'"));
  assert.doesNotMatch(shell,/const mainLinks=visiblePublicNavigationItems/);
@@ -75,7 +75,7 @@ test('mobile dock uses CMS entries and an independent account action instead of 
  const {readFile}=await import('node:fs/promises');
  const shell=await readFile(new URL('../src/public/PremiumShell.tsx',import.meta.url),'utf8');
  const css=await readFile(new URL('../src/public/premium-public.css',import.meta.url),'utf8');
- assert.match(shell,/mobileDockNavigationItems\(settings\?\.navigation\)/);
+ assert.match(shell,/mobileDockNavigationItems\(settings\?\.navigation,settings\)/);
  assert.match(shell,/dockItems\.map/);
  assert.match(shell,/<Link to=\{account\} className=\{dockRouteActive/);
  assert.doesNotMatch(shell,/\[\[Home,'\/'/);
@@ -90,4 +90,42 @@ test('Hall of Fame follows records in defaults and existing published menus',()=
  assert.deepEqual(defaults[defaults.findIndex(([path])=>path==='/records')+1],expected[1]);
  assert.equal(editablePublicNavigationItems(published).find(item=>item.path==='/hall-of-fame')?.enabled,true);
  assert.deepEqual(visiblePublicNavigationItems({items:[...published.items,{path:'/hall-of-fame',enabled:false,sortOrder:5}]}),[expected[0],expected[2]]);
+});
+
+const available={features:{marketPilot:true,audioTools:true,publicEquipment:true}};
+const links=[['/equipment','Оборудование'],['/tools','Калькуляторы'],['/market','USD Market']];
+test('legacy menus keep gated footer defaults without automatically adding header or dock links',()=>{
+ for(const old of [undefined,{items:[]},{items:[{path:'/stages',enabled:true}]}]){
+  assert.deepEqual(footerPublicNavigationGroups(old,available).community.slice(-3),links);
+  assert.deepEqual(visiblePublicNavigationItems(old,available),visiblePublicNavigationItems(old));
+  assert.deepEqual(mobileDockNavigationItems(old,available),mobileDockNavigationItems(old));
+  assert.deepEqual(footerPublicNavigationGroups(old,{}).community.filter(([url])=>links.some(([path])=>path===url)),[]);
+ }
+});
+test('explicit route settings outrank fallback, flags and pause outrank explicit rows before dock truncation',()=>{
+ const custom={items:[
+  {path:'/cars',label:'Гаражи',enabled:true,sortOrder:3},
+  {path:'/equipment',label:'Справочник',enabled:true,sortOrder:2},
+  {path:'/tools',label:'Расчёты',enabled:false,sortOrder:1},
+  {path:'/market',label:'Мерч',enabled:true,sortOrder:0},
+  {path:'/news',label:'Пресса',enabled:true,sortOrder:4},
+ ]};
+ const expected=[['/market','Мерч'],['/equipment','Справочник'],['/cars','Гаражи'],['/news','Пресса']];
+ assert.deepEqual(visiblePublicNavigationItems(custom,available),expected);
+ assert.deepEqual(footerPublicNavigationGroups(custom,available).community,expected);
+ assert.deepEqual(mobileDockNavigationItems(custom,{...available,market:{storefrontPaused:true}}),expected.slice(1));
+ assert.deepEqual(footerPublicNavigationGroups(custom,{...available,market:{storefrontPaused:true}}).community,expected.slice(1));
+ assert.deepEqual(visiblePublicNavigationItems(custom),expected.slice(2));
+ assert.deepEqual(footerPublicNavigationGroups(custom,{features:{marketPilot:'true'}}).community,expected.slice(2));
+});
+test('editing another title preserves implicit footer links, an explicit disabled row suppresses fallback',async()=>{
+ const {publishedMenuRows}=await import('../src/public/navigation-model.ts');
+ const draft=editablePublicNavigationItems({items:[{path:'/news',enabled:true}]});
+ draft[0].label='События';
+ const published=publishedMenuRows(draft);
+ assert.equal(published.some(row=>links.some(([url])=>url===row.path)),false);
+ assert.deepEqual(footerPublicNavigationGroups({items:published},available).community,[['/news','События'],...links]);
+ const hidden=publishedMenuRows(draft.map(row=>row.path==='/market'?{...row,implicit:false,enabled:false}:row));
+ assert.equal(hidden.some(row=>'implicit' in row),false);
+ assert.deepEqual(footerPublicNavigationGroups({items:hidden},available).community,[['/news','События'],...links.slice(0,2)]);
 });
