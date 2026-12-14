@@ -434,7 +434,7 @@ export class SiteSettingsService{
               ...(imageLayout ? { imageLayout } : {}),...(studioProfile?{studioProfile}:{}) };
           }),
         news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
-          (item.wiki===undefined||item.wiki===null||visibleWikiArticle(item))).map((item: any) => ({
+          (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
             ...Object.fromEntries(Object.entries(item).filter(([key])=>
               ['id','title','excerpt','body','photoUrl','url','isPublished','publishedAt','createdAt'].includes(key))),
             ...(item.wiki ? {wiki:readWikiEditorial(item.wiki)} : {}),

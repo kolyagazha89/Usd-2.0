@@ -1,3 +1,4 @@
+import {newWikiEditorial,wikiTopics,wikiEditorialRows,type WikiEditorialScope} from '../wiki/wiki-model';
 import {WikiEditorialFields} from '../wiki/WikiEditorialFields';
 import {WikiByline,WikiSources} from '../wiki/PublicWiki';
 import './content-draft.css';
@@ -11,10 +12,10 @@ import {newNewsDraft,prepareNewsItem,switchNewsPublication} from './news-content
 import {filterNewsItems,type NewsPublicationFilter} from './admin-communications-utils';
 import './news-workbench.css';
 
-function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
+function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,initialScope='all',go}: {
  PageFrame:React.ComponentType<any>;PanelTitle:React.ComponentType<any>;
  LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>;
- formatDate:(value:string)=>string;
+ formatDate:(value:string)=>string;initialScope?:WikiEditorialScope;go?:(path:string)=>void;
 }){
  const [settings,setSettings]=useState<any|null>(null),[items,setItems]=useState<any[]>([]);
  const [editing,setEditing]=useState<any|null>(null),[preview,setPreview]=useState(false);
@@ -22,6 +23,8 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
  const dirty=editing!==null&&JSON.stringify(editing)!==editorBaseline;
  const [previewPhoto,setPreviewPhoto]=useState('');
  const [confirmDeleteId,setConfirmDeleteId]=useState('');
+ const [scope,setScope]=useState<WikiEditorialScope>(initialScope);
+ useEffect(()=>setScope(initialScope),[initialScope]);
  const [query,setQuery]=useState(''),[publicationFilter,setPublicationFilter]=useState<NewsPublicationFilter>('all');
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState('');
  useEditorScroll('news',editing!==null,!loading);
@@ -88,15 +91,17 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
  const applyEditor=(item:any)=>{setError('');setPreview(false);setEditing(item?{...item}:null);setEditorBaseline(item?JSON.stringify(item):'');setPendingEditor(null)};
  const openEditor=(item:any)=>{if(saving)return;if(dirty){setPendingEditor({value:item});return}applyEditor(item)};
  const previewImage=previewPhoto||editing?.photoUrl;
- const visibleItems=filterNewsItems(items,query,publicationFilter);
- const publishedCount=items.filter(item=>item.isPublished!==false).length;
+ const scoped=wikiEditorialRows(items,scope,'');
+ const visibleItems=filterNewsItems(wikiEditorialRows(scoped,'all',query),'',publicationFilter);
+ const publishedCount=scoped.filter(item=>item.isPublished!==false).length;
+ const wikiPaused=settings?.featureControls?.wiki===false;
  return <PageFrame title="Новости" subtitle="Новости USD и база знаний: черновики, предпросмотр, публикация"
   action={<button type="button" className="primary-button compact" disabled={saving||loading||!settings}
-   onClick={()=>openEditor(newNewsDraft())}><Plus size={15}/>Создать новость</button>}>
+   onClick={()=>openEditor(scope==='wiki'?{...newNewsDraft(),wiki:newWikiEditorial()}:newNewsDraft())}><Plus size={15}/>{scope==='wiki'?'Создать статью':'Создать новость'}</button>}>
   {error&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{error}</span>{!settings&&<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void load()}>Повторить загрузку новостей</button>}</div>}
   {pendingEditor&&<div className="content-draft-warning" role="alert"><strong>Есть несохранённая новость</strong><p>Продолжите редактирование или отбросьте изменения перед переходом.</p><div className="page-actions"><button type="button" className="secondary-button compact" disabled={saving} onClick={()=>setPendingEditor(null)}>Продолжить редактирование</button><button type="button" className="danger-button compact" disabled={saving} onClick={()=>applyEditor(pendingEditor.value)}>Отбросить изменения</button></div></div>}
   {editing&&<div className="panel news-editor"><fieldset className="content-draft-fields" disabled={saving}>
-   <PanelTitle title={editing.id?'Редактировать новость':'Новая новость · черновик'} icon={Bell}/>
+   <PanelTitle title={editing.wiki?(editing.id?'Редактировать статью Wiki':'Новая статья Wiki · черновик'):(editing.id?'Редактировать новость':'Новая новость · черновик')} icon={Bell}/>
    <p className="settings-help">Новая новость не появляется на сайте до явной публикации. Сначала проверьте текст и изображение.</p>
    <div className="settings-form-grid">
     <WikiEditorialFields value={editing.wiki??null} onChange={wiki=>setEditing({...editing,wiki})}/>
@@ -133,19 +138,25 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
    </div>
   </fieldset></div>}
   <div className="panel news-workbench">
+   <nav className="page-actions" aria-label="Тип публикации">
+    {([{key:'all',name:'Все материалы'},{key:'news',name:'Новости USD'},{key:'wiki',name:'USD Wiki'}] as const).map(tab=>
+     <button type="button" className={(scope===tab.key?'primary':'secondary')+'-button compact'} aria-pressed={scope===tab.key}
+      key={tab.key} onClick={()=>setScope(tab.key)}>{tab.name}</button>)}
+   </nav>
+   {scope==='wiki'&&wikiPaused&&<div className="settings-help" role="status">База знаний скрыта для посетителей. Статьи и их статусы сохранены. {go&&<button type="button" className="secondary-button compact" disabled={editing!==null} onClick={()=>go('/admin/site-settings?section=featureControls')}>Функции сайта</button>}</div>}
    <div className="news-workbench-toolbar" role="search" aria-label="Поиск и фильтры новостей">
-    <label>Поиск<input type="search" aria-label="Поиск новостей" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Заголовок или текст" autoComplete="off"/></label>
+    <label>Поиск<input type="search" aria-label="Поиск новостей" value={query} onChange={e=>setQuery(e.target.value)} placeholder={scope==='wiki'?'Заголовок, автор или текст':'Заголовок или текст'} autoComplete="off"/></label>
     <CollapsibleFilters activeCount={Number(publicationFilter!=='all')}><label>Публикация<select aria-label="Статус публикации новости" value={publicationFilter} onChange={e=>setPublicationFilter(e.target.value as NewsPublicationFilter)}><option value="all">Все новости</option><option value="published">Опубликованные</option><option value="draft">Черновики</option></select></label></CollapsibleFilters>
     {(query||publicationFilter!=='all')&&<button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all')}}>Сбросить фильтры новостей</button>}
    </div>
-   <p className="news-workbench-count" role="status">Показано {visibleItems.length} из {items.length} · Опубликовано {publishedCount} · Черновиков {items.length-publishedCount}</p>
+   <p className="news-workbench-count" role="status">Показано {visibleItems.length} из {scoped.length} · Опубликовано {publishedCount} · Черновиков {scoped.length-publishedCount}</p>
   </div>
   <div className="panel table-wrap news-workbench-results">{loading?<LoadingPage small/>:visibleItems.length?<table className="data-table">
    <thead><tr><th>Заголовок</th><th>Дата</th><th>Статус</th><th>Действия</th></tr></thead>
    <tbody>{visibleItems.map((n:any)=><tr key={n.id}>
-    <td data-label="Заголовок"><strong>{n.title}</strong><small className="table-sub">{n.wiki?'USD Wiki · ':''}{n.excerpt}</small></td>
+    <td data-label="Заголовок"><strong>{n.title}</strong><small className="table-sub">{n.wiki?[wikiTopics[n.wiki.topic as keyof typeof wikiTopics],n.wiki.author,n.excerpt].filter(Boolean).join(' · '):n.excerpt}</small></td>
     <td data-label="Дата">{n.publishedAt?formatDate(n.publishedAt):'Не опубликована'}</td>
-    <td data-label="Статус"><span className={'badge '+(n.isPublished!==false?'good':'')}>{n.isPublished===false?'Черновик':'Опубликована'}</span></td>
+    <td data-label="Статус"><span className={'badge '+(n.isPublished!==false?'good':'')}>{n.isPublished===false?'Черновик':n.wiki&&wikiPaused?'Опубликована · раздел скрыт':'Опубликована'}</span></td>
     <td className="row-actions">
      <button type="button" className="secondary-button compact" disabled={saving}
       onClick={()=>openEditor(n)}><Pencil size={14}/>Изменить</button>
@@ -160,7 +171,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate}: {
        onClick={()=>setConfirmDeleteId(n.id)} title="Удалить"><Trash2 size={14}/></button>}
     </td>
    </tr>)}</tbody>
-  </table>:!settings?null:items.length?<div className="news-workbench-empty"><Empty text="По выбранным фильтрам новости не найдены."/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all')}}>Показать все новости</button></div>:<Empty text="Новостей пока нет. Создайте первую публикацию."/>}</div>
+  </table>:!settings?null:items.length?<div className="news-workbench-empty"><Empty text="По выбранным фильтрам новости не найдены."/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all');setScope('all')}}>{scope==='wiki'?'Показать все материалы':'Показать все новости'}</button></div>:<Empty text="Новостей пока нет. Создайте первую публикацию."/>}</div>
  </PageFrame>
 }
 

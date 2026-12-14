@@ -92,3 +92,17 @@ describe('CMS news publication security',()=>{
   expect((await service.getAdmin()).settings.news).toEqual([legacy]);
  });
 });
+
+test('turning off Wiki hides even published articles from public payloads without altering editorial state or news',async()=>{
+ const wiki={...story,id:'wiki-published',isPublished:true,publishedAt:'2026-11-10T09:00:00Z',
+  wiki:{topic:'BASICS',author:'Редакция USD',reviewedOn:'2026-11-09',sources:[{label:'Руководство',href:'https://example.com/guide'}]}};
+ const news={...story,id:'news-published',isPublished:true,publishedAt:'2026-11-10T09:00:00Z'};
+ const {service}=cms({news:[wiki,news]});
+ expect((await service.getPublic('site')).settings.news.map(x=>x.id)).toEqual(['wiki-published','news-published']);
+ await service.update({featureControls:{wiki:false}} as any,'admin');
+ for(const view of [undefined,'site','documents'])
+  expect((await service.getPublic(view)).settings.news.map(x=>x.id)).toEqual(['news-published']);
+ expect((await service.getAdmin()).settings.news).toMatchObject([wiki,news]);
+ await service.update({featureControls:{wiki:true}} as any,'admin');
+ expect((await service.getPublic('site')).settings.news.map(x=>x.id)).toEqual(['wiki-published','news-published']);
+});
