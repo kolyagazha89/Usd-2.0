@@ -22,7 +22,7 @@ function pageNumber(page?:string){
 @Injectable()
 export class CommunityFollowService{
  constructor(private readonly db:PrismaService,private readonly garage:GarageJournalService){}
- private requireEnabled(){if(!this.garage.enabled())throw new NotFoundException('Подписки недоступны');}
+ private async requireEnabled(){if(!await this.garage.enabled())throw new NotFoundException('Подписки недоступны');}
  private async requirePublic(db:Db,kind:'athletes'|'teams',id:string){
   if(kind==='athletes'){
    const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{legal:true}});
@@ -32,7 +32,7 @@ export class CommunityFollowService{
   throw new NotFoundException('Открытая подписка недоступна');
  }
  async action(actor:Actor,type:string,id:string,kind:'read'|'follow'|'unfollow'){
-  this.requireEnabled();const family=target(type,id),userId=actor.sub;
+  await this.requireEnabled();const family=target(type,id),userId=actor.sub;
   return this.db.$transaction(async tx=>{
    if(kind!=='unfollow')await this.requirePublic(tx,family,id);
    if(family==='athletes'){
@@ -50,7 +50,7 @@ export class CommunityFollowService{
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async teamNews(actor:Actor,page?:string){
-  this.requireEnabled();const current=pageNumber(page);
+  await this.requireEnabled();const current=pageNumber(page);
   return this.db.$transaction(async tx=>{
    if(!await fullTeamManagement(tx))return {enabled:false,items:[],hasMore:false};
    const rows=await tx.teamPost.findMany({where:{status:'PUBLISHED',publishedAt:{lte:new Date()},

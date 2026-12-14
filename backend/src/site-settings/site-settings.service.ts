@@ -1,10 +1,8 @@
+import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
 import {parseMarketStorefront,readMarketStorefront,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
-import {marketPilotEnabled} from '../market/market-reservation.service';
-import {audioToolsEnabled} from '../audio-tools/audio-tools.service';
-import {publicEquipmentEnabled} from '../equipment/public-equipment.service';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
 import {catalogRevision, lockSiteSettings} from './catalog-concurrency';
 import {siteContentRevision} from './site-content-concurrency';
@@ -22,6 +20,7 @@ export type SiteSettingsShape = {
   liveResults:{enabled:boolean;stageId:string|null;refreshSeconds:number;showOnlyPublished:boolean};
   navigation:{items:Array<{id:string;label:string;path:string;enabled:boolean;sortOrder:number}>};
   market:MarketStorefront;
+  featureControls?:FeatureControls;
   contacts:Record<string,string>;social:Record<string,string>;seo:Record<string,string>;legal:Record<string,any>;footer:Record<string,string>;registration:Record<string,unknown>;catalogs:Record<string,unknown>;partners:Array<Record<string,unknown>>;news:Array<Record<string,unknown>>;updatedAt?:string;
 };
 
@@ -366,7 +365,8 @@ export class SiteSettingsService{
       market:readMarketStorefront(row?.market),
       branding:this.merge(DEFAULTS.branding,row?.branding),homepage:this.homepageWithBlocks(row?.homepage),
       stream:this.merge(DEFAULTS.stream,row?.stream),liveResults:this.merge(DEFAULTS.liveResults,row?.liveResults),
-      navigation:this.merge(DEFAULTS.navigation,row?.navigation),
+      navigation:{items:this.merge(DEFAULTS.navigation,row?.navigation).items},
+      featureControls:effectiveFeatures(featureControlsFromNavigation(row?.navigation)),
       contacts:row?.contacts??DEFAULTS.contacts,social:row?.social??DEFAULTS.social,seo:row?.seo??DEFAULTS.seo,
       legal:row?.legal??DEFAULTS.legal,footer:row?.footer??DEFAULTS.footer,registration:this.merge(DEFAULTS.registration,row?.registration),
       catalogs:this.merge(DEFAULTS.catalogs,row?.catalogs),partners:Array.isArray(row?.partners)?row.partners:DEFAULTS.partners,news:Array.isArray(row?.news)?row.news:DEFAULTS.news,
@@ -417,7 +417,7 @@ export class SiteSettingsService{
         seo: s.seo,
         footer: s.footer,
         market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro,storefrontPaused:s.market.storefrontPaused},
-        features:{communityFollows:process.env.USD_GARAGE_JOURNAL_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true',publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled(),marketPilot:marketPilotEnabled(),marketSandbox:marketSandboxEnabled()},
+        features:{...s.featureControls,marketSandbox:s.featureControls?.marketPilot===true&&marketSandboxEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {
           ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),
@@ -556,6 +556,8 @@ export class SiteSettingsService{
       phase = 'merge';
       this.validateHomepage(input.homepage);
       this.validateNavigation(input.navigation);
+      if(input.featureControls!==undefined&&process.env.USD_VENUE_LAN_MODE==='true')
+        throw new BadRequestException('Изменяйте эти функции в онлайн-админке USD.');
       this.validateCatalogs(input.catalogs);
       this.validatePartners(input.partners,current.partners);
       this.validateNews(input.news,current.news);
@@ -603,7 +605,10 @@ export class SiteSettingsService{
         market:input.market===undefined?current.market:parseMarketStorefront(input.market,current.market),
         branding:this.merge(current.branding,input.branding),homepage:this.merge(current.homepage,input.homepage),
         stream:this.merge(current.stream,input.stream),liveResults:this.merge(current.liveResults,input.liveResults),
-        navigation:this.merge(current.navigation,input.navigation),contacts:input.contacts??current.contacts,
+        navigation:{items:input.navigation?.items??current.navigation.items,featureControls:input.featureControls===undefined
+          ?featureControlsFromNavigation(currentRow?.navigation)
+          :patchFeatureControls(featureControlsFromNavigation(currentRow?.navigation),input.featureControls)},
+        contacts:input.contacts??current.contacts,
         social:input.social??current.social,seo:input.seo??current.seo,legal,
         footer:input.footer??current.footer,registration:input.registration ? this.mergeRegistration(current.registration,input.registration) : current.registration,
         catalogs:this.merge(current.catalogs,input.catalogs),partners:input.partners??current.partners,news:input.news??current.news,

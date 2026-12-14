@@ -103,7 +103,7 @@ test('a held or inconsistent amount has no test payment receipt',async()=>{
 
 test('uses the saved duration for a new reservation and persists its exact expiration',async()=>{
  const {tx,service}=fixture();
- tx.siteSettings.findUnique.mockResolvedValueOnce({market:{reserveMinutes:25}});
+ tx.siteSettings.findUnique.mockImplementation(async ({select})=>select?.market?{market:{reserveMinutes:25}}:null);
  const start=Date.now();
  await service.reserve(actor,post);
  const stored=(tx.marketOrder.create.mock.calls[0][0] as any).data.expiresAt.getTime();

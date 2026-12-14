@@ -1,3 +1,4 @@
+import {siteFeatureEnabled} from '../site-settings/feature-controls';
 import {lockMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
 import {BadRequestException,ConflictException,Injectable,Logger,NotFoundException,OnModuleDestroy,OnModuleInit} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -17,11 +18,11 @@ const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:tr
 } satisfies Prisma.MarketOrderSelect;
 type Order=Prisma.MarketOrderGetPayload<{select:typeof orderSelect}>;
 
-export function marketPilotEnabled(){
- return process.env.USD_MARKET_PILOT_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true';
+export function marketPilotEnabled(db:Pick<PrismaService,'siteSettings'>){
+ return siteFeatureEnabled(db,'marketPilot');
 }
-export function requireMarketPilot(){
- if(!marketPilotEnabled())throw new NotFoundException('USD Market пока недоступен');
+export async function requireMarketPilot(db:Pick<PrismaService,'siteSettings'>){
+ if(!await marketPilotEnabled(db))throw new NotFoundException('USD Market пока недоступен');
 }
 export function marketKey(value:unknown){
  if(typeof value!=='string'||!/^[a-z0-9_-]{1,128}$/i.test(value))throw new NotFoundException('Запись магазина недоступна');
@@ -53,14 +54,14 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
  constructor(private readonly db:PrismaService){}
 
  onModuleInit(){
-  if(!marketPilotEnabled())return;
+  if(process.env.NODE_ENV==='test'||process.env.USD_VENUE_LAN_MODE==='true')return;
   this.timer=setInterval(()=>{void this.expireDue().catch(()=>this.logger.warn('Synthetic market expiry will retry'))},60_000);
   this.timer.unref?.();
  }
  onModuleDestroy(){if(this.timer)clearInterval(this.timer)}
 
  async reserve(actor:Actor,input:ReserveInput){
-  requireMarketPilot();
+  await requireMarketPilot(this.db);
   const warehouseId=marketKey(input.warehouseId),basket=normalizeMarketBasket(input.items);
   return this.db.$transaction(async tx=>{
    const storefront=await lockMarketStorefront(tx);
@@ -108,7 +109,7 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
  }
 
  async list(actor:Actor,page?:string){
-  if(!marketPilotEnabled())return {enabled:false,items:[],hasMore:false};
+  if(!await marketPilotEnabled(this.db))return {enabled:false,items:[],hasMore:false};
   const position=marketPage(page);
   const items=await this.db.marketOrder.findMany({where:{userId:actor.sub},select:orderSelect,
    orderBy:[{createdAt:'desc'},{id:'desc'}],skip:position*pageSize,take:pageSize+1});
@@ -116,14 +117,14 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
  }
 
  async detail(actor:Actor,id:string){
-  requireMarketPilot();
+  await requireMarketPilot(this.db);
   const order=await this.db.marketOrder.findFirst({where:{id:marketKey(id),userId:actor.sub},select:orderSelect});
   if(!order)throw new NotFoundException('Заказ не найден');
   return receipt(order);
  }
 
  async cancel(actor:Actor,id:string){
-  requireMarketPilot();
+  await requireMarketPilot(this.db);
   return this.close(marketKey(id),'CANCEL',actor);
  }
 
@@ -157,7 +158,7 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
  }
 
  async expireDue(){
-  if(this.sweeping||!marketPilotEnabled())return;
+  if(this.sweeping||process.env.USD_VENUE_LAN_MODE==='true')return;
   this.sweeping=true;
   try{
    const due=await this.db.marketOrder.findMany({where:{state:'HELD',expiresAt:{lte:new Date()}},

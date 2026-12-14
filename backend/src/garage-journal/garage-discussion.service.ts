@@ -43,8 +43,8 @@ export class GarageDiscussionService{
  private requireAdmin(actor:Actor){
   if(actor.role!=='ADMIN')throw new ForbiddenException('Раздел доступен только администратору');
  }
- private requireEnabled(){
-  if(!this.journal.enabled())throw new NotFoundException('Обсуждения недоступны');
+ private async requireEnabled(){
+  if(!await this.journal.enabled())throw new NotFoundException('Обсуждения недоступны');
  }
  private async lockActor(tx:Db,actor:Actor){
   const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id = ${actor.sub} AND "isActive" = TRUE FOR UPDATE`;
@@ -139,7 +139,7 @@ export class GarageDiscussionService{
  }
 
  async moderation(actor:Actor,page?:string){
-  this.requireAdmin(actor);this.requireEnabled();
+  this.requireAdmin(actor);await this.requireEnabled();
   const position=pageAt(page);
   const items=await this.db.garageArticleReport.findMany({where:{state:'OPEN'},select:{
    id:true,reason:true,note:true,createdAt:true,commentId:true,entry:{select:{id:true,title:true,status:true,version:true,
@@ -149,7 +149,7 @@ export class GarageDiscussionService{
  }
 
  async resolve(actor:Actor,id:string,input:ResolveGarageReportDto){
-  this.requireAdmin(actor);this.requireEnabled();
+  this.requireAdmin(actor);await this.requireEnabled();
   const note=plain(input.note,600);
   return this.db.$transaction(async tx=>{
    const report=await tx.garageArticleReport.findFirst({where:{id:key(id),state:'OPEN'},select:{

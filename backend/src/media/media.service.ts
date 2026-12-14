@@ -1,3 +1,4 @@
+import {siteFeatureEnabled} from '../site-settings/feature-controls';
 import {getMarketStorefront} from '../market/market-storefront-policy';
 import {isMarketPhotoTarget,marketPhotoProduct} from '../market/market-photo-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
@@ -33,9 +34,9 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (process.env.NODE_ENV === 'test' || process.env.USD_VENUE_LAN_MODE === 'true' || !process.env.S3_ENDPOINT) return;
     this.proofCleanup = setInterval(() => {
       void this.cleanupExpiredProofs().catch(() => this.logger.warn('Private proof cleanup deferred'));
-      if(process.env.USD_GARAGE_JOURNAL_ENABLED==='true'){
-        void this.cleanupExpiredGaragePhotos().catch(()=>this.logger.warn('Garage photo cleanup deferred'));
-      }
+      void siteFeatureEnabled(this.prisma,'communityFollows').then(enabled=>{
+        if(enabled)return this.cleanupExpiredGaragePhotos();
+      }).catch(()=>this.logger.warn('Garage photo cleanup deferred'));
     }, 15 * 60 * 1000).unref();
   }
 
@@ -219,7 +220,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     }
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
-      if(!marketPilotEnabled()||!id)throw new NotFoundException('Фото магазина недоступно');
+      if(!await marketPilotEnabled(this.prisma)||!id)throw new NotFoundException('Фото магазина недоступно');
       if(role!=='ADMIN')throw new ForbiddenException('Фотографии магазина управляет администратор');
       if(!await this.prisma.marketProduct.findUnique({where:{id},select:{id:true}}))throw new NotFoundException('Товар недоступен');
       if(!allowReviewPreview&&await this.prisma.mediaUpload.findFirst({where:{targetType,targetId,completedAt:{not:null}},select:{id:true}})){
@@ -228,7 +229,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     if (targetType === MediaTargetType.SITE_ASSET && isGaragePhotoTarget(targetId)) {
-      if(process.env.USD_GARAGE_JOURNAL_ENABLED!=='true'||process.env.USD_VENUE_LAN_MODE==='true')throw new NotFoundException('Бортжурнал недоступен');
+      if(!await siteFeatureEnabled(this.prisma,'communityFollows'))throw new NotFoundException('Бортжурнал недоступен');
       const id=garagePhotoEntryId(targetId);
       if(!id)throw new NotFoundException('Фотография не найдена');
       const entry=await this.prisma.garageJournalEntry.findFirst({
@@ -340,7 +341,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
 
   private async isPublishedRulesDocument(targetId: string) {
     if(isGaragePhotoTarget(targetId)){
-      if(process.env.USD_GARAGE_JOURNAL_ENABLED!=='true'||process.env.USD_VENUE_LAN_MODE==='true')return false;
+      if(!await siteFeatureEnabled(this.prisma,'communityFollows'))return false;
       const id=garagePhotoEntryId(targetId);
       if(!id)return false;
       const [entry,settings]=await Promise.all([
@@ -503,7 +504,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   async getPublicMediaFile(targetType: MediaTargetType, targetId: string) {
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
-      if(!id||!marketPilotEnabled()||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
+      if(!id||!await marketPilotEnabled(this.prisma)||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
       const product=await this.prisma.marketProduct.findFirst({where:{id,isActive:true,variants:{some:{isActive:true,currency:'RUB'}},
         coverUpload:{targetId,targetType,completedAt:{not:null}}},select:{coverUpload:{select:{objectKey:true,contentType:true}}}});
       if(!product?.coverUpload)throw new NotFoundException('Фотография товара недоступна');

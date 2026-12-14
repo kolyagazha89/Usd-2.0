@@ -40,7 +40,7 @@ export class GarageProjectService {
   return id;
  }
  private async owner(db:Db,actor:Actor,carId:string){
-  if(!this.journal.enabled())throw new NotFoundException('Проект недоступен');
+  if(!await this.journal.enabled())throw new NotFoundException('Проект недоступен');
   const car=await db.car.findFirst({where:{id:this.key(carId),isActive:true,
    participant:{mergeAsSource:null,user:{id:actor.sub,isActive:true}}},select:{participantId:true}});
   if(!car)throw new NotFoundException('Автомобиль не найден');
@@ -48,7 +48,7 @@ export class GarageProjectService {
  }
 
  async list(actor:Actor,carId:string,page?:string){
-  if(!this.journal.enabled())return {enabled:false,items:[],hasMore:false};
+  if(!await this.journal.enabled())return {enabled:false,items:[],hasMore:false};
   const position=pageOffset(page);
   return this.db.$transaction(async tx=>{
    const where=await this.owner(tx,actor,carId);
@@ -58,7 +58,7 @@ export class GarageProjectService {
  }
 
  async versions(actor:Actor,carId:string,page?:string){
-  if(!this.journal.enabled())return {enabled:false,items:[],hasMore:false};
+  if(!await this.journal.enabled())return {enabled:false,items:[],hasMore:false};
   const position=pageOffset(page);
   return this.db.$transaction(async tx=>{
    await this.owner(tx,actor,carId);

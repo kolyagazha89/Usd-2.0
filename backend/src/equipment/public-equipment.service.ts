@@ -1,3 +1,4 @@
+import {siteFeatureEnabled} from '../site-settings/feature-controls';
 import {BadRequestException,Injectable,NotFoundException} from '@nestjs/common';
 import {Prisma} from '../generated/prisma/client';
 import {publicationVersion} from '../participants/publication-consent';
@@ -11,8 +12,8 @@ type ResultRow={id:string;stageId:string;stageName:string;date:Date;classId:stri
  unit:'DB'|'MPS';value:string;carId:string;brand:string;model:string;snapshot:unknown};
 const pageSize=20;
 
-export function publicEquipmentEnabled(){
- return process.env.USD_PUBLIC_EQUIPMENT_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true';
+export function publicEquipmentEnabled(db:Pick<PrismaService,'siteSettings'>){
+ return siteFeatureEnabled(db,'publicEquipment');
 }
 function pageNumber(value?:string){
  if(value!==undefined&&!/^(?:0|[1-9]\d?)$/.test(value))throw new BadRequestException('Некорректная страница каталога');
@@ -69,7 +70,7 @@ export class PublicEquipmentService{
  constructor(private readonly db:PrismaService){}
 
  async list(q?:string,category?:string,page?:string,brand?:string){
-  if(!publicEquipmentEnabled())return {enabled:false,items:[],hasMore:false,total:0};
+  if(!await publicEquipmentEnabled(this.db))return {enabled:false,items:[],hasMore:false,total:0};
   const position=pageNumber(page),search=catalogQuery(q);
   if(category&&!(equipmentCategories as readonly string[]).includes(category))throw new BadRequestException('Категория оборудования не найдена');
   const settings=await this.db.siteSettings.findUnique({where:{id:'default'},select:{catalogs:true}});
@@ -79,7 +80,7 @@ export class PublicEquipmentService{
  }
 
  async brands(q?:string,page?:string){
-  if(!publicEquipmentEnabled())return {enabled:false,items:[],total:0,hasMore:false};
+  if(!await publicEquipmentEnabled(this.db))return {enabled:false,items:[],total:0,hasMore:false};
   const position=pageNumber(page),search=catalogQuery(q);
   const settings=await this.db.siteSettings.findUnique({where:{id:'default'},select:{catalogs:true}});
   const found=publicEquipmentBrands(normalizeEquipmentCatalog(settings?.catalogs),search);
@@ -87,7 +88,7 @@ export class PublicEquipmentService{
    hasMore:found.length>(position+1)*pageSize&&position<99};
  }
  async detail(id:string,installPage?:string,resultPage?:string,unit?:string,cls?:string){
-  if(!publicEquipmentEnabled())throw new NotFoundException('Каталог оборудования пока недоступен');
+  if(!await publicEquipmentEnabled(this.db))throw new NotFoundException('Каталог оборудования пока недоступен');
   const installs=pageNumber(installPage),measures=pageNumber(resultPage),selectedUnit=unitKey(unit),selectedClass=classKey(cls);
   return this.db.$transaction(async tx=>{
    const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{catalogs:true,legal:true}});

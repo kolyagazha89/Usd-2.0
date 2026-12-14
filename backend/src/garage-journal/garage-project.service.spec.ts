@@ -19,8 +19,8 @@ function fixture(){
    createMany:jest.fn<any>().mockResolvedValue({count:1}),updateMany:jest.fn<any>().mockResolvedValue({count:1})},
  };
  const db={...tx,$transaction:jest.fn<any>().mockImplementation(async run=>run(tx))};
- const journal={enabled:()=>true};
- return {tx,service:new GarageProjectService(db as any,journal as any)};
+ const journal={enabled:jest.fn<any>().mockResolvedValue(true)};
+ return {tx,journal,service:new GarageProjectService(db as any,journal as any)};
 }
 
 test('lists only current owner steps even when a car itself is private',async()=>{
@@ -72,4 +72,13 @@ test('offers all saved versions, including archived assemblies, without equipmen
   where:expect.objectContaining({configuration:{carId:'car'}}),
   select:{id:true,version:true,configuration:{select:{name:true}}},
  }));
+});
+
+test('a disabled journal blocks project reads and writes before looking up the car',async()=>{
+ const {tx,journal,service}=fixture();
+ journal.enabled.mockResolvedValue(false);
+ await expect(service.list(actor,'car')).resolves.toMatchObject({enabled:false});
+ await expect(service.versions(actor,'car')).resolves.toMatchObject({enabled:false});
+ await expect(service.create(actor,'car',{...input,requestKey})).rejects.toBeInstanceOf(NotFoundException);
+ expect(tx.car.findFirst).not.toHaveBeenCalled();
 });
