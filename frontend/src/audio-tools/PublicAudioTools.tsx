@@ -2,6 +2,8 @@ import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {BookOpen,Calculator,Plus,Save,Trash2} from 'lucide-react';
 import {apiGet,apiPost,listData} from '../api';
 import {Button,EmptyState,Link} from '../public/PremiumUI';
+import {calculationGuideTopic} from './equipment-calculation';
+import {wikiPath,wikiTopics} from '../wiki/wiki-model';
 import {vehicleWorkspacePath} from '../participant/garage-workspace-model';
 import {audioDecimal,descriptions,fields,orderedToolValues,toolKind,toolLink,toolOrder,tools,type SavedTool,type ToolKind,type ToolResult,type Wiring} from './audio-tool-model';
 import './audio-tools.css';
@@ -148,6 +150,6 @@ export default function PublicAudioTools({path,enabled,accountId,wikiEnabled=tru
     to={toolLink(item,car)} key={item}>{tools[item].title}</Link>)}
   </nav>
   <PublicCalculator key={JSON.stringify([kind,accountId,car])} kind={kind} carId={car} accountId={accountId}/>
-  {wikiEnabled&&<div className="u-actions"><Link className="u-btn u-quiet" to="/news?feed=wiki"><BookOpen size={16} aria-hidden/>Инструкции USD Wiki</Link></div>}
+  {wikiEnabled&&<div className="u-actions"><Link className="u-btn u-quiet" to={wikiPath+'&topic='+calculationGuideTopic[kind]}><BookOpen size={16} aria-hidden/>USD Wiki: {wikiTopics[calculationGuideTopic[kind]]}</Link></div>}
  </section>;
 }
