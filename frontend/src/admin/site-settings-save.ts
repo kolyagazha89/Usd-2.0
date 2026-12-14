@@ -11,6 +11,12 @@ export function siteSettingsChangedSections(
   const result: Record<string, unknown> = {};
   for (const [section, value] of Object.entries(current)) {
     if (IMMUTABLE_METADATA.has(section)) continue;
+    if (section==='featureControls' && value && typeof value==='object') {
+      const before=(previous[section]??{}) as Record<string,unknown>;
+      const changed=Object.fromEntries(Object.entries(value).filter(([key,flag])=>before[key]!==flag));
+      if(Object.keys(changed).length)result[section]=changed;
+      continue;
+    }
     if (JSON.stringify(previous[section]) !== JSON.stringify(value)) result[section] = value;
   }
   if (Object.prototype.hasOwnProperty.call(result, 'news')) result._newsRevision = current._newsRevision;

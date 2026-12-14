@@ -1,3 +1,4 @@
+import {siteFeatureEnabled} from '../site-settings/feature-controls';
 import {BadRequestException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -8,8 +9,8 @@ import {calculateAudioTool} from './calculation-engine';
 type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
 
-export function audioToolsEnabled(){
- return process.env.USD_AUDIO_TOOLS_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true';
+export function audioToolsEnabled(db:Pick<PrismaService,'siteSettings'>){
+ return siteFeatureEnabled(db,'audioTools');
 }
 const pageSize=20;
 const select={id:true,kind:true,title:true,formulaVersion:true,input:true,output:true,assumption:true,createdAt:true} as const;
@@ -22,16 +23,16 @@ function titleFor(value:string){
  if(!title||title.length>120||/[\u0000-\u001f\u007f]/u.test(title))throw new BadRequestException('Укажите название расчёта до 120 символов');
  return title;
 }
-function requireEnabled(){
- if(!audioToolsEnabled())throw new NotFoundException('Калькуляторы пока недоступны');
+async function requireEnabled(db:Pick<PrismaService,'siteSettings'>){
+ if(!await audioToolsEnabled(db))throw new NotFoundException('Калькуляторы пока недоступны');
 }
 
 @Injectable()
 export class AudioToolsService{
  constructor(private readonly db:PrismaService){}
 
- calculate(kind:string,inputs:unknown){
-  requireEnabled();
+ async calculate(kind:string,inputs:unknown){
+  await requireEnabled(this.db);
   return calculateAudioTool(kind,inputs);
  }
 
@@ -44,7 +45,7 @@ export class AudioToolsService{
  }
 
  async list(actor:Actor,carId:string,page?:string){
-  if(!audioToolsEnabled())return {enabled:false,items:[],hasMore:false};
+  if(!await audioToolsEnabled(this.db))return {enabled:false,items:[],hasMore:false};
   if(page!==undefined&&!/^(?:0|[1-9]\d?)$/.test(page))throw new BadRequestException('Страница расчётов недоступна');
   const position=Number(page??0);
   return this.db.$transaction(async tx=>{
@@ -56,7 +57,7 @@ export class AudioToolsService{
  }
 
  async save(actor:Actor,carId:string,payload:SaveAudioCalculationDto){
-  requireEnabled();
+  await requireEnabled(this.db);
   const result=calculateAudioTool(payload.kind,payload.inputs);
   const title=titleFor(payload.title);
   return this.db.$transaction(async tx=>{
@@ -68,7 +69,7 @@ export class AudioToolsService{
  }
 
  async remove(actor:Actor,carId:string,id:string){
-  requireEnabled();
+  await requireEnabled(this.db);
   return this.db.$transaction(async tx=>{
    const where={...await this.owner(tx,actor,carId),id:key(id)};
    await tx.garageCalculation.deleteMany({where});

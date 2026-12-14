@@ -22,20 +22,20 @@ function noteText(value:string|undefined){
 @Injectable()
 export class GarageLabService{
  constructor(private readonly db:PrismaService,private readonly journal:GarageJournalService){}
- private enabled(){if(!this.journal.enabled())throw new NotFoundException('Лаборатория USD недоступна');}
- private admin(actor:Actor){this.enabled();if(actor.role!=='ADMIN')throw new ForbiddenException();}
+ private async enabled(){if(!await this.journal.enabled())throw new NotFoundException('Лаборатория USD недоступна');}
+ private async admin(actor:Actor){await this.enabled();if(actor.role!=='ADMIN')throw new ForbiddenException();}
  private scope(actor:Actor,carId:string,stepId:string){
   return {id:idKey(stepId),carId:idKey(carId),ownerUserId:actor.sub,
    car:{isActive:true,participant:{mergeAsSource:null,user:{id:actor.sub,isActive:true}}}} satisfies Prisma.GarageProjectStepWhereInput;
  }
  async list(actor:Actor,carId:string,id:string){
-  this.enabled();
+  await this.enabled();
   const step=await this.db.garageProjectStep.findFirst({where:this.scope(actor,carId,id),select:{version:true,labConfirmations:{select}}});
   if(!step)throw new NotFoundException('Этап проекта недоступен');
   return {items:step.labConfirmations.filter(row=>row.stepVersion===step.version)};
  }
  async submit(actor:Actor,carId:string,id:string,input:GarageLabRequestDto){
-  this.enabled();id=idKey(id);
+  await this.enabled();id=idKey(id);
   if(input.acknowledged!==true)throw new BadRequestException('Подтвердите передачу данных замера организатору.');
   const evidenceUrl=laboratorySource(input.evidenceUrl),contextNote=noteText(input.note);
   return this.db.$transaction(async tx=>{
@@ -56,7 +56,7 @@ export class GarageLabService{
   });
  }
  async queue(actor:Actor,page?:string){
-  this.admin(actor);
+  await this.admin(actor);
   if(page!==undefined&&!/^(0|[1-9]\d?)$/.test(page))throw new BadRequestException('Неверная страница заявок.');
   const at=Number(page??0),limit=12;
   const rows=await this.db.garageLabConfirmation.findMany({where:{state:'PENDING'},select:{...select,step:{select:{
@@ -65,7 +65,7 @@ export class GarageLabService{
   return {items:rows.slice(0,limit),hasMore:rows.length>limit&&at<99};
  }
  async decide(actor:Actor,id:string,input:GarageLabDecisionDto){
-  this.admin(actor);id=idKey(id);const reviewNote=noteText(input.note);
+  await this.admin(actor);id=idKey(id);const reviewNote=noteText(input.note);
   if(!reviewNote)throw new BadRequestException('Напишите основание для решения.');
   return this.db.$transaction(async tx=>{
    const linked=await tx.garageLabConfirmation.findUnique({where:{id},select:{stepId:true}});

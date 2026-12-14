@@ -9,6 +9,7 @@ const payload={requestKey,title:'Питание системы',kind:'energy',in
 
 function fixture(){
  const tx={
+  siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(null)},
   car:{findFirst:jest.fn<any>().mockResolvedValue({id:'c1',participantId:'p1'})},
   garageCalculation:{createMany:jest.fn<any>().mockResolvedValue({count:1}),
    findFirstOrThrow:jest.fn<any>().mockResolvedValue({id:'a1',title:payload.title}),findMany:jest.fn<any>().mockResolvedValue([]),
@@ -43,7 +44,7 @@ test('one user cannot see or save calculations against a foreign car',async()=>{
 test('tool and private list are unavailable to LAN stage computers',async()=>{
  const {tx,service}=fixture();
  process.env.USD_VENUE_LAN_MODE='true';
- expect(()=>service.calculate('energy',inputs)).toThrow(NotFoundException);
+ await expect(service.calculate('energy',inputs)).rejects.toThrow(NotFoundException);
  await expect(service.list(actor,'c1')).resolves.toMatchObject({enabled:false});
  expect(tx.car.findFirst).not.toHaveBeenCalled();
 });

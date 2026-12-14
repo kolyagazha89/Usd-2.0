@@ -16,11 +16,11 @@ function pageOf(page?:string){
  if(page!==undefined&&!/^(0|[1-9]\d?)$/.test(page))throw new BadRequestException('Некорректная страница отзывов');
  return Number(page??0);
 }
-function requireAccess(){
- if(!publicEquipmentEnabled())throw new NotFoundException('Отзывы об оборудовании пока недоступны');
+async function requireAccess(db:PrismaService){
+ if(!await publicEquipmentEnabled(db))throw new NotFoundException('Отзывы об оборудовании пока недоступны');
 }
-function admin(actor:Actor){
- requireAccess();
+async function admin(actor:Actor,db:PrismaService){
+ await requireAccess(db);
  if(actor.role!=='ADMIN')throw new ForbiddenException();
 }
 
@@ -34,7 +34,7 @@ export class EquipmentReviewService{
   return model.id;
  }
  async publicList(id:string,page?:string){
-  requireAccess();const at=pageOf(page);
+  await requireAccess(this.db);const at=pageOf(page);
   return this.db.$transaction(async tx=>{
    const catalogId=await this.requireModel(tx,id);
    const where={catalogId,state:'PUBLISHED' as const};
@@ -46,23 +46,23 @@ export class EquipmentReviewService{
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async own(actor:Actor,id:string){
-  requireAccess();const catalogId=await this.requireModel(this.db,id);
+  await requireAccess(this.db);const catalogId=await this.requireModel(this.db,id);
   return {review:await this.db.equipmentReview.findUnique({where:{catalogId_userId:{catalogId,userId:actor.sub}},select:owner})};
  }
  async save(actor:Actor,id:string,input:ReviewInputDto){
-  requireAccess();const catalogId=await this.requireModel(this.db,id);
+  await requireAccess(this.db);const catalogId=await this.requireModel(this.db,id);
   const review=normalizeEquipmentReview(input);
   const data={...review,state:'PENDING' as const,publishedAt:null,decisionReason:null};
   return this.db.equipmentReview.upsert({where:{catalogId_userId:{catalogId,userId:actor.sub}},
    create:{...data,catalogId,userId:actor.sub},update:{...data,revision:{increment:1}},select:owner});
  }
  async remove(actor:Actor,id:string){
-  requireAccess();
+  await requireAccess(this.db);
   await this.db.equipmentReview.deleteMany({where:{catalogId:id,userId:actor.sub}});
   return {success:true};
  }
  async manage(actor:Actor,state?:string,page?:string){
-  admin(actor);const at=pageOf(page);
+  await admin(actor,this.db);const at=pageOf(page);
   if(state!==undefined&&state!=='PENDING'&&state!=='PUBLISHED'&&state!=='HIDDEN')throw new BadRequestException('Неизвестный статус отзыва');
   const current=(state??'PENDING') as 'PENDING'|'PUBLISHED'|'HIDDEN';
   const [rows,settings]=await Promise.all([
@@ -74,7 +74,7 @@ export class EquipmentReviewService{
   return {items:rows.slice(0,pageSize).map(row=>({...row,modelName:models.get(row.catalogId)??null})),hasMore:rows.length>pageSize&&at<99};
  }
  async decide(actor:Actor,id:string,input:ReviewDecisionDto){
-  admin(actor);
+  await admin(actor,this.db);
   return this.db.$transaction(async tx=>{
    const row=await tx.equipmentReview.findUnique({where:{id},select:{id:true,catalogId:true,state:true,revision:true}});
    if(!row)throw new NotFoundException('Отзыв не найден');

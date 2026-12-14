@@ -1,3 +1,4 @@
+import {siteFeatureEnabled} from '../site-settings/feature-controls';
 import {communityGarageFollowing} from './community-follow-policy';
 import {fullTeamManagement} from '../teams/team-management.service';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
@@ -25,9 +26,9 @@ const limit=20;
 export class GarageJournalService {
  constructor(private readonly db:PrismaService){}
  enabled(){
-  return process.env.USD_GARAGE_JOURNAL_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true';
+  return siteFeatureEnabled(this.db,'communityFollows');
  }
- private requireEnabled(){if(!this.enabled())throw new NotFoundException('Бортжурнал недоступен');}
+ private async requireEnabled(){if(!await this.enabled())throw new NotFoundException('Бортжурнал недоступен');}
  private carKey(carId:string){if(!/^[a-z0-9_-]{1,128}$/i.test(carId))throw new NotFoundException('Автомобиль не найден');}
  private ownerWhere(actor:Actor,carId:string){
   return {id:carId,isActive:true,participant:{mergeAsSource:null,user:{id:actor.sub,isActive:true}}} satisfies Prisma.CarWhereInput;
@@ -44,7 +45,7 @@ export class GarageJournalService {
  private empty(){return {enabled:false,items:[],hasMore:false};}
 
  async mine(actor:Actor,carId:string,page?:string){
-  if(!this.enabled())return this.empty();
+  if(!await this.enabled())return this.empty();
   this.carKey(carId);
   const position=this.page(page);
   return this.db.$transaction(async tx=>{
@@ -59,7 +60,7 @@ export class GarageJournalService {
  }
 
  async published(carId:string,page?:string,id?:string){
-  if(!this.enabled())return this.empty();
+  if(!await this.enabled())return this.empty();
   this.carKey(carId);
   const position=this.page(page);
   return this.db.$transaction(async tx=>{
@@ -83,7 +84,7 @@ export class GarageJournalService {
  }
 
  async requirePublicStory(db:Db,carId:string,id:string){
-  this.requireEnabled();this.carKey(carId);this.carKey(id);
+  await this.requireEnabled();this.carKey(carId);this.carKey(id);
   const {where,version}=await this.publicationScope(db,carId);
   const entry=await db.garageJournalEntry.findFirst({where:{...where,id},select:{id:true,carId:true,version:true}});
   if(!entry)throw new NotFoundException('Статья недоступна');
@@ -99,7 +100,7 @@ export class GarageJournalService {
  }
 
  private async readFeed(page?:string,userId?:string){
-  if(!this.enabled())return this.empty();
+  if(!await this.enabled())return this.empty();
   const position=this.page(page);
   return this.db.$transaction(async tx=>{
    const version=await this.currentConsent(tx);
@@ -132,7 +133,7 @@ export class GarageJournalService {
  }
 
  async followedCars(actor:Actor,page?:string){
-  if(!this.enabled())return this.empty();
+  if(!await this.enabled())return this.empty();
   const position=this.page(page);
   return this.db.$transaction(async tx=>{
    const version=await this.currentConsent(tx);
@@ -157,7 +158,7 @@ export class GarageJournalService {
  }
 
  async followState(actor:Actor,carId:string){
-  this.requireEnabled();this.carKey(carId);
+  await this.requireEnabled();this.carKey(carId);
   return this.db.$transaction(async tx=>{
    await this.requireFollowableCar(tx,carId);
    const follow=await tx.garageCarFollow.findUnique({
@@ -168,7 +169,7 @@ export class GarageJournalService {
  }
 
  async followCar(actor:Actor,carId:string){
-  this.requireEnabled();this.carKey(carId);
+  await this.requireEnabled();this.carKey(carId);
   return this.db.$transaction(async tx=>{
    await this.requireFollowableCar(tx,carId);
    const key={userId:actor.sub,carId};
@@ -178,13 +179,13 @@ export class GarageJournalService {
  }
 
  async unfollowCar(actor:Actor,carId:string){
-  this.requireEnabled();this.carKey(carId);
+  await this.requireEnabled();this.carKey(carId);
   await this.db.garageCarFollow.deleteMany({where:{userId:actor.sub,carId}});
   return {following:false};
  }
 
  async create(actor:Actor,carId:string,input:GarageJournalDraftDto){
-  this.requireEnabled();this.carKey(carId);
+  await this.requireEnabled();this.carKey(carId);
   const text=normalizeJournalText(input.title,input.body);
   return this.db.$transaction(async tx=>{
    const own=await tx.car.findFirst({where:this.ownerWhere(actor,carId),select:{id:true,participantId:true}});
@@ -197,7 +198,7 @@ export class GarageJournalService {
  }
 
  async ownerAction(actor:Actor,carId:string,id:string,input:GarageJournalOwnerDto){
-  this.requireEnabled();this.carKey(carId);
+  await this.requireEnabled();this.carKey(carId);
   return this.db.$transaction(async tx=>{
    const current=await tx.car.findFirst({where:this.ownerWhere(actor,carId),select:{participantId:true}});
    if(!current)throw new NotFoundException('Запись не найдена');
@@ -243,7 +244,7 @@ export class GarageJournalService {
 
  async moderation(actor:Actor,page?:string){
   this.requireAdmin(actor);
-  if(!this.enabled())return this.empty();
+  if(!await this.enabled())return this.empty();
   const position=this.page(page);
   const rows=await this.db.garageJournalEntry.findMany({where:{status:'PUBLISHED'},select:{
    ...ownerSelect,car:{select:{id:true,brand:true,model:true}},
@@ -252,12 +253,12 @@ export class GarageJournalService {
  }
 
  async moderate(actor:Actor,id:string,input:GarageJournalReviewDto){
-  this.requireEnabled();this.requireAdmin(actor);
+  await this.requireEnabled();this.requireAdmin(actor);
   return this.db.$transaction(tx=>this.hideArticle(tx,actor,id,input));
  }
 
  async hideArticle(tx:Db,actor:Actor,id:string,input:GarageJournalReviewDto){
-  this.requireEnabled();this.requireAdmin(actor);
+  await this.requireEnabled();this.requireAdmin(actor);
   const reason=input.reason?.trim();
   if(!reason)throw new BadRequestException('Укажите причину снятия с публикации.');
   const entry=await tx.garageJournalEntry.findUnique({where:{id},select:{carId:true,status:true,version:true}});

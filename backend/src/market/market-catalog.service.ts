@@ -23,9 +23,9 @@ function publicItem({variants,coverUpload,...product}:Product){
   points:inventory.map(row=>({id:row.warehouseId,available:availableUnits(row)})),
  }))};
 }
-function admin(actor:Actor){
+async function admin(actor:Actor,db:PrismaService){
  if(actor.role!=='ADMIN')throw new ForbiddenException('Управление магазином доступно только администратору');
- requireMarketPilot();
+ await requireMarketPilot(db);
 }
 function plain(value:unknown,label:string,max:number,required=true){
  if(value==null&&!required)return '';
@@ -55,8 +55,9 @@ function uniqueConflict(error:unknown):never{
 export class MarketCatalogService{
  constructor(private readonly db:PrismaService){}
 
+ enabled(){return marketPilotEnabled(this.db);}
  async storefrontOpen(){
-  return marketPilotEnabled()&&!(await getMarketStorefront(this.db)).storefrontPaused;
+  return await marketPilotEnabled(this.db)&&!(await getMarketStorefront(this.db)).storefrontPaused;
  }
 
  async catalog(page?:string,category?:string,q?:string,point?:string,inStock?:string){
@@ -93,7 +94,7 @@ export class MarketCatalogService{
  }
 
  async manage(actor:Actor,page?:string,product?:string){
-  admin(actor);
+  await admin(actor,this.db);
   const position=marketPage(page);
   const [products,points]=await Promise.all([
    this.db.marketProduct.findMany({where:product===undefined?undefined:{id:marketKey(product)},select:{id:true,title:true,category:true,description:true,isActive:true,coverUpload:{select:{targetId:true}},
@@ -106,19 +107,19 @@ export class MarketCatalogService{
  }
 
  async addProduct(actor:Actor,input:MarketProductDto){
-  admin(actor);
+  await admin(actor,this.db);
   return this.db.marketProduct.create({data:productData(input),select:{id:true}});
  }
 
  async editProduct(actor:Actor,id:string,input:MarketProductDto){
-  admin(actor);
+  await admin(actor,this.db);
   const changed=await this.db.marketProduct.updateMany({where:{id:marketKey(id)},data:productData(input)});
   if(!changed.count)throw new NotFoundException('Товар недоступен');
   return {id};
  }
 
  async cover(actor:Actor,id:string,assetKey:string|null|undefined){
-  admin(actor);id=marketKey(id);
+  await admin(actor,this.db);id=marketKey(id);
   if(assetKey===undefined||assetKey==='')throw new BadRequestException('Укажите новое фото или очистите обложку.');
   return this.db.$transaction(async tx=>{
    let coverUploadId:string|null=null;
@@ -137,7 +138,7 @@ export class MarketCatalogService{
  }
 
  async addSku(actor:Actor,productId:string,input:MarketSkuDto){
-  admin(actor);
+  await admin(actor,this.db);
   const product=await this.db.marketProduct.findUnique({where:{id:marketKey(productId)},select:{id:true}});
   if(!product)throw new NotFoundException('Товар недоступен');
   try{return await this.db.marketSku.create({data:{...skuData(input),productId},select:{id:true}})}
@@ -145,7 +146,7 @@ export class MarketCatalogService{
  }
 
  async editSku(actor:Actor,skuId:string,input:MarketSkuDto){
-  admin(actor);
+  await admin(actor,this.db);
   try{
    const changed=await this.db.marketSku.updateMany({where:{id:marketKey(skuId)},data:skuData(input)});
    if(!changed.count)throw new NotFoundException('Вариант недоступен');
@@ -154,13 +155,13 @@ export class MarketCatalogService{
  }
 
  async addWarehouse(actor:Actor,input:MarketWarehouseDto){
-  admin(actor);
+  await admin(actor,this.db);
   return this.db.marketWarehouse.create({data:{name:plain(input.name,'Укажите название точки получения',120),
    pickupNote:plain(input.pickupNote,'Проверьте описание точки получения',240,false),isActive:input.isActive},select:{id:true}});
  }
 
  async editWarehouse(actor:Actor,id:string,input:MarketWarehouseDto){
-  admin(actor);
+  await admin(actor,this.db);
   const result=await this.db.marketWarehouse.updateMany({where:{id:marketKey(id)},data:{name:plain(input.name,'Укажите название точки получения',120),
    pickupNote:plain(input.pickupNote,'Проверьте описание точки получения',240,false),isActive:input.isActive}});
   if(!result.count)throw new NotFoundException('Точка получения недоступна');
@@ -168,7 +169,7 @@ export class MarketCatalogService{
  }
 
  async adjust(actor:Actor,input:MarketAdjustDto){
-  admin(actor);
+  await admin(actor,this.db);
   const warehouseId=marketKey(input.warehouseId),skuId=marketKey(input.skuId);
   const reason=plain(input.reason,'Укажите причину движения товара',240);
   if(!Number.isSafeInteger(input.delta)||!input.delta||Math.abs(input.delta)>1_000_000)throw new BadRequestException('Укажите ненулевое целое изменение остатка');
@@ -200,7 +201,7 @@ export class MarketCatalogService{
  }
 
  async movements(actor:Actor,inventoryId:string,page?:string){
-  admin(actor);const position=marketPage(page);
+  await admin(actor,this.db);const position=marketPage(page);
   const items=await this.db.marketStockMovement.findMany({where:{inventoryId:marketKey(inventoryId)},
    select:{id:true,kind:true,reason:true,onHandDelta:true,reservedDelta:true,quarantineDelta:true,onHandAfter:true,reservedAfter:true,createdAt:true,orderId:true},
    orderBy:[{createdAt:'desc'},{id:'desc'}],skip:position*pageSize,take:pageSize+1});
