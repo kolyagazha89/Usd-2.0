@@ -222,12 +222,13 @@ try{
    }
    if(role==='PARTICIPANT'&&[390,1440].includes(width))routes.push('/participant/configurations?carId=car1&stageId=stage1');
    if(role==='PARTICIPANT'&&width===320)routes.push('/participant/configurations?carId=car1','/participant?tab=registrations');
-   if(role==='ADMIN')routes.push('/admin/site-settings?section=market','/admin/market?tab=settings');
+   if(role==='ADMIN')routes.push('/admin/site-settings?section=featureControls','/admin/site-settings?section=market','/admin/market?tab=settings');
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
    let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'};
    let storefrontRevision='market-fixture-v1';
+   let featureFixture={communityFollows:true,publicEquipment:false,audioTools:false,marketPilot:true};
    let registrationCalendarFailures=0;
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
@@ -275,12 +276,19 @@ try{
      if(role==='ADMIN'&&routePath==='/site-settings'){
       if(method==='PATCH'){
        const input=request.postDataJSON();
-       assert.deepEqual(Object.keys(input).sort(),['_marketRevision','market']);
-       assert.equal(input._marketRevision,storefrontRevision);
-       storefrontFixture=input.market;
-       storefrontRevision='market-fixture-v2';
+       if(Object.hasOwn(input,'featureControls')){
+        assert.deepEqual(Object.keys(input),['featureControls']);
+        assert.deepEqual(Object.keys(input.featureControls),['audioTools']);
+        assert.equal(typeof input.featureControls.audioTools,'boolean');
+        featureFixture={...featureFixture,...input.featureControls};
+       }else{
+        assert.deepEqual(Object.keys(input).sort(),['_marketRevision','market']);
+        assert.equal(input._marketRevision,storefrontRevision);
+        storefrontFixture=input.market;
+        storefrontRevision='market-fixture-v2';
+       }
       }
-      if(method==='GET'||method==='PATCH')return route.fulfill({json:{settings:{...settings,market:storefrontFixture,_marketRevision:storefrontRevision}}});
+      if(method==='GET'||method==='PATCH')return route.fulfill({json:{settings:{...settings,featureControls:featureFixture,market:storefrontFixture,_marketRevision:storefrontRevision}}});
      }
      if(method==='GET'&&routePath==='/site-settings/public'){
       const active=new URL(context.pages()[0]?.url()??base,base);
@@ -1172,7 +1180,7 @@ try{
       const journey=page.locator('.usd-editor-section-nav');
       await journey.waitFor({state:'visible'});
       assert.deepEqual(await journey.locator('button strong').allTextContents(),
-       ['Бренд','Заглушки','Главная','Меню','Трансляция','LIVE','Контакты','SEO','Документы','Регистрация','USD Market','Подвал'],
+       ['Бренд','Заглушки','Главная','Функции сайта','Меню','Трансляция','LIVE','Контакты','SEO','Документы','Регистрация','USD Market','Подвал'],
        'existing independent CMS screens and Market are discoverable');
       const expected=new URL('https://usd.test'+route).searchParams.get('section')||'branding';
       const selected=journey.locator('[aria-current="step"]');
@@ -1191,6 +1199,24 @@ try{
         assert.equal(await page.locator('.block-sort-list').count(),0);
        }
        if(step==='blocks')assert.equal(await page.locator('.block-sort-list').count(),1);
+      }
+      if(expected==='featureControls'){
+       assert.equal(await selected.locator('strong').innerText(),'Функции сайта');
+       const tools=page.getByRole('checkbox',{name:/Калькуляторы/});
+       const market=page.getByRole('checkbox',{name:/USD Market/});
+       assert.equal(await tools.isChecked(),false);
+       assert.equal(await market.isChecked(),true);
+       await tools.check();
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await page.getByText('Сохранено',{exact:true}).waitFor();
+       await page.reload({waitUntil:'domcontentloaded'});
+       await tools.waitFor();
+       assert.equal(await tools.isChecked(),true);
+       assert.equal(await market.isChecked(),true);
+       await tools.uncheck();
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await page.getByText('Сохранено',{exact:true}).waitFor();
+       row.featureControls='calculator switch stays set after reopening and can be restored independently of Market';
       }
       if(expected==='market'){
        assert.equal(await selected.locator('strong').innerText(),'USD Market');
