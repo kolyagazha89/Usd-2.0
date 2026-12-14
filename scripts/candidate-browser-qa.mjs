@@ -220,9 +220,12 @@ try{
     if(role==='PARTICIPANT')routes.push('/hall-of-fame?view=compare','/market/orders/fixture-courier-order');
     if(role==='ADMIN')routes.push('/admin/market');
    }
+   if(role==='ADMIN')routes.push('/admin/site-settings?section=market');
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
+   let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15};
+   let storefrontRevision='market-fixture-v1';
    let registrationCalendarFailures=0;
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
@@ -266,6 +269,16 @@ try{
         stage:{...stage,season:{...season,year}},
         results:[{id:'comparison-'+id,value,unit:'DB',place:1,registrationClass:{class:klass}}]}]}});
       }
+     }
+     if(role==='ADMIN'&&routePath==='/site-settings'){
+      if(method==='PATCH'){
+       const input=request.postDataJSON();
+       assert.deepEqual(Object.keys(input).sort(),['_marketRevision','market']);
+       assert.equal(input._marketRevision,storefrontRevision);
+       storefrontFixture=input.market;
+       storefrontRevision='market-fixture-v2';
+      }
+      if(method==='GET'||method==='PATCH')return route.fulfill({json:{settings:{...settings,market:storefrontFixture,_marketRevision:storefrontRevision}}});
      }
      if(method==='GET'&&routePath==='/site-settings/public'){
       const active=new URL(context.pages()[0]?.url()??base,base);
@@ -1140,7 +1153,9 @@ try{
      if(role==='ADMIN'&&route.startsWith('/admin/site-settings')){
       const journey=page.locator('.usd-editor-section-nav');
       await journey.waitFor({state:'visible'});
-      assert.equal(await journey.locator('button').count(),11,'site CMS editor must split eleven independent screens');
+      assert.deepEqual(await journey.locator('button strong').allTextContents(),
+       ['Бренд','Заглушки','Главная','Меню','Трансляция','LIVE','Контакты','SEO','Документы','Регистрация','USD Market','Подвал'],
+       'existing independent CMS screens and Market are discoverable');
       const expected=new URL('https://usd.test'+route).searchParams.get('section')||'branding';
       const selected=journey.locator('[aria-current="step"]');
       assert.equal(await selected.count(),1,'only current CMS screen is selected');
@@ -1159,6 +1174,20 @@ try{
        }
        if(step==='blocks')assert.equal(await page.locator('.block-sort-list').count(),1);
       }
+      if(expected==='market'){
+       assert.equal(await selected.locator('strong').innerText(),'USD Market');
+       const title=page.getByRole('textbox',{name:'Заголовок витрины'});
+       const reserve=page.getByRole('spinbutton',{name:'Срок резерва, минут'});
+       await title.fill('Тестовая коллекция USD');
+       await reserve.fill('25');
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+       await page.reload({waitUntil:'domcontentloaded'});
+       await title.waitFor();
+       assert.equal(await title.inputValue(),'Тестовая коллекция USD');
+       assert.equal(await reserve.inputValue(),'25');
+       row.marketCms='scoped save carries the loaded revision and survives reopening';
+      }
       if(route==='/admin/site-settings'){
        await journey.getByRole('button',{name:/Главная/}).click();
        await page.locator('.usd-home-step-nav').waitFor({state:'visible'});
@@ -1172,7 +1201,7 @@ try{
        assert.equal(await page.getByRole('button',{name:/Сохранить изменения/}).isEnabled(),true,'user can explicitly publish edits');
        row.cmsDraft='three-step CMS navigation keeps unsaved work and surfaces save action';
       }
-      row.cmsJourney='eleven sections, home editor 3 pages and saved-state overview';
+      row.cmsJourney='independent settings including Market, 3 homepage steps and saved-state overview';
      }
      if(role==='ADMIN'&&route==='/admin/vehicle-catalog'){
       const summary=page.locator('.vehicle-catalog-summary');

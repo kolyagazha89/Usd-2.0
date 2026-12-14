@@ -36,6 +36,7 @@ gateway_started=
 storage_started=
 competition_started=
 market_started=
+storefront_started=
 fulfillment_started=
 custody_started=
 equipment_started=
@@ -49,6 +50,7 @@ cleanup() {
   if [[ -n "$equipment_started" ]]; then docker rm -f "$equipment_started" >/dev/null || true; fi
   if [[ -n "$custody_started" ]]; then docker rm -f "$custody_started" >/dev/null || true; fi
   if [[ -n "$fulfillment_started" ]]; then docker rm -f "$fulfillment_started" >/dev/null || true; fi
+  if [[ -n "$storefront_started" ]]; then docker rm -f "$storefront_started" >/dev/null || true; fi
   if [[ -n "$market_started" ]]; then docker rm -f "$market_started" >/dev/null || true; fi
   if [[ -n "$competition_started" ]]; then docker rm -f "$competition_started" >/dev/null || true; fi
   if [[ -n "$gateway_started" ]]; then docker rm -f "$gateway_started" >/dev/null || true; fi
@@ -293,6 +295,10 @@ fulfillment_started=$(start_smoke_client fulfillment-client market-fulfillment-s
 docker exec "$fulfillment_started" node /app/staging-smoke.mjs
 custody_started=$(start_smoke_client custody-client market-custody-smoke.mjs)
 docker exec "$custody_started" node /app/staging-smoke.mjs
+# Keep the independent CMS/expiry acceptance on its own isolated client,
+# after the shared market reports have reconciled their original fixtures.
+storefront_started=$(start_smoke_client storefront-client market-storefront-smoke.mjs)
+docker exec "$storefront_started" node /app/staging-smoke.mjs
 equipment_started=$(start_smoke_client equipment-client equipment-review-smoke.mjs)
 docker exec "$equipment_started" node /app/staging-smoke.mjs
 community_started=$(start_smoke_client community-client community-follow-smoke.mjs)
