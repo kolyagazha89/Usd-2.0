@@ -1197,6 +1197,22 @@ try{
        ['Бренд','Заглушки','Главная','Функции сайта','Меню','Трансляция','LIVE','Контакты','SEO','Документы','Регистрация','USD Market','Подвал'],
        'existing independent CMS screens and Market are discoverable');
       const expected=new URL('https://usd.test'+route).searchParams.get('section')||'branding';
+      if(expected==='featureControls'){
+       const card=page.locator('.usd-feature-publishing-card').filter({has:page.getByRole('checkbox',{name:/Калькуляторы/})});
+       const opener=card.getByRole('link',{name:/Открыть на сайте/});
+       assert.equal(await opener.count(),0,'preview is not advertised before saving');
+       await card.getByRole('checkbox',{name:/Калькуляторы/}).check();
+       await card.getByText('Будет открыт после сохранения',{exact:true}).waitFor();
+       assert.equal(await opener.count(),0);
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await opener.waitFor();
+       assert.equal(await opener.getAttribute('href'),'/tools');
+       await card.getByText('Доступен по ссылке, не в шапке',{exact:true}).waitFor();
+       await card.getByRole('checkbox',{name:/Калькуляторы/}).uncheck();
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await card.getByText('Посетители не видят раздел',{exact:true}).waitFor();
+      }
+
       const selected=journey.locator('[aria-current="step"]');
       assert.equal(await selected.count(),1,'only current CMS screen is selected');
       if(expected==='homepage'){
@@ -1619,7 +1635,11 @@ try{
      if(role==='ADMIN'&&route==='/admin/season-report'){
       const doc=page.locator('.season-report-document');
       await doc.waitFor({state:'visible'});
-      assert.equal(await doc.locator(':scope > .season-report-metrics .season-report-metric').count(),9,'season report retains all real KPI slots');
+      const sections=doc.getByRole('navigation',{name:'Разделы отчёта',exact:true});
+      await sections.getByRole('link',{name:'Этапы',exact:true}).click();
+      assert.equal(new URL(page.url()).hash,'#season-stages','report links jump to actual sections');
+
+      assert.equal(await doc.getByRole('region',{name:'Итоги выбранного сезона',exact:true}).locator('.season-report-metric').count(),9,'season report retains all real KPI slots');
       if(width<=390){
        const card=doc.locator('.season-report-table-wrap table').first();
        const mobileMetrics=await card.evaluate(table=>({
@@ -2719,6 +2739,9 @@ try{
      if(role==='PARTICIPANT'&&route==='/participant/car?carId=car1'){
       const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await keepEssential.isVisible())await keepEssential.click();
+      const workspace=page.getByRole('navigation',{name:'Разделы автомобиля',exact:true});
+      await workspace.getByRole('button',{name:/Бортжурнал/}).click();
+      assert.match(page.url(),/section=journal/);
       const journal=page.getByRole('region',{name:'Бортжурнал',exact:true});
       const activate=async control=>{
        await control.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
@@ -2727,6 +2750,11 @@ try{
       await activate(journal.getByRole('button',{name:'Новая статья'}));
       await journal.getByLabel('Заголовок статьи',{exact:true}).fill('Тестовая статья');
       await journal.getByLabel('Абзац 1',{exact:true}).fill('Поставил новый корпус и проверил крепление.');
+      await workspace.getByRole('button',{name:/Данные авто/}).click();
+      await page.getByLabel('Государственный номер',{exact:true}).waitFor();
+      await workspace.getByRole('button',{name:/Бортжурнал/}).click();
+      assert.equal(await journal.getByLabel('Заголовок статьи',{exact:true}).inputValue(),'Тестовая статья','switching vehicle panels preserves an open article draft');
+
       await activate(journal.getByRole('button',{name:'Добавить подзаголовок'}));
       await journal.getByLabel('Подзаголовок 2',{exact:true}).fill('Что изменилось');
       await journal.getByLabel('Добавить фото',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:pngFixture});
@@ -2757,6 +2785,8 @@ try{
       await activate(journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}));
       await journal.getByText('Статья опубликована.',{exact:true}).waitFor();
       await journal.getByText(/Опубликована ·/).waitFor();
+      await workspace.getByRole('button',{name:/^Проект /}).click();
+      assert.match(page.url(),/section=project/);
       const project=page.getByRole('region',{name:'Проект машины',exact:true});
       await activate(project.getByRole('button',{name:'Новый этап',exact:true}));
       await project.getByLabel('Название этапа',{exact:true}).fill('Новый короб');
