@@ -786,13 +786,14 @@ body:has(.modal-backdrop){overflow:hidden!important}
 }
 /* USD 2.0 · car configurations */
 .config-list{display:flex;flex-direction:column;gap:10px}
-.config-card{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:16px;border:1px solid #e2e2e2;border-radius:16px;background:#fff;transition:.16s ease}
+.config-card{display:flex;flex-wrap:wrap;min-width:0;align-items:center;justify-content:space-between;gap:18px;padding:16px;border:1px solid #e2e2e2;border-radius:16px;background:#fff;transition:.16s ease}
 .config-card:hover{border-color:#bdbdbd;box-shadow:0 8px 24px rgba(0,0,0,.06);transform:translateY(-1px)}
-.config-card-main{display:flex;align-items:center;gap:13px;min-width:0}
-.config-card-main h3{margin:0 0 4px;font-size:15px}
+.config-card-main{display:flex;flex:1 1 240px;align-items:center;gap:13px;min-width:0;max-width:100%}
+.config-card-main > div:last-child{min-width:0;max-width:100%}
+.config-card-main h3{margin:0 0 4px;font-size:15px;overflow-wrap:anywhere}
 .config-card-main p{margin:0;color:#777;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:430px}
 .config-details{display:flex;flex-direction:column;gap:15px}
-@media(max-width:700px){.config-card{align-items:flex-start;flex-direction:column}}
+@media(max-width:700px){.config-card{align-items:flex-start;flex-direction:column}.config-card-main{flex:1 1 auto;width:100%}}
 
 /* USD 2.0 · dashboard quick creation */
 
