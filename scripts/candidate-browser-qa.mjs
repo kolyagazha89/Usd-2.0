@@ -220,6 +220,7 @@ try{
     if(role==='PARTICIPANT')routes.push('/hall-of-fame?view=compare','/market/orders/fixture-courier-order');
     if(role==='ADMIN')routes.push('/admin/market');
    }
+   if(role==='PARTICIPANT'&&[390,1440].includes(width))routes.push('/participant/configurations?carId=car1&stageId=stage1');
    if(role==='ADMIN')routes.push('/admin/site-settings?section=market','/admin/market?tab=settings');
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
@@ -951,7 +952,9 @@ try{
       if(++registrationCalendarFailures<=2)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Synthetic calendar outage'})});
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{...stage,id:'outage'}])});
      }
-     const registrationFlow=role==='PARTICIPANT'&&request.frame().url().includes('/participant/register');
+     const frameUrl=new URL(request.frame().url()||base);
+     const resumeFromEquipment=frameUrl.pathname==='/participant/configurations'&&frameUrl.searchParams.has('stageId');
+     const registrationFlow=role==='PARTICIPANT'&&(frameUrl.pathname==='/participant/register'||resumeFromEquipment);
      const judgingFlow=role==='ADMIN'&&request.frame().url().includes('/admin/results');
      const data=judgingFlow&&url.pathname==='/registrations'?[{...registration,stageInspection:{status:'PASSED'}}]:judgingFlow&&url.pathname==='/results/admin/stage/stage1'?[]:registrationFlow&&url.pathname==='/registrations/me'?[]:registrationFlow&&url.pathname==='/auth/legal-consent'?{legalReady:true,version:'fixture',privacyAccepted:true,termsAccepted:true}:registrationFlow&&url.pathname==='/auth/protocol-consent'?{legalReady:true,version:'fixture',accepted:false}:dataFor(url,role);
      return route.fulfill({status:data===null?401:200,contentType:'application/json',body:JSON.stringify(data??{message:'Anonymous fixture'})});
@@ -3401,6 +3404,18 @@ try{
       assert.ok(await page.getByRole('button',{name:/Открыть карточку регистрации/}).isVisible());
      }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
+     if(role==='PARTICIPANT'&&route==='/participant/configurations?carId=car1&stageId=stage1'){
+      await page.getByRole('button',{name:'Вернуться к заявке на этап',exact:true}).click();
+      await page.waitForURL(/participant\/register\?stageId=stage1&resumeCar=car1/);
+      const car=page.getByRole('combobox',{name:'Ваш автомобиль',exact:true});
+      await car.waitFor();
+      await page.waitForFunction(()=>Array.from(document.querySelectorAll('select')).some(node=>node.value==='car1'));
+      assert.equal(await car.inputValue(),'car1');
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.waitForFunction(()=>Array.from(document.querySelectorAll('select')).some(node=>node.value==='car1'));
+      assert.equal(await car.inputValue(),'car1');
+      row.returnFromEquipment='same stage and owned vehicle survive refresh without a second write';
+     }
      if(role==='PARTICIPANT'&&route==='/participant/register?stageId=stage1'){
       const next=page.getByRole('button',{name:'Перейти к классам',exact:true});
       assert.equal(await next.isEnabled(),false,'cannot skip vehicle selection');
