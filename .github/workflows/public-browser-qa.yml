@@ -116,6 +116,29 @@ jobs:
       - name: Verify signup email recovery and resend cooldown across screen sizes
         if: matrix.suite == 'accounts'
         run: node scripts/verification-resend-browser-qa.mjs
+      - name: Save the synthetic season report preview
+        if: success() && (matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile')
+        uses: actions/upload-artifact@v4
+        with:
+          name: usd-season-report-preview-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: |
+            candidate-browser-qa/ADMIN-*-season-report-filtered.png
+            candidate-browser-qa/ADMIN-*-season-report-trends.png
+            candidate-browser-qa/ADMIN-*-season-report-directions.png
+            candidate-browser-qa/ADMIN-*-season-report-classes.png
+            candidate-browser-qa/ADMIN-*-season-report-retention.png
+            candidate-browser-qa/USD-season-report-synthetic.pdf
+            candidate-browser-qa/USD-season-trends-synthetic.pdf
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save Garage article editor and feed previews
+        if: success() && (matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile')
+        uses: actions/upload-artifact@v4
+        with:
+          name: usd-garage-article-preview-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: candidate-browser-qa/GARAGE-*-*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Save candidate screenshots and structured report
         if: always()
         uses: actions/upload-artifact@v4
@@ -163,10 +186,23 @@ jobs:
           node --test scripts/candidate-browser-qa-config.test.mjs
       - name: Check tablet and wide layouts with WCAG A/AA
         run: node scripts/candidate-browser-qa.mjs
+      - name: Check the Market operator journey and interrupted issue confirmation
+        run: node scripts/market-operator-browser-qa.mjs
+      - name: Verify the Market operator order, delivery and return flow
+        run: node scripts/market-order-flow-browser-qa.mjs
+      - name: Verify the Market catalogue on mobile and desktop
+        run: node scripts/market-shop-browser-qa.mjs
+      - name: Verify the public CMS navigation and its feature gates
+        run: node scripts/navigation-cms-browser-qa.mjs
       - name: Save accessibility screenshots and findings
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: candidate-browser-a11y-${{ github.run_attempt }}
-          path: candidate-browser-a11y/
+          path: |
+            candidate-browser-a11y/
+            candidate-market-operator/
+            candidate-market-flow/
+            candidate-market-shop/
+            candidate-navigation-cms/
           retention-days: 7

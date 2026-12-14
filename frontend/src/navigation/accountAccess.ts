@@ -12,6 +12,9 @@ export function hasAdminPanelAccess(user:User|null|undefined):boolean{
 
 export function accountLanding(user:User,requested:string|null,enteredAdmin=false):string{
  const safe=requested?.startsWith('/')&&!requested.startsWith('//')&&!requested.includes('\\')?requested:null;
+ // Only explicitly supported public destinations, never arbitrary redirect paths.
+ if(safe&&(/^\/cars\/[A-Za-z0-9_-]{1,128}(?:\?journal=[A-Za-z0-9_-]{1,128})?$/.test(safe)||
+  safe==='/market/cart'||safe==='/market/orders'||safe==='/market/desk'||/^\/market\/product\/[A-Za-z0-9_-]{1,128}$/.test(safe)||safe==='/news?feed=garage&view=following'||/^\/tools\?tool=(?:impedance|box-volume|port|energy)(?:&car=[A-Za-z0-9_-]{1,128})?$/.test(safe)))return safe;
  if(safe&&/^\/participant(?:\/|\?|$)/.test(safe))return safe;
  if(safe&&/^\/admin(?:\/|\?|$)/.test(safe)&&hasAdminPanelAccess(user))return safe;
  return (enteredAdmin||user.role==='ADMIN')&&hasAdminPanelAccess(user)?'/admin':'/participant';

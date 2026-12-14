@@ -3,9 +3,9 @@ import AdminGlobalSearch from './AdminGlobalSearch';
 import {AdminInboxBell} from './AdminInbox';
 import {VENUE_ADMIN_HOME,venueAdminMenuAllowed} from './venue-admin-mode';
 import {bindAdminDrawerSwipe} from '../navigation/admin-drawer-swipe';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AlertTriangle,BarChart3,Bell,CalendarDays,CarFront,ChevronRight,ClipboardCheck,Database,FileClock,FileInput,Flag, Gauge,History,Layers,LayoutDashboard,LockKeyhole,LogOut,Mail,Menu,Package,Settings2,ShieldAlert,Trophy,UserRound,Users,X,ArrowUpRight,FileText,WifiOff} from 'lucide-react';
-import {getPublicSiteAsset,type Role,type User} from '../api';
+import {apiGet,getPublicSiteAsset,type Role,type User} from '../api';
 
 const nav=[
  {section:'Рабочий стол',label:'Уведомления',path:'/admin/inbox',icon:Bell,roles:['ADMIN']},
@@ -34,6 +34,8 @@ const nav=[
  {section:'Результаты и контроль',label:'Дисквалификации',path:'/admin/disqualifications',icon:AlertTriangle,roles:['ADMIN']},
 
  // Публичные материалы сайта
+ {section:'Контент сайта',label:'Бортжурнал',path:'/admin/garage-journal',icon:FileText,roles:['ADMIN']},
+ {section:'Контент сайта',label:'USD Market',path:'/admin/market',icon:Package,roles:['ADMIN']},
  {section:'Контент сайта',label:'Новости',path:'/admin/news',icon:Bell,roles:['ADMIN']},
  {section:'Контент сайта',label:'Партнёры',path:'/admin/partners',icon:Users,roles:['ADMIN']},
  {section:'Контент сайта',label:'Регламент и правила',path:'/admin/rules',icon:FileClock,roles:['ADMIN']},
@@ -104,21 +106,59 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
   const stop=bindAdminDrawerSwipe(shellRef.current,{isOpen:()=>drawerState.current.mobileOpen,enabled:()=>window.innerWidth<=800,onChange:open=>drawerState.current.setMobileOpen(open)});
   return()=>{stop();document.documentElement.classList.remove('usd-admin-swipe')};
  },[]);
- useEffect(()=>{if(mobileOpen)setMobileOpen(false)},[routePath]);
+ const [narrow,setNarrow]=useState(()=>window.innerWidth<=800);
+ const sidebar=useRef<HTMLElement>(null),opener=useRef<HTMLButtonElement>(null),closeButton=useRef<HTMLButtonElement>(null);
+ const wasOpen=useRef(false);
+ const expanded=narrow&&mobileOpen;
+ useLayoutEffect(()=>{
+  const resize=()=>{
+   const desktop=window.innerWidth>800;
+   if(desktop)drawerState.current.setMobileOpen(false);
+   setNarrow(!desktop);
+  };
+  window.addEventListener('resize',resize);
+  return()=>window.removeEventListener('resize',resize);
+ },[]);
+ useEffect(()=>{if(drawerState.current.mobileOpen)drawerState.current.setMobileOpen(false)},[path]);
+ useLayoutEffect(()=>{
+  const drawer=sidebar.current;
+  if(expanded)closeButton.current?.focus({preventScroll:true});
+  else if(narrow&&(wasOpen.current||drawer?.contains(document.activeElement)))opener.current?.focus({preventScroll:true});
+  else if(!narrow&&wasOpen.current){
+   const active=drawer?.querySelector<HTMLElement>('[aria-current="page"]')??drawer?.querySelector<HTMLElement>('.brand-button');
+   active?.focus({preventScroll:true});
+  }
+  wasOpen.current=expanded;
+ },[expanded,narrow]);
  useEffect(()=>{
-  if(!mobileOpen)return;
+  if(!expanded)return;
   const previous=document.body.style.overflow;
   document.body.style.overflow='hidden';
-  const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setMobileOpen(false)};
-  const responsive=()=>{if(window.innerWidth>800)setMobileOpen(false)};
-  document.addEventListener('keydown',close);
-  window.addEventListener('resize',responsive);
-  return()=>{document.body.style.overflow=previous;document.removeEventListener('keydown',close);window.removeEventListener('resize',responsive)};
- },[mobileOpen,setMobileOpen]);
+  const handleKey=(event:KeyboardEvent)=>{
+   if(event.key==='Escape'){event.preventDefault();setMobileOpen(false);return}
+   if(event.key!=='Tab'||!sidebar.current)return;
+   const buttons=sidebar.current.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+   const first=buttons[0],last=buttons[buttons.length-1];
+   if(!first||!last)return;
+   if(!sidebar.current.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){
+    event.preventDefault();(event.shiftKey?last:first).focus();
+   }
+  };
+  document.addEventListener('keydown',handleKey);
+  return()=>{document.body.style.overflow=previous;document.removeEventListener('keydown',handleKey)};
+ },[expanded,setMobileOpen]);
 
  const[logo,setLogo]=useState(readBrandLogo());
  useEffect(()=>{let active=true;getPublicSiteAsset('branding-logoUrl').then(r=>{if(!active||!r?.url)return;cacheBrandLogo(r.url);setLogo(r.url);}).catch(()=>{});return()=>{active=false}},[]);
- const visibleNav=nav.filter(x=>{if(!venueAdminMenuAllowed(x.path,venueMode)||(x.path==='/admin/system-health'&&user.role!=='ADMIN'))return false;if(user.role==='ADMIN')return true;if(user.customRoleId){const module=navPermissionModule(x.path);return Boolean(module&&user.customRole?.permissions?.[module]?.includes('view'))}return x.roles.includes(user.role)});
+ const [marketPilot,setMarketPilot]=useState(false);
+ useEffect(()=>{
+  if(venueMode||user.role!=='ADMIN')return;
+  let live=true;
+  apiGet<{enabled:boolean}>('/market/status').then(info=>{if(live)setMarketPilot(info.enabled===true)}).catch(()=>{});
+  return()=>{live=false};
+ },[venueMode,user.role]);
+ const visibleNav=nav.filter(x=>{if(x.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;
+  if(!venueAdminMenuAllowed(x.path,venueMode)||(x.path==='/admin/system-health'&&user.role!=='ADMIN'))return false;if(user.role==='ADMIN')return true;if(user.customRoleId){const module=navPermissionModule(x.path);return Boolean(module&&user.customRole?.permissions?.[module]?.includes('view'))}return x.roles.includes(user.role)});
  const sections=[...new Set(visibleNav.map(x=>x.section))];
  const activeItem=visibleNav.find(x=>x.path===routePath)||visibleNav.find(x=>x.path!=='/admin'&&routePath.startsWith(x.path+'/'));
  const activeSection=activeItem?.section;
@@ -129,13 +169,13 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  useEffect(()=>{const item=navRef.current?.querySelector('[aria-current="page"]');if(item&&typeof item.scrollIntoView==='function')item.scrollIntoView({block:'nearest',behavior:'auto'})},[routePath,activeExpanded]);
  const toggleSection=(section:string)=>setOpenSections(s=>{const next={...s,[section]:!(s[section]??(section===activeSection))};try{localStorage.setItem('usd_sidebar_sections',JSON.stringify(next))}catch{}return next});
  return <div ref={shellRef} className="app-shell">
-  <aside id="usd-admin-sidebar" className={`sidebar ${mobileOpen?'open':''}`}>
+  <aside id="usd-admin-sidebar" ref={sidebar} inert={narrow&&!expanded} className={`sidebar ${expanded?'open':''}`}>
    <div className="sidebar-top">
     <button className="brand-button" onClick={()=>go(venueMode?VENUE_ADMIN_HOME:'/admin')} aria-label="USD">
      <span className="brand-mark small">{logo?<img className="brand-logo-shell" src={logo} alt="USD"/>:<span>USD</span>}</span>
      <span className="brand-title">USD</span>
     </button>
-    <button className="icon-button mobile-close" onClick={()=>setMobileOpen(false)} aria-label="Закрыть меню"><X size={18}/></button>
+    <button ref={closeButton} className="icon-button mobile-close" onClick={()=>setMobileOpen(false)} aria-label="Закрыть меню"><X size={18}/></button>
    </div>
    <nav ref={navRef} aria-label="Основное меню">{sections.map(section=>{const isOpen=openSections[section]??(section===activeSection);return <div key={section} className="sidebar-section"><button className="sidebar-label sidebar-section-toggle" onClick={()=>toggleSection(section)} aria-expanded={isOpen}><span>{section}</span><ChevronRight size={14} className={isOpen?'section-chevron open':''}/></button>{isOpen&&visibleNav.filter(x=>x.section===section).map(item=>{const Icon=item.icon;const active=routePath===item.path||(item.path!=='/admin'&&routePath.startsWith(item.path+'/'));return <button key={item.path} className={`nav-item ${active?'active':''}`} aria-current={active?'page':undefined} onClick={()=>go(item.path)}><Icon size={17}/><span>{item.label}</span></button>})}</div>})}</nav>
    <div className="sidebar-bottom">
@@ -143,10 +183,10 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
     <button className="logout-button" onClick={()=>void onLogout()}><LogOut size={15}/>Выйти</button>
    </div>
   </aside>
-  {mobileOpen&&<button className="mobile-backdrop" aria-label="Закрыть меню" onClick={()=>setMobileOpen(false)}/>}
-  <div className="main">
+  {expanded&&<button className="mobile-backdrop" tabIndex={-1} aria-hidden="true" onClick={()=>setMobileOpen(false)}/>}
+  <div className="main" inert={expanded}>
    <header className="topbar">
-    <button className="icon-button menu-button" onClick={()=>setMobileOpen(true)} aria-label="Меню" aria-expanded={mobileOpen} aria-controls="usd-admin-sidebar"><Menu size={19}/></button>
+    <button ref={opener} className="icon-button menu-button" onClick={()=>setMobileOpen(true)} aria-label="Меню" aria-expanded={expanded} aria-controls="usd-admin-sidebar"><Menu size={19}/></button>
     <div className="breadcrumb"><strong>USD</strong><span>/</span><span>{visibleNav.find(x=>x.path===routePath)?.label??'Панель управления'}</span></div>
     <div className="topbar-actions">{!venueMode&&user.role==='ADMIN'&&<AdminGlobalSearch key={'search-'+user.id} go={go} path={path}/>} {!venueMode&&user.role==='ADMIN'&&<AdminInboxBell key={user.id} go={go}/>} {!venueMode&&<><button type="button" className="admin-site-switch" onClick={()=>go('/')} title="Вернуться на сайт"><ArrowUpRight size={16}/><span>Вернуться на сайт</span></button><button type="button" className="admin-member-switch" onClick={()=>go('/participant')} title="Личный кабинет участника"><UserRound size={16}/><span>Мой кабинет</span></button></>}<span className="role-pill">{user.customRole?.name??roleName[user.role]}</span><button className="icon-button" onClick={()=>void onLogout()} title="Выйти"><LogOut size={17}/></button></div>
    </header>

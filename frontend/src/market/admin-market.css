@@ -1,0 +1,60 @@
+.usd-market-admin{display:grid;gap:1rem;min-width:0}
+.usd-market-admin :is(h2,h3,p){margin:.3rem 0;overflow-wrap:anywhere}
+.usd-market-admin-form,.usd-market-admin-list{display:grid;gap:.75rem;min-width:0}
+.usd-market-admin-form{padding:1rem;border:1px solid #dfe5ec;border-radius:12px;background:#fff;color:#152435}
+.usd-market-admin-form fieldset{margin:0;padding:0;border:0;display:grid;gap:.65rem;min-width:0}
+.usd-market-admin-form label{display:grid;gap:.35rem;font-weight:650}
+.usd-market-admin-form .usd-market-check{display:flex;align-items:center;gap:.5rem}
+.usd-market-admin-form :is(input:not([type=checkbox]),textarea,select){min-height:44px;width:100%;min-width:0}
+.usd-market-admin-list article{border:1px solid #dfe5ec;border-radius:12px;padding:1rem;display:grid;gap:.6rem;min-width:0}
+.usd-market-admin-list ul{margin:0;padding-left:1rem}
+.usd-market-admin-list li{padding:.3rem 0;overflow-wrap:anywhere}
+.usd-market-admin-list li button{margin-left:.5rem}
+.usd-market-admin button{min-height:44px;scroll-margin-block:96px}
+.usd-market-admin-cover{max-width:min(360px,100%);height:180px;object-fit:contain;border-radius:8px}
+.usd-market-stock-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:0}
+.usd-market-stock-summary>div{border:1px solid var(--border,#d8dfe6);border-radius:8px;padding:12px}
+.usd-market-stock-summary dd{font-size:1.35rem;font-weight:700;margin:3px 0 0}
+.usd-market-report-scroll{min-width:0;max-width:100%;overflow-x:auto}
+.usd-market-report-scroll th small{display:block;font-weight:400}
+.usd-market-report-scroll table{min-width:680px}
+.usd-market-label-card{box-sizing:border-box;display:grid;justify-items:center;align-content:center;gap:2px;text-align:center;width:min(58mm,100%);min-height:44mm;min-width:0;padding:2.5mm;border:1px dashed #7e8993;background:#fff;color:#161616;overflow-wrap:anywhere}
+.usd-market-label-card small{letter-spacing:.13em;font-weight:700}
+.usd-market-label-card :is(strong,span,code){max-width:100%;font-size:11px;line-height:1.15}
+.usd-market-label-ean,.usd-market-label-qr{display:block;max-width:100%;height:auto}
+.usd-market-label-qr{width:26mm}
+.usd-market-label-paper{display:none}
+@media print{
+ body:has(>.usd-market-label-paper)>:not(.usd-market-label-paper){display:none!important}
+ .usd-market-label-paper{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:2mm;background:#fff;color:#000}
+ .usd-market-label-card{break-inside:avoid;width:58mm;min-height:44mm;print-color-adjust:exact}
+}
+.usd-market-areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px;min-width:0}
+.usd-market-areas button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.usd-market-area-tabs{padding:9px;border:1px solid #dfe5ec;border-radius:10px;min-width:0}
+.usd-market-order-board-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;margin:0}
+.usd-market-order-board-info>div{min-width:0;padding:10px;border:1px solid #dfe5ec;border-radius:8px;overflow-wrap:anywhere}
+.usd-market-order-board-info dd{margin:4px 0;font-weight:650}
+
+.usd-market-event-summary{display:grid;gap:.45rem;padding:1rem;border:1px solid var(--border,#d6dde4);border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.usd-market-event-summary h3,.usd-market-event-summary dl{margin:0}
+
+.usd-market-journal-list{margin:0;padding:0;display:grid;list-style:none;gap:.65rem;min-width:0}
+.usd-market-admin-list .usd-market-journal-entry{
+ display:grid;grid-template-columns:minmax(8.5rem,1fr) minmax(0,2fr) minmax(12rem,1.3fr);gap:1rem;
+ padding:.9rem 1rem;border:1px solid #dfe5ec;border-radius:12px;background:#fff;min-width:0;overflow-wrap:anywhere
+}
+.usd-market-journal-when,.usd-market-journal-what,.usd-market-journal-units{display:grid;align-content:start;gap:.3rem;min-width:0}
+.usd-market-journal-when time{font-weight:700}
+.usd-market-journal-when span,.usd-market-journal-entry small{color:#4b5c6e}
+.usd-market-journal-what div small{display:block}
+.usd-market-journal-entry .usd-market-journal-what p{margin:0}
+.usd-market-journal-units dl,.usd-market-journal-units dd{margin:0}
+.usd-market-journal-units dl>div{display:flex;justify-content:space-between;gap:.6rem;font-variant-numeric:tabular-nums}
+.usd-market-journal-units dd{font-weight:700}
+@media(max-width:899px){
+ .usd-market-admin-list .usd-market-journal-entry{grid-template-columns:minmax(0,1fr);gap:.65rem}
+ .usd-market-journal-when{grid-template-columns:auto minmax(0,1fr);align-items:start;gap:.5rem}
+ .usd-market-journal-when span{text-align:right}
+ .usd-market-journal-units{border-top:1px solid #dfe5ec;padding-top:.55rem}
+}

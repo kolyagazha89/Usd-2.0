@@ -757,3 +757,8 @@ body :is(.app-shell .main,.participant-portal) .searchable-select-menu > button 
 body :is(.app-shell .main,.participant-portal) .searchable-select-menu > button.is-active { background:var(--ui-soft) !important; }
 body :is(.app-shell .main,.participant-portal) .searchable-select-menu > button[aria-selected="true"] { color:var(--ui-accent-text) !important; font-weight:650 !important; }
 body :is(.app-shell .main,.participant-portal) .searchable-select-empty { display:block; padding:16px; color:var(--ui-muted); font-size:13px; }
+
+.public-equipment-evidence-editor{grid-column:1/-1;min-width:0}
+.public-equipment-evidence-editor summary{cursor:pointer;min-height:44px;padding:.65rem 0}
+.public-equipment-evidence-editor label{display:grid;gap:.35rem;margin-bottom:.6rem}
+.public-equipment-evidence-editor textarea{width:100%;min-height:6rem;resize:vertical}

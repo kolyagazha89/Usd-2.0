@@ -1,0 +1,99 @@
+import {useState,type FormEvent} from 'react';
+import {apiPost} from '../api';
+import {usePublicResource} from '../public/use-public-resource';
+
+type Stock={id:string;onHand:number;reserved:number;version:string};
+type Count={id:string;actorLabel:string;expectedOnHand:number;reserved:number;countedOnHand:number;reason:string;createdAt:string};
+type Sheet={stock:Stock;counts:Count[];hasMore:boolean};
+type Point={id:string;name:string;isActive:boolean};
+type Choice={sku:{id:string;code:string;variant:string};title:string};
+const endpoint='/market/admin/sandbox/counts';
+const format=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
+const variance=(value:number)=>value>0?'+'+value:String(value);
+
+function CountSheet({point,sku,onChange}:{point:string;sku:string;onChange:()=>void}){
+ const [page,setPage]=useState(0),[stamp,setStamp]=useState(0);
+ const route=endpoint+'/'+encodeURIComponent(point)+'/'+encodeURIComponent(sku)+'?page='+page;
+ const data=usePublicResource<Sheet>(route);
+ const [notice,setNotice]=useState('');
+ const reset=()=>{setNotice('');setStamp(n=>n+1);data.retry()};
+ return <>
+  {notice&&<p role="status">{notice}</p>}
+  {data.loading&&<p role="status">Загружаем остаток…</p>}
+  {data.failed&&<p role="alert">Остаток не загружен. Убедитесь, что для товара на этой точке был приход.{' '}
+   <button className="secondary-button" onClick={reset}>Повторить</button></p>}
+  {!data.loading&&!data.failed&&data.data&&<>
+   <CountForm key={data.data.stock.version+':'+stamp} stock={data.data.stock} onReload={reset} onRecorded={record=>{
+    const delta=record.countedOnHand-record.expectedOnHand;
+    setNotice(delta===0?'Сверка записана. Расхождений нет.':'Сверка записана. Изменение на полке: '+variance(delta)+' шт.');
+    setPage(0);setStamp(n=>n+1);data.retry();onChange();
+   }}/>
+   <h3>История сверок на этой точке</h3>
+   {!data.data.counts.length?<p>Для этой позиции сверок ещё нет.</p>:<div className="usd-market-admin-list">
+    {data.data.counts.map(row=><article key={row.id}><small>{format.format(new Date(row.createdAt))} · {row.actorLabel}</small>
+     <p><strong>{row.expectedOnHand} → {row.countedOnHand} шт.</strong> · {variance(row.countedOnHand-row.expectedOnHand)} · Резерв: {row.reserved} шт.</p><p>{row.reason}</p>
+    </article>)}
+   </div>}
+   {(page>0||data.data.hasMore)&&<nav aria-label="Страницы истории сверок" className="garage-journal-actions">
+    <button className="secondary-button" onClick={()=>setPage(value=>value-1)} disabled={!page}>Назад</button>
+    <button className="secondary-button" onClick={()=>setPage(value=>value+1)} disabled={!data.data?.hasMore}>Дальше</button>
+   </nav>}
+  </>}
+ </>;
+}
+
+function CountForm({stock,onRecorded,onReload}:{stock:Stock;onRecorded:(row:Count)=>void;onReload:()=>void}){
+ const [quantity,setQuantity]=useState(''),[reason,setReason]=useState(''),[key,setKey]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const number=/^(0|[1-9]\d{0,6})$/.test(quantity)?Number(quantity):null;
+ const valid=number!==null&&number>=stock.reserved&&number<=1000000&&reason.trim().length>=3;
+ const change=()=>{setKey('');setError('')};
+ async function save(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(!valid||number===null||busy)return;
+  setBusy(true);setError('');const requestKey=key||crypto.randomUUID();setKey(requestKey);
+  try{
+   const receipt=await apiPost<Count>(endpoint,{inventoryId:stock.id,version:stock.version,expectedOnHand:stock.onHand,
+    expectedReserved:stock.reserved,countedOnHand:number,reason:reason.trim(),requestKey});
+   onRecorded(receipt);
+  }catch(e){setError(e instanceof Error?e.message:'Сверка не записана.')}
+  finally{setBusy(false)}
+ }
+ return <form className="usd-market-admin-form" aria-label="Сверка физического остатка" onSubmit={event=>void save(event)}>
+  <dl className="usd-market-stock-summary" aria-label="Снимок складского остатка"><div><dt>На полке по учёту</dt><dd>{stock.onHand}</dd></div>
+   <div><dt>Из них в резерве</dt><dd>{stock.reserved}</dd></div><div><dt>Доступно к продаже</dt><dd>{stock.onHand-stock.reserved}</dd></div>
+  </dl>
+  <div className="form-grid-2">
+   <label>Фактически на полке, шт.<input type="number" step={1} min={0} max={1000000} value={quantity}
+    disabled={busy} onChange={event=>{setQuantity(event.target.value);change()}} required/></label>
+   <label>Причина сверки<input value={reason} minLength={3} maxLength={240} disabled={busy}
+    onChange={event=>{setReason(event.target.value);change()}} placeholder="Например, пересчёт после приёмки" required/></label>
+  </div>
+  {number!==null&&number<stock.reserved?<p role="status">Насчитано меньше резерва. Проверьте полку и заказы.</p>:
+   number!==null&&number<=1000000?<p>Изменение на полке: {variance(number-stock.onHand)} шт. Резерв не изменится.</p>:null}
+  {error&&<p role="alert">{error}</p>}
+  <div className="garage-journal-actions">
+   <button className="primary-button" type="submit" disabled={!valid||busy}>{busy?'Записываем…':'Подтвердить сверку'}</button>
+   <button className="secondary-button" type="button" disabled={busy} onClick={onReload}>Обновить снимок</button>
+  </div>
+ </form>;
+}
+
+export default function MarketCounts({points,variants,onChange}:{points:Point[];variants:Choice[];onChange:()=>void}){
+ const [sku,setSku]=useState(''),[point,setPoint]=useState(''),[selected,setSelected]=useState<{sku:string;point:string}|null>(null);
+ return <section className="usd-market-returns" aria-label="Инвентаризация USD Market">
+  <h2>Инвентаризация</h2>
+  <p>Тестовая сверка. Считайте всё годное на полке, включая товар в резерве. Карантин и товар в пути не считайте.</p>
+  <form className="usd-market-admin-form" aria-label="Позиция для сверки" onSubmit={event=>{event.preventDefault();if(point&&sku)setSelected({sku,point})}}>
+   <div className="form-grid-2">
+    <label>Точка<select value={point} onChange={event=>{setPoint(event.target.value);setSelected(null)}} required>
+     <option value="">Выберите точку</option>{points.filter(item=>item.isActive).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+    </select></label>
+    <label>Товар<select value={sku} onChange={event=>{setSku(event.target.value);setSelected(null)}} required>
+     <option value="">Выберите товар</option>{variants.map(item=><option key={item.sku.id} value={item.sku.id}>{item.title} · {item.sku.variant} · {item.sku.code}</option>)}
+    </select></label>
+   </div>
+   <button className="secondary-button" type="submit" disabled={!point||!sku}>Открыть сверку</button>
+  </form>
+  {selected&&<CountSheet key={selected.point+':'+selected.sku} {...selected} onChange={onChange}/>}
+ </section>;
+}

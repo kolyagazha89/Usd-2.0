@@ -96,7 +96,7 @@ export class MediaController {
     // browser or intermediary caches for another five minutes.
     // Car and participant photos are replaceable at any time. Never serve a
     // five-minute-stale image under the same stable public URL.
-    response.setHeader('Cache-Control', targetType !== MediaTargetType.SITE_ASSET || targetId.startsWith('team-post-')
+    response.setHeader('Cache-Control', targetType !== MediaTargetType.SITE_ASSET || (targetId.startsWith('team-post-')||targetId.startsWith('garage-journal-')||targetId.startsWith('market-product-'))
       ? 'no-store' : 'public, max-age=300, s-maxage=300');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.send(media.body);

@@ -184,3 +184,31 @@ test('root auth or failed IAM write reports step and HTTP code without printing 
   return true;
  });
 });
+
+test('synthetic model is restricted to its own hostname and exact bucket', async () => {
+ const {candidateMediaPolicy, provisionCandidateMedia} = await import('./provision-rustfs.mjs');
+ assert.match(JSON.stringify(candidateMediaPolicy()), /usd-candidate-media/);
+ assert.doesNotMatch(JSON.stringify(candidateMediaPolicy()), /usd-venue-media|usd-home|s3:\*/);
+ const writes=[];
+ const local='http://stage-storage:9000';
+ const fetcher=async(url,init)=>{
+  assert.ok(url.startsWith(local+'/'), 'candidate must stay on the internal stage-storage hostname');
+  if(init.method==='PUT'){writes.push(url);return mockResponse(200)}
+  if(url.includes('/user-info?')||url.includes('/info-canned-policy?')||
+     (url.endsWith('/usd-candidate-media')&&init.method==='HEAD'))return mockResponse(404);
+  if(url.includes('/list-users'))return mockResponse(403);
+  if(url.endsWith('/')&&init.headers?.Authorization.includes('Credential='+cfg.VENUE_S3_APP_ACCESS+'/'))return mockResponse(403);
+  return mockResponse(200);
+ };
+ const result=await provisionCandidateMedia({
+  USD_CANDIDATE_S3_ROOT_ACCESS:cfg.VENUE_S3_ROOT_ACCESS,
+  USD_CANDIDATE_S3_ROOT_SECRET:cfg.VENUE_S3_ROOT_SECRET,
+  USD_CANDIDATE_S3_APP_ACCESS:cfg.VENUE_S3_APP_ACCESS,
+  USD_CANDIDATE_S3_APP_SECRET:cfg.VENUE_S3_APP_SECRET,
+ },{fetcher,endpoint:local});
+ assert.deepEqual(result,{bucket:'usd-candidate-media',restricted:true});
+ assert.ok(writes.some(url=>url.endsWith('/usd-candidate-media')));
+ assert.ok(writes.some(url=>url.endsWith('/add-canned-policy?name=usd-candidate-media-only')));
+ await assert.rejects(()=>provisionCandidateMedia({}, {fetcher,endpoint}), /RustFS|локальн/);
+ assert.throws(()=>signRustfsRequest({method:'GET',endpoint:local,path:'/',accessKey:'a',secretKey:'b'}),/RustFS|локальн/);
+});

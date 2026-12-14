@@ -23,12 +23,19 @@ test('operational controls start collapsed, remember explicit expansion on retur
   const stages=()=>document.querySelector('.event-ops-stage-drawer'),actions=()=>document.querySelector('.event-ops-actions-drawer');
   try{
    await render('registrations');assert.equal(stages().open,false);assert.equal(actions().open,false);
-   await React.act(async()=>{for(const el of [stages(),actions(),summary()]){el.open=true;el.dispatchEvent(new window.Event('toggle'))}});
+   await React.act(async()=>{stages().querySelector('summary').click();for(const el of [actions(),summary()]){el.open=true;el.dispatchEvent(new window.Event('toggle'))}});
    await React.act(async()=>root.unmount());root=createRoot(document.getElementById('root'));await render('registrations');
    assert.equal(stages().open,true,'return preserves the list height by restoring the expanded stage controls');
    assert.equal(actions().open,true,'return restores expanded actions');assert.equal(summary().open,true,'return restores summary height');
    await render('inspections');assert.equal(stages().open,false,'another desk starts collapsed');assert.equal(actions().open,false);
    await render('inspections','');assert.equal(stages().open,true,'without a selected stage the selector is available');
+   await React.act(async()=>stages().querySelector('summary').click());
+   assert.equal(stages().open,true,'a user cannot close the only stage selector when no stage is selected');
+   await render('inspections','s1');assert.equal(stages().open,false,'the forced-open state does not become an explicit preference');
+   // A delayed native toggle from a previous layout is not a user action.
+   await React.act(async()=>{stages().open=true;stages().dispatchEvent(new window.Event('toggle'))});
+   assert.equal(sessionStorage.getItem('usd:view:inspections:stageDrawer'),'false');
+
   }finally{await React.act(async()=>root.unmount())}
  }finally{
   dom.window.close();for(const [key,descriptor] of previous){if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key]}

@@ -25,7 +25,8 @@ try{for(const width of [320,390,768,1440])for(const emailSent of [true,false]){
    if(u.pathname==='/auth/verify-email'){verifyCalls++;verifiedTokens.push(req.postDataJSON().token);data={success:true,message:'Email успешно подтверждён'}}
    return route.fulfill({json:data});
   });
-  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));await page.clock.install();await page.goto(base+'/login');
+  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));await page.clock.install();const stageNext='/participant/register?stageId=stage1';
+  await page.goto(base+(emailSent?'/login?next='+encodeURIComponent(stageNext):'/login'));
   const cookie=page.getByRole('button',{name:'Только необходимые',exact:true});if(await cookie.isVisible())await cookie.click();
   await page.getByRole('button',{name:'Нет аккаунта? Зарегистрироваться',exact:true}).click();
   await page.getByLabel('Email',{exact:true}).fill('driver@example.com');
@@ -51,6 +52,18 @@ try{for(const width of [320,390,768,1440])for(const emailSent of [true,false]){
   await confirm.click();
   await page.getByRole('heading',{name:'Почта успешно подтверждена'}).waitFor();
   assert.deepEqual(verifiedTokens,['a'.repeat(64)],'explicit POST uses exact fragment token');
+  const continuation=page.getByRole('link',{name:'Войти и продолжить заявку на этап',exact:true});
+  if(emailSent){
+   await continuation.waitFor();
+   const target=new URL(await continuation.getAttribute('href'),base);
+   assert.equal(target.pathname,'/login');
+   assert.equal(target.searchParams.get('next'),stageNext);
+   assert.equal(target.hash,'','the email token must not follow the public stage hint');
+   await continuation.click();
+   await page.waitForURL(/login\?next=/);
+   assert.equal(new URL(page.url()).searchParams.get('next'),stageNext);
+  }else assert.equal(await continuation.count(),0,'no stage navigation is invented for normal signup');
+
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'verification page overflow at '+width);
   assert.deepEqual(errors,[],'verification page has no console exceptions');
   report.push({width,initialMail:emailSent?'sent':'failed',resendCalls,recipientPreserved:true,noOverflow:true,noPageErrors:true,explicitVerification:true});

@@ -33,8 +33,9 @@ test('team garage is limited to current published member ids, never historical/n
 test('medals only count official places with valid measured values',()=>{
  assert.deepEqual(medalCounts([{place:1,value:'150'},{place:2,value:149},{place:3,value:148},{place:1,value:null},{place:0,value:151}]),{gold:1,silver:1,bronze:1});
 });
-test('saved menu cannot resurrect the separate vehicle catalog',()=>{
- assert.deepEqual(visiblePublicNavigationItems({items:[{path:'/cars',enabled:true,label:'Автомобили'},{path:'/participants',enabled:true,label:'Участники'}]}),[['/participants','Участники']]);
+test('garage gateway remains opt-in without adding a separate vehicle catalog',()=>{
+ assert.equal(visiblePublicNavigationItems(undefined).some(([path])=>path==='/cars'),false);
+ assert.deepEqual(visiblePublicNavigationItems({items:[{path:'/cars',enabled:true,label:'Автомобили'},{path:'/participants',enabled:true,label:'Участники'}]}),[['/cars','Автомобили'],['/participants','Участники']]);
 });
 
 test('public passport section labels use the same Russian language',async()=>{

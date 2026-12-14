@@ -1,3 +1,5 @@
+import {allowJudgingExit,allowJudgingHistoryChange,routeState} from './navigation/judgingExit';
+import {environmentTitle} from './public/metadata-model';
 import {RouteBootSkeleton} from './ui/PageSkeleton';
 import {useRouteScroll} from './navigation/useRouteScroll';
 import {lazy, Suspense, useEffect, useState} from 'react';
@@ -51,11 +53,22 @@ function AppRoutes(){
   }).catch(()=>{});
   return()=>{active=false};
  },[accountWorkspace]);
- useEffect(()=>{const route=path.split('?')[0];if(!/^\/(?:admin|participant|offline-event|login|reset-password|confirm-email-change|verify-email)(?:\/|$)/.test(route))return;document.title=route==='/offline-event'?'День соревнований — USD':route.startsWith('/admin')?'USD — Админ-панель':route==='/reset-password'?'Новый пароль — USD':route==='/confirm-email-change'?'Подтверждение email — USD':route==='/login'?'Вход — USD':route==='/participant/register'?'Регистрация на этап — USD':'USD — Ultimate Sound Destruction'},[path]);
+ useEffect(()=>{const route=path.split('?')[0];if(!/^\/(?:admin|participant|offline-event|login|reset-password|confirm-email-change|verify-email)(?:\/|$)/.test(route))return;document.title=environmentTitle(route==='/offline-event'?'День соревнований — USD':route.startsWith('/admin')?'USD — Админ-панель':route==='/reset-password'?'Новый пароль — USD':route==='/confirm-email-change'?'Подтверждение email — USD':route==='/login'?'Вход — USD':route==='/participant/register'?'Регистрация на этап — USD':'USD — Ultimate Sound Destruction',location.origin)},[path]);
  const {beforeNavigate,onHistoryNavigation}=useRouteScroll(path);
- useEffect(()=>{if(isVenueLan()&&location.pathname==='/venue/live'){setBooting(false)}else{refresh().then(r=>setUser(r?.user??null)).finally(()=>setBooting(false))}const f=()=>{onHistoryNavigation();const original=location.pathname+location.search;const next=venueEntryPath(original,isVenueLan());if(next!==original)history.replaceState({},'',next);setPath(next)};addEventListener('popstate',f);return()=>removeEventListener('popstate',f)},[]);
+ useEffect(()=>{if(isVenueLan()&&location.pathname==='/venue/live'){setBooting(false)}else{refresh().then(r=>setUser(r?.user??null)).finally(()=>setBooting(false))}const f=()=>{
+  if(!allowJudgingHistoryChange()){setMobileOpen(false);return}
+  onHistoryNavigation();const original=location.pathname+location.search;const next=venueEntryPath(original,isVenueLan());if(next!==original)history.replaceState({},'',next);setPath(next)};addEventListener('popstate',f);return()=>removeEventListener('popstate',f)},[]);
  useEffect(()=>{const onExpired=()=>{setUser(null);const current=location.pathname+location.search;if(/^\/(?:admin|participant)(?:\/|\?|$)/.test(current)){const target='/login?next='+encodeURIComponent(current);history.replaceState({},'',target);setPath(target)}};window.addEventListener('usd:session-expired',onExpired);return()=>window.removeEventListener('usd:session-expired',onExpired)},[]);
- const go=(p:string)=>{const next=venueEntryPath(p,isVenueLan());beforeNavigate();history.pushState({usdScrollY:0},'',next);setPath(next);setMobileOpen(false)};
+ const commitRoute=(p:string)=>{
+  const next=venueEntryPath(p,isVenueLan());
+  beforeNavigate();
+  history.pushState(routeState(),'',next);
+  setPath(next);setMobileOpen(false);
+ };
+ const go=(p:string)=>{
+  if(!allowJudgingExit()){setMobileOpen(false);return}
+  commitRoute(p);
+ };
  useEffect(()=>{if(!booting&&!user&&/^\/participant(?:\/|\?|$)/.test(path)){const next='/login?next='+encodeURIComponent(path);history.replaceState({},'',next);setPath(next)}},[booting,user,path]);
  useEffect(()=>{if(user&&path.split('?')[0]==='/login'){
   const next=new URLSearchParams(path.split('?')[1]??'').get('next');
@@ -86,7 +99,10 @@ function AppRoutes(){
  // Public routes must remain public even when an ADMIN or custom-role session is active.
  // Otherwise "/" falls through to the admin shell and renders the generic "section is being prepared" page.
  if(!path.startsWith('/admin')){if(path==='/login')return <RouteBootSkeleton path={path}/>;return <PublicSite path={path} go={go} user={user}/>;}
- return <StaffPortal user={user} path={path} go={go} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} onLogout={async()=>{await logout();setUser(null);go('/')}}/>;
+ return <StaffPortal user={user} path={path} go={go} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} onLogout={async()=>{
+  if(!allowJudgingExit()){setMobileOpen(false);return}
+  await logout();setUser(null);commitRoute('/');
+ }}/>;
 }
 export default function App(){
  return <Suspense fallback={<RouteBootSkeleton path={location.pathname}/>}><AppRoutes/></Suspense>;

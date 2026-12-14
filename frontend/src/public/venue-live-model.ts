@@ -50,7 +50,7 @@ export type VenueTvScreen='spl'|'bfspl-bdw';
 export type VenueTvMode='all'|VenueTvScreen;
 export type VenueTvSlide={
  id:string;screen:VenueTvScreen;heading:string;group:VenueLiveGroup|null;
- rows:VenueLiveRow[];page:number;pages:number;
+ rows:VenueLiveRow[];page:number;pages:number;classNumber:number|null;classCount:number;
 };
 export function venueLiveDirectionScreen(direction:string):VenueTvScreen|null{
  const normalized=String(direction??'').toUpperCase().replace(/[\s_-]+/g,'');
@@ -76,17 +76,23 @@ export function buildVenueTvSlides(groups:readonly VenueLiveGroup[],pageSize:num
  const count=Math.max(1,Math.min(20,Math.floor(Number.isFinite(pageSize)?pageSize:6)));
  const screens:VenueTvScreen[]=mode==='all'?['spl','bfspl-bdw']:[mode];
  const slides:VenueTvSlide[]=[];
+ const classCount=groups.filter(group=>{
+  const screen=venueLiveDirectionScreen(group.direction);
+  return screen!==null&&screens.includes(screen);
+ }).length;
+ let classNumber=0;
  for(const screen of screens){
   const relevant=groups.filter(group=>venueLiveDirectionScreen(group.direction)===screen);
   const heading=screen==='spl'?'SPL':'BFSPL + BDW SPL';
   if(relevant.length===0){
-   slides.push({id:screen+':empty',screen,heading,group:null,rows:[],page:1,pages:1});
+   slides.push({id:screen+':empty',screen,heading,group:null,rows:[],page:1,pages:1,classNumber:null,classCount});
    continue;
   }
   for(const group of relevant){
+   classNumber++;
    const pages=Math.max(1,Math.ceil(group.rows.length/count));
    for(let page=1;page<=pages;page++){
-    slides.push({id:screen+':'+group.key+':'+page,screen,heading,group,
+    slides.push({id:screen+':'+group.key+':'+page,screen,heading,group,classNumber,classCount,
      rows:group.rows.slice((page-1)*count,page*count),page,pages});
    }
   }

@@ -57,6 +57,7 @@ export function isIndexablePublicRoute(path:string):boolean{
 }
 export function publicSeoMetadata(path:string,stage?:SeoStage|null):SeoMetadata{
  const route=path.split(/[?#]/,1)[0]||'/';
+ if(route==='/market/desk')return {title:'Тестовая выдача — USD Market',description:'Рабочее место сотрудника выдачи.',indexable:false};
  if(route.startsWith('/stages/')&&!isIndexablePublicRoute(route)){
   return {title:'Страница не найдена — USD',description:'Указанная страница недоступна.',indexable:false};
  }

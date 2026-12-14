@@ -341,3 +341,20 @@ export async function trackPublicTrafficView(path:string):Promise<void>{
 
 export async function previewComponentBrandMerge(body:{sourceId:string;targetId:string;scope:string}){return apiPost<any>('/site-settings/component-brands/preview',body);}
 export async function mergeComponentBrands(body:{sourceId:string;targetId:string;scope:string;revision:string}){return apiPost<any>('/site-settings/component-brands/merge',body);}
+
+export function getPublicGaragePhotoUrl(assetId:string){
+  return `${API_BASE}/media/public-file/SITE_ASSET/${encodeURIComponent(assetId)}`;
+}
+export async function uploadGarageJournalPhoto(entryId:string,file:File){
+  if(!/^[a-f0-9-]{36}$/i.test(entryId))throw new Error('Сначала сохраните черновик.');
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Подойдут фотографии JPG, PNG или WebP.');
+  if(file.size<=0||file.size>10*1024*1024)throw new Error('Размер фотографии: не более 10 МБ.');
+  const targetId='garage-journal-'+entryId+'-'+crypto.randomUUID();
+  const prepared=await prepareMediaUpload('SITE_ASSET',targetId,file.type);
+  if(!prepared?.uploadToken)throw new Error('Не удалось начать загрузку фотографии.');
+  const completed=await request<{success:boolean;targetId?:string}>('/media/upload',{
+    method:'PUT',headers:{'Content-Type':file.type,'X-Upload-Token':prepared.uploadToken},body:file,
+  },false);
+  if(!completed?.success||completed.targetId!==targetId)throw new Error('Загрузка фотографии не завершилась.');
+  return targetId;
+}

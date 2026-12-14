@@ -33,7 +33,7 @@ export default function PremiumHome({settings,stages,results,latestProtocolStage
  const title=(id:string,fallback:string)=>settings.homepage?.blocks?.find((b:any)=>b.id===id)?.title||fallback;
  const next=nextPublishedStage(stages);
  const nextUrl=next?'/stages/'+encodeURIComponent(next.id):'/stages';
- const best=highestDbRecord(records),news=publishedNews(settings.news);
+ const best=highestDbRecord(records),news=publishedNews(settings.news).filter(row=>!row.wiki);
  const partners=visiblePartners(settings.partners);
  const stream=safeHref(settings.stream?.embedUrl);
  const streamAllowed=stream.startsWith('https:');

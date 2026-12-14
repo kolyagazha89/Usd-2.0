@@ -11,7 +11,7 @@ export default function StageControlProgress({rows,stageId,go,canInspect}:{rows:
    <details className="usd-stage-check"><summary>Проверка перед завершением · {check?'проверены основные показатели':'есть незакрытые позиции'}</summary>
     <ul><li>Допущенные классы без результата: <b>{p.waiting}</b></li><li>Ожидают инспекции: <b>{p.pendingInspection}</b></li><li>Не прошли инспекцию: <b>{p.failedInspection}</b></li><li>Ожидают подтверждения результата: <b>{p.pendingVerification}</b></li><li>Замеры без допуска: <b>{p.measuredWithoutAdmission}</b></li><li>Результаты без соответствующего класса: <b>{p.orphanResults}</b></li><li>Активные заявки без класса: <b>{p.missingClasses}</b></li></ul>
     <p>Это контрольный список, не разрешение на публикацию. Отсутствие результата не доказывает неявку; перезамеры и спорные результаты проверьте в протоколе.</p>
-    <div className="usd-stage-control-actions"><button type="button" className="secondary-button" onClick={()=>go(judgingResultLink(stageId)+'&pending=1')}>Очередь замеров</button>{canInspect&&<button type="button" className="secondary-button" onClick={()=>go('/admin/inspections?stageId='+encodeURIComponent(stageId))}>Проверить инспекции</button>}</div>
+    <div className="usd-stage-control-actions"><button type="button" className="secondary-button" onClick={()=>go(judgingResultLink(stageId)+'&pending=1')}>Не выехали на замер</button>{canInspect&&<button type="button" className="secondary-button" onClick={()=>go('/admin/inspections?stageId='+encodeURIComponent(stageId))}>Проверить инспекции</button>}</div>
    </details>
   </>}
  </section>;

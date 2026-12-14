@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {build} from 'esbuild';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import path from 'node:path';
+
+test('garage journal retries only unfinished photos and never publishes an incomplete selection',async t=>{
+ const base=fileURLToPath(new URL('.',import.meta.url));
+ const scratch=await mkdtemp(path.join(base,'.journal-recovery-'));
+ const dom=new JSDOM('<div id="root"></div>',{url:'https://usd.test/participant/car?carId=car1'});
+ let reads=0,creates=0,entry=null,allowUpload=false;
+ const uploads=[],actions=[];
+ const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
+  __journalApi:{
+   async apiGet(){reads++;if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,items:entry?[entry]:[]}},
+   async apiPost(url,value){creates++;entry={id:'one',status:'DRAFT',version:1,title:value.title,body:value.body};return entry},
+   async apiPatch(url,value){actions.push(value.action);entry={...entry,...value,version:entry.version+1,status:value.action==='PUBLISH'?'PUBLISHED':'DRAFT'};return entry},
+   async uploadGarageJournalPhoto(id,file){uploads.push(file.name);if(file.name==='2.png'&&!allowUpload)throw Error('offline');return file.name},
+  }};
+ const previous=new Map(Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+ Object.assign(globalThis,globals);
+ t.after(async()=>{
+  dom.window.close();
+  for(const [key,descriptor] of previous)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+  await rm(scratch,{recursive:true,force:true});
+ });
+ const outfile=path.join(scratch,'journal.mjs');
+ await build({entryPoints:[path.join(base,'../src/garage-journal/MemberGarageJournal.tsx')],bundle:true,format:'esm',platform:'node',jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},
+  plugins:[{name:'mock-journal',setup(b){
+   b.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:`
+    export const {apiGet,apiPost,apiPatch,uploadGarageJournalPhoto}=globalThis.__journalApi;
+    export const getPrivateMediaObjectUrl=async()=>'',releasePrivateMediaUrl=()=>{},getPublicGaragePhotoUrl=()=>'';
+   `}));
+  }}]});
+ const {act,createElement}=await import('react');
+ const {createRoot}=await import('react-dom/client');
+ const {default:Journal}=await import(pathToFileURL(outfile).href);
+ const root=createRoot(document.querySelector('#root'));
+ const btn=pattern=>[...document.querySelectorAll('button')].find(el=>pattern.test(el.textContent));
+ const click=async pattern=>{const el=btn(pattern);assert.ok(el,pattern.source);await act(async()=>el.click())};
+ const fill=async(label,value)=>{
+  const input=[...document.querySelectorAll('label')].find(el=>el.textContent.startsWith(label)).querySelector('input,textarea');
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input),'value').set.call(input,value);
+  await act(async()=>input.dispatchEvent(new window.Event('input',{bubbles:true})));
+ };
+ try{
+  await act(async()=>root.render(createElement(Journal,{carId:'car1'})));
+  await click(/Новая статья/);
+  await fill('Заголовок статьи','Первый запуск');
+  await fill('Абзац 1','Текст до загрузки');
+  const input=document.querySelector('input[type=file]');
+  Object.defineProperty(input,'files',{value:[1,2,3].map(n=>new window.File(['photo'],n+'.png',{type:'image/png'}))});
+  await act(async()=>input.dispatchEvent(new window.Event('change',{bubbles:true})));
+  assert.deepEqual(uploads,['1.png','2.png']);
+  assert.ok(btn(/Опубликовать/).disabled);
+  assert.ok(btn(/Закрыть/).disabled);
+  assert.match(document.querySelector('[role=alert]').textContent,/2.png/);
+  await fill('Подпись к фото','Первая подпись');
+  await click(/Повторить загрузку/);
+  assert.deepEqual(uploads,['1.png','2.png','2.png']);
+  assert.deepEqual(actions,[]);
+  allowUpload=true;
+  await click(/Повторить загрузку/);
+  assert.deepEqual(uploads,['1.png','2.png','2.png','2.png','3.png']);
+  assert.equal(creates,1);assert.equal(reads,1);
+  await click(/Предпросмотр/);
+  assert.equal(document.querySelector('figcaption').textContent,'Первая подпись');
+  assert.match(document.body.textContent,/Текст до загрузки/);
+  await click(/Сохранить черновик/);
+  assert.equal(entry.status,'DRAFT');
+  assert.deepEqual(entry.blocks.slice(1).map(block=>block.assetId),['1.png','2.png','3.png']);
+  await click(/Редактировать/);await click(/Опубликовать/);
+  assert.deepEqual(actions,['EDIT','EDIT','PUBLISH']);
+  assert.equal(entry.status,'PUBLISHED');
+  await click(/Редактировать/);
+  const second=document.querySelector('input[type=file]');
+  allowUpload=false;
+  Object.defineProperty(second,'files',{value:[2,4].map(n=>new window.File(['photo'],n+'.png',{type:'image/png'}))});
+  await act(async()=>second.dispatchEvent(new window.Event('change',{bubbles:true})));
+  await click(/Пропустить это фото/);
+  assert.match(document.querySelector('[role=alert]').textContent,/4.png/);
+  assert.ok(btn(/Сохранить изменения/).disabled);
+  await click(/Повторить загрузку/);
+  assert.equal(uploads.at(-1),'4.png');
+  assert.equal(btn(/Сохранить изменения/).disabled,false);
+  assert.deepEqual(actions,['EDIT','EDIT','PUBLISH']);
+ }finally{await act(async()=>root.unmount())}
+});

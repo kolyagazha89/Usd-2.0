@@ -1,0 +1,7 @@
+.usd-studio-application{display:grid;gap:12px;min-width:0}
+.usd-studio-fields{display:grid;gap:12px;max-width:680px}
+.usd-studio-fields label:not(.usd-studio-consent){display:grid;gap:6px}
+.usd-studio-fields input:not([type=checkbox]),.usd-studio-fields textarea{min-height:44px;width:100%}
+.usd .usd-studio-fields input:not([type=checkbox]),.usd .usd-studio-fields textarea{background:var(--panel2,#10181c);border:1px solid var(--border,#303b40);border-radius:8px;padding:8px 12px}
+.usd-studio-consent{display:flex;align-items:center;gap:10px;min-height:44px}
+.usd-studio-consent input{inline-size:20px;block-size:20px;flex:none}

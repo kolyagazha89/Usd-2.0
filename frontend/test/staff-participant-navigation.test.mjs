@@ -19,6 +19,8 @@ test('judge and admin can use personal cabinet and their distinct staff navigati
  assert.equal(accountLanding(judge,'/participant/register?stageId=123'),'/participant/register?stageId=123');
  assert.equal(accountLanding(judge,'/admin/results'),'/admin/results');
  assert.equal(accountLanding(participant,'/admin/results'),'/participant');
+ assert.equal(accountLanding(participant,'/market/desk'),'/market/desk');
+ assert.equal(accountLanding(participant,'/market/desk/nope'),'/participant');
  assert.equal(accountLanding(judge,'//example.com'),'/participant');
  assert.equal(accountLanding(admin,null,true),'/admin');
  assert.equal(accountLanding(admin,null),'/admin');
@@ -56,4 +58,22 @@ test('participant registration uses self-scoped routes even for custom staff rol
  assert.match(controller,/@Delete\('me\/:id'\)/);
  assert.match(controller,/participantId: request\.user\.participantId/);
  assert.match(controller,/this\.asParticipant\(request\)/);
+});
+
+test('login returns only to the Garage public routes used by the follow flow',()=>{
+ const user={role:'PARTICIPANT'};
+ for(const route of ['/cars/car1','/cars/car1?journal=story','/news?feed=garage&view=following']){
+  assert.equal(accountLanding(user,route),route);
+ }
+ for(const route of ['/cars/../admin','/cars/%2e%2e','/cars/car1?journal=x&next=//outside.test','/news?next=//outside.test']){
+  assert.equal(accountLanding(user,route),'/participant');
+ }
+});
+
+test('calculator sign-in restores only the known tool and optional car key',()=>{
+ const user={role:'PARTICIPANT'};
+ assert.equal(accountLanding(user,'/tools?tool=box-volume&car=car1'),'/tools?tool=box-volume&car=car1');
+ assert.equal(accountLanding(user,'/tools?tool=port'),'/tools?tool=port');
+ assert.equal(accountLanding(user,'/tools?tool=port&car=//elsewhere.test'),'/participant');
+ assert.equal(accountLanding(user,'/tools?tool=port&next=/admin'),'/participant');
 });

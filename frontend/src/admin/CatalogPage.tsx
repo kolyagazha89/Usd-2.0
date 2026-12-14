@@ -1,3 +1,4 @@
+import {AdminEquipmentReviews} from '../equipment/EquipmentReviews';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {CatalogWorkspace} from './CatalogWorkspace';
 import {SearchableSelect} from './FormComponents';
@@ -5,7 +6,7 @@ import CollapsibleFilters from '../CollapsibleFilters';
 import {useEffect,useState} from 'react';
 import {filterComponentRequests} from './component-request-filter';
 import {AlertTriangle,Check,CheckCircle2,Layers,Package,Plus,RefreshCw,Search,Trash2,Pencil,DownloadCloud} from 'lucide-react';
-import {activationCounts,archiveCatalogBrand,archiveCatalogModel,editComponentModel,enableAllCatalogItems,renameComponentBrand,toggleCatalogBrand,toggleCatalogModel,type ComponentCatalog} from './component-catalog-management';
+import {activationCounts,archiveCatalogBrand,archiveCatalogModel,editComponentModel,editCatalogEvidence,enableAllCatalogItems,renameComponentBrand,toggleCatalogBrand,toggleCatalogModel,type ComponentCatalog} from './component-catalog-management';
 import {getSiteSettings,updateSiteSettings,getComponentCatalogRequests,approveComponentCatalogRequest,rejectComponentCatalogRequest,retryComponentCatalogRequestEmail,previewComponentBrandMerge,mergeComponentBrands} from '../api';
 import {parseAudioCatalogCsv,planAudioCatalogImport,type AudioCsvRow,MAX_AUDIO_CSV_BYTES} from './catalog-csv-import';
 
@@ -31,10 +32,21 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  const [brand,setBrand]=useState(''),[category,setCategory]=useState<CatalogCategory>('HEAD_UNIT'),[modelBrand,setModelBrand]=useState(''),[model,setModel]=useState(''),[confirmRemoveKey,setConfirmRemoveKey]=useState(''),[requests,setRequests]=useState<any[]>([]),[requestBusy,setRequestBusy]=useState(''),[requestNote,setRequestNote]=useState<Record<string,string>>({}),[lifecycleFilter,setLifecycleFilter]=useState<'ALL'|'ACTIVE'|'DISCONTINUED'>('ALL');
  const [activityFilter,setActivityFilter]=useState<'ALL'|'ENABLED'|'DISABLED'|'ARCHIVED'>('ALL');
  const [mergeSource,setMergeSource]=useState(''),[mergeTarget,setMergeTarget]=useState(''),[mergeScope,setMergeScope]=useState('CATEGORY'),[mergePreview,setMergePreview]=useState<any>(null);
- const requestedTab=new URLSearchParams(routePath.split('?')[1]??'').get('tab')==='requests'?'requests':'catalog';
+ const desiredTab=new URLSearchParams(routePath.split('?')[1]??'').get('tab');
+ const requestedTab=desiredTab==='reviews'||desiredTab==='requests'?desiredTab:'catalog';
  const [workspace,setWorkspace]=useState<'browse'|'manage'|'import'>('browse');
- const [tab,setTab]=useState<'catalog'|'requests'>(requestedTab),[requestStatus,setRequestStatus]=useState('PENDING'),[requestCategory,setRequestCategory]=useState('ALL'),[requestQuery,setRequestQuery]=useState(''),[requestError,setRequestError]=useState('');
- const [editor,setEditor]=useState<{kind:'brand'|'model';id:string;value:string;brand:string}|null>(null);
+ const [tab,setTab]=useState<'catalog'|'requests'|'reviews'>(requestedTab),[requestStatus,setRequestStatus]=useState('PENDING'),[requestCategory,setRequestCategory]=useState('ALL'),[requestQuery,setRequestQuery]=useState(''),[requestError,setRequestError]=useState('');
+ const [editor,setEditor]=useState<{kind:'brand'|'model';id:string;value:string;brand:string;
+  evidence?:{url:string;checkedOn:string;specs:string;initial:string;dirty:boolean}}|null>(null);
+ const editModelEvidence=(item:any)=>{
+  const source=item.evidence?.url??'',checkedOn=item.evidence?.checkedOn??'';
+  const specs=Array.isArray(item.specs)?item.specs.map((row:any)=>row.name+': '+row.value).join('\n'):'';
+  setEditor({kind:'model',id:item.id,value:item.model,brand:item.brand,
+   evidence:{url:source,checkedOn,specs,initial:JSON.stringify([item.evidence??null,item.specs??[]]),dirty:false}});
+ };
+ const patchEvidence=(field:'url'|'checkedOn'|'specs',value:string)=>{
+  if(editor?.evidence)setEditor({...editor,evidence:{...editor.evidence,[field]:value,dirty:true}});
+ };
  const [confirmBulkScope,setConfirmBulkScope]=useState<'ALL'|CatalogCategory|null>(null);
  const selectCategory=(next:CatalogCategory)=>{setCategory(next);setMergeSource('');setMergeTarget('');setMergePreview(null);setModelBrand('');setEditor(null);setConfirmBulkScope(null);setConfirmRemoveKey('');setError('');setNotice('')};
  const load=async()=>{setLoading(true);setError('');try{const r=await getSiteSettings();const raw=r?.settings??{};const catalogs=raw.catalogs??{};setSettings({...raw,catalogs:{...catalogs,vibrationBrands:Array.isArray(catalogs.vibrationBrands)?catalogs.vibrationBrands:DEFAULT_VIBRATION_BRANDS,componentBrands:Array.isArray(catalogs.componentBrands)?catalogs.componentBrands:[],componentModels:Array.isArray(catalogs.componentModels)?catalogs.componentModels:[],batteryTypes:Array.isArray(catalogs.batteryTypes)?catalogs.batteryTypes:[],teams:Array.isArray(catalogs.teams)?catalogs.teams:[]}})}catch(e){setError(e instanceof Error?e.message:'Не удалось загрузить справочник')}finally{setLoading(false)}};
@@ -74,8 +86,16 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  };
  const saveEditor=async()=>{
   if(!editor)return;
-  const ok=await applyCatalogAction(c=>editor.kind==='brand'?
-   renameComponentBrand(c,editor.id,editor.value):editComponentModel(c,editor.id,editor.value,editor.brand),'Изменения сохранены');
+  const ok=await applyCatalogAction(c=>{
+   if(editor.kind==='brand')return renameComponentBrand(c,editor.id,editor.value);
+   const next=editComponentModel(c,editor.id,editor.value,editor.brand),source=editor.evidence;
+   if(!source?.dirty)return next;
+   const current=c.componentModels.find(item=>item.id===editor.id);
+   if(JSON.stringify([current?.evidence??null,current?.specs??[]])!==source.initial){
+    throw new Error('Другой администратор изменил характеристики. Откройте свежую редакцию.');
+   }
+   return editCatalogEvidence(next,editor.id,source.url,source.checkedOn,source.specs);
+  },'Изменения сохранены');
   if(ok){if(editor.kind==='brand'&&modelBrand) setModelBrand('');setEditor(null)}
  };
  const deleteCatalogEntry=async(kind:'brand'|'model',id:string)=>{
@@ -173,7 +193,8 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  if(loading)return <PageFrame title={vibration?'Виброизоляция':'Комплектующие'} subtitle="Управляемый справочник для конфигураций автомобилей"><LoadingPage/></PageFrame>;
  return <PageFrame className={!vibration?'catalog-workspace-page':undefined} title={vibration?'Виброизоляция':'Комплектующие'} subtitle={vibration?'Марки виброизоляции, доступные при описании конфигурации автомобиля':'Каталог марок и моделей оборудования автозвука по категориям'} action={<button className="secondary-button compact" onClick={()=>void load()}><RefreshCw size={14}/>Обновить</button>}>
  {error&&<div className="form-error"><AlertTriangle size={16}/><span>{error}</span></div>}{notice&&<div className="notice"><CheckCircle2 size={16}/>{notice}</div>}
- {!vibration&&<nav className="catalog-category-tabs" aria-label="Разделы комплектующих"><button type="button" className={'secondary-button compact '+(tab==='catalog'?'active':'')} aria-pressed={tab==='catalog'} onClick={()=>setTab('catalog')}>Каталог</button><button type="button" className={'secondary-button compact '+(tab==='requests'?'active':'')} aria-pressed={tab==='requests'} onClick={()=>setTab('requests')}>Запросы · {requests.filter(x=>x.status==='PENDING').length}</button></nav>}
+ {!vibration&&<nav className="catalog-category-tabs" aria-label="Разделы комплектующих"><button type="button" className={'secondary-button compact '+(tab==='catalog'?'active':'')} aria-pressed={tab==='catalog'} onClick={()=>setTab('catalog')}>Каталог</button><button type="button" className={'secondary-button compact '+(tab==='requests'?'active':'')} aria-pressed={tab==='requests'} onClick={()=>setTab('requests')}>Запросы · {requests.filter(x=>x.status==='PENDING').length}</button><button type="button" className={'secondary-button compact '+(tab==='reviews'?'active':'')} aria-pressed={tab==='reviews'} onClick={()=>setTab('reviews')}>Отзывы</button></nav>}
+ {!vibration&&tab==='reviews'&&<AdminEquipmentReviews/>}
  {!vibration&&tab==='catalog'&&<nav className="catalog-workspace-tabs" role="group" aria-label="Рабочие вкладки каталога">
   <button type="button" aria-pressed={workspace==='browse'} className={workspace==='browse'?'active':''} onClick={()=>setWorkspace('browse')}>Каталог</button>
   <button type="button" aria-pressed={workspace==='manage'} className={workspace==='manage'?'active':''} onClick={()=>setWorkspace('manage')}>Управление</button>
@@ -289,15 +310,22 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
       <form className="catalog-inline-editor" onSubmit={e=>{e.preventDefault();void saveEditor()}}>
        <label>Модель<input autoFocus value={editor.value} onChange={e=>setEditor({...editor,value:e.target.value})} maxLength={160}/></label>
        <label>Марка<select value={editor.brand} onChange={e=>setEditor({...editor,brand:e.target.value})}>{selectBrands.map((b:any)=><option key={b.id} value={b.name}>{b.name}</option>)}</select></label>
+       {editor.evidence&&<details className="public-equipment-evidence-editor"><summary>Публичные характеристики и источник</summary>
+        <label>Ссылка на источник<input type="url" maxLength={600} value={editor.evidence.url} onChange={event=>patchEvidence('url',event.target.value)} placeholder="https://"/></label>
+        <label>Дата проверки<input type="date" value={editor.evidence.checkedOn} onChange={event=>patchEvidence('checkedOn',event.target.value)}/></label>
+        <label>Характеристики<textarea rows={4} maxLength={5500} value={editor.evidence.specs}
+         placeholder={'Диаметр: 12 дюймов'} onChange={event=>patchEvidence('specs',event.target.value)}/></label>
+        <small>Одна строка на параметр: «Название: значение». Без источника характеристики не показываются.</small>
+       </details>}
        <div className="catalog-row-actions"><button type="submit" className="primary-button compact" disabled={saving||!editor.value.trim()}>Сохранить</button><button type="button" className="secondary-button compact" disabled={saving} onClick={()=>setEditor(null)}>Отмена</button></div>
       </form>:
       <>
        <div className="catalog-model-label">
         <strong>{x.model}</strong>
-        <small>{x.brand} · {x.isArchived?'Удалена (архив)':x.isActive===false?'Отключена':'Включена'} · {(x.lifecycle??'UNKNOWN')==='DISCONTINUED'?'снята с производства':(x.lifecycle??'UNKNOWN')==='ACTIVE'?'актуальная':'статус не проверен'}</small>
+        <small>{x.brand} · {x.evidence?.url?'есть источник · ':''}{x.isArchived?'Удалена (архив)':x.isActive===false?'Отключена':'Включена'} · {(x.lifecycle??'UNKNOWN')==='DISCONTINUED'?'снята с производства':(x.lifecycle??'UNKNOWN')==='ACTIVE'?'актуальная':'статус не проверен'}</small>
        </div>
        <div className="catalog-row-actions">
-        <button type="button" className="secondary-button compact" disabled={saving||!!x.mergedIntoId} title={x.mergedIntoId?'Объединённая модель сохраняется для истории':'Изменить модель'} onClick={()=>setEditor({kind:'model',id:x.id,value:x.model,brand:x.brand})}><Pencil size={13}/>Редактировать</button>
+        <button type="button" className="secondary-button compact" disabled={saving||!!x.mergedIntoId} title={x.mergedIntoId?'Объединённая модель сохраняется для истории':'Изменить модель'} onClick={()=>editModelEvidence(x)}><Pencil size={13}/>Редактировать</button>
         <button type="button" className="secondary-button compact" disabled={saving||!!x.mergedIntoId} onClick={()=>void applyCatalogAction(c=>({...c,componentModels:c.componentModels.map(m=>m.id===x.id?{...m,lifecycle:m.lifecycle==='DISCONTINUED'?'ACTIVE':'DISCONTINUED'}:m)}),'Статус актуальности обновлён')}>{x.lifecycle==='DISCONTINUED'?'Вернуть в актуальные':'Снята с производства'}</button>
         <button type="button" className="secondary-button compact" disabled={saving||!!x.mergedIntoId} onClick={()=>void toggleComponentModel(x)}>{x.isArchived?'Восстановить':x.isActive===false?'Включить модель':'Отключить модель'}</button>
         {confirmRemoveKey==='model:'+x.id?

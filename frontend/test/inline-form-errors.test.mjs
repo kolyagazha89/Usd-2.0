@@ -18,7 +18,7 @@ test('registration search and configuration errors are local to the action',asyn
   await build({stdin:{contents:"export {InspectionRegistrationModal,InspectionDetailPage} from './InspectionsPage';export {ConfigurationEditor} from './ConfigurationsPage';export {ResultEditor} from './ResultsPage'",resolveDir:path.join(base,'../src/admin'),loader:'tsx'},bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},plugins:[{name:'test-boundaries',setup(b){
    b.onLoad({filter:/InspectionsPage\.tsx$/},async args=>({loader:'tsx',contents:await readFile(args.path,'utf8')+'\nexport {InspectionRegistrationModal,InspectionDetailPage};'}));
    b.onLoad({filter:/ResultsPage\.tsx$/},async args=>({loader:'tsx',contents:await readFile(args.path,'utf8')+'\nexport {ResultEditor};'}));
-   b.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:'export const apiGet=(url)=>globalThis.__formGet(url);export const apiPost=async(url,data)=>{if(globalThis.__formPost)return globalThis.__formPost(url,data);throw new Error("Сервер отклонил запись")};export const apiPut=apiPost;export const apiPatch=apiPost;export const listData=v=>Array.isArray(v)?v:[];export const getSiteSettings=()=>apiGet("/site-settings/public");export const getPublicSiteSettings=()=>apiGet("/site-settings/public");'}));
+   b.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:'export const apiGet=(url)=>globalThis.__formGet(url);export const apiPost=async(url,data)=>{if(globalThis.__formPost)return globalThis.__formPost(url,data);throw Object.assign(new Error("Сервер отклонил запись"),{status:400})};export const apiPut=apiPost;export const apiPatch=apiPost;export const listData=v=>Array.isArray(v)?v:[];export const getSiteSettings=()=>apiGet("/site-settings/public");export const getPublicSiteSettings=()=>apiGet("/site-settings/public");'}));
    b.onLoad({filter:/use-vehicle-directory\.ts$/},()=>({loader:'ts',contents:'export const useVehicleDirectory=()=>({makes:["Lada"],modelsFor:()=>["Vesta"],loaded:true,error:""});'}));
   }}]});
   const React=await import('react'),{act}=React,{createRoot}=await import('react-dom/client');
@@ -30,7 +30,7 @@ test('registration search and configuration errors are local to the action',asyn
   const mount=async component=>{root=createRoot(document.getElementById('root'));await act(async()=>root.render(component))};
   const unmount=async()=>act(async()=>root.unmount());
   const Select=({value,options,onChange,ariaLabel})=>React.createElement('select',{'aria-label':ariaLabel,value,onChange:e=>onChange(e.target.value)},React.createElement('option',{value:''},'Выберите'),...options.map(o=>React.createElement('option',{key:o.id,value:o.id},o.label)));
-  const walkIn=()=>React.createElement(InspectionRegistrationModal,{stageId:'stage',onClose(){},onSaved:async()=>{},SearchableSelect:Select,displayCarName:()=>'',LoadingPage:()=>null,enumLabel:String});
+  const walkIn=()=>React.createElement(InspectionRegistrationModal,{stageId:'stage',actorId:'admin',onClose(){},onSaved:async()=>{},SearchableSelect:Select,displayCarName:()=>'',LoadingPage:()=>null,enumLabel:String});
   await t.test('empty and cleared search hide all participants',async()=>{
    await mount(walkIn());try{
     assert.equal(document.querySelectorAll('.registration-profile-choice').length,0);
@@ -172,6 +172,49 @@ test('registration search and configuration errors are local to the action',asyn
     await click(button('Подтвердить: не прошёл'));
     assert.match(document.querySelector('.inspection-confirm-box [role="alert"]')?.textContent??'',/Сервер отклонил запись/);
    }finally{await unmount()}
+  });
+  await t.test('inspection reads an uncertain write without submitting it again',async()=>{
+   const oldGet=globalThis.__formGet;
+   let writes=0,reads=0,updated=0;
+   globalThis.__formPost=async()=>{writes++;throw new Error('answer was lost')};
+   globalThis.__formGet=async url=>{
+    if(url!=='/inspections/registration/reg')return oldGet(url);
+    if(++reads===1)throw new Error('network still down');
+    return {id:'decision',status:'PASSED',checkedByUserId:'admin',notes:null};
+   };
+   await mount(React.createElement(InspectionDetailPage,{registration:{id:'reg',stageId:'stage',classes:[],car:{id:'car'}},user:{id:'admin',role:'ADMIN'},readOnly:false,onBack(){},onSaved:async()=>{updated++},go(){},displayCarName:()=>''}));try{
+    await click(button('Подтвердить: прошёл'));
+    assert.equal(button('Подтвердить: прошёл').disabled,true);
+    await click(button('Сверить сохранение инспекции'));
+    assert.equal(writes,1);
+    assert.equal(reads,2);
+    assert.equal(updated,1);
+    assert.match(document.body.textContent,/Инспекция подтверждена сервером/);
+   }finally{await unmount();globalThis.__formGet=oldGet;delete globalThis.__formPost}
+  });
+  await t.test('unconfirmed success is read back and a refreshed roster replaces the local decision',async()=>{
+   const oldGet=globalThis.__formGet;
+   let writes=0,reads=0;
+   globalThis.__formPost=async()=>{writes++;return {success:true}};
+   globalThis.__formGet=async url=>{
+    if(url!=='/inspections/registration/reg')return oldGet(url);
+    reads++;
+    return {id:'decision',registrationId:'reg',status:'PASSED',checkedByUserId:'admin',notes:null};
+   };
+   function Fixture(){
+    const [registration,setRegistration]=React.useState({id:'reg',stageId:'stage',classes:[],car:{id:'car'}});
+    return React.createElement(InspectionDetailPage,{registration,user:{id:'admin',role:'ADMIN'},readOnly:false,onBack(){},
+     onSaved:async()=>setRegistration({...registration,inspection:{id:'decision',status:'FAILED',checkedByUserId:'other',notes:'Свежая отметка'}}),
+     go(){},displayCarName:()=>''});
+   }
+   await mount(React.createElement(Fixture));try{
+    await click(button('Подтвердить: прошёл'));
+    assert.equal(writes,1);
+    assert.equal(reads,1);
+    assert.match(document.body.textContent,/Допуск не пройден/);
+    await click(button('Не прошёл'));
+    assert.equal(document.querySelector('.inspection-confirm-box textarea').value,'Свежая отметка');
+   }finally{await unmount();globalThis.__formGet=oldGet;delete globalThis.__formPost}
   });
   await t.test('judging editor displays server feedback beside confirmation',async()=>{
    await mount(React.createElement(ResultEditor,{value:{id:'result',registrationId:'reg',value:120},registrations:[],results:[],saving:false,protocolReady:true,error:'Ошибка записи измерения',onClose(){},onSubmit:async()=>{},displayCarName:()=>'',enumLabel:String}));try{

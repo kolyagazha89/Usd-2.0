@@ -1,3 +1,15 @@
+// Reserved origin of the synthetic CI candidate (not a public site).
+export const SYNTHETIC_CANDIDATE_ORIGIN = 'https://usd-staging.invalid';
+
+export function environmentTitle(title:string,origin:string):string{
+ return origin===SYNTHETIC_CANDIDATE_ORIGIN?'[TEST] '+title:title;
+}
+
+export function robotsDirective(indexable:boolean,origin:string):string{
+ if(origin===SYNTHETIC_CANDIDATE_ORIGIN)return 'noindex, nofollow, noarchive';
+ return indexable?'index, follow':'noindex, nofollow';
+}
+
 /** Canonical URLs are route-specific. A site-wide CMS canonical override is only
  * applied to the homepage; otherwise it would mark every public page as a duplicate.
  * The connected primary domain is canonical; never trust cross-origin CMS overrides or query tokens.

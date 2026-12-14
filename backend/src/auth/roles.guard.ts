@@ -10,6 +10,7 @@ import type { Request } from 'express';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import {isVenueApiAllowed} from './venue-route-policy';
+import {deskRoute} from '../market/market-desk-policy';
 
 type PermissionAction = 'view' | 'create' | 'update' | 'delete';
 type PermissionMap = Record<string, unknown>;
@@ -85,6 +86,32 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='SportAchievementsController')return path==='/sport-achievements/me'&&method==='GET';
  if(name==='SeasonClassificationsController')return path==='/sport-achievements/classifications/me'&&method==='GET';
  if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+(?:\/visibility)?$/.test(path)&&method==='PATCH');
+ if(name==='MarketController')return (path==='/market/sandbox/preorders'&&method==='POST')
+  ||(path==='/market/sandbox/preorders/me'&&method==='GET')
+  ||(/^\/market\/sandbox\/preorders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
+  ||deskRoute(method,path)||(path==='/market/orders'&&method==='POST')
+  ||(/^\/market\/orders\/me(?:\/[^/]+)?$/.test(path)&&method==='GET')
+  ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
+  ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns|shipment|offline-claim))?$/.test(path)&&method==='GET')
+  ||(/^\/market\/sandbox\/orders\/[^/]+\/(?:plan|simulate|issue-code|returns)$/.test(path)&&method==='POST');
+ if(name==='StudioApplicationsController')return path==='/studio-applications/me'&&['GET','POST'].includes(method);
+ if(name==='PublicEquipmentController')return (/^\/equipment\/[^/]+\/reviews\/me$/.test(path)&&['GET','PUT','DELETE'].includes(method));
+ if(name==='AudioToolsController')return (/^\/audio-tools\/cars\/[^/]+\/saved$/.test(path)&&['GET','POST'].includes(method))
+  ||(/^\/audio-tools\/cars\/[^/]+\/saved\/[^/]+$/.test(path)&&method==='DELETE');
+ if(name==='GarageDiscussionController')return (/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/discussion\/me$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/(?:comments|reports)$/.test(path)&&method==='POST')
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+$/.test(path)&&method==='PATCH');
+ if(name==='GarageJournalController')return (/^\/garage-journal\/feed\/following(?:\/(?:cars|teams))?$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/community\/(?:athletes|teams)\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/mine$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/project$/.test(path)&&['GET','POST'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/versions$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/[^/]+\/lab$/.test(path)&&['GET','POST'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/[^/]+$/.test(path)&&method==='PATCH')
+  ||(/^\/garage-journal\/cars\/[^/]+\/entries$/.test(path)&&method==='POST')
+  ||(/^\/garage-journal\/cars\/[^/]+\/entries\/[^/]+$/.test(path)&&method==='PATCH');
  if(name==='AuthController')return !path.startsWith('/auth/admin/');
  if(name==='DisqualificationsController')return path==='/disqualifications/me'&&method==='GET';
  if(name==='TeamsController') {
@@ -117,13 +144,13 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  }
  if(name==='MediaController') {
   if(path==='/media/prepare'&&method==='POST')return ['PARTICIPANT_PHOTO','CAR_PHOTO','EXTERNAL_ACHIEVEMENT_PROOF'].includes(String(request.body?.targetType??'')) ||
-    (request.body?.targetType==='SITE_ASSET'&&String(request.body?.targetId??'').startsWith('team-post-'));
+    (request.body?.targetType==='SITE_ASSET'&&/^(?:team-post-|garage-journal-)/.test(String(request.body?.targetId??'')));
 
   if(path==='/media/complete'&&method==='POST')return true;
   if(path==='/media/upload'&&method==='PUT')return true;
   if(/^\/media\/view\/(participant_photo|car_photo)\/[^/]+$/.test(path)&&method==='GET')return true;
   if(/^\/media\/private-file\/external_achievement_proof\/[^/]+$/.test(path)&&method==='GET')return true;
-  if(/^\/media\/private-file\/site_asset\/team-post-[^/]+$/.test(path)&&method==='GET')return true;
+  if(/^\/media\/private-file\/site_asset\/(?:team-post-|garage-journal-)[^/]+$/.test(path)&&method==='GET')return true;
   return false;
  }
  return false;

@@ -92,3 +92,8 @@ test('official audio CSV can be prepared inside admin without a separate manual 
  assert.match(admin,/importConfirmed/,'operator explicitly approves preview before write');
  assert.match(admin,/const current=await getSiteSettings\(\)/,'import must re-fetch latest settings');
 });
+
+test('CSV also accepts existing DSP, power, wiring and accessory categories without guesses',()=>{
+ const rows=parseAudioCatalogCsv('brand,model,category\nOne,Processor,DSP\nOne,Cell,BATTERY\nOne,Dynamo,GENERATOR\nOne,Cable,WIRING\nOne,Bracket,ACCESSORY\n');
+ assert.deepEqual(rows.map(row=>row.category),['DSP','BATTERY','GENERATOR','WIRING','ACCESSORY']);
+});

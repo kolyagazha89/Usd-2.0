@@ -402,6 +402,19 @@ describe('SiteSettingsService partner CMS safety', () => {
     return { service: new SiteSettingsService(withSettingsTransaction(prisma)), prisma };
   };
 
+  it('only exposes verified studio profiles after publication and projects known public fields', async () => {
+    const {service}=makeService();
+    const meta={city:'Тюмень',verifiedOn:'2026-11-10',services:['Установка'],contactUrl:'https://example.invalid/contact',
+      portfolioUrl:'https://example.invalid/portfolio',editorEmail:'private@example.invalid'};
+    const draft={id:'studio-1',name:'Тестовая студия',tier:'STUDIO',isActive:true,isPublished:false,studioProfile:meta};
+    await updateContentSettings(service,{partners:[draft]},'admin');
+    expect((await service.getPublic()).settings.partners).toHaveLength(0);
+    await expect(updateContentSettings(service,{partners:[{...draft,isPublished:true,studioProfile:{...meta,city:''}}]},'admin')).rejects.toThrow(BadRequestException);
+    await updateContentSettings(service,{partners:[{...draft,isPublished:true}]},'admin');
+    expect((await service.getPublic()).settings.partners[0].studioProfile).toEqual({
+      city:meta.city,verifiedOn:meta.verifiedOn,services:meta.services,contactUrl:meta.contactUrl,portfolioUrl:meta.portfolioUrl,
+    });
+  });
   it('publishes all three tiers but never leaks internal CMS metadata', async () => {
     const { service } = makeService();
     const partners = (['GENERAL', 'PREMIUM', 'REGULAR'] as const).map((tier, index) => ({
@@ -551,6 +564,19 @@ describe('SiteSettingsService public navigation CMS', () => {
     expect((await service.getPublic()).settings.navigation.items).toEqual(items);
     await service.update({ navigation: { items: items.map(item => ({ ...item, enabled: false })) } }, 'admin-1');
     expect((await service.getPublic()).settings.navigation.items.every(item => !item.enabled)).toBe(true);
+  });
+
+  it('supports all public menu routes together but rejects an extra undeclared path', async () => {
+    const {service}=makeService();
+    const routes=['/','/stages','/results','/records','/participants','/teams','/news','/rules','/documents',
+      '/partners','/cars','/about','/contacts','/hall-of-fame','/equipment','/tools','/market'];
+    const items=routes.map((path,sortOrder)=>({id:path.slice(1)||'home',label:'Пункт '+sortOrder,path,sortOrder,enabled:true}));
+    await service.update({navigation:{items}},'admin-1');
+    expect((await service.getPublic()).settings.navigation.items).toEqual(items);
+    const extra={...items[0],id:'admin',path:'/admin'};
+    await expect(service.update({navigation:{items:[...items,extra]}},'admin-1')).rejects.toThrow(BadRequestException);
+    await expect(service.update({navigation:{items:[extra]}},'admin-1')).rejects.toThrow(BadRequestException);
+    expect((await service.getPublic()).settings.navigation.items).toEqual(items);
   });
 
   it('rejects unsafe, duplicated or malformed navigation before database writes', async () => {

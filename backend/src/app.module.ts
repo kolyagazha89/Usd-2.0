@@ -1,3 +1,7 @@
+import { MarketModule } from './market/market.module';
+import { AudioToolsModule } from './audio-tools/audio-tools.module';
+import { PublicEquipmentModule } from './equipment/public-equipment.module';
+import { GarageJournalModule } from './garage-journal/garage-journal.module';
 import {SystemHealthModule} from './system-health/system-health.module';
 import { SeoModule } from './seo/seo.module';
 import {AdminNotificationsModule} from './admin-notifications/admin-notifications.module';
@@ -50,6 +54,10 @@ import { ExternalAchievementsModule } from './external-achievements/external-ach
     StagesModule,
     ClassesModule,
     ParticipantsModule,
+    GarageJournalModule,
+    PublicEquipmentModule,
+    AudioToolsModule,
+    MarketModule,
     RegistrationsModule,
     InspectionsModule,
     ResultsModule,

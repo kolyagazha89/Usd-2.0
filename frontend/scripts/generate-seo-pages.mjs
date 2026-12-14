@@ -3,7 +3,7 @@ import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {publicSeoMetadata,structuredDataForPage} from '../src/public/seo-model.ts';
-import {DEFAULT_SOCIAL_IMAGE,openGraphImageUrl} from '../src/public/metadata-model.ts';
+import {DEFAULT_SOCIAL_IMAGE,openGraphImageUrl,environmentTitle,robotsDirective,SYNTHETIC_CANDIDATE_ORIGIN} from '../src/public/metadata-model.ts';
 
 // Server-visible, static content. Dynamic event URLs are listed by the live sitemap
 // and updated client-side; never pre-render a fake stage or private profile.
@@ -14,10 +14,11 @@ export const staticSeoRoutes=[
 ];
 const PRERELEASE_SITE='https://app.usd-russia.ru';
 const PRIMARY_SITE='https://usd-russia.ru';
+const candidateBanner='<aside id="usd-candidate-banner" aria-label="Тестовая среда" style="box-sizing:border-box;padding:.38rem .75rem;background:#ffe4a3;color:#251800;text-align:center;font:600 .8125rem/1.35 system-ui,sans-serif"><strong>TEST · Тестовый стенд USD</strong><span> · Данные вымышлены</span></aside>';
 // Build-time selection only: no untrusted host or arbitrary external canonical URL.
 export function approvedSeoOrigin(value=process.env.VITE_PUBLIC_SITE_ORIGIN){
  const origin=value||PRERELEASE_SITE;
- if(origin!==PRERELEASE_SITE&&origin!==PRIMARY_SITE)
+ if(origin!==PRERELEASE_SITE&&origin!==PRIMARY_SITE&&origin!==SYNTHETIC_CANDIDATE_ORIGIN)
   throw new Error('Unapproved public canonical origin');
  return origin;
 }
@@ -29,17 +30,22 @@ export function renderSeoDocument(source,route,origin=PRERELEASE_SITE){
  const seo=publicSeoMetadata(route,null);
  if(!seo.indexable||!staticSeoRoutes.includes(route))throw new Error('Unexpected SEO render path: '+route);
  const canonical=new URL(route,origin).href;
- const title=htmlEscape(seo.title),description=htmlEscape(seo.description);
- const updated=source.replace(/<title>[\s\S]*?<\/title>/i,'<title>'+title+'</title>')
+ const title=htmlEscape(seo.title),tabTitle=htmlEscape(environmentTitle(seo.title,origin)),description=htmlEscape(seo.description);
+ let updated=source.replace(/<title>[\s\S]*?<\/title>/i,'<title>'+tabTitle+'</title>')
   .replace(/<meta name="description"[^>]*>/i,'<meta name="description" content="'+description+'">')
   .replace(/<meta property="og:title"[^>]*>/i,'<meta property="og:title" content="'+title+'">')
   .replace(/<meta property="og:description"[^>]*>/i,'<meta property="og:description" content="'+description+'">');
  if(updated===source)throw new Error('The Vite HTML document did not contain SEO fields');
- const schema=structuredDataForPage(route,null,origin);
+ const staging=origin===SYNTHETIC_CANDIDATE_ORIGIN;
+ if(staging){
+  if(!/<body(?:\s[^>]*)?>/i.test(updated))throw new Error('Candidate banner requires an HTML body');
+  updated=updated.replace(/<body(?:\s[^>]*)?>/i,body=>body+candidateBanner);
+ }
+ const schema=staging?null:structuredDataForPage(route,null,origin);
  const jsonLd=schema?'<script id="usd-public-structured-data" type="application/ld+json">'+JSON.stringify(schema).replace(/</g,'\\u003c')+'</script>':'';
  const heroPreload=route==='/'?'<link rel="preload" as="image" imagesrcset="'+HERO_EMBLEM_SRCSET+'" imagesizes="'+HERO_EMBLEM_SIZES+'" fetchpriority="high">':'';
  return updated.replace('</head>',heroPreload+'<link rel="canonical" href="'+htmlEscape(canonical)+'">'+
-  '<meta name="robots" content="index, follow">'+
+  '<meta name="robots" content="'+robotsDirective(seo.indexable,origin)+'">'+
   '<meta property="og:url" content="'+htmlEscape(canonical)+'">'+
   '<meta property="og:image" content="'+htmlEscape(openGraphImageUrl(undefined,origin))+'">'+
   '<meta property="og:image:type" content="image/png">'+
@@ -62,6 +68,10 @@ export async function generateStaticSeoPages(root=resolve('dist'),siteOrigin=pro
  // robots.txt must advertise the same sitemap origin as the pre-rendered
  // canonical/OG URLs. Keep all privacy and disallow directives unchanged.
  const robotsFile=resolve(root,'robots.txt');
+ if(origin===SYNTHETIC_CANDIDATE_ORIGIN){
+  await writeFile(robotsFile,'User-agent: *\nDisallow: /\n','utf8');
+  return;
+ }
  const robots=await readFile(robotsFile,'utf8');
  const oldSitemap='Sitemap: '+PRERELEASE_SITE+'/sitemap.xml';
  if(!robots.includes(oldSitemap))throw new Error('Unexpected robots sitemap template');

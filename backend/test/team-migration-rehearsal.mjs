@@ -37,6 +37,9 @@ try{
  // client requires every later additive column before running team E2E.
  await db.query(await readFile(path.join(migrations,'20261116180000_participant_publication_consent','migration.sql'),'utf8'));
  await db.query(await readFile(path.join(migrations,'20261116184500_official_protocol_consent','migration.sql'),'utf8'));
+ await db.query(await readFile(path.join(migrations,'20261214065500_market_storefront_settings','migration.sql'),'utf8'));
+ const marketColumn=await db.query(`SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='SiteSettings' AND column_name='market'`);
+ assert.equal(marketColumn.rows[0]?.column_default,"'{}'::jsonb",'Fresh team settings must retain the market JSON default');
  assert.equal((await db.query('SELECT count(*) FROM "Registration"')).rows[0].count,'0',
    'protocol consent migration must never create or expose historic registrations');
  for(const table of ['Team','TeamMembership','TeamPost'])assert.equal((await db.query(`SELECT count(*) FROM "${table}"`)).rows[0].count,'0','No linking or backfill during migration');

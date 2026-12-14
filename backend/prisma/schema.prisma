@@ -61,6 +61,19 @@ model User {
   emailVerificationTokens  EmailVerificationToken[]
   emailChangeTokens         EmailChangeToken[]
   mediaUploads              MediaUpload[]
+  garageJournalPhotoUploads  GarageJournalPhotoUpload[]
+  garageCarFollows            GarageCarFollow[]
+  garageProjectSteps          GarageProjectStep[]
+  garageCalculations          GarageCalculation[]
+  garageArticleReactions      GarageArticleReaction[]
+  garageArticleComments       GarageArticleComment[]
+  garageArticleReports        GarageArticleReport[]
+  marketOrders                MarketOrder[]
+  marketStockMovements        MarketStockMovement[]
+  marketInventoryCounts       MarketInventoryCount[]
+  marketIssueGrants           MarketIssueGrant[]
+  marketShipmentEvents        MarketSandboxShipmentEvent[]
+  marketPreorders             MarketPreorderRequest[]
   externalAchievementProofUploads ExternalAchievementProofUpload[]
   inspections              Inspection[]             @relation("InspectionCheckedBy")
   inspectionsCreated       Inspection[]             @relation("InspectionCreatedBy")
@@ -82,6 +95,15 @@ model User {
   @@index([role])
   @@index([isActive])
   @@index([emailVerifiedAt])
+  marketSandboxIssues MarketSandboxIssue[]
+
+  equipmentReviews EquipmentReview[]
+
+  athleteSubscriptions CommunityAthleteFollow[]
+  teamSubscriptions CommunityTeamFollow[]
+
+  studioApplications StudioApplication[]
+
 }
 
 model Participant {
@@ -119,6 +141,8 @@ model Participant {
   @@index([firstName])
   @@index([team])
   @@index([city])
+  communityFollowers CommunityAthleteFollow[]
+
 }
 
 // Normalized teams are independent of Participant.team, which retains archive text.
@@ -134,6 +158,8 @@ model Team {
   commander       User?            @relation(fields: [commanderUserId], references: [id], onDelete: SetNull)
   memberships     TeamMembership[]
   posts           TeamPost[]
+  communityFollowers CommunityTeamFollow[]
+
 }
 
 model TeamMembership {
@@ -183,6 +209,10 @@ model Car {
   isPublic           Boolean            @default(true)
   participant        Participant        @relation(fields: [participantId], references: [id])
   configurations     CarConfiguration[]
+  garageJournal      GarageJournalEntry[]
+  garageFollowers    GarageCarFollow[]
+  garageProjectSteps GarageProjectStep[]
+  garageCalculations GarageCalculation[]
   registrations      Registration[]
 
   @@index([participantId])
@@ -191,6 +221,192 @@ model Car {
   @@index([registrationNumber])
   @@index([isPublic])
   @@index([isActive])
+}
+
+model GarageCarFollow {
+  userId    String
+  carId     String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  car       Car      @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  @@id([userId, carId])
+  @@index([carId])
+}
+
+model GarageProjectStep {
+  id                 String   @id @default(uuid())
+  carId              String
+  ownerParticipantId String
+  ownerUserId        String
+  requestKey         String   @db.VarChar(36)
+  title              String   @db.VarChar(120)
+  happenedOn         String   @db.VarChar(10)
+  note               String   @default("") @db.VarChar(1200)
+  version            Int      @default(1)
+  // Immutable references/labels for past assemblies; these are not sport snapshots.
+  beforeVersionId    String?
+  afterVersionId     String?
+  beforeVersionLabel String?
+  afterVersionLabel  String?
+  beforeRead         Json?
+  afterRead          Json?
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+  car                Car      @relation(fields: [carId], references: [id], onDelete: Cascade)
+
+  labConfirmations   GarageLabConfirmation[]
+  owner              User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@unique([carId, ownerParticipantId, requestKey])
+  @@index([carId, ownerParticipantId, happenedOn, id])
+  @@index([ownerUserId])
+}
+
+model GarageCalculation {
+  id                 String   @id @default(uuid())
+  carId              String
+  ownerUserId        String
+  ownerParticipantId String
+  requestKey         String   @db.VarChar(36)
+  kind               String   @db.VarChar(24)
+  title              String   @db.VarChar(120)
+  formulaVersion     String   @db.VarChar(32)
+  input              Json
+  output             Json
+  assumption         String   @db.VarChar(48)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  car                Car      @relation(fields: [carId], references: [id], onDelete: Cascade)
+  owner              User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@unique([carId, ownerUserId, requestKey])
+  @@index([carId, ownerUserId, createdAt, id])
+  @@index([ownerUserId])
+}
+
+enum GarageJournalStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+}
+
+model GarageJournalEntry {
+  id                         String              @id @default(uuid())
+  carId                      String
+  ownerParticipantId         String
+  requestKey                 String              @db.VarChar(36)
+  title                      String              @db.VarChar(120)
+  body                       String              @db.VarChar(4000)
+  blocks                     Json?
+  status                     GarageJournalStatus @default(DRAFT)
+  version                    Int                 @default(1)
+  reviewReason               String?             @db.VarChar(600)
+  submittedPublicationVersion String?
+  submittedAt                DateTime?           @db.Timestamptz(3)
+  publishedAt                DateTime?           @db.Timestamptz(3)
+  createdAt                  DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt                  DateTime            @updatedAt @db.Timestamptz(3)
+  car                        Car                 @relation(fields: [carId], references: [id], onDelete: Cascade)
+  photos                     GarageJournalPhotoUpload[]
+  reactions                  GarageArticleReaction[]
+  comments                   GarageArticleComment[]
+  reports                    GarageArticleReport[]
+
+  @@unique([carId, ownerParticipantId, requestKey])
+  @@index([carId, status, publishedAt, id])
+  @@index([carId, updatedAt, id])
+  @@index([status, submittedAt, id])
+}
+
+enum GarageCommentState {
+  VISIBLE
+  REMOVED
+  HIDDEN
+}
+
+enum GarageReportState {
+  OPEN
+  CLOSED
+}
+
+enum GarageReportReason {
+  SPAM
+  ABUSE
+  OTHER
+}
+
+enum GarageReportDecision {
+  DISMISS
+  HIDE
+}
+
+model GarageArticleReaction {
+  entryId String
+  userId  String
+  entry   GarageJournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  user    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([entryId, userId])
+  @@index([userId])
+}
+
+model GarageArticleComment {
+  id         String               @id @default(uuid())
+  entryId    String
+  userId     String
+  requestKey String               @db.VarChar(36)
+  body       String               @db.VarChar(1200)
+  state      GarageCommentState   @default(VISIBLE)
+  version    Int                  @default(1)
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime             @updatedAt @db.Timestamptz(3)
+  entry      GarageJournalEntry   @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reports    GarageArticleReport[]
+
+  @@unique([entryId, userId, requestKey])
+  @@index([entryId, state, createdAt, id])
+  @@index([userId, createdAt])
+}
+
+model GarageArticleReport {
+  id         String                @id @default(uuid())
+  entryId    String
+  userId     String
+  targetKey  String                @db.VarChar(140)
+  commentId  String?
+  reason     GarageReportReason
+  note       String                @default("") @db.VarChar(600)
+  state      GarageReportState     @default(OPEN)
+  decision   GarageReportDecision?
+  createdAt  DateTime              @default(now()) @db.Timestamptz(3)
+  resolvedAt DateTime?             @db.Timestamptz(3)
+  entry      GarageJournalEntry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment    GarageArticleComment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, userId, targetKey])
+  @@index([state, createdAt, id])
+  @@index([userId, createdAt])
+  @@index([commentId])
+}
+
+model GarageJournalPhotoUpload {
+  id          String    @id @default(uuid())
+  userId      String?
+  entryId     String?
+  targetId    String    @unique
+  objectKey   String    @unique
+  contentType String
+  tokenHash   String    @unique
+  expiresAt   DateTime  @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  entry       GarageJournalEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
+
+  @@index([entryId])
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model CarConfiguration {
@@ -358,6 +574,8 @@ model MediaUpload {
   @@index([targetType, targetId])
   @@index([expiresAt])
   @@index([completedAt])
+  marketCover MarketProduct?
+
 }
 
 enum MediaTargetType {
@@ -473,6 +691,8 @@ model Stage {
   @@index([registrationOpen])
   @@index([status])
   venueSyncAuthorizations VenueSyncAuthorization[]
+  marketOfflineBatches MarketOfflineBatch[]
+
 }
 
 model Direction {
@@ -816,6 +1036,7 @@ model SiteSettings {
   footer       Json
   registration Json
   catalogs     Json     @default("{}")
+  market       Json     @default("{}")
   partners     Json     @default("[]")
   news         Json     @default("[]")
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
@@ -1362,4 +1583,576 @@ model ExternalAchievement {
   @@index([userId, year])
   @@index([reviewedById])
   @@index([status, submittedAt, id])
+}
+
+enum MarketOrderState {
+  HELD
+  CANCELLED
+  EXPIRED
+  TEST_PAID
+}
+
+enum MarketMovementKind {
+  ADJUSTMENT
+  RESERVE
+  RELEASE
+  ISSUE
+  QUARANTINE
+  RETURN_RESTOCK
+  RETURN_SCRAP
+  TRANSFER_OUT
+  TRANSFER_IN
+  TRANSFER_RETURN
+  LOT_RECEIVE
+  CYCLE_COUNT
+  COURIER_SEND
+  OFFLINE_ISSUE
+}
+
+model MarketProduct {
+  id          String      @id @default(uuid())
+  title       String      @db.VarChar(120)
+  description String      @default("") @db.VarChar(2400)
+  category    String      @db.VarChar(48)
+  isActive    Boolean     @default(false)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+  variants    MarketSku[]
+  coverUploadId String? @unique
+  coverUpload MediaUpload? @relation(fields: [coverUploadId], references: [id], onDelete: SetNull)
+
+  @@index([isActive, category, title])
+}
+
+model MarketSku {
+  id         String            @id @default(uuid())
+  productId  String
+  code       String            @unique @db.VarChar(64)
+  variant    String            @db.VarChar(100)
+  barcode    String?           @unique @db.VarChar(40)
+  priceMinor Int
+  currency   String            @default("RUB") @db.VarChar(3)
+  isActive   Boolean           @default(true)
+  updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
+  product    MarketProduct     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  inventory  MarketInventory[]
+
+  @@index([productId, isActive])
+  transfers   MarketTransfer[]
+
+  receivingLots MarketReceivingLot[]
+  preorderOffer MarketPreorderOffer?
+
+}
+
+model MarketWarehouse {
+  id         String            @id @default(uuid())
+  name       String            @db.VarChar(120)
+  pickupNote String            @default("") @db.VarChar(240)
+  isActive   Boolean           @default(false)
+  updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
+  inventory  MarketInventory[]
+  orders     MarketOrder[]
+  transfersOut MarketTransfer[] @relation("MarketTransferFrom")
+  transfersIn  MarketTransfer[] @relation("MarketTransferTo")
+
+  receivingLots MarketReceivingLot[]
+  issueGrants MarketIssueGrant[]
+  offlineBatches MarketOfflineBatch[]
+
+}
+
+model MarketInventory {
+  id          String                @id @default(uuid())
+  skuId       String
+  warehouseId String
+  onHand      Int                   @default(0)
+  reserved    Int                   @default(0)
+  updatedAt   DateTime              @updatedAt @db.Timestamptz(3)
+  sku         MarketSku             @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  warehouse   MarketWarehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  orderLines  MarketOrderLine[]
+  movements   MarketStockMovement[]
+  counts      MarketInventoryCount[]
+
+  @@unique([skuId, warehouseId])
+  @@index([warehouseId])
+}
+
+model MarketOrder {
+  id          String                @id @default(uuid())
+  userId      String?
+  warehouseId String
+  requestKey  String                @db.VarChar(36)
+  state       MarketOrderState      @default(HELD)
+  currency    String                @db.VarChar(3)
+  totalMinor  Int
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime              @db.Timestamptz(3)
+  closedAt    DateTime?             @db.Timestamptz(3)
+  user        User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  warehouse   MarketWarehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  lines       MarketOrderLine[]
+  movements   MarketStockMovement[]
+  checkout    MarketSandboxCheckout?
+  shipment    MarketSandboxShipment?
+  offlineLocks MarketOfflineOrder[]
+  sandboxIssue MarketSandboxIssue?
+  sandboxReturns MarketSandboxReturn[]
+
+  @@unique([userId, requestKey])
+  @@index([state, expiresAt])
+  @@index([userId, createdAt])
+}
+
+model MarketOrderLine {
+  id            String          @id @default(uuid())
+  orderId       String
+  inventoryId   String
+  skuCode       String          @db.VarChar(64)
+  title         String          @db.VarChar(120)
+  variant       String          @db.VarChar(100)
+  priceMinor    Int
+  quantity      Int
+  issuedQuantity Int             @default(0)
+  subtotalMinor Int
+  sandboxReturns MarketSandboxReturn[]
+  order         MarketOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  inventory     MarketInventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, inventoryId])
+  @@index([inventoryId])
+}
+
+model MarketStockMovement {
+  id           String             @id @default(uuid())
+  inventoryId  String
+  actorUserId  String?
+  orderId      String?
+  transferId   String?
+  receivingLotId String? @unique
+  inventoryCountId String? @unique
+  kind         MarketMovementKind
+  reason       String             @db.VarChar(240)
+  operationKey String             @default("") @db.VarChar(36)
+  requestKey   String?            @db.VarChar(36)
+  onHandDelta  Int                @default(0)
+  quarantineDelta Int             @default(0)
+  reservedDelta Int               @default(0)
+  onHandAfter  Int
+  reservedAfter Int
+  createdAt    DateTime           @default(now()) @db.Timestamptz(3)
+  inventory    MarketInventory    @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  actor        User?              @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  order        MarketOrder?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  transfer     MarketTransfer?    @relation(fields: [transferId], references: [id], onDelete: Restrict)
+
+  receivingLot MarketReceivingLot? @relation(fields: [receivingLotId], references: [id], onDelete: Restrict)
+  inventoryCount MarketInventoryCount? @relation(fields: [inventoryCountId], references: [id], onDelete: Restrict)
+
+  @@unique([transferId, kind])
+  @@unique([orderId, inventoryId, kind, operationKey])
+  @@unique([actorUserId, requestKey])
+  @@index([inventoryId, createdAt])
+}
+
+enum MarketSandboxMethod {
+  PICKUP
+  EVENT
+  COURIER
+}
+
+enum MarketSandboxOutcome {
+  APPROVED
+  DECLINED
+}
+
+model MarketSandboxCheckout {
+  id           String                     @id @default(uuid())
+  orderId      String                     @unique
+  version      Int                        @default(1)
+  method       MarketSandboxMethod
+  warehouseId  String
+  eventId      String?
+  destination  String?                    @db.VarChar(24)
+  locationLabel String                    @db.VarChar(160)
+  goodsMinor   Int
+  feeMinor     Int
+  totalMinor   Int
+  currency     String                     @db.VarChar(3)
+  createdAt    DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime                   @updatedAt @db.Timestamptz(3)
+  order        MarketOrder                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events       MarketSandboxPaymentEvent[]
+}
+
+model MarketSandboxPaymentEvent {
+  id         String               @id @default(uuid())
+  checkoutId String
+  requestKey String               @db.VarChar(36)
+  outcome    MarketSandboxOutcome
+  totalMinor Int
+  currency   String               @db.VarChar(3)
+  createdAt  DateTime             @default(now()) @db.Timestamptz(3)
+  checkout   MarketSandboxCheckout @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+
+  @@unique([checkoutId, requestKey])
+  @@index([checkoutId, createdAt])
+}
+
+model MarketSandboxIssue {
+  orderId    String      @id
+  pinDigest  String      @db.VarChar(64)
+  salt       String      @db.VarChar(36)
+  expiresAt  DateTime    @db.Timestamptz(3)
+  attempts   Int         @default(0)
+  consumedAt DateTime?   @db.Timestamptz(3)
+  issuedAt   DateTime?   @db.Timestamptz(3)
+  issuedById String?
+  order      MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  issuedBy   User?       @relation(fields: [issuedById], references: [id], onDelete: SetNull)
+}
+
+enum EquipmentReviewState {
+  PENDING
+  PUBLISHED
+  HIDDEN
+}
+
+model EquipmentReview {
+  id             String                @id @default(uuid())
+  catalogId      String                @db.VarChar(128)
+  userId         String
+  rating         Int
+  body           String                @db.VarChar(2000)
+  revision       Int                   @default(1)
+  state          EquipmentReviewState  @default(PENDING)
+  decisionReason String?               @db.VarChar(240)
+  publishedAt    DateTime?              @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @db.Timestamptz(3)
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([catalogId, userId])
+  @@index([catalogId, state, publishedAt])
+  @@index([state, updatedAt])
+}
+
+model CommunityAthleteFollow {
+  userId        String
+  participantId String
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@id([userId, participantId])
+  @@index([participantId])
+}
+
+model CommunityTeamFollow {
+  userId    String
+  teamId    String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([userId, teamId])
+  @@index([teamId])
+}
+
+enum MarketSandboxReturnState {
+  REQUESTED
+  QUARANTINED
+  TEST_REFUNDED
+  REJECTED
+}
+
+enum MarketSandboxReturnDisposition {
+  RESTOCK
+  SCRAP
+}
+
+model MarketSandboxReturn {
+  id             String                          @id @default(uuid())
+  orderId        String
+  lineId         String
+  requestKey     String                          @db.VarChar(36)
+  quantity       Int
+  creditMinor    Int
+  reason         String                          @db.VarChar(300)
+  state          MarketSandboxReturnState         @default(REQUESTED)
+  disposition    MarketSandboxReturnDisposition?
+  decisionReason String?                         @db.VarChar(240)
+  revision       Int                             @default(1)
+  createdAt      DateTime                        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                        @updatedAt @db.Timestamptz(3)
+  resolvedAt     DateTime?                       @db.Timestamptz(3)
+  order          MarketOrder                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  line           MarketOrderLine                 @relation(fields: [lineId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, requestKey])
+  @@index([lineId, state])
+  @@index([state, updatedAt])
+}
+
+enum GarageLabSide {
+  BEFORE
+  AFTER
+}
+
+enum GarageLabState {
+  PENDING
+  CONFIRMED
+  DECLINED
+}
+
+model GarageLabConfirmation {
+  id          String            @id @default(uuid())
+  stepId      String
+  stepVersion Int
+  side        GarageLabSide
+  reading     Json
+  systemLabel String            @db.VarChar(180)
+  evidenceUrl String            @db.VarChar(500)
+  contextNote String            @default("") @db.VarChar(400)
+  state       GarageLabState     @default(PENDING)
+  reviewNote  String?            @db.VarChar(400)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  resolvedAt  DateTime?          @db.Timestamptz(3)
+  step        GarageProjectStep  @relation(fields: [stepId], references: [id], onDelete: Cascade)
+
+  @@unique([stepId, stepVersion, side])
+  @@index([state, createdAt])
+}
+
+enum StudioApplicationState {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+model StudioApplication {
+  id             String                 @id @default(uuid())
+  userId         String
+  name           String                 @db.VarChar(120)
+  nameKey        String                 @db.VarChar(220)
+  profile        Json
+  description    String                 @default("") @db.VarChar(1000)
+  state          StudioApplicationState @default(PENDING)
+  partnerId      String?                @db.VarChar(100)
+  decisionReason String?                @db.VarChar(400)
+  createdAt      DateTime               @default(now()) @db.Timestamptz(3)
+  resolvedAt     DateTime?              @db.Timestamptz(3)
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, nameKey])
+  @@index([state, createdAt])
+}
+
+enum MarketTransferState {
+  IN_TRANSIT
+  RECEIVED
+  RETURNED
+}
+
+model MarketTransfer {
+  id           String              @id @default(uuid())
+  skuId        String
+  fromId       String
+  toId         String
+  quantity     Int
+  requestKey   String              @unique @db.VarChar(36)
+  state        MarketTransferState @default(IN_TRANSIT)
+  reason       String              @db.VarChar(240)
+  closedReason String?             @db.VarChar(240)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  closedAt     DateTime?           @db.Timestamptz(3)
+  sku          MarketSku           @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  from         MarketWarehouse    @relation("MarketTransferFrom", fields: [fromId], references: [id], onDelete: Restrict)
+  to           MarketWarehouse    @relation("MarketTransferTo", fields: [toId], references: [id], onDelete: Restrict)
+  movements    MarketStockMovement[]
+
+  @@index([state, createdAt])
+}
+
+model MarketSupplier {
+  id          String               @id @default(uuid())
+  name        String               @db.VarChar(120)
+  nameKey     String               @unique @db.VarChar(120)
+  isActive    Boolean              @default(true)
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+  lots        MarketReceivingLot[]
+}
+
+model MarketReceivingLot {
+  id            String             @id @default(uuid())
+  skuId         String
+  warehouseId   String
+  supplierId    String
+  batchCode     String             @db.VarChar(64)
+  requestKey    String             @unique @db.VarChar(36)
+  quantity      Int
+  unitCostMinor Int
+  receivedOn    String             @db.VarChar(10)
+  createdAt     DateTime           @default(now()) @db.Timestamptz(3)
+  sku           MarketSku          @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  warehouse     MarketWarehouse    @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  supplier      MarketSupplier     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  movement      MarketStockMovement?
+
+  @@unique([supplierId, batchCode, skuId, warehouseId])
+  @@index([receivedOn, createdAt])
+}
+
+
+model MarketInventoryCount {
+  id              String               @id @default(uuid())
+  inventoryId     String
+  actorUserId     String?
+  actorLabel      String               @db.VarChar(120)
+  requestKey      String               @unique @db.VarChar(36)
+  expectedVersion DateTime             @db.Timestamptz(3)
+  expectedOnHand  Int
+  reserved        Int
+  countedOnHand   Int
+  reason          String               @db.VarChar(240)
+  createdAt       DateTime             @default(now()) @db.Timestamptz(3)
+  inventory       MarketInventory      @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  actor           User?                @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  movement        MarketStockMovement?
+
+  @@index([inventoryId, createdAt])
+}
+
+
+model MarketIssueGrant {
+  id          String              @id @default(uuid())
+  userId      String
+  warehouseId String
+  method      MarketSandboxMethod
+  eventRef    String              @default("") @db.VarChar(128)
+  expiresAt   DateTime            @db.Timestamptz(3)
+  revokedAt   DateTime?           @db.Timestamptz(3)
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  warehouse   MarketWarehouse     @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, warehouseId, method, eventRef])
+  @@index([userId, expiresAt])
+}
+
+
+enum MarketShipmentState {
+  PACKED
+  SENT
+  DELIVERED
+}
+
+model MarketSandboxShipment {
+  orderId      String                        @id
+  state        MarketShipmentState
+  revision     Int
+  trackingCode String                        @unique @db.VarChar(20)
+  packedAt     DateTime                      @db.Timestamptz(3)
+  sentAt       DateTime?                     @db.Timestamptz(3)
+  deliveredAt  DateTime?                     @db.Timestamptz(3)
+  updatedAt    DateTime                      @updatedAt @db.Timestamptz(3)
+  order        MarketOrder                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  events       MarketSandboxShipmentEvent[]
+
+  @@index([state, updatedAt])
+}
+
+model MarketSandboxShipmentEvent {
+  id          String                @id @default(uuid())
+  orderId     String
+  requestKey  String                @db.VarChar(36)
+  actorUserId String?
+  state       MarketShipmentState
+  revision    Int
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  shipment    MarketSandboxShipment @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+  actor       User?                 @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, requestKey])
+  @@unique([orderId, revision])
+}
+
+
+enum MarketOfflineOrderState {
+  HELD
+  ISSUED
+  RELEASED
+}
+
+model MarketOfflineBatch {
+  id            String               @id @default(uuid())
+  stageId       String
+  warehouseId   String
+  terminalId    String               @db.VarChar(128)
+  centrePem     String
+  manifest      Json
+  startsAt      DateTime             @db.Timestamptz(3)
+  expiresAt     DateTime             @db.Timestamptz(3)
+  closedAt      DateTime?            @db.Timestamptz(3)
+  closureDigest String?              @db.VarChar(64)
+  createdAt     DateTime             @default(now()) @db.Timestamptz(3)
+  stage         Stage                @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  warehouse     MarketWarehouse      @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  orders        MarketOfflineOrder[]
+
+  @@index([stageId, createdAt])
+}
+
+model MarketOfflineOrder {
+  batchId        String
+  orderId        String
+  state          MarketOfflineOrderState @default(HELD)
+  issuedAt       DateTime?               @db.Timestamptz(3)
+  receiptDigest  String?                 @db.VarChar(64)
+  batch          MarketOfflineBatch      @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  order          MarketOrder             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([batchId, orderId])
+  @@index([orderId, state])
+}
+
+
+enum MarketPreorderState {
+  REQUESTED
+  CANCELLED
+}
+
+model MarketPreorderOffer {
+  id        String                  @id @default(uuid())
+  skuId     String                  @unique
+  limit     Int
+  claimed   Int                     @default(0)
+  closesOn  String                  @db.VarChar(10)
+  plannedOn String                  @db.VarChar(10)
+  isActive  Boolean                 @default(false)
+  createdAt DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime                @updatedAt @db.Timestamptz(3)
+  sku       MarketSku               @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  requests  MarketPreorderRequest[]
+
+  @@index([closesOn, isActive])
+}
+
+model MarketPreorderRequest {
+  id          String               @id @default(uuid())
+  offerId     String
+  userId      String?
+  quantity    Int
+  requestKey  String               @db.VarChar(36)
+  plannedOn   String               @db.VarChar(10)
+  state       MarketPreorderState  @default(REQUESTED)
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+  cancelledAt DateTime?            @db.Timestamptz(3)
+  offer       MarketPreorderOffer  @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  user        User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, requestKey])
+  @@index([offerId, state])
 }

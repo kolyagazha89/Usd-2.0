@@ -1,3 +1,4 @@
+import type {StudioProfile} from '../studios/studio-model';
 /** Shared public partner visibility and ordering for the home and directory.
  * The API filters unpublished partners too; repeat the check in the client so
  * draft entries from cached or historical CMS payloads cannot render.
@@ -5,7 +6,7 @@
 export type PublicPartner={
  id?:string;name?:string;description?:string;photoUrl?:string|null;
  website?:string;isActive?:boolean;isPublished?:boolean;sortOrder?:number;tier?:string;
- imageLayout?:unknown;
+ imageLayout?:unknown;studioProfile?:StudioProfile;
 };
 
 const order=(value:unknown):number=>{

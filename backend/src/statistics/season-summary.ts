@@ -1,4 +1,7 @@
+import {createSeasonClassDetail,type ClassReportResult} from './season-class-detail';
 import {summarizeParticipation} from './season-participation';
+import {summarizeStageTrends} from './season-stage-trends';
+import type {summarizeSeasonRetention} from './season-retention';
 /** Read-only season aggregates from USD registrations/results. No inferred payments.
  * A person is counted once per season even when they own multiple BassRace numbers.
  */
@@ -8,7 +11,7 @@ export type SeasonStage = {
 export type SeasonClass = {
  id:string;classId:string;numberId:string;
  class:{id:string;name:string;sortOrder:number;direction:{id:string;name:string;sortOrder:number}};
- results:Array<{id:string;place:number|null}>;
+ results:ClassReportResult[];
 };
 export type SeasonRegistration = {
  id:string;stageId:string;participantId:string;status:string;participantNumber:number;
@@ -28,16 +31,19 @@ export type SeasonReport={
  generatedAt:string;
  stages:Array<{id:string;name:string;stageNumber:number;registered:number;actual:number}>;
  totals:{stages:number;registered:number;registrations:number;classEntries:number;actualParticipants:number;results:number;teams:number;podiums:number;records:number};
- directions:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number}>}>;
+ directions:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number;classes:Array<{id:string;name:string;sortOrder:number;athletes:number;classEntries:number;actualAthletes:number;results:number;detail:ReturnType<ReturnType<typeof createSeasonClassDetail>['summary']>}>}>;
  participation:ReturnType<typeof summarizeParticipation>;
+ stageTrends:ReturnType<typeof summarizeStageTrends>;
+ retention?:ReturnType<typeof summarizeSeasonRetention>;
  notes:string[];
 };
 const uniq=(items:Iterable<string>)=>new Set(items).size;
 export function summarizeSeason(input:SeasonSummaryInput):SeasonReport {
  const active=input.registrations.filter(row=>row.status==='ACTIVE');
  const registeredStages=new Set(input.stages.map(row=>row.id));
+ const completedStages=new Set(input.stages.filter(stage=>stage.status==='COMPLETED').map(stage=>stage.id));
  const enrolled=active.filter(row=>registeredStages.has(row.stageId));
- const directionMap=new Map<string,{id:string;name:string;sortOrder:number;participants:Set<string>;actual:Set<string>;entries:Set<string>;results:number;classes:Map<string,{id:string;name:string;sortOrder:number;participants:Set<string>;actual:Set<string>;entries:Set<string>;results:number}>}>();
+ const directionMap=new Map<string,{id:string;name:string;sortOrder:number;participants:Set<string>;actual:Set<string>;entries:Set<string>;results:number;classes:Map<string,{id:string;name:string;sortOrder:number;participants:Set<string>;actual:Set<string>;entries:Set<string>;results:number;detail:ReturnType<typeof createSeasonClassDetail>}>}>();
  const actualParticipants=new Set<string>();
  const teams=new Set<string>();
  const classEntries=new Set<string>();
@@ -59,11 +65,12 @@ export function summarizeSeason(input:SeasonSummaryInput):SeasonReport {
    let d=directionMap.get(direction.id);
    if(!d){d={id:direction.id,name:direction.name,sortOrder:direction.sortOrder,participants:new Set(),actual:new Set(),entries:new Set(),results:0,classes:new Map()};directionMap.set(direction.id,d)}
    let c=d.classes.get(choice.class.id);
-   if(!c){c={id:choice.class.id,name:choice.class.name,sortOrder:choice.class.sortOrder,participants:new Set(),actual:new Set(),entries:new Set(),results:0};d.classes.set(choice.class.id,c)}
+   if(!c){c={id:choice.class.id,name:choice.class.name,sortOrder:choice.class.sortOrder,participants:new Set(),actual:new Set(),entries:new Set(),results:0,detail:createSeasonClassDetail(direction.name,choice.class.name)};d.classes.set(choice.class.id,c)}
    // A class registration is scoped to the number ID as well as the stage.
    const entry=[row.stageId,row.participantId,choice.classId,choice.numberId].join('|');
    d.participants.add(row.participantId);c.participants.add(row.participantId);
    if(!c.entries.has(entry)){c.entries.add(entry);d.entries.add(entry);classEntries.add(entry)}
+   if(completedStages.has(row.stageId))c.detail.add(row.stageId,row.participantId,choice.results);
    if(choice.results.length){
     d.actual.add(row.participantId);c.actual.add(row.participantId);
     actualParticipants.add(row.participantId);
@@ -92,10 +99,11 @@ export function summarizeSeason(input:SeasonSummaryInput):SeasonReport {
   directions:[...directionMap.values()].sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name,'ru')).map(d=>({
    id:d.id,name:d.name,sortOrder:d.sortOrder,athletes:d.participants.size,classEntries:d.entries.size,actualAthletes:d.actual.size,results:d.results,
    classes:[...d.classes.values()].sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name,'ru')).map(c=>({
-    id:c.id,name:c.name,sortOrder:c.sortOrder,athletes:c.participants.size,classEntries:c.entries.size,actualAthletes:c.actual.size,results:c.results,
+    id:c.id,name:c.name,sortOrder:c.sortOrder,athletes:c.participants.size,classEntries:c.entries.size,actualAthletes:c.actual.size,results:c.results,detail:c.detail.summary(),
    })),
   })),
   participation:summarizeParticipation(input.stages,input.registrations),
+  stageTrends:summarizeStageTrends(input.stages,enrolled),
   notes:['Заявки: активные регистрации; участие: только при наличии результата в классе.','Один спортсмен учитывается один раз в сезоне, независимо от количества классов и дополнительных номеров BassRace.','Фактические платежи и неявки не вычисляются без подтверждённых данных.'],
  };
 }

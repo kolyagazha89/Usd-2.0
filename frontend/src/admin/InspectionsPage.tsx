@@ -11,13 +11,14 @@ import {loadOperationalStages} from './operational-stages';
 import {isPastStageCalendar} from './stage-calendar';
 import {AdminEntityLink} from './AdminEntityLink';
 import './form-journey.css';
-import {walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,retainWalkInConfiguration,type WalkInRegistrationScope} from './walk-in-form-journey';
+import {walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,searchWalkInProfiles,retainWalkInConfiguration} from './walk-in-form-journey';
 import {readViewState,useViewState,useEditorScroll,seasonYears,matchesSeason,stageYear} from './view-state';
-import {canOpenWalkInRegistration,filterInspections,summarizeInspections} from './event-ops-model';
+import {canOpenWalkInRegistration,filterInspections,isPendingInspection,summarizeInspections} from './event-ops-model';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
 import {judgingResultLink} from './results-operations-model';
 import {returnFromInspectionLink} from './judging-inspection-return';
 import {hasDayPermission} from './event-day-model';
+import {compareRegistrationClasses,matchSavedInspection,matchSavedOnSiteRegistration,needsWriteReadback,recoveryRows,summarizeBulkInspectionReadback,type BulkInspectionAttempt,type ClassUpdateAttempt,type InspectionAttempt,type OnSiteAttempt} from './competition-write-recovery';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {AlertTriangle,Check,ChevronLeft,ChevronRight,ClipboardCheck,Info,Loader2,Plus,RefreshCw,ScanQrCode,Search,Users,ShieldAlert,Trophy,UserRound,CarFront,CalendarDays,Flag,X} from 'lucide-react';
 import {apiGet,apiPatch,apiPost,listData,type User} from '../api';
@@ -64,11 +65,23 @@ function InspectionDetailPage({registration:r,stageName,user,readOnly,onBack,onS
  const[configurationError,setConfigurationError]=useState(''),[classesError,setClassesError]=useState('');
  const[confirmChoices,setConfirmChoices]=useState<Array<{id:string;label:string}>>([]),[chosenConfiguration,setChosenConfiguration]=useState(''),[confirmLoading,setConfirmLoading]=useState(false),[confirmBusy,setConfirmBusy]=useState(false);
  const[editClasses,setEditClasses]=useState(false),[stageClasses,setStageClasses]=useState<any[]>([]),[selectedClassIds,setSelectedClassIds]=useState<string[]>([]),[classSelections,setClassSelections]=useState<Record<string,string[]>>({}),[classesLoading,setClassesLoading]=useState(false);
- const classSavePending=useRef(false);
+ const classSavePending=useRef(false),decisionBusy=useRef(false);
+ const pendingClassUpdate=useRef<ClassUpdateAttempt|null>(null);
+ const [classCheckNeeded,setClassCheckNeeded]=useState(false),[classSnapshot,setClassSnapshot]=useState<{base:any;row:any}|null>(null);
+ const [classNotice,setClassNotice]=useState('');
+ const classRegistration=classSnapshot?.base===r?classSnapshot?.row:null;
+ const sourceClasses=classRegistration?.classes??r.classes;
+ const pendingDecision=useRef<InspectionAttempt|null>(null);
+ const [checkNeeded,setCheckNeeded]=useState(false),[inspectionSnapshot,setInspectionSnapshot]=useState<{base:any;row:any}|null>(null);
+ const [decisionNotice,setDecisionNotice]=useState('');
  const canDocumentEquipment=!readOnly||user.role==='ADMIN';
- const inspection=r.stageInspection??r.inspection,status=inspection?.status,canEdit=!readOnly&&(!inspection||(user.role==='ADMIN'||inspection.checkedByUserId===user.id||inspection.createdByUserId===user.id));
+ const inspection=(inspectionSnapshot?.base===r?inspectionSnapshot?.row:null)??r.stageInspection??r.inspection;
+ const confirmed=inspectionSnapshot?.row;
+ const noticeStillCurrent=!confirmed||(inspection?.id===confirmed.id&&
+   matchSavedInspection(inspection,confirmed,confirmed.checkedByUserId??confirmed.createdByUserId)==='confirmed');
+ const status=inspection?.status,canEdit=!readOnly&&(!inspection||(user.role==='ADMIN'||inspection.checkedByUserId===user.id||inspection.createdByUserId===user.id));
  const canEditClasses=!readOnly&&r.status==='ACTIVE'&&hasDayPermission(user,'inspections','view')&&hasDayPermission(user,'inspections','update');
- const classes=inspectionClassGroups(r);
+ const classes=inspectionClassGroups(classRegistration??r);
  const directionGroups=stageClasses.reduce((groups:Record<string,{id:string;name:string;sortOrder:number;items:any[]}>,item:any)=>{const direction=item.class?.direction??item.direction??{};const key=String(direction.id??direction.name??'Без направления');if(!groups[key])groups[key]={id:key,name:String(direction.name??'Без направления'),sortOrder:Number(direction.sortOrder??0),items:[]};groups[key].items.push(item);return groups;},{});
  const sortedDirectionGroups=Object.values(directionGroups).map(group=>({...group,items:group.items.slice().sort((a:any,b:any)=>Number(a.sortOrder??a.class?.sortOrder??0)-Number(b.sortOrder??b.class?.sortOrder??0)||String(a.customName||a.class?.name||a.name||'').localeCompare(String(b.customName||b.class?.name||b.name||''),'ru',{numeric:true}))})).sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name,'ru',{numeric:true}));
  const registrationId=String(r.registrationId??r.id),stageId=String(r.stageId??r.stage?.id??'');
@@ -96,15 +109,118 @@ function InspectionDetailPage({registration:r,stageName,user,readOnly,onBack,onS
      await onSaved();
    }catch(e){setConfigurationError(e instanceof Error?e.message:'Не удалось подтвердить конфигурацию')}finally{setConfirmBusy(false)}
  };
- useEffect(()=>{setSelectedClassIds((r.classes??[]).map((item:any)=>String(item.classId??item.class?.id??'')).filter(Boolean))},[r.classes]);
- useEffect(()=>{if(!editClasses||!stageClasses.length)return;const current=(r.classes??[]).reduce((map:Record<string,string[]>,item:any)=>{const direction=item.class?.direction??item.direction??{};const key=String(direction.id??item.class?.directionId??item.directionId??direction.name??'Без направления');const id=String(item.classId??item.class?.id??'');if(id)(map[key]??=[]).push(id);return map;},{});const next:Record<string,string[]>={};for(const group of sortedDirectionGroups){const key=group.id;const selected=(current[key]??[]).filter((id:string)=>group.items.some((item:any)=>String(item.classId??item.class?.id??'')===id));const bass=group.name.toLowerCase().replace(/[\s_-]/g,'').includes('bassrace')||group.items.some((item:any)=>String(item.customName||item.class?.name||item.name||'').toLowerCase().replace(/[\s_-]/g,'').startsWith('bassrace'));next[key]=selected.length?selected:(bass?[]:['']);}setClassSelections(next)},[editClasses,stageClasses]);
+ useEffect(()=>{setSelectedClassIds((sourceClasses??[]).map((item:any)=>String(item.classId??item.class?.id??'')).filter(Boolean))},[sourceClasses]);
+ useEffect(()=>{if(!editClasses||!stageClasses.length)return;const current=(sourceClasses??[]).reduce((map:Record<string,string[]>,item:any)=>{const direction=item.class?.direction??item.direction??{};const key=String(direction.id??item.class?.directionId??item.directionId??direction.name??'Без направления');const id=String(item.classId??item.class?.id??'');if(id)(map[key]??=[]).push(id);return map;},{});const next:Record<string,string[]>={};for(const group of sortedDirectionGroups){const key=group.id;const selected=(current[key]??[]).filter((id:string)=>group.items.some((item:any)=>String(item.classId??item.class?.id??'')===id));const bass=group.name.toLowerCase().replace(/[\s_-]/g,'').includes('bassrace')||group.items.some((item:any)=>String(item.customName||item.class?.name||item.name||'').toLowerCase().replace(/[\s_-]/g,'').startsWith('bassrace'));next[key]=selected.length?selected:(bass?[]:['']);}setClassSelections(next)},[editClasses,stageClasses]);
  useEffect(()=>{if(!editClasses||!stageId)return;let active=true;setClassesLoading(true);apiGet('/stages/'+encodeURIComponent(stageId)+'/classes').then(result=>{if(active)setStageClasses(listData(result))}).catch(e=>{if(active)setClassesError(e instanceof Error?e.message:'Не удалось загрузить классы этапа')}).finally(()=>{if(active)setClassesLoading(false)});return()=>{active=false}},[editClasses,stageId]);
- const saveClasses=async()=>{if(!canEditClasses||busy||confirmBusy||classesLoading||classSavePending.current)return;const classIds=[...new Set(Object.values(classSelections).flat().filter(Boolean))];if(!classIds.length){setClassesError('У регистрации должен остаться хотя бы один класс');return}if(classIds.length>MAX_REGISTRATION_CLASSES||primaryNumberClassCount(classIds,stageClasses)>MAX_PRIMARY_NUMBER_CLASSES){setClassesError('На основном номере не более 5 классов. В BassRace дополнительные классы получают новые номера.');return}classSavePending.current=true;setBusy(true);setClassesError('');try{await apiPatch('/inspections/registration/'+encodeURIComponent(registrationId)+'/classes',{classIds});if(fromJudging){go(judgingBack);return}setSelectedClassIds(classIds);setEditClasses(false);await onSaved()}catch(e){setClassesError(e instanceof Error?e.message:'Не удалось изменить классы')}finally{classSavePending.current=false;setBusy(false)}};
+ const completeClassUpdate=async()=>{
+  if(fromJudging){go(judgingBack);return}
+  setEditClasses(false);
+  await onSaved().catch(()=>setClassNotice('Классы сохранены, но общий список пока не обновился.'));
+ };
+ const readClassUpdate=async()=>{
+  const attempt=pendingClassUpdate.current;if(!attempt)return;
+  try{
+   // Operational custom roles can read the stage roster, while the
+   // individual registration endpoint also enforces participant ownership.
+   const rows=recoveryRows(await apiGet('/registrations?stageId='+encodeURIComponent(attempt.stageId)+'&status=ACTIVE'));
+   const matches=rows?.filter(row=>row?.id===attempt.registrationId);
+   const stored=matches?.length===1?matches[0]:null;
+   const state=compareRegistrationClasses(stored,attempt);
+   if(state==='unknown')throw new Error('Сервер не вернул классы этой заявки');
+   pendingClassUpdate.current=null;setClassCheckNeeded(false);
+   if(state==='unchanged'){
+    setClassesError('Классы на сервере не изменились. Проверьте выбор перед ручным сохранением.');
+    return;
+   }
+   setClassSnapshot({base:r,row:stored});
+   if(state==='different'){
+    setEditClasses(false);
+    setClassesError('На сервере уже другой набор классов. Показаны актуальные классы. Ничего не перезаписано.');
+    await onSaved().catch(()=>undefined);
+    return;
+   }
+   setClassesError('');setClassNotice('Сервер подтвердил обновлённые классы. Повторное сохранение не нужно.');
+   await completeClassUpdate();
+  }catch{setClassesError('Не удалось сверить классы. Следующая проверка не отправит изменения повторно.')}
+ };
+ const recheckClasses=async()=>{
+  if(classSavePending.current||!pendingClassUpdate.current)return;
+  classSavePending.current=true;setBusy(true);
+  try{await readClassUpdate()}finally{classSavePending.current=false;setBusy(false)}
+ };
+ const saveClasses=async()=>{
+  if(!canEditClasses||busy||confirmBusy||classesLoading||classSavePending.current||pendingClassUpdate.current)return;
+  const classIds=[...new Set(Object.values(classSelections).flat().filter(Boolean))];
+  if(!classIds.length){setClassesError('У регистрации должен остаться хотя бы один класс');return}
+  if(classIds.length>MAX_REGISTRATION_CLASSES||primaryNumberClassCount(classIds,stageClasses)>MAX_PRIMARY_NUMBER_CLASSES){setClassesError('На основном номере не более 5 классов. В BassRace дополнительные классы получают новые номера.');return}
+  const original=(sourceClasses??[]).map((item:any)=>String(item.classId??item.class?.id??'')).filter(Boolean);
+  classSavePending.current=true;setBusy(true);setClassesError('');setClassNotice('');
+  try{
+   await apiPatch('/inspections/registration/'+encodeURIComponent(registrationId)+'/classes',{classIds});
+   setClassSnapshot(null);setSelectedClassIds(classIds);await completeClassUpdate();
+  }catch(e){
+   if(needsWriteReadback(e)&&(e as {status?:number}|null)?.status!==409){
+    pendingClassUpdate.current={registrationId,stageId,original,requested:classIds};setClassCheckNeeded(true);
+    await readClassUpdate();
+   }else setClassesError(e instanceof Error?e.message:'Не удалось изменить классы');
+  }finally{classSavePending.current=false;setBusy(false)}
+ };
  const updateDirectionSelection=(directionId:string,index:number,classId:string)=>{const rows=[...(classSelections[directionId]??[])];rows[index]=classId;const next={...classSelections,[directionId]:rows};setClassSelections(next);setSelectedClassIds([...new Set(Object.values(next).flat().filter(Boolean))])};
 
 
- const save=async(nextStatus:'PASSED'|'FAILED')=>{if(nextStatus==='FAILED'&&!notes.trim()){setNoteOpen(true);setError('Для статуса «Не прошёл» укажите причину');return}setBusy(true);setError('');try{if(r.isClassInspection){if(inspection){await apiPatch('/inspections/class/'+inspection.id,{status:nextStatus,notes:notes.trim()||null})}else{await apiPost('/inspections/class',{registrationClassId:r.registrationClassId,status:nextStatus,notes:notes.trim()||undefined})}}else if(inspection){await apiPatch('/inspections/'+inspection.id,{status:nextStatus,notes:notes.trim()||null})}else{await apiPost('/inspections',{registrationId:r.registrationId??r.id,status:nextStatus,notes:notes.trim()||undefined})}setNoteOpen(false);await onSaved()}catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить инспекцию')}finally{setBusy(false)}};
- return <section className="panel resource-editor-page operation-detail-card inspection-operation-detail"><OperationDetailHeader title="Инспекция" registration={r} status={<span className={'badge '+(status==='PASSED'?'good':status==='FAILED'?'bad':'')}>{status==='PASSED'?'Прошёл':status==='FAILED'?'Не прошёл':'Ожидает'}</span>} onBack={onBack} displayCarName={displayCarName}/><div className="inspection-status-summary" role="status"><strong>{status==='PASSED'?'Автомобиль допущен':status==='FAILED'?'Допуск не пройден':'Инспекция ожидает проверки'}</strong></div><ActionError message={!noteOpen?error:''}/>{(fromJudging||status==='PASSED')&&stageId&&!(fromJudging&&editClasses)&&<div className="detail-actions"><button type="button" className="primary-button" disabled={busy||confirmBusy||editClasses} onClick={()=>go(judgingBack)}><Trophy size={16}/>{fromJudging?'Вернуться к внесению результата':'Перейти к судейству этого участника'}</button></div>}{canEdit&&<div className="detail-actions inspection-decision-actions"><button className="primary-button" disabled={busy} onClick={()=>void save('PASSED')}><Check size={16}/>{busy?'Сохраняем…':'Подтвердить: прошёл'}</button><button className="danger-button" disabled={busy} onClick={()=>{setError('');setNoteOpen(true)}}><X size={16}/>Не прошёл</button></div>}{noteOpen&&canEdit&&<div className="inspection-confirm-box"><label>Причина непрохождения<textarea rows={4} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Укажите, что именно не соответствует требованиям" autoFocus/></label><div className="detail-actions"><button className="secondary-button" disabled={busy} onClick={()=>{setError('');setNoteOpen(false)}}>Отмена</button><button className="danger-button" disabled={busy||!notes.trim()} onClick={()=>void save('FAILED')}>{busy?'Сохраняем…':'Подтвердить: не прошёл'}</button><ActionError message={error}/></div></div>}{r.configurationSnapshot?.configurationPending===true&&!r.configurationSnapshot?.postStageCompletion?.versionId&&<section className="event-ops-pending-config" aria-labelledby="pending-config-title"><div className="notice" role="status"><Info size={16}/><span id="pending-config-title">Заявка создана без списка оборудования. Конфигурацию можно заполнить после этапа и подтвердить здесь или в личном кабинете. Протокол и результат останутся неизменными.</span></div>{canDocumentEquipment&&<div className="event-ops-confirm-config"><label>Подтверждение оборудования<select value={chosenConfiguration} onChange={e=>setChosenConfiguration(e.target.value)} disabled={confirmLoading||confirmBusy}><option value="">{confirmLoading?'Загрузка версий…':'Выберите заполненную конфигурацию'}</option>{confirmChoices.map(choice=><option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label><button type="button" className="primary-button compact" disabled={!chosenConfiguration||confirmLoading||confirmBusy} onClick={()=>void confirmConfiguration()}>{confirmBusy?'Проверяем…':'Подтвердить конфигурацию'}</button><ActionError message={configurationError}/>{!confirmChoices.length&&!confirmLoading&&<p className="field-help">Заполненных конфигураций пока нет. Сначала внесите оборудование в профиль автомобиля.</p>}</div>}</section>}<OperationFacts items={[{label:'Этап',value:r.stage?.name||stageName||'Выбранный этап'},{label:'Команда',value:(typeof r.participant?.team==='string'?r.participant.team:r.participant?.team?.name)||'Без команды'}]}/><section className="operation-detail-section inspection-detail-classes"><h3>Классы и направления</h3>{canEditClasses&&editClasses? <div className="inspection-class-editor-panel"><p>Выбирай класс через список в нужном направлении. В BassRace можно добавить несколько классов кнопкой. Статус инспекции сохраняется; изменения записываются в историю. На основном номере не более 5 классов; дополнительные BassRace получают отдельные номера.</p>{classesLoading?<span>Загружаем классы этапа…</span>:sortedDirectionGroups.length?sortedDirectionGroups.map(group=>{const bass=group.name.toLowerCase().replace(/[\s_-]/g,'').includes('bassrace')||group.items.some((item:any)=>String(item.customName||item.class?.name||item.name||'').toLowerCase().replace(/[\s_-]/g,'').startsWith('bassrace'));const available=group.items.filter((item:any)=>item.isActive!==false&&item.class?.isActive!==false);const rows=classSelections[group.id]??(bass?[]:['']);const effectiveRows=rows.length?rows:(bass?[]:['']);const selectedInOtherDirections=new Set(Object.entries(classSelections).filter(([key])=>key!==group.id).flatMap(([,ids])=>ids).filter(Boolean));return <section className="inspection-direction-editor" key={group.id}><div className="inspection-direction-editor-heading"><strong>{group.name}</strong>{bass&&<button type="button" className="secondary-button compact" disabled={busy||!available.length||new Set(Object.values(classSelections).flat().filter(Boolean)).size>=MAX_REGISTRATION_CLASSES} onClick={()=>setClassSelections(current=>({...current,[group.id]:[...(current[group.id]??[]),'']}))}><Plus size={14}/>Добавить BassRace</button>}</div>{effectiveRows.map((selectedId,index)=><div className="inspection-class-select-row" key={group.id+'-'+index}><select aria-label={'Класс направления '+group.name} value={selectedId} disabled={busy} onChange={e=>updateDirectionSelection(group.id,index,e.target.value)}><option value="">Выберите класс</option>{group.items.map((item:any)=>{const id=String(item.classId??item.class?.id??'');if(!id)return null;const active=item.isActive!==false&&item.class?.isActive!==false;const name=item.customName||item.class?.name||item.name||'Класс';const alreadyUsed=selectedInOtherDirections.has(id)||effectiveRows.some((otherId:string,otherIndex:number)=>otherIndex!==index&&otherId===id);return <option key={id} value={id} disabled={(!active&&!selectedId)||alreadyUsed}>{name}{!active?' · недоступен':alreadyUsed?' · уже выбран':''}</option>})}</select>{bass&&rows.length>1&&<button type="button" className="secondary-button compact" disabled={busy} onClick={()=>setClassSelections(current=>({...current,[group.id]:(current[group.id]??[]).filter((_,rowIndex)=>rowIndex!==index)}))}>Убрать</button>}</div>)}{!bass&&<small className="inspection-direction-hint">Выбери один класс в этом направлении.</small>}</section>}):<span>Для этапа нет доступных классов.</span>}<div className="detail-actions"><button type="button" className="secondary-button compact" disabled={busy} onClick={()=>{setEditClasses(false);setClassesError('');setSelectedClassIds((r.classes??[]).map((item:any)=>String(item.classId??item.class?.id??'')).filter(Boolean));setError('')}}>Отмена</button><button type="button" className="primary-button compact" disabled={busy||confirmBusy||classesLoading||!Object.values(classSelections).flat().some(Boolean)||new Set(Object.values(classSelections).flat().filter(Boolean)).size>MAX_REGISTRATION_CLASSES||primaryNumberClassCount([...new Set(Object.values(classSelections).flat().filter(Boolean))],stageClasses)>MAX_PRIMARY_NUMBER_CLASSES} onClick={()=>void saveClasses()}>{busy?'Сохраняем…':fromJudging?'Сохранить и вернуться':'Сохранить классы'}</button><ActionError message={classesError}/></div></div>:<><InspectionClassGroups groups={classes}/><ActionError message={classesError}/>{canEditClasses&&<div className="inspection-class-editor"><button type="button" className="secondary-button compact" disabled={busy} onClick={()=>{setClassesError('');setEditClasses(true)}}>Изменить классы и направления</button></div>}</>}</section>{inspection?.notes&&<OperationFacts items={[{label:'Причина / комментарий',value:inspection.notes}]}/>}{readOnly&&<div className="notice"><ClipboardCheck size={16}/><span>Этап завершён. Изменение инспекции отключено.</span></div>}</section>;
+ const scopedInspection=()=>r.isClassInspection?'/inspections/class/'+encodeURIComponent(r.registrationClassId):
+  '/inspections/registration/'+encodeURIComponent(registrationId);
+ const checkDecision=async()=>{
+  const attempt=pendingDecision.current;if(!attempt)return;
+  try{
+   const stored=await apiGet<any>(scopedInspection());
+   if(!stored?.id)throw new Error('Сервер не вернул текущую инспекцию');
+   const outcome=matchSavedInspection(stored,attempt,user.id);
+   pendingDecision.current=null;setCheckNeeded(false);setInspectionSnapshot({base:r,row:stored});
+   if(outcome==='confirmed'){
+    setNoteOpen(false);setError('');setDecisionNotice('Инспекция подтверждена сервером. Повторять запись не нужно.');
+   }else setError('На сервере другая отметка или комментарий. Ничего не перезаписано. Сверьте текущий допуск.');
+   await onSaved().catch(()=>undefined);
+  }catch(error){
+   if((error as {status?:number}|null)?.status===404){
+    pendingDecision.current=null;setCheckNeeded(false);
+    setError('Инспекция ещё не появилась. Проверьте решение и сохраните его вручную.');
+   }else setError('Не удалось сверить допуск. Следующая проверка не отправит решение повторно.');
+  }
+ };
+ const refreshDecision=async()=>{
+  if(decisionBusy.current)return;
+  decisionBusy.current=true;setBusy(true);
+  try{await checkDecision()}finally{decisionBusy.current=false;setBusy(false)}
+ };
+ const save=async(nextStatus:'PASSED'|'FAILED')=>{
+  if(!canEdit||decisionBusy.current||pendingDecision.current)return;
+  if(nextStatus==='FAILED'&&!notes.trim()){setNoteOpen(true);setError('Для статуса «Не прошёл» укажите причину');return}
+  decisionBusy.current=true;setBusy(true);setError('');setDecisionNotice('');
+  const attempt={status:nextStatus,notes:notes.trim()};
+  const data={status:nextStatus,notes:attempt.notes||null};
+  try{
+   const stored=r.isClassInspection
+    ?inspection?await apiPatch('/inspections/class/'+encodeURIComponent(inspection.id),data)
+      :await apiPost('/inspections/class',{registrationClassId:r.registrationClassId,status:nextStatus,notes:attempt.notes||undefined})
+    :inspection?await apiPatch('/inspections/'+encodeURIComponent(inspection.id),data)
+      :await apiPost('/inspections',{registrationId,status:nextStatus,notes:attempt.notes||undefined});
+   const scoped=r.isClassInspection?(stored as any)?.registrationClassId===r.registrationClassId
+    :(stored as any)?.registrationId===registrationId;
+   if(!scoped||matchSavedInspection(stored as any,attempt,user.id)!=='confirmed'){
+    throw new Error('Сервер не подтвердил сохранение инспекции');
+   }
+   setInspectionSnapshot({base:r,row:stored});
+   setNoteOpen(false);
+   await onSaved().catch(()=>setDecisionNotice('Инспекция сохранена, но список пока не обновился.'));
+  }catch(error){
+   if(needsWriteReadback(error)){
+    pendingDecision.current=attempt;setCheckNeeded(true);
+    await checkDecision();
+   }else setError(error instanceof Error?error.message:'Не удалось сохранить инспекцию');
+  }finally{decisionBusy.current=false;setBusy(false)}
+ };
+ return <section className="panel resource-editor-page operation-detail-card inspection-operation-detail"><OperationDetailHeader title="Инспекция" registration={r} status={<span className={'badge '+(status==='PASSED'?'good':status==='FAILED'?'bad':'')}>{status==='PASSED'?'Прошёл':status==='FAILED'?'Не прошёл':'Ожидает'}</span>} onBack={onBack} displayCarName={displayCarName}/><div className="inspection-status-summary" role="status"><strong>{status==='PASSED'?'Автомобиль допущен':status==='FAILED'?'Допуск не пройден':'Инспекция ожидает проверки'}</strong></div><ActionError message={!noteOpen?error:''}/>{decisionNotice&&noticeStillCurrent&&<p className="notice" role="status">{decisionNotice}</p>}{checkNeeded&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void refreshDecision()}><RefreshCw size={15}/>Сверить сохранение инспекции</button>}{(fromJudging||status==='PASSED')&&stageId&&!(fromJudging&&editClasses)&&<div className="detail-actions"><button type="button" className="primary-button" disabled={busy||confirmBusy||editClasses} onClick={()=>go(judgingBack)}><Trophy size={16}/>{fromJudging?'Вернуться к внесению результата':'Перейти к судейству этого участника'}</button></div>}{canEdit&&<div className="detail-actions inspection-decision-actions"><button className="primary-button" disabled={busy||checkNeeded} onClick={()=>void save('PASSED')}><Check size={16}/>{busy?'Сохраняем…':'Подтвердить: прошёл'}</button><button className="danger-button" disabled={busy||checkNeeded} onClick={()=>{setError('');if(!noteOpen)setNotes(inspection?.notes??'');setNoteOpen(true)}}><X size={16}/>Не прошёл</button></div>}{noteOpen&&canEdit&&<div className="inspection-confirm-box"><label>Причина непрохождения<textarea rows={4} disabled={busy||checkNeeded} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Укажите, что именно не соответствует требованиям" autoFocus/></label><div className="detail-actions"><button className="secondary-button" disabled={busy} onClick={()=>{setError('');setNoteOpen(false)}}>Отмена</button><button className="danger-button" disabled={busy||checkNeeded||!notes.trim()} onClick={()=>void save('FAILED')}>{busy?'Сохраняем…':'Подтвердить: не прошёл'}</button><ActionError message={error}/></div></div>}{r.configurationSnapshot?.configurationPending===true&&!r.configurationSnapshot?.postStageCompletion?.versionId&&<section className="event-ops-pending-config" aria-labelledby="pending-config-title"><div className="notice" role="status"><Info size={16}/><span id="pending-config-title">Заявка создана без списка оборудования. Конфигурацию можно заполнить после этапа и подтвердить здесь или в личном кабинете. Протокол и результат останутся неизменными.</span></div>{canDocumentEquipment&&<div className="event-ops-confirm-config"><label>Подтверждение оборудования<select value={chosenConfiguration} onChange={e=>setChosenConfiguration(e.target.value)} disabled={confirmLoading||confirmBusy}><option value="">{confirmLoading?'Загрузка версий…':'Выберите заполненную конфигурацию'}</option>{confirmChoices.map(choice=><option key={choice.id} value={choice.id}>{choice.label}</option>)}</select></label><button type="button" className="primary-button compact" disabled={!chosenConfiguration||confirmLoading||confirmBusy} onClick={()=>void confirmConfiguration()}>{confirmBusy?'Проверяем…':'Подтвердить конфигурацию'}</button><ActionError message={configurationError}/>{!confirmChoices.length&&!confirmLoading&&<p className="field-help">Заполненных конфигураций пока нет. Сначала внесите оборудование в профиль автомобиля.</p>}</div>}</section>}<OperationFacts items={[{label:'Этап',value:r.stage?.name||stageName||'Выбранный этап'},{label:'Команда',value:(typeof r.participant?.team==='string'?r.participant.team:r.participant?.team?.name)||'Без команды'}]}/><section className="operation-detail-section inspection-detail-classes"><h3>Классы и направления</h3>{classNotice&&<p className="notice" role="status">{classNotice}</p>}{classCheckNeeded&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void recheckClasses()}><RefreshCw size={15}/>Сверить сохранение классов</button>}{canEditClasses&&editClasses? <div className="inspection-class-editor-panel"><p>Выбирай класс через список в нужном направлении. В BassRace можно добавить несколько классов кнопкой. Статус инспекции сохраняется; изменения записываются в историю. На основном номере не более 5 классов; дополнительные BassRace получают отдельные номера.</p>{classesLoading?<span>Загружаем классы этапа…</span>:sortedDirectionGroups.length?sortedDirectionGroups.map(group=>{const bass=group.name.toLowerCase().replace(/[\s_-]/g,'').includes('bassrace')||group.items.some((item:any)=>String(item.customName||item.class?.name||item.name||'').toLowerCase().replace(/[\s_-]/g,'').startsWith('bassrace'));const available=group.items.filter((item:any)=>item.isActive!==false&&item.class?.isActive!==false);const rows=classSelections[group.id]??(bass?[]:['']);const effectiveRows=rows.length?rows:(bass?[]:['']);const selectedInOtherDirections=new Set(Object.entries(classSelections).filter(([key])=>key!==group.id).flatMap(([,ids])=>ids).filter(Boolean));return <section className="inspection-direction-editor" key={group.id}><div className="inspection-direction-editor-heading"><strong>{group.name}</strong>{bass&&<button type="button" className="secondary-button compact" disabled={busy||classCheckNeeded||!available.length||new Set(Object.values(classSelections).flat().filter(Boolean)).size>=MAX_REGISTRATION_CLASSES} onClick={()=>setClassSelections(current=>({...current,[group.id]:[...(current[group.id]??[]),'']}))}><Plus size={14}/>Добавить BassRace</button>}</div>{effectiveRows.map((selectedId,index)=><div className="inspection-class-select-row" key={group.id+'-'+index}><select aria-label={'Класс направления '+group.name} value={selectedId} disabled={busy||classCheckNeeded} onChange={e=>updateDirectionSelection(group.id,index,e.target.value)}><option value="">Выберите класс</option>{group.items.map((item:any)=>{const id=String(item.classId??item.class?.id??'');if(!id)return null;const active=item.isActive!==false&&item.class?.isActive!==false;const name=item.customName||item.class?.name||item.name||'Класс';const alreadyUsed=selectedInOtherDirections.has(id)||effectiveRows.some((otherId:string,otherIndex:number)=>otherIndex!==index&&otherId===id);return <option key={id} value={id} disabled={(!active&&!selectedId)||alreadyUsed}>{name}{!active?' · недоступен':alreadyUsed?' · уже выбран':''}</option>})}</select>{bass&&rows.length>1&&<button type="button" className="secondary-button compact" disabled={busy||classCheckNeeded} onClick={()=>setClassSelections(current=>({...current,[group.id]:(current[group.id]??[]).filter((_,rowIndex)=>rowIndex!==index)}))}>Убрать</button>}</div>)}{!bass&&<small className="inspection-direction-hint">Выбери один класс в этом направлении.</small>}</section>}):<span>Для этапа нет доступных классов.</span>}<div className="detail-actions"><button type="button" className="secondary-button compact" disabled={busy||classCheckNeeded} onClick={()=>{setEditClasses(false);setClassesError('');setSelectedClassIds((sourceClasses??[]).map((item:any)=>String(item.classId??item.class?.id??'')).filter(Boolean));setError('')}}>Отмена</button><button type="button" className="primary-button compact" disabled={busy||classCheckNeeded||confirmBusy||classesLoading||!Object.values(classSelections).flat().some(Boolean)||new Set(Object.values(classSelections).flat().filter(Boolean)).size>MAX_REGISTRATION_CLASSES||primaryNumberClassCount([...new Set(Object.values(classSelections).flat().filter(Boolean))],stageClasses)>MAX_PRIMARY_NUMBER_CLASSES} onClick={()=>void saveClasses()}>{busy?'Сохраняем…':fromJudging?'Сохранить и вернуться':'Сохранить классы'}</button><ActionError message={classesError}/></div></div>:<><InspectionClassGroups groups={classes}/><ActionError message={classesError}/>{canEditClasses&&<div className="inspection-class-editor"><button type="button" className="secondary-button compact" disabled={busy} onClick={()=>{setClassesError('');setEditClasses(true)}}>Изменить классы и направления</button></div>}</>}</section>{inspection?.notes&&<OperationFacts items={[{label:'Причина / комментарий',value:inspection.notes}]}/>}{readOnly&&<div className="notice"><ClipboardCheck size={16}/><span>Этап завершён. Изменение инспекции отключено.</span></div>}</section>;
 }
 export function InspectionsPage({user,go,PageFrame,Empty,LoadingPage,SearchableSelect,displayCarName,enumLabel}:{user:User;go:(path:string)=>void;PageFrame:React.ComponentType<any>;Empty:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;enumLabel:(v:any)=>string}){
  const[scanOpen,setScanOpen]=useState(()=>{const query=new URLSearchParams(location.search);return query.has('usdId')||query.get('scan')==='1';});
@@ -163,12 +279,49 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
  const filtered=filterInspections(rows,selectedFilter,search);
  const incremental=useIncrementalRows('inspections:'+stageId,filtered,[search,selectedFilter].join('\0'));
 
- const passAll=async()=>{if(!pending)return;setLoading(true);setError('');try{await apiPost('/inspections/stage/'+encodeURIComponent(stageId)+'/pass-pending',{});setConfirmPassAll(false);await load()}catch(e){setError(e instanceof Error?e.message:'Не удалось массово завершить инспекции')}finally{setLoading(false)}};const failAll=async()=>{if(!pending||!failAllReason.trim()){setError('Укажите причину для массового отказа');return}setLoading(true);setError('');try{await apiPost('/inspections/stage/'+encodeURIComponent(stageId)+'/fail-pending',{notes:failAllReason.trim()});setConfirmFailAll(false);setFailAllReason('');await load()}catch(e){setError(e instanceof Error?e.message:'Не удалось массово завершить инспекции')}finally{setLoading(false)}};
+ const bulkGuard=useRef(false),bulkAttempt=useRef<BulkInspectionAttempt|null>(null);
+ const [bulkCheckNeeded,setBulkCheckNeeded]=useState(false),[bulkNotice,setBulkNotice]=useState('');
+ const checkBulk=async()=>{
+  const attempt=bulkAttempt.current;if(!attempt)return;
+  try{
+   const response=await apiGet('/registrations?stageId='+encodeURIComponent(attempt.stageId)+'&status=ACTIVE');
+   const items=recoveryRows(response);
+   const counts=summarizeBulkInspectionReadback(items,attempt,user.id);
+   if(!items||!counts)throw new Error('Список инспекций недоступен');
+   setRows(expandInspectionRows(items));bulkAttempt.current=null;setBulkCheckNeeded(false);setError('');
+   setBulkNotice(`Сверили исходный список: подтверждено ${counts.confirmed} из ${attempt.ids.length}, ожидают ${counts.pending}, другая отметка ${counts.different}, недоступно ${counts.unavailable}. Повторной отправки не было.`+
+    (counts.pending?' Перед новой массовой отметкой проверьте актуальную очередь: в ней могут быть новые участники.':''));
+  }catch{setError('Не удалось сверить массовую инспекцию. Кнопка сверки только обновляет список и не повторяет запись.')}
+ };
+ const recheckBulk=async()=>{
+  if(!bulkAttempt.current||bulkGuard.current)return;
+  bulkGuard.current=true;setLoading(true);
+  try{await checkBulk()}finally{bulkGuard.current=false;setLoading(false)}
+ };
+ const submitBulk=async(status:'PASSED'|'FAILED')=>{
+  if(readOnly||loading||bulkGuard.current||bulkAttempt.current)return;
+  const ids=rows.filter(isPendingInspection).map(row=>String(row.id));
+  const notes=status==='FAILED'?failAllReason.trim():'';
+  if(!ids.length)return;
+  if(status==='FAILED'&&!notes){setError('Укажите причину для массового отказа');return}
+  bulkGuard.current=true;setLoading(true);setError('');setBulkNotice('');
+  setConfirmPassAll(false);setConfirmFailAll(false);
+  try{
+   const result=await apiPost<{success:boolean;processed:number}>('/inspections/stage/'+encodeURIComponent(stageId)+(status==='PASSED'?'/pass-pending':'/fail-pending'),notes?{notes}:{});
+   if(result?.success!==true||!Number.isInteger(result.processed)||result.processed<0)throw new Error('Сервер не подтвердил массовую инспекцию');
+   setFailAllReason('');await load();setBulkNotice(`Сервер обработал регистраций: ${result.processed}.`);
+  }catch(e){
+   if(needsWriteReadback(e)){
+    bulkAttempt.current={stageId,ids,status,notes};setBulkCheckNeeded(true);setFailAllReason('');
+    await checkBulk();
+   }else setError(e instanceof Error?e.message:'Не удалось массово завершить инспекции');
+  }finally{bulkGuard.current=false;setLoading(false)}
+ };
  const selectedRegistration=rows.find(r=>r.id===selectedRegistrationId);const backToInspectionList=()=>{setSelectedRegistrationId('');const params=new URLSearchParams(location.search);params.delete('registrationId');params.delete('judgingDirection');params.delete('judgingReturn');history.replaceState({},'',location.pathname+(params.toString()?'?'+params.toString():''))};
  const closeWalkInRegistration=()=>{setRegisterOpen(false);const params=new URLSearchParams(location.search);if(params.has('register')){params.delete('register');history.replaceState({},'',location.pathname+(params.toString()?'?'+params.toString():''))}};
  useEditorScroll('inspections:'+stageId,Boolean(registerOpen||selectedRegistration),!loading);
  const openInspection=(id:string)=>{setSelectedRegistrationId(id);const params=new URLSearchParams(location.search);params.delete('judgingDirection');params.delete('judgingReturn');params.set('registrationId',id);history.replaceState({},'',location.pathname+'?'+params.toString())};
- return registerOpen&&!readOnly ? <InspectionRegistrationModal stageId={stageId} onClose={closeWalkInRegistration} onSaved={async(registrationId:string)=>{closeWalkInRegistration();const updated=await load();if(registrationId&&updated.some((item:any)=>item.id===registrationId)){setSelectedRegistrationId(registrationId);const params=new URLSearchParams(location.search);params.set('registrationId',registrationId);history.replaceState({},'',location.pathname+'?'+params.toString())}}} SearchableSelect={SearchableSelect} displayCarName={displayCarName} LoadingPage={LoadingPage} enumLabel={enumLabel}/> : selectedRegistration ? <><EventOperationsNavigation current="inspections" stageId={stageId} stageName={stageName} registrationId={selectedRegistration.id} participantNumber={selectedRegistration.participantNumber} showListJump={false} compact go={go}/><InspectionDetailPage registration={selectedRegistration} stageName={stageName} user={user} readOnly={readOnly} onBack={backToInspectionList} onSaved={async()=>{await load()}} displayCarName={displayCarName} go={go}/></> : <>
+ return registerOpen&&!readOnly ? <InspectionRegistrationModal stageId={stageId} actorId={user.id} onClose={closeWalkInRegistration} onSaved={async(registrationId:string)=>{closeWalkInRegistration();const updated=await load();if(registrationId&&updated.some((item:any)=>item.id===registrationId)){setSelectedRegistrationId(registrationId);const params=new URLSearchParams(location.search);params.set('registrationId',registrationId);history.replaceState({},'',location.pathname+'?'+params.toString())}}} SearchableSelect={SearchableSelect} displayCarName={displayCarName} LoadingPage={LoadingPage} enumLabel={enumLabel}/> : selectedRegistration ? <><EventOperationsNavigation current="inspections" stageId={stageId} stageName={stageName} registrationId={selectedRegistration.id} participantNumber={selectedRegistration.participantNumber} showListJump={false} compact go={go}/><InspectionDetailPage key={selectedRegistration.id} registration={selectedRegistration} stageName={stageName} user={user} readOnly={readOnly} onBack={backToInspectionList} onSaved={async()=>{await load()}} displayCarName={displayCarName} go={go}/></> : <>
     <EventOperationsNavigation current="inspections" stageId={stageId} stageName={stageName} compact go={go}/>
     <div className="inspection-search-panel">
      <div className="event-ops-primary-row">
@@ -186,8 +339,8 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
 
 
    <button className="secondary-button compact" disabled={loading} onClick={()=>void load()}><RefreshCw size={15}/>Обновить</button><button className="secondary-button compact event-ops-export" disabled={loading||pending>0||passed===0} title={pending>0?"Сначала завершите инспекции всех ожидающих участников":passed===0?"Нет участников с допуском":"Показать итоговый список допущенных на экране"} onClick={()=>setFilter("PASSED")}><ClipboardCheck size={15}/>Итоговый список допущенных ({passed})</button>
-   {!readOnly&&pending>0&&(confirmPassAll?<span className="inline-confirm-actions"><span>Отметить все ожидающие как прошедшие?</span><button className="primary-button compact" disabled={loading} onClick={()=>void passAll()}>Подтвердить</button><button className="secondary-button compact" disabled={loading} onClick={()=>setConfirmPassAll(false)}>Отмена</button></span>:<button className="primary-button compact" onClick={()=>{setConfirmFailAll(false);setFailAllReason('');setConfirmPassAll(true)}}><Check size={14}/>Прошли все ({pending})</button>)}
-   {!readOnly&&pending>0&&(confirmFailAll?<div className="inspection-bulk-fail"><label>Причина для всех ожидающих инспекций<textarea rows={2} value={failAllReason} onChange={e=>setFailAllReason(e.target.value)} placeholder="Общая причина отказа" required/></label><button className="danger-button compact" disabled={loading||!failAllReason.trim()} onClick={()=>void failAll()}>Подтвердить отказ</button><button className="secondary-button compact" disabled={loading} onClick={()=>{setConfirmFailAll(false);setFailAllReason("")}}>Отмена</button></div>:<button className="danger-button compact" onClick={()=>{setConfirmPassAll(false);setConfirmFailAll(true)}}><X size={14}/>Не прошли все ({pending})</button>)}
+   {!readOnly&&!bulkCheckNeeded&&pending>0&&(confirmPassAll?<span className="inline-confirm-actions"><span>Отметить все ожидающие как прошедшие?</span><button className="primary-button compact" disabled={loading} onClick={()=>void submitBulk('PASSED')}>Подтвердить</button><button className="secondary-button compact" disabled={loading} onClick={()=>setConfirmPassAll(false)}>Отмена</button></span>:<button className="primary-button compact" onClick={()=>{setConfirmFailAll(false);setFailAllReason('');setConfirmPassAll(true)}}><Check size={14}/>Прошли все ({pending})</button>)}
+   {!readOnly&&!bulkCheckNeeded&&pending>0&&(confirmFailAll?<div className="inspection-bulk-fail"><label>Причина для всех ожидающих инспекций<textarea rows={2} value={failAllReason} onChange={e=>setFailAllReason(e.target.value)} placeholder="Общая причина отказа" required/></label><button className="danger-button compact" disabled={loading||!failAllReason.trim()} onClick={()=>void submitBulk('FAILED')}>Подтвердить отказ</button><button className="secondary-button compact" disabled={loading} onClick={()=>{setConfirmFailAll(false);setFailAllReason("")}}>Отмена</button></div>:<button className="danger-button compact" onClick={()=>{setConfirmPassAll(false);setConfirmFailAll(true)}}><X size={14}/>Не прошли все ({pending})</button>)}
    <button type="button" className="secondary-button compact" onClick={()=>go('/admin/event-day?stageId='+encodeURIComponent(stageId))}>Участники и допуски</button>
   </div>
     </EventOperationsActions>
@@ -201,6 +354,9 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
     </div>
   {readOnly&&<div className="notice"><ClipboardCheck size={16}/><span>Этап завершён. Инспекции доступны только для просмотра — изменения отключены.</span></div>}
   {error&&<div className="notice"><AlertTriangle size={18}/><span>{error}</span></div>}
+  {bulkNotice&&<p className="notice" role="status">{bulkNotice}</p>}
+  {bulkCheckNeeded&&<button type="button" className="secondary-button compact" disabled={loading} onClick={()=>void recheckBulk()}><RefreshCw size={15}/>Сверить массовую инспекцию</button>}
+
 
   {!search.trim()&&<div id="event-ops-records" className="panel table-wrap event-ops-results" aria-busy={loading}>
    {loading?<LoadingPage small/>:filtered.length?<table className="data-table event-ops-compact-table" aria-label="Очередь инспекции выбранного этапа"><thead><tr><th>№</th><th>Участник</th><th>Автомобиль</th><th>Классы</th><th>Инспекция</th><th>Действие</th></tr></thead><tbody>{incremental.rows.map(r=><InspectionRow key={r.id} registration={r} readOnly={readOnly} displayCarName={displayCarName} onOpen={()=>openInspection(r.id)}/>)}</tbody></table>:<Empty text={rows.length?'В выбранной очереди ничего не найдено. Измените фильтр или поиск':'На выбранный этап нет активных регистраций'}/>}
@@ -209,7 +365,7 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
  </>;
 }
 
-function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,displayCarName,LoadingPage,enumLabel}:{stageId:string;onClose:()=>void;onSaved:(registrationId:string)=>Promise<void>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;LoadingPage:React.ComponentType<any>;enumLabel:(v:any)=>string}){
+function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,SearchableSelect,displayCarName,LoadingPage,enumLabel}:{stageId:string;actorId:string;onClose:()=>void;onSaved:(registrationId:string)=>Promise<void>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;LoadingPage:React.ComponentType<any>;enumLabel:(v:any)=>string}){
  const {makes,modelsFor,brandAliasesFor,modelAliasesFor,loaded:directoryLoaded,error:directoryError}=useVehicleDirectory();
  const[participants,setParticipants]=useState<any[]>([]),[cars,setCars]=useState<any[]>([]),[stageClasses,setStageClasses]=useState<any[]>([]);
  const[profileQuery,setProfileQuery]=useState('');
@@ -220,7 +376,7 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
  const brandOptions=makes.map(make=>({id:make,label:make}));
  const modelOptions=modelsFor(newBrand).map(model=>({id:model,label:model}));
  const carSelectionValid=directoryLoaded&&makes.includes(newBrand)&&modelsFor(newBrand).includes(newModel);
- const mutationGuard=useRef(false),pendingRegistration=useRef<(WalkInRegistrationScope&{message?:string})|null>(null);
+ const mutationGuard=useRef(false),pendingRegistration=useRef<(OnSiteAttempt&{message?:string})|null>(null);
  const pendingCreatedCarId=useRef('');
  const pendingCreatedCar=useRef<{id:string;brand:string;model:string;registrationNumber:string;configurations:any[];advance:boolean}|null>(null);
  const[participantId,setParticipantId]=useState(''),[carId,setCarId]=useState(''),[configurationVersionId,setConfigurationVersionId]=useState(''),[classIds,setClassIds]=useState<string[]>([]);
@@ -358,10 +514,16 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
   const scope=pendingRegistration.current;if(!scope)return;
   try{
    const response=await apiGet('/registrations?stageId='+encodeURIComponent(scope.stageId)+'&status=ACTIVE');
-   const existing=findConfirmedWalkInRegistration(response,scope);
+   const check=matchSavedOnSiteRegistration(recoveryRows(response),scope,actorId);
+   if(check.state==='unknown')throw new Error('Сервер не вернул список этапа');
    pendingRegistration.current=null;
-   if(existing){setCreatedRegistrationId(existing);setError('Активная регистрация найдена на сервере. Откройте сохранённую запись и сверьте классы — повторная отправка не нужна.')}
-   else setError((scope.message?scope.message+'. ':'')+'Список обновлён: активная регистрация не найдена. Проверьте данные и повторите сохранение вручную.');
+   if(check.state==='confirmed'){
+    setCreatedRegistrationId(check.registration!.id);
+    setError('Сервер подтвердил вашу регистрацию, состав классов и номер. Повторная отправка не нужна.');
+   }else if(check.state==='different'){
+    if(check.registration?.id)setCreatedRegistrationId(check.registration.id);
+    setError('На этот автомобиль уже есть другая активная регистрация. Откройте её и сверьте участника и классы. Ничего не изменено.');
+   }else setError((scope.message?scope.message+'. ':'')+'Список обновлён: активная регистрация не найдена. Проверьте данные и повторите сохранение вручную.');
   }catch{setError((scope.message?scope.message+'. ':'')+'Не удалось сверить регистрацию с сервером. При следующем нажатии USD проверит список, а не отправит повторную запись.')}
  };
  const submit=async()=>{
@@ -380,13 +542,17 @@ function InspectionRegistrationModal({stageId,onClose,onSaved,SearchableSelect,d
   if(classIds.length>MAX_REGISTRATION_CLASSES||primaryNumberClassCount(classIds,stageClasses)>MAX_PRIMARY_NUMBER_CLASSES){setError('На основном номере не более 5 классов. В BassRace дополнительные классы получают новые номера.');return}
   if(!legalReady){setError('Регистрация временно недоступна: юридические документы не утверждены организатором');return}
   if(!rulesAccepted||!privacyConsent||!termsAccepted||!protocolConsent){setError('Подтвердите все обязательные согласия участника');return}
-  mutationGuard.current=true;pendingRegistration.current={stageId,participantId,carId};setSaving(true);setError('');
+  mutationGuard.current=true;pendingRegistration.current={stageId,participantId,carId,classIds:[...classIds],configurationVersionId:configurationVersionId||undefined};setSaving(true);setError('');
   try{
    const created=await apiPost<{id:string}>('/registrations',{stageId,participantId,carId,...(configurationVersionId?{configurationVersionId}:{}),classIds,source:'ON_SITE',rulesAccepted,privacyConsent,termsAccepted,protocolConsent});
    if(!created?.id)throw new Error('Сервер не подтвердил идентификатор регистрации. Проверьте список перед повторной отправкой.');
    pendingRegistration.current=null;setCreatedRegistrationId(created.id);
    try{await onSaved(created.id)}catch{setError('Регистрация создана и сохранена. Открытие карточки временно недоступно — повторная отправка не требуется.')}
-  }catch(e){if(pendingRegistration.current)pendingRegistration.current.message=e instanceof Error?e.message:'Не удалось подтвердить запись';await reconcileRegistration()}
+  }catch(e){
+   const message=e instanceof Error?e.message:'Не удалось подтвердить запись';
+   if(!needsWriteReadback(e)){pendingRegistration.current=null;setError(message)}
+   else {if(pendingRegistration.current)pendingRegistration.current.message=message;await reconcileRegistration()}
+  }
   finally{mutationGuard.current=false;setSaving(false)}
  };
 
