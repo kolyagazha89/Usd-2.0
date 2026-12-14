@@ -43,3 +43,6 @@ body .usd-live .usd-sport-insights :is(input,select){
 body .usd-live .usd-compare-options .u-btn{max-width:100%;white-space:normal;grid-template-columns:minmax(0,1fr)}
 body .usd-live .usd-compare-options .u-btn[aria-pressed=true]{border-color:#ff7186;opacity:1;background:#481925}
 .usd-sport-insights h4[tabindex]{scroll-margin-block:96px}
+.usd-compare-picked{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:8px 10px}
+.usd-compare-picked button{min-height:44px}
+@media(max-width:600px){.usd-compare-selected{grid-template-columns:minmax(0,1fr)}}

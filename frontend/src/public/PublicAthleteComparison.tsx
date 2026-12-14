@@ -110,17 +110,15 @@ export default function PublicAthleteComparison({initialOpen=false,shareable=fal
      key={person.id} onClick={()=>{setChoices(prev=>({...prev,[person.id]:personName(person)}));apply(comparisonCandidates([...selected,person.id]));}}>
       <span>{personName(person)}</span>{(person.city||person.team)&&<small>{[person.city,person.team].filter(Boolean).join(' · ')}</small>}
     </button>)}</div>
-   <div className="usd-compare-selected" role="group" aria-label="Выбрано спортсменов">
-    {Array.from({length:comparisonLimit},(_,index)=>{
-     const id=selected[index];return <div className="usd-compare-slot" key={index}><small>Спортсмен {index+1}</small>
-      <strong>{id?label(id,index):'Не выбран'}</strong>
-      {id&&<button type="button" className="u-btn u-quiet" aria-label={'Убрать спортсмена '+(index+1)} onClick={()=>apply(selected.filter(item=>item!==id))}>Убрать</button>}
-     </div>;
-    })}
-   </div>
+   {selected.length>0&&<div className="usd-compare-selected" role="group" aria-label="Выбрано спортсменов">
+    {selected.map((id,index)=><div className="usd-compare-slot usd-compare-picked" key={id}>
+     <strong>{label(id,index)}</strong>
+     <button type="button" className="u-btn u-quiet" aria-label={'Убрать спортсмена '+(index+1)} onClick={()=>apply(selected.filter(item=>item!==id))}>Убрать</button>
+    </div>)}
+   </div>}
    <div className="u-actions"><button type="button" className="u-btn u-primary" disabled={selected.length<2||busy} onClick={()=>void compare()}>
     {busy?'Загружаем результаты…':'Сравнить результаты'}</button>
-    <span role="status">Выбрано {selected.length} из {comparisonLimit}</span>
+    <span role="status">{selected.length===0?'Начните с поиска спортсмена.':selected.length===1?'Добавьте ещё одного спортсмена.':'Выбрано '+selected.length+' из '+comparisonLimit}</span>
    </div>
    {loaded&&(loaded.length>=2||ready.length===0)&&<>
     <h4 tabIndex={-1} ref={resultTitle}>{ready.length>=2?'Результаты сравнения':'Не удалось собрать сравнение'}</h4>

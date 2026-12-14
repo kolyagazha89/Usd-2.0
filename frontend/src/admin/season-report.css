@@ -122,3 +122,10 @@
 .season-retention > p{color:#516073}
 .season-retention .season-report-coverage{margin:12px 0}
 .season-retention .season-report-table-wrap th{overflow-wrap:anywhere}
+
+.season-summary-title{font-size:19px;color:#182536;margin:18px 0 12px}
+.season-report-metric[data-primary=true]{border-top:3px solid #aa1936}
+.season-report-jump{display:flex;flex-wrap:wrap;gap:8px;margin:17px 0;align-items:center}
+.season-report-jump a{display:inline-flex;min-height:44px;align-items:center;padding:8px 11px;border:1px solid #dae1e8;border-radius:9px;color:#802239;background:#fff;text-decoration:underline;text-underline-offset:3px;font-size:13px;font-weight:650}
+.season-report-document [id^=season-]{scroll-margin-top:96px}
+@media print{body:has(.usd-season-report-page) .season-report-jump{display:none!important}}

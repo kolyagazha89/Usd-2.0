@@ -48,9 +48,14 @@ const point=await request('POST',adminMarket+'/points',201,admin,{name:'Syntheti
 const supplier=await request('POST',adminMarket+'/sandbox/suppliers',201,admin,{name:'Synthetic operator supplier',isActive:true});
 const receiving=adminMarket+'/sandbox/receiving';
 let received=0;
-for(const variant of variants){
+// The API validates the calendar date against UTC midnight, not Moscow time.
+const now=Date.now();
+const receivedOn=new Date(now).toISOString().slice(0,10);
+const futureDate=new Date(now+2*86400000).toISOString().slice(0,10);
+for(const [index,variant] of variants.entries()){
  const lot={skuId:variant.id,warehouseId:point.id,supplierId:supplier.id,batchCode:'OPERATOR-SHIRT-LOT',
-  receivedOn:new Date(Date.now()+3*3600000).toISOString().slice(0,10),quantity:2,unitCostMinor:60000,requestKey:randomUUID()};
+  receivedOn,quantity:2,unitCostMinor:60000,requestKey:randomUUID()};
+ if(index===0)await request('POST',receiving,400,admin,{...lot,receivedOn:futureDate});
  const first=await request('POST',receiving,201,admin,lot);
  assert.equal((await request('POST',receiving,201,admin,lot)).id,first.id);
  received+=first.quantity;

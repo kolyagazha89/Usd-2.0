@@ -40,6 +40,8 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
  const [seasons,setSeasons]=useState<Array<{id:string;name:string;year:number}>>([]);
  const [seasonId,setSeasonId]=useState(''),[baselineId,setBaselineId]=useState('');
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [retryIndex,setRetryIndex]=useState(0);
+ const retry=()=>setRetryIndex(value=>value+1);
  const [availableStages,setAvailableStages]=useState<StageOption[]>([]);
  const [stageDraft,setStageDraft]=useState<number[]>([]),[appliedStages,setAppliedStages]=useState<number[]>([]);
  const [loadedKey,setLoadedKey]=useState(''),[failedKey,setFailedKey]=useState('');
@@ -47,12 +49,12 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
  const [facets,setFacets]=useState<ReportFacets>(emptyFacets),[confirmedFacets,setConfirmedFacets]=useState<AppliedFacets>({});
  const [facetDraft,setFacetDraft]=useState(emptyFilters),[appliedFacets,setAppliedFacets]=useState(emptyFilters);
  const [report,setReport]=useState<SeasonReport|null>(null),[comparison,setComparison]=useState<Comparison|null>(null);
- useEffect(()=>{let alive=true;apiGet<any>('/seasons').then(r=>{
+ useEffect(()=>{if(seasonId)return;let alive=true;setLoading(true);setError('');apiGet<any>('/seasons').then(r=>{
   if(!alive)return;const rows=listData<{id:string;name:string;year:number}>(r).sort((a,b)=>b.year-a.year);
   setSeasons(rows);setSeasonId(rows[0]?.id||'');
  }).catch(e=>{if(alive)setError(e instanceof Error?e.message:'Не удалось получить сезоны')}).finally(()=>{if(alive)setLoading(false)});
   return()=>{alive=false};
- },[]);
+ },[retryIndex]);
  const compareId=baselineId!==seasonId?baselineId:'';
  const params=new URLSearchParams();
  if(compareId)params.set('compare',compareId);
@@ -67,7 +69,7 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
    setAvailableStages(r.availableStages||r.report?.stages||[]);setLoadedKey(requestKey);
   }).catch(e=>{if(alive){setError(e instanceof Error?e.message:'Не удалось сформировать отчёт');setReport(null);setComparison(null);setFailedKey(requestKey)}}).finally(()=>{if(alive)setBusy(false)});
   return()=>{alive=false};
- },[seasonId,query,requestKey]);
+ },[seasonId,query,requestKey,retryIndex]);
  const selectedYear=seasons.find(s=>s.id===seasonId)?.year,baselineYear=seasons.find(s=>s.id===compareId)?.year;
  const changing=Boolean(seasonId&&loadedKey!==requestKey&&failedKey!==requestKey);
  const facetCount=Object.values(appliedFacets).filter(Boolean).length;
@@ -83,6 +85,17 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
  const toggleStage=(number:number)=>setStageDraft(current=>current.includes(number)?current.filter(value=>value!==number):[...current,number].sort((a,b)=>a-b));
  const chartMax=Math.max(1,...(report?.stages.map(stage=>Math.max(stage.registered,stage.actual))||[]));
  const classComparison=comparison&&report?compareSeasonClasses(comparison.baseline,report):[];
+ const metricOrder=['registered','actualParticipants','stages','results','registrations','classEntries','teams','podiums','records'] as const;
+ const sections=[
+  {id:'season-stages',label:'Этапы',show:true},
+  {id:'season-directions',label:'Направления',show:Boolean(report?.directions.length)},
+  {id:'season-classes',label:'Классы',show:true},
+  {id:'season-class-compare',label:'Сравнение',show:Boolean(comparison)},
+  {id:'season-retention',label:'Возвращаемость',show:Boolean(report?.retention)},
+  {id:'season-trends',label:'Динамика',show:Boolean(report?.stageTrends)},
+  {id:'season-participation',label:'Участие',show:Boolean(report?.participation)},
+ ];
+
  return <PageFrame className="usd-season-report-page" title="Отчёт по сезону" subtitle="Участники, классы, направления и сравнение сезонов. Данные из USD без расчётной выручки."
   action={<button type="button" className="primary-button compact" disabled={!report||busy||loading||changing||dirty} onClick={()=>window.print()}><Printer size={16} aria-hidden="true"/>Печать / PDF</button>}>
   <section className="season-report-filters">
@@ -111,19 +124,25 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
     </div>
    </details>}
   </section>
-  {loading||busy||changing?<LoadingPage/>:error?<ErrorPanel message={error}/>:!report?<p className="muted">Пока нет данных для выбранного сезона.</p>:<article className="season-report-document" aria-label="Сводка сезона USD">
+  {loading||busy||changing?<LoadingPage/>:error?<ErrorPanel message={error} retry={retry}/>:!report?<p className="muted">Пока нет данных для выбранного сезона.</p>:<article className="season-report-document" aria-label="Сводка сезона USD">
    <div className="season-report-intro"><strong>USD · Отчёт по сезону {selectedYear}</strong><small>Сформировано {new Date(report.generatedAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})} МСК</small></div>
    <div className="season-report-scope"><span>Этапы: {appliedStages.length?report.stages.map(stage=>stage.stageNumber+'. '+stage.name).join(' · '):'весь сезон'}</span><span>Сравнение: {baselineYear||'нет'}</span>{reportDirection&&<span>Направление: {reportDirection}</span>}{reportClass&&<span>Класс: {reportClass}</span>}{reportTeam&&<span>Команда: {reportTeam}</span>}</div>
    {missingBaselineFilters&&<p className="season-report-coverage" role="status">Сравнение недоступно: в сезоне {baselineYear} нет сопоставимых данных для выбранного направления, класса или команды. Показаны данные только выбранного сезона.</p>}
    {missingBaseline.length>0&&<p className="season-report-coverage" role="status">Сравнение недоступно: в сезоне {baselineYear} нет этапов № {missingBaseline.join(', ')}. Показаны данные только выбранного сезона.</p>}
-   <div className="season-report-metrics">{(Object.keys(labels) as Array<keyof Totals>).map(key=><div className="season-report-metric" key={key}><span>{labels[key]}</span><strong>{report.totals[key].toLocaleString('ru-RU')}</strong>{comparison&&<small>К {comparison.baseline.season.year}: {formatChange(comparison.changes[key])}</small>}</div>)}</div>
-   <section className="season-report-section"><h2>Этапы сезона</h2>{report.stages.length>0&&<p className="season-stage-legend">На полосе: <span>с заявками</span> <b>с результатами</b></p>}<div className="season-report-table-wrap"><table><thead><tr><th>Этап</th><th>Спортсмены с заявками</th><th>С результатами</th></tr></thead><tbody>{report.stages.map(stage=><tr key={stage.id}><th scope="row"><AdminEntityLink kind="stage" id={stage.id}>{stage.stageNumber}. {stage.name}</AdminEntityLink></th><td data-label="С заявками">{stage.registered}</td><td data-label="С результатами"><span>{stage.actual}</span><svg className="season-stage-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+   <section aria-label="Итоги выбранного сезона">
+    <h2 className="season-summary-title">Итоги выбранного сезона</h2>
+    <div className="season-report-metrics">{metricOrder.map((key,index)=><div className="season-report-metric" data-primary={index<4||undefined} key={key}><span>{labels[key]}</span><strong>{report.totals[key].toLocaleString('ru-RU')}</strong>{comparison&&<small>К {comparison.baseline.season.year}: {formatChange(comparison.changes[key])}</small>}</div>)}</div>
+   </section>
+   <nav className="season-report-jump" aria-label="Разделы отчёта">
+    {sections.filter(item=>item.show).map(item=><a href={'#'+item.id} key={item.id}>{item.label}</a>)}
+   </nav>
+   <section id="season-stages" className="season-report-section"><h2>Этапы сезона</h2>{report.stages.length>0&&<p className="season-stage-legend">На полосе: <span>с заявками</span> <b>с результатами</b></p>}<div className="season-report-table-wrap"><table><thead><tr><th>Этап</th><th>Спортсмены с заявками</th><th>С результатами</th></tr></thead><tbody>{report.stages.map(stage=><tr key={stage.id}><th scope="row"><AdminEntityLink kind="stage" id={stage.id}>{stage.stageNumber}. {stage.name}</AdminEntityLink></th><td data-label="С заявками">{stage.registered}</td><td data-label="С результатами"><span>{stage.actual}</span><svg className="season-stage-bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
      <rect width={stage.registered*100/chartMax} height="8" rx="2" fill="#cbd5e1"/><rect width={stage.actual*100/chartMax} height="8" rx="2" fill="#aa1936"/>
     </svg></td></tr>)}</tbody></table></div></section>
-   <SeasonDirectionCoverage current={report} baseline={comparison?.baseline}/>
-   <SeasonClassBreakdown directions={report.directions} filtered={Boolean(facetCount||appliedStages.length)}/>
+   <div id="season-directions"><SeasonDirectionCoverage current={report} baseline={comparison?.baseline}/></div>
+   <div id="season-classes"><SeasonClassBreakdown directions={report.directions} filtered={Boolean(facetCount||appliedStages.length)}/></div>
 
-   {comparison&&<section className="season-report-section" aria-label="Сравнение классов двух сезонов">
+   {comparison&&<section id="season-class-compare" className="season-report-section" aria-label="Сравнение классов двух сезонов">
     <h2>Динамика по классам · {comparison.baseline.season.year} → {report.season.year}</h2>
     <p>Сопоставляются только одинаковые идентификаторы классов внутри неизменённого направления. Новые, упразднённые или переименованные классы не сопоставимы без подтверждённой связи регламентов.</p>
     <div className="season-report-table-wrap"><table><thead><tr><th>Направление / класс</th><th>{comparison.baseline.season.year}: спортсменов</th><th>{report.season.year}: спортсменов</th><th>Изменение</th></tr></thead><tbody>
@@ -134,9 +153,9 @@ function SeasonReportPage({PageFrame,LoadingPage,ErrorPanel}:{PageFrame:React.Co
      </tr>)}
     </tbody></table></div>
    </section>}
-   {report.retention&&<SeasonRetention current={{data:report.retention,year:report.season.year}} baseline={comparison?.baseline.retention?{data:comparison.baseline.retention,year:comparison.baseline.season.year}:undefined}/>}
-   {report.stageTrends&&<SeasonStageTrends data={report.stageTrends} year={report.season.year} baseline={comparison?.baseline.stageTrends?{data:comparison.baseline.stageTrends,year:comparison.baseline.season.year}:undefined}/>}
-   {report.participation&&<SeasonParticipation key={report.season.id} data={report.participation}/>}
+   {report.retention&&<div id="season-retention"><SeasonRetention current={{data:report.retention,year:report.season.year}} baseline={comparison?.baseline.retention?{data:comparison.baseline.retention,year:comparison.baseline.season.year}:undefined}/></div>}
+   {report.stageTrends&&<div id="season-trends"><SeasonStageTrends data={report.stageTrends} year={report.season.year} baseline={comparison?.baseline.stageTrends?{data:comparison.baseline.stageTrends,year:comparison.baseline.season.year}:undefined}/></div>}
+   {report.participation&&<div id="season-participation"><SeasonParticipation key={report.season.id} data={report.participation}/></div>}
    <p className="season-report-notes">{report.notes.join(' ')}</p>
   </article>}
  </PageFrame>;

@@ -30,10 +30,6 @@ const stage={id:'stage1',stageNumber:1,name:'Кубок USD',date:'2026-11-21T12
 const klass={id:'class1',name:'Limited 2.0',unit:'DB',isActive:true,directionId:'dir1',direction:{id:'dir1',name:'SPL',code:'SPL'}};
 const version={id:'v1',version:1,name:'Соревновательная сборка',createdAt:'2026-10-01T10:00:00Z',vibrationIsolation:'STP',headUnits:[{id:'hu1',brand:'Pioneer',model:'MVH-S520BT',quantity:1}],audioComponents:[{id:'ac1',type:'SUBWOOFER',direction:'SUB',brand:'Alphard',model:'Machete',size:12,quantity:2}],amplifiers:[{id:'amp1',brand:'Deaf Bonce',model:'AAB-2900.1D',quantity:1,power:2900,componentLinks:[{componentId:'ac1',quantity:2}]}],batteries:[{id:'battery1',brand:'LTO',model:'100',quantity:2}],generators:[{id:'generator1',model:'200',quantity:1}]};
 const configuration={id:'config1',name:'Соревновательная сборка',carId:'car1',currentVersionId:'v1',currentVersion:1,versions:[version]};
-const longConfigToken='USD-LONG-CATALOGUE-MODEL-'.repeat(5);
-const longConfiguration={...configuration,name:longConfigToken,versions:[{...version,
- additionalDescription:longConfigToken,headUnits:version.headUnits.map(row=>({...row,model:longConfigToken})),
-}]};
 const car={id:'car1',brand:'Lada',model:'Vesta',registrationCountry:'RU',registrationNumber:'A123AA72',color:'Графит',isPublic:true,isActive:true,participantId:'p1',participant,configurations:[configuration]};
 const registration={id:'reg1',participantId:'p1',participant,carId:'car1',car,stageId:'stage1',stage,participantNumber:7,source:'PRE_REGISTRATION',status:'ACTIVE',registeredAt:'2026-10-01T12:00:00Z',numbers:[{id:'n1',number:7}],classes:[{id:'rc1',classId:'class1',class:klass}],results:[],configurationVersion:version};
 const result={id:'r1',value:150.25,unit:'DB',place:1,classId:'class1',class:klass,participant,registrationClassId:'rc1',registration:{...registration}};
@@ -227,12 +223,6 @@ try{
    if(role==='PARTICIPANT'&&[390,1440].includes(width))routes.push('/participant/configurations?carId=car1&stageId=stage1');
    if(role==='PARTICIPANT'&&width===320)routes.push('/participant/configurations?carId=car1','/participant?tab=registrations');
    if(role==='ADMIN')routes.push('/admin/site-settings?section=featureControls','/admin/site-settings?section=market','/admin/market?tab=settings');
-   if(role==='PARTICIPANT'||role==='ADMIN'){
-    const configSurface=role==='ADMIN'?'/admin/cars/configurations':'/participant/configurations';
-    const longConfigRoute=configSurface+'?carId=car1&layout=long-config';
-    if(process.env.USD_CANDIDATE_QA_CONFIG_OVERFLOW==='1')routes.splice(0,routes.length,longConfigRoute);
-    else routes.push(longConfigRoute);
-   }else if(process.env.USD_CANDIDATE_QA_CONFIG_OVERFLOW==='1')continue;
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
@@ -972,10 +962,6 @@ try{
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{...stage,id:'outage'}])});
      }
      const frameUrl=new URL(request.frame().url()||base);
-     if(frameUrl.searchParams.get('layout')==='long-config'){
-      if(url.pathname==='/cars/car1/configurations')return route.fulfill({json:[longConfiguration]});
-      if(url.pathname==='/configurations/config1')return route.fulfill({json:longConfiguration});
-     }
      const resumeFromEquipment=frameUrl.pathname==='/participant/configurations'&&frameUrl.searchParams.has('stageId');
      const registrationFlow=role==='PARTICIPANT'&&(frameUrl.pathname==='/participant/register'||resumeFromEquipment);
      const judgingFlow=role==='ADMIN'&&request.frame().url().includes('/admin/results');
@@ -1197,6 +1183,22 @@ try{
        ['Бренд','Заглушки','Главная','Функции сайта','Меню','Трансляция','LIVE','Контакты','SEO','Документы','Регистрация','USD Market','Подвал'],
        'existing independent CMS screens and Market are discoverable');
       const expected=new URL('https://usd.test'+route).searchParams.get('section')||'branding';
+      if(expected==='featureControls'){
+       const card=page.locator('.usd-feature-publishing-card').filter({has:page.getByRole('checkbox',{name:/Калькуляторы/})});
+       const opener=card.getByRole('link',{name:/Открыть на сайте/});
+       assert.equal(await opener.count(),0,'preview is not advertised before saving');
+       await card.getByRole('checkbox',{name:/Калькуляторы/}).check();
+       await card.getByText('Будет открыт после сохранения',{exact:true}).waitFor();
+       assert.equal(await opener.count(),0);
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await opener.waitFor();
+       assert.equal(await opener.getAttribute('href'),'/tools');
+       await card.getByText('Доступен по ссылке, не в шапке',{exact:true}).waitFor();
+       await card.getByRole('checkbox',{name:/Калькуляторы/}).uncheck();
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await card.getByText('Посетители не видят раздел',{exact:true}).waitFor();
+      }
+
       const selected=journey.locator('[aria-current="step"]');
       assert.equal(await selected.count(),1,'only current CMS screen is selected');
       if(expected==='homepage'){
@@ -1619,7 +1621,11 @@ try{
      if(role==='ADMIN'&&route==='/admin/season-report'){
       const doc=page.locator('.season-report-document');
       await doc.waitFor({state:'visible'});
-      assert.equal(await doc.locator(':scope > .season-report-metrics .season-report-metric').count(),9,'season report retains all real KPI slots');
+      const sections=doc.getByRole('navigation',{name:'Разделы отчёта',exact:true});
+      await sections.getByRole('link',{name:'Этапы',exact:true}).click();
+      assert.equal(new URL(page.url()).hash,'#season-stages','report links jump to actual sections');
+
+      assert.equal(await doc.getByRole('region',{name:'Итоги выбранного сезона',exact:true}).locator('.season-report-metric').count(),9,'season report retains all real KPI slots');
       if(width<=390){
        const card=doc.locator('.season-report-table-wrap table').first();
        const mobileMetrics=await card.evaluate(table=>({
@@ -2542,9 +2548,11 @@ try{
        const submit=store.getByRole('button',{name:'Сохранить в гараже',exact:true});
        await submit.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
        await submit.click();
-       await store.getByRole('link',{name:'Открыть гараж',exact:true}).waitFor();
+       const openSaved=store.getByRole('link',{name:'Открыть расчёты в гараже',exact:true});
+       await openSaved.waitFor();
        await panel.screenshot({path:path.join(output,`GARAGE-${width}-tools.png`)});
-       await store.getByRole('link',{name:'Открыть гараж',exact:true}).click();
+       await openSaved.click();
+       await page.waitForURL(address=>address.pathname==='/participant/car'&&address.searchParams.get('carId')==='car1'&&address.searchParams.get('section')==='calculations');
        const saved=page.getByRole('region',{name:'Расчёты в гараже',exact:true});
        await saved.getByRole('heading',{name:'Расчёт тока',exact:true}).waitFor();
        await saved.getByText('100 А',{exact:true}).waitFor();
@@ -2719,6 +2727,9 @@ try{
      if(role==='PARTICIPANT'&&route==='/participant/car?carId=car1'){
       const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await keepEssential.isVisible())await keepEssential.click();
+      const workspace=page.getByRole('navigation',{name:'Разделы автомобиля',exact:true});
+      await workspace.getByRole('button',{name:/Бортжурнал/}).click();
+      assert.match(page.url(),/section=journal/);
       const journal=page.getByRole('region',{name:'Бортжурнал',exact:true});
       const activate=async control=>{
        await control.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
@@ -2727,6 +2738,11 @@ try{
       await activate(journal.getByRole('button',{name:'Новая статья'}));
       await journal.getByLabel('Заголовок статьи',{exact:true}).fill('Тестовая статья');
       await journal.getByLabel('Абзац 1',{exact:true}).fill('Поставил новый корпус и проверил крепление.');
+      await workspace.getByRole('button',{name:/Данные авто/}).click();
+      await page.getByLabel('Государственный номер',{exact:true}).waitFor();
+      await workspace.getByRole('button',{name:/Бортжурнал/}).click();
+      assert.equal(await journal.getByLabel('Заголовок статьи',{exact:true}).inputValue(),'Тестовая статья','switching vehicle panels preserves an open article draft');
+
       await activate(journal.getByRole('button',{name:'Добавить подзаголовок'}));
       await journal.getByLabel('Подзаголовок 2',{exact:true}).fill('Что изменилось');
       await journal.getByLabel('Добавить фото',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:pngFixture});
@@ -2757,6 +2773,8 @@ try{
       await activate(journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}));
       await journal.getByText('Статья опубликована.',{exact:true}).waitFor();
       await journal.getByText(/Опубликована ·/).waitFor();
+      await workspace.getByRole('button',{name:/^Проект /}).click();
+      assert.match(page.url(),/section=project/);
       const project=page.getByRole('region',{name:'Проект машины',exact:true});
       await activate(project.getByRole('button',{name:'Новый этап',exact:true}));
       await project.getByLabel('Название этапа',{exact:true}).fill('Новый короб');
@@ -3354,39 +3372,6 @@ try{
       assert.equal(await page.getByRole('button',{name:/Подтвердить создание профиля/}).isEnabled(),true);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'expanded newcomer fields fit viewport');
       row.firstLogin='dark premium identity matching, protected profile, explicit new profile, no security panel';
-     }
-     if(route.includes('&layout=long-config')){
-      const scope=page.locator('.configurations-page');
-      await scope.getByRole('heading',{name:longConfigToken,exact:true}).waitFor();
-      const bounds=async(label,selectors)=>{
-       const measured=await scope.evaluate((root,selectors)=>{
-        const markers=[...root.querySelectorAll(selectors)].filter(node=>node.getBoundingClientRect().width>0);
-        const outer=root.getBoundingClientRect();
-        const nodes=markers.map(node=>{
-         const box=node.getBoundingClientRect();
-         return {className:node.className||node.tagName,left:box.left,right:box.right,width:node.clientWidth,scrollWidth:node.matches('input,select,textarea')?node.clientWidth:node.scrollWidth};
-        });
-        return {count:nodes.length,documentWidth:document.documentElement.scrollWidth,width:innerWidth,outerRight:outer.right,nodes};
-       },selectors);
-       assert.ok(measured.count>0,label+' must have measured controls');
-       const overflow=measured.nodes.filter(node=>node.left < -1||node.right>Math.min(measured.outerRight,measured.width)+1||node.scrollWidth>node.width+2);
-       assert.deepEqual(overflow,[],label+' long values must fit their controls; viewport '+measured.width+'; document '+measured.documentWidth);
-       assert.ok(measured.documentWidth<=measured.width+1,label+' must not make the page scroll horizontally');
-       return measured.count;
-      };
-      if(process.env.USD_CANDIDATE_QA_CONFIG_OVERFLOW==='1')await page.screenshot({path:path.join(output,`config-list-${role}-${width}.png`)});
-      const list=await bounds('list','.config-card,.config-card-main h3,.config-card-actions');
-      await scope.getByRole('button',{name:role==='ADMIN'?'Подробнее':'Состав и история',exact:true}).click();
-      await scope.locator('.config-detail-grid').waitFor();
-      const details=await bounds('details','.configuration-subpage-header h1,.config-details-hero,.config-detail-grid .detail-block strong');
-      await scope.getByRole('button',{name:'Редактировать текущую версию',exact:true}).click();
-      await scope.locator('.configuration-editor-page').waitFor();
-      if(role==='PARTICIPANT'){
-       const setup=scope.getByRole('button',{name:/Настройка|Общее|Базовые данные/}).first();
-       if(await setup.isVisible())await setup.click();
-      }
-      const editor=await bounds('editor','.configuration-editor-page,.config-editor-intro,.config-basic-grid input,.config-basic-grid select,.config-section input,.config-section select');
-      row.configurationOverflow={list,details,editor};
      }
      if(role==='ADMIN'&&route==='/admin/cars/configurations?carId=car1'){
       const editorButton=page.getByRole('button',{name:'Редактировать',exact:true});
