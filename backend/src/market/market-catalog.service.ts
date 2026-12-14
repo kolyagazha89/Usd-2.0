@@ -1,3 +1,4 @@
+import {getMarketStorefront} from './market-storefront-policy';
 import {attachMarketPhoto} from './market-photo-policy';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -54,8 +55,12 @@ function uniqueConflict(error:unknown):never{
 export class MarketCatalogService{
  constructor(private readonly db:PrismaService){}
 
+ async storefrontOpen(){
+  return marketPilotEnabled()&&!(await getMarketStorefront(this.db)).storefrontPaused;
+ }
+
  async catalog(page?:string,category?:string,q?:string,point?:string,inStock?:string){
-  if(!marketPilotEnabled())return {enabled:false,items:[],hasMore:false};
+  if(!(await this.storefrontOpen()))return {enabled:false,items:[],hasMore:false};
   const position=marketPage(page),query=plain(q,'Сократите запрос до 100 символов',100,false);
   if(category&&!(marketCategories as readonly string[]).includes(category))throw new BadRequestException('Категория недоступна');
   if(point!==undefined&&(typeof point!=='string'||!/^[a-z0-9_-]{1,128}$/i.test(point)))throw new BadRequestException('Некорректная точка получения');
@@ -74,7 +79,7 @@ export class MarketCatalogService{
  }
 
  async product(id:string){
-  requireMarketPilot();
+  if(!(await this.storefrontOpen()))throw new NotFoundException('Товар недоступен');
   const product=await this.db.marketProduct.findFirst({where:{id:marketKey(id),isActive:true,
    variants:{some:{isActive:true,currency:marketCurrency}}},select:publicSelect});
   if(!product)throw new NotFoundException('Товар недоступен');
@@ -82,7 +87,7 @@ export class MarketCatalogService{
  }
 
  async points(){
-  if(!marketPilotEnabled())return [];
+  if(!(await this.storefrontOpen()))return [];
   return this.db.marketWarehouse.findMany({where:{isActive:true},select:{id:true,name:true,pickupNote:true},
    orderBy:[{name:'asc'},{id:'asc'}],take:50});
  }

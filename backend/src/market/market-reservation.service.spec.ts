@@ -13,6 +13,7 @@ const inventory=(id:string)=>({id:'inv-'+id,onHand:3,reserved:0,skuId:id,
 function fixture(){
  const tx={
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'buyer'}]),
+  $executeRaw:jest.fn<any>().mockResolvedValue(0),
   siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(null)},
   marketWarehouse:{findFirst:jest.fn<any>().mockResolvedValue({id:'point'})},
   marketInventory:{findMany:jest.fn<any>().mockResolvedValue([inventory('b'),inventory('a')])},
@@ -31,7 +32,6 @@ test('same receipt returns existing order without moving stock',async()=>{
  const {tx,service}=fixture();tx.marketOrder.findUnique.mockResolvedValueOnce(order);
  await expect(service.reserve(actor,post)).resolves.toMatchObject({id:'order1'});
  expect(tx.marketOrder.create).not.toHaveBeenCalled();expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
- expect(tx.siteSettings.findUnique).not.toHaveBeenCalled();
 });
 
 test('orders stock updates by SKU and records the exact frozen prices and count',async()=>{
@@ -109,4 +109,14 @@ test('uses the saved duration for a new reservation and persists its exact expir
  const stored=(tx.marketOrder.create.mock.calls[0][0] as any).data.expiresAt.getTime();
  expect(stored).toBeGreaterThanOrEqual(start+25*60_000);
  expect(stored).toBeLessThanOrEqual(Date.now()+25*60_000);
+});
+
+test('forced storefront pause blocks new stock reservations while existing receipts and cancel remain available',async()=>{
+ const {tx,service}=fixture();
+ tx.siteSettings.findUnique.mockResolvedValue({market:{storefrontPaused:true}});
+ await expect(service.reserve(actor,post)).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketOrder.create).not.toHaveBeenCalled();
+ tx.marketOrder.findUnique.mockResolvedValueOnce(order);
+ await expect(service.reserve(actor,post)).resolves.toMatchObject({id:order.id});
+ await expect(service.detail(actor,order.id)).resolves.toMatchObject({id:order.id});
 });

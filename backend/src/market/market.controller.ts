@@ -37,7 +37,7 @@ export class MarketController{
  constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
- status(){const sandbox=marketSandboxEnabled();return {enabled:marketPilotEnabled(),sandbox,
+ async status(){const sandbox=marketSandboxEnabled();return {enabled:marketPilotEnabled(),storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
   ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
  catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string,

@@ -157,7 +157,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   new URLSearchParams({stageId:selectedStageId}).toString():'');
  const recordBadges=useSportHighlights(page==='records'&&records.length?'records=current':'');
  const publicStages=stages.filter((s:any)=>s.status==='PUBLISHED'||s.status==='COMPLETED');
- const navItems=visiblePublicNavigationItems(settings.navigation);
+ const navItems=visiblePublicNavigationItems(settings.navigation).filter(([url])=>!url.startsWith('/market')||(settings?.features?.marketPilot===true&&settings?.market?.storefrontPaused!==true));
  const formatStageDate=(value:any)=>{const d=new Date(value);return Number.isNaN(d.getTime())?'Дата уточняется':new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(d)};
  const pageTitle=page==='market'?'USD Market':page==='tools'?'Калькуляторы USD':page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1]):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
  const preliminaryNews=publishedNews(settings.news).find(post=>/предварительн.*календар/iu.test(post.title));
@@ -172,7 +172,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
    <SectionContent>
    {page==='hall-of-fame'&&<HallOfFame/>}
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
-   {page==='market'&&(settingsRead.loading?<PageSkeleton layout="cards" label="Загружаем USD Market"/>:<PublicMarket path={path} go={go} account={user} enabled={settings?.features?.marketPilot===true} sandbox={settings?.features?.marketSandbox===true} copy={settings?.market}/>)}
+   {page==='market'&&(settingsRead.loading?<PageSkeleton layout="cards" label="Загружаем USD Market"/>:<PublicMarket path={path} go={go} account={user} enabled={settings?.features?.marketPilot===true} sandbox={settings?.features?.marketSandbox===true} copy={settings?.market} paused={settings?.market?.storefrontPaused===true}/>)}
    {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} accountId={user?.id}/>)}
    {page==='equipment'&&<PublicEquipmentPage path={path} go={go} accountId={user?.id}/>}
    {page==='community'&&<PublicCommunity key={path.split('?')[0]} accountId={user?.id} path={path} go={go} settings={settings} loadingSettings={loading} settingsFailed={(settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data)}/>}

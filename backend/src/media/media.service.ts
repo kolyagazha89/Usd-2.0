@@ -1,3 +1,4 @@
+import {getMarketStorefront} from '../market/market-storefront-policy';
 import {isMarketPhotoTarget,marketPhotoProduct} from '../market/market-photo-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
 import {fullTeamManagement} from '../teams/team-management.service';
@@ -502,7 +503,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   async getPublicMediaFile(targetType: MediaTargetType, targetId: string) {
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
-      if(!id||!marketPilotEnabled())throw new NotFoundException('Фотография товара недоступна');
+      if(!id||!marketPilotEnabled()||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
       const product=await this.prisma.marketProduct.findFirst({where:{id,isActive:true,variants:{some:{isActive:true,currency:'RUB'}},
         coverUpload:{targetId,targetType,completedAt:{not:null}}},select:{coverUpload:{select:{objectKey:true,contentType:true}}}});
       if(!product?.coverUpload)throw new NotFoundException('Фотография товара недоступна');

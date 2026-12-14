@@ -1,3 +1,4 @@
+import {getMarketStorefront,lockMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
 import {ConflictException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -45,7 +46,9 @@ export class MarketSandboxService{
   if(!marketSandboxEnabled())return {enabled:false,options:[],plan:null};
   const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
-   const order=await this.order(tx,actor,id),event=await this.testEvent(tx);
+   const order=await this.order(tx,actor,id);
+   if((await getMarketStorefront(tx)).storefrontPaused)return {enabled:false,options:[],plan:null,state:order.state};
+   const event=await this.testEvent(tx);
    const source={goodsMinor:order.totalMinor,warehouse:order.warehouse,event};
    const options=order.state==='HELD'&&order.expiresAt.getTime()>Date.now()?[
     makeSandboxQuote(source,'PICKUP'),
@@ -59,6 +62,7 @@ export class MarketSandboxService{
  async plan(actor:Actor,orderId:string,input:MarketSandboxPlanDto){
   requireMarketSandbox();const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
+   requireMarketStorefrontOpen(await lockMarketStorefront(tx));
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
    if(order.state!=='HELD'||order.expiresAt.getTime()<=Date.now()||order.warehouse.isActive===false){
@@ -77,6 +81,7 @@ export class MarketSandboxService{
  async simulate(actor:Actor,orderId:string,input:MarketSandboxPayDto){
   requireMarketSandbox();const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
+   const storefront=await lockMarketStorefront(tx);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
    const checkout=order.checkout;
@@ -84,6 +89,7 @@ export class MarketSandboxService{
    const eventKey={checkoutId:checkout.id,requestKey:input.requestKey};
    const existing=await tx.marketSandboxPaymentEvent.findUnique({where:{checkoutId_requestKey:eventKey},select:selectEvent});
    if(existing)return {...existing,simulation:true};
+   requireMarketStorefrontOpen(storefront);
    if(checkout.version!==input.version||order.warehouse.isActive===false){
     throw new ConflictException('Условия тестового заказа изменились');
    }

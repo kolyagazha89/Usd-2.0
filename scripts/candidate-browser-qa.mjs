@@ -220,11 +220,11 @@ try{
     if(role==='PARTICIPANT')routes.push('/hall-of-fame?view=compare','/market/orders/fixture-courier-order');
     if(role==='ADMIN')routes.push('/admin/market');
    }
-   if(role==='ADMIN')routes.push('/admin/site-settings?section=market');
+   if(role==='ADMIN')routes.push('/admin/site-settings?section=market','/admin/market?tab=settings');
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
-   let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15};
+   let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'};
    let storefrontRevision='market-fixture-v1';
    let registrationCalendarFailures=0;
    let classificationEdition;
@@ -1149,6 +1149,20 @@ try{
       assert.equal(await page.locator('.assistant-chat').count(),0,'retired assistant must not render');
       assert.equal(await page.getByText('Ассистент USD',{exact:true}).count(),0,'retired assistant must not be in navigation');
       row.retiredAssistant='old URL has no assistant or navigation entry';
+     }
+     if(role==='ADMIN'&&route==='/admin/market?tab=settings'){
+      await page.getByRole('button',{name:'К управлению магазином'}).waitFor();
+      const pause=page.getByRole('checkbox',{name:/Принудительно закрыть витрину/});
+      const provider=page.getByRole('combobox',{name:/Провайдер онлайн-оплаты/});
+      await provider.selectOption('YOOKASSA');
+      await pause.check();
+      await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+      await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+      await page.reload({waitUntil:'domcontentloaded'});
+      await pause.waitFor();
+      assert.equal(await pause.isChecked(),true);
+      assert.equal(await provider.inputValue(),'YOOKASSA');
+      row.marketPause='dedicated settings, provider and pause saved and reopened';
      }
      if(role==='ADMIN'&&route.startsWith('/admin/site-settings')){
       const journey=page.locator('.usd-editor-section-nav');

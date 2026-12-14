@@ -1,9 +1,14 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 
+import type { Prisma } from '../generated/prisma/client';
+
+export type PaymentProvider = 'NONE' | 'YOOKASSA';
 export const storefrontDefaults = {
   catalogTitle: 'Собственный мерч USD',
   catalogIntro: '',
   reserveMinutes: 15,
+  storefrontPaused: false,
+  paymentProvider: 'NONE' as PaymentProvider,
 };
 export type MarketStorefront = typeof storefrontDefaults;
 const validMinutes = (value: unknown): value is number =>
@@ -14,20 +19,39 @@ const text = (value: unknown, limit: number): value is string =>
   typeof value === 'string' && value.trim().length <= limit && !/[\u0000-\u0008\u000e-\u001f\u007f]/u.test(value);
 
 export function readMarketStorefront(raw: unknown): MarketStorefront {
-  const { catalogTitle, catalogIntro, reserveMinutes } = record(raw);
+  const { catalogTitle, catalogIntro, reserveMinutes, storefrontPaused, paymentProvider } = record(raw);
   return {
     catalogTitle: text(catalogTitle, 100) && catalogTitle.trim() ? catalogTitle.trim() : storefrontDefaults.catalogTitle,
     catalogIntro: text(catalogIntro, 500) ? catalogIntro.trim() : storefrontDefaults.catalogIntro,
     reserveMinutes: validMinutes(reserveMinutes) ? reserveMinutes : storefrontDefaults.reserveMinutes,
+    storefrontPaused: storefrontPaused === true,
+    paymentProvider: paymentProvider === 'YOOKASSA' ? paymentProvider : 'NONE',
   };
 }
 
-export function parseMarketStorefront(raw: unknown): MarketStorefront {
+export function parseMarketStorefront(raw: unknown, current = storefrontDefaults): MarketStorefront {
   const value = record(raw);
-  const { catalogTitle, catalogIntro, reserveMinutes } = value;
-  if (Object.keys(value).length !== 3 || !text(catalogTitle, 100) || !catalogTitle.trim()
-    || /[\r\n\t]/.test(catalogTitle) || !text(catalogIntro, 500) || !validMinutes(reserveMinutes)) {
+  const { catalogTitle, catalogIntro, reserveMinutes, storefrontPaused = current.storefrontPaused, paymentProvider = current.paymentProvider } = value;
+  if (Object.keys(value).some(key => !Object.hasOwn(storefrontDefaults, key)) || !text(catalogTitle, 100) || !catalogTitle.trim()
+    || /[\r\n\t]/.test(catalogTitle) || !text(catalogIntro, 500) || !validMinutes(reserveMinutes) || typeof storefrontPaused !== 'boolean' || (paymentProvider !== 'NONE' && paymentProvider !== 'YOOKASSA')) {
     throw new BadRequestException('Укажите заголовок до 100 символов, описание до 500 и срок резерва от 5 до 60 минут.');
   }
-  return { catalogTitle: catalogTitle.trim(), catalogIntro: catalogIntro.trim(), reserveMinutes };
+  return { catalogTitle: catalogTitle.trim(), catalogIntro: catalogIntro.trim(), reserveMinutes, storefrontPaused, paymentProvider };
+}
+
+export async function getMarketStorefront(db: Pick<Prisma.TransactionClient,'siteSettings'>) {
+  const row=await db.siteSettings.findUnique({where:{id:'default'},select:{market:true}});
+  return readMarketStorefront(row?.market);
+}
+
+// Admission shares the existing CMS lock with other buyers, while settings
+// saves are exclusive. Once the pause save returns, no later write can start
+// using stale settings. Always lock before any order/account rows.
+export async function lockMarketStorefront(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))`;
+  return getMarketStorefront(tx);
+}
+
+export function requireMarketStorefrontOpen(settings: MarketStorefront) {
+  if(settings.storefrontPaused)throw new ConflictException('USD Market временно закрыт. Новые заказы и оплата недоступны.');
 }

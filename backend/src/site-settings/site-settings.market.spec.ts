@@ -15,13 +15,13 @@ function fixture(){
 test('admin can publish storefront copy and change only future reserve duration without redeployment',async()=>{
  const {service,audit}=fixture();
  const fresh=(await service.getAdmin()).settings as any;
- expect(fresh.market).toEqual({catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15});
- const change={catalogTitle:'  Новая коллекция USD  ',catalogIntro:'Описание витрины',reserveMinutes:25};
+ expect(fresh.market).toEqual({catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'});
+ const change={catalogTitle:'  Новая коллекция USD  ',catalogIntro:'Описание витрины',reserveMinutes:25,storefrontPaused:true,paymentProvider:'YOOKASSA'};
  const updated=(await service.update({market:change,_marketRevision:fresh._marketRevision} as any,'admin')).settings as any;
  expect(updated.market).toEqual({...change,catalogTitle:'Новая коллекция USD'});
  expect(updated._marketRevision).not.toEqual(fresh._marketRevision);
  const publicRead=(await service.getPublic('site')).settings as any;
- expect(publicRead.market).toEqual({catalogTitle:'Новая коллекция USD',catalogIntro:'Описание витрины'});
+ expect(publicRead.market).toEqual({catalogTitle:'Новая коллекция USD',catalogIntro:'Описание витрины',storefrontPaused:true});
  expect(publicRead._marketRevision).toBeUndefined();
  expect(publicRead.features.marketSandbox).toBe(false);
  expect(audit).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({userId:'admin',metadata:{sections:['market']}})}));
@@ -39,4 +39,11 @@ test('CMS cannot enable checkout or persist infrastructure keys',async()=>{
  const {service}=fixture();
  const s=(await service.getAdmin()).settings as any;
  await expect(service.update({market:{...s.market,sandbox:true},_marketRevision:s._marketRevision} as any,'admin')).rejects.toBeInstanceOf(BadRequestException);
+});
+
+test.each([null, 'OTHER', {toString:null}])('cannot store an unsupported provider %p',async(paymentProvider)=>{
+ const {service,audit}=fixture();
+ const s=(await service.getAdmin()).settings as any;
+ await expect(service.update({market:{...s.market,paymentProvider},_marketRevision:s._marketRevision} as any,'admin')).rejects.toBeInstanceOf(BadRequestException);
+ expect(audit).not.toHaveBeenCalled();
 });

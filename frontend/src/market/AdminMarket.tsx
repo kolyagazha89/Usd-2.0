@@ -51,7 +51,7 @@ export default function AdminMarket({PageFrame,routePath,go}:{PageFrame:Componen
  const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
- const status=usePublicResource<{sandbox?:boolean;offline?:boolean}>('/market/status');
+ const status=usePublicResource<{sandbox?:boolean;offline?:boolean;storefrontOpen?:boolean}>('/market/status');
  const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true);
  const {area,tab:activeTab}=resolveMarketTab(groups,requested),tab=activeTab.id;
  const changeTab=(next:MarketTab,orderId='')=>{
@@ -106,7 +106,8 @@ export default function AdminMarket({PageFrame,routePath,go}:{PageFrame:Componen
  return <PageFrame title="USD Market" subtitle="Тестовый каталог и склад; оплата отключена">
   <section className="panel usd-market-admin">
    <div className="garage-journal-actions"><button type="button" className="secondary-button"
-    onClick={()=>go('/admin/site-settings?section=market')}>Настройки витрины и резерва</button></div>
+    onClick={()=>go('/admin/market?tab=settings')}>Настройки витрины и резерва</button></div>
+   {status.data?.storefrontOpen===false&&<p role="status">Витрина закрыта. Управление существующими заказами и складом доступно.</p>}
    {resource.loading&&!resource.data&&<p role="status">Загружаем магазин…</p>}
    {resource.failed&&!resource.data&&<p role="alert">Тестовый магазин недоступен. <button className="secondary-button" type="button" onClick={resource.retry}>Повторить</button></p>}
    {resource.data&&status.loading&&requested!=='catalog'&&<p role="status">Загружаем раздел…</p>}

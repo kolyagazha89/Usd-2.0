@@ -1,3 +1,4 @@
+import {getMarketStorefront,lockMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
 import {ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -23,6 +24,7 @@ export class MarketPreorderService{
  constructor(private readonly db:PrismaService){}
  async publicOffers(productId:string){
   requireMarketSandbox();
+  if((await getMarketStorefront(this.db)).storefrontPaused)return {simulation:true,items:[]};
   const id=marketKey(productId),inStockOffers=await this.db.marketPreorderOffer.findMany({where:{sku:{productId:id,isActive:true,product:{isActive:true}},
    closesOn:{gte:preorderToday(new Date())},isActive:true},select:offerSelect,orderBy:{skuId:'asc'},take:40});
   const now=new Date();
@@ -69,12 +71,14 @@ export class MarketPreorderService{
   requireMarketSandbox();const offerId=marketKey(input.offerId);
   try{
    return await this.db.$transaction(async tx=>{
+    const storefront=await lockMarketStorefront(tx);
     await holdOffer(tx,offerId);
     const old=await tx.marketPreorderRequest.findUnique({where:{userId_requestKey:{userId:actor.sub,requestKey:input.requestKey}},select:receipt});
     if(old){
      if(old.offerId===offerId&&old.quantity===input.quantity)return old;
      throw new ConflictException('Ключ уже использован для другой заявки предзаказа.');
     }
+    requireMarketStorefrontOpen(storefront);
     const row=await tx.marketPreorderOffer.findUniqueOrThrow({where:{id:offerId},select:offerSelect});
     if(!canListPreorder(row,row.sku.isActive&&row.sku.product.isActive)||!preorderQuantity(input.quantity,row.claimed,row.limit)){
      throw new ConflictException('В тестовом предзаказе больше нет мест или сбор уже закрыт.');

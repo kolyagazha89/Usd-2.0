@@ -1,14 +1,16 @@
 import {jest} from '@jest/globals';
-import {BadRequestException} from '@nestjs/common';
+import {BadRequestException,NotFoundException} from '@nestjs/common';
 import {MarketCatalogService} from './market-catalog.service';
 
 const reserved={name:'reserved'};
 function fixture(){
  const findMany=jest.fn<any>().mockResolvedValue([]);
- const service=new MarketCatalogService({marketProduct:{findMany},marketInventory:{fields:{reserved}}} as any);
+ const siteSettings={findUnique:jest.fn<any>().mockResolvedValue(null)};
+ const findFirst=jest.fn<any>().mockResolvedValue(null),findPoints=jest.fn<any>().mockResolvedValue([]);
+ const service=new MarketCatalogService({siteSettings,marketProduct:{findMany,findFirst},marketWarehouse:{findMany:findPoints},marketInventory:{fields:{reserved}}} as any);
  const catalog=(page?:string,category?:string,q?:string,point?:string,inStock?:string)=>
   Reflect.apply(service.catalog,service,[page,category,q,point,inStock]);
- return {findMany,catalog};
+ return {findMany,findFirst,findPoints,catalog,service,siteSettings};
 }
 beforeEach(()=>{process.env.USD_MARKET_PILOT_ENABLED='true'});
 afterEach(()=>{delete process.env.USD_MARKET_PILOT_ENABLED});
@@ -44,4 +46,13 @@ test('no filters preserve the existing catalogue and invalid values never reach 
  await expect(catalog(undefined,undefined,undefined,'../other')).rejects.toBeInstanceOf(BadRequestException);
  await expect(catalog(undefined,undefined,undefined,undefined,'unknown')).rejects.toBeInstanceOf(BadRequestException);
  expect(findMany).toHaveBeenCalledTimes(1);
+});
+
+test('forced storefront pause blocks catalogue, product and point reads without opening inventory queries',async()=>{
+ const {findMany,findFirst,findPoints,catalog,service,siteSettings}=fixture();
+ siteSettings.findUnique.mockResolvedValue({market:{storefrontPaused:true}});
+ await expect(catalog()).resolves.toEqual({enabled:false,items:[],hasMore:false});
+ await expect(service.points()).resolves.toEqual([]);
+ await expect(service.product('direct-id')).rejects.toBeInstanceOf(NotFoundException);
+ for(const read of [findMany,findFirst,findPoints])expect(read).not.toHaveBeenCalled();
 });

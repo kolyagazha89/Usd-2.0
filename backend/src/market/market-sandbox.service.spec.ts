@@ -9,6 +9,8 @@ const event={id:'event-one',outcome:'APPROVED',totalMinor:199000,currency:'RUB',
 const payment={requestKey:'d832d2f3-9a7e-473f-9120-2676c9c776ad',version:1,confirmed:true,status:'APPROVE',totalMinor:199000,currency:'RUB'} as const;
 function fixture(){
  const tx={
+  $executeRaw:jest.fn<any>().mockResolvedValue(0),
+  siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(null)},
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'order'}]),
   stage:{findFirst:jest.fn<any>().mockResolvedValue({id:'s',name:'Тестовый этап'})},
   marketOrder:{findFirst:jest.fn<any>().mockResolvedValue(order),updateMany:jest.fn<any>().mockResolvedValue({count:1})},
@@ -60,4 +62,15 @@ test('losing expiry race cannot create an approved event',async()=>{
  tx.marketOrder.updateMany.mockResolvedValueOnce({count:0});
  await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
  expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+});
+
+test('forced storefront pause rejects new payment and plan, but never repeats an approved receipt',async()=>{
+ const {tx,service}=fixture();
+ tx.siteSettings.findUnique.mockResolvedValue({market:{storefrontPaused:true}});
+ await expect(service.plan(actor,'order',{method:'PICKUP',expectedTotalMinor:170000})).rejects.toBeInstanceOf(ConflictException);
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
+ tx.marketSandboxPaymentEvent.findUnique.mockResolvedValueOnce(event);
+ await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({id:event.id});
 });

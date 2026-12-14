@@ -1,4 +1,4 @@
-import {readMarketStorefront} from './market-storefront-policy';
+import {lockMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
 import {BadRequestException,ConflictException,Injectable,Logger,NotFoundException,OnModuleDestroy,OnModuleInit} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -63,11 +63,13 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
   requireMarketPilot();
   const warehouseId=marketKey(input.warehouseId),basket=normalizeMarketBasket(input.items);
   return this.db.$transaction(async tx=>{
+   const storefront=await lockMarketStorefront(tx);
    // Serializes replay for this account, without blocking buyers with different carts/accounts.
    const account=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND "isActive"=TRUE FOR UPDATE`;
    if(!account.length)throw new NotFoundException('Аккаунт недоступен');
    const existing=await tx.marketOrder.findUnique({where:{userId_requestKey:{userId:actor.sub,requestKey:input.requestKey}},select:orderSelect});
    if(existing)return receipt(existing);
+   requireMarketStorefrontOpen(storefront);
    const warehouse=await tx.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}});
    if(!warehouse)throw new NotFoundException('Точка получения недоступна');
    const inventory=await tx.marketInventory.findMany({where:{warehouseId,skuId:{in:basket.map(item=>item.skuId)}},select:{
@@ -78,8 +80,7 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
    const snapshot=orderPriceSnapshot(basket,inventory.map(row=>({id:row.skuId,sku:row.sku.code,title:row.sku.product.title,
     variant:row.sku.variant,priceMinor:row.sku.priceMinor,currency:row.sku.currency,active:row.sku.isActive&&row.sku.product.isActive})));
    if(snapshot.totalMinor!==input.quotedTotalMinor)throw new ConflictException('Цена изменилась. Добавьте товар в корзину заново.');
-   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{market:true}});
-   const {reserveMinutes}=readMarketStorefront(settings?.market);
+   const {reserveMinutes}=storefront;
    const order=await tx.marketOrder.create({data:{warehouseId,userId:actor.sub,requestKey:input.requestKey,state:'HELD',
     currency:snapshot.currency,totalMinor:snapshot.totalMinor,expiresAt:new Date(Date.now()+reserveMinutes*60_000),
     lines:{create:snapshot.lines.map(({skuId,sku,...fields})=>({...fields,skuCode:sku,inventoryId:bySku.get(skuId)!.id}))},

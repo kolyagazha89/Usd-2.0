@@ -184,7 +184,7 @@ function Basket({cart,onCart,account,go}:{cart:Cart;onCart:(cart:Cart)=>void;acc
  </section>;
 }
 
-function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;path:string;sandbox?:boolean}){
+function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean}){
  const query=new URLSearchParams(path.split('?')[1]??'');
  const page=pageNumber(query.get('page')),preorderView=!id&&sandbox&&query.get('view')==='preorders';
  const history=usePublicResource<Orders>(account&&!id&&!preorderView?shopUrl('/market/orders/me',{page:String(page)}):'');
@@ -230,7 +230,7 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
     <button type="button" className="u-btn u-quiet" onClick={()=>setConfirm(true)}>Отменить резерв</button>}
    </div>}
   </div>
-  {sandbox&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
+  {sandbox&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
@@ -255,18 +255,22 @@ function OrderHistory({account,id,path,sandbox}:{account?:User|null;id?:string;p
  </section>;
 }
 
-export default function PublicMarket({path,go,account,enabled,sandbox,copy}:{path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean;sandbox?:boolean;copy?:StorefrontCopy}){
+export default function PublicMarket({path,go,account,enabled,sandbox,copy,paused}:{path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean;sandbox?:boolean;copy?:StorefrontCopy;paused?:boolean}){
  const [cart,setCart]=useState(readCart);
  const updateCart=(next:Cart)=>{setCart(next);writeCart(next)};
  const route=path.split('?')[0],parts=route.split('/').filter(Boolean),product=parts[1]==='product'?parts[2]:undefined;
  const desk=usePublicResource<{enabled:boolean}>(account&&enabled&&sandbox?'/market/sandbox/desk':'');
+ const store=usePublicResource<{storefrontOpen?:boolean}>(enabled?'/market/status':'');
+ const storefrontPaused=store.data?.storefrontOpen===undefined?paused===true:!store.data.storefrontOpen;
  const count=cart.lines.reduce((sum,line)=>sum+line.quantity,0);
  if(!enabled)return <EmptyState title="USD Market пока недоступен" action={<Button to="/" quiet>На главную</Button>}/>;
+ if(storefrontPaused&&!['desk','orders'].includes(parts[1]))return <EmptyState title="Витрина USD Market временно закрыта"
+  action={<Button to="/market/orders">Мои заказы</Button>}>История заказов, выдача и возвраты по действующим заказам остаются доступны.</EmptyState>;
  return <div className="usd-market">
-  <Pilot/>
+  {storefrontPaused?<p role="status" className="usd-market-notice">Витрина закрыта. Новые заказы и оплата недоступны.</p>:<Pilot/>}
   <nav className="u-actions usd-market-tabs" aria-label="Разделы USD Market">
-   <Link className={'u-btn '+(route==='/market'||product?'u-primary':'u-quiet')} aria-current={route==='/market'||product?'page':undefined} to="/market">Каталог</Link>
-   <Link className={'u-btn '+(route==='/market/cart'?'u-primary':'u-quiet')} aria-current={route==='/market/cart'?'page':undefined} to="/market/cart">Корзина{count?' · '+count:''}</Link>
+   {!storefrontPaused&&<><Link className={'u-btn '+(route==='/market'||product?'u-primary':'u-quiet')} aria-current={route==='/market'||product?'page':undefined} to="/market">Каталог</Link>
+   <Link className={'u-btn '+(route==='/market/cart'?'u-primary':'u-quiet')} aria-current={route==='/market/cart'?'page':undefined} to="/market/cart">Корзина{count?' · '+count:''}</Link></>}
    <Link className={'u-btn '+(parts[1]==='orders'?'u-primary':'u-quiet')} aria-current={parts[1]==='orders'?'page':undefined} to="/market/orders">Мои заказы</Link>
    {desk.data?.enabled&&<Link className={'u-btn '+(parts[1]==='desk'?'u-primary':'u-quiet')} aria-current={parts[1]==='desk'?'page':undefined} to="/market/desk">Выдача</Link>}
    {account?.role==='ADMIN'&&<Link className="u-btn u-quiet" to="/admin/market">Управление</Link>}
@@ -278,7 +282,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy}:{pat
    <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
    product?<ProductView key={JSON.stringify([product,catalogFilters(path).point])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
    parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
-   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox}/>:
+   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused}/>:
    <Products path={path} go={go} copy={copy}/>}
  </div>;
 }

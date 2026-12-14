@@ -416,7 +416,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro},
+        market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro,storefrontPaused:s.market.storefrontPaused},
         features:{communityFollows:process.env.USD_GARAGE_JOURNAL_ENABLED==='true'&&process.env.USD_VENUE_LAN_MODE!=='true',publicEquipment:publicEquipmentEnabled(),audioTools:audioToolsEnabled(),marketPilot:marketPilotEnabled(),marketSandbox:marketSandboxEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {
@@ -600,7 +600,7 @@ export class SiteSettingsService{
         legal = { ...currentLegal, legalApproved: false, legalApprovedAt: null, legalApprovedBy: null };
       }
       const next={
-        market:input.market===undefined?current.market:parseMarketStorefront(input.market),
+        market:input.market===undefined?current.market:parseMarketStorefront(input.market,current.market),
         branding:this.merge(current.branding,input.branding),homepage:this.merge(current.homepage,input.homepage),
         stream:this.merge(current.stream,input.stream),liveResults:this.merge(current.liveResults,input.liveResults),
         navigation:this.merge(current.navigation,input.navigation),contacts:input.contacts??current.contacts,

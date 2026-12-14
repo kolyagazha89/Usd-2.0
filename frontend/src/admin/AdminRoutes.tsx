@@ -73,6 +73,11 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(path.startsWith('/admin/disqualifications'))return <DisqualificationsPage PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} displayPersonName={displayPersonName} roleName={roleName} enumLabel={enumLabel}/>;
   if(path.startsWith('/admin/historical-results'))return <HistoricalPage PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} PanelTitle={PanelTitle} EntityDetailModal={EntityDetailModal} enumLabel={enumLabel} formatDate={formatDate}/>;
   if(path.startsWith('/admin/import'))return <ImportPage path={path} go={go} PageFrame={PageFrame} PanelTitle={PanelTitle} Empty={Empty} enumLabel={enumLabel}/>;
+  if(path.split('?')[0]==='/admin/market'&&new URLSearchParams(path.split('?')[1]??'').get('tab')==='settings'){
+   return user.role==='ADMIN'?<SiteSettingsPage standaloneMarket routePath={path} go={go} PageFrame={PageFrame} PanelTitle={PanelTitle}
+    LoadingPage={LoadingPage} ErrorPanel={ErrorPanel} cacheBrandLogo={cacheBrandLogo} humanize={humanize}/>:
+    <PageFrame title="USD Market" subtitle="Раздел доступен только ADMIN"/>;
+  }
   if(path.split('?')[0]==='/admin/market')return user.role==='ADMIN'?<AdminMarket PageFrame={PageFrame} routePath={path} go={go}/>:<PageFrame title="USD Market" subtitle="Раздел доступен только ADMIN"/>;
   if(path.split('?')[0]==='/admin/garage-journal')return user.role==='ADMIN'?<GarageJournalModeration PageFrame={PageFrame}/>:<PageFrame title="Бортжурнал" subtitle="Раздел доступен только ADMIN"/>;
   if(path.startsWith('/admin/external-achievements'))return user.role==='ADMIN'?<ExternalAchievementsPage PageFrame={PageFrame}/>:<PageFrame title="Сторонние достижения" subtitle="Раздел доступен только ADMIN"/>;
