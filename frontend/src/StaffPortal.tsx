@@ -209,7 +209,7 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout}:{user:User;path:
   const ban=blockingDisqualification(activeDisqualifications,stage);
   return ban?disqualificationBlockMessage(ban):null;
  };
- const beginRegistration=async(stage:any,navigate=true)=>{
+ const beginRegistration=async(stage:any,navigate=true,carId?:string)=>{
   // Revalidate on entry: the organizer may have issued a decision since login.
   let currentDisqualifications:ActiveDisqualification[];
   try{const result=await apiGet<any>('/disqualifications/me');currentDisqualifications=listData<ActiveDisqualification>(result);setActiveDisqualifications(currentDisqualifications);setDisqualificationState('ready')}
@@ -219,7 +219,7 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout}:{user:User;path:
 
   const missing=overdueEquipment(registrations,stage.id);
   if(missing){setError('Перед следующей регистрацией заполните оборудование прошлого этапа. Откройте незавершённую заявку ниже.');setTab('registrations');return}
-  const requestId=++registrationStageRequest.current;registrationCarRequest.current++;setError('');setRegisterStage(stage);setRulesAccepted(false);setStagePrivacyConsent(false);setStageTermsAccepted(false);setStageProtocolConsentChecked(false);setRegisterClassIds([]);setRegisterCarId('');setRegisterConfigId('');setConfigurations([]);setStageClasses([]);setLoading(true);if(navigate)go('/participant/register?stageId='+encodeURIComponent(stage.id));try{const r=await apiGet<any>('/stages/'+encodeURIComponent(stage.id)+'/classes');if(requestId===registrationStageRequest.current)setStageClasses(listData<any>(r))}catch(e){if(requestId===registrationStageRequest.current)report(e,'Не удалось загрузить классы этапа')}finally{if(requestId===registrationStageRequest.current)setLoading(false)}};
+  const requestId=++registrationStageRequest.current;registrationCarRequest.current++;setError('');setRegisterStage(stage);setRulesAccepted(false);setStagePrivacyConsent(false);setStageTermsAccepted(false);setStageProtocolConsentChecked(false);setRegisterClassIds([]);setRegisterCarId('');setRegisterConfigId('');setConfigurations([]);setStageClasses([]);setLoading(true);if(navigate)go(stagePath(stage.id,carId));try{const r=await apiGet<any>('/stages/'+encodeURIComponent(stage.id)+'/classes');if(requestId===registrationStageRequest.current)setStageClasses(listData<any>(r))}catch(e){if(requestId===registrationStageRequest.current)report(e,'Не удалось загрузить классы этапа')}finally{if(requestId===registrationStageRequest.current)setLoading(false)}};
  const chooseRegistrationCar=async(id:string,draft?:RegistrationDraft)=>{const requestId=++registrationCarRequest.current;setRegisterCarId(id);setRegisterConfigId('');setRegisterClassIds([]);setConfigurations([]);if(!id){setLoading(false);return}setLoading(true);try{const r=await apiGet<any>('/cars/'+encodeURIComponent(id)+'/configurations');const rows=listData<any>(r);if(requestId!==registrationCarRequest.current)return;const available=rows.flatMap((c:any)=>((c.versions??[]).filter((v:any)=>v.additionalDescription!=='USD_ON_SITE_DRAFT_PENDING').map((v:any)=>({id:v.id,label:(c.name||'Конфигурация')+' · версия '+v.version,version:v.version,configurationName:c.name,headUnits:v.headUnits??[],audioComponents:v.audioComponents??[],amplifiers:v.amplifiers??[],batteries:v.batteries??[],generators:v.generators??[]}))));setConfigurations(available);if(draft){const config=available.find((c:any)=>c.id===draft.configurationId);if(config){setRegisterConfigId(config.id);setRegisterClassIds(restoreDraftClasses(draft.classIds,stageClasses,item=>!getMissingConfigurationRequirement(item,config)))}setRulesAccepted(false);setStagePrivacyConsent(false);setStageTermsAccepted(false);setStageProtocolConsentChecked(false);} }catch(e){if(requestId===registrationCarRequest.current)report(e,'Не удалось загрузить конфигурации автомобиля')}finally{if(requestId===registrationCarRequest.current)setLoading(false)}};
  const readParticipantEntry=async()=>{
   const attempt=pendingParticipantEntry.current;if(!attempt)return;
@@ -286,7 +286,7 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout}:{user:User;path:
  const resumedRoute=useRef('');
  useEffect(()=>{
   if(routePath!=='/participant/register'){resumedRoute.current='';return}
-  if(!user.participantId||stagesState!=='ready'||loading||saving||!registerStage||registerStage.id!==journeyStage||registrationBlockForStage(registerStage)||resumedRoute.current===path)return;
+  if(!user.participantId||stagesState!=='ready'||loading||saving||!registerStage?.registrationOpen||registerStage.id!==journeyStage||registrationBlockForStage(registerStage)||resumedRoute.current===path)return;
   const car=resumableCar(journeyParams,registerStage.id,cars,isCarRegisteredOnStage);
   if(!car)return;
   resumedRoute.current=path;
@@ -374,7 +374,7 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout}:{user:User;path:
  {portalInitialLoading?<PageSkeleton layout={memberSkeletonLayout(tab,profileSection)} label="Загружаем личный кабинет"/>:<>
  {loading&&<p role="status" className="participant-loading">Обновляем данные…</p>}
  {tab==='overview'&&!loading&&overdueEquipment(registrations)&&<div className="member-equipment-warning" role="status"><AlertTriangle size={20}/><div><strong>Заполните оборудование с прошедшего этапа</strong><p>Результат сохранён. Перед следующими соревнованиями необходимо подтвердить конфигурацию автомобиля.</p><button className="secondary-button compact" onClick={()=>setTab('registrations')}>Перейти к незавершённой заявке</button></div></div>}
- {tab==='overview'&&<MemberDashboard participant={participant} cars={cars} registrations={registrations} disqualifications={activeDisqualifications} stages={stages} onGo={go} onAddCar={()=>go('/participant/car/new')} onRegistration={()=>setTab('registrations')} onStageRegistration={stage=>void beginRegistration(stage)} registrationBlockForStage={registrationBlockForStage} placeholders={photoPlaceholders}/>}
+ {tab==='overview'&&<MemberDashboard participant={participant} cars={cars} registrations={registrations} disqualifications={activeDisqualifications} stages={stages} onGo={go} onAddCar={()=>go('/participant/car/new')} onRegistration={()=>setTab('registrations')} onStageRegistration={(stage,carId)=>void beginRegistration(stage,true,carId)} registrationBlockForStage={registrationBlockForStage} placeholders={photoPlaceholders}/>}
   {tab==='profile'&&profileSection==='consents'&&<section className="participant-section" aria-label="Отдельное согласие на публикацию официального протокола">
   <div className="participant-section-head"><div><span className="eyebrow">НЕОБХОДИМО ДЛЯ РЕГИСТРАЦИИ НА ЭТАП</span><h2>ФИО и официальный результат</h2></div></div>
   <p>USD публикует утверждённые протоколы соревнований: фамилию, имя, отчество, номер участника, этап, направление, класс, место и измеренный результат (дБ или м/с), а также спортивные рекорды. Это отдельное подтверждение — оно не разрешает размещать фотографии, телефон, адрес, открытый профиль или рекламу.</p>

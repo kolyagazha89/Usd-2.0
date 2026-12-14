@@ -44,6 +44,7 @@ test('participant navigation and three-step registration preserve choices and su
     await workflow.runParticipantNavigation();
     for(const mode of ['saved','lost','lost-then-recovered','unsaved','other-stage','other-car','other-configuration','other-classes','rejected','cancelled','unavailable','invalid'])await t.test('registration response: '+mode,()=>workflow.runRegistrationJourney(mode));
     await workflow.runDashboardAvailability();
+    await t.test('dashboard opens the selected car and stage without submitting, including after reload',()=>workflow.runDashboardToRegistration());
     await workflow.runFullyRegisteredStage();
     await workflow.runUnavailableStageRegistration();
   }finally{

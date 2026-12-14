@@ -174,7 +174,7 @@ export async function runDashboardAvailability(){
  const cars=[{id:'one',brand:'Lada',model:'Vesta',configurations:[validConfig]}];
  const registrations=stages.map(stage=>({id:'entry-'+stage.id,stageId:stage.id,stage,car:{id:'one'},status:'ACTIVE',stageInspection:stage.id==='first'?{status:'PASSED'}:undefined}));
  const actions:string[]=[];
- const props={participant:{firstName:'Иван'},cars,stages,registrations,onGo:(path:string)=>actions.push(path),onAddCar:()=>{},onRegistration:()=>{},onStageRegistration:(stage:any)=>actions.push(stage.id)};
+ const props={participant:{firstName:'Иван'},cars,stages,registrations,onGo:(path:string)=>actions.push(path),onAddCar:()=>{},onRegistration:()=>{},onStageRegistration:(stage:any,carId?:string)=>actions.push(stage.id+(carId?':'+carId:''))};
  const root=createRoot(document.getElementById('root')!);
  try{
   await act(async()=>root.render(<MemberDashboard {...props}/>));
@@ -194,7 +194,13 @@ export async function runDashboardAvailability(){
   assert.equal(document.querySelector('.member-readiness-count')?.textContent?.replace(/\s/g,''),'2/4','unregistered second car must not inherit first car admission');
   assert.match(document.querySelector('.member-race-card .primary-button')?.textContent??'',/Подать заявку/);
   assert.equal(document.querySelector('.member-more-stages article button')?.textContent,'Подать заявку');
-  await click(document.querySelector<HTMLButtonElement>('.member-race-card .primary-button')!);assert.equal(actions.at(-1),'first');
+  await click(document.querySelector<HTMLButtonElement>('.member-race-card .primary-button')!);assert.equal(actions.at(-1),'first:two');
+  await click(document.querySelector<HTMLButtonElement>('.member-readiness li[data-complete="false"] button')!);assert.equal(actions.at(-1),'first:two');
+  await click(document.querySelector<HTMLButtonElement>('.member-more-stages article button')!);assert.equal(actions.at(-1),'second:two');
+  await click(document.querySelector<HTMLButtonElement>('.member-panel-actions button')!);assert.equal(actions.at(-1),'/participant/configurations?carId=two&stageId=first');
+  await act(async()=>root.render(<MemberDashboard {...props} cars={[...cars,{id:'two',brand:'Lada',model:'Granta',isActive:false,configurations:[validConfig]}]}/>));
+  assert.equal(document.querySelector('.member-vehicle-selector'),null,'archived selected car is not an eligible vehicle');
+  await click(document.querySelector<HTMLButtonElement>('.member-race-card .primary-button')!);assert.equal(actions.at(-1),'/participant/registration?registrationId=entry-first');
   const emptyConfig={currentVersion:1,versions:[{version:1,audioComponents:[]}]};
   await act(async()=>root.render(<MemberDashboard {...props} cars={[{...cars[0],configurations:[emptyConfig]}]}/>));
   assert.equal(document.querySelector('.member-readiness-count')?.textContent?.replace(/\s/g,''),'3/4','an empty saved version must not be marked as configured');
@@ -203,6 +209,50 @@ export async function runDashboardAvailability(){
   const zeroQuantity={currentVersion:1,versions:[{version:1,audioComponents:[{direction:'SUB',type:'SUBWOOFER',brand:'Test',model:'Test',quantity:0}]}]};
   await act(async()=>root.render(<MemberDashboard {...props} cars={[{...cars[0],configurations:[zeroQuantity]}]}/>));
   assert.equal(document.querySelector('.member-readiness-count')?.textContent?.replace(/\s/g,''),'3/4','zero-quantity equipment cannot complete the checklist');
+ }finally{await act(async()=>root.unmount())}
+}
+
+export async function runDashboardToRegistration(){
+ const stage={id:'dashboard-stage',name:'Открытый этап',date:'2027-01-15',registrationOpen:true,status:'PUBLISHED'};
+ const vesta={id:'dashboard-vesta',brand:'Lada',model:'Vesta',isActive:true};
+ const granta={id:'dashboard-granta',brand:'Lada',model:'Granta',isActive:true};
+ const configurationRequests:string[]=[];
+ let writes=0, disqualificationReads=0;
+ state.__getPublic=async(path:string)=>{
+  if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван'}};
+  if(path==='/participants/me/cars')return [vesta,granta];
+  if(path==='/stages/public')return [stage];
+  if(path==='/disqualifications/me'){disqualificationReads++;return [];}
+  if(path==='/registrations/me')return [{id:'already-entered',stageId:stage.id,stage,carId:vesta.id,car:vesta,status:'ACTIVE',classes:[],results:[]}];
+  if(path.startsWith('/cars/')&&path.endsWith('/configurations')){
+   configurationRequests.push(path);
+   return [{id:'granta-config',name:'Система Granta',versions:[{id:'granta-version',version:1}]}];
+  }
+  return [];
+ };
+ state.__postAction=async()=>{writes++;return {}};
+ history.replaceState({},'','/participant');
+ let root=createRoot(document.getElementById('root')!);
+ const render=async()=>{await act(async()=>root.render(<App/>));await flush();await flush()};
+ const selected=()=>document.querySelector<HTMLSelectElement>('.registration-field select')?.value;
+ try{
+  await render();
+  await click([...document.querySelectorAll<HTMLButtonElement>('.member-vehicle-selector button')].find(button=>button.textContent==='Lada Granta')!);
+  const oldChecks=disqualificationReads;
+  await click(document.querySelector<HTMLButtonElement>('.member-race-card .primary-button')!);
+  assert.equal(location.pathname,'/participant/register');
+  assert.equal(new URLSearchParams(location.search).get('stageId'),stage.id);
+  assert.equal(new URLSearchParams(location.search).get('resumeCar'),granta.id);
+  for(let i=0;i<8&&selected()!==granta.id;i++)await flush();
+  assert.ok(disqualificationReads>oldChecks,'dashboard handoff still rechecks admission');
+  assert.equal(selected(),granta.id);
+  assert.deepEqual(configurationRequests,['/cars/dashboard-granta/configurations']);
+  await act(async()=>root.unmount());
+  root=createRoot(document.getElementById('root')!);await render();
+  for(let i=0;i<8&&selected()!==granta.id;i++)await flush();
+  assert.equal(selected(),granta.id,'reopening the same step does not lose the car');
+  assert.equal(writes,0,'opening or reloading a draft must not submit an application');
+  assert.ok(configurationRequests.every(path=>path==='/cars/dashboard-granta/configurations'));
  }finally{await act(async()=>root.unmount())}
 }
 

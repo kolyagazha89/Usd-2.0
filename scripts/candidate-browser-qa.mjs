@@ -3373,6 +3373,35 @@ try{
       await page.getByRole('link',{name:'Мои автомобили',exact:true}).click();await page.waitForURL(/tab=cars/);
       await page.goBack();assert.equal(await page.locator('.participant-tabs [aria-current="page"]').innerText(),'Обзор');
       if(width<=760){const box=await page.locator('.participant-tabs').boundingBox();assert.ok(box.y+box.height>=958,'bottom navigation must stay at the viewport edge')}
+      if([390,1440].includes(width)){
+       const secondCar={...car,id:'qa-granta',model:'Granta',configurations:[]};
+       const carFixture=async intercepted=>intercepted.request().method()==='GET'?intercepted.fulfill({json:[car,secondCar]}):intercepted.fallback();
+       const carList='**/participants/me/cars';
+       await page.route(carList,carFixture);
+       const newWrites=[];
+       const watch=request=>{if(isCandidateApiRequest(request.url())&&request.method()==='POST'&&new URL(request.url()).pathname==='/registrations/me')newWrites.push(request.url());};
+       page.on('request',watch);
+       try{
+        await page.reload({waitUntil:'domcontentloaded'});
+        const mainAction=page.locator('.member-race-card .primary-button');
+        await page.getByRole('button',{name:'Lada Granta',exact:true}).click();
+        await mainAction.filter({hasText:'Подать заявку'}).click();
+        await page.waitForURL(url=>url.pathname==='/participant/register'&&url.searchParams.get('stageId')==='stage1'&&url.searchParams.get('resumeCar')===secondCar.id);
+        const selectedCar=page.getByRole('combobox',{name:'Ваш автомобиль',exact:true});
+        const waitForCar=()=>page.waitForFunction(value=>[...document.querySelectorAll('select')].some(node=>node.value===value),secondCar.id);
+        await waitForCar();assert.equal(await selectedCar.inputValue(),secondCar.id);
+        assert.equal(await page.getByRole('button',{name:'Перейти к классам',exact:true}).isEnabled(),false,'the second car must use its own equipment');
+        await page.screenshot({path:path.join(output,'dashboard-selected-car-'+width+'.png')});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await waitForCar();assert.equal(await selectedCar.inputValue(),secondCar.id);
+        assert.deepEqual(newWrites,[],'selecting or reloading a car must not submit an application');
+        row.dashboardSelectedCar='the dashboard vehicle, admission gate and chosen stage survive refresh';
+       }finally{
+        page.off('request',watch);
+        await page.unroute(carList,carFixture);
+        await page.goto(base+route,{waitUntil:'networkidle'});
+       }
+      }
       row.participantHistory='passed';
      }
      if(role===null&&route==='/'&&width<=1100){
