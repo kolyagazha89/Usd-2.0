@@ -8,6 +8,9 @@ test('garage keeps core actions, shows optional entries only when active, and de
  assert.deepEqual(active.map(x=>x.key),['car','equipment','project','journal','calculations']);
  assert.equal(resolveGarageSection('journal',garageSections()),'car');
  assert.equal(resolveGarageSection('journal',active),'journal');
+ assert.equal(resolveGarageSection('calculations',active),'calculations');
+ assert.equal(resolveGarageSection('calculations',garageSections()),'car');
+ assert.equal(vehicleWorkspacePath('car-1','calculations'),'/participant/car?carId=car-1&section=calculations');
  assert.equal(vehicleWorkspacePath('car-1','journal','stage-1'),'/participant/car?carId=car-1&stageId=stage-1&section=journal');
  assert.equal(vehicleWorkspacePath('car-1','equipment','stage-1'),'/participant/configurations?carId=car-1&stageId=stage-1');
 });

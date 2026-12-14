@@ -2,6 +2,7 @@ import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {BookOpen,Calculator,Plus,Save,Trash2} from 'lucide-react';
 import {apiGet,apiPost,listData} from '../api';
 import {Button,EmptyState,Link} from '../public/PremiumUI';
+import {vehicleWorkspacePath} from '../participant/garage-workspace-model';
 import {audioDecimal,descriptions,fields,orderedToolValues,toolKind,toolLink,toolOrder,tools,type SavedTool,type ToolKind,type ToolResult,type Wiring} from './audio-tool-model';
 import './audio-tools.css';
 
@@ -129,7 +130,7 @@ function PublicCalculator({kind,carId,accountId}:{kind:ToolKind;carId?:string;ac
        required maxLength={120} disabled={saving}/></label>
       <button type="submit" className="u-btn u-primary" disabled={saving||!selected||!title.trim()||Boolean(notice)}><Save size={17} aria-hidden/>
        {saving?'Сохраняем…':'Сохранить в гараже'}</button>
-      {notice&&<p role="status">{notice} <Link className="u-text-link" to={'/participant/car?carId='+encodeURIComponent(selected)}>Открыть гараж</Link></p>}
+      {notice&&<p role="status">{notice} <Link className="u-text-link" to={vehicleWorkspacePath(selected,'calculations')}>Открыть расчёты в гараже</Link></p>}
      </form>}
    </>:<p>Заполните параметры и нажмите «Рассчитать». Готовые значения появятся здесь.</p>}
   </section>
