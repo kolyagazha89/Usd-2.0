@@ -136,7 +136,7 @@ function PublicCalculator({kind,carId,accountId}:{kind:ToolKind;carId?:string;ac
  </div>;
 }
 
-export default function PublicAudioTools({path,enabled,accountId}:{path:string;enabled?:boolean;accountId?:string}){
+export default function PublicAudioTools({path,enabled,accountId,wikiEnabled=true}:{path:string;enabled?:boolean;accountId?:string;wikiEnabled?:boolean}){
  const params=new URLSearchParams(path.split('?')[1]??''),kind=toolKind(params.get('tool')),requestedCar=params.get('car')??'';
  const car=/^[a-z0-9_-]{1,128}$/i.test(requestedCar)?requestedCar:undefined;
  if(!enabled)return <EmptyState title="Калькуляторы пока недоступны" action={<Button to="/equipment" quiet>Справочник оборудования</Button>}/>;
@@ -147,6 +147,6 @@ export default function PublicAudioTools({path,enabled,accountId}:{path:string;e
     to={toolLink(item,car)} key={item}>{tools[item].title}</Link>)}
   </nav>
   <PublicCalculator key={JSON.stringify([kind,accountId,car])} kind={kind} carId={car} accountId={accountId}/>
-  <div className="u-actions"><Link className="u-btn u-quiet" to="/news?feed=wiki"><BookOpen size={16} aria-hidden/>Инструкции USD Wiki</Link></div>
+  {wikiEnabled&&<div className="u-actions"><Link className="u-btn u-quiet" to="/news?feed=wiki"><BookOpen size={16} aria-hidden/>Инструкции USD Wiki</Link></div>}
  </section>;
 }

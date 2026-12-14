@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {ArrowUpRight,BookOpen} from 'lucide-react';
 import {EmptyState,Link} from '../public/PremiumUI';
 import {safeHref} from '../public/premium-model';
-import {wikiDate,wikiFilter,wikiPath,wikiTopics,type WikiArticle,type WikiEditorial} from './wiki-model';
+import {wikiDate,wikiFilter,wikiRelatedArticles,wikiPath,wikiTopics,type WikiArticle,type WikiEditorial} from './wiki-model';
 import './wiki.css';
 
 export function WikiByline({editorial}:{editorial:WikiEditorial}){
@@ -17,6 +17,14 @@ export function WikiSources({editorial}:{editorial:WikiEditorial}){
   <ul>{editorial.sources.map(source=>{const href=safeHref(source.href);return href?<li key={href}>
    <a className="u-text-link" href={href} target="_blank" rel="noopener noreferrer">{source.label} <ArrowUpRight size={14} aria-hidden/></a>
   </li>:null})}</ul>
+ </section>;
+}
+export function RelatedWikiArticles({article,articles}:{article:WikiArticle;articles:WikiArticle[]}){
+ const related=wikiRelatedArticles(articles,article);
+ if(!related.length)return null;
+ return <section className="p-section" aria-label="По этой теме">
+  <h2>По этой теме</h2>
+  <ul>{related.map(row=><li key={row.id}><Link className="u-text-link" to={'/news/'+encodeURIComponent(row.id)}>{row.title}</Link></li>)}</ul>
  </section>;
 }
 export function PublicWikiIndex({articles,topic}:{articles:WikiArticle[];topic:string}){

@@ -66,7 +66,8 @@ test('automatic PUSH editor exposes unsaved state and explicit discard, but neve
 
 test('news has reversible list filters without altering publication state or drafts',async()=>{
  const panel=await source('NewsPage.tsx');
- assert.match(panel,/filterNewsItems\(items,query,publicationFilter\)/);
+ assert.match(panel,/wikiEditorialRows\(items,scope,''\)/);
+ assert.match(panel,/filterNewsItems\(wikiEditorialRows\(scoped,'all',query\),'',publicationFilter\)/);
  assert.match(panel,/aria-label="Поиск новостей"/);
  assert.match(panel,/aria-label="Статус публикации новости"/);
  assert.match(panel,/Сбросить фильтры новостей/);

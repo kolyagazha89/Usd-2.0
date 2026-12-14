@@ -13,6 +13,7 @@ const ADMIN_FEATURES=[
  {key:'communityFollows',label:'Бортжурналы и подписки',description:'Статьи, проекты и подписки в гараже; опубликованные статьи видны в новостях.'},
  {key:'publicEquipment',label:'Каталог оборудования',description:'Публичный каталог моделей, связи с результатами и отзывы.'},
  {key:'audioTools',label:'Калькуляторы',description:'Публичные расчёты и сохранение расчётов в гараже.'},
+ {key:'wiki',label:'USD Wiki',description:'Скрывает базу знаний и прямые ссылки на её статьи. Редакция сохраняет доступ к текстам.'},
  {key:'marketPilot',label:'USD Market',description:'Доступ к каталогу и управлению товарами. Реальные списания не включаются.'},
 ] as const;
 const DEFAULT_PHOTOS:ReadonlyArray<{key:PlaceholderKey;title:string;hint:string}>=[{key:'participant',title:'Фото участника',hint:'Портрет, желательно 1:1'},{key:'car',title:'Фото автомобиля',hint:'Автомобиль, горизонтальный формат'},{key:'stage',title:'Афиша этапа',hint:'Вертикальная афиша, 9:16'}];
