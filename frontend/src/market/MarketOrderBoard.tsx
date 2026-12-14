@@ -1,4 +1,6 @@
-import {useEffect,useState,type FormEvent} from 'react';
+import {MarketShipmentDesk} from './MarketShipment';
+import {MarketReturnDesk} from './MarketReturns';
+import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {countLabel} from '../public/premium-model';
 import {usePublicResource} from '../public/use-public-resource';
 import {marketTime,price} from './market-model';
@@ -19,11 +21,22 @@ const ordersLabel=(n:number)=>countLabel(n,'заказ','заказа','зака
 const eventDate=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'});
 const eventLabel=(item:BoardEvent)=>item.label+(item.date?' · '+eventDate.format(new Date(item.date)):'');
 
-export default function MarketOrderBoard({points,onIssue}:{points:{id:string;name:string}[];onIssue:(id:string)=>void}){
+export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStockChange:()=>void;points:{id:string;name:string}[];onIssue:(id:string)=>void}){
  const [draft,setDraft]=useState<Filter>(empty),[filter,setFilter]=useState<Filter>(empty),[page,setPage]=useState(0);
+ const [focus,setFocus]=useState<{id:string;desk:'shipment'|'returns'}|null>(null);
+ const back=useRef<HTMLButtonElement>(null),heading=useRef<HTMLHeadingElement>(null);
+ const previous=useRef('');
  const query=new URLSearchParams(Object.entries(filter).filter(([,value])=>value));
  query.set('page',String(page));
- const data=usePublicResource<{items:Row[];total:number;hasMore:boolean;events:BoardEvent[];eventSummary:EventSummary|null}>('/market/admin/sandbox/order-board?'+query.toString());
+ const data=usePublicResource<{items:Row[];total:number;hasMore:boolean;events:BoardEvent[];eventSummary:EventSummary|null}>(focus?'':'/market/admin/sandbox/order-board?'+query.toString());
+ useEffect(()=>{
+  if(focus){previous.current=focus.id;back.current?.focus();back.current?.scrollIntoView({block:'center'})}
+  else if(previous.current&&!data.loading){
+   const target=document.getElementById('market-order-'+previous.current)??heading.current;
+   target?.focus();target?.scrollIntoView({block:'center'});
+   previous.current='';
+  }
+ },[focus,data.loading]);
  const [events,setEvents]=useState<BoardEvent[]>([]);
  useEffect(()=>{if(data.data?.events)setEvents(data.data.events)},[data.data?.events]);
  const event=events.find(item=>item.id===filter.event),summary=data.data?.eventSummary;
@@ -33,8 +46,15 @@ export default function MarketOrderBoard({points,onIssue}:{points:{id:string;nam
   setPage(0);setFilter({...draft,q:draft.q.trim(),method:draft.event?'EVENT':draft.method,state:draft.unissued?'TEST_PAID':draft.state});
  }
  function reset(){setPage(0);setDraft(empty);setFilter(empty)}
+ if(focus)return <section className="usd-market-returns" aria-label="Работа с заказом">
+  <div className="garage-journal-actions">
+   <button ref={back} type="button" className="secondary-button" onClick={()=>setFocus(null)}>К списку заказов</button>
+   <strong>Заказ №{focus.id.slice(0,8)}</strong>
+  </div>
+  {focus.desk==='shipment'?<MarketShipmentDesk orderId={focus.id} onChange={onStockChange}/>:<MarketReturnDesk orderId={focus.id} onStockChange={onStockChange}/>}
+ </section>;
  return <section className="usd-market-returns" aria-label="Тестовые заказы USD Market">
-  <h2>Заказы</h2><p>Только песочница. Оплата, получение и возвраты показаны отдельно. Кодов выдачи и контактов покупателя здесь нет.</p>
+  <h2 ref={heading} tabIndex={-1}>Заказы</h2><p>Только песочница. Оплата, получение и возвраты показаны отдельно. Кодов выдачи и контактов покупателя здесь нет.</p>
   <form className="usd-market-admin-form" aria-label="Фильтры тестовых заказов" onSubmit={apply}>
    <div className="form-grid-2">
     <label>Номер заказа<input type="search" value={draft.q} maxLength={36} placeholder="Первые 4 символа" onChange={event=>setDraft({...draft,q:event.target.value})}/></label>
@@ -78,7 +98,7 @@ export default function MarketOrderBoard({points,onIssue}:{points:{id:string;nam
    {!data.data.items.length&&<p>Тестовых заказов по фильтрам нет.</p>}
    <div className="usd-market-admin-list">{data.data.items.map(row=><article key={row.id}>
     <small>{row.warehouse} · {marketTime(row.createdAt)}</small>
-    <h3>Заказ №{row.id.slice(0,8)}</h3>
+    <h3 id={'market-order-'+row.id} tabIndex={-1}>Заказ №{row.id.slice(0,8)}</h3>
     <dl className="usd-market-order-board-info">
      <div><dt>Оплата</dt><dd>{states[row.state]} · {price(row.grossMinor)}</dd>{row.expiresAt&&<small>Резерв до {marketTime(row.expiresAt)}</small>}</div>
      <div><dt>Получение</dt><dd>{row.method?methods[row.method]:'Не выбран'} · {status[row.fulfillment.status]}</dd>
@@ -90,8 +110,14 @@ export default function MarketOrderBoard({points,onIssue}:{points:{id:string;nam
     <details><summary>Состав заказа · {row.fulfillment.total} шт.</summary><ul>
      {row.items.map(item=><li key={item.id}>{item.title} · {item.variant} · {item.quantity} шт.{row.method==='EVENT'&&item.issuedQuantity>0?' · подтверждено ' + item.issuedQuantity + ' шт.':''}</li>)}
     </ul></details>
+    <div className="garage-journal-actions">
+    {row.method==='COURIER'&&row.state==='TEST_PAID'&&<button type="button" className="secondary-button"
+     onClick={()=>setFocus({id:row.id,desk:'shipment'})}>Открыть доставку</button>}
+    {row.returns.pending+row.returns.posted+row.returns.denied>0&&<button type="button" className="secondary-button"
+     onClick={()=>setFocus({id:row.id,desk:'returns'})}>Открыть возвраты</button>}
     {['AT_POINT','PARTIAL'].includes(row.fulfillment.status)&&<button type="button" className="secondary-button"
      onClick={()=>onIssue(row.id)}>Открыть в выдаче</button>}
+    </div>
    </article>)}</div>
    {(page>0||data.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы заказов">
     <button className="secondary-button" disabled={!page} onClick={()=>setPage(value=>value-1)}>Назад</button>

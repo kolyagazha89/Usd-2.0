@@ -218,7 +218,7 @@ export default function AdminMarket({PageFrame,routePath,go}:{PageFrame:Componen
       </nav>}
      </section>}
     </>}
-    {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
+    {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
     {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry}/>}
     {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
     {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers points={points} variants={variants} onChange={resource.retry}/>}

@@ -35,40 +35,42 @@ export function MarketShipmentTrack({id,onRefresh}:{id:string;onRefresh:()=>void
  </section>;
 }
 
-export function MarketShipmentDesk({onChange}:{onChange:()=>void}){
+export function MarketShipmentDesk({onChange,orderId}:{orderId?:string;onChange:()=>void}){
  const [filter,setFilter]=useState<Filter>('AWAITING'),[page,setPage]=useState(0);
  const [selected,setSelected]=useState(''),[key,setKey]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const rows=usePublicResource<{items:Parcel[];hasMore:boolean}>(endpoint+'?state='+filter+'&page='+page);
+ const rows=usePublicResource<{items:Parcel[];hasMore:boolean}>(endpoint+(orderId?'?orderId='+encodeURIComponent(orderId):'?state='+filter)+'&page='+page);
+ const parcels=rows.data?.items.filter(row=>!orderId||row.id===orderId);
+ const current:Filter=orderId?parcels?.[0]?.shipment?.state??'AWAITING':filter;
  function view(next:Filter){setFilter(next);setPage(0);setSelected('');setKey('');setError('');setNotice('')}
  async function action(row:Parcel){
-  if(busy||filter==='DELIVERED'||selected!==row.id)return;
-  const step=transitions[filter],requestKey=key||crypto.randomUUID();
+  if(busy||current==='DELIVERED'||selected!==row.id||rows.loading||rows.failed)return;
+  const step=transitions[current],requestKey=key||crypto.randomUUID();
   setKey(requestKey);setBusy(true);setError('');setNotice('');
   try{
    await apiPatch(endpoint+'/'+encodeURIComponent(row.id),{action:step.action,revision:row.shipment?.revision??0,requestKey});
-   view(step.next);setNotice('Тестовый заказ: '+states[step.next].toLowerCase()+'.');onChange();
+   view(step.next);if(orderId)rows.retry();setNotice('Тестовый заказ: '+states[step.next].toLowerCase()+'.');onChange();
   }catch(e){setError(e instanceof Error?e.message:'Действие с посылкой не выполнено.')}
   finally{setBusy(false)}
  }
  return <section className="usd-market-returns" aria-label="Тестовые отправления">
   <h2>Тестовые отправления</h2>
   <p>Перевозчик не подключён. Сборка держит резерв. На тестовой отправке он списывается один раз. После получения покупатель может запросить тестовый возврат.</p>
-  <nav className="garage-journal-actions" aria-label="Статус отправлений">
+  {orderId?<strong role="status">Статус: {parcels?.length?states[current]:'—'}</strong>:<nav className="garage-journal-actions" aria-label="Статус отправлений">
    {Object.entries(states).map(([id,label])=><button key={id} type="button" aria-pressed={id===filter} disabled={busy}
     className={id===filter?'primary-button':'secondary-button'} onClick={()=>view(id as Filter)}>{label}</button>)}
-  </nav>
-  {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+  </nav>}
+  {notice&&!orderId&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
   {rows.loading&&!rows.data&&<p role="status">Загружаем отправления…</p>}
   {rows.failed&&<p role="alert">Отправления не загрузились. <button className="secondary-button" onClick={rows.retry}>Повторить</button></p>}
-  {rows.data&&!rows.data.items.length&&<p>В этом статусе отправлений пока нет.</p>}
-  <div className="usd-market-admin-list">{rows.data?.items.map(row=><article key={row.id}>
-   <small>{row.warehouse} · {row.location}</small><h3>Заказ №{row.id.slice(0,8)}</h3>
+  {parcels&&!parcels.length&&<p>{orderId?'Доставка для этого заказа недоступна.':'В этом статусе отправлений пока нет.'}</p>}
+  <div className="usd-market-admin-list">{parcels?.map(row=><article key={row.id}>
+   <small>{row.warehouse} · {row.location}</small>{!orderId&&<h3>Заказ №{row.id.slice(0,8)}</h3>}
    {row.shipment&&<p>Тестовый трек: <code>{row.shipment.trackingCode}</code></p>}
    <ul>{row.items.map(item=><li key={item.id}>{item.title} · {item.variant} · {item.quantity} шт.</li>)}</ul>
-   {filter!=='DELIVERED'&&(selected===row.id?<div className="garage-journal-actions">
-    <button className="primary-button" disabled={busy} onClick={()=>void action(row)}>Подтвердить: {transitions[filter].label.toLowerCase()}</button>
+   {!rows.loading&&!rows.failed&&current!=='DELIVERED'&&(selected===row.id?<div className="garage-journal-actions">
+    <button className="primary-button" disabled={busy} onClick={()=>void action(row)}>Подтвердить: {transitions[current].label.toLowerCase()}</button>
     <button className="secondary-button" disabled={busy} onClick={()=>{setSelected('');setKey('');setError('')}}>Назад</button>
-   </div>:<button className="secondary-button" disabled={busy} onClick={()=>{setSelected(row.id);setKey('');setError('')}}>{transitions[filter].label}</button>)}
+   </div>:<button className="secondary-button" disabled={busy} onClick={()=>{setSelected(row.id);setKey('');setError('')}}>{transitions[current].label}</button>)}
   </article>)}</div>
   {(page>0||rows.data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы отправлений">
    <button className="secondary-button" disabled={!page||busy} onClick={()=>{setPage(n=>n-1);setSelected('');setKey('')}}>Назад</button>

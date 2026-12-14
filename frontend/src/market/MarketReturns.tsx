@@ -52,17 +52,18 @@ export function MarketReturnRequest({orderId}:{orderId:string}){
  </section>;
 }
 
-export function MarketReturnDesk({onStockChange}:{onStockChange:()=>void}){
+export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStockChange:()=>void}){
  const endpoint='/market/admin/sandbox/returns';
  const [filter,setFilter]=useState<State>('REQUESTED'),[page,setPage]=useState(0),[choice,setChoice]=useState<{id:string;action:Action}|null>(null),[reason,setReason]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const resource=usePublicResource<{items:Case[];hasMore:boolean}>(endpoint+'?state='+filter+'&page='+page);
+ const resource=usePublicResource<{items:Case[];hasMore:boolean}>(endpoint+(orderId?'?orderId='+encodeURIComponent(orderId):'?state='+filter)+'&page='+page);
+ const cases=resource.data?.items.filter(row=>!orderId||row.orderId===orderId);
  const options=(row:Case):[Action,string][]=>row.state==='REQUESTED'?[['RECEIVE','Принять в карантин'],['REJECT','Отклонить']]:
   row.state==='QUARANTINED'?[['RESTOCK','Годен: вернуть на склад'],['SCRAP','Брак: списать']]:[];
  const needReason=choice?.action==='REJECT'||choice?.action==='SCRAP';
  async function apply(event:FormEvent<HTMLFormElement>,row:Case){
   event.preventDefault();
-  if(!choice||choice.id!==row.id||busy||needReason&&!reason.trim())return;
+  if(!choice||choice.id!==row.id||busy||resource.loading||resource.failed||!options(row).some(([action])=>action===choice.action)||needReason&&!reason.trim())return;
   setBusy(true);setError('');setNotice('');
   try{
    const next=await apiPatch<Case>(endpoint+'/'+encodeURIComponent(row.id),{action:choice.action,revision:row.revision,...(reason.trim()?{reason:reason.trim()}:{})});
@@ -72,23 +73,24 @@ export function MarketReturnDesk({onStockChange}:{onStockChange:()=>void}){
  }
  return <section aria-label="Возвраты магазина" className="usd-market-returns">
   <h2>Тестовые возвраты</h2><p>До проверки товар в карантине. В доступный остаток возвращается только годный товар. Платёжный сервис не подключён.</p>
-  <label>Статус возврата<select value={filter} disabled={busy} onChange={event=>{setFilter(event.target.value as State);setPage(0);setChoice(null);setReason('');setNotice('');setError('')}}>
+  {!orderId&&<label>Статус возврата<select value={filter} disabled={busy} onChange={event=>{setFilter(event.target.value as State);setPage(0);setChoice(null);setReason('');setNotice('');setError('')}}>
    {(Object.entries(status) as [State,string][]).map(([id,label])=><option key={id} value={id}>{label}</option>)}
-  </select></label>
+  </select></label>}
   {resource.loading&&!resource.data&&<p role="status">Загружаем заявки…</p>}
   {resource.failed&&<p role="alert">Не удалось загрузить заявки. <button className="secondary-button" onClick={resource.retry}>Повторить</button></p>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
-  {resource.data?.items.length===0&&<p>В этом статусе возвратов нет.</p>}
-  {resource.data?.items.map(row=><article key={row.id} className="panel usd-market-return-card">
+  {cases?.length===0&&<p>{orderId?'По этому заказу нет возвратов.':'В этом статусе возвратов нет.'}</p>}
+  {cases?.map(row=><article key={row.id} className="panel usd-market-return-card">
+   {orderId&&<strong>{status[row.state]}</strong>}
    <h3>{row.line.title} · {row.line.variant}</h3>
    <p>{row.quantity} шт. · {price(row.creditMinor)} за товары · заказ №{row.orderId.slice(0,8)}</p>
    <p>{marketTime(row.createdAt)} · {row.reason}</p>
    {row.decisionReason&&<p>Решение: {row.decisionReason}</p>}
    <div className="garage-journal-actions">{options(row).map(([action,label])=><button type="button" className="secondary-button" key={action}
-     disabled={busy} onClick={()=>{setChoice({id:row.id,action});setReason('')}}>{label}</button>)}</div>
-   {choice?.id===row.id&&<form className="usd-market-admin-form" onSubmit={event=>void apply(event,row)}>
+     disabled={busy||resource.loading||resource.failed} onClick={()=>{setChoice({id:row.id,action});setReason('')}}>{label}</button>)}</div>
+   {choice?.id===row.id&&options(row).some(([action])=>action===choice.action)&&<form className="usd-market-admin-form" onSubmit={event=>void apply(event,row)}>
     {needReason&&<label>Причина решения<input value={reason} onChange={event=>setReason(event.target.value)} maxLength={240} required disabled={busy}/></label>}
-    <button className="primary-button" type="submit" disabled={busy||needReason&&!reason.trim()}>Подтвердить: {options(row).find(([action])=>action===choice.action)?.[1]}</button>
+    <button className="primary-button" type="submit" disabled={busy||resource.loading||resource.failed||needReason&&!reason.trim()}>Подтвердить: {options(row).find(([action])=>action===choice.action)?.[1]}</button>
     <button className="secondary-button" type="button" disabled={busy} onClick={()=>setChoice(null)}>Отмена</button>
    </form>}
   </article>)}

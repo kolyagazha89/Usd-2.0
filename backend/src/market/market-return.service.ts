@@ -55,13 +55,15 @@ export class MarketReturnService{
    return tx.marketSandboxReturn.create({data:{...request,lineId:line.id,quantity:input.quantity,creditMinor,reason},select});
   });
  }
- async queue(actor:Actor,state?:string,page?:string){
+ async queue(actor:Actor,state?:string,page?:string,orderId?:string){
   admin(actor);const at=marketPage(page),limit=12;
   if(state!==undefined&&!['REQUESTED','QUARANTINED','TEST_REFUNDED','REJECTED'].includes(state)){
    throw new BadRequestException('Неизвестный статус возврата.');
   }
   const key=(state??'REQUESTED') as 'REQUESTED'|'QUARANTINED'|'TEST_REFUNDED'|'REJECTED';
-  const rows=await this.db.marketSandboxReturn.findMany({where:{state:key},select,
+  const rows=await this.db.marketSandboxReturn.findMany({where:{
+   ...(orderId===undefined?{}:{orderId:marketKey(orderId)}),
+   ...(orderId!==undefined&&state===undefined?{}:{state:key})},select,
    orderBy:[{updatedAt:'desc'},{id:'desc'}],take:limit+1,skip:at*limit});
   return {items:rows.slice(0,limit),hasMore:rows.length>limit&&at<99};
  }

@@ -1,15 +1,23 @@
-import {useId,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {ArrowDown,ArrowUp,ImagePlus,Trash2} from 'lucide-react';
 import type {ArticleBlock} from './journal-api';
 import ArticleBody,{JournalPhoto} from './ArticleBody';
 
 export type EditorDocument={title:string;blocks:ArticleBlock[]};
-export default function JournalEditor({document,change,addPhotos,save,publish,close,busy,published,canPublish}:{
+export default function JournalEditor({document,change,addPhotos,save,publish,close,busy,published,canPublish,
+ pendingPhotos,nextPhoto,editorError,retryPhotos,skipPhoto}:{
+ pendingPhotos:number;nextPhoto?:string;editorError:string;retryPhotos:()=>void;skipPhoto:()=>void;
  document:EditorDocument;change:(document:EditorDocument)=>void;addPhotos:(files:File[])=>void;
  save:()=>void;publish:()=>void;close:()=>void;busy:boolean;published:boolean;canPublish:boolean;
 }){
  const titleId=useId(),[preview,setPreview]=useState(false);
  const {title,blocks}=document;
+ const warning=useRef<HTMLDivElement>(null);
+ const incomplete=pendingPhotos>0;
+ const insertLocked=busy||blocks.length+pendingPhotos>=40;
+ useEffect(()=>{
+  if(!busy&&(editorError||incomplete))warning.current?.focus();
+ },[busy,editorError,incomplete]);
  const update=(index:number,block:ArticleBlock)=>change({...document,blocks:blocks.map((row,i)=>i===index?block:row)});
  const move=(index:number,delta:number)=>{
   const next=blocks.slice();[next[index],next[index+delta]]=[next[index+delta],next[index]];
@@ -26,10 +34,10 @@ export default function JournalEditor({document,change,addPhotos,save,publish,cl
   if(!event.dataTransfer.files.length)return;
   event.preventDefault();
   const images=Array.from(event.dataTransfer.files).filter(file=>file.type.startsWith('image/'));
-  if(images.length&&!busy&&!preview)addPhotos(images);
+  if(images.length&&!busy&&!preview&&!incomplete)addPhotos(images);
  }} onPaste={event=>{
   const images=Array.from(event.clipboardData.files).filter(file=>file.type.startsWith('image/'));
-  if(images.length&&!busy&&!preview){event.preventDefault();addPhotos(images)}
+  if(images.length&&!busy&&!preview&&!incomplete){event.preventDefault();addPhotos(images)}
  }}>
   <header className="garage-journal-heading"><div><span className="eyebrow">USD GARAGE</span><h3 id={titleId}>Редактор статьи</h3></div>
    <button type="button" className="secondary-button" aria-pressed={preview} disabled={busy} onClick={()=>setPreview(!preview)}>{preview?'К редактированию':'Предпросмотр'}</button></header>
@@ -64,19 +72,26 @@ export default function JournalEditor({document,change,addPhotos,save,publish,cl
      <label>Абзац {index+1}<textarea rows={4} maxLength={2500} value={block.text} disabled={busy} placeholder="Расскажите, что сделали и что получилось" onChange={event=>update(index,{...block,text:event.target.value})}/></label>}
    </div>)}</div>
    <div className="garage-journal-actions garage-editor-insert">
-    <button type="button" className="secondary-button" disabled={busy||blocks.length>=40} onClick={()=>add('paragraph')}>Добавить абзац</button>
-    <button type="button" className="secondary-button" disabled={busy||blocks.length>=40} onClick={()=>add('heading')}>Добавить подзаголовок</button>
-    <button type="button" className="secondary-button" disabled={busy||blocks.length>=40} onClick={()=>add('list')}>Добавить список</button>
-    <button type="button" className="secondary-button" disabled={busy||blocks.length>=40} onClick={()=>add('quote')}>Добавить цитату</button>
-    <button type="button" className="secondary-button" disabled={busy||blocks.length>=40} onClick={()=>add('link')}>Добавить ссылку</button>
-    <label className="secondary-button garage-editor-file"><ImagePlus size={17}/>Добавить фото<input type="file" aria-label="Добавить фото" multiple accept="image/jpeg,image/png,image/webp" disabled={busy||blocks.length>=40} onChange={event=>{addPhotos(Array.from(event.target.files??[]));event.target.value=''}}/></label>
+    <button type="button" className="secondary-button" disabled={insertLocked} onClick={()=>add('paragraph')}>Добавить абзац</button>
+    <button type="button" className="secondary-button" disabled={insertLocked} onClick={()=>add('heading')}>Добавить подзаголовок</button>
+    <button type="button" className="secondary-button" disabled={insertLocked} onClick={()=>add('list')}>Добавить список</button>
+    <button type="button" className="secondary-button" disabled={insertLocked} onClick={()=>add('quote')}>Добавить цитату</button>
+    <button type="button" className="secondary-button" disabled={insertLocked} onClick={()=>add('link')}>Добавить ссылку</button>
+    <label className="secondary-button garage-editor-file"><ImagePlus size={17}/>Добавить фото<input type="file" aria-label="Добавить фото" multiple accept="image/jpeg,image/png,image/webp" disabled={insertLocked||incomplete} onChange={event=>{addPhotos(Array.from(event.target.files??[]));event.target.value=''}}/></label>
    </div>
    <small>Фото можно перетащить в редактор или вставить из буфера. До 8 фото, каждое до 10 МБ.</small>
   </>}
+  {!busy&&(incomplete||editorError)&&<div ref={warning} className="garage-journal-warning" tabIndex={-1}>
+   <div role="alert">{editorError}{incomplete&&<p>Осталось загрузить фото: {pendingPhotos}. {nextPhoto&&<>Следующее: <bdi>{nextPhoto}</bdi>. </>}Уже добавленные фото и подписи остались в редакторе.</p>}</div>
+   {incomplete&&<div className="garage-journal-actions">
+    <button type="button" className="secondary-button" onClick={retryPhotos}>Повторить загрузку</button>
+    <button type="button" className="secondary-button" onClick={skipPhoto}>Пропустить это фото</button>
+   </div>}
+  </div>}
   <div className="garage-journal-actions">
-   {!published&&canPublish&&<button type="button" className="primary-button" disabled={busy||!title.trim()} onClick={publish}>Опубликовать</button>}
-   <button type="button" className={published?'primary-button':'secondary-button'} disabled={busy||!title.trim()} onClick={save}>{published?'Сохранить изменения':'Сохранить черновик'}</button>
-   <button type="button" className="secondary-button" onClick={close} disabled={busy}>Закрыть</button>
+   {!published&&canPublish&&<button type="button" className="primary-button" disabled={busy||incomplete||!title.trim()} onClick={publish}>Опубликовать</button>}
+   <button type="button" className={published?'primary-button':'secondary-button'} disabled={busy||incomplete||!title.trim()} onClick={save}>{published?'Сохранить изменения':'Сохранить черновик'}</button>
+   <button type="button" className="secondary-button" onClick={close} disabled={busy||incomplete}>Закрыть без сохранения</button>
   </div>
  </section>;
 }

@@ -31,13 +31,14 @@ export class MarketShipmentService{
   if(!isCourier(row))return {courier:false,shipment:null,simulation:true};
   return {courier:true,location:row.checkout?.locationLabel,shipment:row.shipment,simulation:true};
  }
- async queue(actor:Actor,state?:string,page?:string){
+ async queue(actor:Actor,state?:string,page?:string,orderId?:string){
   admin(actor);const at=marketPage(page),limit=12;
   const filter=state??'AWAITING';
   if(!['AWAITING','PACKED','SENT','DELIVERED'].includes(filter))throw new BadRequestException('Неизвестный статус доставки.');
   const rows=await this.db.marketOrder.findMany({where:{state:'TEST_PAID',
    checkout:{method:'COURIER',destination:{in:['DEMO_CITY','DEMO_REGION']}},
-   shipment:filter==='AWAITING'?null:{state:filter as 'PACKED'|'SENT'|'DELIVERED'}},
+   ...(orderId===undefined?{}:{id:marketKey(orderId)}),
+   ...(orderId!==undefined&&state===undefined?{}:{shipment:filter==='AWAITING'?null:{state:filter as 'PACKED'|'SENT'|'DELIVERED'}})},
    select:order,orderBy:[{createdAt:'desc'},{id:'desc'}],skip:at*limit,take:limit+1});
   return {items:rows.slice(0,limit).filter(isCourier).map(row=>({id:row.id,createdAt:row.createdAt,
    warehouse:row.warehouse.name,location:row.checkout?.locationLabel,shipment:row.shipment,

@@ -188,6 +188,8 @@ jobs:
         run: node scripts/candidate-browser-qa.mjs
       - name: Check the Market operator journey and interrupted issue confirmation
         run: node scripts/market-operator-browser-qa.mjs
+      - name: Verify the Market operator order, delivery and return flow
+        run: node scripts/market-order-flow-browser-qa.mjs
       - name: Save accessibility screenshots and findings
         if: always()
         uses: actions/upload-artifact@v4
@@ -196,4 +198,5 @@ jobs:
           path: |
             candidate-browser-a11y/
             candidate-market-operator/
+            candidate-market-flow/
           retention-days: 7
