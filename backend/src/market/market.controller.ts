@@ -143,7 +143,7 @@ export class MarketController{
  }
  @Roles('ADMIN') @Post('admin/sandbox/products/:productId/variants.csv/import')
  commitVariantCsv(@Req() req:AuthenticatedRequest,@Param('productId') productId:string,@Body() dto:MarketVariantCsvCommitDto){
-  return this.variantImport.commit(req.user,productId,dto.csv,dto.revision);
+  return this.variantImport.commit(req.user,productId,dto.csv,dto.revision,dto.appendOnly===true);
  }
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/order-board')
@@ -218,7 +218,7 @@ export class MarketController{
  issueOrder(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketIssueDto){return this.issue.redeem(req.user,id,dto);}
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin')
- manage(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.catalogService.manage(req.user,page);}
+ manage(@Req() req:AuthenticatedRequest,@Query('page') page?:string,@Query('product') product?:string){return this.catalogService.manage(req.user,page,product);}
  @Roles('ADMIN') @Post('admin/products')
  addProduct(@Req() req:AuthenticatedRequest,@Body() dto:MarketProductDto){return this.catalogService.addProduct(req.user,dto);}
  @Roles('ADMIN') @Patch('admin/products/:id')

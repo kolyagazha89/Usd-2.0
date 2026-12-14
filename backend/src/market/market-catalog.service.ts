@@ -92,11 +92,11 @@ export class MarketCatalogService{
    orderBy:[{name:'asc'},{id:'asc'}],take:50});
  }
 
- async manage(actor:Actor,page?:string){
+ async manage(actor:Actor,page?:string,product?:string){
   admin(actor);
   const position=marketPage(page);
   const [products,points]=await Promise.all([
-   this.db.marketProduct.findMany({select:{id:true,title:true,category:true,description:true,isActive:true,coverUpload:{select:{targetId:true}},
+   this.db.marketProduct.findMany({where:product===undefined?undefined:{id:marketKey(product)},select:{id:true,title:true,category:true,description:true,isActive:true,coverUpload:{select:{targetId:true}},
     variants:{select:{id:true,code:true,variant:true,barcode:true,priceMinor:true,isActive:true,
      inventory:{select:{id:true,warehouseId:true,onHand:true,reserved:true}}},orderBy:{code:'asc'}}},
     orderBy:[{title:'asc'},{id:'asc'}],skip:position*pageSize,take:pageSize+1}),

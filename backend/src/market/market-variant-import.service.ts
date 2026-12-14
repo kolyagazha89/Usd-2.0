@@ -33,7 +33,7 @@ export class MarketVariantImportService{
   const {product,plan,revision}=await this.check(this.db,id,parseMarketVariantCsv(csv));
   return {title:product.title,items:plan,summary:totals(plan),revision,simulation:true};
  }
- async commit(actor:Actor,id:string,csv:string,expected:string){
+ async commit(actor:Actor,id:string,csv:string,expected:string,appendOnly=false){
   admin(actor);id=marketKey(id);const rows=parseMarketVariantCsv(csv);
   try{
    return await this.db.$transaction(async tx=>{
@@ -44,6 +44,7 @@ export class MarketVariantImportService{
     if(latest.revision!==expected)throw new ConflictException('Товар или варианты изменились. Сначала обновите предпросмотр.');
     const summary=totals(latest.plan);
     if(summary.conflicts)throw new ConflictException('Исправьте конфликты SKU и штрихкодов. Ничего не изменилось.');
+    if(appendOnly&&summary.update)throw new ConflictException('Один из артикулов уже занят. Существующие варианты не изменены.');
     const updates=latest.plan.filter(item=>item.action==='update');
     if(updates.length){
      const ids=updates.map(item=>item.before!.id);
@@ -61,7 +62,7 @@ export class MarketVariantImportService{
       priceMinor:previous.priceMinor,isActive:previous.isActive,barcode:previous.barcode},data:entry.row});
      if(!changed.count)throw new ConflictException('Вариант изменился. Импорт целиком отменён.');
     }
-    await tx.auditLog.create({data:{userId:actor.sub,action:'MARKET_VARIANT_CSV_IMPORT',entity:'MarketProduct',entityId:id,
+    await tx.auditLog.create({data:{userId:actor.sub,action:appendOnly?'MARKET_VARIANTS_ADDED':'MARKET_VARIANT_CSV_IMPORT',entity:'MarketProduct',entityId:id,
      metadata:{created:summary.create,updated:summary.update}}});
     return {summary,simulation:true};
    });

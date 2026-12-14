@@ -186,10 +186,14 @@ jobs:
           node --test scripts/candidate-browser-qa-config.test.mjs
       - name: Check tablet and wide layouts with WCAG A/AA
         run: node scripts/candidate-browser-qa.mjs
+      - name: Check the Market operator journey and interrupted issue confirmation
+        run: node scripts/market-operator-browser-qa.mjs
       - name: Save accessibility screenshots and findings
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: candidate-browser-a11y-${{ github.run_attempt }}
-          path: candidate-browser-a11y/
+          path: |
+            candidate-browser-a11y/
+            candidate-market-operator/
           retention-days: 7

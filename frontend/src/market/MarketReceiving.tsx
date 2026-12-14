@@ -4,7 +4,7 @@ import {usePublicResource} from '../public/use-public-resource';
 import {price} from './market-model';
 
 type Point={id:string;name:string;isActive:boolean};
-type Choice={sku:{id:string;code:string;variant:string};title:string};
+type Choice={sku:{id:string;code:string;variant:string};title:string;productId:string};
 type Supplier={id:string;name:string;isActive:boolean};
 type Lot={id:string;batchCode:string;quantity:number;unitCostMinor:number;receivedOn:string;
  sku:{code:string;variant:string;product:{title:string}};warehouse:{name:string};supplier:{name:string}};
@@ -15,14 +15,15 @@ function cost(value:string){
  const n=Math.round(Number(text)*100);
  return n>=0&&n<=10_000_000?n:null;
 }
-export default function MarketReceiving({points,variants,onChange}:{points:Point[];variants:Choice[];onChange:()=>void}){
+export default function MarketReceiving({points,variants,onChange,initialSku=''}:{points:Point[];variants:Choice[];onChange:()=>void;initialSku?:string}){
  const activePoints=points.filter(row=>row.isActive);
- const [sku,setSku]=useState(''),[point,setPoint]=useState(''),[supplier,setSupplier]=useState(''),[supplierName,setSupplierName]=useState('');
+ const [sku,setSku]=useState(initialSku),[point,setPoint]=useState(''),[supplier,setSupplier]=useState(''),[supplierName,setSupplierName]=useState('');
  const [batch,setBatch]=useState(''),[date,setDate]=useState(''),[quantity,setQuantity]=useState('1'),[unitPrice,setUnitPrice]=useState('');
  const [page,setPage]=useState(0),[key,setKey]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [lastReceipt,setLastReceipt]=useState<{batch:string;productId:string;sku:string}|null>(null);
  const data=usePublicResource<{suppliers:Supplier[];lots:Lot[];hasMore:boolean}>(endpoint+'?page='+page);
  const suppliers=(data.data?.suppliers??[]).filter(row=>row.isActive),quantityNum=Number(quantity),minor=cost(unitPrice);
- const valid=Boolean(sku&&point&&supplier&&batch.trim()&&date&&Number.isInteger(quantityNum)&&quantityNum>0&&quantityNum<=1000000&&minor!==null);
+ const valid=Boolean(variants.some(row=>row.sku.id===sku)&&point&&supplier&&batch.trim()&&date&&Number.isInteger(quantityNum)&&quantityNum>0&&quantityNum<=1000000&&minor!==null);
  function changed(){setKey(null);setError('');setNotice('')}
  async function addSupplier(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!supplierName.trim()||busy)return;
@@ -49,13 +50,19 @@ export default function MarketReceiving({points,variants,onChange}:{points:Point
   const requestKey=key??crypto.randomUUID();setKey(requestKey);
   try{
    await apiPost(endpoint,{skuId:sku,warehouseId:point,supplierId:supplier,batchCode:batch.trim(),receivedOn:date,quantity:quantityNum,unitCostMinor:minor,requestKey});
+   const product=variants.find(row=>row.sku.id===sku);
+   setLastReceipt(product?{batch:batch.trim(),productId:product.productId,sku}:null);
    setKey(null);setBatch('');setPage(0);setNotice('Тестовый приход записан. Остаток обновлён один раз.');data.retry();onChange();
   }catch(e){setError(e instanceof Error?e.message:'Не удалось записать приход.')}
   finally{setBusy(false)}
  }
  return <section className="usd-market-returns" aria-label="Поставщики и приходные партии">
   <h2>Поставки и партии</h2><p>Только тестовые сведения. Закупочная цена сохраняется в партии; это не расчёт остатка по партиям или маржи.</p>
-  {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+  {notice&&<p role="status">{notice}</p>}
+  {notice&&lastReceipt&&variants.some(row=>row.productId===lastReceipt.productId&&row.sku.id!==lastReceipt.sku)&&
+   <button type="button" className="secondary-button" disabled={busy} onClick={()=>{
+    setBatch(lastReceipt.batch);setSku('');setQuantity('');setLastReceipt(null);changed();
+   }}>Ещё вариант этой партии</button>}{error&&<p role="alert">{error}</p>}
   {data.loading&&!data.data&&<p role="status">Загружаем партии…</p>}
   {data.failed&&<p role="alert">Партии недоступны. <button className="secondary-button" onClick={data.retry}>Повторить</button></p>}
   <details><summary>Поставщики</summary>
@@ -69,11 +76,11 @@ export default function MarketReceiving({points,variants,onChange}:{points:Point
   </details>
   {suppliers.length>0&&<form className="usd-market-admin-form" aria-label="Приход новой партии" onSubmit={event=>void record(event)}>
    <div className="form-grid-2">
-    <label>Поставщик<select value={supplier} disabled={busy} onChange={event=>{setSupplier(event.target.value);changed()}}><option value="">Выберите поставщика</option>
+    <label>Поставщик<select aria-label="Поставщик" value={supplier} disabled={busy} onChange={event=>{setSupplier(event.target.value);changed()}}><option value="">Выберите поставщика</option>
      {suppliers.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
-    <label>Товар<select value={sku} disabled={busy} onChange={event=>{setSku(event.target.value);changed()}}><option value="">Выберите товар</option>
+    <label>Товар<select aria-label="Товар" value={sku} disabled={busy} onChange={event=>{setSku(event.target.value);changed()}}><option value="">Выберите товар</option>
      {variants.map(row=><option key={row.sku.id} value={row.sku.id}>{row.title} · {row.sku.variant} · {row.sku.code}</option>)}</select></label>
-    <label>Склад<select value={point} disabled={busy} onChange={event=>{setPoint(event.target.value);changed()}}><option value="">Выберите склад</option>
+    <label>Склад<select aria-label="Склад" value={point} disabled={busy} onChange={event=>{setPoint(event.target.value);changed()}}><option value="">Выберите склад</option>
      {activePoints.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
     <label>Код партии<input value={batch} maxLength={64} required disabled={busy} onChange={event=>{setBatch(event.target.value);changed()}}/></label>
     <label>Дата прихода<input type="date" value={date} required disabled={busy} onChange={event=>{setDate(event.target.value);changed()}}/></label>

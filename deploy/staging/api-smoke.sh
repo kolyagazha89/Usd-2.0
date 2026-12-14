@@ -37,6 +37,7 @@ storage_started=
 competition_started=
 market_started=
 storefront_started=
+market_operator_started=
 fulfillment_started=
 custody_started=
 equipment_started=
@@ -50,6 +51,7 @@ cleanup() {
   if [[ -n "$equipment_started" ]]; then docker rm -f "$equipment_started" >/dev/null || true; fi
   if [[ -n "$custody_started" ]]; then docker rm -f "$custody_started" >/dev/null || true; fi
   if [[ -n "$fulfillment_started" ]]; then docker rm -f "$fulfillment_started" >/dev/null || true; fi
+  if [[ -n "$market_operator_started" ]]; then docker rm -f "$market_operator_started" >/dev/null || true; fi
   if [[ -n "$storefront_started" ]]; then docker rm -f "$storefront_started" >/dev/null || true; fi
   if [[ -n "$market_started" ]]; then docker rm -f "$market_started" >/dev/null || true; fi
   if [[ -n "$competition_started" ]]; then docker rm -f "$competition_started" >/dev/null || true; fi
@@ -299,6 +301,8 @@ docker exec "$custody_started" node /app/staging-smoke.mjs
 # after the shared market reports have reconciled their original fixtures.
 storefront_started=$(start_smoke_client storefront-client market-storefront-smoke.mjs)
 docker exec "$storefront_started" node /app/staging-smoke.mjs
+market_operator_started=$(start_smoke_client market-operator-client market-operator-journey-smoke.mjs)
+docker exec "$market_operator_started" node /app/staging-smoke.mjs
 equipment_started=$(start_smoke_client equipment-client equipment-review-smoke.mjs)
 docker exec "$equipment_started" node /app/staging-smoke.mjs
 community_started=$(start_smoke_client community-client community-follow-smoke.mjs)

@@ -1,8 +1,9 @@
-import {useState,type FormEvent,type ChangeEvent} from 'react';
+import {useEffect,useState,type FormEvent,type ChangeEvent} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {apiGet,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {marketTime} from './market-model';
+import {marketIssueNeedsReadback} from './market-issue-recovery';
 
 const pinPattern=/^\d{10}$/;
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -71,13 +72,25 @@ export function MarketPickupDesk({onIssued,operator=false,initialOrder=''}:{onIs
  const [id,setId]=useState(uuidPattern.test(initialOrder)?initialOrder:''),[pin,setPin]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selected,setSelected]=useState<Record<string,number>>({});
+ const [needsReadback,setNeedsReadback]=useState(false);
  const remaining=preview?.items.filter(row=>(row.issuedQuantity??0)<row.quantity)??[];
  const choosingPart=remaining.some(row=>selected[row.id]!==undefined&&selected[row.id]!==row.quantity-(row.issuedQuantity??0));
  const chosen=remaining.flatMap(row=>{const quantity=selected[row.id]??row.quantity-(row.issuedQuantity??0);return quantity>0?[{lineId:row.id,quantity}]:[]});
  const endpoint=(key:string)=>(operator?'/market/sandbox/desk/':'/market/admin/sandbox/issue/')+encodeURIComponent(key);
  const formStyle=operator?'u-panel usd-market-desk-form':'usd-market-admin-form';
+ useEffect(()=>{
+  if(!uuidPattern.test(initialOrder))return;
+  let active=true;
+  const path=(operator?'/market/sandbox/desk/':'/market/admin/sandbox/issue/')+encodeURIComponent(initialOrder);
+  setBusy(true);
+  apiGet<Preview>(path).then(value=>{if(active)setPreview(value)},()=>{
+   if(active)setError('Не удалось загрузить тестовый заказ. Нажмите «Найти тестовый заказ».');
+  }).finally(()=>{if(active)setBusy(false)});
+  return()=>{active=false};
+ },[initialOrder,operator]);
  function change(value:string){
   const pair=parseMarketPickup(value);
+  if(needsReadback)return;
   setPreview(null);setError('');setNotice('');setSelected({});
   setId(pair?.id??value);
   setPin(pair?.pin??'');
@@ -110,28 +123,43 @@ export function MarketPickupDesk({onIssued,operator=false,initialOrder=''}:{onIs
   event.preventDefault();
   if(busy||!uuidPattern.test(id.trim()))return;
   setBusy(true);setError('');setNotice('');setSelected({});setPreview(null);
-  try{setPreview(await apiGet<Preview>(endpoint(id.trim())))}
+  try{
+   const fresh=await apiGet<Preview>(endpoint(id.trim()));setPreview(fresh);
+   if(needsReadback){setNeedsReadback(false);setPin('');setNotice('Сверили заказ. Ориентируйтесь на подтверждённое количество.');}
+  }
   catch(e){setError(e instanceof Error?e.message:'Тестовый заказ не найден.')}
   finally{setBusy(false)}
  }
  async function redeem(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(busy||!preview?.eligible||preview.issuedAt||!pinPattern.test(pin)||!chosen.length)return;
+  if(busy||needsReadback||!preview?.eligible||preview.issuedAt||!pinPattern.test(pin)||!chosen.length)return;
   setBusy(true);setError('');
   try{
    const result=await apiPost<{issuedAt:string|null;partial?:boolean}>(endpoint(id.trim()),{pin,confirmed:true,...(choosingPart?{items:chosen}:{})});
    const items=preview.items.map(row=>({...row,issuedQuantity:Math.min(row.quantity,(row.issuedQuantity??0)+(chosen.find(line=>line.lineId===row.id)?.quantity??0))}));
    setPreview({...preview,items,issuedAt:result.issuedAt,partial:result.partial});setPin('');setSelected({});onIssued();
    if(result.partial)setNotice('Часть тестового заказа выдана. Запросите новый PIN для остатка.');
-  }catch(e){setError(e instanceof Error?e.message:'Не удалось подтвердить выдачу.')}
-  finally{setBusy(false)}
+  }catch(e){
+   if(!marketIssueNeedsReadback(e)){setError(e instanceof Error?e.message:'Не удалось подтвердить выдачу.');return}
+   // Never repeat the write after an unconfirmed response. Read canonical
+   // quantities before allowing the operator to attempt another handoff.
+   try{
+    const fresh=await apiGet<Preview>(endpoint(id.trim()));
+    const advanced=Boolean(fresh.issuedAt)||fresh.items.some(row=>(row.issuedQuantity??0)>(preview.items.find(old=>old.id===row.id)?.issuedQuantity??0));
+    setPreview(fresh);setSelected({});setNeedsReadback(false);
+    if(advanced){setPin('');onIssued();setNotice('Ответ прервался, но сервер подтвердил выдачу. Ориентируйтесь на количество ниже.');}
+    else setError(e instanceof Error&&'status' in e&&e.status===409?e.message:'Сверили заказ: подтверждения выдачи нет. Можно попробовать ещё раз.');
+   }catch{
+    setNeedsReadback(true);setPin('');setError('Не удалось сверить выдачу. Не выдавайте товар повторно. Нажмите «Сверить заказ», когда связь вернётся.');
+   }
+  }finally{setBusy(false)}
  }
  return <section aria-label="Тестовая выдача">
   <h2>Тестовая выдача</h2><p>Магазин не меняет допуск и результаты этапа. USD ID не подтверждает выдачу.</p>
   <form className={formStyle} onSubmit={event=>void find(event)}>
-   <label>Номер или QR заказа<input value={id} disabled={busy} onChange={event=>change(event.target.value)} maxLength={70} autoComplete="off" autoCapitalize="none" spellCheck={false}/></label>
-   <label>Фото QR заказа<input type="file" accept="image/*" capture="environment" disabled={busy} onChange={event=>void scanPhoto(event)}/></label>
-   <button className={operator?"u-btn u-quiet":"secondary-button"} type="submit" disabled={busy||!uuidPattern.test(id.trim())}>Найти тестовый заказ</button>
+   <label>Номер или QR заказа<input value={id} disabled={busy||needsReadback} onChange={event=>change(event.target.value)} maxLength={70} autoComplete="off" autoCapitalize="none" spellCheck={false}/></label>
+   <label>Фото QR заказа<input type="file" accept="image/*" capture="environment" disabled={busy||needsReadback} onChange={event=>void scanPhoto(event)}/></label>
+   <button className={operator?"u-btn u-quiet":"secondary-button"} type="submit" disabled={busy||!uuidPattern.test(id.trim())}>{needsReadback?'Сверить заказ':'Найти тестовый заказ'}</button>
   </form>
   {error&&<p role="alert">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
@@ -143,7 +171,7 @@ export function MarketPickupDesk({onIssued,operator=false,initialOrder=''}:{onIs
      onChange={event=>setSelected(prev=>({...prev,[row.id]:Math.max(0,Math.min(row.quantity-(row.issuedQuantity??0),Math.floor(Number(event.target.value)||0)))}))}/>
     </label>)}
     <label>PIN заказа<input value={pin} onChange={event=>setPin(event.target.value.replace(/\D/g,'').slice(0,10))} inputMode="numeric" autoComplete="off" disabled={busy}/></label>
-    <button className={operator?"u-btn u-primary":"primary-button"} type="submit" disabled={busy||!preview.eligible||!pinPattern.test(pin)||!chosen.length}>Подтвердить тестовую выдачу</button>
+    <button className={operator?"u-btn u-primary":"primary-button"} type="submit" disabled={busy||needsReadback||!preview.eligible||!pinPattern.test(pin)||!chosen.length}>Подтвердить тестовую выдачу</button>
    </form>}
   </div>}
  </section>;
