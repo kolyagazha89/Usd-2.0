@@ -190,6 +190,8 @@ jobs:
         run: node scripts/market-operator-browser-qa.mjs
       - name: Verify the Market operator order, delivery and return flow
         run: node scripts/market-order-flow-browser-qa.mjs
+      - name: Verify the Market catalogue on mobile and desktop
+        run: node scripts/market-shop-browser-qa.mjs
       - name: Save accessibility screenshots and findings
         if: always()
         uses: actions/upload-artifact@v4
@@ -199,4 +201,5 @@ jobs:
             candidate-browser-a11y/
             candidate-market-operator/
             candidate-market-flow/
+            candidate-market-shop/
           retention-days: 7

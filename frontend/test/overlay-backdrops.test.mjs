@@ -23,9 +23,11 @@ test('admin drawer restores background scroll after dismissal, route change or e
  assert.match(shell,/className="mobile-backdrop"/);
  assert.match(shell,/document\.body\.style\.overflow='hidden'/);
  assert.match(shell,/document\.body\.style\.overflow\s*=\s*previous/);
- assert.match(shell,/if\(event\.key==='Escape'\)setMobileOpen\(false\)/);
- assert.match(shell,/if\(window\.innerWidth>800\)setMobileOpen\(false\)/);
- assert.match(shell,/\[routePath\]/);
+ // Keyboard, route and breakpoint transitions are exercised in admin-sidebar.test.mjs.
+ assert.match(shell,/document\.addEventListener\('keydown',handleKey\)/);
+ assert.match(shell,/document\.removeEventListener\('keydown',handleKey\)/);
+ assert.match(shell,/window\.addEventListener\('resize',resize\)/);
+ assert.match(shell,/window\.removeEventListener\('resize',resize\)/);
 });
 
 test('floating menus are opaque; public, admin and modal backdrops cover the screen with the correct layer order',async()=>{

@@ -2,8 +2,8 @@ import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
 import {MarketReturnRequest} from './MarketReturns';
 import {MarketShipmentTrack} from './MarketShipment';
 import {MarketProductPreorder,MarketMyPreorders} from './MarketPreorders';
-import {useEffect,useState,type FormEvent} from 'react';
-import {ArrowUpRight,Package,Search,ShoppingBag} from 'lucide-react';
+import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {ArrowUpRight,Package,Search,ShoppingBag,SlidersHorizontal} from 'lucide-react';
 import {apiPatch,apiPost,type User} from '../api';
 import {Button,EmptyState,Link,Photo,PublicReadError} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
@@ -31,13 +31,19 @@ function Loading(){return <PageSkeleton layout="cards" label="Загружаем
 type StorefrontCopy={catalogTitle?:string;catalogIntro?:string};
 function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:StorefrontCopy}){
  const filters=catalogFilters(path),{q,category,point,inStock,page:current}=filters;
+ const [expanded,setExpanded]=useState(false);
+ const form=useRef<HTMLFormElement>(null);
+ useEffect(()=>{
+  if(expanded)form.current?.scrollIntoView({block:'center',behavior:'instant'});
+ },[expanded]);
+ const filterCount=Number(Boolean(category))+Number(Boolean(point||inStock));
  const [search,setSearch]=useState(q),[categoryForm,setCategoryForm]=useState(category);
  const [pointForm,setPointForm]=useState(point),[stockForm,setStockForm]=useState(inStock);
  const catalog=usePublicResource<Catalog>(shopUrl('/market/catalog',catalogParams(filters)));
  const points=usePublicResource<Point[]>('/market/points');
- useEffect(()=>{setSearch(q);setCategoryForm(category);setPointForm(point);setStockForm(inStock)},[q,category,point,inStock]);
+ useEffect(()=>{setExpanded(false);setSearch(q);setCategoryForm(category);setPointForm(point);setStockForm(inStock)},[q,category,point,inStock]);
  const submit=(event:FormEvent<HTMLFormElement>)=>{
-  event.preventDefault();
+  event.preventDefault();setExpanded(false);
   go(shopUrl('/market',catalogParams({q:search.trim(),category:categoryForm,point:pointForm,inStock:stockForm,page:0})));
  };
  if(catalog.data&&!catalog.data.enabled)return <EmptyState title="Магазин пока недоступен"/>;
@@ -49,27 +55,38 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
  return <section className="p-section" aria-label="Каталог USD Market">
   <h2>{copy?.catalogTitle||'Собственный мерч USD'}</h2>
   {copy?.catalogIntro&&<p className="usd-market-intro">{copy.catalogIntro}</p>}
-  <form role="search" aria-label="Поиск мерча" className="u-panel usd-market-search" onSubmit={submit}>
+  <form ref={form} role="search" aria-label="Поиск мерча" className="u-panel usd-market-search" onSubmit={submit}>
    <label className="usd-market-search-query">Товар, вариант или артикул<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Футболка, XL или SKU"/></label>
-   <label>Категория<select value={categoryForm} onChange={event=>setCategoryForm(event.target.value as typeof category)}>
-    <option value="">Все категории</option>{Object.entries(marketCategories).map(([id,label])=><option key={id} value={id}>{label}</option>)}
-   </select></label>
-   <label>Точка получения<select value={pointForm} onChange={event=>setPointForm(event.target.value)} disabled={points.loading&&!points.data}>
-    <option value="">Все точки</option>
-    {pointForm&&!points.data?.some(row=>row.id===pointForm)&&<option value={pointForm}>{points.loading?'Загружаем точку…':'Точка недоступна'}</option>}
-    {points.data?.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
-   </select></label>
-   <label>Наличие<select value={pointForm||stockForm?'1':''} disabled={Boolean(pointForm)} onChange={event=>setStockForm(event.target.value==='1')}>
-    <option value="">Все товары</option><option value="1">Только в наличии</option>
-   </select></label>
+   <button type="button" className="u-btn u-quiet usd-market-filter-toggle" aria-expanded={expanded} aria-controls="market-filters"
+    onClick={()=>setExpanded(open=>!open)}><SlidersHorizontal size={16} aria-hidden/> Фильтры{filterCount?' · '+filterCount:''}</button>
+   <div id="market-filters" className="usd-market-filters">
+    <label>Категория<select value={categoryForm} onChange={event=>setCategoryForm(event.target.value as typeof category)}>
+     <option value="">Все категории</option>{Object.entries(marketCategories).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+    </select></label>
+    <label>Точка получения<select value={pointForm} onChange={event=>setPointForm(event.target.value)} disabled={points.loading&&!points.data}>
+     <option value="">Все точки</option>
+     {pointForm&&!points.data?.some(row=>row.id===pointForm)&&<option value={pointForm}>{points.loading?'Загружаем точку…':'Точка недоступна'}</option>}
+     {points.data?.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
+    </select></label>
+    <label>Наличие<select value={pointForm||stockForm?'1':''} disabled={Boolean(pointForm)} onChange={event=>setStockForm(event.target.value==='1')}>
+     <option value="">Все товары</option><option value="1">Только в наличии</option>
+    </select></label>
+   </div>
    <div className="u-actions usd-market-filter-actions">
     <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/> Найти</button>
-    {(q||category||point||inStock)&&<Link className="u-btn u-quiet" to="/market">Сбросить</Link>}
    </div>
+   {(q||filterCount>0||current>0)&&<div className="usd-market-filter-summary">
+    <div role="status">
+     {q&&<span>Поиск: «{q}»</span>}
+     {category&&<span>{marketCategories[category]}</span>}
+     {point&&<span>{selectedPoint?'В наличии в точке «'+selectedPoint.name+'»':points.loading?'Загружаем точку…':'Точка недоступна'}</span>}
+     {inStock&&<span>Товары в наличии</span>}
+     {current>0&&<span>Страница {current+1}</span>}
+    </div>
+    <Link className="u-btn u-quiet" to="/market">Сбросить</Link>
+   </div>}
    {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить список точек.</PublicReadError>}
   </form>
-  {selectedPoint&&<p className="usd-market-filter-summary">В наличии в точке «{selectedPoint.name}»</p>}
-  {inStock&&<p className="usd-market-filter-summary">Товары в наличии</p>}
   {catalog.loading&&!catalog.data&&<Loading/>}
   {catalog.failed&&<PublicReadError retry={catalog.retry} stale={Boolean(catalog.data)}>Не удалось загрузить каталог магазина.</PublicReadError>}
   {catalog.data&&items.length===0&&<EmptyState title={pointMissing?'Точка получения больше недоступна':'Товаров по запросу нет'} action={<Button to="/market" quiet>Сбросить фильтры</Button>}/>}

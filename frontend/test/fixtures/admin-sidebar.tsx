@@ -82,3 +82,40 @@ export async function runVenueSidebarWorkflow() {
     delete (window as Window & {__USD_VENUE_MODE__?:boolean}).__USD_VENUE_MODE__;
   }
 }
+
+export async function runDrawerFocusWorkflow(){
+ const root=createRoot(document.getElementById('root')!);
+ const resize=async(width:number)=>act(async()=>{
+  Object.defineProperty(window,'innerWidth',{value:width,configurable:true});
+  window.dispatchEvent(new window.Event('resize'));
+ });
+ function Host(){
+  const [mobileOpen,setMobileOpen]=React.useState(false);
+  const [path,go]=React.useState('/admin/results');
+  return <AdminShell user={{id:'staff',role:'ADMIN',email:'staff@example.invalid'} as any} path={path} go={go}
+   mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} onLogout={async()=>{}}
+   PageContent={()=> <button>Рабочий экран</button>} roleName={{ADMIN:'Администратор'} as any} cacheBrandLogo={()=>{}}/>;
+ }
+ const el=(selector:string)=>document.querySelector<HTMLElement>(selector)!;
+ const click=async(selector:string)=>act(async()=>el(selector).click());
+ const key=async(key:string,shiftKey=false)=>act(async()=>{document.dispatchEvent(new window.KeyboardEvent('keydown',{key,shiftKey,cancelable:true}))});
+ const initial=window.innerWidth;
+ try{
+  await resize(390);await act(async()=>root.render(<Host/>));
+  const sidebar=el('#usd-admin-sidebar'),main=el('.app-shell>.main'),opener=el('.menu-button');
+  assert.ok(sidebar.hasAttribute('inert'));
+  await click('.menu-button');assert.equal(sidebar.hasAttribute('inert'),false);
+  assert.ok(main.hasAttribute('inert'));assert.equal(document.activeElement,el('.mobile-close'));
+  el('.logout-button').focus();await key('Tab');assert.equal(document.activeElement,el('.brand-button'));
+  await key('Tab',true);assert.equal(document.activeElement,el('.logout-button'));
+  await key('Escape');assert.ok(sidebar.hasAttribute('inert'));assert.equal(document.activeElement,opener);
+  assert.equal(main.hasAttribute('inert'),false);
+  await click('.menu-button');await click('.mobile-backdrop');assert.equal(document.activeElement,opener);
+  await click('.menu-button');await click('.nav-item:not(.active)');assert.ok(sidebar.hasAttribute('inert'));assert.equal(document.activeElement,opener);
+  await click('.menu-button');await resize(1440);
+  assert.equal(sidebar.hasAttribute('inert'),false);assert.equal(main.hasAttribute('inert'),false);
+  assert.equal(document.body.style.overflow,'');
+  el('.brand-button').focus();await resize(800);
+  assert.ok(sidebar.hasAttribute('inert'));assert.equal(document.activeElement,opener);
+ }finally{await act(async()=>root.unmount());await resize(initial)}
+}

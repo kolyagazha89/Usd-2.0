@@ -105,3 +105,18 @@ test('TV page has direction selector, class rotation, pause and fullscreen with 
  assert.match(css,/minmax\(0,1fr\)/);
  assert.match(css,/text-overflow:ellipsis/);
 });
+
+test('LIVE counts classes independently from screens, pages and empty disciplines',()=>{
+ const groups=groupVenueLiveRows([
+  ...Array.from({length:16},(_,i)=>row(String(i),i+1,'151')),
+  row('ignored',1,'140','139.9','BassRace'),
+ ]);
+ const pages=buildVenueTvSlides(groups,5,'spl');
+ assert.deepEqual(pages.map(s=>[s.classNumber,s.classCount,s.page,s.pages]),[
+  [1,1,1,4],[1,1,2,4],[1,1,3,4],[1,1,4,4],
+ ]);
+ assert.deepEqual(buildVenueTvSlides(groups,5).map(s=>s.classNumber),[1,1,1,1,null]);
+ const multi=buildVenueTvSlides([...groups,...groupVenueLiveRows([row('b',1,'143','Gate 1','BFSPL')])],5);
+ assert.deepEqual(multi.map(s=>[s.classNumber,s.classCount]),[[1,2],[1,2],[1,2],[1,2],[2,2]]);
+ assert.ok(buildVenueTvSlides([],5).every(s=>s.classNumber===null&&s.classCount===0));
+});

@@ -221,6 +221,7 @@ try{
     if(role==='ADMIN')routes.push('/admin/market');
    }
    if(role==='PARTICIPANT'&&[390,1440].includes(width))routes.push('/participant/configurations?carId=car1&stageId=stage1');
+   if(role==='PARTICIPANT'&&width===320)routes.push('/participant/configurations?carId=car1','/participant?tab=registrations');
    if(role==='ADMIN')routes.push('/admin/site-settings?section=market','/admin/market?tab=settings');
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
@@ -1405,6 +1406,23 @@ try{
       if(width<=760){
        assert.equal(await desk.locator('.event-day-overview').isVisible(),false,'duplicate mobile status cards are hidden');
        assert.equal(await desk.locator('.event-day-filter-count:visible').count(),6,'six mobile roster filters show live counts');
+       const labels=await desk.locator('.event-day-filter-tabs button').evaluateAll(nodes=>nodes.map(el=>({
+        text:el.innerText.replace(/\s+/g,' ').trim(),content:el.textContent.replace(/\s+/g,' ').trim(),name:el.getAttribute('aria-label'),
+       })));
+       for(const filter of labels){
+        assert.equal(filter.name,filter.text,'mobile status name matches visible count');
+        assert.equal(filter.name,filter.content,'count is separated from label in DOM text');
+       }
+       const bounds=await desk.locator('.usd-stage-control header>strong').evaluate(el=>{
+        const original=el.textContent;
+        try{
+         el.textContent='12 / 248';
+         const range=document.createRange();range.selectNodeContents(el);
+         const text=range.getBoundingClientRect(),cell=el.getBoundingClientRect(),panel=el.closest('section').getBoundingClientRect();
+         return [cell,panel].every(box=>text.left>=box.left-1&&text.right<=box.right+1);
+        }finally{el.textContent=original}
+       });
+       assert.ok(bounds,'stage counter must fit its cell and stay inside the progress panel');
        const jump=desk.getByRole('button',{name:/К списку участников/});
        await jump.waitFor({state:'visible'});
        await jump.click();
@@ -1438,7 +1456,7 @@ try{
       await failed.getByLabel('Причина отказа в допуске').fill('Проверка не пройдена');
       assert.equal(await failed.getByRole('button',{name:'Подтвердить отказ'}).isEnabled(),true);
       await failed.getByRole('button',{name:'Отмена'}).click();
-      const admittedFilter=desk.getByRole('group',{name:'Статус допуска'}).getByRole('button',{name:/^Допущены · \d+$/});
+      const admittedFilter=desk.getByRole('group',{name:'Статус допуска'}).getByRole('button',{name:/^Допущены \d+$/});
       await admittedFilter.click();
       assert.equal(await admittedFilter.getAttribute('aria-pressed'),'true','admission filter is selected, not a duplicate metric card');
       await desk.getByText('По текущему фильтру участники не найдены').waitFor({state:'visible'});
@@ -1538,6 +1556,7 @@ try{
       if(width<=800&&['/admin/notifications','/admin/registrations','/admin/inspections'].includes(route)){
        await page.getByRole('button',{name:'Меню',exact:true}).click();
        await page.locator('.sidebar.open').waitFor();
+       assert.ok(await page.locator('.sidebar.open .mobile-close').evaluate(el=>document.activeElement===el),'drawer receives keyboard focus');
        const drawer=await page.locator('.sidebar.open').evaluate(element=>{
         const rect=element.getBoundingClientRect();
         const active=element.querySelector('.nav-item[aria-current="page"]');
@@ -1552,6 +1571,8 @@ try{
        await page.screenshot({path:path.join(output,'ADMIN-'+width+'-'+route.replaceAll('/','_')+'-drawer.png')});
        await page.locator('.sidebar.open .mobile-close').click();
        await page.locator('.sidebar.open').waitFor({state:'detached'});
+       assert.ok(await page.locator('#usd-admin-sidebar').evaluate(el=>el.inert),'closed mobile drawer skipped by Tab');
+       assert.ok(await page.locator('.menu-button').evaluate(el=>document.activeElement===el),'return focus to Menu');
        row.adminDrawer='open/close, graphite, no shell shrink';
       }
      }
@@ -2023,6 +2044,8 @@ try{
       const search=catalog.getByRole('searchbox',{name:'Товар, вариант или артикул',exact:true});
       const point=catalog.getByRole('combobox',{name:'Точка получения',exact:true});
       await search.fill('XL');
+      const filters=catalog.getByRole('button',{name:/^Фильтры/});
+      if(await filters.isVisible())await click(filters);
       await point.selectOption('fixture-stage-point');
       assert.equal(await catalog.getByRole('combobox',{name:'Наличие',exact:true}).isDisabled(),true);
       await click(catalog.getByRole('button',{name:'Найти',exact:true}));
@@ -3431,6 +3454,26 @@ try{
       const main=await page.locator('.participant-registration-main').first().boundingBox();
       assert.ok(main.width>=card.width-50,'registration content uses the card width instead of squeezing beside cancel');
       assert.ok(await page.getByRole('button',{name:/Открыть карточку регистрации/}).isVisible());
+     }
+     const dockAction=route==='/participant/configurations?carId=car1'?'Новая версия':route==='/participant?tab=registrations'?'Мой QR-пропуск USD':null;
+     if(role==='PARTICIPANT'&&width<=390&&dockAction){
+      await page.setViewportSize({width,height:844});
+      await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();scrollTo(0,0)});
+      const keyboardFocus=page.locator('button:focus-visible').filter({hasText:dockAction});
+      for(let step=0;step<24&&!(await keyboardFocus.count());step++)await page.keyboard.press('Tab');
+      assert.equal(await keyboardFocus.count(),1,'Tab must reach '+dockAction);
+      const isUnobscured=()=>page.waitForFunction(()=>{
+       const control=document.activeElement,dock=document.querySelector('body > .participant-dock-viewport > .participant-tabs');
+       if(!control||!dock)return false;
+       const rect=control.getBoundingClientRect();
+       return rect.top>=0&&rect.bottom<=dock.getBoundingClientRect().top-2&&[rect.top+4,rect.bottom-4].every(y=>control.contains(document.elementFromPoint(rect.left+rect.width/2,y)));
+      });
+      await isUnobscured();
+      await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');
+      assert.equal(await keyboardFocus.count(),1,'Shift+Tab returns to the same action');
+      await isUnobscured();
+      row.memberDockKeyboard='Tab and Shift+Tab reveal the whole action above the dock';
+      await page.setViewportSize({width,height:960});
      }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
      if(role==='PARTICIPANT'&&route==='/participant/configurations?carId=car1&stageId=stage1'){

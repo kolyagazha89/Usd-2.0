@@ -107,3 +107,15 @@
  .venue-tv-footer-details span:first-child{max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 @media(prefers-reduced-motion:reduce){.usd-venue-live-board *{scroll-behavior:auto;animation:none!important;transition:none!important}}
+/* A paused screen has a longer button: keep the direction selector reachable. */
+@media(max-width:480px){
+ .venue-tv-switch{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+ .venue-tv-direction-links,.venue-tv-remote{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:5px}
+ .venue-tv-remote{grid-template-columns:1fr 1.4fr 1fr}
+ .venue-tv-direction-links a,.venue-tv-remote button{display:flex;align-items:center;justify-content:center;min-height:44px;padding:4px;font-size:12px}
+ .venue-tv-remote button{font-size:20px}
+ .venue-tv-remote button[aria-pressed],.venue-tv-direction-links a{font-size:clamp(10px,2.9vw,12px)}
+}
+@media(max-width:480px) and (max-height:510px){
+ .venue-tv-direction-links a,.venue-tv-remote button{min-height:30px}
+}
