@@ -97,6 +97,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  const [deleteReason,setDeleteReason]=useState(''),[deleteError,setDeleteError]=useState('');
  const deletePending=useRef(false),savePending=useRef(false);
  const unresolvedMeasurement=useRef<MeasurementAttempt|null>(null);
+ const [pairLocked,setPairLocked]=useState(false);
  const [needsResultCheck,setNeedsResultCheck]=useState(false);
  const actionFeedback=useRef<HTMLDivElement>(null);
  const [classFilter,setClassFilter]=useViewState('results:'+stageId+':class','ALL');
@@ -150,7 +151,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  },[entryId,entryDirection,entryReturn,loading,pendingReady,registrations,results,readOnly,stageId,user.id]);
 
  const clearResultCheck=()=>{unresolvedMeasurement.current=null;setNeedsResultCheck(false)};
- const closeEditor=()=>{clearResultCheck();setEditor(null);setEditorError('');if(entryId)go(judgingResultLink(stageId))};
+ const closeEditor=()=>{if(unresolvedMeasurement.current||pairLocked)return;clearResultCheck();setEditor(null);setEditorError('');if(entryId)go(judgingResultLink(stageId))};
  const nextMeasurement=()=>{
   setEditor({mode:'single',direction:editor.direction,cycle:(editor.cycle??0)+1,
    directionLabel:editor.directionLabel??directions.find(d=>d.key===editor.direction)?.name});
@@ -254,14 +255,15 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
   go(inspectionFromJudgingLink(stageId,registrationId,editor.direction,token));
  };
  if(scanOpen)return <InspectionQrScanner stageId={stageId} initialUsdId="" contextLabel="Результаты" onClose={()=>setScanOpen(false)} onScan={(nextStageId,registrationId)=>{setScanOpen(false);go(judgingResultLink(nextStageId,registrationId))}}/>;
+ const guardStageLinks=editor?.mode==='spl'?pairLocked:!!editor&&!editor.id&&(saving||needsResultCheck);
  return <>
-  <EventOperationsNavigation current="results" stageId={stageId} stageName={stage.name} registrationId={selectedRegistration?.id} participantNumber={selectedRegistration?.participantNumber} showListJump={!editor&&!detail} compact={editor===null} go={go}/>
+  <EventOperationsNavigation current="results" locked={guardStageLinks} stageId={stageId} stageName={stage.name} registrationId={selectedRegistration?.id} participantNumber={selectedRegistration?.participantNumber} showListJump={!editor&&!detail} compact={editor===null} go={go}/>
   {readOnly&&<p className="notice">Этап в архиве. Результаты доступны для просмотра.</p>}
   {notice&&<div ref={actionFeedback} tabIndex={-1} className="notice judging-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
-  {error&&<ErrorPanel message={error} retry={needsResultCheck?refreshResultEditor:load}/>}
+  {error&&!(editor?.mode==='spl'&&pairLocked)&&<ErrorPanel message={error} retry={needsResultCheck?refreshResultEditor:load}/>}
   {editor?.mode==='directions'?<section className="panel resource-editor-page judging-direction-picker" aria-label="Выбор направления"><div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Выберите направление</h2><p>Выбор действует для следующих замеров.</p></div><button type="button" className="secondary-button" onClick={closeEditor}><ChevronLeft size={16}/>К протоколу</button></div><div className="judging-direction-grid">{directions.map(d=><button type="button" className="secondary-button" key={d.key} onClick={()=>chooseDirection(d.key)} disabled={loading||!pendingReady}><strong>{d.name}</strong><small>{d.count} · {d.key==='spl'?'парный замер':'одиночный замер'}</small><ChevronRight size={17}/></button>)}</div>{!directions.length&&<p>Нет доступных участников для замера.</p>}<p className="judging-quick-help">BassRace — импорт итогового протокола из действий этапа.</p></section>:
-   editor?.mode==='spl'?<SplPairEditor registrations={registrations} results={results} initialId={editor.registrationId} initialSlots={editor.initialSlots} onClose={closeEditor} reload={loadSnapshot} actorId={user.id} onSingle={chooseAnother} onInspection={hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined}/>:
-   editor!==null?<ResultEditor key={editor.id??editor.direction+':'+(editor.cycle??0)} value={editor} saving={saving} protocolReady={!!editor.id||(!loading&&pendingReady&&!needsResultCheck)} error={editorError} onReload={refreshResultEditor}
+   editor?.mode==='spl'?<SplPairEditor onGuardChange={setPairLocked} registrations={registrations} results={results} initialId={editor.registrationId} initialSlots={editor.initialSlots} onClose={closeEditor} reload={loadSnapshot} actorId={user.id} onSingle={chooseAnother} onInspection={hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined}/>:
+   editor!==null?<ResultEditor needsResultCheck={needsResultCheck} key={editor.id??editor.direction+':'+(editor.cycle??0)} value={editor} saving={saving} protocolReady={!!editor.id||(!loading&&pendingReady&&!needsResultCheck)} error={editorError} onReload={refreshResultEditor}
     registrations={registrations} results={results} enumLabel={enumLabel}
     displayCarName={displayCarName} onClose={closeEditor} onSubmit={save} onDirection={!editor.id&&!needsResultCheck?chooseAnother:undefined} onInspection={!editor.id&&!needsResultCheck&&hasDayPermission(user,'inspections','view')?openJudgingInspection:undefined} directionName={directions.find(d=>d.key===editor.direction)?.name??editor.directionLabel??editor.direction}/>:
    detail?<OperationDetailCard registration={{...detail.registration,stage:detail.registration?.stage??stage}} result={detail} onBack={()=>setDetail(null)} go={go} displayCarName={displayCarName} enumLabel={enumLabel}
@@ -355,8 +357,8 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
  </>;
 }
 
-function ResultEditor({value,registrations,results,saving,protocolReady,error,onReload,onClose,onSubmit,displayCarName,enumLabel,onDirection,directionName,onInspection}:{
- value:any;registrations:any[];results:any[];saving:boolean;protocolReady:boolean;error:string;onReload:()=>Promise<void>;onClose:()=>void;onDirection?:()=>void;directionName?:string;onInspection?:(registrationId:string)=>void;
+function ResultEditor({needsResultCheck,value,registrations,results,saving,protocolReady,error,onReload,onClose,onSubmit,displayCarName,enumLabel,onDirection,directionName,onInspection}:{
+ needsResultCheck:boolean;value:any;registrations:any[];results:any[];saving:boolean;protocolReady:boolean;error:string;onReload:()=>Promise<void>;onClose:()=>void;onDirection?:()=>void;directionName?:string;onInspection?:(registrationId:string)=>void;
  onSubmit:(v:any)=>Promise<void>;displayCarName:(v:any,fallback?:string)=>string;enumLabel:(v:any)=>string;
 }){
  const initialChoices=directionJudgingClasses(registrations.find(r=>r.id===value?.registrationId),results,value?.direction);
@@ -393,14 +395,16 @@ function ResultEditor({value,registrations,results,saving,protocolReady,error,on
    <h2>{editable?'Исправление результата':'Замер '+directionName}</h2>
    <p>{editable?'Изменить существующий результат может только ADMIN. Исправление фиксируется в аудите.':
     'Выберите участника, класс подставится автоматически.'}</p>
-  </div><button type="button" className="secondary-button" onClick={onClose} disabled={saving}><ChevronLeft size={16}/>К протоколу</button></div>
+  </div><button type="button" className="secondary-button" onClick={needsResultCheck?()=>void onReload():onClose} disabled={saving}>
+   {needsResultCheck?<><RefreshCw size={16}/>Сверить протокол</>:<><ChevronLeft size={16}/>К протоколу</>}
+  </button></div>
   {!editable&&<div className="page-actions judging-entry-actions">{onDirection&&<button type="button" className="secondary-button" onClick={onDirection} disabled={saving}>Сменить направление</button>}{selected&&onInspection&&<button type="button" className="secondary-button" onClick={()=>onInspection(selected.id)} disabled={saving}><ClipboardCheck size={16}/>К инспекции</button>}</div>}
   <form className="form judging-entry-form" noValidate
    onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement)e.preventDefault()}}
    onSubmit={e=>e.preventDefault()}>
-   {!editable&&<><nav className="form-wizard-nav" aria-label="Шаги внесения результата">{judgingSteps.map((label,index)=>visibleSteps.includes(index)&&<button key={label} type="button" className={judgingStep===index?'is-active':''} aria-current={judgingStep===index?'step':undefined} disabled={saving||(index>0&&!judgingReady.slice(0,index).every(Boolean))} onClick={()=>setJudgingStep(index as 0|1|2)}><span>{visibleSteps.indexOf(index)+1}</span><strong>{label}</strong><small>{index===0?(judgingReady[0]?'Участник выбран':'Выберите участника'):index===1?(judgingReady[1]?'Класс выбран':'Выберите класс'):'Проверка результата'}</small></button>)}</nav><p className="form-wizard-progress" role="status" aria-live="polite">Шаг {visibleSteps.indexOf(judgingStep)+1} из {visibleSteps.length} · {judgingSteps[judgingStep]}</p><h3 tabIndex={-1} ref={judgingHeadingRef} className="form-wizard-title">{judgingSteps[judgingStep]}</h3></>}
+   {!editable&&<><nav className="form-wizard-nav" aria-label="Шаги внесения результата">{judgingSteps.map((label,index)=>visibleSteps.includes(index)&&<button key={label} type="button" className={judgingStep===index?'is-active':''} aria-current={judgingStep===index?'step':undefined} disabled={saving||needsResultCheck||(index>0&&!judgingReady.slice(0,index).every(Boolean))} onClick={()=>setJudgingStep(index as 0|1|2)}><span>{visibleSteps.indexOf(index)+1}</span><strong>{label}</strong><small>{index===0?(judgingReady[0]?'Участник выбран':'Выберите участника'):index===1?(judgingReady[1]?'Класс выбран':'Выберите класс'):'Проверка результата'}</small></button>)}</nav><p className="form-wizard-progress" role="status" aria-live="polite">Шаг {visibleSteps.indexOf(judgingStep)+1} из {visibleSteps.length} · {judgingSteps[judgingStep]}</p><h3 tabIndex={-1} ref={judgingHeadingRef} className="form-wizard-title">{judgingSteps[judgingStep]}</h3></>}
    {!editable&&<>
-    <fieldset className="judging-entry-step" hidden={judgingStep!==0} disabled={saving}>
+    <fieldset className="judging-entry-step" hidden={judgingStep!==0} disabled={saving||needsResultCheck}>
      <legend><span className="judging-step-number">01</span>Допущенный участник</legend>
      <label className="judging-entry-search"><Search size={17}/><input type="search"
       aria-label="Поиск участника по номеру или ФИО" value={term} onChange={e=>setTerm(e.target.value)}
@@ -424,7 +428,7 @@ function ResultEditor({value,registrations,results,saving,protocolReady,error,on
       {term?'Участников с невнесёнными результатами по запросу нет.':'Нет допущенных участников с невнесёнными результатами.'}
      </p>}
     </fieldset>
-    <fieldset className="judging-entry-step" hidden={judgingStep!==1||!needsClassChoice} disabled={saving||!selected}>
+    <fieldset className="judging-entry-step" hidden={judgingStep!==1||!needsClassChoice} disabled={saving||needsResultCheck||!selected}>
      <legend><span className="judging-step-number">02</span>Класс регистрации</legend>
      <label>Доступный класс<select value={v.registrationClassId??''} required
       onChange={e=>setV({...v,registrationClassId:e.target.value})}>
@@ -439,7 +443,7 @@ function ResultEditor({value,registrations,results,saving,protocolReady,error,on
      </p>}
     </fieldset>
    </>}
-   <fieldset className="judging-entry-step" hidden={judgingStep!==2} disabled={saving||(!editable&&(!selected||!available.length))}>
+   <fieldset className="judging-entry-step" hidden={judgingStep!==2} disabled={saving||needsResultCheck||(!editable&&(!selected||!available.length))}>
     <legend><span className="judging-step-number">{editable?'01':'03'}</span>Результат и место</legend>
     <div className="judging-value-grid">
      <label>Значение результата<input type="number" step="0.001" min="0" inputMode="decimal"
@@ -451,9 +455,9 @@ function ResultEditor({value,registrations,results,saving,protocolReady,error,on
      onChange={e=>setV({...v,notes:e.target.value})}/></label>
    </fieldset>
    {judgingStep===2&&selected&&<div className="form-wizard-review judging-entry-review" role="status"><strong>Проверьте измерение</strong><p>№{judgingNumbers(selected).join(' / ')} · {participantName(selected.participant)} · {shortCar(selected.car)}</p><p>{available.find(c=>c.id===v.registrationClassId)?.class?.name??'Укажите класс'} · {v.value??'—'} {enumLabel(available.find(c=>c.id===v.registrationClassId)?.class?.unit??'DB')}</p></div>}
-   <div className="judging-submit"><ActionError message={error}/>{!protocolReady&&!saving&&<p role="status">Перед сохранением получите актуальный протокол. Введённые данные останутся в форме.</p>}{!protocolReady&&!saving&&<button type="button" className="secondary-button" onClick={()=>void onReload()}><RefreshCw size={15}/>Сверить протокол</button>}<p>{judgingStep===2?'Измерение сохранится в протоколе этапа. Редактировать и удалять результаты может только ADMIN.':'Введённые данные сохраняются при переходе назад. Результат пока не отправлен.'}</p>
-    {!editable&&judgingStep>0&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>setJudgingStep(judgingStep===2&&needsClassChoice?1:0)}>Назад</button>}
-    {!editable&&judgingStep<2?<button className="primary-button" type="button" disabled={saving||!judgingReady[judgingStep]} onClick={nextJudgingStep}>Продолжить <ChevronRight size={16}/></button>:<button className="primary-button" type="button" data-judging-confirm="true" onClick={submitJudging} disabled={saving||!protocolReady||!valid||(!editable&&(!selected||!available.some(c=>c.id===v.registrationClassId)))}>
+   <div className="judging-submit"><ActionError message={error}/>{!protocolReady&&!saving&&<p role="status">Перед сохранением получите актуальный протокол. Введённые данные останутся в форме.</p>}{!protocolReady&&!saving&&!needsResultCheck&&<button type="button" className="secondary-button" onClick={()=>void onReload()}><RefreshCw size={15}/>Сверить протокол</button>}<p>{judgingStep===2?'Измерение сохранится в протоколе этапа. Редактировать и удалять результаты может только ADMIN.':'Введённые данные сохраняются при переходе назад. Результат пока не отправлен.'}</p>
+    {!editable&&judgingStep>0&&<button type="button" className="secondary-button" disabled={saving||needsResultCheck} onClick={()=>setJudgingStep(judgingStep===2&&needsClassChoice?1:0)}>Назад</button>}
+    {!editable&&judgingStep<2?<button className="primary-button" type="button" disabled={saving||needsResultCheck||!judgingReady[judgingStep]} onClick={nextJudgingStep}>Продолжить <ChevronRight size={16}/></button>:<button className="primary-button" type="button" data-judging-confirm="true" onClick={submitJudging} disabled={saving||needsResultCheck||!protocolReady||!valid||(!editable&&(!selected||!available.some(c=>c.id===v.registrationClassId)))}>
      <Trophy size={16}/>{saving?'Сохраняем…':!protocolReady?'Обновите протокол':editable?'Сохранить исправление':'Подтвердить и сохранить измерение'}
      {!saving&&<ChevronRight size={16}/>}
     </button>}

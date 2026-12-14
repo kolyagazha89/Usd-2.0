@@ -8,7 +8,7 @@ const sections = [
  {id:'results',title:'Результаты'},
 ] as const;
 
-export function EventOperationsNavigation({current,stageId,stageName,registrationId,participantNumber,showListJump=true,compact=false,go}:{
+export function EventOperationsNavigation({current,stageId,stageName,registrationId,participantNumber,showListJump=true,compact=false,locked=false,go}:{
  current:OperationsSection;
  stageId:string;
  stageName?:string;
@@ -16,9 +16,10 @@ export function EventOperationsNavigation({current,stageId,stageName,registratio
  participantNumber?:number|string;
  showListJump?:boolean;
  compact?:boolean;
+ locked?:boolean;
  go:(path:string)=>void;
 }){
- return <nav className="event-ops-workflow" aria-label="Рабочие разделы этапа">
+ return <nav className="event-ops-workflow" inert={locked} style={locked?{opacity:0.55}:undefined} aria-label="Рабочие разделы этапа">
   {!compact&&<div className="event-ops-workflow-context">
    <strong><AdminEntityLink kind="stage" id={stageId}>{stageId?(stageName||'Выбранный этап'):'Сначала выберите этап'}</AdminEntityLink></strong>
    {participantNumber!=null&&<span className="event-ops-workflow-number-label">Участник № {participantNumber}</span>}

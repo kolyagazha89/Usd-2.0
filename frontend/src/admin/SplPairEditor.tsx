@@ -1,5 +1,5 @@
-import {useRef,useState} from 'react';
-import {ChevronLeft,CheckCircle2,ClipboardCheck,Trophy} from 'lucide-react';
+import {useLayoutEffect,useRef,useState} from 'react';
+import {ChevronLeft,CheckCircle2,ClipboardCheck,RefreshCw,Trophy} from 'lucide-react';
 import {apiPost} from '../api';
 import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback} from './competition-write-recovery';
 import {canSubmitSplPair,searchSplParticipants,judgingEntryClasses,automaticJudgingClass,submitSplPair,type SplEntry} from './results-operations-model';
@@ -7,11 +7,11 @@ import type {SplInspectionDraft} from './judging-inspection-return';
 import './spl-pair-editor.css';
 
 const empty=():SplEntry=>({registrationId:'',registrationClassId:'',value:''});
-type Props={registrations:any[];results:any[];initialId?:string;initialSlots?:SplEntry[];onInspection?:(registrationId:string,draft:SplInspectionDraft)=>void;onClose:()=>void;onSingle?:()=>void;reload:()=>Promise<any[]|null>;actorId:string};
+type Props={onGuardChange?:(locked:boolean)=>void;registrations:any[];results:any[];initialId?:string;initialSlots?:SplEntry[];onInspection?:(registrationId:string,draft:SplInspectionDraft)=>void;onClose:()=>void;onSingle?:()=>void;reload:()=>Promise<any[]|null>;actorId:string};
 const person=(r:any)=>[r?.participant?.lastName,r?.participant?.firstName,r?.participant?.middleName].filter(Boolean).join(' ');
 const number=(r:any)=>r?.participantNumber??'—';
 
-export default function SplPairEditor({registrations,results,initialId,initialSlots,onInspection,onClose,onSingle,reload,actorId}:Props){
+export default function SplPairEditor({onGuardChange,registrations,results,initialId,initialSlots,onInspection,onClose,onSingle,reload,actorId}:Props){
  const [slots,setSlots]=useState<SplEntry[]>(()=>{
   if(initialSlots?.length===2)return initialSlots.map(s=>({...s}));
   const reg=registrations.find(r=>r.id===initialId),classes=judgingEntryClasses(reg,results,'spl');
@@ -25,6 +25,12 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
  const [notice,setNotice]=useState('');
  const guard=useRef(false);
  const unresolved=useRef(new Map<number,SplEntry>());
+ const needsCheck=!fresh&&unresolved.current.size>0;
+ const locked=busy||needsCheck;
+ useLayoutEffect(()=>{
+  onGuardChange?.(locked);
+  return ()=>onGuardChange?.(false);
+ },[locked,onGuardChange]);
  const pending=slots.map((s,i)=>saved[i]?empty():s);
  const valid=canSubmitSplPair(pending,registrations,results);
  const allDone=saved.some(Boolean)&&slots.every((s,i)=>saved[i]||!s.registrationId);
@@ -33,19 +39,23 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
   setErrors(old=>old.map((s,j)=>i===j?'':s));
  };
  const reconcile=async(confirmed: Set<number>)=>{
-  const rows=await reload();setFresh(Boolean(rows));
-  if(!rows)return;
+  const rows=await reload();
+  if(!rows){setFresh(false);return}
   let foundAfterReadback=false;
   for(const [index,attempt] of unresolved.current){
    const state=matchSavedMeasurement(rows,attempt,actorId);
+   if(state==='unknown')continue;
+   unresolved.current.delete(index);
    if(state==='confirmed'){
     confirmed.add(index);foundAfterReadback=true;
     setErrors(old=>old.map((message,i)=>i===index?'':message));
+   }else if(state==='missing'){
+    setErrors(old=>old.map((message,i)=>i===index?'В протоколе нет этого замера. Проверьте значение и сохраните вручную.':message));
    }else if(state==='different'){
     setErrors(old=>old.map((message,i)=>i===index?'В протоколе другая запись. Ничего не перезаписано.':message));
    }
   }
-  unresolved.current.clear();
+  setFresh(unresolved.current.size===0);
   setSaved(old=>old.map((done,index)=>done||confirmed.has(index)));
   const complete=slots.every((slot,index)=>!slot.registrationId||saved[index]||confirmed.has(index));
   if(complete&&slots.some(slot=>slot.registrationId)){
@@ -86,7 +96,9 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
  const reset=()=>{unresolved.current.clear();setSlots([empty(),empty()]);setTerms(['','']);setSaved([false,false]);setErrors(['',''])};
  return <section className="panel resource-editor-page spl-pair-editor" aria-label="Внесение результатов SPL">
   <div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Замер SPL</h2><p>Два участника на одном экране. Можно сохранить и один замер.</p></div>
-   <div className="page-actions">{onSingle&&<button type="button" className="secondary-button" disabled={busy||(!fresh&&unresolved.current.size>0)} onClick={onSingle}>Сменить направление</button>}<button type="button" className="secondary-button" disabled={busy} onClick={onClose}><ChevronLeft size={16}/>К протоколу</button></div>
+   <div className="page-actions">{onSingle&&<button type="button" className="secondary-button" disabled={locked} onClick={onSingle}>Сменить направление</button>}<button type="button" className="secondary-button" disabled={busy} onClick={needsCheck?()=>void refresh():onClose}>
+    {needsCheck?<><RefreshCw size={16}/>Сверить протокол</>:<><ChevronLeft size={16}/>К протоколу</>}
+   </button></div>
   </div>
   {notice&&<p className="notice" role="status">{notice}</p>}
   <div className="spl-pair-grid">{slots.map((slot,i)=>{
@@ -119,7 +131,7 @@ export default function SplPairEditor({registrations,results,initialId,initialSl
     </>}
    </fieldset>;
   })}</div>
-  {!fresh&&<p className="judging-data-error" role="alert">Не удалось сверить протокол. Введённые значения сохранены в форме. Сначала обновите данные.</p>}
+  {!fresh&&<p className="judging-data-error" role="alert">Не удалось сверить протокол. Значения остались в форме. Обновите протокол: замеры повторно не отправятся.</p>}
   <div className="page-actions spl-pair-actions">
    {!fresh&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void refresh()}>Обновить протокол</button>}
    {allDone?<button type="button" className="primary-button" disabled={busy||!fresh} onClick={reset}>Следующие участники</button>:<button type="button" className="primary-button" disabled={busy||!fresh||!valid} onClick={()=>void save()}><Trophy size={18}/>{busy?'Сохраняем…':pending.filter(s=>s.registrationId).length===2?'Сохранить оба результата':'Сохранить результат'}</button>}
