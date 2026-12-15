@@ -11,18 +11,48 @@ type Application={id:string;name:string;description:string;state:'PENDING'|'ACCE
  profile:Omit<StudioProfile,'verifiedOn'>};
 const status={PENDING:'На рассмотрении',ACCEPTED:'Одобрена. Карточка пока недоступна в каталоге.',DECLINED:'Не одобрена'} as const;
 const path='/studio-applications';
+const controlCharacters=/[\x00-\x1f\x7f]/;
+const fieldNames=['name','city','services','contactUrl','portfolioUrl','description'] as const;
+type Field=typeof fieldNames[number];
+function validLink(value:string){
+ try{
+  const url=new URL(value.trim());
+  return url.protocol==='https:'&&Boolean(url.hostname)&&!url.username&&!url.password&&
+   !controlCharacters.test(value)&&!/[\s\\]/.test(value.trim())&&/^https:\/\//i.test(value.trim());
+ }catch{return false;}
+}
 
 export function StudioApplicationForm({accountId,returnPath=studioPath,publishedStudioIds}:{accountId?:string;returnPath?:string;publishedStudioIds?:ReadonlySet<string>}){
  const mine=usePublicResource<{items:Application[]}>(accountId?path+'/me':'');
  const [draft,setDraft]=useState({name:'',city:'',services:'',contactUrl:'',portfolioUrl:'',description:''});
  const [consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
- const patch=(key:keyof typeof draft,value:string)=>setDraft({...draft,[key]:value});
+ const [fieldErrors,setFieldErrors]=useState<Partial<Record<Field,string>>>({});
+ const patch=(key:Field,value:string)=>{
+  setDraft(previous=>({...previous,[key]:value}));
+  setFieldErrors(previous=>({...previous,[key]:undefined}));
+ };
+ const fieldDescription=(key:Field,hint?:string)=>[hint,fieldErrors[key]?'studio-application-error-'+key:undefined].filter(Boolean).join(' ')||undefined;
+ const fieldError=(key:Field)=>fieldErrors[key]&&<small id={'studio-application-error-'+key} role="alert">{fieldErrors[key]}</small>;
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(!consent||busy||!draft.name.trim()||!draft.city.trim()||!draft.contactUrl.trim())return;
+  if(!consent||busy)return;
+  const services=draft.services.split(';').map(value=>value.trim()).filter(Boolean);
+  const description=draft.description.replace(/[\r\n]+/g,' ');
+  const errors:Partial<Record<Field,string>>={};
+  if(!draft.name.trim()||controlCharacters.test(draft.name))errors.name='Укажите название студии.';
+  if(!draft.city.trim()||controlCharacters.test(draft.city))errors.city='Укажите город, где работает студия.';
+  if(!services.length||services.length>8)errors.services='Укажите от 1 до 8 услуг через точку с запятой.';
+  else if(services.some(value=>value.length>64||controlCharacters.test(value)))errors.services='Сократите каждое название услуги до 64 символов.';
+  else if(new Set(services.map(value=>value.toLocaleLowerCase('ru'))).size!==services.length)errors.services='Удалите повторяющиеся услуги.';
+  if(!validLink(draft.contactUrl))errors.contactUrl='Укажите полную ссылку для связи, начиная с https://.';
+  if(draft.portfolioUrl.trim()&&!validLink(draft.portfolioUrl))errors.portfolioUrl='Укажите полную ссылку на примеры работ, начиная с https://, или оставьте поле пустым.';
+  if(controlCharacters.test(description))errors.description='Уберите табуляцию из описания.';
+  setNotice('');setError('');setFieldErrors(errors);
+  const first=fieldNames.find(key=>errors[key]);
+  if(first){(event.currentTarget.elements.namedItem(first) as HTMLElement|null)?.focus();return;}
   setBusy(true);setNotice('');setError('');
   try{
-   const result=await apiPost<Application>(path+'/me',{...draft,description:draft.description.replace(/[\r\n]+/g,' '),services:draft.services.split(';').map(value=>value.trim()).filter(Boolean),acknowledged:true});
+   const result=await apiPost<Application>(path+'/me',{...draft,name:draft.name.trim(),city:draft.city.trim(),contactUrl:draft.contactUrl.trim(),portfolioUrl:draft.portfolioUrl.trim(),description,services,acknowledged:true});
    setNotice(result.state==='PENDING'?'Заявка передана редакции. Карточка пока не опубликована.':status[result.state]);
    setConsent(false);mine.retry();
   }catch(e){setError(e instanceof Error?e.message:'Не удалось отправить заявку.')}
@@ -35,18 +65,18 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
    <Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(returnPath+'&apply=1')}>Войти в USD</Link></>:<>
     <p>Расскажите о студии и укажите, как с ней связаться. Редакция проверит заявку и отдельно опубликует карточку. Статус можно посмотреть ниже, в «Моих заявках».</p>
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
-    <form className="usd-studio-fields" onSubmit={event=>void submit(event)}>
-     <label>Название студии<input value={draft.name} onChange={event=>patch('name',event.target.value)} maxLength={120} required disabled={busy}/></label>
-     <label>Город<input value={draft.city} onChange={event=>patch('city',event.target.value)} maxLength={80} placeholder="Например, Тюмень" required disabled={busy}/></label>
+    <form noValidate className="usd-studio-fields" onSubmit={event=>void submit(event)}>
+     <label>Название студии<input value={draft.name} name="name" aria-invalid={Boolean(fieldErrors.name)} aria-describedby={fieldDescription('name')} onChange={event=>patch('name',event.target.value)} maxLength={120} required disabled={busy}/></label>{fieldError('name')}
+     <label>Город<input value={draft.city} name="city" aria-invalid={Boolean(fieldErrors.city)} aria-describedby={fieldDescription('city')} onChange={event=>patch('city',event.target.value)} maxLength={80} placeholder="Например, Тюмень" required disabled={busy}/></label>{fieldError('city')}
      <div className="usd-studio-field">
-      <label>Услуги студии<input value={draft.services} onChange={event=>patch('services',event.target.value)}
-       aria-describedby="studio-application-services-hint" maxLength={530} required disabled={busy}/></label>
-      <small id="studio-application-services-hint">Укажите до 8 разных услуг через точку с запятой. Например: установка автозвука; настройка DSP.</small>
+      <label>Услуги студии<input value={draft.services} name="services" aria-invalid={Boolean(fieldErrors.services)} aria-describedby={fieldDescription('services', 'studio-application-services-hint')} onChange={event=>patch('services',event.target.value)}
+       maxLength={530} required disabled={busy}/></label>
+      <small id="studio-application-services-hint">Укажите до 8 разных услуг через точку с запятой, до 64 символов на каждую. Например: установка автозвука; настройка DSP.</small>{fieldError('services')}
      </div>
-     <StudioLinkField kind="contact" value={draft.contactUrl} onChange={value=>patch('contactUrl',value)} disabled={busy}/>
-     <StudioLinkField kind="portfolio" value={draft.portfolioUrl} onChange={value=>patch('portfolioUrl',value)} disabled={busy}/>
-     <label>О студии (необязательно)<textarea rows={3} value={draft.description} onChange={event=>patch('description',event.target.value)}
-      placeholder="Например, на чём специализируется студия" maxLength={1000} disabled={busy}/></label>
+     <StudioLinkField kind="contact" name="contactUrl" error={fieldErrors.contactUrl} value={draft.contactUrl} onChange={value=>patch('contactUrl',value)} disabled={busy}/>
+     <StudioLinkField kind="portfolio" name="portfolioUrl" error={fieldErrors.portfolioUrl} value={draft.portfolioUrl} onChange={value=>patch('portfolioUrl',value)} disabled={busy}/>
+     <label>О студии (необязательно)<textarea rows={3} value={draft.description} name="description" aria-invalid={Boolean(fieldErrors.description)} aria-describedby={fieldDescription('description')} onChange={event=>patch('description',event.target.value)}
+      placeholder="Например, на чём специализируется студия" maxLength={1000} disabled={busy}/></label>{fieldError('description')}
      <label className="usd-studio-consent"><input type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)} disabled={busy}/>
       Разрешаю редакции проверить контакт и данные студии для каталога.</label>
      <button className="u-btn u-primary" type="submit" disabled={busy||!consent}>Отправить заявку</button>
