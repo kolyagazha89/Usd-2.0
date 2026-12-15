@@ -222,7 +222,7 @@ try{
    }
    if(role==='PARTICIPANT'&&[390,1440].includes(width))routes.push('/participant/configurations?carId=car1&stageId=stage1');
    if(role==='PARTICIPANT'&&[390,1440].includes(width)){
-    for(const preview of ['/market/orders/fixture-provider-order','/market/orders/fixture-provider-late']){
+    for(const preview of ['/market/orders/fixture-provider-order','/market/orders/fixture-provider-late','/market/orders/fixture-delivery-preview']){
      if(!routes.includes(preview))routes.push(preview);
     }
    }
@@ -231,6 +231,7 @@ try{
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
+   let deliveryPreviewQuote=null;
    let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'};
    let storefrontRevision='market-fixture-v1';
    let featureFixture={communityFollows:true,publicEquipment:false,audioTools:false,marketPilot:true};
@@ -500,8 +501,28 @@ try{
       }
       const providerActive=comparisonScreen.pathname.startsWith('/market/orders/fixture-provider-');
       if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{
-       enabled:true,sandbox:true,offline:role==='ADMIN',...(providerActive?{providerPreview:true}:{})
+       enabled:true,sandbox:true,offline:role==='ADMIN',...(providerActive?{providerPreview:true}:{}),
+       ...(comparisonScreen.pathname==='/market/orders/fixture-delivery-preview'?{providerPreview:true,deliveryPreview:true}:{})
       }});
+      if(role==='PARTICIPANT'&&routePath==='/market/orders/me/fixture-delivery-preview')return route.fulfill({json:{
+       id:'fixture-delivery-preview',state:'HELD',currency:'RUB',totalMinor:170000,payment:'TEST_DISABLED',warehouse:point,
+       createdAt:stage.date,expiresAt:new Date(Date.now()+900000).toISOString(),testPayment:null,lines:[{id:'delivery-line',
+        skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,subtotalMinor:170000}],
+      }});
+      if(role==='PARTICIPANT'&&routePath==='/market/provider-preview/orders/fixture-delivery-preview')return route.fulfill({json:{enabled:false}});
+      if(role==='PARTICIPANT'&&routePath.startsWith('/market/delivery-preview/orders/fixture-delivery-preview')){
+       const points=[{pointCode:'PREVIEW-NORTH',label:'Стенд · Северный пункт'},{pointCode:'PREVIEW-SOUTH',label:'Стенд · Южный пункт'}];
+       if(method==='POST'){
+        assert.equal(routePath,'/market/delivery-preview/orders/fixture-delivery-preview/quote');
+        const input=request.postDataJSON();
+        assert.deepEqual(Object.keys(input),['pointCode']);
+        const selected=points.find(p=>p.pointCode===input.pointCode);
+        assert.ok(selected);
+        const feeMinor=selected===points[0]?32000:44000;
+        deliveryPreviewQuote={...selected,goodsMinor:170000,feeMinor,totalMinor:170000+feeMinor,minDays:2,maxDays:4,expiresAt:new Date(Date.now()+600000).toISOString()};
+       }
+       return route.fulfill({json:{points,quote:deliveryPreviewQuote}});
+      }
       const providerFixture=role==='PARTICIPANT'&&routePath.match(/^\/market\/(?:orders\/me|provider-preview\/orders)\/(fixture-provider-(?:order|late))(?:\/(start|resolve))?$/);
       if(providerFixture){
        const [,id,action]=providerFixture,late=id.endsWith('-late');
@@ -2270,6 +2291,26 @@ try{
         await order.getByText('Отменён',{exact:true}).waitFor();
        }
       }
+     }
+     if(role==='PARTICIPANT'&&route==='/market/orders/fixture-delivery-preview'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const quote=page.getByRole('region',{name:'Доставка в пункт выдачи',exact:true});
+      await quote.getByRole('radio',{name:'Стенд · Северный пункт'}).check();
+      const calculate=quote.getByRole('button',{name:'Рассчитать доставку'});
+      await calculate.click();
+      await quote.getByText('320 ₽',{exact:true}).waitFor();
+      await page.reload({waitUntil:'domcontentloaded'});
+      await quote.getByText('320 ₽',{exact:true}).waitFor();
+      assert.equal(await quote.getByRole('radio',{name:'Стенд · Северный пункт'}).isChecked(),true);
+      await quote.getByRole('radio',{name:'Стенд · Южный пункт'}).check();
+      assert.equal(await quote.getByText('320 ₽',{exact:true}).count(),0);
+      await calculate.click();
+      await quote.getByText('440 ₽',{exact:true}).waitFor();
+      await quote.getByText(/Он не меняет способ получения/).waitFor();
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      await quote.screenshot({path:path.join(output,`MARKET-DELIVERY-${width}.png`)});
+      row.deliveryPreview='server quote restored on reload, old price hidden on point change, new point recalculated';
      }
      if(role==='PARTICIPANT'&&route.startsWith('/market/orders/fixture-provider-')){
       const consent=page.getByRole('button',{name:'Только необходимые',exact:true});

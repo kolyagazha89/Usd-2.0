@@ -1,3 +1,4 @@
+import {MarketDeliveryPreviewService} from './market-delivery-preview.service';
 import {MarketProviderPreviewService} from './market-provider-preview.service';
 import {MarketCommercialPaymentService} from './market-commercial-payment.service';
 import {MarketOrderBoardService} from './market-order-board.service';
@@ -19,5 +20,5 @@ import {MarketSandboxService} from './market-sandbox.service';
 import {MarketController} from './market.controller';
 import {MarketReservationService} from './market-reservation.service';
 
-@Module({controllers:[MarketController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketReportService,MarketReceivingService,MarketCountService,MarketDeskService,MarketShipmentService,MarketSettlementService,MarketCustodyService,MarketPreorderService,MarketVariantImportService,MarketOrderBoardService,MarketCommercialPaymentService,MarketProviderPreviewService]})
+@Module({controllers:[MarketController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketReportService,MarketReceivingService,MarketCountService,MarketDeskService,MarketShipmentService,MarketSettlementService,MarketCustodyService,MarketPreorderService,MarketVariantImportService,MarketOrderBoardService,MarketCommercialPaymentService,MarketProviderPreviewService,MarketDeliveryPreviewService]})
 export class MarketModule{}

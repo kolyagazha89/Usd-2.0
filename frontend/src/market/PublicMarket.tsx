@@ -1,3 +1,4 @@
+import {MarketDeliveryPreview} from './MarketDeliveryPreview';
 import {MarketProviderPreview} from './MarketProviderPreview';
 import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
 import {MarketReturnRequest} from './MarketReturns';
@@ -202,7 +203,7 @@ function Basket({cart,onCart,account,go}:{cart:Cart;onCart:(cart:Cart)=>void;acc
  </section>;
 }
 
-function OrderHistory({account,id,path,sandbox,paused,providerPreview}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean;providerPreview?:boolean}){
+function OrderHistory({account,id,path,sandbox,paused,providerPreview,deliveryPreview}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean;providerPreview?:boolean;deliveryPreview?:boolean}){
  const query=new URLSearchParams(path.split('?')[1]??'');
  const page=pageNumber(query.get('page')),preorderView=!id&&sandbox&&query.get('view')==='preorders';
  const history=usePublicResource<Orders>(account&&!id&&!preorderView?shopUrl('/market/orders/me',{page:String(page)}):'');
@@ -248,6 +249,7 @@ function OrderHistory({account,id,path,sandbox,paused,providerPreview}:{account?
     <button type="button" className="u-btn u-quiet" onClick={()=>setConfirm(true)}>Отменить резерв</button>}
    </div>}
   </div>
+  {deliveryPreview&&!paused&&order.state==='HELD'&&<MarketDeliveryPreview key={'delivery-'+order.id} orderId={order.id}/>}
   {providerPreview&&order.state!=='TEST_PAID'&&<MarketProviderPreview key={'provider-'+order.id+'-'+order.state} orderId={order.id}
    onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&(!providerPreview||order.state==='TEST_PAID')&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
@@ -280,7 +282,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
  const updateCart=(next:Cart)=>{setCart(next);writeCart(next)};
  const route=path.split('?')[0],parts=route.split('/').filter(Boolean),product=parts[1]==='product'?parts[2]:undefined;
  const desk=usePublicResource<{enabled:boolean}>(account&&enabled&&sandbox?'/market/sandbox/desk':'');
- const store=usePublicResource<{storefrontOpen?:boolean;providerPreview?:boolean}>(enabled?'/market/status':'');
+ const store=usePublicResource<{storefrontOpen?:boolean;providerPreview?:boolean;deliveryPreview?:boolean}>(enabled?'/market/status':'');
  const storefrontPaused=store.data?.storefrontOpen===undefined?paused===true:!store.data.storefrontOpen;
  const count=cart.lines.reduce((sum,line)=>sum+line.quantity,0);
  if(!enabled)return <EmptyState title="USD Market пока недоступен" action={<Button to="/" quiet>На главную</Button>}/>;
@@ -302,7 +304,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
    <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
    product?<ProductView key={JSON.stringify([product,catalogFilters(path).point])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
    parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
-   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused} providerPreview={store.data?.providerPreview===true}/>:
+   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused} providerPreview={store.data?.providerPreview===true} deliveryPreview={store.data?.deliveryPreview===true}/>:
    <Products path={path} go={go} copy={copy}/>}
  </div>;
 }

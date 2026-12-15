@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { MarketCommercialPaymentService } from '../backend/src/market/market-commercial-payment.service.ts';
 import { MarketProviderPreviewService,marketProviderPreviewEnabled } from '../backend/src/market/market-provider-preview.service.ts';
+import { MarketDeliveryPreviewService } from '../backend/src/market/market-delivery-preview.service.ts';
 import { MarketFiscalQueueService } from '../backend/src/market/market-fiscal-queue.service.ts';
 import { MarketYooKassa } from '../backend/src/market/market-yookassa.ts';
 import { PrismaClient } from '../backend/src/generated/prisma/client.ts';
@@ -37,14 +38,16 @@ CREATE TABLE "SiteSettings" (id text PRIMARY KEY, market jsonb, navigation jsonb
 INSERT INTO "MarketWarehouse" VALUES ('warehouse', 'Склад', true);
 INSERT INTO "SiteSettings" (id,market) VALUES ('default', '{"paymentProvider":"YOOKASSA"}');
 INSERT INTO "MarketOrder" SELECT id,'buyer','warehouse',state::"MarketOrderState",'RUB',175000,now()+interval '10 minutes'
-FROM (VALUES ('valid','HELD'), ('late','HELD'), ('cancel','HELD'), ('synthetic','TEST_PAID'), ('closed','HELD'), ('checkout-flow','HELD'), ('retry-flow','HELD'), ('pause-flow','HELD'), ('fiscal-flow','HELD'), ('provider-preview','HELD'), ('provider-late','HELD')) d(id,state);
+FROM (VALUES ('valid','HELD'), ('late','HELD'), ('cancel','HELD'), ('synthetic','TEST_PAID'), ('closed','HELD'), ('checkout-flow','HELD'), ('retry-flow','HELD'), ('pause-flow','HELD'), ('fiscal-flow','HELD'), ('provider-preview','HELD'), ('provider-late','HELD'), ('delivery-preview','HELD')) d(id,state);
 INSERT INTO "MarketOrderLine" VALUES ('fiscal-line','fiscal-flow','FISCAL-M','Футболка','M',87500,2,2),
   ('preview-line','provider-preview','FISCAL-M','Футболка','M',175000,1,0),
-  ('preview-late-line','provider-late','FISCAL-M','Футболка','M',175000,1,0);
+  ('preview-late-line','provider-late','FISCAL-M','Футболка','M',175000,1,0),
+  ('delivery-line','delivery-preview','FISCAL-M','Футболка','M',175000,1,0);
 `);
 await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215054000_market_commercial_payment_attempts/migration.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215063500_market_fiscal_registration/migration.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215070500_market_fiscal_outbox/migration.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215083500_market_delivery_preview/migration.sql', import.meta.url), 'utf8'));
 const service = new MarketCommercialPaymentService(db);
 const start = (orderId, patch = {}) => service.begin({orderId,buyerId:'buyer',method:'PICKUP',eventId:null,expectedTotalMinor:175000,shopId:'42',test:true,...patch});
 const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKassa('42','fake','https://app.usd-russia.ru',async () =>
@@ -222,6 +225,29 @@ const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKas
   const latePreview = await preview.resolve(actor,'provider-late','APPROVE');
   assert.equal(latePreview.state,'LATE_SUCCESS');
   assert.equal(latePreview.orderState,'EXPIRED');
+  const delivery = new MarketDeliveryPreviewService(db);
+  const deliverySetup={originCityCode:270,packages:[{skuCode:'FISCAL-M',weightGrams:650,lengthCm:30,widthCm:20,heightCm:10}]};
+  const storeDelivery = (extra={})=>db.siteSettings.update({where:{id:'default'},data:{market:{deliverySetup,...extra}},select:{id:true}});
+  await assert.rejects(delivery.view(actor,'delivery-preview'),{status:404});
+  process.env.USD_MARKET_DELIVERY_PREVIEW='true';
+  await storeDelivery();
+  await assert.rejects(delivery.view({...actor,sub:'foreign'},'delivery-preview'),{status:404});
+  const options = await delivery.view(actor,'delivery-preview');
+  assert.equal(options.quote,null);
+  await Promise.all(options.points.map(({pointCode})=>delivery.select(actor,'delivery-preview',pointCode)));
+  assert.equal(await db.marketDeliveryPreview.count({where:{orderId:'delivery-preview'}}),1);
+  const saved = await delivery.view(actor,'delivery-preview');
+  assert.ok([207000,219000].includes(saved.quote.totalMinor));
+  assert.equal(saved.quote.goodsMinor,175000);
+  assert.equal((await db.marketOrder.findUnique({where:{id:'delivery-preview'},select:{state:true,totalMinor:true}})).totalMinor,175000);
+  assert.equal(await db.marketCommercialPayment.count({where:{orderId:'delivery-preview'}}),0);
+  await storeDelivery({storefrontPaused:true});
+  assert.equal((await delivery.view(actor,'delivery-preview')).quote,null);
+  await assert.rejects(delivery.select(actor,'delivery-preview',options.points[0].pointCode),{status:409});
+  await storeDelivery();
+  await db.marketOrder.update({where:{id:'delivery-preview'},data:{expiresAt:new Date(0)},select:{id:true}});
+  assert.equal((await delivery.view(actor,'delivery-preview')).quote,null);
+  console.log('Delivery preview PostgreSQL smoke passed: one private quote under parallel writes, pause and expiry, unchanged order and no payments.');
   console.log('Commercial PostgreSQL smoke passed: ownership, concurrent retries and confirmations, uniqueness, mismatch, expiry, stale response, canceled retry, pause, synthetic isolation.');
 } finally {
   await db.$disconnect();

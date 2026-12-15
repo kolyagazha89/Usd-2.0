@@ -1,3 +1,5 @@
+import {MarketDeliveryPreviewDto} from './market-delivery-preview.dto';
+import {MarketDeliveryPreviewService,marketDeliveryPreviewEnabled} from './market-delivery-preview.service';
 import {MarketProviderPreviewService,marketProviderPreviewEnabled} from './market-provider-preview.service';
 import {MarketProviderPreviewResolveDto,MarketProviderPreviewStartDto} from './market-provider-preview.dto';
 import {MarketOrderBoardService} from './market-order-board.service';
@@ -36,12 +38,13 @@ import {MarketReservationService} from './market-reservation.service';
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService,private readonly providerPreview:MarketProviderPreviewService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService,private readonly providerPreview:MarketProviderPreviewService,private readonly deliveryPreview:MarketDeliveryPreviewService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  async status(){const sandbox=marketSandboxEnabled();return {enabled:await this.catalogService.enabled(),storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
   ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{}),
-  ...(marketProviderPreviewEnabled()?{providerPreview:true}:{})};}
+  ...(marketProviderPreviewEnabled()?{providerPreview:true}:{}),
+  ...(marketDeliveryPreviewEnabled()?{deliveryPreview:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
  catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string,
   @Query('point') point?:string,@Query('inStock') inStock?:string){
@@ -60,6 +63,13 @@ export class MarketController{
  order(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reservation.detail(req.user,id);}
  @Roles('PARTICIPANT') @Patch('orders/me/:id/cancel')
  cancel(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reservation.cancel(req.user,id);}
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('delivery-preview/orders/:id')
+ deliveryView(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.deliveryPreview.view(req.user,id);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('delivery-preview/orders/:id/quote')
+ deliveryQuote(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketDeliveryPreviewDto){
+  return this.deliveryPreview.select(req.user,id,dto.pointCode);
+ }
 
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('provider-preview/orders/:id')
  providerView(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.providerPreview.view(req.user,id);}

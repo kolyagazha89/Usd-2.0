@@ -1696,6 +1696,7 @@ model MarketOrder {
   lines       MarketOrderLine[]
   movements   MarketStockMovement[]
   commercialPayments MarketCommercialPayment[]
+  deliveryPreview MarketDeliveryPreview?
   checkout    MarketSandboxCheckout?
   shipment    MarketSandboxShipment?
   offlineLocks MarketOfflineOrder[]
@@ -1779,6 +1780,12 @@ model MarketFiscalOutbox {
 
   @@unique([attemptId, handoffKey])
   @@index([state, availableAt])
+}
+
+model MarketDeliveryPreview {
+  orderId  String      @id
+  snapshot Json
+  order    MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }
 
 model MarketOrderLine {
