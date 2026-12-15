@@ -38,7 +38,7 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
  useEffect(()=>{
   if(expanded)form.current?.scrollIntoView({block:'center',behavior:'instant'});
  },[expanded]);
- const filterCount=Number(Boolean(category))+Number(Boolean(point||inStock));
+ const filterCount=Number(Boolean(point||inStock));
  const [search,setSearch]=useState(q),[categoryForm,setCategoryForm]=useState(category);
  const [pointForm,setPointForm]=useState(point),[stockForm,setStockForm]=useState(inStock);
  const catalog=usePublicResource<Catalog>(shopUrl('/market/catalog',catalogParams(filters)));
@@ -58,10 +58,18 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
   return variants.length?[{product,variants}]:[];
  });
  return <section className="p-section" aria-label="Каталог USD Market">
-  <h2>{copy?.catalogTitle||'Собственный мерч USD'}</h2>
-  {copy?.catalogIntro&&<p className="usd-market-intro">{copy.catalogIntro}</p>}
+  <header className="usd-catalog-intro">
+   <span>USD / СОБСТВЕННЫЙ МЕРЧ</span>
+   <h1>{copy?.catalogTitle||'Мерч USD'}</h1>
+   {copy?.catalogIntro&&<p className="usd-market-intro">{copy.catalogIntro}</p>}
+  </header>
+  <div className="usd-catalog-tools">
+   <nav className="usd-catalog-categories" aria-label="Категории товаров">
+    {([['','Все товары'],...Object.entries(marketCategories)] as [typeof category,string][]).map(([id,label])=><Link
+     key={id} aria-current={category===id?'page':undefined} to={shopUrl('/market',catalogParams({...filters,category:id,page:0}))}>{label}</Link>)}
+   </nav>
   <form ref={form} role="search" aria-label="Поиск мерча" className="u-panel usd-market-search" onSubmit={submit}>
-   <label className="usd-market-search-query">Товар, вариант или артикул<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Футболка, XL или SKU"/></label>
+   <label className="usd-market-search-query"><span>Товар, вариант или артикул</span><input aria-label="Товар, вариант или артикул" type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Футболка, XL или SKU"/></label>
    <button type="button" className="u-btn u-quiet usd-market-filter-toggle" aria-expanded={expanded} aria-controls="market-filters"
     onClick={()=>setExpanded(open=>!open)}><SlidersHorizontal size={16} aria-hidden/> Фильтры{filterCount?' · '+filterCount:''}</button>
    <div id="market-filters" className="usd-market-filters">
@@ -78,9 +86,9 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
     </select></label>
    </div>
    <div className="u-actions usd-market-filter-actions">
-    <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/> Найти</button>
+    <button type="submit" className="u-btn u-primary" aria-label="Найти"><Search size={16} aria-hidden/><span>Найти</span></button>
    </div>
-   {(q||filterCount>0||current>0)&&<div className="usd-market-filter-summary">
+   {(q||category||filterCount>0||current>0)&&<div className="usd-market-filter-summary">
     <div role="status">
      {q&&<span>Поиск: «{q}»</span>}
      {category&&<span>{marketCategories[category]}</span>}
@@ -92,6 +100,7 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
    </div>}
    {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить список точек.</PublicReadError>}
   </form>
+  </div>
   {catalog.loading&&!catalog.data&&<Loading/>}
   {catalog.failed&&<PublicReadError retry={catalog.retry} stale={Boolean(catalog.data)}>Не удалось загрузить каталог магазина.</PublicReadError>}
   {catalog.data&&!catalog.failed&&items.length===0&&<>
@@ -100,19 +109,23 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
    {emptyKind==='FILTERS'&&<EmptyState title="Нет товаров по этим условиям" action={<Button to="/market" quiet>Сбросить фильтры</Button>}>Попробуйте изменить запрос или фильтры.</EmptyState>}
    {emptyKind==='POINT_REMOVED'&&<EmptyState title="Точка получения больше недоступна" action={<Button to={shopUrl('/market',catalogParams({...filters,point:'',page:0}))} quiet>Показать все точки</Button>}>Можно продолжить поиск без этой точки.</EmptyState>}
   </>}
-  <div className="usd-market-grid">{items.map(({product,variants})=>{
+  <div className="usd-market-grid" data-wide={items.length>=4||undefined}>{items.map(({product,variants})=>{
    const minimum=Math.min(...variants.map(sku=>sku.priceMinor));
    const any=variants.some(sku=>sku.points.some(place=>place.available>0&&(!point||place.id===point)));
    const detail=shopUrl('/market/product/'+uid(product.id),catalogParams(filters));
-   return <article className="u-panel usd-market-card" key={product.id}>
-    <div className="usd-market-card-icon">{product.coverAssetId?
-     <Photo className="usd-market-cover" src={getPublicMarketPhotoUrl(product.coverAssetId)} alt={product.title} loading="lazy"
-      fallback={<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}/>:<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}</div>
-    <small>{marketCategories[product.category]}</small>
-    <h3><Link to={detail}>{product.title}</Link></h3>
-    <p>{product.description}</p>
-    <strong>{variants.some(sku=>sku.priceMinor!==minimum)?'от ':''}{price(minimum)}</strong><small>{any?'Есть в наличии':'Нет в наличии'}</small>
-    <Link className="u-text-link" to={detail}>Выбрать вариант <ArrowUpRight size={16} aria-hidden/></Link>
+   return <article className="usd-catalog-tile" key={product.id}>
+    <Link className="usd-catalog-link" to={detail}>
+     <div className="usd-catalog-image">{product.coverAssetId?
+      <Photo className="usd-catalog-photo" src={getPublicMarketPhotoUrl(product.coverAssetId)} alt="" loading="lazy"
+       fallback={<ShoppingBag size={36} strokeWidth={1.25} aria-hidden/>}/>:<ShoppingBag size={36} strokeWidth={1.25} aria-hidden/>}
+      {!any&&<span className="usd-catalog-sold">Нет в наличии</span>}
+     </div>
+     <div className="usd-catalog-info">
+      <small>{marketCategories[product.category]}</small><h3>{product.title}</h3>
+      <div className="usd-catalog-price-row"><strong>{variants.some(sku=>sku.priceMinor!==minimum)?'от ':''}{price(minimum)}</strong>
+       <ArrowUpRight size={18} aria-hidden/></div>
+     </div>
+    </Link>
    </article>;
   })}</div>
   {(current>0||catalog.data?.hasMore)&&<nav className="u-actions" aria-label="Страницы каталога мерча">
@@ -154,9 +167,12 @@ function ProductView({id,path,cart,onAdd,account,sandbox}:{id:string;path:string
     try{onAdd(marketCartAdd(cart,item,sku,selected,Number(quantity)));setFeedback('Товар добавлен в корзину.')}
     catch(e){setFailure(message(e,'Не удалось добавить товар.'))}
    }}>
-    <label>Вариант<select value={sku.id} onChange={event=>{setVariant(event.target.value);setQuantity('1');setFeedback('');setFailure('')}}>
-     {item.variants.map(row=><option key={row.id} value={row.id}>{row.variant}</option>)}
-    </select></label>
+    <fieldset className="usd-storefront-options">
+     <legend>Вариант</legend>
+     {item.variants.map(row=><label key={row.id}><input type="radio" name="market-variant" value={row.id}
+      checked={row.id===sku.id} onChange={event=>{setVariant(event.target.value);setQuantity('1');setFeedback('');setFailure('')}}/>
+      <span>{row.variant}</span></label>)}
+    </fieldset>
     <label>Точка получения<select value={selected?.id??''} onChange={event=>{setPoint(event.target.value);setQuantity('1');setFeedback('');setFailure('')}} required>
      <option value="">Выберите точку</option>{places.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
     </select></label>
@@ -327,7 +343,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
    </div>
   </header>
   <main id="public-content" tabIndex={-1} className="u-container public-page p-inner-page public-page-market usd-market">
-   {(!product||loading||!enabled||storefrontPaused)&&<div className="usd-storefront-heading">
+   {(currentSection!=='catalog'||loading||!enabled||storefrontPaused)&&<div className="usd-storefront-heading">
     <span>USD / СОБСТВЕННЫЙ МЕРЧ</span><h1>{title}</h1>
    </div>}
    {settingsError}
