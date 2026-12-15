@@ -14,7 +14,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
  const uploads=[],actions=[];
  const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
   __journalApi:{
-   async apiGet(){reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,items:entry?[entry]:[]}},
+   async apiGet(path){if(path==='/garage-journal/cars/car1/mine/one')return entry;reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,items:entry?[entry]:[]}},
    async apiPost(url,value){creates++;entry={id:'one',status:'DRAFT',version:1,title:value.title,body:value.body};return entry},
    async apiPatch(url,value){if(failSave)throw Error('Временно недоступно (503)');actions.push(value.action);entry={...entry,...value,version:entry.version+1,status:value.action==='PUBLISH'?'PUBLISHED':'DRAFT'};return entry},
    async uploadGarageJournalPhoto(id,file){uploads.push(file.name);if(file.name==='2.png'&&!allowUpload)throw Error('offline');return file.name},
@@ -55,7 +55,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
   await act(async()=>input.dispatchEvent(new window.Event('change',{bubbles:true})));
   assert.deepEqual(uploads,['1.png','2.png']);
   assert.ok(btn(/Опубликовать/).disabled);
-  assert.ok(btn(/Закрыть/).disabled);
+  assert.ok(btn(/К списку статей/).disabled);
   assert.match(document.querySelector('[role=alert]').textContent,/2.png/);
   await fill('Подпись к фото','Первая подпись');
   await click(/Повторить загрузку/);
@@ -112,11 +112,15 @@ test('garage journal retries only unfinished photos and never publishes an incom
   assert.doesNotMatch(document.body.textContent,/Черновик изменений/);
   await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-a'})));
   assert.match(document.body.textContent,/Новая серверная версия/);
-  await click(/Открыть текст как новую статью/);
-  assert.equal(document.querySelector('input[maxlength="120"]').value,'Черновик изменений');
-  assert.equal(document.querySelectorAll('figure').length,0);
+  assert.equal(btn(/Восстановить черновик/),undefined);
+  await click(/Посмотреть локальную копию/);
+  assert.match(document.querySelector('.garage-editor-preview h3').textContent,/Черновик изменений/);
+  assert.equal(document.querySelectorAll('figure').length,4);
+  assert.equal(document.querySelector('figcaption').textContent,'Первая подпись');
   assert.equal(entry.title,'Новая серверная версия');
-  await click(/Закрыть без сохранения/);
+  await click(/Скрыть локальную копию/);
+  assert.equal(window.sessionStorage.length,1);
+  await click(/Удалить локальную копию/);
   assert.equal(window.sessionStorage.length,0);
  }finally{await act(async()=>root.unmount())}
 });
