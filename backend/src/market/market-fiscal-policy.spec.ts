@@ -1,4 +1,4 @@
-import { fiscalRegistration, handoffReceipt, prepaymentReceipt, refundWithReceipt } from './market-fiscal-policy';
+import { deliveryPrepaymentReceipt, type FiscalSnapshot, fiscalRegistration, handoffReceipt, prepaymentReceipt, refundWithReceipt } from './market-fiscal-policy';
 
 const input = {
   email: 'buyer@example.test',
@@ -65,4 +65,31 @@ test('payment result cannot substitute for receipt registration', () => {
   expect(fiscalRegistration('succeeded')).toBe('REGISTERED');
   expect(fiscalRegistration('canceled')).toBe('FAILED');
   expect(fiscalRegistration(true)).toBe('UNKNOWN');
+});
+
+test('delivery prepayment keeps merchandise and the separately approved service apart',()=>{
+ const snapshot:FiscalSnapshot={email:'buyer@example.test',currency:'RUB',totalMinor:100000,
+  lines:[{id:'m1',name:'Мерч',quantity:1,priceMinor:100000,marking:'UNMARKED',vatCode:1}]};
+ const result=deliveryPrepaymentReceipt(snapshot,{currency:'RUB',feeMinor:45015},
+  {confirmed:true,model:'SELLER_SERVICE',description:'Доставка в пункт выдачи',vatCode:11},145015);
+ expect(result.amount).toEqual({value:'1450.15',currency:'RUB'});
+ expect(result.receipt.items).toEqual([
+  expect.objectContaining({description:'Мерч',amount:{value:'1000.00',currency:'RUB'},payment_subject:'commodity',vat_code:1}),
+  {description:'Доставка в пункт выдачи',quantity:1,amount:{value:'450.15',currency:'RUB'},payment_subject:'service',vat_code:11,payment_mode:'full_prepayment'},
+ ]);
+ expect(snapshot.totalMinor).toBe(100000);
+});
+
+test.each([
+ {profile:null,total:145000,fee:45000,currency:'RUB'},
+ {profile:{confirmed:false,model:'SELLER_SERVICE',description:'Доставка',vatCode:1},total:145000,fee:45000,currency:'RUB'},
+ {profile:{confirmed:true,model:'AGENT',description:'Доставка',vatCode:1},total:145000,fee:45000,currency:'RUB'},
+ {profile:{confirmed:true,model:'SELLER_SERVICE',description:'Доставка',vatCode:0},total:145000,fee:45000,currency:'RUB'},
+ {profile:{confirmed:true,model:'SELLER_SERVICE',description:'Доставка',vatCode:1},total:145001,fee:45000,currency:'RUB'},
+ {profile:{confirmed:true,model:'SELLER_SERVICE',description:'Доставка',vatCode:1},total:145000,fee:45000,currency:'USD'},
+ {profile:{confirmed:true,model:'SELLER_SERVICE',description:'Доставка',vatCode:1},total:100000,fee:0,currency:'RUB'},
+])('does not prepare a paid delivery receipt for unapproved or inconsistent parameters %#',({profile,total,fee,currency})=>{
+ const snapshot:FiscalSnapshot={email:'buyer@example.test',currency:'RUB',totalMinor:100000,
+  lines:[{id:'m1',name:'Мерч',quantity:1,priceMinor:100000,marking:'UNMARKED',vatCode:1}]};
+ expect(()=>deliveryPrepaymentReceipt(snapshot,{currency,feeMinor:fee},profile,total)).toThrow();
 });

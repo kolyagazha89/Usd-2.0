@@ -125,3 +125,30 @@ export function readFiscalSnapshot(value: unknown): FiscalSnapshot {
   validate(snapshot);
   return snapshot;
 }
+
+/**
+ * Isolated payload for the confirmed model in which the seller separately
+ * charges for delivery as their own service. No agent, marked merchandise,
+ * handoff or refund is inferred here. Quote and profile must be server-owned.
+ */
+export function deliveryPrepaymentReceipt(
+  goods: FiscalSnapshot,
+  delivery: Readonly<{ currency: string; feeMinor: number }>,
+  sellerProfile: unknown,
+  expectedChargeMinor: number,
+) {
+  const goodsReceipt = prepaymentReceipt(goods);
+  if (!sellerProfile || typeof sellerProfile !== 'object' || Array.isArray(sellerProfile)) reject();
+  const { confirmed, model, vatCode, description } = sellerProfile as Record<string, unknown>;
+  if (confirmed !== true || model !== 'SELLER_SERVICE' || typeof vatCode !== 'number' || !supportedVatCodes.has(vatCode)
+    || typeof description !== 'string' || !description.trim() || [...description].length > 128 || /[\x00-\x1f\x7f]/u.test(description)
+    || delivery.currency !== 'RUB' || !positive(delivery.feeMinor, maxMinor) || !positive(expectedChargeMinor, maxMinor)
+    || expectedChargeMinor !== goods.totalMinor + delivery.feeMinor || goodsReceipt.items.length >= 30) reject();
+  return {
+    amount: money(expectedChargeMinor),
+    receipt: { ...goodsReceipt, items: [...goodsReceipt.items, {
+      description: description.trim(), quantity: 1, amount: money(delivery.feeMinor),
+      vat_code: vatCode, payment_mode: 'full_prepayment' as const, payment_subject: 'service' as const,
+    }] },
+  };
+}
