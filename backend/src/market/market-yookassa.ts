@@ -1,8 +1,8 @@
-import { fiscalRegistration } from './market-fiscal-policy';
+import { fiscalRegistration, type prepaymentReceipt } from './market-fiscal-policy';
 import { rubAmount } from './market-money';
 export { rubAmount } from './market-money';
 
-const api = 'https://api.yookassa.ru/v3/payments';
+const api = 'https://api.yookassa.ru/v3';
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 
 type ExpectedPayment = Readonly<{
@@ -98,13 +98,14 @@ export class MarketYooKassa {
     return url.href;
   }
 
-  async create(expected: ExpectedPayment, expectedShopId: string = this.shopId) {
+  async create(expected: ExpectedPayment, expectedShopId: string = this.shopId, receipt?: ReturnType<typeof prepaymentReceipt>) {
     if (this.shopId !== expectedShopId || !identifier.test(expected.orderId) || !identifier.test(expected.attemptId)) throw new MarketYooKassaError('mismatch');
-    const payment = object(await this.request('', 'POST', {
+    const payment = object(await this.request('/payments', 'POST', {
       amount: { value: rubAmount(expected.amountMinor), currency: 'RUB' },
       capture: true,
       confirmation: { type: 'redirect', return_url: new URL(`/market/orders/${expected.orderId}`, this.site).href },
       metadata: { market_order_id: expected.orderId, market_attempt_id: expected.attemptId },
+      ...(receipt ? { receipt } : {}),
     }, expected.attemptId));
     if (typeof payment.id !== 'string') throw new MarketYooKassaError('mismatch');
     const status = verifyMarketPayment(payment, payment.id, this.shopId, expected);
@@ -114,7 +115,7 @@ export class MarketYooKassa {
 
   private async get(id: string, expected: ExpectedPayment, expectedShopId: string) {
     if (this.shopId !== expectedShopId || !identifier.test(id)) throw new MarketYooKassaError('mismatch');
-    const payment = object(await this.request('/' + id, 'GET'));
+    const payment = object(await this.request('/payments/' + id, 'GET'));
     const status = verifyMarketPayment(payment, id, this.shopId, expected);
     return { payment, status };
   }
@@ -128,6 +129,27 @@ export class MarketYooKassa {
   async observation(id: string, expected: ExpectedPayment, expectedShopId: string) {
     const { payment, status } = await this.get(id, expected, expectedShopId);
     return { status, receiptRegistration: fiscalRegistration(payment.receipt_registration) };
+  }
+
+  async handoffReceipt(input: {
+    key: string; shopId: string; paymentId: string; receiptId: string | null;
+    payload: Readonly<Record<string, unknown>>;
+  }) {
+    if (this.shopId !== input.shopId || !identifier.test(input.key) || !identifier.test(input.paymentId)
+        || (input.receiptId !== null && !identifier.test(input.receiptId))
+        || input.payload.payment_id !== input.paymentId || input.payload.type !== 'payment') {
+      throw new MarketYooKassaError('mismatch');
+    }
+    const result = object(input.receiptId === null
+      ? await this.request('/receipts', 'POST', input.payload, input.key)
+      : await this.request('/receipts/' + input.receiptId, 'GET'));
+    const status = fiscalRegistration(result.status);
+    if (result.type !== 'payment' || result.payment_id !== input.paymentId
+        || typeof result.id !== 'string' || !identifier.test(result.id)
+        || (input.receiptId !== null && result.id !== input.receiptId) || status === 'UNKNOWN') {
+      throw new MarketYooKassaError('mismatch');
+    }
+    return { status, receiptId: result.id };
   }
 
   async read(id: string, expected: ExpectedPayment, expectedShopId: string = this.shopId) {

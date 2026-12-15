@@ -4,13 +4,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { commercialAttemptAction, commercialSettlement, commercialSnapshot, type CommercialPlan, type ObservedProviderState } from './market-commercial-policy';
 import { marketKey } from './market-reservation.service';
 import { lockMarketStorefront, pickupStageStatus, requireMarketStorefrontOpen } from './market-storefront-policy';
-import { mergeFiscalRegistration, type FiscalRegistration } from './market-fiscal-policy';
+import { mergeFiscalRegistration, prepaymentReceipt, readFiscalSnapshot, type FiscalRegistration, type FiscalSnapshot } from './market-fiscal-policy';
 import type { MarketYooKassa } from './market-yookassa';
 
 type Db = Prisma.TransactionClient;
 type StartPayment = {
   buyerId: string; orderId: string; method: CommercialPlan['method']; eventId: string | null;
   expectedTotalMinor: number; shopId: string; test: boolean;
+  // Trusted catalog classifications from a server-side controller, not buyer input.
+  fiscalProfile?: Readonly<Record<string, { vatCode: number; marking: string }>>;
 };
 type PaymentAttempt = Prisma.MarketCommercialPaymentGetPayload<object>;
 const expectedPayment = (attempt: PaymentAttempt) => ({
@@ -29,7 +31,7 @@ async function lockOrder(tx: Db, orderId: string, buyerId?: string) {
   return tx.marketOrder.findUniqueOrThrow({ where: { id: orderId }, select: selectOrder });
 }
 
-function requireCommercialRuntime(test: boolean) {
+export function requireCommercialRuntime(test: boolean) {
   // No live creation or settlement while fiscalization and launch approval are not wired.
   const synthetic = process.env.USD_SYNTHETIC_CANDIDATE === 'true';
   if (process.env.USD_VENUE_LAN_MODE === 'true' || !test || !synthetic) {
@@ -68,6 +70,9 @@ export class MarketCommercialPaymentService {
             || existing.test !== input.test) {
           throw new ConflictException('У заказа уже начата оплата. Сначала проверьте её статус.');
         }
+        if (input.fiscalProfile && !existing.fiscalSnapshot) {
+          throw new ConflictException('Нельзя менять данные чека у уже начатой попытки.');
+        }
         const action = commercialAttemptAction(existing, now);
         return { attempt: existing, action: action === 'CREATE' && !eligible ? 'REVIEW' as const : action };
       }
@@ -90,11 +95,33 @@ export class MarketCommercialPaymentService {
         method: input.method, eventId: input.eventId, warehouseId: order.warehouseId, locationLabel, feeMinor: 0,
       });
       if (snapshot.totalMinor !== input.expectedTotalMinor) throw new ConflictException('Сумма изменилась.');
+      const fiscalSnapshot = input.fiscalProfile
+        ? await this.captureFiscalSnapshot(tx, order, input.buyerId, input.fiscalProfile)
+        : undefined;
       const attempt = await tx.marketCommercialPayment.create({
-        data: { ...snapshot, orderId, shopId: input.shopId, test: input.test, checkoutExpiresAt: order.expiresAt, createdAt: now },
+        data: { ...snapshot, orderId, shopId: input.shopId, test: input.test, checkoutExpiresAt: order.expiresAt, createdAt: now,
+          ...(fiscalSnapshot ? { fiscalSnapshot } : {}) },
       });
       return { attempt, action: commercialAttemptAction(attempt, now) };
     });
+  }
+
+  private async captureFiscalSnapshot(tx: Db, order: { id: string; currency: string; totalMinor: number },
+    buyerId: string, profile: NonNullable<StartPayment['fiscalProfile']>): Promise<FiscalSnapshot> {
+    const buyer = await tx.user.findUnique({ where: { id: buyerId }, select: { email: true, emailVerifiedAt: true } });
+    if (!buyer?.emailVerifiedAt) throw new ConflictException('Подтвердите электронную почту для чека.');
+    const lines = await tx.marketOrderLine.findMany({ where: { orderId: order.id }, orderBy: { id: 'asc' }, select: {
+      id: true, skuCode: true, title: true, variant: true, quantity: true, priceMinor: true,
+    } });
+    const snapshot: FiscalSnapshot = { email: buyer.email, currency: order.currency, totalMinor: order.totalMinor,
+      lines: lines.map(row => {
+        if (!Object.hasOwn(profile, row.skuCode)) throw new ConflictException('Товар не настроен для чека.');
+        const classification = profile[row.skuCode];
+        return { id: row.id, name: [row.title, row.variant].filter(Boolean).join(' / '),
+          quantity: row.quantity, priceMinor: row.priceMinor, vatCode: classification.vatCode, marking: classification.marking };
+      }),
+    };
+    return readFiscalSnapshot(snapshot);
   }
 
   /**
@@ -108,7 +135,8 @@ export class MarketCommercialPaymentService {
     }
     const expected = expectedPayment(attempt);
     const observed = action === 'CREATE'
-      ? await provider.create(expected, attempt.shopId)
+      ? await provider.create(expected, attempt.shopId,
+        attempt.fiscalSnapshot ? prepaymentReceipt(readFiscalSnapshot(attempt.fiscalSnapshot)) : undefined)
       : await provider.checkoutStatus(attempt.providerPaymentId!, expected, attempt.shopId);
     const { payment, canRedirect } = await this.applyVerified(attempt, observed.id, observed);
     return { state: payment.state, confirmationUrl: canRedirect ? observed.confirmationUrl : null };

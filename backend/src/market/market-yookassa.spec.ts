@@ -86,3 +86,14 @@ describe('ЮKassa for USD Market', () => {
     expect(() => new MarketYooKassa('42', 'synthetic-only', 'http://app.usd-russia.ru', transport)).toThrow();
   });
 });
+
+test('receipt transport refuses a provider response attached to a different payment', async () => {
+  const transport = jest.fn<typeof fetch>().mockResolvedValue(Response.json({
+    id: 'existing-receipt', payment_id: 'other-payment', type: 'payment', status: 'succeeded',
+  }));
+  const gateway = new MarketYooKassa('42', 'synthetic-only', 'https://app.usd-russia.ru', transport);
+  await expect(gateway.handoffReceipt({ key:'outbox-record', shopId:'42', paymentId:'payment-1',
+    receiptId:'existing-receipt', payload:{payment_id:'payment-1',type:'payment'} })).rejects.toThrow();
+  expect(transport).toHaveBeenCalledWith('https://api.yookassa.ru/v3/receipts/existing-receipt',
+    expect.objectContaining({method:'GET'}));
+});

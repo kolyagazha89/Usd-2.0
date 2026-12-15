@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { MarketCommercialPaymentService } from '../backend/src/market/market-commercial-payment.service.ts';
+import { MarketFiscalQueueService } from '../backend/src/market/market-fiscal-queue.service.ts';
 import { MarketYooKassa } from '../backend/src/market/market-yookassa.ts';
 import { PrismaClient } from '../backend/src/generated/prisma/client.ts';
 
@@ -25,6 +26,9 @@ process.env.USD_SYNTHETIC_CANDIDATE = 'true';
 try {
 await pool.query(`
 CREATE TYPE "MarketOrderState" AS ENUM ('HELD', 'CANCELLED', 'EXPIRED', 'TEST_PAID');
+CREATE TABLE "User" (id text PRIMARY KEY, email text, "emailVerifiedAt" timestamptz, "updatedAt" timestamp NOT NULL DEFAULT now());
+CREATE TABLE "MarketOrderLine" (id text PRIMARY KEY, "orderId" text, "skuCode" text, title text, variant text, "priceMinor" int, quantity int, "issuedQuantity" int);
+INSERT INTO "User" VALUES ('buyer','buyer@example.test',now());
 CREATE TABLE "MarketWarehouse" (id text PRIMARY KEY, name text NOT NULL, "isActive" boolean NOT NULL);
 CREATE TABLE "MarketOrder" (id text PRIMARY KEY, "userId" text, "warehouseId" text, state "MarketOrderState", currency text, "totalMinor" int, "expiresAt" timestamptz);
 CREATE TABLE "MarketSandboxCheckout" (id text PRIMARY KEY, "orderId" text);
@@ -32,10 +36,12 @@ CREATE TABLE "SiteSettings" (id text PRIMARY KEY, market jsonb, "updatedAt" time
 INSERT INTO "MarketWarehouse" VALUES ('warehouse', 'Склад', true);
 INSERT INTO "SiteSettings" VALUES ('default', '{"paymentProvider":"YOOKASSA"}');
 INSERT INTO "MarketOrder" SELECT id,'buyer','warehouse',state::"MarketOrderState",'RUB',175000,now()+interval '10 minutes'
-FROM (VALUES ('valid','HELD'), ('late','HELD'), ('cancel','HELD'), ('synthetic','TEST_PAID'), ('closed','HELD'), ('checkout-flow','HELD'), ('retry-flow','HELD'), ('pause-flow','HELD')) d(id,state);
+FROM (VALUES ('valid','HELD'), ('late','HELD'), ('cancel','HELD'), ('synthetic','TEST_PAID'), ('closed','HELD'), ('checkout-flow','HELD'), ('retry-flow','HELD'), ('pause-flow','HELD'), ('fiscal-flow','HELD')) d(id,state);
+INSERT INTO "MarketOrderLine" VALUES ('fiscal-line','fiscal-flow','FISCAL-M','Футболка','M',87500,2,2);
 `);
 await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215054000_market_commercial_payment_attempts/migration.sql', import.meta.url), 'utf8'));
 await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215063500_market_fiscal_registration/migration.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215070500_market_fiscal_outbox/migration.sql', import.meta.url), 'utf8'));
 const service = new MarketCommercialPaymentService(db);
 const start = (orderId, patch = {}) => service.begin({orderId,buyerId:'buyer',method:'PICKUP',eventId:null,expectedTotalMinor:175000,shopId:'42',test:true,...patch});
 const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKassa('42','fake','https://app.usd-russia.ru',async () =>
@@ -92,6 +98,56 @@ const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKas
   await assert.rejects(service.checkout(checkoutInput('pause-flow'),client),{status:409});
   await setPause(false);
   assert.equal((await service.checkout(checkoutInput('pause-flow'),client)).confirmationUrl,paymentUrl);
+
+  const fiscalQueue = new MarketFiscalQueueService(db);
+  const fiscalInput = { ...checkoutInput('fiscal-flow'), fiscalProfile: { 'FISCAL-M': { vatCode: 1, marking: 'UNMARKED' } } };
+  const frozen = (await service.begin(fiscalInput)).attempt;
+  await db.user.update({where:{id:'buyer'},data:{email:'other@example.test'},select:{id:true}});
+  let sentReceipt;
+  const fiscalClient = new MarketYooKassa('42','fake','https://app.usd-russia.ru',async (_url, request) => {
+    sentReceipt = JSON.parse(String(request.body)).receipt;
+    return Response.json({ id:'fiscal-pay',status:'succeeded',paid:true,test:true,amount:{value:'1750.00',currency:'RUB'},
+      recipient:{account_id:'42'},metadata:{market_order_id:'fiscal-flow',market_attempt_id:frozen.id},
+      receipt_registration:'succeeded' });
+  });
+  assert.equal((await service.checkout(fiscalInput,fiscalClient)).state,'SUCCEEDED');
+  assert.equal(sentReceipt.customer.email,'buyer@example.test');
+  assert.equal(sentReceipt.items[0].quantity,2);
+  assert.deepEqual(sentReceipt.items[0].amount,{value:'875.00',currency:'RUB'});
+
+  const issue = { attemptId:frozen.id, handoffKey:'issue-1', lines:[{lineId:'fiscal-line',quantity:1}], expectedMinor:87500 };
+  const [queued, queueReplay] = await Promise.all([fiscalQueue.enqueueHandoff(issue),fiscalQueue.enqueueHandoff(issue)]);
+  assert.equal(queued.id,queueReplay.id);
+  const [one,two] = await Promise.all([fiscalQueue.claim(),fiscalQueue.claim()]);
+  const claim = one ?? two; assert.ok(claim); assert.ok(one===null||two===null);
+  assert.equal(claim.id,queued.id); assert.equal(claim.action,'CREATE');
+  await pool.query(`UPDATE "MarketFiscalOutbox" SET "leaseUntil"=now()-interval '1 sec' WHERE id=$1`,[queued.id]);
+  const recovered=await fiscalQueue.claim();
+  assert.equal(recovered.id,queued.id); assert.notEqual(recovered.leaseToken,claim.leaseToken);
+  assert.deepEqual(recovered.payload,claim.payload);
+  assert.equal(await fiscalQueue.finish(claim.id,claim.leaseToken,{status:'REGISTERED',receiptId:'fiscal-receipt'}),false);
+  assert.equal(await fiscalQueue.finish(recovered.id,recovered.leaseToken,{status:'REGISTERED',receiptId:'fiscal-receipt'}),true);
+  const second = await fiscalQueue.enqueueHandoff({...issue,handoffKey:'issue-2'});
+  await assert.rejects(fiscalQueue.enqueueHandoff({...issue,handoffKey:'issue-3'}),{status:409});
+  assert.equal(await db.marketFiscalOutbox.count(),2);
+  const fiscalCalls = [];
+  const receiptClient = new MarketYooKassa('42','fake','https://app.usd-russia.ru',async (url, request) => {
+    fiscalCalls.push(request.method);
+    if (request.method==='POST') {
+      assert.equal(url,'https://api.yookassa.ru/v3/receipts');
+      assert.equal(new Headers(request.headers).get('Idempotence-Key'),second.id);
+      assert.equal(JSON.parse(String(request.body)).customer.email,'buyer@example.test');
+    } else assert.equal(url,'https://api.yookassa.ru/v3/receipts/second-receipt');
+    return Response.json({ id:'second-receipt',type:'payment',payment_id:'fiscal-pay',
+      status:request.method==='POST'?'pending':'succeeded' });
+  });
+  assert.equal(await fiscalQueue.processOne(receiptClient),true);
+  assert.equal(await fiscalQueue.processOne(receiptClient),false);
+  await pool.query(`UPDATE "MarketFiscalOutbox" SET "availableAt"=now()-interval '1 sec' WHERE id=$1`,[second.id]);
+  assert.equal(await fiscalQueue.processOne(receiptClient),true);
+  assert.equal((await db.marketFiscalOutbox.findUnique({where:{id:second.id}})).state,'REGISTERED');
+  assert.equal(await fiscalQueue.processOne(receiptClient),false);
+  assert.deepEqual(fiscalCalls,['POST','GET']);
 
   const [a,replay] = await Promise.all([start('valid'), start('valid')]);
   assert.equal(a.action,'CREATE'); assert.equal(a.attempt.id,replay.attempt.id);

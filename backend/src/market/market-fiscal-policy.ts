@@ -6,10 +6,10 @@ type FiscalLine = Readonly<{
   // Must come from a confirmed seller configuration, never a buyer/default value.
   marking: string;
 }>;
-type FiscalSnapshot = Readonly<{
+export type FiscalSnapshot = Readonly<{
   email: string; totalMinor: number; currency: string; lines: readonly FiscalLine[];
 }>;
-type Selection = readonly Readonly<{ lineId: string; quantity: number }>[];
+export type FiscalSelection = readonly Readonly<{ lineId: string; quantity: number }>[];
 type ReceiptMode = 'full_prepayment' | 'full_payment';
 const key = /^[a-z0-9_-]{1,128}$/i;
 const providerKey = /^[a-z0-9_-]{1,64}$/i;
@@ -31,13 +31,14 @@ function positive(value: number, max: number) {
 }
 
 function validate(input: FiscalSnapshot) {
-  if (input.currency !== 'RUB' || !positive(input.totalMinor, maxMinor) || !input.lines.length
+  if (!input || input.currency !== 'RUB' || !positive(input.totalMinor, maxMinor) || !Array.isArray(input.lines) || !input.lines.length
       || input.lines.length > 30 || typeof input.email !== 'string'
       || input.email.length > 254 || !/^[^\s@<>\u0000-\u001f\u007f]+@[^\s@<>\u0000-\u001f\u007f]+\.[^\s@<>\u0000-\u001f\u007f]+$/u.test(input.email)) reject();
   const lines = new Map<string, FiscalLine>();
   let total = 0;
   for (const line of input.lines) {
-    if (!key.test(line.id) || lines.has(line.id) || !line.name.trim()
+    if (!line || typeof line.id !== 'string' || typeof line.name !== 'string'
+        || !key.test(line.id) || lines.has(line.id) || !line.name.trim()
         || [...line.name].length > 128 || /[\u0000-\u001f\u007f]/u.test(line.name)
         || !positive(line.quantity, 25) || !positive(line.priceMinor, maxMinor)
         || !supportedVatCodes.has(line.vatCode) || line.marking !== 'UNMARKED') reject();
@@ -48,7 +49,7 @@ function validate(input: FiscalSnapshot) {
   return lines;
 }
 
-function receipt(input: FiscalSnapshot, selection: Selection, expectedMinor: number, mode: ReceiptMode) {
+function receipt(input: FiscalSnapshot, selection: FiscalSelection, expectedMinor: number, mode: ReceiptMode) {
   const lines = validate(input);
   if (!selection.length || !positive(expectedMinor, input.totalMinor)) reject();
   const seen = new Set<string>();
@@ -75,7 +76,7 @@ export function prepaymentReceipt(input: FiscalSnapshot) {
 }
 
 /** Call with the exact server-approved lines in one fulfillment, not the entire basket. */
-export function handoffReceipt(input: FiscalSnapshot, paymentId: string, lines: Selection, expectedMinor: number) {
+export function handoffReceipt(input: FiscalSnapshot, paymentId: string, lines: FiscalSelection, expectedMinor: number) {
   if (!providerKey.test(paymentId)) reject();
   return {
     ...receipt(input, lines, expectedMinor, 'full_payment'), type: 'payment' as const, payment_id: paymentId,
@@ -88,7 +89,7 @@ export function handoffReceipt(input: FiscalSnapshot, paymentId: string, lines: 
  * cumulatively against the order ledger; refunds after handoff are a separate case.
  */
 export function refundWithReceipt(
-  input: FiscalSnapshot, paymentId: string, lines: Selection, expectedMinor: number, alreadyRefundedMinor: number,
+  input: FiscalSnapshot, paymentId: string, lines: FiscalSelection, expectedMinor: number, alreadyRefundedMinor: number,
 ) {
   if (!providerKey.test(paymentId) || !Number.isInteger(alreadyRefundedMinor) || alreadyRefundedMinor < 0
       || alreadyRefundedMinor + expectedMinor > input.totalMinor) reject();
@@ -116,4 +117,11 @@ export function mergeFiscalRegistration(
   if (observed === 'UNKNOWN' || current === 'REGISTERED'
       || (current === 'FAILED' && observed === 'PENDING')) return current;
   return observed;
+}
+
+export function readFiscalSnapshot(value: unknown): FiscalSnapshot {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) reject();
+  const snapshot = value as FiscalSnapshot;
+  validate(snapshot);
+  return snapshot;
 }

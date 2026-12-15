@@ -1747,11 +1747,38 @@ model MarketCommercialPayment {
   createdAt         DateTime                     @default(now()) @db.Timestamptz(3)
   verifiedAt        DateTime?                    @db.Timestamptz(3)
   receiptRegistration MarketFiscalRegistration?
+  fiscalSnapshot    Json?
+  fiscalOutbox      MarketFiscalOutbox[]
   order             MarketOrder                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
   @@unique([shopId, providerPaymentId])
   @@index([orderId, createdAt])
   @@index([state, createdAt])
+}
+
+enum MarketFiscalOutboxState {
+  QUEUED
+  LEASED
+  REGISTERED
+  REVIEW
+}
+
+model MarketFiscalOutbox {
+  id                String                 @id @default(uuid()) @db.VarChar(36)
+  attemptId         String                 @db.VarChar(36)
+  handoffKey        String                 @db.VarChar(64)
+  lines             Json
+  payload           Json
+  state             MarketFiscalOutboxState @default(QUEUED)
+  providerReceiptId String?                @unique @db.VarChar(64)
+  leaseToken        String?                @db.VarChar(36)
+  leaseUntil        DateTime?              @db.Timestamptz(3)
+  availableAt       DateTime               @default(now()) @db.Timestamptz(3)
+  createdAt         DateTime               @default(now()) @db.Timestamptz(3)
+  payment           MarketCommercialPayment @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, handoffKey])
+  @@index([state, availableAt])
 }
 
 model MarketOrderLine {
