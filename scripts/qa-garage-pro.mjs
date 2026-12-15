@@ -42,12 +42,30 @@ const baseline=process.env.USD_GARAGE_PRO_BASELINE==='1';
 try{
  for(const width of getCandidateQaOptions().widths){
   const context=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block',reducedMotion:'reduce'});
-  let enabled=true,articleStatus=503,feedStatus=200,cmsStatus=200,longDirectory=false;
+  let enabled=true,articleStatus=503,feedStatus=200,cmsStatus=200,longDirectory=false,role=null;
+  const writes=[];
   await context.route('**/*',async route=>{
    const url=new URL(route.request().url());
    if(url.origin===base)return route.continue();
    if(!isCandidateApiRequest(url))return route.abort();
-   const target=url.pathname;
+   const target=url.pathname,method=route.request().method();
+   const user={id:'fixture-user',email:'studio@example.test',role,participantId:role==='PARTICIPANT'?'fixture-person':null};
+   if(target==='/auth/refresh')return role?route.fulfill({json:{accessToken:'studio-qa-only',user}}):route.fulfill({status:401,json:{message:'Anonymous fixture'}});
+   if(target==='/auth/me')return route.fulfill({json:user});
+   const application={id:'studio-request',name:studio.name,state:'PENDING',description:'Примеры работ',profile:studio.studioProfile};
+   if(target==='/studio-applications/me'){
+    if(method==='POST'){
+     writes.push(route.request().postDataJSON());
+     return route.fulfill({status:201,json:application});
+    }
+    return route.fulfill({json:{items:[]}});
+   }
+   if(target==='/studio-applications/admin')return route.fulfill({json:{items:[application],hasMore:false}});
+   if(target==='/studio-applications/admin/studio-request'&&method==='PATCH'){
+    writes.push(route.request().postDataJSON());
+    return route.fulfill({json:{...application,state:'ACCEPTED'}});
+   }
+   if(target==='/site-settings')return route.fulfill({json:{settings:{partners:[studio]}}});
    if(target.startsWith('/media/'))return route.fulfill({contentType:'image/svg+xml',body:svg});
    if(target==='/site-settings/public')return route.fulfill({status:cmsStatus,json:{settings:{features:{usdPro:enabled,communityFollows:true},homepage:{blocks:[]},branding:{},news:[],partners:longDirectory?[studio,...Array.from({length:10},(_,i)=>({...secondStudio,id:'extra-studio-'+i,name:'Студия Краснодар '+(10+i)})),hiddenStudio]:[studio,secondStudio,hiddenStudio],legal:{}}}});
    if(target==='/garage-journal/public/feed')return route.fulfill({status:feedStatus,json:{...pageData([story]),hasMore:url.searchParams.get('page')==='0'}});
@@ -72,8 +90,8 @@ try{
   assert.equal(await visible(hiddenStudio.name),false);
   await studioLinks.click();
   const detail=page.getByRole('article',{name:'Карточка студии'});
-  await detail.getByRole('link',{name:'Открыть контакт'}).waitFor();
-  assert.equal(await detail.getByRole('link',{name:'Открыть контакт'}).getAttribute('href'),studio.studioProfile.contactUrl);
+  await detail.getByRole('link',{name:'Связаться со студией'}).waitFor();
+  assert.equal(await detail.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),studio.studioProfile.contactUrl);
   const link=detail.getByRole('link',{name:'Все студии USD Pro'});
   const back=await link.getAttribute('href');
   await assertFit();await screenshot('studio-detail');
@@ -100,6 +118,51 @@ try{
     await studioRegion.waitFor();
     await page.waitForFunction(y=>Math.abs(window.scrollY-y)<15,position);
    }
+  }
+  if(!baseline){
+   const applicationPath='/partners?view=studios&apply=1';
+   await page.goto(base+applicationPath);
+   assert.match(await page.getByRole('link',{name:'Войти в USD',exact:true}).getAttribute('href'),/next=/);
+   role='PARTICIPANT';
+   await page.reload();
+   const form=page.getByRole('region',{name:'Заявка студии USD Pro'});
+   await form.getByRole('textbox',{name:'Название студии',exact:true}).fill('Тестовая студия');
+   await form.getByRole('textbox',{name:'Город',exact:true}).fill('Тюмень');
+   await form.getByRole('textbox',{name:'Услуги студии',exact:true}).fill('Установка; Настройка');
+   const contact=form.getByRole('textbox',{name:'Ссылка для связи со студией',exact:true});
+   const portfolio=form.getByRole('textbox',{name:'Ссылка на примеры работ',exact:true});
+   for(const [field,expected] of [[contact,'смогут перейти клиенты'],[portfolio,'Необязательно']]){
+    const hint=await field.getAttribute('aria-describedby');
+    assert.ok(hint);
+    assert.ok((await field.evaluate((el,id)=>el.ownerDocument.getElementById(id)?.textContent,hint)).includes(expected));
+   }
+   await form.getByRole('textbox',{name:'О студии (необязательно)',exact:true}).fill('Установка\nНастройка');
+   await contact.fill('http://example.test/contact');
+   await form.getByRole('checkbox',{name:/Разрешаю редакции/}).check();
+   const submit=form.getByRole('button',{name:'Отправить заявку',exact:true});
+   await submit.click();
+   assert.equal(await contact.evaluate(el=>el.validity.patternMismatch),true);
+   assert.equal(writes.length,0);
+   await contact.fill('https://example.test/contact');
+   await submit.click();
+   await form.getByText('Заявка передана редакции. Карточка пока не опубликована.',{exact:true}).waitFor();
+   assert.deepEqual(writes[0],{name:'Тестовая студия',city:'Тюмень',services:['Установка','Настройка'],contactUrl:'https://example.test/contact',portfolioUrl:'',description:'Установка Настройка',acknowledged:true});
+   await assertFit();await screenshot('studio-application');
+   role='ADMIN';
+   await page.goto(base+'/admin/partners');
+   await page.getByRole('button',{name:'Заявки студий USD Pro',exact:true}).click();
+   const review=page.getByRole('region',{name:'Заявки студий USD Pro'});
+   await review.getByRole('button',{name:'Одобрить и создать черновик',exact:true}).click();
+   await review.getByRole('textbox',{name:'Комментарий для студии'}).fill('Ссылка проверена');
+   await review.getByRole('button',{name:'Сохранить решение'}).click();
+   await review.getByText(/Черновик карточки создан/).waitFor();
+   assert.deepEqual(writes[1],{action:'ACCEPT',reason:'Ссылка проверена'});
+   await page.locator('tr').filter({hasText:studio.name}).getByTitle('Изменить').click();
+   const editor=page.getByRole('region',{name:'Карточка студии USD Pro'});
+   assert.equal(await editor.getByRole('textbox',{name:'Ссылка для связи со студией',exact:true}).inputValue(),studio.studioProfile.contactUrl);
+   await editor.getByText(/Заполнение полей её не публикует/).waitFor();
+   await assertFit();await screenshot('studio-editor');
+   role=null;
   }
   await page.goto(base+'/news?feed=garage');
   await page.getByText(title,{exact:true}).waitFor();

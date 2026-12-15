@@ -4,11 +4,12 @@ import {apiPatch,apiPost} from '../api';
 import {Link} from '../public/PremiumUI';
 import {safeHref} from '../public/premium-model';
 import {usePublicResource} from '../public/use-public-resource';
+import {StudioLinkField} from './StudioLinkField';
 import {studioPath,type StudioProfile} from './studio-model';
 
 type Application={id:string;name:string;description:string;state:'PENDING'|'ACCEPTED'|'DECLINED';partnerId:string|null;decisionReason:string|null;
  profile:Omit<StudioProfile,'verifiedOn'>};
-const status={PENDING:'На рассмотрении',ACCEPTED:'Редакция одобрила. Публикация карточки отдельно.',DECLINED:'Не одобрена'} as const;
+const status={PENDING:'На рассмотрении',ACCEPTED:'Одобрена. Редакция опубликует карточку отдельно.',DECLINED:'Не одобрена'} as const;
 const path='/studio-applications';
 
 export function StudioApplicationForm({accountId,returnPath=studioPath}:{accountId?:string;returnPath?:string}){
@@ -21,7 +22,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath}:{account
   if(!consent||busy||!draft.name.trim()||!draft.city.trim()||!draft.contactUrl.trim())return;
   setBusy(true);setNotice('');setError('');
   try{
-   const result=await apiPost<Application>(path+'/me',{...draft,services:draft.services.split(';').map(value=>value.trim()).filter(Boolean),acknowledged:true});
+   const result=await apiPost<Application>(path+'/me',{...draft,description:draft.description.replace(/[\r\n]+/g,' '),services:draft.services.split(';').map(value=>value.trim()).filter(Boolean),acknowledged:true});
    setNotice(result.state==='PENDING'?'Заявка передана редакции. Карточка пока не опубликована.':status[result.state]);
    setConsent(false);mine.retry();
   }catch(e){setError(e instanceof Error?e.message:'Не удалось отправить заявку.')}
@@ -32,16 +33,20 @@ export function StudioApplicationForm({accountId,returnPath=studioPath}:{account
   <h2 data-studio-heading tabIndex={-1}>Добавить студию в USD Pro</h2>
   {!accountId?<><p>Войдите в USD, чтобы отправить заявку и увидеть решение редакции.</p>
    <Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(returnPath+'&apply=1')}>Войти в USD</Link></>:<>
-    <p>Укажите публичный контакт студии. После подтверждения карточка сначала появится в черновиках редакции, а не на сайте.</p>
+    <p>Расскажите о студии и укажите, как с ней связаться. Редакция проверит заявку и отдельно опубликует карточку. Статус можно посмотреть ниже, в «Моих заявках».</p>
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
     <form className="usd-studio-fields" onSubmit={event=>void submit(event)}>
      <label>Название студии<input value={draft.name} onChange={event=>patch('name',event.target.value)} maxLength={120} required disabled={busy}/></label>
-     <label>Город<input value={draft.city} onChange={event=>patch('city',event.target.value)} maxLength={80} required disabled={busy}/></label>
-     <label>Услуги через точку с запятой<input value={draft.services} onChange={event=>patch('services',event.target.value)}
-      placeholder="Установка;Настройка" maxLength={530} required disabled={busy}/></label>
-     <label>Публичный контакт (HTTPS)<input type="url" value={draft.contactUrl} onChange={event=>patch('contactUrl',event.target.value)} maxLength={500} required disabled={busy}/></label>
-     <label>Портфолио (HTTPS), если есть<input type="url" value={draft.portfolioUrl} onChange={event=>patch('portfolioUrl',event.target.value)} maxLength={500} disabled={busy}/></label>
-     <label>Описание студии<textarea rows={3} value={draft.description} onChange={event=>patch('description',event.target.value)} maxLength={1000} disabled={busy}/></label>
+     <label>Город<input value={draft.city} onChange={event=>patch('city',event.target.value)} maxLength={80} placeholder="Например, Тюмень" required disabled={busy}/></label>
+     <div className="usd-studio-field">
+      <label>Услуги студии<input value={draft.services} onChange={event=>patch('services',event.target.value)}
+       aria-describedby="studio-application-services-hint" maxLength={530} required disabled={busy}/></label>
+      <small id="studio-application-services-hint">Укажите до 8 разных услуг через точку с запятой. Например: установка автозвука; настройка DSP.</small>
+     </div>
+     <StudioLinkField kind="contact" value={draft.contactUrl} onChange={value=>patch('contactUrl',value)} disabled={busy}/>
+     <StudioLinkField kind="portfolio" value={draft.portfolioUrl} onChange={value=>patch('portfolioUrl',value)} disabled={busy}/>
+     <label>О студии (необязательно)<textarea rows={3} value={draft.description} onChange={event=>patch('description',event.target.value)}
+      placeholder="Например, на чём специализируется студия" maxLength={1000} disabled={busy}/></label>
      <label className="usd-studio-consent"><input type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)} disabled={busy}/>
       Разрешаю редакции проверить контакт и данные студии для каталога.</label>
      <button className="u-btn u-primary" type="submit" disabled={busy||!consent}>Отправить заявку</button>
@@ -63,13 +68,13 @@ export function StudioApplicationReview({onChange}:{onChange:()=>void}){
   setBusy(true);setNotice('');setError('');
   try{
    const result=await apiPatch<Application>(path+'/admin/'+encodeURIComponent(id),{action:choice.action,reason});
-   setNotice(result.state==='ACCEPTED'?'Создан черновик партнёра. На сайте он пока не виден.':'Заявка отклонена.');
+   setNotice(result.state==='ACCEPTED'?'Черновик карточки создан. Чтобы он появился в каталоге, опубликуйте его в списке партнёров.':'Заявка отклонена.');
    setChoice(null);setReason('');resource.retry();if(result.state==='ACCEPTED')onChange();
   }catch(e){setError(e instanceof Error?e.message:'Решение не сохранено.');resource.retry()}
   finally{setBusy(false)}
  }
  return <section className="panel usd-studio-application" aria-label="Заявки студий USD Pro">
-  <h2>Заявки студий</h2><p>Проверьте публичный контакт и профиль. Одобрение создаёт черновик, не публикует его.</p>
+  <h2>Заявки студий</h2><p>Проверьте, открывается ли ссылка для связи и верны ли данные о студии. После одобрения карточка появится в списке партнёров как черновик.</p>
   {resource.loading&&!resource.data&&<p role="status">Загружаем заявки…</p>}
   {resource.failed&&<p role="alert">Заявки не загрузились. <button className="secondary-button" onClick={resource.retry}>Повторить</button></p>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
@@ -77,15 +82,15 @@ export function StudioApplicationReview({onChange}:{onChange:()=>void}){
   {resource.data?.items.map(row=><article className="panel" key={row.id}>
    <h3>{row.name} · {row.profile.city}</h3><p>{row.profile.services.join(' · ')}</p>{row.description&&<p>{row.description}</p>}
    <div className="garage-journal-actions">
-    {safeHref(row.profile.contactUrl)&&<a href={safeHref(row.profile.contactUrl)} className="secondary-button" target="_blank" rel="noopener noreferrer">Проверить контакт</a>}
+    {safeHref(row.profile.contactUrl)&&<a href={safeHref(row.profile.contactUrl)} className="secondary-button" target="_blank" rel="noopener noreferrer">Открыть ссылку для связи</a>}
     {safeHref(row.profile.portfolioUrl)&&<a href={safeHref(row.profile.portfolioUrl)} className="secondary-button" target="_blank" rel="noopener noreferrer">Портфолио</a>}
    </div>
    <div className="garage-journal-actions">
-    <button className="primary-button" type="button" disabled={busy} onClick={()=>{setChoice({id:row.id,action:'ACCEPT'});setReason('')}}>Одобрить в черновик</button>
+    <button className="primary-button" type="button" disabled={busy} onClick={()=>{setChoice({id:row.id,action:'ACCEPT'});setReason('')}}>Одобрить и создать черновик</button>
     <button className="secondary-button" type="button" disabled={busy} onClick={()=>{setChoice({id:row.id,action:'DECLINE'});setReason('')}}>Отклонить заявку</button>
    </div>
    {choice?.id===row.id&&<form className="usd-studio-fields" onSubmit={event=>void decide(event,row.id)}>
-    <label>Комментарий для студии<input value={reason} onChange={event=>setReason(event.target.value)} maxLength={400} required disabled={busy}/></label>
+    <label>Комментарий для студии<input placeholder="Студия увидит его в своих заявках" value={reason} onChange={event=>setReason(event.target.value)} maxLength={400} required disabled={busy}/></label>
     <button className="primary-button" type="submit" disabled={busy||!reason.trim()}>Сохранить решение</button>
    </form>}
   </article>)}

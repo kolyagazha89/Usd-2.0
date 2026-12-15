@@ -10,7 +10,7 @@ export function normalizeStudioApplication(input:StudioApplyDto,now=Date.now()){
  if(rest.acknowledged!==true||!name||name.length>120||/[\x00-\x1f\x7f]/.test(name)||
   description.length>1000||/[\x00-\x1f\x7f]/.test(description))throw new BadRequestException('Укажите название студии и подтвердите отправку данных организатору.');
  const result=readStudioProfile({...rest,verifiedOn:new Date(now).toISOString().slice(0,10)},now);
- if(!result)throw new BadRequestException('Заполните город, 1–8 уникальных услуг и публичный HTTPS-контакт студии.');
+ if(!result)throw new BadRequestException('Проверьте город, список услуг и ссылки: укажите от 1 до 8 разных услуг, а ссылки должны начинаться с https://.');
  const {verifiedOn:_,...profile}=result;
  return {name,nameKey:studioApplicationIdentity(name,profile.city),profile,description};
 }
