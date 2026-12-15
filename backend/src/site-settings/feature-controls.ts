@@ -7,6 +7,7 @@ const legacyFlags={
  publicEquipment:'USD_PUBLIC_EQUIPMENT_ENABLED',
  audioTools:'USD_AUDIO_TOOLS_ENABLED',
  marketPilot:'USD_MARKET_PILOT_ENABLED',
+ usdPro:null,
 } as const;
 export type ControlledFeature=keyof typeof legacyFlags;
 export type FeatureControls=Partial<Record<ControlledFeature,boolean>>;

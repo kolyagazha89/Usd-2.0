@@ -8,7 +8,7 @@ type Editor=EditorDocument&{entry?:JournalEntry;requestKey:string};
 export default function MemberGarageJournal({carId}:{carId:string}){
  const base=journalCarPath(carId),titleId=useId();
  const [page,setPage]=useState(0);
- const {data,error,refresh}=useJournalPage<JournalEntry>(base+'/mine?page='+page);
+ const {data,error,refresh}=useJournalPage<JournalEntry>(base+'/mine?page='+page,{keepOnFailure:true});
  const [editor,setEditor]=useState<Editor|null>(null);
  // In-memory only: never put private files, text or captions in browser storage.
  const [remaining,setRemaining]=useState<File[]>([]);
@@ -24,8 +24,8 @@ export default function MemberGarageJournal({carId}:{carId:string}){
  const ensureDraft=(draft:Editor)=>draft.entry?Promise.resolve(draft.entry):apiPost<JournalEntry>(base+'/entries',{
   requestKey:draft.requestKey,title:draft.title.trim()||'Без заголовка',body:'Черновик статьи',
  });
- const save=(publish:boolean)=>{
-  if(!editor||remaining.length)return;
+ const save=(publish:boolean,checkpoint=false)=>{
+  if(!editor||remaining.length&&(!checkpoint||editor.entry?.status==='PUBLISHED'))return;
   void run(async()=>{
    const blocks=editor.blocks.flatMap((block):typeof editor.blocks=>{
     if(block.kind==='image')return [block];
@@ -42,6 +42,7 @@ export default function MemberGarageJournal({carId}:{carId:string}){
    const saved=await apiPatch<JournalEntry>(base+'/entries/'+encodeURIComponent(draft.id),
     {action:'EDIT',version:draft.version,title:editor.title,blocks});
    setEditor({...editor,entry:saved});
+   if(checkpoint)return 'Текст и загруженные фото сохранены в черновике. Остальные фото можно загрузить здесь.';
    const result=publish&&saved.status!=='PUBLISHED'?await action(saved,'PUBLISH'):saved;
    setEditor(null);setPage(0);
    return result.status==='PUBLISHED'?(draft.status==='PUBLISHED'?'Изменения опубликованы.':'Статья опубликована.'):'Черновик сохранён.';
@@ -77,11 +78,12 @@ export default function MemberGarageJournal({carId}:{carId:string}){
    <p>Покажите, как менялась система: текст, фото и история сборки.</p></div>
    {!editor&&<button type="button" className="primary-button" disabled={busy} onClick={()=>{setEditor({title:'',blocks:[{kind:'paragraph',text:''}],requestKey:crypto.randomUUID()});setFailure('');setNotice('')}}>Новая статья</button>}</header>
   {notice&&<p role="status">{notice}</p>}
+  {Boolean(error)&&<p role="alert" className="garage-journal-warning">Не удалось обновить список статей. <button type="button" className="secondary-button" onClick={refresh}>Повторить</button></p>}
   {failure&&!editor&&<p role="alert" className="garage-journal-warning">{failure} <button type="button" className="secondary-button" disabled={busy} onClick={refresh}>Обновить список</button></p>}
   {editor&&<JournalEditor key={editor.requestKey} document={editor} change={d=>setEditor({...editor,...d})} addPhotos={photos}
    pendingPhotos={remaining.length} nextPhoto={remaining[0]?.name} editorError={failure} retryPhotos={()=>photos(remaining)}
    skipPhoto={()=>{setFailure('');setRemaining(remaining.slice(1))}}
-   save={()=>save(false)} publish={()=>save(true)} close={()=>{setEditor(null);setRemaining([]);setFailure('');setNotice('');refresh()}} busy={busy} published={editor.entry?.status==='PUBLISHED'} canPublish={Boolean(data.canSubmit)}/>}
+   save={()=>save(false)} saveCheckpoint={()=>save(false,true)} publish={()=>save(true)} close={()=>{setEditor(null);setRemaining([]);setFailure('');setNotice('');refresh()}} busy={busy} published={editor.entry?.status==='PUBLISHED'} canPublish={Boolean(data.canSubmit)}/>}
   {!data.canSubmit&&<p className="garage-journal-warning">Сейчас доступны черновики. Чтобы публиковать, откройте профиль и автомобиль.</p>}
   {!data.items.length&&!editor&&<p>Статей пока нет. Начните с того, что собрали или поменяли в машине.</p>}
   {!editor&&<>

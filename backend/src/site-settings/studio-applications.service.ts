@@ -6,6 +6,7 @@ import {lockSiteSettings} from './catalog-concurrency';
 import {normalizeStudioApplication,studioApplicationIdentity} from './studio-applications-policy';
 import type {StudioApplyDto,StudioDecisionDto} from './studio-applications.dto';
 import {readStudioProfile} from './studio-profile';
+import {siteFeatureEnabled} from './feature-controls';
 
 type Actor=AuthenticatedRequest['user'];
 const select={id:true,name:true,profile:true,description:true,state:true,partnerId:true,decisionReason:true,createdAt:true,resolvedAt:true} as const;
@@ -28,6 +29,7 @@ export class StudioApplicationsService{
   requireAvailable();
   const data=normalizeStudioApplication(input);
   return this.db.$transaction(async tx=>{
+   if(!await siteFeatureEnabled(tx,'usdPro'))throw new NotFoundException('Приём заявок в USD Pro пока приостановлен.');
    // Serialise applicant limits, even when two tabs submit at the same time.
    const user=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND "isActive"=true FOR UPDATE`;
    if(!user.length)throw new ForbiddenException();

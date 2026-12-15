@@ -10,13 +10,13 @@ test('garage journal retries only unfinished photos and never publishes an incom
  const base=fileURLToPath(new URL('.',import.meta.url));
  const scratch=await mkdtemp(path.join(base,'.journal-recovery-'));
  const dom=new JSDOM('<div id="root"></div>',{url:'https://usd.test/participant/car?carId=car1'});
- let reads=0,creates=0,entry=null,allowUpload=false;
+ let reads=0,creates=0,entry=null,allowUpload=false,failSave=false,failRead=false;
  const uploads=[],actions=[];
  const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
   __journalApi:{
-   async apiGet(){reads++;if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,items:entry?[entry]:[]}},
+   async apiGet(){reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,items:entry?[entry]:[]}},
    async apiPost(url,value){creates++;entry={id:'one',status:'DRAFT',version:1,title:value.title,body:value.body};return entry},
-   async apiPatch(url,value){actions.push(value.action);entry={...entry,...value,version:entry.version+1,status:value.action==='PUBLISH'?'PUBLISHED':'DRAFT'};return entry},
+   async apiPatch(url,value){if(failSave)throw Error('Временно недоступно (503)');actions.push(value.action);entry={...entry,...value,version:entry.version+1,status:value.action==='PUBLISH'?'PUBLISHED':'DRAFT'};return entry},
    async uploadGarageJournalPhoto(id,file){uploads.push(file.name);if(file.name==='2.png'&&!allowUpload)throw Error('offline');return file.name},
   }};
  const previous=new Map(Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
@@ -61,10 +61,22 @@ test('garage journal retries only unfinished photos and never publishes an incom
   await click(/Повторить загрузку/);
   assert.deepEqual(uploads,['1.png','2.png','2.png']);
   assert.deepEqual(actions,[]);
+  failSave=true;
+  await click(/Сохранить текст и загруженные фото/);
+  assert.match(document.querySelector('[role=alert]').textContent,/503/);
+  assert.equal(document.querySelector('textarea').value,'Текст до загрузки');
+  failSave=false;failRead=true;
+  await click(/Сохранить текст и загруженные фото/);
+  assert.equal(entry.status,'DRAFT');
+  assert.equal(entry.blocks.at(-1).caption,'Первая подпись');
+  assert.ok(btn(/Опубликовать/).disabled);
+  assert.match(document.body.textContent,/Осталось загрузить фото: 2/);
+  assert.match(document.body.textContent,/Не удалось обновить список статей/);
+  failRead=false;await click(/^Повторить$/);
   allowUpload=true;
   await click(/Повторить загрузку/);
   assert.deepEqual(uploads,['1.png','2.png','2.png','2.png','3.png']);
-  assert.equal(creates,1);assert.equal(reads,1);
+  assert.equal(creates,1);assert.equal(reads,3);
   await click(/Предпросмотр/);
   assert.equal(document.querySelector('figcaption').textContent,'Первая подпись');
   assert.match(document.body.textContent,/Текст до загрузки/);
@@ -72,7 +84,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
   assert.equal(entry.status,'DRAFT');
   assert.deepEqual(entry.blocks.slice(1).map(block=>block.assetId),['1.png','2.png','3.png']);
   await click(/Редактировать/);await click(/Опубликовать/);
-  assert.deepEqual(actions,['EDIT','EDIT','PUBLISH']);
+  assert.deepEqual(actions,['EDIT','EDIT','EDIT','PUBLISH']);
   assert.equal(entry.status,'PUBLISHED');
   await click(/Редактировать/);
   const second=document.querySelector('input[type=file]');
@@ -85,6 +97,6 @@ test('garage journal retries only unfinished photos and never publishes an incom
   await click(/Повторить загрузку/);
   assert.equal(uploads.at(-1),'4.png');
   assert.equal(btn(/Сохранить изменения/).disabled,false);
-  assert.deepEqual(actions,['EDIT','EDIT','PUBLISH']);
+  assert.deepEqual(actions,['EDIT','EDIT','EDIT','PUBLISH']);
  }finally{await act(async()=>root.unmount())}
 });

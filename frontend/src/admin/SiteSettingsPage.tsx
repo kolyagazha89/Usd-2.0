@@ -19,6 +19,7 @@ const ADMIN_FEATURES=[
  {key:'audioTools',href:'/tools',manage:null,menu:'/tools',label:'Калькуляторы',description:'Публичные расчёты и сохранение расчётов в гараже.'},
  {key:'wiki',href:'/news?feed=wiki',manage:'/admin/news?section=wiki',menu:'/news',label:'USD Wiki',description:'База знаний и прямые ссылки на статьи. При отключении редакция сохраняет доступ к текстам.'},
  {key:'marketPilot',href:'/market',manage:'/admin/market?tab=settings',menu:'/market',label:'USD Market',description:'Доступ к каталогу и управлению товарами. Реальные списания не включаются.'},
+ {key:'usdPro',href:'/partners?view=studios',manage:'/admin/partners',menu:'/partners',label:'USD Pro',description:'Витрина студий и приём заявок. При паузе карточки и заявки остаются в админке.'},
 ] as const;
 const DEFAULT_PHOTOS:ReadonlyArray<{key:PlaceholderKey;title:string;hint:string}>=[{key:'participant',title:'Фото участника',hint:'Портрет, желательно 1:1'},{key:'car',title:'Фото автомобиля',hint:'Автомобиль, горизонтальный формат'},{key:'stage',title:'Афиша этапа',hint:'Вертикальная афиша, 9:16'}];
 function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBrandLogo,humanize,routePath,go,standaloneMarket=false}: {PageFrame:React.ComponentType<any>;PanelTitle:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;cacheBrandLogo:(url:string)=>void;humanize:(value:string)=>string;routePath:string;go:(url:string)=>void;standaloneMarket?:boolean}){
