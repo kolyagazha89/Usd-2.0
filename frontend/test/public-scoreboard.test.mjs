@@ -35,3 +35,19 @@ test('legacy race and wind classes get their own direction, search is case and �
  assert.equal(protocolMatches(row('c','3','BFSPL',1,140,'DB','Mad-X',{lastName:'Фёдоров'}),'федоров 2114'),true);
  assert.equal(protocolMatches(row('d','4','SPL',1,150),'неизвестный'),false);
 });
+
+test('displayed numbers support padding, exact № searches and mixed names without changing car lookup',()=>{
+ const r=row('a','1','SPL',1,149);
+ r.registration.participantNumber=7;
+ for(const term of ['№ 007','007','№7 Иван','Иван № 007','2114','Lada']) assert.equal(protocolMatches(r,term),true,term);
+ for(const other of [17,70,107]){
+  r.registration.participantNumber=other;
+  assert.equal(protocolMatches(r,'№ 007'),false);
+ }
+ r.registrationClass.number={number:7};
+ for(const term of ['№ 007','007','7']) assert.equal(protocolMatches(r,term),true,term);
+ r.registrationClass.number='007';
+ assert.equal(protocolMatches(r,'№7'),true);
+ assert.equal(protocolMatches(r,'№107'),false);
+ assert.equal(protocolMatches(r,'№2114'),false);
+});

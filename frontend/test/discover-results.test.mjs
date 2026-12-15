@@ -36,6 +36,6 @@ test('public results page exposes loading, error retry and ready state for brows
  assert.match(source,/data-results-state=/);
  assert.match(source,/Ищем последние опубликованные результаты/);
  assert.match(source,/Повторить загрузку результатов/);
- assert.match(source,/setResultsFetchError\(error\?\.status!==404\)/);
+ assert.match(source,/retry=\{protocol.retry\}/);
  assert.doesNotMatch(source,/if\(page!=='results'\|\|!autoDiscoverResults[^;]*for\(const stage of candidates\)/);
 });

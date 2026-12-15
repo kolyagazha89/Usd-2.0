@@ -17,3 +17,7 @@ test('admin edits return to the previous record or list position',()=>{
  assert.equal(routeScrollKey('/admin/stages?season=2025'),routeScrollKey('/admin/stages?season=2026'));
  for(const value of [NaN,-1,Infinity,undefined])assert.equal(routeScrollTarget('/admin/cars','push',value,undefined),0);
 });
+test('public season changes reset the viewport even before a stage is resolved',()=>{
+ assert.notEqual(routeScrollKey('/results?season=2025'),routeScrollKey('/results?season=2027'));
+ assert.equal(routeScrollKey('/results?season=2025&q=007'),routeScrollKey('/results?season=2025'));
+});

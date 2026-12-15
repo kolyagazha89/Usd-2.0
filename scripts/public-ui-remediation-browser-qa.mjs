@@ -53,6 +53,9 @@ let awardsFailed = false;
 let documentsFailed = false;
 let calendarFailed = false;
 let stageListFailed = false;
+let protocolHistory = false,holdArchive;
+const archive={...stage,id:'archive',name:'Архивный этап',date:'2025-07-26',season:{year:2025},resultsPublishedAt:'2025-07-27'};
+const upcoming={...stage,id:'next',date:'2027-03-20',season:{year:2027},status:'PUBLISHED',resultsPublishedAt:null};
 const calendarCalls=[];
 const calls = [];
 let browser;
@@ -96,8 +99,14 @@ try {
     const data=filtered.slice(start,start+12);
     body={data,nextCursor:filtered.length>start+12?data.at(-1).id:null,seasons:[2026]};
     if(calendarFailed)status=503;
-  } else if (apiPath==='/stages/public') {body=[stage];if(stageListFailed)status=503;}
+  } else if (apiPath==='/stages/public') {body=protocolHistory?[stage,archive,upcoming]:[stage];if(stageListFailed)status=503;}
   else if (apiPath==='/stages/public/'+stage.id) body=stage;
+  else if (protocolHistory && apiPath==='/results/stage/archive') {
+   if(holdArchive)await holdArchive;
+   body=rows.map((row,i)=>({...row,registration:{...row.registration,stage:archive},registrationClass:{
+    class:{...classRow,id:'archive-class',direction:{name:'BFSPL'}},number:{number:i?17:7},
+   }}));
+  }
   else if (apiPath.startsWith('/results/stage/')) { body=rows; if(offline)status=503; }
   else if (apiPath==='/records/current') { body=[record]; if(recordsFailed)status=503; }
   else if (apiPath==='/participants/directory') {
@@ -447,6 +456,8 @@ try {
  const savedViewport=page.viewportSize();
  for(const width of [1440,1920]){
   await page.setViewportSize({width,height:900});
+  const picker=await page.locator('.score-stage-picker label').evaluateAll(labels=>labels.map(el=>el.getBoundingClientRect().top));
+  assert.ok(Math.abs(picker[0]-picker[1])<2,'season and stage labels align on desktop');
   const positions=await podium.locator('.score-podium-slot').evaluateAll(slots=>slots.map(el=>el.getBoundingClientRect().top));
   assert.ok(positions[1]<positions[0]&&positions[0]<positions[2],'desktop podium must step up to first and down to third');
   const podiumMax=await podium.locator('.score-podium-slot').evaluateAll(slots=>Math.max(...slots.map(el=>el.getBoundingClientRect().height)));
@@ -465,6 +476,68 @@ try {
  assert.equal(new URL(page.url()).searchParams.get('direction'),'SPL');
  await page.getByRole('searchbox',{name:'Поиск по измерениям'}).fill('архивный');
  await page.waitForURL(url=>url.searchParams.get('q')==='архивный');
+ protocolHistory=true;
+ await page.goto(base+'/results?stageId='+stage.id+'&direction=BFSPL&class=missing');
+ const years=page.locator('.score-stage-picker select').first(),stages=page.locator('.public-stage-select select');
+ await page.locator('.score-stage-hero h2').getByText(stage.name).waitFor();
+ assert.equal(new URL(page.url()).searchParams.has('direction'),false);
+ await page.locator('.score-filters summary').click();
+ await page.locator('.score-filters select').first().selectOption('SPL');
+ await page.locator('.score-filters select').last().selectOption({index:1});
+ assert.ok(new URL(page.url()).searchParams.has('class'));
+ await years.selectOption('2025');
+ await page.locator('.score-stage-hero h2').getByText(archive.name).waitFor();
+ assert.equal(new URL(page.url()).searchParams.has('direction'),false);
+ assert.equal(new URL(page.url()).searchParams.has('class'),false);
+ assert.equal(await stages.inputValue(),archive.id);
+ assert.equal(new URL(page.url()).searchParams.get('stageId'),archive.id);
+ const search=page.getByRole('searchbox',{name:'Поиск по измерениям'});
+ if(engine==='chromium'){
+  // Start with the next focus target inside the layout viewport, behind the fixed dock.
+  await page.locator('.score-stage-actions button').focus();
+  await search.evaluate(el=>{
+   const dock=document.querySelector('.u-mobile-dock').getBoundingClientRect();
+   window.scrollBy({top:el.getBoundingClientRect().top-dock.top-3,behavior:'instant'});
+  });
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(()=>{
+   const el=document.activeElement,box=el.getBoundingClientRect();
+   const dock=document.querySelector('.u-mobile-dock').getBoundingClientRect();
+   return el.matches('.score-search input') && box.bottom<dock.top &&
+    el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+  });
+ }
+ await search.fill('№ 007');
+ await page.locator('.score-count').getByText('Найдено: 1',{exact:true}).waitFor();
+ assert.match(await page.locator('.public-result-context').innerText(),/№ 007/);
+ assert.equal(await page.locator('.score-class-heading>span').innerText(),'2 результата');
+ await years.selectOption('2027');
+ await page.locator('.public-results-workspace[data-results-state="empty"] .public-muted-empty').waitFor();
+ assert.equal(await stages.isDisabled(),true);
+ await page.waitForFunction(()=>document.querySelector('.score-stage-picker').getBoundingClientRect().top>=document.querySelector('.p-public-header').getBoundingClientRect().bottom);
+ assert.equal(new URL(page.url()).searchParams.has('stageId'),false);
+ await page.evaluate(()=>history.back());
+ await page.locator('.score-stage-hero h2').getByText(archive.name).waitFor();
+ assert.equal(await years.inputValue(),'2025');
+ assert.equal(await search.inputValue(),'№ 007');
+ await page.evaluate(()=>history.forward());
+ await page.locator('.public-results-workspace[data-results-state="empty"]').waitFor();
+ assert.equal(await years.inputValue(),'2027');
+ // Foreign selection and a late response must never replace a newer protocol.
+ let releaseArchive;
+ holdArchive=new Promise(resolve=>{releaseArchive=resolve});
+ const pending=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/results/stage/archive'));
+ await page.goto(base+'/results?season=2025&stageId='+stage.id);
+ await pending;
+ assert.equal(await page.locator('.score-stage-hero').count(),0);
+ await years.selectOption('2026');
+ await page.locator('.score-stage-hero h2').getByText(stage.name).waitFor();
+ const late=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/results/stage/archive'));
+ releaseArchive();
+ await late;
+ assert.equal(await years.inputValue(),'2026');
+ assert.equal(await stages.inputValue(),stage.id);
+ protocolHistory=false;
  recordsFailed=true;
  await page.goto(base+'/records');
  await page.getByText('Не удалось загрузить рекорды.',{exact:true}).waitFor();
