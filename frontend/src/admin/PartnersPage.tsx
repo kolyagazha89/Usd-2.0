@@ -1,3 +1,4 @@
+import {studioCardPath} from '../studios/studio-model';
 import {StudioApplicationReview} from '../studios/StudioApplications';
 import {StudioEditorial} from '../studios/StudioEditorial';
 import './content-draft.css';
@@ -21,6 +22,7 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
  useEditorScroll('partners',modal!==null,!loading);
  const [loaded,setLoaded]=useState(false);
  const [studioQueue,setStudioQueue]=useState(false);
+ const [studioPublication,setStudioPublication]=useState<{id:string;name:string;published:boolean;catalogEnabled:boolean}|null>(null);
  const load=async()=>{
   setLoading(true);setError('');
   try{
@@ -39,6 +41,14 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
   setPartners(sortPartnerRows(Array.isArray(response?.settings?.partners)?response.settings.partners:fallback));
   setPartnersRevision(String(response?.settings?._partnersRevision??partnersRevision));
   setError('');
+ };
+ const openStudioCard=async(id:string)=>{
+  const response=await getSiteSettings();
+  const current=Array.isArray(response?.settings?.partners)?response.settings.partners:[];
+  const card=current.find((row:any)=>row.id===id&&row.tier==='STUDIO');
+  if(!card)throw new Error('Карточка не найдена в списке партнёров. Обновите список и проверьте, не снята ли она с каталога.');
+  applyCommittedPartners(response,current);
+  setModal(card);setModalError('');setStudioPublication(null);
  };
  const save=async(v:any)=>{
   if(saving)return;
@@ -62,6 +72,10 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
    const next=modal?.id?current.map((x:any)=>x.id===item.id?item:x):[...current,item];
    const committed=await updateSiteSettings({_partnersRevision:partnersRevision,partners:next});
    applyCommittedPartners(committed,next);
+   if(v.studioPublishAction){
+    setStudioPublication({id:item.id,name:item.name,published:v.studioPublishAction==='publish',catalogEnabled:committed?.settings?.featureControls?.usdPro===true});
+    setStudioQueue(false);
+   }else setStudioPublication(null);
    setModal(null);
   }catch(e){setModalError(e instanceof Error?e.message:'Не удалось сохранить партнёра')}
   finally{setSaving(false)}
@@ -84,6 +98,12 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
  const tierName=(x:string)=>x==='GENERAL'?'Генеральный':x==='PREMIUM'?'Премиальный':x==='STUDIO'?'Студии-партнёры':'Обычный';
  return <PageFrame title="Партнёры" subtitle="Партнёры USD и размещение на публичном сайте" action={modal===null?<button className="primary-button compact" disabled={!loaded||loading||saving} onClick={()=>{setModal({tier:'REGULAR',isActive:true,isPublished:false,sortOrder:0,imageLayout:{...DEFAULT_PARTNER_IMAGE_LAYOUT,aspectWidth:16,aspectHeight:9}});setModalError("")}}><Plus size={15}/>Добавить партнёра</button>:undefined}>{modal!==null ? <section className="panel resource-editor-page"><div className="resource-editor-heading"><div><span className="eyebrow">КОНТЕНТ САЙТА · ПАРТНЁРЫ</span><h2>{modal.id?'Редактирование партнёра':'Новый партнёр'}</h2><p>Генеральный партнёр получает отдельный крупный блок, премиальный — увеличенную карточку, обычный — место в сетке, а студии-партнёры выводятся отдельным разделом. Порядок внутри категории задаётся ниже.</p></div><button type="button" className="secondary-button" disabled={saving} onClick={()=>{setModal(null);setModalError("")}}><ChevronLeft size={16}/>К списку</button></div>{modalError&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{modalError}</span></div>}<PartnerForm value={modal} saving={saving} onSubmit={save}/></section> : <>
   {error&&<ErrorPanel message={error} retry={load}/>}
+  {studioPublication&&<section className="panel" aria-label="Публикация студии">
+   <p role="status">{studioPublication.published
+    ?(studioPublication.catalogEnabled?'Карточка опубликована':'Карточка готова, но каталог USD Pro выключен')
+    :'Карточка снята с публикации'}: {studioPublication.name}.</p>
+   {studioPublication.published&&studioPublication.catalogEnabled&&<a href={studioCardPath(studioPublication.id)} target="_blank" rel="noopener noreferrer">Открыть карточку в каталоге</a>}
+  </section>}
   <div className="panel partner-workbench" aria-label="Поиск и фильтры партнёров">
    <div className="partner-workbench-toolbar">
     <label>Поиск<input type="search" aria-label="Поиск партнёров" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Название, описание или сайт" autoComplete="off"/></label>
@@ -95,7 +115,7 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
   
   <div className="garage-journal-actions"><button type="button" className="secondary-button" aria-expanded={studioQueue}
    onClick={()=>setStudioQueue(value=>!value)}>{studioQueue?'Скрыть заявки студий':'Заявки студий USD Pro'}</button></div>
-  {studioQueue&&<StudioApplicationReview onChange={()=>void load()}/>}
+  {studioQueue&&<StudioApplicationReview onChange={()=>void load()} onOpenCard={openStudioCard}/>}
   <div className="panel table-wrap">{loading?<LoadingPage small/>:error&&!partners.length?null:visiblePartners.length?<table className="data-table"><thead><tr><th>Партнёр</th><th>Уровень</th><th>Описание</th><th>Сайт</th><th>Статус</th><th/></tr></thead><tbody>{pagination.rows.map((p:any)=><tr key={p.id}><td data-label="Партнёр"><div className="admin-partner-identity">{p.photoUrl&&<img src={p.photoUrl} alt="" loading="lazy"/>}<strong>{p.name}</strong></div></td><td data-label="Уровень"><span className={'badge admin-partner-tier admin-partner-tier--'+String(p.tier??'REGULAR').toLowerCase()}>{tierName(p.tier)}</span></td><td data-label="Описание">{p.description||'—'}</td><td data-label="Сайт">{p.website||'—'}</td><td data-label="Статус"><span className={'badge '+(p.isActive&&p.isPublished!==false?'good':'')}>{!p.isActive?'Скрыт':p.isPublished===false?'Черновик':'Опубликован'}</span></td><td data-label="Действия" className="row-actions"><button type="button" className="icon-button partner-edit-action" aria-label={'Редактировать партнёра '+p.name} onClick={()=>{setModal(p);setModalError("")}} title="Изменить"><Pencil size={15}/></button>{p.isActive&&(confirmHideId===p.id?<span className="inline-confirm-actions"><span>Скрыть партнёра?</span><button className="danger-button compact" onClick={()=>void remove(p.id)}>Подтвердить</button><button className="secondary-button compact" onClick={()=>setConfirmHideId("")}>Отмена</button></span>:<button className="secondary-button compact" onClick={()=>setConfirmHideId(p.id)}>Скрыть</button>)}</td></tr>)}</tbody></table>:partners.length?<div className="partner-workbench-empty"><Empty text="Партнёры по выбранным фильтрам не найдены"/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Показать всех партнёров</button></div>:<Empty text="Партнёров пока нет"/>}</div>
   {!loading&&<AdminLoadMore label="партнёров" total={visiblePartners.length} shown={pagination.rows.length} onMore={pagination.showMore}/>}
 </>}</PageFrame>
@@ -105,19 +125,33 @@ function PartnerForm({value,saving,onSubmit}:{value:any;saving:boolean;onSubmit:
  const[v,setV]=useState<any>({...value});
  const fileInput=useRef<HTMLInputElement>(null);
  const[imageValid,setImageValid]=useState(true),[fileError,setFileError]=useState('');
- return <form className="form modal-form" onSubmit={e=>{e.preventDefault();if(!saving&&imageValid&&!fileError)void onSubmit(v)}}><fieldset className="content-draft-fields" disabled={saving}>
+ const studioCard=v.tier==='STUDIO'&&Boolean(v.studioProfile);
+ const studioPublished=studioCard&&v.isPublished===true&&v.isActive!==false;
+ return <form className="form modal-form" onSubmit={e=>{
+  e.preventDefault();if(saving||!imageValid||fileError)return;
+  const action=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value;
+  if(studioCard&&action==='publish')void onSubmit({...v,isActive:true,isPublished:true,studioPublishAction:'publish'});
+  else if(studioCard&&action==='unpublish')void onSubmit({...v,isPublished:false,studioPublishAction:'unpublish'});
+  else void onSubmit(studioCard&&!studioPublished?{...v,isPublished:false}:v);
+ }}><fieldset className="content-draft-fields" disabled={saving}>
   <div className="form-grid-2"><label>Название<input maxLength={160} value={v.name??''} onChange={e=>setV({...v,name:e.target.value})} required/></label><label>Уровень<select value={v.tier??'REGULAR'} onChange={e=>setV({...v,tier:e.target.value})}><option value="GENERAL">Генеральный</option><option value="PREMIUM">Премиальный</option><option value="REGULAR">Обычный</option><option value="STUDIO">Студии-партнёры</option></select></label></div>
   <label>Описание<textarea maxLength={3000} value={v.description??''} onChange={e=>setV({...v,description:e.target.value})}/></label>
   {v.tier==='STUDIO'&&<StudioEditorial value={v.studioProfile??null} onChange={studioProfile=>setV({...v,studioProfile})}/>}
   <label>Сайт<input type="url" maxLength={2048} value={v.website??''} onChange={e=>setV({...v,website:e.target.value})} placeholder="https://"/></label>
   <div className="form-grid-2"><label>Порядок<input type="number" min={0} max={100000} step={1} value={v.sortOrder??0} onChange={e=>setV({...v,sortOrder:Number(e.target.value)})}/></label><label className="checkbox-row"><input type="checkbox" checked={v.isActive!==false} onChange={e=>setV({...v,isActive:e.target.checked})}/>Активен</label></div>
-  <label className="checkbox-row"><input type="checkbox" checked={v.isPublished!==false} onChange={e=>setV({...v,isPublished:e.target.checked})}/>Опубликован на сайте</label>
-  <p className="form-hint">Новый партнёр сохраняется как черновик. Для появления на сайте включите публикацию и активность. Ссылка должна начинаться с https:// или http://; изменения категории сразу меняют размещение на публичном сайте.</p>
+  {!studioCard&&<label className="checkbox-row"><input type="checkbox" checked={v.isPublished!==false} onChange={e=>setV({...v,isPublished:e.target.checked})}/>Опубликован на сайте</label>}
+  {!studioCard&&<p className="form-hint">Новый партнёр сохраняется как черновик. Для появления на сайте включите публикацию и активность. Ссылка должна начинаться с https:// или http://; изменения категории сразу меняют размещение на публичном сайте.</p>}
   <label>Фото / логотип<input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0]??null;const error=file?validateImageUpload(file):null;setFileError(error??'');setV({...v,file:error?null:file});if(error)e.currentTarget.value=''}}/></label>
   {fileError&&<p className="form-error" role="alert">{fileError}</p>}
   {(v.file||fileError)&&<button type="button" className="secondary-button compact" onClick={()=>{setV({...v,file:null});setFileError('');if(fileInput.current)fileInput.current.value=''}}>Отменить замену</button>}
   <PartnerImageEditor value={v.imageLayout} photoUrl={v.photoUrl} name={String(v.name??'')} description={String(v.description??'')} tier={v.tier} file={v.file} disabled={saving} onChange={imageLayout=>setV({...v,imageLayout})} onValidityChange={setImageValid}/>
-  <button className="primary-button" disabled={saving||!imageValid||!!fileError}>{saving?<><Loader2 className="spin" size={15}/>Сохраняем…</>:'Сохранить партнёра'}</button>
+  <div className="garage-journal-actions">
+   <button type="submit" className={studioCard&&!studioPublished?'secondary-button':'primary-button'} disabled={saving||!imageValid||!!fileError}>
+    {saving?<><Loader2 className="spin" size={15}/>Сохраняем…</>:studioCard?(studioPublished?'Сохранить изменения':'Сохранить черновик'):'Сохранить партнёра'}
+   </button>
+   {studioCard&&<button type="submit" value={studioPublished?'unpublish':'publish'} className={studioPublished?'secondary-button':'primary-button'}
+    disabled={saving||!imageValid||!!fileError}>{studioPublished?'Снять с публикации':'Опубликовать студию'}</button>}
+  </div>
  </fieldset></form>
 }
 

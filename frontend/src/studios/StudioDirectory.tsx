@@ -25,7 +25,7 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
   event.preventDefault();
   go(studioBrowsePath(filter,search));
  }
- if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath}/>;
+ if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
   return <article className="p-article usd-studio-detail" aria-label="Карточка студии">
@@ -38,7 +38,7 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
    {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия USD Pro'} className="p-article-cover"/>}
    {detail.description&&<p className="p-lead">{detail.description}</p>}
    <h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
-   <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Открыть контакт<ArrowUpRight size={16} aria-hidden/></a>
+   <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
     {studioContact(studio.portfolioUrl)&&<a className="u-btn u-quiet" href={studioContact(studio.portfolioUrl)} target="_blank" rel="noopener noreferrer">Посмотреть портфолио</a>}</div>
    <p>Каталог не меняет правила, результаты и зачёт соревнований USD.</p>
   </article>;
@@ -48,7 +48,7 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
   <header className="usd-studio-intro">
    <div><h2 data-studio-heading tabIndex={-1}>USD Pro · студии автозвука</h2>
     <p className="p-lead">Подберите студию по городу или услуге. В каталоге только проверенные публичные контакты.</p></div>
-   <Link className="u-btn u-quiet" to={browsePath+'&apply=1'}>Запросить включение студии</Link>
+   <Link className="u-btn u-quiet" to={browsePath+'&apply=1'}>Подать заявку на добавление студии</Link>
   </header>
   <form role="search" className="u-panel public-equipment-search" onSubmit={submit} aria-label="Поиск студий автозвука">
    <label>Название или услуга<input type="search" value={search} onChange={event=>setSearch(event.target.value)} maxLength={100} placeholder="Например, настройка"/></label>

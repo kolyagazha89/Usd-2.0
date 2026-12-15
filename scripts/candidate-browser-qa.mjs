@@ -1366,10 +1366,10 @@ try{
       row.partnerFilters='hidden/published partner filtering without write';
       await page.getByRole('button',{name:'Заявки студий USD Pro',exact:true}).click();
       const reviews=page.getByRole('region',{name:'Заявки студий USD Pro',exact:true});
-      await reviews.getByRole('button',{name:'Одобрить в черновик',exact:true}).click();
+      await reviews.getByRole('button',{name:'Одобрить и создать черновик',exact:true}).click();
       await reviews.getByRole('textbox',{name:'Комментарий для студии'}).fill('Тестовая проверка контакта.');
       await reviews.getByRole('button',{name:'Сохранить решение'}).click();
-      await reviews.getByText('Создан черновик партнёра. На сайте он пока не виден.',{exact:true}).waitFor();
+      await reviews.getByText('Черновик карточки создан. Чтобы он появился в каталоге, опубликуйте его в списке партнёров.',{exact:true}).waitFor();
      }
      if(role==='ADMIN'&&['/admin/stages','/admin/participants','/admin/cars'].includes(route)){
       const table=page.locator('.usd-universal-table').first();
@@ -2655,8 +2655,8 @@ try{
       const form=page.getByRole('region',{name:'Заявка студии USD Pro',exact:true});
       await form.getByRole('textbox',{name:'Название студии',exact:true}).fill('Заявка студии USD');
       await form.getByRole('textbox',{name:'Город',exact:true}).fill('Тюмень');
-      await form.getByRole('textbox',{name:'Услуги через точку с запятой',exact:true}).fill('Установка');
-      await form.getByRole('textbox',{name:'Публичный контакт (HTTPS)',exact:true}).fill('https://example.invalid/pro-applicant');
+      await form.getByRole('textbox',{name:'Услуги студии',exact:true}).fill('Установка');
+      await form.getByRole('textbox',{name:'Ссылка для связи со студией',exact:true}).fill('https://example.invalid/pro-applicant');
       await form.getByRole('checkbox',{name:/Разрешаю редакции/}).check();
       const submit=form.getByRole('button',{name:'Отправить заявку',exact:true});
       await submit.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await submit.click();
@@ -2672,7 +2672,7 @@ try{
       await studios.getByRole('link',{name:'Открыть карточку'}).click();
       await page.getByRole('heading',{name:'Тестовая студия USD'}).waitFor();
       const studio=page.getByRole('article',{name:'Карточка студии'});
-      assert.equal(await studio.getByRole('link',{name:'Открыть контакт'}).getAttribute('href'),'https://example.invalid/studio/contact');
+      assert.equal(await studio.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),'https://example.invalid/studio/contact');
       await studio.screenshot({path:path.join(output,`STUDIOS-${width}.png`)});
       await studio.getByRole('link',{name:'Все студии USD Pro'}).click();
       await studios.waitFor();

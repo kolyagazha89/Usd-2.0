@@ -28,3 +28,6 @@
 .usd-studio-verified{margin:0;color:#aab8c7;font-size:.875rem}
 .usd-studio-directory .u-btn,.usd-studio-detail .u-btn,.usd-studio-application .u-btn{min-height:44px;white-space:normal;overflow-wrap:anywhere}
 [data-studio-heading]:focus-visible{outline:2px solid #ff7089;outline-offset:4px}
+
+.usd-studio-field{display:grid;align-content:start;gap:6px;min-width:0}
+.usd-studio-field small{color:inherit;opacity:.82;font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
