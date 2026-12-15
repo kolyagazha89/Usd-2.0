@@ -1,5 +1,5 @@
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
-import {parseMarketStorefront,readMarketStorefront,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
+import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
@@ -601,8 +601,17 @@ export class SiteSettingsService{
       } else if (contactChanged && currentLegal.legalApproved === true) {
         legal = { ...currentLegal, legalApproved: false, legalApprovedAt: null, legalApprovedBy: null };
       }
+      const market=input.market===undefined?current.market:parseMarketStorefront(input.market,current.market);
+      const eventPickup=market.eventPickup;
+      if(eventPickup&&(current.market.eventPickup?.stageId!==eventPickup.stageId||current.market.eventPickup?.warehouseId!==eventPickup.warehouseId)){
+        const [stage,warehouse]=await Promise.all([
+          tx.stage.findFirst({where:{id:eventPickup.stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},select:{id:true}}),
+          tx.marketWarehouse.findFirst({where:{id:eventPickup.warehouseId,isActive:true},select:{id:true}}),
+        ]);
+        if(!stage||!warehouse)throw new BadRequestException('Выберите опубликованный этап и действующую точку выдачи.');
+      }
       const next={
-        market:input.market===undefined?current.market:parseMarketStorefront(input.market,current.market),
+        market,
         branding:this.merge(current.branding,input.branding),homepage:this.merge(current.homepage,input.homepage),
         stream:this.merge(current.stream,input.stream),liveResults:this.merge(current.liveResults,input.liveResults),
         navigation:{items:input.navigation?.items??current.navigation.items,featureControls:input.featureControls===undefined

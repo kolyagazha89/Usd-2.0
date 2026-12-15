@@ -3,7 +3,7 @@ import {apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {marketMethod,price,type Order} from './market-model';
 
-type Quote={method:'PICKUP'|'EVENT'|'COURIER';destination:string|null;locationLabel:string;goodsMinor:number;feeMinor:number;totalMinor:number;currency:'RUB'};
+type Quote={method:'PICKUP'|'EVENT'|'COURIER';destination:string|null;eventId?:string|null;locationLabel:string;goodsMinor:number;feeMinor:number;totalMinor:number;currency:'RUB'};
 type Plan=Quote&{id:string;version:number};
 type Choices={enabled:boolean;options:Quote[];plan:Plan|null;state:Order['state']};
 type Event={id:string;outcome:'APPROVED'|'DECLINED';totalMinor:number;currency:'RUB';simulation:true};
@@ -16,7 +16,8 @@ export function MarketSandboxCheckout({order,onApproved}:{order:Order;onApproved
  const [requestKeys,setRequestKeys]=useState<Partial<Record<'APPROVE'|'DECLINE',string>>>({});
  const current=plan??choices.data?.plan,approved=receipt?.outcome==='APPROVED'||order.state==='TEST_PAID';
  const selected=choices.data?.options.find(option=>optionId(option)===(selection||(current?optionId(current):'')))??choices.data?.options[0];
- const matches=Boolean(current&&selected&&optionId(current)===optionId(selected)&&current.totalMinor===selected.totalMinor);
+ const matches=Boolean(current&&selected&&optionId(current)===optionId(selected)&&current.totalMinor===selected.totalMinor&&
+  current.locationLabel===selected.locationLabel&&(current.eventId??null)===(selected.eventId??null));
  const reset=()=>{setConfirmed(false);setReceipt(null);setRequestKeys({});setError('')};
  async function planSelected(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
@@ -24,8 +25,8 @@ export function MarketSandboxCheckout({order,onApproved}:{order:Order;onApproved
   setBusy(true);setError('');setConfirmed(false);
   try{
    setPlan(await apiPost<Plan>(base+'/plan',{method:selected.method,...(selected.destination?{destination:selected.destination}:{}),
-    expectedTotalMinor:selected.totalMinor}));setReceipt(null);setRequestKeys({});
-  }catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить тестовый способ получения.')}
+    ...(selected.eventId?{expectedEventId:selected.eventId}:{}),expectedTotalMinor:selected.totalMinor}));setReceipt(null);setRequestKeys({});
+  }catch(e){setPlan(null);choices.retry();setError(e instanceof Error?e.message:'Не удалось сохранить тестовый способ получения.')}
   finally{setBusy(false)}
  }
  async function simulate(status:'APPROVE'|'DECLINE'){

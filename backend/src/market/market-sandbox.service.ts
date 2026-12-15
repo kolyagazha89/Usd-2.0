@@ -1,4 +1,4 @@
-import {getMarketStorefront,lockMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
+import {getMarketStorefront,pickupStageStatus,type MarketStorefront,lockMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
 import {ConflictException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -25,11 +25,23 @@ export function requireMarketSandbox(){
 export class MarketSandboxService{
  constructor(private readonly db:PrismaService){}
 
- private async testEvent(tx:Db){
-  const id=process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID;
+ private async testEvent(tx:Db,storefront:MarketStorefront,warehouseId:string){
+  const pickup=storefront.eventPickup;
+  if(pickup===null||(pickup&&pickup.warehouseId!==warehouseId))return null;
+  // Environment fallback is only for the existing isolated candidate fixtures.
+  const id=pickup?.stageId??process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID;
   if(!id)return null;
-  return tx.stage.findFirst({where:{id:marketKey(id),isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
+  return tx.stage.findFirst({where:{id:marketKey(id),isDeleted:false,status:{in:pickup?[...pickupStageStatus]:['PUBLISHED','COMPLETED']} },
    select:{id:true,name:true}});
+ }
+
+ async pickupSettingsOptions(){
+  const [stages,warehouses]=await Promise.all([
+   this.db.stage.findMany({where:{isDeleted:false,status:{in:[...pickupStageStatus]}},
+    select:{id:true,name:true,city:true,date:true},orderBy:[{date:'desc'},{id:'desc'}],take:100}),
+   this.db.marketWarehouse.findMany({where:{isActive:true},select:{id:true,name:true},orderBy:[{name:'asc'},{id:'asc'}],take:100}),
+  ]);
+  return {stages,warehouses};
  }
 
  private lock(tx:Db,actor:Actor,id:string){
@@ -47,10 +59,11 @@ export class MarketSandboxService{
   const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
    const order=await this.order(tx,actor,id);
-   if((await getMarketStorefront(tx)).storefrontPaused)return {enabled:false,options:[],plan:null,state:order.state};
-   const event=await this.testEvent(tx);
+   const storefront=await getMarketStorefront(tx);
+   if(storefront.storefrontPaused)return {enabled:false,options:[],plan:null,state:order.state};
+   const event=await this.testEvent(tx,storefront,order.warehouse.id);
    const source={goodsMinor:order.totalMinor,warehouse:order.warehouse,event};
-   const options=order.state==='HELD'&&order.expiresAt.getTime()>Date.now()?[
+   const options=order.state==='HELD'&&order.warehouse.isActive!==false&&order.expiresAt.getTime()>Date.now()?[
     makeSandboxQuote(source,'PICKUP'),
     ...(event?[makeSandboxQuote(source,'EVENT')]:[]),
     ...(['DEMO_CITY','DEMO_REGION'] as SandboxDestination[]).map(destination=>makeSandboxQuote(source,'COURIER',destination)),
@@ -62,15 +75,18 @@ export class MarketSandboxService{
  async plan(actor:Actor,orderId:string,input:MarketSandboxPlanDto){
   requireMarketSandbox();const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
-   requireMarketStorefrontOpen(await lockMarketStorefront(tx));
+   const storefront=await lockMarketStorefront(tx);
+   requireMarketStorefrontOpen(storefront);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
    if(order.state!=='HELD'||order.expiresAt.getTime()<=Date.now()||order.warehouse.isActive===false){
     throw new ConflictException('Тестовый резерв истёк или больше недоступен');
    }
    const quote=makeSandboxQuote({goodsMinor:order.totalMinor,warehouse:order.warehouse,
-    event:input.method==='EVENT'?await this.testEvent(tx):null},input.method,input.destination);
+    event:input.method==='EVENT'?await this.testEvent(tx,storefront,order.warehouse.id):null},input.method,input.destination);
    if(quote.totalMinor!==input.expectedTotalMinor)throw new ConflictException('Тестовая сумма изменилась. Выберите способ получения заново.');
+   if(input.expectedEventId!==undefined&&quote.eventId!==input.expectedEventId)
+    throw new ConflictException('Этап выдачи изменился. Подтвердите новый способ получения.');
    const old=order.checkout;
    if(old&&old.method===quote.method&&old.destination===quote.destination&&old.totalMinor===quote.totalMinor&&old.eventId===quote.eventId)return old;
    return tx.marketSandboxCheckout.upsert({where:{orderId:id},create:{...quote,orderId:id},
@@ -93,7 +109,7 @@ export class MarketSandboxService{
    if(checkout.version!==input.version||order.warehouse.isActive===false){
     throw new ConflictException('Условия тестового заказа изменились');
    }
-   if(checkout.method==='EVENT'&&(await this.testEvent(tx))?.id!==checkout.eventId){
+   if(checkout.method==='EVENT'&&(await this.testEvent(tx,storefront,order.warehouse.id))?.id!==checkout.eventId){
     throw new ConflictException('Тестовая выдача на этапе недоступна. Выберите другой способ.');
    }
    const now=new Date();

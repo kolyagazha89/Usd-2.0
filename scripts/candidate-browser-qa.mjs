@@ -273,6 +273,9 @@ try{
         results:[{id:'comparison-'+id,value,unit:'DB',place:1,registrationClass:{class:klass}}]}]}});
       }
      }
+     if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/event-pickup-options'){
+      return route.fulfill({json:{stages:[{id:stage.id,name:stage.name,city:stage.city,date:stage.date}],warehouses:[{id:'pickup-fixture',name:'Точка выдачи USD'}]}});
+     }
      if(role==='ADMIN'&&routePath==='/site-settings'){
       if(method==='PATCH'){
        const input=request.postDataJSON();
@@ -524,7 +527,7 @@ try{
       }
       if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/orders/fixture-order/plan'){
        const body=JSON.parse(request.postData()||'{}');
-       assert.deepEqual(body,{method:'EVENT',expectedTotalMinor:170000});
+       assert.deepEqual(body,{method:'EVENT',expectedTotalMinor:170000,expectedEventId:'stage1'});
        marketPlan={...quote('EVENT','Тестовый этап USD',0),id:'market-plan',version:1};
        return route.fulfill({status:201,json:marketPlan});
       }
@@ -1174,7 +1177,26 @@ try{
       await pause.waitFor();
       assert.equal(await pause.isChecked(),true);
       assert.equal(await provider.inputValue(),'YOOKASSA');
-      row.marketPause='dedicated settings, provider and pause saved and reopened';
+      const eventPickup=page.getByRole('group',{name:'Получение мерча на этапе'});
+      const switchPickup=eventPickup.getByRole('checkbox',{name:/Предлагать выдачу на этапе/});
+      const stagePicker=eventPickup.getByRole('combobox',{name:'Этап выдачи',exact:true});
+      const warehousePicker=eventPickup.getByRole('combobox',{name:'Точка выдачи',exact:true});
+      const save=page.getByRole('button',{name:'Сохранить изменения',exact:true});
+      await switchPickup.check();
+      await stagePicker.selectOption(stage.id);
+      await warehousePicker.selectOption('pickup-fixture');
+      await save.click();
+      await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+      assert.deepEqual(storefrontFixture.eventPickup,{stageId:stage.id,warehouseId:'pickup-fixture'});
+      await page.reload({waitUntil:'domcontentloaded'});
+      await warehousePicker.getByRole('option',{name:'Точка выдачи USD',exact:true}).waitFor({state:'attached'});
+      assert.equal(await stagePicker.inputValue(),stage.id);
+      assert.equal(await warehousePicker.inputValue(),'pickup-fixture');
+      await switchPickup.uncheck();
+      await save.click();
+      await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+      assert.equal(storefrontFixture.eventPickup,null);
+      row.marketPause='dedicated settings, pause and provider persisted; event pickup stage and warehouse saved, reopened and switched off';
      }
      if(role==='ADMIN'&&route.startsWith('/admin/site-settings')){
       const journey=page.locator('.usd-editor-section-nav');
