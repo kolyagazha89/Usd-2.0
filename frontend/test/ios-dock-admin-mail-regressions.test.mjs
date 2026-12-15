@@ -4,24 +4,19 @@ import {readFile} from 'node:fs/promises';
 const source=p=>readFile(new URL(p,import.meta.url),'utf8');
 
 test('iPhone public dock is fixed to the bottom without JS scroll offsets',async()=>{
- const [shell,base,css]=await Promise.all([
+ const [shell,css]=await Promise.all([
   source('../src/public/PremiumShell.tsx'),
-  source('../src/public/premium-base.css'),
   source('../src/public/premium-public.css'),
  ]);
  assert.match(shell,/import \{createPortal\} from 'react-dom'/);
  assert.match(shell,/createPortal\(<nav className="u-mobile-dock"/);
  assert.match(shell,/<\/nav>,document\.body\)/);
- assert.match(base,/\.u-mobile-dock\{position:fixed/);
- assert.match(css,/body>\.u-mobile-dock\{/);
- assert.match(css,/bottom:0!important/);
- assert.doesNotMatch(css,/top:calc\(100dvh - 66px/);
- assert.doesNotMatch(shell,/visualViewport/);
- assert.doesNotMatch(shell,/usd-dock-visual-top/);
- assert.match(css,/env\(safe-area-inset-bottom/);
- assert.match(css,/--usd-dock-height:calc\(66px/);
- const premium=await source('../src/premium-ui.css');
- assert.match(premium,/body:has\(\.usd-live\):has\(> \.u-mobile-dock\) \{ --usd-dock-height:calc\(66px/,'body must expose the dock height to the cookie notice');
+ const rule=css.match(/body>\.u-mobile-dock\{([^}]*)}/)?.[1]??'';
+ assert.match(rule,/position:fixed;inset:auto[^;]+env\(safe-area-inset-bottom,0px\)/);
+ assert.doesNotMatch(rule,/\bdvh\b|translate|will-change/);
+ assert.doesNotMatch(shell,/visualViewport|usd-dock-visual-top/);
+ assert.match(css,/--usd-public-dock-clearance:calc\(52px \+ max\(8px,env\(safe-area-inset-bottom/);
+ assert.match(css,/body:has\(>\.u-mobile-dock\)\{--usd-dock-height:var\(--usd-public-dock-clearance\)/,'the cookie notice uses the same clearance as the dock');
  const notice=await source('../src/CookieNotice.tsx');
  assert.match(notice,/body:has\(> \.u-mobile-dock\) \.cookie-notice/);
  assert.match(notice,/body:has\(> \.participant-dock-viewport\) \.cookie-notice/);
