@@ -438,6 +438,16 @@ try {
  assert.ok(await page.locator('a[href="/participants/public-athlete"]').count());
  await page.locator('.public-result-card').getByText('Победитель этапа',{exact:true}).waitFor();
  assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
+ const podium=page.locator('.score-podium-panel').first();
+ await podium.locator('summary').click();
+ const savedViewport=page.viewportSize();
+ for(const width of [1440,1920]){
+  await page.setViewportSize({width,height:900});
+  const positions=await podium.locator('.score-podium-slot').evaluateAll(slots=>slots.map(el=>el.getBoundingClientRect().top));
+  assert.ok(positions[1]<positions[0]&&positions[0]<positions[2],'desktop podium must step up to first and down to third');
+ }
+ await page.setViewportSize(savedViewport);
+ await podium.locator('summary').click();
  const scoreDrawer=page.locator('.score-filters details');
  assert.equal(await scoreDrawer.getAttribute('open'),null);
  await scoreDrawer.locator('summary').click();
@@ -561,6 +571,9 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'profile overflow '+width);
   const identity=await page.locator('.ath-profile-info .ath-identity').boundingBox();
   assert.ok(identity.width>=120,'profile identity must have room at '+width);
+  const cover=page.locator('.ath-profile-cover .ath-cover-img');
+  assert.equal(await cover.evaluate(node=>getComputedStyle(node).objectFit),'contain');
+  assert.ok((await cover.boundingBox()).height<=300,'compact passport image');
  }
  const passportCompare=page.getByRole('link',{name:'Сравнить результаты',exact:true});
  const compareTarget=new URL(await passportCompare.getAttribute('href'),base);
@@ -597,6 +610,7 @@ try {
  }
  await page.getByRole('button',{name:'Награды',exact:true}).click();
  await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
+ await page.getByRole('heading',{name:'Личные достижения',exact:true}).waitFor();
  await page.locator('.sport-award-card').getByText('Победитель этапа').waitFor();
  await page.getByText('Тестовое стороннее соревнование',{exact:true}).waitFor();
  await page.getByText('Чемпион USD',{exact:true}).waitFor();
