@@ -41,13 +41,13 @@ test('general, premium and regular sponsors have distinct responsive visual prio
 test('partner CMS supports draft publication independently from active visibility',async()=>{
  const [admin,backend]=await Promise.all([
   source('../src/admin/PartnersPage.tsx'),
-  source('../../backend/src/site-settings/site-settings.service.ts'),
+  source('../../backend/src/site-settings/studio-placement.ts'),
  ]);
  assert.match(admin,/isPublished:false/);
  assert.match(admin,/isPublished:v\.isPublished!==false/);
  assert.match(admin,/Опубликован на сайте/);
  assert.match(admin,/Черновик/);
- assert.match(backend,/partner\.isActive !== false && partner\.isPublished !== false/);
+ assert.match(backend,/row\.isActive===false\|\|row\.isPublished===false/);
 });
 
 test('home, directory and showcase use the same published partner predicate',async()=>{
@@ -109,8 +109,25 @@ test('studios have their own CMS tier, never get folded into regular sponsors',a
   const [admin,backend,css]=await Promise.all([
    source('../src/admin/PartnersPage.tsx'),source('../../backend/src/site-settings/site-settings.service.ts'),source('../src/dark-velocity-sitewide.css'),
   ]);
-  assert.match(admin,/<option value="STUDIO">Студии-партнёры<\/option>/);
+  assert.match(admin,/<option value="STUDIO">Студия<\/option>/);
   assert.match(backend,/['"]STUDIO['"]/);
   assert.match(css,/usd-partner-tier--studio \.usd-partner-grid/);
  }finally{await rm(scratch,{recursive:true,force:true})}
+});
+
+test('studio partners and Pro entries stay in their respective sections, including cached legacy settings',()=>{
+ const base={tier:'STUDIO',isPublished:true,studioProfile:{city:'Тюмень',contactUrl:'https://example.test/office',services:[]}};
+ const partner={...base,id:'legacy-studio',studioProfile:undefined};
+ const legacy={...base,id:'legacy-profile'};
+ const application={...base,id:'studio-7258f712-0053-4264-bcd4-f8a38afe368a'};
+ const pro={...base,id:'new-pro',studioPlacement:'USD_PRO'};
+ const both={...base,id:'dual',studioPlacement:'BOTH'};
+ const noProfile={...application,id:'studio-cbd0a439-1725-46e3-a6d7-cd39c021f09c',studioProfile:null};
+ const explicitPartner={...base,id:'partner',studioPlacement:'PARTNERS'};
+ const hidden={...pro,id:'pro-hidden',isActive:false};
+ const draft={...pro,id:'pro-draft',isPublished:false};
+ const rows=[partner,legacy,application,pro,both,noProfile,explicitPartner,hidden,draft];
+ const ids=items=>items.map(row=>row.id);
+ assert.deepEqual(ids(visiblePartners(rows)),[partner.id,legacy.id,both.id,explicitPartner.id]);
+ assert.deepEqual(ids(visiblePartners(rows,'USD_PRO')),[legacy.id,application.id,pro.id,both.id]);
 });

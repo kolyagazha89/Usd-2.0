@@ -21,10 +21,12 @@ const server=createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':contentType});res.end(data);
  }catch{res.writeHead(404).end()}
 });
-const studio={id:'fixture-studio',name:'Аудиостудия «Точный настрой»',tier:'STUDIO',isActive:true,isPublished:true,
+const studio={id:'fixture-studio',studioPlacement:'USD_PRO',name:'Аудиостудия «Точный настрой»',tier:'STUDIO',isActive:true,isPublished:true,
  description:'Установка и настройка систем для повседнева. Измеряем результат и подбираем детали под вашу машину.',
  studioProfile:{city:'Тюмень',verifiedOn:'2026-12-11',services:['Установка', 'Настройка'],contactUrl:'https://example.invalid/studio/contact',portfolioUrl:'https://example.invalid/studio/portfolio'}};
 const secondStudio={...studio,id:'fixture-city',name:'Южная студия',studioProfile:{...studio.studioProfile,city:'Краснодар'}};
+const partner={id:'fixture-partner',name:'Партнёрская студия «Калибр»',tier:'STUDIO',isActive:true,isPublished:true};
+const legacyBoth={...secondStudio,id:'fixture-legacy-studio',name:'Старая студия-партнёр',studioPlacement:undefined};
 const hiddenStudio={...studio,id:'fixture-draft',name:'Черновик студии',isPublished:false};
 const hiddenContact='https://example.invalid/private-draft';
 hiddenStudio.studioProfile={...studio.studioProfile,contactUrl:hiddenContact};
@@ -45,8 +47,8 @@ try{
   let enabled=true,articleStatus=503,feedStatus=200,cmsStatus=200,longDirectory=false,role=null;
   const writes=[];
   const requestId='studio-request',partnerId='approved-studio';
-  let studioWorkflow=false,application=null,approvedCard=null,revision=1,queueClosed=false,failOpening=false;
-  const settings=()=>({partners:approvedCard?[studio,approvedCard]:[studio],_partnersRevision:String(revision),featureControls:{usdPro:enabled}});
+  let studioWorkflow=false,application=null,approvedCard=null,editedPartner=partner,revision=1,queueClosed=false,failOpening=false;
+  const settings=()=>({partners:approvedCard?[studio,approvedCard,editedPartner]:[studio,editedPartner],_partnersRevision:String(revision),featureControls:{usdPro:enabled}});
   await context.route('**/*',async route=>{
    const url=new URL(route.request().url());
    if(url.origin===base)return route.continue();
@@ -67,7 +69,7 @@ try{
    if(target==='/studio-applications/admin')return route.fulfill({json:{items:application&&!queueClosed?[application]:[],hasMore:false}});
    if(target==='/studio-applications/admin/'+requestId&&method==='PATCH'){
     writes.push(route.request().postDataJSON());queueClosed=true;
-    approvedCard={id:partnerId,name:application.name,description:application.description,tier:'STUDIO',isActive:true,isPublished:false,
+    approvedCard={id:partnerId,name:application.name,description:application.description,tier:'STUDIO',isActive:true,isPublished:false,studioPlacement:'USD_PRO',
      studioProfile:{...application.profile,verifiedOn:studio.studioProfile.verifiedOn}};
     application={...application,state:'ACCEPTED',partnerId,decisionReason:'Ссылка проверена'};
     revision++;return route.fulfill({json:application});
@@ -78,12 +80,12 @@ try{
      const data=route.request().postDataJSON();
      assert.equal(data._partnersRevision,String(revision));
      const updated=data.partners.find(row=>row.id===partnerId);
-     writes.push({id:updated.id,isPublished:updated.isPublished});approvedCard=updated;revision++;
+     writes.push({id:updated.id,isPublished:updated.isPublished});approvedCard=updated;editedPartner=data.partners.find(row=>row.id===partner.id);revision++;
     }
     return route.fulfill({json:{settings:settings()}});
    }
    if(target.startsWith('/media/'))return route.fulfill({contentType:'image/svg+xml',body:svg});
-   if(target==='/site-settings/public')return route.fulfill({status:cmsStatus,json:{settings:{features:{usdPro:enabled,communityFollows:true},homepage:{blocks:[]},branding:{},news:[],partners:[studio,hiddenStudio,...(longDirectory?Array.from({length:10},(_,i)=>({...secondStudio,id:'extra-studio-'+i,name:'Студия Краснодар '+(10+i)})):[secondStudio]),...(approvedCard?.isPublished?[approvedCard]:[])],legal:{}}}});
+   if(target==='/site-settings/public')return route.fulfill({status:cmsStatus,json:{settings:{features:{usdPro:enabled,communityFollows:true},homepage:{blocks:[]},branding:{},news:[],partners:[studio,hiddenStudio,partner,legacyBoth,...(longDirectory?Array.from({length:10},(_,i)=>({...secondStudio,id:'extra-studio-'+i,name:'Студия Краснодар '+(10+i)})):[secondStudio]),...(approvedCard?.isPublished?[approvedCard]:[])],legal:{}}}});
    if(target==='/garage-journal/public/feed')return route.fulfill({status:feedStatus,json:{...pageData([story]),hasMore:url.searchParams.get('page')==='0'}});
    if(target==='/cars/fixture-car')return route.fulfill({json:car});
    if(target==='/garage-journal/cars/fixture-car/public/fixture-post')return route.fulfill({status:articleStatus,json:pageData([{...story,blocks:[{kind:'paragraph',text:'После замены корпуса прибавили 1,2 дБ.'},photo]}])});
@@ -173,11 +175,27 @@ try{
    await page.getByText('Студий по запросу нет',{exact:true}).waitFor();
    await page.getByRole('link',{name:'Показать все студии',exact:true}).click();
    await studioRegion.getByRole('link',{name:/Открыть карточку/}).first().waitFor();
+   await page.goto(base+'/partners');
+   await page.getByRole('heading',{name:partner.name,exact:true}).waitFor();
+   await page.getByRole('heading',{name:legacyBoth.name,exact:true}).waitFor();
+   assert.equal(await page.getByRole('heading',{name:studio.name,exact:true}).count(),0);
    enabled=false;
    await page.goto(base+'/partners?view=studios&studio=fixture-studio');
    await page.getByText('Каталог USD Pro пока недоступен',{exact:true}).waitFor();
    assert.equal(await page.locator('a[href="'+studio.studioProfile.contactUrl+'"]').count(),0);
-   enabled=true;cmsStatus=503;
+   await page.goto(base+'/partners');
+   await page.getByRole('heading',{name:partner.name,exact:true}).waitFor();
+   await page.getByRole('heading',{name:legacyBoth.name,exact:true}).waitFor();
+   assert.equal(await page.getByRole('heading',{name:studio.name,exact:true}).count(),0);
+   await screenshot('partners-with-usd-pro-off');
+   enabled=true;
+   await page.goto(base+'/partners?view=studios');
+   await studioRegion.getByRole('heading',{name:legacyBoth.name,exact:true}).waitFor();
+   assert.equal(await studioRegion.getByRole('heading',{name:partner.name,exact:true}).count(),0);
+   await screenshot('usd-pro-without-partner-only');
+   await page.goto(base+'/partners?view=studios&studio='+partner.id);
+   await page.getByText('Карточка студии недоступна',{exact:true}).waitFor();
+   cmsStatus=503;
    await page.goto(base+'/partners?view=studios');
    await page.getByText(/Не удалось загрузить настройки сайта/).first().waitFor();
    assert.equal(await page.getByText('Проверенные карточки ещё не опубликованы',{exact:true}).count(),0);
@@ -246,6 +264,11 @@ try{
    assert.deepEqual(writes[2],{id:partnerId,isPublished:true});
    const publicLink=page.getByRole('link',{name:'Открыть карточку в каталоге'});
    assert.match(await publicLink.getAttribute('href'),/studio=approved-studio/);
+   const partnerView=await context.newPage();
+   await partnerView.goto(base+'/partners');
+   await partnerView.getByRole('heading',{name:partner.name,exact:true}).waitFor();
+   assert.equal(await partnerView.getByRole('heading',{name:'Тестовая студия',exact:true}).count(),0);
+   await partnerView.close();
    role='PARTICIPANT';await applicant.reload();
    await mine.getByRole('link',{name:'Открыть карточку студии'}).click();
    await applicant.getByRole('heading',{name:'Тестовая студия',exact:true}).waitFor();
@@ -258,6 +281,17 @@ try{
    role='PARTICIPANT';await page.goto(base+applicationPath);
    await form.getByText(/Карточка пока недоступна в каталоге/).waitFor();
    assert.equal(await form.getByRole('link',{name:'Открыть карточку студии'}).count(),0);
+   role='ADMIN';await page.goto(base+'/admin/partners');
+   await page.locator('tr').filter({hasText:partner.name}).getByTitle('Изменить').click();
+   const placement=page.getByRole('combobox',{name:'Где показывать студию',exact:true});
+   assert.equal(await placement.inputValue(),'PARTNERS');
+   await screenshot('admin-studio-placement');
+   await placement.selectOption('BOTH');
+   await page.getByRole('textbox',{name:'Город студии',exact:true}).waitFor();
+   await placement.selectOption('PARTNERS');
+   await page.getByRole('button',{name:'Сохранить партнёра'}).click();
+   await page.locator('tr').filter({hasText:partner.name}).getByText('Только «Партнёры»',{exact:true}).waitFor();
+   assert.equal(editedPartner.studioPlacement,'PARTNERS');
    role=null;
   }
   assert.deepEqual(errors,[]);

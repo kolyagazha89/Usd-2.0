@@ -66,7 +66,7 @@ describe('CMS news and partner optimistic revisions',()=>{
    .rejects.toThrow(ConflictException);
   expect(record().partners).toEqual([initial]);
   await service.update({_partnersRevision:fresh,partners:[{...initial,isPublished:true}]} as any,'admin-two');
-  expect((await service.getPublic()).settings.partners).toEqual([{...initial,isPublished:true}]);
+  expect((await service.getPublic()).settings.partners).toEqual([{...initial,isPublished:true,studioPlacement:'PARTNERS'}]);
  });
  it('requires token matching the correct section and refuses cross-section reuse',async()=>{
   const {service}=fixture();

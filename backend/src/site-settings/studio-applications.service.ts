@@ -75,7 +75,7 @@ export class StudioApplicationsService{
     if(existing)throw new ConflictException('В этом городе такая студия уже есть в редакции. Проверьте прежнюю карточку.');
     partnerId='studio-'+request.id;
     const draft={id:partnerId,name:request.name,description:request.description,tier:'STUDIO',website:studioProfile.contactUrl,
-     isPublished:false,isActive:true,sortOrder:0,studioProfile};
+     isPublished:false,isActive:true,sortOrder:0,studioPlacement:'USD_PRO',studioProfile};
     await tx.siteSettings.update({where:{id:'default'},data:{partners:[...partners,draft] as Prisma.InputJsonArray}});
    }
    const state=input.action==='ACCEPT'?'ACCEPTED':'DECLINED';

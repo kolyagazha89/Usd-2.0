@@ -2,6 +2,7 @@ import {newsPhotoReferences,readNewsBlocks} from './news-article';
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
 import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
+import {fromStudioApplication,isStudioPlacement,publicPartner,studioPlacement} from './studio-placement';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
@@ -159,8 +160,12 @@ export class SiteSettingsService{
         throw new BadRequestException('Укажите статус публикации и видимости партнёра.');
       if(item.sortOrder!==undefined&&(!Number.isSafeInteger(item.sortOrder)||Number(item.sortOrder)<0||Number(item.sortOrder)>100000))
         throw new BadRequestException('Некорректный порядок партнёра.');
-      if(item.studioProfile!==undefined&&item.studioProfile!==null&&
-        (item.tier!=='STUDIO'||item.isPublished!==false&&!readStudioProfile(item.studioProfile))){
+      if(item.studioPlacement!==undefined&&(item.tier!=='STUDIO'||!isStudioPlacement(item.studioPlacement))
+        ||item.tier!=='STUDIO'&&(item.studioProfile!=null||fromStudioApplication(id))){
+        throw new BadRequestException('Выберите, где показывать студию: в партнёрах, в USD Pro или в обоих разделах.');
+      }
+      const placement=item.tier==='STUDIO'?studioPlacement(item):null;
+      if(placement&&placement!=='PARTNERS'&&item.isPublished!==false&&!readStudioProfile(item.studioProfile)){
         throw new BadRequestException('Для публикации в USD Pro заполните город, услуги, дату проверки и HTTPS-контакт студии.');
       }
       if(item.imageLayout!==undefined&&!readPartnerImageLayout(item.imageLayout))
@@ -427,18 +432,15 @@ export class SiteSettingsService{
           ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),
           ...(s.registration.rulesDocument ? { rulesDocument: { published: (s.registration.rulesDocument as any).published ?? null } } : {}),
         },
-        // A draft partner must never be exposed by the public settings API.
-        // Missing isPublished remains public for legacy non-studio sponsors only.
-        partners: s.partners.filter((partner: any) => partner && typeof partner === 'object' && !Array.isArray(partner)
-          && partner.isActive !== false && partner.isPublished !== false
-          && (partner.tier!=='STUDIO'||s.featureControls?.usdPro===true&&partner.isPublished===true))
-          .map((partner: any) => {
-            const imageLayout = readPartnerImageLayout(partner.imageLayout);
-            const studioProfile=partner.tier==='STUDIO'?readStudioProfile(partner.studioProfile):null;
-            return { ...Object.fromEntries(Object.entries(partner).filter(([key]) =>
-              ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
-              ...(imageLayout ? { imageLayout } : {}),...(studioProfile?{studioProfile}:{}) };
-          }),
+        partners: s.partners.flatMap(partner => {
+          const placement=publicPartner(partner,s.featureControls?.usdPro===true);
+          if(!placement)return [];
+          const imageLayout=readPartnerImageLayout(partner.imageLayout);
+          return [{...Object.fromEntries(Object.entries(partner).filter(([key]) =>
+            ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
+            ...(placement.studioPlacement?{studioPlacement:placement.studioPlacement}:{}),
+            ...(imageLayout?{imageLayout}:{}),...(placement.studioProfile?{studioProfile:placement.studioProfile}:{})}];
+        }),
         news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
           (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
             ...Object.fromEntries(Object.entries(item).filter(([key])=>
