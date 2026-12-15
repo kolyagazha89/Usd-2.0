@@ -1,0 +1,15 @@
+.usd-title-gallery,.usd-title-season,.usd-title-class{display:grid;gap:1rem;min-width:0}
+.usd-title-season>h4{margin:0;font-size:clamp(1.35rem,3vw,2rem);font-weight:750;line-height:1.2}
+.usd-title-season+.usd-title-season{border-top:1px solid var(--usd-velocity-border,#34383f);padding-top:1.25rem}
+.usd-title-class{padding:clamp(.75rem,2vw,1.25rem);border:1px solid var(--usd-velocity-border,#34383f);border-radius:var(--usd-velocity-radius,16px)}
+.usd-title-class__heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1rem}
+.usd-title-class__heading h5{margin:0;font-size:1rem;overflow-wrap:anywhere;min-width:0}
+.usd-title-class__heading a{overflow-wrap:anywhere;min-width:0}
+.usd-title-podium{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.usd-title-podium .sport-award-card{border-top:3px solid var(--title-accent);background:var(--usd-velocity-surface,#141619)}
+.usd-title-podium [data-place="1"]{--title-accent:#e9c66e}
+.usd-title-podium [data-place="2"]{--title-accent:#b9c5d5}
+.usd-title-podium [data-place="3"]{--title-accent:#d9a583}
+.usd-title-podium__rank{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.usd-title-podium__rank>strong{font-size:clamp(1.5rem,4vw,2.25rem);line-height:1;color:var(--title-accent);font-variant-numeric:tabular-nums}
+.usd-title-podium__name{font-size:1.15rem;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
