@@ -6,7 +6,10 @@ export function liveRoutePath(path:string,current:{pathname:string;search:string
 export function routeScrollKey(path:string){
  const [route,query]=path.split('?');
  const params=new URLSearchParams(query??'');
- return route+'?'+['id','view','rowId','carId','stageId','registrationId','tab'].map(key=>params.get(key)??'').join(':');
+ const keys=['id','view','rowId','carId','stageId','registrationId','tab'];
+ // The public picker routes by season before discovery resolves its first stage.
+ if(route==='/results')keys.push('season');
+ return route+'?'+keys.map(key=>params.get(key)??'').join(':');
 }
 export function routeScrollTarget(path:string,kind:'initial'|'push'|'pop',saved:unknown,entry:unknown):number{
  const value=kind==='pop'?entry:/^\/admin(?:\/|\?|$)/.test(path)?saved:0;
