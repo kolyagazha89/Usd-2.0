@@ -212,7 +212,7 @@ const browser=await chromium.launch(getBrowserLaunchOptions());
 try{
  for(const width of qaOptions.widths){
   for(const [role,routeSet]of [[null,publicRoutes],['PARTICIPANT',participantRoutes],['ONBOARDING',['/participant']],['ADMIN',adminRoutes]]){
-   const routes=[1440,390].includes(width)?(role===null?[...routeSet,'/participant/register?stageId=stage1']:routeSet):(role===null?['/','/stages','/results?stageId=stage1','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participant/register?stageId=stage1','/consent','/participants/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A']:role==='PARTICIPANT'?['/participants','/participants/p1','/participants/missing','/participants/offline','/stages/offline','/teams/USD%20Team','/cars','/cars/car1','/stages','/results?stageId=stage1','/participant','/participant?tab=profile','/participant/registration-success?registrationId=reg1','/participant/configurations?carId=car1&edit=config1','/participant/register?stageId=stage1']:role==='ONBOARDING'?['/participant']:['/admin','/admin/event-day?stageId=stage1','/admin/registrations','/admin/inspections','/admin/results?stageId=stage1','/admin/notifications','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/garage-journal','/admin/data-quality','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/cars/new','/admin/components','/admin/vehicle-catalog']);
+   const routes=[1440,390].includes(width)?(role===null?[...routeSet,'/participant/register?stageId=stage1']:[...routeSet]):(role===null?['/','/stages','/results?stageId=stage1','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participant/register?stageId=stage1','/consent','/participants/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A']:role==='PARTICIPANT'?['/participants','/participants/p1','/participants/missing','/participants/offline','/stages/offline','/teams/USD%20Team','/cars','/cars/car1','/stages','/results?stageId=stage1','/participant','/participant?tab=profile','/participant/registration-success?registrationId=reg1','/participant/configurations?carId=car1&edit=config1','/participant/register?stageId=stage1']:role==='ONBOARDING'?['/participant']:['/admin','/admin/event-day?stageId=stage1','/admin/registrations','/admin/inspections','/admin/results?stageId=stage1','/admin/notifications','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/garage-journal','/admin/data-quality','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/cars/new','/admin/components','/admin/vehicle-catalog']);
    // Layout checks exercise the supported accessible experience. Software WebGL
    // can starve the CI renderer; graphics acceptance needs a separate browser.
    if(![390,1440].includes(width)){
@@ -1237,6 +1237,29 @@ try{
       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
       assert.equal(storefrontFixture.eventPickup,null);
       row.marketPause='dedicated settings, pause and provider persisted; event pickup stage and warehouse saved, reopened and switched off';
+      const delivery=page.getByRole('group',{name:'Доставка в пункт выдачи',exact:true});
+      await delivery.getByText('Приём заказов на доставку выключен.',{exact:false}).waitFor();
+      await delivery.getByRole('button',{name:'Настроить отправление'}).click();
+      await delivery.getByLabel(/Код города отправления/).fill('270');
+      await delivery.getByLabel('Артикул из каталога').fill('MERCH-M');
+      await delivery.getByLabel('Вес с упаковкой, г').fill('650');
+      await delivery.getByLabel('Длина, см').fill('30');
+      await delivery.getByLabel('Ширина, см').fill('20');
+      await delivery.getByLabel('Высота, см').fill('10');
+      await save.click();
+      await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+      assert.deepEqual(storefrontFixture.deliverySetup,{originCityCode:270,packages:[{skuCode:'MERCH-M',weightGrams:650,lengthCm:30,widthCm:20,heightCm:10}]});
+      await page.reload({waitUntil:'domcontentloaded'});
+      await delivery.getByLabel('Артикул из каталога').waitFor();
+      assert.equal(await delivery.getByLabel('Артикул из каталога').inputValue(),'MERCH-M');
+      assert.equal(await delivery.getByLabel('Вес с упаковкой, г').inputValue(),'650');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,'package editor must stay inside the viewport');
+      await delivery.getByRole('button',{name:'Очистить настройки доставки'}).click();
+      await save.click();
+      await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+      assert.equal(storefrontFixture.deliverySetup,null);
+      row.marketDeliverySettings='disabled checkout, saves and reloads package data, then clears the draft';
+
      }
      if(role==='ADMIN'&&route.startsWith('/admin/site-settings')){
       const journey=page.locator('.usd-editor-section-nav');

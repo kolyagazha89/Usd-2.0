@@ -1,3 +1,4 @@
+import MarketDeliverySettings from '../market/MarketDeliverySettings';
 import MarketEventPickupSettings from '../market/MarketEventPickupSettings';
 import {featureCardState,featureStateLabels} from './feature-publishing-model';
 import {visiblePublicNavigationItems} from '../public/navigation-model';
@@ -135,6 +136,8 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
     </div>
     <MarketEventPickupSettings
      value={settings.market?.eventPickup} onChange={eventPickup=>patch('market',{...settings.market,eventPickup})}/>
+    <MarketDeliverySettings
+     value={settings.market?.deliverySetup} onChange={deliverySetup=>patch('market',{...settings.market,deliverySetup})}/>
     <div className="settings-save-actions">
      {saved&&!dirty&&<span className="save-ok" role="status"><Check size={14}/>Сохранено</span>}
      <button type="submit" className="primary-button compact" disabled={saving||!dirty}>

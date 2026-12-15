@@ -610,6 +610,13 @@ export class SiteSettingsService{
         ]);
         if(!stage||!warehouse)throw new BadRequestException('Выберите опубликованный этап и действующую точку выдачи.');
       }
+      if(market.deliverySetup&&JSON.stringify(market.deliverySetup)!==JSON.stringify(current.market.deliverySetup)){
+        const codes=market.deliverySetup.packages.map(item=>item.skuCode);
+        const skus=await tx.marketSku.findMany({where:{code:{in:codes},isActive:true},select:{code:true}});
+        const active=new Set(skus.map(sku=>sku.code));
+        const unknown=codes.filter(code=>!active.has(code));
+        if(unknown.length)throw new BadRequestException('Нет активных товаров с артикулами: '+unknown.slice(0,5).join(', ')+'.');
+      }
       const next={
         market,
         branding:this.merge(current.branding,input.branding),homepage:this.merge(current.homepage,input.homepage),

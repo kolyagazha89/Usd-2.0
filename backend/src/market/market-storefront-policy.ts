@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 
+import {readDeliverySetup, type MarketDeliverySetup} from './market-delivery-policy';
 import type { Prisma } from '../generated/prisma/client';
 
 export type PaymentProvider = 'NONE' | 'YOOKASSA';
@@ -11,7 +12,7 @@ export const storefrontDefaults = {
   paymentProvider: 'NONE' as PaymentProvider,
 };
 export type EventPickup={stageId:string;warehouseId:string};
-export type MarketStorefront = typeof storefrontDefaults & {eventPickup?:EventPickup|null};
+export type MarketStorefront = typeof storefrontDefaults & {eventPickup?:EventPickup|null;deliverySetup?:MarketDeliverySetup|null};
 const pickupKey=(value:unknown):value is string=>typeof value==='string'&&/^[a-z0-9_-]{1,128}$/i.test(value);
 export const pickupStageStatus=['PUBLISHED'] as const;
 function readEventPickup(raw:unknown):EventPickup|null{
@@ -27,7 +28,7 @@ const text = (value: unknown, limit: number): value is string =>
   typeof value === 'string' && value.trim().length <= limit && !/[\u0000-\u0008\u000e-\u001f\u007f]/u.test(value);
 
 export function readMarketStorefront(raw: unknown): MarketStorefront {
-  const { catalogTitle, catalogIntro, reserveMinutes, storefrontPaused, paymentProvider, eventPickup } = record(raw);
+  const { catalogTitle, catalogIntro, reserveMinutes, storefrontPaused, paymentProvider, eventPickup, deliverySetup } = record(raw);
   return {
     catalogTitle: text(catalogTitle, 100) && catalogTitle.trim() ? catalogTitle.trim() : storefrontDefaults.catalogTitle,
     catalogIntro: text(catalogIntro, 500) ? catalogIntro.trim() : storefrontDefaults.catalogIntro,
@@ -35,13 +36,14 @@ export function readMarketStorefront(raw: unknown): MarketStorefront {
     storefrontPaused: storefrontPaused === true,
     paymentProvider: paymentProvider === 'YOOKASSA' ? paymentProvider : 'NONE',
     ...(eventPickup===undefined?{}:{eventPickup:readEventPickup(eventPickup)}),
+    ...(deliverySetup===undefined?{}:{deliverySetup:readDeliverySetup(deliverySetup)}),
   };
 }
 
 export function parseMarketStorefront(raw: unknown, current:MarketStorefront = storefrontDefaults): MarketStorefront {
   const value = record(raw);
   const { catalogTitle, catalogIntro, reserveMinutes, storefrontPaused = current.storefrontPaused, paymentProvider = current.paymentProvider } = value;
-  if (Object.keys(value).some(key => !Object.hasOwn(storefrontDefaults, key)&&key!=='eventPickup') || !text(catalogTitle, 100) || !catalogTitle.trim()
+  if (Object.keys(value).some(key => !Object.hasOwn(storefrontDefaults, key)&&key!=='eventPickup'&&key!=='deliverySetup') || !text(catalogTitle, 100) || !catalogTitle.trim()
     || /[\r\n\t]/.test(catalogTitle) || !text(catalogIntro, 500) || !validMinutes(reserveMinutes) || typeof storefrontPaused !== 'boolean' || (paymentProvider !== 'NONE' && paymentProvider !== 'YOOKASSA')) {
     throw new BadRequestException('Укажите заголовок до 100 символов, описание до 500 и срок резерва от 5 до 60 минут.');
   }
@@ -49,8 +51,12 @@ export function parseMarketStorefront(raw: unknown, current:MarketStorefront = s
   const eventPickup=readEventPickup(rawPickup);
   if(rawPickup!==undefined&&rawPickup!==null&&!eventPickup)
     throw new BadRequestException('Укажите опубликованный этап и точку выдачи магазина.');
+  const rawDelivery=Object.hasOwn(value,'deliverySetup')?value.deliverySetup:current.deliverySetup;
+  const deliverySetup=readDeliverySetup(rawDelivery);
+  if(rawDelivery!==undefined&&rawDelivery!==null&&!deliverySetup)
+    throw new BadRequestException('Укажите код города отправления и корректные параметры упаковки для каждого артикула без повторов.');
   return { catalogTitle: catalogTitle.trim(), catalogIntro: catalogIntro.trim(), reserveMinutes, storefrontPaused, paymentProvider,
-    ...(rawPickup===undefined?{}:{eventPickup}) };
+    ...(rawPickup===undefined?{}:{eventPickup}),...(rawDelivery===undefined?{}:{deliverySetup}) };
 }
 
 export async function getMarketStorefront(db: Pick<Prisma.TransactionClient,'siteSettings'>) {
