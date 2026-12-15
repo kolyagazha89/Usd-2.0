@@ -45,17 +45,23 @@ function CarouselControls({label, position, total, move}: {
  </div>;
 }
 
-export function HomeResultRow({row}:{row:any}){
+export function HomeResultRow({row,winner=false}:{row:any;winner?:boolean}){
  const participant=row.participant??row.registration?.participant??row.result?.registration?.participant;
  const cls=resultClass(row),car=row.car??row.registration?.car??row.result?.registration?.car;
  const number=resultEntryNumber(row);
  const place=Number(row.place??row.position);
+ const direction=String(cls.direction?.name??'').trim();
  const url=participant?.id&&participant?.publicProfileAvailable===true?'/participants/'+encodeURIComponent(participant.id):'/results';
  const value=row.value??row.result?.value??row.score;
  return <Link to={url} className="usd-score-row">
   <span className="usd-score-place"><b>{Number.isInteger(place)&&place>0?place:'—'}</b><small>МЕСТО</small></span>
+  {winner&&<span className="usd-winner-class">{direction&&<span>{direction}</span>}{cls.name||'Класс не указан'}</span>}
   <Photo kind="participant" src={publicEntityPhotoSource('PARTICIPANT_PHOTO',participant,getPublicEntityPhotoUrl)} alt={personName(participant)} className="usd-score-avatar" fallback={<img src="/usd/usd-original.png" alt="" aria-hidden="true"/>}/>
-  <span className="usd-score-identity"><b>{personName(participant)}</b><small>{number!==null?'№ '+String(number).padStart(3,'0')+' · ':''}{cls.name||'Класс не указан'}</small><small>{carName(car)}</small></span>
+  <span className="usd-score-identity">
+   <b>{personName(participant)}</b>
+   <small>{number!==null?'№ '+String(number).padStart(3,'0')+' · ':''}{winner?carName(car):cls.name||'Класс не указан'}</small>
+   {!winner&&<small>{carName(car)}</small>}
+  </span>
   <strong className="usd-score-value">{publicResultValue(value)}<small>{publicResultUnit(row.unit??cls.unit,cls)}</small></strong>
  </Link>;
 }

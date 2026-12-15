@@ -1,3 +1,4 @@
+import './public/discovery.css';
 import {garageSections,resolveGarageSection,vehicleWorkspacePath,type GaragePanel} from './participant/garage-workspace-model';
 import {usePublicResource} from './public/use-public-resource';
 import './participant/garage-workspace.css';

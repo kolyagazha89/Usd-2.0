@@ -81,6 +81,11 @@ jobs:
         run: node scripts/public-ui-remediation-browser-qa.mjs
         env:
           USD_HERO_QA_SCREENSHOTS: ${{ github.workspace }}/public-ui-remediation-frames
+      - name: Verify the home winner grid and empty stage banner
+        if: matrix.suite == 'visuals'
+        run: node scripts/qa-home-winners.mjs
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,630,631,900,901,1440,1920'
       - name: Check candidate public, participant and admin interfaces
         if: matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile'
         run: node scripts/candidate-browser-qa.mjs

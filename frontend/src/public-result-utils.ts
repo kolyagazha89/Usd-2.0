@@ -73,6 +73,7 @@ export function selectHomepageResults(rows:any[]){
  const directionKind=(row:any)=>{
   const cls=classItem(row);
   const direction=String(cls.direction?.name??row.registrationClass?.direction?.name??row.direction?.name??row.result?.registrationClass?.class?.direction?.name??'').toLocaleUpperCase('ru-RU').replace(/\s/g,'').replace(/[_-]/g,'');
+  if(/BASSRACE|STORMWALL|HURRICAN/.test(direction))return 'OTHER';
   if(direction.includes('BFSPL'))return 'BFSPL';
   if(direction.includes('BDW')||direction.includes('DBW'))return 'BDWSPL';
   if(direction.includes('SPL'))return 'SPL';
@@ -84,18 +85,24 @@ export function selectHomepageResults(rows:any[]){
  };
  const placeOf=(row:any)=>Number(row.place??row.position??row.result?.place??row.result?.position);
  const byMeasurement=(a:any,b:any)=>resultNumericValue(b)-resultNumericValue(a);
- const winnersFor=(kind:string,limit:number)=>{
+ const winnersFor=(kind:string)=>{
   const grouped=new Map<string,any[]>();
   for(const row of rows){
-   if(directionKind(row)!==kind||placeOf(row)!==1||!Number.isFinite(resultNumericValue(row)))continue;
+   if(!row||directionKind(row)!==kind||placeOf(row)!==1||!Number.isFinite(resultNumericValue(row)))continue;
    const key=classKey(row);
    if(!key)continue;
    const bucket=grouped.get(key)??[];
    bucket.push(row);
    grouped.set(key,bucket);
   }
-  return [...grouped.values()].map((items:any[])=>items.slice().sort(byMeasurement)[0]).sort(byMeasurement).slice(0,limit);
+  return [...grouped.values()].map((items:any[])=>items.slice().sort(byMeasurement)[0]).sort(byMeasurement);
  };
- // Fixed championship distribution: 3 SPL, 2 BFSPL, 1 BDW SPL. Never mix in other directions.
- return [...winnersFor('SPL',3),...winnersFor('BFSPL',2),...winnersFor('BDWSPL',1)];
+ // Keep 3/2/1 when each direction has enough measured winners. Fill any
+ // shortfall with an extra winner from these same directions, in that priority
+ // order, without comparing different disciplines or inventing a podium row.
+ const groups=([['SPL',3],['BFSPL',2],['BDWSPL',1]] as const)
+  .map(([direction,quota])=>({winners:winnersFor(direction),quota}));
+ const chosen=groups.flatMap(({winners,quota})=>winners.slice(0,quota));
+ const extra=groups.flatMap(({winners,quota})=>winners.slice(quota));
+ return chosen.concat(extra.slice(0,6-chosen.length));
 }

@@ -7,3 +7,34 @@ body .usd-live .usd-scoreboard .public-result-grid-stage{display:grid!important;
 @keyframes score-rise{from{opacity:.5;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:680px){.score-stage-hero{grid-template-columns:minmax(0,1fr);gap:18px}.score-stage-picker{grid-template-columns:minmax(0,1fr)}.score-podium{gap:6px}.score-medal-name{font-size:11px}.score-class-heading>span{max-width:85px}body .usd-live .usd-scoreboard .public-result-card{grid-template-columns:40px minmax(0,1fr) minmax(74px,.8fr);gap:8px!important;padding:12px 10px!important}.usd-scoreboard .public-result-place small{font-size:8px}.usd-scoreboard .public-result-person strong{font-size:13px!important}.usd-scoreboard .public-result-context{display:none}body .usd-live .usd-scoreboard .public-result-card .public-result-measure strong{font-size:clamp(18px,5vw,26px)!important}.usd-scoreboard .public-result-gap{font-size:10px}.score-metrics>div{padding-inline:7px;flex-basis:73px}}
 @media(prefers-reduced-motion:reduce){.score-step{animation:none}.usd-scoreboard *{transition:none!important}}
+
+/* Medal panels share one baseline. Margins, not transforms, reserve the
+   steps even when a place is tied or a long athlete name wraps. */
+@media (min-width:761px) {
+ body .usd-live .usd-scoreboard .score-podium-panel .score-podium { align-items:stretch }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-place-2 { margin-top:16px }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-place-3 { margin-top:32px }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-medal-avatar { font-size:14px;line-height:1;align-content:center }
+}
+@media (min-width:1024px) {
+ body .usd-live .usd-scoreboard .score-podium-panel .score-podium-slot { gap:3px;padding:5px 8px }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-medalist {
+  grid-template-columns:36px minmax(0,1fr) auto auto;padding:0;gap:6px
+ }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-medal-name { font-size:14px }
+ body .usd-live .usd-scoreboard .score-podium-panel a.score-medal-name {
+  display:flex;align-items:center;min-height:44px
+ }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-medalist>small { grid-column:4;font-size:12px }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-step { margin-top:auto;padding:2px }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-step b { font-size:18px }
+}
+@keyframes usd-podium-reveal {
+ from { opacity:.64;box-shadow:inset 0 3px 0 var(--medal) }
+ to { opacity:1;box-shadow:inset 0 0 0 transparent }
+}
+@media (min-width:1024px) and (prefers-reduced-motion:no-preference) {
+ body .usd-live .usd-scoreboard .score-podium-panel[open] .score-podium-slot {
+  animation:usd-podium-reveal 260ms ease-out
+ }
+}

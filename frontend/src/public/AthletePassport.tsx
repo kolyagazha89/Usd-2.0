@@ -170,6 +170,6 @@ export function AthletePassport({entity,history,requestedCar='',accountId,follow
  </section>}{entity.sportAwardsVisible&&<>
   <SeasonTitles key={entity.id} path={'/sport-achievements/classifications?athleteId='+encodeURIComponent(entity.id)}/>
   <PublicExternalAchievements participantId={entity.id}/>
- </>}<section className="ath-panel"><div className="ath-section-title"><Medal size={22}/><h3>Личные вехи</h3></div>{summary.performances>0?<div className="ath-awards">{awards.filter(a=>a.earned).map(a=><div key={a.name}><a.Icon size={28}/><strong>{a.name}</strong><span>{a.description}</span></div>)}</div>:<EmptyState title="Нет опубликованных достижений"/>}<small>Вехи рассчитаны по опубликованным измерениям.</small></section></>}
+ </>}<section className="ath-panel"><div className="ath-section-title"><Medal size={22}/><h3>Личные достижения</h3></div>{summary.performances>0?<div className="ath-awards">{awards.filter(a=>a.earned).map(a=><div key={a.name}><a.Icon size={28}/><strong>{a.name}</strong><span>{a.description}</span></div>)}</div>:<EmptyState title="Нет опубликованных достижений"/>}<small>Рассчитаны по опубликованным результатам. Не влияют на официальный зачёт.</small></section></>}
  </div>;
 }

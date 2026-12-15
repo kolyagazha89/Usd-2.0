@@ -31,7 +31,7 @@ const base = process.env.USD_QA_BASE ?? 'http://127.0.0.1:'+server.address().por
 const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
 const calendarStages=Array.from({length:25},(_,i)=>({...stage,id:i===0?stage.id:'calendar-'+i,name:i===24?'Уникальный этап поиска':'Аудит этапа '+i}));
 const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
-const carFixture={id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,configurations:[]};
+const carFixture={id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,photoUrl:'/fixture-car.png',configurations:[]};
 const privatePerson = {id:'closed-athlete',lastName:'Архивный',firstName:'Спортсмен',isPublic:true};
 const classRow = {id:'fixture-class',name:'Limited 2.0',direction:{name:'SPL'},unit:'DB'};
 const rows = [publicPerson, privatePerson].map((participant, i) => ({
@@ -135,6 +135,8 @@ try {
    {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
   ],sportAwardsVisible:true};
   else if (apiPath==='/cars/'+carFixture.id) body={...carFixture,participant:publicPerson};
+  else if (apiPath==='/media/public-file/CAR_PHOTO/'+carFixture.id)
+   return route.fulfill({contentType:'image/png',body:await readFile(resolve(dist,'apple-touch-icon.png'))});
   else if (apiPath.startsWith('/media/')) return route.abort();
   await route.fulfill({status, json:body, headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'}});
  });
@@ -246,7 +248,8 @@ try {
   if(width<740)assert.ok(!assets.some(path=>/LogoShowcase|three\.module/.test(path)), 'mobile must not load a desktop renderer');
   await intro.getByRole('link',{name:'Календарь этапов',exact:true}).first().click();
   await intro.waitForURL('**/stages');
-  await intro.goBack();
+  await intro.evaluate(()=>history.back());
+  await intro.waitForURL(new URL('/',base).href);
   await emblem.waitFor();
   await intro.locator('.usd-hero-emblem[data-hero-ready]').waitFor();
   assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]!==window.usdTestEmblemAnimation),true,
@@ -370,9 +373,10 @@ try {
  assert.equal(await page.locator('.public-stage-card[role="link"]').count(),0);
  const verifyStageActions=async()=>{
   const actions=stageCards.first().locator('.public-stage-actions');
-  await actions.getByRole('link',{name:'Об этапе',exact:true}).scrollIntoViewIfNeeded();
-  await actions.getByRole('link',{name:'Об этапе',exact:true}).waitFor({state:'visible'});
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const details=actions.getByRole('link',{name:'Об этапе',exact:true});
+  await details.waitFor({state:'visible'});
+  await details.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
   const geometry=await stageCards.first().evaluate(card=>{
    const actions=[...card.querySelectorAll('.public-stage-actions > :is(a,button)')];
    return actions.map(action=>{
@@ -438,6 +442,22 @@ try {
  assert.ok(await page.locator('a[href="/participants/public-athlete"]').count());
  await page.locator('.public-result-card').getByText('Победитель этапа',{exact:true}).waitFor();
  assert.equal(await page.locator('a[href="/participants/closed-athlete"]').count(),0);
+ const podium=page.locator('.score-podium-panel').first();
+ await podium.locator('summary').click();
+ const savedViewport=page.viewportSize();
+ for(const width of [1440,1920]){
+  await page.setViewportSize({width,height:900});
+  const positions=await podium.locator('.score-podium-slot').evaluateAll(slots=>slots.map(el=>el.getBoundingClientRect().top));
+  assert.ok(positions[1]<positions[0]&&positions[0]<positions[2],'desktop podium must step up to first and down to third');
+  const podiumMax=await podium.locator('.score-podium-slot').evaluateAll(slots=>Math.max(...slots.map(el=>el.getBoundingClientRect().height)));
+  assert.ok(podiumMax<=145,'desktop podium is compact at '+width+': '+podiumMax);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  assert.equal(await podium.locator('.score-podium-slot').first().evaluate(el=>getComputedStyle(el).animationName),'usd-podium-reveal');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await podium.locator('.score-podium-slot').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+ }
+ await page.setViewportSize(savedViewport);
+ await podium.locator('summary').click();
  const scoreDrawer=page.locator('.score-filters details');
  assert.equal(await scoreDrawer.getAttribute('open'),null);
  await scoreDrawer.locator('summary').click();
@@ -561,6 +581,9 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'profile overflow '+width);
   const identity=await page.locator('.ath-profile-info .ath-identity').boundingBox();
   assert.ok(identity.width>=120,'profile identity must have room at '+width);
+  const cover=page.locator('.ath-profile-cover .ath-cover-img');
+  assert.equal(await cover.evaluate(node=>getComputedStyle(node).objectFit),'contain');
+  assert.ok((await cover.boundingBox()).height<=300,'compact passport image');
  }
  const passportCompare=page.getByRole('link',{name:'Сравнить результаты',exact:true});
  const compareTarget=new URL(await passportCompare.getAttribute('href'),base);
@@ -597,6 +620,7 @@ try {
  }
  await page.getByRole('button',{name:'Награды',exact:true}).click();
  await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
+ await page.getByRole('heading',{name:'Личные достижения',exact:true}).waitFor();
  await page.locator('.sport-award-card').getByText('Победитель этапа').waitFor();
  await page.getByText('Тестовое стороннее соревнование',{exact:true}).waitFor();
  await page.getByText('Чемпион USD',{exact:true}).waitFor();
@@ -613,6 +637,10 @@ try {
  for(const width of [320,375,390,430,768,1024,1101,1150,1280,1440,1920,2560]){
   await page.setViewportSize({width,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'car history overflow '+width);
+  const photo=page.locator('img.passport-car-photo');
+  await photo.waitFor();
+  assert.equal(await photo.evaluate(node=>getComputedStyle(node).objectFit),'contain');
+  assert.ok((await photo.boundingBox()).height<=360,'compact car photograph at '+width);
  }
  await page.getByLabel('Сезон конфигурации').selectOption('2025');
  assert.equal(await page.locator('.usd-config-version').count(),1);

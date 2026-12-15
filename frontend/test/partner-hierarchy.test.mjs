@@ -11,7 +11,8 @@ test('the homepage and partner directory share the CMS-driven tier showcase',asy
   source('../src/public/PublicCommunity.tsx'),
   source('../src/public/PartnerShowcase.tsx'),
  ]);
- assert.match(home,/import PartnerShowcase from '\.\/PartnerShowcase'/);
+ assert.match(home,/const PartnerShowcase=lazy\(\(\)=>import\('\.\/PartnerShowcase'\)\)/);
+ assert.match(home,/<Suspense fallback=\{<PageSkeleton/);
  assert.match(home,/<PartnerShowcase partners=\{partners\} variant="home"\/>/);
  assert.match(community,/import PartnerShowcase from '\.\/PartnerShowcase'/);
  assert.match(community,/<PartnerShowcase partners=\{partners\}\/>/);
