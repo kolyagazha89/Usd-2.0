@@ -43,6 +43,7 @@ body .app-shell .main .content .partner-image-controls input[type="range"]:focus
 
 /* The viewport is not 86vw just because the mobile drawer is 86vw. */
 body:has(.app-shell) { overflow-x: clip; }
+body .app-shell[hidden] {display:none!important}
 body .app-shell {
   display: block !important;
   inline-size: 100% !important;
