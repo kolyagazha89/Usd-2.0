@@ -58,6 +58,24 @@ describe('ЮKassa for USD Market', () => {
     });
   });
 
+  it('does not send credentials or create payment requests for a different frozen shop', async () => {
+    const transport = jest.fn<typeof fetch>();
+    const api = new MarketYooKassa('42', 'synthetic-only', 'https://app.usd-russia.ru', transport);
+    await expect(api.create(expected, '99')).rejects.toThrow();
+    await expect(api.checkoutStatus('payment-1', expected, '99')).rejects.toThrow();
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('does not invent a redirect URL for an existing pending payment', async () => {
+    const transport = jest.fn<typeof fetch>().mockResolvedValue(Response.json({
+      ...payment, status: 'pending', paid: false,
+    }));
+    const api = new MarketYooKassa('42', 'synthetic-only', 'https://app.usd-russia.ru', transport);
+    await expect(api.checkoutStatus('payment-1', expected, '42')).resolves.toEqual({
+      id: 'payment-1', status: 'pending', confirmationUrl: null,
+    });
+  });
+
   it('refuses a confirmation URL outside the provider or an invalid configured site origin', async () => {
     const transport = jest.fn<typeof fetch>().mockResolvedValue(Response.json({
       ...payment, status: 'pending', paid: false,

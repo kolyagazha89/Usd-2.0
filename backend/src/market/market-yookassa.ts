@@ -89,8 +89,18 @@ export class MarketYooKassa {
     try { return await response.json(); } catch { throw new MarketYooKassaError('unavailable'); }
   }
 
-  async create(expected: ExpectedPayment) {
-    if (!identifier.test(expected.orderId) || !identifier.test(expected.attemptId)) throw new MarketYooKassaError('mismatch');
+  private confirmationUrl(payment: Record<string, unknown>, required: boolean) {
+    if (payment.confirmation == null && !required) return null;
+    const confirmation = object(payment.confirmation);
+    const url = httpsUrl(confirmation.confirmation_url);
+    if (confirmation.type !== 'redirect' || !['yookassa.ru', 'yoomoney.ru'].some(
+      domain => url.hostname === domain || url.hostname.endsWith('.' + domain),
+    )) throw new MarketYooKassaError('mismatch');
+    return url.href;
+  }
+
+  async create(expected: ExpectedPayment, expectedShopId: string = this.shopId) {
+    if (this.shopId !== expectedShopId || !identifier.test(expected.orderId) || !identifier.test(expected.attemptId)) throw new MarketYooKassaError('mismatch');
     const payment = object(await this.request('', 'POST', {
       amount: { value: rubAmount(expected.amountMinor), currency: 'RUB' },
       capture: true,
@@ -99,17 +109,22 @@ export class MarketYooKassa {
     }, expected.attemptId));
     if (typeof payment.id !== 'string') throw new MarketYooKassaError('mismatch');
     const status = verifyMarketPayment(payment, payment.id, this.shopId, expected);
-    if (status !== 'pending') return { id: payment.id, status, confirmationUrl: null };
-    const confirmation = object(payment.confirmation);
-    const url = httpsUrl(confirmation.confirmation_url);
-    if (confirmation.type !== 'redirect' || !['yookassa.ru', 'yoomoney.ru'].some(
-      domain => url.hostname === domain || url.hostname.endsWith('.' + domain),
-    )) throw new MarketYooKassaError('mismatch');
-    return { id: payment.id, status, confirmationUrl: url.href };
+    return { id: payment.id, status, confirmationUrl: status === 'pending' ? this.confirmationUrl(payment, true) : null };
+  }
+
+  private async get(id: string, expected: ExpectedPayment, expectedShopId: string) {
+    if (this.shopId !== expectedShopId || !identifier.test(id)) throw new MarketYooKassaError('mismatch');
+    const payment = object(await this.request('/' + id, 'GET'));
+    const status = verifyMarketPayment(payment, id, this.shopId, expected);
+    return { payment, status };
+  }
+
+  async checkoutStatus(id: string, expected: ExpectedPayment, expectedShopId: string) {
+    const { payment, status } = await this.get(id, expected, expectedShopId);
+    return { id, status, confirmationUrl: status === 'pending' ? this.confirmationUrl(payment, false) : null };
   }
 
   async read(id: string, expected: ExpectedPayment, expectedShopId: string = this.shopId) {
-    if (this.shopId !== expectedShopId || !identifier.test(id)) throw new MarketYooKassaError('mismatch');
-    return verifyMarketPayment(await this.request('/' + id, 'GET'), id, this.shopId, expected);
+    return (await this.get(id, expected, expectedShopId)).status;
   }
 }

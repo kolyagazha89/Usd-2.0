@@ -32,7 +32,7 @@ CREATE TABLE "SiteSettings" (id text PRIMARY KEY, market jsonb, "updatedAt" time
 INSERT INTO "MarketWarehouse" VALUES ('warehouse', 'Склад', true);
 INSERT INTO "SiteSettings" VALUES ('default', '{"paymentProvider":"YOOKASSA"}');
 INSERT INTO "MarketOrder" SELECT id,'buyer','warehouse',state::"MarketOrderState",'RUB',175000,now()+interval '10 minutes'
-FROM (VALUES ('valid','HELD'), ('late','HELD'), ('cancel','HELD'), ('synthetic','TEST_PAID'), ('closed','HELD')) d(id,state);
+FROM (VALUES ('valid','HELD'), ('late','HELD'), ('cancel','HELD'), ('synthetic','TEST_PAID'), ('closed','HELD'), ('checkout-flow','HELD'), ('retry-flow','HELD'), ('pause-flow','HELD')) d(id,state);
 `);
 await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215054000_market_commercial_payment_attempts/migration.sql', import.meta.url), 'utf8'));
 const service = new MarketCommercialPaymentService(db);
@@ -40,6 +40,58 @@ const start = (orderId, patch = {}) => service.begin({orderId,buyerId:'buyer',me
 const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKassa('42','fake','https://app.usd-russia.ru',async () =>
   Response.json({ id,status,paid:status==='succeeded',test:true,amount:{value:'1750.00',currency:'RUB'},recipient:{account_id:'42'},
     metadata:{market_order_id:attempt.orderId,market_attempt_id:attempt.id},...patch }));
+  const checkoutInput = (orderId) => ({
+    orderId, buyerId:'buyer', method:'PICKUP', eventId:null, expectedTotalMinor:175000, shopId:'42', test:true,
+  });
+  const calls = [];
+  let finalStatus = 'pending';
+  let attemptId;
+  let orderId;
+  const setPause = (paused) => db.siteSettings.update({
+    where:{id:'default'}, data:{market:{paymentProvider:'YOOKASSA',storefrontPaused:paused}}, select:{id:true},
+  });
+  const paymentUrl = 'https://yoomoney.ru/api-pages/v2/payment-confirm/epl?order=market-qa';
+  const client = new MarketYooKassa('42','fake','https://app.usd-russia.ru',async (url, request) => {
+    const key = new Headers(request.headers).get('Idempotence-Key');
+    calls.push({ method:request.method, key, url, body:request.body });
+    if (request.method==='POST') {
+      const metadata = JSON.parse(String(request.body)).metadata;
+      attemptId = metadata.market_attempt_id;
+      orderId = metadata.market_order_id;
+      assert.equal(key,attemptId);
+      assert.equal((await db.marketCommercialPayment.findUnique({where:{id:attemptId}})).state,'OPEN');
+      if (orderId==='retry-flow' && calls.filter(call=>call.key===key).length===1) throw Error('lost response');
+      if (orderId==='pause-flow') await setPause(true);
+    }
+    return Response.json({ id:orderId+'-provider', status:finalStatus, paid:finalStatus==='succeeded', test:true,
+      amount:{value:'1750.00',currency:'RUB'}, recipient:{account_id:'42'},
+      metadata:{market_order_id:orderId,market_attempt_id:attemptId},
+      ...(finalStatus==='pending'?{confirmation:{type:'redirect',confirmation_url:paymentUrl}}:{}),
+    });
+  });
+  await assert.rejects(service.checkout(checkoutInput('retry-flow'),client));
+  const resumed = await service.checkout(checkoutInput('retry-flow'),client);
+  assert.equal(resumed.confirmationUrl,paymentUrl);
+  assert.equal(calls[0].key,calls[1].key); assert.equal(calls[0].body,calls[1].body);
+  const retryPending = await service.checkout(checkoutInput('retry-flow'),client);
+  assert.equal(retryPending.confirmationUrl,paymentUrl);
+  assert.equal(calls.at(-1).method,'GET');
+  const first = await service.checkout(checkoutInput('checkout-flow'),client);
+  assert.equal(first.state,'PENDING'); assert.equal(first.confirmationUrl,paymentUrl);
+  finalStatus = 'succeeded';
+  const settled = await service.checkout(checkoutInput('checkout-flow'),client);
+  assert.equal(settled.state,'SUCCEEDED'); assert.equal(settled.confirmationUrl,null);
+  const requestsAtSettlement = calls.length;
+  assert.equal((await service.checkout(checkoutInput('checkout-flow'),client)).state,'SUCCEEDED');
+  assert.equal(calls.length,requestsAtSettlement);
+  finalStatus = 'pending';
+  const pausedDuringRequest = await service.checkout(checkoutInput('pause-flow'),client);
+  assert.equal(pausedDuringRequest.state,'PENDING');
+  assert.equal(pausedDuringRequest.confirmationUrl,null);
+  await assert.rejects(service.checkout(checkoutInput('pause-flow'),client),{status:409});
+  await setPause(false);
+  assert.equal((await service.checkout(checkoutInput('pause-flow'),client)).confirmationUrl,paymentUrl);
+
   const [a,replay] = await Promise.all([start('valid'), start('valid')]);
   assert.equal(a.action,'CREATE'); assert.equal(a.attempt.id,replay.attempt.id);
   assert.equal(await db.marketCommercialPayment.count({where:{orderId:'valid'}}),1);

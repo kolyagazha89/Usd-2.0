@@ -1,12 +1,20 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { commercialAttemptAction, commercialSettlement, commercialSnapshot, type CommercialPlan } from './market-commercial-policy';
+import { commercialAttemptAction, commercialSettlement, commercialSnapshot, type CommercialPlan, type ObservedProviderState } from './market-commercial-policy';
 import { marketKey } from './market-reservation.service';
 import { lockMarketStorefront, pickupStageStatus, requireMarketStorefrontOpen } from './market-storefront-policy';
 import type { MarketYooKassa } from './market-yookassa';
 
 type Db = Prisma.TransactionClient;
+type StartPayment = {
+  buyerId: string; orderId: string; method: CommercialPlan['method']; eventId: string | null;
+  expectedTotalMinor: number; shopId: string; test: boolean;
+};
+type PaymentAttempt = Prisma.MarketCommercialPaymentGetPayload<object>;
+const expectedPayment = (attempt: PaymentAttempt) => ({
+  orderId: attempt.orderId, attemptId: attempt.id, amountMinor: attempt.totalMinor, test: attempt.test,
+});
 const selectOrder = {
   id: true, userId: true, state: true, expiresAt: true, currency: true, totalMinor: true, warehouseId: true,
   warehouse: { select: { name: true, isActive: true } }, checkout: { select: { id: true } },
@@ -40,10 +48,7 @@ export class MarketCommercialPaymentService {
    * Internal building block only. There is deliberately no buyer/admin endpoint:
    * launch needs fiscalization, provider credentials and an independent go-live gate.
    */
-  async begin(input: {
-    buyerId: string; orderId: string; method: CommercialPlan['method']; eventId: string | null;
-    expectedTotalMinor: number; shopId: string; test: boolean;
-  }) {
+  async begin(input: StartPayment) {
     requireCommercialRuntime(input.test);
     if (!/^\d{1,32}$/.test(input.shopId)) throw new ConflictException('Платёжный магазин не настроен.');
     const orderId = marketKey(input.orderId);
@@ -53,9 +58,7 @@ export class MarketCommercialPaymentService {
       if (settings.paymentProvider !== 'YOOKASSA') throw new ConflictException('Оплата недоступна.');
       const order = await lockOrder(tx, orderId, input.buyerId);
       const now = await transactionClock(tx);
-      if (order.state !== 'HELD' || order.expiresAt <= now || !order.warehouse.isActive || order.checkout) {
-        throw new ConflictException('Резерв истёк или больше недоступен.');
-      }
+      const eligible = order.state === 'HELD' && order.expiresAt > now && order.warehouse.isActive && !order.checkout;
       const existing = await tx.marketCommercialPayment.findFirst({ where: { orderId, state: { not: 'CANCELED' } } });
       if (existing) {
         if (existing.method !== input.method || existing.eventId !== input.eventId
@@ -63,8 +66,10 @@ export class MarketCommercialPaymentService {
             || existing.test !== input.test) {
           throw new ConflictException('У заказа уже начата оплата. Сначала проверьте её статус.');
         }
-        return { attempt: existing, action: commercialAttemptAction(existing, now) };
+        const action = commercialAttemptAction(existing, now);
+        return { attempt: existing, action: action === 'CREATE' && !eligible ? 'REVIEW' as const : action };
       }
+      if (!eligible) throw new ConflictException('Резерв истёк или больше недоступен.');
 
       let locationLabel = order.warehouse.name;
       if (input.method === 'EVENT') {
@@ -90,6 +95,23 @@ export class MarketCommercialPaymentService {
     });
   }
 
+  /**
+   * Internal only. Calls use a persisted key and an immutable amount. No external
+   * request is made while holding a database transaction or lock.
+   */
+  async checkout(input: StartPayment, provider: MarketYooKassa) {
+    const { attempt, action } = await this.begin(input);
+    if (action === 'DONE' || action === 'REVIEW') {
+      return { state: action === 'REVIEW' ? 'REVIEW' as const : attempt.state, confirmationUrl: null };
+    }
+    const expected = expectedPayment(attempt);
+    const observed = action === 'CREATE'
+      ? await provider.create(expected, attempt.shopId)
+      : await provider.checkoutStatus(attempt.providerPaymentId!, expected, attempt.shopId);
+    const { payment, canRedirect } = await this.applyVerified(attempt, observed.id, observed.status);
+    return { state: payment.state, confirmationUrl: canRedirect ? observed.confirmationUrl : null };
+  }
+
   /** A notification, browser redirect, or caller-supplied status is never payment evidence. */
   async reconcile(attemptId: string, providerPaymentId: string, provider: MarketYooKassa) {
     const attempt = await this.db.marketCommercialPayment.findUnique({ where: { id: marketKey(attemptId) } });
@@ -98,10 +120,14 @@ export class MarketCommercialPaymentService {
     if (attempt.providerPaymentId !== null && attempt.providerPaymentId !== providerPaymentId) {
       throw new ConflictException('У попытки уже есть другой платёж.');
     }
-    const observed = await provider.read(providerPaymentId, {
-      orderId: attempt.orderId, attemptId: attempt.id, amountMinor: attempt.totalMinor, test: attempt.test,
-    }, attempt.shopId);
+    const observed = await provider.read(providerPaymentId, expectedPayment(attempt), attempt.shopId);
+    return (await this.applyVerified(attempt, providerPaymentId, observed)).payment;
+  }
+
+  private async applyVerified(attempt: PaymentAttempt, providerPaymentId: string, observed: ObservedProviderState) {
     return this.db.$transaction(async tx => {
+      // Settings lock must be acquired before the order lock, as in begin().
+      const settings = await lockMarketStorefront(tx);
       // SET PAID and RELEASE in MarketReservationService serialize on this same row.
       const order = await lockOrder(tx, attempt.orderId);
       const current = await tx.marketCommercialPayment.findUniqueOrThrow({ where: { id: attempt.id } });
@@ -113,19 +139,23 @@ export class MarketCommercialPaymentService {
         if (observed === 'succeeded' && current.state === 'CANCELED') {
           throw new ConflictException('Статус платежа изменился после отмены. Нужна ручная сверка.');
         }
-        return current;
+        return { payment: current, canRedirect: false };
       }
-      if (observed === 'pending' && current.state === 'PENDING') return current;
       const now = await transactionClock(tx);
       const cutoff = current.checkoutExpiresAt < order.expiresAt ? current.checkoutExpiresAt : order.expiresAt;
       const state = commercialSettlement(order.state, cutoff, now, observed);
+      const canRedirect = state === 'PENDING' && order.state === 'HELD' && order.warehouse.isActive && now < cutoff
+        && !settings.storefrontPaused && settings.paymentProvider === 'YOOKASSA';
+      if (observed === 'pending' && current.state === 'PENDING') return { payment: current, canRedirect };
+
       if (state === 'SUCCEEDED') {
         // No inventory counters are changed here: handoff owns inventory movements.
         await tx.marketOrder.update({ where: { id: order.id }, data: { state: 'PAID' }, select: { id: true } });
       }
-      return tx.marketCommercialPayment.update({
+      const payment = await tx.marketCommercialPayment.update({
         where: { id: current.id }, data: { state, providerPaymentId, verifiedAt: now },
       });
+      return { payment, canRedirect };
     });
   }
 }
