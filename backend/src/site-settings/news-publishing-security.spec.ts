@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {BadRequestException} from '@nestjs/common';
 import {jest} from '@jest/globals';
 import {PrismaService} from '../prisma/prisma.service';
@@ -9,6 +10,7 @@ function cms(initial:any=null){
  const prisma={
   siteSettings:{findUnique:jest.fn().mockImplementation(async()=>row),
    upsert:jest.fn().mockImplementation(async(args:any)=>{row={id:'default',...(row?args.update:args.create)};return row})},
+  mediaUpload:{findMany:jest.fn().mockResolvedValue([])},
   auditLog:{create:jest.fn().mockResolvedValue({})},
  } as unknown as PrismaService;
  const service=new SiteSettingsService(withSettingsTransaction(prisma));
@@ -105,4 +107,21 @@ test('turning off Wiki hides even published articles from public payloads withou
  expect((await service.getAdmin()).settings.news).toMatchObject([wiki,news]);
  await service.update({featureControls:{wiki:true}} as any,'admin');
  expect((await service.getPublic('site')).settings.news.map(x=>x.id)).toEqual(['wiki-published','news-published']);
+});
+
+it('does not save or publish incomplete photos and returns normalized blocks only for a public article',async()=>{
+ const {service,prisma}=cms();
+ const assetId='rules-draft-editorial-'+createHash('sha256').update(story.id).digest('hex').slice(0,32)+'-11111111-2222-4333-8444-555555555555';
+ const draft={...story,blocks:[{kind:'paragraph',text:story.body},{kind:'image',assetId,alt:'View',caption:'',internalNote:'private'}]};
+ await expect(store(service,[draft])).rejects.toThrow('должны быть загружены');
+ expect((await service.getAdmin()).settings.news).toEqual([]);
+ (prisma.mediaUpload.findMany as any).mockResolvedValue([{targetId:assetId}]);
+ await store(service,[draft]);
+ expect((await service.getPublic()).settings.news).toEqual([]);
+ await store(service,[{...draft,isPublished:true,publishedAt:'2026-11-10T09:00:00Z'}]);
+ expect((await service.getPublic()).settings.news[0].blocks).toEqual([
+  {kind:'paragraph',text:story.body},{kind:'image',assetId,alt:'View',caption:''},
+ ]);
+ await store(service,[draft]);
+ expect((await service.getPublic()).settings.news).toEqual([]);
 });

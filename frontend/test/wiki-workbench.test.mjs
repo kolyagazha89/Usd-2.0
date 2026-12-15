@@ -37,7 +37,7 @@ test('Wiki workbench opens directly, retains ordinary news, and starts an unpubl
       {id:'wiki',title:'Тестовая статья об установке',wiki:{topic:'INSTALLATION',author:'Редакция',reviewedOn:'2026-12-14',sources:[]},isPublished:true}
      ]}});
      export const updateSiteSettings=async()=>{throw Error('No writes in this test')};
-     export const uploadSiteAsset=async()=>{throw Error('No uploads in this test')};
+     export const getPrivateMediaObjectUrl=async()=>{throw Error('No media reads in this test')}; export const releasePrivateMediaUrl=()=>{}; export const getPublicGaragePhotoUrl=()=>''; export const uploadSiteAsset=async()=>{throw Error('No uploads in this test')};
     `}));
    }}],
   });

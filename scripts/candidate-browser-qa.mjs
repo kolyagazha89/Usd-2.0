@@ -232,8 +232,12 @@ try{
    let registrationCalendarFailures=0;
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
+   let failJournalPhoto=false;
    const registrationWrites=[];
    let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null,marketShipment=null,marketCustody=null,marketPreorder=null,preorderListing=null;
+   let calculationCreates=0,calculationPatches=0,secondCarVisible=false;
+   const calculationCar={...car,id:'calc-second-car',brand:'Toyota',model:'Crown'};
+   const firstRevision='a'.repeat(64),nextRevision='b'.repeat(64);
    const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
    const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
    const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -317,6 +321,7 @@ try{
       }
      }
      if(role==='PARTICIPANT'&&method==='PUT'&&routePath==='/media/upload'&&request.headers()['x-upload-token']==='demo-garage-upload'){
+      if(failJournalPhoto){failJournalPhoto=false;return route.fulfill({status:503,json:{message:'Загрузка временно недоступна'}})}
       return route.fulfill({json:{success:true,targetId:garageUpload}});
      }
      if(routePath.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
@@ -667,21 +672,39 @@ try{
         values:{netLitres:44.589,grossLitres:44.589,displacedLitres:0},assumption:'rectangular-net-volume'},
        port:{inputs:{netLitres:70,diameterCm:10,frequencyHz:35},values:{physicalLengthCm:19.995,endCorrectionCm:7.3},assumption:'one-flanged-round-port'},
       };
-      const sample=samples[input.kind];
+      const sample=input.kind==='energy'&&input.inputs.voltage===10?{...samples.energy,
+       inputs:{...samples.energy.inputs,voltage:10},values:{inputWatts:1250,currentAmps:125,energyWh:625,chargeAh:62.5}}:samples[input.kind];
       assert.deepEqual(input.inputs,sample.inputs);
       return route.fulfill({json:{...input,formulaVersion:'usd-audio-v1',values:sample.values,assumption:sample.assumption}});
      }
+     const legacyTool=savedTool?{...savedTool,id:'legacy-tool',title:'Прежний расчёт без параметров',input:{},revision:firstRevision,editable:false}:null;
      if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/car1/saved'){
-      if(method==='GET')return route.fulfill({json:{enabled:true,items:savedTool?[savedTool]:[],hasMore:false}});
+      if(method==='GET')return route.fulfill({json:{enabled:true,items:savedTool?[savedTool,legacyTool]:[],hasMore:false}});
       if(method==='POST'){
+       calculationCreates++;
        const body=JSON.parse(request.postData()||'{}');
        assert.equal(body.kind,'energy');assert.equal(body.title,'Расчёт тока');
        assert.deepEqual(body.inputs,{outputWatts:1000,voltage:12.5,efficiencyPct:80,runHours:0.5});
        savedTool={id:'saved-tool',title:body.title,kind:body.kind,input:body.inputs,createdAt:stage.date,formulaVersion:'usd-audio-v1',
-        output:{inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50},assumption:'continuous-output'};
+        output:{inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50},assumption:'continuous-output',revision:firstRevision,editable:true};
        return route.fulfill({status:201,json:savedTool});
       }
      }
+     if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/car1/saved/saved-tool'&&savedTool){
+      if(method==='GET')return route.fulfill({json:savedTool});
+      if(method==='PATCH'){
+       calculationPatches++;
+       const body=request.postDataJSON();
+       assert.deepEqual(body,{kind:'energy',title:'Уточнённый расчёт тока',inputs:{outputWatts:1000,voltage:10,efficiencyPct:80,runHours:0.5},revision:firstRevision});
+       savedTool={...savedTool,title:body.title,input:body.inputs,revision:nextRevision,output:{inputWatts:1250,currentAmps:125,energyWh:625,chargeAh:62.5}};
+       if(calculationPatches===1)return route.fulfill({status:503,json:{message:'Ответ не получен. Повторите сохранение.'}});
+       return route.fulfill({json:savedTool});
+      }
+     }
+     if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/car1/saved/legacy-tool'&&legacyTool&&method==='GET')return route.fulfill({json:legacyTool});
+     if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/calc-second-car/saved'&&method==='GET')return route.fulfill({json:{enabled:true,items:[],hasMore:false}});
+     if(role==='PARTICIPANT'&&routePath==='/cars/calc-second-car'&&method==='GET')return route.fulfill({json:calculationCar});
+     if(role==='PARTICIPANT'&&routePath==='/participants/me/cars'&&method==='GET'&&secondCarVisible)return route.fulfill({json:[car,calculationCar]});
      if(routePath.startsWith('/equipment/candidate-equipment-model/reviews')||routePath==='/equipment/admin/reviews'||routePath==='/equipment/admin/reviews/review-draft'){
       const published={id:'review-live',rating:5,body:'Тестовый опыт использования модели в автомобиле.',publishedAt:stage.date};
       const draft={id:'review-draft',rating:4,body:'Тестовый опыт установки в двери автомобиля.',modelName:'Alphard Reference 12',state:'PENDING',revision:1,decisionReason:null,publishedAt:null};
@@ -843,9 +866,9 @@ try{
        if(method==='PATCH'&&routePath===journalPath+'/entries/'+articleId){
         if(payload.action==='EDIT'){
          assert.equal(payload.version,1);
-         assert.deepEqual(payload.blocks.map(block=>block.kind),['paragraph','image','heading','quote','list','link']);
-         assert.deepEqual(payload.blocks[4].items,['Короб','Усилитель']);
-         assert.equal(payload.blocks[5].href,'https://example.invalid/fixture-build');
+         assert.deepEqual(payload.blocks.map(block=>block.kind),['paragraph','image','paragraph','heading','quote','list','link','paragraph','paragraph']);
+         assert.deepEqual(payload.blocks[5].items,['Короб','Усилитель']);
+         assert.equal(payload.blocks[6].href,'https://example.invalid/fixture-build');
          assert.equal(payload.blocks[1].caption,'Фото корпуса');
          journalOwner={...journalOwner,body:payload.blocks[0].text,blocks:payload.blocks,version:2};
         }else{
@@ -2590,7 +2613,46 @@ try{
        await page.waitForURL(address=>address.pathname==='/participant/car'&&address.searchParams.get('carId')==='car1'&&address.searchParams.get('section')==='calculations');
        const saved=page.getByRole('region',{name:'Расчёты в гараже',exact:true});
        await saved.getByRole('heading',{name:'Расчёт тока',exact:true}).waitFor();
-       await saved.getByText('100 А',{exact:true}).waitFor();
+       const entry=saved.getByRole('listitem').filter({has:page.getByRole('heading',{name:'Расчёт тока',exact:true})});
+       await entry.getByText('100 А',{exact:true}).waitFor();
+       const editLink=entry.getByRole('link',{name:'Открыть и пересчитать',exact:true});
+       await entry.getByText('Исходные параметры',{exact:true}).click();
+       await entry.getByText('12,5',{exact:true}).waitFor();
+       await editLink.click();
+       const savedEditor=page.getByRole('region',{name:'Сохранённый расчёт',exact:true});
+       const savedVoltage=savedEditor.getByRole('textbox',{name:'Напряжение источника, В',exact:true});
+       assert.equal(await savedVoltage.inputValue(),'12,5');
+       assert.equal(await savedEditor.getByRole('combobox',{name:'Автомобиль',exact:true}).count(),0);
+       await savedVoltage.fill('10');
+       await savedEditor.getByRole('button',{name:'Рассчитать',exact:true}).click();
+       await savedEditor.getByText('125 А',{exact:true}).waitFor();
+       await savedEditor.getByRole('textbox',{name:'Название расчёта',exact:true}).fill('Уточнённый расчёт тока');
+       const update=savedEditor.getByRole('button',{name:'Сохранить изменения',exact:true});
+       await update.click();
+       await savedEditor.getByText('Ответ не получен. Повторите сохранение.',{exact:true}).waitFor();
+       await update.click();
+       await savedEditor.getByText('Изменения расчёта сохранены.',{exact:false}).waitFor();
+       await savedEditor.getByRole('heading',{name:'Уточнённый расчёт тока',exact:true}).waitFor();
+       assert.equal(calculationCreates,1);
+       assert.equal(calculationPatches,2);
+       await page.reload({waitUntil:'networkidle'});
+       assert.equal(await savedVoltage.inputValue(),'10');
+       await savedEditor.getByText('125 А',{exact:true}).waitFor();
+       await savedEditor.screenshot({path:path.join(output,`GARAGE-${width}-reopened-calculation.png`)});
+       await savedEditor.getByRole('link',{name:'К расчётам в гараже',exact:true}).click();
+       await saved.getByRole('listitem').filter({hasText:'Уточнённый расчёт тока'}).getByText('125 А',{exact:true}).waitFor();
+       const old=saved.getByRole('listitem').filter({hasText:'Прежний расчёт без параметров'});
+       await old.getByRole('link',{name:'Открыть сохранённый результат',exact:true}).click();
+       await page.getByText('Исходные параметры этой записи недоступны. Сохранённый результат не изменён.',{exact:true}).waitFor();
+       assert.equal(await page.getByRole('button',{name:'Сохранить изменения',exact:true}).count(),0);
+       secondCarVisible=true;
+       await page.goto(base+'/participant/car?carId=calc-second-car&section=calculations');
+       await page.getByRole('heading',{name:'Toyota Crown',exact:true}).waitFor();
+       await saved.getByText('Сохранённых расчётов пока нет.',{exact:true}).waitFor();
+       assert.equal(await saved.getByRole('heading',{name:'Расчёт тока',exact:true}).count(),0);
+       assert.equal(calculationCreates,1);
+       secondCarVisible=false;
+       row.savedCalculation='reopen inputs, edit same id with lost-response retry, refresh, preserved legacy, second vehicle isolated';
       }else{
        await resultRegion.getByRole('link',{name:'Войти, чтобы сохранить',exact:true}).waitFor();
        assert.equal(await resultRegion.getByRole('form',{name:'Сохранение расчёта',exact:true}).count(),0);
@@ -2782,22 +2844,60 @@ try{
       await workspace.getByRole('button',{name:/Бортжурнал/}).click();
       assert.equal(await journal.getByLabel('Заголовок статьи',{exact:true}).inputValue(),'Тестовая статья','switching vehicle panels preserves an open article draft');
 
+      await page.reload();
+      await activate(journal.getByRole('button',{name:'Восстановить черновик',exact:true}));
+      assert.equal(await journal.getByLabel('Абзац 1',{exact:true}).inputValue(),'Поставил новый корпус и проверил крепление.');
+      const paragraph=journal.getByLabel('Абзац 1',{exact:true});
+      assert.equal(await paragraph.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+      assert.equal(await paragraph.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+      assert.ok(await journal.getByLabel('Заголовок статьи',{exact:true}).evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>20));
+
+      await paragraph.evaluate(el=>{el.focus();el.setSelectionRange(el.value.length,el.value.length)});
+      await paragraph.press('Enter');
+      const continuation=journal.getByLabel('Абзац 2',{exact:true});
+      assert.equal(await continuation.evaluate(el=>document.activeElement===el),true);
+      await continuation.evaluate(el=>{
+       const data=new DataTransfer();
+       data.setData('text/plain','Вторая часть истории.\n\nТретья часть истории.');
+       data.setData('text/html','<img src=x onerror=alert(1)>');
+       el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+      });
+      assert.equal(await journal.getByLabel('Абзац 3',{exact:true}).inputValue(),'Третья часть истории.');
+
+      await paragraph.focus();
       await activate(journal.getByRole('button',{name:'Добавить подзаголовок'}));
-      await journal.getByLabel('Подзаголовок 2',{exact:true}).fill('Что изменилось');
-      await journal.getByLabel('Добавить фото',{exact:true}).setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:pngFixture});
+      const heading=journal.getByLabel('Подзаголовок 2',{exact:true});
+      await heading.fill('Что изменилось');
+      failJournalPhoto=true;
+      await paragraph.evaluate((el,png)=>{
+       const pos=el.value.indexOf('и проверил');
+       el.focus();el.setSelectionRange(pos,pos);
+       const data=new DataTransfer();
+       data.items.add(new File([Uint8Array.from(png)],'fixture.png',{type:'image/png'}));
+       el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+      },Array.from(pngFixture));
+      await journal.getByRole('alert').getByText(/Осталось загрузить фото/).waitFor();
+      assert.equal(await journal.getByLabel('Абзац 1',{exact:true}).inputValue(),'Поставил новый корпус ');
+      assert.equal(await journal.getByLabel('Абзац 2',{exact:true}).inputValue(),'и проверил крепление.');
+      await activate(journal.getByRole('button',{name:'Повторить загрузку',exact:true}));
       await journal.getByLabel('Подпись к фото',{exact:true}).fill('Фото корпуса');
       await journal.getByRole('img',{name:/Фото к статье/}).evaluate(img=>img.decode());
-      await activate(journal.getByRole('button',{name:'Переместить блок 3 выше'}));
-      await journal.getByLabel('Подзаголовок 3',{exact:true}).waitFor();
+      assert.equal(await journal.getByLabel('Абзац 3',{exact:true}).inputValue(),'и проверил крепление.');
+      assert.equal(await journal.getByLabel('Абзац 5',{exact:true}).inputValue(),'Вторая часть истории.');
+      await journal.getByLabel('Подзаголовок 4',{exact:true}).focus();
       await activate(journal.getByRole('button',{name:'Добавить цитату',exact:true}));
-      await journal.getByLabel('Цитата 4',{exact:true}).fill('Сборка стала тише на ходу.');
+      await journal.getByLabel('Цитата 5',{exact:true}).fill('Сборка стала тише на ходу.');
       await activate(journal.getByRole('button',{name:'Добавить список',exact:true}));
-      await journal.getByLabel('Пункт 1 блока 5',{exact:true}).fill('Короб');
+      await journal.getByLabel('Пункт 1 блока 6',{exact:true}).fill('Короб');
       await activate(journal.getByRole('button',{name:'Добавить пункт',exact:true}));
-      await journal.getByLabel('Пункт 2 блока 5',{exact:true}).fill('Усилитель');
+      await journal.getByLabel('Пункт 2 блока 6',{exact:true}).fill('Усилитель');
       await activate(journal.getByRole('button',{name:'Добавить ссылку',exact:true}));
-      await journal.getByLabel('Текст ссылки 6',{exact:true}).fill('Документы сборки');
-      await journal.getByLabel('HTTPS-ссылка 6',{exact:true}).fill('https://example.invalid/fixture-build');
+      await journal.getByLabel('Текст ссылки 7',{exact:true}).fill('Документы сборки');
+      await journal.getByLabel('Адрес ссылки 7',{exact:true}).fill('https://example.invalid/fixture-build');
+      await page.reload();
+      await activate(journal.getByRole('button',{name:'Восстановить черновик',exact:true}));
+      assert.equal(await journal.getByLabel('Подпись к фото',{exact:true}).inputValue(),'Фото корпуса');
+      assert.equal(await journal.getByLabel('Абзац 9',{exact:true}).inputValue(),'Третья часть истории.');
       const editor=journal.getByRole('region',{name:'Редактор статьи'});
       await editor.getByRole('img',{name:/Фото к статье/}).waitFor();
       await editor.evaluate(node=>window.scrollTo(0,node.getBoundingClientRect().top+scrollY-85));

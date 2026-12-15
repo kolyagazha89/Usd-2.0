@@ -41,12 +41,12 @@ test('garage journal retries only unfinished photos and never publishes an incom
  const btn=pattern=>[...document.querySelectorAll('button')].find(el=>pattern.test(el.textContent));
  const click=async pattern=>{const el=btn(pattern);assert.ok(el,pattern.source);await act(async()=>el.click())};
  const fill=async(label,value)=>{
-  const input=[...document.querySelectorAll('label')].find(el=>el.textContent.startsWith(label)).querySelector('input,textarea');
+  const input=document.querySelector('[aria-label="'+label+'"]')??[...document.querySelectorAll('label')].find(el=>el.textContent.startsWith(label)).querySelector('input,textarea');
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input),'value').set.call(input,value);
   await act(async()=>input.dispatchEvent(new window.Event('input',{bubbles:true})));
  };
  try{
-  await act(async()=>root.render(createElement(Journal,{carId:'car1'})));
+  await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-a'})));
   await click(/Новая статья/);
   await fill('Заголовок статьи','Первый запуск');
   await fill('Абзац 1','Текст до загрузки');
@@ -98,5 +98,25 @@ test('garage journal retries only unfinished photos and never publishes an incom
   assert.equal(uploads.at(-1),'4.png');
   assert.equal(btn(/Сохранить изменения/).disabled,false);
   assert.deepEqual(actions,['EDIT','EDIT','EDIT','PUBLISH']);
+
+  // Reload, another account/car, then an outdated local copy under the original account.
+  await fill('Заголовок статьи','Черновик изменений');
+  assert.equal(window.sessionStorage.length,1);
+  assert.equal(window.localStorage.length,0);
+  entry={...entry,version:entry.version+1,title:'Новая серверная версия'};
+  await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-b'})));
+  assert.equal(window.sessionStorage.length,1);
+  assert.doesNotMatch(document.body.textContent,/Черновик изменений/);
+  await act(async()=>root.render(createElement(Journal,{carId:'car2',accountId:'member-a'})));
+  assert.equal(window.sessionStorage.length,1);
+  assert.doesNotMatch(document.body.textContent,/Черновик изменений/);
+  await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-a'})));
+  assert.match(document.body.textContent,/Новая серверная версия/);
+  await click(/Открыть текст как новую статью/);
+  assert.equal(document.querySelector('input[maxlength="120"]').value,'Черновик изменений');
+  assert.equal(document.querySelectorAll('figure').length,0);
+  assert.equal(entry.title,'Новая серверная версия');
+  await click(/Закрыть без сохранения/);
+  assert.equal(window.sessionStorage.length,0);
  }finally{await act(async()=>root.unmount())}
 });

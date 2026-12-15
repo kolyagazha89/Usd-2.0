@@ -8,6 +8,7 @@ export type ToolKind=keyof typeof tools;
 export type Wiring='series'|'parallel';
 export type ToolResult={kind:ToolKind;formulaVersion:string;inputs:object;values:Record<string,number|number[]>;assumption:string};
 export type SavedTool={id:string;kind:ToolKind;title:string;formulaVersion:string;input:object;output:ToolResult['values'];assumption:string;createdAt:string};
+export const supportedAudioFormula='usd-audio-v1';
 export const toolOrder=Object.keys(tools) as ToolKind[];
 export const toolKind=(raw:string|null):ToolKind=>raw&&Object.hasOwn(tools,raw)?raw as ToolKind:'impedance';
 export const toolLink=(kind:ToolKind,car?:string)=>'/tools?tool='+kind+(car?'&car='+encodeURIComponent(car):'');
@@ -38,10 +39,11 @@ const valueLabels:Record<string,[string,string]>={
 const mainKeys:Record<ToolKind,string>={impedance:'ohms','box-volume':'netLitres',port:'physicalLengthCm',energy:'currentAmps'};
 const numberFormat=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 export function orderedToolValues(kind:ToolKind,values:ToolResult['values']){
+ if(!values||typeof values!=='object'||Array.isArray(values))return [];
  const keys=Object.hasOwn(values,mainKeys[kind])?[mainKeys[kind],...Object.keys(values).filter(key=>key!==mainKeys[kind])]:Object.keys(values);
  return keys.flatMap(key=>{
   const label=valueLabels[key],value=values[key];
-  if(!label||value===undefined)return [];
+  if(!label||!(Array.isArray(value)?value.every(item=>typeof item==='number'&&Number.isFinite(item)):typeof value==='number'&&Number.isFinite(value)))return [];
   const text=Array.isArray(value)?value.map(item=>numberFormat.format(item)).join(' / '):numberFormat.format(value);
   return [{key,label:label[0],value:text+' '+label[1],main:key===mainKeys[kind]}];
  });
@@ -52,4 +54,53 @@ export function audioDecimal(value:string,label:string){
  const result=Number(trimmed.replace(',','.'));
  if(!Number.isFinite(result))throw new Error('Слишком большое значение в поле «'+label+'».');
  return result;
+}
+
+export type SavedToolDetail=SavedTool&{revision:string;editable:boolean};
+export type CoilGroup={wiring:Wiring;coils:string[]};
+type InputSnapshot={values:Record<string,string>;groups:CoilGroup[];wiring:Wiring;lines:{label:string;value:string}[]};
+
+export const audioKey=(raw:string|null)=>raw&&/^[a-z0-9_-]{1,128}$/i.test(raw)?raw:undefined;
+export const savedToolPath=(carId:string,id:string)=>'/audio-tools/cars/'+encodeURIComponent(carId)+'/saved/'+encodeURIComponent(id);
+export const savedToolLink=(kind:ToolKind,carId:string,id:string)=>toolLink(kind,carId)+'&calculation='+encodeURIComponent(id);
+
+const record=(raw:unknown)=>raw&&typeof raw==='object'&&!Array.isArray(raw)?raw as Record<string,unknown>:null;
+const readWiring=(raw:unknown):Wiring|null=>raw==='parallel'||raw==='series'?raw:null;
+const wiringLabel=(value:Wiring)=>value==='parallel'?'Параллельно':'Последовательно';
+const finite=(raw:unknown):raw is number=>typeof raw==='number'&&Number.isFinite(raw)&&raw>=0;
+// Preserve the exact decimal input for supported values without scientific notation;
+// a legacy value too long for the editable field is left read-only, not truncated.
+function decimalInput(value:number){
+ const [digits,part]=String(value).split('e-');
+ if(!part)return digits.replace('.',',');
+ const coefficient=digits.replace('.','');
+ return '0,'+'0'.repeat(Number(part)-1)+coefficient;
+}
+export function readAudioSnapshot(kind:ToolKind,raw:unknown):InputSnapshot|null{
+ const input=record(raw);
+ if(!input)return null;
+ if(kind==='impedance'){
+  const wiring=readWiring(input.wiring);
+  if(!wiring||!Array.isArray(input.groups)||!input.groups.length||input.groups.length>16)return null;
+  const lines=[{label:'Соединение групп',value:wiringLabel(wiring)}],groups:CoilGroup[]=[];
+  for(const [index,rawGroup] of input.groups.entries()){
+   const group=record(rawGroup),mode=readWiring(group?.wiring);
+   if(!mode||!Array.isArray(group?.coils)||!group.coils.length||group.coils.length>8||!group.coils.every(finite))return null;
+   const coils=group.coils.map(decimalInput);
+   if(coils.some(coil=>coil.length>9))return null;
+   groups.push({wiring:mode,coils});
+   lines.push({label:'Группа '+(index+1),value:wiringLabel(mode)+': '+coils.join(' / ')+' Ом'});
+  }
+  return {values:{},groups,wiring,lines};
+ }
+ const lines:InputSnapshot['lines']=[],values:Record<string,string>={};
+ for(const [key,label] of fields[kind]){
+  const value=input[key];
+  if(!finite(value))return null;
+  const text=decimalInput(value);
+  if(text.length>12)return null;
+  values[key]=text;
+  lines.push({label,value:text});
+ }
+ return {values,groups:[],wiring:'series',lines};
 }

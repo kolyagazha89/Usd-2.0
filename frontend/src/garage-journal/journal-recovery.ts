@@ -1,0 +1,87 @@
+import type {ArticleBlock} from './journal-api';
+import {ARTICLE_BLOCK_LIMIT} from './journal-editing';
+
+export type JournalSnapshot={
+ recoveryId:string;
+ requestKey:string;
+ title:string;
+ blocks:ArticleBlock[];
+ article?:{id:string;version:number};
+ reselectPhotos:boolean;
+ savedAt:number;
+};
+const DAY_MS=86_400_000;
+const PREFIX='usd-journal-draft-v1:';
+export function journalRecoveryKey(accountId:string|undefined,carId:string){
+ return accountId?PREFIX+encodeURIComponent(accountId)+':'+encodeURIComponent(carId):'';
+}
+function storage(persistent:boolean){
+ return persistent?window.localStorage:window.sessionStorage;
+}
+function isString(value:unknown,max:number):value is string{return typeof value==='string'&&value.length<=max}
+const isId=(value:unknown)=>typeof value==='string'&&/^[a-z0-9._-]{1,250}$/i.test(value);
+function isBlock(value:unknown):value is ArticleBlock{
+ if(!value||typeof value!=='object')return false;
+ const row=value as Record<string,unknown>;
+ switch(row.kind){
+ case 'paragraph':return isString(row.text,2500);
+ case 'heading':return isString(row.text,120);
+ case 'quote':return isString(row.text,1000);
+ case 'link':return isString(row.text,140)&&isString(row.href,1000);
+ case 'image':return isId(row.assetId)&&isString(row.alt,180)&&isString(row.caption,240);
+ case 'list':return Array.isArray(row.items)&&row.items.length<=12&&row.items.every(item=>isString(item,240));
+ default:return false;
+ }
+}
+function parse(raw:string|null):JournalSnapshot|null{
+ if(!raw||raw.length>150_000)return null;
+ const row=JSON.parse(raw);
+ if(!row||!isId(row.recoveryId)||!isId(row.requestKey)||!isString(row.title,120)||!Array.isArray(row.blocks)||row.blocks.length>ARTICLE_BLOCK_LIMIT||
+  !row.blocks.every(isBlock)||typeof row.reselectPhotos!=='boolean'||!Number.isFinite(row.savedAt)||Date.now()-row.savedAt>7*DAY_MS||
+  (row.article&&(!isId(row.article.id)||!Number.isSafeInteger(row.article.version))))return null;
+ return row as JournalSnapshot;
+}
+function read(key:string,keepOnDevice:boolean){
+ try{
+  const area=storage(keepOnDevice),raw=area.getItem(key),snapshot=parse(raw);
+  if(raw&&!snapshot)area.removeItem(key);
+  return snapshot;
+ }catch{return null}
+}
+function latest(key:string,persistent:boolean){
+ try{
+  const area=storage(persistent),prefix=key+':',keys=Array.from({length:area.length},(_,index)=>area.key(index));
+  let found:JournalSnapshot|null=null;
+  for(const name of keys){
+   if(!name?.startsWith(prefix))continue;
+   const candidate=read(name,persistent);
+   if(candidate&&(!found||candidate.savedAt>found.savedAt))found=candidate;
+  }
+  return found;
+ }catch{return null}
+}
+function snapshotKey(key:string,recoveryId:string){return key+':'+encodeURIComponent(recoveryId)}
+export function readJournalRecovery(key:string){
+ if(!key)return null;
+ const tab=latest(key,false),device=latest(key,true);
+ if(device&&(!tab||device.savedAt>=tab.savedAt))return {snapshot:device,keepOnDevice:true};
+ return tab?{snapshot:tab,keepOnDevice:false}:null;
+}
+export function clearJournalRecovery(key:string,recoveryId:string){
+ if(!key)return;
+ for(const persistent of [false,true]){
+  try{storage(persistent).removeItem(snapshotKey(key,recoveryId))}
+  catch{/* Storage is optional; the server draft remains available. */}
+ }
+}
+export function writeJournalRecovery(key:string,snapshot:JournalSnapshot,keepOnDevice:boolean){
+ if(!key)return false;
+ const name=snapshotKey(key,snapshot.recoveryId);
+ try{storage(false).setItem(name,JSON.stringify(snapshot))}
+ catch{return false}
+ try{
+  if(keepOnDevice)storage(true).setItem(name,JSON.stringify(snapshot));
+  else storage(true).removeItem(name);
+  return true;
+ }catch{return !keepOnDevice}
+}

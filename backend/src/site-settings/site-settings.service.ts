@@ -1,3 +1,4 @@
+import {newsPhotoReferences,readNewsBlocks} from './news-article';
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
 import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
@@ -193,10 +194,11 @@ export class SiteSettingsService{
   }
   /** News drafts never become public by omission; old unchanged imports remain editable. */
   private validateNews(value:unknown,previous:Record<string,unknown>[]){
-    if(value===undefined)return;
+    const assets=new Set<string>();
+    if(value===undefined)return assets;
     if(!Array.isArray(value)||value.length>200)
       throw new BadRequestException('Некорректный список новостей (максимум 200).');
-    if(JSON.stringify(value)===JSON.stringify(previous))return;
+    if(JSON.stringify(value)===JSON.stringify(previous))return assets;
     const ids=new Set<string>();
     for(const [index,raw] of value.entries()){
       if(!raw||typeof raw!=='object'||Array.isArray(raw))
@@ -230,6 +232,7 @@ export class SiteSettingsService{
          (!readWikiEditorial(item.wiki)||typeof item.body!=='string'||!item.body.trim())){
         throw new BadRequestException('Для публикации в USD Wiki заполните текст, автора, дату проверки и от 1 до 5 источников HTTPS.');
       }
+      for(const asset of newsPhotoReferences(item,true))assets.add(asset);
       for(const field of ['url','photoUrl']){
         const value=item[field];
         if(value===undefined||value===null||value==='')continue;
@@ -243,6 +246,7 @@ export class SiteSettingsService{
         }catch{throw new BadRequestException('Ссылка новости должна быть безопасным HTTPS-адресом.');}
       }
     }
+    return assets;
   }
 
   private validateCatalogs(value:unknown){
@@ -439,6 +443,7 @@ export class SiteSettingsService{
           (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
             ...Object.fromEntries(Object.entries(item).filter(([key])=>
               ['id','title','excerpt','body','photoUrl','url','isPublished','publishedAt','createdAt'].includes(key))),
+            ...(Array.isArray(item.blocks)?{blocks:readNewsBlocks(item)}:{}),
             ...(item.wiki ? {wiki:readWikiEditorial(item.wiki)} : {}),
           })),
         legal: {
@@ -562,7 +567,13 @@ export class SiteSettingsService{
         throw new BadRequestException('Изменяйте эти функции в онлайн-админке USD.');
       this.validateCatalogs(input.catalogs);
       this.validatePartners(input.partners,current.partners);
-      this.validateNews(input.news,current.news);
+      const newsAssetIds=this.validateNews(input.news,current.news);
+      if(newsAssetIds.size){
+        const existing=await tx.mediaUpload.findMany({where:{targetType:'SITE_ASSET',targetId:{in:[...newsAssetIds]},
+          completedAt:{not:null},contentType:{in:['image/jpeg','image/png','image/webp']}},select:{targetId:true}});
+        if(new Set(existing.map(row=>row.targetId)).size!==newsAssetIds.size)
+          throw new BadRequestException('Все фотографии статьи должны быть загружены перед сохранением.');
+      }
       const currentLegal = current.legal as Record<string, any>;
       const incomingLegal = input.legal && typeof input.legal === 'object' ? input.legal as Record<string, any> : null;
       const incomingContacts = input.contacts as Record<string, any> | undefined;

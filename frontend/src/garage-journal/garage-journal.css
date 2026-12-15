@@ -16,8 +16,6 @@
 .public-garage-journal .garage-journal-list>li{border-color:var(--u-line,#3e4047)}
 
 .garage-editor-blocks,.garage-article-body{display:grid;gap:14px;min-width:0}
-.garage-editor-block{background:#121923;border:1px solid #536173;border-radius:12px;padding:12px;min-width:0}
-.garage-editor-block-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .garage-editor-tools{display:flex;gap:4px;flex-wrap:wrap}
 .garage-editor-tools button{width:44px;height:44px;display:grid;place-items:center;background:transparent;color:inherit;border:1px solid #536173;border-radius:8px}
 .garage-editor-tools button:disabled{opacity:.55}
@@ -65,3 +63,26 @@
 .garage-article-quote{margin:0;padding:12px 16px;border-inline-start:3px solid #e52e51;white-space:pre-wrap;overflow-wrap:anywhere}
 .garage-article-points li{overflow-wrap:anywhere}
 .garage-article-link{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+
+/* An article is a single writing surface; only specialised fields have chrome. */
+.garage-editor-document{padding:clamp(12px,3vw,26px);border:1px solid var(--u-line,#536173);border-radius:12px;min-width:0}
+/* The site's generic input skin is intentionally bypassed on prose only. */
+body :is(.participant-portal.usd-member,.app-shell .main) .garage-editor .garage-editor-composer .garage-editor-document .garage-editor-prose:not([type=file]){
+ background:transparent!important;color:inherit!important;border:0!important;border-radius:4px!important;
+ padding:.35rem 0!important;box-shadow:none!important;font-size:var(--journal-prose-size,16px)!important;
+}
+.garage-editor .garage-editor-prose--title{--journal-prose-size:clamp(23px,4vw,34px);font-weight:750;margin-bottom:.75rem}
+.garage-editor .garage-editor-prose--heading{--journal-prose-size:clamp(19px,3vw,25px);font-weight:700}
+.garage-editor .garage-editor-row>textarea{line-height:1.55;resize:none;field-sizing:content;min-height:44px}
+@supports not (field-sizing:content){.garage-editor .garage-editor-row>textarea{min-height:6rem;resize:vertical}}
+.garage-editor .garage-editor-row :is(input,textarea):focus-visible,.garage-editor .garage-editor-title input:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.garage-editor .garage-editor-blocks{gap:.7rem}
+.garage-editor-row{min-width:0}
+.garage-editor-row--quote{padding-inline-start:1rem;border-inline-start:3px solid #e52e51}
+.garage-editor-row--image{display:grid;gap:.45rem}
+.garage-editor-row--link{display:grid;gap:.5rem}
+.garage-editor .garage-editor-bullet{display:flex;align-items:center;min-width:0}
+.garage-editor-composer-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem;padding-block:.3rem}
+.garage-editor-composer-tools button{min-width:44px;min-height:44px;display:grid;place-items:center;padding:.3rem}
+.garage-editor-extra summary{cursor:pointer;min-height:44px;align-content:center;font-size:.85rem}
+.garage-editor-composer{display:grid;gap:.55rem;min-width:0}
