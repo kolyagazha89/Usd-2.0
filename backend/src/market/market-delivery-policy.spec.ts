@@ -35,3 +35,11 @@ test('normalizes grouping and rejects an unbounded or empty shipment',()=>{
  expect(()=>buildDeliveryRequest(setup,[],destination)).toThrow();
  expect(()=>buildDeliveryRequest(setup,[{...lines[0],quantity:10000}],destination)).toThrow();
 });
+
+test('draft CDEK settings require a tariff and a canonical public pickup code',()=>{
+ const cdekEduPoint={cityCode:44,pointCode:'PVZ-44'};
+ expect(readDeliverySetup({...setup,cdekEduPoint})).toBeNull();
+ expect(readDeliverySetup({...setup,cdekTariffCode:136,cdekEduPoint})).toMatchObject({cdekTariffCode:136,cdekEduPoint});
+ expect(readDeliverySetup({...setup,cdekTariffCode:136,cdekEduPoint:{...cdekEduPoint,pointCode:' /other '}})).toBeNull();
+ expect(readDeliverySetup({...setup,cdekTariffCode:136,cdekEduPoint:{...cdekEduPoint,customer:'do not store'}})).toBeNull();
+});

@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 
 type Parcel={weightGrams:number;lengthCm:number;widthCm:number;heightCm:number};
 type PackedSku=Parcel&{skuCode:string};
-export type MarketDeliverySetup={originCityCode:number;packages:PackedSku[];cdekTariffCode?:number};
+export type MarketDeliverySetup={originCityCode:number;packages:PackedSku[];cdekTariffCode?:number;cdekEduPoint?:{cityCode:number;pointCode:string}};
 type Point={cityCode:number;pointCode:string;label:string};
 type TrustedLine={skuCode:string;quantity:number};
 type DeliveryRequest={originCityCode:number;destination:Point;packages:Parcel[];lines:TrustedLine[];cdekTariffCode?:number};
@@ -18,7 +18,12 @@ const cleanCode=(value:unknown)=>typeof value==='string'&&!/[\x00-\x1f\x7f]/u.te
 export function readDeliverySetup(raw:unknown):MarketDeliverySetup|null{
  const value=record(raw);
  const {originCityCode,packages,cdekTariffCode}=value;
- if(Object.keys(value).some(key=>key!=='originCityCode'&&key!=='packages'&&key!=='cdekTariffCode')
+ const rawPoint=record(value.cdekEduPoint);
+ const cdekEduPoint=typeof rawPoint.pointCode==='string'&&/^[A-Z0-9][A-Z0-9-]{0,63}$/u.test(rawPoint.pointCode)
+  &&numberIn(rawPoint.cityCode,1,2147483647)&&Object.keys(rawPoint).length===2
+  ?{cityCode:rawPoint.cityCode,pointCode:rawPoint.pointCode}:null;
+ if(Object.keys(value).some(key=>key!=='originCityCode'&&key!=='packages'&&key!=='cdekTariffCode'&&key!=='cdekEduPoint')
+  ||(value.cdekEduPoint!=null&&(!cdekEduPoint||!numberIn(cdekTariffCode,1,2147483647)))
   ||(cdekTariffCode!==undefined&&cdekTariffCode!==null&&!numberIn(cdekTariffCode,1,2147483647))||!numberIn(originCityCode,1,2147483647)||!Array.isArray(packages)
   ||packages.length<1||packages.length>100)return null;
  const packed:PackedSku[]=[],codes=new Set<string>();
@@ -31,7 +36,7 @@ export function readDeliverySetup(raw:unknown):MarketDeliverySetup|null{
   codes.add(skuCode);
   packed.push({skuCode,weightGrams,lengthCm,widthCm,heightCm});
  }
- return {originCityCode,...(typeof cdekTariffCode==='number'?{cdekTariffCode}:{}),packages:packed.sort((a,b)=>a.skuCode<b.skuCode?-1:a.skuCode>b.skuCode?1:0)};
+ return {originCityCode,...(cdekEduPoint?{cdekEduPoint}:{}),...(typeof cdekTariffCode==='number'?{cdekTariffCode}:{}),packages:packed.sort((a,b)=>a.skuCode<b.skuCode?-1:a.skuCode>b.skuCode?1:0)};
 }
 
 // Internal adapter input: lines come from the order and point from the carrier

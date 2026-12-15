@@ -6,9 +6,10 @@ import {usePublicResource} from '../public/use-public-resource';
 import {price} from './market-model';
 
 type Point={pointCode:string;label:string};
-type Quote=Point&{revision:string;goodsMinor:number;feeMinor:number;totalMinor:number;minDays:number;maxDays:number;expiresAt:string;valid:boolean};
+type Quote=Point&{revision:string;goodsMinor:number;feeMinor:number;totalMinor:number;minDays:number;maxDays:number;expiresAt:string;valid:boolean;source?:'CDEK_EDU'|'FIXTURE'};
 type Preview={points:Point[];quote:Quote|null;selection:Quote|null};
 const prices=(quote:Quote)=><dl className="usd-market-quote" aria-live="polite">
+ {quote.source==='CDEK_EDU'&&<div><dt>Расчёт</dt><dd>Учебный API СДЭК</dd></div>}
  <div><dt>Товары</dt><dd>{price(quote.goodsMinor)}</dd></div>
  <div><dt>Доставка</dt><dd>{price(quote.feeMinor)}</dd></div>
  <div><dt>Итого с доставкой на стенде</dt><dd>{price(quote.totalMinor)}</dd></div>
@@ -76,6 +77,7 @@ export function MarketDeliveryPreview({orderId,onSelectionChange}:{orderId:strin
      onClick={()=>void submit('quote',{pointCode:selected})}>{busy?'Проверяем…':'Рассчитать доставку'}</button>
     {quote&&selected===quote.pointCode&&(expired?<p role="status">Срок расчёта истёк. Рассчитайте доставку заново.</p>:
      <>
+      {quote.source==='CDEK_EDU'&&<p>{quote.label}</p>}
       {prices(quote)}
       <button className="u-btn u-quiet" type="button" disabled={busy||read.loading}
        onClick={()=>void submit('confirm',{revision:quote.revision,expectedTotalMinor:quote.totalMinor})}>Подтвердить пункт и сумму</button>

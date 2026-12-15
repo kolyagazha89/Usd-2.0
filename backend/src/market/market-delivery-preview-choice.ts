@@ -2,7 +2,7 @@ import {ConflictException} from '@nestjs/common';
 import type {freezeDeliveryQuote} from './market-delivery-policy';
 
 export type DeliveryPreviewChoice=ReturnType<typeof freezeDeliveryQuote>&{
- revision:string;goodsMinor:number;confirmedAt:string|null;
+ revision:string;goodsMinor:number;confirmedAt:string|null;source?:'CDEK_EDU';
 };
 export function readDeliveryPreviewChoice(value:unknown):DeliveryPreviewChoice|null{
  if(!value||typeof value!=='object'||Array.isArray(value))return null;

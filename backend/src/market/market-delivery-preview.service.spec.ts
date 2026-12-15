@@ -1,4 +1,5 @@
 import {jest} from '@jest/globals';
+import {MarketCdekSandbox} from './market-cdek';
 import {MarketDeliveryPreviewService,marketDeliveryPreviewEnabled} from './market-delivery-preview.service';
 const env={USD_MARKET_PILOT_ENABLED:'true',USD_SYNTHETIC_CANDIDATE:'true',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'true',USD_MARKET_DELIVERY_PREVIEW:'true'};
 test('delivery fixture has a separate flag and cannot run in LAN mode',()=>{
@@ -22,8 +23,9 @@ function fixture(){
   marketOrder:{findUniqueOrThrow:jest.fn<any>().mockImplementation(async()=>({...order,deliveryPreview:snapshot?{snapshot}:null}))},
   marketDeliveryPreview:{upsert:save,deleteMany:jest.fn<any>().mockImplementation(async()=>{snapshot=null;return {count:1}})},
  };
- const db={$transaction:async(fn:any)=>fn(tx),siteSettings:{findUnique:jest.fn<any>().mockResolvedValue({navigation:{featureControls:{marketPilot:true}}})}};
- return {service:new MarketDeliveryPreviewService(db as never),setup,order,locked,save};
+ let inTx=false;
+ const db={$transaction:async(fn:any)=>{inTx=true;try{return await fn(tx)}finally{inTx=false}},siteSettings:{findUnique:jest.fn<any>().mockResolvedValue({navigation:{featureControls:{marketPilot:true}}})}};
+ return {service:new MarketDeliveryPreviewService(db as never),setup,order,locked,save,inTx:()=>inTx};
 }
 beforeEach(()=>{
  jest.useFakeTimers().setSystemTime(new Date('2026-12-15T08:30:00Z'));
@@ -83,4 +85,69 @@ test('a stale confirmed choice must be removed before starting a new quote', asy
  expect(current.selection).toMatchObject({revision:quote.revision,valid:false});
  await service.clear(buyer,'fixture',quote.revision);
  expect((await service.select(buyer,'fixture','PREVIEW-NORTH')).quote?.revision).not.toBe(quote.revision);
+});
+
+function eduSetup(){
+ const f=fixture();
+ Object.assign(f.setup.deliverySetup,{cdekTariffCode:136,cdekEduPoint:{cityCode:44,pointCode:'PVZ-44'}});
+ Object.assign(process.env,{USD_MARKET_CDEK_EDU_PREVIEW:'true',USD_MARKET_CDEK_EDU_ACCOUNT:'public-fixture',USD_MARKET_CDEK_EDU_SECRET:'public-fixture'});
+ const quote=jest.spyOn(MarketCdekSandbox.prototype,'quote').mockImplementation(async request=>{
+  expect(f.inTx()).toBe(false);
+  return {request:{...request,destination:{...request.destination,label:'Город, адрес ПВЗ'}},
+   rate:{tariffCode:136,feeMinor:51000,currency:'RUB',minDays:8,maxDays:14,cityCode:44,pointCode:'PVZ-44'}};
+ });
+ return {...f,quote};
+}
+test('opt-in exposes a separate CDEK choice and saves only an authenticated carrier result',async()=>{
+ const {service,quote}=eduSetup();
+ expect((await service.view(buyer,'fixture')).points).toHaveLength(3);
+ const response=await service.select(buyer,'fixture','PREVIEW-CDEK');
+ expect(response.quote).toMatchObject({source:'CDEK_EDU',pointCode:'PREVIEW-CDEK',feeMinor:51000,totalMinor:151000,label:'Город, адрес ПВЗ'});
+ expect(quote).toHaveBeenCalledWith(expect.objectContaining({originCityCode:270,cdekTariffCode:136}));
+ const chosen=await service.confirm(buyer,'fixture',response.quote!.revision,151000);
+ expect(chosen.selection).toMatchObject({source:'CDEK_EDU',confirmed:true});
+ process.env.USD_MARKET_CDEK_EDU_PREVIEW='false';
+ const closed=await service.view(buyer,'fixture');
+ expect(closed.quote).toBeNull();
+ expect(closed.selection?.valid).toBe(false);
+});
+test('setting revision and current choice are verified again after the network round trip',async()=>{
+ const {service,setup,quote,save}=eduSetup();
+ const answer=quote.getMockImplementation()!;
+ quote.mockImplementationOnce(async input=>{
+  const result=await answer(input);
+  setup.deliverySetup.packages[0].weightGrams++;
+  return result;
+ });
+ await expect(service.select(buyer,'fixture','PREVIEW-CDEK')).rejects.toThrow('изменил');
+ expect(save).not.toHaveBeenCalled();
+ quote.mockImplementationOnce(async input=>{
+  const result=await answer(input);
+  await service.select(buyer,'fixture','PREVIEW-SOUTH');
+  return result;
+ });
+ await expect(service.select(buyer,'fixture','PREVIEW-CDEK')).rejects.toThrow('изменил');
+ expect((await service.view(buyer,'fixture')).quote?.pointCode).toBe('PREVIEW-SOUTH');
+});
+test('missing credentials or a carrier failure cannot publish a synthetic price for CDEK',async()=>{
+ const {service,quote,save}=eduSetup();
+ process.env.USD_MARKET_CDEK_EDU_ACCOUNT='';
+ await expect(service.select(buyer,'fixture','PREVIEW-CDEK')).rejects.toThrow('СДЭК');
+ expect(quote).not.toHaveBeenCalled();
+ process.env.USD_MARKET_CDEK_EDU_ACCOUNT='public-fixture';
+ quote.mockRejectedValueOnce(new Error('carrier offline'));
+ await expect(service.select(buyer,'fixture','PREVIEW-CDEK')).rejects.toThrow('carrier offline');
+ expect(save).not.toHaveBeenCalled();
+});
+test('a late CDEK reply cannot replace an already confirmed point with the same revision',async()=>{
+ const {service,quote}=eduSetup();
+ const selected=(await service.select(buyer,'fixture','PREVIEW-SOUTH')).quote!;
+ const answer=quote.getMockImplementation()!;
+ quote.mockImplementationOnce(async input=>{
+  const result=await answer(input);
+  await service.confirm(buyer,'fixture',selected.revision,selected.totalMinor);
+  return result;
+ });
+ await expect(service.select(buyer,'fixture','PREVIEW-CDEK')).rejects.toThrow('отмените');
+ expect((await service.view(buyer,'fixture')).selection?.pointCode).toBe('PREVIEW-SOUTH');
 });

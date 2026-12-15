@@ -514,16 +514,19 @@ try{
        canStart:!deliveryPreviewSelection,canResolve:false,options:[{method:'PICKUP',eventId:null,label:'Склад стенда'}],selected:null,
       }});
       if(role==='PARTICIPANT'&&routePath.startsWith('/market/delivery-preview/orders/fixture-delivery-preview')){
-       const points=[{pointCode:'PREVIEW-NORTH',label:'Стенд · Северный пункт'},{pointCode:'PREVIEW-SOUTH',label:'Стенд · Южный пункт'}];
+       const points=[{pointCode:'PREVIEW-NORTH',label:'Стенд · Северный пункт'},{pointCode:'PREVIEW-SOUTH',label:'Стенд · Южный пункт'},
+        {pointCode:'PREVIEW-CDEK',label:'Учебный пункт СДЭК'}];
        if(method==='POST'){
         const action=routePath.split('/').at(-1),input=request.postDataJSON();
         if(action==='quote'){
          assert.deepEqual(Object.keys(input),['pointCode']);
          const selected=points.find(p=>p.pointCode===input.pointCode);
          assert.ok(selected);
-         const feeMinor=selected===points[0]?32000:44000;
-         deliveryPreviewQuote={...selected,revision:selected.pointCode,valid:true,goodsMinor:170000,feeMinor,totalMinor:170000+feeMinor,
-          minDays:2,maxDays:4,expiresAt:new Date(Date.now()+600000).toISOString()};
+         const edu=selected.pointCode==='PREVIEW-CDEK';
+         const feeMinor=edu?51000:selected===points[0]?32000:44000;
+         deliveryPreviewQuote={...selected,source:edu?'CDEK_EDU':'FIXTURE',
+          label:edu?'Учебный адрес пункта СДЭК':selected.label,revision:selected.pointCode,valid:true,goodsMinor:170000,feeMinor,totalMinor:170000+feeMinor,
+          minDays:edu?8:2,maxDays:edu?14:4,expiresAt:new Date(Date.now()+600000).toISOString()};
         }else if(action==='confirm'){
          assert.deepEqual(input,{revision:deliveryPreviewQuote.revision,expectedTotalMinor:deliveryPreviewQuote.totalMinor});
          deliveryPreviewSelection=deliveryPreviewQuote;
@@ -1277,6 +1280,9 @@ try{
       await delivery.getByRole('button',{name:'Настроить отправление'}).click();
       await delivery.getByLabel(/Код города отправления/).fill('270');
       await delivery.getByLabel(/Код тарифа СДЭК для ПВЗ/).fill('136');
+      await delivery.getByRole('checkbox',{name:/Подготовить учебный пункт/}).check();
+      await delivery.getByLabel('Код города учебного ПВЗ',{exact:true}).fill('44');
+      await delivery.getByLabel('Код учебного ПВЗ',{exact:true}).fill('PVZ-44');
       await delivery.getByLabel('Артикул из каталога').fill('MERCH-M');
       await delivery.getByLabel('Вес с упаковкой, г').fill('650');
       await delivery.getByLabel('Длина, см').fill('30');
@@ -1284,11 +1290,12 @@ try{
       await delivery.getByLabel('Высота, см').fill('10');
       await save.click();
       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
-      assert.deepEqual(storefrontFixture.deliverySetup,{originCityCode:270,cdekTariffCode:136,packages:[{skuCode:'MERCH-M',weightGrams:650,lengthCm:30,widthCm:20,heightCm:10}]});
+      assert.deepEqual(storefrontFixture.deliverySetup,{originCityCode:270,cdekTariffCode:136,cdekEduPoint:{cityCode:44,pointCode:'PVZ-44'},packages:[{skuCode:'MERCH-M',weightGrams:650,lengthCm:30,widthCm:20,heightCm:10}]});
       await page.reload({waitUntil:'domcontentloaded'});
       await delivery.getByLabel('Артикул из каталога').waitFor();
       assert.equal(await delivery.getByLabel('Артикул из каталога').inputValue(),'MERCH-M');
       assert.equal(await delivery.getByLabel(/Код тарифа СДЭК для ПВЗ/).inputValue(),'136');
+      assert.equal(await delivery.getByLabel('Код учебного ПВЗ',{exact:true}).inputValue(),'PVZ-44');
       assert.equal(await delivery.getByLabel('Вес с упаковкой, г').inputValue(),'650');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,'package editor must stay inside the viewport');
       await delivery.getByRole('button',{name:'Очистить настройки доставки'}).click();
@@ -2323,6 +2330,12 @@ try{
       assert.equal(await quote.getByText('320 ₽',{exact:true}).count(),0);
       await calculate.click();
       await quote.getByText('440 ₽',{exact:true}).waitFor();
+      await quote.getByRole('radio',{name:'Учебный пункт СДЭК',exact:true}).check();
+      assert.equal(await quote.getByText('440 ₽',{exact:true}).count(),0);
+      await calculate.click();
+      await quote.getByText('510 ₽',{exact:true}).waitFor();
+      await quote.getByText('Учебный API СДЭК',{exact:true}).waitFor();
+      await quote.getByText('Учебный адрес пункта СДЭК',{exact:true}).waitFor();
       await quote.getByText(/Оплата и отправка с доставкой пока недоступны/).waitFor();
       const pickupPay=page.getByRole('button',{name:'Начать тестовую оплату',exact:true});
       await pickupPay.waitFor();
@@ -2331,7 +2344,9 @@ try{
       await pickupPay.waitFor({state:'hidden'});
       await page.reload({waitUntil:'domcontentloaded'});
       await quote.getByText('Пункт выдачи подтверждён',{exact:true}).waitFor();
+      await quote.getByText('Учебный API СДЭК',{exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      await quote.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
       await quote.screenshot({path:path.join(output,`MARKET-DELIVERY-${width}.png`)});
       await quote.getByRole('button',{name:'Отменить выбор доставки'}).click();
       await pickupPay.waitFor();

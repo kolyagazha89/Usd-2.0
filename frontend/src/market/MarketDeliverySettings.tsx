@@ -1,7 +1,7 @@
 import {useId} from 'react';
 
 type Parcel={skuCode:string;weightGrams:number|null;lengthCm:number|null;widthCm:number|null;heightCm:number|null};
-type Setup={originCityCode:number|null;packages:Parcel[];cdekTariffCode?:number|null};
+type Setup={originCityCode:number|null;packages:Parcel[];cdekTariffCode?:number|null;cdekEduPoint?:{cityCode:number|null;pointCode:string}|null};
 const emptyParcel=():Parcel=>({skuCode:'',weightGrams:null,lengthCm:null,widthCm:null,heightCm:null});
 const dimensions=[
  ['weightGrams','Вес с упаковкой, г',30000],
@@ -22,11 +22,26 @@ export default function MarketDeliverySettings({value,onChange}:{value?:Setup|nu
      value={value.originCityCode??''} onChange={event=>onChange({...value,originCityCode:numberValue(event.currentTarget)})}/>
      <small className="field-help">Код города из справочника перевозчика, не почтовый индекс.</small>
     </label>
-    <label>Код тарифа СДЭК для ПВЗ<input type="number" inputMode="numeric" min={1} max={2147483647} step={1}
+    <label>Код тарифа СДЭК для ПВЗ<input type="number" inputMode="numeric" min={1} max={2147483647} step={1} required={Boolean(value.cdekEduPoint)}
      value={value.cdekTariffCode??''} onChange={event=>onChange({...value,cdekTariffCode:numberValue(event.currentTarget)})}/>
      <small className="field-help">Необязательно. Укажите код согласованного тарифа. Сохранение не подключает СДЭК.</small>
     </label>
    </div>
+   <fieldset className="settings-form-grid">
+    <legend>Учебный расчёт СДЭК</legend>
+    <label className="settings-check"><span className="field-label">Подготовить учебный пункт выдачи</span>
+     <span className="setting-toggle-line"><input type="checkbox" checked={Boolean(value.cdekEduPoint)}
+      onChange={event=>onChange({...value,cdekEduPoint:event.target.checked?{cityCode:null,pointCode:''}:null})}/>
+     <b>{value.cdekEduPoint?'В черновике':'Не задан'}</b></span></label>
+    {value.cdekEduPoint&&<>
+     <label>Код города учебного ПВЗ<input type="number" inputMode="numeric" min={1} max={2147483647} step={1} required
+      value={value.cdekEduPoint.cityCode??''}
+      onChange={event=>onChange({...value,cdekEduPoint:{cityCode:numberValue(event.currentTarget),pointCode:value.cdekEduPoint!.pointCode}})}/></label>
+     <label>Код учебного ПВЗ<input pattern="[A-Z0-9][A-Z0-9\-]{0,63}" maxLength={64} required value={value.cdekEduPoint.pointCode}
+      onChange={event=>onChange({...value,cdekEduPoint:{cityCode:value.cdekEduPoint!.cityCode,pointCode:event.target.value.toUpperCase()}})}/></label>
+     <small className="field-help">Для учебного расчёта нужен код тарифа выше. Сохранение не включает доставку для покупателей.</small>
+    </>}
+   </fieldset>
    {value.packages.map((parcel,index)=>{
     const edit=(patch:Partial<Parcel>)=>onChange({...value,packages:value.packages.map((item,i)=>i===index?{...item,...patch}:item)});
     return <fieldset key={index} className="settings-form-grid">

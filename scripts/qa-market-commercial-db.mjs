@@ -252,6 +252,46 @@ const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKas
   assert.equal((await delivery.clear(actor,'delivery-preview',saved.quote.revision)).selection,null);
   assert.equal((await preview.view(actor,'delivery-preview')).canStart,true);
   await delivery.select(actor,'delivery-preview',saved.quote.pointCode);
+  const priorFetch=globalThis.fetch;
+  try {
+    Object.assign(process.env,{USD_MARKET_CDEK_EDU_PREVIEW:'true',USD_MARKET_CDEK_EDU_ACCOUNT:'fixture',USD_MARKET_CDEK_EDU_SECRET:'fixture'});
+    const configured={...deliverySetup,cdekTariffCode:136,cdekEduPoint:{cityCode:44,pointCode:'PVZ-44'}};
+    await storeDelivery({deliverySetup:configured});
+    const seen=[];
+    globalThis.fetch=async (url,req)=>{
+      if(!url.startsWith('https://api.edu.cdek.ru/v2/'))throw new Error('Unplanned carrier host');
+      const path=new URL(url).pathname;
+      seen.push(path);
+      if(path.endsWith('/oauth/token'))return Response.json({access_token:'fixture-token'});
+      if(path.endsWith('/deliverypoints'))return Response.json([{code:'PVZ-44',type:'PVZ',is_handout:true,
+       location:{city_code:44,country_code:'RU',address_full:'Учебный адрес'}}]);
+      assert.equal(path,'/v2/calculator/tariff');
+      const body=JSON.parse(req.body);
+      assert.deepEqual(Object.keys(body),['type','lang','tariff_code','from_location','to_location','packages']);
+      await storeDelivery({deliverySetup:{...configured,cdekTariffCode:137}});
+      return Response.json({currency:'RUB',delivery_sum:425,total_sum:510,calendar_min:8,calendar_max:14});
+    };
+    await assert.rejects(delivery.select(actor,'delivery-preview','PREVIEW-CDEK'),{status:409});
+    assert.equal(seen.length,3);
+    globalThis.fetch=async (url)=>{
+      const path=new URL(url).pathname;
+      if(path.endsWith('/oauth/token'))return Response.json({access_token:'fixture-token'});
+      if(path.endsWith('/deliverypoints'))return Response.json([{code:'PVZ-44',type:'PVZ',is_handout:true,
+       location:{city_code:44,country_code:'RU',address_full:'Учебный адрес'}}]);
+      assert.equal(path,'/v2/calculator/tariff');
+      return Response.json({currency:'RUB',delivery_sum:425,total_sum:510,calendar_min:8,calendar_max:14});
+    };
+    const eduQuote=(await delivery.select(actor,'delivery-preview','PREVIEW-CDEK')).quote;
+    assert.equal(eduQuote.source,'CDEK_EDU');
+    const edu=(await delivery.confirm(actor,'delivery-preview',eduQuote.revision,eduQuote.totalMinor)).selection;
+    assert.equal(edu.feeMinor,51000);
+    assert.deepEqual((await delivery.view(actor,'delivery-preview')).selection,edu);
+    await delivery.clear(actor,'delivery-preview',edu.revision);
+    console.log('CDEK EDU checkout PostgreSQL smoke passed: mocked transport outside database lock, changed tariff rejected, quote and confirmation preserved.');
+  } finally {
+    globalThis.fetch=priorFetch;
+    for(const k of ['USD_MARKET_CDEK_EDU_PREVIEW','USD_MARKET_CDEK_EDU_ACCOUNT','USD_MARKET_CDEK_EDU_SECRET'])delete process.env[k];
+  }
   await storeDelivery({storefrontPaused:true});
   assert.equal((await delivery.view(actor,'delivery-preview')).quote,null);
   await assert.rejects(delivery.select(actor,'delivery-preview',options.points[0].pointCode),{status:409});
