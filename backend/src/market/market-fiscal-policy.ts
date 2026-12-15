@@ -152,3 +152,87 @@ export function deliveryPrepaymentReceipt(
     }] },
   };
 }
+
+type HistoricalDeliveryRefund = Readonly<{
+  status: 'CONFIRMED' | 'PENDING' | 'UNKNOWN';
+  goods: FiscalSelection;
+  includeDelivery: boolean;
+  amountMinor: number;
+}>;
+
+export type DeliveryFiscalState = Readonly<{
+  goods: FiscalSnapshot;
+  delivery: Readonly<{ currency: string; feeMinor: number }>;
+  sellerProfile: unknown;
+  chargeMinor: number;
+  paymentId: string;
+  prepayment: FiscalRegistration;
+  physicalStatus: 'UNPERFORMED_CONFIRMED' | 'HANDED_OVER_CONFIRMED' | 'UNKNOWN';
+  handoff: 'NONE' | 'PENDING' | 'CONFIRMED' | 'UNKNOWN';
+  refunds: readonly HistoricalDeliveryRefund[];
+}>;
+
+type DeliveryFiscalEvent = Readonly<
+  { kind: 'OFFSET_PREPAYMENT' } |
+  { kind: 'REFUND_PREPAYMENT'; goods: FiscalSelection; includeDelivery: boolean; expectedMinor: number }
+>;
+
+/**
+ * Plans a payload only, from the immutable paid snapshot and trusted, reconciled
+ * lifecycle facts. This does not claim an event or make an external request.
+ * An eventual caller must lock, reserve the operation, and persist the key
+ * before sending; a pending/unknown outcome must be reconciled, not re-planned.
+ * Handovers after partial refunds and post-handover returns need other policies.
+ */
+export function planDeliveryFiscalEvent(state: DeliveryFiscalState, event: DeliveryFiscalEvent) {
+  if (typeof state.paymentId !== 'string' || !providerKey.test(state.paymentId)
+    || state.prepayment !== 'REGISTERED' || state.handoff !== 'NONE') reject();
+  const lines = validate(state.goods);
+  const original = deliveryPrepaymentReceipt(state.goods, state.delivery, state.sellerProfile, state.chargeMinor);
+  const service = original.receipt.items[original.receipt.items.length - 1];
+  if (event.kind === 'OFFSET_PREPAYMENT') {
+    if (state.physicalStatus !== 'HANDED_OVER_CONFIRMED' || state.refunds.length !== 0) reject();
+    return {
+      ...original.receipt, items: original.receipt.items.map(item => ({ ...item, payment_mode: 'full_payment' as const })),
+      type: 'payment' as const, payment_id: state.paymentId, send: true as const,
+      settlements: [{ type: 'prepayment' as const, amount: original.amount }],
+    };
+  }
+  if (state.physicalStatus !== 'UNPERFORMED_CONFIRMED') reject();
+
+  const used = new Map<string, number>();
+  let usedDelivery = false;
+  function account(selection: FiscalSelection, includeDelivery: boolean) {
+    if (typeof includeDelivery !== 'boolean') reject();
+    let goodsMinor = 0;
+    const seen = new Set<string>();
+    for (const { lineId, quantity } of selection) {
+      const row = lines.get(lineId);
+      const previouslyUsed = used.get(lineId) ?? 0;
+      if (!row || seen.has(lineId) || !positive(quantity, row.quantity - previouslyUsed)) reject();
+      seen.add(lineId);
+      used.set(lineId, previouslyUsed + quantity);
+      goodsMinor += quantity * row.priceMinor;
+    }
+    if (includeDelivery) {
+      if (usedDelivery) reject();
+      usedDelivery = true;
+    }
+    const total = goodsMinor + (includeDelivery ? state.delivery.feeMinor : 0);
+    if (!positive(total, state.chargeMinor)) reject();
+    return { total, goodsMinor };
+  }
+
+  for (const previous of state.refunds) {
+    if (previous.status !== 'CONFIRMED' || account(previous.goods, previous.includeDelivery).total !== previous.amountMinor) reject();
+  }
+  const { total, goodsMinor } = account(event.goods, event.includeDelivery);
+  if (total !== event.expectedMinor) reject();
+  const base = { payment_id: state.paymentId, amount: money(total) };
+  if (total === state.chargeMinor && !state.refunds.length) return base;
+  const items = goodsMinor ? receipt(state.goods, event.goods, goodsMinor, 'full_prepayment').items : [];
+  return {
+    ...base,
+    receipt: { ...original.receipt, items: event.includeDelivery ? [...items, service] : items },
+  };
+}
