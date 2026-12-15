@@ -78,6 +78,13 @@ export class GarageJournalController {
  mine(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Query('page') page?:string){return this.service.mine(req.user,carId,page);}
 
  @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get('cars/:carId/mine/:id')
+ mineById(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string){
+  return this.service.mineById(req.user,carId,id);
+ }
+
+ @Roles('PARTICIPANT')
  @Post('cars/:carId/entries')
  create(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Body() dto:GarageJournalDraftDto){return this.service.create(req.user,carId,dto);}
 

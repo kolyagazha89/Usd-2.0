@@ -1,7 +1,8 @@
-import {useId,useLayoutEffect,useRef,useState} from 'react';
-import {apiPatch,apiPost,uploadGarageJournalPhoto} from '../api';
+import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import {apiGet,apiPatch,apiPost,uploadGarageJournalPhoto} from '../api';
 import {journalCarPath,journalDate,journalLink,journalMessage,journalStatus,type JournalEntry,useJournalPage} from './journal-api';
 import JournalEditor,{type EditorDocument} from './JournalEditor';
+import ArticleBody from './ArticleBody';
 import './garage-journal.css';
 import {insertArticlePhoto} from './journal-editing';
 import {clearJournalRecovery,journalRecoveryKey,readJournalRecovery,writeJournalRecovery} from './journal-recovery';
@@ -27,22 +28,32 @@ function MemberGarageJournalScope({carId,accountId}:JournalScope){
  const [storageFailed,setStorageFailed]=useState(false);
  const pendingRecovery=recovery?.snapshot;
  const previousArticle=pendingRecovery?.article;
- const currentArticle=data?.items.find(entry=>entry.id===previousArticle?.id);
- const recoveryConflict=Boolean(previousArticle&&(!currentArticle||currentArticle.version!==previousArticle.version));
+ const [verification,setVerification]=useState<{article?:JournalEntry;problem?:'unavailable'|'network'}|null>(null);
+ const [verifyAttempt,setVerifyAttempt]=useState(0),[showBackup,setShowBackup]=useState(false);
+ const lookupId=previousArticle?.id;
+ const canCheck=data?.enabled===true&&!editor;
+ useEffect(()=>{
+  if(!lookupId||!canCheck)return;
+  let live=true;
+  apiGet<JournalEntry>(base+'/mine/'+encodeURIComponent(lookupId))
+   .then(article=>{if(live)setVerification({article})})
+   .catch(error=>{if(live)setVerification({problem:error?.status===404?'unavailable':'network'})});
+  return()=>{live=false};
+ },[base,lookupId,canCheck,verifyAttempt]);
+ const currentArticle=verification?.article;
+ const recoveryConflict=Boolean(previousArticle&&currentArticle&&currentArticle.version!==previousArticle.version);
+ const canRestore=!previousArticle||currentArticle?.id===previousArticle.id&&currentArticle.version===previousArticle.version;
  const discardRecovery=()=>{
   if(pendingRecovery)clearJournalRecovery(recoveryKey,pendingRecovery.recoveryId);
-  setRecovery(readJournalRecovery(recoveryKey));
+  setRecovery(readJournalRecovery(recoveryKey));setVerification(null);setShowBackup(false);
  };
  const restore=()=>{
-  if(!pendingRecovery||!data?.enabled)return;
-  const {requestKey,title,blocks,reselectPhotos}=pendingRecovery;
-  clearJournalRecovery(recoveryKey,pendingRecovery.recoveryId);
-  reselect.current=false;setEditor({title,blocks:recoveryConflict?blocks.filter(block=>block.kind!=='image'):blocks,
-   recoveryId:crypto.randomUUID(),requestKey:recoveryConflict?crypto.randomUUID():requestKey,entry:recoveryConflict?undefined:currentArticle,dirty:true,keepOnDevice:recovery?.keepOnDevice});
-  setRecovery(null);setFailure('');
-  setNotice(recoveryConflict
-   ?'Текст открыт как новая статья; текущая опубликованная или сохранённая версия не изменится. Фото нужно выбрать заново.'
-   :reselectPhotos?'Черновик восстановлен. Незагруженные фото выберите заново.':'Черновик восстановлен.');
+  if(!pendingRecovery||!data?.enabled||!canRestore)return;
+  const {requestKey,title,blocks,reselectPhotos,recoveryId}=pendingRecovery;
+  reselect.current=reselectPhotos;setEditor({title,blocks,
+   recoveryId,requestKey,entry:previousArticle?currentArticle:undefined,dirty:true,keepOnDevice:recovery?.keepOnDevice});
+  setFailure('');setShowBackup(false);
+  setNotice(reselectPhotos?'Черновик восстановлен. Незагруженные фото выберите заново.':'Черновик восстановлен.');
  };
  useLayoutEffect(()=>{
   if(!recoveryKey||!editor?.dirty)return;
@@ -82,7 +93,7 @@ function MemberGarageJournalScope({carId,accountId}:JournalScope){
    setEditor({...editor,entry:saved});
    if(checkpoint)return 'Текст и загруженные фото сохранены в черновике. Остальные фото можно загрузить здесь.';
    const result=publish&&saved.status!=='PUBLISHED'?await action(saved,'PUBLISH'):saved;
-   clearJournalRecovery(recoveryKey,editor.recoveryId);setRecovery(readJournalRecovery(recoveryKey));setEditor(null);setPage(0);
+   clearJournalRecovery(recoveryKey,editor.recoveryId);setRecovery(readJournalRecovery(recoveryKey));setVerification(null);setEditor(null);setPage(0);reselect.current=false;
    return result.status==='PUBLISHED'?(draft.status==='PUBLISHED'?'Изменения опубликованы.':'Статья опубликована.'):'Черновик сохранён.';
   });
  };
@@ -124,9 +135,17 @@ function MemberGarageJournalScope({carId,accountId}:JournalScope){
   {notice&&<p role="status">{notice}</p>}
   {!editor&&pendingRecovery&&<div className="garage-journal-warning">
    <strong>Есть несохранённый черновик{pendingRecovery.title?' «'+pendingRecovery.title+'»':''}</strong>
-   <p>{recoveryConflict?'Серверную версию не удалось подтвердить или она изменилась. Можно восстановить текст как новую статью, не меняя оригинал.':'Можно вернуться к редактированию. Черновик пока не опубликован.'}</p>
-   <div className="garage-journal-actions"><button type="button" className="secondary-button" onClick={restore}>{recoveryConflict?'Открыть текст как новую статью':'Восстановить черновик'}</button>
-    <button type="button" className="secondary-button" onClick={discardRecovery}>Не восстанавливать</button></div>
+   <p role="status">{recoveryConflict?'Статья изменилась на сервере. Локальная копия с фото и подписями сохранена. Мы не будем заменять более свежую версию.'
+    :verification?.problem==='unavailable'?'Статья недоступна. Локальная копия с фото и подписями сохранена.'
+    :verification?.problem==='network'?'Не удалось проверить версию статьи. Локальная копия не изменилась.'
+    :canRestore?'Можно продолжить редактирование с места остановки.':'Проверяем версию статьи…'}</p>
+   <div className="garage-journal-actions">
+    {canRestore&&<button type="button" className="secondary-button" onClick={restore}>Восстановить черновик</button>}
+    {verification?.problem&&<button type="button" className="secondary-button" onClick={()=>{setVerification(null);setVerifyAttempt(n=>n+1)}}>Проверить ещё раз</button>}
+    {!canRestore&&<button type="button" className="secondary-button" aria-expanded={showBackup} onClick={()=>setShowBackup(value=>!value)}>{showBackup?'Скрыть локальную копию':'Посмотреть локальную копию'}</button>}
+    <button type="button" className="secondary-button" onClick={discardRecovery}>Удалить локальную копию</button>
+   </div>
+   {showBackup&&<div className="garage-editor-preview"><h3>{pendingRecovery.title||'Без заголовка'}</h3><ArticleBody blocks={pendingRecovery.blocks} privatePreview/></div>}
   </div>}
   {Boolean(error)&&<p role="alert" className="garage-journal-warning">Не удалось обновить список статей. <button type="button" className="secondary-button" onClick={refresh}>Повторить</button></p>}
   {failure&&!editor&&<p role="alert" className="garage-journal-warning">{failure} <button type="button" className="secondary-button" disabled={busy} onClick={refresh}>Обновить список</button></p>}
@@ -137,7 +156,7 @@ function MemberGarageJournalScope({carId,accountId}:JournalScope){
   {editor&&<JournalEditor key={editor.requestKey} document={editor} change={d=>setEditor({...editor,...d,dirty:true})} addPhotos={photos}
    pendingPhotos={remaining.length} nextPhoto={remaining[0]?.name} editorError={failure} retryPhotos={()=>photos(remaining,photoPosition.current)}
    skipPhoto={()=>{setFailure('');setRemaining(remaining.slice(1))}}
-   save={()=>save(false)} saveCheckpoint={()=>save(false,true)} publish={()=>save(true)} close={()=>{clearJournalRecovery(recoveryKey,editor.recoveryId);setRecovery(readJournalRecovery(recoveryKey));setEditor(null);setRemaining([]);setFailure('');setNotice('');refresh()}} busy={busy} published={editor.entry?.status==='PUBLISHED'} canPublish={Boolean(data.canSubmit)}/>}
+   save={()=>save(false)} saveCheckpoint={()=>save(false,true)} publish={()=>save(true)} close={()=>{setRecovery(readJournalRecovery(recoveryKey));setVerification(null);setEditor(null);setRemaining([]);reselect.current=false;setFailure('');setNotice('');refresh()}} busy={busy} published={editor.entry?.status==='PUBLISHED'} canPublish={Boolean(data.canSubmit)}/>}
   {!data.canSubmit&&<p className="garage-journal-warning">Сейчас доступны черновики. Чтобы публиковать, откройте профиль и автомобиль.</p>}
   {!data.items.length&&!editor&&<p>Статей пока нет. Начните с того, что собрали или поменяли в машине.</p>}
   {!editor&&<>

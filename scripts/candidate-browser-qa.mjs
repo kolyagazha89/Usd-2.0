@@ -857,6 +857,7 @@ try{
         return route.fulfill({json:projectStep});
        }
        if(method==='GET'&&routePath===journalPath+'/mine')return response(journalOwner?[journalOwner]:[],{canSubmit:true});
+       if(method==='GET'&&routePath===journalPath+'/mine/'+articleId)return journalOwner?route.fulfill({json:journalOwner}):route.fulfill({status:404,json:{message:'Статья недоступна'}});
        if(method==='POST'&&routePath===journalPath+'/entries'){
         assert.match(payload.requestKey,/^[a-f0-9-]{36}$/);
         assert.equal(payload.title,'Тестовая статья');

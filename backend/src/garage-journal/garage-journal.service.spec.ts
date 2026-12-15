@@ -44,6 +44,25 @@ describe('garage journal access, moderation and publication',()=>{
   await expect(service.create(actor,'car',data)).rejects.toBeInstanceOf(NotFoundException);
   expect(db.$transaction).not.toHaveBeenCalled();
  });
+ it('reads one private draft by owner, car and article without depending on list pagination',async()=>{
+  const {tx,service}=fixture();
+  const draft={id:'older-entry',status:'DRAFT',version:7,blocks:[{kind:'image',assetId:'private-id',caption:'Подпись'}]};
+  tx.garageJournalEntry.findFirst.mockResolvedValueOnce(draft);
+  await expect(service.mineById(actor,'car','older-entry')).resolves.toEqual(draft);
+  expect(tx.car.findFirst).toHaveBeenCalledWith({where:{
+   id:'car',isActive:true,participant:{mergeAsSource:null,user:{id:'owner-user',isActive:true}},
+  },select:{participantId:true}});
+  expect(tx.garageJournalEntry.findFirst).toHaveBeenCalledWith({where:{
+   id:'older-entry',carId:'car',ownerParticipantId:'owner-athlete',
+  },select:expect.objectContaining({blocks:true,status:true,version:true})});
+  tx.car.findFirst.mockResolvedValueOnce(null);
+  await expect(service.mineById({sub:'other',role:'PARTICIPANT'},'car','older-entry')).rejects.toBeInstanceOf(NotFoundException);
+  expect(tx.garageJournalEntry.findFirst).toHaveBeenCalledTimes(1);
+  tx.garageJournalEntry.findFirst.mockResolvedValueOnce(null);
+  await expect(service.mineById(actor,'another-car','older-entry')).rejects.toBeInstanceOf(NotFoundException);
+  expect(tx.garageJournalEntry.findMany).not.toHaveBeenCalled();
+  expect(tx.garageJournalEntry.updateMany).not.toHaveBeenCalled();
+ });
  it('checks the actual car owner and writes only an idempotent draft',async()=>{
   const {tx,service}=fixture();
   await service.create(actor,'car',data);

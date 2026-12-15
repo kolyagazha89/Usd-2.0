@@ -59,6 +59,17 @@ export class GarageJournalService {
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
 
+ async mineById(actor:Actor,carId:string,id:string){
+  await this.requireEnabled();this.carKey(carId);this.carKey(id);
+  return this.db.$transaction(async tx=>{
+   const car=await tx.car.findFirst({where:this.ownerWhere(actor,carId),select:{participantId:true}});
+   if(!car)throw new NotFoundException('Статья недоступна');
+   const entry=await tx.garageJournalEntry.findFirst({where:{id,carId,ownerParticipantId:car.participantId},select:ownerSelect});
+   if(!entry)throw new NotFoundException('Статья недоступна');
+   return entry;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
  async published(carId:string,page?:string,id?:string){
   if(!await this.enabled())return this.empty();
   this.carKey(carId);

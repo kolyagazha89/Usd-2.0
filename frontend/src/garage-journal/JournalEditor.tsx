@@ -30,7 +30,7 @@ export default function JournalEditor({document,change,addPhotos,save,saveCheckp
   <div className="garage-journal-actions">
    {!published&&canPublish&&<button type="button" className="primary-button" disabled={busy||incomplete||!title.trim()} onClick={publish}>Опубликовать</button>}
    <button type="button" className={published?'primary-button':'secondary-button'} disabled={busy||incomplete||!title.trim()} onClick={save}>{published?'Сохранить изменения':'Сохранить черновик'}</button>
-   <button type="button" className="secondary-button" onClick={close} disabled={busy||incomplete}>Закрыть без сохранения</button>
+   <button type="button" className="secondary-button" onClick={close} disabled={busy||incomplete}>К списку статей</button>
   </div>
  </section>;
 }
