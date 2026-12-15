@@ -1,8 +1,8 @@
-import {Body,Controller,Delete,Get,Header,HttpCode,Param,Post,Query,Req} from '@nestjs/common';
+import {Body,Controller,Delete,Get,Header,HttpCode,Param,Patch,Post,Query,Req} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
-import {AudioCalculationDto,SaveAudioCalculationDto} from './audio-tools.dto';
+import {AudioCalculationDto,SaveAudioCalculationDto,UpdateAudioCalculationDto} from './audio-tools.dto';
 import {AudioToolsService} from './audio-tools.service';
 
 @Controller('audio-tools')
@@ -19,6 +19,19 @@ export class AudioToolsController{
  @Get('cars/:carId/saved')
  saved(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Query('page') page?:string){
   return this.service.list(req.user,carId,page);
+ }
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get('cars/:carId/saved/:id')
+ get(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string){
+  return this.service.get(req.user,carId,id);
+ }
+
+ @Roles('PARTICIPANT')
+ @Patch('cars/:carId/saved/:id')
+ update(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string,@Body() dto:UpdateAudioCalculationDto){
+  return this.service.update(req.user,carId,id,dto);
  }
 
  @Roles('PARTICIPANT')

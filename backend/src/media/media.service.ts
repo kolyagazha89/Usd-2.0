@@ -1,4 +1,6 @@
-import {siteFeatureEnabled} from '../site-settings/feature-controls';
+import {isEditorialPhoto,isManagedEditorialPhoto,newsPhotoIsPublic,validEditorialPhoto} from '../site-settings/news-article';
+import {lockSiteSettings} from '../site-settings/catalog-concurrency';
+import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from '../site-settings/feature-controls';
 import {getMarketStorefront} from '../market/market-storefront-policy';
 import {isMarketPhotoTarget,marketPhotoProduct} from '../market/market-photo-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
@@ -218,6 +220,13 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       })) throw new ForbiddenException('Подтверждение можно загрузить только для своего профиля');
       return;
     }
+    if(targetType===MediaTargetType.SITE_ASSET&&isManagedEditorialPhoto(targetId)){
+      if(role!=='ADMIN')throw new ForbiddenException('Фотографии статей доступны только редакции');
+      if(isEditorialPhoto(targetId)&&!validEditorialPhoto(targetId))throw new BadRequestException('Некорректный идентификатор фотографии статьи');
+      if(!allowReviewPreview&&await this.prisma.mediaUpload.findFirst({where:{targetType,targetId,completedAt:{not:null}},select:{id:true}}))
+        throw new ConflictException('Эта фотография уже загружена. Добавьте новую.');
+      return;
+    }
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
       if(!await marketPilotEnabled(this.prisma)||!id)throw new NotFoundException('Фото магазина недоступно');
@@ -289,7 +298,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
 
   async prepare(userId: string, role: string, targetType: MediaTargetType, targetId: string, contentType: string, canManageSiteAssets = false) {
     this.assertWritableMediaMode();
-    if (targetType === MediaTargetType.SITE_ASSET && (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId)) &&
+    if (targetType === MediaTargetType.SITE_ASSET && (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId) || isManagedEditorialPhoto(targetId)) &&
         !ALLOWED_IMAGE_TYPES.has(contentType.toLowerCase())) {
       throw new BadRequestException('Для фотографий разрешены только JPG, PNG и WebP');
     }
@@ -322,7 +331,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     return {
       uploadToken: token,
       uploadUrl: this.presignedUrl('PUT', key, contentType.toLowerCase(), expiresIn),
-      ...(targetType === PROOF_TYPE || isGaragePhotoTarget(targetId) ? {} : {objectUrl: this.objectUrl(key)}),
+      ...(targetType === PROOF_TYPE || isGaragePhotoTarget(targetId) || isManagedEditorialPhoto(targetId) ? {} : {objectUrl: this.objectUrl(key)}),
       expiresIn,
       maxBytes: MAX_IMAGE_BYTES,
       contentType: contentType.toLowerCase(),
@@ -340,6 +349,10 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async isPublishedRulesDocument(targetId: string) {
+    if(isManagedEditorialPhoto(targetId)){
+      const row=await this.prisma.siteSettings.findUnique({where:{id:'default'},select:{news:true,navigation:true}});
+      return newsPhotoIsPublic(row?.news,targetId,featureEnabled('wiki',featureControlsFromNavigation(row?.navigation)));
+    }
     if(isGaragePhotoTarget(targetId)){
       if(!await siteFeatureEnabled(this.prisma,'communityFollows'))return false;
       const id=garagePhotoEntryId(targetId);
@@ -389,7 +402,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   async getSignedPublicMediaUrl(targetType: MediaTargetType, targetId: string) {
     // A presigned S3 URL cannot be revoked immediately if a team moderator
     // removes the publication. Public team photos must use the checked proxy.
-    if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId)) throw new ForbiddenException('Для фото используется защищённая выдача');
+    if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId) || isManagedEditorialPhoto(targetId)) throw new ForbiddenException('Для фото используется защищённая выдача');
     if (targetType !== MediaTargetType.SITE_ASSET) {
       throw new ForbiddenException('Публичная выдача разрешена только для файлов сайта');
     }
@@ -512,7 +525,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     }
     if (targetType === MediaTargetType.SITE_ASSET) {
       if (!(await this.isPublishedRulesDocument(targetId))) {
-        if(isGaragePhotoTarget(targetId))throw new NotFoundException('Фотография не найдена');
+        if(isGaragePhotoTarget(targetId)||isManagedEditorialPhoto(targetId))throw new NotFoundException('Фотография не найдена');
         throw new ForbiddenException('Регламент ещё не опубликован');
       }
     } else if (targetType === MediaTargetType.PARTICIPANT_PHOTO) {
@@ -572,7 +585,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   async getSignedViewUrl(userId: string, role: string, targetType: MediaTargetType, targetId: string, canManageSiteAssets = false) {
     if (targetType === PROOF_TYPE) throw new ForbiddenException('Подтверждение доступно только через защищённую выдачу');
     // Even draft previews stay behind authenticated /media/private-file.
-    if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId)) throw new ForbiddenException('Фото черновиков доступны только через защищённую выдачу');
+    if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId) || isManagedEditorialPhoto(targetId)) throw new ForbiddenException('Фото черновиков доступны только через защищённую выдачу');
     await this.ensureTargetAccess(userId, role, targetType, targetId, canManageSiteAssets, false, true);
 
     const upload = await this.prisma.mediaUpload.findFirst({
@@ -645,7 +658,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     const referenced = new Set<string>();
     const scan = (value: unknown, key = '') => {
       if (typeof value === 'string') {
-        if (key === 'targetId' && value.trim()) referenced.add(value.trim());
+        if ((key === 'targetId'||key==='assetId'&&isEditorialPhoto(value)) && value.trim()) referenced.add(value.trim());
         const marker = '/media/public-file/SITE_ASSET/';
         const index = value.indexOf(marker);
         if (index >= 0) {
@@ -755,6 +768,13 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'market-cover:'+normalizedTargetId}))`;
         const linked=await tx.marketProduct.findFirst({where:{coverUpload:{targetId:normalizedTargetId}},select:{id:true}});
         if(linked)throw new ConflictException('Сначала уберите обложку из карточки товара.');
+      }
+      if(targetType===MediaTargetType.SITE_ASSET&&isManagedEditorialPhoto(normalizedTargetId)){
+        if(role!=='ADMIN')throw new ForbiddenException('Фотографии статей доступны только редакции');
+        await lockSiteSettings(tx);
+        const row=await tx.siteSettings.findUnique({where:{id:'default'},select:{news:true}});
+        if(JSON.stringify(row?.news??[]).includes(normalizedTargetId))
+          throw new ConflictException('Фотография используется в статье.');
       }
       await tx.mediaUpload.deleteMany({ where: { targetType, targetId: normalizedTargetId, completedAt: { not: null } } });
     });
@@ -878,6 +898,11 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
         });
         if(alias)throw new ConflictException('Нельзя изменить фото объединённого исторического профиля.');
       }
+      if(upload.targetType===MediaTargetType.SITE_ASSET&&isManagedEditorialPhoto(upload.targetId)){
+        await lockSiteSettings(tx);
+        if(await tx.mediaUpload.findFirst({where:{targetType:upload.targetType,targetId:upload.targetId,completedAt:{not:null}},select:{id:true}}))
+          throw new ConflictException('Эта фотография уже загружена. Добавьте новую.');
+      }
       // CAS: two /media/complete calls can both read the original staging
       // token before either transaction commits. Exactly one may publish;
       // a losing transaction must not overwrite the winning final objectKey
@@ -911,7 +936,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     // Best-effort staging cleanup. Failure cannot re-open the published key.
     await this.deleteStoredObjects([upload.objectKey]);
     if (upload.targetType === PROOF_TYPE) return {success: true, proofUploadId: upload.id};
-    if(isGaragePhotoTarget(upload.targetId))return {success:true,targetType:upload.targetType,targetId:upload.targetId};
+    if(isGaragePhotoTarget(upload.targetId)||isManagedEditorialPhoto(upload.targetId))return {success:true,targetType:upload.targetType,targetId:upload.targetId};
     return { success: true, photoUrl: url, targetType: upload.targetType, targetId: upload.targetId };
   }
 }

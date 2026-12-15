@@ -1,3 +1,4 @@
+import {isManagedEditorialPhoto} from '../site-settings/news-article';
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { MediaService } from './media.service';
@@ -78,6 +79,8 @@ export class MediaController {
     @Param('targetId') targetId: string,
     @Res() response: Response,
   ) {
+    // Do not cache a draft's 404 either: it may be published immediately after.
+    if(isManagedEditorialPhoto(targetId))response.setHeader('Cache-Control','no-store');
     const media = await this.mediaService.getPublicMediaFile(targetType, targetId);
     response.setHeader('Content-Type', media.contentType);
     if (media.contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
@@ -96,7 +99,7 @@ export class MediaController {
     // browser or intermediary caches for another five minutes.
     // Car and participant photos are replaceable at any time. Never serve a
     // five-minute-stale image under the same stable public URL.
-    response.setHeader('Cache-Control', targetType !== MediaTargetType.SITE_ASSET || (targetId.startsWith('team-post-')||targetId.startsWith('garage-journal-')||targetId.startsWith('market-product-'))
+    response.setHeader('Cache-Control', targetType !== MediaTargetType.SITE_ASSET || (targetId.startsWith('team-post-')||targetId.startsWith('garage-journal-')||targetId.startsWith('market-product-')||isManagedEditorialPhoto(targetId))
       ? 'no-store' : 'public, max-age=300, s-maxage=300');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.send(media.body);

@@ -1,18 +1,56 @@
-import {useId,useState} from 'react';
+import {useId,useLayoutEffect,useRef,useState} from 'react';
 import {apiPatch,apiPost,uploadGarageJournalPhoto} from '../api';
 import {journalCarPath,journalDate,journalLink,journalMessage,journalStatus,type JournalEntry,useJournalPage} from './journal-api';
 import JournalEditor,{type EditorDocument} from './JournalEditor';
 import './garage-journal.css';
+import {insertArticlePhoto} from './journal-editing';
+import {clearJournalRecovery,journalRecoveryKey,readJournalRecovery,writeJournalRecovery} from './journal-recovery';
 
-type Editor=EditorDocument&{entry?:JournalEntry;requestKey:string};
-export default function MemberGarageJournal({carId}:{carId:string}){
+type Editor=EditorDocument&{entry?:JournalEntry;requestKey:string;recoveryId:string;dirty?:boolean;keepOnDevice?:boolean};
+type JournalScope={carId:string;accountId?:string};
+export default function MemberGarageJournal(props:JournalScope){
+ // Remount the whole editor before state or an effect can see a different owner or car.
+ return <MemberGarageJournalScope key={JSON.stringify([props.accountId,props.carId])} {...props}/>;
+}
+function MemberGarageJournalScope({carId,accountId}:JournalScope){
  const base=journalCarPath(carId),titleId=useId();
  const [page,setPage]=useState(0);
  const {data,error,refresh}=useJournalPage<JournalEntry>(base+'/mine?page='+page,{keepOnFailure:true});
+ const recoveryKey=journalRecoveryKey(accountId,carId);
+ const [recovery,setRecovery]=useState(()=>readJournalRecovery(recoveryKey));
  const [editor,setEditor]=useState<Editor|null>(null);
- // In-memory only: never put private files, text or captions in browser storage.
+ // Pending file contents always remain in memory. Only the text and references
+ // to completed uploads enter an account/car-scoped recovery snapshot.
  const [remaining,setRemaining]=useState<File[]>([]);
+ const photoPosition=useRef(0),reselect=useRef(false);
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[failure,setFailure]=useState('');
+ const [storageFailed,setStorageFailed]=useState(false);
+ const pendingRecovery=recovery?.snapshot;
+ const previousArticle=pendingRecovery?.article;
+ const currentArticle=data?.items.find(entry=>entry.id===previousArticle?.id);
+ const recoveryConflict=Boolean(previousArticle&&(!currentArticle||currentArticle.version!==previousArticle.version));
+ const discardRecovery=()=>{
+  if(pendingRecovery)clearJournalRecovery(recoveryKey,pendingRecovery.recoveryId);
+  setRecovery(readJournalRecovery(recoveryKey));
+ };
+ const restore=()=>{
+  if(!pendingRecovery||!data?.enabled)return;
+  const {requestKey,title,blocks,reselectPhotos}=pendingRecovery;
+  clearJournalRecovery(recoveryKey,pendingRecovery.recoveryId);
+  reselect.current=false;setEditor({title,blocks:recoveryConflict?blocks.filter(block=>block.kind!=='image'):blocks,
+   recoveryId:crypto.randomUUID(),requestKey:recoveryConflict?crypto.randomUUID():requestKey,entry:recoveryConflict?undefined:currentArticle,dirty:true,keepOnDevice:recovery?.keepOnDevice});
+  setRecovery(null);setFailure('');
+  setNotice(recoveryConflict
+   ?'Текст открыт как новая статья; текущая опубликованная или сохранённая версия не изменится. Фото нужно выбрать заново.'
+   :reselectPhotos?'Черновик восстановлен. Незагруженные фото выберите заново.':'Черновик восстановлен.');
+ };
+ useLayoutEffect(()=>{
+  if(!recoveryKey||!editor?.dirty)return;
+  setStorageFailed(!writeJournalRecovery(recoveryKey,{
+   recoveryId:editor.recoveryId,requestKey:editor.requestKey,title:editor.title,blocks:editor.blocks,article:editor.entry?{id:editor.entry.id,version:editor.entry.version}:undefined,
+   reselectPhotos:reselect.current||remaining.length>0,savedAt:Date.now(),
+  },Boolean(editor.keepOnDevice)));
+ },[recoveryKey,editor,remaining.length,busy]);
  const run=async(action:()=>Promise<string>,reloadList=true)=>{
   if(busy)return;setBusy(true);setFailure('');setNotice('');
   try{setNotice(await action());if(reloadList)refresh()}
@@ -44,27 +82,33 @@ export default function MemberGarageJournal({carId}:{carId:string}){
    setEditor({...editor,entry:saved});
    if(checkpoint)return 'Текст и загруженные фото сохранены в черновике. Остальные фото можно загрузить здесь.';
    const result=publish&&saved.status!=='PUBLISHED'?await action(saved,'PUBLISH'):saved;
-   setEditor(null);setPage(0);
+   clearJournalRecovery(recoveryKey,editor.recoveryId);setRecovery(readJournalRecovery(recoveryKey));setEditor(null);setPage(0);
    return result.status==='PUBLISHED'?(draft.status==='PUBLISHED'?'Изменения опубликованы.':'Статья опубликована.'):'Черновик сохранён.';
   });
  };
- const photos=(files:File[])=>{
+ const photos=(files:File[],position:number,preparedDocument?:EditorDocument)=>{
   if(!editor||!files.length||busy)return;
+  const source={...editor,...preparedDocument};
   void run(async()=>{
-   const available=Math.min(8-editor.blocks.filter(block=>block.kind==='image').length,40-editor.blocks.length);
+   const available=Math.min(8-source.blocks.filter(block=>block.kind==='image').length,40-source.blocks.length);
    if(files.length>available)throw new Error('В статье помещается до 8 фотографий и 40 блоков.');
-   const blocks=[...editor.blocks];
+   let blocks=[...source.blocks];
+   photoPosition.current=position;reselect.current=true;
+   setEditor({...source,dirty:true});
    let draft=editor.entry;
    let uploaded=0;
    try{
     draft=await ensureDraft(editor);
     for(const file of files){
      const assetId=await uploadGarageJournalPhoto(draft.id,file);
-     blocks.push({kind:'image',assetId,caption:'',alt:'Фото к статье «'+(editor.title.trim().slice(0,120)||'Бортжурнал')+'»'});
+     blocks=insertArticlePhoto(blocks,photoPosition.current,{kind:'image',assetId,caption:'',alt:'Фото к статье «'+(editor.title.trim().slice(0,120)||'Бортжурнал')+'»'});
+     photoPosition.current++;
      uploaded++;
+     setEditor({...source,entry:draft,blocks,dirty:true});
     }
    }finally{
-    setEditor({...editor,entry:draft,blocks});
+    reselect.current=false;
+    setEditor({...source,entry:draft,blocks,dirty:true});
     setRemaining(files.slice(uploaded));
    }
    return files.length===1?'Фото добавлено.':'Фотографии добавлены.';
@@ -76,14 +120,24 @@ export default function MemberGarageJournal({carId}:{carId:string}){
  return <section className="participant-section garage-journal" aria-labelledby={titleId} aria-busy={busy}>
   <header className="garage-journal-heading"><div><span className="eyebrow">USD GARAGE</span><h2 id={titleId}>Бортжурнал</h2>
    <p>Покажите, как менялась система: текст, фото и история сборки.</p></div>
-   {!editor&&<button type="button" className="primary-button" disabled={busy} onClick={()=>{setEditor({title:'',blocks:[{kind:'paragraph',text:''}],requestKey:crypto.randomUUID()});setFailure('');setNotice('')}}>Новая статья</button>}</header>
+   {!editor&&!recovery&&<button type="button" className="primary-button" disabled={busy} onClick={()=>{setEditor({title:'',blocks:[{kind:'paragraph',text:''}],requestKey:crypto.randomUUID(),recoveryId:crypto.randomUUID()});setFailure('');setNotice('')}}>Новая статья</button>}</header>
   {notice&&<p role="status">{notice}</p>}
+  {!editor&&pendingRecovery&&<div className="garage-journal-warning">
+   <strong>Есть несохранённый черновик{pendingRecovery.title?' «'+pendingRecovery.title+'»':''}</strong>
+   <p>{recoveryConflict?'Серверную версию не удалось подтвердить или она изменилась. Можно восстановить текст как новую статью, не меняя оригинал.':'Можно вернуться к редактированию. Черновик пока не опубликован.'}</p>
+   <div className="garage-journal-actions"><button type="button" className="secondary-button" onClick={restore}>{recoveryConflict?'Открыть текст как новую статью':'Восстановить черновик'}</button>
+    <button type="button" className="secondary-button" onClick={discardRecovery}>Не восстанавливать</button></div>
+  </div>}
   {Boolean(error)&&<p role="alert" className="garage-journal-warning">Не удалось обновить список статей. <button type="button" className="secondary-button" onClick={refresh}>Повторить</button></p>}
   {failure&&!editor&&<p role="alert" className="garage-journal-warning">{failure} <button type="button" className="secondary-button" disabled={busy} onClick={refresh}>Обновить список</button></p>}
-  {editor&&<JournalEditor key={editor.requestKey} document={editor} change={d=>setEditor({...editor,...d})} addPhotos={photos}
-   pendingPhotos={remaining.length} nextPhoto={remaining[0]?.name} editorError={failure} retryPhotos={()=>photos(remaining)}
+  {editor&&recoveryKey&&<label className="garage-journal-consent">
+   <input type="checkbox" checked={Boolean(editor.keepOnDevice)} disabled={busy} onChange={event=>setEditor({...editor,keepOnDevice:event.target.checked,dirty:true})}/>
+   Восстанавливать черновик после закрытия браузера (только на личном устройстве)</label>}
+  {editor&&storageFailed&&<p role="status">Браузер не разрешил восстановление. Сохраните черновик перед выходом.</p>}
+  {editor&&<JournalEditor key={editor.requestKey} document={editor} change={d=>setEditor({...editor,...d,dirty:true})} addPhotos={photos}
+   pendingPhotos={remaining.length} nextPhoto={remaining[0]?.name} editorError={failure} retryPhotos={()=>photos(remaining,photoPosition.current)}
    skipPhoto={()=>{setFailure('');setRemaining(remaining.slice(1))}}
-   save={()=>save(false)} saveCheckpoint={()=>save(false,true)} publish={()=>save(true)} close={()=>{setEditor(null);setRemaining([]);setFailure('');setNotice('');refresh()}} busy={busy} published={editor.entry?.status==='PUBLISHED'} canPublish={Boolean(data.canSubmit)}/>}
+   save={()=>save(false)} saveCheckpoint={()=>save(false,true)} publish={()=>save(true)} close={()=>{clearJournalRecovery(recoveryKey,editor.recoveryId);setRecovery(readJournalRecovery(recoveryKey));setEditor(null);setRemaining([]);setFailure('');setNotice('');refresh()}} busy={busy} published={editor.entry?.status==='PUBLISHED'} canPublish={Boolean(data.canSubmit)}/>}
   {!data.canSubmit&&<p className="garage-journal-warning">Сейчас доступны черновики. Чтобы публиковать, откройте профиль и автомобиль.</p>}
   {!data.items.length&&!editor&&<p>Статей пока нет. Начните с того, что собрали или поменяли в машине.</p>}
   {!editor&&<>
@@ -92,8 +146,8 @@ export default function MemberGarageJournal({carId}:{carId:string}){
    {entry.body&&<p className="garage-article-excerpt">{entry.body}</p>}
    {entry.reviewReason&&<p className="garage-journal-warning">Снято администратором: {entry.reviewReason}</p>}
    <div className="garage-journal-actions">
-    <button type="button" className="secondary-button" disabled={busy} onClick={()=>{setFailure('');setNotice('');setEditor({
-     entry,title:entry.title,blocks:entry.blocks??[{kind:'paragraph',text:entry.body}],requestKey:crypto.randomUUID(),
+    <button type="button" className="secondary-button" disabled={busy||Boolean(recovery)} onClick={()=>{setFailure('');setNotice('');setEditor({
+     entry,title:entry.title,blocks:entry.blocks??[{kind:'paragraph',text:entry.body}],requestKey:crypto.randomUUID(),recoveryId:crypto.randomUUID(),
     })}}>Редактировать</button>
     {entry.status!=='PUBLISHED'&&data.canSubmit&&!entry.reviewReason&&<button type="button" className="primary-button" disabled={busy}
      onClick={()=>void run(async()=>{await action(entry,'PUBLISH');return 'Статья опубликована.'})}>Опубликовать</button>}

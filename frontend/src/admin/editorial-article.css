@@ -1,0 +1,7 @@
+.editorial-composer{min-width:0;color:var(--text,#182131)}
+.editorial-cover-preview{display:block;width:100%;max-height:320px;object-fit:contain;border-radius:12px}
+.news-editor .settings-form-grid .editorial-cover-preview{max-height:120px;max-width:200px;object-position:left;margin-bottom:.5rem}
+.editorial-composer :is(input,textarea):focus-visible{outline:2px solid #b52e47;outline-offset:3px}
+.editorial-photo-queue{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.news-editor .settings-form-grid .editorial-composer .garage-editor-row>textarea.garage-editor-prose{height:auto;min-height:44px!important;resize:none}
+@supports not (field-sizing:content){.news-editor .settings-form-grid .editorial-composer .garage-editor-row>textarea.garage-editor-prose{min-height:72px!important;resize:vertical}}

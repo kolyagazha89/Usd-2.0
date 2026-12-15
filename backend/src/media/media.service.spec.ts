@@ -1,5 +1,6 @@
+import {createHash} from 'node:crypto';
 import { jest } from '@jest/globals';
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MediaTargetType } from '../generated/prisma/enums';
 import { MediaService } from './media.service';
 
@@ -54,6 +55,26 @@ describe('MediaService media library', () => {
     await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET, targetId))
       .rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.mediaUpload.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('keeps new editorial covers and article photos private until publication and after withdrawal', async () => {
+    const id='news-id';
+    const targetId='rules-draft-editorial-'+createHash('sha256').update(id).digest('hex').slice(0,32)+'-11111111-2222-4333-8444-555555555555';
+    const draft={id,isPublished:false,body:'Caption',blocks:[{kind:'image',assetId:targetId,alt:'View',caption:'Caption'}]};
+    prisma.siteSettings.findUnique.mockResolvedValue({news:[draft]});
+    await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.getSignedPublicMediaUrl(MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.getSignedViewUrl('staff','ADMIN',MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.getPrivateMediaFile('member','PARTICIPANT',MediaTargetType.SITE_ASSET,targetId,true)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.prepare('member','PARTICIPANT',MediaTargetType.SITE_ASSET,targetId,'image/png',true)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.mediaUpload.findFirst).not.toHaveBeenCalled();
+    prisma.mediaUpload.findFirst.mockResolvedValue({objectKey:'private-object',contentType:'image/png'});
+    global.fetch=jest.fn(async()=>new Response(new Uint8Array([0x89,0x50,0x4e,0x47]),{status:200})) as typeof fetch;
+    await expect(service.getPrivateMediaFile('staff','ADMIN',MediaTargetType.SITE_ASSET,targetId)).resolves.toMatchObject({contentType:'image/png'});
+    prisma.siteSettings.findUnique.mockResolvedValue({news:[{...draft,isPublished:true}]});
+    await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,targetId)).resolves.toMatchObject({contentType:'image/png'});
+    prisma.siteSettings.findUnique.mockResolvedValue({news:[draft]});
+    await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('never exposes public participant or car photo without separate permissions', async () => {
