@@ -120,10 +120,18 @@ try{
    });
    assert.deepEqual(hero,{heading:'none',actions:'none',art:'none',
     glow:reducedMotion==='reduce'?'none':'usd-emblem-resonance',visibility:'visible'});
-   const fixedBefore=await emblem.boundingBox();
+   await page.evaluate(()=>document.fonts.ready);
+   await emblem.scrollIntoViewIfNeeded();
+   const emblemGeometry=()=>emblem.evaluate(node=>{
+    const r=node.getBoundingClientRect();
+    return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height};
+   });
+   const fixedBefore=await emblemGeometry();
    if(mobile)await emblem.tap();else await emblem.click();
    await page.locator('.usd-hero-impulse').waitFor();
-   assert.deepEqual(await emblem.boundingBox(),fixedBefore,'only the light, not the emblem, responds');
+   const fixedAfter=await emblemGeometry();
+   assert.ok(Object.keys(fixedBefore).every(key=>Math.abs(fixedBefore[key]-fixedAfter[key])<.2),
+    'only the light, not the emblem, responds: '+JSON.stringify({fixedBefore,fixedAfter}));
    assert.equal(await page.locator('.usd-hero-impulse').evaluate(el=>getComputedStyle(el).animationName),
     reducedMotion==='reduce'?'none':'usd-hero-impulse');
    const record=page.locator('[data-home-block=records] > .u-panel');

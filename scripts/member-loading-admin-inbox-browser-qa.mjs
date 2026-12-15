@@ -129,7 +129,7 @@ try{
     const scrolled=await dock.boundingBox();assert.ok(Math.abs(scrolled.y+scrolled.height-844)<1,'page scrolling must not move the dock');
    }
    // Owner-only statistics use the selected car, not other cars or public visibility.
-   await dock.getByRole('link',{name:'Мои автомобили',exact:true}).click();
+   await dock.getByRole('link',{name:'Гараж',exact:true}).click();
    const lada=page.locator('.participant-car-card').filter({has:page.getByRole('heading',{name:'Lada 2107',exact:true})});
    const bmw=page.locator('.participant-car-card').filter({has:page.getByRole('heading',{name:'BMW X5',exact:true})});
    await lada.waitFor();

@@ -2898,7 +2898,7 @@ try{
      }
      if(width<=760&&role==='PARTICIPANT'&&route.includes('/participant/configurations')){
       const nav=page.locator('.participant-tabs');
-      assert.equal(await nav.locator('[aria-current="page"]').innerText(),'Мои автомобили','configuration pages keep garage navigation');
+      assert.equal(await nav.locator('[aria-current="page"]').innerText(),'Гараж','configuration pages keep garage navigation');
       const header=await page.locator('.participant-portal-header').boundingBox();
       assert.ok(header.height<=80,'mobile account header stays one row');
       const actions=await page.locator('.participant-header-actions').boundingBox();assert.ok(actions.x+actions.width<=width,'account actions fit the mobile viewport');
@@ -3523,7 +3523,7 @@ try{
       row.carPagination='10 rows per page; next and previous passed';
      }
      if(route==='/participant'&&role==='PARTICIPANT'){
-      await page.getByRole('link',{name:'Мои автомобили',exact:true}).click();await page.waitForURL(/tab=cars/);
+      await page.locator('.participant-tabs').getByRole('link',{name:'Гараж',exact:true}).click();await page.waitForURL(/tab=cars/);
       await page.goBack();assert.equal(await page.locator('.participant-tabs [aria-current="page"]').innerText(),'Обзор');
       if(width<=760){const box=await page.locator('.participant-tabs').boundingBox();assert.ok(box.y+box.height>=958,'bottom navigation must stay at the viewport edge')}
       if([390,1440].includes(width)){
