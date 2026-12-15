@@ -25,13 +25,9 @@
 .athlete-career__stages h3{margin:.25rem 0 .625rem}
 .athlete-career__stages ul>li{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem 1rem;flex-wrap:wrap;padding:.375rem 0}
 .athlete-career__stages li small{display:block;color:#aeb6c4}
-.ath-share-photo{display:flex;align-items:center;gap:8px;min-height:44px;margin-block:4px;color:var(--text);font-size:14px}
-.ath-share-status{display:inline-block;margin-inline-start:12px;color:var(--muted);font-size:14px}
 
 .ath-filters .usd-filter-options button[aria-pressed=true]{border:1px solid currentColor}
 .ath-filters .usd-filter-options button{border:1px solid var(--ath-line);border-radius:8px;min-height:44px}
-.usd-share-card-preview{margin:0;width:min(100%,26rem)}
-.usd-share-card-preview img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;object-position:top left;border-radius:10px}
 
 /* The passport is not a full-bleed banner: show the whole vehicle, with
    the title in its own row so it cannot hide part of a vertical photo. */
@@ -57,11 +53,6 @@
 
 .ath-shell .ath-collection{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
 .ath-shell .ath-collection+small{display:block;margin:10px 0 18px}
-.ath-shell .ath-share-photo{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
-.ath-shell .ath-share-photo input{width:20px;height:20px;flex-shrink:0;accent-color:var(--usd-velocity-accent,#e42238)}
-.ath-shell .usd-share-card-preview{margin:18px auto 0}
-.ath-shell .usd-share-card-preview img{object-position:center}
-.ath-shell .ath-share-status:not(:empty){display:block;line-height:1.45;margin-top:12px}
 .ath-shell .ath-tab-heading{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 .ath-shell .ath-follow-action{align-self:center;max-width:100%;min-width:0}
@@ -76,6 +67,3 @@
  .ath-shell .ath-follow-action{align-self:stretch}
  .ath-shell .ath-follow-action:has(.garage-follow){grid-column:1/-1}
 }
-
-.ath-shell .ath-poster-builder .ath-filter-row{display:grid;grid-template-columns:minmax(0,1fr)}
-.ath-shell .ath-poster-builder small{overflow-wrap:anywhere;line-height:1.45}

@@ -1,0 +1,15 @@
+.ath-poster-builder{min-width:0;overflow-wrap:anywhere}
+.ath-poster-builder .member-poster-title{display:flex;align-items:center;gap:10px}
+.ath-poster-builder .member-poster-title h2{margin:0}
+.ath-poster-builder .member-poster-title svg{flex-shrink:0}
+.ath-poster-builder .ath-filter-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:12px;margin:12px 0}
+.ath-poster-builder .ath-filter-row label{display:grid;gap:6px;min-width:0}
+.ath-poster-builder select{width:100%;min-width:0;min-height:44px}
+.ath-poster-builder .member-poster-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.ath-poster-builder .member-poster-actions button{min-height:44px;max-width:100%;white-space:normal}
+.ath-poster-builder .ath-share-photo{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;color:var(--usd-text-muted,#b5b9c1)}
+.ath-poster-builder .ath-share-photo input{width:20px;height:20px;flex-shrink:0;accent-color:var(--usd-velocity-accent,#e42238)}
+.ath-poster-builder .usd-share-card-preview{margin:18px auto 0;width:min(100%,28rem)}
+.ath-poster-builder .usd-share-card-preview img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;object-position:center;border-radius:10px}
+.ath-poster-builder .ath-share-status:not(:empty){display:block;line-height:1.45;margin-top:12px}
+@media (max-width:480px){.ath-poster-builder .member-poster-actions button{flex:1 1 9rem}}

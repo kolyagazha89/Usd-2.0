@@ -7,7 +7,7 @@ export type {ShareCard} from './poster-layout';
 
 type Photo={id:string;name:string;url:string};
 type Props={name:string;profilePath:string;photos:Photo[];cards:ShareCard[];profileStamp:string;
- loadTitles?:()=>void;loadAwards?:()=>void;retryTitles?:()=>void;retryAwards?:()=>void;loadingMore:boolean};
+ confirmOwner:(signal:AbortSignal)=>Promise<boolean>;loadTitles?:()=>void;loadAwards?:()=>void;retryTitles?:()=>void;retryAwards?:()=>void;loadingMore:boolean};
 export const profileRevision=(p:any)=>JSON.stringify([p.id,p.firstName,p.lastName,p.middleName,p.team,p.city,p.isPublic,p.cars,p.sportAwardsVisible,p.registrations]);
 
 async function readPublic(path:string,signal:AbortSignal){
@@ -23,7 +23,7 @@ async function loadImage(src:string,signal:AbortSignal){
  try{image.src=url;await image.decode();return image}finally{URL.revokeObjectURL(url)}
 }
 
-export default function AchievementCardDownload({name,profilePath,photos,cards,profileStamp,loadTitles,loadAwards,retryTitles,retryAwards,loadingMore}:Props){
+export default function AchievementCardDownload({name,profilePath,photos,cards,profileStamp,confirmOwner,loadTitles,loadAwards,retryTitles,retryAwards,loadingMore}:Props){
  const [selected,setSelected]=useState(''),[format,setFormat]=useState('square');
  const [preview,setPreview]=useState(''),[photoId,setPhotoId]=useState('');
  const [withPhoto,setWithPhoto]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
@@ -45,6 +45,7 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
   task.current=controller;setBusy(true);setMessage('');
   const timeout=window.setTimeout(()=>controller.abort(),20000);
   try{
+   if(!await confirmOwner(signal))throw new Error('owner');
    const [person,official,site]=await Promise.all([
     readPublic(profilePath,signal),active.verifyPath?readPublic(active.verifyPath,signal):null,
     readPublic('/site-settings/public?view=site',signal),
@@ -89,6 +90,7 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
    last.current=null;setPreview('');
    const reason=error instanceof Error?error.message:'';
    setMessage(reason==='paused'?'Карточки временно отключены организатором.':
+    reason==='owner'?'Карточку может создать только владелец профиля. Войдите в свой аккаунт.':
     reason==='photo'?'Не удалось загрузить фото. Повторите попытку или снимите отметку для карточки без фото.':
     reason==='stale'?'Публичные данные изменились или недоступны. Обновите профиль перед скачиванием.':
     reason==='poster-overflow'?'Текст не помещается на карточке. Выберите другое содержание или формат.':
@@ -99,23 +101,24 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
   }
  };
  if(!active)return null;
- return <section className="ath-panel ath-poster-builder">
-  <div className="ath-section-title"><Download size={20} aria-hidden/><h3>Карточка для публикации</h3></div>
+ return <section className="participant-section ath-poster-builder" aria-labelledby="passport-poster-heading">
+  <div className="member-poster-title"><Download size={20} aria-hidden/><h2 id="passport-poster-heading">Карточка для публикации</h2></div>
+  <p>Создайте PNG для публикации или истории. На карточку попадут только данные вашего публичного паспорта.</p>
   <div className="ath-filter-row">
-   <label>Содержание<select value={active.id} disabled={busy} onChange={event=>setSelected(event.target.value)}>{cards.map(card=><option key={card.id} value={card.id}>{[card.title,card.measure,...card.detail].filter(Boolean).join(' · ')}</option>)}</select></label>
+   <label>Содержание<select value={active.id} disabled={busy} onChange={event=>setSelected(event.target.value)}>{cards.map(card=><option key={card.id} value={card.id}>{[card.title,card.measure,...(card.id==='passport'?[]:card.detail)].filter(Boolean).join(' · ')}</option>)}</select></label>
    <label>Формат<select value={format} disabled={busy} onChange={event=>setFormat(event.target.value)}><option value="square">1:1 · Публикация</option><option value="portrait">9:16 · История</option></select></label>
   </div>
   {active.verifyPath&&<small>{[active.measure,...active.detail].filter(Boolean).join(' · ')}</small>}
   {loadingMore&&<small role="status">Загружаем достижения и титулы…</small>}
-  {(loadTitles||loadAwards||retryTitles||retryAwards)&&<div className="u-actions">
-   {(retryTitles||loadTitles)&&<button className="u-btn u-quiet" type="button" disabled={busy||loadingMore} onClick={retryTitles??loadTitles}>{retryTitles?'Не удалось загрузить титулы. Повторить':'Ещё титулы'}</button>}
-   {(retryAwards||loadAwards)&&<button className="u-btn u-quiet" type="button" disabled={busy||loadingMore} onClick={retryAwards??loadAwards}>{retryAwards?'Не удалось загрузить награды. Повторить':'Ещё награды'}</button>}
+  {(loadTitles||loadAwards||retryTitles||retryAwards)&&<div className="member-poster-actions">
+   {(retryTitles||loadTitles)&&<button className="secondary-button" type="button" disabled={busy||loadingMore} onClick={retryTitles??loadTitles}>{retryTitles?'Не удалось загрузить титулы. Повторить':'Ещё титулы'}</button>}
+   {(retryAwards||loadAwards)&&<button className="secondary-button" type="button" disabled={busy||loadingMore} onClick={retryAwards??loadAwards}>{retryAwards?'Не удалось загрузить награды. Повторить':'Ещё награды'}</button>}
   </div>}
   {photos.length>0&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} disabled={busy} onChange={event=>setWithPhoto(event.target.checked)}/> Добавить опубликованное фото автомобиля</label>}
   {photo&&photos.length>1&&<div className="ath-filter-row"><label>Фото из гаража<select value={photo.id} disabled={busy} onChange={event=>setPhotoId(event.target.value)}>{photos.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>}
-  <div className="u-actions"><button type="button" className="u-btn u-quiet" disabled={busy}
+  <div className="member-poster-actions"><button type="button" className="secondary-button" disabled={busy}
    onClick={()=>preview?setPreview(''):void render('preview')}>{preview?'Скрыть предпросмотр':'Предпросмотр'}</button>
-   <button type="button" className="u-btn u-primary" disabled={busy} onClick={()=>void render('download')}>{busy?'Готовим карточку':'Скачать PNG'}</button></div>
+   <button type="button" className="primary-button" disabled={busy} onClick={()=>void render('download')}>{busy?'Готовим карточку':'Скачать PNG'}</button></div>
   {preview&&last.current?.signature===signature&&<figure className="usd-share-card-preview"><img src={preview} alt={'Предпросмотр карточки: '+active.title+' · '+name}/></figure>}
   <span className="ath-share-status" role="status">{message}</span>
   <div hidden><QRCodeCanvas ref={qr} value={url} size={252} marginSize={4}/></div>

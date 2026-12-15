@@ -4,3 +4,18 @@
 .ath-mini-car-button{display:grid;gap:8px;min-width:0;background:transparent;color:inherit;text-align:left;border:0;padding:0;cursor:pointer;overflow-wrap:anywhere;font:inherit}.ath-mini-car-button strong{font-size:14px}
 
 body .usd-live .passport-team .passport-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr))}.passport-team .passport-team-member{flex-direction:row;align-items:center}.passport-team-member>div{display:grid;min-width:0;gap:4px}.passport-team .passport-team-member span{font-size:13px;color:#bdb9c4}.passport-event .public-stage-detail-copy{min-width:0}.passport-event .public-stage-actions a{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+
+/* A vehicle passport should show the complete photograph, not zoom it to fill a banner. */
+.passport-car-hero .passport-car-photo {
+ display:grid;
+ width:100%;
+ height:clamp(210px,30vw,360px);
+ max-height:none;
+ aspect-ratio:auto;
+ object-fit:contain;
+ object-position:center;
+ background:#111821;
+}
+@media (max-width:680px) {
+ .passport-car-hero .passport-car-photo { height:clamp(178px,62vw,300px) }
+}
