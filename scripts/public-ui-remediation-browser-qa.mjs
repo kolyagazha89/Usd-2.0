@@ -31,7 +31,8 @@ const base = process.env.USD_QA_BASE ?? 'http://127.0.0.1:'+server.address().por
 const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
 const calendarStages=Array.from({length:25},(_,i)=>({...stage,id:i===0?stage.id:'calendar-'+i,name:i===24?'Уникальный этап поиска':'Аудит этапа '+i}));
 const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
-const carFixture={id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,photoUrl:'/fixture-car.png',configurations:[]};
+const carFixture={photoUrl:'synthetic-avatar',id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,configurations:[]};
+const otherPerson={id:'other-participant',firstName:'Другой',lastName:'Спортсмен',isPublic:true,cars:[],registrations:[]};
 const privatePerson = {id:'closed-athlete',lastName:'Архивный',firstName:'Спортсмен',isPublic:true};
 const classRow = {id:'fixture-class',name:'Limited 2.0',direction:{name:'SPL'},unit:'DB'};
 const rows = [publicPerson, privatePerson].map((participant, i) => ({
@@ -50,6 +51,10 @@ let holdSettings;
 let holdCalendar;
 let recordsFailed = false;
 let awardsFailed = false;
+let photoBroken=false,sitePosters=true,withdrawn=false;
+let waitForPhoto;
+let sessionUser=null;
+let verifiedUser=undefined;
 let documentsFailed = false;
 let calendarFailed = false;
 let stageListFailed = false;
@@ -65,17 +70,25 @@ try {
  await context.route('**/*',async route=>{
   const request = route.request();
   const url = new URL(request.url());
-  if (!['GET','HEAD','OPTIONS'].includes(request.method())) return route.abort();
+  if (!['GET','HEAD','OPTIONS'].includes(request.method())&&!(url.pathname.endsWith('/auth/refresh')&&request.method()==='POST')) return route.abort();
   const apiPath=url.pathname.replace(/^\/api\//,'/');
   const isApi = url.hostname==='api.usd-russia.ru'||url.pathname.startsWith('/api/');
   if (!isApi) return url.origin===new URL(base).origin?route.continue():route.abort();
   calls.push(apiPath);
   let body = [];
   let status = 200;
-  if (apiPath==='/site-settings/public') {
+  if (apiPath==='/auth/refresh') {
+    if(sessionUser)body={user:sessionUser,accessToken:'synthetic-passport-session'};else status=401;
+  } else if(apiPath==='/auth/me') {
+    const current=verifiedUser===undefined?sessionUser:verifiedUser;
+    if(current&&request.headers().authorization==='Bearer synthetic-passport-session')body={sub:current.id,participantId:current.participantId,role:current.role};else status=401;
+  } else if(apiPath==='/participants/me'){
+    if(sessionUser?.participantId)body={hasProfile:true,participant:{...publicPerson,id:sessionUser.participantId,user:{id:sessionUser.id}}};
+    else body={hasProfile:false,participant:null};
+  } else if (apiPath==='/site-settings/public') {
     if(holdSettings) await holdSettings;
     const documentSettings=url.searchParams.get('view')==='documents';
-    body = {settings:{
+    body = {settings:{features:{sportShowcase:true,sportPosters:sitePosters},
       liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true},
       navigation:{items:[['/','Главная'],['/stages','Этапы'],['/results','Результаты'],['/records','Рекорды'],['/participants','Участники'],['/news','Новости'],['/rules','Регламент'],['/documents','Документы'],['/partners','Партнёры'],['/contacts','Контакты']].map(([path,label],sortOrder)=>({path,label,enabled:true,sortOrder}))},
       ...(documentSettings?{legal:{legalApproved:true,privacyText:'1. Общие положения\n\nТекст политики.'}}:{})
@@ -114,7 +127,7 @@ try {
   else if (apiPath==='/sport-achievements/classifications') {
    body={data:[{id:'synthetic-classification',year:2026,classId:classRow.id,className:classRow.name,
     direction:'SPL',participantId:publicPerson.id,firstName:publicPerson.firstName,lastName:publicPerson.lastName,
-    protocolUrl:'https://example.invalid/synthetic-final.pdf',place:1}],nextCursor:null};
+    protocolUrl:'https://example.invalid/synthetic-final.pdf',place:1,currentTeam:'Синтетический клуб',seasonCar:{id:carFixture.id,brand:'Lada',model:'Тестовый автомобиль'}}],nextCursor:null};
   }
   else if (apiPath==='/sport-achievements/totals') {
    const cursor=url.searchParams.get('cursor');
@@ -124,20 +137,24 @@ try {
   }
   else if (apiPath==='/sport-achievements') {
    const kind=url.searchParams.get('kind');
-   const data=kind?hallAwards.filter(row=>row.kind===kind):hallAwards;
+   const data=kind==='RECORD_HISTORY'?hallAwards.filter(row=>row.source==='record').map(row=>({...row,rulesVersion:'2026',car:carFixture})):kind?hallAwards.filter(row=>row.kind===kind):hallAwards;
    const cursor=url.searchParams.get('cursor');
    body=cursor?{data:data.slice(24),nextCursor:null}:{data:data.slice(0,24),nextCursor:data.length>24?'sport-cursor':null};
    if(awardsFailed)status=503;
   } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
    body={data:hallAwards.slice(-1),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
-  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[carFixture],registrations:[
+  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:withdrawn?[]:[carFixture,{...carFixture,id:'synthetic-car2',model:'Вторая машина'}],registrations:[
    {id:'career-2025',car:carFixture,configurationVersion:{id:'version-1',configurationId:'sound-system',version:1},stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
    {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
   ],sportAwardsVisible:true};
+  else if(apiPath==='/participants/'+otherPerson.id) body=otherPerson;
   else if (apiPath==='/cars/'+carFixture.id) body={...carFixture,participant:publicPerson};
-  else if (apiPath==='/media/public-file/CAR_PHOTO/'+carFixture.id)
-   return route.fulfill({contentType:'image/png',body:await readFile(resolve(dist,'apple-touch-icon.png'))});
-  else if (apiPath.startsWith('/media/')) return route.abort();
+  else if(apiPath.startsWith('/media/public-file/CAR_PHOTO/')){
+   if(waitForPhoto)await waitForPhoto;
+   if(photoBroken&&request.method()==='HEAD')return route.fulfill({status:404,headers:{'access-control-allow-origin':'*'}});
+   if(photoBroken)return route.abort();
+   return route.fulfill({contentType:'image/svg+xml',headers:{'access-control-allow-origin':'*'},body:'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="660"><rect width="1000" height="660" fill="#04f9ba"/><path d="M0 450L600 50H1000V650H0Z" fill="#05756b"/><circle cx="500" cy="320" r="205" fill="#07373b"/><text x="365" y="350" fill="white" font-size="80">DEMO</text></svg>'});
+  }else if (apiPath.startsWith('/media/')) return route.abort();
   await route.fulfill({status, json:body, headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'}});
  });
  for(const width of [390,1440]){
@@ -447,6 +464,7 @@ try {
  const savedViewport=page.viewportSize();
  for(const width of [1440,1920]){
   await page.setViewportSize({width,height:900});
+  assert.ok((await podium.locator('.score-podium').boundingBox()).height<=135,'compact desktop podium');
   const positions=await podium.locator('.score-podium-slot').evaluateAll(slots=>slots.map(el=>el.getBoundingClientRect().top));
   assert.ok(positions[1]<positions[0]&&positions[0]<positions[2],'desktop podium must step up to first and down to third');
   const podiumMax=await podium.locator('.score-podium-slot').evaluateAll(slots=>Math.max(...slots.map(el=>el.getBoundingClientRect().height)));
@@ -519,6 +537,10 @@ try {
    await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-hall-'+width+'.png'});
   }
  }
+ await page.getByRole('button',{name:'История рекордов',exact:true}).click();
+ await page.locator('.sport-record-timeline').getByText('Редакция правил: 2026').waitFor();
+ assert.equal(await page.locator('.sport-record-timeline li').count(),24);
+ assert.equal(await page.locator('.sport-record-timeline a[href="/cars/synthetic-car"]').count(),24);
  await page.getByRole('button',{name:'Победы',exact:true}).click();
  await page.locator('.sport-hall-totals li').first().waitFor();
  assert.equal(await page.locator('.sport-hall-totals li').count(),24);
@@ -528,6 +550,14 @@ try {
  await page.getByRole('button',{name:'Титулы сезонов',exact:true}).click();
  await page.getByRole('link',{name:'Утверждённый итоговый протокол'}).waitFor();
  assert.equal(await page.getByText('Чемпион USD',{exact:true}).count(),1);
+ const gallery=page.locator('.usd-title-gallery');
+ await gallery.getByText('Сейчас в команде: Синтетический клуб').waitFor();
+ assert.equal(await gallery.locator('a[href="/cars/synthetic-car"]').count(),1);
+ for(const width of [320,390,1440,1920]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'title gallery overflow '+width);
+  if(screenshots)await gallery.screenshot({path:screenshots+'/'+engine+'-champions-'+width+'.png'});
+ }
  await page.setViewportSize({width:390,height:844});
  await page.getByRole('button',{name:'Сравнение',exact:true}).click();
  await page.waitForURL(url=>url.searchParams.get('view')==='compare');
@@ -581,6 +611,9 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'profile overflow '+width);
   const identity=await page.locator('.ath-profile-info .ath-identity').boundingBox();
   assert.ok(identity.width>=120,'profile identity must have room at '+width);
+  const tabs=await page.locator('.ath-tabs button').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top));
+  assert.equal(tabs.length,5);
+  assert.equal(new Set(tabs).size,width<=600?2:1,'avoid an isolated awards tab at '+width);
   const cover=page.locator('.ath-profile-cover .ath-cover-img');
   assert.equal(await cover.evaluate(node=>getComputedStyle(node).objectFit),'contain');
   assert.ok((await cover.boundingBox()).height<=300,'compact passport image');
@@ -596,7 +629,51 @@ try {
  assert.equal(await page.locator('.athlete-career__stages > li').count(),1);
  assert.ok(await page.locator('.athlete-career__stages > li').getByText(/2025/).first().isVisible());
  await page.getByRole('button',{name:'Обзор',exact:true}).click();
- const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Карточка для публикации'})});
+ const card=page.getByRole('region',{name:'Карточка для публикации',exact:true});
+ const privateCabinet=base+'/participant?tab=profile&section=personal';
+ const otherId=otherPerson.id;
+ for(const width of (process.env.USD_POSTER_QA_WIDTHS??'390,1440').split(',').map(Number)){
+  await page.setViewportSize({width,height:900});
+  for(const role of ['guest','other','admin','owner']){
+   const account=role==='guest'?null:{id:'fixture-'+role,role:role==='admin'?'ADMIN':'PARTICIPANT',email:role+'@example.invalid',emailVerifiedAt:'2026-01-01',participantId:role==='admin'?null:role==='owner'?publicPerson.id:otherId};
+   sessionUser=account;
+   await page.goto(base+'/participants/public-athlete');
+   await page.locator('.ath-profile-info h1').waitFor();
+   assert.equal(await card.count(),0,'no poster on public passport for '+role);
+   assert.equal(await page.getByRole('button',{name:'Скачать PNG',exact:true}).count(),0);
+   if(screenshots&&role==='guest')await page.screenshot({path:screenshots+'/'+width+'-public-no-poster.png'});
+   // Even a direct URL with somebody else's ID never loads their poster in the cabinet.
+   await page.goto(privateCabinet+'&participantId='+publicPerson.id);
+   if(role==='guest'){
+    await page.waitForURL(/\/login(?:\?|$)/);
+    assert.equal(await card.count(),0);
+   }else if(role==='admin'){
+    await page.locator('#profile-match-title').waitFor();
+    assert.equal(await card.count(),0);
+   }else if(role==='other'){
+    await page.getByRole('heading',{name:'Личные данные',exact:true}).waitFor();
+    await card.waitFor();
+    assert.equal(await card.getByLabel('Содержание').locator('option').count(),1);
+    await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+    await card.getByRole('img',{name:/Другой/}).waitFor();
+    assert.equal(await card.getByRole('img',{name:/Синтетический/}).count(),0);
+    assert.equal(await card.getByRole('checkbox').count(),0);
+   }else{
+    await card.waitFor();
+    assert.equal(await page.getByRole('heading',{name:'Карточка для публикации',exact:true}).count(),1);
+    // The verified server identity can change after the form was mounted.
+    verifiedUser={...account,participantId:otherId};
+    await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+    await card.getByRole('status').getByText(/только владелец профиля/).waitFor();
+    assert.equal(await card.getByRole('img').count(),0);
+    verifiedUser=undefined;
+    await card.getByLabel('Содержание').focus();
+    assert.ok(await card.getByLabel('Содержание').evaluate(el=>el.clientHeight>=44&&document.activeElement===el));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'cabinet has no horizontal overflow');
+    if(screenshots)await card.screenshot({path:screenshots+'/'+width+'-owner-cabinet.png'});
+   }
+  }
+ }
  await card.getByLabel('Содержание').selectOption('result-sport-award-24');
  await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
  const preview=card.getByRole('img',{name:/Предпросмотр карточки/});
@@ -618,6 +695,43 @@ try {
   }
   await card.getByRole('status').getByText('Карточка скачана.').waitFor();
  }
+ const {inspectPoster}=await import('./passport-poster-qa.mjs');
+ await inspectPoster(page,card,base,'square',false,screenshots&&screenshots+'/'+engine+'-poster-text.png');
+ const withPhoto=card.getByRole('checkbox',{name:/Добавить опубликованное фото/});
+ await withPhoto.check();
+ await inspectPoster(page,card,base,'square',true,screenshots&&screenshots+'/'+engine+'-poster-square.png');
+ await card.getByLabel('Содержание').selectOption('title-synthetic-classification');
+ await inspectPoster(page,card,base,'portrait',true,screenshots&&screenshots+'/'+engine+'-poster-title.png');
+ await card.getByLabel('Фото из гаража').selectOption('synthetic-car2');
+ photoBroken=true;
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ await card.getByText(/Не удалось загрузить фото/).waitFor();
+ assert.equal(await preview.count(),0);
+ photoBroken=false;
+ let releasePhoto;
+ waitForPhoto=new Promise(resolve=>{releasePhoto=resolve});
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ assert.ok(await card.getByRole('button',{name:'Готовим карточку'}).isDisabled());
+ releasePhoto();waitForPhoto=null;
+ await preview.waitFor();
+ photoBroken=true;
+ await card.getByRole('button',{name:'Скачать PNG'}).click();
+ await card.getByText(/Не удалось загрузить фото/).waitFor();
+ assert.equal(await preview.count(),0);
+ photoBroken=false;
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ await preview.waitFor();
+ withdrawn=true;
+ await card.getByRole('button',{name:'Скачать PNG'}).click();
+ await card.getByText(/Публичные данные изменились/).waitFor();
+ assert.equal(await preview.count(),0);
+ withdrawn=false;
+ sitePosters=false;
+ await card.getByRole('button',{name:'Скачать PNG'}).click();
+ await card.getByText(/временно отключены организатором/).waitFor();
+ sitePosters=true;
+ sessionUser=null;
+ await page.goto(base+'/participants/public-athlete');
  await page.getByRole('button',{name:'Награды',exact:true}).click();
  await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
  await page.getByRole('heading',{name:'Личные достижения',exact:true}).waitFor();

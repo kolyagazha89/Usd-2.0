@@ -169,7 +169,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
    {settingsError}{stagesError}{page==='stages'&&calendarFailed&&<PublicReadError retry={calendarRead.retry} stale={visibleCalendarStages.length>0}>Не удалось загрузить этапы.</PublicReadError>}{recordsError}{documentRead.failed&&<PublicReadError retry={documentRead.retry} stale={Boolean(documentRead.data)}>Не удалось загрузить документы.</PublicReadError>}
    <Suspense fallback={<PageSkeleton layout="cards" label="Загружаем раздел"/>}>
    <SectionContent>
-   {page==='hall-of-fame'&&<HallOfFame/>}
+   {page==='hall-of-fame'&&<HallOfFame sportShowcase={settings?.features?.sportShowcase===true}/>}
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
    {page==='market'&&(settingsRead.loading?<PageSkeleton layout="cards" label="Загружаем USD Market"/>:<PublicMarket path={path} go={go} account={user} enabled={settings?.features?.marketPilot===true} sandbox={settings?.features?.marketSandbox===true} copy={settings?.market} paused={settings?.market?.storefrontPaused===true}/>)}
    {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} wikiEnabled={settings?.features?.wiki!==false} accountId={user?.id}/>)}

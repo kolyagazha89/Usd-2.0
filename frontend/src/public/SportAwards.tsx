@@ -21,6 +21,8 @@ export type SportAward = {
   class: {id: string; name: string; directionId: string; direction: string};
   season: number;
   historical: boolean;
+  rulesVersion?:string|null;
+  car?:{id:string;brand:string;model:string}|null;
 };
 type SportAwardResponse = {
   data: SportAward[];
@@ -29,17 +31,19 @@ type SportAwardResponse = {
 };
 
 export function useSportAwards(path: string) {
-  const [pagination, setPagination] = useState<{path: string; cursor: string; data: SportAward[]; summary?: SportAwardResponse['summary']}>();
+  const [pagination, setPagination] = useState<{path: string; cursor: string; paths:Map<SportAward,string>; data: SportAward[]; summary?: SportAwardResponse['summary']}>();
   const current = pagination?.path === path ? pagination : undefined;
   const query = current ? path + (path.includes('?') ? '&' : '?') + 'cursor=' + encodeURIComponent(current.cursor) : path;
   const response = usePublicResource<SportAwardResponse>(query);
   const items = [...(current?.data ?? []), ...(response.data?.data ?? [])];
   const data = [...new Map(items.map(row => [row.source + row.sourceId, row])).values()];
+  const paths=new Map(current?.paths);
+  for(const row of response.data?.data??[])paths.set(row,query);
   const summary = current?.summary ?? response.data?.summary;
   return {
-    ...response, data, summary, hasNext: Boolean(response.data?.nextCursor),
+    ...response, data, summary, sourcePath:(row:SportAward)=>paths.get(row)??path, hasNext: Boolean(response.data?.nextCursor),
     more: () => {
-      if (response.data?.nextCursor) setPagination({path, cursor: response.data.nextCursor, data, summary});
+      if (response.data?.nextCursor) setPagination({path, cursor: response.data.nextCursor, paths, data, summary});
     },
   };
 }

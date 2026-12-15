@@ -1,0 +1,71 @@
+import {getVerifiedSession} from '../api';
+import {PageSkeleton} from '../ui/PageSkeleton';
+import AchievementCardDownload, {profileRevision,type ShareCard} from '../public/AchievementCardDownload';
+import {useSportAwards} from '../public/SportAwards';
+import {useSeasonTitles} from '../public/SeasonTitles';
+import {usePublicResource} from '../public/use-public-resource';
+import {athleteSummary} from '../public/athlete-model';
+import {seasonPerformance} from '../public/sport-insights';
+import {publicGarage} from '../public/passport-model';
+import {personName,carName,stageDate} from '../public/premium-model';
+import {publicEntityPhotoSource} from '../public/photo-source';
+import {getPublicEntityPhotoUrl} from '../public/public-entity-photo-url';
+import {publicResultUnit,publicResultValue} from '../public-result-utils';
+import './member-passport-poster.css';
+
+const unit=(point:{unit:string;direction:string;className:string})=>
+ publicResultUnit(point.unit,{name:point.className,direction:{name:point.direction}});
+
+export default function MemberPassportPoster({accountId,participantId}:{accountId:string;participantId:string}){
+ const settings=usePublicResource<{settings?:{features?:{sportPosters?:boolean}}}>('/site-settings/public?view=site');
+ const enabled=settings.data?.settings?.features?.sportPosters===true;
+ const profilePath='/participants/'+encodeURIComponent(participantId);
+ const profile=usePublicResource<any>(enabled?profilePath:'');
+ if(settings.failed)return <section className="participant-section"><p>Не удалось проверить доступность карточек.</p><button className="secondary-button" type="button" onClick={settings.retry}>Повторить проверку</button></section>;
+ if(!enabled)return null;
+ if(profile.loading)return <PageSkeleton layout="cards" compact label="Загружаем данные для карточки"/>;
+ if(profile.failed||profile.data?.id!==participantId||profile.data?.isPublic===false)return <section className="participant-section">
+  <h2>Карточка для публикации</h2>
+  <p>Для карточки нужен доступный публичный паспорт. Проверьте видимость профиля и согласия.</p>
+  <button type="button" className="secondary-button" onClick={profile.retry}>Проверить ещё раз</button>
+ </section>;
+ const confirmOwner=async(signal:AbortSignal)=>{
+  const session=await getVerifiedSession(signal).catch(()=>null);
+  return session?.sub===accountId&&session.participantId===participantId;
+ };
+ return <OwnerPosterData entity={profile.data} profilePath={profilePath} confirmOwner={confirmOwner}/>;
+}
+
+function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePath:string;confirmOwner:(signal:AbortSignal)=>Promise<boolean>}){
+ const sportAwards=useSportAwards(entity.sportAwardsVisible?'/sport-achievements/athlete/'+encodeURIComponent(entity.id):'');
+ const summary=athleteSummary(entity.registrations??[]);
+ const cars=publicGarage<any>(entity.cars??[]);
+ const titlePath='/sport-achievements/classifications?athleteId='+encodeURIComponent(entity.id);
+ const titles=useSeasonTitles(entity.sportAwardsVisible?titlePath:'');
+ const shareCards: ShareCard[] = [
+  {id:'passport',title:'Спортивный паспорт',detail:[entity.city,entity.team].filter(Boolean)},
+  ...titles.rows.filter(row=>row.participantId===entity.id&&row.place>=1&&row.place<=3).map(row=>({
+   id:'title-'+row.id,title:['Чемпион USD','Вице-чемпион USD','Призёр сезона'][row.place-1],measure:row.place+'-е место',
+   detail:[row.direction+' · '+row.className,'Сезон '+row.year],verifyPath:titles.sourcePath(row),verifyRow:row,
+  })),
+  ...sportAwards.data.filter(award=>award.kind!=='FORMER_RECORD').map(award=>({
+   id:award.source+'-'+award.sourceId,verifyPath:sportAwards.sourcePath(award),verifyRow:award,
+   title:award.kind==='CURRENT_RECORD'?'Рекорд USD':award.kind==='STAGE_WINNER'?'Победа на этапе':'Призовое место',
+   measure:publicResultValue(award.value)+' '+unit({...award,className:award.class.name,direction:award.class.direction}),
+   detail:[award.class.direction+' · '+award.class.name,award.stage.name+' · '+award.season,...(award.place?[award.place+'-е место']:[])],
+  })),
+  ...summary.bests.map(point=>({id:'personal-'+point.id,title:'Личное лучшее измерение',measure:publicResultValue(point.value)+' '+unit(point),
+   detail:[point.direction+' · '+point.className,point.stage+' · '+stageDate(point.date)]})),
+  ...seasonPerformance(summary.points).map(season=>({id:'season-'+season.year,title:'Итоги выступлений за сезон',
+   detail:[String(season.year),'Этапов: '+season.stages,'Выступлений: '+season.performances]})),
+  ...(summary.stages?[{id:'career',title:'Спортивная карьера',detail:['Этапов: '+summary.stages,'Выступлений: '+summary.performances]}]:[]),
+ ];
+ const photos=cars.map(car=>({id:car.id,name:carName(car),url:publicEntityPhotoSource('CAR_PHOTO',car,getPublicEntityPhotoUrl)})).filter((car):car is {id:string;name:string;url:string}=>!!car.url);
+ return <AchievementCardDownload name={personName(entity)} profilePath={profilePath} cards={shareCards}
+  confirmOwner={confirmOwner} loadTitles={titles.resource.data?.nextCursor?titles.more:undefined}
+  loadAwards={sportAwards.hasNext?sportAwards.more:undefined}
+  retryTitles={titles.resource.failed?titles.resource.retry:undefined}
+  retryAwards={sportAwards.failed?sportAwards.retry:undefined}
+  loadingMore={titles.resource.loading||sportAwards.loading}
+  profileStamp={profileRevision(entity)} photos={photos}/>;
+}

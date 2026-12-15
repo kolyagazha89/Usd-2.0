@@ -14,6 +14,8 @@ import {siteSettingsChangedSections} from './site-settings-save';
 
 type PlaceholderKey='participant'|'car'|'stage';
 const ADMIN_FEATURES=[
+ {key:'sportShowcase',href:'/hall-of-fame?view=titles',manage:null,menu:'/hall-of-fame',label:'Галерея чемпионов и история рекордов',description:'Фото и команды в галерее, хронология рекордов по классам. При отключении остаются списки титулов и официальные протоколы.'},
+ {key:'sportPosters',href:'/participants',manage:null,menu:'/participants',label:'Карточки для публикации',description:'Показывать предпросмотр и скачивание PNG в спортивных паспортах. Ранее сохранённые файлы останутся у пользователей.'},
  {key:'communityFollows',href:'/news?feed=garage',manage:'/admin/garage-journal',menu:'/news',label:'Бортжурналы и подписки',description:'Статьи, проекты и подписки в гараже; опубликованные статьи видны в новостях.'},
  {key:'publicEquipment',href:'/equipment',manage:'/admin/components',menu:'/equipment',label:'Каталог оборудования',description:'Публичный каталог моделей, связи с результатами и отзывы.'},
  {key:'audioTools',href:'/tools',manage:null,menu:'/tools',label:'Калькуляторы',description:'Публичные расчёты и сохранение расчётов в гараже.'},
