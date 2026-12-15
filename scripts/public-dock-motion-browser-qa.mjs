@@ -127,13 +127,26 @@ try{
     return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height};
    });
    const fixedBefore=await emblemGeometry();
+   await emblem.evaluate(node=>{
+    window.__emblemImpulse=null;
+    const watch=new MutationObserver(()=>{
+     const impulse=node.querySelector('.usd-hero-impulse');
+     if(!impulse)return;
+     // Record the transient effect in its mount microtask. Loaded CI browsers
+     // can otherwise run the next locator call after its 650ms lifespan.
+     const r=node.getBoundingClientRect();
+     window.__emblemImpulse={animation:getComputedStyle(impulse).animationName,
+      box:{x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height}};
+     watch.disconnect();
+    });
+    watch.observe(node,{childList:true,subtree:true});
+   });
    if(mobile)await emblem.tap();else await emblem.click();
-   await page.locator('.usd-hero-impulse').waitFor();
-   const fixedAfter=await emblemGeometry();
+   await page.waitForFunction(()=>window.__emblemImpulse!==null);
+   const {box:fixedAfter,animation}=await page.evaluate(()=>window.__emblemImpulse);
    assert.ok(Object.keys(fixedBefore).every(key=>Math.abs(fixedBefore[key]-fixedAfter[key])<.2),
     'only the light, not the emblem, responds: '+JSON.stringify({fixedBefore,fixedAfter}));
-   assert.equal(await page.locator('.usd-hero-impulse').evaluate(el=>getComputedStyle(el).animationName),
-    reducedMotion==='reduce'?'none':'usd-hero-impulse');
+   assert.equal(animation,reducedMotion==='reduce'?'none':'usd-hero-impulse');
    const record=page.locator('[data-home-block=records] > .u-panel');
    await record.evaluate(el=>scrollTo({top:scrollY+el.getBoundingClientRect().top-470,behavior:'instant'}));
    await page.waitForTimeout(140);
