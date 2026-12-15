@@ -2303,6 +2303,16 @@ try{
       row.marketEmpty='empty store has no reset action; empty search does and returns to catalogue';
      }
      if((role===null||role==='PARTICIPANT')&&route==='/market'){
+      const shopHeader=page.locator('.usd-storefront-header');
+      const shopMenu=shopHeader.getByRole('navigation',{name:'Магазин USD'});
+      await shopMenu.getByRole('link',{name:'Каталог',exact:true}).waitFor();
+      assert.equal(await shopMenu.getByRole('link',{name:'Каталог',exact:true}).getAttribute('aria-current'),'page');
+      await shopMenu.getByRole('link',{name:'Корзина',exact:true}).waitFor();
+      await shopMenu.getByRole('link',{name:'Мои заказы',exact:true}).waitFor();
+      assert.equal(await shopHeader.getByRole('link',{name:'Сайт чемпионата',exact:true}).getAttribute('href'),'/');
+      assert.equal(await page.locator('.p-public-header').count(),0,'sports navigation is not mounted in the store');
+      assert.equal(await page.locator('.u-mobile-dock').count(),0,'sports dock is not mounted in the store');
+      row.marketOwnShell='shop navigation only and explicit return to the championship';
       const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await consentMarket.isVisible())await consentMarket.click();
       const clickMarket=async button=>{await button.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await button.click()};
@@ -2315,6 +2325,8 @@ try{
       await clickMarket(product.getByRole('link',{name:'Открыть корзину',exact:true}));
       const cart=page.getByRole('region',{name:'Корзина',exact:true});
       await cart.getByRole('heading',{name:'Футболка USD'}).waitFor();
+      assert.equal(await shopMenu.getByRole('link',{name:/Корзина/}).getAttribute('aria-current'),'page');
+      await shopMenu.getByLabel('Товаров: 1',{exact:true}).waitFor();
       if(role===null){
        await cart.getByRole('link',{name:'Войти для оформления'}).waitFor();
       }else{

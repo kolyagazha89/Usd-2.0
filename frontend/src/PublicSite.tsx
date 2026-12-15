@@ -159,11 +159,23 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const publicStages=stages.filter((s:any)=>s.status==='PUBLISHED'||s.status==='COMPLETED');
  const navItems=visiblePublicNavigationItems(settings.navigation,settings);
  const formatStageDate=(value:any)=>{const d=new Date(value);return Number.isNaN(d.getTime())?'Дата уточняется':new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(d)};
- const pageTitle=page==='market'?'USD Market':page==='tools'?'Калькуляторы USD':page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1]):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
+ const pageTitle=page==='tools'?'Калькуляторы USD':page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1]):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
  const preliminaryNews=publishedNews(settings.news).find(post=>/предварительн.*календар/iu.test(post.title));
  const settingsError=settingsRead.failed&&<PublicReadError retry={settingsRead.retry} stale={Boolean(settingsRead.data)}>Не удалось загрузить настройки сайта.</PublicReadError>;
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
  const recordsError=recordsRead.failed&&<PublicReadError retry={recordsRead.retry} stale={Boolean(recordsRead.data)}>Не удалось загрузить рекорды.</PublicReadError>;
+ if(page==='market')return <PremiumProvider go={go} placeholders={settings.branding?.placeholders}>
+  <div className="usd usd-live usd-market-surface">
+   <PublicMetadata path={path} settings={settings} stage={null}/>
+   <Suspense fallback={<main className="u-container public-page p-inner-page public-page-market"><PageSkeleton layout="cards" label="Загружаем USD Market"/></main>}>
+    <SectionContent>
+     <PublicMarket path={path} go={go} account={user} enabled={settings?.features?.marketPilot===true}
+      loading={settingsRead.loading} settingsError={settingsError} sandbox={settings?.features?.marketSandbox===true}
+      copy={settings?.market} paused={settings?.market?.storefrontPaused===true}/>
+    </SectionContent>
+   </Suspense>
+  </div>
+ </PremiumProvider>;
  return <PremiumProvider go={go} placeholders={settings.branding?.placeholders}><div className="usd usd-live" data-home={page==='home'?'':undefined}><PublicMetadata path={path} settings={settings} stage={stageDetailData?.id===stageDetailId?stageDetailData:null}/><PremiumHeader route={route} go={go} user={user} items={navItems} settings={settings}/>
   {page==='home'?<main id="public-content" tabIndex={-1} className="p-home-main"><PremiumHome settings={settings} stages={stages} results={latest.data?.rows??EMPTY_ROWS} latestProtocolStageId={latest.data?.stageId??''} records={records} teams={listData(teamsRead.data?.teams??teamsRead.data)} participants={listData(peopleRead.data)} liveResults={live.data??EMPTY_ROWS} liveResultsStageId={liveStageId} liveStageClasses={liveStageClasses} loading={settingsRead.loading} blocks={{settingsError, stagesError, recordsError, loadingStages:stagesRead.loading, loadingRecords:recordsRead.loading, loadingLatest:latest.loading||stagesRead.loading, latestError:(latest.failed&&<PublicReadError retry={latest.retry}>Не удалось загрузить последние результаты.</PublicReadError>), teamsError:teamsRead.failed&&<PublicReadError retry={teamsRead.retry}>Не удалось загрузить команды.</PublicReadError>, live, loadingTeams:teamsRead.loading}}/></main>:<main id="public-content" tabIndex={-1} className={"u-container public-page p-inner-page public-page-"+page}>
    <div className="public-page-heading"><span className="public-page-kicker">USD · ОФИЦИАЛЬНЫЙ САЙТ</span>{!(/^\/(participants|news|cars|teams|documents|equipment)\/[^/]+$/.test(route))&&!route.startsWith('/market/product/')&&<h1>{pageTitle}</h1>}{page==='records'&&<Button to="/hall-of-fame" quiet>Зал славы</Button>}</div>
@@ -172,7 +184,6 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
    <SectionContent>
    {page==='hall-of-fame'&&<HallOfFame/>}
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
-   {page==='market'&&(settingsRead.loading?<PageSkeleton layout="cards" label="Загружаем USD Market"/>:<PublicMarket path={path} go={go} account={user} enabled={settings?.features?.marketPilot===true} sandbox={settings?.features?.marketSandbox===true} copy={settings?.market} paused={settings?.market?.storefrontPaused===true}/>)}
    {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} wikiEnabled={settings?.features?.wiki!==false} accountId={user?.id}/>)}
    {page==='equipment'&&<PublicEquipmentPage path={path} go={go} accountId={user?.id} toolsEnabled={settings?.features?.audioTools===true}/>}
    {page==='community'&&<PublicCommunity key={path.split('?')[0]} accountId={user?.id} path={path} go={go} settings={settings} loadingSettings={loading} settingsFailed={(settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data)}/>}

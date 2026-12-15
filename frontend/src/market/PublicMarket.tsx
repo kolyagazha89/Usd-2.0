@@ -4,8 +4,8 @@ import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
 import {MarketReturnRequest} from './MarketReturns';
 import {MarketShipmentTrack} from './MarketShipment';
 import {MarketProductPreorder,MarketMyPreorders} from './MarketPreorders';
-import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {ArrowUpRight,Package,Search,ShoppingBag,SlidersHorizontal} from 'lucide-react';
+import {useEffect,useRef,useState,type FormEvent,type MouseEvent,type ReactNode} from 'react';
+import {ArrowUpRight,Package,Search,ShoppingBag,ShoppingCart,SlidersHorizontal,UserRound} from 'lucide-react';
 import {apiPatch,apiPost,type User} from '../api';
 import {Button,EmptyState,Link,Photo,PublicReadError} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
@@ -140,11 +140,12 @@ function ProductView({id,path,cart,onAdd,account,sandbox}:{id:string;path:string
  const item=product.data;
  return <section className="p-section usd-market-detail" aria-label="Карточка товара">
   <Link className="u-back" to={back}>К каталогу</Link>
-  <article className="u-panel usd-market-card">
-   <small>{marketCategories[item.category]}</small><h1>{item.title}</h1>
+  <article className="u-panel usd-market-card usd-storefront-product" data-has-photo={item.coverAssetId?true:undefined}>
+   <div className="usd-storefront-product-title"><small>{marketCategories[item.category]}</small><h1>{item.title}</h1></div>
    {item.coverAssetId&&<Photo className="usd-market-cover usd-market-cover-detail" src={getPublicMarketPhotoUrl(item.coverAssetId)}
-    alt={item.title} fallback={<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}/>}
-   <p>{item.description}</p><strong className="usd-market-price">{price(sku.priceMinor)}</strong>
+    alt={item.title} loading="eager" fallback={<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}/>}
+   <div className="usd-storefront-product-buy">
+   <strong className="usd-market-price">{price(sku.priceMinor)}</strong><p>{item.description}</p>
    {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить точки получения.</PublicReadError>}
    {point&&!selected&&points.data&&<p role="status">Эта точка больше недоступна. Выберите другую.</p>}
    <form className="usd-market-form" aria-label="Выбор варианта" onSubmit={event=>{
@@ -159,13 +160,14 @@ function ProductView({id,path,cart,onAdd,account,sandbox}:{id:string;path:string
     <label>Точка получения<select value={selected?.id??''} onChange={event=>{setPoint(event.target.value);setQuantity('1');setFeedback('');setFailure('')}} required>
      <option value="">Выберите точку</option>{places.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
     </select></label>
-    {selected&&<p>{selected.pickupNote} {available?'В наличии: '+available+' шт.':'Этого варианта сейчас нет.'}</p>}
+    {selected&&<div className="usd-storefront-availability">{selected.pickupNote&&<small>{selected.pickupNote}</small>}<p role="status">{available?'В наличии: '+available+' шт.':'Этого варианта сейчас нет.'}</p></div>}
     <label>Количество<input type="number" inputMode="numeric" min={1} max={Math.max(1,Math.min(available,25))} step={1} required value={quantity}
      onChange={event=>setQuantity(event.target.value)}/></label>
     <button type="submit" className="u-btn u-primary" disabled={!selected||!available}><ShoppingBag size={17} aria-hidden/> В корзину</button>
    </form>
    {failure&&<p role="alert">{failure}</p>}
    {feedback&&<p role="status">{feedback} <Link className="u-text-link" to="/market/cart">Открыть корзину</Link></p>}
+   </div>
   </article>
   {sandbox&&<MarketProductPreorder product={id} sku={sku.id} account={account}/>}
  </section>;
@@ -286,7 +288,10 @@ function OrderHistory({account,id,path,sandbox,paused,providerPreview,deliveryPr
  </section>;
 }
 
-export default function PublicMarket({path,go,account,enabled,sandbox,copy,paused}:{path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean;sandbox?:boolean;copy?:StorefrontCopy;paused?:boolean}){
+type StorefrontProps={path:string;go:(path:string)=>void;account?:User|null;enabled?:boolean;sandbox?:boolean;
+ copy?:StorefrontCopy;paused?:boolean;loading?:boolean;settingsError?:ReactNode};
+
+export default function PublicMarket({path,go,account,enabled,sandbox,copy,paused,loading,settingsError}:StorefrontProps){
  const [cart,setCart]=useState(readCart);
  const updateCart=(next:Cart)=>{setCart(next);writeCart(next)};
  const route=path.split('?')[0],parts=route.split('/').filter(Boolean),product=parts[1]==='product'?parts[2]:undefined;
@@ -294,26 +299,58 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
  const store=usePublicResource<{storefrontOpen?:boolean;providerPreview?:boolean;deliveryPreview?:boolean}>(enabled?'/market/status':'');
  const storefrontPaused=store.data?.storefrontOpen===undefined?paused===true:!store.data.storefrontOpen;
  const count=cart.lines.reduce((sum,line)=>sum+line.quantity,0);
- if(!enabled)return <EmptyState title="USD Market пока недоступен" action={<Button to="/" quiet>На главную</Button>}/>;
- if(storefrontPaused&&!['desk','orders'].includes(parts[1]))return <EmptyState title="Витрина USD Market временно закрыта"
-  action={<Button to="/market/orders">Мои заказы</Button>}>История заказов, выдача и возвраты по действующим заказам остаются доступны.</EmptyState>;
- return <div className="usd-market">
-  {storefrontPaused?<p role="status" className="usd-market-notice">Витрина закрыта. Новые заказы и оплата недоступны.</p>:<Pilot/>}
-  <nav className="u-actions usd-market-tabs" aria-label="Разделы USD Market">
-   {!storefrontPaused&&<><Link className={'u-btn '+(route==='/market'||product?'u-primary':'u-quiet')} aria-current={route==='/market'||product?'page':undefined} to="/market">Каталог</Link>
-   <Link className={'u-btn '+(route==='/market/cart'?'u-primary':'u-quiet')} aria-current={route==='/market/cart'?'page':undefined} to="/market/cart">Корзина{count?' · '+count:''}</Link></>}
-   <Link className={'u-btn '+(parts[1]==='orders'?'u-primary':'u-quiet')} aria-current={parts[1]==='orders'?'page':undefined} to="/market/orders">Мои заказы</Link>
-   {desk.data?.enabled&&<Link className={'u-btn '+(parts[1]==='desk'?'u-primary':'u-quiet')} aria-current={parts[1]==='desk'?'page':undefined} to="/market/desk">Выдача</Link>}
-   {account?.role==='ADMIN'&&<Link className="u-btn u-quiet" to="/admin/market">Управление</Link>}
-  </nav>
-  {parts[1]==='desk'?(!sandbox?<EmptyState title="Тестовая выдача не открыта"/>:
-   !account?<EmptyState title="Войдите как сотрудник выдачи" action={<Button to="/login?next=%2Fmarket%2Fdesk">Войти в USD</Button>}/>:
-   desk.loading&&!desk.data?<Loading/>:desk.failed?<PublicReadError retry={desk.retry}>Не удалось проверить доступ к выдаче.</PublicReadError>:
-   desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator/>:
-   <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
-   product?<ProductView key={JSON.stringify([product,catalogFilters(path).point])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
-   parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
-   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused} providerPreview={store.data?.providerPreview===true} deliveryPreview={store.data?.deliveryPreview===true}/>:
-   <Products path={path} go={go} copy={copy}/>}
- </div>;
+ const currentSection=parts[1]==='cart'?'cart':parts[1]==='orders'?'orders':parts[1]==='desk'?'desk':'catalog';
+ const tabs=[
+  ...(storefrontPaused?[]:[{key:'catalog',to:'/market',label:'Каталог',icon:ShoppingBag},
+   {key:'cart',to:'/market/cart',label:'Корзина',icon:ShoppingCart}]),
+  {key:'orders',to:'/market/orders',label:'Мои заказы',icon:Package},
+  ...(desk.data?.enabled?[{key:'desk',to:'/market/desk',label:'Выдача',icon:Package}]:[]),
+  ...(account?.role==='ADMIN'?[{key:'admin',to:'/admin/market',label:'Управление',icon:UserRound}]:[]),
+ ];
+ const backToSport=<Link to="/" className="u-text-link usd-storefront-sport">Сайт чемпионата <ArrowUpRight size={14} aria-hidden/></Link>;
+ const title=loading||!enabled||storefrontPaused?'USD Market':currentSection==='cart'?'Корзина':currentSection==='orders'?'Мои заказы':currentSection==='desk'?'Выдача заказов':'USD Market';
+ const revealSkip=(event:MouseEvent)=>{event.preventDefault();const main=document.getElementById('public-content');main?.focus();main?.scrollIntoView()};
+ return <>
+  <a className="u-skip" href="#public-content" onClick={revealSkip}>Перейти к содержимому</a>
+  <header className="usd-storefront-header">
+   <div className="u-container usd-storefront-bar">
+    <Link to="/market" className="usd-storefront-brand" aria-label="USD Market — каталог">
+     <img src="/usd/usd-emblem-192.webp" alt="" width={46} height={46}/>
+     <span><strong>USD Market</strong><small>Официальный магазин</small></span>
+    </Link>
+    {enabled&&<nav className="usd-storefront-nav" aria-label="Магазин USD">
+     {tabs.map(({key,to,label,icon:Icon})=><Link className="usd-storefront-nav-link" aria-current={currentSection===key?'page':undefined} to={to} key={key}>
+      <Icon size={17} aria-hidden/><span>{label}</span>{key==='cart'&&count>0&&<b aria-label={'Товаров: '+count}>{count}</b>}
+     </Link>)}
+    </nav>}
+    {backToSport}
+   </div>
+  </header>
+  <main id="public-content" tabIndex={-1} className="u-container public-page p-inner-page public-page-market usd-market">
+   {(!product||loading||!enabled||storefrontPaused)&&<div className="usd-storefront-heading">
+    <span>USD / СОБСТВЕННЫЙ МЕРЧ</span><h1>{title}</h1>
+   </div>}
+   {settingsError}
+   {loading?<Loading/>:!enabled?<EmptyState title="USD Market пока недоступен" action={<Button to="/" quiet>На главную</Button>}>Витрина магазина закрыта.</EmptyState>
+    :storefrontPaused&&!['desk','orders'].includes(parts[1])?<EmptyState title="Витрина USD Market временно закрыта"
+     action={<Button to="/market/orders">Посмотреть заказы</Button>}>История заказов, выдача и возвраты по действующим заказам остаются доступны.</EmptyState>
+    :<>
+     {storefrontPaused?<p role="status" className="usd-market-notice">Витрина закрыта. Новые заказы и оплата недоступны.</p>:<Pilot/>}
+     {parts[1]==='desk'?(!sandbox?<EmptyState title="Тестовая выдача не открыта"/>:
+      !account?<EmptyState title="Войдите как сотрудник выдачи" action={<Button to="/login?next=%2Fmarket%2Fdesk">Войти в USD</Button>}/>:
+      desk.loading&&!desk.data?<Loading/>:desk.failed?<PublicReadError retry={desk.retry}>Не удалось проверить доступ к выдаче.</PublicReadError>:
+      desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator/>:
+      <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
+      product?<ProductView key={JSON.stringify([product,catalogFilters(path).point])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
+      parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
+      parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused} providerPreview={store.data?.providerPreview===true} deliveryPreview={store.data?.deliveryPreview===true}/>:
+      <Products path={path} go={go} copy={copy}/>}
+    </>}
+  </main>
+  <footer className="usd-storefront-footer">
+   <div className="u-container"><strong>USD Market</strong><small>Официальный магазин собственного мерча USD</small>
+    <nav aria-label="Информация о магазине"><Link to="/contacts">Контакты USD</Link><Link to="/privacy">Конфиденциальность</Link></nav>
+   </div>
+  </footer>
+ </>;
 }

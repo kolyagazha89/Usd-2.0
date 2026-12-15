@@ -86,3 +86,60 @@
 .usd-market-provider-options label{display:flex;align-items:center;gap:.65rem;min-height:44px;overflow-wrap:anywhere}
 .usd-market-provider-options small{display:block;color:var(--p-muted, #b8c2cf)}
 .usd-market-provider-recovery{display:grid;justify-items:start;gap:.5rem}
+
+/* Storefront chrome is independent from the sporting navigation and mobile dock. */
+.usd-market-surface .usd-storefront-header{
+ border-bottom:1px solid #394658;background:#0e151d;color:#eef3f8
+}
+.usd-market-surface .usd-storefront-bar{
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+ gap:.75rem clamp(.9rem,2vw,2rem);padding-block:12px;min-width:0
+}
+.usd-storefront-brand,.usd-storefront-nav-link,.usd-storefront-sport{
+ display:inline-flex;align-items:center;gap:.45rem;min-height:44px;color:#eff4fa;text-decoration:none
+}
+.usd-storefront-brand img{flex:none;object-fit:contain}
+.usd-storefront-brand span{display:grid;gap:2px;line-height:1.15;min-width:0}
+.usd-storefront-brand strong{font-size:clamp(17px,2.1vw,22px);font-weight:800}
+.usd-storefront-brand small,.usd-storefront-footer small{font-size:12px;color:#bac9d8}
+.usd-storefront-nav{display:flex;justify-content:center;flex-wrap:wrap;gap:5px;min-width:0}
+.usd-storefront-nav-link{justify-content:center;padding:0 .7rem;border:1px solid transparent;border-radius:8px;font-size:13px;font-weight:700}
+.usd-storefront-nav-link svg,.usd-storefront-sport svg{flex:none}
+.usd-storefront-nav-link:is(:hover,[aria-current=page]){background:#24212d;border-color:#78444f;color:#fff}
+.usd-storefront-nav-link b{background:#c71e43;color:#fff;border-radius:999px;padding:.1rem .35rem;font-variant-numeric:tabular-nums}
+.usd-storefront-sport{font-size:13px;justify-self:end;text-wrap:pretty}
+.usd-market-surface .usd-storefront-heading{margin:0 0 1rem}
+.usd-market-surface .usd-storefront-heading span{font-size:11px;letter-spacing:.11em;color:#ff8498;font-weight:800}
+.usd-market-surface .usd-storefront-heading h1{font-size:clamp(30px,5vw,58px);margin:.18em 0;line-height:1.05;font-weight:850}
+.usd-market-surface .usd-storefront-footer{margin:0;border-top:1px solid #394658;background:#0e151d;color:#eef3f8}
+.usd-market-surface .usd-storefront-footer>.u-container{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;padding-block:16px}
+.usd-storefront-footer nav{display:flex;flex-wrap:wrap;gap:0 1rem;margin-inline-start:auto}
+.usd-storefront-footer a{display:inline-flex;align-items:center;min-height:44px;color:#dce7f1;font-size:13px}
+@media (max-width:760px){
+ .usd-market-surface .usd-storefront-bar{grid-template-columns:minmax(0,1fr) auto;padding-block:8px;gap:2px 8px}
+ .usd-storefront-nav{grid-row:2;grid-column:1/-1;justify-content:start;padding-top:5px;border-top:1px solid #394658}
+ .usd-storefront-nav-link{padding-inline:.45rem}
+ .usd-storefront-brand small{display:none}
+ .usd-storefront-footer nav{margin-inline-start:0}
+}
+@media (max-width:360px){.usd-storefront-nav-link svg{display:none}}
+body .usd-live.usd-market-surface{padding-top:0!important}
+.usd-market .usd-storefront-product{padding:clamp(14px,2.1vw,28px);gap:clamp(12px,2vw,24px)}
+.usd-market .usd-storefront-product-title{min-width:0}
+.usd-market .usd-storefront-product-title h1{font-size:clamp(25px,3.8vw,48px);line-height:1.04;margin:5px 0 0}
+.usd-market .usd-storefront-product-buy{display:grid;align-content:start;justify-items:start;gap:12px;min-width:0}
+.usd-market .usd-storefront-product-buy .usd-market-form{width:100%;margin:0}
+.usd-market .usd-storefront-product .usd-market-cover-detail{aspect-ratio:4/3;width:100%;max-height:420px;object-fit:contain}
+.usd-market .usd-storefront-product .p-photo-fallback{display:grid;place-items:center}
+@media(min-width:861px){
+ .usd-market .usd-storefront-product[data-has-photo]{
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+  grid-template-areas:"photo title" "photo buy";grid-template-rows:auto 1fr
+ }
+ .usd-storefront-product[data-has-photo] .usd-market-cover-detail{grid-area:photo;align-self:start}
+ .usd-storefront-product[data-has-photo] .usd-storefront-product-title{grid-area:title}
+ .usd-storefront-product[data-has-photo] .usd-storefront-product-buy{grid-area:buy}
+}
+.usd-market .usd-market-detail>.u-back{display:inline-flex;align-items:center;justify-self:start;min-height:44px}
+.usd-market .usd-storefront-availability{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.usd-market .usd-storefront-availability small{color:#bac9d8}
