@@ -14,11 +14,14 @@ import {siteSettingsChangedSections} from './site-settings-save';
 
 type PlaceholderKey='participant'|'car'|'stage';
 const ADMIN_FEATURES=[
+ {key:'sportShowcase',href:'/hall-of-fame?view=titles',manage:null,menu:'/hall-of-fame',label:'Галерея чемпионов и история рекордов',description:'Фото и команды в галерее, хронология рекордов по классам. При отключении остаются списки титулов и официальные протоколы.'},
+ {key:'sportPosters',href:'/participants',manage:null,menu:'/participants',label:'Карточки для публикации',description:'Показывать предпросмотр и скачивание PNG в спортивных паспортах. Ранее сохранённые файлы останутся у пользователей.'},
  {key:'communityFollows',href:'/news?feed=garage',manage:'/admin/garage-journal',menu:'/news',label:'Бортжурналы и подписки',description:'Статьи, проекты и подписки в гараже; опубликованные статьи видны в новостях.'},
  {key:'publicEquipment',href:'/equipment',manage:'/admin/components',menu:'/equipment',label:'Каталог оборудования',description:'Публичный каталог моделей, связи с результатами и отзывы.'},
  {key:'audioTools',href:'/tools',manage:null,menu:'/tools',label:'Калькуляторы',description:'Публичные расчёты и сохранение расчётов в гараже.'},
  {key:'wiki',href:'/news?feed=wiki',manage:'/admin/news?section=wiki',menu:'/news',label:'USD Wiki',description:'База знаний и прямые ссылки на статьи. При отключении редакция сохраняет доступ к текстам.'},
  {key:'marketPilot',href:'/market',manage:'/admin/market?tab=settings',menu:'/market',label:'USD Market',description:'Доступ к каталогу и управлению товарами. Реальные списания не включаются.'},
+ {key:'usdPro',href:'/partners?view=studios',manage:'/admin/partners',menu:'/partners',label:'USD Pro',description:'Витрина студий и приём заявок. При паузе карточки и заявки остаются в админке.'},
 ] as const;
 const DEFAULT_PHOTOS:ReadonlyArray<{key:PlaceholderKey;title:string;hint:string}>=[{key:'participant',title:'Фото участника',hint:'Портрет, желательно 1:1'},{key:'car',title:'Фото автомобиля',hint:'Автомобиль, горизонтальный формат'},{key:'stage',title:'Афиша этапа',hint:'Вертикальная афиша, 9:16'}];
 function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBrandLogo,humanize,routePath,go,standaloneMarket=false}: {PageFrame:React.ComponentType<any>;PanelTitle:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;cacheBrandLogo:(url:string)=>void;humanize:(value:string)=>string;routePath:string;go:(url:string)=>void;standaloneMarket?:boolean}){

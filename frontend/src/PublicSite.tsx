@@ -1,12 +1,14 @@
 import CollapsibleFilters from './CollapsibleFilters';
 import {legalDocumentParagraphs} from './public/legal-document-text';
+import {usePublicProtocol} from './public/use-public-protocol';
+import {usePublicFocusVisibility} from './public/use-public-focus-visibility';
 import {usePublicQuery} from './public/use-public-query';
 import {publishedNews} from "./public/premium-model";
 import {ArrowUpRight} from "lucide-react";
 import {usePublicFavorites} from './public/use-public-favorites';
 import type {CalendarFilter} from './participant/interface-filters';
 import {PageSkeleton} from './ui/PageSkeleton';
-import {lazy, Suspense, useCallback, useMemo, useEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useMemo, useEffect, useState} from 'react';
 import PremiumHome from './public/PremiumHome';
 import {Photo as PublicPhoto, Link as PublicLink, EmptyState, Button, PublicReadError} from './public/PremiumUI';
 import {recordConsentedTrafficVisit} from './public/traffic-tracking';
@@ -44,7 +46,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   window.addEventListener('usd:analytics-consent-changed',record);
   return()=>window.removeEventListener('usd:analytics-consent-changed',record);
  },[path]);
- const [resultsDiscoveryError,setResultsDiscoveryError]=useState(false),[resultsFetchError,setResultsFetchError]=useState(false),[resultsRetryVersion,setResultsRetryVersion]=useState(0),[resultsSettledStage,setResultsSettledStage]=useState<string|null>(null);
+ usePublicFocusVisibility();
  const savedStages=usePublicFavorites('stages');
  const [savedStagesValue,setSavedStagesValue]=usePublicQuery('saved','',path);
  const savedStagesOnly=savedStagesValue==='1';
@@ -56,12 +58,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  useEffect(()=>{const timer=window.setTimeout(()=>setDebouncedCalendarQuery(calendarQuery),250);return()=>window.clearTimeout(timer)},[calendarQuery]);
  const [calendarPage,setCalendarPage]=useState<{key:string;cursor:string;rows:any[]}|null>(null);
  const [stageSeasons,setStageSeasons]=useState<number[]>([]);
- const discoveredRows=useRef<{stageId:string;rows:any[]}|null>(null);
- const [results,setResults]=useState<any[]>([]),[resultsLoading,setResultsLoading]=useState(false);
- const [selectedStageId,setSelectedStageId]=useState(()=>new URLSearchParams(location.search).get('stageId')??'');
- const [autoDiscoverResults,setAutoDiscoverResults]=useState(()=>!new URLSearchParams(location.search).has('stageId'));
  const [stageDetailLoading,setStageDetailLoading]=useState(false),[stageDetailSettledId,setStageDetailSettledId]=useState<string|null>(null),[stageDetailError,setStageDetailError]=useState(''),[stageDetailRetry,setStageDetailRetry]=useState(0),[stageDetailData,setStageDetailData]=useState<any>(null);
- useEffect(()=>{if(path.split('?')[0]!=='/results')return;const query=new URLSearchParams(path.split('?')[1]??'');setSelectedStageId(query.get('stageId')??'');setAutoDiscoverResults(!query.has('stageId'))},[path]);
  const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=/^\/market(?:\/(?:cart|desk|orders(?:\/[a-z0-9_-]+)?|product\/[a-z0-9_-]+))?$/i.test(route)?'market':route==='/tools'?'tools':/^\/equipment(?:\/[^/]+)?$/.test(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))?'community':route==='/'?'home':'not-found';
  const settingsRead=usePublicResource<any>('/site-settings/public?view=site');
  const requiresDocuments=['rules','stage-detail','privacy','terms','consent'].includes(page)||route==='/documents';
@@ -85,6 +82,12 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const recordsRead=usePublicResource<any>(['home','records'].includes(page)?'/records/current':'');
  const teamsRead=usePublicResource<any>(page==='home'&&settings.homepage?.blocks?.find((block:any)=>block.id==='teams')?.enabled!==false&&settingsRead.data?'/teams/public':'');
  const peopleRead=usePublicResource<any>(page==='home'&&settings.homepage?.showParticipants!==false&&settings.homepage?.blocks?.find((block:any)=>block.id==='participants')?.enabled===true?'/participants/directory':'');
+ // When a visitor comes Back, hooks retain the previous public response
+ // while fetching again. Keep ready homepage panels mounted during that
+ // background request so scroll restoration has the real page geometry.
+ const homeStagesPending=stagesRead.loading&&stagesRead.data===undefined;
+ const homeRecordsPending=recordsRead.loading&&recordsRead.data===undefined;
+ const homeTeamsPending=teamsRead.loading&&teamsRead.data===undefined;
  const stages=useMemo(()=>listData<any>(stagesRead.data),[stagesRead.data]);
  const records=useMemo(()=>listData<any>(recordsRead.data),[recordsRead.data]);
  const loading=page==='stages'?calendarRead.loading||calendarQuery!==debouncedCalendarQuery:page==='results'?stagesRead.loading:page==='records'?recordsRead.loading:requiresDocuments?documentRead.loading:settingsRead.loading;
@@ -119,39 +122,9 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const live=usePublicLive<any[]>(liveEnabled&&liveStageId?liveStageId:'',livePublished?Math.min(60,Math.max(5,Number(liveSettings?.refreshSeconds)||5))*1000:0,readLive);
  const liveDetail=usePublicResource<any>(liveEnabled&&liveStageId?'/stages/public/'+encodeURIComponent(liveStageId):'');
  const liveStageClasses=(liveDetail.data?.data??liveDetail.data?.stage??liveDetail.data)?.stageClasses;
- useEffect(()=>{
-  if(page!=='results'||!autoDiscoverResults||selectedStageId||loading||stagesRead.failed)return;
-  let alive=true;
-  setResultsDiscoveryError(false);
-  const candidates=new Map<string,any[]>();
-  void discoverPublishedResults(stages,async id=>{
-   const rows=listData<any>(await apiGet('/results/stage/'+encodeURIComponent(id)));
-   candidates.set(id,rows);
-   return rows;
-  }).then(outcome=>{
-    if(!alive)return;
-    discoveredRows.current=outcome.stageId?{stageId:outcome.stageId,rows:candidates.get(outcome.stageId)??EMPTY_ROWS}:null;
-    setSelectedStageId(outcome.stageId??'');
-    setResultsDiscoveryError(!outcome.stageId&&outcome.failedIds.length>0);
-    setAutoDiscoverResults(false);
-  }).catch(()=>{if(alive){setResultsDiscoveryError(true);setAutoDiscoverResults(false)}});
-  return()=>{alive=false};
- },[page,autoDiscoverResults,selectedStageId,loading,stages,resultsRetryVersion,stagesRead.failed]);
- useEffect(()=>{
-  if(page!=='results')return;
-  if(!selectedStageId){setResults([]);setResultsLoading(false);setResultsFetchError(false);setResultsSettledStage(null);return}
-  const discovered=discoveredRows.current;
-  discoveredRows.current=null;
-  if(discovered?.stageId===selectedStageId){
-   setResults(discovered.rows);setResultsLoading(false);setResultsFetchError(false);setResultsSettledStage(selectedStageId);return;
-  }
-  let alive=true;setResults([]);setResultsLoading(true);setResultsFetchError(false);setResultsSettledStage(null);
-  apiGet<any>('/results/stage/'+encodeURIComponent(selectedStageId))
-   .then(r=>{if(alive)setResults(listData<any>(r))})
-   .catch(error=>{if(alive)setResultsFetchError(error?.status!==404)})
-   .finally(()=>{if(alive){setResultsSettledStage(selectedStageId);setResultsLoading(false)}});
-  return()=>{alive=false};
- },[page,selectedStageId,resultsRetryVersion]);
+ const protocol=usePublicProtocol(path,stages,page==='results'&&!loading&&!stagesRead.failed,go);
+ const {stageId:selectedStageId,rows:results}=protocol;
+ const resultsState=loading||protocol.loading?'loading':protocol.failed||stagesRead.failed?'error':results.length?'ready':'empty';
  const resultBadges=useSportHighlights(page==='results'&&selectedStageId&&results.length?
   new URLSearchParams({stageId:selectedStageId}).toString():'');
  const recordBadges=useSportHighlights(page==='records'&&records.length?'records=current':'');
@@ -164,12 +137,12 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
  const recordsError=recordsRead.failed&&<PublicReadError retry={recordsRead.retry} stale={Boolean(recordsRead.data)}>Не удалось загрузить рекорды.</PublicReadError>;
  return <PremiumProvider go={go} placeholders={settings.branding?.placeholders}><div className="usd usd-live" data-home={page==='home'?'':undefined}><PublicMetadata path={path} settings={settings} stage={stageDetailData?.id===stageDetailId?stageDetailData:null}/><PremiumHeader route={route} go={go} user={user} items={navItems} settings={settings}/>
-  {page==='home'?<main id="public-content" tabIndex={-1} className="p-home-main"><PremiumHome settings={settings} stages={stages} results={latest.data?.rows??EMPTY_ROWS} latestProtocolStageId={latest.data?.stageId??''} records={records} teams={listData(teamsRead.data?.teams??teamsRead.data)} participants={listData(peopleRead.data)} liveResults={live.data??EMPTY_ROWS} liveResultsStageId={liveStageId} liveStageClasses={liveStageClasses} loading={settingsRead.loading} blocks={{settingsError, stagesError, recordsError, loadingStages:stagesRead.loading, loadingRecords:recordsRead.loading, loadingLatest:latest.loading||stagesRead.loading, latestError:(latest.failed&&<PublicReadError retry={latest.retry}>Не удалось загрузить последние результаты.</PublicReadError>), teamsError:teamsRead.failed&&<PublicReadError retry={teamsRead.retry}>Не удалось загрузить команды.</PublicReadError>, live, loadingTeams:teamsRead.loading}}/></main>:<main id="public-content" tabIndex={-1} className={"u-container public-page p-inner-page public-page-"+page}>
+  {page==='home'?<main id="public-content" tabIndex={-1} className="p-home-main"><PremiumHome settings={settings} stages={stages} results={latest.data?.rows??EMPTY_ROWS} latestProtocolStageId={latest.data?.stageId??''} records={records} teams={listData(teamsRead.data?.teams??teamsRead.data)} participants={listData(peopleRead.data)} liveResults={live.data??EMPTY_ROWS} liveResultsStageId={liveStageId} liveStageClasses={liveStageClasses} loading={settingsRead.loading} blocks={{settingsError, stagesError, recordsError, loadingStages:homeStagesPending, loadingRecords:homeRecordsPending, loadingLatest:latest.loading||homeStagesPending, latestError:(latest.failed&&<PublicReadError retry={latest.retry}>Не удалось загрузить последние результаты.</PublicReadError>), teamsError:teamsRead.failed&&<PublicReadError retry={teamsRead.retry}>Не удалось загрузить команды.</PublicReadError>, live, loadingTeams:homeTeamsPending}}/></main>:<main id="public-content" tabIndex={-1} className={"u-container public-page p-inner-page public-page-"+page}>
    <div className="public-page-heading"><span className="public-page-kicker">USD · ОФИЦИАЛЬНЫЙ САЙТ</span>{!(/^\/(participants|news|cars|teams|documents|equipment)\/[^/]+$/.test(route))&&!route.startsWith('/market/product/')&&<h1>{pageTitle}</h1>}{page==='records'&&<Button to="/hall-of-fame" quiet>Зал славы</Button>}</div>
    {settingsError}{stagesError}{page==='stages'&&calendarFailed&&<PublicReadError retry={calendarRead.retry} stale={visibleCalendarStages.length>0}>Не удалось загрузить этапы.</PublicReadError>}{recordsError}{documentRead.failed&&<PublicReadError retry={documentRead.retry} stale={Boolean(documentRead.data)}>Не удалось загрузить документы.</PublicReadError>}
    <Suspense fallback={<PageSkeleton layout="cards" label="Загружаем раздел"/>}>
    <SectionContent>
-   {page==='hall-of-fame'&&<HallOfFame/>}
+   {page==='hall-of-fame'&&<HallOfFame sportShowcase={settings?.features?.sportShowcase===true}/>}
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
    {page==='market'&&(settingsRead.loading?<PageSkeleton layout="cards" label="Загружаем USD Market"/>:<PublicMarket path={path} go={go} account={user} enabled={settings?.features?.marketPilot===true} sandbox={settings?.features?.marketSandbox===true} copy={settings?.market} paused={settings?.market?.storefrontPaused===true}/>)}
    {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} wikiEnabled={settings?.features?.wiki!==false} accountId={user?.id}/>)}
@@ -187,12 +160,13 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
     </CollapsibleFilters>
     <div className="usd-filter-status"><span aria-live="polite">{loading?'Загрузка…':'Показано: '+visibleCalendarStages.length}</span>{(calendarQuery||calendarFilterCount>0)&&<button type="button" className="u-btn u-quiet usd-filter-clear" onClick={()=>{setCalendarQuery('');setCalendarFilter('all');setStageSeason('LATEST');setSavedStagesValue('')}}>Сбросить фильтры</button>}</div>
    </section>}
-   {page==='stages'&&<>{visibleCalendarStages.length?<div className="public-stage-grid">{visibleCalendarStages.map((s:any)=><article key={s.id} className="public-stage-card usd-stage-card-approved"><div className="usd-stage-poster">{settings.homepage?.stagePosters?.[s.id]||settings.branding?.placeholders?.stage?<PublicPhoto className="public-stage-list-poster" kind="stage" src={settings.homepage?.stagePosters?.[s.id]} alt={'Афиша '+s.name}/>:<div className="public-stage-list-poster public-stage-list-poster-placeholder"><span>USD</span><strong>{s.name}</strong><small>{formatStageDate(s.date)}</small></div>}</div><div className="usd-stage-card-copy"><div className="public-stage-card-top"><span>ЭТАП {s.stageNumber} <i>·</i> {s.season?.year||new Date(s.date).getFullYear()}</span><span className={s.status!=='COMPLETED'&&s.registrationOpen?'public-stage-status is-open':'public-stage-status'}>{s.status==='COMPLETED'?'ЭТАП ЗАВЕРШЁН':s.registrationOpen?'РЕГИСТРАЦИЯ ОТКРЫТА':'ОПУБЛИКОВАН'}</span></div><div className="usd-stage-card-info"><h2>{s.name}</h2><div className="public-stage-date">{formatStageDate(s.date)}</div><p className="public-stage-location">{[s.city,s.venue].filter(Boolean).join(' · ')||'Место проведения уточняется'}</p>{s.description&&<p className="public-stage-description">{s.description}</p>}{s.address&&<p className="public-stage-address">{s.address}</p>}</div><div className="public-stage-actions">{s.status!=='COMPLETED'&&s.registrationOpen&&<button className="public-stage-primary" onClick={e=>{e.stopPropagation();go('/login?next='+encodeURIComponent('/participant/register?stageId='+s.id))}}>Зарегистрироваться на этап <ArrowUpRight size={16} aria-hidden/></button>}{s.resultsPublishedAt&&<button className={s.status==='COMPLETED'?'public-stage-primary usd-stage-results':'public-stage-secondary usd-stage-results'} onClick={e=>{e.stopPropagation();setSelectedStageId(s.id);setAutoDiscoverResults(false);go('/results?stageId='+encodeURIComponent(s.id))}}>Результаты этапа <ArrowUpRight size={16} aria-hidden/></button>}<PublicLink className="public-stage-secondary usd-stage-more" to={'/stages/'+encodeURIComponent(s.id)}>Об этапе <ArrowUpRight size={16} aria-hidden/></PublicLink></div></div></article>)}</div>:null}{loading&&<PageSkeleton layout="calendar" label="Загружаем этапы"/>}{!loading&&!calendarFailed&&!visibleCalendarStages.length&&<div className="public-empty-state">{calendarQuery||calendarFilterCount>0?'Нет этапов по выбранным фильтрам.':'Опубликованных этапов пока нет.'}</div>}{!loading&&!calendarFailed&&calendarResponse?.nextCursor&&<div className="p-show-more"><button className="u-btn u-quiet" type="button" onClick={()=>setCalendarPage({key:calendarKey,cursor:calendarResponse!.nextCursor!,rows:visibleCalendarStages})}>Показать ещё этапы</button></div>}</>}
-   {page==='stage-detail'&&(()=>{const stage=(stageDetailData?.id===stageDetailId?stageDetailData:null)||publicStages.find((item:any)=>item.id===stageDetailId);return stageDetailSettledId===stageDetailId&&stageDetailError?<PublicReadError retry={()=>setStageDetailRetry(n=>n+1)} retryLabel="Попробовать ещё раз">{stageDetailError}</PublicReadError>:(stageDetailLoading||stageDetailSettledId!==stageDetailId)&&!stage?<PageSkeleton layout="stage-detail" label="Загружаем карточку этапа"/>:stage?<PublicEventCenter key={stage.id} stage={stage} settings={settings} go={go} rules={<PublicStageRulesSnapshot snapshot={stage.rulesSnapshot} currentPublished={settings.registration?.rulesDocument?.published} preferHistorical={stage.status==='COMPLETED'} stageName={stage.name}/>}/>:<EmptyState title="Этап недоступен" action={<Button to="/stages">Все этапы</Button>}>Этап не найден или больше не опубликован.</EmptyState>})()}{page==='results'&&<div className="public-results-workspace" data-results-state={loading||autoDiscoverResults&&!selectedStageId&&!stagesRead.failed||resultsLoading||Boolean(selectedStageId&&resultsSettledStage!==selectedStageId)?'loading':resultsDiscoveryError||resultsFetchError||stagesRead.failed&&!selectedStageId?'error':selectedStageId&&results.length?'ready':'empty'} aria-busy={loading||autoDiscoverResults&&!selectedStageId&&!stagesRead.failed||resultsLoading||Boolean(selectedStageId&&resultsSettledStage!==selectedStageId)}>
-    <ResultsStagePicker stages={publicStages} value={selectedStageId} onChange={id=>{const params=new URLSearchParams(location.search);params.set('stageId',id);params.delete('class');go('/results?'+params)}} formatDate={formatStageDate}/>
-    {loading||autoDiscoverResults&&!selectedStageId&&!stagesRead.failed||resultsLoading||Boolean(selectedStageId&&resultsSettledStage!==selectedStageId)?<PageSkeleton layout="scoreboard" label={autoDiscoverResults&&!selectedStageId&&!stagesRead.failed?'Ищем последние опубликованные результаты':'Загружаем результаты'}/>
-    :resultsDiscoveryError||resultsFetchError?<PublicReadError retryLabel="Повторить загрузку результатов" retry={()=>{setResultsDiscoveryError(false);setResultsFetchError(false);setAutoDiscoverResults(!selectedStageId);setResultsRetryVersion(v=>v+1)}}>Не удалось загрузить результаты. Проверьте соединение.</PublicReadError>
-    :stagesRead.failed&&!selectedStageId?null:!selectedStageId?<p className="public-muted-empty">Пока нет опубликованных результатов. Выберите этап из списка.</p>
+   {page==='stages'&&<>{visibleCalendarStages.length?<div className="public-stage-grid">{visibleCalendarStages.map((s:any)=><article key={s.id} className="public-stage-card usd-stage-card-approved"><div className="usd-stage-poster">{settings.homepage?.stagePosters?.[s.id]||settings.branding?.placeholders?.stage?<PublicPhoto className="public-stage-list-poster" kind="stage" src={settings.homepage?.stagePosters?.[s.id]} alt={'Афиша '+s.name}/>:<div className="public-stage-list-poster public-stage-list-poster-placeholder"><span>USD</span><strong>{s.name}</strong><small>{formatStageDate(s.date)}</small></div>}</div><div className="usd-stage-card-copy"><div className="public-stage-card-top"><span>ЭТАП {s.stageNumber} <i>·</i> {s.season?.year||new Date(s.date).getFullYear()}</span><span className={s.status!=='COMPLETED'&&s.registrationOpen?'public-stage-status is-open':'public-stage-status'}>{s.status==='COMPLETED'?'ЭТАП ЗАВЕРШЁН':s.registrationOpen?'РЕГИСТРАЦИЯ ОТКРЫТА':'ОПУБЛИКОВАН'}</span></div><div className="usd-stage-card-info"><h2>{s.name}</h2><div className="public-stage-date">{formatStageDate(s.date)}</div><p className="public-stage-location">{[s.city,s.venue].filter(Boolean).join(' · ')||'Место проведения уточняется'}</p>{s.description&&<p className="public-stage-description">{s.description}</p>}{s.address&&<p className="public-stage-address">{s.address}</p>}</div><div className="public-stage-actions">{s.status!=='COMPLETED'&&s.registrationOpen&&<button className="public-stage-primary" onClick={e=>{e.stopPropagation();go('/login?next='+encodeURIComponent('/participant/register?stageId='+s.id))}}>Зарегистрироваться на этап <ArrowUpRight size={16} aria-hidden/></button>}{s.resultsPublishedAt&&<button className={s.status==='COMPLETED'?'public-stage-primary usd-stage-results':'public-stage-secondary usd-stage-results'} onClick={e=>{e.stopPropagation();go('/results?stageId='+encodeURIComponent(s.id))}}>Результаты этапа <ArrowUpRight size={16} aria-hidden/></button>}<PublicLink className="public-stage-secondary usd-stage-more" to={'/stages/'+encodeURIComponent(s.id)}>Об этапе <ArrowUpRight size={16} aria-hidden/></PublicLink></div></div></article>)}</div>:null}{loading&&<PageSkeleton layout="calendar" label="Загружаем этапы"/>}{!loading&&!calendarFailed&&!visibleCalendarStages.length&&<div className="public-empty-state">{calendarQuery||calendarFilterCount>0?'Нет этапов по выбранным фильтрам.':'Опубликованных этапов пока нет.'}</div>}{!loading&&!calendarFailed&&calendarResponse?.nextCursor&&<div className="p-show-more"><button className="u-btn u-quiet" type="button" onClick={()=>setCalendarPage({key:calendarKey,cursor:calendarResponse!.nextCursor!,rows:visibleCalendarStages})}>Показать ещё этапы</button></div>}</>}
+   {page==='stage-detail'&&(()=>{const stage=(stageDetailData?.id===stageDetailId?stageDetailData:null)||publicStages.find((item:any)=>item.id===stageDetailId);return stageDetailSettledId===stageDetailId&&stageDetailError?<PublicReadError retry={()=>setStageDetailRetry(n=>n+1)} retryLabel="Попробовать ещё раз">{stageDetailError}</PublicReadError>:(stageDetailLoading||stageDetailSettledId!==stageDetailId)&&!stage?<PageSkeleton layout="stage-detail" label="Загружаем карточку этапа"/>:stage?<PublicEventCenter key={stage.id} stage={stage} settings={settings} go={go} rules={<PublicStageRulesSnapshot snapshot={stage.rulesSnapshot} currentPublished={settings.registration?.rulesDocument?.published} preferHistorical={stage.status==='COMPLETED'} stageName={stage.name}/>}/>:<EmptyState title="Этап недоступен" action={<Button to="/stages">Все этапы</Button>}>Этап не найден или больше не опубликован.</EmptyState>})()}{page==='results'&&<div className="public-results-workspace" data-results-state={resultsState} aria-busy={resultsState==='loading'}>
+    <ResultsStagePicker scope={protocol.scope} value={selectedStageId} onChange={protocol.select} formatDate={formatStageDate}/>
+    {resultsState==='loading'?<PageSkeleton layout="scoreboard" label={!selectedStageId?'Ищем последние опубликованные результаты':'Загружаем результаты'}/>
+    :stagesRead.failed?null
+    :protocol.failed?<PublicReadError retryLabel="Повторить загрузку результатов" retry={protocol.retry}>Не удалось загрузить результаты. Проверьте соединение.</PublicReadError>
+    :!selectedStageId?<p className="public-muted-empty" role="status">{protocol.scope.cleared&&protocol.scope.options.length?'Выберите этап, чтобы посмотреть результаты.':protocol.scope.unavailable?'Результаты этого этапа недоступны. Выберите другой этап.':protocol.scope.season?'В выбранном сезоне пока нет опубликованных результатов.':'Пока нет опубликованных результатов.'}</p>
     :results.length?<PublicScoreboard key={selectedStageId} rows={results} stage={publicStages.find(s=>s.id===selectedStageId)}>{(rows,gapFor)=><PublicResultCards rows={rows} variant="stage" go={go} gapFor={gapFor} badges={resultBadges}/>}</PublicScoreboard>
     :<p className="public-muted-empty">Опубликованных результатов по выбранному этапу пока нет.</p>}
    </div>}{page==='records'&&(!recordsRead.failed||recordsRead.data)&&(loading?<PageSkeleton layout="records" label="Загружаем рекорды"/>:records.length?<PublicMeasurements rows={records}>{rows=><PublicRecordCards rows={rows} go={go} badges={recordBadges}/>}</PublicMeasurements>:<p className="public-muted-empty">Рекорды пока не опубликованы.</p>)}{page==='rules'&&(!documentRead.failed||documentRead.data)&&(loading?<PageSkeleton layout="document" label="Загружаем регламент"/>:<PublicRulesPage settings={settings} go={go} rulesText={settings.registration?.rulesText||''}/>)}

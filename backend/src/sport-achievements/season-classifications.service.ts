@@ -3,7 +3,8 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
 import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
-import { canonicalSeasonAthlete, publicAwardConsent, uniqueSeasonPlacement, verifiedSeasonParticipation } from './sport-publication';
+import { featureEnabled, featureControlsFromNavigation } from '../site-settings/feature-controls';
+import { verifiedSportResult, canonicalSeasonAthlete, publicAwardConsent, uniqueSeasonPlacement, verifiedSeasonParticipation } from './sport-publication';
 
 type Actor = AuthenticatedRequest['user'];
 type Fields = Record<string, unknown>;
@@ -15,6 +16,9 @@ type PublicTitle = {
   className: string;
   direction: string;
   participantId: string;
+  hasPhoto?: boolean;
+  currentTeam?: string | null;
+  seasonCar?: {id:string; brand:string; model:string} | null;
   firstName: string;
   lastName: string;
   protocolUrl: string;
@@ -82,12 +86,29 @@ export class SeasonClassificationsService {
     if (owner && !owner.participantId) throw new ForbiddenException('Сначала создайте спортивный профиль');
     const athleteId = owner ? identifier(owner.participantId) : query.athleteId != null ? identifier(query.athleteId) : null;
     const cursor = readPage(query.cursor);
-    const settings = owner ? null : await this.db.siteSettings.findUnique({where:{id:'default'},select:{legal:true}});
+    const settings = owner ? null : await this.db.siteSettings.findUnique({where:{id:'default'},select:{legal:true,navigation:true}});
     const version = publicationVersion(settings?.legal);
     if (!version && !owner) return {data: [], nextCursor: null};
+    // Never infer the title-winning vehicle from the current garage. Select a
+    // public photo only from a verified appearance in this class and season.
+    const showcase = !owner && featureEnabled('sportShowcase',featureControlsFromNavigation(settings?.navigation));
+    const galleryFields = showcase ? Prisma.sql`,
+      CASE WHEN p."publicationConsent" @> '{"team":true}'::jsonb THEN p.team END AS "currentTeam",
+      (p."publicationConsent" @> '{"profilePhoto":true}'::jsonb AND NULLIF(p."photoUrl",'') IS NOT NULL) AS "hasPhoto",
+      CASE WHEN p."publicationConsent" @> '{"car":true,"carPhoto":true}'::jsonb THEN (
+        SELECT jsonb_build_object('id',car.id,'brand',car.brand,'model',car.model)
+        FROM "Registration" e
+        JOIN "Car" car ON car.id=e."carId" AND car."participantId"=p.id
+        JOIN "Stage" g ON g.id=e."stageId" AND g."seasonId"=sc."seasonId"
+        JOIN "RegistrationClass" ec ON ec."registrationId"=e.id AND ec."classId"=sc."classId"
+        JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
+        WHERE e."participantId"=p.id AND car."isPublic" AND car."isActive" AND NULLIF(car."photoUrl",'') IS NOT NULL
+          AND ${verifiedSportResult()}
+        ORDER BY g.date DESC,car.id LIMIT 1
+      ) END AS "seasonCar"` : Prisma.empty;
     const rows = await this.db.$queryRaw<PublicTitle[]>`
       SELECT sc.id, s.year, c.id AS "classId", c.name AS "className", d.name AS direction,
-        p.id AS "participantId", p."firstName", p."lastName", sc."protocolUrl", e.place
+        p.id AS "participantId", p."firstName", p."lastName", sc."protocolUrl", e.place ${galleryFields}
       FROM "SeasonClassification" sc
       JOIN "Season" s ON s.id=sc."seasonId"
       JOIN "Class" c ON c.id=sc."classId"

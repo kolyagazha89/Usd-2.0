@@ -1,7 +1,7 @@
 import {SportBadge,type SportAwardKind} from './public/SportBadge';
 import {ArrowUpRight} from 'lucide-react';
 import {AdminEntityLink} from './admin/AdminEntityLink';
-import {officialPlace, scoreUnit} from './public/scoreboard-model';
+import {officialPlace, scoreUnit, protocolNumber} from './public/scoreboard-model';
 import {Link as PublicLink} from './public/PremiumUI';
 import {publicResultUnit, publicResultValue} from './public-result-utils';
 import {getPublicEntityPhotoUrl} from './api';
@@ -20,7 +20,8 @@ export function PublicResultCards({rows,variant,go,gapFor,badges}:{rows:any[];va
   const stageName=r.registration?.stage?.name||r.stage?.name||'';
   const stageDate=r.registration?.stage?.date||r.stage?.date;
   const stageId=r.registration?.stage?.id||r.stage?.id||r.stageId||r.registration?.stageId;
-  const context=[stageName,stageDate?new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',year:'numeric'}).format(new Date(stageDate)):null].filter(Boolean).join(' · ');
+  const number=gapFor?protocolNumber(r):null;
+  const context=[number?'№ '+String(number).padStart(3,'0'):null,stageName,stageDate?new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',year:'numeric'}).format(new Date(stageDate)):null].filter(Boolean).join(' · ');
   const target=stageId?'/results?stageId='+encodeURIComponent(String(stageId)):'/results';
   const interactive=Boolean(go&&variant!=='stage');
   const gap=gapFor?.(r)??null;

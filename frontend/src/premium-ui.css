@@ -191,9 +191,6 @@ body { --usd-dock-height:env(safe-area-inset-bottom,0px); }
 @media(max-width:760px){
  body:has(> .participant-dock-viewport) { --usd-dock-height:calc(79px + env(safe-area-inset-bottom)); }
 }
-@media(max-width:740px){
- body:has(.usd-live):has(> .u-mobile-dock) { --usd-dock-height:calc(66px + env(safe-area-inset-bottom,0px)); }
-}
 html:has(.cookie-notice) { scroll-padding-bottom:calc(var(--usd-cookie-height,180px) + 110px); }
 body:has(.cookie-notice) .app-shell .main .content,
 body:has(.cookie-notice) .participant-portal-main,

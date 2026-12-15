@@ -30,7 +30,9 @@ try{
     (member?'<header class="participant-portal-header usd-member-header"><button class="public-brand"><span class="participant-brand-logo">USD</span><span>Личный кабинет</span></button><div class="participant-header-actions">'+controls+'</div></header>':
      '<header class="u-header p-public-header"><div class="u-container u-header-inner"><button class="u-brand">USD</button><nav class="public-nav"><button class="public-nav-toggle">Меню</button></nav></div></header>')+
     '<main id="public-content" class="'+(member?'participant-portal-main':'u-container p-inner-page')+'" style="min-height:2400px"><h1>Проверка шапки</h1>'+(member?'<label>Бренд <input id="usd-keyboard-probe" type="search" placeholder="Бренд"></label>':'')+'</main></div>'+
-    (member?'<div class="participant-dock-viewport">':'')+'<nav class="'+(member?'participant-tabs participant-tabs-with-team':'u-mobile-dock')+'" aria-label="Навигация"><a href="#">Обзор</a><a href="#">Профиль</a><a href="#">Автомобили</a><a href="#">Регистрации</a><a href="#">Команда</a></nav>'+(member?'</div>':'')+'<div class="usd-scroll-progress" style="transform:scaleX(1)"></div>');
+    (member?'<div class="participant-dock-viewport">':'')+'<nav class="'+(member?'participant-tabs participant-tabs-with-team':'u-mobile-dock')+'" aria-label="Навигация">'+
+    (member?'<a href="#">Обзор</a><a href="#">Профиль</a><a href="#">Гараж</a><a href="#">Регистрации</a><a href="#">Команда</a>':'<a href="#">Главная</a><a href="#">Этапы</a><a href="#">Результаты</a><a href="#">Кабинет</a>')+
+    '</nav>'+(member?'</div>':'')+'<div class="usd-scroll-progress" style="transform:scaleX(1)"></div>');
    await page.addStyleTag({content:css});
    await page.addScriptTag({content:observer.code});
    await page.evaluate(({header,member})=>window.HeaderSize.observeHeaderSize(document.querySelector(header),member?'--usd-member-header-size':'--usd-public-header-size'),{header,member});
@@ -55,7 +57,9 @@ try{
      assert.ok(geometry.content.top>=geometry.header.bottom-1,'page content must reserve the whole header');
      assert.equal(geometry.progress.top,top,'scroll progress belongs below the notch/status bar');
      assert.ok(geometry.progressLayer>geometry.headerLayer,'member header must not hide scroll progress');
-     assert.ok(Math.abs(geometry.dock.bottom-height)<=1,'dock must remain at the viewport bottom');
+     const expectedDockBottom=member?height:height-Math.max(8,bottom);
+     assert.ok(Math.abs(geometry.dock.bottom-expectedDockBottom)<=1,'dock stays anchored at the expected viewport inset');
+     if(!member)assert.equal(geometry.dock.height,52,'public island remains compact');
      assert.ok(geometry.dockItems.every(box=>box.bottom<=height-bottom+1),'dock controls must remain above the home indicator');
      await page.evaluate(()=>scrollTo(0,400));
      assert.equal(await page.locator(header).evaluate(e=>e.getBoundingClientRect().top),0,'header stays fixed while scrolling');

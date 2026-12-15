@@ -1,0 +1,161 @@
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {readFile,mkdir} from 'node:fs/promises';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
+import {getCandidateQaOptions,isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
+
+const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const output=path.resolve('candidate-browser-qa/garage-pro');
+await mkdir(output,{recursive:true});
+const dist=path.resolve('frontend/dist');
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
+const server=createServer(async(req,res)=>{
+ try{
+  const pathname=new URL(req.url,'http://localhost').pathname;
+  const file=path.resolve(dist,'.'+(pathname==='/'?'/index.html':pathname));
+  if(!file.startsWith(dist+path.sep))throw Error();
+  const data=await readFile(file).catch(()=>readFile(path.join(dist,'index.html')));
+  const contentType=types[path.extname(file)]??'text/html';
+  res.writeHead(200,{'Content-Type':contentType});res.end(data);
+ }catch{res.writeHead(404).end()}
+});
+const studio={id:'fixture-studio',name:'Аудиостудия «Точный настрой»',tier:'STUDIO',isActive:true,isPublished:true,
+ description:'Установка и настройка систем для повседнева. Измеряем результат и подбираем детали под вашу машину.',
+ studioProfile:{city:'Тюмень',verifiedOn:'2026-12-11',services:['Установка', 'Настройка'],contactUrl:'https://example.invalid/studio/contact',portfolioUrl:'https://example.invalid/studio/portfolio'}};
+const secondStudio={...studio,id:'fixture-city',name:'Южная студия',studioProfile:{...studio.studioProfile,city:'Краснодар'}};
+const hiddenStudio={...studio,id:'fixture-draft',name:'Черновик студии',isPublished:false};
+const hiddenContact='https://example.invalid/private-draft';
+hiddenStudio.studioProfile={...studio.studioProfile,contactUrl:hiddenContact};
+const person={id:'fixture-person',lastName:'Тестовый',firstName:'Автор'};
+const car={id:'fixture-car',brand:'Lada',model:'Vesta',participant:person,configurations:[]};
+const title='Как мы собрали новый короб';
+const photo={kind:'image',assetId:'garage-journal-fixture',alt:'Схема сборки',caption:'Готовый короб'};
+const story={id:'fixture-post',title,publishedAt:'2026-12-11T12:00:00Z',description:'Доработка повседневной системы.',car,cover:photo};
+const pageData=items=>({enabled:true,items,hasMore:false});
+const svg='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect fill="#1e293b" width="100%" height="100%"/><rect fill="#dc254c" x="30" y="270" width="580" height="20"/><text fill="white" x="30" y="120" font-size="48">USD · GARAGE</text></svg>';
+const browser=await chromium.launch(getBrowserLaunchOptions());
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base='http://127.0.0.1:'+server.address().port;
+const baseline=process.env.USD_GARAGE_PRO_BASELINE==='1';
+try{
+ for(const width of getCandidateQaOptions().widths){
+  const context=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block',reducedMotion:'reduce'});
+  let enabled=true,articleStatus=503,feedStatus=200,cmsStatus=200,longDirectory=false;
+  await context.route('**/*',async route=>{
+   const url=new URL(route.request().url());
+   if(url.origin===base)return route.continue();
+   if(!isCandidateApiRequest(url))return route.abort();
+   const target=url.pathname;
+   if(target.startsWith('/media/'))return route.fulfill({contentType:'image/svg+xml',body:svg});
+   if(target==='/site-settings/public')return route.fulfill({status:cmsStatus,json:{settings:{features:{usdPro:enabled,communityFollows:true},homepage:{blocks:[]},branding:{},news:[],partners:longDirectory?[studio,...Array.from({length:10},(_,i)=>({...secondStudio,id:'extra-studio-'+i,name:'Студия Краснодар '+(10+i)})),hiddenStudio]:[studio,secondStudio,hiddenStudio],legal:{}}}});
+   if(target==='/garage-journal/public/feed')return route.fulfill({status:feedStatus,json:{...pageData([story]),hasMore:url.searchParams.get('page')==='0'}});
+   if(target==='/cars/fixture-car')return route.fulfill({json:car});
+   if(target==='/garage-journal/cars/fixture-car/public/fixture-post')return route.fulfill({status:articleStatus,json:pageData([{...story,blocks:[{kind:'paragraph',text:'После замены корпуса прибавили 1,2 дБ.'},photo]}])});
+   if(target==='/garage-journal/cars/fixture-car/public')return route.fulfill({json:pageData([story])});
+   if(target.startsWith('/garage-journal/cars/fixture-car/articles/'))return route.fulfill({json:{...pageData([]),likes:0}});
+   return route.fulfill({json:[]});
+  });
+  const page=await context.newPage();page.setDefaultTimeout(4500);
+  const errors=[];page.on('pageerror',err=>errors.push(err.message));
+  const screenshot=label=>page.screenshot({path:path.join(output,`${baseline?'before':'after'}-${label}-${width}.png`)});
+  const visible=(name)=>page.getByText(name,{exact:true}).isVisible();
+  const assertFit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.goto(base+'/partners?view=studios&city='+encodeURIComponent('Тюмень')+'&q='+encodeURIComponent('настройка'));
+  const consent=page.getByRole('button',{name:'Только необходимые',exact:true});if(await consent.isVisible())await consent.click();
+  const studioRegion=page.getByRole('region',{name:'Каталог студий USD Pro'});
+  await studioRegion.getByRole('link',{name:/Открыть карточку/}).waitFor();
+  await assertFit();await screenshot('studios');
+  const studioLinks=studioRegion.getByRole('link',{name:/Открыть карточку/});
+  assert.equal(await studioLinks.count(),1);
+  assert.equal(await visible(hiddenStudio.name),false);
+  await studioLinks.click();
+  const detail=page.getByRole('article',{name:'Карточка студии'});
+  await detail.getByRole('link',{name:'Открыть контакт'}).waitFor();
+  assert.equal(await detail.getByRole('link',{name:'Открыть контакт'}).getAttribute('href'),studio.studioProfile.contactUrl);
+  const link=detail.getByRole('link',{name:'Все студии USD Pro'});
+  const back=await link.getAttribute('href');
+  await assertFit();await screenshot('studio-detail');
+  if(baseline)console.log(width,'studio return loses q and city',back);
+  else{
+   assert.match(back,/city=/);assert.match(back,/q=/);
+   await link.click();
+   assert.equal(await studioRegion.getByRole('combobox',{name:'Город'}).inputValue(),'Тюмень');
+   await page.goto(base+'/partners?view=studios&studio=fixture-draft');
+   await page.getByText('Карточка студии недоступна').waitFor();
+   assert.equal(await page.locator('a[href="'+hiddenContact+'"]').count(),0);
+   longDirectory=true;
+   await page.goto(base+'/partners?view=studios&city='+encodeURIComponent('Краснодар'));
+   if(width<600){
+    const last=studioRegion.getByRole('link',{name:/Открыть карточку/}).last();
+    await last.waitFor();await last.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    const position=await page.evaluate(()=>window.scrollY);
+    assert.ok(position>500);
+    await last.click();
+    const heading=detail.getByRole('heading',{name:/Студия Краснодар/});
+    await heading.waitFor();
+    await page.waitForFunction(()=>{const box=document.querySelector('[data-studio-heading]')?.getBoundingClientRect();return box&&box.top>=72&&box.bottom<innerHeight-60});
+    await page.goBack();
+    await studioRegion.waitFor();
+    await page.waitForFunction(y=>Math.abs(window.scrollY-y)<15,position);
+   }
+  }
+  await page.goto(base+'/news?feed=garage');
+  await page.getByText(title,{exact:true}).waitFor();
+  await assertFit();await screenshot('feed');
+  await page.getByRole('link',{name:'Читать статью',exact:true}).click();
+  if(baseline){
+   await page.getByText('Статья недоступна',{exact:true}).waitFor();
+   console.log(width,'503 presented as missing',await visible('Статья недоступна'),'retry',await page.getByRole('button',{name:'Повторить'}).count());
+   await screenshot('article-503');
+   articleStatus=200;await page.reload();
+  }else{
+   await page.getByText('Не удалось загрузить статью.',{exact:true}).waitFor();
+   await screenshot('article-503');articleStatus=200;
+   await page.getByRole('button',{name:'Повторить',exact:true}).click();
+  }
+  await page.getByRole('heading',{name:title,exact:true}).waitFor();
+  assert.equal(await page.locator('.public-garage-journal figcaption').textContent(),'Готовый короб');
+  await assertFit();await screenshot('article');
+  if(!baseline){
+   assert.equal(await page.getByRole('link',{name:'В ленту бортжурналов',exact:true}).getAttribute('href'),'/news?feed=garage');
+   await page.getByRole('link',{name:'В ленту бортжурналов',exact:true}).click();
+   await page.getByRole('link',{name:'Дальше',exact:true}).click();
+   await page.waitForURL(/page=1$/);
+   await page.getByRole('link',{name:'Читать статью',exact:true}).click();
+   await page.getByRole('link',{name:'Все статьи машины',exact:true}).waitFor();
+   assert.equal(await page.getByRole('link',{name:'В ленту бортжурналов',exact:true}).getAttribute('href'),'/news?feed=garage&page=1');
+   await page.goBack();await page.waitForURL(/page=1$/);
+   await page.getByRole('link',{name:'Читать статью',exact:true}).click();
+   await page.getByRole('link',{name:'Все статьи машины',exact:true}).click();
+   await page.getByRole('heading',{name:'Бортжурнал',exact:true}).waitFor();
+   articleStatus=404;
+   await page.goto(base+'/cars/fixture-car?journal=fixture-post&source=following&feedPage=2');
+   await page.getByRole('heading',{name:'Статья недоступна',exact:true}).waitFor();
+   assert.equal(await page.getByRole('link',{name:'В ленту бортжурналов',exact:true}).getAttribute('href'),'/news?feed=garage&view=following&page=2');
+   assert.equal(await page.getByRole('button',{name:'Повторить',exact:true}).count(),0);
+   await page.goto(base+'/partners?view=studios&city='+encodeURIComponent('Тюмень')+'&q=idontexist');
+   await page.getByText('Студий по запросу нет',{exact:true}).waitFor();
+   await page.getByRole('link',{name:'Показать все студии',exact:true}).click();
+   await studioRegion.getByRole('link',{name:/Открыть карточку/}).first().waitFor();
+   enabled=false;
+   await page.goto(base+'/partners?view=studios&studio=fixture-studio');
+   await page.getByText('Каталог USD Pro пока недоступен',{exact:true}).waitFor();
+   assert.equal(await page.locator('a[href="'+studio.studioProfile.contactUrl+'"]').count(),0);
+   enabled=true;cmsStatus=503;
+   await page.goto(base+'/partners?view=studios');
+   await page.getByText(/Не удалось загрузить настройки сайта/).first().waitFor();
+   assert.equal(await page.getByText('Проверенные карточки ещё не опубликованы',{exact:true}).count(),0);
+   cmsStatus=200;feedStatus=503;
+   await page.goto(base+'/news?feed=garage');
+   await page.getByText('Не удалось загрузить ленту.',{exact:false}).first().waitFor();
+   feedStatus=200;
+   await page.getByRole('button',{name:'Повторить',exact:true}).click();
+   await page.getByText(title,{exact:true}).waitFor();
+  }
+  assert.deepEqual(errors,[]);
+  console.log(width,'passed');
+  await context.close();
+ }
+} finally { await browser.close();server.close(); }

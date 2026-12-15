@@ -215,13 +215,6 @@ body .usd-live .u-footer {
  background:linear-gradient(180deg,#101721,#0d131b);
 }
 body .usd-live .u-footer :is(a,button):focus-visible {outline-offset:4px}
-/* The public dock is portaled to document.body, outside .usd-live. */
-body > .u-mobile-dock {
- background:rgba(13,19,27,.96);
- border-top:1px solid var(--usd-stroke-dark);
- backdrop-filter:blur(16px);
- -webkit-backdrop-filter:blur(16px);
-}
 /* Member garage and registration wizard retain the graphite language but
  * use a less cramped grid and stronger hierarchy throughout. */
 body .usd-member {
@@ -490,7 +483,7 @@ body .usd-live .p-public-header {
 }
 @media(max-width:740px) {
  body:has(.usd-live):has(> .u-mobile-dock) .usd-live {
-  padding-bottom:calc(66px + env(safe-area-inset-bottom,0px));
+  padding-bottom:var(--usd-dock-height);
  }
 }
 /* Explicit Safari-safe search results instead of unsupported datalist popups. */

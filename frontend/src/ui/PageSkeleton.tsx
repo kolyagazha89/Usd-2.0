@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react';
 import './page-skeleton.css';
 
 export type SkeletonLayout='cards'|'results'|'table'|'profile'|'document'|'form'|'dashboard'|'member-registrations'|'member-garage'|'member-team'|'member-personal'|'member-consents'|'member-security'|'member-sessions'|'member-notifications'|'member-car'|'configuration-list'|'configuration-history'|'calendar'|'scoreboard'|'records'|'stage-detail'|'athlete-catalog'|'athlete-profile'|'team-catalog'|'team-profile'|'news-detail'|'event-results'|'member-pass'|'registration-detail';
@@ -13,7 +14,20 @@ function Block({kind=''}:{kind?:string}){return <span className={'usd-skeleton-b
 function Field(){return <div className="usd-sk-field"><Line size="short"/><Block kind="usd-skeleton-field"/></div>}
 function Actions({count=2}:{count?:number}){return <div className="usd-sk-actions">{Array.from({length:count},(_,i)=><Block key={i} kind="usd-skeleton-field"/>)}</div>}
 function Metrics({count=3}:{count?:number}){return <div className="usd-sk-metrics" data-count={count}>{Array.from({length:count},(_,i)=><div key={i}><Block kind="usd-sk-number"/><Line size="medium"/></div>)}</div>}
-function RegistrationCards(){return <section className="participant-section member-registration-section"><div className="usd-discovery-controls member-registration-controls"><div className="usd-discovery-filters member-registration-filters" data-skeleton-section="filters">{Array.from({length:4},(_,i)=><Block key={i} kind="usd-skeleton-field"/>)}</div><div className="usd-discovery-search"><Field/></div><Line size="short"/></div><div className="participant-registration-list" data-skeleton-section="cards">{[0,1].map(i=><article key={i}><Line size="medium"/><div className="participant-registration-main"><Block kind="usd-sk-heading"/><Line/><div className="participant-registration-number-groups"><section className="participant-registration-number-group"><Line size="short"/><Lines/></section></div><Actions count={3}/></div></article>)}</div></section>}
+function RegistrationCards({boot=false}:{boot?:boolean}){
+ return <section className={boot?'boot-reg':'participant-section member-registration-section'}>
+  <div className={boot?'boot-reg-controls':'usd-discovery-controls member-registration-controls'}>
+   <div className={boot?'boot-reg-filters':'usd-discovery-filters member-registration-filters'} data-skeleton-section="filters">{Array.from({length:4},(_,i)=><Block key={i} kind="usd-skeleton-field"/>)}</div>
+   <div className={boot?'boot-reg-search':'usd-discovery-search'}><Field/></div><Line size="short"/>
+  </div>
+  <div className={boot?'boot-reg-list':'participant-registration-list'} data-skeleton-section="cards">{[0,1].map(i=><article key={i}><Line size="medium"/>
+   <div className={boot?'usd-sk-stack':'participant-registration-main'}><Block kind="usd-sk-heading"/><Line/>
+    <div className={boot?'':'participant-registration-number-groups'}><section className={boot?'usd-sk-panel usd-sk-stack':'participant-registration-number-group'}><Line size="short"/><Lines/></section></div>
+    <Actions count={3}/>
+   </div>
+  </article>)}</div>
+ </section>;
+}
 function Garage(){return <><section className="participant-section"><div className="participant-section-head usd-sk-section-head"><Lines/><Block kind="usd-skeleton-field"/></div><div className="participant-car-grid">{[0,1].map(i=><article key={i} className="participant-car-card"><div className="participant-car-icon"><Block kind="usd-sk-fill"/></div><div className="participant-car-details"><Block kind="usd-sk-heading"/><Lines/></div><div className="participant-car-actions"><Actions count={3}/></div><div className="member-car-sport"><Metrics/><Block kind="usd-skeleton-field"/></div></article>)}</div></section><div className="usd-sk-panel"><Line size="medium"/></div></>}
 function Dashboard(){return <div className="member-home"><div className="member-home-lead"><article className="member-race-card usd-sk-stack"><Line size="medium"/><Block kind="usd-sk-heading"/><Lines/><Block kind="usd-sk-para"/><Actions count={1}/></article><article className="member-pass-card usd-sk-stack"><Line size="medium"/><div className="usd-sk-identity"><Block kind="usd-skeleton-avatar"/><Lines/></div><Metrics/><Actions count={2}/></article></div><section className="member-readiness usd-sk-stack"><Block kind="usd-sk-heading"/><Rows count={4}/></section><section className="usd-sk-stack"><Block kind="usd-sk-heading"/><Line/><div className="usd-sk-panel"><Metrics count={4}/></div><div className="usd-sk-panel usd-sk-stack"><Line size="medium"/><Block kind="usd-sk-chart"/></div></section><div className="member-home-secondary"><section className="member-garage-panel usd-sk-stack"><Lines/><Block kind="usd-skeleton-image"/><Metrics/><Actions count={1}/></section><section className="member-results-panel usd-sk-stack"><Lines/><Rows count={3}/></section></div></div>}
 function Personal({layout}:{layout:SkeletonLayout}){const fields=layout==='member-personal'?6:layout==='member-security'?4:layout==='member-sessions'?0:2;return <section className="participant-section usd-sk-stack"><Block kind="usd-sk-heading"/>{layout==='member-personal'&&<div className="member-profile-summary"><Lines/><Line size="short"/></div>}{fields>0&&<div className="participant-form-grid">{Array.from({length:fields},(_,i)=><Field key={i}/>)}</div>}{layout==='member-personal'&&<div className="usd-sk-identity"><Block kind="usd-skeleton-profile-photo"/><Lines/></div>}{layout==='member-sessions'?<Rows count={3}/>:<><Line size="medium"/><Actions count={1}/></>}</section>}
@@ -66,13 +80,53 @@ export function memberSkeletonLayout(tab:string,section='personal'):SkeletonLayo
  return tab==='cars'?'member-garage':tab==='registrations'?'member-registrations':tab==='team'?'member-team':'dashboard';
 }
 
-/** Session restoration must not flash the homepage splash or reveal fake interactive controls. */
-export function RouteBootSkeleton({path}:{path:string}){
+// Use only boot-safe components here: portal CSS loads with the delayed
+// bundle and must not repaint the placeholder or change its dimensions.
+function MemberBootContent({layout}:{layout:SkeletonLayout}){
+ let content;
+ if(layout==='dashboard'){
+  content=<div className="usd-sk-stack">
+   <div className="usd-skeleton-dashboard-lead">{[0,1].map(i=><div className="usd-sk-panel usd-sk-stack" key={i}>
+    <Line size="short"/><Block kind="usd-sk-heading"/><Lines/>{i===1?<Metrics/>:<Block kind="usd-sk-para"/>}<Actions count={1}/>
+   </div>)}</div>
+   <div className="usd-sk-panel usd-sk-stack"><Block kind="usd-sk-heading"/><Rows count={4}/></div>
+  </div>;
+ }else if(layout==='member-garage'||layout==='member-car'){
+  content=<div className="usd-sk-stack"><Actions count={1}/><Cards count={2}/></div>;
+ }else if(layout==='member-registrations'){
+  content=<RegistrationCards boot/>;
+ }else if(layout==='member-pass'||layout==='registration-detail'||layout==='configuration-list'){
+  content=<div className="usd-sk-stack"><Actions/><Rows count={4}/></div>;
+ }else if(layout==='member-sessions'||layout==='member-team'){
+  content=<Rows count={3}/>;
+ }else{
+  content=<div className="usd-skeleton-form">{[0,1,2].map(i=><Field key={i}/>)}<Actions count={1}/></div>;
+ }
+ const label='Загружаем личный кабинет';
+ return <div className="usd-skeleton" data-tone="dark" data-layout={layout} role="status" aria-label={label}>
+  <span className="usd-sk-status-text">{label}</span><div className="usd-skeleton-content" aria-hidden="true">{content}</div>
+ </div>;
+}
+
+function BootHeader(){return <div className="usd-route-boot-header" aria-hidden="true"><span className="usd-skeleton-bar usd-skeleton-avatar"/><Line size="medium"/><Line size="short"/></div>}
+
+/** The fallback follows the committed destination, not the public page that opened it. */
+export function RouteBootSkeleton({path,navigation}:{path:string;navigation?:ReactNode}){
  const route=path.split('?')[0],query=new URLSearchParams(path.split('?')[1]??'');
- const admin=route.startsWith('/admin'),login=route==='/login';
- const layout:SkeletonLayout=login?'form':admin?(route==='/admin'||route==='/admin/'?'dashboard':/(?:\/new|\/edit|\/configurations)(?:\/|$)/.test(route)?'form':'table'):route==='/participant/configurations'?'configuration-list':route==='/participant/car'?'member-car':route==='/participant'?memberSkeletonLayout(query.get('tab')??'overview',query.get('section')??'personal'):route==='/participant/registration-success'?'member-pass':route==='/participant/registration'?'registration-detail':'form';
- return <div className={'usd-route-boot'+(admin?' is-admin':login?' is-login':' is-member')} data-tone={admin?'light':'dark'}>
-  <div className="usd-route-boot-header" aria-hidden="true"><span className="usd-skeleton-bar usd-skeleton-avatar"/><Line size="medium"/><Line size="short"/></div>
-  <div className="usd-route-boot-body">{admin&&<aside aria-hidden="true" className="usd-route-boot-sidebar"><Rows count={8}/></aside>}<main className="usd-route-boot-main">{!admin&&!login&&<div className="usd-sk-boot-intro" aria-hidden="true"><Line size="short"/><Block kind="usd-sk-heading"/><Lines/></div>}<PageSkeleton layout={layout} tone={admin?'light':'dark'} label="Загрузка страницы"/></main></div>
+ if(/^\/admin(?:\/|$)/.test(route))return <div className="usd-route-boot is-admin" data-tone="light">
+  <aside className="usd-route-boot-sidebar" aria-hidden="true"><BootHeader/><Rows count={8}/></aside>
+  <div className="usd-route-boot-admin-workspace"><BootHeader/><main className="usd-route-boot-main">
+   <PageSkeleton className="loading-page" layout="table" tone="light"/>
+  </main></div>
+ </div>;
+ const login=route==='/login';
+ const workspace=login?'is-login':/^\/participant(?:\/|$)/.test(route)?'is-member':'is-public';
+ const layout:SkeletonLayout=login?'form':route==='/participant/configurations'?'configuration-list':route==='/participant/car'?'member-car':(route==='/participant'||route==='/participant/')?memberSkeletonLayout(query.get('tab')??'overview',query.get('section')??'personal'):route==='/participant/registration-success'?'member-pass':route==='/participant/registration'?'registration-detail':'form';
+ return <div className={'usd-route-boot '+workspace} data-tone="dark" data-boot-layout={layout}>
+  <BootHeader/>
+  {workspace==='is-member'&&<div className="usd-route-boot-nav">{navigation??<span aria-hidden="true" className="usd-route-boot-dock"/>}</div>}
+  <div className="usd-route-boot-body"><main className="usd-route-boot-main">{workspace==='is-member'&&<div className="usd-sk-boot-intro" aria-hidden="true"><Line size="short"/><Block kind="usd-sk-heading"/><Lines/></div>}
+   {workspace==='is-member'?<MemberBootContent layout={layout}/>:<PageSkeleton layout={layout} tone="dark" label="Загрузка страницы"/>}
+  </main></div>
  </div>;
 }

@@ -12,3 +12,23 @@
 .sport-hall-totals .sport-award-card{align-items:flex-start;overflow-wrap:anywhere}
 .sport-hall-totals .sport-award-card>span{color:var(--muted)}
 .sport-hall-totals .sport-award-card>span strong{margin-inline-start:.35em;color:var(--text)}
+
+.sport-record-timeline,.sport-record-group {display:grid;min-width:0;gap:12px;overflow-wrap:anywhere}
+.sport-record-group {border-top:1px solid rgba(164,181,203,.25);padding-block:16px}
+.sport-record-group h3,.sport-record-group p {margin:0}
+body .usd-live .sport-hall .sport-record-group .sport-award-list {grid-template-columns:minmax(0,1fr);padding-left:14px;border-left:2px solid var(--usd-velocity-border,#34383f)}
+.sport-record-timeline .sport-award-card{position:relative}
+.sport-record-timeline .sport-award-card::before{content:'';position:absolute;left:-21px;top:24px;width:10px;height:10px;border-radius:50%;background:#a1b0c2}
+.sport-record-timeline .sport-award-card:has([data-award-kind="CURRENT_RECORD"])::before{background:#ff344c}
+@media(min-width:1000px){
+ .sport-record-group .sport-award-card{grid-template-columns:minmax(180px,1fr) minmax(0,2fr);align-items:center}
+ .sport-record-group .sport-award-card .sport-record-meta{grid-row:1/4;display:grid}
+}
+.sport-record-meta {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.sport-record-meta time,.sport-record-group p {color:#b6c4d2}
+
+@media(max-width:600px){
+ body .usd-live .sport-hall-workbar nav.u-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ body .usd-live .sport-hall-workbar nav.u-actions .u-btn{padding:8px 4px;white-space:normal;overflow-wrap:anywhere;transform:none}
+ body .usd-live .sport-hall-workbar nav.u-actions .u-btn:last-child{grid-column:1/-1}
+}

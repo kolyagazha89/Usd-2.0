@@ -6,7 +6,13 @@ export function liveRoutePath(path:string,current:{pathname:string;search:string
 export function routeScrollKey(path:string){
  const [route,query]=path.split('?');
  const params=new URLSearchParams(query??'');
- return route+'?'+['id','view','rowId','carId','stageId','registrationId','tab'].map(key=>params.get(key)??'').join(':');
+ // Use independent keys for protocol seasons and browse/detail or paginated
+ // screens; cosmetic search inside the public protocol does not move the viewport.
+ const scoped=route==='/results'?['season']:
+  route==='/partners'&&params.get('view')==='studios'?['studio','apply','q','city']:
+  route==='/news'?['feed','page']:route.startsWith('/cars/')?['journal']:[];
+ const base=['id','view','rowId','carId','stageId','registrationId','tab'].map(key=>params.get(key)??'');
+ return route+'?'+[...base,...scoped.map(key=>encodeURIComponent(params.get(key)??''))].join(':');
 }
 export function routeScrollTarget(path:string,kind:'initial'|'push'|'pop',saved:unknown,entry:unknown):number{
  const value=kind==='pop'?entry:/^\/admin(?:\/|\?|$)/.test(path)?saved:0;

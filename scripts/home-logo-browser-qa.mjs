@@ -56,15 +56,16 @@ try{
   releaseArtwork();
   await art.evaluate(img=>img.decode());
   await page.locator('.usd-hero-emblem[data-hero-ready]').waitFor();
-  const expected=reducedMotion==='reduce'?'none':'usd-home-emblem';
-  assert.equal(await currentAnimation(),expected);
+  assert.equal(await currentAnimation(),'none','the emblem stays stationary');
+  const glow=emblem.locator('.usd-emblem-glow');
+  assert.equal(await glow.evaluate(el=>getComputedStyle(el).animationName),reducedMotion==='reduce'?'none':'usd-emblem-resonance');
   if(reducedMotion==='no-preference'){
    await art.evaluate(async img=>await img.decode());
    assert.equal(await emblem.locator('.usd-emblem-lightning').evaluate(el=>getComputedStyle(el).animationName),'usd-emblem-strike');
    assert.equal(await emblem.locator('.usd-emblem-smoke').evaluate(el=>getComputedStyle(el).animationName),'usd-emblem-vapour');
    await page.screenshot({path:resolve(output,width+'-visible-intro.png')});
-   await visual.evaluate(element=>Promise.all(element.getAnimations().map(animation=>animation.finished)));
-   assert.equal(await visual.evaluate(element=>element.getAnimations().some(animation=>animation.playState==='running')),false,'intro has a finite duration');
+   await glow.evaluate(element=>Promise.all(element.getAnimations().map(animation=>animation.finished)));
+   assert.equal(await glow.evaluate(element=>element.getAnimations().some(animation=>animation.playState==='running')),false,'intro has a finite duration');
   }
   if(width<740){
    const initial=await emblem.boundingBox(),x=initial.x+initial.width/2,y=initial.y+initial.height/2;

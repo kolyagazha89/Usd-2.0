@@ -2,7 +2,7 @@ import {allowJudgingExit,allowJudgingHistoryChange,routeState} from './navigatio
 import {environmentTitle} from './public/metadata-model';
 import {RouteBootSkeleton} from './ui/PageSkeleton';
 import {useRouteScroll} from './navigation/useRouteScroll';
-import {lazy, Suspense, useEffect, useState} from 'react';
+import {lazy, Suspense, useEffect, useState, type ReactNode} from 'react';
 import {accountLanding, hasAdminPanelAccess} from './navigation/accountAccess';
 import {VENUE_ADMIN_HOME, venueEntryPath} from './admin/venue-admin-mode';
 import {clearAuthSession, login, logout, refresh, getPublicSiteAsset, type User} from './api';
@@ -38,7 +38,11 @@ function initialInstalledPath():string {
  }
  return current;
 }
-function AppRoutes(){
+function bootRoute(path:string,content:ReactNode){
+ return <Suspense fallback={<RouteBootSkeleton path={path}/>}>{content}</Suspense>;
+}
+
+export default function App(){
  // iOS Safari can pin /participant even when the manifest starts at /.
  const[user,setUser]=useState<User|null>(null),[booting,setBooting]=useState(true),[path,setPath]=useState(()=>initialInstalledPath()),[mobileOpen,setMobileOpen]=useState(false);
  const accountWorkspace=/^\/(?:admin|participant|offline-event|login|reset-password|confirm-email-change|verify-email)(?:[/?]|$)/.test(path);
@@ -86,24 +90,24 @@ function AppRoutes(){
  }},[user,path]);
  if(booting&&/^\/(?:admin|participant|login)(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;
  const accountAction=path.split('?')[0];
- if(accountAction==='/reset-password'||accountAction==='/confirm-email-change')return <AccountActionPage key={path} action={accountAction==='/reset-password'?'reset-password':'confirm-email-change'} path={path} onGoLogin={()=>go('/login')} onSessionReset={()=>{clearAuthSession();setUser(null)}}/>;
- if(path.split('?')[0]==='/verify-email')return <EmailVerificationPage key={path+location.hash} onGoLogin={()=>go('/login')}/>;
+ if(accountAction==='/reset-password'||accountAction==='/confirm-email-change')return bootRoute(path,<AccountActionPage key={path} action={accountAction==='/reset-password'?'reset-password':'confirm-email-change'} path={path} onGoLogin={()=>go('/login')} onSessionReset={()=>{clearAuthSession();setUser(null)}}/>);
+ if(path.split('?')[0]==='/verify-email')return bootRoute(path,<EmailVerificationPage key={path+location.hash} onGoLogin={()=>go('/login')}/>);
  // The offline desk is protected by its own passphrase, not by a stale JWT.
  // It must render even when auth/refresh cannot reach the central API.
- if(path.split('?')[0]==='/offline-event')return <OfflineEventPage onGoOnline={target=>go(target??'/admin/event-day')}/>;
+ if(path.split('?')[0]==='/offline-event')return bootRoute(path,<OfflineEventPage onGoOnline={target=>go(target??'/admin/event-day')}/>);
  // A spectator board is available ONLY on a deliberately bootstrapped venue LAN.
  if(path.split('?')[0]==='/venue/live' && (window as Window & {__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)
-  return <VenueLiveResults/>;
- if(!user){if(/^\/participant(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;if(path.startsWith('/login')||path.startsWith('/admin'))return <LoginScreen onLogin={async(e,p)=>{const loggedInUser=await login(e,p);setUser(loggedInUser);const next=new URLSearchParams(path.split('?')[1]??'').get('next');go(accountLanding(loggedInUser,next,path.startsWith('/admin')))}}/>;return <PublicSite path={path} go={go} user={user}/>;}
- if(/^\/participant(?:\/|\?|$)/.test(path)||(path.startsWith('/admin')&&!hasAdminPanelAccess(user)))return <ParticipantPortal key={user.id} user={user} path={path} go={go} onUserChange={setUser} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>;
+  return bootRoute(path,<VenueLiveResults/>);
+ if(!user){if(/^\/participant(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;if(path.startsWith('/login')||path.startsWith('/admin'))return bootRoute('/login',<LoginScreen onLogin={async(e,p)=>{const loggedInUser=await login(e,p);setUser(loggedInUser);const next=new URLSearchParams(path.split('?')[1]??'').get('next');go(accountLanding(loggedInUser,next,path.startsWith('/admin')))}}/>);return <PublicSite path={path} go={go} user={user}/>;}
+ if(/^\/participant(?:\/|\?|$)/.test(path)||(path.startsWith('/admin')&&!hasAdminPanelAccess(user))){
+  const memberPath=path.startsWith('/admin')?'/participant':path;
+  return bootRoute(memberPath,<ParticipantPortal key={user.id} user={user} path={memberPath} go={go} onUserChange={setUser} onLogout={async()=>{const signingOut=logout();setUser(null);await signingOut}}/>);
+ }
  // Public routes must remain public even when an ADMIN or custom-role session is active.
  // Otherwise "/" falls through to the admin shell and renders the generic "section is being prepared" page.
  if(!path.startsWith('/admin')){if(path==='/login')return <RouteBootSkeleton path={path}/>;return <PublicSite path={path} go={go} user={user}/>;}
- return <StaffPortal user={user} path={path} go={go} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} onLogout={async()=>{
+ return bootRoute(path,<StaffPortal user={user} path={path} go={go} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} onLogout={async()=>{
   if(!allowJudgingExit()){setMobileOpen(false);return}
   await logout();setUser(null);commitRoute('/');
- }}/>;
-}
-export default function App(){
- return <Suspense fallback={<RouteBootSkeleton path={location.pathname}/>}><AppRoutes/></Suspense>;
+ }}/>);
 }

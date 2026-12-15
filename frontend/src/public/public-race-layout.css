@@ -1,7 +1,7 @@
 /* Public chrome and homepage: shared race rail. */
+body:has(.usd-live){--race-gutter:clamp(16px,3.8vw,48px)}
 body .usd-live{
  --race-rail:1344px;
- --race-gutter:clamp(16px,3.8vw,48px);
  --race-gap:clamp(12px,1.5vw,20px);
  --race-surface:#19232e;
  --race-surface-deep:#131b24;

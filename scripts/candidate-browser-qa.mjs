@@ -2960,8 +2960,10 @@ try{
        await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
        await page.waitForFunction(()=>{
         const notice=document.querySelector('.cookie-notice')?.getBoundingClientRect();
-        const dock=document.querySelector('body>.u-mobile-dock')?.getBoundingClientRect();
-        return notice&&dock&&notice.top>=0&&notice.bottom<=dock.top+1&&Math.abs(dock.bottom-innerHeight)<=1;
+        const dockElement=document.querySelector('body>.u-mobile-dock');
+        const dock=dockElement?.getBoundingClientRect();
+        const inset=dockElement?parseFloat(getComputedStyle(dockElement).bottom):0;
+        return notice&&dock&&notice.top>=0&&notice.bottom<=dock.top+1&&inset>=8&&Math.abs(dock.bottom-(innerHeight-inset))<=1;
        });
        row.mobileChrome.push({height,...await page.evaluate(()=>({noticeBottom:document.querySelector('.cookie-notice').getBoundingClientRect().bottom,dockTop:document.querySelector('body>.u-mobile-dock').getBoundingClientRect().top}))});
       }

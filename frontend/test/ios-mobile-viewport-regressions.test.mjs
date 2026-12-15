@@ -5,7 +5,7 @@ const source=p=>readFile(new URL(p,import.meta.url),'utf8');
 
 test('mobile public dock remains bottom-fixed instead of using 100dvh top coordinates',async()=>{
  const css=await source('../src/public/premium-public.css');
- assert.match(css,/body>\.u-mobile-dock\{[\s\S]*?bottom:0!important/);
+ assert.match(css,/body>\.u-mobile-dock\{[^}]*position:fixed;inset:auto[^}]*?max\(8px,env\(safe-area-inset-bottom/);
  assert.doesNotMatch(css,/top:calc\(100dvh - 66px/);
 });
 
