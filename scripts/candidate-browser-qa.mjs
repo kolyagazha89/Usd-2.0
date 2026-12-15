@@ -1247,14 +1247,23 @@ try{
       await page.getByRole('button',{name:'К управлению магазином'}).waitFor();
       const pause=page.getByRole('checkbox',{name:/Принудительно закрыть витрину/});
       const provider=page.getByRole('combobox',{name:/Провайдер онлайн-оплаты/});
+      const readiness=page.getByRole('region',{name:'Готовность к продажам',exact:true});
+      await readiness.getByText('Рабочие продажи не запущены',{exact:true}).waitFor();
+      await readiness.getByText('Провайдер не выбран',{exact:true}).waitFor();
+      await readiness.getByText('Упаковка не настроена',{exact:true}).waitFor();
       await provider.selectOption('YOOKASSA');
       await pause.check();
+      await readiness.getByText('Провайдер не выбран',{exact:true}).waitFor();
+      assert.equal(await readiness.getByText('ЮKassa выбрана в настройках',{exact:true}).count(),0,'unsaved selection is not readiness');
       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
       await page.reload({waitUntil:'domcontentloaded'});
       await pause.waitFor();
       assert.equal(await pause.isChecked(),true);
       assert.equal(await provider.inputValue(),'YOOKASSA');
+      await readiness.getByText('ЮKassa выбрана в настройках',{exact:true}).waitFor();
+      await readiness.getByText('Рабочие продажи не запущены',{exact:true}).waitFor();
+      await readiness.getByText('Принудительная пауза сохранена',{exact:true}).waitFor();
       const eventPickup=page.getByRole('group',{name:'Получение мерча на этапе'});
       const switchPickup=eventPickup.getByRole('checkbox',{name:/Предлагать выдачу на этапе/});
       const stagePicker=eventPickup.getByRole('combobox',{name:'Этап выдачи',exact:true});
@@ -1297,11 +1306,17 @@ try{
       assert.equal(await delivery.getByLabel(/Код тарифа СДЭК для ПВЗ/).inputValue(),'136');
       assert.equal(await delivery.getByLabel('Код учебного ПВЗ',{exact:true}).inputValue(),'PVZ-44');
       assert.equal(await delivery.getByLabel('Вес с упаковкой, г').inputValue(),'650');
+      await readiness.getByText('Упаковка сохранена: 1 артикул',{exact:true}).waitFor();
+      await readiness.getByText('Доставка недоступна покупателям',{exact:true}).waitFor();
+      await readiness.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await readiness.screenshot({path:path.join(output,`MARKET-READINESS-${width}.png`)});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,'package editor must stay inside the viewport');
       await delivery.getByRole('button',{name:'Очистить настройки доставки'}).click();
       await save.click();
       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
       assert.equal(storefrontFixture.deliverySetup,null);
+      await readiness.getByText('Упаковка не настроена',{exact:true}).waitFor();
+      row.marketReadiness='saved configuration and launch blockers stay separate before and after reload';
       row.marketDeliverySettings='disabled checkout, saves and reloads package data, then clears the draft';
 
      }
