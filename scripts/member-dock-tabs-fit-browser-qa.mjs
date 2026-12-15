@@ -37,7 +37,8 @@ const responseFor=pathname=>pathname==='/auth/refresh'?{accessToken:'synthetic-o
  pathname==='/site-settings/public'?{settings:{branding:{},catalogs:{},legal:{},homepage:{}}}:[];
 try{
  for(const width of (process.env.WIDTHS||'320,390,430').split(',').map(Number)){
-  const context=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block',reducedMotion:'reduce',hasTouch:true,isMobile:true});
+  const motion=process.env.MOTION||'reduce';
+  const context=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block',reducedMotion:motion,hasTouch:true,isMobile:true});
   try{
    await context.addInitScript(()=>localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2'));
    await context.route('**/*',route=>{
@@ -63,37 +64,43 @@ try{
    }));
    const validate=(metrics)=>{
     assert.deepEqual(metrics.tabs.map(t=>t.label),labels);
-    assert.ok(metrics.tabs.every(t=>t.w>=44&&t.h>=44&&t.fits),JSON.stringify(metrics));
+    assert.ok(metrics.tabs.every(t=>t.w>=44&&t.h>=44&&t.fits&&t.lineCount===1),JSON.stringify(metrics));
    };
-   const current=await snapshot();
-   assert.deepEqual(current.tabs.map(t=>t.label),labels);
-   assert.ok(current.tabs.every(t=>t.w>=44&&t.h>=44));
+   const current=await snapshot();validate(current);
+   assert.equal(current.w,width-2*(width<=360?12:16));assert.equal(current.h,60);
+   const geometry=await dock.evaluate(el=>{
+    const main=document.querySelector('.participant-portal-main'),bounds=main.getBoundingClientRect(),style=getComputedStyle(main);
+    const bar=el.getBoundingClientRect();
+    return {start:bounds.left+parseFloat(style.paddingLeft),end:bounds.right-parseFloat(style.paddingRight),
+     left:bar.left,right:bar.right,bottom:innerHeight-bar.bottom,fill:getComputedStyle(el,"::before").backgroundColor};
+   });
+   assert.ok(Math.abs(geometry.start-geometry.left)<=1&&Math.abs(geometry.end-geometry.right)<=1,JSON.stringify(geometry));
+   assert.equal(geometry.bottom,5,JSON.stringify(geometry));
+   assert.match(geometry.fill,/rgba\(12, 17, 24, 0\.87/);
    for(const [i,tab] of tabs.entries()){
     await dock.getByRole('link',{name:labels[i],exact:true}).tap();
     await page.waitForURL(new RegExp('[?]tab='+tab+'$'));
     assert.equal(await dock.getByRole('link',{name:labels[i],exact:true}).getAttribute('aria-current'),'page');
    }
    await dock.getByRole('link',{name:labels[0],exact:true}).tap();
-   if(width===390)await page.screenshot({path:resolve(out,engine+'-390-current.png')});
-   // Visual-only overlay: measure whether five labels fit before proposing
-   // changes to the separately accepted iOS PWA/keyboard dock contract.
-   await page.addStyleTag({content:`
-    body > .participant-dock-viewport > .participant-tabs {
-     inset-inline:16px!important;bottom:8px!important;width:auto!important;max-width:none!important;
-     height:60px!important;min-height:60px!important;max-height:60px!important;
-     padding:2px!important;gap:0!important;
-     border:1px solid #ffffff36!important;border-radius:22px!important;
-     background:#0c1118df!important;box-shadow:0 4px 16px #03060a4d!important;
-    }
-    body > .participant-dock-viewport > .participant-tabs a {gap:2px!important;padding:1px!important;border-radius:17px!important;color:#d9dce4!important}
-    body > .participant-dock-viewport > .participant-tabs a span{font-family:'Roboto Condensed', 'Arial Narrow', sans-serif;font-size:10px;overflow-wrap:anywhere;max-width:100%;}
-    body > .participant-dock-viewport > .participant-tabs a[aria-current=page]{color:#ff879d!important;background:#f047601b!important;box-shadow:none!important}
-   `});
-   const preview=await snapshot();validate(preview);
-   assert.equal(preview.w,width-32);assert.equal(preview.h,60);
-   if(width===390)await page.screenshot({path:resolve(out,engine+'-390-preview.png')});
+   await page.locator('.member-sport-overview').waitFor();
+   await page.evaluate(async()=>{
+    window.scrollTo({top:0,behavior:'instant'});
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    window.scrollTo({top:200,behavior:'instant'});
+   });
+   await page.waitForFunction(()=>window.scrollY>=100);
+   if(motion==='no-preference'){
+    await page.locator('body>.participant-dock-viewport>.participant-tabs[data-dock-compact]').waitFor();
+    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.participant-dock-viewport>.participant-tabs'),'::before').top)===4);
+   }else assert.equal(await dock.getAttribute('data-dock-compact'),null);
+   assert.deepEqual(await snapshot(),current,'scroll must not resize or move hit targets');
+   await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+   await page.locator('body>.participant-dock-viewport>.participant-tabs[data-dock-compact]').waitFor({state:'detached'});
+   await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.participant-dock-viewport>.participant-tabs'),'::before').top)===-1);
+   await page.screenshot({path:resolve(out,engine+'-'+width+'-member-island.png')});
    assert.deepEqual(errors,[]);
-   console.log(JSON.stringify({engine,width,current,preview}));
+   console.log(JSON.stringify({engine,width,current,geometry}));
   }finally{await context.close()}
  }
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

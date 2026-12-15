@@ -155,6 +155,9 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
       await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));await settleViewport(page);
       const field=page.locator('#'+id);await field.focus();
       await captureFocused(page,field,prefix+'-focus-'+id);
+      assert.equal(await page.locator('.participant-tabs').evaluate(node=>getComputedStyle(node).visibility),'visible',
+       'a programmatic text focus does not hide keyboard navigation without software occlusion');
+
     }
     if(width<=760){
       // A compact viewport also models the reduced space available while typing.
@@ -167,6 +170,13 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
         await captureFocused(page,field,prefix+'-compact-focus-'+id);
       }
       await page.setViewportSize({width,height:1000});
+      const firstPassword=page.locator('#account-current-password');
+      await firstPassword.focus();
+      await page.keyboard.press('Tab');
+      await captureFocused(page,security.locator(':focus'),prefix+'-hardware-tab');
+      assert.equal(await page.locator('.participant-tabs').evaluate(node=>getComputedStyle(node).visibility),'visible',
+       'hardware Tab keeps the whole dock visible on a narrow viewport');
+
     }
   }
   report.pages.push({width,role:kind,linked,markCurrent,screenshots:{profileTop:prefix+'-profile-top.png',securityHeading:prefix+'-security-heading.png'},...layout});

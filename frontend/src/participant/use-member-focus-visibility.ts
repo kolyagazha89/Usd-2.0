@@ -1,4 +1,5 @@
 import {useEffect} from 'react';
+import {observeMemberSoftKeyboard} from './member-soft-keyboard';
 import {memberFocusScrollDelta} from './member-focus-geometry';
 
 const portalSelector='.participant-portal.usd-member';
@@ -25,6 +26,7 @@ function visibleRect(element:Element|null|undefined){
 export function useMemberFocusVisibility(){
  useEffect(()=>{
   if(typeof window==='undefined'||typeof window.requestAnimationFrame!=='function')return;
+  const stopKeyboard=observeMemberSoftKeyboard(node=>Boolean(node?.closest(portalSelector)&&node.matches(textSelector)));
   let frame=0;
   const viewport=window.visualViewport;
   const cancel=()=>{if(frame)window.cancelAnimationFrame(frame);frame=0};
@@ -55,7 +57,7 @@ export function useMemberFocusVisibility(){
   window.addEventListener('resize',schedule);
   viewport?.addEventListener('resize',schedule);
   return()=>{
-   cancel();
+   cancel();stopKeyboard();
    document.removeEventListener('focusin',onFocus);
    document.removeEventListener('pointerdown',cancel,true);
    window.removeEventListener('resize',schedule);

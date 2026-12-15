@@ -15,7 +15,7 @@ test('iPhone public dock is fixed to the bottom without JS scroll offsets',async
  assert.match(rule,/position:fixed;inset:auto[^;]+env\(safe-area-inset-bottom,0px\)/);
  assert.doesNotMatch(rule,/\bdvh\b|translate|will-change/);
  assert.doesNotMatch(shell,/visualViewport|usd-dock-visual-top/);
- assert.match(css,/--usd-public-dock-clearance:calc\(52px \+ max\(8px,env\(safe-area-inset-bottom/);
+ assert.match(css,/--usd-public-dock-clearance:calc\(52px \+ max\(5px,calc\(env\(safe-area-inset-bottom/);
  assert.match(css,/body:has\(>\.u-mobile-dock\)\{--usd-dock-height:var\(--usd-public-dock-clearance\)/,'the cookie notice uses the same clearance as the dock');
  const notice=await source('../src/CookieNotice.tsx');
  assert.match(notice,/body:has\(> \.u-mobile-dock\) \.cookie-notice/);

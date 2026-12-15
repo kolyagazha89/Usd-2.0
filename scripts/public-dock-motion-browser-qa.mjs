@@ -72,7 +72,7 @@ try{
    const dock=page.locator('body>.u-mobile-dock');
    const g=await dock.evaluate(el=>{
     const rect=el.getBoundingClientRect(),css=getComputedStyle(el);
-    return {x:rect.x,y:rect.y,h:rect.height,w:rect.width,right:rect.right,d:css.display,color:css.backgroundColor,
+    return {x:rect.x,y:rect.y,h:rect.height,w:rect.width,offsetW:el.offsetWidth,right:rect.right,d:css.display,color:getComputedStyle(el,"::before").backgroundColor,
      labels:[...el.querySelectorAll('a')].map(a=>({name:a.textContent,w:a.offsetWidth,h:a.offsetHeight})),
      bottomHit:!!document.elementFromPoint(innerWidth/2,innerHeight-2)?.closest('.u-mobile-dock'),
      sideHit:!!document.elementFromPoint(2,rect.y+26)?.closest('.u-mobile-dock')};
@@ -80,7 +80,7 @@ try{
    if(mobile){
     const grid=await page.locator('.u-next-event').boundingBox();
     assert.equal(g.h,52);assert.ok(Math.abs(g.x-grid.x)<.2&&Math.abs(g.w-grid.width)<.2,JSON.stringify({g,grid}));
-    assert.ok(width-g.right>=16&&g.y+g.h<=836,JSON.stringify(g));
+    assert.ok(width-g.right>=16&&Math.abs(g.y+g.h-839)<=1,JSON.stringify(g));
     assert.match(g.color,/rgba\(12, 17, 24, 0\.87/);
     assert.ok(g.labels.every(a=>a.w>=44&&a.h>=44&&a.name),JSON.stringify(g.labels));
     assert.equal(g.bottomHit,false);assert.equal(g.sideHit,false);
@@ -100,11 +100,13 @@ try{
      const style=document.createElement('style');style.textContent=rules.map(r=>r.cssText.replace(/env\(safe-area-inset-bottom,\s*0px\)/g,'34px')).join('\n');
      document.head.append(style);
      const nav=document.querySelector('body>.u-mobile-dock'),r=nav.getBoundingClientRect();
-     const metrics={clearance:getComputedStyle(document.body).getPropertyValue('--usd-dock-height').trim(),bottom:innerHeight-r.bottom};
+     const metrics={clearance:getComputedStyle(document.body).getPropertyValue('--usd-dock-height').trim(),
+      bottom:innerHeight-r.bottom,buttonBottom:Math.max(...Array.from(nav.querySelectorAll('a'),a=>a.getBoundingClientRect().bottom)),height:innerHeight};
      style.remove();return metrics;
     });
-    assert.equal(inset.bottom,34,JSON.stringify(inset));
-    assert.match(inset.clearance.replaceAll(' ',''),/86px|52px.*34px/);
+    assert.equal(inset.bottom,31,JSON.stringify(inset));
+    assert.ok(inset.buttonBottom<=inset.height-34+1,JSON.stringify(inset));
+    assert.match(inset.clearance.replaceAll(' ',''),/83px|52px.*(31px|34px-3px)/);
     if(width===390&&reducedMotion==='no-preference')await page.screenshot({path:resolve(out,engine+'-390-top.png')});
    }else assert.equal(g.d,'none');
    const emblem=page.locator('.usd-hero-emblem[data-hero-ready]');
@@ -147,6 +149,24 @@ try{
    assert.ok(Object.keys(fixedBefore).every(key=>Math.abs(fixedBefore[key]-fixedAfter[key])<.2),
     'only the light, not the emblem, responds: '+JSON.stringify({fixedBefore,fixedAfter}));
    assert.equal(animation,reducedMotion==='reduce'?'none':'usd-hero-impulse');
+   if(mobile){
+    await page.evaluate(async()=>{
+     window.scrollTo({top:0,behavior:'instant'});
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+     window.scrollTo({top:200,behavior:'instant'});
+    });
+    await page.waitForFunction(()=>window.scrollY>=100).catch(async error=>{
+     throw Error(error.message+' '+JSON.stringify(await page.evaluate(()=>({y:scrollY,height:document.scrollingElement.scrollHeight,viewport:innerHeight}))));
+    });
+    if(reducedMotion==='no-preference'){
+     await page.locator('body>.u-mobile-dock[data-dock-compact]').waitFor();
+     await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.u-mobile-dock'),'::before').top)===4);
+    }else assert.equal(await dock.getAttribute('data-dock-compact'),null);
+    assert.deepEqual(await dock.evaluate(el=>[el.offsetWidth,el.offsetHeight,...Array.from(el.querySelectorAll('a'),a=>[a.offsetWidth,a.offsetHeight])]),[g.offsetW,g.h,...g.labels.map(a=>[a.w,a.h])]);
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    await page.locator('body>.u-mobile-dock[data-dock-compact]').waitFor({state:'detached'});
+    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.u-mobile-dock'),'::before').top)===-1);
+   }
    const record=page.locator('[data-home-block=records] > .u-panel');
    await record.evaluate(el=>scrollTo({top:scrollY+el.getBoundingClientRect().top-470,behavior:'instant'}));
    await page.waitForTimeout(140);
