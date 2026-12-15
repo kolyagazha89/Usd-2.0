@@ -96,7 +96,7 @@ try{
     const host=page.locator('body > .participant-dock-viewport');
     assert.equal(await host.count(),1,'standalone dock needs a top-anchored full-height viewport independent of the short loading page');
     const frame=await host.boundingBox();assert.equal(frame.y,0);assert.equal(frame.height,844);
-    assert.ok(await page.locator('.usd-member').evaluate(e=>e.getBoundingClientRect().height>=844),'standalone short page must include the safe area, rather than undersized svh');
+    assert.ok(await page.locator('.usd-route-boot.is-member').evaluate(e=>e.getBoundingClientRect().height>=844),'standalone short page must include the safe area, rather than undersized svh');
     assert.equal(await host.evaluate(e=>getComputedStyle(e).pointerEvents),'none','viewport host must not intercept page controls');
    }
    if(width<=760)assert.equal(await dock.evaluate(e=>getComputedStyle(e).backdropFilter),'none','opaque dock must not create a Safari backdrop compositing layer during loading');
@@ -152,7 +152,8 @@ try{
    // final controls use identical horizontal grids, gutters and card columns.
    releaseProfile=null;
    await page.goto(base+'/participant?tab=registrations');
-   const registrationSkeleton=page.locator('.usd-skeleton[data-layout="member-registrations"]');
+   // Sample the registration layout after its shell CSS arrives, not the route fallback.
+   const registrationSkeleton=page.locator('.participant-portal.usd-member .usd-skeleton[data-layout="member-registrations"]');
    await registrationSkeleton.waitFor({state:'visible'});
    const geometry=async()=>page.evaluate(()=>{
     const section=document.querySelector('.member-registration-section');

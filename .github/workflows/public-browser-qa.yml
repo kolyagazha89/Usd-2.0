@@ -81,6 +81,11 @@ jobs:
         run: node scripts/public-ui-remediation-browser-qa.mjs
         env:
           USD_HERO_QA_SCREENSHOTS: ${{ github.workspace }}/public-ui-remediation-frames
+      - name: Verify stable cabinet and admin loading through delayed auth, JavaScript and data
+        if: matrix.suite == 'core-mobile'
+        run: node scripts/route-bootstrap-browser-qa.mjs
+        env:
+          USD_BOOT_QA_OUTPUT: ${{ github.workspace }}/route-bootstrap-browser-qa
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs
@@ -156,6 +161,7 @@ jobs:
             account-security-browser-qa/
             home-logo-browser-qa/
             public-ui-remediation-frames/
+            route-bootstrap-browser-qa/
             partner-image-browser-qa/
             rules-browser-qa/
             team-management-browser-qa/

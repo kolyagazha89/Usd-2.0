@@ -18,7 +18,7 @@ import MemberEvents from './participant/MemberEvents';
 import {filterMemberRegistrations, registrationGroup, type RegistrationFilter} from './participant/interface-filters';
 import MemberRegistrationSummary from './participant/MemberRegistrationSummary';
 import './participant/interface-refresh.css';
-import {PageSkeleton, memberSkeletonLayout} from './ui/PageSkeleton';
+import {PageSkeleton, RouteBootSkeleton, memberSkeletonLayout} from './ui/PageSkeleton';
 import {useHeaderSize} from './navigation/useHeaderSize';
 import {PushPreferences} from './push/PushPreferences';
 import ParticipantAccountSecurity from './ParticipantAccountSecurity';
@@ -312,6 +312,12 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout}:{user:User;path:
   onNewMiddleNameChange={setNewMiddleName}
  />;
 
+ // Keep the main cabinet, garage and profile on their route-scoped
+ // fallback through the first read. Registration workspaces retain their
+ // existing header, list geometry and staging behavior.
+ if(portalInitialLoading&&(routePath==='/participant'||routePath==='/participant/')&&tab!=='registrations')
+  return <RouteBootSkeleton path={path} navigation={<ParticipantNavigation tab={tab} go={go}/>}/>;
+
  if(routePath==='/participant/register'){
   const isBassRaceClass=isBassRaceStageOption;
   const getDirectionName=(item:any)=>{const c=item.class??item;return c.direction?.name||c.directionName||'Без направления'};
@@ -472,7 +478,7 @@ function ParticipantCarPage({carId,go,user,onLogout,journeyStage,section}:{journ
 function AccessDenied({onLogout}:{onLogout:()=>Promise<void>}){return <div className="center-page"><div className="empty-card"><ShieldAlert size={36}/><h2>Нет доступа к панели</h2><p className="muted">Учётная запись участника не имеет доступа к административной панели.</p><button className="secondary-button" onClick={()=>void onLogout()}>Выйти</button></div></div>}
 
 
-function PageContent({path,go,user}:{path:string;go:(p:string)=>void;user:User}){return <Suspense fallback={<PageSkeleton layout="table" className="loading-page" label="Загружаем раздел"/>}><AdminRoutes path={path} go={go} user={user} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} PanelTitle={PanelTitle} ResourcePage={ResourcePage} EntityDetailModal={EntityDetailModal} EntityForm={EntityForm} SearchableSelect={SearchableSelect} enumLabel={enumLabel} formatDate={formatDate} displayCarName={displayCarName} displayPersonName={displayPersonName} roleName={roleName} humanize={humanize} humanizeAuditKey={humanizeAuditKey} clean={clean} isValidPlate={isValidPlate} PublicResultCards={PublicResultCards} cacheBrandLogo={cacheBrandLogo}/></Suspense>}
+function PageContent({path,go,user}:{path:string;go:(p:string)=>void;user:User}){return <Suspense fallback={<LoadingPage/>}><AdminRoutes path={path} go={go} user={user} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} PanelTitle={PanelTitle} ResourcePage={ResourcePage} EntityDetailModal={EntityDetailModal} EntityForm={EntityForm} SearchableSelect={SearchableSelect} enumLabel={enumLabel} formatDate={formatDate} displayCarName={displayCarName} displayPersonName={displayPersonName} roleName={roleName} humanize={humanize} humanizeAuditKey={humanizeAuditKey} clean={clean} isValidPlate={isValidPlate} PublicResultCards={PublicResultCards} cacheBrandLogo={cacheBrandLogo}/></Suspense>}
 function EntityForm(props:any){return <EntityFormModule {...props} enumLabel={enumLabel}/>}
 function EntityDetailModal(props:any){return <EntityDetailWorkspace {...props} enumLabel={enumLabel} formatDate={formatDate}/>}
 function clean(v:any){return Object.fromEntries(Object.entries(v).filter(([,x])=>x!==''&&x!==undefined))}
