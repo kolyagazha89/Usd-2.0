@@ -231,7 +231,7 @@ try{
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
-   let deliveryPreviewQuote=null;
+   let deliveryPreviewQuote=null,deliveryPreviewSelection=null;
    let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'};
    let storefrontRevision='market-fixture-v1';
    let featureFixture={communityFollows:true,publicEquipment:false,audioTools:false,marketPilot:true};
@@ -509,20 +509,34 @@ try{
        createdAt:stage.date,expiresAt:new Date(Date.now()+900000).toISOString(),testPayment:null,lines:[{id:'delivery-line',
         skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,subtotalMinor:170000}],
       }});
-      if(role==='PARTICIPANT'&&routePath==='/market/provider-preview/orders/fixture-delivery-preview')return route.fulfill({json:{enabled:false}});
+      if(role==='PARTICIPANT'&&routePath==='/market/provider-preview/orders/fixture-delivery-preview')return route.fulfill({json:{
+       enabled:true,state:'NOT_STARTED',orderState:'HELD',receipt:'UNKNOWN',totalMinor:170000,
+       canStart:!deliveryPreviewSelection,canResolve:false,options:[{method:'PICKUP',eventId:null,label:'Склад стенда'}],selected:null,
+      }});
       if(role==='PARTICIPANT'&&routePath.startsWith('/market/delivery-preview/orders/fixture-delivery-preview')){
        const points=[{pointCode:'PREVIEW-NORTH',label:'Стенд · Северный пункт'},{pointCode:'PREVIEW-SOUTH',label:'Стенд · Южный пункт'}];
        if(method==='POST'){
-        assert.equal(routePath,'/market/delivery-preview/orders/fixture-delivery-preview/quote');
-        const input=request.postDataJSON();
-        assert.deepEqual(Object.keys(input),['pointCode']);
-        const selected=points.find(p=>p.pointCode===input.pointCode);
-        assert.ok(selected);
-        const feeMinor=selected===points[0]?32000:44000;
-        deliveryPreviewQuote={...selected,goodsMinor:170000,feeMinor,totalMinor:170000+feeMinor,minDays:2,maxDays:4,expiresAt:new Date(Date.now()+600000).toISOString()};
+        const action=routePath.split('/').at(-1),input=request.postDataJSON();
+        if(action==='quote'){
+         assert.deepEqual(Object.keys(input),['pointCode']);
+         const selected=points.find(p=>p.pointCode===input.pointCode);
+         assert.ok(selected);
+         const feeMinor=selected===points[0]?32000:44000;
+         deliveryPreviewQuote={...selected,revision:selected.pointCode,valid:true,goodsMinor:170000,feeMinor,totalMinor:170000+feeMinor,
+          minDays:2,maxDays:4,expiresAt:new Date(Date.now()+600000).toISOString()};
+        }else if(action==='confirm'){
+         assert.deepEqual(input,{revision:deliveryPreviewQuote.revision,expectedTotalMinor:deliveryPreviewQuote.totalMinor});
+         deliveryPreviewSelection=deliveryPreviewQuote;
+        }else{
+         assert.equal(action,'clear');
+         assert.deepEqual(input,{revision:deliveryPreviewSelection.revision});
+         deliveryPreviewSelection=null;
+         deliveryPreviewQuote=null;
+        }
        }
-       return route.fulfill({json:{points,quote:deliveryPreviewQuote}});
+       return route.fulfill({json:{points,quote:deliveryPreviewQuote,selection:deliveryPreviewSelection}});
       }
+
       const providerFixture=role==='PARTICIPANT'&&routePath.match(/^\/market\/(?:orders\/me|provider-preview\/orders)\/(fixture-provider-(?:order|late))(?:\/(start|resolve))?$/);
       if(providerFixture){
        const [,id,action]=providerFixture,late=id.endsWith('-late');
@@ -2309,10 +2323,19 @@ try{
       assert.equal(await quote.getByText('320 ₽',{exact:true}).count(),0);
       await calculate.click();
       await quote.getByText('440 ₽',{exact:true}).waitFor();
-      await quote.getByText(/Он не меняет способ получения/).waitFor();
+      await quote.getByText(/Оплата и отправка с доставкой пока недоступны/).waitFor();
+      const pickupPay=page.getByRole('button',{name:'Начать тестовую оплату',exact:true});
+      await pickupPay.waitFor();
+      await quote.getByRole('button',{name:'Подтвердить пункт и сумму'}).click();
+      await quote.getByText('Пункт выдачи подтверждён',{exact:true}).waitFor();
+      await pickupPay.waitFor({state:'hidden'});
+      await page.reload({waitUntil:'domcontentloaded'});
+      await quote.getByText('Пункт выдачи подтверждён',{exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       await quote.screenshot({path:path.join(output,`MARKET-DELIVERY-${width}.png`)});
-      row.deliveryPreview='server quote restored on reload, old price hidden on point change, new point recalculated';
+      await quote.getByRole('button',{name:'Отменить выбор доставки'}).click();
+      await pickupPay.waitFor();
+      row.deliveryPreview='exact point and fee confirmed and restored, pickup payment blocked until clear';
      }
      if(role==='PARTICIPANT'&&route.startsWith('/market/orders/fixture-provider-')){
       const consent=page.getByRole('button',{name:'Только необходимые',exact:true});

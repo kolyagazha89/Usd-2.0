@@ -1,3 +1,4 @@
+import {hasDeliveryPreviewConfirmation,requireNoDeliveryPreviewConfirmation} from './market-delivery-preview-choice';
 import {getMarketStorefront,pickupStageStatus,type MarketStorefront,lockMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
 import {ConflictException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -15,7 +16,7 @@ const selectPlan={
 } as const;
 const selectEvent={id:true,outcome:true,totalMinor:true,currency:true,createdAt:true} as const;
 const selectOrder={id:true,userId:true,state:true,expiresAt:true,totalMinor:true,currency:true,
- warehouse:{select:{id:true,name:true,isActive:true}},checkout:{select:selectPlan},
+ warehouse:{select:{id:true,name:true,isActive:true}},checkout:{select:selectPlan},deliveryPreview:{select:{snapshot:true}},
 } as const;
 
 export function requireMarketSandbox(){
@@ -64,7 +65,7 @@ export class MarketSandboxService{
   return this.db.$transaction(async tx=>{
    const order=await this.order(tx,actor,id);
    const storefront=await getMarketStorefront(tx);
-   if(storefront.storefrontPaused||await this.hasProviderAttempt(tx,id))return {enabled:false,options:[],plan:null,state:order.state};
+   if(storefront.storefrontPaused||hasDeliveryPreviewConfirmation(order.deliveryPreview?.snapshot)||await this.hasProviderAttempt(tx,id))return {enabled:false,options:[],plan:null,state:order.state};
    const event=await this.testEvent(tx,storefront,order.warehouse.id);
    const source={goodsMinor:order.totalMinor,warehouse:order.warehouse,event};
    const options=order.state==='HELD'&&order.warehouse.isActive!==false&&order.expiresAt.getTime()>Date.now()?[
@@ -83,6 +84,7 @@ export class MarketSandboxService{
    requireMarketStorefrontOpen(storefront);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
+   requireNoDeliveryPreviewConfirmation(order.deliveryPreview?.snapshot);
    if(await this.hasProviderAttempt(tx,id))throw new ConflictException('Для заказа уже использован платёжный провайдер.');
    if(order.state!=='HELD'||order.expiresAt.getTime()<=Date.now()||order.warehouse.isActive===false){
     throw new ConflictException('Тестовый резерв истёк или больше недоступен');
@@ -105,6 +107,7 @@ export class MarketSandboxService{
    const storefront=await lockMarketStorefront(tx);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
+   requireNoDeliveryPreviewConfirmation(order.deliveryPreview?.snapshot);
    if(await this.hasProviderAttempt(tx,id))throw new ConflictException('Для заказа уже использован платёжный провайдер.');
    const checkout=order.checkout;
    if(!checkout)throw new ConflictException('Сначала подтвердите получение и сумму');

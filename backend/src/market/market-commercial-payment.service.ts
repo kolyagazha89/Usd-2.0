@@ -1,3 +1,4 @@
+import {requireNoDeliveryPreviewConfirmation} from './market-delivery-preview-choice';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -20,7 +21,7 @@ const expectedPayment = (attempt: PaymentAttempt) => ({
 });
 const selectOrder = {
   id: true, userId: true, state: true, expiresAt: true, currency: true, totalMinor: true, warehouseId: true,
-  warehouse: { select: { name: true, isActive: true } }, checkout: { select: { id: true } },
+  warehouse: { select: { name: true, isActive: true } }, checkout: { select: { id: true } }, deliveryPreview: {select: {snapshot:true}},
 } as const;
 
 async function lockOrder(tx: Db, orderId: string, buyerId?: string) {
@@ -61,6 +62,7 @@ export class MarketCommercialPaymentService {
       requireMarketStorefrontOpen(settings);
       if (settings.paymentProvider !== 'YOOKASSA') throw new ConflictException('Оплата недоступна.');
       const order = await lockOrder(tx, orderId, input.buyerId);
+      requireNoDeliveryPreviewConfirmation(order.deliveryPreview?.snapshot);
       const now = await transactionClock(tx);
       const eligible = order.state === 'HELD' && order.expiresAt > now && order.warehouse.isActive && !order.checkout;
       const existing = await tx.marketCommercialPayment.findFirst({ where: { orderId, state: { not: 'CANCELED' } } });

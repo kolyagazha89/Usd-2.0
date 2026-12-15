@@ -20,7 +20,7 @@ function fixture(){
   $executeRaw:jest.fn<any>(),$queryRaw:locked,
   siteSettings:{findUnique:jest.fn<any>().mockResolvedValue({market:setup})},
   marketOrder:{findUniqueOrThrow:jest.fn<any>().mockImplementation(async()=>({...order,deliveryPreview:snapshot?{snapshot}:null}))},
-  marketDeliveryPreview:{upsert:save},
+  marketDeliveryPreview:{upsert:save,deleteMany:jest.fn<any>().mockImplementation(async()=>{snapshot=null;return {count:1}})},
  };
  const db={$transaction:async(fn:any)=>fn(tx),siteSettings:{findUnique:jest.fn<any>().mockResolvedValue({navigation:{featureControls:{marketPilot:true}}})}};
  return {service:new MarketDeliveryPreviewService(db as never),setup,order,locked,save};
@@ -58,4 +58,29 @@ test('unknown owner, pause, changed packaging or expired order cannot reuse the 
  expect((await service.view(buyer,'fixture')).points).toEqual([]);
  await expect(service.select(buyer,'fixture',point)).rejects.toThrow();
  expect(save).toHaveBeenCalledTimes(1);
+});
+test('confirmation binds the exact quoted version and amount and can be reverted without payment',async()=>{
+ const {service,save}=fixture();
+ const a=(await service.select(buyer,'fixture','PREVIEW-NORTH')).quote!;
+ const b=(await service.select(buyer,'fixture','PREVIEW-SOUTH')).quote!;
+ await expect(service.confirm(buyer,'fixture',a.revision,a.totalMinor)).rejects.toThrow('расчёт');
+ await expect(service.confirm(buyer,'fixture',b.revision,b.totalMinor-1)).rejects.toThrow('сумм');
+ const confirmed=await service.confirm(buyer,'fixture',b.revision,b.totalMinor);
+ expect(confirmed.selection).toMatchObject({revision:b.revision,label:b.label,confirmed:true});
+ expect((await service.view(buyer,'fixture')).selection).toEqual(confirmed.selection);
+ expect((await service.confirm(buyer,'fixture',b.revision,b.totalMinor)).selection).toEqual(confirmed.selection);
+ expect(save).toHaveBeenCalledTimes(3);
+ await expect(service.select(buyer,'fixture','PREVIEW-NORTH')).rejects.toThrow('отмените');
+ expect((await service.clear(buyer,'fixture',b.revision)).selection).toBeNull();
+});
+test('a stale confirmed choice must be removed before starting a new quote', async()=>{
+ const {service,setup}=fixture();
+ const quote=(await service.select(buyer,'fixture','PREVIEW-NORTH')).quote!;
+ await service.confirm(buyer,'fixture',quote.revision,quote.totalMinor);
+ setup.deliverySetup.packages[0].weightGrams++;
+ const current=await service.view(buyer,'fixture');
+ expect(current.quote).toBeNull();
+ expect(current.selection).toMatchObject({revision:quote.revision,valid:false});
+ await service.clear(buyer,'fixture',quote.revision);
+ expect((await service.select(buyer,'fixture','PREVIEW-NORTH')).quote?.revision).not.toBe(quote.revision);
 });

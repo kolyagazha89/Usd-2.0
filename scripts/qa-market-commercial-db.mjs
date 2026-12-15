@@ -227,7 +227,7 @@ const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKas
   assert.equal(latePreview.orderState,'EXPIRED');
   const delivery = new MarketDeliveryPreviewService(db);
   const deliverySetup={originCityCode:270,packages:[{skuCode:'FISCAL-M',weightGrams:650,lengthCm:30,widthCm:20,heightCm:10}]};
-  const storeDelivery = (extra={})=>db.siteSettings.update({where:{id:'default'},data:{market:{deliverySetup,...extra}},select:{id:true}});
+  const storeDelivery = (extra={})=>db.siteSettings.update({where:{id:'default'},data:{market:{deliverySetup,paymentProvider:'YOOKASSA',...extra}},select:{id:true}});
   await assert.rejects(delivery.view(actor,'delivery-preview'),{status:404});
   process.env.USD_MARKET_DELIVERY_PREVIEW='true';
   await storeDelivery();
@@ -241,13 +241,24 @@ const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKas
   assert.equal(saved.quote.goodsMinor,175000);
   assert.equal((await db.marketOrder.findUnique({where:{id:'delivery-preview'},select:{state:true,totalMinor:true}})).totalMinor,175000);
   assert.equal(await db.marketCommercialPayment.count({where:{orderId:'delivery-preview'}}),0);
+  await assert.rejects(delivery.confirm(actor,'delivery-preview','outdated',saved.quote.totalMinor),{status:409});
+  await assert.rejects(delivery.confirm(actor,'delivery-preview',saved.quote.revision,saved.quote.totalMinor-1),{status:409});
+  const confirmation=await delivery.confirm(actor,'delivery-preview',saved.quote.revision,saved.quote.totalMinor);
+  assert.equal(confirmation.selection.confirmed,true);
+  assert.deepEqual((await delivery.view(actor,'delivery-preview')).selection,confirmation.selection);
+  assert.equal((await preview.view(actor,'delivery-preview')).canStart,false);
+  await assert.rejects(preview.start(actor,'delivery-preview',previewInput),{status:409});
+  assert.equal(await db.marketCommercialPayment.count({where:{orderId:'delivery-preview'}}),0);
+  assert.equal((await delivery.clear(actor,'delivery-preview',saved.quote.revision)).selection,null);
+  assert.equal((await preview.view(actor,'delivery-preview')).canStart,true);
+  await delivery.select(actor,'delivery-preview',saved.quote.pointCode);
   await storeDelivery({storefrontPaused:true});
   assert.equal((await delivery.view(actor,'delivery-preview')).quote,null);
   await assert.rejects(delivery.select(actor,'delivery-preview',options.points[0].pointCode),{status:409});
   await storeDelivery();
   await db.marketOrder.update({where:{id:'delivery-preview'},data:{expiresAt:new Date(0)},select:{id:true}});
   assert.equal((await delivery.view(actor,'delivery-preview')).quote,null);
-  console.log('Delivery preview PostgreSQL smoke passed: one private quote under parallel writes, pause and expiry, unchanged order and no payments.');
+  console.log('Delivery preview PostgreSQL smoke passed: one private quote under parallel writes, exact revision and total, block pickup payment until clearing, pause and expiry, unchanged order and no payments.');
   console.log('Commercial PostgreSQL smoke passed: ownership, concurrent retries and confirmations, uniqueness, mismatch, expiry, stale response, canceled retry, pause, synthetic isolation.');
 } finally {
   await db.$disconnect();

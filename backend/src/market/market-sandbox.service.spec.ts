@@ -112,3 +112,15 @@ test('a provider attempt excludes the legacy simulator on the same order',async(
  expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
  expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
 });
+
+test('confirmed pickup-point delivery cannot fall through to the legacy simulator',async()=>{
+ const {tx,service}=fixture();
+ tx.marketOrder.findFirst.mockResolvedValue({...order,deliveryPreview:{snapshot:{
+  revision:'quote-one',goodsMinor:170000,destination:{pointCode:'PREVIEW-NORTH'},confirmedAt:'2026-12-15T10:00:00Z',
+ }}});
+ expect(await service.choices(actor,'order')).toMatchObject({enabled:false,options:[]});
+ await expect(service.plan(actor,'order',{method:'PICKUP',expectedTotalMinor:170000})).rejects.toThrow('выбор доставки');
+ await expect(service.simulate(actor,'order',payment)).rejects.toThrow('выбор доставки');
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
+ expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+});

@@ -1,3 +1,4 @@
+import {hasDeliveryPreviewConfirmation} from './market-delivery-preview-choice';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
@@ -57,7 +58,7 @@ export class MarketProviderPreviewService {
       method: true, eventId: true, locationLabel: true, checkoutExpiresAt: true, createdAt: true, receiptRegistration: true } as const;
     const order = await this.db.marketOrder.findFirst({ where: { id: marketKey(id), userId: actor.sub }, select: {
       id: true, state: true, expiresAt: true, totalMinor: true, warehouseId: true,
-      warehouse: { select: { name: true, isActive: true } }, checkout: { select: { id: true } },
+      warehouse: { select: { name: true, isActive: true } }, checkout: { select: { id: true } }, deliveryPreview:{select:{snapshot:true}},
       commercialPayments: { where: { test: true, shopId: shop, state: { not: 'CANCELED' } }, take: 1, select: selectAttempt },
     } });
     if (!order) throw new NotFoundException('Заказ не найден.');
@@ -73,7 +74,7 @@ export class MarketProviderPreviewService {
     const settings = await getMarketStorefront(this.db);
     const now = new Date();
     const held = order.state === 'HELD' && order.expiresAt > now;
-    const canStart = held && !order.checkout && order.warehouse.isActive && !settings.storefrontPaused && settings.paymentProvider === 'YOOKASSA';
+    const canStart = !hasDeliveryPreviewConfirmation(order.deliveryPreview?.snapshot) && held && !order.checkout && order.warehouse.isActive && !settings.storefrontPaused && settings.paymentProvider === 'YOOKASSA';
     const action = attempt ? commercialAttemptAction(attempt, now) : null;
     const state = attempt?.state === 'OPEN' && (action === 'REVIEW' || !held) ? 'REVIEW' : attempt?.state ?? 'NOT_STARTED';
     const pickup = settings.eventPickup;

@@ -210,6 +210,7 @@ function OrderHistory({account,id,path,sandbox,paused,providerPreview,deliveryPr
  const detail=usePublicResource<Order>(account&&id?'/market/orders/me/'+uid(id):'');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
  const [updated,setUpdated]=useState<Order|null>(null);
+ const [checkoutRevision,setCheckoutRevision]=useState(0);
  if(!account)return <EmptyState title="Войдите, чтобы увидеть свои заказы" action={<Button to="/login?next=%2Fmarket%2Forders">Войти в USD</Button>}/>;
  const data=id?detail:history;
  if(data.loading&&!data.data)return <Loading/>;
@@ -249,10 +250,10 @@ function OrderHistory({account,id,path,sandbox,paused,providerPreview,deliveryPr
     <button type="button" className="u-btn u-quiet" onClick={()=>setConfirm(true)}>Отменить резерв</button>}
    </div>}
   </div>
-  {deliveryPreview&&!paused&&order.state==='HELD'&&<MarketDeliveryPreview key={'delivery-'+order.id} orderId={order.id}/>}
-  {providerPreview&&order.state!=='TEST_PAID'&&<MarketProviderPreview key={'provider-'+order.id+'-'+order.state} orderId={order.id}
+  {deliveryPreview&&!paused&&order.state==='HELD'&&<MarketDeliveryPreview key={'delivery-'+order.id} orderId={order.id} onSelectionChange={()=>setCheckoutRevision(n=>n+1)}/>}
+  {providerPreview&&order.state!=='TEST_PAID'&&<MarketProviderPreview key={'provider-'+order.id+'-'+order.state+'-'+checkoutRevision} orderId={order.id}
    onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
-  {sandbox&&(!providerPreview||order.state==='TEST_PAID')&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
+  {sandbox&&(!providerPreview||order.state==='TEST_PAID')&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout key={'sandbox-'+order.id+'-'+checkoutRevision} order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}

@@ -1,4 +1,4 @@
-import {MarketDeliveryPreviewDto} from './market-delivery-preview.dto';
+import {MarketDeliveryConfirmDto,MarketDeliveryPreviewDto,MarketDeliveryRevisionDto} from './market-delivery-preview.dto';
 import {MarketDeliveryPreviewService,marketDeliveryPreviewEnabled} from './market-delivery-preview.service';
 import {MarketProviderPreviewService,marketProviderPreviewEnabled} from './market-provider-preview.service';
 import {MarketProviderPreviewResolveDto,MarketProviderPreviewStartDto} from './market-provider-preview.dto';
@@ -69,6 +69,15 @@ export class MarketController{
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('delivery-preview/orders/:id/quote')
  deliveryQuote(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketDeliveryPreviewDto){
   return this.deliveryPreview.select(req.user,id,dto.pointCode);
+ }
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('delivery-preview/orders/:id/confirm')
+ deliveryConfirm(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketDeliveryConfirmDto){
+  return this.deliveryPreview.confirm(req.user,id,dto.revision,dto.expectedTotalMinor);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('delivery-preview/orders/:id/clear')
+ deliveryClear(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketDeliveryRevisionDto){
+  return this.deliveryPreview.clear(req.user,id,dto.revision);
  }
 
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('provider-preview/orders/:id')
