@@ -9,7 +9,7 @@ import PublicAthleteComparison from './PublicAthleteComparison';
 import {SeasonPerformance,ConfigurationTimeline} from './SportInsights';
 import AthleteCareer from './AthleteCareer';
 import {usePublicFavorites} from './use-public-favorites';
-import AchievementCardDownload, {type ShareCard} from './AchievementCardDownload';
+import AchievementCardDownload, {profileRevision,type ShareCard} from './AchievementCardDownload';
 import {ArrowUpRight,CarFront,Flag,Search,Trophy,Medal,Share2,TrendingUp,Users,MapPin} from 'lucide-react';
 import {Link,Photo,EmptyState,Eyebrow,PublicReadError} from './PremiumUI';
 import {personName,carName,stageDate} from './premium-model';
@@ -23,7 +23,7 @@ import {SportAwardList, useSportAwards} from './SportAwards';
 import {SportBadge, type SportAwardKind} from './SportBadge';
 import {useProfileBadges} from './use-sport-highlights';
 import PublicExternalAchievements from './PublicExternalAchievements';
-import SeasonTitles from './SeasonTitles';
+import SeasonTitles,{useSeasonTitles} from './SeasonTitles';
 import {seasonPerformance} from './sport-insights';
 import './athlete-passport.css';
 
@@ -130,20 +130,26 @@ export function Progress({entries}:{entries:any[]}){
   Разница с последним замером {publicResultValue(latest.value-Number(reference.value))} {unit(latest)}.</p>}
  <svg viewBox="0 0 420 166" className="ath-chart" role="img" aria-label={'Динамика класса '+latest.className}>{[30,86,142].map(y=><line key={y} x1="20" x2="400" y1={y} y2={y} stroke="currentColor" opacity=".14"/>)}<polyline points={coords.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="#ef465e" strokeWidth="3" strokeLinejoin="round"/>{coords.map((p,i)=><circle key={points[i].id} cx={p.x} cy={p.y} r="4" fill="#ef465e"/>)}</svg><details><summary>Все точки графика ({points.length})</summary><ul className="ath-point-list">{points.map(p=><li key={p.id}><span>{stageDate(p.date)} · {p.stage}</span><b>{publicResultValue(p.value)} {unit(p)}</b></li>)}</ul></details><small>Сравниваются замеры с совпадающими классом, единицей измерения и редакцией правил.</small></>:<p>Нет результатов для выбранных фильтров.</p>}</section>;
 }
-export function AthletePassport({entity,history,requestedCar='',accountId,followingEnabled}:{entity:any;history:ReactNode;requestedCar?:string;accountId?:string;followingEnabled?:boolean}){
+export function AthletePassport({entity,history,requestedCar='',accountId,followingEnabled,postersEnabled}:{postersEnabled?:boolean;entity:any;history:ReactNode;requestedCar?:string;accountId?:string;followingEnabled?:boolean}){
  const sportAwards=useSportAwards(entity.sportAwardsVisible?'/sport-achievements/athlete/'+encodeURIComponent(entity.id):'');
  const initialCar=publicGarage<any>(entity.cars??[]).some(c=>c.id===requestedCar)?requestedCar:'';
  const [tab,T]=useState<Tab>(initialCar?'garage':'overview'),[notice,N]=useState(''),[garageCar,G]=useState(initialCar);
  useEffect(()=>{if(initialCar){G(initialCar);T('garage')}},[initialCar]);
  const favorites=usePublicFavorites('athletes');
  const summary=athleteSummary(entity.registrations??[]),cars=publicGarage<any>(entity.cars??[]),car=cars.find((c:any)=>c.photoUrl)??cars[0];
+ const titlePath='/sport-achievements/classifications?athleteId='+encodeURIComponent(entity.id);
+ const titles=useSeasonTitles(postersEnabled&&entity.sportAwardsVisible?titlePath:'');
  const shareCards: ShareCard[] = [
   {id:'passport',title:'Спортивный паспорт',detail:[entity.city,entity.team].filter(Boolean)},
+  ...titles.rows.filter(row=>row.participantId===entity.id&&row.place>=1&&row.place<=3).map(row=>({
+   id:'title-'+row.id,title:['Чемпион USD','Вице-чемпион USD','Призёр сезона'][row.place-1],measure:row.place+'-е место',
+   detail:[row.direction+' · '+row.className,'Сезон '+row.year],verifyPath:titles.sourcePath(row),verifyRow:row,
+  })),
   ...sportAwards.data.filter(award=>award.kind!=='FORMER_RECORD').map(award=>({
-   id:award.source+'-'+award.sourceId,
+   id:award.source+'-'+award.sourceId,verifyPath:sportAwards.sourcePath(award),verifyRow:award,
    title:award.kind==='CURRENT_RECORD'?'Рекорд USD':award.kind==='STAGE_WINNER'?'Победа на этапе':'Призовое место',
    measure:publicResultValue(award.value)+' '+unit({...award,className:award.class.name,direction:award.class.direction}),
-   detail:[award.class.direction+' · '+award.class.name,award.stage.name+' · '+award.season],
+   detail:[award.class.direction+' · '+award.class.name,award.stage.name+' · '+award.season,...(award.place?[award.place+'-е место']:[])],
   })),
   ...summary.bests.map(point=>({id:'personal-'+point.id,title:'Личное лучшее измерение',measure:publicResultValue(point.value)+' '+unit(point),
    detail:[point.direction+' · '+point.className,point.stage+' · '+stageDate(point.date)]})),
@@ -155,17 +161,29 @@ export function AthletePassport({entity,history,requestedCar='',accountId,follow
  const awards=[{name:'Дебют',description:'Первый этап с результатом',earned:summary.stages>0,Icon:Flag},{name:'Победитель',description:'Первое место в классе',earned:summary.wins>0,Icon:Trophy},{name:'На подиуме',description:'Место в тройке',earned:summary.podiums>0,Icon:Medal},{name:'Ветеран USD',description:'25 этапов с результатами',earned:summary.stages>=25,Icon:Users},{name:'Клуб 150+',description:'150 дБ в SPL',earned:summary.points.some(p=>p.direction.trim().toUpperCase()==='SPL'&&p.unit==='DB'&&p.value>=150&&!/bass[ -]?race/i.test(p.className)),Icon:TrendingUp}];
  return <div className="ath-shell">
  <Link className="u-back" to="/participants">Все участники</Link>
- <section className="ath-profile"><div className="ath-profile-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<CarFront size={92} strokeWidth={.8}/>}/><span className="ath-cover-label">USD / Спортивный паспорт</span></div><div className="ath-profile-info"><Photo kind="participant" src={personPhoto(entity)} alt={personName(entity)} className="ath-profile-avatar"/><div className="ath-identity"><Eyebrow>УЧАСТНИК USD</Eyebrow><h1>{personName(entity)}</h1>{entity.city&&<span><MapPin size={15}/>{entity.city}</span>}{entity.team&&<Link className="u-text-link" to={'/teams/'+encodeURIComponent(entity.team)}>{entity.team}</Link>}</div><div className="ath-profile-actions"><button className="ath-share" type="button" title="Избранное сохраняется на этом устройстве" aria-pressed={favorites.ids.includes(entity.id)} onClick={()=>favorites.toggle(entity.id)}>{favorites.ids.includes(entity.id)?'В избранном':'В избранное'}</button>{favorites.writeFailed&&<span className="public-favorite-error" role="status">Не удалось сохранить на этом устройстве.</span>}<button className="ath-share" type="button" onClick={()=>void share()}><Share2 size={18}/> <span>Поделиться</span></button><Link className="ath-share" to={'/hall-of-fame?view=compare&athletes='+encodeURIComponent(entity.id)}>Сравнить результаты</Link></div></div>{notice&&<p className="ath-notice" role="status">{notice}</p>}
- {followingEnabled&&<section className="ath-panel" aria-label="Обновления спортсмена"><FollowTarget
+ <section className="ath-profile"><div className="ath-profile-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<CarFront size={92} strokeWidth={.8}/>}/><span className="ath-cover-label">USD / Спортивный паспорт</span></div><div className="ath-profile-info"><Photo kind="participant" src={personPhoto(entity)} alt={personName(entity)} className="ath-profile-avatar"/><div className="ath-identity"><Eyebrow>УЧАСТНИК USD</Eyebrow><h1>{personName(entity)}</h1>{entity.city&&<span><MapPin size={15}/>{entity.city}</span>}{entity.team&&<Link className="u-text-link" to={'/teams/'+encodeURIComponent(entity.team)}>{entity.team}</Link>}</div><div className="ath-profile-actions"><button className="ath-share" type="button" title="Избранное сохраняется на этом устройстве" aria-pressed={favorites.ids.includes(entity.id)} onClick={()=>favorites.toggle(entity.id)}>{favorites.ids.includes(entity.id)?'В избранном':'В избранное'}</button>{favorites.writeFailed&&<span className="public-favorite-error" role="status">Не удалось сохранить на этом устройстве.</span>}<button className="ath-share" type="button" onClick={()=>void share()}><Share2 size={18}/> <span>Поделиться</span></button><Link className="ath-share" to={'/hall-of-fame?view=compare&athletes='+encodeURIComponent(entity.id)}>Сравнить результаты</Link> {followingEnabled&&<section className="ath-follow-action" aria-label="Обновления спортсмена"><FollowTarget
   key={JSON.stringify([entity.id,accountId])} accountId={accountId} label="Подписка на спортсмена"
   endpoint={'/garage-journal/community/athletes/'+encodeURIComponent(entity.id)+'/follow'} returnTo={'/participants/'+encodeURIComponent(entity.id)}/></section>}
+</div></div>{notice&&<p className="ath-notice" role="status">{notice}</p>}
  {summary.performances>0&&<div className="ath-metrics ath-profile-metrics"><Metric value={summary.stages} label="Этапов"/><Metric value={summary.performances} label="Выступлений"/>{sportAwards.summary&&<><Metric value={sportAwards.summary.wins} label="Побед"/><Metric value={sportAwards.summary.podiums} label="Подиумов"/></>}</div>}</section>
  <nav className="ath-tabs" aria-label="Разделы профиля">{tabs.map(t=><button type="button" key={t.id} aria-current={tab===t.id?'page':undefined} onClick={()=>T(t.id)}>{t.label}</button>)}</nav>
- {tab==='overview'&&<div className="ath-overview-layout"><div className="ath-overview-performance">{sportAwards.data.length>0&&<div className="u-actions">{[...new Set(sportAwards.data.map(award=>award.kind))].slice(0,3).map(kind=><SportBadge key={kind} kind={kind}/>)}<button type="button" className="u-btn u-quiet" onClick={()=>T('awards')}>Все награды</button></div>}{summary.bests.length>0&&<section className="ath-panel"><div className="ath-section-title"><Trophy size={22}/><h3>Лучшие измерения</h3></div><div className="ath-best-grid">{summary.bests.map(p=><div className="ath-best" key={p.direction+'|'+p.unit}><span>{p.direction}</span><strong>{publicResultValue(p.value)} <small>{unit(p)}</small></strong><span>{p.className} · {p.stage}</span></div>)}</div><small>Личные лучшие измерения, не официальные рекорды чемпионата.</small></section>}<Progress entries={entity.registrations??[]}/><SeasonPerformance points={summary.points}/>{!summary.performances&&<EmptyState title="Публичных результатов пока нет">Спортивная статистика появится после публикации результатов и при наличии разрешения участника.</EmptyState>}</div>{(shareCards.length>0||cars.length>0)&&<div className="ath-overview-tools"><AchievementCardDownload name={personName(entity)} profilePath={'/participants/'+encodeURIComponent(entity.id)} cards={shareCards} photoUrl={car?carPhoto(car):null}/>{cars.length>0&&<section className="ath-panel"><div className="ath-section-title"><CarFront size={22}/><h3>Гараж</h3></div><div className="ath-garage-preview">{cars.slice(0,3).map((c:any)=><button type="button" className="ath-mini-car-button" key={c.id} onClick={()=>{G(c.id);T('garage')}}><Photo kind="car" src={carPhoto(c)} className="ath-mini-car" alt={carName(c)} fallback={<CarFront/>}/><strong>{carName(c)}</strong></button>)}</div><button type="button" className="u-btn u-quiet" onClick={()=>{G('');T('garage')}}>Все автомобили</button></section>}</div>}</div>}
+ {(tab==='overview'||tab==='awards')&&<h2 className="ath-tab-heading">{tab==='awards'?'Коллекция наград':'Обзор спортивного паспорта'}</h2>}
+ {tab==='overview'&&<div className="ath-overview-layout"><div className="ath-overview-performance">{sportAwards.data.length>0&&<div className="u-actions">{[...new Set(sportAwards.data.map(award=>award.kind))].slice(0,3).map(kind=><SportBadge key={kind} kind={kind}/>)}<button type="button" className="u-btn u-quiet" onClick={()=>T('awards')}>Все награды</button></div>}{summary.bests.length>0&&<section className="ath-panel"><div className="ath-section-title"><Trophy size={22}/><h3>Лучшие измерения</h3></div><div className="ath-best-grid">{summary.bests.map(p=><div className="ath-best" key={p.direction+'|'+p.unit}><span>{p.direction}</span><strong>{publicResultValue(p.value)} <small>{unit(p)}</small></strong><span>{p.className} · {p.stage}</span></div>)}</div><small>Личные лучшие измерения, не официальные рекорды чемпионата.</small></section>}<Progress entries={entity.registrations??[]}/><SeasonPerformance points={summary.points}/>{!summary.performances&&<EmptyState title="Публичных результатов пока нет">Спортивная статистика появится после публикации результатов и при наличии разрешения участника.</EmptyState>}</div>{((postersEnabled&&shareCards.length>0)||cars.length>0)&&<div className="ath-overview-tools">{postersEnabled&&<AchievementCardDownload name={personName(entity)} profilePath={'/participants/'+encodeURIComponent(entity.id)} cards={shareCards}
+ loadTitles={titles.resource.data?.nextCursor?titles.more:undefined}
+ loadAwards={sportAwards.hasNext?sportAwards.more:undefined}
+ retryTitles={titles.resource.failed?titles.resource.retry:undefined}
+ retryAwards={sportAwards.failed?sportAwards.retry:undefined}
+ loadingMore={titles.resource.loading||sportAwards.loading}
+ profileStamp={profileRevision(entity)} photos={cars.map(c=>({id:c.id,name:carName(c),url:carPhoto(c)})).filter(c=>c.url)}/>}{cars.length>0&&<section className="ath-panel"><div className="ath-section-title"><CarFront size={22}/><h3>Гараж</h3></div><div className="ath-garage-preview">{cars.slice(0,3).map((c:any)=><button type="button" className="ath-mini-car-button" key={c.id} onClick={()=>{G(c.id);T('garage')}}><Photo kind="car" src={carPhoto(c)} className="ath-mini-car" alt={carName(c)} fallback={<CarFront/>}/><strong>{carName(c)}</strong></button>)}</div><button type="button" className="u-btn u-quiet" onClick={()=>{G('');T('garage')}}>Все автомобили</button></section>}</div>}</div>}
  {tab==='career'&&<AthleteCareer entries={entity.registrations??[]}/>}
  {tab==='garage'&&<AthleteGarage person={entity} selected={garageCar} onSelect={G} renderProgress={entries=><><Progress entries={entries}/><ConfigurationTimeline entries={entries}/></>}/>}{tab==='results'&&history}
  {tab==='awards'&&<>{entity.sportAwardsVisible&&<section className="ath-panel">
   <div className="ath-section-title"><Medal size={22} aria-hidden/><h3>Официальные достижения USD</h3></div>
+  {sportAwards.summary&&<><div className="ath-metrics ath-collection">
+   <Metric value={sportAwards.summary.wins} label="Побед"/>
+   <Metric value={sportAwards.summary.podiums} label="Подиумов"/>
+   <Metric value={sportAwards.summary.records} label="Записей о рекордах"/>
+  </div><small>Победы входят в число подиумов. Учитывается лучшее место в классе за этап.</small></>}
   <SportAwardList awards={sportAwards}/>
  </section>}{entity.sportAwardsVisible&&<>
   <SeasonTitles key={entity.id} path={'/sport-achievements/classifications?athleteId='+encodeURIComponent(entity.id)}/>

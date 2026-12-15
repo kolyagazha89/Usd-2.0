@@ -144,6 +144,39 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
 
 
 
+  it('serves chronology with original rule editions and only currently public cars', async () => {
+    const query={kind:'RECORD_HISTORY',year:'2097',classId:marker};
+    const navigation=(await db.siteSettings.findUniqueOrThrow({where:{id:'default'}})).navigation;
+    await db.registration.update({where:{id:'sports-result-1'},data:{rulesVersion:'2026.1'}});
+    await db.car.update({where:{id:'sports-result-1'},data:{isPublic:true,isActive:true}});
+    await db.car.update({where:{id:'sports-result-2'},data:{isPublic:false}});
+    try {
+      const byId=async()=>Object.fromEntries((await service.list(query)).data.map(row=>[row.sourceId,row]));
+      await db.siteSettings.update({where:{id:'default'},data:{navigation:{featureControls:{sportShowcase:true}}}});
+      expect(await byId()).toMatchObject({
+        'record-1':{rulesVersion:'2026.1',kind:'CURRENT_RECORD',car:null},
+        'record-2':{rulesVersion:null,kind:'FORMER_RECORD',car:null},
+      });
+      expect(Object.keys(await byId()).sort()).toEqual(['record-1','record-2']);
+      await db.participant.update({where:{id:'visible'},data:{publicationConsent:{identity:true,results:true,car:true}}});
+      expect(await byId()).toMatchObject({
+        'record-1':{car:{id:'sports-result-1',brand:'Synthetic',model:'Car'}},
+        'record-2':{car:null},
+      });
+      expect((await service.list({kind:'CURRENT_RECORD'})).data[0]).not.toHaveProperty('car');
+      await db.car.update({where:{id:'sports-result-1'},data:{isPublic:false}});
+      expect((await byId())['record-1']).toMatchObject({car:null});
+      await db.siteSettings.update({where:{id:'default'},data:{navigation:{featureControls:{sportShowcase:false}}}});
+      await expect(service.list(query)).rejects.toBeInstanceOf(NotFoundException);
+      expect((await service.list({kind:'CURRENT_RECORD'})).data).toHaveLength(1);
+    } finally {
+      await db.siteSettings.update({where:{id:'default'},data:{navigation:(navigation as Prisma.InputJsonValue)??{}}});
+      await db.registration.update({where:{id:'sports-result-1'},data:{rulesVersion:null}});
+      await db.car.updateMany({where:{id:{in:['sports-result-1','sports-result-2']}},data:{isPublic:true}});
+      await db.participant.update({where:{id:'visible'},data:{publicationConsent:{identity:true,results:true}}});
+    }
+  });
+
   it('filters the directory by consent-aware appearances without fetching hidden fields', async () => {
     const people=new ParticipantsService(db);
     await db.participant.update({where:{id:'visible'},data:{city:'Тестовый город',publicationConsent:{identity:true,results:true,car:true}}});
@@ -177,7 +210,20 @@ suite('sport achievements from published protocols on PostgreSQL 18', () => {
     expect(races.filter(row=>row.status==='fulfilled')).toHaveLength(1);
     expect(races.find(row=>row.status==='rejected')).toMatchObject({reason:expect.any(ConflictException)});
     const visible=(await titles.publicList({year:'2097'})).data;
-    expect(visible).toMatchObject([{participantId:'visible',place:1}]);
+    expect(visible).toMatchObject([{participantId:'visible',place:1,hasPhoto:false,currentTeam:null,seasonCar:null}]);
+    const choices={identity:true,results:true,team:true,profilePhoto:true,car:true,carPhoto:true};
+    await db.participant.update({where:{id:'visible'},data:{team:'Synthetic club',photoUrl:'private-avatar',publicationConsent:choices}});
+    await db.car.update({where:{id:'sports-result-1'},data:{photoUrl:'private-store'}});
+    const gallery=await titles.publicList({});
+    expect(gallery.data).toMatchObject([{hasPhoto:true,currentTeam:'Synthetic club',seasonCar:{id:'sports-result-1'}}]);
+    expect(JSON.stringify(gallery)).not.toContain('private-');
+    await db.car.update({where:{id:'sports-result-1'},data:{isPublic:false}});
+    expect((await titles.publicList({})).data[0].seasonCar).toBeNull();
+    await db.car.update({where:{id:'sports-result-1'},data:{isPublic:true}});
+    await db.participant.update({where:{id:'visible'},data:{publicationConsent:{identity:true,results:true,car:true}}});
+    expect((await titles.publicList({})).data).toMatchObject([{hasPhoto:false,currentTeam:null,seasonCar:null}]);
+    await db.participant.update({where:{id:'visible'},data:{team:null,photoUrl:null,publicationConsent:{identity:true,results:true}}});
+    await db.car.update({where:{id:'sports-result-1'},data:{photoUrl:null}});
     expect((await titles.publicList({},owner)).data).toMatchObject([{participantId:'closed',place:2}]);
     const edition=await titles.preview(admin,raw);
     expect(edition.currentId).toBe(visible[0].id);

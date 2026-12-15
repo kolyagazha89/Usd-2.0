@@ -2,6 +2,8 @@ import {BadRequestException} from '@nestjs/common';
 import type {PrismaService} from '../prisma/prisma.service';
 
 const legacyFlags={
+ sportShowcase:null,
+ sportPosters:null,
  wiki:null,
  communityFollows:'USD_GARAGE_JOURNAL_ENABLED',
  publicEquipment:'USD_PUBLIC_EQUIPMENT_ENABLED',
