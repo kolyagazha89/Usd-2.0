@@ -7,3 +7,13 @@ body .usd-live .usd-scoreboard .public-result-grid-stage{display:grid!important;
 @keyframes score-rise{from{opacity:.5;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:680px){.score-stage-hero{grid-template-columns:minmax(0,1fr);gap:18px}.score-stage-picker{grid-template-columns:minmax(0,1fr)}.score-podium{gap:6px}.score-medal-name{font-size:11px}.score-class-heading>span{max-width:85px}body .usd-live .usd-scoreboard .public-result-card{grid-template-columns:40px minmax(0,1fr) minmax(74px,.8fr);gap:8px!important;padding:12px 10px!important}.usd-scoreboard .public-result-place small{font-size:8px}.usd-scoreboard .public-result-person strong{font-size:13px!important}.usd-scoreboard .public-result-context{display:none}body .usd-live .usd-scoreboard .public-result-card .public-result-measure strong{font-size:clamp(18px,5vw,26px)!important}.usd-scoreboard .public-result-gap{font-size:10px}.score-metrics>div{padding-inline:7px;flex-basis:73px}}
 @media(prefers-reduced-motion:reduce){.score-step{animation:none}.usd-scoreboard *{transition:none!important}}
+
+/* Medal panels share one baseline. Margins, not transforms, reserve the
+   steps even when a place is tied or a long athlete name wraps. */
+@media (min-width:761px) {
+ body .usd-live .usd-scoreboard .score-podium-panel .score-podium { align-items:stretch }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-place-2 { margin-top:24px }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-place-3 { margin-top:48px }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-step { margin-top:auto;padding-block:7px }
+ body .usd-live .usd-scoreboard .score-podium-panel .score-step b { font-size:22px }
+}
