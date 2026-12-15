@@ -1,3 +1,7 @@
+import { fiscalRegistration } from './market-fiscal-policy';
+import { rubAmount } from './market-money';
+export { rubAmount } from './market-money';
+
 const api = 'https://api.yookassa.ru/v3/payments';
 const identifier = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -22,11 +26,6 @@ export class MarketYooKassaError extends Error {
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown> : {};
-}
-
-export function rubAmount(minor: number): string {
-  if (!Number.isSafeInteger(minor) || minor <= 0) throw new MarketYooKassaError('mismatch');
-  return `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, '0')}`;
 }
 
 export function verifyMarketPayment(
@@ -109,7 +108,8 @@ export class MarketYooKassa {
     }, expected.attemptId));
     if (typeof payment.id !== 'string') throw new MarketYooKassaError('mismatch');
     const status = verifyMarketPayment(payment, payment.id, this.shopId, expected);
-    return { id: payment.id, status, confirmationUrl: status === 'pending' ? this.confirmationUrl(payment, true) : null };
+    return { id: payment.id, status, confirmationUrl: status === 'pending' ? this.confirmationUrl(payment, true) : null,
+      receiptRegistration: fiscalRegistration(payment.receipt_registration) };
   }
 
   private async get(id: string, expected: ExpectedPayment, expectedShopId: string) {
@@ -121,10 +121,16 @@ export class MarketYooKassa {
 
   async checkoutStatus(id: string, expected: ExpectedPayment, expectedShopId: string) {
     const { payment, status } = await this.get(id, expected, expectedShopId);
-    return { id, status, confirmationUrl: status === 'pending' ? this.confirmationUrl(payment, false) : null };
+    return { id, status, confirmationUrl: status === 'pending' ? this.confirmationUrl(payment, false) : null,
+      receiptRegistration: fiscalRegistration(payment.receipt_registration) };
+  }
+
+  async observation(id: string, expected: ExpectedPayment, expectedShopId: string) {
+    const { payment, status } = await this.get(id, expected, expectedShopId);
+    return { status, receiptRegistration: fiscalRegistration(payment.receipt_registration) };
   }
 
   async read(id: string, expected: ExpectedPayment, expectedShopId: string = this.shopId) {
-    return (await this.get(id, expected, expectedShopId)).status;
+    return (await this.observation(id, expected, expectedShopId)).status;
   }
 }

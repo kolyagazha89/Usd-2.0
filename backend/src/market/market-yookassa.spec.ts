@@ -46,7 +46,7 @@ describe('ЮKassa for USD Market', () => {
       .mockResolvedValueOnce(Response.json({ ...payment, status: 'pending', paid: false, confirmation: { type: 'redirect', confirmation_url: url } }));
     const api = new MarketYooKassa('42', 'synthetic-only', 'https://app.usd-russia.ru', transport);
     await expect(api.create(expected)).rejects.toThrow(/недоступна/);
-    await expect(api.create(expected)).resolves.toEqual({ id: 'payment-1', status: 'pending', confirmationUrl: url });
+    await expect(api.create(expected)).resolves.toEqual({ id: 'payment-1', status: 'pending', confirmationUrl: url, receiptRegistration: 'UNKNOWN' });
     const [request, retry] = transport.mock.calls.map(([, options]) => options!);
     expect(request.body).toBe(retry.body);
     expect(new Headers(request.headers).get('Idempotence-Key')).toBe('attempt-1');
@@ -72,7 +72,7 @@ describe('ЮKassa for USD Market', () => {
     }));
     const api = new MarketYooKassa('42', 'synthetic-only', 'https://app.usd-russia.ru', transport);
     await expect(api.checkoutStatus('payment-1', expected, '42')).resolves.toEqual({
-      id: 'payment-1', status: 'pending', confirmationUrl: null,
+      id: 'payment-1', status: 'pending', confirmationUrl: null, receiptRegistration: 'UNKNOWN',
     });
   });
 

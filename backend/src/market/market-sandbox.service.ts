@@ -54,13 +54,17 @@ export class MarketSandboxService{
   return order;
  }
 
+ private async hasProviderAttempt(tx:Db,orderId:string){
+  return Boolean(await tx.marketCommercialPayment.findFirst({where:{orderId},select:{id:true}}));
+ }
+
  async choices(actor:Actor,orderId:string){
   if(!marketSandboxEnabled())return {enabled:false,options:[],plan:null};
   const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
    const order=await this.order(tx,actor,id);
    const storefront=await getMarketStorefront(tx);
-   if(storefront.storefrontPaused)return {enabled:false,options:[],plan:null,state:order.state};
+   if(storefront.storefrontPaused||await this.hasProviderAttempt(tx,id))return {enabled:false,options:[],plan:null,state:order.state};
    const event=await this.testEvent(tx,storefront,order.warehouse.id);
    const source={goodsMinor:order.totalMinor,warehouse:order.warehouse,event};
    const options=order.state==='HELD'&&order.warehouse.isActive!==false&&order.expiresAt.getTime()>Date.now()?[
@@ -79,6 +83,7 @@ export class MarketSandboxService{
    requireMarketStorefrontOpen(storefront);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
+   if(await this.hasProviderAttempt(tx,id))throw new ConflictException('Для заказа уже использован платёжный провайдер.');
    if(order.state!=='HELD'||order.expiresAt.getTime()<=Date.now()||order.warehouse.isActive===false){
     throw new ConflictException('Тестовый резерв истёк или больше недоступен');
    }
@@ -100,6 +105,7 @@ export class MarketSandboxService{
    const storefront=await lockMarketStorefront(tx);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
+   if(await this.hasProviderAttempt(tx,id))throw new ConflictException('Для заказа уже использован платёжный провайдер.');
    const checkout=order.checkout;
    if(!checkout)throw new ConflictException('Сначала подтвердите получение и сумму');
    const eventKey={checkoutId:checkout.id,requestKey:input.requestKey};

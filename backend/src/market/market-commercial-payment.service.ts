@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { commercialAttemptAction, commercialSettlement, commercialSnapshot, type CommercialPlan, type ObservedProviderState } from './market-commercial-policy';
 import { marketKey } from './market-reservation.service';
 import { lockMarketStorefront, pickupStageStatus, requireMarketStorefrontOpen } from './market-storefront-policy';
+import { mergeFiscalRegistration, type FiscalRegistration } from './market-fiscal-policy';
 import type { MarketYooKassa } from './market-yookassa';
 
 type Db = Prisma.TransactionClient;
@@ -29,8 +30,9 @@ async function lockOrder(tx: Db, orderId: string, buyerId?: string) {
 }
 
 function requireCommercialRuntime(test: boolean) {
+  // No live creation or settlement while fiscalization and launch approval are not wired.
   const synthetic = process.env.USD_SYNTHETIC_CANDIDATE === 'true';
-  if (process.env.USD_VENUE_LAN_MODE === 'true' || test !== synthetic) {
+  if (process.env.USD_VENUE_LAN_MODE === 'true' || !test || !synthetic) {
     throw new NotFoundException('Оплата недоступна в этой среде.');
   }
 }
@@ -108,7 +110,7 @@ export class MarketCommercialPaymentService {
     const observed = action === 'CREATE'
       ? await provider.create(expected, attempt.shopId)
       : await provider.checkoutStatus(attempt.providerPaymentId!, expected, attempt.shopId);
-    const { payment, canRedirect } = await this.applyVerified(attempt, observed.id, observed.status);
+    const { payment, canRedirect } = await this.applyVerified(attempt, observed.id, observed);
     return { state: payment.state, confirmationUrl: canRedirect ? observed.confirmationUrl : null };
   }
 
@@ -120,11 +122,14 @@ export class MarketCommercialPaymentService {
     if (attempt.providerPaymentId !== null && attempt.providerPaymentId !== providerPaymentId) {
       throw new ConflictException('У попытки уже есть другой платёж.');
     }
-    const observed = await provider.read(providerPaymentId, expectedPayment(attempt), attempt.shopId);
+    const observed = await provider.observation(providerPaymentId, expectedPayment(attempt), attempt.shopId);
     return (await this.applyVerified(attempt, providerPaymentId, observed)).payment;
   }
 
-  private async applyVerified(attempt: PaymentAttempt, providerPaymentId: string, observed: ObservedProviderState) {
+  private async applyVerified(attempt: PaymentAttempt, providerPaymentId: string, observation: {
+    status: ObservedProviderState; receiptRegistration: FiscalRegistration;
+  }) {
+    const observed = observation.status;
     return this.db.$transaction(async tx => {
       // Settings lock must be acquired before the order lock, as in begin().
       const settings = await lockMarketStorefront(tx);
@@ -134,26 +139,32 @@ export class MarketCommercialPaymentService {
       if (current.providerPaymentId && current.providerPaymentId !== providerPaymentId) {
         throw new ConflictException('У попытки уже есть другой платёж.');
       }
+      // Receipts can register asynchronously after payment settlement.
+      const receiptRegistration = mergeFiscalRegistration(current.receiptRegistration, observation.receiptRegistration);
       if (current.state === 'SUCCEEDED' || current.state === 'LATE_SUCCESS' || current.state === 'CANCELED') {
         // A fetch can complete out of order. Never downgrade or reapply a terminal state.
         if (observed === 'succeeded' && current.state === 'CANCELED') {
           throw new ConflictException('Статус платежа изменился после отмены. Нужна ручная сверка.');
         }
-        return { payment: current, canRedirect: false };
+        const payment = receiptRegistration === current.receiptRegistration ? current
+          : await tx.marketCommercialPayment.update({ where: { id: current.id }, data: { receiptRegistration } });
+        return { payment, canRedirect: false };
       }
       const now = await transactionClock(tx);
       const cutoff = current.checkoutExpiresAt < order.expiresAt ? current.checkoutExpiresAt : order.expiresAt;
       const state = commercialSettlement(order.state, cutoff, now, observed);
       const canRedirect = state === 'PENDING' && order.state === 'HELD' && order.warehouse.isActive && now < cutoff
         && !settings.storefrontPaused && settings.paymentProvider === 'YOOKASSA';
-      if (observed === 'pending' && current.state === 'PENDING') return { payment: current, canRedirect };
+      if (observed === 'pending' && current.state === 'PENDING' && receiptRegistration === current.receiptRegistration) {
+        return { payment: current, canRedirect };
+      }
 
       if (state === 'SUCCEEDED') {
         // No inventory counters are changed here: handoff owns inventory movements.
         await tx.marketOrder.update({ where: { id: order.id }, data: { state: 'PAID' }, select: { id: true } });
       }
       const payment = await tx.marketCommercialPayment.update({
-        where: { id: current.id }, data: { state, providerPaymentId, verifiedAt: now },
+        where: { id: current.id }, data: { state, providerPaymentId, verifiedAt: now, receiptRegistration },
       });
       return { payment, canRedirect };
     });

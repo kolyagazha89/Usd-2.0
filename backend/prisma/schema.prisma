@@ -1715,6 +1715,13 @@ enum MarketCommercialPaymentState {
   LATE_SUCCESS
 }
 
+enum MarketFiscalRegistration {
+  UNKNOWN
+  PENDING
+  REGISTERED
+  FAILED
+}
+
 enum MarketCommercialMethod {
   PICKUP
   EVENT
@@ -1739,6 +1746,7 @@ model MarketCommercialPayment {
   checkoutExpiresAt DateTime                     @db.Timestamptz(3)
   createdAt         DateTime                     @default(now()) @db.Timestamptz(3)
   verifiedAt        DateTime?                    @db.Timestamptz(3)
+  receiptRegistration MarketFiscalRegistration?
   order             MarketOrder                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
   @@unique([shopId, providerPaymentId])

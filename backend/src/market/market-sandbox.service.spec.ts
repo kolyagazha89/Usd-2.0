@@ -14,6 +14,7 @@ function fixture(){
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'order'}]),
   stage:{findFirst:jest.fn<any>().mockResolvedValue({id:'s',name:'Тестовый этап'})},
   marketOrder:{findFirst:jest.fn<any>().mockResolvedValue(order),updateMany:jest.fn<any>().mockResolvedValue({count:1})},
+  marketCommercialPayment:{findFirst:jest.fn<any>().mockResolvedValue(null)},
   marketSandboxCheckout:{upsert:jest.fn<any>().mockResolvedValue({id:'checkout',version:1,method:'COURIER',totalMinor:199000})},
   marketSandboxPaymentEvent:{findUnique:jest.fn<any>().mockResolvedValue(null),create:jest.fn<any>().mockResolvedValue(event)},
  };
@@ -100,4 +101,14 @@ test('moving event pickup blocks a new payment on an old plan but does not erase
  expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
  tx.marketSandboxPaymentEvent.findUnique.mockResolvedValueOnce(event);
  await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({id:event.id});
+});
+
+test('a provider attempt excludes the legacy simulator on the same order',async()=>{
+ const {tx,service}=fixture();
+ tx.marketCommercialPayment.findFirst.mockResolvedValue({id:'provider-attempt'});
+ await expect(service.choices(actor,'order')).resolves.toMatchObject({enabled:false,options:[]});
+ await expect(service.plan(actor,'order',{method:'PICKUP',expectedTotalMinor:170000})).rejects.toBeInstanceOf(ConflictException);
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
+ expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
 });

@@ -35,6 +35,7 @@ INSERT INTO "MarketOrder" SELECT id,'buyer','warehouse',state::"MarketOrderState
 FROM (VALUES ('valid','HELD'), ('late','HELD'), ('cancel','HELD'), ('synthetic','TEST_PAID'), ('closed','HELD'), ('checkout-flow','HELD'), ('retry-flow','HELD'), ('pause-flow','HELD')) d(id,state);
 `);
 await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215054000_market_commercial_payment_attempts/migration.sql', import.meta.url), 'utf8'));
+await pool.query(await readFile(new URL('../backend/prisma/migrations/20261215063500_market_fiscal_registration/migration.sql', import.meta.url), 'utf8'));
 const service = new MarketCommercialPaymentService(db);
 const start = (orderId, patch = {}) => service.begin({orderId,buyerId:'buyer',method:'PICKUP',eventId:null,expectedTotalMinor:175000,shopId:'42',test:true,...patch});
 const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKassa('42','fake','https://app.usd-russia.ru',async () =>
@@ -97,6 +98,12 @@ const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKas
   assert.equal(await db.marketCommercialPayment.count({where:{orderId:'valid'}}),1);
   await assert.rejects(start('valid',{buyerId:'different'}),{status:404});
   await assert.rejects(start('valid',{test:false}),{status:404});
+  const requestsBeforeOutsideLabAttempt = calls.length;
+  delete process.env.USD_SYNTHETIC_CANDIDATE;
+  try {
+    await assert.rejects(service.checkout({ ...checkoutInput('retry-flow'), test:false },client),{status:404});
+    assert.equal(calls.length,requestsBeforeOutsideLabAttempt);
+  } finally { process.env.USD_SYNTHETIC_CANDIDATE = 'true'; }
   await assert.rejects(start('valid',{expectedTotalMinor:1}),{status:409});
   await assert.rejects(start('synthetic'),{status:409});
   await assert.rejects(db.marketCommercialPayment.create({ data:{ ...a.attempt, id:'would-duplicate' } }), {code:'P2002'});
@@ -109,8 +116,13 @@ const provider = (attempt, id, status='succeeded', patch={}) => new MarketYooKas
   ]);
   assert.deepEqual(repeated.verifiedAt,paid.verifiedAt);
   assert.equal(paid.state,'SUCCEEDED');
+  assert.equal(paid.receiptRegistration,null);
+  const fiscalPending = await service.reconcile(a.attempt.id,'valid-pay',provider(a.attempt,'valid-pay','succeeded',{receipt_registration:'pending'}));
+  assert.equal(fiscalPending.receiptRegistration,'PENDING');
+  const fiscalDone = await service.reconcile(a.attempt.id,'valid-pay',provider(a.attempt,'valid-pay','succeeded',{receipt_registration:'succeeded'}));
+  assert.equal(fiscalDone.receiptRegistration,'REGISTERED');
   const stale = await service.reconcile(a.attempt.id,'valid-pay',provider(a.attempt,'valid-pay','pending'));
-  assert.equal(stale.state,'SUCCEEDED'); assert.deepEqual(stale.verifiedAt,paid.verifiedAt);
+  assert.equal(stale.state,'SUCCEEDED'); assert.equal(stale.receiptRegistration,'REGISTERED'); assert.deepEqual(stale.verifiedAt,paid.verifiedAt);
   assert.equal((await db.marketOrder.findUnique({where:{id:'valid'},select:{state:true}})).state,'PAID');
   const late = (await start('late')).attempt;
   await db.marketOrder.update({where:{id:'late'},data:{state:'EXPIRED'},select:{id:true}});
