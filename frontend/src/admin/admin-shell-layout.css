@@ -2513,3 +2513,7 @@ body .app-shell .main .content .operation-detail-card .inspection-number-class-g
  body .app-shell .main .content .operation-detail-topline>button{align-self:flex-start}
  body .app-shell .main .content .operation-detail-primary>button{width:100%}
 }
+
+/* The list paginator is only rendered in the staff application shell. */
+body .app-shell .main .list-pagination { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; padding:20px 0 0; margin-top:16px; border-top:1px solid var(--ui-line); color:var(--ui-muted); font-size:12px; }
+body .app-shell .main .list-pagination nav { display:flex; align-items:center; gap:12px; }
