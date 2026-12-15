@@ -1,7 +1,7 @@
 import {HeroEmblem} from './HeroEmblem';
 import {getPublicEntityPhotoUrl} from './public-entity-photo-url';
 import {publicEntityPhotoSource} from './photo-source';
-import {useEffect,useState} from 'react';
+import {lazy,Suspense,useEffect,useState} from 'react';
 import './dark-velocity.css';
 import './home-results.css';
 import './home-records-podium.css';
@@ -12,10 +12,10 @@ import {publicResultUnit,publicResultValue,selectHomepageResults} from '../publi
 import {Link,Button,Eyebrow,EmptyState,Photo,NewsCard,LiveFreshness} from './PremiumUI';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import type {ReactNode} from 'react';
-import PartnerShowcase from './PartnerShowcase';
 import {visiblePartners} from './partner-model';
 import {homepageCopy,type HomepageCopyKey} from './homepage-copy';
 import {countLabel,highestDbRecord,initials,nextPublishedStage,personName,publishedNews,safeHref,stageDate,stageStartTimestamp,stageStartLabel,stageRegistrationPath,teamGroups} from './premium-model';
+const PartnerShowcase=lazy(()=>import('./PartnerShowcase'));
 function Countdown({date,startTimeMsk}:{date:string;startTimeMsk?:string|null}){
  const [now,N]=useState(Date.now());useEffect(()=>{const t=setInterval(()=>N(Date.now()),1000);return()=>clearInterval(t)},[]);
  const target=stageStartTimestamp({date,startTimeMsk});
@@ -85,7 +85,7 @@ export default function PremiumHome({settings,stages,results,latestProtocolStage
     <div className="usd-broadcast-panel-footer"><span>{liveEnabled&&liveRows.length?liveRows.length+' результатов':'Обновляется во время этапа'}</span><Link to="/results">Все результаты</Link></div></article></div>
  </section>}
  {!loading&&enabled('news')&&<section className="u-container u-home-news" style={{order:order('news',6)}}><div className="u-panel-heading"><Eyebrow>{title('news','НОВОСТИ')}</Eyebrow><Link to="/news">{homeCopy('newsAllButton')}</Link></div>{news.length?<div className="u-grid u-grid-3" data-count={news.length}>{news.slice(0,3).map(n=><NewsCard key={n.id} post={n}/>)}</div>:<EmptyState title={homeCopy('newsEmptyTitle')}>{homeCopy('newsEmptyDescription')}</EmptyState>}</section>}
- {enabled('partners')&&partners.length>0&&<section className="u-container u-home-partners" style={{order:order('partners',5)}}><div className="u-panel-heading"><Eyebrow>{title('partners','ПАРТНЁРЫ')}</Eyebrow><Link to="/partners">{homeCopy('partnersAllButton')}</Link></div><PartnerShowcase partners={partners} variant="home"/></section>}
+ {enabled('partners')&&partners.length>0&&<section className="u-container u-home-partners" style={{order:order('partners',5)}}><div className="u-panel-heading"><Eyebrow>{title('partners','ПАРТНЁРЫ')}</Eyebrow><Link to="/partners">{homeCopy('partnersAllButton')}</Link></div><Suspense fallback={<PageSkeleton layout="cards" compact label="Загружаем партнёров"/>}><PartnerShowcase partners={partners} variant="home"/></Suspense></section>}
  {enabled('participants',false)&&settings.homepage?.showParticipants!==false&&participants.length>0&&<section className="u-container p-section" style={{order:order('participants',5)}}><div className="u-panel-heading"><Eyebrow>{title('participants','ЛЮДИ USD')}</Eyebrow><Link to="/participants">{homeCopy('participantsAllButton')}</Link></div><div className="u-grid u-grid-3" data-count={news.length}>{participants.slice(0,3).map(p=><Link key={p.id} to={'/participants/'+encodeURIComponent(p.id)} className="u-person-card"><Photo kind="participant" src={publicEntityPhotoSource('PARTICIPANT_PHOTO',p,getPublicEntityPhotoUrl)} alt={personName(p)} className="p-person-photo"/><h3>{personName(p)}</h3><p>{[p.city,p.team].filter(Boolean).join(' · ')}</p></Link>)}</div></section>}
  {enabled('community')&&<section className="u-container u-home-bottom u-home-bottom--single" data-home-block="community" style={{order:order('community',10)}}><div className="u-panel u-community-call"><div><h2>{homeText('communityTitle','СТАНЬ ЧАСТЬЮ\nСООБЩЕСТВА USD')}</h2><p>{homeText('communitySubtitle','УЧАСТВУЙ. РАЗВИВАЙСЯ. УСТАНАВЛИВАЙ РЕКОРДЫ.')}</p></div><Button to="/login">{homeText('communityButtonLabel','Присоединиться')}</Button></div></section>}
  {enabled('documents')&&<section className="u-container u-home-bottom u-home-bottom--single" data-home-block="documents" style={{order:order('documents',11)}}><div className="u-panel u-doc-call"><div><Eyebrow>{homeCopy('documentsEyebrow')}</Eyebrow><p>{homeText('documentsDescription','Правила, регламенты и технические требования.')}</p><Button quiet to="/documents">{homeText('documentsButtonLabel','Перейти к документам')}</Button></div><span aria-hidden>USD<br/>RULE<br/>BOOK.</span></div></section>}
