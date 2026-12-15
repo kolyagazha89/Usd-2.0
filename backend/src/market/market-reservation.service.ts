@@ -11,6 +11,7 @@ type Counts={onHand:number;reserved:number};
 const pageSize=20;
 const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,issuedQuantity:true,subtotalMinor:true} as const;
 const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,
+ commercialPayments:{where:{state:{not:'CANCELED'}},take:1,select:{id:true}},
  sandboxIssue:{select:{issuedAt:true}},shipment:{select:{deliveredAt:true}},warehouse:{select:{id:true,name:true,pickupNote:true}},lines:{select:linesSelect,orderBy:{skuCode:'asc' as const}},
  checkout:{select:{method:true,locationLabel:true,goodsMinor:true,feeMinor:true,totalMinor:true,currency:true,
   events:{where:{outcome:'APPROVED'},orderBy:[{createdAt:'asc'},{id:'asc'}],take:1,select:{totalMinor:true,currency:true,createdAt:true}},
@@ -32,7 +33,7 @@ export function marketPage(raw?:string){
  if(raw!==undefined&&(typeof raw!=='string'||!/^(0|[1-9]\d?)$/.test(raw)))throw new BadRequestException('Некорректная страница магазина');
  return Number(raw??0);
 }
-function receipt({sandboxIssue,shipment,checkout,...order}:Order){
+function receipt({sandboxIssue,shipment,checkout,commercialPayments,...order}:Order){
  const event=checkout?.events[0];
  const testPayment=order.state==='TEST_PAID'&&checkout&&event&&
   checkout.goodsMinor===order.totalMinor&&checkout.feeMinor>=0&&checkout.goodsMinor+checkout.feeMinor===checkout.totalMinor&&
@@ -41,7 +42,7 @@ function receipt({sandboxIssue,shipment,checkout,...order}:Order){
    totalMinor:event.totalMinor,currency:event.currency,approvedAt:event.createdAt,
   }:null;
  return {...order,issuedAt:sandboxIssue?.issuedAt??null,deliveredAt:shipment?.deliveredAt??null,
-  payment:order.state==='TEST_PAID'?'SIMULATED' as const:'TEST_DISABLED' as const,testPayment};
+  payment:commercialPayments?.length?'REVIEW_REQUIRED' as const:order.state==='TEST_PAID'?'SIMULATED' as const:'TEST_DISABLED' as const,testPayment};
 }
 type ReserveInput={warehouseId:string;requestKey:string;items:unknown;quotedTotalMinor:number};
 
@@ -130,16 +131,22 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
 
  private async close(id:string,reason:'CANCEL'|'TIMEOUT',actor?:Actor){
   return this.db.$transaction(async tx=>{
+   await tx.$queryRaw`SELECT id FROM "MarketOrder" WHERE id=${id} AND (${actor?.sub??null}::text IS NULL OR "userId"=${actor?.sub??null}) FOR UPDATE`;
    const order=await tx.marketOrder.findFirst({where:{id,...(actor?{userId:actor.sub}:{})},
-    select:{state:true,expiresAt:true,lines:{select:{inventoryId:true,quantity:true,inventory:{select:{skuId:true}}},
+    select:{state:true,expiresAt:true,commercialPayments:{where:{state:{not:'CANCELED'}},take:1,select:{id:true}},
+     lines:{select:{inventoryId:true,quantity:true,inventory:{select:{skuId:true}}},
      orderBy:{inventory:{skuId:'asc'}}}}});
    if(!order){
     if(actor)throw new NotFoundException('Заказ не найден');
     return null;
    }
+   if(order.commercialPayments?.length){
+    if(actor)throw new ConflictException('По заказу есть платёж на сверке. Не оплачивайте его повторно.');
+    return null;
+   }
    const now=new Date(),state=reservationCloseState(order.state,order.expiresAt,now,reason);
    if(state){
-    const closed=await tx.marketOrder.updateMany({where:{id,state:'HELD'},data:{state,closedAt:now}});
+    const closed=await tx.marketOrder.updateMany({where:{id,state:'HELD',commercialPayments:{none:{state:{not:'CANCELED'}}}},data:{state,closedAt:now}});
     if(closed.count>0)for(const line of [...order.lines].sort((a,b)=>a.inventory.skuId<b.inventory.skuId?-1:a.inventory.skuId>b.inventory.skuId?1:0)){
      const rows=await tx.$queryRaw<Counts[]>`
       UPDATE "MarketInventory" SET reserved=reserved-${line.quantity},"updatedAt"=CURRENT_TIMESTAMP
@@ -161,7 +168,8 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
   if(this.sweeping||process.env.USD_VENUE_LAN_MODE==='true')return;
   this.sweeping=true;
   try{
-   const due=await this.db.marketOrder.findMany({where:{state:'HELD',expiresAt:{lte:new Date()}},
+   const due=await this.db.marketOrder.findMany({where:{state:'HELD',expiresAt:{lte:new Date()},
+    commercialPayments:{none:{state:{not:'CANCELED'}}}},
     select:{id:true},orderBy:{expiresAt:'asc'},take:25});
    for(const order of due){
     try{await this.close(order.id,'TIMEOUT')}catch{this.logger.warn('Synthetic reserve needs inventory reconciliation')}

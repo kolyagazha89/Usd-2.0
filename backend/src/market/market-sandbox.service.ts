@@ -15,6 +15,7 @@ const selectPlan={
 } as const;
 const selectEvent={id:true,outcome:true,totalMinor:true,currency:true,createdAt:true} as const;
 const selectOrder={id:true,userId:true,state:true,expiresAt:true,totalMinor:true,currency:true,
+ commercialPayments:{where:{state:{not:'CANCELED'}},take:1,select:{id:true}},
  warehouse:{select:{id:true,name:true,isActive:true}},checkout:{select:selectPlan},
 } as const;
 
@@ -60,7 +61,7 @@ export class MarketSandboxService{
   return this.db.$transaction(async tx=>{
    const order=await this.order(tx,actor,id);
    const storefront=await getMarketStorefront(tx);
-   if(storefront.storefrontPaused)return {enabled:false,options:[],plan:null,state:order.state};
+   if(storefront.storefrontPaused||order.commercialPayments?.length)return {enabled:false,options:[],plan:null,state:order.state};
    const event=await this.testEvent(tx,storefront,order.warehouse.id);
    const source={goodsMinor:order.totalMinor,warehouse:order.warehouse,event};
    const options=order.state==='HELD'&&order.warehouse.isActive!==false&&order.expiresAt.getTime()>Date.now()?[
@@ -79,6 +80,7 @@ export class MarketSandboxService{
    requireMarketStorefrontOpen(storefront);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
+   if(order.commercialPayments?.length)throw new ConflictException('По заказу есть платёж на сверке.');
    if(order.state!=='HELD'||order.expiresAt.getTime()<=Date.now()||order.warehouse.isActive===false){
     throw new ConflictException('Тестовый резерв истёк или больше недоступен');
    }
@@ -100,6 +102,7 @@ export class MarketSandboxService{
    const storefront=await lockMarketStorefront(tx);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
+   if(order.commercialPayments?.length)throw new ConflictException('По заказу есть платёж на сверке.');
    const checkout=order.checkout;
    if(!checkout)throw new ConflictException('Сначала подтвердите получение и сумму');
    const eventKey={checkoutId:checkout.id,requestKey:input.requestKey};

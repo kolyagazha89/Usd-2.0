@@ -44,6 +44,17 @@ test('wrong quote or a foreign order cannot change checkout details',async()=>{
  expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
 });
 
+test('a commercial payment awaiting reconciliation is never offered or paid by the sandbox',async()=>{
+ const {tx,service}=fixture();
+ tx.marketOrder.findFirst.mockResolvedValue({...order,commercialPayments:[{id:'payment-on-review'}]});
+ await expect(service.choices(actor,'order')).resolves.toMatchObject({enabled:false,options:[]});
+ await expect(service.plan(actor,'order',{method:'PICKUP',expectedTotalMinor:170000})).rejects.toThrow('платёж на сверке');
+ await expect(service.simulate(actor,'order',payment)).rejects.toThrow('платёж на сверке');
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
+ expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
+ expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+});
+
 test('only approved test payment moves order once; duplicate approval returns receipt without touching stock',async()=>{
  const {tx,service}=fixture();
  await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({outcome:'APPROVED'});
