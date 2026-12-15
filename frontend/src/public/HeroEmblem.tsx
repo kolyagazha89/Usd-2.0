@@ -7,6 +7,7 @@ const desktopMotion='(min-width: 1024px) and (hover: hover) and (pointer: fine) 
 
 function EntranceAtmosphere(){
  return <span className="usd-emblem-atmosphere" aria-hidden="true">
+  <span className="usd-emblem-glow"/>
   <span className="usd-emblem-smoke"/>
   <svg className="usd-emblem-lightning" viewBox="0 0 530 474" fill="none">
    <path d="M37 78l60 43-27 21 86 41-24 19 52 45m374-144-111 39 15 25-74 27 16 22-53 53" />

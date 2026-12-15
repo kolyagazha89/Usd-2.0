@@ -3,8 +3,8 @@
 :root{--usd-velocity-red:#e50922;--usd-velocity-ink:#070809;--usd-velocity-surface:#141619;--usd-velocity-border:rgba(255,255,255,.12);--usd-velocity-radius:16px}
 @media (prefers-reduced-motion:no-preference){
   @keyframes usd-velocity-scan{from{transform:translateX(-120%) skewX(-18deg)}to{transform:translateX(480%) skewX(-18deg)}}
-  .u-home-content .u-panel,.u-next-event,.u-value-grid>a,.p-news-card{transition:transform .35s cubic-bezier(.2,.7,.2,1),border-color .35s,box-shadow .35s,background-color .35s}
-  .u-home-content .u-panel:hover,.u-value-grid>a:hover,.p-news-card:hover{transform:translateY(-4px);border-color:rgba(229,9,34,.42);box-shadow:0 24px 70px rgba(0,0,0,.24)}
+  .u-value-grid>a,.p-news-card{transition:transform .35s cubic-bezier(.2,.7,.2,1),border-color .35s,box-shadow .35s,background-color .35s}
+  .u-value-grid>a:hover,.p-news-card:hover{transform:translateY(-4px);border-color:rgba(229,9,34,.42);box-shadow:0 24px 70px rgba(0,0,0,.24)}
   .u-btn,.u-watch-button,.u-header a{transition:transform .25s,background-color .25s,color .25s,box-shadow .25s}
   .u-btn:hover{transform:translateY(-2px);box-shadow:0 12px 32px rgba(229,9,34,.22)}
 }
@@ -34,36 +34,13 @@
 @media(prefers-reduced-data:reduce){.u-cinema-hero>.usd-hero-backdrop{display:none}}
 
 .usd-live .usd-hero-emblem{padding:0;border:0;background:none;filter:none;aspect-ratio:529/474;z-index:8;animation:none}
-.usd-hero-emblem-visual{position:relative;display:block}
+.usd-hero-emblem-visual{position:relative;display:block;touch-action:manipulation}
 .usd-hero-emblem:not([data-hero-ready]) .usd-hero-emblem-art{visibility:hidden}
 .usd-hero-emblem-art{display:block;width:100%;height:auto}
 .usd-hero-impulse{position:absolute;inset:30% 5% 22%;border:2px solid #ff687f;border-radius:50%;pointer-events:none;animation:usd-hero-impulse .62s ease-out both}
 @keyframes usd-hero-impulse{from{opacity:.9;transform:scale(.82)}to{opacity:0;transform:scale(1.42)}}
 @media(min-width:741px){
  body .usd-live .u-cinema-stage .usd-hero-emblem{width:min(480px,86%);max-width:86%;top:50%;left:50%;transform:translate(-50%,-50%)}
-}
-@media(prefers-reduced-motion:no-preference){
- .usd-live[data-home] .u-header-inner,.u-cinema-copy>*,.usd-hero-emblem[data-hero-ready] .usd-hero-emblem-visual,
- .u-stage-label,.usd-hero-pulse-hint,.u-cinema-right{
-  animation:usd-home-cue var(--usd-home-duration,280ms) cubic-bezier(.22,.7,.28,1) var(--usd-home-delay,0ms) both;
- }
- .u-cinema-copy>.usd-hero-kicker{--usd-home-delay:32ms}
- .u-cinema-copy>h1{--usd-home-delay:62ms;--usd-home-from-opacity:.72}
- .u-cinema-copy>p{--usd-home-delay:112ms}
- .u-cinema-copy>.u-actions{--usd-home-delay:150ms}
- .usd-hero-emblem[data-hero-ready] .usd-hero-emblem-visual{
-  --usd-home-delay:92ms;--usd-home-duration:360ms;animation-name:usd-home-emblem;
- }
- .u-stage-label,.usd-hero-pulse-hint,.u-cinema-right{--usd-home-delay:185ms}
- /* Keep early keyboard input visible while the entrance is playing. */
- .usd-live[data-home] .u-header-inner:focus-within,.u-cinema-copy>.u-actions:focus-within,
- .usd-hero-emblem[data-hero-ready]:focus-visible .usd-hero-emblem-visual{animation:none}
- @keyframes usd-home-cue{from{opacity:var(--usd-home-from-opacity,0);translate:0 7px}to{opacity:1;translate:none}}
- @keyframes usd-home-emblem{from{opacity:0;transform:translateY(12px) scale(.93)}to{opacity:1;transform:none}}
- @media(max-width:740px){
-  .usd-hero-emblem[data-hero-ready] .usd-hero-emblem-visual{--usd-home-delay:182ms}
-  .u-stage-label,.usd-hero-pulse-hint{--usd-home-delay:225ms}
- }
 }
 @media(prefers-reduced-motion:reduce){
  .usd-hero-impulse{animation:none;opacity:.7}
@@ -79,6 +56,11 @@ body .usd-live .u-cinema-stage>.usd-hero-emblem{
 }
 .usd-hero-emblem-visual{isolation:isolate}
 .usd-emblem-atmosphere{position:absolute;inset:-12% -14%;pointer-events:none;z-index:-1;display:none}
+.usd-emblem-glow{
+ position:absolute;inset:6%;opacity:.4;
+ background:radial-gradient(ellipse at 42% 57%,#b52f5866 3%,#83274140 26%,transparent 69%),
+  radial-gradient(ellipse at 70% 40%,#7694b33d 2%,transparent 52%);
+}
 .usd-emblem-smoke,.usd-emblem-lightning{position:absolute;inset:0;width:100%;height:100%;opacity:0}
 .usd-emblem-smoke{
  background:radial-gradient(ellipse at 29% 56%,#9fafc57a,transparent 58%),radial-gradient(ellipse at 72% 61%,#a22f495c,transparent 58%);
@@ -97,6 +79,12 @@ body .usd-live .u-cinema-stage>.usd-hero-emblem{
 .usd-hero-impulse{z-index:2}
 @media(prefers-reduced-motion:no-preference){
  .usd-emblem-atmosphere{display:block}
+ .usd-emblem-glow{animation:usd-emblem-resonance 3.2s cubic-bezier(.25,.55,.3,1) both}
+ @keyframes usd-emblem-resonance{
+  0%,100%{opacity:.4;transform:none}
+  32%{opacity:.78;transform:scale(1.05) translateX(-2%)}
+  65%{opacity:.54;transform:scale(1.02) translateX(1%)}
+ }
  .usd-emblem-smoke{animation:usd-emblem-vapour 1.65s 70ms ease-out both}
  .usd-emblem-lightning{animation:usd-emblem-strike .65s 130ms ease-out both}
  @keyframes usd-emblem-vapour{0%{opacity:0;transform:scale(.8) translateY(9%)}24%{opacity:.83}100%{opacity:0;transform:scale(1.13) translateY(-9%)}}
@@ -114,4 +102,16 @@ body .usd-live .u-cinema-stage>.usd-hero-emblem{
 body .usd-live .u-cinema-copy>p{overflow-wrap:anywhere}
 @media(max-width:740px){
  body .usd-live .u-cinema-copy>p{font-family:"Exo 2","USD Hero Fallback","Segoe UI",sans-serif}
+}
+
+/* Feedback lives in a card's ink, not in its hit target or layout. */
+@media(prefers-reduced-motion:no-preference){
+ .usd-live .u-home-content .usd-score-row{transition:border-color 180ms ease-out,background-color 180ms ease-out}
+ .usd-live .u-home-content .usd-score-row :is(.usd-score-place b,.usd-score-value),
+ .usd-live .usd-record-podium__card .usd-record-podium__corner{transition:color 180ms ease-out,transform 180ms ease-out}
+ .usd-live .u-home-content .usd-score-row:active .usd-score-place b{transform:scale(.94)}
+ @media(hover:hover) and (pointer:fine){
+  .usd-live .u-home-content .usd-score-row:is(:hover,:focus-visible) .usd-score-value{color:#ff879d}
+  .usd-live .usd-record-podium__card:is(:hover,:focus-visible) .usd-record-podium__corner{transform:translate(2px,-2px)}
+ }
 }

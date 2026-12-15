@@ -25,7 +25,7 @@ const engine=process.env.ENGINE||'chromium';
 const browser=await playwright[engine].launch(getBrowserLaunchOptions());
 const out=resolve(process.env.DEST||'candidate-browser-qa/public-dock-motion');
 await mkdir(out,{recursive:true});
-const nextStage={id:'next-stage',stageNumber:1,name:'Тестовый этап',city:'Тюмень',venue:'Тестовая площадка',date:'2099-12-10T10:00:00Z',status:'PUBLISHED',registrationOpen:true};
+const nextStage={id:'next-stage',stageNumber:1,name:'Тестовый этап',city:'Тюмень',venue:'Тестовая площадка',date:new Date(Date.now()+8*86400000).toISOString(),status:'PUBLISHED',registrationOpen:true};
 const doneStage={id:'archive',name:'Финал USD',date:'2026-01-15T10:00:00Z',status:'COMPLETED',resultsPublishedAt:'2026-01-16T10:00:00Z'};
 const rows=['SPL','SPL','SPL','BFSPL','BFSPL','BDW SPL'].map((direction,i)=>({
  id:'winner-'+i,place:1,unit:'DB',value:165-i,participant:{id:'public-'+i,publicProfileAvailable:true,firstName:'Спортсмен',lastName:'Тестовый'},
@@ -107,24 +107,43 @@ try{
     assert.match(inset.clearance.replaceAll(' ',''),/86px|52px.*34px/);
     if(width===390&&reducedMotion==='no-preference')await page.screenshot({path:resolve(out,engine+'-390-top.png')});
    }else assert.equal(g.d,'none');
-   await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
-   const next=page.locator('[data-home-block=records] > .u-panel');
-   await next.evaluate(el=>scrollTo({top:scrollY+el.getBoundingClientRect().top-470,behavior:'instant'}));
-   const verifyReveal=process.env.QA_SCOPE!=='dock-podium';
-   if(verifyReveal&&reducedMotion==='no-preference'){
-    await page.waitForFunction(()=>window.__motion.some(m=>String(m.className).split(' ').includes('u-gold-panel')&&m.frames[0].transform==='translateY(8px)'));
-   }
-   await page.waitForTimeout(300);
-   const first=await page.evaluate(()=>window.__motion.filter(m=>String(m.className).split(' ').includes('u-gold-panel')).length);
-   if(verifyReveal||reducedMotion==='reduce')assert.equal(first,reducedMotion==='reduce'?0:1);
-   await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
-   await page.waitForTimeout(100);
-   await next.evaluate(el=>scrollTo({top:scrollY+el.getBoundingClientRect().top-470,behavior:'instant'}));
-   await page.waitForTimeout(100);
-   if(verifyReveal)assert.equal(await page.evaluate(()=>window.__motion.filter(m=>String(m.className).split(' ').includes('u-gold-panel')).length),first);
+   const emblem=page.locator('.usd-hero-emblem[data-hero-ready]');
+   await emblem.waitFor();
+   const hero=await page.evaluate(()=>{
+    const css=selector=>getComputedStyle(document.querySelector(selector));
+    return {
+     heading:css('.u-cinema-copy h1').animationName,actions:css('.u-cinema-copy .u-actions').animationName,
+     art:css('.usd-hero-emblem-visual').animationName,
+     glow:css('.usd-emblem-glow').animationName,
+     visibility:css('.usd-hero-emblem-art').visibility,
+    };
+   });
+   assert.deepEqual(hero,{heading:'none',actions:'none',art:'none',
+    glow:reducedMotion==='reduce'?'none':'usd-emblem-resonance',visibility:'visible'});
+   const fixedBefore=await emblem.boundingBox();
+   if(mobile)await emblem.tap();else await emblem.click();
+   await page.locator('.usd-hero-impulse').waitFor();
+   assert.deepEqual(await emblem.boundingBox(),fixedBefore,'only the light, not the emblem, responds');
+   assert.equal(await page.locator('.usd-hero-impulse').evaluate(el=>getComputedStyle(el).animationName),
+    reducedMotion==='reduce'?'none':'usd-hero-impulse');
+   const record=page.locator('[data-home-block=records] > .u-panel');
+   await record.evaluate(el=>scrollTo({top:scrollY+el.getBoundingClientRect().top-470,behavior:'instant'}));
+   await page.waitForTimeout(140);
+   assert.equal(await record.evaluate(el=>getComputedStyle(el).transform),'none');
+   assert.deepEqual(await page.evaluate(()=>window.__motion),[],'no scroll-triggered panel animation');
+   const control=record.getByRole('button',{name:'Следующий слайд'});
+   await control.waitFor();
+   const recordCarousel=record.locator('.usd-record-carousel');
+   const firstSlide=recordCarousel.locator('.usd-record-slide[aria-hidden=false]');
+   const first=await firstSlide.textContent();
+   await control.click();
+   assert.notEqual(await firstSlide.textContent(),first,'record carousel still advances');
+   await recordCarousel.getByRole('button',{name:'Предыдущий слайд'}).click();
+   assert.equal(await firstSlide.textContent(),first,'record carousel still returns');
    if(mobile){
     const scrolled=await dock.boundingBox();assert.equal(scrolled.y,g.y);
     if(width===390&&reducedMotion==='no-preference')await page.screenshot({path:resolve(out,engine+'-390-home.png')});
+    await page.keyboard.press('Tab');
     await dock.getByRole('link').first().focus();
     assert.equal(await dock.getByRole('link').first().evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
     await dock.getByRole('link').first().blur();
@@ -150,7 +169,7 @@ try{
     await protocol.screenshot({path:resolve(out,engine+'-390-results.png')});
    }
    assert.deepEqual(errors,[]);
-   console.log(engine,width,reducedMotion,JSON.stringify({revealVerified:verifyReveal,h:g.h,w:g.w,podium:steps.map(s=>s.h)}));
+   console.log(engine,width,reducedMotion,JSON.stringify({hero:hero.glow,h:g.h,w:g.w,podium:steps.map(s=>s.h)}));
   }finally{await context.close()}
  }
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
