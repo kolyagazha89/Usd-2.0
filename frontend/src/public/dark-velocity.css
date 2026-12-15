@@ -103,3 +103,15 @@ body .usd-live .u-cinema-stage>.usd-hero-emblem{
  @keyframes usd-emblem-strike{0%{opacity:0}20%{opacity:.76}31%{opacity:.25}45%{opacity:.55}100%{opacity:0}}
 }
 @media(prefers-reduced-motion:reduce){.usd-hero-emblem-art,.usd-hero-emblem .u-logo-webgl{transition:none}}
+
+/* Only the temporary subtitle face changes. Narrow Cyrillic fallback glyphs
+   keep the normal hero copy on its branded line while Exo 2 is loading. */
+@font-face{
+ font-family:"USD Hero Fallback";
+ src:local("Arial"),local("Roboto"),local("Liberation Sans");
+ size-adjust:92%;
+}
+body .usd-live .u-cinema-copy>p{overflow-wrap:anywhere}
+@media(max-width:740px){
+ body .usd-live .u-cinema-copy>p{font-family:"Exo 2","USD Hero Fallback","Segoe UI",sans-serif}
+}
