@@ -82,8 +82,17 @@ try{
     await page.waitForURL(new RegExp('[?]tab='+tab+'$'));
     assert.equal(await dock.getByRole('link',{name:labels[i],exact:true}).getAttribute('aria-current'),'page');
    }
-   await dock.getByRole('link',{name:labels[0],exact:true}).tap();
-   await page.locator('.member-sport-overview').waitFor();
+   // Reproduce the reported Profile glow, not only the Overview tab.
+   const profile=dock.getByRole('link',{name:'Профиль',exact:true});
+   await profile.tap();
+   await page.waitForURL(/tab=profile$/);
+   await page.evaluate(()=>document.querySelector('.participant-portal-main').style.minHeight='1200px');
+   const glow=()=>profile.evaluate(link=>{
+    const css=getComputedStyle(link,'::before');
+    return [css.top,css.left,css.bottom,css.backgroundColor,getComputedStyle(link).backgroundColor];
+   });
+   const expanded=['0px','0px','0px','rgba(240, 71, 96, 0.106)','rgba(0, 0, 0, 0)'];
+   assert.deepEqual(await glow(),expanded,'active fill must belong to the decorative layer, not the hit target');
    await page.evaluate(async()=>{
     window.scrollTo({top:0,behavior:'instant'});
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -94,10 +103,14 @@ try{
     await page.locator('body>.participant-dock-viewport>.participant-tabs[data-dock-compact]').waitFor();
     await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.participant-dock-viewport>.participant-tabs'),'::before').top)===4);
    }else assert.equal(await dock.getAttribute('data-dock-compact'),null);
+   if(motion==='no-preference')assert.deepEqual(await glow(),['4px','3px','1px',...expanded.slice(3)]);
+   else assert.deepEqual(await glow(),expanded,'reduced motion leaves both layers expanded');
    assert.deepEqual(await snapshot(),current,'scroll must not resize or move hit targets');
+   await page.screenshot({path:resolve(out,engine+'-'+width+'-profile-island-scrolled.png')});
    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
    await page.locator('body>.participant-dock-viewport>.participant-tabs[data-dock-compact]').waitFor({state:'detached'});
    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.participant-dock-viewport>.participant-tabs'),'::before').top)===-1);
+   assert.deepEqual(await glow(),expanded,'both visual layers restore when returning to the top');
    await page.screenshot({path:resolve(out,engine+'-'+width+'-member-island.png')});
    assert.deepEqual(errors,[]);
    console.log(JSON.stringify({engine,width,current,geometry}));

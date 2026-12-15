@@ -409,12 +409,11 @@ body .usd-auth .notice.auth-recovery-notice svg{flex-shrink:0;color:#9fb4c9!impo
  }
  body > .participant-dock-viewport > .participant-tabs > a svg{width:19px;height:19px;flex:none}
  body > .participant-dock-viewport > .participant-tabs > a[aria-current="page"]{
-  color:#ff879d!important;background:#f047601b!important;box-shadow:none!important;
+  color:#ff879d!important;box-shadow:none!important;
  }
  body > .participant-dock-viewport > .participant-tabs > a:focus-visible{
   outline:2px solid #ff9aab;outline-offset:-2px;
  }
- body > .participant-dock-viewport > .participant-tabs > a:active{background:#ffffff1a!important}
 }
 
 @media(max-width:360px){

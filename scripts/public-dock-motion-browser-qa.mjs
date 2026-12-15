@@ -163,6 +163,12 @@ try{
      await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.u-mobile-dock'),'::before').top)===4);
     }else assert.equal(await dock.getAttribute('data-dock-compact'),null);
     assert.deepEqual(await dock.evaluate(el=>[el.offsetWidth,el.offsetHeight,...Array.from(el.querySelectorAll('a'),a=>[a.offsetWidth,a.offsetHeight])]),[g.offsetW,g.h,...g.labels.map(a=>[a.w,a.h])]);
+    const activeGlow=await dock.locator('[aria-current=page]').evaluate(el=>{
+     const layer=getComputedStyle(el,'::before');
+     return [layer.top,layer.left,layer.bottom,layer.backgroundColor];
+    });
+    assert.deepEqual(activeGlow,[...(reducedMotion==='no-preference'?['4px','3px','1px']:['0px','0px','0px']),'rgba(240, 71, 96, 0.106)']);
+
     await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     await page.locator('body>.u-mobile-dock[data-dock-compact]').waitFor({state:'detached'});
     await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.u-mobile-dock'),'::before').top)===-1);
