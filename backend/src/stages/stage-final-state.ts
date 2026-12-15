@@ -1,0 +1,48 @@
+import {ConflictException} from '@nestjs/common';
+import {Prisma} from '../generated/prisma/client';
+
+export type StageKind='OPENING'|'REGULAR'|'FINAL'|'WINTER_CUP';
+type WithKind={metadata?:{kind:string}|null};
+type StageContext={id:string;seasonId:string;status:string;isDeleted:boolean};
+export const stageKindOf=(stage:WithKind):StageKind=>{
+ const kind=stage.metadata?.kind;
+ if(kind==='OPENING'||kind==='FINAL'||kind==='WINTER_CUP')return kind;
+ return 'REGULAR';
+};
+export const stageKindSelection={select:{kind:true}} as const;
+export function publicStageKind<T extends WithKind>(row:T){
+ const {metadata,...stage}=row;
+ return {...stage,stageKind:stageKindOf({metadata})};
+}
+export function lockStageSeason(tx:Prisma.TransactionClient,seasonId:string){
+ return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('usd-stage-number'),hashtext(${seasonId}))`;
+}
+const active=(row:{status:string;isDeleted:boolean})=>!row.isDeleted&&['PUBLISHED','COMPLETED'].includes(row.status);
+
+/** Call under the season lock in the same transaction as the stage write.
+ * A rollback image may cancel or restore a Stage without knowing the pointer.
+ * Keep exactly one DB-enforced pointer and reclaim only an inactive/mismatched
+ * pointer when an authorised replacement is saved. */
+export async function syncStageFinal(tx:Prisma.TransactionClient,stage:StageContext,explicit?:StageKind){
+ const metadata=await tx.stageMetadata.findUnique({where:{stageId:stage.id},select:{kind:true}});
+ const previous=stageKindOf({metadata}),kind=explicit??previous;
+ if(explicit&&((!metadata&&kind!=='REGULAR')||(metadata&&previous!==kind))){
+  await tx.stageMetadata.upsert({where:{stageId:stage.id},create:{stageId:stage.id,kind},
+   update:{kind,publishedBassRaceClasses:Prisma.DbNull,programPublishedAt:null}});
+ }
+ if(kind!=='FINAL'||!active(stage)){
+  if(metadata||kind==='FINAL')await tx.seasonActiveFinal.deleteMany({where:{stageId:stage.id,seasonId:stage.seasonId}});
+  return kind;
+ }
+ const current=await tx.seasonActiveFinal.findUnique({where:{seasonId:stage.seasonId},
+  select:{stageId:true,stage:{select:{seasonId:true,status:true,isDeleted:true,metadata:stageKindSelection}}}});
+ if(current?.stageId===stage.id)return kind;
+ if(current){
+  if(current.stage.seasonId===stage.seasonId&&stageKindOf(current.stage)==='FINAL'&&active(current.stage)){
+   throw new ConflictException('В этом сезоне уже есть опубликованный или завершённый финал. Сначала измените тип или статус прежнего финала.');
+  }
+  await tx.seasonActiveFinal.delete({where:{seasonId:stage.seasonId}});
+ }
+ await tx.seasonActiveFinal.create({data:{seasonId:stage.seasonId,stageId:stage.id}});
+ return kind;
+}
