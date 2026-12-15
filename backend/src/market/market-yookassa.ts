@@ -108,8 +108,8 @@ export class MarketYooKassa {
     return { id: payment.id, status, confirmationUrl: url.href };
   }
 
-  async read(id: string, expected: ExpectedPayment) {
-    if (!identifier.test(id)) throw new MarketYooKassaError('mismatch');
+  async read(id: string, expected: ExpectedPayment, expectedShopId: string = this.shopId) {
+    if (this.shopId !== expectedShopId || !identifier.test(id)) throw new MarketYooKassaError('mismatch');
     return verifyMarketPayment(await this.request('/' + id, 'GET'), id, this.shopId, expected);
   }
 }
