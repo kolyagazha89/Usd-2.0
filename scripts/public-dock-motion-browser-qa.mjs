@@ -131,11 +131,13 @@ try{
     const results=dock.locator('a[href="/results"]');await results.tap();await page.waitForURL(/\/results/);
     assert.equal(await results.getAttribute('aria-current'),'page');
    }
-   await page.goto(base+'/results?stageId=archive');
-   const summary=page.locator('.score-podium-panel summary').first();
+   const protocol=await context.newPage();protocol.setDefaultTimeout(7500);
+   protocol.on('pageerror',error=>errors.push(error.message));
+   await protocol.goto(base+'/results?stageId=archive');
+   const summary=protocol.locator('.score-podium-panel summary').first();
    await summary.waitFor();
-   if(mobile)await summary.tap();else{await summary.focus();await page.keyboard.press('Enter');}
-   const podium=page.locator('.score-podium').first();
+   if(mobile)await summary.tap();else{await summary.focus();await protocol.keyboard.press('Enter');}
+   const podium=protocol.locator('.score-podium').first();
    const steps=await podium.locator('.score-step').evaluateAll(nodes=>nodes.map(el=>({
     label:el.querySelector('b').textContent,h:el.offsetHeight,animation:getComputedStyle(el).animationName,slotTop:el.parentElement.offsetTop
    })));
@@ -145,7 +147,7 @@ try{
    assert.ok(steps.every(s=>s.animation===(reducedMotion==='reduce'?'none':'usd-podium-lift')),JSON.stringify(steps));
    if(width===390&&reducedMotion==='no-preference'){
     await podium.evaluate(el=>el.scrollIntoView({block:'center'}));await page.waitForTimeout(320);
-    await page.screenshot({path:resolve(out,engine+'-390-results.png')});
+    await protocol.screenshot({path:resolve(out,engine+'-390-results.png')});
    }
    assert.deepEqual(errors,[]);
    console.log(engine,width,reducedMotion,JSON.stringify({revealVerified:verifyReveal,h:g.h,w:g.w,podium:steps.map(s=>s.h)}));
