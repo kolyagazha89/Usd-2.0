@@ -4,7 +4,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { commercialAttemptAction, commercialSettlement, commercialSnapshot, type CommercialPlan, type ObservedProviderState } from './market-commercial-policy';
 import { marketKey } from './market-reservation.service';
-import { lockMarketStorefront, pickupStageStatus, requireMarketStorefrontOpen } from './market-storefront-policy';
+import { lockMarketStorefront, eventPickupOnWarehouse, readMarketEventStage, requireMarketStorefrontOpen } from './market-storefront-policy';
 import { mergeFiscalRegistration, prepaymentReceipt, readFiscalSnapshot, type FiscalRegistration, type FiscalSnapshot } from './market-fiscal-policy';
 import type { MarketYooKassa } from './market-yookassa';
 
@@ -76,20 +76,17 @@ export class MarketCommercialPaymentService {
           throw new ConflictException('Нельзя менять данные чека у уже начатой попытки.');
         }
         const action = commercialAttemptAction(existing, now);
-        return { attempt: existing, action: action === 'CREATE' && !eligible ? 'REVIEW' as const : action };
+        const eventAllowed = action!=='CREATE'||input.method!=='EVENT'
+          ||Boolean(input.eventId&&eventPickupOnWarehouse(settings,order.warehouseId,input.eventId)
+            && await readMarketEventStage(tx,input.eventId));
+        return { attempt: existing, action: action === 'CREATE' && (!eligible||!eventAllowed) ? 'REVIEW' as const : action };
       }
       if (!eligible) throw new ConflictException('Резерв истёк или больше недоступен.');
 
       let locationLabel = order.warehouse.name;
       if (input.method === 'EVENT') {
-        const pickup = settings.eventPickup;
-        if (!pickup || pickup.stageId !== input.eventId || pickup.warehouseId !== order.warehouseId) {
-          throw new ConflictException('Выдача на выбранном этапе недоступна.');
-        }
-        const stage = await tx.stage.findFirst({
-          where: { id: pickup.stageId, isDeleted: false, status: { in: [...pickupStageStatus] } },
-          select: { name: true },
-        });
+        const pickup = eventPickupOnWarehouse(settings,order.warehouseId,input.eventId);
+        const stage = pickup ? await readMarketEventStage(tx,pickup.stageId) : null;
         if (!stage) throw new ConflictException('Выдача на выбранном этапе недоступна.');
         locationLabel = stage.name;
       }

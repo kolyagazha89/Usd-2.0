@@ -3,7 +3,7 @@ import { CreditCard, FlaskConical } from 'lucide-react';
 import { apiPost } from '../api';
 import { PublicReadError } from '../public/PremiumUI';
 import { usePublicResource } from '../public/use-public-resource';
-import { marketMethod, price } from './market-model';
+import { marketMethod, price, type MarketFulfillment } from './market-model';
 
 type Choice = { method: 'PICKUP' | 'EVENT'; eventId: string | null; label: string };
 type Preview = {
@@ -28,7 +28,7 @@ const receiptStatuses: Record<Preview['receipt'], string> = {
 
 const choiceKey = (choice: Choice) => choice.eventId ?? 'pickup';
 
-export function MarketProviderPreview({ orderId, onRefresh }: { orderId: string; onRefresh: () => void }) {
+export function MarketProviderPreview({ orderId, onRefresh, intent }: { orderId: string; onRefresh: () => void; intent?: MarketFulfillment }) {
   const title = useId();
   const url = '/market/provider-preview/orders/' + encodeURIComponent(orderId);
   const remote = usePublicResource<Preview>(url);
@@ -65,8 +65,8 @@ export function MarketProviderPreview({ orderId, onRefresh }: { orderId: string;
   }
 
   if (item?.enabled === false) return null;
-  const preferred = selection || (item?.selected ? choiceKey(item.selected) : 'pickup');
-  const choice = item?.options.find(option => choiceKey(option) === preferred) ?? item?.options[0];
+  const preferred = selection || (item?.selected ? choiceKey(item.selected) : intent?.method==='EVENT'?intent.eventId:'pickup');
+  const choice = item?.options.find(option => choiceKey(option) === preferred);
   const lockedChoice = item?.state === 'OPEN' ? item.selected : null;
   const startChoice = lockedChoice ?? choice;
   return <section className="u-panel usd-market-card usd-market-provider" aria-labelledby={title} aria-busy={busy || remote.loading}>
@@ -91,7 +91,8 @@ export function MarketProviderPreview({ orderId, onRefresh }: { orderId: string;
         <button type="button" className="u-btn u-primary" onClick={readBack}>Проверить состояние</button>
       </div> : !remote.loading && !remote.failed && <>
         {item.canStart && <>
-          {item.options.length > 1 && !lockedChoice && <fieldset className="usd-market-provider-options">
+          {!choice&&!lockedChoice&&<p role="status">Выбранный способ больше недоступен. Выберите другой.</p>}
+          {(item.options.length > 1 || !choice) && !lockedChoice && <fieldset className="usd-market-provider-options">
             <legend>Как заберёте заказ?</legend>
             {item.options.map(option => <label key={choiceKey(option)}>
               <input type="radio" name={title + '-delivery'} value={choiceKey(option)}

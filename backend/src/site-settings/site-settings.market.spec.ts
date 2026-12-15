@@ -92,3 +92,25 @@ test('unknown or inactive article cannot create draft delivery setup',async()=>{
  await expect(service.update({market:{...fresh.market,deliverySetup},_marketRevision:fresh._marketRevision} as any,'admin')).rejects.toThrow('MERCH-M');
  expect(audit).not.toHaveBeenCalled();
 });
+
+test('explicit multi-stage allowlist round-trips and does not become public CMS metadata',async()=>{
+ const {service,stage}=fixture();
+ const fresh=(await service.getAdmin()).settings as any;
+ const eventPickups=[{stageId:'stage',warehouseId:'warehouse'},{stageId:'next-stage',warehouseId:'warehouse'}];
+ const saved=(await service.update({market:{...fresh.market,eventPickups},_marketRevision:fresh._marketRevision} as any,'admin')).settings as any;
+ expect(saved.market.eventPickups).toEqual(eventPickups);
+ expect(stage).toHaveBeenCalledTimes(2);
+ expect((await service.getPublic('site')).settings.market).not.toHaveProperty('eventPickups');
+ const paused=(await service.update({market:{...saved.market,eventPickups:[]},_marketRevision:saved._marketRevision} as any,'admin')).settings as any;
+ expect(paused.market.eventPickups).toEqual([]);
+});
+
+test.each([
+ null, {}, [{stageId:'first',warehouseId:''}], [{stageId:'same',warehouseId:'one'},{stageId:'same',warehouseId:'two'}],
+ Array.from({length:21},(_,i)=>({stageId:'stage'+i,warehouseId:'wh'})),
+])('rejects invalid multi-stage settings %p before writes',async(eventPickups)=>{
+ const {service,audit,stage}=fixture();
+ const fresh=(await service.getAdmin()).settings as any;
+ await expect(service.update({market:{...fresh.market,eventPickups},_marketRevision:fresh._marketRevision} as any,'admin')).rejects.toBeInstanceOf(BadRequestException);
+ expect(stage).not.toHaveBeenCalled();expect(audit).not.toHaveBeenCalled();
+});

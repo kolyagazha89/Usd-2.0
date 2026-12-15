@@ -1,0 +1,4 @@
+fieldset.market-event-pickup{grid-template-columns:minmax(0,1fr);min-width:0}
+.market-event-pickup .market-event-pickup-row{align-items:start;border-top:1px solid var(--admin-line,#dfe2e5);padding-top:12px}
+.market-event-pickup-row>div{min-width:0}
+.market-event-pickup-row .field-help{overflow-wrap:anywhere}

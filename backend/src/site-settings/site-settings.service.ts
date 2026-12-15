@@ -1,5 +1,5 @@
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
-import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
+import {parseMarketStorefront,readMarketStorefront,marketEventPickups,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
@@ -602,13 +602,16 @@ export class SiteSettingsService{
         legal = { ...currentLegal, legalApproved: false, legalApprovedAt: null, legalApprovedBy: null };
       }
       const market=input.market===undefined?current.market:parseMarketStorefront(input.market,current.market);
-      const eventPickup=market.eventPickup;
-      if(eventPickup&&(current.market.eventPickup?.stageId!==eventPickup.stageId||current.market.eventPickup?.warehouseId!==eventPickup.warehouseId)){
-        const [stage,warehouse]=await Promise.all([
-          tx.stage.findFirst({where:{id:eventPickup.stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},select:{id:true}}),
-          tx.marketWarehouse.findFirst({where:{id:eventPickup.warehouseId,isActive:true},select:{id:true}}),
-        ]);
-        if(!stage||!warehouse)throw new BadRequestException('Выберите опубликованный этап и действующую точку выдачи.');
+      if(input.market!==undefined){
+        const previous=marketEventPickups(current.market);
+        const additions=marketEventPickups(market).filter(row=>!previous.some(old=>old.stageId===row.stageId&&old.warehouseId===row.warehouseId));
+        await Promise.all(additions.map(async ({stageId,warehouseId})=>{
+          const [stage,warehouse]=await Promise.all([
+            tx.stage.findFirst({where:{id:stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},select:{id:true}}),
+            tx.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}}),
+          ]);
+          if(!stage||!warehouse)throw new BadRequestException('Выберите опубликованный этап и действующую точку выдачи.');
+        }));
       }
       if(market.deliverySetup&&JSON.stringify(market.deliverySetup)!==JSON.stringify(current.market.deliverySetup)){
         const codes=market.deliverySetup.packages.map(item=>item.skuCode);

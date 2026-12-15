@@ -7,7 +7,7 @@ import { MarketCommercialPaymentService } from './market-commercial-payment.serv
 import { rubAmount } from './market-money';
 import { marketKey, requireMarketPilot } from './market-reservation.service';
 import { marketSandboxEnabled } from './market-sandbox-policy';
-import { getMarketStorefront } from './market-storefront-policy';
+import { getMarketStorefront, marketEventPickups, readMarketEventStage } from './market-storefront-policy';
 import { MarketYooKassa } from './market-yookassa';
 
 type Actor = AuthenticatedRequest['user'];
@@ -77,10 +77,9 @@ export class MarketProviderPreviewService {
     const canStart = !hasDeliveryPreviewConfirmation(order.deliveryPreview?.snapshot) && held && !order.checkout && order.warehouse.isActive && !settings.storefrontPaused && settings.paymentProvider === 'YOOKASSA';
     const action = attempt ? commercialAttemptAction(attempt, now) : null;
     const state = attempt?.state === 'OPEN' && (action === 'REVIEW' || !held) ? 'REVIEW' : attempt?.state ?? 'NOT_STARTED';
-    const pickup = settings.eventPickup;
-    const stage = canStart && pickup?.warehouseId === order.warehouseId
-      ? await this.db.stage.findFirst({ where: { id: pickup.stageId, isDeleted: false, status: 'PUBLISHED' }, select: { id: true, name: true } })
-      : null;
+    const stages = canStart ? (await Promise.all(marketEventPickups(settings)
+      .filter(row=>row.warehouseId===order.warehouseId)
+      .map(row=>readMarketEventStage(this.db,row.stageId)))).filter(stage=>stage!==null) : [];
     return {
       enabled: !order.checkout && order.state !== 'TEST_PAID',
       state, orderState: order.state === 'HELD' && !held ? 'EXPIRED' : order.state, totalMinor: order.totalMinor,
@@ -88,7 +87,7 @@ export class MarketProviderPreviewService {
       canStart: canStart && (state === 'NOT_STARTED' || state === 'OPEN' || state === 'CANCELED'),
       canResolve: state === 'PENDING' && Boolean(attempt?.providerPaymentId),
       options: canStart ? [{ method: 'PICKUP', eventId: null, label: order.warehouse.name },
-        ...(stage ? [{ method: 'EVENT', eventId: stage.id, label: stage.name }] : [])] : [],
+        ...stages.map(stage=>({method:'EVENT',eventId:stage.id,label:stage.name}))] : [],
       selected: attempt ? { method: attempt.method, eventId: attempt.eventId, label: attempt.locationLabel } : null,
     };
   }

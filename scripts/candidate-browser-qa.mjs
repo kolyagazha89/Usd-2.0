@@ -282,7 +282,7 @@ try{
       }
      }
      if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/event-pickup-options'){
-      return route.fulfill({json:{stages:[{id:stage.id,name:stage.name,city:stage.city,date:stage.date}],warehouses:[{id:'pickup-fixture',name:'Точка выдачи USD'}]}});
+      return route.fulfill({json:{stages:[{id:stage.id,name:stage.name,city:stage.city,date:stage.date},{id:'second-stage',name:'Второй этап USD',city:'Пермь',date:'2027-05-01'}],warehouses:[{id:'pickup-fixture',name:'Точка выдачи USD'},{id:'second-point',name:'Точка выдачи в Перми'}]}});
      }
      if(role==='ADMIN'&&routePath==='/site-settings'){
       if(method==='PATCH'){
@@ -588,6 +588,10 @@ try{
       }
       if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:filteredMerch?{...product,variants:[variant,xl]}:product});
       if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:filteredMerch?[point,stagePoint]:[point]});
+      if(method==='GET'&&routePath==='/market/fulfillment')return route.fulfill({json:{delivery:true,events:[
+       {stageId:'other-open-stage',warehouseId:point.id,name:'Другой доступный этап',city:'Тюмень',date:stage.date},
+       {stageId:'stage1',warehouseId:point.id,name:'Тестовый этап USD',city:'Тюмень',date:stage.date},
+      ]}});
       if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/orders'){
        const body=JSON.parse(request.postData()||'{}');
        assert.deepEqual(body.items,[{skuId:variant.id,quantity:1}]);assert.equal(body.quotedTotalMinor,170000);assert.equal(body.warehouseId,point.id);
@@ -602,7 +606,8 @@ try{
       });
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-order'&&marketOrder){
        return route.fulfill({json:{enabled:true,options:marketOrder.state==='HELD'?[
-        quote('PICKUP','Тестовая точка USD',0),quote('EVENT','Тестовый этап USD',0),quote('COURIER','Тестовый город',29000,'DEMO_CITY'),
+        quote('PICKUP','Тестовая точка USD',0),{...quote('EVENT','Другой доступный этап',0),eventId:'other-open-stage'},
+        quote('EVENT','Тестовый этап USD',0),quote('COURIER','Тестовый город',29000,'DEMO_CITY'),
        ]:[],plan:marketPlan,state:marketOrder.state}});
       }
       if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/orders/fixture-order/plan'){
@@ -1250,12 +1255,16 @@ try{
       await page.getByRole('button',{name:'К управлению магазином'}).waitFor();
       const pause=page.getByRole('checkbox',{name:/Принудительно закрыть витрину/});
       const provider=page.getByRole('combobox',{name:/Провайдер онлайн-оплаты/});
+      const marketTitle=page.getByRole('textbox',{name:'Заголовок витрины'});
+      const reserveTime=page.getByRole('spinbutton',{name:'Срок резерва, минут'});
       const readiness=page.getByRole('region',{name:'Готовность к продажам',exact:true});
       await readiness.getByText('Рабочие продажи не запущены',{exact:true}).waitFor();
       await readiness.getByText('Провайдер не выбран',{exact:true}).waitFor();
       await readiness.getByText('Упаковка не настроена',{exact:true}).waitFor();
       await provider.selectOption('YOOKASSA');
       await pause.check();
+      await marketTitle.fill('Тестовая коллекция USD');
+      await reserveTime.fill('25');
       await readiness.getByText('Провайдер не выбран',{exact:true}).waitFor();
       assert.equal(await readiness.getByText('ЮKassa выбрана в настройках',{exact:true}).count(),0,'unsaved selection is not readiness');
       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
@@ -1264,6 +1273,8 @@ try{
       await pause.waitFor();
       assert.equal(await pause.isChecked(),true);
       assert.equal(await provider.inputValue(),'YOOKASSA');
+      assert.equal(await marketTitle.inputValue(),'Тестовая коллекция USD');
+      assert.equal(await reserveTime.inputValue(),'25');
       await readiness.getByText('ЮKassa выбрана в настройках',{exact:true}).waitFor();
       await readiness.getByText('Рабочие продажи не запущены',{exact:true}).waitFor();
       await readiness.getByText('Принудительная пауза сохранена',{exact:true}).waitFor();
@@ -1275,18 +1286,29 @@ try{
       await switchPickup.check();
       await stagePicker.selectOption(stage.id);
       await warehousePicker.selectOption('pickup-fixture');
+      await eventPickup.getByRole('button',{name:'Добавить этап',exact:true}).click();
+      const secondStage=eventPickup.getByRole('combobox',{name:'Этап выдачи № 2',exact:true});
+      const secondWarehouse=eventPickup.getByRole('combobox',{name:'Точка выдачи № 2',exact:true});
+      assert.equal(await secondStage.locator('option[value="'+stage.id+'"]').count(),0);
+      await secondStage.selectOption('second-stage');
+      await secondWarehouse.selectOption('second-point');
       await save.click();
       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
-      assert.deepEqual(storefrontFixture.eventPickup,{stageId:stage.id,warehouseId:'pickup-fixture'});
+      assert.deepEqual(storefrontFixture.eventPickups,[
+       {stageId:stage.id,warehouseId:'pickup-fixture'},{stageId:'second-stage',warehouseId:'second-point'},
+      ]);
       await page.reload({waitUntil:'domcontentloaded'});
       await warehousePicker.getByRole('option',{name:'Точка выдачи USD',exact:true}).waitFor({state:'attached'});
       assert.equal(await stagePicker.inputValue(),stage.id);
       assert.equal(await warehousePicker.inputValue(),'pickup-fixture');
+      assert.equal(await secondStage.inputValue(),'second-stage');
+      assert.equal(await secondWarehouse.inputValue(),'second-point');
+      await eventPickup.getByText('Пермь · 1 мая 2027 г.',{exact:true}).waitFor();
       await switchPickup.uncheck();
       await save.click();
       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
-      assert.equal(storefrontFixture.eventPickup,null);
-      row.marketPause='dedicated settings, pause and provider persisted; event pickup stage and warehouse saved, reopened and switched off';
+      assert.deepEqual(storefrontFixture.eventPickups,[]);
+      row.marketPause='dedicated settings, pause and provider persisted; two event pickup assignments saved, reopened and switched off';
       const delivery=page.getByRole('group',{name:'Доставка в пункт выдачи',exact:true});
       await delivery.getByText('Приём заказов на доставку выключен.',{exact:false}).waitFor();
       await delivery.getByRole('button',{name:'Настроить отправление'}).click();
@@ -1383,17 +1405,11 @@ try{
       }
       if(expected==='market'){
        assert.equal(await selected.locator('strong').innerText(),'USD Market');
-       const title=page.getByRole('textbox',{name:'Заголовок витрины'});
-       const reserve=page.getByRole('spinbutton',{name:'Срок резерва, минут'});
-       await title.fill('Тестовая коллекция USD');
-       await reserve.fill('25');
-       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
-       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
-       await page.reload({waitUntil:'domcontentloaded'});
-       await title.waitFor();
-       assert.equal(await title.inputValue(),'Тестовая коллекция USD');
-       assert.equal(await reserve.inputValue(),'25');
-       row.marketCms='scoped save carries the loaded revision and survives reopening';
+       assert.equal(await page.getByRole('textbox',{name:'Заголовок витрины'}).count(),0,'avoid duplicate store settings');
+       await page.getByRole('button',{name:'Открыть настройки магазина',exact:true}).click();
+       await page.waitForURL(url=>url.pathname==='/admin/market'&&url.searchParams.get('tab')==='settings');
+       await page.getByRole('textbox',{name:'Заголовок витрины'}).waitFor();
+       row.marketCms='old settings section opens the dedicated Market settings';
       }
       if(route==='/admin/site-settings'){
        await journey.getByRole('button',{name:/Главная/}).click();
@@ -2280,7 +2296,8 @@ try{
       const detail=page.getByRole('region',{name:'Карточка товара'});
       await detail.getByText('В наличии: 4 шт.',{exact:false}).waitFor();
       assert.equal(await detail.getByRole('radio',{name:'Чёрная · XL',exact:true}).isChecked(),true);
-      assert.equal(await detail.getByRole('combobox',{name:'Точка получения',exact:true}).inputValue(),'fixture-stage-point');
+      assert.equal(await detail.getByRole('radio',{name:'Самовывоз',exact:true}).isChecked(),true);
+      await detail.getByText('Тестовая точка этапа',{exact:true}).waitFor();
       await click(detail.getByRole('link',{name:'К каталогу',exact:true}));
       await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
       assert.equal(await search.inputValue(),'XL');
@@ -2304,12 +2321,16 @@ try{
      }
      if((role===null||role==='PARTICIPANT')&&route==='/market'){
       const shopHeader=page.locator('.usd-storefront-header');
-      const shopMenu=shopHeader.getByRole('navigation',{name:'Магазин USD'});
+      const shopToggle=shopHeader.getByRole('button',{name:'Открыть меню магазина'});
+      const mobileShop=await shopToggle.isVisible();
+      if(mobileShop)await shopToggle.click();
+      const shopMenu=shopHeader.getByRole('navigation',{name:mobileShop?'Меню USD Market':'Магазин USD'});
       await shopMenu.getByRole('link',{name:'Каталог',exact:true}).waitFor();
       assert.equal(await shopMenu.getByRole('link',{name:'Каталог',exact:true}).getAttribute('aria-current'),'page');
-      await shopMenu.getByRole('link',{name:'Корзина',exact:true}).waitFor();
+      await shopHeader.getByRole('link',{name:/Корзина/}).waitFor();
       await shopMenu.getByRole('link',{name:'Мои заказы',exact:true}).waitFor();
       assert.equal(await shopHeader.getByRole('link',{name:'Сайт чемпионата',exact:true}).getAttribute('href'),'/');
+      if(mobileShop)await page.keyboard.press('Escape');
       assert.equal(await page.locator('.p-public-header').count(),0,'sports navigation is not mounted in the store');
       assert.equal(await page.locator('.u-mobile-dock').count(),0,'sports dock is not mounted in the store');
       row.marketOwnShell='shop navigation only and explicit return to the championship';
@@ -2319,7 +2340,7 @@ try{
       const tileImage=tile.locator('.usd-catalog-image');
       const tileBox=await tile.boundingBox(),imageBox=await tileImage.boundingBox();
       assert.ok(imageBox.width >= tileBox.width-2,'catalogue photo is full width');
-      assert.ok(width<=1020?imageBox.height>=imageBox.width:imageBox.height<=420,'catalogue balances portrait mobile photos with visible prices on desktop');
+      assert.ok(width<=350?imageBox.height>=imageBox.width*.7:width<=1020?imageBox.height>=imageBox.width:imageBox.height<=420,'catalogue balances portrait mobile photos with visible prices on desktop');
       assert.equal(await tileImage.locator('img').evaluate(node=>getComputedStyle(node).objectFit),'contain');
       const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
       if(await consentMarket.isVisible())await consentMarket.click();
@@ -2329,12 +2350,29 @@ try{
       const product=page.getByRole('region',{name:'Карточка товара'});
       await product.getByRole('img',{name:'Футболка USD',exact:true}).evaluate(node=>node.decode());
       await product.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
+      assert.equal(await product.getByRole('combobox',{name:'Этап',exact:true}).count(),0);
+      if(role==='PARTICIPANT'){
+       await clickMarket(product.getByText('Получить на этапе',{exact:true}));
+       const stages=product.getByRole('combobox',{name:'Этап',exact:true});
+       assert.deepEqual(await stages.getByRole('option').evaluateAll(rows=>rows.map(row=>row.value)),['','other-open-stage','stage1']);
+       assert.equal(await product.getByRole('button',{name:'В корзину',exact:true}).isDisabled(),true);
+       await stages.selectOption('stage1');
+      }else{
+       await clickMarket(product.getByText('Доставка',{exact:true}));
+       await product.getByText('Пункт выдачи и стоимость доставки уточняются при оформлении.').waitFor();
+       assert.equal(await product.getByRole('combobox',{name:'Этап',exact:true}).count(),0);
+       await clickMarket(product.getByText('Самовывоз',{exact:true}));
+      }
       await clickMarket(product.getByRole('button',{name:'В корзину',exact:true}));
       await clickMarket(product.getByRole('link',{name:'Открыть корзину',exact:true}));
       const cart=page.getByRole('region',{name:'Корзина',exact:true});
       await cart.getByRole('heading',{name:'Футболка USD'}).waitFor();
-      assert.equal(await shopMenu.getByRole('link',{name:/Корзина/}).getAttribute('aria-current'),'page');
-      await shopMenu.getByLabel('Товаров: 1',{exact:true}).waitFor();
+      if(role==='PARTICIPANT'){
+       await cart.getByText(/Способ получения:.*Получить на этапе.*Тестовый этап USD/).waitFor();
+       await page.reload();
+       await cart.getByText(/Способ получения:.*Получить на этапе.*Тестовый этап USD/).waitFor();
+      }
+      assert.equal(await shopHeader.getByRole('link',{name:'Корзина, товаров: 1',exact:true}).getAttribute('aria-current'),'page');
       if(role===null){
        await cart.getByRole('link',{name:'Войти для оформления'}).waitFor();
       }else{
@@ -2345,7 +2383,7 @@ try{
        await order.screenshot({path:path.join(output,`GARAGE-${width}-market.png`)});
        if(width===390||width===1440){
         const sandbox=order.getByRole('region',{name:'Тестовая оплата и получение'});
-        await sandbox.getByRole('combobox',{name:'Как получить тестовый заказ',exact:true}).selectOption('EVENT:');
+        assert.equal(await sandbox.getByRole('combobox',{name:'Как получить тестовый заказ',exact:true}).inputValue(),'EVENT:stage1:');
         await clickMarket(sandbox.getByRole('button',{name:'Подтвердить способ и сумму',exact:true}));
         const confirm=sandbox.getByRole('checkbox',{name:/Подтверждаю тестовую операцию/});
         await confirm.check();

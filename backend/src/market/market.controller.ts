@@ -45,6 +45,8 @@ export class MarketController{
   ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{}),
   ...(marketProviderPreviewEnabled()?{providerPreview:true}:{}),
   ...(marketDeliveryPreviewEnabled()?{deliveryPreview:true}:{})};}
+ @Public() @Header('Cache-Control','no-store') @Get('fulfillment')
+ fulfillment(){return this.catalogService.fulfillment(marketDeliveryPreviewEnabled()||(marketSandboxEnabled()&&!marketProviderPreviewEnabled()));}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
  catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string,
   @Query('point') point?:string,@Query('inStock') inStock?:string){

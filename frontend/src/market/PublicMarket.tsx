@@ -4,16 +4,17 @@ import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
 import {MarketReturnRequest} from './MarketReturns';
 import {MarketShipmentTrack} from './MarketShipment';
 import {MarketProductPreorder,MarketMyPreorders} from './MarketPreorders';
-import {useEffect,useRef,useState,type FormEvent,type MouseEvent,type ReactNode} from 'react';
-import {ArrowUpRight,Package,Search,ShoppingBag,ShoppingCart,SlidersHorizontal,UserRound} from 'lucide-react';
+import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
+import {ArrowUpRight,Package,Search,ShoppingBag,SlidersHorizontal} from 'lucide-react';
 import {apiPatch,apiPost,type User} from '../api';
 import {Button,EmptyState,Link,Photo,PublicReadError} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
-import {availableCatalogVariants,catalogFilters,catalogParams,emptyCatalogKind,emptyCart,marketCartAdd,marketCategories,marketMethod,marketTime,orderState,price,readCart,writeCart,
- type Cart,type Catalog,type Order,type Orders,type Point,type Product} from './market-model';
+import {availableCatalogVariants,catalogFilters,catalogParams,emptyCatalogKind,emptyCart,fulfillmentLabel,marketCartAdd,marketCategories,marketMethod,marketTime,orderState,price,readCart,readMarketOrderIntent,resolveMarketFulfillment,writeCart,writeMarketOrderIntent,
+ type Cart,type Catalog,type MarketFulfillment,type MarketFulfillmentOptions,type Order,type Orders,type Point,type Product} from './market-model';
 import {MarketPickupCode,MarketPickupDesk} from './MarketPickup';
 import {MarketSandboxCheckout} from './MarketSandboxCheckout';
+import MarketStorefrontHeader from './MarketStorefrontHeader';
 import './public-market.css';
 
 const uid=(value:string)=>encodeURIComponent(value);
@@ -31,6 +32,7 @@ const getPublicMarketPhotoUrl=(assetKey:string)=>getPublicMediaApiBase()+'/media
 function Loading(){return <PageSkeleton layout="cards" label="Загружаем USD Market"/>}
 
 type StorefrontCopy={catalogTitle?:string;catalogIntro?:string};
+const catalogVariantCount=new Intl.PluralRules('ru');
 function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:StorefrontCopy}){
  const filters=catalogFilters(path),{q,category,point,inStock,page:current}=filters;
  const [expanded,setExpanded]=useState(false);
@@ -109,21 +111,26 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
    {emptyKind==='FILTERS'&&<EmptyState title="Нет товаров по этим условиям" action={<Button to="/market" quiet>Сбросить фильтры</Button>}>Попробуйте изменить запрос или фильтры.</EmptyState>}
    {emptyKind==='POINT_REMOVED'&&<EmptyState title="Точка получения больше недоступна" action={<Button to={shopUrl('/market',catalogParams({...filters,point:'',page:0}))} quiet>Показать все точки</Button>}>Можно продолжить поиск без этой точки.</EmptyState>}
   </>}
-  <div className="usd-market-grid" data-wide={items.length>=4||undefined}>{items.map(({product,variants})=>{
-   const minimum=Math.min(...variants.map(sku=>sku.priceMinor));
-   const any=variants.some(sku=>sku.points.some(place=>place.available>0&&(!point||place.id===point)));
+  <div className="usd-market-grid" data-wide={items.length>=4||undefined}>{items.map(({product,variants},index)=>{
+   const inStock=availableCatalogVariants(variants,{point,inStock:true});
+   const pricedVariants=inStock.length?inStock:variants;
+   const minimum=Math.min(...pricedVariants.map(sku=>sku.priceMinor));
    const detail=shopUrl('/market/product/'+uid(product.id),catalogParams(filters));
+   const variantLabel=inStock.length>1?catalogVariantCount.select(inStock.length):null;
+   const availability=inStock.length?'В наличии':'Нет в наличии';
    return <article className="usd-catalog-tile" key={product.id}>
     <Link className="usd-catalog-link" to={detail}>
-     <div className="usd-catalog-image">{product.coverAssetId?
-      <Photo className="usd-catalog-photo" src={getPublicMarketPhotoUrl(product.coverAssetId)} alt="" loading="lazy"
+     <div className="usd-catalog-image" aria-hidden="true">{product.coverAssetId?
+      <Photo className="usd-catalog-photo" src={getPublicMarketPhotoUrl(product.coverAssetId)} alt="" loading={index<2?'eager':'lazy'}
        fallback={<ShoppingBag size={36} strokeWidth={1.25} aria-hidden/>}/>:<ShoppingBag size={36} strokeWidth={1.25} aria-hidden/>}
-      {!any&&<span className="usd-catalog-sold">Нет в наличии</span>}
      </div>
      <div className="usd-catalog-info">
-      <small>{marketCategories[product.category]}</small><h3>{product.title}</h3>
-      <div className="usd-catalog-price-row"><strong>{variants.some(sku=>sku.priceMinor!==minimum)?'от ':''}{price(minimum)}</strong>
-       <ArrowUpRight size={18} aria-hidden/></div>
+      <h2>{product.title}</h2>
+      <div className="usd-catalog-price-row"><strong>{pricedVariants.some(sku=>sku.priceMinor!==minimum)?'от ':''}{price(minimum)}</strong>
+       <ArrowUpRight size={17} aria-hidden/></div>
+      <div className="usd-catalog-availability" data-available={inStock.length>0}>
+       {availability}{variantLabel&&<small> · {inStock.length} {variantLabel==='one'?'вариант':variantLabel==='few'?'варианта':'вариантов'}</small>}
+      </div>
      </div>
     </Link>
    </article>;
@@ -138,19 +145,27 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
 function ProductView({id,path,cart,onAdd,account,sandbox}:{id:string;path:string;cart:Cart;onAdd:(cart:Cart)=>void;account?:User|null;sandbox?:boolean}){
  const filters=catalogFilters(path),back=shopUrl('/market',catalogParams(filters));
  const product=usePublicResource<Product>('/market/catalog/'+uid(id)),points=usePublicResource<Point[]>('/market/points');
+ const methods=usePublicResource<MarketFulfillmentOptions>('/market/fulfillment');
  const [variant,setVariant]=useState(''),[point,setPoint]=useState(filters.point||cart.point?.id||'');
+ const [method,setMethod]=useState<MarketFulfillment['method']>(cart.fulfillment?.method??'PICKUP');
+ const [eventId,setEventId]=useState(cart.fulfillment?.method==='EVENT'?cart.fulfillment.eventId:'');
  const [quantity,setQuantity]=useState('1'),[failure,setFailure]=useState(''),[feedback,setFeedback]=useState('');
  const variants=product.data?.variants??[],places=points.data??[];
- const selected=places.find(item=>item.id===point)??(!point&&places.length===1?places[0]:undefined);
- const preferred=availableCatalogVariants(variants,{point:selected?.id??'',inStock:filters.inStock});
+ const options=!methods.failed&&Array.isArray(methods.data?.events)?methods.data:undefined;
+ const event=options?.events.find(row=>row.stageId===eventId);
+ const preferred=availableCatalogVariants(variants,{point:filters.point,inStock:filters.inStock});
  const needle=filters.q.toLocaleLowerCase('ru');
  const sku=variants.find(item=>item.id===variant)??(needle?preferred.find(item=>
   [item.code,item.variant].some(label=>label.toLocaleLowerCase('ru').includes(needle))):undefined)??preferred[0]??variants[0];
- const available=sku?.points.find(item=>item.id===selected?.id)?.available??0;
  if((product.loading&&!product.data)||(points.loading&&!points.data))return <Loading/>;
  if(product.failed&&!product.data)return <PublicReadError retry={product.retry}>Товар недоступен. <Link className="u-text-link" to={back}>В каталог</Link></PublicReadError>;
  if(!product.data||!sku)return null;
  const item=product.data;
+ const pickupPoints=places.filter(place=>sku.points.some(stock=>stock.id===place.id&&stock.available>0));
+ const {point:selected,available}=resolveMarketFulfillment(method,eventId,options,places,sku,
+  cart.lines.length&&method==='DELIVERY'?cart.point?.id??point:point);
+ const resetForm=()=>{setQuantity('1');setFeedback('');setFailure('')};
+ const eventDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeZone:'UTC'});
  return <section className="p-section usd-market-detail" aria-label="Карточка товара">
   <Link className="u-back" to={back}>К каталогу</Link>
   <article className="u-panel usd-market-card usd-storefront-product" data-has-photo={item.coverAssetId?true:undefined}>
@@ -159,24 +174,46 @@ function ProductView({id,path,cart,onAdd,account,sandbox}:{id:string;path:string
     alt={item.title} loading="eager" fallback={<ShoppingBag size={36} strokeWidth={1.4} aria-hidden/>}/>}
    <div className="usd-storefront-product-buy">
    <strong className="usd-market-price">{price(sku.priceMinor)}</strong><p>{item.description}</p>
-   {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить точки получения.</PublicReadError>}
-   {point&&!selected&&points.data&&<p role="status">Эта точка больше недоступна. Выберите другую.</p>}
-   <form className="usd-market-form" aria-label="Выбор варианта" onSubmit={event=>{
-    event.preventDefault();setFailure('');setFeedback('');
-    if(!selected)return;
-    try{onAdd(marketCartAdd(cart,item,sku,selected,Number(quantity)));setFeedback('Товар добавлен в корзину.')}
+   {points.failed&&<PublicReadError retry={points.retry}>Не удалось проверить наличие.</PublicReadError>}
+   {methods.failed&&<PublicReadError retry={methods.retry}>Не удалось проверить доставку и выдачу на этапе.</PublicReadError>}
+   <form className="usd-market-form" aria-label="Выбор варианта" onSubmit={submit=>{
+    submit.preventDefault();setFailure('');setFeedback('');
+    if(!selected||!available||(method==='EVENT'&&!event))return;
+    const choice:MarketFulfillment=method==='EVENT'&&event?{method:'EVENT',eventId:event.stageId,label:event.name}:{method:method==='DELIVERY'?'DELIVERY':'PICKUP'};
+    try{onAdd(marketCartAdd(cart,item,sku,selected,Number(quantity),choice));setFeedback('Товар добавлен в корзину.')}
     catch(e){setFailure(message(e,'Не удалось добавить товар.'))}
    }}>
     <fieldset className="usd-storefront-options">
      <legend>Вариант</legend>
      {item.variants.map(row=><label key={row.id}><input type="radio" name="market-variant" value={row.id}
-      checked={row.id===sku.id} onChange={event=>{setVariant(event.target.value);setQuantity('1');setFeedback('');setFailure('')}}/>
+      checked={row.id===sku.id} onChange={event=>{setVariant(event.target.value);resetForm()}}/>
       <span>{row.variant}</span></label>)}
     </fieldset>
-    <label>Точка получения<select value={selected?.id??''} onChange={event=>{setPoint(event.target.value);setQuantity('1');setFeedback('');setFailure('')}} required>
-     <option value="">Выберите точку</option>{places.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
-    </select></label>
-    {selected&&<div className="usd-storefront-availability">{selected.pickupNote&&<small>{selected.pickupNote}</small>}<p role="status">{available?'В наличии: '+available+' шт.':'Этого варианта сейчас нет.'}</p></div>}
+    <fieldset className="usd-storefront-options usd-market-fulfillment">
+     <legend>Способ получения</legend>
+     {(['PICKUP','DELIVERY','EVENT'] as const).map(value=><label key={value}>
+      <input type="radio" name="market-fulfillment" value={value} checked={method===value}
+       disabled={value==='DELIVERY'?!options?.delivery:value==='EVENT'?!options?.events.length:false}
+       onChange={()=>{setMethod(value);resetForm()}}/>
+      <span>{fulfillmentLabel[value]}</span>
+     </label>)}
+    </fieldset>
+    {methods.loading&&!methods.data&&<small role="status">Проверяем способы получения…</small>}
+    {method==='PICKUP'&&pickupPoints.length>1&&<label>Место самовывоза<select value={selected?.id??''}
+     onChange={e=>{setPoint(e.target.value);resetForm()}}>{pickupPoints.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
+    {method==='EVENT'&&<label>Этап<select value={event?.stageId??''} onChange={e=>{setEventId(e.target.value);resetForm()}} required>
+     <option value="">Выберите этап</option>{options?.events.map(row=><option key={row.stageId} value={row.stageId}>
+      {[row.name,row.city,Number.isFinite(Date.parse(row.date))?eventDate.format(new Date(row.date)):''].filter(Boolean).join(' · ')}
+     </option>)}
+    </select></label>}
+    {method==='EVENT'&&event&&<small>{[event.city,Number.isFinite(Date.parse(event.date))?eventDate.format(new Date(event.date)):''].filter(Boolean).join(' · ')}</small>}
+    {method==='DELIVERY'&&options?.delivery&&<small>Пункт выдачи и стоимость доставки уточняются при оформлении.</small>}
+    {method==='DELIVERY'&&!options?.delivery&&!methods.loading&&<p role="status">Доставка сейчас недоступна. Выберите другой способ.</p>}
+    {method==='EVENT'&&!options?.events.length&&!methods.loading&&<p role="status">Сейчас нет доступных этапов выдачи.</p>}
+    {selected&&<div className="usd-storefront-availability">
+     {method==='PICKUP'&&pickupPoints.length===1&&<small>{selected.name}</small>}
+     {method==='PICKUP'&&selected.pickupNote&&<small>{selected.pickupNote}</small>}
+     <p role="status">{available?'В наличии: '+available+' шт.':'Этого варианта сейчас нет.'}</p></div>}
     <label>Количество<input type="number" inputMode="numeric" min={1} max={Math.max(1,Math.min(available,25))} step={1} required value={quantity}
      onChange={event=>setQuantity(event.target.value)}/></label>
     <button type="submit" className="u-btn u-primary" disabled={!selected||!available}><ShoppingBag size={17} aria-hidden/> В корзину</button>
@@ -200,12 +237,14 @@ function Basket({cart,onCart,account,go}:{cart:Cart;onCart:(cart:Cart)=>void;acc
   onCart({...cart,requestKey});
   try{
    const order=await apiPost<Order>('/market/orders',{warehouseId:point.id,requestKey,quotedTotalMinor:total,items:cart.lines.map(line=>({skuId:line.skuId,quantity:line.quantity}))});
+   writeMarketOrderIntent(order.id,cart.fulfillment);
    onCart(emptyCart());go('/market/orders/'+uid(order.id));
   }catch(e){setError(message(e,'Не удалось сохранить тестовый заказ.'))}
   finally{setBusy(false)}
  }
  return <section className="p-section usd-market-basket" aria-label="Корзина">
-  <h2>Корзина</h2><p>Точка получения: {point.name}</p>
+  <h2>Корзина</h2><p>Способ получения: <strong>{fulfillmentLabel[cart.fulfillment?.method??'PICKUP']}</strong>
+   {cart.fulfillment?.method==='EVENT'?' · '+cart.fulfillment.label:cart.fulfillment?.method==='DELIVERY'?'':' · '+point.name}</p>
   <ul className="usd-market-lines">{cart.lines.map(line=><li className="u-panel" key={line.skuId}>
    <div><h3>{line.title}</h3><small>{line.variant} · {price(line.priceMinor)} за шт.</small></div>
    <label>Количество<input type="number" inputMode="numeric" min={1} max={Math.max(1,Math.min(line.available,25))} step={1} value={line.quantity} disabled={busy}
@@ -237,11 +276,13 @@ function OrderHistory({account,id,path,sandbox,paused,providerPreview,deliveryPr
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
  const [updated,setUpdated]=useState<Order|null>(null);
  const [checkoutRevision,setCheckoutRevision]=useState(0);
+ const [intent,setIntent]=useState(()=>id?readMarketOrderIntent(id):undefined);
  if(!account)return <EmptyState title="Войдите, чтобы увидеть свои заказы" action={<Button to="/login?next=%2Fmarket%2Forders">Войти в USD</Button>}/>;
  const data=id?detail:history;
  if(data.loading&&!data.data)return <Loading/>;
  if(data.failed&&!data.data)return <PublicReadError retry={data.retry}>Не удалось загрузить тестовый заказ.</PublicReadError>;
  const order=updated??detail.data;
+ const wantsDelivery=intent?.method==='DELIVERY';
  async function cancel(value:Order){
   if(busy)return;
   setBusy(true);setError('');
@@ -252,7 +293,9 @@ function OrderHistory({account,id,path,sandbox,paused,providerPreview,deliveryPr
  if(id&&order)return <section className="p-section usd-market-order" aria-label="Тестовый заказ">
   <Link className="u-back" to="/market/orders">К моим заказам</Link>
   <div className="u-panel usd-market-card"><h2>Тестовый заказ №{order.id.slice(0,8)}</h2>
-   <p role="status">{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p><p>{order.warehouse.name}</p>
+   <p role="status">{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p>
+   {intent&&order.state==='HELD'?<p>Выбрано: {fulfillmentLabel[intent.method]}{intent.method==='EVENT'?' · '+intent.label:intent.method==='PICKUP'?' · '+order.warehouse.name:''}</p>:
+    !order.testPayment&&<p>{order.warehouse.name}</p>}
    {order.state==='HELD'&&<p>Резерв до {marketTime(order.expiresAt)} по времени устройства.</p>}
    <ul className="usd-market-order-items">{order.lines.map(line=><li key={line.id}>
     <span>{line.title} · {line.variant} · {line.quantity} шт.{line.issuedQuantity?' · тестово выдано: '+line.issuedQuantity:''}</span><strong>{price(line.subtotalMinor)}</strong>
@@ -277,9 +320,16 @@ function OrderHistory({account,id,path,sandbox,paused,providerPreview,deliveryPr
    </div>}
   </div>
   {deliveryPreview&&!paused&&order.state==='HELD'&&<MarketDeliveryPreview key={'delivery-'+order.id} orderId={order.id} onSelectionChange={()=>setCheckoutRevision(n=>n+1)}/>}
-  {providerPreview&&order.state!=='TEST_PAID'&&<MarketProviderPreview key={'provider-'+order.id+'-'+order.state+'-'+checkoutRevision} orderId={order.id}
+  {wantsDelivery&&order.state==='HELD'&&!paused&&(deliveryPreview||providerPreview||!sandbox)&&<div className="usd-market-delivery-alternative">
+   {!deliveryPreview&&<p role="status">Доставка сейчас недоступна.</p>}
+   <button type="button" className="u-btn u-quiet" onClick={()=>{writeMarketOrderIntent(order.id);setIntent(undefined);setCheckoutRevision(n=>n+1)}}>
+    Выбрать другой способ получения
+   </button>
+  </div>}
+  {providerPreview&&order.state!=='TEST_PAID'&&(!wantsDelivery||order.state!=='HELD')&&<MarketProviderPreview key={'provider-'+order.id+'-'+order.state+'-'+checkoutRevision} orderId={order.id} intent={intent}
    onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
-  {sandbox&&(!providerPreview||order.state==='TEST_PAID')&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout key={'sandbox-'+order.id+'-'+checkoutRevision} order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
+  {sandbox&&(!providerPreview||order.state==='TEST_PAID')&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&
+   !(wantsDelivery&&deliveryPreview&&order.state==='HELD')&&<MarketSandboxCheckout key={'sandbox-'+order.id+'-'+checkoutRevision} order={order} intent={intent} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
@@ -316,32 +366,10 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
  const storefrontPaused=store.data?.storefrontOpen===undefined?paused===true:!store.data.storefrontOpen;
  const count=cart.lines.reduce((sum,line)=>sum+line.quantity,0);
  const currentSection=parts[1]==='cart'?'cart':parts[1]==='orders'?'orders':parts[1]==='desk'?'desk':'catalog';
- const tabs=[
-  ...(storefrontPaused?[]:[{key:'catalog',to:'/market',label:'Каталог',icon:ShoppingBag},
-   {key:'cart',to:'/market/cart',label:'Корзина',icon:ShoppingCart}]),
-  {key:'orders',to:'/market/orders',label:'Мои заказы',icon:Package},
-  ...(desk.data?.enabled?[{key:'desk',to:'/market/desk',label:'Выдача',icon:Package}]:[]),
-  ...(account?.role==='ADMIN'?[{key:'admin',to:'/admin/market',label:'Управление',icon:UserRound}]:[]),
- ];
- const backToSport=<Link to="/" className="u-text-link usd-storefront-sport">Сайт чемпионата <ArrowUpRight size={14} aria-hidden/></Link>;
  const title=loading||!enabled||storefrontPaused?'USD Market':currentSection==='cart'?'Корзина':currentSection==='orders'?'Мои заказы':currentSection==='desk'?'Выдача заказов':'USD Market';
- const revealSkip=(event:MouseEvent)=>{event.preventDefault();const main=document.getElementById('public-content');main?.focus();main?.scrollIntoView()};
  return <>
-  <a className="u-skip" href="#public-content" onClick={revealSkip}>Перейти к содержимому</a>
-  <header className="usd-storefront-header">
-   <div className="u-container usd-storefront-bar">
-    <Link to="/market" className="usd-storefront-brand" aria-label="USD Market — каталог">
-     <img src="/usd/usd-emblem-192.webp" alt="" width={46} height={46}/>
-     <span><strong>USD Market</strong><small>Официальный магазин</small></span>
-    </Link>
-    {enabled&&<nav className="usd-storefront-nav" aria-label="Магазин USD">
-     {tabs.map(({key,to,label,icon:Icon})=><Link className="usd-storefront-nav-link" aria-current={currentSection===key?'page':undefined} to={to} key={key}>
-      <Icon size={17} aria-hidden/><span>{label}</span>{key==='cart'&&count>0&&<b aria-label={'Товаров: '+count}>{count}</b>}
-     </Link>)}
-    </nav>}
-    {backToSport}
-   </div>
-  </header>
+  <MarketStorefrontHeader path={path} section={currentSection} enabled={enabled} count={count}
+   canIssue={desk.data?.enabled===true} canManage={account?.role==='ADMIN'}/>
   <main id="public-content" tabIndex={-1} className="u-container public-page p-inner-page public-page-market usd-market">
    {(currentSection!=='catalog'||loading||!enabled||storefrontPaused)&&<div className="usd-storefront-heading">
     <span>USD / СОБСТВЕННЫЙ МЕРЧ</span><h1>{title}</h1>
