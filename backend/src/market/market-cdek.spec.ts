@@ -5,7 +5,7 @@ import {freezeDeliveryQuote} from './market-delivery-policy';
 const box={weightGrams:650,lengthCm:30,widthCm:20,heightCm:10};
 const request={originCityCode:270,destination:{cityCode:44,pointCode:'PVZ-44',label:'Old label'},
  packages:[box],lines:[{skuCode:'MERCH-M',quantity:1}]};
-const carrierPoint={code:'PVZ-44',type:'PVZ',take_only:false,location:{city_code:44,country_code:'RU',address_full:'Город, улица Примерная 1'}};
+const carrierPoint={code:'PVZ-44',type:'PVZ',take_only:false,is_handout:true,location:{city_code:44,country_code:'RU',address_full:'Город, улица Примерная 1'}};
 const response={delivery_sum:420.10,total_sum:450.15,currency:'RUB',calendar_min:3,calendar_max:5,period_min:2,period_max:4};
 const base='https://api.edu.cdek.ru/v2';
 function fixture({points=[carrierPoint] as unknown,rate=response as unknown,auth={access_token:'token-42'} as unknown}={}){
@@ -35,12 +35,17 @@ test('uses the pinned sandbox, checks the selected point and obtains a typed rat
   from_location:{code:270,country_code:'RU'},to_location:{code:44,country_code:'RU'},
   packages:[{weight:650,length:30,width:20,height:10}]});
 });
-test.each([[],[carrierPoint,carrierPoint],[{...carrierPoint,take_only:true}],[{...carrierPoint,type:'POSTAMAT'}],
+test.each([[],[carrierPoint,carrierPoint],[{...carrierPoint,is_handout:false}],[{...carrierPoint,type:'POSTOMAT'}],
+ [{...carrierPoint,weight_min:0.65}],[{...carrierPoint,weight_max:0.649}],[{...carrierPoint,weight_max:'30'}],
  [{...carrierPoint,location:{...carrierPoint.location,country_code:'KZ'}}],
  [{...carrierPoint,location:{...carrierPoint.location,city_code:1}}]].map(points=>({points})))('rejects unusable directory result $points',async({points})=>{
  const {adapter,send}=fixture({points});
  await expect(adapter.quote(request)).rejects.toThrow();
  expect(send.mock.calls).toHaveLength(2);
+});
+test('handoff-only pickup points and exact max weight are valid for receipt',async()=>{
+ const {adapter}=fixture({points:[{...carrierPoint,take_only:true,is_reception:false,weight_min:0.1,weight_max:0.65}]});
+ expect((await adapter.quote(request)).rate.feeMinor).toBe(45015);
 });
 test.each([{currency:'USD'},{total_sum:420.11,delivery_sum:450.10},{total_sum:450.151},{calendar_min:9},{calendar_max:undefined},{errors:[{code:'unavailable'}]}])('rejects ambiguous tariff %p',async patch=>{
  await expect(fixture({rate:{...response,...patch}}).adapter.quote(request)).rejects.toThrow();

@@ -13,11 +13,12 @@ test('accepts explicit per-unit packaging, normalizes codes and never guesses mi
  expect(request().packages).toEqual(Array(2).fill({weightGrams:670,lengthCm:30,widthCm:20,heightCm:10}));
  expect(()=>buildDeliveryRequest(setup,[{skuCode:'NOT-PACKED',quantity:1}],destination)).toThrow('упаков');
 });
-test.each([{...setup,enabled:true},{...setup,packages:[box,box]},{...setup,originCityCode:0},{...setup,packages:[{...box,heightCm:0}]},{...setup,packages:[{...box,weightGrams:10.1}]}])('rejects unknown switches and invalid packaging %p',bad=>{
+test.each([{...setup,cdekTariffCode:0},{...setup,cdekTariffCode:'136'},{...setup,enabled:true},{...setup,packages:[box,box]},{...setup,originCityCode:0},{...setup,packages:[{...box,heightCm:0}]},{...setup,packages:[{...box,weightGrams:10.1}]}])('rejects unknown switches and invalid packaging %p',bad=>{
  expect(readDeliverySetup(bad)).toBeNull();
 });
 test('binds the trusted rate to the item counts, origin, dimensions and selected point until expiration',()=>{
  const snapshot=freezeDeliveryQuote(request(),rate,now);
+ expect(deliveryQuoteMatches(snapshot,buildDeliveryRequest({...setup,cdekTariffCode:136},lines,destination),now)).toBe(false);
  expect(deliveryQuoteMatches(snapshot,request(),new Date(now.getTime()+599999))).toBe(true);
  expect(deliveryQuoteMatches(snapshot,request(),new Date(now.getTime()+600000))).toBe(false);
  expect(deliveryQuoteMatches(snapshot,buildDeliveryRequest(setup,[{...lines[0],quantity:1}],destination),now)).toBe(false);

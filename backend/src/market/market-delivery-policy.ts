@@ -3,10 +3,10 @@ import {createHash} from 'node:crypto';
 
 type Parcel={weightGrams:number;lengthCm:number;widthCm:number;heightCm:number};
 type PackedSku=Parcel&{skuCode:string};
-export type MarketDeliverySetup={originCityCode:number;packages:PackedSku[]};
+export type MarketDeliverySetup={originCityCode:number;packages:PackedSku[];cdekTariffCode?:number};
 type Point={cityCode:number;pointCode:string;label:string};
 type TrustedLine={skuCode:string;quantity:number};
-type DeliveryRequest={originCityCode:number;destination:Point;packages:Parcel[];lines:TrustedLine[]};
+type DeliveryRequest={originCityCode:number;destination:Point;packages:Parcel[];lines:TrustedLine[];cdekTariffCode?:number};
 type CarrierRate={tariffCode:number;feeMinor:number;currency:string;minDays:number;maxDays:number;cityCode:number;pointCode:string};
 const MAX_PARCELS=20;
 const numberIn=(value:unknown,min:number,max:number):value is number=>
@@ -16,8 +16,10 @@ const record=(value:unknown):Record<string,unknown>=>
 const cleanCode=(value:unknown)=>typeof value==='string'&&!/[\x00-\x1f\x7f]/u.test(value)&&value.trim().length<=64?value.trim():'';
 
 export function readDeliverySetup(raw:unknown):MarketDeliverySetup|null{
- const {originCityCode,packages}=record(raw);
- if(Object.keys(record(raw)).length!==2||!numberIn(originCityCode,1,2147483647)||!Array.isArray(packages)
+ const value=record(raw);
+ const {originCityCode,packages,cdekTariffCode}=value;
+ if(Object.keys(value).some(key=>key!=='originCityCode'&&key!=='packages'&&key!=='cdekTariffCode')
+  ||(cdekTariffCode!==undefined&&cdekTariffCode!==null&&!numberIn(cdekTariffCode,1,2147483647))||!numberIn(originCityCode,1,2147483647)||!Array.isArray(packages)
   ||packages.length<1||packages.length>100)return null;
  const packed:PackedSku[]=[],codes=new Set<string>();
  for(const rawPackage of packages){
@@ -29,7 +31,7 @@ export function readDeliverySetup(raw:unknown):MarketDeliverySetup|null{
   codes.add(skuCode);
   packed.push({skuCode,weightGrams,lengthCm,widthCm,heightCm});
  }
- return {originCityCode,packages:packed.sort((a,b)=>a.skuCode<b.skuCode?-1:a.skuCode>b.skuCode?1:0)};
+ return {originCityCode,...(typeof cdekTariffCode==='number'?{cdekTariffCode}:{}),packages:packed.sort((a,b)=>a.skuCode<b.skuCode?-1:a.skuCode>b.skuCode?1:0)};
 }
 
 // Internal adapter input: lines come from the order and point from the carrier
@@ -50,7 +52,7 @@ export function buildDeliveryRequest(setup:MarketDeliverySetup,lines:readonly Tr
  }
  if(!total)throw new BadRequestException('В заказе нет товаров для расчёта доставки.');
  const grouped=[...counts.keys()].sort().map(skuCode=>({skuCode,quantity:counts.get(skuCode)!}));
- return {originCityCode:config.originCityCode,destination:{cityCode:point.cityCode,pointCode:cleanCode(point.pointCode),label:point.label.trim()},
+ return {originCityCode:config.originCityCode,...(config.cdekTariffCode===undefined?{}:{cdekTariffCode:config.cdekTariffCode}),destination:{cityCode:point.cityCode,pointCode:cleanCode(point.pointCode),label:point.label.trim()},
   packages:grouped.flatMap(({skuCode,quantity})=>Array.from({length:quantity},()=>({...boxes.get(skuCode)!}))),lines:grouped};
 }
 

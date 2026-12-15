@@ -13,6 +13,14 @@ const object=(value:unknown):Record<string,unknown>=>
  value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const cleanLabel=(value:unknown):value is string=>
  typeof value==='string'&&value.trim().length>0&&value.trim().length<=250&&!/[\x00-\x1f\x7f]/u.test(value);
+function pointAllowsWeight(point:Record<string,unknown>,packages:QuoteRequest['packages']){
+ const {weight_min:min,weight_max:max}=point;
+ const valid=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
+ if((min!=null&&!valid(min))||(max!=null&&!valid(max)))return false;
+ // The limits of an office, when provided, are in kilograms. Apply them
+ // to each separate package; don't infer limits from a missing field.
+ return packages.every(({weightGrams})=>(!valid(min)||weightGrams/1000>min)&&(!valid(max)||weightGrams/1000<=max));
+}
 function kopecks(value:unknown){
  if(typeof value!=='number'||!Number.isFinite(value)||value<0)return null;
  // Reject a sub-kopeck quote, don't silently round it to a new price.
@@ -33,7 +41,7 @@ export class MarketCdekSandbox{
 
  private async json(path:string,options:RequestInit){
   try{
-   const response=await this.send(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(6000)});
+   const response=await this.send(base+path,{...options,redirect:'error',signal:AbortSignal.timeout(10000)});
    if(!response.ok)throw offline();
    return await response.json() as unknown;
   }catch{throw offline()}
@@ -43,7 +51,8 @@ export class MarketCdekSandbox{
   const destination=request.destination;
   const {account,secret,tariffCode}=this.profile;
   if(!account||!secret||!city(tariffCode))throw offline();
-  if(!city(request.originCityCode)||!city(destination.cityCode)||!validPoint(destination.pointCode)
+  if((request.cdekTariffCode!==undefined&&request.cdekTariffCode!==tariffCode)
+   ||!city(request.originCityCode)||!city(destination.cityCode)||!validPoint(destination.pointCode)
    ||!inRange(request.packages.length,1,20)||request.packages.some(p=>!inRange(p.weightGrams,1,30000)
     ||!inRange(p.lengthCm,1,150)||!inRange(p.widthCm,1,150)||!inRange(p.heightCm,1,150)))
    throw new BadRequestException('Уточните маршрут и параметры посылок.');
@@ -57,7 +66,7 @@ export class MarketCdekSandbox{
   const data=await this.json('/deliverypoints?'+query,{method:'GET',headers});
   if(!Array.isArray(data)||data.length!==1)throw invalid();
   const point=object(data[0]),location=object(point.location);
-  if(point.code!==destination.pointCode||point.type!=='PVZ'||point.take_only===true
+  if(point.code!==destination.pointCode||point.type!=='PVZ'||point.is_handout!==true||!pointAllowsWeight(point,request.packages)
    ||location.city_code!==destination.cityCode||location.country_code!=='RU'||!cleanLabel(location.address_full))throw invalid();
 
   const raw=object(await this.json('/calculator/tariff',{method:'POST',headers:{...headers,'Content-Type':'application/json'},

@@ -1262,6 +1262,7 @@ try{
       await delivery.getByText('Приём заказов на доставку выключен.',{exact:false}).waitFor();
       await delivery.getByRole('button',{name:'Настроить отправление'}).click();
       await delivery.getByLabel(/Код города отправления/).fill('270');
+      await delivery.getByLabel(/Код тарифа СДЭК для ПВЗ/).fill('136');
       await delivery.getByLabel('Артикул из каталога').fill('MERCH-M');
       await delivery.getByLabel('Вес с упаковкой, г').fill('650');
       await delivery.getByLabel('Длина, см').fill('30');
@@ -1269,10 +1270,11 @@ try{
       await delivery.getByLabel('Высота, см').fill('10');
       await save.click();
       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
-      assert.deepEqual(storefrontFixture.deliverySetup,{originCityCode:270,packages:[{skuCode:'MERCH-M',weightGrams:650,lengthCm:30,widthCm:20,heightCm:10}]});
+      assert.deepEqual(storefrontFixture.deliverySetup,{originCityCode:270,cdekTariffCode:136,packages:[{skuCode:'MERCH-M',weightGrams:650,lengthCm:30,widthCm:20,heightCm:10}]});
       await page.reload({waitUntil:'domcontentloaded'});
       await delivery.getByLabel('Артикул из каталога').waitFor();
       assert.equal(await delivery.getByLabel('Артикул из каталога').inputValue(),'MERCH-M');
+      assert.equal(await delivery.getByLabel(/Код тарифа СДЭК для ПВЗ/).inputValue(),'136');
       assert.equal(await delivery.getByLabel('Вес с упаковкой, г').inputValue(),'650');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,'package editor must stay inside the viewport');
       await delivery.getByRole('button',{name:'Очистить настройки доставки'}).click();

@@ -1,7 +1,7 @@
 import {useId} from 'react';
 
 type Parcel={skuCode:string;weightGrams:number|null;lengthCm:number|null;widthCm:number|null;heightCm:number|null};
-type Setup={originCityCode:number|null;packages:Parcel[]};
+type Setup={originCityCode:number|null;packages:Parcel[];cdekTariffCode?:number|null};
 const emptyParcel=():Parcel=>({skuCode:'',weightGrams:null,lengthCm:null,widthCm:null,heightCm:null});
 const dimensions=[
  ['weightGrams','Вес с упаковкой, г',30000],
@@ -21,6 +21,10 @@ export default function MarketDeliverySettings({value,onChange}:{value?:Setup|nu
     <label>Код города отправления<input type="number" inputMode="numeric" min={1} max={2147483647} step={1} required
      value={value.originCityCode??''} onChange={event=>onChange({...value,originCityCode:numberValue(event.currentTarget)})}/>
      <small className="field-help">Код города из справочника перевозчика, не почтовый индекс.</small>
+    </label>
+    <label>Код тарифа СДЭК для ПВЗ<input type="number" inputMode="numeric" min={1} max={2147483647} step={1}
+     value={value.cdekTariffCode??''} onChange={event=>onChange({...value,cdekTariffCode:numberValue(event.currentTarget)})}/>
+     <small className="field-help">Необязательно. Укажите код согласованного тарифа. Сохранение не подключает СДЭК.</small>
     </label>
    </div>
    {value.packages.map((parcel,index)=>{
