@@ -169,6 +169,22 @@ body .usd-live .u-next-event[data-awaiting-stage] .u-next-info h2{
 .usd-live .u-mini-results .usd-score-identity b{font-size:17px}
 .usd-live .u-mini-results .usd-score-identity small{font-size:13px;color:#b5c3d0}
 .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-panel-heading{flex-wrap:wrap;gap:10px}
+/* A short desktop entrance: cards are visible and interactive from frame one. */
+@media(min-width:901px) and (hover:hover) and (prefers-reduced-motion:no-preference){
+ .usd-live [data-home-block="latest-results"] .u-mini-results>.usd-score-row{
+  animation:usd-home-winner-enter .38s cubic-bezier(.22,1,.36,1) both;
+ }
+ .usd-live [data-home-block="latest-results"] .usd-score-place b{
+  transition:background-color .2s ease,border-color .2s ease;
+ }
+ .usd-live [data-home-block="latest-results"] .usd-score-row:is(:hover,:focus-visible) .usd-score-place b{
+  background-color:#592435;border-color:#ff7089;
+ }
+}
+@keyframes usd-home-winner-enter{
+ from{opacity:.82;transform:translateY(6px)}
+ to{opacity:1;transform:none}
+}
 @media(max-width:900px){
  .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results{
   grid-template-columns:repeat(2,minmax(0,1fr));

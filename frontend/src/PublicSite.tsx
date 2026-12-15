@@ -14,7 +14,6 @@ import {communityRoutes, communityTitle} from './public/community-routes';
 import {publicLegalPageDocumentPath} from './public/public-document-links';
 import {PremiumProvider, PremiumHeader, PremiumFooter, PublicMetadata} from './public/PremiumShell';
 import {visiblePublicNavigationItems} from './public/navigation-model';
-import {selectHomepageResults} from './public-result-utils';
 import {discoverPublishedResults} from './public/discover-results';
 import {apiGet, listData, type User} from './api';
 import {PublicResultCards, PublicRecordCards} from './PublicResultCards';
@@ -100,7 +99,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   const read=await discoverPublishedResults(resultsCandidates,async id=>{
    const response=await apiGet<any>('/results/stage/'+encodeURIComponent(id));
    const rows=listData<any>(response);
-   rowsByStage.set(id,selectHomepageResults(rows).slice(0,6));
+   rowsByStage.set(id,rows);
    return rows;
   });
   if(read.failedIds.length)throw new Error('Results unavailable');

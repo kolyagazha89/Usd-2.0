@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {groupLiveByClass,otherHomepageRecords,recordHolderName,resultEntryNumber,homepageLatestWinners} from '../src/public/home-results-model.ts';
+import {selectHomepageResults} from '../src/public-result-utils.ts';
+import {groupLiveByClass,otherHomepageRecords,recordHolderName,resultEntryNumber} from '../src/public/home-results-model.ts';
 
 const sample=(id,cls,place,value,number)=>({
  id,place,value,
@@ -77,12 +78,32 @@ test('the six latest-result cards render in responsive horizontal rows, without 
  assert.match(css,/scoped|LIVE carousel|LIVE scoreboard/i);
 });
 
-test('homepage latest winners respects 3 SPL, 2 BFSPL and 1 BDW SPL and ignores runners-up',()=>{
- const make=(id,direction,place=1)=>({id,place,registrationClass:{class:{id,name:id,direction:{name:direction}}}});
- const rows=[make('runner','SPL',2),...Array.from({length:5},(_,i)=>make('spl'+i,'SPL')),...Array.from({length:4},(_,i)=>make('bfspl'+i,'BFSPL')),make('bdw','BDW SPL'),make('bass','BassRace')];
- assert.deepEqual(homepageLatestWinners(rows).map(r=>r.id),['spl0','spl1','spl2','bfspl0','bfspl1','bdw']);
- assert.deepEqual(homepageLatestWinners([make('second','SPL',2)]),[]);
- assert.deepEqual(homepageLatestWinners([make('first','BDW SPL'),make('first','BDW SPL')]).map(r=>r.id),['first']);
+const homepageWinner=(id,direction,{place=1,value=155,classId=id}={})=>({
+ id,place,value,registrationClass:{class:{id:classId,name:id,direction:{name:direction}}},
+});
+const resultIds=rows=>selectHomepageResults(rows).map(row=>row.id);
+
+test('homepage defaults to 3 SPL / 2 BFSPL / 1 BDW from measured first places',()=>{
+ const rows=[homepageWinner('runner','SPL',{place:2}),
+  ...Array.from({length:5},(_,i)=>homepageWinner('spl'+i,'SPL',{value:160-i})),
+  ...Array.from({length:4},(_,i)=>homepageWinner('bfspl'+i,'BFSPL',{value:140-i})),
+  homepageWinner('bdw','BDW'),homepageWinner('bass','BassRace')];
+ assert.deepEqual(resultIds(rows),['spl0','spl1','spl2','bfspl0','bfspl1','bdw']);
+});
+
+test('homepage fills a missing direction with another measured winner from the same protocol',()=>{
+ const spl=Array.from({length:5},(_,i)=>homepageWinner('spl'+i,'SPL',{value:160-i}));
+ const rows=[...spl,homepageWinner('bfspl0','BFSPL'),homepageWinner('bfspl1','BFSPL'),
+  homepageWinner('duplicate','SPL',{classId:'spl3',value:1}),homepageWinner('Storm','Hurrican')];
+ assert.deepEqual(resultIds(rows),['spl0','spl1','spl2','bfspl0','bfspl1','spl3']);
+});
+
+test('homepage never invents podiums, duplicates classes or uses non-measurements',()=>{
+ const first=homepageWinner('first','BDW SPL');
+ const winners=[first,...Array.from({length:5},(_,i)=>homepageWinner('spl'+i,'SPL',{value:160-i}))];
+ const disallowed=[homepageWinner('second','SPL',{place:2}),homepageWinner('unmeasured','BDW',{value:null}),homepageWinner('bass','BassRace')];
+ for(let count=0;count<=6;count++)assert.equal(resultIds([...winners.slice(0,count),...disallowed]).length,count);
+ assert.deepEqual(resultIds([first,first,homepageWinner('repeat','BDW',{classId:'first',value:150})]),['first']);
 });
 
 test('homepage records display the official name, not optional profile visibility',()=>{

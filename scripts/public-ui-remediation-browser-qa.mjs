@@ -248,7 +248,8 @@ try {
   if(width<740)assert.ok(!assets.some(path=>/LogoShowcase|three\.module/.test(path)), 'mobile must not load a desktop renderer');
   await intro.getByRole('link',{name:'Календарь этапов',exact:true}).first().click();
   await intro.waitForURL('**/stages');
-  await intro.goBack();
+  await intro.evaluate(()=>history.back());
+  await intro.waitForURL(new URL('/',base).href);
   await emblem.waitFor();
   await intro.locator('.usd-hero-emblem[data-hero-ready]').waitFor();
   assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]!==window.usdTestEmblemAnimation),true,
@@ -448,6 +449,12 @@ try {
   await page.setViewportSize({width,height:900});
   const positions=await podium.locator('.score-podium-slot').evaluateAll(slots=>slots.map(el=>el.getBoundingClientRect().top));
   assert.ok(positions[1]<positions[0]&&positions[0]<positions[2],'desktop podium must step up to first and down to third');
+  const podiumMax=await podium.locator('.score-podium-slot').evaluateAll(slots=>Math.max(...slots.map(el=>el.getBoundingClientRect().height)));
+  assert.ok(podiumMax<=145,'desktop podium is compact at '+width+': '+podiumMax);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  assert.equal(await podium.locator('.score-podium-slot').first().evaluate(el=>getComputedStyle(el).animationName),'usd-podium-reveal');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await podium.locator('.score-podium-slot').first().evaluate(el=>getComputedStyle(el).animationName),'none');
  }
  await page.setViewportSize(savedViewport);
  await podium.locator('summary').click();
