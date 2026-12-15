@@ -103,8 +103,10 @@ try{
     await page.locator('body>.participant-dock-viewport>.participant-tabs[data-dock-compact]').waitFor();
     await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.participant-dock-viewport>.participant-tabs'),'::before').top)===4);
    }else assert.equal(await dock.getAttribute('data-dock-compact'),null);
-   if(motion==='no-preference')assert.deepEqual(await glow(),['4px','3px','1px',...expanded.slice(3)]);
+   if(motion==='no-preference')assert.deepEqual(await glow(),['4px','3px','4px',...expanded.slice(3)]);
    else assert.deepEqual(await glow(),expanded,'reduced motion leaves both layers expanded');
+   const shell=await dock.evaluate(el=>{const css=getComputedStyle(el,'::before');return [css.top,css.right,css.bottom,css.left]});
+   assert.deepEqual(shell,motion==='no-preference'?['4px','2px','4px','2px']:['-1px','-1px','-1px','-1px']);
    assert.deepEqual(await snapshot(),current,'scroll must not resize or move hit targets');
    await page.screenshot({path:resolve(out,engine+'-'+width+'-profile-island-scrolled.png')});
    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));

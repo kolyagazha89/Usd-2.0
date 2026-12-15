@@ -198,8 +198,8 @@ body .cookie-notice__copy :is(strong,p,a) { white-space:normal; overflow-wrap:an
 }
 @media(max-width:760px) and (prefers-reduced-motion:no-preference){
  [data-usd-island]::before,[data-usd-island]>a::before{transition:inset 160ms ease-out}
- [data-dock-compact]{--dock-paint:4px 2px -1px}
- [data-dock-compact]>a{--dock-paint:4px 3px 1px}
+ [data-dock-compact]{--dock-paint:4px 2px}
+ [data-dock-compact]>a{--dock-paint:4px 3px}
 }
 
 /* Shared mobile chrome sizes; reserve the notice's actual wrapped height. */
