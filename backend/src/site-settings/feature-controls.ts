@@ -3,6 +3,7 @@ import type {PrismaService} from '../prisma/prisma.service';
 
 const legacyFlags={
  wiki:null,
+ automaticSeasonChampions:null,
  communityFollows:'USD_GARAGE_JOURNAL_ENABLED',
  publicEquipment:'USD_PUBLIC_EQUIPMENT_ENABLED',
  audioTools:'USD_AUDIO_TOOLS_ENABLED',
@@ -28,7 +29,7 @@ export function patchFeatureControls(current:FeatureControls,value:unknown):Feat
 
 export function featureEnabled(key:ControlledFeature,controls:FeatureControls,env:Record<string,string|undefined>=process.env):boolean {
  const flag=legacyFlags[key];
- return env.USD_VENUE_LAN_MODE!=='true'&&(controls[key]??(flag===null||env[flag]==='true'));
+ return env.USD_VENUE_LAN_MODE!=='true'&&(controls[key]??(key==='automaticSeasonChampions'?false:(flag===null||env[flag]==='true')));
 }
 
 export function effectiveFeatures(controls:FeatureControls):Record<ControlledFeature,boolean> {

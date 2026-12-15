@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {extname,resolve,sep} from 'node:path';
+import {mkdir,readFile} from 'node:fs/promises';
+
+const require=createRequire(resolve(process.env.USD_BROWSER_TOOLING??'node_modules','package.json'));
+const {chromium}=require('playwright');
+const dist=resolve('frontend/dist');
+const screenshots=process.env.USD_SEASON_FINALS_SCREENSHOTS;
+if(screenshots)await mkdir(screenshots,{recursive:true});
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2'};
+const server=createServer(async(req,res)=>{
+ const path=new URL(req.url,'http://127.0.0.1').pathname;
+ const file=resolve(dist,'.'+decodeURIComponent(path));
+ if(!file.startsWith(dist+sep)&&file!==dist)return res.writeHead(403).end();
+ try{
+  const fallback=!extname(path)||path==='/';
+  res.setHeader('content-type',fallback?mime['.html']:mime[extname(path)]??'application/octet-stream');
+  res.end(await readFile(fallback?resolve(dist,'index.html'):file));
+ }catch{res.writeHead(404).end()}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const base='http://127.0.0.1:'+server.address().port;
+const season={id:'season-a',year:2026,name:'USD 2026',status:'ACTIVE'};
+const stages=[
+ {id:'final-a',name:'Финал на фестивале',stageNumber:97,calendarNumber:2,stageKind:'FINAL',status:'COMPLETED',city:'Тюмень',date:'2026-09-10',resultsPublishedAt:'2026-09-10',season},
+ {id:'cup-a',name:'Снежное соревнование',stageNumber:98,calendarNumber:null,stageKind:'WINTER_CUP',status:'PUBLISHED',city:'Тюмень',date:'2026-08-10',season},
+ {id:'opening-a',name:'Открытие чемпионата',stageNumber:99,calendarNumber:1,stageKind:'OPENING',status:'PUBLISHED',city:'Тюмень',date:'2026-07-10',season},
+];
+const titles=[1,2,3].map(place=>({id:'title-'+place,place,year:2026,participantId:'athlete-'+place,classId:'spl',className:'Limited 2.0',
+ firstName:'Спортсмен '+place,lastName:'Синтетический',direction:'SPL',sourceStageId:stages[0].id,sourceStageName:stages[0].name,protocolUrl:'/results?stageId=final-a'}));
+titles.push({...titles[0],id:'king-fixture',classId:'king-of-bassrace',className:'King of BassRace',direction:'BassRace',nomination:'KING_OF_BASSRACE'});
+let browser;
+try{
+ browser=await chromium.launch({executablePath:process.env.USD_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+ for(const width of [390,1440]){
+  const context=await browser.newContext({viewport:{width,height:920},reducedMotion:'reduce',serviceWorkers:'block'});
+  let role='ADMIN'; const writes=[];
+  await context.route('**/*',async route=>{
+   const request=route.request(),url=new URL(request.url());
+   const api=url.pathname.replace(/^\/api\//,'/');
+   if(url.origin===base&&!url.pathname.startsWith('/api/'))return route.continue();
+   if(url.hostname!=='api.usd-russia.ru'&&!url.pathname.startsWith('/api/'))return route.abort();
+   const headers={'access-control-allow-origin':base,'access-control-allow-credentials':'true'};
+   if(request.method()==='OPTIONS')return route.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET,POST,PUT,PATCH,OPTIONS','access-control-allow-headers':'authorization,content-type'}});
+   let body=[],status=200;
+   if(api==='/auth/refresh'){
+    if(role) body={accessToken:'synthetic-fixture',user:{id:'admin-test',role,email:'admin@example.invalid'}};
+    else status=401;
+   }else if(api==='/stages/public')body=url.searchParams.has('view')?{data:stages,nextCursor:null,seasons:[2026]}:stages;
+   else if(api==='/stages'&&request.method()==='POST'){
+    const data=request.postDataJSON();
+    writes.push(data);body={...data,id:'created-stage',season};status=201;
+   }else if(api==='/stages')body=stages;
+   else if(api==='/seasons')body=[season];
+   else if(api==='/stages/'+stages[0].id)body={...stages[0],stageClasses:[{classId:'spl',class:{name:'Limited 2.0'}}]};
+   else if(api==='/sport-achievements/classifications')body={data:titles,nextCursor:null};
+   else if(api==='/sport-achievements/filters')body={years:[2026],classes:[]};
+   else if(api.startsWith('/site-settings'))body={settings:{features:{automaticSeasonChampions:true}}};
+   else if(!['GET','HEAD'].includes(request.method()))return route.abort();
+   return route.fulfill({status,json:body,headers});
+  });
+  const page=await context.newPage();page.setDefaultTimeout(12000);
+  await page.goto(base+'/admin/stages');
+  const table=page.locator('table[aria-label="Таблица: Этапы"]');
+  await table.getByText('Зимний кубок',{exact:true}).waitFor();
+  const cookies=page.getByRole('button',{name:'Только необходимые',exact:true});
+  if(await cookies.isVisible())await cookies.click();
+  const final=table.getByRole('row',{name:'Открыть этап: '+stages[0].name});
+  assert.equal(await final.locator('td').first().textContent(),'2');
+  await page.goto(base+'/admin/stages/new');
+  const kind=page.getByLabel('Тип этапа');
+  await kind.waitFor();
+  await kind.click();
+  const options=page.getByRole('listbox').getByRole('option');
+  await options.first().waitFor();
+  assert.deepEqual(await options.allTextContents(),['Открытие','Обычный','Финал','Зимний кубок']);
+  await page.getByRole('option',{name:'Зимний кубок',exact:true}).click();
+  assert.equal(await kind.inputValue(),'Зимний кубок');
+  assert.equal(await page.getByLabel('Номер этапа',{exact:true}).count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'admin form must fit '+width);
+  if(screenshots)await page.screenshot({path:screenshots+'/'+width+'-types.png'});
+  await page.goto(base+'/admin/stages/new?templateId=final-a');
+  await page.getByRole('heading',{name:'Новый этап по шаблону'}).waitFor();
+  await kind.waitFor();
+  assert.equal(await kind.inputValue(),'REGULAR','must not duplicate a final by default');
+  await page.locator('form select').first().selectOption(season.id);
+  await page.getByLabel('Новая дата',{exact:true}).fill('2026-11-13');
+  await kind.selectOption('OPENING');
+  await page.getByRole('button',{name:'Создать черновик и проверить классы'}).click();
+  await page.waitForURL(/stageId=created-stage/);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].stageKind,'OPENING');
+  assert.equal(writes[0].stageNumber,undefined);
+  assert.equal(writes[0].status,'DRAFT');
+
+  role=null;
+  await page.goto(base+'/stages?season=2026');
+  const finalCard=page.locator('.public-stage-card').filter({has:page.getByRole('heading',{name:stages[0].name,exact:true})});
+  await finalCard.getByText('Этап №2 · Финал',{exact:false}).waitFor();
+  const winterCard=page.locator('.public-stage-card').filter({has:page.getByRole('heading',{name:stages[1].name,exact:true})});
+  assert.ok((await winterCard.textContent()).includes('Зимний кубок'));
+  assert.doesNotMatch(await winterCard.textContent(),/Этап №/);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'public calendar must fit '+width);
+  await page.goto(base+'/hall-of-fame?view=titles');
+  const podium=page.getByRole('region',{name:'Сезонные титулы'});
+  await podium.getByText('Бронзовый призёр сезона',{exact:true}).waitFor();
+  await podium.getByText('King of BassRace',{exact:true}).waitFor();
+  assert.equal(await podium.getByRole('link',{name:/Официальный финал/}).count(),4);
+  assert.equal(await podium.getByRole('link',{name:/Официальный финал/}).first().getAttribute('href'),'/results?stageId=final-a');
+  if(screenshots)await podium.screenshot({path:screenshots+'/'+width+'-official-final.png'});
+  await context.close();
+  console.log('Verified admin form, copy, calendar numbering and official final at '+width+'px');
+ }
+} finally {await browser?.close();server.close()}

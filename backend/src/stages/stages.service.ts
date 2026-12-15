@@ -1,13 +1,15 @@
 import { PushService } from '../push/push.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import type { Prisma } from '../generated/prisma/client';
+import { Prisma } from '../generated/prisma/client';
 import { AuditService } from '../common/audit/audit.service';
 import { SiteSettingsService } from '../site-settings/site-settings.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import type { CreateStageDto, UpdateStageDto } from './dto/stage.dto';
 import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, type CriticalStageSnapshot } from './stage-critical-notice';
+
+import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
 
 @Injectable()
 export class StagesService {
@@ -19,12 +21,23 @@ export class StagesService {
     @Optional() private readonly pushNotifications?: PushService,
   ) {}
 
+  private addCalendarNumbers<T extends {id:string;seasonId:string;date:Date;stageNumber:number;status:string;stageKind?:string;isDeleted?:boolean}>(stages:T[]){
+    const numbers=calendarNumbers(stages);
+    return stages.map(stage=>({...stage,calendarNumber:numbers.get(stage.id)??null}));
+  }
+
+  private async calendarNumberFor(stage:{id:string;seasonId:string;status:string;stageKind?:string}){
+    if (!['PUBLISHED','COMPLETED'].includes(stage.status)||stage.stageKind==='WINTER_CUP') return null;
+    const siblings=await this.prisma.stage.findMany({where:{...numberedStages,seasonId:stage.seasonId},select:stageNumberSelect});
+    return calendarNumbers(siblings).get(stage.id)??null;
+  }
+
   async findAll() {
-    return this.prisma.stage.findMany({
+    return this.addCalendarNumbers(await this.prisma.stage.findMany({
       where: { isDeleted: false },
       orderBy: [{ date: 'desc' }, { stageNumber: 'asc' }],
       include: { season: true },
-    });
+    }));
   }
 
   async findPublished() {
@@ -33,9 +46,9 @@ export class StagesService {
       orderBy: [{ date: 'desc' }, { stageNumber: 'asc' }],
       include: { season: true },
     });
-    return stages.map(({ rulesSnapshot: _rulesSnapshot, criticalNoticeBaseline: _noticeBaseline,
+    return this.addCalendarNumbers(stages).map(({ rulesSnapshot: _rulesSnapshot, criticalNoticeBaseline: _noticeBaseline,
       criticalNoticeRevision: _noticeRevision, criticalNoticeState: _noticeState,
-      criticalNoticeSentAt: _noticeSentAt, ...stage }: any) => stage);
+      criticalNoticeSentAt: _noticeSentAt, publishedBassRaceClasses: _bassRaceProgram, ...stage }: any) => stage);
   }
 
   /** Bounded public calendar view. The existing array endpoint remains compatible
@@ -48,7 +61,12 @@ export class StagesService {
     const season = typeof query.season === 'string' ? query.season : 'LATEST';
     const selected = season === 'LATEST' ? seasons[0] : /^\d{4}$/.test(season) ? Number(season) : undefined;
     if (season !== 'ALL' && (selected === undefined || !seasons.includes(selected))) return {data: [], nextCursor: null, seasons};
-    const where: Prisma.StageWhereInput = {...base, ...(selected === undefined ? {} : {season: {year: selected}})};
+    const seasonFilter = selected === undefined ? {} : {season:{year:selected}};
+    const where: Prisma.StageWhereInput = {...base, ...seasonFilter};
+    // The rank must not change when a search narrows the calendar.
+    const numbers = calendarNumbers(await this.prisma.stage.findMany({
+      where:{...numberedStages,...seasonFilter},select:stageNumberSelect,
+    }));
     if (query.status === 'completed') where.status = 'COMPLETED';
     if (query.status === 'open') {
       where.status = 'PUBLISHED';
@@ -66,7 +84,7 @@ export class StagesService {
     const pageSize = 12;
     const batchSize = terms.length ? 48 : pageSize+1;
     const select = {
-      id:true, stageNumber:true, name:true, city:true, date:true, description:true, venue:true, address:true,
+      id:true, stageNumber:true, stageKind:true, name:true, city:true, date:true, description:true, venue:true, address:true,
       status:true, registrationOpen:true, resultsPublishedAt:true, season:{select:{year:true}},
     } satisfies Prisma.StageSelect;
     const visible: Prisma.StageGetPayload<{select: typeof select}>[] = [];
@@ -77,14 +95,14 @@ export class StagesService {
         ...(cursor ? {cursor:{id:cursor},skip:1} : {}), select,
       });
       for (const stage of rows) {
-        const haystack = normalize([stage.name,stage.city,stage.venue,stage.address,stage.stageNumber].join(' '));
+        const haystack = normalize([stage.name,stage.city,stage.venue,stage.address,numbers.get(stage.id)].join(' '));
         if (terms.every(term => haystack.includes(term))) visible.push(stage);
         if (visible.length > pageSize) break;
       }
       cursor = rows.length === batchSize ? rows.at(-1)?.id : undefined;
     } while (cursor && visible.length <= pageSize);
     const data = visible.slice(0,pageSize);
-    return {data, nextCursor: visible.length > pageSize ? data.at(-1)?.id ?? null : null, seasons};
+    return {data:data.map(stage=>({...stage,calendarNumber:numbers.get(stage.id)??null})), nextCursor: visible.length > pageSize ? data.at(-1)?.id ?? null : null, seasons};
   }
 
   async findPublishedOne(id: string) {
@@ -101,8 +119,8 @@ export class StagesService {
     });
     if (!stage) throw new NotFoundException('Этап не найден или не опубликован');
     const { criticalNoticeBaseline: _noticeBaseline, criticalNoticeRevision: _noticeRevision,
-      criticalNoticeState: _noticeState, criticalNoticeSentAt: _noticeSentAt, ...publicStage } = stage;
-    return publicStage;
+      criticalNoticeState: _noticeState, criticalNoticeSentAt: _noticeSentAt, publishedBassRaceClasses: _bassRaceProgram, ...publicStage } = stage;
+    return {...publicStage,calendarNumber:await this.calendarNumberFor(stage)};
   }
 
   async setResultsPublication(
@@ -117,7 +135,7 @@ export class StagesService {
 
     const stage = await this.prisma.stage.findFirst({
       where: { id, isDeleted: false },
-      select: { id: true, status: true, resultsPublishedAt: true },
+      select: { id: true, status: true, stageKind:true, resultsPublishedAt: true, publishedBassRaceClasses:true },
     });
     if (!stage) throw new NotFoundException('Этап не найден');
 
@@ -131,9 +149,20 @@ export class StagesService {
       }
     }
 
+    let programme: string[] | undefined;
+    if (published && stage.stageKind==='FINAL' && (!stage.resultsPublishedAt||stage.publishedBassRaceClasses==null)) {
+      // Capture the declared programme, including classes with no result.
+      // Later edits to the stage's class picker cannot manufacture a winner.
+      const assigned=await this.prisma.stageClass.findMany({where:{stageId:id,isActive:true},
+        select:{classId:true,class:{select:{direction:{select:{name:true}}}}},orderBy:{classId:'asc'}});
+      programme=assigned.filter(row=>row.class.direction.name.toLowerCase().replace(/[\s_-]/g,'')==='bassrace').map(row=>row.classId);
+    }
     const updated = await this.prisma.stage.update({
       where: { id },
-      data: { resultsPublishedAt: published ? (stage.resultsPublishedAt ?? new Date()) : null },
+      data: { resultsPublishedAt: published ? (stage.resultsPublishedAt ?? new Date()) : null,
+        ...(programme ? {publishedBassRaceClasses:programme}
+          : !published&&stage.publishedBassRaceClasses!=null ? {publishedBassRaceClasses:Prisma.DbNull} : {}),
+      },
       select: { id: true, status: true, resultsPublishedAt: true },
     });
 
@@ -149,7 +178,8 @@ export class StagesService {
       entity: 'Stage',
       entityId: id,
       ipAddress: request.ip,
-      metadata: { published, previousPublishedAt: stage.resultsPublishedAt?.toISOString() ?? null },
+      metadata: { published, previousPublishedAt: stage.resultsPublishedAt?.toISOString() ?? null,
+        ...(programme?{bassRaceProgramme:programme}:{}), },
     });
 
     return { success: true, stage: updated };
@@ -168,7 +198,7 @@ export class StagesService {
       },
     });
     if (!stage) throw new NotFoundException('Этап не найден');
-    return stage;
+    return {...stage,calendarNumber:await this.calendarNumberFor(stage)};
   }
 
   private async getPublishedRulesSnapshot() {
@@ -211,7 +241,7 @@ export class StagesService {
     const date = this.parseDate(dto.date, 'Некорректная дата этапа');
     const season = await this.resolveSeason(dto);
 
-    if (dto.stageNumber < 1) throw new BadRequestException('Номер этапа должен быть положительным числом');
+    if (dto.stageNumber!==undefined && dto.stageNumber < 1) throw new BadRequestException('Номер этапа должен быть положительным числом');
     if (dto.registrationOpen && (dto.status ?? 'DRAFT') !== 'PUBLISHED') {
       throw new BadRequestException('Открытая регистрация допустима только для опубликованного этапа');
     }
@@ -223,7 +253,7 @@ export class StagesService {
     }
     this.validateCoordinates(dto.latitude, dto.longitude);
 
-    const existing = await this.prisma.stage.findUnique({
+    const existing = dto.stageNumber == null ? null : await this.prisma.stage.findUnique({
       where: { seasonId_stageNumber: { seasonId: season.id, stageNumber: dto.stageNumber } },
     });
     if (dto.templateStageId && existing) {
@@ -256,7 +286,7 @@ export class StagesService {
       ...(rulesSnapshot ? { rulesSnapshot: rulesSnapshot as any } : {}),
       ...(templateClasses ? { stageClasses: { create: templateClasses } } : {}),
       seasonId: season.id,
-      stageNumber: dto.stageNumber,
+      stageKind: dto.stageKind ?? existing?.stageKind ?? 'REGULAR' as const,
       name: dto.name.trim(),
       city: dto.city?.trim() || null,
       date,
@@ -281,9 +311,20 @@ export class StagesService {
       throw new BadRequestException('Дата начала регистрации не может быть позже даты окончания');
     }
 
-    const stage = existing
-      ? await this.prisma.stage.update({ where: { id: existing.id }, data, include: { season: true } })
-      : await this.prisma.stage.create({ data, include: { season: true } });
+    const stage = await this.stageWrite(() => {
+      if (dto.stageNumber != null) {
+        const payload={...data,stageNumber:dto.stageNumber};
+        return existing
+          ? this.prisma.stage.update({where:{id:existing.id},data:payload,include:{season:true}})
+          : this.prisma.stage.create({data:payload,include:{season:true}});
+      }
+      // Never reuse a cancelled/deleted stage's internal number in new forms.
+      return this.prisma.$transaction(async tx=>{
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('usd-stage-number'),hashtext(${season.id}))`;
+        const previous=await tx.stage.aggregate({where:{seasonId:season.id},_max:{stageNumber:true}});
+        return tx.stage.create({data:{...data,stageNumber:(previous._max.stageNumber??0)+1},include:{season:true}});
+      });
+    },data.stageKind);
 
     await this.audit.log({
       userId: request.user.sub,
@@ -291,7 +332,7 @@ export class StagesService {
       entity: 'Stage',
       entityId: stage.id,
       ipAddress: request.ip,
-      metadata: { seasonId: season.id, stageNumber: stage.stageNumber, status: stage.status, ...(dto.templateStageId ? { templateStageId: dto.templateStageId } : {}) },
+      metadata: { seasonId: season.id, stageNumber: stage.stageNumber, status: stage.status, stageKind:stage.stageKind, ...(dto.templateStageId ? { templateStageId: dto.templateStageId } : {}) },
     });
 
     if (stage.registrationOpen && !existing?.registrationOpen) {
@@ -302,6 +343,19 @@ export class StagesService {
     return stage;
   }
 
+
+  private async stageWrite<T>(write:()=>Promise<T>,kind?:string) {
+    try{return await write()}catch(error){
+      if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002'){
+        const target=error.meta?.target;
+        if(kind==='FINAL'&&(target==='Stage_single_active_final_idx'||error.message.includes('Stage_single_active_final_idx')||(Array.isArray(target)&&target.length===1&&target[0]==='seasonId'))){
+          throw new ConflictException('В этом сезоне уже есть опубликованный или завершённый финал. Сначала измените тип или статус прежнего финала.');
+        }
+        throw new ConflictException('Технический номер этапа уже занят. Обновите календарь и повторите сохранение.');
+      }
+      throw error;
+    }
+  }
 
   /** Persistent state is compared against what entrants last received, not against
    * the immediately preceding edit. Poster/class/name changes never set pending. */
@@ -443,7 +497,7 @@ export class StagesService {
     const stage = await this.prisma.stage.findFirst({ where: { id, isDeleted: false } });
     if (!stage) throw new NotFoundException('Этап не найден');
 
-    const hasOperationalFields = ['stageNumber', 'date', 'startTimeMsk', 'latitude', 'longitude', 'status', 'registrationOpen', 'registrationStartsAt', 'registrationEndsAt']
+    const hasOperationalFields = ['stageNumber', 'stageKind', 'date', 'startTimeMsk', 'latitude', 'longitude', 'status', 'registrationOpen', 'registrationStartsAt', 'registrationEndsAt']
       .some((key) => Object.prototype.hasOwnProperty.call(dto, key));
 
     /*
@@ -463,13 +517,8 @@ export class StagesService {
       );
     }
 
-    if (dto.stageNumber !== undefined && dto.stageNumber !== stage.stageNumber) {
-      const duplicate = await this.prisma.stage.findUnique({
-        where: { seasonId_stageNumber: { seasonId: stage.seasonId, stageNumber: dto.stageNumber } },
-      });
-      if (duplicate && duplicate.id !== id && !duplicate.isDeleted) {
-        throw new BadRequestException(`Этап №${dto.stageNumber} уже существует в этом сезоне`);
-      }
+    if (dto.stageNumber != null && dto.stageNumber !== stage.stageNumber) {
+      throw new BadRequestException('Технический номер этапа не меняется. Номер в календаре пересчитывается автоматически.');
     }
 
     const season = await this.prisma.season.findUnique({ where: { id: stage.seasonId } });
@@ -512,7 +561,7 @@ export class StagesService {
     const rulesSnapshot = shouldCaptureRules ? await this.getPublishedRulesSnapshot() : null;
     const data: any = {
       ...(rulesSnapshot ? { rulesSnapshot: rulesSnapshot as any } : {}),
-      ...(dto.stageNumber !== undefined ? { stageNumber: dto.stageNumber } : {}),
+      ...(dto.stageKind ? { stageKind: dto.stageKind } : {}),
       ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
       ...(dto.city !== undefined ? { city: dto.city?.trim() || null } : {}),
       ...(dto.date !== undefined ? { date: parsedDate } : {}),
@@ -533,7 +582,7 @@ export class StagesService {
     }
 
     Object.assign(data, await this.criticalNoticeMutation(stage, { ...stage, ...data }));
-    const updated = await this.prisma.stage.update({ where: { id }, data, include: { season: true } });
+    const updated = await this.stageWrite(() => this.prisma.stage.update({ where: { id }, data, include: { season: true } }),data.stageKind??stage.stageKind);
 
     if (!stage.registrationOpen && updated.registrationOpen) {
       void this.emailNotifications?.registrationOpened(updated.id).catch(() => undefined);
@@ -544,7 +593,7 @@ export class StagesService {
     // emails on saving, publishing, changing artwork/classes or cancelling.
 
     const changed = Object.keys(data);
-    const auditable = ['stageNumber','name','city','date','startTimeMsk','description','venue','address','latitude','longitude','status','registrationOpen','registrationStartsAt','registrationEndsAt'] as const;
+    const auditable = ['stageKind','name','city','date','startTimeMsk','description','venue','address','latitude','longitude','status','registrationOpen','registrationStartsAt','registrationEndsAt'] as const;
     const before:Record<string,string|number|boolean|null>={},after:Record<string,string|number|boolean|null>={};
     const snapshot=(value:unknown):string|number|boolean|null=>value==null?null:value instanceof Date?value.toISOString():typeof value==='string'||typeof value==='number'||typeof value==='boolean'?value:String(value);
     for(const key of auditable){

@@ -21,7 +21,8 @@ test('admin changes survive independent API reads without exposing sandbox or ch
  expect(await garage.enabled()).toBe(true);
  await expect(tools.calculate('energy',{outputWatts:1000,voltage:12.5,efficiencyPct:80,runHours:0.5})).resolves.toBeTruthy();
  const published=(await cms.getPublic('site')).settings;
- expect(published.features).toEqual({communityFollows:true,audioTools:true,publicEquipment:true,marketPilot:true,marketSandbox:false,wiki:true});
+ expect(published.features).toMatchObject({communityFollows:true,audioTools:true,publicEquipment:true,marketPilot:true,marketSandbox:false,wiki:true});
+ expect(published.features.automaticSeasonChampions).toBe(false);
  expect(published.navigation).toEqual({items:[{id:'home',label:'Главная',path:'/',enabled:true,sortOrder:0}]});
  await cms.update({navigation:{items:[]}},'admin');
  expect(await siteFeatureEnabled(db,'marketPilot')).toBe(true);
