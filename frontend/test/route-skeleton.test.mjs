@@ -7,7 +7,8 @@ test('the public shell has no blocking splash and protected routes use a route s
  const app=await source('App.tsx');
  assert.doesNotMatch(app,/<Splash\b/);
  assert.match(app,/<RouteBootSkeleton path=\{path\}/);
- assert.match(app,/fallback=\{<RouteBootSkeleton/);
+ assert.match(app,/fallback=\{<RouteBootSkeleton path=\{path\}/);
+ assert.doesNotMatch(app,/fallback=\{<RouteBootSkeleton path=\{location/);
 });
 test('public calendar, results, records, detail, legal and community use content-specific skeletons',async()=>{
  const [app,community,teams,document]=await Promise.all(['PublicSite.tsx','public/PublicCommunity.tsx','public/PublicTeamsPage.tsx','public/PublicDocumentReader.tsx'].map(source));
@@ -27,6 +28,6 @@ test('skeleton geometry is decorative, responsive and respects reduced motion',a
 test('member initial load does not show false empty registrations or editable blank profile',async()=>{
  const app=await source('StaffPortal.tsx');
  assert.match(app,/portalLoadedFor!==user\.participantId/);
- assert.match(app,/portalInitialLoading\?<PageSkeleton/);
+ assert.match(app,/if\(portalInitialLoading[^\n]*\n\s*return <RouteBootSkeleton path=\{path\} navigation=\{<ParticipantNavigation/);
  assert.match(app,/<MemberDashboard\b/);
 });

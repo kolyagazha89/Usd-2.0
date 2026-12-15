@@ -11,7 +11,7 @@ type Application={id:string;name:string;description:string;state:'PENDING'|'ACCE
 const status={PENDING:'На рассмотрении',ACCEPTED:'Редакция одобрила. Публикация карточки отдельно.',DECLINED:'Не одобрена'} as const;
 const path='/studio-applications';
 
-export function StudioApplicationForm({accountId}:{accountId?:string}){
+export function StudioApplicationForm({accountId,returnPath=studioPath}:{accountId?:string;returnPath?:string}){
  const mine=usePublicResource<{items:Application[]}>(accountId?path+'/me':'');
  const [draft,setDraft]=useState({name:'',city:'',services:'',contactUrl:'',portfolioUrl:'',description:''});
  const [consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
@@ -28,9 +28,10 @@ export function StudioApplicationForm({accountId}:{accountId?:string}){
   finally{setBusy(false)}
  }
  return <section className="u-panel public-equipment-card usd-studio-application" aria-label="Заявка студии USD Pro">
-  <h2>Добавить студию в USD Pro</h2>
+  <Link className="u-back" to={returnPath}>Все студии USD Pro</Link>
+  <h2 data-studio-heading tabIndex={-1}>Добавить студию в USD Pro</h2>
   {!accountId?<><p>Войдите в USD, чтобы отправить заявку и увидеть решение редакции.</p>
-   <Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(studioPath+'&apply=1')}>Войти в USD</Link></>:<>
+   <Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(returnPath+'&apply=1')}>Войти в USD</Link></>:<>
     <p>Укажите публичный контакт студии. После подтверждения карточка сначала появится в черновиках редакции, а не на сайте.</p>
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
     <form className="usd-studio-fields" onSubmit={event=>void submit(event)}>

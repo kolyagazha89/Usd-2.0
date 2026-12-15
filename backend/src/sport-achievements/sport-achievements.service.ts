@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client';
 import { publicAwardConsent, verifiedSportResult } from './sport-publication';
 import { mayPublish, publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
+import { siteFeatureEnabled } from '../site-settings/feature-controls';
 import { isRecordClassExcluded, recordClassVisibility } from '../records/record-publication';
 
 const AWARD_TYPES = ['STAGE_WINNER', 'STAGE_PODIUM', 'CURRENT_RECORD', 'FORMER_RECORD'] as const;
@@ -107,8 +108,12 @@ export class SportAchievementsService {
     return {years: seasons.map(row => row.year), classes};
   }
 
-  list(query: PageQuery) {
-    return this.page(query);
+  async list(query: PageQuery) {
+    const recordHistory = query.kind === 'RECORD_HISTORY';
+    if (recordHistory && !await siteFeatureEnabled(this.prisma, 'sportShowcase')) {
+      throw new NotFoundException('История рекордов недоступна');
+    }
+    return this.page(recordHistory ? {...query, kind: undefined} : query, undefined, false, recordHistory);
   }
 
   forAthlete(id: string, query: PageQuery) {
@@ -203,7 +208,7 @@ export class SportAchievementsService {
     return this.prisma.siteSettings.findUnique({where: {id: 'default'}, select: {legal: true, catalogs: true}});
   }
 
-  private async page(query: PageQuery, participantId?: string, onlyMine=false) {
+  private async page(query: PageQuery, participantId?: string, onlyMine=false, recordHistory=false) {
     const filters = readFilters(query);
     const cursor = readCursor(query.cursor);
     const settings = await this.settings();
@@ -219,7 +224,7 @@ export class SportAchievementsService {
     }
     if (!version && !onlyMine) return {data: [], nextCursor: null};
 
-    const cte = await this.officialAwards(settings?.catalogs, version, awardScope(filters, participantId), onlyMine);
+    const cte = await this.officialAwards(settings?.catalogs, version, awardScope(filters, participantId), onlyMine, true, recordHistory);
     const pagination = cursor
       ? Prisma.sql`AND ("occurredAt", source, "sourceId") < (${cursor.occurredAt}, ${cursor.source}, ${cursor.sourceId})`
       : Prisma.empty;
@@ -235,7 +240,7 @@ export class SportAchievementsService {
     const rows = await this.prisma.$queryRaw<Array<Award & {participantId: string; summary?: {wins: number; podiums: number; records: number}}>>(Prisma.sql`
       ${cte}
       SELECT * ${summarySelection} FROM awards
-      WHERE true ${filters.kind ? Prisma.sql`AND kind = ${filters.kind}` : Prisma.empty} ${pagination}
+      WHERE true ${recordHistory ? Prisma.sql`AND source = 'record'` : Prisma.empty} ${filters.kind ? Prisma.sql`AND kind = ${filters.kind}` : Prisma.empty} ${pagination}
       ORDER BY "occurredAt" DESC, source DESC, "sourceId" DESC
       LIMIT ${PAGE_SIZE + 1}
     `);
@@ -248,7 +253,7 @@ export class SportAchievementsService {
   }
 
   // Keep the award sources identical for profiles, result cards and moderation.
-  private async officialAwards(catalogs: unknown, version: string | null, scoped: Prisma.Sql[], includePrivate=false, includeRecords=true) {
+  private async officialAwards(catalogs: unknown, version: string | null, scoped: Prisma.Sql[], includePrivate=false, includeRecords=true, recordHistory=false) {
     const classes = includeRecords ? await this.prisma.class.findMany({
       select: {id: true, code: true, name: true, direction: {select: {name: true}}},
     }) : [];
@@ -259,13 +264,18 @@ export class SportAchievementsService {
     const recordFilter = hiddenRecords.length
       ? Prisma.sql`AND r."classId" NOT IN (${Prisma.join(hiddenRecords)})`
       : Prisma.empty;
+    const historyFields = recordHistory ? Prisma.sql`, e."rulesVersion",
+      CASE WHEN p."publicationConsent" @> '{"car":true}'::jsonb AND car.id IS NOT NULL
+        THEN jsonb_build_object('id',car.id,'brand',car.brand,'model',car.model) END AS car` : Prisma.empty;
+    const historyCar = recordHistory ? Prisma.sql`LEFT JOIN "Car" car ON car.id=e."carId"
+      AND car."participantId"=p.id AND car."isPublic" AND car."isActive"` : Prisma.empty;
     return Prisma.sql`
       WITH eligible AS (
         SELECT m.id, m.place, m.value::text, m.unit::text, m."isHistorical" AS historical,
           g.id AS "stageId", g.date, s.year AS season, p.id AS "participantId", c.id AS "classId",
           jsonb_build_object('id',p.id,'firstName',p."firstName",'lastName',p."lastName") AS participant,
           jsonb_build_object('id',g.id,'name',g.name) AS stage,
-          jsonb_build_object('id',c.id,'name',c.name,'directionId',d.id,'direction',d.name) AS class
+          jsonb_build_object('id',c.id,'name',c.name,'directionId',d.id,'direction',d.name) AS class ${historyFields}
         FROM "Result" m
         JOIN "Registration" e ON e.id = m."registrationId"
         JOIN "RegistrationClass" ec ON ec.id = m."registrationClassId" AND ec."registrationId" = e.id
@@ -274,6 +284,7 @@ export class SportAchievementsService {
         JOIN "Stage" g ON g.id = e."stageId"
         JOIN "Season" s ON s.id = g."seasonId"
         JOIN "Participant" p ON p.id = e."participantId"
+        ${historyCar}
         WHERE (m.place BETWEEN 1 AND 3
           ${includeRecords ? Prisma.sql`OR EXISTS (SELECT 1 FROM "Record" r WHERE r."resultId" = m.id)` : Prisma.empty})
           AND ${verifiedSportResult()}
@@ -288,12 +299,12 @@ export class SportAchievementsService {
       ), awards AS (
         SELECT id AS "sourceId", 'result' AS source,
           CASE WHEN place = 1 THEN 'STAGE_WINNER' ELSE 'STAGE_PODIUM' END AS kind,
-          date AS "occurredAt", "participantId", place, value, unit, participant, stage, class, season, historical
+          date AS "occurredAt", "participantId", place, value, unit, participant, stage, class, season, historical ${recordHistory ? Prisma.sql`, "rulesVersion", car` : Prisma.empty}
         FROM podium
         ${includeRecords ? Prisma.sql`UNION ALL
         SELECT r.id, 'record',
           CASE WHEN r."isCurrent" THEN 'CURRENT_RECORD' ELSE 'FORMER_RECORD' END,
-          r."achievedAt", m."participantId", NULL, r.value::text, r.unit::text, m.participant, m.stage, m.class, m.season, m.historical
+          r."achievedAt", m."participantId", NULL, r.value::text, r.unit::text, m.participant, m.stage, m.class, m.season, m.historical ${recordHistory ? Prisma.sql`, m."rulesVersion", CASE WHEN r."carId" IS NULL OR r."carId" = (m.car->>'id') THEN m.car END` : Prisma.empty}
         FROM "Record" r
         JOIN eligible m ON m.id = r."resultId" AND m."classId" = r."classId"
         WHERE true ${recordFilter}` : Prisma.empty}

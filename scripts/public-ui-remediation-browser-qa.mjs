@@ -31,7 +31,8 @@ const base = process.env.USD_QA_BASE ?? 'http://127.0.0.1:'+server.address().por
 const stage = {id:'public-stage-fixture',name:'Аудит этапа USD',status:'COMPLETED',date:'2026-09-10',season:{year:2026},resultsPublishedAt:'2026-09-10'};
 const calendarStages=Array.from({length:25},(_,i)=>({...stage,id:i===0?stage.id:'calendar-'+i,name:i===24?'Уникальный этап поиска':'Аудит этапа '+i}));
 const publicPerson = {id:'public-athlete',lastName:'Синтетический',firstName:'Спортсмен ДлинноеИмя',publicProfileAvailable:true,isPublic:true};
-const carFixture={id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,photoUrl:'/fixture-car.png',configurations:[]};
+const carFixture={photoUrl:'synthetic-avatar',id:'synthetic-car',brand:'Lada',model:'Тестовый автомобиль',isActive:true,isPublic:true,configurations:[]};
+const otherPerson={id:'other-participant',firstName:'Другой',lastName:'Спортсмен',isPublic:true,cars:[],registrations:[]};
 const privatePerson = {id:'closed-athlete',lastName:'Архивный',firstName:'Спортсмен',isPublic:true};
 const classRow = {id:'fixture-class',name:'Limited 2.0',direction:{name:'SPL'},unit:'DB'};
 const rows = [publicPerson, privatePerson].map((participant, i) => ({
@@ -50,9 +51,16 @@ let holdSettings;
 let holdCalendar;
 let recordsFailed = false;
 let awardsFailed = false;
+let photoBroken=false,sitePosters=true,withdrawn=false;
+let waitForPhoto;
+let sessionUser=null;
+let verifiedUser=undefined;
 let documentsFailed = false;
 let calendarFailed = false;
 let stageListFailed = false;
+let protocolHistory = false,holdArchive;
+const archive={...stage,id:'archive',name:'Архивный этап',date:'2025-07-26',season:{year:2025},resultsPublishedAt:'2025-07-27'};
+const upcoming={...stage,id:'next',date:'2027-03-20',season:{year:2027},status:'PUBLISHED',resultsPublishedAt:null};
 const calendarCalls=[];
 const calls = [];
 let browser;
@@ -65,17 +73,25 @@ try {
  await context.route('**/*',async route=>{
   const request = route.request();
   const url = new URL(request.url());
-  if (!['GET','HEAD','OPTIONS'].includes(request.method())) return route.abort();
+  if (!['GET','HEAD','OPTIONS'].includes(request.method())&&!(url.pathname.endsWith('/auth/refresh')&&request.method()==='POST')) return route.abort();
   const apiPath=url.pathname.replace(/^\/api\//,'/');
   const isApi = url.hostname==='api.usd-russia.ru'||url.pathname.startsWith('/api/');
   if (!isApi) return url.origin===new URL(base).origin?route.continue():route.abort();
   calls.push(apiPath);
   let body = [];
   let status = 200;
-  if (apiPath==='/site-settings/public') {
+  if (apiPath==='/auth/refresh') {
+    if(sessionUser)body={user:sessionUser,accessToken:'synthetic-passport-session'};else status=401;
+  } else if(apiPath==='/auth/me') {
+    const current=verifiedUser===undefined?sessionUser:verifiedUser;
+    if(current&&request.headers().authorization==='Bearer synthetic-passport-session')body={sub:current.id,participantId:current.participantId,role:current.role};else status=401;
+  } else if(apiPath==='/participants/me'){
+    if(sessionUser?.participantId)body={hasProfile:true,participant:{...publicPerson,id:sessionUser.participantId,user:{id:sessionUser.id}}};
+    else body={hasProfile:false,participant:null};
+  } else if (apiPath==='/site-settings/public') {
     if(holdSettings) await holdSettings;
     const documentSettings=url.searchParams.get('view')==='documents';
-    body = {settings:{
+    body = {settings:{features:{sportShowcase:true,sportPosters:sitePosters},
       liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true},
       navigation:{items:[['/','Главная'],['/stages','Этапы'],['/results','Результаты'],['/records','Рекорды'],['/participants','Участники'],['/news','Новости'],['/rules','Регламент'],['/documents','Документы'],['/partners','Партнёры'],['/contacts','Контакты']].map(([path,label],sortOrder)=>({path,label,enabled:true,sortOrder}))},
       ...(documentSettings?{legal:{legalApproved:true,privacyText:'1. Общие положения\n\nТекст политики.'}}:{})
@@ -96,8 +112,14 @@ try {
     const data=filtered.slice(start,start+12);
     body={data,nextCursor:filtered.length>start+12?data.at(-1).id:null,seasons:[2026]};
     if(calendarFailed)status=503;
-  } else if (apiPath==='/stages/public') {body=[stage];if(stageListFailed)status=503;}
+  } else if (apiPath==='/stages/public') {body=protocolHistory?[stage,archive,upcoming]:[stage];if(stageListFailed)status=503;}
   else if (apiPath==='/stages/public/'+stage.id) body=stage;
+  else if (protocolHistory && apiPath==='/results/stage/archive') {
+   if(holdArchive)await holdArchive;
+   body=rows.map((row,i)=>({...row,registration:{...row.registration,stage:archive},registrationClass:{
+    class:{...classRow,id:'archive-class',direction:{name:'BFSPL'}},number:{number:i?17:7},
+   }}));
+  }
   else if (apiPath.startsWith('/results/stage/')) { body=rows; if(offline)status=503; }
   else if (apiPath==='/records/current') { body=[record]; if(recordsFailed)status=503; }
   else if (apiPath==='/participants/directory') {
@@ -114,7 +136,7 @@ try {
   else if (apiPath==='/sport-achievements/classifications') {
    body={data:[{id:'synthetic-classification',year:2026,classId:classRow.id,className:classRow.name,
     direction:'SPL',participantId:publicPerson.id,firstName:publicPerson.firstName,lastName:publicPerson.lastName,
-    protocolUrl:'https://example.invalid/synthetic-final.pdf',place:1}],nextCursor:null};
+    protocolUrl:'https://example.invalid/synthetic-final.pdf',place:1,currentTeam:'Синтетический клуб',seasonCar:{id:carFixture.id,brand:'Lada',model:'Тестовый автомобиль'}}],nextCursor:null};
   }
   else if (apiPath==='/sport-achievements/totals') {
    const cursor=url.searchParams.get('cursor');
@@ -124,20 +146,24 @@ try {
   }
   else if (apiPath==='/sport-achievements') {
    const kind=url.searchParams.get('kind');
-   const data=kind?hallAwards.filter(row=>row.kind===kind):hallAwards;
+   const data=kind==='RECORD_HISTORY'?hallAwards.filter(row=>row.source==='record').map(row=>({...row,rulesVersion:'2026',car:carFixture})):kind?hallAwards.filter(row=>row.kind===kind):hallAwards;
    const cursor=url.searchParams.get('cursor');
    body=cursor?{data:data.slice(24),nextCursor:null}:{data:data.slice(0,24),nextCursor:data.length>24?'sport-cursor':null};
    if(awardsFailed)status=503;
   } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
    body={data:hallAwards.slice(-1),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
-  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:[carFixture],registrations:[
+  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:withdrawn?[]:[carFixture,{...carFixture,id:'synthetic-car2',model:'Вторая машина'}],registrations:[
    {id:'career-2025',car:carFixture,configurationVersion:{id:'version-1',configurationId:'sound-system',version:1},stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
    {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
   ],sportAwardsVisible:true};
+  else if(apiPath==='/participants/'+otherPerson.id) body=otherPerson;
   else if (apiPath==='/cars/'+carFixture.id) body={...carFixture,participant:publicPerson};
-  else if (apiPath==='/media/public-file/CAR_PHOTO/'+carFixture.id)
-   return route.fulfill({contentType:'image/png',body:await readFile(resolve(dist,'apple-touch-icon.png'))});
-  else if (apiPath.startsWith('/media/')) return route.abort();
+  else if(apiPath.startsWith('/media/public-file/CAR_PHOTO/')){
+   if(waitForPhoto)await waitForPhoto;
+   if(photoBroken&&request.method()==='HEAD')return route.fulfill({status:404,headers:{'access-control-allow-origin':'*'}});
+   if(photoBroken)return route.abort();
+   return route.fulfill({contentType:'image/svg+xml',headers:{'access-control-allow-origin':'*'},body:'<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="660"><rect width="1000" height="660" fill="#04f9ba"/><path d="M0 450L600 50H1000V650H0Z" fill="#05756b"/><circle cx="500" cy="320" r="205" fill="#07373b"/><text x="365" y="350" fill="white" font-size="80">DEMO</text></svg>'});
+  }else if (apiPath.startsWith('/media/')) return route.abort();
   await route.fulfill({status, json:body, headers:{'access-control-allow-origin':new URL(base).origin,'access-control-allow-credentials':'true'}});
  });
  for(const width of [390,1440]){
@@ -174,15 +200,11 @@ try {
   const emblem=intro.getByRole('button',{name:'Запустить визуальный импульс USD'});
   await emblem.waitFor();
   await intro.locator('.usd-hero-emblem[data-hero-ready]').waitFor();
-  const delays=await intro.evaluate(()=>{
-   const delay=selector=>parseFloat(getComputedStyle(document.querySelector(selector)).animationDelay);
-   return [
-    delay('.u-header-inner'),delay('.u-cinema-copy h1'),delay('.u-cinema-copy p'),
-    delay('.u-actions'),delay('.usd-hero-emblem-visual'),
-   ];
+  const stationary=await intro.evaluate(()=>{
+   const selectors=['.u-header-inner','.u-cinema-copy h1','.u-cinema-copy p','.u-cinema-copy .u-actions','.usd-hero-emblem-visual'];
+   return selectors.map(selector=>getComputedStyle(document.querySelector(selector)).animationName);
   });
-  assert.ok(delays[0]<delays[1]&&delays[1]<delays[2]&&delays[2]<delays[3], 'header, title, copy, actions share a staggered timeline');
-  assert.ok(width<740?delays[3]<delays[4]:delays[1]<delays[4]&&delays[4]<delays[2], 'emblem cue reflects the responsive layout');
+  assert.deepEqual(stationary,['none','none','none','none','none'],'content and emblem must not wait for an intro');
   assert.equal(await emblem.locator('img').count(),1);
   const dismiss=intro.getByRole('button',{name:'Только необходимые',exact:true});
   if(await dismiss.isVisible())await dismiss.click();
@@ -190,55 +212,28 @@ try {
   await intro.evaluate(()=>document.fonts.ready);
   const clip=await emblem.boundingBox();
   assert.ok(clip&&clip.width>100&&clip.height>100);
-  const cueMs=delays[4]*1000;
-  let previousLuminance=0;
-  for(const [frame,time] of [['before',cueMs-12],['enter',cueMs+95],['ready',cueMs+400]]){
-   const opacity=await intro.evaluate(time=>{
-    const visual=document.querySelector('.usd-hero-emblem-visual');
-    const timeline=document.getAnimations().filter(animation=>/^usd-home-/.test(animation.animationName??''));
-    window.usdTestEmblemAnimation=visual.getAnimations()[0];
-    for(const animation of timeline){animation.pause();animation.currentTime=time;}
-    return Number(getComputedStyle(visual).opacity);
+  const glow=emblem.locator('.usd-emblem-glow');
+  const opacities=[];
+  for(const [frame,time] of [['before',0],['enter',1024],['ready',3200]]){
+   const state=await glow.evaluate((el,time)=>{
+    const animation=el.getAnimations().find(a=>a.animationName==='usd-emblem-resonance');
+    if(!animation)throw Error('Missing finite emblem light animation');
+    window.usdTestEmblemAnimation=animation;
+    animation.pause();animation.currentTime=time;
+    return {light:Number(getComputedStyle(el).opacity),visual:getComputedStyle(el.closest('.usd-hero-emblem-visual')).opacity};
    },time);
-   if(frame==='before')assert.equal(opacity,0,'emblem is transparent before its cue');
-   if(frame==='enter')assert.ok(opacity>0&&opacity<1,'emblem is visible while still fading');
-   if(frame==='ready')assert.equal(opacity,1);
-   await intro.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-   const screenshot=await emblem.screenshot({scale:'css',
-    ...(screenshots?{path:screenshots+'/'+engine+'-'+width+'-'+frame+'-emblem.png'}:{})});
-   const pixels=await intro.evaluate(async png=>{
-    const bitmap=await createImageBitmap(await(await fetch('data:image/png;base64,'+png)).blob());
-    const canvas=document.createElement('canvas');
-    canvas.width=bitmap.width;canvas.height=bitmap.height;
-    const ctx=canvas.getContext('2d');
-    ctx.drawImage(bitmap,0,0);
-    const pixels=ctx.getImageData(0,0,bitmap.width,bitmap.height).data;
-    let bright=0,luminance=0;
-    for(let i=0;i<pixels.length;i+=4){
-     const foreground=Math.min(pixels[i],pixels[i+1],pixels[i+2]);
-     if(foreground>145)bright++;
-     luminance+=foreground;
-    }
-    return {bright,luminance:luminance/(pixels.length/4)};
-   },screenshot.toString('base64'));
-   if(frame==='before')assert.ok(pixels.bright<40,'no emblem pixels before the cue, found '+pixels.bright);
-   else assert.ok(pixels.luminance>previousLuminance+1,'emblem grows brighter during '+frame);
-   if(frame==='ready')assert.ok(pixels.bright>100,`fully visible emblem at ${width}px has only ${pixels.bright} bright pixels`);
-   previousLuminance=pixels.luminance;
-   if(process.env.USD_HERO_QA_SCREENSHOTS){
-    await intro.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-'+width+'-'+frame+'.png'});
-   }
+   assert.equal(state.visual,'1','the mark remains visible through the light pulse');
+   assert.deepEqual(await emblem.boundingBox(),clip,'the mark does not move during its light effect');
+   opacities.push(state.light);
+   if(screenshots)await intro.screenshot({path:screenshots+'/'+engine+'-'+width+'-'+frame+'.png'});
   }
+  assert.ok(opacities[1]>opacities[0]+.2&&Math.abs(opacities[2]-opacities[0])<.02,'only the light strengthens then returns');
   releaseVisualScene();
   releaseSettings();
   await intro.getByText(updatedSubtitle,{exact:true}).waitFor();
-  assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]===window.usdTestEmblemAnimation),true,
+  assert.equal(await glow.evaluate(el=>el.getAnimations()[0]===window.usdTestEmblemAnimation),true,
    'CMS responses keep the same CSS animation');
-  await intro.evaluate(()=>{
-   for(const animation of document.getAnimations().filter(animation=>/^usd-home-/.test(animation.animationName??''))){
-    animation.play();animation.finish();
-   }
-  });
+  await glow.evaluate(el=>el.getAnimations()[0]?.finish());
   await emblem.focus();
   await intro.keyboard.press('Enter');
   await emblem.locator('.usd-hero-impulse').waitFor();
@@ -252,7 +247,7 @@ try {
   await intro.waitForURL(new URL('/',base).href);
   await emblem.waitFor();
   await intro.locator('.usd-hero-emblem[data-hero-ready]').waitFor();
-  assert.equal(await intro.evaluate(()=>document.querySelector('.usd-hero-emblem-visual').getAnimations()[0]!==window.usdTestEmblemAnimation),true,
+  assert.equal(await intro.evaluate(()=>document.querySelector('.usd-emblem-glow').getAnimations()[0]!==window.usdTestEmblemAnimation),true,
    'returning to the homepage starts one new timeline');
   await intro.reload();
   await emblem.waitFor();
@@ -447,14 +442,17 @@ try {
  const savedViewport=page.viewportSize();
  for(const width of [1440,1920]){
   await page.setViewportSize({width,height:900});
+  assert.ok((await podium.locator('.score-podium').boundingBox()).height<=135,'compact desktop podium');
+  const picker=await page.locator('.score-stage-picker label').evaluateAll(labels=>labels.map(el=>el.getBoundingClientRect().top));
+  assert.ok(Math.abs(picker[0]-picker[1])<2,'season and stage labels align on desktop');
   const positions=await podium.locator('.score-podium-slot').evaluateAll(slots=>slots.map(el=>el.getBoundingClientRect().top));
   assert.ok(positions[1]<positions[0]&&positions[0]<positions[2],'desktop podium must step up to first and down to third');
   const podiumMax=await podium.locator('.score-podium-slot').evaluateAll(slots=>Math.max(...slots.map(el=>el.getBoundingClientRect().height)));
   assert.ok(podiumMax<=145,'desktop podium is compact at '+width+': '+podiumMax);
   await page.emulateMedia({reducedMotion:'no-preference'});
-  assert.equal(await podium.locator('.score-podium-slot').first().evaluate(el=>getComputedStyle(el).animationName),'usd-podium-reveal');
+  assert.equal(await podium.locator('.score-step').first().evaluate(el=>getComputedStyle(el).animationName),'usd-podium-lift');
   await page.emulateMedia({reducedMotion:'reduce'});
-  assert.equal(await podium.locator('.score-podium-slot').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+  assert.equal(await podium.locator('.score-step').first().evaluate(el=>getComputedStyle(el).animationName),'none');
  }
  await page.setViewportSize(savedViewport);
  await podium.locator('summary').click();
@@ -465,6 +463,68 @@ try {
  assert.equal(new URL(page.url()).searchParams.get('direction'),'SPL');
  await page.getByRole('searchbox',{name:'Поиск по измерениям'}).fill('архивный');
  await page.waitForURL(url=>url.searchParams.get('q')==='архивный');
+ protocolHistory=true;
+ await page.goto(base+'/results?stageId='+stage.id+'&direction=BFSPL&class=missing');
+ const years=page.locator('.score-stage-picker select').first(),stages=page.locator('.public-stage-select select');
+ await page.locator('.score-stage-hero h2').getByText(stage.name).waitFor();
+ assert.equal(new URL(page.url()).searchParams.has('direction'),false);
+ await page.locator('.score-filters summary').click();
+ await page.locator('.score-filters select').first().selectOption('SPL');
+ await page.locator('.score-filters select').last().selectOption({index:1});
+ assert.ok(new URL(page.url()).searchParams.has('class'));
+ await years.selectOption('2025');
+ await page.locator('.score-stage-hero h2').getByText(archive.name).waitFor();
+ assert.equal(new URL(page.url()).searchParams.has('direction'),false);
+ assert.equal(new URL(page.url()).searchParams.has('class'),false);
+ assert.equal(await stages.inputValue(),archive.id);
+ assert.equal(new URL(page.url()).searchParams.get('stageId'),archive.id);
+ const search=page.getByRole('searchbox',{name:'Поиск по измерениям'});
+ if(engine==='chromium'){
+  // Start with the next focus target inside the layout viewport, behind the fixed dock.
+  await page.locator('.score-stage-actions button').focus();
+  await search.evaluate(el=>{
+   const dock=document.querySelector('.u-mobile-dock').getBoundingClientRect();
+   window.scrollBy({top:el.getBoundingClientRect().top-dock.top-3,behavior:'instant'});
+  });
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(()=>{
+   const el=document.activeElement,box=el.getBoundingClientRect();
+   const dock=document.querySelector('.u-mobile-dock').getBoundingClientRect();
+   return el.matches('.score-search input') && box.bottom<dock.top &&
+    el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+  });
+ }
+ await search.fill('№ 007');
+ await page.locator('.score-count').getByText('Найдено: 1',{exact:true}).waitFor();
+ assert.match(await page.locator('.public-result-context').innerText(),/№ 007/);
+ assert.equal(await page.locator('.score-class-heading>span').innerText(),'2 результата');
+ await years.selectOption('2027');
+ await page.locator('.public-results-workspace[data-results-state="empty"] .public-muted-empty').waitFor();
+ assert.equal(await stages.isDisabled(),true);
+ await page.waitForFunction(()=>document.querySelector('.score-stage-picker').getBoundingClientRect().top>=document.querySelector('.p-public-header').getBoundingClientRect().bottom);
+ assert.equal(new URL(page.url()).searchParams.has('stageId'),false);
+ await page.evaluate(()=>history.back());
+ await page.locator('.score-stage-hero h2').getByText(archive.name).waitFor();
+ assert.equal(await years.inputValue(),'2025');
+ assert.equal(await search.inputValue(),'№ 007');
+ await page.evaluate(()=>history.forward());
+ await page.locator('.public-results-workspace[data-results-state="empty"]').waitFor();
+ assert.equal(await years.inputValue(),'2027');
+ // Foreign selection and a late response must never replace a newer protocol.
+ let releaseArchive;
+ holdArchive=new Promise(resolve=>{releaseArchive=resolve});
+ const pending=page.waitForRequest(request=>new URL(request.url()).pathname.endsWith('/results/stage/archive'));
+ await page.goto(base+'/results?season=2025&stageId='+stage.id);
+ await pending;
+ assert.equal(await page.locator('.score-stage-hero').count(),0);
+ await years.selectOption('2026');
+ await page.locator('.score-stage-hero h2').getByText(stage.name).waitFor();
+ const late=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/results/stage/archive'));
+ releaseArchive();
+ await late;
+ assert.equal(await years.inputValue(),'2026');
+ assert.equal(await stages.inputValue(),stage.id);
+ protocolHistory=false;
  recordsFailed=true;
  await page.goto(base+'/records');
  await page.getByText('Не удалось загрузить рекорды.',{exact:true}).waitFor();
@@ -519,6 +579,10 @@ try {
    await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-hall-'+width+'.png'});
   }
  }
+ await page.getByRole('button',{name:'История рекордов',exact:true}).click();
+ await page.locator('.sport-record-timeline').getByText('Редакция правил: 2026').waitFor();
+ assert.equal(await page.locator('.sport-record-timeline li').count(),24);
+ assert.equal(await page.locator('.sport-record-timeline a[href="/cars/synthetic-car"]').count(),24);
  await page.getByRole('button',{name:'Победы',exact:true}).click();
  await page.locator('.sport-hall-totals li').first().waitFor();
  assert.equal(await page.locator('.sport-hall-totals li').count(),24);
@@ -528,6 +592,14 @@ try {
  await page.getByRole('button',{name:'Титулы сезонов',exact:true}).click();
  await page.getByRole('link',{name:'Утверждённый итоговый протокол'}).waitFor();
  assert.equal(await page.getByText('Чемпион USD',{exact:true}).count(),1);
+ const gallery=page.locator('.usd-title-gallery');
+ await gallery.getByText('Сейчас в команде: Синтетический клуб').waitFor();
+ assert.equal(await gallery.locator('a[href="/cars/synthetic-car"]').count(),1);
+ for(const width of [320,390,1440,1920]){
+  await page.setViewportSize({width,height:900});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'title gallery overflow '+width);
+  if(screenshots)await gallery.screenshot({path:screenshots+'/'+engine+'-champions-'+width+'.png'});
+ }
  await page.setViewportSize({width:390,height:844});
  await page.getByRole('button',{name:'Сравнение',exact:true}).click();
  await page.waitForURL(url=>url.searchParams.get('view')==='compare');
@@ -581,6 +653,9 @@ try {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'profile overflow '+width);
   const identity=await page.locator('.ath-profile-info .ath-identity').boundingBox();
   assert.ok(identity.width>=120,'profile identity must have room at '+width);
+  const tabs=await page.locator('.ath-tabs button').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().top));
+  assert.equal(tabs.length,5);
+  assert.equal(new Set(tabs).size,width<=600?2:1,'avoid an isolated awards tab at '+width);
   const cover=page.locator('.ath-profile-cover .ath-cover-img');
   assert.equal(await cover.evaluate(node=>getComputedStyle(node).objectFit),'contain');
   assert.ok((await cover.boundingBox()).height<=300,'compact passport image');
@@ -596,7 +671,51 @@ try {
  assert.equal(await page.locator('.athlete-career__stages > li').count(),1);
  assert.ok(await page.locator('.athlete-career__stages > li').getByText(/2025/).first().isVisible());
  await page.getByRole('button',{name:'Обзор',exact:true}).click();
- const card=page.locator('section').filter({has:page.getByRole('heading',{name:'Карточка для публикации'})});
+ const card=page.getByRole('region',{name:'Карточка для публикации',exact:true});
+ const privateCabinet=base+'/participant?tab=profile&section=personal';
+ const otherId=otherPerson.id;
+ for(const width of (process.env.USD_POSTER_QA_WIDTHS??'390,1440').split(',').map(Number)){
+  await page.setViewportSize({width,height:900});
+  for(const role of ['guest','other','admin','owner']){
+   const account=role==='guest'?null:{id:'fixture-'+role,role:role==='admin'?'ADMIN':'PARTICIPANT',email:role+'@example.invalid',emailVerifiedAt:'2026-01-01',participantId:role==='admin'?null:role==='owner'?publicPerson.id:otherId};
+   sessionUser=account;
+   await page.goto(base+'/participants/public-athlete');
+   await page.locator('.ath-profile-info h1').waitFor();
+   assert.equal(await card.count(),0,'no poster on public passport for '+role);
+   assert.equal(await page.getByRole('button',{name:'Скачать PNG',exact:true}).count(),0);
+   if(screenshots&&role==='guest')await page.screenshot({path:screenshots+'/'+width+'-public-no-poster.png'});
+   // Even a direct URL with somebody else's ID never loads their poster in the cabinet.
+   await page.goto(privateCabinet+'&participantId='+publicPerson.id);
+   if(role==='guest'){
+    await page.waitForURL(/\/login(?:\?|$)/);
+    assert.equal(await card.count(),0);
+   }else if(role==='admin'){
+    await page.locator('#profile-match-title').waitFor();
+    assert.equal(await card.count(),0);
+   }else if(role==='other'){
+    await page.getByRole('heading',{name:'Личные данные',exact:true}).waitFor();
+    await card.waitFor();
+    assert.equal(await card.getByLabel('Содержание').locator('option').count(),1);
+    await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+    await card.getByRole('img',{name:/Другой/}).waitFor();
+    assert.equal(await card.getByRole('img',{name:/Синтетический/}).count(),0);
+    assert.equal(await card.getByRole('checkbox').count(),0);
+   }else{
+    await card.waitFor();
+    assert.equal(await page.getByRole('heading',{name:'Карточка для публикации',exact:true}).count(),1);
+    // The verified server identity can change after the form was mounted.
+    verifiedUser={...account,participantId:otherId};
+    await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+    await card.getByRole('status').getByText(/только владелец профиля/).waitFor();
+    assert.equal(await card.getByRole('img').count(),0);
+    verifiedUser=undefined;
+    await card.getByLabel('Содержание').focus();
+    assert.ok(await card.getByLabel('Содержание').evaluate(el=>el.clientHeight>=44&&document.activeElement===el));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'cabinet has no horizontal overflow');
+    if(screenshots)await card.screenshot({path:screenshots+'/'+width+'-owner-cabinet.png'});
+   }
+  }
+ }
  await card.getByLabel('Содержание').selectOption('result-sport-award-24');
  await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
  const preview=card.getByRole('img',{name:/Предпросмотр карточки/});
@@ -618,6 +737,43 @@ try {
   }
   await card.getByRole('status').getByText('Карточка скачана.').waitFor();
  }
+ const {inspectPoster}=await import('./passport-poster-qa.mjs');
+ await inspectPoster(page,card,base,'square',false,screenshots&&screenshots+'/'+engine+'-poster-text.png');
+ const withPhoto=card.getByRole('checkbox',{name:/Добавить опубликованное фото/});
+ await withPhoto.check();
+ await inspectPoster(page,card,base,'square',true,screenshots&&screenshots+'/'+engine+'-poster-square.png');
+ await card.getByLabel('Содержание').selectOption('title-synthetic-classification');
+ await inspectPoster(page,card,base,'portrait',true,screenshots&&screenshots+'/'+engine+'-poster-title.png');
+ await card.getByLabel('Фото из гаража').selectOption('synthetic-car2');
+ photoBroken=true;
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ await card.getByText(/Не удалось загрузить фото/).waitFor();
+ assert.equal(await preview.count(),0);
+ photoBroken=false;
+ let releasePhoto;
+ waitForPhoto=new Promise(resolve=>{releasePhoto=resolve});
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ assert.ok(await card.getByRole('button',{name:'Готовим карточку'}).isDisabled());
+ releasePhoto();waitForPhoto=null;
+ await preview.waitFor();
+ photoBroken=true;
+ await card.getByRole('button',{name:'Скачать PNG'}).click();
+ await card.getByText(/Не удалось загрузить фото/).waitFor();
+ assert.equal(await preview.count(),0);
+ photoBroken=false;
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ await preview.waitFor();
+ withdrawn=true;
+ await card.getByRole('button',{name:'Скачать PNG'}).click();
+ await card.getByText(/Публичные данные изменились/).waitFor();
+ assert.equal(await preview.count(),0);
+ withdrawn=false;
+ sitePosters=false;
+ await card.getByRole('button',{name:'Скачать PNG'}).click();
+ await card.getByText(/временно отключены организатором/).waitFor();
+ sitePosters=true;
+ sessionUser=null;
+ await page.goto(base+'/participants/public-athlete');
  await page.getByRole('button',{name:'Награды',exact:true}).click();
  await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
  await page.getByRole('heading',{name:'Личные достижения',exact:true}).waitFor();

@@ -96,7 +96,7 @@ try{
     const host=page.locator('body > .participant-dock-viewport');
     assert.equal(await host.count(),1,'standalone dock needs a top-anchored full-height viewport independent of the short loading page');
     const frame=await host.boundingBox();assert.equal(frame.y,0);assert.equal(frame.height,844);
-    assert.ok(await page.locator('.usd-member').evaluate(e=>e.getBoundingClientRect().height>=844),'standalone short page must include the safe area, rather than undersized svh');
+    assert.ok(await page.locator('.usd-route-boot.is-member').evaluate(e=>e.getBoundingClientRect().height>=844),'standalone short page must include the safe area, rather than undersized svh');
     assert.equal(await host.evaluate(e=>getComputedStyle(e).pointerEvents),'none','viewport host must not intercept page controls');
    }
    if(width<=760)assert.equal(await dock.evaluate(e=>getComputedStyle(e).backdropFilter),'none','opaque dock must not create a Safari backdrop compositing layer during loading');
@@ -129,7 +129,7 @@ try{
     const scrolled=await dock.boundingBox();assert.ok(Math.abs(scrolled.y+scrolled.height-844)<1,'page scrolling must not move the dock');
    }
    // Owner-only statistics use the selected car, not other cars or public visibility.
-   await dock.getByRole('link',{name:'Мои автомобили',exact:true}).click();
+   await dock.getByRole('link',{name:'Гараж',exact:true}).click();
    const lada=page.locator('.participant-car-card').filter({has:page.getByRole('heading',{name:'Lada 2107',exact:true})});
    const bmw=page.locator('.participant-car-card').filter({has:page.getByRole('heading',{name:'BMW X5',exact:true})});
    await lada.waitFor();
@@ -151,14 +151,17 @@ try{
    // Reload a real registrations route with a held response. The skeleton and
    // final controls use identical horizontal grids, gutters and card columns.
    releaseProfile=null;
+   const waitingForProfile=page.waitForRequest(request=>new URL(request.url()).pathname==='/participants/me');
    await page.goto(base+'/participant?tab=registrations');
-   const registrationSkeleton=page.locator('.usd-skeleton[data-layout="member-registrations"]');
+   await waitingForProfile;
+   // The route fallback itself must already use the registration list geometry.
+   const registrationSkeleton=page.locator('.usd-route-boot.is-member .usd-skeleton[data-layout="member-registrations"]');
    await registrationSkeleton.waitFor({state:'visible'});
    const geometry=async()=>page.evaluate(()=>{
-    const section=document.querySelector('.member-registration-section');
-    const filter=section.querySelector('.member-registration-filters');
-    const card=section.querySelector('.participant-registration-list>article');
-    const search=section.querySelector('.usd-discovery-search');
+    const section=document.querySelector('.boot-reg,.member-registration-section');
+    const filter=section.querySelector('.boot-reg-filters,.member-registration-filters');
+    const card=section.querySelector('.boot-reg-list>article,.participant-registration-list>article');
+    const search=section.querySelector('.boot-reg-search,.usd-discovery-search');
     const first=filter.children[0].getBoundingClientRect(),last=filter.children[3].getBoundingClientRect(),second=filter.children[1].getBoundingClientRect(),third=filter.children[2].getBoundingClientRect();
     const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,w:r.width,y:r.y}};
     return {section:rect(section),filter:rect(filter),search:rect(search),card:rect(card),columns:getComputedStyle(filter).gridTemplateColumns.split(' ').length,first:rect(filter.children[0]),second:rect(filter.children[1]),last:rect(filter.children[3]),third:rect(filter.children[2]),border:getComputedStyle(section).borderLeftWidth,overflow:document.documentElement.scrollWidth>innerWidth+1};

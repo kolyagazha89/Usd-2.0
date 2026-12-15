@@ -169,6 +169,10 @@ export async function logout(){
   return pending;
 }
 export async function me(){return request<User>('/auth/me');}
+/** Read the guard's current authenticated identity, not cached cabinet state. */
+export function getVerifiedSession(signal:AbortSignal){
+ return request<{sub:string;participantId?:string}>('/auth/me',{cache:'no-store',signal});
+}
 export async function getDashboard(){return request<Dashboard>('/statistics/dashboard');}
 export async function getStageStatistics(stageId:string){return request<any>('/statistics/stages/'+encodeURIComponent(stageId));}
 export async function getDataQuality(){return request<{success:boolean;generatedAt:string;counts:{total:number;error:number;warning:number;info:number};healthy:boolean;issues?:any[]}>('/statistics/data-quality/report');}

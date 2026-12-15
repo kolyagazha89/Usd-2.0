@@ -95,7 +95,7 @@ function navPermissionModule(path:string):string {
 const BRAND_LOGO_CACHE='usd_brand_logo';
 function readBrandLogo(){try{return localStorage.getItem(BRAND_LOGO_CACHE)??''}catch{return''}}
 
-export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageContent,roleName,cacheBrandLogo}:{user:User;path:string;go:(p:string)=>void;mobileOpen:boolean;setMobileOpen:(v:boolean)=>void;onLogout:()=>Promise<void>;PageContent:React.ComponentType<any>;roleName:Record<Role,string>;cacheBrandLogo:(url:string)=>void}){
+export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageContent,roleName,cacheBrandLogo,bootHidden}:{user:User;bootHidden?:boolean;path:string;go:(p:string)=>void;mobileOpen:boolean;setMobileOpen:(v:boolean)=>void;onLogout:()=>Promise<void>;PageContent:React.ComponentType<any>;roleName:Record<Role,string>;cacheBrandLogo:(url:string)=>void}){
  const routePath=path.split('?')[0];
  const venueMode=(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true;
  const shellRef=useRef<HTMLDivElement>(null),drawerState=useRef({mobileOpen,setMobileOpen});
@@ -168,7 +168,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  const activeExpanded=activeSection ? openSections[activeSection]!==false : false;
  useEffect(()=>{const item=navRef.current?.querySelector('[aria-current="page"]');if(item&&typeof item.scrollIntoView==='function')item.scrollIntoView({block:'nearest',behavior:'auto'})},[routePath,activeExpanded]);
  const toggleSection=(section:string)=>setOpenSections(s=>{const next={...s,[section]:!(s[section]??(section===activeSection))};try{localStorage.setItem('usd_sidebar_sections',JSON.stringify(next))}catch{}return next});
- return <div ref={shellRef} className="app-shell">
+ return <div ref={shellRef} className="app-shell" hidden={bootHidden}>
   <aside id="usd-admin-sidebar" ref={sidebar} inert={narrow&&!expanded} className={`sidebar ${expanded?'open':''}`}>
    <div className="sidebar-top">
     <button className="brand-button" onClick={()=>go(venueMode?VENUE_ADMIN_HOME:'/admin')} aria-label="USD">

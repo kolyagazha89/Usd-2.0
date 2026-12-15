@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react';
+import {AdminDashboardEntryReady} from './admin-dashboard-entry';
+import {useContext,useEffect,useLayoutEffect,useState} from 'react';
 import {AlertTriangle,CalendarDays,CarFront,Check,CheckCircle2,ChevronLeft,ChevronRight,FileInput,Flag,History,Loader2,Plus,RefreshCw,ShieldAlert,Trophy,UserRound,Users} from 'lucide-react';
 import {apiGet,apiPost,apiPut,getDashboard,getStageStatistics,listData,type Dashboard} from '../api';
 import {formatPlateInput,formatPhoneInput,isValidPlate} from '../profile-validation';
@@ -11,6 +12,8 @@ export function DashboardPage({go,PageFrame,PanelTitle,Empty,ErrorPanel,LoadingP
  const[data,setData]=useState<Dashboard|null>(null),[stageStats,setStageStats]=useState<any|null>(null),[error,setError]=useState(''),[quick,setQuick]=useState<'STAGE'|'PARTICIPANT'|'CAR'|null>(null);
  const load=async()=>{setError('');try{const dashboard=await getDashboard();setData(dashboard);if(dashboard.currentStage){try{setStageStats((await getStageStatistics(dashboard.currentStage.id))?.stats??null)}catch{setStageStats(null)}}else setStageStats(null)}catch(e){setError(e instanceof Error?e.message:'Ошибка загрузки')}};
  useEffect(()=>{void load()},[]);
+ const entryReady=useContext(AdminDashboardEntryReady);
+ useLayoutEffect(()=>{if(data||error)entryReady?.()},[entryReady,data,error]);
  if(error)return <ErrorPanel message={error} retry={load}/>;
  if(!data)return <LoadingPage/>;
  if(quick)return <PageFrame title="Быстрое создание" subtitle="Создайте запись без всплывающего окна и продолжите работу в соответствующем разделе." action={<button className="secondary-button compact" onClick={()=>setQuick(null)}><ChevronLeft size={15}/>Назад к панели</button>}><QuickCreatePage kind={quick} onClose={()=>setQuick(null)} onSaved={async(destination)=>{setQuick(null);if(destination)go(destination);else await load()}} LoadingPage={LoadingPage}/></PageFrame>;

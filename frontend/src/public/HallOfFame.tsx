@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { personName } from './premium-model';
 import PublicAthleteComparison from './PublicAthleteComparison';
 import SeasonTitles from './SeasonTitles';
+import RecordTimeline from './RecordTimeline';
 import { SportAwardList, useSportAwards } from './SportAwards';
 import { usePublicQuery } from './use-public-query';
 import { usePublicResource } from './use-public-resource';
@@ -34,7 +35,7 @@ function PodiumTotals({query, metric}: {query: string; metric: 'wins' | 'podiums
   </section>;
 }
 
-export default function HallOfFame() {
+export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}={}) {
   const [year, setYear] = usePublicQuery('year');
   const [direction, setDirection] = usePublicQuery('directionId');
   const [sportClass, setSportClass] = usePublicQuery('classId');
@@ -44,7 +45,9 @@ export default function HallOfFame() {
   const filters = usePublicResource<Filters>(view==='compare'?'':'/sport-achievements/filters');
   const classes = filters.data?.classes ?? [];
   const directions = [...new Map(classes.map(row => [row.direction.id, row.direction])).values()];
-  const params = new URLSearchParams(Object.entries({year, directionId: direction, classId: sportClass, kind:view==='awards'?kind:''})
+  const recordHistory = sportShowcase && kind==='RECORD_HISTORY';
+  const activeKind = kind==='RECORD_HISTORY' && !sportShowcase ? '' : kind;
+  const params = new URLSearchParams(Object.entries({year, directionId: direction, classId: sportClass, kind:view==='awards'?activeKind:''})
     .filter(([, value]) => value));
   const [shareState,setShareState]=useState<'idle'|'copied'|'manual'>('idle');
   const currentQuery=new URLSearchParams(view==='compare'?'':params);
@@ -86,16 +89,21 @@ export default function HallOfFame() {
         <option value="">Все классы</option>
         {classes.filter(row => !direction || row.direction.id === direction).map(row => <option key={row.id} value={row.id}>{direction ? row.name : row.direction.name + ' · ' + row.name}</option>)}
       </select></label>
-      {view==='awards'&&<label>Достижение<select id="sport-kind" value={kind} onChange={event => setKind(event.target.value)}>
+      {view==='awards'&&<label>Достижение<select id="sport-kind" value={activeKind} onChange={event => setKind(event.target.value)}>
         <option value="">Все достижения</option>
+        {sportShowcase&&<option value="RECORD_HISTORY">История рекордов</option>}
         {Object.entries(sportAwardLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>}
       </CollapsibleFilters>
       {Boolean(params.size) && <button className="u-btn u-quiet" type="button" onClick={clear}>Сбросить фильтры</button>}
     </div>}</div>
-    {view==='awards'&&<SportAwardList awards={awards} showAthlete/>}
+    {view==='awards'&&<>
+      {sportShowcase&&<button className="u-btn u-quiet" type="button" aria-pressed={recordHistory}
+        onClick={()=>setKind(recordHistory?'':'RECORD_HISTORY')}>История рекордов</button>}
+      {recordHistory?<RecordTimeline awards={awards}/>:<SportAwardList awards={awards} showAthlete/>}
+    </>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
-    {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete/>}
+    {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete showcase={sportShowcase}/>}
     {view==='compare'&&<PublicAthleteComparison initialOpen shareable/>}
   </div>;
 }

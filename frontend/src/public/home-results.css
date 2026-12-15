@@ -225,3 +225,18 @@ body .usd-live .u-next-event[data-awaiting-stage] .u-next-info h2{
  .usd-live .usd-live-direction-picker button strong{font-size:15px}
  .usd-live .usd-live-direction-empty{padding:18px 10px}
 }
+
+/* One card is pending, not the three-card calendar. This reservation only
+   applies while waiting; both the actual stage and empty season keep their layout. */
+.usd-live .p-home-main .u-next-event[data-loading-stage]{
+ display:flex;align-items:center;min-block-size:176px;
+}
+.usd-next-event-loading{width:100%;min-width:0}
+.usd-next-event-placeholder{display:grid;gap:12px;width:min(100%,340px)}
+.usd-next-event-placeholder i{display:block;width:75%;height:13px;border-radius:6px;background:#323944}
+.usd-next-event-placeholder i:first-child{width:42%;height:10px}
+.usd-next-event-placeholder i:nth-child(2){height:27px}
+.usd-next-event-placeholder i:last-child{width:91%}
+@media(max-width:740px){
+ .usd-live .p-home-main .u-next-event[data-loading-stage]{align-items:flex-start;min-block-size:264px}
+}

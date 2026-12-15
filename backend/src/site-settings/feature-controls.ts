@@ -2,11 +2,14 @@ import {BadRequestException} from '@nestjs/common';
 import type {PrismaService} from '../prisma/prisma.service';
 
 const legacyFlags={
+ sportShowcase:null,
+ sportPosters:null,
  wiki:null,
  communityFollows:'USD_GARAGE_JOURNAL_ENABLED',
  publicEquipment:'USD_PUBLIC_EQUIPMENT_ENABLED',
  audioTools:'USD_AUDIO_TOOLS_ENABLED',
  marketPilot:'USD_MARKET_PILOT_ENABLED',
+ usdPro:null,
 } as const;
 export type ControlledFeature=keyof typeof legacyFlags;
 export type FeatureControls=Partial<Record<ControlledFeature,boolean>>;

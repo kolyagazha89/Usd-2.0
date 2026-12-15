@@ -1,7 +1,7 @@
 import FollowedTeamNews from './FollowedTeamNews';
 import {useState,type ReactNode} from 'react';
 import {Link} from '../public/PremiumUI';
-import {garageFollowingLink,journalDate,journalLink,type FeedEntry,useJournalPage} from './journal-api';
+import {garageFeedLink,garageFollowingLink,journalDate,journalFromFeed,type FeedEntry,useJournalPage} from './journal-api';
 import {JournalPhoto} from './ArticleBody';
 import './garage-journal.css';
 
@@ -26,8 +26,7 @@ function FollowedCars(){
  </section>;
 }
 
-export default function GarageNewsFeed({showGarage,following,accountId,official,showWiki=false,wikiEnabled=true}:{showGarage:boolean;following:boolean;accountId?:string;official:ReactNode;showWiki?:boolean;wikiEnabled?:boolean}){
- const [page,setPage]=useState(0);
+export default function GarageNewsFeed({showGarage,following,accountId,official,showWiki=false,wikiEnabled=true,page=0}:{showGarage:boolean;following:boolean;accountId?:string;official:ReactNode;showWiki?:boolean;wikiEnabled?:boolean;page?:number}){
  const signedOut=following&&!accountId;
  const feedPath=following?'/garage-journal/feed/following':'/garage-journal/public/feed';
  const {data,error,refresh}=useJournalPage<FeedEntry>(signedOut?'':feedPath+'?page='+page);
@@ -56,13 +55,13 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
    <div className="garage-news-grid">{data?.items.map(story=><article className="u-panel garage-news-card" key={story.id}>
     {story.cover&&<JournalPhoto block={story.cover}/>}
     <div><small><Link className="u-text-link" to={'/cars/'+encodeURIComponent(story.car.id)}>{story.car.brand} {story.car.model}</Link> · {journalDate(story.publishedAt)}</small>
-     <h3><Link to={journalLink(story.car.id,story.id)}>{story.title}</Link></h3>
+     <h3><Link to={journalFromFeed(story.car.id,story.id,following,page)}>{story.title}</Link></h3>
      {story.description&&<p>{story.description}</p>}
-     <Link className="u-text-link" to={journalLink(story.car.id,story.id)}>Читать статью</Link></div>
+     <Link className="u-text-link" to={journalFromFeed(story.car.id,story.id,following,page)}>Читать статью</Link></div>
    </article>)}</div>
    {(page>0||data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы ленты">
-    <button type="button" className="u-btn u-quiet" disabled={!page} onClick={()=>setPage(page-1)}>Назад</button>
-    <button type="button" className="u-btn u-quiet" disabled={!data?.hasMore} onClick={()=>setPage(page+1)}>Дальше</button>
+    {page>0&&<Link className="u-btn u-quiet" to={garageFeedLink(following,page-1)}>Назад</Link>}
+    {data?.hasMore&&<Link className="u-btn u-quiet" to={garageFeedLink(following,page+1)}>Дальше</Link>}
    </nav>}
   </section>}
   {showGarage&&following&&accountId&&<FollowedTeamNews key={accountId}/>}

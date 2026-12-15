@@ -58,10 +58,10 @@ export async function runParticipantNavigation(){
   await click(profileLink('Личные данные'));
 
   await click(document.querySelector<HTMLInputElement>('.participant-public-toggle input')!);assert.equal(document.querySelector('[role="status"]'),null,'changing profile visibility clears the saved confirmation');
-  assert.equal(link('Мои автомобили').getAttribute('href'),'/participant?tab=cars');
-  await click(link('Мои автомобили'));assert.equal(location.search,'?tab=cars');active('Мои автомобили');assert.equal(document.querySelector('main h1')?.textContent,'Мои автомобили');
+  assert.equal(link('Гараж').getAttribute('href'),'/participant?tab=cars');
+  await click(link('Гараж'));assert.equal(location.search,'?tab=cars');active('Гараж');assert.equal(document.querySelector('main h1')?.textContent,'Гараж');
   await click(link('Регистрации'));assert.equal(location.search,'?tab=registrations');active('Регистрации');assert.equal([...document.querySelectorAll('button')].filter(b=>b.textContent==='QR-код для инспекции').length,1,'cancelled applications do not offer an unusable QR action');
-  await act(async()=>history.back());await flush();active('Мои автомобили');
+  await act(async()=>history.back());await flush();active('Гараж');
   await act(async()=>history.forward());await flush();active('Регистрации');
   await act(async()=>root.unmount());
   root=createRoot(document.getElementById('root')!);
@@ -74,7 +74,7 @@ export async function runParticipantNavigation(){
   assert.match(document.body.textContent??'',/Все ваши автомобили уже заявлены на этот этап/);
   for(const url of ['/participant/car?carId=car1','/participant/configurations?carId=car1']){
    await act(async()=>{history.pushState({},'',url);window.dispatchEvent(new window.PopStateEvent('popstate'))});await flush();
-   assert.equal(document.querySelectorAll('.participant-tabs').length,1,'each subpage has one section navigation');active('Мои автомобили');
+   assert.equal(document.querySelectorAll('.participant-tabs').length,1,'each subpage has one section navigation');active('Гараж');
   }
   await click(link('Профиль'));active('Профиль');
   const previous=location.href;

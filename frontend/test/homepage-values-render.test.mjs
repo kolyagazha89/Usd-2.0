@@ -24,11 +24,13 @@ test('homepage hides empty CMS values while keeping a direct participation guide
   const valuesCards=[{id:'people',enabled:true,heading:'Сообщество',subtitle:'USD',description:'Люди чемпионата',path:'/participants'}];
   const visible=render({valuesCards});
   assert.match(visible,/id="usd-values"/);
-  assert.match(visible,/Как участвовать/);
+  assert.match(visible,/<a class="u-watch-button" href="\/about">Что такое USD<\/a>/,'fallback uses the server-default link label and still leads to the guide');
   assert.match(visible,/Люди чемпионата/);
   assert.match(visible,/href="\/participants"/);
   assert.doesNotMatch(render({valuesCards,blocks:[{id:'values',enabled:false}]}),/id="usd-values"/);
-  const customTitle=render({heroTitle:'USD',valuesCards:[]});
+  const customTitle=render({heroTitle:'USD',heroSubtitle:'Тестовый подзаголовок',heroWatchLabel:'О формате и правилах',valuesCards:[]});
+  assert.match(customTitle,/<p>Тестовый подзаголовок<\/p>/,'CMS subtitle still overrides the fallback');
+  assert.match(customTitle,/<a class="u-watch-button" href="\/about">О формате и правилах<\/a>/,'CMS label still overrides the fallback without changing the guide route');
   assert.match(customTitle,/<h1 class="u-wordmark-title">USD<\/h1>/,'CMS must allow the organizer to set the exact USD brand headline');
   assert.doesNotMatch(customTitle,/Ultimate<br/,'custom hero title must replace the default cinematic heading');
  }finally{await rm(scratch,{recursive:true,force:true})}

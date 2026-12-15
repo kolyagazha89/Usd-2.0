@@ -1,3 +1,4 @@
+import {resultEntryNumber} from './home-results-model.ts';
 const norm=(v:unknown)=>String(v??'').trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
 const compact=(v:unknown)=>norm(v).replace(/[^\p{L}\p{N}]/gu,'');
 export const scoreClass=(r:any)=>r.registrationClass?.class??r.class??r.result?.registrationClass?.class??{};
@@ -51,8 +52,18 @@ export function leaderGap(g:ProtocolGroup,r:any):number|null{
  if(!winners.length||winners[0]===null||winners.some(x=>x!==winners[0])||v===null||v>winners[0])return null;
  return Number((winners[0]-v).toFixed(3));
 }
+export function protocolNumber(r:any):number|null{
+ const value=r.registrationClass?.number;
+ const number=typeof value==='number'||typeof value==='string'?Number(value):resultEntryNumber(r);
+ return number!==null && Number.isSafeInteger(number) && number>0 ? number : null;
+}
 export function protocolMatches(r:any,query:string):boolean{
- const p=scorePerson(r),car=scoreCar(r),c=scoreClass(r);
- const hay=norm([p?.lastName,p?.firstName,p?.middleName,p?.isPublic===false?'':p?.team,car?.brand,car?.model,c.name,scoreDirection(r),r.registrationClass?.number??r.registration?.participantNumber].filter(v=>v!=null).join(' '));
- return norm(query).split(/\s+/).every(word=>hay.includes(word));
+ const p=scorePerson(r),car=scoreCar(r),c=scoreClass(r),number=protocolNumber(r);
+ const hay=norm([p?.lastName,p?.firstName,p?.middleName,p?.isPublic===false?'':p?.team,car?.brand,car?.model,c.name,scoreDirection(r)].filter(v=>v!=null).join(' '));
+ // Explicit competition numbers match exactly. Plain digits can still be a car model.
+ return norm(query).replace(/№\s*(?=\d)/g,'№').split(/\s+/).every(word=>{
+  const match=word.match(/^№?(\d+)$/);
+  const sameNumber=match && Number(match[1])===number;
+  return Boolean(sameNumber)||(!word.startsWith('№')&&hay.includes(word));
+ });
 }
