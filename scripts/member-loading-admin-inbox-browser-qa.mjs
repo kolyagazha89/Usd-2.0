@@ -151,15 +151,17 @@ try{
    // Reload a real registrations route with a held response. The skeleton and
    // final controls use identical horizontal grids, gutters and card columns.
    releaseProfile=null;
+   const waitingForProfile=page.waitForRequest(request=>new URL(request.url()).pathname==='/participants/me');
    await page.goto(base+'/participant?tab=registrations');
-   // Sample the registration layout after its shell CSS arrives, not the route fallback.
-   const registrationSkeleton=page.locator('.participant-portal.usd-member .usd-skeleton[data-layout="member-registrations"]');
+   await waitingForProfile;
+   // The route fallback itself must already use the registration list geometry.
+   const registrationSkeleton=page.locator('.usd-route-boot.is-member .usd-skeleton[data-layout="member-registrations"]');
    await registrationSkeleton.waitFor({state:'visible'});
    const geometry=async()=>page.evaluate(()=>{
-    const section=document.querySelector('.member-registration-section');
-    const filter=section.querySelector('.member-registration-filters');
-    const card=section.querySelector('.participant-registration-list>article');
-    const search=section.querySelector('.usd-discovery-search');
+    const section=document.querySelector('.boot-reg,.member-registration-section');
+    const filter=section.querySelector('.boot-reg-filters,.member-registration-filters');
+    const card=section.querySelector('.boot-reg-list>article,.participant-registration-list>article');
+    const search=section.querySelector('.boot-reg-search,.usd-discovery-search');
     const first=filter.children[0].getBoundingClientRect(),last=filter.children[3].getBoundingClientRect(),second=filter.children[1].getBoundingClientRect(),third=filter.children[2].getBoundingClientRect();
     const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,w:r.width,y:r.y}};
     return {section:rect(section),filter:rect(filter),search:rect(search),card:rect(card),columns:getComputedStyle(filter).gridTemplateColumns.split(' ').length,first:rect(filter.children[0]),second:rect(filter.children[1]),last:rect(filter.children[3]),third:rect(filter.children[2]),border:getComputedStyle(section).borderLeftWidth,overflow:document.documentElement.scrollWidth>innerWidth+1};

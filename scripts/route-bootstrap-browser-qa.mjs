@@ -26,7 +26,7 @@ const deferred=()=>{let release;const done=new Promise(resolve=>{release=resolve
 const report=[];
 const errors=[],mismatches=[];
 const browser=await chromium.launch(getBrowserLaunchOptions());
-async function setup(width,role='ADMIN'){
+async function setup(width,role='ADMIN',dashboardError=false){
  const context=await browser.newContext({viewport:{width,height:width<600?844:920},reducedMotion:'reduce',serviceWorkers:'block'});
  const gates={auth:deferred(),staff:deferred(),routes:deferred(),data:deferred()};
  const requested={auth:deferred(),staff:deferred(),routes:deferred(),data:deferred()};
@@ -48,7 +48,9 @@ async function setup(width,role='ADMIN'){
   }else if(p==='/participants/me'){
    requested.data.release();await gates.data.done;body={participant:person};
   }else if(p==='/statistics/dashboard'){
-   requested.data.release();await gates.data.done;body={overview:{participants:1,cars:0,stages:0,registrations:0,results:0,records:0},attention:{},activeRegistrationStats:{},upcomingStages:[],recentStages:[]};
+   requested.data.release();await gates.data.done;
+   if(dashboardError)return request.fulfill({status:503,json:{message:'Данные пока недоступны'}});
+   body={overview:{participants:1,cars:0,stages:0,registrations:0,results:0,records:0},attention:{},activeRegistrationStats:{},upcomingStages:[],recentStages:[]};
   }else if(p==='/site-settings/public')body={settings:{homepage:{blocks:[]}}};
   else if(p==='/participants/me/historical-final-configuration')body={required:false};
   else if(p==='/auth/me')body={...admin,role};
@@ -84,9 +86,11 @@ async function capture(page,name,width){
   const boot=visible('.usd-route-boot'),shell=visible('.app-shell,.participant-portal'),skeleton=visible('.usd-skeleton');
   const box=element=>{const r=element?.getBoundingClientRect();return r&&[r.x,r.y,r.width,r.height].map(Math.round);};
   const sidebar=visible('.usd-route-boot-sidebar,.app-shell .sidebar');
-  const swatch=skeleton?.querySelector('.usd-sk-panel,.usd-skeleton-card,.usd-skeleton-form,.usd-skeleton-row');
+  const swatch=skeleton?.querySelector('.usd-sk-panel,.usd-skeleton-card,.usd-skeleton-form,.usd-skeleton-row,.boot-reg-list>article,.participant-registration-list>article');
   const seat=skeleton?.querySelector('.usd-skeleton-row,.member-home-lead,.usd-skeleton-form,.usd-skeleton-content');
-  return {path:location.pathname+location.search,boot:boot?.className,tone:boot?.dataset.tone,layout:skeleton?.dataset.layout,
+  const filter=skeleton?.querySelector('.boot-reg-filters,.member-registration-filters');
+  const registration=filter?{filter:box(filter),columns:getComputedStyle(filter).gridTemplateColumns.split(' ').length}:null;
+  return {path:location.pathname+location.search,registration,boot:boot?.className,tone:boot?.dataset.tone,layout:skeleton?.dataset.layout,
    theme:getComputedStyle(boot??shell??root).backgroundColor,sidebar:box(sidebar),sidebarColor:sidebar?getComputedStyle(sidebar).backgroundColor:null,
    seat:box(seat),swatch:swatch?getComputedStyle(swatch).backgroundColor:null,activeControls:(boot??root).querySelectorAll('button:not(:disabled),a[href],input,select').length,
    animation:skeleton?.querySelector('.usd-skeleton-bar')?getComputedStyle(skeleton.querySelector('.usd-skeleton-bar')).animationName:null};
@@ -97,10 +101,11 @@ async function capture(page,name,width){
 }
 try{
  for(const width of (process.env.USD_BOOT_QA_WIDTHS??'390,1440').split(',').map(Number)){
-  for(const workspace of ['participant','admin']){
-   for(const cold of [true,false]){
+  for(const workspace of ['participant','registrations','admin']){
+   for(const cold of workspace==='registrations'?[true]:[true,false]){
     const {context,gates,requested,page}=await setup(width);
-    const target=workspace==='admin'?'/admin':cold?'/participant?tab=cars':'/participant';
+    const registrations=workspace==='registrations';
+    const target=workspace==='admin'?'/admin':registrations?'/participant?tab=registrations':cold?'/participant?tab=cars':'/participant';
     const name=workspace+(cold?'-cold':'-spa');
     try{
      let auth;
@@ -127,12 +132,14 @@ try{
      gates.staff.release();
      if(workspace==='admin'){
       await waitRequest(requested.routes);
-      await page.locator('.app-shell .usd-skeleton').waitFor();
+      await page.locator('.app-shell').waitFor({state:'attached'});
+      assert.equal(await page.locator('.app-shell:visible').count(),0,'outer admin skeleton owns the entire first render');
       await capture(page,name+'-admin-chunk',width);
       gates.routes.release();
      }
      await waitRequest(requested.data);
      const pending=await capture(page,name+'-api',width);
+     if(workspace==='admin')assert.equal(await page.locator('.app-shell:visible').count(),0,'admin shell stays hidden during first data read');
      gates.data.release();
      await page.waitForFunction(()=>!Array.from(document.querySelectorAll('#root .usd-route-boot')).some(el=>el.getClientRects().length));
      await page.locator(workspace==='admin'?'.app-shell .page-heading h1':'.participant-portal-main h1').first().waitFor();
@@ -140,7 +147,7 @@ try{
      const expectedTone=workspace==='admin'?'light':'dark';
      const paints=await page.evaluate(()=>window.usdBootPaints);
      assert.equal(before.tone,expectedTone,name+' boot uses the destination theme');
-     assert.ok(paints.every(([path,tone])=>path!=='/'+workspace||tone===expectedTone),name+' produced no intermediate frame in the wrong theme');
+     assert.ok(paints.every(([path,tone])=>path!==target.split('?')[0]||tone===expectedTone),name+' produced no intermediate frame in the wrong theme');
      if(auth)assert.deepEqual([auth.tone,auth.layout,auth.theme,auth.seat],
       [before.tone,before.layout,before.theme,before.seat],name+' session and JS loading look the same');
      assert.equal(before.activeControls,0,name+' placeholder is decorative and has no controls');
@@ -148,14 +155,21 @@ try{
      assert.ok(before.seat && pending.seat,name+' has a rendered skeleton until data');
      if(workspace==='admin'){
       assert.equal(before.theme,pending.theme,'no dark or off-white full canvas before the light admin');
+      assert.equal(before.boot,pending.boot,'no second admin shell while the dashboard data is pending');
       assert.equal(before.layout,pending.layout,'same page scaffold from JS to data');
-      for(const field of [0,1,2])assert.ok(Math.abs(before.seat[field]-pending.seat[field])<=2,'same admin skeleton position and width');
+      assert.deepEqual(before.seat,pending.seat,'same admin skeleton position, width and height');
       if(width>800)assert.equal(before.sidebarColor,pending.sidebarColor,'same dark admin sidebar');
      }else {
       assert.equal(pending.boot,before.boot,'member presents one identical placeholder through the first read');
       assert.deepEqual(pending.seat,before.seat,'member scaffold geometry does not move while loading');
       assert.equal(pending.swatch,before.swatch,'member cards keep their tone as lazy CSS arrives');
-      assert.equal(before.swatch,'rgb(29, 32, 39)','member cards must not use the white admin panels');
+      assert.equal(before.swatch,registrations?'rgb(20, 25, 32)':'rgb(29, 32, 39)','member cards must not use the white admin panels');
+      if(registrations){
+       assert.equal(before.layout,'member-registrations');
+       assert.deepEqual(pending.registration,before.registration,'registration filter geometry remains stable through lazy CSS');
+       assert.equal(pending.registration.columns,width<=760?2:4);
+       await page.getByRole('heading',{name:'Регистраций пока нет',exact:true}).waitFor();
+      }
      }
     }catch(error){mismatches.push({name,width,message:error.message});}
     finally{
@@ -164,6 +178,13 @@ try{
     }
    }
   }
+  const failed=await setup(width,'ADMIN',true);
+  try{
+   Object.values(failed.gates).forEach(gate=>gate.release());
+   await failed.page.goto(base+'/admin');
+   await failed.page.locator('.app-shell:visible .error-panel').waitFor();
+   assert.equal(await failed.page.locator('.usd-route-boot:visible').count(),0,'dashboard failure reveals the retry screen rather than trapping the user');
+  }finally{await failed.context.close();}
   const {context,gates,page}=await setup(width,null);
   try{
    Object.values(gates).forEach(gate=>gate.release());

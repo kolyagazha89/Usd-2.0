@@ -63,3 +63,12 @@
 .usd-route-boot-nav a{display:flex;gap:6px;align-items:center;padding:8px;color:#c3c6cf}
 .usd-route-boot-dock{display:block;height:100%;border-radius:8px;background:#1a2028}
 @media(max-width:760px){.usd-route-boot-nav{height:0;margin:0}.usd-route-boot-dock{position:fixed;inset:auto 0 0;height:calc(80px + env(safe-area-inset-bottom,0px));border-radius:0;background:#0b1017;border-top:1px solid #3d4b54}}
+
+[data-boot-layout=member-registrations] .usd-route-boot-main{padding-inline:36px}
+.boot-reg{display:grid;gap:16px}
+.boot-reg-controls{display:grid;gap:12px;padding:14px;border:1px solid #2a313c;border-radius:12px;background:#141920}
+.boot-reg-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.boot-reg-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:15px}
+.boot-reg-list>article{display:grid;gap:16px;background:#141920;border:1px solid #2a313c;border-radius:12px;padding:22px}
+@media(max-width:760px){[data-boot-layout=member-registrations] .usd-route-boot-main{padding-inline:4px}.boot-reg-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.boot-reg-controls{padding:12px}}
+@media(max-width:360px){[data-boot-layout=member-registrations] .usd-route-boot-main{padding:0}}
