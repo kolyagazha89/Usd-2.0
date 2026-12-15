@@ -22,7 +22,7 @@ export type CartLine={skuId:string;title:string;variant:string;priceMinor:number
 export type Cart={point:Point|null;lines:CartLine[];requestKey:string|null};
 export const marketMethod={PICKUP:'Самовывоз',EVENT:'Получение на этапе',COURIER:'Тестовая доставка'} as const;
 export type MarketTestPayment={method:keyof typeof marketMethod;locationLabel:string;goodsMinor:number;feeMinor:number;totalMinor:number;currency:'RUB';approvedAt:string};
-export type Order={id:string;state:'HELD'|'CANCELLED'|'EXPIRED'|'TEST_PAID';totalMinor:number;currency:'RUB';payment:'TEST_DISABLED'|'SIMULATED';
+export type Order={id:string;state:'HELD'|'CANCELLED'|'EXPIRED'|'TEST_PAID'|'PAID';totalMinor:number;currency:'RUB';payment:'TEST_DISABLED'|'SIMULATED';
  testPayment?:MarketTestPayment|null;warehouse:Point;createdAt:string;expiresAt:string;closedAt:string|null;issuedAt?:string|null;deliveredAt?:string|null;lines:{id:string;skuCode:string;title:string;variant:string;
  priceMinor:number;quantity:number;issuedQuantity?:number;subtotalMinor:number}[]};
 export type Orders={enabled:boolean;items:Order[];hasMore:boolean};
@@ -40,7 +40,7 @@ export function readCart():Cart{
 export function writeCart(cart:Cart){try{sessionStorage.setItem(cartKey,JSON.stringify(cart))}catch{/* local state still works until reload */}}
 const rubles=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:0,maximumFractionDigits:2});
 export const price=(minor:number)=>rubles.format(minor/100);
-export const orderState={HELD:'В тестовом резерве',CANCELLED:'Отменён',EXPIRED:'Резерв истёк',TEST_PAID:'Тестовая оплата прошла'} as const;
+export const orderState={HELD:'В тестовом резерве',CANCELLED:'Отменён',EXPIRED:'Резерв истёк',TEST_PAID:'Тестовая оплата прошла',PAID:'Оплата подтверждена на стенде'} as const;
 export const marketTime=(date:string)=>new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}).format(new Date(date));
 export function marketCartAdd(cart:Cart,product:Product,sku:Sku,point:Point,quantity:number):Cart{
  if(cart.point&&cart.point.id!==point.id&&cart.lines.length)throw new Error('В текущей корзине другая точка получения. Сначала завершите заказ или очистите корзину.');

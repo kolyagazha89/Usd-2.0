@@ -1,3 +1,4 @@
+import {MarketProviderPreview} from './MarketProviderPreview';
 import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
 import {MarketReturnRequest} from './MarketReturns';
 import {MarketShipmentTrack} from './MarketShipment';
@@ -201,7 +202,7 @@ function Basket({cart,onCart,account,go}:{cart:Cart;onCart:(cart:Cart)=>void;acc
  </section>;
 }
 
-function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean}){
+function OrderHistory({account,id,path,sandbox,paused,providerPreview}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean;providerPreview?:boolean}){
  const query=new URLSearchParams(path.split('?')[1]??'');
  const page=pageNumber(query.get('page')),preorderView=!id&&sandbox&&query.get('view')==='preorders';
  const history=usePublicResource<Orders>(account&&!id&&!preorderView?shopUrl('/market/orders/me',{page:String(page)}):'');
@@ -238,7 +239,7 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
     </dl>
     <small>Подтверждено <time dateTime={order.testPayment.approvedAt}>{marketTime(order.testPayment.approvedAt)}</time>. Это не кассовый чек.</small>
    </section>:<p><span>Товары: </span><strong className="usd-market-price">{price(order.totalMinor)}</strong></p>}
-   <p>{order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
+   <p>{order.state==='TEST_PAID'||order.state==='PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
    {detail.failed&&<PublicReadError retry={detail.retry} stale>Не удалось обновить заказ.</PublicReadError>}
    {error&&<p role="alert">{error}</p>}
    {order.state==='HELD'&&<div className="u-actions">{confirm?<><span>Отменить резерв?</span>
@@ -247,7 +248,9 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
     <button type="button" className="u-btn u-quiet" onClick={()=>setConfirm(true)}>Отменить резерв</button>}
    </div>}
   </div>
-  {sandbox&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
+  {providerPreview&&order.state!=='TEST_PAID'&&<MarketProviderPreview key={'provider-'+order.id+'-'+order.state} orderId={order.id}
+   onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
+  {sandbox&&(!providerPreview||order.state==='TEST_PAID')&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
@@ -277,7 +280,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
  const updateCart=(next:Cart)=>{setCart(next);writeCart(next)};
  const route=path.split('?')[0],parts=route.split('/').filter(Boolean),product=parts[1]==='product'?parts[2]:undefined;
  const desk=usePublicResource<{enabled:boolean}>(account&&enabled&&sandbox?'/market/sandbox/desk':'');
- const store=usePublicResource<{storefrontOpen?:boolean}>(enabled?'/market/status':'');
+ const store=usePublicResource<{storefrontOpen?:boolean;providerPreview?:boolean}>(enabled?'/market/status':'');
  const storefrontPaused=store.data?.storefrontOpen===undefined?paused===true:!store.data.storefrontOpen;
  const count=cart.lines.reduce((sum,line)=>sum+line.quantity,0);
  if(!enabled)return <EmptyState title="USD Market пока недоступен" action={<Button to="/" quiet>На главную</Button>}/>;
@@ -299,7 +302,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
    <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
    product?<ProductView key={JSON.stringify([product,catalogFilters(path).point])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox}/>:
    parts[1]==='cart'?<Basket cart={cart} onCart={updateCart} account={account} go={go}/>:
-   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused}/>:
+   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused} providerPreview={store.data?.providerPreview===true}/>:
    <Products path={path} go={go} copy={copy}/>}
  </div>;
 }

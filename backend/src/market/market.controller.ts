@@ -1,3 +1,5 @@
+import {MarketProviderPreviewService,marketProviderPreviewEnabled} from './market-provider-preview.service';
+import {MarketProviderPreviewResolveDto,MarketProviderPreviewStartDto} from './market-provider-preview.dto';
 import {MarketOrderBoardService} from './market-order-board.service';
 import {MarketVariantCsvDto,MarketVariantCsvCommitDto} from './market-variant-import.dto';
 import {MarketVariantImportService} from './market-variant-import.service';
@@ -34,11 +36,12 @@ import {MarketReservationService} from './market-reservation.service';
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService,private readonly providerPreview:MarketProviderPreviewService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  async status(){const sandbox=marketSandboxEnabled();return {enabled:await this.catalogService.enabled(),storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
-  ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{})};}
+  ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{}),
+  ...(marketProviderPreviewEnabled()?{providerPreview:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
  catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string,
   @Query('point') point?:string,@Query('inStock') inStock?:string){
@@ -57,6 +60,17 @@ export class MarketController{
  order(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reservation.detail(req.user,id);}
  @Roles('PARTICIPANT') @Patch('orders/me/:id/cancel')
  cancel(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reservation.cancel(req.user,id);}
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('provider-preview/orders/:id')
+ providerView(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.providerPreview.view(req.user,id);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('provider-preview/orders/:id/start')
+ providerStart(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketProviderPreviewStartDto){
+  return this.providerPreview.start(req.user,id,dto);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('provider-preview/orders/:id/resolve')
+ providerResolve(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketProviderPreviewResolveDto){
+  return this.providerPreview.resolve(req.user,id,dto.decision);
+ }
 
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/orders/:id')
  sandboxChoices(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.sandbox.choices(req.user,id);}

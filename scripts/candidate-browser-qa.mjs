@@ -221,6 +221,11 @@ try{
     if(role==='ADMIN')routes.push('/admin/market');
    }
    if(role==='PARTICIPANT'&&[390,1440].includes(width))routes.push('/participant/configurations?carId=car1&stageId=stage1');
+   if(role==='PARTICIPANT'&&[390,1440].includes(width)){
+    for(const preview of ['/market/orders/fixture-provider-order','/market/orders/fixture-provider-late']){
+     if(!routes.includes(preview))routes.push(preview);
+    }
+   }
    if(role==='PARTICIPANT'&&width===320)routes.push('/participant/configurations?carId=car1','/participant?tab=registrations');
    if(role==='ADMIN')routes.push('/admin/site-settings?section=featureControls','/admin/site-settings?section=market','/admin/market?tab=settings');
    const reducedMotion='reduce';
@@ -229,6 +234,7 @@ try{
    let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'};
    let storefrontRevision='market-fixture-v1';
    let featureFixture={communityFollows:true,publicEquipment:false,audioTools:false,marketPilot:true};
+   const providerPreview={phase:'NOT_STARTED',late:'PENDING',resolveCalls:0,lossInjected:false};
    let registrationCalendarFailures=0;
    let classificationEdition;
    let proofAttempts=0,submissionAttempts=0;
@@ -492,7 +498,41 @@ try{
        marketCustody={...marketCustody,closedAt:stage.date,orders:[{orderId:'fixture-batch-order',state:'RELEASED'}]};
        return route.fulfill({json:{issued:0,released:1,simulation:true}});
       }
-      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true,offline:role==='ADMIN'}});
+      const providerActive=comparisonScreen.pathname.startsWith('/market/orders/fixture-provider-');
+      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{
+       enabled:true,sandbox:true,offline:role==='ADMIN',...(providerActive?{providerPreview:true}:{})
+      }});
+      const providerFixture=role==='PARTICIPANT'&&routePath.match(/^\/market\/(?:orders\/me|provider-preview\/orders)\/(fixture-provider-(?:order|late))(?:\/(start|resolve))?$/);
+      if(providerFixture){
+       const [,id,action]=providerFixture,late=id.endsWith('-late');
+       const state=()=>late?providerPreview.late:providerPreview.phase;
+       const orderState=()=>late?'EXPIRED':state()==='SUCCEEDED'?'PAID':'HELD';
+       if(routePath.startsWith('/market/orders/me/'))return route.fulfill({json:{
+        id,state:orderState(),currency:'RUB',totalMinor:170000,payment:'TEST_DISABLED',warehouse:point,
+        createdAt:stage.date,expiresAt:'2026-11-21T12:15:00Z',testPayment:null,lines:[{id:'provider-line',skuCode:variant.code,
+         title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,subtotalMinor:170000}],
+       }});
+       const view=()=>({enabled:true,state:state(),orderState:orderState(),totalMinor:170000,
+        receipt:['SUCCEEDED','LATE_SUCCESS'].includes(state())?'REGISTERED':'UNKNOWN',
+        canStart:state()==='NOT_STARTED',canResolve:state()==='PENDING',
+        options:late?[]:[{method:'PICKUP',eventId:null,label:point.name},{method:'EVENT',eventId:stage.id,label:stage.name}],
+        selected:state()==='NOT_STARTED'?null:{method:'PICKUP',eventId:null,label:point.name},
+       });
+       if(method==='POST'&&action==='start'){
+        assert.deepEqual(request.postDataJSON(),{method:'PICKUP',eventId:null,expectedTotalMinor:170000});
+        providerPreview.phase='PENDING';
+       }
+       if(method==='POST'&&action==='resolve'){
+        ++providerPreview.resolveCalls;
+        assert.deepEqual(request.postDataJSON(),{decision:'APPROVE'});
+        if(late)providerPreview.late='LATE_SUCCESS';
+        else{
+         providerPreview.phase='SUCCEEDED';
+         if(!providerPreview.lossInjected){providerPreview.lossInjected=true;return route.abort('failed');}
+        }
+       }
+       return route.fulfill({json:view()});
+      }
 
       const filteredMerch=comparisonScreen.searchParams.get('category')==='CLOTHING';
       const stagePoint={id:'fixture-stage-point',name:'Тестовая точка этапа',pickupNote:'Выдача отключена'};
@@ -2207,6 +2247,32 @@ try{
         await order.getByText('Отменён',{exact:true}).waitFor();
        }
       }
+     }
+     if(role==='PARTICIPANT'&&route.startsWith('/market/orders/fixture-provider-')){
+      const consent=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consent.isVisible())await consent.click();
+      const panel=page.getByRole('region',{name:'Оплата заказа',exact:true});
+      const late=route.endsWith('-late'),initialResolveCount=providerPreview.resolveCalls;
+      const click=async button=>{await button.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await button.click();};
+      await panel.getByText('Стенд USD Market · без списаний',{exact:true}).waitFor();
+      if(!late){
+       await click(panel.getByRole('button',{name:'Начать тестовую оплату',exact:true}));
+       await panel.getByText('Ждём ответ платёжного стенда',{exact:true}).waitFor();
+      }
+      await click(panel.getByRole('button',{name:'Имитировать оплату',exact:true}));
+      if(late)await panel.getByText('Ответ пришёл поздно. Заказ не передан в выдачу',{exact:true}).waitFor();
+      else{
+       await panel.getByRole('alert').getByText(/Ответ не пришёл/).waitFor();
+       assert.equal(await panel.getByRole('button',{name:'Имитировать оплату',exact:true}).count(),0);
+       await click(panel.getByRole('button',{name:'Проверить состояние',exact:true}));
+       await panel.getByText('Тестовая оплата подтверждена',{exact:true}).waitFor();
+      }
+      await panel.getByText('Зарегистрирован на стенде',{exact:true}).waitFor();
+      assert.equal(providerPreview.resolveCalls,initialResolveCount+1,'read-back must not repeat payment');
+      assert.equal(await panel.getByRole('link').count(),0,'no external checkout links in preview');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+      await panel.screenshot({path:path.join(output,`MARKET-PROVIDER-${width}-${late?'expired':'recovered'}.png`)});
+      row.providerPreview=late?'late response: no release':'lost response recovered by read-back without repeat';
      }
      if(role==='PARTICIPANT'&&route==='/market/orders/fixture-return-order'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
