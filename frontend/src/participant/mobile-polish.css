@@ -18,7 +18,7 @@ body .participant-portal.usd-member .member-profile-summary small{color:#aeb8c5;
 body .participant-portal.usd-member .member-profile-summary>span{font-size:12px;color:#e3e7ed;border:1px solid #414a56;border-radius:6px;padding:5px 8px}
 body .participant-portal.usd-member .member-car-sport .ath-panel{overflow:hidden}
 @media(max-width:760px){
- body .participant-portal.usd-member .participant-portal-main{padding-inline:16px!important;padding-top:18px!important;padding-bottom:calc(var(--usd-member-dock-size,calc(80px + env(safe-area-inset-bottom,0px))) + 32px + var(--usd-cookie-height,0px))!important}
+ body .participant-portal.usd-member .participant-portal-main{padding-inline:max(var(--usd-member-dock-gutter,16px),env(safe-area-inset-left,0px)) max(var(--usd-member-dock-gutter,16px),env(safe-area-inset-right,0px))!important;padding-top:18px!important;padding-bottom:calc(var(--usd-dock-height) + 32px + var(--usd-cookie-height,0px))!important}
  body .participant-portal.usd-member .participant-page-intro{padding:0!important;margin:0 0 20px!important}
  body .participant-portal.usd-member .participant-page-intro h1{margin:8px 0!important;font-size:30px!important}
  body .participant-portal.usd-member .participant-page-intro p{line-height:1.55!important}
@@ -35,7 +35,7 @@ body .participant-portal.usd-member .member-car-sport .ath-panel{overflow:hidden
  body .participant-portal.usd-member .member-home{gap:18px}
  body .participant-portal.usd-member .team-section-heading{gap:10px;flex-wrap:wrap}
 }
-@media(max-width:360px){body .participant-portal.usd-member .participant-portal-main{padding-inline:12px!important}body .participant-portal.usd-member .usd-member-header .participant-header-actions{gap:4px!important}}
+@media(max-width:360px){body .participant-portal.usd-member .usd-member-header .participant-header-actions{gap:4px!important}}
 
 /* Align the registration filter placeholders to the same fixed grid. */
 body .participant-portal.usd-member .member-registration-filters>.usd-skeleton-field{height:44px}

@@ -281,7 +281,13 @@ body .usd-auth-simple .login-card{justify-self:center}
  body .usd-member .usd-member-header .participant-header-actions .participant-refresh{font-size:0!important;min-width:44px;width:44px;gap:0!important;padding:9px!important}
  body .usd-member .usd-member-header .participant-header-actions .participant-refresh svg{width:18px;height:18px}
  body .usd-member .participant-header-actions .participant-site-return{display:inline-flex}
- body .usd-member .participant-portal-main{padding:24px 15px calc(110px + env(safe-area-inset-bottom))!important}
+ body .usd-member .participant-portal-main{
+  padding:24px max(var(--usd-member-dock-gutter),env(safe-area-inset-right,0px))
+   calc(var(--usd-dock-height) + 22px) max(var(--usd-member-dock-gutter),env(safe-area-inset-left,0px))!important
+ }
+ body:has(.cookie-notice) .usd-member .participant-portal-main{
+  padding-bottom:calc(var(--usd-cookie-height,180px) + var(--usd-dock-height) + 22px)!important
+ }
  body .usd-member .participant-welcome{padding:16px 0 27px!important;display:grid;gap:20px}
  body .usd-member .participant-welcome h1,body .usd-member .registration-hero h1{font-size:clamp(31px,7vw,44px)!important}
  body .usd-member .participant-welcome .primary-button{width:100%}
@@ -361,66 +367,60 @@ body .usd-auth .notice.auth-recovery-notice svg{flex-shrink:0;color:#9fb4c9!impo
   background:#0b1017!important;
   z-index:1000!important;
  }
- /* Navigation is portaled directly into body on mobile: fixed descendants
-  * of the animated/scrolling cabinet can otherwise detach on Safari. */
- body > .participant-dock-viewport > .participant-tabs{
-  position:fixed!important;inset-inline:0!important;top:auto!important;bottom:0!important;
-  /* Solid dock: no backdrop/transform compositing layer during data loading. */
-  z-index:1001!important;box-sizing:border-box!important;
-  display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;
-  width:100%!important;max-width:100%!important;margin:0!important;gap:2px!important;
-  padding:7px 7px calc(8px + env(safe-area-inset-bottom,0px))!important;
-  border:0!important;border-top:1px solid #3d4b54!important;border-radius:0!important;
-  background:#0b1017!important;box-shadow:0 -12px 34px #0008!important;
- }
- body > .participant-dock-viewport > .participant-tabs a{
-  min-width:0;min-height:57px;padding:7px 2px!important;
-  display:flex!important;flex-direction:column!important;align-items:center;justify-content:center;
-  gap:4px!important;border:0!important;border-radius:4px!important;
-  color:#aeb6c4!important;background:transparent!important;
-  font-size:10px!important;line-height:1.2!important;text-align:center;
-  text-decoration:none;white-space:normal!important;
- }
- body > .participant-dock-viewport > .participant-tabs a:is(:hover,:focus-visible){
-  color:#fff!important;background:#202b39!important;
- }
- body > .participant-dock-viewport > .participant-tabs a[aria-current="page"]{
-  color:#fff!important;background:#2a101a!important;
-  box-shadow:inset 0 -2px 0 #f20c2e!important;
- }
- body > .participant-dock-viewport > .participant-tabs a svg{width:19px;height:19px;flex:none}
- body > .participant-dock-viewport > .participant-tabs a span{white-space:normal;text-align:center;line-height:1.2}
 }
 
-/* Persistent iOS dock: the first loading frame and the loaded frame have
- * identical geometry, independent of logo/fonts and Safari toolbar collapse. */
+/* The cabinet has five tabs; it uses the public island's material and
+ * alignment, with a little more height for the fifth label on narrow devices.
+ * Keep Safari's body portal fixed and avoid compositor movement and blur. */
 @media(max-width:760px){
- :root{--usd-member-dock-size:calc(80px + env(safe-area-inset-bottom,0px))}
+ :root{
+  --usd-member-dock-size:60px;
+  --usd-member-dock-inset:max(5px,calc(env(safe-area-inset-bottom,0px) - 3px));
+  --usd-member-dock-gutter:16px;
+ }
+ html:has(body > .participant-dock-viewport):not(:has(.cookie-notice)){
+  scroll-padding-bottom:calc(var(--usd-member-dock-size) + var(--usd-member-dock-inset) + 10px);
+ }
  body > .participant-dock-viewport > .participant-tabs{
-  position:fixed!important;
-  inset-inline:0!important;top:auto!important;bottom:0!important;
-  box-sizing:border-box!important;
+  position:fixed!important;top:auto!important;bottom:var(--usd-member-dock-inset)!important;
+  inset-inline:max(var(--usd-member-dock-gutter),env(safe-area-inset-left,0px)) max(var(--usd-member-dock-gutter),env(safe-area-inset-right,0px))!important;
+  z-index:1001!important;box-sizing:border-box!important;
+  display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;align-items:stretch!important;
+  width:auto!important;max-width:none!important;margin:0!important;gap:0!important;padding:2px!important;
   height:var(--usd-member-dock-size)!important;
-  min-height:var(--usd-member-dock-size)!important;
-  max-height:var(--usd-member-dock-size)!important;
-  grid-template-columns:repeat(5,minmax(0,1fr))!important;
-  align-items:stretch!important;
-  padding:7px 7px calc(7px + env(safe-area-inset-bottom,0px))!important;
-  margin:0!important;
+  min-height:var(--usd-member-dock-size)!important;max-height:var(--usd-member-dock-size)!important;
+  border:1px solid transparent!important;border-radius:22px!important;
+  background:transparent!important;box-shadow:none!important;
   transform:none!important;-webkit-transform:none!important;
-  will-change:auto!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  will-change:auto!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   backface-visibility:visible!important;-webkit-backface-visibility:visible!important;
   transition:none!important;animation:none!important;
-  background:#0b1017!important;
-  z-index:1001!important;
  }
  body > .participant-dock-viewport > .participant-tabs > a{
-  box-sizing:border-box!important;
-  height:100%!important;
-  min-height:0!important;
-  max-height:100%!important;
-  justify-content:center!important;
+  box-sizing:border-box!important;min-width:0;min-height:44px;
+  display:flex!important;flex-direction:column!important;align-items:center;justify-content:center;
+  gap:2px;padding:1px!important;border:0!important;border-radius:17px!important;
+  color:#d9dce4!important;background:transparent!important;
+  font:500 10px/1.2 'Exo 2','Segoe UI',sans-serif!important;text-align:center;
+  text-decoration:none;white-space:normal!important;
+ }
+ body > .participant-dock-viewport > .participant-tabs > a span{
+  max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.2
+ }
+ body > .participant-dock-viewport > .participant-tabs > a svg{width:19px;height:19px;flex:none}
+ body > .participant-dock-viewport > .participant-tabs > a[aria-current="page"]{
+  color:#ff879d!important;background:#f047601b!important;box-shadow:none!important;
+ }
+ body > .participant-dock-viewport > .participant-tabs > a:focus-visible{
+  outline:2px solid #ff9aab;outline-offset:-2px;
+ }
+ body > .participant-dock-viewport > .participant-tabs > a:active{background:#ffffff1a!important}
+}
+
+@media(max-width:360px){
+ :root{--usd-member-dock-gutter:12px}
+ body > .participant-dock-viewport > .participant-tabs > a[href$="tab=registrations"] span{
+  font-size:9.5px;letter-spacing:-.24px;white-space:nowrap;
  }
 }
 
@@ -444,18 +444,13 @@ body .usd-auth .notice.auth-recovery-notice svg{flex-shrink:0;color:#9fb4c9!impo
  }
 }
 
-/* iPhone keyboard / cabinet chrome. A focused text field can move WebKit's
- * visual viewport independently of the layout viewport, causing fixed header
- * and portaled bottom tabs to glide out from behind the keyboard as the user
- * scrolls. Keep page layout/height intact and temporarily suppress only the
- * fixed navigation chrome; never hide the inline equipment form or its Save.
- * :has() is supported in current iOS Safari and avoids JS timing races while
- * the keyboard animates open/closed. */
+/* Hide fixed chrome only for an occluding software keyboard. Hardware
+ * keyboard focus keeps navigation accessible; reserved geometry is unchanged. */
 @media(max-width:760px){
- body:has(.participant-portal.usd-member :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,select,[contenteditable="true"]):focus) .participant-portal-header,
- body:has(.participant-portal.usd-member :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,select,[contenteditable="true"]):focus) > .participant-dock-viewport > .participant-tabs,
- body:has(.participant-portal.usd-member :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,select,[contenteditable="true"]):focus) .usd-scroll-progress,
- body:has(.participant-portal.usd-member :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,select,[contenteditable="true"]):focus) .configuration-editor-page .config-editor-actions{
+ body[data-member-soft-keyboard] .participant-portal-header,
+ body[data-member-soft-keyboard] > .participant-dock-viewport > .participant-tabs,
+ body[data-member-soft-keyboard] .usd-scroll-progress,
+ body[data-member-soft-keyboard] .configuration-editor-page .config-editor-actions{
   visibility:hidden!important;
   opacity:0!important;
   pointer-events:none!important;

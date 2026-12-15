@@ -249,18 +249,18 @@ body .usd-live .usd-footer-account-links{display:inline-flex;gap:12px;flex-wrap:
  * on the dock itself. A tinted surface leaves the page visible without blur. */
 @media(max-width:740px){
  html:has(body>.u-mobile-dock){
-  --usd-public-dock-clearance:calc(52px + max(8px,env(safe-area-inset-bottom,0px)));
+  --usd-public-dock-clearance:calc(52px + max(5px,calc(env(safe-area-inset-bottom,0px) - 3px)));
  }
  html:has(body>.u-mobile-dock):not(:has(.cookie-notice)){
   scroll-padding-bottom:calc(var(--usd-public-dock-clearance) + 10px);
  }
  body:has(>.u-mobile-dock){--usd-dock-height:var(--usd-public-dock-clearance)}
  body>.u-mobile-dock{
-  position:fixed;inset:auto max(var(--race-gutter,16px),env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(var(--race-gutter,16px),env(safe-area-inset-left,0px));
+  position:fixed;inset:auto max(var(--race-gutter,16px),env(safe-area-inset-right,0px)) max(5px,calc(env(safe-area-inset-bottom,0px) - 3px)) max(var(--race-gutter,16px),env(safe-area-inset-left,0px));
   display:grid;grid-template-columns:repeat(var(--usd-dock-columns,4),minmax(0,1fr));
   height:52px;box-sizing:border-box;padding:2px 3px;margin:0;
-  border:1px solid #ffffff36;border-radius:22px;background:#0c1118df;
-  box-shadow:0 4px 16px #03060a4d;z-index:9999;
+  border:1px solid transparent;border-radius:22px;background:transparent;
+  box-shadow:none;z-index:9999;
   backdrop-filter:none;-webkit-backdrop-filter:none;
  }
  body>.u-mobile-dock>a{

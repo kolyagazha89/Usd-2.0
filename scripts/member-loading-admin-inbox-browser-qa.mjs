@@ -16,6 +16,9 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='htt
 const browser=await chromium.launch(getBrowserLaunchOptions());const results=[];
 try{
  for(const [width,standalone] of [[390,false],[390,true],[1440,false]]){
+  // CSS test injects a 34px safe area in standalone; the painted edge can
+  // sit 3px lower while the interactive row stays entirely above it.
+  const dockInset=standalone?31:5;
   let role='ADMIN',receipt=false,done=false,releaseProfile;
   const writes=[],errors=[];
   const carA={id:'fixture-car-a',brand:'Lada',model:'2107',isActive:true,isPublic:false,configurations:[]};
@@ -99,9 +102,9 @@ try{
     assert.ok(await page.locator('.usd-route-boot.is-member').evaluate(e=>e.getBoundingClientRect().height>=844),'standalone short page must include the safe area, rather than undersized svh');
     assert.equal(await host.evaluate(e=>getComputedStyle(e).pointerEvents),'none','viewport host must not intercept page controls');
    }
-   if(width<=760)assert.equal(await dock.evaluate(e=>getComputedStyle(e).backdropFilter),'none','opaque dock must not create a Safari backdrop compositing layer during loading');
+   if(width<=760)assert.equal(await dock.evaluate(e=>getComputedStyle(e).backdropFilter),'none','translucent dock must not create a Safari backdrop compositing layer during loading');
    await page.screenshot({path:path.join(output,'member-loading-'+width+'-'+standalone+'.png')});
-   if(width<=760)assert.ok(Math.abs(loading.y+loading.height-844)<1,'loading dock must touch viewport bottom');
+   if(width<=760)assert.ok(Math.abs(loading.y+loading.height-(844-dockInset))<1,'loading island must start at its fixed bottom inset');
    assert.equal(typeof releaseProfile,'function','profile data is still pending when geometry is sampled');
    releaseProfile();await initialSkeleton.waitFor({state:'detached'});
    await page.locator('.member-sport-overview').waitFor({state:'visible'});
@@ -120,13 +123,13 @@ try{
     assert.deepEqual(await dock.boundingBox(),loading,'refresh must not lift the dock');
     for(const viewport of [{width:390,height:568},{width:740,height:390},{width:390,height:844}]){
      await page.setViewportSize(viewport);
-     const box=await dock.boundingBox();assert.ok(Math.abs(box.y+box.height-viewport.height)<1,'pending dock must follow window size/orientation');
+     const box=await dock.boundingBox();assert.ok(Math.abs(box.y+box.height-(viewport.height-dockInset))<1,'pending island must keep its bottom inset across window size and orientation');
      const last=await dock.locator('a').last().boundingBox();
      assert.ok(last.y+last.height<=viewport.height-(standalone?34:0)+1,'buttons must clear the home indicator');
     }
     releaseProfile();await page.waitForFunction(()=>!document.querySelector('.participant-loading'));
     await page.evaluate(()=>scrollTo(0,400));
-    const scrolled=await dock.boundingBox();assert.ok(Math.abs(scrolled.y+scrolled.height-844)<1,'page scrolling must not move the dock');
+    const scrolled=await dock.boundingBox();assert.ok(Math.abs(scrolled.y+scrolled.height-(844-dockInset))<1,'page scrolling must not move the dock hit areas');
    }
    // Owner-only statistics use the selected car, not other cars or public visibility.
    await dock.getByRole('link',{name:'Гараж',exact:true}).click();

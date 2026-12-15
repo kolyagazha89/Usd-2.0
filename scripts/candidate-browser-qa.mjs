@@ -3063,7 +3063,7 @@ try{
         const dockElement=document.querySelector('body>.u-mobile-dock');
         const dock=dockElement?.getBoundingClientRect();
         const inset=dockElement?parseFloat(getComputedStyle(dockElement).bottom):0;
-        return notice&&dock&&notice.top>=0&&notice.bottom<=dock.top+1&&inset>=8&&Math.abs(dock.bottom-(innerHeight-inset))<=1;
+        return notice&&dock&&notice.top>=0&&notice.bottom<=dock.top+1&&inset>=5&&Math.abs(dock.bottom-(innerHeight-inset))<=1;
        });
        row.mobileChrome.push({height,...await page.evaluate(()=>({noticeBottom:document.querySelector('.cookie-notice').getBoundingClientRect().bottom,dockTop:document.querySelector('body>.u-mobile-dock').getBoundingClientRect().top}))});
       }
@@ -3587,7 +3587,7 @@ try{
       for(const [label,value] of [['loading',initial],['loaded',loaded]]){
        assert.equal(value.parent,true,'member dock must be portaled before paint: '+label);
        assert.equal(value.position,'fixed','member dock must be fixed: '+label);
-       assert.ok(Math.abs(value.bottom-value.viewport)<=1,'member dock does not touch viewport bottom: '+label+' '+JSON.stringify(value));
+       assert.ok(Math.abs(value.bottom-(value.viewport-5))<=1,'member island does not retain its bottom inset: '+label+' '+JSON.stringify(value));
       }
       assert.ok(Math.abs(initial.height-loaded.height)<=1,'bottom navigation jumps during data load: '+JSON.stringify({initial,loaded}));
       await page.unroute('**/participants/me');
@@ -3625,7 +3625,11 @@ try{
      if(route==='/participant'&&role==='PARTICIPANT'){
       await page.locator('.participant-tabs').getByRole('link',{name:'Гараж',exact:true}).click();await page.waitForURL(/tab=cars/);
       await page.goBack();assert.equal(await page.locator('.participant-tabs [aria-current="page"]').innerText(),'Обзор');
-      if(width<=760){const box=await page.locator('.participant-tabs').boundingBox();assert.ok(box.y+box.height>=958,'bottom navigation must stay at the viewport edge')}
+      if(width<=760){
+       const box=await page.locator('.participant-tabs').boundingBox();
+       const height=await page.evaluate(()=>innerHeight);
+       assert.ok(Math.abs(box.y+box.height-(height-5))<=1,'member island must keep its bottom inset after Back');
+      }
       if([390,1440].includes(width)){
        const secondCar={...car,id:'qa-granta',model:'Granta',configurations:[]};
        const carFixture=async intercepted=>intercepted.request().method()==='GET'?intercepted.fulfill({json:[car,secondCar]}):intercepted.fallback();
