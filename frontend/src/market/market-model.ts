@@ -15,6 +15,11 @@ export function catalogFilters(path:string):CatalogFilters{
 export function catalogParams({q,category,point,inStock,page}:CatalogFilters){
  return {q:q||null,category:category||null,point:point||null,inStock:!point&&inStock?'1':null,page:page?String(page):null};
 }
+export function emptyCatalogKind({q,category,point,inStock,page}:CatalogFilters,pointMissing:boolean){
+ if(point&&pointMissing)return 'POINT_REMOVED';
+ if(q||category||point||inStock)return 'FILTERS';
+ return page>0?'PAGE':'CATALOG';
+}
 export function availableCatalogVariants(variants:Sku[],{point,inStock}:Pick<CatalogFilters,'point'|'inStock'>){
  return point||inStock?variants.filter(sku=>sku.points.some(place=>place.available>0&&(!point||place.id===point))):variants;
 }

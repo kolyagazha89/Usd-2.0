@@ -197,7 +197,7 @@ function dataFor(url,role){
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/hall-of-fame?view=compare','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market?category=CLOTHING','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/hall-of-fame?view=compare','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market?fixture=empty-catalog','/market?category=CLOTHING','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
 const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
 participantRoutes.push('/equipment/candidate-equipment-model');
 participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
@@ -232,6 +232,7 @@ try{
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
    let deliveryPreviewQuote=null,deliveryPreviewSelection=null;
+   let marketCatalogEmptyFixture=false;
    let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'};
    let storefrontRevision='market-fixture-v1';
    let featureFixture={communityFollows:true,publicEquipment:false,audioTools:false,marketPilot:true};
@@ -576,6 +577,7 @@ try{
       const stagePoint={id:'fixture-stage-point',name:'Тестовая точка этапа',pickupNote:'Выдача отключена'};
       const xl={id:'fixture-sku-xl',code:'USD-SHIRT-XL',variant:'Чёрная · XL',priceMinor:210000,points:[{id:stagePoint.id,available:4}]};
       if(method==='GET'&&routePath==='/market/catalog'){
+       if(marketCatalogEmptyFixture)return route.fulfill({json:{enabled:true,items:[],hasMore:false}});
        const filterPoint=url.searchParams.get('point');
        if(filterPoint){
         assert.equal(filterPoint,stagePoint.id);assert.equal(url.searchParams.get('q'),'XL');
@@ -1057,6 +1059,7 @@ try{
    // The competition-day fixtures must stay active when CI runs after the event.
    await page.clock.setFixedTime(new Date(stage.date));
    for(const route of routes){
+    marketCatalogEmptyFixture=role===null&&route==='/market?fixture=empty-catalog';
     const errors=[],onError=error=>errors.push(error.message);page.on('pageerror',onError);
     const row={role:role??'PUBLIC',width,route,reducedMotion};
     const startedAt=Date.now();
@@ -2284,6 +2287,20 @@ try{
       await click(catalog.getByRole('link',{name:'Сбросить',exact:true}));
       await page.waitForURL(url=>url.pathname==='/market'&&!url.search);
       await page.waitForFunction(()=>document.querySelector('.usd-market-search input[type="search"]')?.value==='');
+     }
+     if(role===null&&route==='/market?fixture=empty-catalog'){
+      const catalog=page.getByRole('region',{name:'Каталог USD Market'});
+      const consent=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consent.isVisible())await consent.click();
+      await catalog.getByRole('heading',{name:'В продаже пока нет товаров'}).waitFor();
+      assert.equal(await catalog.getByRole('link',{name:'Сбросить фильтры',exact:true}).count(),0);
+      assert.equal(await catalog.getByText('Новые материалы появятся после публикации организаторами.',{exact:true}).count(),0);
+      await catalog.getByRole('searchbox').fill('Ничего');
+      await catalog.getByRole('button',{name:'Найти',exact:true}).click();
+      await catalog.getByRole('heading',{name:'Нет товаров по этим условиям'}).waitFor();
+      await catalog.getByRole('link',{name:'Сбросить фильтры',exact:true}).click();
+      await catalog.getByRole('heading',{name:'В продаже пока нет товаров'}).waitFor();
+      row.marketEmpty='empty store has no reset action; empty search does and returns to catalogue';
      }
      if((role===null||role==='PARTICIPANT')&&route==='/market'){
       const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});

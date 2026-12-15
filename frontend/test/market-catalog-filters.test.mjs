@@ -21,3 +21,12 @@ test('matching SKU preference follows the selected point and never treats anothe
  assert.deepEqual(availableCatalogVariants(skus,{point:'',inStock:true}),skus);
  assert.deepEqual(availableCatalogVariants(skus,{point:'',inStock:false}),skus);
 });
+
+test('empty Market differentiates a new catalogue, a failed search, a missing page and a removed point',async()=>{
+ const {emptyCatalogKind,catalogFilters}=await import('../src/market/market-model.ts');
+ assert.equal(emptyCatalogKind(catalogFilters('/market'),false),'CATALOG');
+ assert.equal(emptyCatalogKind(catalogFilters('/market?page=5'),false),'PAGE');
+ assert.equal(emptyCatalogKind(catalogFilters('/market?q=мерч'),false),'FILTERS');
+ assert.equal(emptyCatalogKind(catalogFilters('/market?point=stale&q=мерч'),true),'POINT_REMOVED');
+ assert.equal(emptyCatalogKind(catalogFilters('/market?point=stale&q=мерч'),false),'FILTERS');
+});

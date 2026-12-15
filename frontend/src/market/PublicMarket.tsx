@@ -10,7 +10,7 @@ import {apiPatch,apiPost,type User} from '../api';
 import {Button,EmptyState,Link,Photo,PublicReadError} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import {PageSkeleton} from '../ui/PageSkeleton';
-import {availableCatalogVariants,catalogFilters,catalogParams,emptyCart,marketCartAdd,marketCategories,marketMethod,marketTime,orderState,price,readCart,writeCart,
+import {availableCatalogVariants,catalogFilters,catalogParams,emptyCatalogKind,emptyCart,marketCartAdd,marketCategories,marketMethod,marketTime,orderState,price,readCart,writeCart,
  type Cart,type Catalog,type Order,type Orders,type Point,type Product} from './market-model';
 import {MarketPickupCode,MarketPickupDesk} from './MarketPickup';
 import {MarketSandboxCheckout} from './MarketSandboxCheckout';
@@ -49,7 +49,10 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
   go(shopUrl('/market',catalogParams({q:search.trim(),category:categoryForm,point:pointForm,inStock:stockForm,page:0})));
  };
  if(catalog.data&&!catalog.data.enabled)return <EmptyState title="Магазин пока недоступен"/>;
- const selectedPoint=points.data?.find(row=>row.id===point),pointMissing=Boolean(point&&points.data&&!selectedPoint);
+ const selectedPoint=points.data?.find(row=>row.id===point);
+ const pointMissing=Boolean(point&&points.data&&!points.failed&&!selectedPoint);
+ const emptyKind=emptyCatalogKind(filters,pointMissing);
+ const pointCaption=points.loading?'Загружаем точку…':pointMissing?'Точка недоступна':'Не удалось проверить точку';
  const items=(catalog.data?.items??[]).flatMap(product=>{
   const variants=availableCatalogVariants(product.variants,filters);
   return variants.length?[{product,variants}]:[];
@@ -67,7 +70,7 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
     </select></label>
     <label>Точка получения<select value={pointForm} onChange={event=>setPointForm(event.target.value)} disabled={points.loading&&!points.data}>
      <option value="">Все точки</option>
-     {pointForm&&!points.data?.some(row=>row.id===pointForm)&&<option value={pointForm}>{points.loading?'Загружаем точку…':'Точка недоступна'}</option>}
+     {pointForm&&!points.data?.some(row=>row.id===pointForm)&&<option value={pointForm}>{pointCaption}</option>}
      {points.data?.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
     </select></label>
     <label>Наличие<select value={pointForm||stockForm?'1':''} disabled={Boolean(pointForm)} onChange={event=>setStockForm(event.target.value==='1')}>
@@ -81,7 +84,7 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
     <div role="status">
      {q&&<span>Поиск: «{q}»</span>}
      {category&&<span>{marketCategories[category]}</span>}
-     {point&&<span>{selectedPoint?'В наличии в точке «'+selectedPoint.name+'»':points.loading?'Загружаем точку…':'Точка недоступна'}</span>}
+     {point&&<span>{selectedPoint?'В наличии в точке «'+selectedPoint.name+'»':pointCaption}</span>}
      {inStock&&<span>Товары в наличии</span>}
      {current>0&&<span>Страница {current+1}</span>}
     </div>
@@ -91,7 +94,12 @@ function Products({path,go,copy}:{path:string;go:(path:string)=>void;copy?:Store
   </form>
   {catalog.loading&&!catalog.data&&<Loading/>}
   {catalog.failed&&<PublicReadError retry={catalog.retry} stale={Boolean(catalog.data)}>Не удалось загрузить каталог магазина.</PublicReadError>}
-  {catalog.data&&items.length===0&&<EmptyState title={pointMissing?'Точка получения больше недоступна':'Товаров по запросу нет'} action={<Button to="/market" quiet>Сбросить фильтры</Button>}/>}
+  {catalog.data&&!catalog.failed&&items.length===0&&<>
+   {emptyKind==='CATALOG'&&<EmptyState title="В продаже пока нет товаров">Товары появятся здесь, когда магазин добавит их в каталог.</EmptyState>}
+   {emptyKind==='PAGE'&&<EmptyState title="На этой странице нет товаров" action={<Button to="/market" quiet>На первую страницу</Button>}>Вернитесь к началу каталога.</EmptyState>}
+   {emptyKind==='FILTERS'&&<EmptyState title="Нет товаров по этим условиям" action={<Button to="/market" quiet>Сбросить фильтры</Button>}>Попробуйте изменить запрос или фильтры.</EmptyState>}
+   {emptyKind==='POINT_REMOVED'&&<EmptyState title="Точка получения больше недоступна" action={<Button to={shopUrl('/market',catalogParams({...filters,point:'',page:0}))} quiet>Показать все точки</Button>}>Можно продолжить поиск без этой точки.</EmptyState>}
+  </>}
   <div className="usd-market-grid">{items.map(({product,variants})=>{
    const minimum=Math.min(...variants.map(sku=>sku.priceMinor));
    const any=variants.some(sku=>sku.points.some(place=>place.available>0&&(!point||place.id===point)));

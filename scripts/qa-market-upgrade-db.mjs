@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -30,7 +30,7 @@ const options = Object.fromEntries([...Object.entries(process.env)].filter(([k])
 const cli = (...args) => execFileSync(path.join(backend,'node_modules','.bin','prisma'),args,{
  cwd:backend, encoding:'utf8', env:{...options,DATABASE_URL:new URL('?schema='+schema,target).href},
 });
-let old;
+let old, bridge;
 try{
  await db.connect();
  await db.query(`CREATE SCHEMA "${schema}"`);
@@ -103,7 +103,39 @@ try{
  await assert.rejects(legacy.detail(actor,'new-paid'),/Value 'PAID' not found in enum|PAID.*MarketOrderState/i);
  await assert.rejects(legacy.list(actor),/Value 'PAID' not found in enum|PAID.*MarketOrderState/i);
  console.log('Market upgrade: exact 107 baseline + 4 candidate migrations, preserves legacy checksums, old Market read/cancel and sport read pass before new PAID rows; old Market list/detail rejects new PAID rows.');
+
+ // Prototype the smallest compatible legacy reader. Copy the exact old code;
+ // only append the enum label in a separate generated client. This is not a
+ // release image, and its API process must not accept normal writes in rollback.
+ const bridgeRoot=path.join(temp,'bridge','backend');
+ await mkdir(bridgeRoot,{recursive:true});
+ execFileSync('tar',['-x','-C',path.dirname(bridgeRoot)],{input:archive});
+ const bridgePrisma=path.join(bridgeRoot,'prisma','schema.prisma');
+ const exactSchema=await readFile(bridgePrisma,'utf8');
+ const oldOrder=/enum MarketOrderState \{[^}]+\}/;
+ assert.match(exactSchema,oldOrder);
+ assert.doesNotMatch(exactSchema.match(oldOrder)[0],/\bPAID\b/);
+ const newEnum=exactSchema.match(oldOrder)[0].replace('}', '  PAID\n}');
+ await writeFile(bridgePrisma,exactSchema.replace(oldOrder,()=>newEnum));
+ cli('generate','--config',path.join(bridgeRoot,'prisma7.config.ts'));
+ const bridgeImport=rel=>import(pathToFileURL(path.join(bridgeRoot,'src',rel)).href);
+ const { PrismaClient: BridgeClient }=await bridgeImport('generated/prisma/client.ts');
+ const { MarketReservationService: BridgeReservation }=await bridgeImport('market/market-reservation.service.ts');
+ bridge=new BridgeClient({adapter:new PrismaPg({connectionString:target.href,
+   options:`-c search_path=${schema} -c default_transaction_read_only=on`},{schema})});
+ const compatibilityReader=new BridgeReservation(bridge);
+ const paid=await compatibilityReader.detail(actor,'new-paid');
+ assert.equal(paid.state,'PAID');
+ assert.equal(paid.testPayment,null);
+ assert.notEqual(paid.payment,'SIMULATED');
+ assert.equal((await compatibilityReader.list(actor)).items.length,3);
+ assert.deepEqual(await compatibilityReader.detail(actor,'old-demo'),await legacy.detail(actor,'old-demo'));
+ await assert.rejects(compatibilityReader.detail({sub:'unrelated'},'new-paid'),{status:404});
+ await assert.rejects(bridge.marketOrder.update({where:{id:'new-paid'},data:{state:'CANCELLED'}}),/read.only/i);
+ assert.equal((await compatibilityReader.detail(actor,'new-paid')).state,'PAID');
+ console.log('Compatibility prototype: legacy reservation reads both PAID and TEST_PAID, other users remain excluded, standalone connection cannot write.');
 }finally{
+ await bridge?.$disconnect();
  await old?.$disconnect();
  await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(()=>{});
  await db.end();
