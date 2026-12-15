@@ -86,6 +86,11 @@ jobs:
         run: node scripts/qa-home-winners.mjs
         env:
           USD_CANDIDATE_QA_WIDTHS: '320,390,630,631,900,901,1440,1920'
+      - name: Verify the stages editor, seasonal calendar and official finals
+        if: matrix.suite == 'visuals'
+        run: node scripts/qa-season-finals.mjs
+        env:
+          USD_SEASON_FINALS_SCREENSHOTS: ${{ github.workspace }}/season-finals-frames
       - name: Check candidate public, participant and admin interfaces
         if: matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile'
         run: node scripts/candidate-browser-qa.mjs
@@ -156,6 +161,7 @@ jobs:
             account-security-browser-qa/
             home-logo-browser-qa/
             public-ui-remediation-frames/
+            season-finals-frames/
             partner-image-browser-qa/
             rules-browser-qa/
             team-management-browser-qa/

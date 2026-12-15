@@ -141,7 +141,7 @@ jobs:
       - name: Verify consent, official podiums, record history and pagination on PostgreSQL 18
         env:
           USD_SPORT_ACHIEVEMENTS_TEST: '1'
-        run: npm run test:e2e -- --runInBand --runTestsByPath test/sport-achievements.e2e-spec.ts
+        run: npm run test:e2e -- --runInBand --runTestsByPath test/sport-achievements.e2e-spec.ts test/season-finals.e2e-spec.ts
 
       - name: Verify external achievement moderation and private uploads on PostgreSQL 18 and RustFS
         env:

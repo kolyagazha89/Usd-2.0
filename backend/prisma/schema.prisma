@@ -652,6 +652,7 @@ model Stage {
   id                   String             @id @default(uuid())
   seasonId             String
   stageNumber          Int
+  stageKind            StageKind          @default(REGULAR)
   name                 String
   city                 String?
   date                 DateTime
@@ -666,6 +667,7 @@ model Stage {
   registrationStartsAt DateTime?
   registrationEndsAt   DateTime?
   resultsPublishedAt    DateTime?          @db.Timestamptz(3)
+  publishedBassRaceClasses Json? // Programme snapshot taken at explicit final publication
   isDeleted            Boolean            @default(false)
   rulesSnapshot        Json?
   // Manual, ADMIN-approved service mail for changed date/time/venue/cancellation.
@@ -1171,6 +1173,13 @@ enum SeasonStatus {
   DRAFT
   ACTIVE
   ARCHIVED
+}
+
+enum StageKind {
+  OPENING
+  REGULAR
+  FINAL
+  WINTER_CUP
 }
 
 enum StageStatus {

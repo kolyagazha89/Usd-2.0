@@ -60,7 +60,6 @@ export function SportAwardList({awards, showAthlete=false, own=false}: {awards: 
           <p>
             <time dateTime={award.occurredAt}>{stageDate(award.occurredAt)}</time>
             {award.place ? ' · ' + award.place + '-е место' : ''}
-            {award.historical && ' · Исторический результат'}
           </p>
           <Link className="u-text-link" to={'/results?stageId=' + encodeURIComponent(award.stage.id)}>{award.stage.name}</Link>
         </details>
