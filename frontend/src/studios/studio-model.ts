@@ -1,5 +1,6 @@
 export type StudioProfile={city:string;verifiedOn:string;services:string[];contactUrl:string;portfolioUrl?:string|null};
 export const studioPath='/partners?view=studios';
+export const studioCardPath=(id:string)=>studioPath+'&studio='+encodeURIComponent(id);
 export function studioBrowsePath(city:string,search:string){
  const params=new URLSearchParams({view:'studios'});
  if(city.trim())params.set('city',city.trim());

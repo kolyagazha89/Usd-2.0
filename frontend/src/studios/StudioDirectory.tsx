@@ -25,7 +25,7 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
   event.preventDefault();
   go(studioBrowsePath(filter,search));
  }
- if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath}/>;
+ if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
   return <article className="p-article usd-studio-detail" aria-label="Карточка студии">

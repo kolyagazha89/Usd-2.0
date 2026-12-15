@@ -5,14 +5,14 @@ import {Link} from '../public/PremiumUI';
 import {safeHref} from '../public/premium-model';
 import {usePublicResource} from '../public/use-public-resource';
 import {StudioLinkField} from './StudioLinkField';
-import {studioPath,type StudioProfile} from './studio-model';
+import {studioCardPath,studioPath,type StudioProfile} from './studio-model';
 
 type Application={id:string;name:string;description:string;state:'PENDING'|'ACCEPTED'|'DECLINED';partnerId:string|null;decisionReason:string|null;
  profile:Omit<StudioProfile,'verifiedOn'>};
-const status={PENDING:'На рассмотрении',ACCEPTED:'Одобрена. Редакция опубликует карточку отдельно.',DECLINED:'Не одобрена'} as const;
+const status={PENDING:'На рассмотрении',ACCEPTED:'Одобрена. Карточка пока недоступна в каталоге.',DECLINED:'Не одобрена'} as const;
 const path='/studio-applications';
 
-export function StudioApplicationForm({accountId,returnPath=studioPath}:{accountId?:string;returnPath?:string}){
+export function StudioApplicationForm({accountId,returnPath=studioPath,publishedStudioIds}:{accountId?:string;returnPath?:string;publishedStudioIds?:ReadonlySet<string>}){
  const mine=usePublicResource<{items:Application[]}>(accountId?path+'/me':'');
  const [draft,setDraft]=useState({name:'',city:'',services:'',contactUrl:'',portfolioUrl:'',description:''});
  const [consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
@@ -53,31 +53,45 @@ export function StudioApplicationForm({accountId,returnPath=studioPath}:{account
     </form>
     {mine.loading&&!mine.data&&<p role="status">Загружаем ваши заявки…</p>}
     {mine.failed&&<p role="alert">Заявки не загрузились. <button className="u-btn u-quiet" onClick={mine.retry}>Повторить</button></p>}
-    {Boolean(mine.data?.items.length)&&<div><h3>Мои заявки</h3><ul>{mine.data!.items.map(row=><li key={row.id}><strong>{row.name}</strong> · {status[row.state]}
-     {row.decisionReason&&<p>{row.decisionReason}</p>}</li>)}</ul></div>}
+    {Boolean(mine.data?.items.length)&&<div><h3>Мои заявки</h3><ul>{mine.data!.items.map(row=>{
+      const published=row.state==='ACCEPTED'&&row.partnerId&&publishedStudioIds?.has(row.partnerId);
+      return <li key={row.id}><strong>{row.name}</strong> · {published?'Опубликована':status[row.state]}
+       {row.decisionReason&&<p>{row.decisionReason}</p>}
+       {published&&row.partnerId&&<Link className="u-btn u-quiet" to={studioCardPath(row.partnerId)}>Открыть карточку студии</Link>}</li>;
+     })}</ul></div>}
   </>}
  </section>;
 }
 
-export function StudioApplicationReview({onChange}:{onChange:()=>void}){
+export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void;onOpenCard:(partnerId:string)=>Promise<void>}){
  const [page,setPage]=useState(0),[choice,setChoice]=useState<{id:string;action:'ACCEPT'|'DECLINE'}|null>(null);
  const [reason,setReason]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+ const [approvedId,setApprovedId]=useState(''),[opening,setOpening]=useState(false);
  const resource=usePublicResource<{items:Application[];hasMore:boolean}>(path+'/admin?page='+page);
  async function decide(event:FormEvent<HTMLFormElement>,id:string){
   event.preventDefault();if(!choice||choice.id!==id||busy||!reason.trim())return;
-  setBusy(true);setNotice('');setError('');
+  setBusy(true);setNotice('');setError('');setApprovedId('');
   try{
    const result=await apiPatch<Application>(path+'/admin/'+encodeURIComponent(id),{action:choice.action,reason});
    setNotice(result.state==='ACCEPTED'?'Черновик карточки создан. Чтобы он появился в каталоге, опубликуйте его в списке партнёров.':'Заявка отклонена.');
-   setChoice(null);setReason('');resource.retry();if(result.state==='ACCEPTED')onChange();
+   setChoice(null);setReason('');resource.retry();if(result.state==='ACCEPTED'){setApprovedId(result.partnerId??'');onChange();}
   }catch(e){setError(e instanceof Error?e.message:'Решение не сохранено.');resource.retry()}
   finally{setBusy(false)}
+ }
+ async function openApproved(){
+  if(!approvedId||busy||opening)return;
+  setOpening(true);setError('');
+  try{await onOpenCard(approvedId);}
+  catch(e){setError(e instanceof Error?e.message:'Не удалось открыть карточку. Повторите попытку.');}
+  finally{setOpening(false);}
  }
  return <section className="panel usd-studio-application" aria-label="Заявки студий USD Pro">
   <h2>Заявки студий</h2><p>Проверьте, открывается ли ссылка для связи и верны ли данные о студии. После одобрения карточка появится в списке партнёров как черновик.</p>
   {resource.loading&&!resource.data&&<p role="status">Загружаем заявки…</p>}
   {resource.failed&&<p role="alert">Заявки не загрузились. <button className="secondary-button" onClick={resource.retry}>Повторить</button></p>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+  {approvedId&&<div className="garage-journal-actions"><button type="button" className="primary-button" disabled={busy||opening}
+   onClick={()=>void openApproved()}>{opening?'Открываем…':'Открыть черновик карточки'}</button></div>}
   {resource.data?.items.length===0&&<p>Открытых заявок нет.</p>}
   {resource.data?.items.map(row=><article className="panel" key={row.id}>
    <h3>{row.name} · {row.profile.city}</h3><p>{row.profile.services.join(' · ')}</p>{row.description&&<p>{row.description}</p>}
