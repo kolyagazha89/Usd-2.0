@@ -6,11 +6,12 @@ import {withSettingsTransaction} from './test-transaction';
 function fixture(){
  let row:any={market:{},branding:{siteName:'USD'}};
  const audit=jest.fn<any>().mockResolvedValue({});
- const db=withSettingsTransaction({siteSettings:{
+ const stage=jest.fn<any>().mockResolvedValue({id:'stage'}),warehouse=jest.fn<any>().mockResolvedValue({id:'warehouse'});
+ const db=withSettingsTransaction({stage:{findFirst:stage},marketWarehouse:{findFirst:warehouse},siteSettings:{
   findUnique:jest.fn<any>().mockImplementation(async()=>row),
   upsert:jest.fn<any>().mockImplementation(async({update})=>row={...row,...update}),
  },auditLog:{create:audit}});
- return {service:new SiteSettingsService(db as any),audit};
+ return {service:new SiteSettingsService(db as any),audit,stage,warehouse};
 }
 test('admin can publish storefront copy and change only future reserve duration without redeployment',async()=>{
  const {service,audit}=fixture();
@@ -45,5 +46,27 @@ test.each([null, 'OTHER', {toString:null}])('cannot store an unsupported provide
  const {service,audit}=fixture();
  const s=(await service.getAdmin()).settings as any;
  await expect(service.update({market:{...s.market,paymentProvider},_marketRevision:s._marketRevision} as any,'admin')).rejects.toBeInstanceOf(BadRequestException);
+ expect(audit).not.toHaveBeenCalled();
+});
+
+
+test('admin can configure or switch off event pickup without making the setting public',async()=>{
+ const {service,stage,warehouse}=fixture();
+ const fresh=(await service.getAdmin()).settings as any;
+ const eventPickup={stageId:'stage',warehouseId:'warehouse'};
+ const later=(await service.update({market:{...fresh.market,eventPickup},_marketRevision:fresh._marketRevision} as any,'admin')).settings as any;
+ expect(later.market.eventPickup).toEqual(eventPickup);
+ expect(stage).toHaveBeenCalledWith(expect.objectContaining({where:{id:'stage',isDeleted:false,status:{in:['PUBLISHED']}}}));
+ expect(warehouse).toHaveBeenCalledWith(expect.objectContaining({where:{id:'warehouse',isActive:true}}));
+ expect((await service.getPublic('site')).settings.market).not.toHaveProperty('eventPickup');
+ const off=(await service.update({market:{...later.market,eventPickup:null},_marketRevision:later._marketRevision} as any,'admin')).settings as any;
+ expect(off.market.eventPickup).toBeNull();
+});
+
+test('inactive pickup point blocks save without any write',async()=>{
+ const {service,warehouse,audit}=fixture();
+ warehouse.mockResolvedValueOnce(null);
+ const fresh=(await service.getAdmin()).settings as any;
+ await expect(service.update({market:{...fresh.market,eventPickup:{stageId:'stage',warehouseId:'warehouse'}},_marketRevision:fresh._marketRevision} as any,'admin')).rejects.toBeInstanceOf(BadRequestException);
  expect(audit).not.toHaveBeenCalled();
 });

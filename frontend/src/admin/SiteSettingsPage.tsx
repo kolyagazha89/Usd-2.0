@@ -1,3 +1,4 @@
+import MarketEventPickupSettings from '../market/MarketEventPickupSettings';
 import {featureCardState,featureStateLabels} from './feature-publishing-model';
 import {visiblePublicNavigationItems} from '../public/navigation-model';
 import './feature-publishing.css';
@@ -132,6 +133,8 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
       onChange={event=>patch('market',{...settings.market,catalogIntro:event.target.value})}/>
       <small className="field-help">Необязательно. Показывается обычным текстом.</small></label>
     </div>
+    <MarketEventPickupSettings
+     value={settings.market?.eventPickup} onChange={eventPickup=>patch('market',{...settings.market,eventPickup})}/>
     <div className="settings-save-actions">
      {saved&&!dirty&&<span className="save-ok" role="status"><Check size={14}/>Сохранено</span>}
      <button type="submit" className="primary-button compact" disabled={saving||!dirty}>

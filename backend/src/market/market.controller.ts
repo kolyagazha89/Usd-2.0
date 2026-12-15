@@ -217,6 +217,9 @@ export class MarketController{
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/issue/:id')
  issueOrder(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketIssueDto){return this.issue.redeem(req.user,id,dto);}
 
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/event-pickup-options')
+ eventPickupOptions(){return this.sandbox.pickupSettingsOptions();}
+
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin')
  manage(@Req() req:AuthenticatedRequest,@Query('page') page?:string,@Query('product') product?:string){return this.catalogService.manage(req.user,page,product);}
  @Roles('ADMIN') @Post('admin/products')

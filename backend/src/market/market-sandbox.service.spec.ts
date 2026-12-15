@@ -74,3 +74,30 @@ test('forced storefront pause rejects new payment and plan, but never repeats an
  tx.marketSandboxPaymentEvent.findUnique.mockResolvedValueOnce(event);
  await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({id:event.id});
 });
+
+test('checkout offers the configured stage only at its warehouse; explicit off does not fall back',async()=>{
+ const {tx,service}=fixture();
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickup:{stageId:'configured',warehouseId:'wh'}}});
+ tx.stage.findFirst.mockResolvedValue({id:'configured',name:'Кубок USD'});
+ const choice=await service.choices(actor,'order');
+ expect(choice.options).toContainEqual(expect.objectContaining({method:'EVENT',eventId:'configured',locationLabel:'Кубок USD'}));
+ expect(tx.stage.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({where:expect.objectContaining({id:'configured',status:{in:['PUBLISHED']}})}));
+ await expect(service.plan(actor,'order',{method:'EVENT',expectedTotalMinor:170000,expectedEventId:'previous'})).rejects.toBeInstanceOf(ConflictException);
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickup:{stageId:'configured',warehouseId:'elsewhere'}}});
+ expect((await service.choices(actor,'order')).options.map(x=>x.method)).not.toContain('EVENT');
+ await expect(service.plan(actor,'order',{method:'EVENT',expectedTotalMinor:170000})).rejects.toBeInstanceOf(NotFoundException);
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickup:null}});
+ expect((await service.choices(actor,'order')).options.map(x=>x.method)).not.toContain('EVENT');
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
+});
+
+test('moving event pickup blocks a new payment on an old plan but does not erase the existing receipt',async()=>{
+ const {tx,service}=fixture();
+ tx.marketOrder.findFirst.mockResolvedValue({...order,checkout:{...order.checkout,method:'EVENT',eventId:'old'}});
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickup:{stageId:'new',warehouseId:'wh'}}});
+ tx.stage.findFirst.mockResolvedValue({id:'new',name:'Новый этап'});
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
+ tx.marketSandboxPaymentEvent.findUnique.mockResolvedValueOnce(event);
+ await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({id:event.id});
+});
