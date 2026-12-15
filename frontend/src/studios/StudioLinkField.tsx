@@ -13,12 +13,12 @@ const linkCopy={
  },
 } as const;
 
-export function StudioLinkField({kind,value,onChange,disabled}:{kind:keyof typeof linkCopy;value:string;onChange:(value:string)=>void;disabled?:boolean}){
+export function StudioLinkField({kind,value,onChange,disabled,name,error}:{kind:keyof typeof linkCopy;value:string;onChange:(value:string)=>void;disabled?:boolean;name?:string;error?:string}){
  const hintId=useId(),copy=linkCopy[kind];
  return <div className="usd-studio-field">
-  <label>{copy.label}<input type="url" pattern="[Hh][Tt][Tt][Pp][Ss]://.+" title="Ссылка должна начинаться с https://" inputMode="url" autoCapitalize="none" spellCheck={false} aria-describedby={hintId}
+  <label>{copy.label}<input type="url" pattern="[Hh][Tt][Tt][Pp][Ss]://.+" title="Ссылка должна начинаться с https://" inputMode="url" autoCapitalize="none" spellCheck={false} name={name} aria-invalid={error?true:undefined} aria-describedby={error?hintId+' '+hintId+'-error':hintId}
    placeholder={copy.example} maxLength={500} required={kind==='contact'} disabled={disabled}
    value={value} onChange={event=>onChange(event.target.value)}/></label>
-  <small id={hintId}>{copy.hint}</small>
+  <small id={hintId}>{copy.hint}</small>{error&&<small id={hintId+'-error'} role="alert">{error}</small>}
  </div>;
 }

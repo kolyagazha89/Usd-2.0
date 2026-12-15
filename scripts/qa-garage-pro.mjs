@@ -122,7 +122,10 @@ try{
    await page.getByText('Карточка студии недоступна').waitFor();
    assert.equal(await page.locator('a[href="'+hiddenContact+'"]').count(),0);
    longDirectory=true;
-   await page.goto(base+'/partners?view=studios&city='+encodeURIComponent('Краснодар'));
+   const filteredDirectoryUrl=base+'/partners?view=studios&city='+encodeURIComponent('Краснодар');
+   await page.goto(filteredDirectoryUrl);
+   await page.waitForURL(filteredDirectoryUrl);
+   await studioRegion.getByRole('link',{name:/Открыть карточку/}).last().waitFor();
    if(width<600){
     const last=studioRegion.getByRole('link',{name:/Открыть карточку/}).last();
     await last.waitFor();await last.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
@@ -228,8 +231,25 @@ try{
    await contact.fill('http://example.test/contact');
    await form.getByRole('checkbox',{name:/Разрешаю редакции/}).check();
    const submit=form.getByRole('button',{name:'Отправить заявку',exact:true});
+   const titleField=form.getByRole('textbox',{name:'Название студии',exact:true});
+   const cityField=form.getByRole('textbox',{name:'Город',exact:true});
+   const servicesField=form.getByRole('textbox',{name:'Услуги студии',exact:true});
+   for(const [field,bad,good,error] of [
+    [titleField,'   ','Тестовая студия','Укажите название студии.'],
+    [cityField,'   ','Тюмень','Укажите город, где работает студия.'],
+    [servicesField,'; ;','Установка; Настройка','Укажите от 1 до 8 услуг через точку с запятой.'],
+    [servicesField,'А'.repeat(65),'Установка; Настройка','Сократите каждое название услуги до 64 символов.'],
+    [servicesField,'Настройка; настройка','Установка; Настройка','Удалите повторяющиеся услуги.'],
+   ]){
+    await field.fill(bad);await submit.click();
+    await form.getByRole('alert').getByText(error,{exact:true}).waitFor();
+    assert.equal(await field.evaluate(el=>el.ownerDocument.activeElement===el),true);
+    assert.equal(writes.length,0);
+    await field.fill(good);
+   }
    await submit.click();
-   assert.equal(await contact.evaluate(el=>el.validity.patternMismatch),true);
+   assert.equal(await contact.evaluate(el=>el.validity.patternMismatch&&el.ownerDocument.activeElement===el),true);
+   await form.getByRole('alert').getByText('Укажите полную ссылку для связи, начиная с https://.',{exact:true}).waitFor();
    assert.equal(writes.length,0);
    await contact.fill('https://example.test/contact');
    await submit.click();
