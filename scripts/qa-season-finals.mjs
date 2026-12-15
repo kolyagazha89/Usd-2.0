@@ -23,8 +23,9 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
 const season={id:'season-a',year:2026,name:'USD 2026',status:'ACTIVE'};
+const previous={id:'season-b',year:2025,name:'Сезон 2025',status:'ACTIVE'};
 const stages=[
- {id:'final-a',name:'Финал на фестивале',stageNumber:97,calendarNumber:2,stageKind:'FINAL',status:'COMPLETED',city:'Тюмень',date:'2026-09-10',resultsPublishedAt:'2026-09-10',season},
+ {id:'final-a',name:'Финал на фестивале',stageNumber:97,calendarNumber:2,stageKind:'FINAL',status:'COMPLETED',city:'Тюмень',date:'2026-09-10',resultsPublishedAt:'2026-09-10',season,seasonId:season.id,startTimeMsk:'10:00'},
  {id:'cup-a',name:'Снежное соревнование',stageNumber:98,calendarNumber:null,stageKind:'WINTER_CUP',status:'PUBLISHED',city:'Тюмень',date:'2026-08-10',season},
  {id:'opening-a',name:'Открытие чемпионата',stageNumber:99,calendarNumber:1,stageKind:'OPENING',status:'PUBLISHED',city:'Тюмень',date:'2026-07-10',season},
 ];
@@ -34,9 +35,10 @@ titles.push({...titles[0],id:'king-fixture',classId:'king-of-bassrace',className
 let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.USD_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
- for(const width of [390,1440]){
-  const context=await browser.newContext({viewport:{width,height:920},reducedMotion:'reduce',serviceWorkers:'block'});
-  let role='ADMIN'; const writes=[];
+ for(const width of [390,1366]){
+  const height=width===390?844:900;
+  const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',serviceWorkers:'block'});
+  let role='ADMIN'; const writes=[],patches=[];
   await context.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
    const api=url.pathname.replace(/^\/api\//,'/');
@@ -53,8 +55,10 @@ try{
     const data=request.postDataJSON();
     writes.push(data);body={...data,id:'created-stage',season};status=201;
    }else if(api==='/stages')body=stages;
-   else if(api==='/seasons')body=[season];
-   else if(api==='/stages/'+stages[0].id)body={...stages[0],stageClasses:[{classId:'spl',class:{name:'Limited 2.0'}}]};
+   else if(api==='/seasons')body=[season,previous];
+   else if(api==='/stages/'+stages[0].id&&request.method()==='PATCH'){
+    const data=request.postDataJSON();patches.push(data);body={...stages[0],...data};
+   }else if(api==='/stages/'+stages[0].id)body={...stages[0],stageClasses:[{classId:'spl',class:{name:'Limited 2.0'}}]};
    else if(api==='/sport-achievements/classifications')body={data:titles,nextCursor:null};
    else if(api==='/sport-achievements/filters')body={years:[2026],classes:[]};
    else if(api.startsWith('/site-settings'))body={settings:{features:{automaticSeasonChampions:true}}};
@@ -81,6 +85,49 @@ try{
   assert.equal(await page.getByLabel('Номер этапа',{exact:true}).count(),0);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'admin form must fit '+width);
   if(screenshots)await page.screenshot({path:screenshots+'/'+width+'-types.png'});
+  const next=page.getByRole('button',{name:'Продолжить',exact:true});
+  const name=page.getByRole('textbox',{name:'Название этапа',exact:true});
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('alert').getByText('Заполните обязательное поле: Название этапа').waitFor();
+  assert.ok(await name.evaluate(el=>document.activeElement===el),'first required field receives keyboard focus');
+  const fieldBounds=await name.boundingBox();
+  assert.ok(fieldBounds.y>=0&&fieldBounds.y+fieldBounds.height<=height,'focused field remains in the viewport');
+  assert.ok(await name.evaluate(el=>{const box=el.getBoundingClientRect();return document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===el}),'focused field is not covered');
+  await name.fill('Новый учебный этап');
+  await page.getByLabel('Дата проведения',{exact:true}).fill('2025-11-15');
+  await next.click();
+  const seasonChoice=page.getByRole('combobox',{name:'Сезон',exact:true});
+  await seasonChoice.click();
+  await page.getByRole('option',{name:'2025 · Сезон 2025',exact:true}).click();
+  await page.getByRole('button',{name:'Проверить данные'}).click();
+  const review=page.getByRole('region',{name:'Проверка перед сохранением'});
+  await review.getByText('2025 · Сезон 2025',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Сохранить изменения'}).click();
+  await page.waitForURL(/\/admin\/stages(?:\?|$)/);
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].seasonId,previous.id);
+  writes.length=0;
+
+  await page.goto(base+'/admin/stages/edit?id=final-a');
+  await next.click();
+  const fixedSeason=page.getByRole('textbox',{name:'Сезон',exact:true});
+  await fixedSeason.waitFor();
+  assert.equal(await fixedSeason.inputValue(),'2026 · USD 2026');
+  assert.equal(await fixedSeason.getAttribute('readonly'),'');
+  assert.equal(await seasonChoice.count(),0);
+  await page.getByText('Сезон выбирается при создании этапа и после сохранения не меняется.',{exact:true}).waitFor();
+  await fixedSeason.focus();await page.keyboard.press('End');await page.keyboard.type('2025');
+  assert.equal(await fixedSeason.inputValue(),'2026 · USD 2026');
+  if(screenshots)await fixedSeason.locator('..').screenshot({path:screenshots+'/'+width+'-immutable-season.png'});
+  await page.getByRole('button',{name:'Проверить данные'}).click();
+  await review.getByText('2026 · USD 2026',{exact:true}).waitFor();
+  assert.equal(await review.getByText('2025 · Сезон 2025',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Сохранить изменения'}).click();
+  await page.waitForURL(/\/admin\/stages(?:\?|$)/);
+  assert.equal(patches.length,1);
+  assert.ok(!Object.hasOwn(patches[0],'seasonId'));
+
   await page.goto(base+'/admin/stages/new?templateId=final-a');
   await page.getByRole('heading',{name:'Новый этап по шаблону'}).waitFor();
   await kind.waitFor();
@@ -111,6 +158,6 @@ try{
   assert.equal(await podium.getByRole('link',{name:/Официальный финал/}).first().getAttribute('href'),'/results?stageId=final-a');
   if(screenshots)await podium.screenshot({path:screenshots+'/'+width+'-official-final.png'});
   await context.close();
-  console.log('Verified admin form, copy, calendar numbering and official final at '+width+'px');
+  console.log('Verified stage focus, create/edit season, copy, calendar and official final at '+width+'px');
  }
 } finally {await browser?.close();server.close()}
