@@ -63,6 +63,10 @@ export default function PremiumHome({settings,stages,results,latestProtocolStage
  const heroTopics=Array.isArray(settings.homepage?.heroTopics)?settings.homepage.heroTopics:['СОРЕВНОВАНИЯ','РЕКОРДЫ','СООБЩЕСТВО','РАЗВИТИЕ','АВТОЗВУК'];
  const homeText=(key:string,fallback:string)=>typeof settings.homepage?.[key]==='string' ? settings.homepage[key] : fallback;
  const homeCopy=(key:HomepageCopyKey)=>homepageCopy(settings.homepage,key);
+ // Route payloads may hydrate after the global observer's first scan.
+ useEffect(()=>{window.dispatchEvent(new window.Event('usd:home-content-ready'))},
+  [settings,blocks.loadingStages,blocks.loadingLatest,blocks.loadingRecords,stages,results,records]);
+
 
  return <>
  {enabled('hero')&&<section className="u-cinema-hero" style={{order:order('hero',0)}}>{showHeroImage&&<img className="usd-hero-backdrop" src={heroImage} alt="" aria-hidden="true" decoding="async" fetchPriority="high"/>}<div className="u-container u-cinema-inner"><div className="u-cinema-copy"><span className="usd-hero-kicker">{homeText('heroKicker','USD / ЧЕМПИОНАТ ПО АВТОЗВУКУ')}</span><h1 className="u-wordmark-title">{heroTitle?heroTitle:<>Ultimate<br/><span>Sound</span><br/><em>Destruction</em></>}</h1><p>{settings.homepage?.heroSubtitle||DEFAULT_HERO_SUBTITLE}</p><div className="u-actions"><Button to={nextUrl}>{next?homeText('heroPrimaryButtonLabel','Ближайший этап'):homeText('heroCalendarButtonLabel','Календарь этапов')}</Button><Link className="u-watch-button" to="/about">{homeText('heroWatchLabel',DEFAULT_HERO_ABOUT)}</Link></div></div><div className="u-cinema-stage"><HeroEmblem active={heroActive}/><div className="u-stage-label">{homeText('heroStageLabel','ULTIMATE SOUND DESTRUCTION')} <span>{homeText('heroStageTagline','СИЛА ЗВУКА')}</span></div><div className="usd-hero-pulse-hint" aria-hidden="true">{homeText('heroPulseHint','Нажми на эмблему — запусти импульс')}</div></div><div className="u-cinema-right" aria-hidden>{heroTopics.filter((topic:unknown)=>typeof topic==='string'&&topic.trim()).slice(0,8).map((topic:string,index:number)=><span key={index}>{topic}</span>)}</div></div></section>}

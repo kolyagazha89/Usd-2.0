@@ -24,7 +24,7 @@ test('all three USD surfaces share the 2026 design system without turning admin 
  assert.match(css,/\.usd-member\.profile-match-page/,'first-login page must be dark');
  assert.match(css,/background:#121a23!important/,'no white auth inputs');
  for(const selector of ['.resource-editor-page','.notification-overview','.data-table'])assert.ok(admin.includes(selector),'admin design owns '+selector);
- assert.match(css,/body > \.u-mobile-dock/,'portaled iOS dock must inherit the dark system');
+ assert.match(publicCss,/body>\.u-mobile-dock\{[^}]+background:#0c1118df/,'portaled iOS dock must inherit the dark system');
  assert.match(admin,/body \.app-shell > \.main/);
  assert.match(publicCss,/\.usd-live\{/);
  assert.match(member,/body \.usd-member/);

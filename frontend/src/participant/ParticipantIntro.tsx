@@ -3,7 +3,7 @@ import type {ParticipantTab} from './ParticipantNavigation';
 const copy={
  overview:{title:'Мой USD',description:'Ваша система. Ваши старты. Ваша история.'},
  profile:{title:'Мой профиль',description:'Личные данные, согласия, безопасность, устройства и уведомления — в отдельных разделах.'},
- cars:{title:'Мои автомобили',description:'Добавьте автомобиль и сохраните оборудование, с которым выступаете.'},
+ cars:{title:'Гараж',description:'Добавьте автомобиль и сохраните оборудование, с которым выступаете.'},
  team:{title:'Моя команда',description:'Выбор команды и результаты выступлений.'},
  registrations:{title:'Мои регистрации',description:'Заявки на этапы, номера участников, QR-коды и результаты.'},
 } as const;
