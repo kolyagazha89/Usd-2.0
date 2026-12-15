@@ -4,17 +4,24 @@ import type {ArticleBlock} from './journal-api';
 import ArticleBody,{JournalPhoto} from './ArticleBody';
 
 export type EditorDocument={title:string;blocks:ArticleBlock[]};
-export default function JournalEditor({document,change,addPhotos,save,publish,close,busy,published,canPublish,
+export default function JournalEditor({document,change,addPhotos,save,saveCheckpoint,publish,close,busy,published,canPublish,
  pendingPhotos,nextPhoto,editorError,retryPhotos,skipPhoto}:{
  pendingPhotos:number;nextPhoto?:string;editorError:string;retryPhotos:()=>void;skipPhoto:()=>void;
  document:EditorDocument;change:(document:EditorDocument)=>void;addPhotos:(files:File[])=>void;
- save:()=>void;publish:()=>void;close:()=>void;busy:boolean;published:boolean;canPublish:boolean;
+ save:()=>void;saveCheckpoint:()=>void;publish:()=>void;close:()=>void;busy:boolean;published:boolean;canPublish:boolean;
 }){
  const titleId=useId(),[preview,setPreview]=useState(false);
  const {title,blocks}=document;
- const warning=useRef<HTMLDivElement>(null);
+ const warning=useRef<HTMLDivElement>(null),titleInput=useRef<HTMLInputElement>(null);
  const incomplete=pendingPhotos>0;
  const insertLocked=busy||blocks.length+pendingPhotos>=40;
+ useEffect(()=>{
+  const input=titleInput.current;
+  if(!input||!input.getClientRects().length)return;
+  input.focus({preventScroll:true});
+  const rect=input.getBoundingClientRect();
+  if(rect.top<96||rect.bottom>window.innerHeight-96)input.scrollIntoView({block:'center',behavior:'instant'});
+ },[]);
  useEffect(()=>{
   if(!busy&&(editorError||incomplete))warning.current?.focus();
  },[busy,editorError,incomplete]);
@@ -42,7 +49,7 @@ export default function JournalEditor({document,change,addPhotos,save,publish,cl
   <header className="garage-journal-heading"><div><span className="eyebrow">USD GARAGE</span><h3 id={titleId}>Редактор статьи</h3></div>
    <button type="button" className="secondary-button" aria-pressed={preview} disabled={busy} onClick={()=>setPreview(!preview)}>{preview?'К редактированию':'Предпросмотр'}</button></header>
   {preview?<div className="garage-editor-preview"><h3>{title||'Без заголовка'}</h3><ArticleBody blocks={blocks} privatePreview/></div>:<>
-   <label>Заголовок статьи<input maxLength={120} value={title} disabled={busy} placeholder="Например, первый запуск новой системы" onChange={event=>change({...document,title:event.target.value})}/></label>
+   <label>Заголовок статьи<input ref={titleInput} maxLength={120} value={title} disabled={busy} placeholder="Например, первый запуск новой системы" onChange={event=>change({...document,title:event.target.value})}/></label>
    <div className="garage-editor-blocks">{blocks.map((block,index)=><div className="garage-editor-block" key={block.kind==='image'?block.assetId:index}>
     <div className="garage-editor-block-head"><small>{index+1}. {names[block.kind]}</small>
      <div className="garage-editor-tools">
@@ -86,6 +93,7 @@ export default function JournalEditor({document,change,addPhotos,save,publish,cl
    {incomplete&&<div className="garage-journal-actions">
     <button type="button" className="secondary-button" onClick={retryPhotos}>Повторить загрузку</button>
     <button type="button" className="secondary-button" onClick={skipPhoto}>Пропустить это фото</button>
+    {!published&&<button type="button" className="secondary-button" disabled={!title.trim()} onClick={saveCheckpoint}>Сохранить текст и загруженные фото</button>}
    </div>}
   </div>}
   <div className="garage-journal-actions">

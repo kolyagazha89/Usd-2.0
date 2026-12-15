@@ -424,8 +424,10 @@ export class SiteSettingsService{
           ...(s.registration.rulesDocument ? { rulesDocument: { published: (s.registration.rulesDocument as any).published ?? null } } : {}),
         },
         // A draft partner must never be exposed by the public settings API.
-        // Missing isPublished remains public for legacy CMS records.
-        partners: s.partners.filter((partner: any) => partner && typeof partner === 'object' && !Array.isArray(partner) && partner.isActive !== false && partner.isPublished !== false)
+        // Missing isPublished remains public for legacy non-studio sponsors only.
+        partners: s.partners.filter((partner: any) => partner && typeof partner === 'object' && !Array.isArray(partner)
+          && partner.isActive !== false && partner.isPublished !== false
+          && (partner.tier!=='STUDIO'||s.featureControls?.usdPro===true&&partner.isPublished===true))
           .map((partner: any) => {
             const imageLayout = readPartnerImageLayout(partner.imageLayout);
             const studioProfile=partner.tier==='STUDIO'?readStudioProfile(partner.studioProfile):null;

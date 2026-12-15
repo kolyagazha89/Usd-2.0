@@ -5,3 +5,26 @@
 .usd .usd-studio-fields input:not([type=checkbox]),.usd .usd-studio-fields textarea{background:var(--panel2,#10181c);border:1px solid var(--border,#303b40);border-radius:8px;padding:8px 12px}
 .usd-studio-consent{display:flex;align-items:center;gap:10px;min-height:44px}
 .usd-studio-consent input{inline-size:20px;block-size:20px;flex:none}
+
+/* USD Pro reuses the public palette and controls, with a directory layout
+   rather than the editorial partner carousel. */
+.usd-studio-intro,.usd-studio-city,.usd-studio-detail .u-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.usd-studio-intro{justify-content:space-between;margin-bottom:20px}
+.usd-studio-intro>div{flex:1 1 36rem;min-width:0}
+.usd-studio-intro h2,.usd-studio-intro p{margin:0 0 6px}
+.usd-studio-count{color:#b0becd;font-variant-numeric:tabular-nums;margin:18px 0 8px}
+.usd-studio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:16px}
+.usd-studio-card{display:flex;flex-direction:column;align-items:start;gap:10px;overflow-wrap:anywhere}
+.usd-studio-card h3{margin:0}
+.usd-studio-card .u-btn{margin-top:auto}
+.usd-studio-city{gap:6px;color:#b9c8d6}
+.usd-studio-city svg{flex:none;color:#ff7089}
+.usd-studio-services{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0 0 12px}
+.usd-studio-services li{border:1px solid #536173;border-radius:20px;padding:4px 10px;line-height:1.35;overflow-wrap:anywhere;max-width:100%}
+.usd-studio-detail{max-width:860px;min-width:0;overflow-wrap:anywhere}
+.usd-studio-detail .p-article-cover{max-height:360px;object-fit:contain}
+.usd-studio-heading{border-left:3px solid #ff4967;padding-left:clamp(12px,2vw,24px);margin-bottom:20px}
+.usd-studio-heading h2{margin:4px 0}
+.usd-studio-verified{margin:0;color:#aab8c7;font-size:.875rem}
+.usd-studio-directory .u-btn,.usd-studio-detail .u-btn,.usd-studio-application .u-btn{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+[data-studio-heading]:focus-visible{outline:2px solid #ff7089;outline-offset:4px}

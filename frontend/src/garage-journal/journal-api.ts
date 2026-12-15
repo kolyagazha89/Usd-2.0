@@ -9,13 +9,18 @@ export type JournalEntry=PublicEntry&{status:'DRAFT'|'PENDING'|'PUBLISHED';versi
 export type ModeratorEntry=JournalEntry&{submittedAt:string|null;car:{id:string;brand:string;model:string}};
 export type JournalPage<T>={enabled:boolean;items:T[];hasMore:boolean;canSubmit?:boolean};
 export const garageFollowingLink='/news?feed=garage&view=following';
+export const garageFeedPage=(value:string|null)=>/^(0|[1-9]\d?)$/.test(value??'')?Number(value):0;
+export const garageFeedLink=(following:boolean,page=0)=>(following?garageFollowingLink:'/news?feed=garage')+(page?'&page='+page:'');
+export const journalFromFeed=(carId:string,entryId:string,following:boolean,page:number)=>
+ journalLink(carId,entryId)+'&source='+(following?'following':'garage')+(page?'&feedPage='+page:'');
+
 export const journalCarPath=(id:string)=>'/garage-journal/cars/'+encodeURIComponent(id);
 export const journalLink=(carId:string,entryId:string)=>'/cars/'+encodeURIComponent(carId)+'?journal='+encodeURIComponent(entryId);
 export const journalMessage=(error:unknown,fallback:string)=>error instanceof Error?error.message:fallback;
 export const journalDate=(value?:string|null)=>value?new Date(value).toLocaleDateString('ru-RU',{year:'numeric',month:'long',day:'numeric'}):'';
 export const journalStatus={DRAFT:'Черновик',PENDING:'Черновик',PUBLISHED:'Опубликована'} as const;
 
-export function useJournalPage<T,Response extends JournalPage<T>=JournalPage<T>>(path:string){
+export function useJournalPage<T,Response extends JournalPage<T>=JournalPage<T>>(path:string,{keepOnFailure=false}:{keepOnFailure?:boolean}={}){
  if((window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)path='';
 
  const [state,setState]=useState<{path:string;data:Response|null;error:unknown}>({path:'',data:null,error:null});
@@ -23,8 +28,12 @@ export function useJournalPage<T,Response extends JournalPage<T>=JournalPage<T>>
  useEffect(()=>{
   if(!path)return;
   let live=true;
-  apiGet<Response>(path).then(data=>{if(live)setState({path,data,error:null})}).catch(error=>{if(live)setState({path,data:null,error})});
+  apiGet<Response>(path).then(data=>{if(live)setState({path,data,error:null})}).catch(error=>{
+   const status=(error as {status?:number}|null)?.status;
+   const transient=typeof status!=='number'||status>=500;
+   if(live)setState(previous=>({path,data:keepOnFailure&&transient&&previous.path===path?previous.data:null,error}));
+  });
   return()=>{live=false};
- },[path,serial]);
+ },[path,serial,keepOnFailure]);
  return {data:state.path===path?state.data:null,error:state.path===path?state.error:null,refresh:()=>refresh(n=>n+1)};
 }
