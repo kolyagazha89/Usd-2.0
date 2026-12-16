@@ -1,26 +1,37 @@
-import {useEffect,useId,useLayoutEffect,useRef,useState,type ClipboardEvent,type KeyboardEvent,type ReactNode} from 'react';
+import {Fragment,useEffect,useId,useLayoutEffect,useRef,useState,type ClipboardEvent,type KeyboardEvent,type ReactNode} from 'react';
 import {ArrowDown,ArrowUp,Heading2,ImagePlus,Link2,List,Quote,Trash2} from 'lucide-react';
 import type {ArticleBlock,ArticlePhoto} from './journal-api';
-import {ARTICLE_BLOCK_LIMIT,PARAGRAPH_LIMIT,isText,paragraph,pasteParagraphs,replaceArticleBlocks} from './journal-editing';
+import {ARTICLE_BLOCK_LIMIT,PARAGRAPH_LIMIT,isText,paragraph,pasteParagraphs,replaceArticleBlocks,shiftPhotoGap} from './journal-editing';
 import {JournalPhoto} from './ArticleBody';
 import './garage-journal.css';
 
 export type EditorDocument={title:string;blocks:ArticleBlock[]};
-export function ArticleComposer({document,change,addPhotos,busy,incomplete,renderImage,autoFocus=true,titleLimit=120}:{
+export type PendingPhotoGap={at:number;count:number;nextName?:string;retry:()=>void;skip:()=>void;shift:(at:number)=>void};
+export function ArticleComposer({document,change,addPhotos,busy,incomplete,pending,renderImage,autoFocus=true,titleLimit=120}:{
  document:EditorDocument;change:(document:EditorDocument)=>void;addPhotos:(files:File[],position:number,preparedDocument?:EditorDocument)=>void;
- busy:boolean;incomplete:boolean;renderImage?:(photo:ArticlePhoto)=>ReactNode;autoFocus?:boolean;titleLimit?:number;
+ busy:boolean;incomplete:boolean;pending?:PendingPhotoGap;renderImage?:(photo:ArticlePhoto)=>ReactNode;autoFocus?:boolean;titleLimit?:number;
 }){
  const [active,setActive]=useState<number|null>(null),[tip,setTip]=useState('');
  const {title,blocks}=document;
  const hintId=useId(),titleInput=useRef<HTMLInputElement>(null),canvas=useRef<HTMLDivElement>(null);
  const requestedFocus=useRef<{index:number;caret?:number}|null>(null);
- const structuralLock=busy||incomplete;
- const last=blocks.at(-1),hasTail=blocks.length<ARTICLE_BLOCK_LIMIT&&last?.kind!=='paragraph';
+ const structuralLock=busy;
+ const capacity=ARTICLE_BLOCK_LIMIT-(pending?.count??0);
+ const moveBlocked=(index:number,delta:number)=>busy||pending?.at===Math.max(index,index+delta);
+ const failedPhoto=(index:number)=>!busy&&pending?.at===index&&<div className="garage-editor-pending garage-journal-warning" aria-label="Незагруженное фото" role="group" tabIndex={-1}>
+  <p role="status">Не загружено фото: {pending.count}. {pending.nextName&&<bdi style={{overflowWrap:'anywhere'}}>{pending.nextName}</bdi>}</p>
+  <div className="garage-journal-actions">
+   <button type="button" className="secondary-button" onClick={pending.retry}>Повторить загрузку</button>
+   <button type="button" className="secondary-button" onClick={pending.skip}>Пропустить это фото</button>
+  </div>
+ </div>;
+
+ const last=blocks.at(-1),hasTail=blocks.length<capacity&&last?.kind!=='paragraph';
  const rows=hasTail?[...blocks,paragraph()]:blocks;
  const current=Math.min(active??Math.max(0,blocks.length-1),rows.length-1);
  const insertionIndex=Math.min(blocks.length,current+1);
  const replaceEmpty=rows[current]?.kind==='paragraph'&&isText(rows[current])&&rows[current].text.trim()==='';
- const insertLocked=structuralLock||(blocks.length>=ARTICLE_BLOCK_LIMIT&&!replaceEmpty);
+ const insertLocked=structuralLock||(blocks.length>=capacity&&!replaceEmpty);
  useEffect(()=>{
   const input=titleInput.current;
   if(!autoFocus||!input||!input.getClientRects().length)return;
@@ -36,24 +47,48 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,rende
   field?.focus();
   if(field&&target.caret!==undefined&&field.type!=='url')field.setSelectionRange(target.caret,target.caret);
  });
+ useEffect(()=>{
+  if(!busy&&incomplete)canvas.current?.querySelector<HTMLElement>('.garage-editor-pending')?.focus();
+ },[busy,incomplete]);
  const apply=(next:ArticleBlock[],index?:number,caret?:number)=>{
   if(index!==undefined){requestedFocus.current={index,caret};setActive(index)}
   setTip('');change({...document,blocks:next});
  };
- const update=(index:number,block:ArticleBlock)=>apply(replaceArticleBlocks(blocks,index,1,[block]));
+ const splice=(index:number,remove:number,replacement:ArticleBlock[],focus?:number,caret?:number)=>{
+  const removed=Math.max(0,Math.min(remove,blocks.length-index));
+  if(pending)pending.shift(shiftPhotoGap(pending.at,index,removed,replacement.length));
+  apply(replaceArticleBlocks(blocks,index,removed,replacement),focus,caret);
+ };
+ const update=(index:number,block:ArticleBlock)=>splice(index,1,[block]);
  const move=(index:number,delta:number)=>{
-  if(structuralLock)return;
+  if(moveBlocked(index,delta))return;
   const next=blocks.slice();[next[index],next[index+delta]]=[next[index+delta],next[index]];
   apply(next,index+delta);
+ };
+ const proseAt=(index:number)=>canvas.current?.querySelector<HTMLTextAreaElement>('[data-composer-row="'+index+'"] .garage-editor-row-text');
+ const openInsert=(event:KeyboardEvent<HTMLInputElement|HTMLTextAreaElement>)=>{
+  if(!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.code!=='KeyI')return false;
+  const control=event.currentTarget.closest('[data-composer-row]')?.querySelector<HTMLElement>('.garage-editor-composer-tools :is(button,input):not([disabled])');
+  if(!control)return false;
+  event.preventDefault();control.focus();return true;
  };
  const add=(kind:'heading'|'quote'|'list'|'link')=>{
   if(insertLocked)return;
   const block:ArticleBlock=kind==='list'?{kind,items:['']}:kind==='link'?{kind,text:'',href:''}:{kind,text:''};
   const index=replaceEmpty?Math.min(current,blocks.length):insertionIndex;
-  apply(replaceArticleBlocks(blocks,index,replaceEmpty?1:0,[block]),index);
+  const currentBlock=blocks[current],caret=proseAt(current)?.selectionStart;
+  if(!replaceEmpty&&currentBlock?.kind==='paragraph'&&caret!==undefined){
+   if(caret===0){splice(current,0,[block],current);return}
+   if(caret<currentBlock.text.length){
+    if(blocks.length+2>capacity){setTip('Чтобы вставить блок внутри абзаца, освободите два места в статье.');return}
+    splice(current,1,[paragraph(currentBlock.text.slice(0,caret)),block,paragraph(currentBlock.text.slice(caret))],current+1);
+    return;
+   }
+  }
+  splice(index,replaceEmpty?1:0,[block],index);
  };
  const photo=(files:File[],afterBlock?:number,target?:EventTarget|null)=>{
-  if(!files.length||structuralLock||blocks.length>=ARTICLE_BLOCK_LIMIT)return;
+  if(!files.length||structuralLock||incomplete||blocks.length>=capacity)return;
   // Drop belongs to the nearest block edge. The picker and image paste use
   // the caret from the active paragraph (even after focus moves to the picker).
   const targetRow=target instanceof window.Element?target.closest<HTMLElement>('[data-composer-row]'):null;
@@ -66,7 +101,7 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,rende
    const pos=field.selectionStart??block.text.length;
    if(pos===0)position=index;
    else if(pos<block.text.length){
-    if(blocks.length+1>=ARTICLE_BLOCK_LIMIT){setTip('Чтобы вставить фото внутри абзаца, освободите два места в статье.');return}
+    if(blocks.length+1>=capacity){setTip('Чтобы вставить фото внутри абзаца, освободите два места в статье.');return}
     position=index+1;
     preparedDocument={...document,blocks:replaceArticleBlocks(blocks,index,1,[paragraph(block.text.slice(0,pos)),paragraph(block.text.slice(pos))])};
    }
@@ -75,21 +110,21 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,rende
  };
  const enter=(index:number,block:ArticleBlock,target:HTMLInputElement|HTMLTextAreaElement)=>{
   if(!isText(block))return;
-  if(structuralLock||blocks.length+(index===blocks.length?2:1)>ARTICLE_BLOCK_LIMIT){
-   setTip(incomplete?'Завершите или пропустите загрузку фото, чтобы добавить абзац.':'В статье помещается до 40 блоков.');return;
+  if(structuralLock||blocks.length+(index===blocks.length?2:1)>capacity){
+   setTip('В статье помещается до 40 блоков, включая выбранные фото.');return;
   }
   const start=target.selectionStart??block.text.length,end=target.selectionEnd??start;
-  apply(replaceArticleBlocks(blocks,index,1,[{...block,text:block.text.slice(0,start)},paragraph(block.text.slice(end))]),index+1,0);
+  splice(index,1,[{...block,text:block.text.slice(0,start)},paragraph(block.text.slice(end))],index+1,0);
  };
  const onTextKey=(event:KeyboardEvent<HTMLInputElement|HTMLTextAreaElement>,index:number,block:ArticleBlock)=>{
-  if(event.nativeEvent.isComposing||!isText(block))return;
+  if(event.nativeEvent.isComposing||!isText(block)||openInsert(event))return;
   if(event.key==='Enter'&&(!event.shiftKey||block.kind==='heading')){event.preventDefault();enter(index,block,event.currentTarget);return}
   if(event.key!=='Backspace'||structuralLock||index===0||block.kind!=='paragraph'||event.currentTarget.selectionStart!==0||event.currentTarget.selectionEnd!==0)return;
   const previous=blocks[index-1];
-  if(previous?.kind==='paragraph'&&isText(previous)&&previous.text.length+block.text.length<=PARAGRAPH_LIMIT){
-   event.preventDefault();apply(replaceArticleBlocks(blocks,index-1,2,[paragraph(previous.text+block.text)]),index-1,previous.text.length);
+  if(pending?.at!==index&&previous?.kind==='paragraph'&&isText(previous)&&previous.text.length+block.text.length<=PARAGRAPH_LIMIT){
+   event.preventDefault();splice(index-1,2,[paragraph(previous.text+block.text)],index-1,previous.text.length);
   }else if(!block.text&&index<blocks.length){
-   event.preventDefault();apply(replaceArticleBlocks(blocks,index,1,[]),index-1);
+   event.preventDefault();splice(index,1,[],index-1);
   }
  };
  const pasteText=(event:ClipboardEvent<HTMLTextAreaElement>,index:number,block:ArticleBlock)=>{
@@ -99,20 +134,24 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,rende
   event.preventDefault();
   const field=event.currentTarget,end=field.selectionEnd??0;
   const parts=pasteParagraphs(block.text,field.selectionStart??0,end,text);
-  if(structuralLock){setTip('Завершите или пропустите загрузку фото, чтобы вставить несколько абзацев.');return}
-  if(blocks.length+parts.length-(index<blocks.length?1:0)>ARTICLE_BLOCK_LIMIT||parts.some(part=>isText(part)&&part.text.length>PARAGRAPH_LIMIT)){
+  if(structuralLock)return
+  if(blocks.length+parts.length-(index<blocks.length?1:0)>capacity||parts.some(part=>isText(part)&&part.text.length>PARAGRAPH_LIMIT)){
    setTip('Вставьте текст частями: до 2 500 символов в абзаце и до 40 блоков в статье.');return;
   }
   const tail=parts.at(-1);
-  apply(replaceArticleBlocks(blocks,index,1,parts),index+parts.length-1,isText(tail)?tail.text.length-(block.text.length-end):0);
+  splice(index,1,parts,index+parts.length-1,isText(tail)?tail.text.length-(block.text.length-end):0);
  };
  const names={paragraph:'Абзац',heading:'Подзаголовок',quote:'Цитата',list:'Список',link:'Ссылка',image:'Фотография'} as const;
- const toolbar=<div className="garage-editor-composer-tools" role="group" aria-label="Вставка в статью">
+ const toolbar=<div className="garage-editor-composer-tools" role="group" aria-label="Вставка в статью" onKeyDown={event=>{
+  if(event.key!=='Escape')return;
+  const field=event.currentTarget.parentElement?.querySelector<HTMLElement>(':is(textarea,input:not([type=file])):not(.garage-editor-composer-tools *)');
+  if(field){event.preventDefault();field.focus();}
+ }}>
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить подзаголовок" title="Подзаголовок" onClick={()=>add('heading')}><Heading2 size={18}/></button>
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить цитату" title="Цитата" onClick={()=>add('quote')}><Quote size={18}/></button>
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить список" title="Список" onClick={()=>add('list')}><List size={18}/></button>
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить ссылку" title="Ссылка" onClick={()=>add('link')}><Link2 size={18}/></button>
-  <label className="secondary-button garage-editor-file"><ImagePlus size={18}/>Фото<input type="file" aria-label="Добавить фото" multiple accept="image/jpeg,image/png,image/webp" disabled={structuralLock||blocks.length>=ARTICLE_BLOCK_LIMIT} onChange={event=>{photo(Array.from(event.target.files??[]));event.target.value=''}}/></label>
+  <label className="secondary-button garage-editor-file"><ImagePlus size={18}/>Фото<input type="file" aria-label="Добавить фото" multiple accept="image/jpeg,image/png,image/webp" disabled={structuralLock||incomplete||blocks.length>=capacity} onChange={event=>{photo(Array.from(event.target.files??[]));event.target.value=''}}/></label>
  </div>;
  return <div className="garage-editor-composer" onDragOver={event=>{
   if(event.dataTransfer.types.includes('Files'))event.preventDefault();
@@ -128,9 +167,10 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,rende
  }}>
    <div className="garage-editor-document" ref={canvas}>
    <label className="garage-editor-title">Заголовок статьи<input className="garage-editor-prose garage-editor-prose--title" ref={titleInput} maxLength={titleLimit} value={title} disabled={busy} placeholder="Моя история" onChange={event=>change({...document,title:event.target.value})}
-    onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();canvas.current?.querySelector<HTMLElement>('[data-composer-row="0"] :is(input,textarea)')?.focus()}}}/></label>
-   <div className="garage-editor-blocks">{rows.map((block,index)=><div className={'garage-editor-row garage-editor-row--'+block.kind} key={block.kind==='image'?block.assetId:index}
+    onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();canvas.current?.querySelector<HTMLElement>('[data-composer-row="0"] :is(textarea,input:not([type=file]))')?.focus()}}}/></label>
+   <div className="garage-editor-blocks">{rows.map((block,index)=><Fragment key={block.kind==='image'?block.assetId:index}>{failedPhoto(index)}<div className={'garage-editor-row garage-editor-row--'+block.kind}
     data-composer-row={index} onFocus={()=>setActive(index)}>
+    {current===index&&toolbar}
     {block.kind==='image'?<>
      {renderImage?renderImage(block):<JournalPhoto block={{...block,caption:''}} privatePreview/>}
      <label>Подпись к фото<input value={block.caption} maxLength={240} disabled={busy} onChange={event=>update(index,{...block,caption:event.target.value})}/></label>
@@ -152,31 +192,30 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,rende
      <small id={hintId+index}>Вставьте полную ссылку, начиная с https://.</small>
     </>:block.kind==='heading'?<input className="garage-editor-prose garage-editor-prose--heading" aria-label={'Подзаголовок '+(index+1)} value={block.text} maxLength={120} disabled={busy}
       placeholder="Подзаголовок" onKeyDown={event=>onTextKey(event,index,block)} onChange={event=>update(index,{...block,text:event.target.value})}/>:
-     <textarea className="garage-editor-prose garage-editor-row-text" aria-label={names[block.kind]+' '+(index+1)} rows={1} maxLength={block.kind==='quote'?1000:PARAGRAPH_LIMIT} value={block.text} disabled={busy}
+     <textarea className="garage-editor-prose garage-editor-row-text" aria-keyshortcuts="Alt+I" aria-label={names[block.kind]+' '+(index+1)} rows={1} maxLength={block.kind==='quote'?1000:PARAGRAPH_LIMIT} value={block.text} disabled={busy}
       placeholder={block.kind==='quote'?'Цитата':index===0?'Начните писать историю…':'Продолжите историю…'} onKeyDown={event=>onTextKey(event,index,block)}
       onPaste={event=>pasteText(event,index,block)}
       onChange={event=>{
        if((event.nativeEvent as InputEvent).inputType==='insertLineBreak'){
         const target=event.currentTarget,pos=target.selectionStart??0,value=target.value;
-        if(!structuralLock&&blocks.length+(index===blocks.length?2:1)<=ARTICLE_BLOCK_LIMIT){
-         apply(replaceArticleBlocks(blocks,index,1,[{...block,text:value.slice(0,Math.max(0,pos-1))},paragraph(value.slice(pos))]),index+1,0);
-        }else setTip(incomplete?'Завершите загрузку фото, чтобы добавить абзац.':'В статье помещается до 40 блоков.');
+        if(!structuralLock&&blocks.length+(index===blocks.length?2:1)<=capacity){
+         splice(index,1,[{...block,text:value.slice(0,Math.max(0,pos-1))},paragraph(value.slice(pos))],index+1,0);
+        }else setTip('В статье помещается до 40 блоков, включая выбранные фото.');
        }else update(index,{...block,text:event.target.value});
       }}/>}
     {current===index&&<>
-     {toolbar}
      {index<blocks.length&&(block.kind!=='paragraph'||blocks.length>1)&&<details className="garage-editor-extra">
       <summary>Действия с фрагментом</summary>
       <div className="garage-editor-tools">
-       <button type="button" disabled={structuralLock||index===0} aria-label={'Переместить блок '+(index+1)+' выше'} onClick={()=>move(index,-1)}><ArrowUp size={17}/></button>
-       <button type="button" disabled={structuralLock||index===blocks.length-1} aria-label={'Переместить блок '+(index+1)+' ниже'} onClick={()=>move(index,1)}><ArrowDown size={17}/></button>
-       <button type="button" disabled={structuralLock} aria-label={'Удалить блок '+(index+1)} onClick={()=>apply(replaceArticleBlocks(blocks,index,1,[]),Math.max(0,index-1))}><Trash2 size={17}/></button>
+       <button type="button" disabled={moveBlocked(index,-1)||index===0} aria-label={'Переместить блок '+(index+1)+' выше'} onClick={()=>move(index,-1)}><ArrowUp size={17}/></button>
+       <button type="button" disabled={moveBlocked(index,1)||index===blocks.length-1} aria-label={'Переместить блок '+(index+1)+' ниже'} onClick={()=>move(index,1)}><ArrowDown size={17}/></button>
+       <button type="button" disabled={structuralLock} aria-label={'Удалить блок '+(index+1)} onClick={()=>splice(index,1,[],Math.max(0,index-1))}><Trash2 size={17}/></button>
       </div>
      </details>}
     </>}
-   </div>)}</div>
+   </div></Fragment>)}{failedPhoto(rows.length)}</div>
    </div>
-   <small>Enter — новый абзац. Фото можно перетащить в нужное место или вставить из буфера. До 8 фото по 10 МБ.</small>
+   <small>Enter — новый абзац. Alt+I — инструменты вставки, Esc — обратно к тексту. Фото можно перетащить или вставить из буфера. До 8 фото по 10 МБ.</small>
    {tip&&<p role="status">{tip}</p>}
  </div>;
 }

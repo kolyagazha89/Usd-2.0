@@ -26,7 +26,8 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const [settings,setSettings]=useState<any|null>(null),[items,setItems]=useState<any[]>([]);
  const [editing,setEditing]=useState<any|null>(null),[preview,setPreview]=useState(false);
  const [editorBaseline,setEditorBaseline]=useState(''),[pendingEditor,setPendingEditor]=useState<{value:any}|null>(null);
- const dirty=editing!==null&&JSON.stringify(editing)!==editorBaseline;
+ const [pendingPhotos,setPendingPhotos]=useState<{files:File[];at:number}|null>(null);
+ const dirty=editing!==null&&(Boolean(pendingPhotos)||JSON.stringify(editing)!==editorBaseline);
  useEffect(()=>{
   if(!dirty)return;
   const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
@@ -39,7 +40,6 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const [recoveryNote,setRecoveryNote]=useState('');
  const [tabSaved,setTabSaved]=useState(false);
  const [photoBusy,setPhotoBusy]=useState(false);
- const [pendingPhotos,setPendingPhotos]=useState<{files:File[];at:number}|null>(null);
  useEffect(()=>{
   if(!editing||(!dirty&&!pendingPhotos&&!photoBusy))return;
   setTabSaved(storeEditorialDraft(recoveryKey,editing,editorBaseline,Boolean(editing.file||pendingPhotos||photoBusy)));
@@ -205,13 +205,12 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
    <div className="settings-form-grid">
     <EditorialComposer document={{title:editing.title??'',blocks}}
      change={doc=>setEditing({...editing,title:doc.title,...(doc.blocks===blocks?{}:{draftBlocks:doc.blocks})})}
-     addPhotos={(files,position,prepared)=>void uploadPhotos(files,position,prepared)} busy={saving||photoBusy} incomplete={Boolean(pendingPhotos)}/>
+     addPhotos={(files,position,prepared)=>void uploadPhotos(files,position,prepared)} busy={saving||photoBusy} incomplete={Boolean(pendingPhotos)}
+     pending={pendingPhotos?{at:pendingPhotos.at,count:pendingPhotos.files.length,nextName:pendingPhotos.files[0]?.name,
+      retry:()=>void uploadPhotos(pendingPhotos.files,pendingPhotos.at),
+      skip:()=>{setError('');setPendingPhotos(pendingPhotos.files.length>1?{...pendingPhotos,files:pendingPhotos.files.slice(1)}:null)},
+      shift:at=>setPendingPhotos(current=>current?{...current,at}:null)}:undefined}/>
     {photoBusy&&<p className="settings-field-wide" role="status">Загружаем фотографии в статью…</p>}
-    {pendingPhotos&&<div className="settings-field-wide editorial-photo-queue" role="status">
-     Не загружено фото: {pendingPhotos.files.length}. Текст и добавленные фотографии остались в статье.
-     <button type="button" className="secondary-button" onClick={()=>void uploadPhotos(pendingPhotos.files,pendingPhotos.at)}>Повторить загрузку</button>
-     <button type="button" className="secondary-button" onClick={()=>setPendingPhotos(null)}>Продолжить без этих фото</button>
-    </div>}
     <WikiEditorialFields value={editing.wiki??null} onChange={wiki=>setEditing({...editing,wiki})}/>
     {!editing.wiki&&<label>Ссылка на материал (HTTPS)<input type="url" value={editing.url??''} placeholder="https://…"
      onChange={e=>setEditing({...editing,url:e.target.value})}/></label>}

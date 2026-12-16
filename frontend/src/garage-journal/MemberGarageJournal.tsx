@@ -154,8 +154,8 @@ function MemberGarageJournalScope({carId,accountId}:JournalScope){
    Восстанавливать черновик после закрытия браузера (только на личном устройстве)</label>}
   {editor&&storageFailed&&<p role="status">Браузер не разрешил восстановление. Сохраните черновик перед выходом.</p>}
   {editor&&<JournalEditor key={editor.requestKey} document={editor} change={d=>setEditor({...editor,...d,dirty:true})} addPhotos={photos}
-   pendingPhotos={remaining.length} nextPhoto={remaining[0]?.name} editorError={failure} retryPhotos={()=>photos(remaining,photoPosition.current)}
-   skipPhoto={()=>{setFailure('');setRemaining(remaining.slice(1))}}
+   editorError={failure} pending={remaining.length?{at:photoPosition.current,count:remaining.length,nextName:remaining[0]?.name,retry:()=>photos(remaining,photoPosition.current),
+    skip:()=>{setFailure('');setRemaining(remaining.slice(1))},shift:at=>{photoPosition.current=at}}:undefined}
    save={()=>save(false)} saveCheckpoint={()=>save(false,true)} publish={()=>save(true)} close={()=>{setRecovery(readJournalRecovery(recoveryKey));setVerification(null);setEditor(null);setRemaining([]);reselect.current=false;setFailure('');setNotice('');refresh()}} busy={busy} published={editor.entry?.status==='PUBLISHED'} canPublish={Boolean(data.canSubmit)}/>}
   {!data.canSubmit&&<p className="garage-journal-warning">Сейчас доступны черновики. Чтобы публиковать, откройте профиль и автомобиль.</p>}
   {!data.items.length&&!editor&&<p>Статей пока нет. Начните с того, что собрали или поменяли в машине.</p>}
