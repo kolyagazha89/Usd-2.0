@@ -94,12 +94,13 @@ test('partner filters distinguish published, drafts and hidden entries without p
 
 test('partners desk exposes fast category and visibility filters while preserving revision guard',async()=>{
  const page=await source('PartnersPage.tsx');
- assert.match(page,/filterPartners\(partners,query,tierFilter,visibilityFilter\)/);
+ assert.match(page,/filterPartners\(rows,query,tierFilter,visibilityFilter\)/);
  assert.match(page,/aria-label="Поиск партнёров"/);
  assert.match(page,/aria-label="Категория партнёров"/);
  assert.match(page,/aria-label="Видимость партнёров"/);
  assert.match(page,/Сбросить фильтры партнёров/);
  assert.match(page,/_partnersRevision/);
+ assert.match(page,/row\.tier!=='STUDIO'\|\|studioPlacement\(row\)!=='USD_PRO'/);
 });
 
 test('long communication pages provide keyboard-friendly direct links to tools and journals',async()=>{
