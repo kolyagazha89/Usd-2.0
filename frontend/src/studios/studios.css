@@ -51,9 +51,9 @@
 .usd-studio-work-copy p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:.6rem 0}
 .usd-studio-work-open{display:inline-flex;align-items:center;gap:.45rem;margin-top:.55rem;color:#ff8597}
 .usd-studio-work-link:hover .usd-studio-work-open{text-decoration:underline;text-underline-offset:.2em}
-.usd-studio-work-article{max-width:980px;min-width:0;overflow-wrap:anywhere}
+.usd-studio-work-article{max-width:980px;min-width:0;margin-inline:auto;overflow-wrap:anywhere}
 .usd-studio-work-header{margin:1rem 0 clamp(16px,3vw,32px)}
-.usd-studio-work-header h2{margin:.45rem 0 0;font-size:clamp(1.6rem,4vw,3rem);line-height:1.04}
+.usd-studio-work-header h1{margin:.45rem 0 0;font-size:clamp(1.6rem,4vw,3rem);line-height:1.04}
 .usd-studio-work-figure{margin:0}
 .usd-studio-work-figure img{display:block;width:100%;height:auto;max-height:680px;background:var(--panel2,#10181c);object-fit:contain;border-radius:8px}
 .usd-studio-work-figure figcaption{padding:.55rem 0;font-size:.875rem;color:#b9c8d6}

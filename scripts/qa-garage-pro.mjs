@@ -281,6 +281,7 @@ try{
    await form.getByRole('alert').getByText('Укажите полную ссылку для связи, начиная с https://.',{exact:true}).waitFor();
    assert.equal(writes.length,0);
    await contact.fill('https://example.test/contact');
+   await submit.evaluate(button=>button.scrollIntoView({block:'center',behavior:'instant'}));
    await submit.click();
    await form.getByText('Заявка передана редакции. Карточка пока не опубликована.',{exact:true}).waitFor();
    assert.deepEqual(writes[0],{name:'Тестовая студия',city:'Тюмень',services:['Установка','Настройка'],contactUrl:'https://example.test/contact',portfolioUrl:'',description:'Установка Настройка',acknowledged:true});
@@ -341,6 +342,8 @@ try{
    await project.getByText('Установили сабвуфер.',{exact:true}).waitFor();
    assert.equal(await project.getByRole('link',{name:'Ссылка на проект'}).getAttribute('href'),'https://example.test/work');
    assert.equal(await visitor.getByRole('dialog').count(),0);
+   assert.equal(await project.getByRole('heading',{level:1}).count(),1);
+   assert.equal(await visitor.getByRole('navigation',{name:'Партнёры и студии'}).count(),0);
    await visitor.reload();
    await project.getByRole('img',{name:'Готовая система'}).waitFor();
    await visitor.waitForFunction(()=>document.querySelector('.usd-studio-work-hero img')?.naturalWidth>0);

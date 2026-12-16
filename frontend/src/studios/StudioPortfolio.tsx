@@ -26,11 +26,11 @@ export function StudioPortfolio({studioId,works}:{studioId:string;works:StudioWo
 
 export function StudioWorkArticle({studioId,studioName,work}:{studioId:string;studioName:string;work:StudioWork}){
  const [cover,...details]=work.photos??[];
- return <article className="p-article usd-studio-work-article" aria-label={'Работа студии: '+work.title}>
+ return <article className="usd-studio-work-article" aria-label={'Работа студии: '+work.title}>
   <Link className="u-back" to={studioCardPath(studioId)}>Все работы студии</Link>
   <header className="usd-studio-work-header">
    <Link className="u-text-link" to={studioCardPath(studioId)}>{studioName}</Link>
-   <h2 data-studio-heading tabIndex={-1}>{work.title}</h2>
+   <h1 data-studio-heading tabIndex={-1}>{work.title}</h1>
   </header>
   {cover&&<figure className="usd-studio-work-figure usd-studio-work-hero">
    <img src={studioWorkPhotoUrl(studioId,cover.id)} alt={cover.caption||work.title} fetchPriority="high"/>
