@@ -56,7 +56,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
   assert.deepEqual(uploads,['1.png','2.png']);
   assert.ok(btn(/Опубликовать/).disabled);
   assert.ok(btn(/К списку статей/).disabled);
-  assert.match(document.querySelector('[role=alert]').textContent,/2.png/);
+  assert.match(document.querySelector('[aria-label="Незагруженное фото"]').textContent,/2.png/);
   await fill('Подпись к фото','Первая подпись');
   await click(/Повторить загрузку/);
   assert.deepEqual(uploads,['1.png','2.png','2.png']);
@@ -70,7 +70,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
   assert.equal(entry.status,'DRAFT');
   assert.equal(entry.blocks.at(-1).caption,'Первая подпись');
   assert.ok(btn(/Опубликовать/).disabled);
-  assert.match(document.body.textContent,/Осталось загрузить фото: 2/);
+  assert.match(document.body.textContent,/Не загружено фото: 2/);
   assert.match(document.body.textContent,/Не удалось обновить список статей/);
   failRead=false;await click(/^Повторить$/);
   allowUpload=true;
@@ -92,7 +92,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
   Object.defineProperty(second,'files',{value:[2,4].map(n=>new window.File(['photo'],n+'.png',{type:'image/png'}))});
   await act(async()=>second.dispatchEvent(new window.Event('change',{bubbles:true})));
   await click(/Пропустить это фото/);
-  assert.match(document.querySelector('[role=alert]').textContent,/4.png/);
+  assert.match(document.querySelector('[aria-label="Незагруженное фото"]').textContent,/4.png/);
   assert.ok(btn(/Сохранить изменения/).disabled);
   await click(/Повторить загрузку/);
   assert.equal(uploads.at(-1),'4.png');
@@ -123,4 +123,12 @@ test('garage journal retries only unfinished photos and never publishes an incom
   await click(/Удалить локальную копию/);
   assert.equal(window.sessionStorage.length,0);
  }finally{await act(async()=>root.unmount())}
+});
+
+test('pending photo boundary survives paragraph splits, inserted text and deletion without becoming a serialized block',async()=>{
+ const {shiftPhotoGap}=await import('../src/garage-journal/journal-editing.ts');
+ assert.equal(shiftPhotoGap(2,0,1,2),3);
+ assert.equal(shiftPhotoGap(3,1,0,2),5);
+ assert.equal(shiftPhotoGap(5,4,1,0),4);
+ assert.equal(shiftPhotoGap(4,4,1,2),4);
 });

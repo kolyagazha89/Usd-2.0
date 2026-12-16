@@ -21,3 +21,11 @@ export function pasteParagraphs(text:string,start:number,end:number,clipboard:st
 export function insertArticlePhoto(blocks:ArticleBlock[],index:number,photo:Extract<ArticleBlock,{kind:'image'}>){
  return replaceArticleBlocks(blocks,Math.max(0,Math.min(index,blocks.length)),0,[photo]);
 }
+
+/** Pending media occupies a gap, not a document block. Map the gap through each
+ * splice (including Enter, paste and paragraph joins); never send it to the API. */
+export function shiftPhotoGap(at:number,index:number,removed:number,added:number){
+ if(at<=index)return at;
+ if(at<=index+removed)return index+added;
+ return at+added-removed;
+}

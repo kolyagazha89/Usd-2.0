@@ -73,7 +73,7 @@ body :is(.participant-portal.usd-member,.app-shell .main) .garage-editor .garage
 }
 .garage-editor .garage-editor-prose--title{--journal-prose-size:clamp(23px,4vw,34px);font-weight:750;margin-bottom:.75rem}
 .garage-editor .garage-editor-prose--heading{--journal-prose-size:clamp(19px,3vw,25px);font-weight:700}
-.garage-editor .garage-editor-row>textarea{line-height:1.55;resize:none;field-sizing:content;min-height:44px}
+.garage-editor .garage-editor-row>textarea{line-height:1.55;resize:none;field-sizing:content;min-height:44px;max-height:min(24rem,34dvh);overflow-y:auto}
 @supports not (field-sizing:content){.garage-editor .garage-editor-row>textarea{min-height:6rem;resize:vertical}}
 .garage-editor .garage-editor-row :is(input,textarea):focus-visible,.garage-editor .garage-editor-title input:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 .garage-editor .garage-editor-blocks{gap:.7rem}
@@ -86,3 +86,9 @@ body :is(.participant-portal.usd-member,.app-shell .main) .garage-editor .garage
 .garage-editor-composer-tools button{min-width:44px;min-height:44px;display:grid;place-items:center;padding:.3rem}
 .garage-editor-extra summary{cursor:pointer;min-height:44px;align-content:center;font-size:.85rem}
 .garage-editor-composer{display:grid;gap:.55rem;min-width:0}
+@media(max-width:480px){
+ .garage-editor .garage-editor-composer-tools{gap:4px}
+ .garage-editor .garage-editor-composer-tools>:is(button,label){min-height:44px!important}
+ .garage-editor .garage-editor-composer-tools>button{flex:0 0 44px;width:44px;min-width:44px;padding-inline:0!important}
+ .garage-editor .garage-editor-composer-tools>.garage-editor-file{flex:0 0 76px;width:76px;min-width:76px;padding-inline:0!important;justify-content:center;gap:4px;font-size:.8rem!important}
+}

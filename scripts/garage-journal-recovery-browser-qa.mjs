@@ -26,7 +26,7 @@ const out=resolve(process.env.DEST||'candidate-browser-qa/journal-recovery');
 await mkdir(out,{recursive:true});
 const user={id:'fixture-user',email:'fixture@example.invalid',role:'PARTICIPANT',participantId:'fixture-person'};
 const date='2026-12-15T12:00:00Z';
-const old={id:'entry-21',title:'Статья со второй страницы',version:7,status:'DRAFT',body:'Изначальный текст',updatedAt:date,publishedAt:null,
+const old={id:'a1230000-0000-4000-8000-000000000021',title:'Статья со второй страницы',version:7,status:'DRAFT',body:'Изначальный текст',updatedAt:date,publishedAt:null,
  blocks:[{kind:'paragraph',text:'Изначальный текст'},{kind:'image',assetId:'private-fixture-photo',alt:'Сабвуфер в машине',caption:'Старая подпись'}]};
 const recent=Array.from({length:20},(_,i)=>({...old,id:'recent-'+i,title:'Свежая статья '+i,blocks:[]}));
 const garage='/garage-journal/cars/fixture-car';
@@ -35,7 +35,7 @@ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rec
 try{
  for(const width of [390,1440]){
   const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block',reducedMotion:'reduce',isMobile:width===390,hasTouch:width===390});
-  let lookup=200,version=7,writeFailure=true,lookupRequests=0;const writes=[],pageReads=[];
+  let uploadTarget='',uploadFail=true;let lookup=200,version=7,writeFailure=true,lookupRequests=0;const writes=[],pageReads=[];
   try{
    await context.addInitScript(()=>localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2'));
    await context.route('**/*',async route=>{
@@ -43,6 +43,15 @@ try{
     if(url.origin===base)return ['GET','HEAD'].includes(method)?route.continue():route.abort();
     if(!isCandidateApiRequest(url))return route.abort();
     if(method==='OPTIONS')return route.fulfill({status:204});
+    if(p==='/media/prepare'&&method==='POST'){
+     uploadTarget=route.request().postDataJSON().targetId;
+     return route.fulfill({json:{uploadToken:'test-only'}});
+    }
+    if(p==='/media/upload'&&method==='PUT'){
+     if(uploadFail){uploadFail=false;return route.fulfill({status:503,json:{message:'Загрузка недоступна'}});}
+     return route.fulfill({json:{success:true,targetId:uploadTarget}});
+    }
+    if(p.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/svg+xml',body:svg});
     if(p===garage+'/entries/'+old.id&&method==='PATCH'){
      writes.push(route.request().postDataJSON());
      if(writeFailure)return route.fulfill({status:503,json:{message:'Связь прервалась'}});
@@ -75,6 +84,34 @@ try{
    await button('Редактировать').click();
    await journal.getByRole('textbox',{name:'Абзац 1'}).fill('Новый текст со второй страницы');
    await caption.fill('Новая подпись в черновике');
+   if(process.env.EDITOR_GAP==='1'){
+    const png=await readFile(resolve('frontend/public/usd/usd-social-preview-v1.png'));
+    const first=journal.getByRole('textbox',{name:'Абзац 1',exact:true});
+    await first.focus();await first.press('End');
+    await journal.getByLabel('Добавить фото').setInputFiles({name:'second.png',mimeType:'image/png',buffer:png});
+    const pending=journal.getByRole('group',{name:'Незагруженное фото'});
+    await pending.waitFor();
+    assert.equal(await button('Опубликовать').isDisabled(),true);
+    await first.focus();await first.press('End');await first.press('Enter');
+    await journal.getByRole('textbox',{name:'Абзац 2',exact:true}).fill('Текст между исходным абзацем и фото.');
+    assert.equal(await pending.evaluate(e=>e.previousElementSibling?.querySelector('textarea')?.value),'Текст между исходным абзацем и фото.');
+    await pending.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+    await journal.locator('[data-composer-row="3"] input').first().waitFor();
+    await journal.getByLabel('Подпись к фото').first().fill('Новая фотография');
+    await button('Предпросмотр').click();
+    assert.match(await journal.locator('.garage-editor-preview').innerText(),/Текст между исходным абзацем и фото[\s\S]*Новая фотография[\s\S]*Новая подпись в черновике/);
+    await journal.locator('.garage-editor-preview').screenshot({path:resolve(out,`gap-preview-${width}.png`)});
+    await button('К редактированию').click();
+    await first.focus();await first.press('End');uploadFail=true;
+    await journal.getByLabel('Добавить фото').setInputFiles({name:'pending-reload.png',mimeType:'image/png',buffer:png});
+    await pending.waitFor();
+    await page.reload();await button('Восстановить черновик').click();
+    await journal.getByText('Черновик восстановлен. Незагруженные фото выберите заново.').waitFor();
+    assert.equal(await journal.getByRole('textbox',{name:'Абзац 2',exact:true}).inputValue(),'Текст между исходным абзацем и фото.');
+    assert.equal(await journal.getByLabel('Подпись к фото').first().inputValue(),'Новая фотография');
+    console.log(width,'journal retry order, publication guard and F5 recovery passed');
+    continue;
+   }
    await page.reload();
    await journal.getByText('Есть несохранённый черновик',{exact:false}).waitFor();
    assert.equal(pageReads.at(-1),'0');

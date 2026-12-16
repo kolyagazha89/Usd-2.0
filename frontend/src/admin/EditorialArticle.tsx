@@ -1,13 +1,13 @@
 import {useEffect,useState} from 'react';
 import {getPrivateMediaObjectUrl,releasePrivateMediaUrl} from '../api';
-import {ArticleComposer,type EditorDocument} from '../garage-journal/ArticleComposer';
+import {ArticleComposer,type EditorDocument,type PendingPhotoGap} from '../garage-journal/ArticleComposer';
 import {JournalPhoto} from '../garage-journal/ArticleBody';
 import {isEditorialAsset} from './news-article-model';
 import './editorial-article.css';
 
 export function EditorialComposer(props:{
  document:EditorDocument;change:(doc:EditorDocument)=>void;addPhotos:(files:File[],position:number,prepared?:EditorDocument)=>void;
- busy:boolean;incomplete:boolean;
+ busy:boolean;incomplete:boolean;pending?:PendingPhotoGap;
 }){
  return <div className="settings-field-wide garage-journal-form garage-editor editorial-composer">
   <ArticleComposer {...props} titleLimit={160} renderImage={block=><JournalPhoto block={{...block,caption:''}} privatePreview/>}/>
