@@ -301,7 +301,7 @@ try{
    const cabinet=applicant.getByRole('region',{name:'Кабинет студии USD Pro'});
    await cabinet.getByRole('button',{name:'Добавить работу',exact:true}).click();
    await cabinet.getByRole('textbox',{name:'Название',exact:true}).fill('Система в тестовом авто');
-   await cabinet.getByRole('textbox',{name:'Что сделали',exact:true}).fill('Настроили DSP и установили сабвуфер.');
+   await cabinet.getByRole('textbox',{name:'Что сделали',exact:true}).fill('Настроили DSP.\n\nУстановили сабвуфер.');
    await cabinet.getByLabel('Добавить фотографии').setInputFiles([
     {name:'project-before.png',mimeType:'image/png',buffer:studioPng},
     {name:'project-after.png',mimeType:'image/png',buffer:studioPng},
@@ -318,7 +318,8 @@ try{
    await save.click();
    await cabinet.getByText('Изменения сохранены.').waitFor();
    assert.deepEqual(uploaded,['photo-1','photo-2']);assert.equal(uploadAttempts,3);assert.equal(publicationAtUploads,0);
-   assert.deepEqual(writes[2].works,[{title:'Система в тестовом авто',description:'Настроили DSP и установили сабвуфер.',url:'https://example.test/work',
+   const projectId=writes[2].works[0].id;assert.match(projectId,/^[0-9a-f-]{36}$/);
+   assert.deepEqual(writes[2].works,[{id:projectId,title:'Система в тестовом авто',description:'Настроили DSP.\n\nУстановили сабвуфер.',url:'https://example.test/work',
     photos:[{id:'photo-1',caption:'Готовая система'},{id:'photo-2',caption:'Настройка DSP'}]}]);
    assert.ok(await applicant.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await applicant.screenshot({path:path.join(output,`studio-cabinet-${width}.png`)});
@@ -327,17 +328,26 @@ try{
    const visitor=await context.newPage();
    await visitor.goto(base+publicPath);
    await visitor.getByRole('heading',{name:'Система в тестовом авто'}).waitFor();
-   assert.equal(await visitor.getByRole('link',{name:'Посмотреть работу'}).getAttribute('href'),'https://example.test/work');
    assert.equal(await visitor.getByRole('button',{name:'Сохранить страницу студии'}).count(),0);
-   await visitor.getByRole('button',{name:'Открыть фотографии: Система в тестовом авто'}).click();
-   const gallery=visitor.getByRole('dialog',{name:'Фотографии: Система в тестовом авто'});
-   await gallery.getByRole('img',{name:'Готовая система'}).waitFor();
-   await gallery.getByRole('button',{name:'Следующее фото'}).click();
-   await gallery.getByRole('img',{name:'Настройка DSP'}).waitFor();
-   await visitor.waitForFunction(()=>document.querySelector('dialog img')?.naturalWidth>0);
-   await visitor.screenshot({path:path.join(output,`studio-gallery-${width}.png`)});
-   await visitor.keyboard.press('Escape');
-   assert.ok(await visitor.getByRole('button',{name:'Открыть фотографии: Система в тестовом авто'}).evaluate(node=>node===document.activeElement));
+   const projectLink=visitor.getByRole('link',{name:'Открыть работу: Система в тестовом авто'});
+   const projectPath=await projectLink.getAttribute('href');
+   assert.equal(projectPath,'/usd-pro/'+partnerId+'/works/'+projectId);
+   await projectLink.click();
+   await visitor.waitForURL(base+projectPath);
+   const project=visitor.getByRole('article',{name:'Работа студии: Система в тестовом авто'});
+   await project.getByRole('img',{name:'Готовая система'}).waitFor();
+   await project.getByRole('img',{name:'Настройка DSP'}).scrollIntoViewIfNeeded();
+   await project.getByText('Настроили DSP.',{exact:true}).waitFor();
+   await project.getByText('Установили сабвуфер.',{exact:true}).waitFor();
+   assert.equal(await project.getByRole('link',{name:'Ссылка на проект'}).getAttribute('href'),'https://example.test/work');
+   assert.equal(await visitor.getByRole('dialog').count(),0);
+   await visitor.reload();
+   await project.getByRole('img',{name:'Готовая система'}).waitFor();
+   await visitor.waitForFunction(()=>document.querySelector('.usd-studio-work-hero img')?.naturalWidth>0);
+   assert.ok(await visitor.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await visitor.screenshot({path:path.join(output,`studio-project-${width}.png`),fullPage:true});
+   await project.getByRole('link',{name:'Все работы студии'}).click();
+   await visitor.getByRole('link',{name:'Открыть работу: Система в тестовом авто'}).waitFor();
 
    await visitor.goto(base+'/partners');
    await visitor.getByRole('heading',{name:partner.name,exact:true}).waitFor();
@@ -348,6 +358,9 @@ try{
    await page.getByRole('button',{name:'Снять с публикации',exact:true}).click();
    await page.getByText('Карточка снята с публикации: Тестовая студия.',{exact:true}).waitFor();
    assert.deepEqual(writes[3],{id:partnerId,isPublished:false});
+   role=null;const hiddenVisitor=await context.newPage();await hiddenVisitor.goto(base+projectPath);
+   await hiddenVisitor.getByText('Работа недоступна',{exact:true}).waitFor();await hiddenVisitor.close();
+
    role='PARTICIPANT';await page.goto(base+applicationPath);
    await form.getByText(/Карточка пока недоступна в каталоге/).waitFor();
    assert.equal(await form.getByRole('link',{name:'Открыть карточку студии'}).count(),0);

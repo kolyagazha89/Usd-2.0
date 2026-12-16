@@ -12,12 +12,15 @@ function url(value:unknown){
 }
 export function readStudioWorks(value:unknown){
  if(!Array.isArray(value)||value.length>8)return null;
- const works:{title:string;description:string;url?:string;photos?:{id:string;caption:string}[]}[]=[];
+ const works:{id?:string;title:string;description:string;url?:string;photos?:{id:string;caption:string}[]}[]=[];
  const used=new Set<string>();
  for(const raw of value){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
   const row=raw as Record<string,unknown>,title=string(row.title,100),link=url(row.url);
-  const description=row.description===undefined||row.description===''?'':string(row.description,400);
+  const id=row.id===undefined?undefined:typeof row.id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(row.id)?row.id.toLowerCase():null;
+  if(id===null||id&&works.some(work=>work.id===id))return null;
+  const description=row.description===undefined||row.description===''?'':typeof row.description==='string'&&row.description.length<=4000
+   &&!/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(row.description)?row.description.replace(/\r\n?/g,'\n').trim():'';
   const photos:{id:string;caption:string}[]=[];
   if(row.photos!==undefined){
    if(!Array.isArray(row.photos)||row.photos.length>6)return null;
@@ -34,7 +37,7 @@ export function readStudioWorks(value:unknown){
   if(!title||link===undefined||!link&&!photos.length||used.size>24
     ||row.description!==undefined&&row.description!==''&&!description)return null;
   if(link&&works.some(work=>work.url===link))return null;
-  works.push({title,description,...(link?{url:link}:{}),...(photos.length?{photos}:{})});
+  works.push({...(id?{id}:{}),title,description,...(link?{url:link}:{}),...(photos.length?{photos}:{})});
  }
  return works;
 }

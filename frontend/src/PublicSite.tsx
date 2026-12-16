@@ -13,6 +13,7 @@ import PremiumHome from './public/PremiumHome';
 import {Photo as PublicPhoto, Link as PublicLink, EmptyState, Button, PublicReadError} from './public/PremiumUI';
 import {recordConsentedTrafficVisit} from './public/traffic-tracking';
 import {communityRoutes, communityTitle} from './public/community-routes';
+import {studioWorkRoute} from './studios/studio-model';
 import {publicLegalPageDocumentPath} from './public/public-document-links';
 import {PremiumProvider, PremiumHeader, PremiumFooter, PublicMetadata} from './public/PremiumShell';
 import {visiblePublicNavigationItems} from './public/navigation-model';
@@ -59,7 +60,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const [calendarPage,setCalendarPage]=useState<{key:string;cursor:string;rows:any[]}|null>(null);
  const [stageSeasons,setStageSeasons]=useState<number[]>([]);
  const [stageDetailLoading,setStageDetailLoading]=useState(false),[stageDetailSettledId,setStageDetailSettledId]=useState<string|null>(null),[stageDetailError,setStageDetailError]=useState(''),[stageDetailRetry,setStageDetailRetry]=useState(0),[stageDetailData,setStageDetailData]=useState<any>(null);
- const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=/^\/market(?:\/(?:cart|desk|orders(?:\/[a-z0-9_-]+)?|product\/[a-z0-9_-]+))?$/i.test(route)?'market':route==='/tools'?'tools':/^\/equipment(?:\/[^/]+)?$/.test(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))?'community':route==='/'?'home':'not-found';
+ const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=/^\/market(?:\/(?:cart|desk|orders(?:\/[a-z0-9_-]+)?|product\/[a-z0-9_-]+))?$/i.test(route)?'market':route==='/tools'?'tools':/^\/equipment(?:\/[^/]+)?$/.test(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))||studioWorkRoute(route)?'community':route==='/'?'home':'not-found';
  const settingsRead=usePublicResource<any>('/site-settings/public?view=site');
  const requiresDocuments=['rules','stage-detail','privacy','terms','consent'].includes(page)||route==='/documents';
  const documentRead=usePublicResource<any>(requiresDocuments?'/site-settings/public?view=documents':'');

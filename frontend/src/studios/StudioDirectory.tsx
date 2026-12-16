@@ -1,4 +1,4 @@
-import {StudioPortfolio,studioWorkPhotoUrl} from './StudioPortfolio';
+import {StudioPortfolio,StudioWorkArticle,studioWorkPhotoUrl} from './StudioPortfolio';
 import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
 import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
@@ -6,7 +6,7 @@ import {useState,type FormEvent} from 'react';
 import {ArrowUpRight,MapPin,Speaker} from 'lucide-react';
 import {Button,EmptyState,Link,Photo} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
-import {studioBrowsePath,studioCabinetPath,studioContact,studioFilter,studioPath} from './studio-model';
+import {studioBrowsePath,studioCabinetPath,studioCardPath,studioContact,studioFilter,studioPath,studioWorkKey,studioWorkRoute} from './studio-model';
 
 export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioEnabled:boolean}){
  return <nav className="u-actions public-equipment-pages" aria-label="Партнёры и студии">
@@ -16,7 +16,8 @@ export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioE
 }
 
 export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string}){
- const params=new URLSearchParams(path.split('?')[1]??''),city=params.get('city')??'',selected=params.get('studio')??'';
+ const project=studioWorkRoute(path);
+ const params=new URLSearchParams(path.split('?')[1]??''),city=params.get('city')??'',selected=project?.studioId??params.get('studio')??'';
  const cabinet=useStudioCabinet(!selected&&params.get('apply')!=='1'?accountId:undefined);
  const [search,setSearch]=useState(params.get('q')??''),[filter,setFilter]=useState(city);
  const studios=rows.filter(row=>row.tier==='STUDIO'&&row.id&&row.isPublished===true&&studioContact(row.studioProfile?.contactUrl));
@@ -30,6 +31,11 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
  }
  if(params.get('cabinet')==='1')return <StudioCabinet accountId={accountId} resource={cabinet}/>;
  if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
+ if(project){
+  const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
+  return detail&&work?<StudioWorkArticle studioId={project.studioId} studioName={detail.name??'Студия USD Pro'} work={work}/>:
+   <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям USD Pro</Button>}/>;
+ }
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
   return <article className="p-article usd-studio-detail" aria-label="Карточка студии">

@@ -1,52 +1,50 @@
-import {useEffect,useRef,useState} from 'react';
-import {ArrowUpRight,ChevronLeft,ChevronRight,Images,X} from 'lucide-react';
+import {ArrowUpRight,ArrowRight} from 'lucide-react';
+import {Link} from '../public/PremiumUI';
 import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
-import {studioContact,type StudioWork} from './studio-model';
+import {studioCardPath,studioContact,studioWorkKey,studioWorkPath,type StudioWork} from './studio-model';
 
 export const studioWorkPhotoUrl=(studioId:string,id:string)=>getPublicMediaApiBase()+'/studio-applications/public/'+encodeURIComponent(studioId)+'/photos/'+encodeURIComponent(id);
 
 export function StudioPortfolio({studioId,works}:{studioId:string;works:StudioWork[]}){
- const [album,setAlbum]=useState<{work:StudioWork;index:number}|null>(null);
- const dialog=useRef<HTMLDialogElement>(null);
- const opener=useRef<HTMLButtonElement|null>(null);
- useEffect(()=>{
-  if(!album||dialog.current?.open||!dialog.current?.showModal)return;
-  dialog.current.showModal();
- },[album]);
- const move=(step:number)=>setAlbum(current=>{
-  const count=current?.work.photos?.length??0;
-  if(!current||count<2)return current;
-  return {...current,index:(current.index+step+count)%count};
- });
- const clear=()=>{setAlbum(null);opener.current?.focus({preventScroll:true});};
- const shown=album?.work.photos?.[album.index];
- const visible=works.filter(work=>Boolean(work.photos?.length||studioContact(work.url)));
- if(!visible.length)return null;
+ if(!works.length)return null;
  return <section className="usd-studio-portfolio" aria-label="Примеры работ">
-  <header><span>ПОРТФОЛИО USD PRO</span><h3>Примеры работ</h3></header>
-  <div className="usd-studio-work-grid">{visible.map((work,index)=><article className="u-panel usd-studio-work" key={index}>
-   {work.photos?.[0]&&<button type="button" className="usd-studio-album-open" aria-label={'Открыть фотографии: '+work.title}
-     onClick={event=>{opener.current=event.currentTarget;setAlbum({work,index:0})}}>
-    <img src={studioWorkPhotoUrl(studioId,work.photos[0].id)} alt="" loading="lazy"/>
-    <span><Images size={15} aria-hidden/> {work.photos.length}</span>
-   </button>}
-   <div className="usd-studio-work-copy"><h4>{work.title}</h4>{work.description&&<p>{work.description}</p>}
-    {studioContact(work.url)&&<a className="u-text-link" href={studioContact(work.url)} target="_blank" rel="noopener noreferrer">Посмотреть работу <ArrowUpRight size={16} aria-hidden/></a>}
-   </div>
-  </article>)}</div>
-  {album&&shown&&<dialog ref={dialog} className="usd-studio-gallery" aria-label={'Фотографии: '+album.work.title} onClose={clear}
-   onClick={event=>{if(event.target===event.currentTarget)dialog.current?.close()}}
-   onKeyDown={event=>{if(event.key==='ArrowRight'||event.key==='ArrowLeft'){event.preventDefault();move(event.key==='ArrowRight'?1:-1)}}}>
-   <div className="usd-studio-gallery-body">
-    <div className="usd-studio-gallery-top"><strong>{album.work.title}</strong><button className="u-btn u-quiet" type="button" onClick={()=>dialog.current?.close()} aria-label="Закрыть фотографии"><X size={20} aria-hidden/></button></div>
-    <figure><img src={studioWorkPhotoUrl(studioId,shown.id)} alt={shown.caption||album.work.title+' · фото '+(album.index+1)}/>
-     {shown.caption&&<figcaption>{shown.caption}</figcaption>}</figure>
-    {(album.work.photos?.length??0)>1&&<div className="usd-studio-gallery-nav">
-     <button className="u-btn u-quiet" type="button" onClick={()=>move(-1)} aria-label="Предыдущее фото"><ChevronLeft size={20} aria-hidden/></button>
-     <span aria-live="polite">{album.index+1} / {album.work.photos!.length}</span>
-     <button className="u-btn u-quiet" type="button" onClick={()=>move(1)} aria-label="Следующее фото"><ChevronRight size={20} aria-hidden/></button>
-    </div>}
-   </div>
-  </dialog>}
+  <h3>Примеры работ</h3>
+  <div className="usd-studio-work-list">{works.map((work,index)=>{
+   const cover=work.photos?.[0],href=studioWorkPath(studioId,studioWorkKey(work,index));
+   return <article className="usd-studio-work" key={studioWorkKey(work,index)}>
+    <Link className="usd-studio-work-link" to={href} aria-label={'Открыть работу: '+work.title}>
+     {cover&&<div className="usd-studio-work-cover"><img src={studioWorkPhotoUrl(studioId,cover.id)} alt="" loading="lazy"/></div>}
+     <div className="usd-studio-work-copy"><h4>{work.title}</h4>
+      {work.description&&<p>{work.description}</p>}
+      <span className="usd-studio-work-open">Читать о проекте <ArrowRight size={17} aria-hidden/></span>
+     </div>
+    </Link>
+   </article>;
+  })}</div>
  </section>;
+}
+
+export function StudioWorkArticle({studioId,studioName,work}:{studioId:string;studioName:string;work:StudioWork}){
+ const [cover,...details]=work.photos??[];
+ return <article className="p-article usd-studio-work-article" aria-label={'Работа студии: '+work.title}>
+  <Link className="u-back" to={studioCardPath(studioId)}>Все работы студии</Link>
+  <header className="usd-studio-work-header">
+   <Link className="u-text-link" to={studioCardPath(studioId)}>{studioName}</Link>
+   <h2 data-studio-heading tabIndex={-1}>{work.title}</h2>
+  </header>
+  {cover&&<figure className="usd-studio-work-figure usd-studio-work-hero">
+   <img src={studioWorkPhotoUrl(studioId,cover.id)} alt={cover.caption||work.title} fetchPriority="high"/>
+   {cover.caption&&<figcaption>{cover.caption}</figcaption>}
+  </figure>}
+  {work.description&&<div className="usd-studio-work-story">
+   {work.description.split(/\n\s*\n/).map((paragraph,index)=><p key={index}>{paragraph}</p>)}
+  </div>}
+  {details.length>0&&<section aria-label="Фотографии проекта" className="usd-studio-work-details">
+   {details.map((photo,index)=><figure className="usd-studio-work-figure" key={photo.id}>
+    <img src={studioWorkPhotoUrl(studioId,photo.id)} alt={photo.caption||work.title+' · фото '+(index+2)} loading="lazy"/>
+    {photo.caption&&<figcaption>{photo.caption}</figcaption>}
+   </figure>)}
+  </section>}
+  {studioContact(work.url)&&<a className="u-btn u-quiet" href={studioContact(work.url)} target="_blank" rel="noopener noreferrer">Ссылка на проект <ArrowUpRight size={16} aria-hidden/></a>}
+ </article>;
 }

@@ -106,11 +106,11 @@ function StudioEditor({card}:{card:Card}){
      if(!id)throw new Error('Добавьте фотографию ещё раз.');
      photos.push({id,caption:photo.caption.trim()});
     }
-    payload.push({title:work.title.trim(),description:work.description?.trim()??'',url:work.url?.trim()??'',...(photos.length?{photos}:{})});
+    payload.push({id:work.id??crypto.randomUUID(),title:work.title.trim(),description:work.description?.trim()??'',url:work.url?.trim()??'',...(photos.length?{photos}:{})});
    }
    setProgress('Сохраняем страницу…');
    const updated=await apiPatch<Card>(endpoint+'/'+encodeURIComponent(card.id),{description:description.trim(),services:list,works:payload});
-   setWorks(previous=>previous.map(row=>({...row,photos:row.photos.map(({file,...photo})=>photo)})));
+   setWorks(previous=>previous.map((row,index)=>({...row,id:payload[index]?.id,photos:row.photos.map(({file,...photo})=>photo)})));
    setSaved(updated);setNotice('Изменения сохранены.');
   }catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить изменения.')}
   finally{submitting.current=false;setBusy(false);setProgress('');}
@@ -127,7 +127,7 @@ function StudioEditor({card}:{card:Card}){
    {works.map((work,index)=><fieldset className="usd-studio-fields" key={work.key} disabled={busy}>
     <legend>Работа {index+1}</legend>
     <label>Название<input value={work.title} maxLength={100} onChange={event=>change(work.key,{title:event.target.value})} required/></label>
-    <label>Что сделали<textarea rows={2} value={work.description??''} maxLength={500} onChange={event=>change(work.key,{description:event.target.value})}/></label>
+    <label>Что сделали<textarea rows={5} value={work.description??''} maxLength={4000} onChange={event=>change(work.key,{description:event.target.value})}/></label>
     <div className="usd-studio-photo-list" aria-label={'Фото работы '+(index+1)}>
      {work.photos.map((photo,position)=><div className="usd-studio-draft-photo" key={photo.key}>
       <PhotoPreview photo={photo} studioId={card.id}/>
@@ -146,7 +146,7 @@ function StudioEditor({card}:{card:Card}){
      <button className="u-btn u-quiet" type="button" onClick={()=>setWorks(old=>old.filter(row=>row.key!==work.key))}>Убрать работу {index+1}</button>
     </div>
    </fieldset>)}
-   {works.length<8&&<button className="u-btn u-quiet" type="button" disabled={busy} onClick={()=>{const key=nextKey.current++;setWorks(old=>[...old,{key,title:'',description:'',url:'',photos:[]}]);}}>Добавить работу</button>}
+   {works.length<8&&<button className="u-btn u-quiet" type="button" disabled={busy} onClick={()=>{const key=nextKey.current++,id=crypto.randomUUID();setWorks(old=>[...old,{key,id,title:'',description:'',url:'',photos:[]}]);}}>Добавить работу</button>}
   </section>
   {error&&<p role="alert">{error}</p>}{(progress||notice)&&<p role="status">{progress||notice}</p>}
   <button className="u-btn u-primary" type="submit" disabled={busy}>{busy?'Сохраняем…':'Сохранить страницу студии'}</button>

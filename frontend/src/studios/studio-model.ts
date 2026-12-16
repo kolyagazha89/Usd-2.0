@@ -1,8 +1,14 @@
 export type StudioPhoto={id:string;caption?:string};
-export type StudioWork={title:string;description?:string;url?:string;photos?:StudioPhoto[]};
+export type StudioWork={id?:string;title:string;description?:string;url?:string;photos?:StudioPhoto[]};
 export type StudioProfile={city:string;verifiedOn:string;services:string[];contactUrl:string;portfolioUrl?:string|null;works?:StudioWork[]};
 export const studioPath='/usd-pro?view=studios';
 export const studioCabinetPath=studioPath+'&cabinet=1';
+export const studioWorkKey=(work:StudioWork,index:number)=>work.id??'project-'+(index+1);
+export const studioWorkPath=(studioId:string,workId:string)=>'/usd-pro/'+encodeURIComponent(studioId)+'/works/'+encodeURIComponent(workId);
+export function studioWorkRoute(path:string){
+ const match=/^\/usd-pro\/([a-z0-9_-]{1,128})\/works\/([a-z0-9_-]{1,128})$/i.exec(path.split('?')[0]);
+ return match?{studioId:match[1],workId:match[2]}:null;
+}
 export const studioCardPath=(id:string)=>studioPath+'&studio='+encodeURIComponent(id);
 export function studioBrowsePath(city:string,search:string){
  const params=new URLSearchParams({view:'studios'});
