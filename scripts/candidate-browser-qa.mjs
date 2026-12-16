@@ -204,7 +204,7 @@ participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Tea
 participantRoutes.push('/market/orders/fixture-return-order');
 participantRoutes.push('/market/orders/fixture-courier-order','/market/orders/fixture-offline-order');
 participantRoutes.push('/market/product/fixture-shirt','/market/orders?view=preorders');
-participantRoutes.push('/partners?view=studios&apply=1');
+participantRoutes.push('/partners?view=studios&apply=1','/partners?view=studios&cabinet=1');
 const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
 adminRoutes.push('/admin/components?tab=reviews');
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
@@ -722,6 +722,15 @@ try{
       }
       if(routePath==='/equipment/admin/reviews')return route.fulfill({json:{items:[draft],hasMore:false}});
       return route.fulfill({json:{items:[published],count:1,average:5,hasMore:false}});
+     }
+     if(role==='PARTICIPANT'&&routePath==='/studio-applications/me/cabinet'&&method==='GET'){
+      // Incompatible payloads must not blank the directory or imply no approved studios.
+      const key='cabinet-retry';
+      if(new URL(request.frame().url()).searchParams.get('cabinet')==='1'){
+       if(failuresSeen.has(key))return route.fulfill({json:{items:[]}});
+       failuresSeen.add(key);
+      }
+      return route.fulfill({json:[]});
      }
      if(routePath.startsWith('/studio-applications/')){
       const profile={city:'Тюмень',services:['Установка'],contactUrl:'https://example.invalid/pro-applicant'};
@@ -2712,6 +2721,16 @@ try{
       await brands.getByRole('link',{name:'Смотреть модели',exact:true}).click();
       await page.waitForURL(/brand=Alphard/);
       await page.getByRole('region',{name:'Каталог оборудования',exact:true}).getByText('Производитель:',{exact:false}).first().waitFor();
+     }
+     if(role==='PARTICIPANT'&&route==='/partners?view=studios'){
+      await page.getByRole('region',{name:'Каталог студий USD Pro'}).waitFor();
+      assert.equal(await page.getByRole('link',{name:'Кабинет студии',exact:true}).count(),0);
+     }
+     if(role==='PARTICIPANT'&&route==='/partners?view=studios&cabinet=1'){
+      const cabinet=page.getByRole('region',{name:'Кабинет студии USD Pro'});
+      await cabinet.getByRole('alert').getByRole('button',{name:'Повторить'}).click();
+      await cabinet.getByText('Подтверждённых студий пока нет.',{exact:false}).waitFor();
+      assert.equal(await cabinet.getByRole('alert').count(),0);
      }
      if(role==='PARTICIPANT'&&route==='/partners?view=studios&apply=1'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();

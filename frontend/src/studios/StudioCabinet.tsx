@@ -42,7 +42,14 @@ function PhotoPreview({photo,studioId}:{photo:DraftPhoto;studioId:string}){
 }
 
 type Card={id:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
-export const useStudioCabinet=(accountId?:string)=>usePublicResource<{items:Card[]}>(accountId?endpoint:'');
+export function useStudioCabinet(accountId?:string){
+ const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
+ // A mismatched API response must not break browsing or imply that ownership was lost.
+ if(accountId&&!Array.isArray(resource.data?.items)){
+  return {...resource,data:undefined,failed:!resource.loading};
+ }
+ return resource;
+}
 
 export function StudioCabinet({accountId,resource}:{accountId?:string;resource:ReturnType<typeof useStudioCabinet>}){
  return <section className="p-section usd-studio-cabinet" aria-label="Кабинет студии USD Pro">
