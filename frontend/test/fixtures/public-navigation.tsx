@@ -93,7 +93,14 @@ export async function runPublicBootstrap(){
 
 export async function runSignedInPublicAccess(){
  const requested:string[]=[];
- const person={id:'other-person',lastName:'Петров',firstName:'Пётр',team:'Команда Тест',isPublic:true,cars:[{id:'other-car',brand:'Lada',model:'Vesta'}],registrations:[{id:'other-entry',stage:stages[0],car:{brand:'Lada',model:'Vesta'},classes:[{class:{name:'Limited 2.0'}}]}]};
+ const officialClass={name:'Limited 2.0',unit:'DB',direction:{name:'SPL'}};
+ const entry={id:'other-entry',stage:stages[0],car:{brand:'Lada',model:'Vesta'},classes:[{class:officialClass}]};
+ const person={id:'other-person',lastName:'Петров',firstName:'Пётр',team:'Команда Тест',isPublic:true,
+  cars:[{id:'other-car',brand:'Lada',model:'Vesta'}],registrations:[
+   {...entry,results:[{id:'result-alpha',value:150,unit:'DB',place:1,registrationClass:{class:officialClass}}]},
+   {...entry,id:'pending-entry',stage:{...stages[1],id:'pending'},results:[]},
+   {...entry,id:'blocked-entry',stage:{...stages[1],id:'blocked'},results:[]},
+  ]};
  state.__accountUser={id:'my-account',email:'member@example.test',role:'PARTICIPANT',participantId:'my-person'};
  state.__getPublic=async(path:string)=>{
   requested.push(path);
@@ -120,6 +127,9 @@ export async function runSignedInPublicAccess(){
   await click(historyTab);
   assert.match(document.body.textContent??'',/история участия/i);
   assert.ok(!requested.includes('/results/registration/other-entry'),'results load only when the visitor requests them');
+  assert.deepEqual([...document.querySelectorAll<HTMLAnchorElement>('.p-history-entry a[href^="/results?stageId="]')]
+   .map(link=>[link.getAttribute('href'),link.textContent]),[['/results?stageId=alpha','Официальный протокол']],
+   'Only a group with published official results offers a protocol, before expanding details');
   const resultsButton=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent?.includes('Показать результаты'));
   assert.ok(resultsButton,'public profiles offer published achievements for each entry');
   await click(resultsButton);
