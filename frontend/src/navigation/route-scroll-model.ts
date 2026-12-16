@@ -9,7 +9,7 @@ export function routeScrollKey(path:string){
  // Use independent keys for protocol seasons and browse/detail or paginated
  // screens; cosmetic search inside the public protocol does not move the viewport.
  const scoped=route==='/results'?['season']:
-  route==='/partners'&&params.get('view')==='studios'?['studio','apply','q','city']:
+  (route==='/usd-pro'||route==='/partners'&&params.get('view')==='studios')?['studio','apply','cabinet','q','city']:
   route==='/tools'?['tool','car','calculation']:
   route==='/news'?['feed','page']:route.startsWith('/cars/')?['journal']:[];
  const base=['id','view','rowId','carId','stageId','registrationId','tab'].map(key=>params.get(key)??'');

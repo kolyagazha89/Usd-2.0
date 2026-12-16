@@ -109,7 +109,7 @@ test('studios have their own CMS tier, never get folded into regular sponsors',a
   const [admin,backend,css]=await Promise.all([
    source('../src/admin/PartnersPage.tsx'),source('../../backend/src/site-settings/site-settings.service.ts'),source('../src/dark-velocity-sitewide.css'),
   ]);
-  assert.match(admin,/<option value="STUDIO">Студия<\/option>/);
+  assert.match(admin,/<option value="STUDIO">Студия-партнёр<\/option>/);
   assert.match(backend,/['"]STUDIO['"]/);
   assert.match(css,/usd-partner-tier--studio \.usd-partner-grid/);
  }finally{await rm(scratch,{recursive:true,force:true})}
@@ -119,7 +119,7 @@ test('studio partners and Pro entries stay in their respective sections, includi
  const base={tier:'STUDIO',isPublished:true,studioProfile:{city:'Тюмень',contactUrl:'https://example.test/office',services:[]}};
  const partner={...base,id:'legacy-studio',studioProfile:undefined};
  const legacy={...base,id:'legacy-profile'};
- const application={...base,id:'studio-7258f712-0053-4264-bcd4-f8a38afe368a'};
+ const application={...base,id:'studio-7258f712-0053-4264-bcd4-f8a38afe368a',studioPlacement:'BOTH'};
  const pro={...base,id:'new-pro',studioPlacement:'USD_PRO'};
  const both={...base,id:'dual',studioPlacement:'BOTH'};
  const noProfile={...application,id:'studio-cbd0a439-1725-46e3-a6d7-cd39c021f09c',studioProfile:null};

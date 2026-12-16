@@ -13,8 +13,9 @@ export const fromStudioApplication = (id:unknown):boolean =>
  typeof id==='string'&&/^studio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
 export function studioPlacement(row:Record<string,unknown>):StudioPlacement {
+ if(fromStudioApplication(row.id))return 'USD_PRO';
  if(isStudioPlacement(row.studioPlacement))return row.studioPlacement;
- return fromStudioApplication(row.id)?'USD_PRO':row.studioProfile!=null?'BOTH':'PARTNERS';
+ return row.studioProfile!=null?'BOTH':'PARTNERS';
 }
 
 export function publicPartner(row:Record<string,unknown>,proEnabled:boolean){

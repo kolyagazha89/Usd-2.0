@@ -9,9 +9,10 @@ export const fromStudioApplication=(id:unknown):boolean=>
 
 /** API rows carry the effective placement; fallback supports cached/older data and the CMS editor. */
 export function studioPlacement(row:{id?:unknown;studioPlacement?:unknown;studioProfile?:unknown}):StudioPlacement{
+ if(fromStudioApplication(row.id))return 'USD_PRO';
  const selected=row.studioPlacement;
  if(selected==='PARTNERS'||selected==='USD_PRO'||selected==='BOTH')return selected;
- return fromStudioApplication(row.id)?'USD_PRO':row.studioProfile!=null?'BOTH':'PARTNERS';
+ return row.studioProfile!=null?'BOTH':'PARTNERS';
 }
 
 export type PublicPartner={

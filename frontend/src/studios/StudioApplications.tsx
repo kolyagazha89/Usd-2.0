@@ -5,7 +5,7 @@ import {Link} from '../public/PremiumUI';
 import {safeHref} from '../public/premium-model';
 import {usePublicResource} from '../public/use-public-resource';
 import {StudioLinkField} from './StudioLinkField';
-import {studioCardPath,studioPath,type StudioProfile} from './studio-model';
+import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile} from './studio-model';
 
 type Application={id:string;name:string;description:string;state:'PENDING'|'ACCEPTED'|'DECLINED';partnerId:string|null;decisionReason:string|null;
  profile:Omit<StudioProfile,'verifiedOn'>};
@@ -63,7 +63,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
   <h2 data-studio-heading tabIndex={-1}>Добавить студию в USD Pro</h2>
   {!accountId?<><p>Войдите в USD, чтобы отправить заявку и увидеть решение редакции.</p>
    <Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(returnPath+'&apply=1')}>Войти в USD</Link></>:<>
-    <p>Расскажите о студии и укажите, как с ней связаться. Редакция проверит заявку и отдельно опубликует карточку. Статус можно посмотреть ниже, в «Моих заявках».</p>
+    <p>Расскажите о студии и укажите, как с ней связаться. После подтверждения редакцией откроется кабинет, а карточка появится в USD Pro, если каталог включён. Статус можно посмотреть ниже, в «Моих заявках».</p>
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
     <form noValidate className="usd-studio-fields" onSubmit={event=>void submit(event)}>
      <label>Название студии<input value={draft.name} name="name" aria-invalid={Boolean(fieldErrors.name)} aria-describedby={fieldDescription('name')} onChange={event=>patch('name',event.target.value)} maxLength={120} required disabled={busy}/></label>{fieldError('name')}
@@ -87,6 +87,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
       const published=row.state==='ACCEPTED'&&row.partnerId&&publishedStudioIds?.has(row.partnerId);
       return <li key={row.id}><strong>{row.name}</strong> · {published?'Опубликована':status[row.state]}
        {row.decisionReason&&<p>{row.decisionReason}</p>}
+       {row.state==='ACCEPTED'&&<Link className="u-btn u-primary" to={studioCabinetPath}>Кабинет студии</Link>}
        {published&&row.partnerId&&<Link className="u-btn u-quiet" to={studioCardPath(row.partnerId)}>Открыть карточку студии</Link>}</li>;
      })}</ul></div>}
   </>}
@@ -103,7 +104,7 @@ export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void
   setBusy(true);setNotice('');setError('');setApprovedId('');
   try{
    const result=await apiPatch<Application>(path+'/admin/'+encodeURIComponent(id),{action:choice.action,reason});
-   setNotice(result.state==='ACCEPTED'?'Черновик карточки создан. Чтобы он появился в каталоге, опубликуйте его в списке партнёров.':'Заявка отклонена.');
+   setNotice(result.state==='ACCEPTED'?'Заявка подтверждена. Кабинет доступен владельцу, карточка опубликована в USD Pro, если каталог включён.':'Заявка отклонена.');
    setChoice(null);setReason('');resource.retry();if(result.state==='ACCEPTED'){setApprovedId(result.partnerId??'');onChange();}
   }catch(e){setError(e instanceof Error?e.message:'Решение не сохранено.');resource.retry()}
   finally{setBusy(false)}
@@ -121,7 +122,7 @@ export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void
   {resource.failed&&<p role="alert">Заявки не загрузились. <button className="secondary-button" onClick={resource.retry}>Повторить</button></p>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
   {approvedId&&<div className="garage-journal-actions"><button type="button" className="primary-button" disabled={busy||opening}
-   onClick={()=>void openApproved()}>{opening?'Открываем…':'Открыть черновик карточки'}</button></div>}
+   onClick={()=>void openApproved()}>{opening?'Открываем…':'Открыть карточку студии'}</button></div>}
   {resource.data?.items.length===0&&<p>Открытых заявок нет.</p>}
   {resource.data?.items.map(row=><article className="panel" key={row.id}>
    <h3>{row.name} · {row.profile.city}</h3><p>{row.profile.services.join(' · ')}</p>{row.description&&<p>{row.description}</p>}
@@ -130,7 +131,7 @@ export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void
     {safeHref(row.profile.portfolioUrl)&&<a href={safeHref(row.profile.portfolioUrl)} className="secondary-button" target="_blank" rel="noopener noreferrer">Портфолио</a>}
    </div>
    <div className="garage-journal-actions">
-    <button className="primary-button" type="button" disabled={busy} onClick={()=>{setChoice({id:row.id,action:'ACCEPT'});setReason('')}}>Одобрить и создать черновик</button>
+    <button className="primary-button" type="button" disabled={busy} onClick={()=>{setChoice({id:row.id,action:'ACCEPT'});setReason('')}}>Подтвердить и опубликовать</button>
     <button className="secondary-button" type="button" disabled={busy} onClick={()=>{setChoice({id:row.id,action:'DECLINE'});setReason('')}}>Отклонить заявку</button>
    </div>
    {choice?.id===row.id&&<form className="usd-studio-fields" onSubmit={event=>void decide(event,row.id)}>

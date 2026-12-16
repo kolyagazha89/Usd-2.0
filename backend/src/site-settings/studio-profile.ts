@@ -10,6 +10,37 @@ function url(value:unknown){
   return result.href;
  }catch{return undefined}
 }
+export function readStudioWorks(value:unknown){
+ if(!Array.isArray(value)||value.length>8)return null;
+ const works:{id?:string;title:string;description:string;url?:string;photos?:{id:string;caption:string}[]}[]=[];
+ const used=new Set<string>();
+ for(const raw of value){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+  const row=raw as Record<string,unknown>,title=string(row.title,100),link=url(row.url);
+  const id=row.id===undefined?undefined:typeof row.id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(row.id)?row.id.toLowerCase():null;
+  if(id===null||id&&works.some(work=>work.id===id))return null;
+  const description=row.description===undefined||row.description===''?'':typeof row.description==='string'&&row.description.length<=4000
+   &&!/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(row.description)?row.description.replace(/\r\n?/g,'\n').trim():'';
+  const photos:{id:string;caption:string}[]=[];
+  if(row.photos!==undefined){
+   if(!Array.isArray(row.photos)||row.photos.length>6)return null;
+   for(const photo of row.photos){
+    if(!photo||typeof photo!=='object'||Array.isArray(photo))return null;
+    const id=typeof photo.id==='string'?photo.id.toLowerCase():'';
+    const caption=photo.caption===undefined||photo.caption===''?'':string(photo.caption,160);
+    if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)||used.has(id)
+      ||photo.caption!==undefined&&photo.caption!==''&&!caption)return null;
+    used.add(id);
+    photos.push({id,caption});
+   }
+  }
+  if(!title||link===undefined||!link&&!photos.length||used.size>24
+    ||row.description!==undefined&&row.description!==''&&!description)return null;
+  if(link&&works.some(work=>work.url===link))return null;
+  works.push({...(id?{id}:{}),title,description,...(link?{url:link}:{}),...(photos.length?{photos}:{})});
+ }
+ return works;
+}
 export function readStudioProfile(value:unknown,now=Date.now()){
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const row=value as Record<string,unknown>,city=string(row.city,80),verifiedOn=string(row.verifiedOn,10);
@@ -20,5 +51,6 @@ export function readStudioProfile(value:unknown,now=Date.now()){
  if(!services.every(Boolean)||new Set(services.map(service=>service.toLocaleLowerCase('ru'))).size!==services.length)return null;
  const portfolioUrl=url(row.portfolioUrl),contactUrl=url(row.contactUrl);
  if(portfolioUrl===undefined||contactUrl===undefined||!contactUrl)return null;
- return {city,verifiedOn,services,portfolioUrl,contactUrl};
+ const works=readStudioWorks(row.works);
+ return {city,verifiedOn,services,portfolioUrl,contactUrl,...(works?.length?{works}:{})};
 }

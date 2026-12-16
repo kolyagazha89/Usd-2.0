@@ -94,7 +94,11 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
   ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns|shipment|offline-claim))?$/.test(path)&&method==='GET')
   ||(/^\/market\/sandbox\/orders\/[^/]+\/(?:plan|simulate|issue-code|returns)$/.test(path)&&method==='POST');
- if(name==='StudioApplicationsController')return path==='/studio-applications/me'&&['GET','POST'].includes(method);
+ if(name==='StudioApplicationsController')return (path==='/studio-applications/me'&&['GET','POST'].includes(method))
+  ||(path==='/studio-applications/me/cabinet'&&method==='GET')
+  ||(/^\/studio-applications\/me\/cabinet\/[^/]+$/.test(path)&&method==='PATCH')
+  ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos$/.test(path)&&method==='POST')
+  ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos\/[^/]+$/.test(path)&&method==='GET');
  if(name==='PublicEquipmentController')return (/^\/equipment\/[^/]+\/reviews\/me$/.test(path)&&['GET','PUT','DELETE'].includes(method));
  if(name==='AudioToolsController')return (/^\/audio-tools\/cars\/[^/]+\/saved$/.test(path)&&['GET','POST'].includes(method))
   ||(/^\/audio-tools\/cars\/[^/]+\/saved\/[^/]+$/.test(path)&&method==='DELETE');

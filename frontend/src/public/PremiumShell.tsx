@@ -40,7 +40,7 @@ export function PremiumFooter({settings,user,route='/'}:{settings:any;user?:User
 export function PremiumProvider({go,children,placeholders}:{go:(p:string)=>void;children:ReactNode;placeholders?:PhotoPlaceholders}){return <PremiumNavigation.Provider value={go}><PremiumPlaceholders.Provider value={placeholders??{}}>{children}</PremiumPlaceholders.Provider></PremiumNavigation.Provider>}
 export function PublicMetadata({path,settings,stage}:{path:string;settings:any;stage?:SeoStage|null}){
  useEffect(()=>{
-  const meta=publicSeoMetadata(path,stage);
+  const meta=publicSeoMetadata(path,stage,settings);
   const home=path.split('?')[0]==='/';
   const text=home?(settings.seo?.title||meta.title):meta.title;
   document.title=environmentTitle(text,location.origin);
@@ -81,6 +81,6 @@ export function PublicMetadata({path,settings,stage}:{path:string;settings:any;s
    if(!script){script=document.createElement('script');script.id='usd-public-structured-data';script.type='application/ld+json';document.head.append(script)}
    script.textContent=JSON.stringify(schema).replace(/</g,'\\u003c');
   }else script?.remove();
- },[path,settings.seo?.title,settings.seo?.description,settings.seo?.ogTitle,settings.seo?.ogDescription,settings.seo?.ogImage,settings.seo?.canonical,settings.seo?.keywords,settings.branding?.faviconUrl,stage]);
+ },[path,settings.partners,settings.features?.usdPro,settings.seo?.title,settings.seo?.description,settings.seo?.ogTitle,settings.seo?.ogDescription,settings.seo?.ogImage,settings.seo?.canonical,settings.seo?.keywords,settings.branding?.faviconUrl,stage]);
  return null;
 }

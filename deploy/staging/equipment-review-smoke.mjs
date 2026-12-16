@@ -79,16 +79,29 @@ const application={name:'Synthetic application studio',city:'Synthetic City',ser
 await request('POST',applicationPath,401,null,application);
 await request('POST',applicationPath,400,member,{...application,acknowledged:false});
 const applicationId=(await request('POST',applicationPath,201,member,application)).id;
+const cabinetPath=applicationPath+'/cabinet';
+await request('GET',cabinetPath,401);
+assert.deepEqual((await request('GET',cabinetPath,200,member)).items,[]);
 assert.equal((await request('POST',applicationPath,201,member,application)).id,applicationId);
 assert.deepEqual((await request('GET',applicationPath,200,judge)).items,[]);
 await request('GET',applicationDesk,403,member);
 const reviewed=(await request('PATCH',applicationDesk+'/'+applicationId,200,admin,{action:'ACCEPT',reason:'Synthetic contact reviewed.'}));
 assert.equal(reviewed.state,'ACCEPTED');assert.ok(reviewed.partnerId);
 await request('PATCH',applicationDesk+'/'+applicationId,409,admin,{action:'ACCEPT',reason:'No duplicate draft.'});
-const applicationDraft=(await request('GET','/site-settings',200,admin)).settings.partners.find(row=>row.id===reviewed.partnerId);
-assert.equal(applicationDraft.isPublished,false);
-assert.ok(!(await request('GET','/site-settings/public',200)).settings.partners.some(row=>row.id===reviewed.partnerId));
-console.log('Studio applications: private account history, explicit editorial decision, idempotency and unpublished partner draft only.');
+const adminApplication=(await request('GET','/site-settings',200,admin)).settings.partners.find(row=>row.id===reviewed.partnerId);
+assert.equal(adminApplication.isPublished,true);
+assert.equal(adminApplication.studioPlacement,'USD_PRO');
+const cabinet=(await request('GET',cabinetPath,200,member)).items.find(row=>row.id===reviewed.partnerId);
+assert.equal(cabinet.name,application.name);
+assert.deepEqual(cabinet.profile.services,application.services);
+const works=[{id:'fb669ec8-2405-443c-a91a-eb47a37b574c',title:'Synthetic installation project',
+ description:'First measurement.\n\nFinal tuning.',url:'https://example.invalid/application/project'}];
+await request('PATCH',cabinetPath+'/'+reviewed.partnerId,200,member,{description:application.description,services:application.services,works});
+const applicationStudio=(await request('GET','/site-settings/public',200)).settings.partners.find(row=>row.id===reviewed.partnerId);
+assert.equal(applicationStudio.studioPlacement,'USD_PRO');
+assert.deepEqual(applicationStudio.studioProfile.works,works);
+assert.equal('internal' in applicationStudio.studioProfile,false);
+console.log('Studio applications: private history, idempotent approval into USD Pro only, owner cabinet and published portfolio.');
 
 const generators=await request('GET','/equipment?category=GENERATOR',200);
 assert.ok(generators.items.some(row=>row.id==='candidate-power-device'));

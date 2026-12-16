@@ -79,36 +79,39 @@ test('pausing USD Pro removes public studio data, stops new applications and ret
  expect(row.partners).toContainEqual(manual);
 });
 
-test('approving a studio application writes a draft that is not public until editorial publication',async()=>{
- const request={id:'fixture-application',name:'Тестовая студия',state:'PENDING',nameKey:'тестовая студия@тюмень',
+test('approval publishes only in USD Pro and grants editing exclusively to the accepted applicant',async()=>{
+ const id='a0000000-0000-0000-0000-000000000001';
+ const applicant={sub:'u1',role:'PARTICIPANT'} as any;
+ const other={sub:'u2',role:'PARTICIPANT'} as any;
+ let request:any={id,userId:applicant.sub,name:'Тестовая студия',state:'PENDING',nameKey:'тестовая студия@тюмень',
   description:'Тестовое описание',profile:{city:'Тюмень',services:['Установка'],contactUrl:'https://example.test/request'}};
+ const findOwned=(where:any)=>request.userId===where.userId&&request.state===where.state&&request.partnerId&&
+  (where.id===undefined||request.id===where.id)&&(typeof where.partnerId!=='string'||where.partnerId===request.partnerId);
  let row:any={navigation:{},partners:[]};
  const db:any={
   $executeRaw:jest.fn<any>().mockResolvedValue(0),
   $queryRaw:jest.fn<any>().mockResolvedValue([]),
   $transaction:async (run:any)=>run(db),
-  siteSettings:{findUnique:async()=>row,update:async ({data}:any)=>(row={...row,...data}),
-   upsert:async ({update}:any)=>(row={...row,...update})},
-  studioApplication:{findUnique:async()=>request,update:async ({data}:any)=>({...request,...data})},
+  siteSettings:{findUnique:async()=>row,update:async ({data}:any)=>(row={...row,...data})},
+  studioApplication:{findUnique:async()=>request,update:async ({data}:any)=>(request={...request,...data}),
+   findMany:async ({where}:any)=>findOwned(where)?[request]:[],findFirst:async ({where}:any)=>findOwned(where)?request:null},
   auditLog:{create:jest.fn<any>().mockResolvedValue({})},
  };
  const cms=new SiteSettingsService(db),service=new StudioApplicationsService(db);
  const result=await service.decide({sub:'admin',role:'ADMIN'} as any,request.id,{action:'ACCEPT',reason:'Контакт проверен'});
- expect(result).toMatchObject({state:'ACCEPTED',partnerId:'studio-fixture-application'});
- expect(row.partners).toMatchObject([{id:result.partnerId,isPublished:false,studioPlacement:'USD_PRO',website:request.profile.contactUrl}]);
+ expect(result).toMatchObject({state:'ACCEPTED',partnerId:'studio-'+id});
+ expect(row.partners).toMatchObject([{id:result.partnerId,isPublished:true,studioPlacement:'USD_PRO'}]);
+ expect((await cms.getPublic('site')).settings.partners[0]).toMatchObject({id:result.partnerId,isPublished:true,studioPlacement:'USD_PRO'});
+ await expect(service.cabinet(other)).resolves.toEqual({items:[]});
+ await expect(service.cabinet(applicant)).resolves.toMatchObject({items:[{id:result.partnerId,isPublished:true}]});
+ const payload={description:'Новая студия',services:['Настройка'],works:[{title:'Пример',url:'https://example.test/work'}]};
+ await expect(service.saveCabinet(other,result.partnerId,payload)).rejects.toThrow('Студия не найдена');
+ await expect(service.saveCabinet(applicant,result.partnerId,{...payload,works:[{title:'Неверная ссылка',url:'javascript:void(0)'}]})).rejects.toThrow('HTTPS');
+ await expect(service.saveCabinet(applicant,result.partnerId,payload)).resolves.toMatchObject({
+  description:payload.description,profile:{services:payload.services,works:payload.works,contactUrl:request.profile.contactUrl}});
+ row.partners[0].studioPlacement='BOTH';
+ expect((await cms.getPublic('site')).settings.partners[0]).toMatchObject({studioPlacement:'USD_PRO',studioProfile:{works:payload.works}});
+ row.partners[0].isPublished=false;
+ await service.saveCabinet(applicant,result.partnerId,payload);
  expect((await cms.getPublic('site')).settings.partners).toHaveLength(0);
- await cms.update({_partnersRevision:(await cms.getAdmin()).settings._partnersRevision,
-  partners:row.partners.map((studio:any)=>({...studio,isPublished:true}))},'admin');
- expect((await cms.getPublic('site')).settings.partners[0]).toMatchObject({id:result.partnerId,isPublished:true,studioPlacement:'USD_PRO',
-  studioProfile:{contactUrl:request.profile.contactUrl}});
- const savePlacement=async (studioPlacement:string)=>cms.update({
-  _partnersRevision:(await cms.getAdmin()).settings._partnersRevision,
-  partners:row.partners.map((studio:any)=>({...studio,studioPlacement})),
- },'admin');
- await expect(savePlacement('UNKNOWN')).rejects.toThrow('где показывать');
- await savePlacement('BOTH');
- expect((await cms.getPublic('site')).settings.partners[0]).toMatchObject({studioPlacement:'BOTH',studioProfile:{contactUrl:request.profile.contactUrl}});
- await savePlacement('PARTNERS');
- expect((await cms.getPublic('site')).settings.partners[0]).not.toHaveProperty('studioProfile');
- expect(row.partners[0].studioProfile.contactUrl).toBe(request.profile.contactUrl);
 });

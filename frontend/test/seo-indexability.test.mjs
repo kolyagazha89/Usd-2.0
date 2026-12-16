@@ -56,6 +56,15 @@ test('nginx serves robots as text, dynamic sitemap as XML and rejects unknown SP
  assert.match(conf,/map \$request_uri \$usd_robots_tag/);
  assert.match(conf,/login\|verify-email/);
  assert.ok(conf.includes('~^/venue/live/?$ 1;'));
+ const map=conf.split('map $uri $usd_spa_route {')[1].split('\n}')[0];
+ const studioRoutes=map.split('\n').filter(line=>line.includes('~^/usd-pro')).map(line=>new RegExp(line.trim().replace(/^"?~/,'').replace(/"?\s+1;$/,'')));
+ const canReach=path=>studioRoutes.some(route=>route.test(path));
+ assert.equal(canReach('/usd-pro'),true);
+ assert.equal(canReach('/usd-pro/studio-test/works/work-one'),true);
+ for(const path of ['/usd-pro/private','/usd-pro/studio-test/works','/usd-pro/abc/works/x/extra','/usd-pro/abc/works/slug.with.dot','/usd-pro/'+'a'.repeat(129)+'/works/x']){
+  assert.equal(canReach(path),false,path);
+ }
+
  assert.ok(conf.includes('~^/venue/live([?]|$) "noindex, nofollow";'));
  assert.match(conf,/offline-event/);
  assert.match(robots,/Sitemap: https:\/\/app\.usd-russia\.ru\/sitemap\.xml/);
@@ -84,4 +93,21 @@ test('published legal document pages have the correct title rather than a 404 ti
  assert.equal(isIndexablePublicRoute('/documents/unknown-document'),false);
  assert.equal(publicSeoMetadata('/documents/unknown-document').indexable,false);
  assert.equal(isIndexablePublicRoute('/documents/%2Fsecret'),false);
+});
+
+test('USD Pro work uses only the visible public studio and exact work on reload',()=>{
+ const path='/usd-pro/abc/works/demo';
+ const studio={id:'abc',name:'Аудио',tier:'STUDIO',isActive:true,isPublished:true,studioPlacement:'USD_PRO',
+  studioProfile:{contactUrl:'https://example.test/',works:[{id:'demo',title:'Проект 2107'}]}};
+ const settings={features:{usdPro:true},partners:[studio]};
+ assert.equal(publicSeoMetadata(path).title,'USD Pro');
+ assert.equal(publicSeoMetadata(path+'?utm_source=share',null,settings).title,'Проект 2107 · Аудио — USD Pro');
+ for(const patch of [{isActive:false},{isPublished:false},{studioPlacement:'PARTNERS'},{id:'other'},{studioProfile:{...studio.studioProfile,contactUrl:''}}]){
+  const meta=publicSeoMetadata(path,null,{...settings,partners:[{...studio,...patch}]});
+  assert.equal(meta.title,'USD Pro');
+  assert.equal(meta.indexable,false);
+ }
+ assert.equal(publicSeoMetadata(path,null,{...settings,features:{usdPro:false}}).title,'USD Pro');
+ assert.equal(publicSeoMetadata(path+'2',null,settings).title,'USD Pro');
+ assert.doesNotMatch(publicSeoMetadata(path+'/extra',null,settings).title,/Проект 2107/);
 });

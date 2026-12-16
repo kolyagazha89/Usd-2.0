@@ -50,7 +50,7 @@ const PUBLIC_AUTH_ENDPOINT = /^\/auth\/(?:login|register|refresh|logout|forgot-p
 async function request<T>(path:string, init:RequestInit={}, retry=true):Promise<T>{
   const generation=authGeneration;
   const headers=new Headers(init.headers);
-  if(init.body && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
+  if(init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
   if(accessToken) headers.set('Authorization',`Bearer ${accessToken}`);
   const sessionBound=headers.has('Authorization');
 
@@ -186,7 +186,18 @@ export async function apiDelete<T=any>(path:string){return request<T>(path,{meth
 
 export function releasePrivateMediaUrl(url:string){releaseTrustedMediaUrl(url);}
 export async function getPrivateMediaObjectUrl(targetType:string,targetId:string):Promise<string>{
-  const path='/media/private-file/'+encodeURIComponent(targetType)+'/'+encodeURIComponent(targetId);
+  return getPrivateMediaAtPath('/media/private-file/'+encodeURIComponent(targetType)+'/'+encodeURIComponent(targetId));
+}
+const studioPhotoPath=(studioId:string)=>'/studio-applications/me/cabinet/'+encodeURIComponent(studioId)+'/photos';
+export function uploadStudioWorkPhoto(studioId:string,file:File){
+  const form=new FormData();
+  form.append('file',file);
+  return request<{id:string}>(studioPhotoPath(studioId),{method:'POST',body:form});
+}
+export function getPrivateStudioWorkPhoto(studioId:string,photoId:string){
+  return getPrivateMediaAtPath(studioPhotoPath(studioId)+'/'+encodeURIComponent(photoId));
+}
+async function getPrivateMediaAtPath(path:string):Promise<string>{
   const read=async(retry:boolean):Promise<string>=>{
     const generation=authGeneration;
     const headers=new Headers();
