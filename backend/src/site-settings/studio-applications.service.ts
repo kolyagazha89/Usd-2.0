@@ -1,3 +1,4 @@
+import {asStudioObject,readStudioWorkUploads} from './studio-photo-registry';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -10,6 +11,10 @@ import {siteFeatureEnabled} from './feature-controls';
 
 type Actor=AuthenticatedRequest['user'];
 const select={id:true,name:true,profile:true,description:true,state:true,partnerId:true,decisionReason:true,createdAt:true,resolvedAt:true} as const;
+function stripPrivateUploads<T extends {profile:unknown}>(app:T){
+ const {studioWorkUploads:_,...profile}=asStudioObject(app.profile);
+ return {...app,profile};
+}
 const limit=12;
 function requireAvailable(){if(process.env.USD_VENUE_LAN_MODE==='true')throw new NotFoundException('Каталог студий недоступен в офлайн-режиме этапа');}
 function admin(actor:Actor){requireAvailable();if(actor.role!=='ADMIN')throw new ForbiddenException();}
@@ -36,7 +41,7 @@ export class StudioApplicationsService{
  constructor(private readonly db:PrismaService){}
  async mine(actor:Actor){
   requireAvailable();
-  return {items:await this.db.studioApplication.findMany({where:{userId:actor.sub},select,orderBy:{createdAt:'desc'},take:25})};
+  return {items:(await this.db.studioApplication.findMany({where:{userId:actor.sub},select,orderBy:{createdAt:'desc'},take:25})).map(stripPrivateUploads)};
  }
  async cabinet(actor:Actor){
   requireAvailable();
@@ -53,13 +58,18 @@ export class StudioApplicationsService{
    throw new BadRequestException('Проверьте описание и примеры работ. Для каждой работы нужна отдельная HTTPS-ссылка.');
   return this.db.$transaction(async tx=>{
    await lockSiteSettings(tx);
-   const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true}});
+   const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true,profile:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
    const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
    const rows=rowsOf(settings?.partners);
    const index=rows.findIndex(row=>row&&typeof row==='object'&&!Array.isArray(row)&&row.id===id);
    const current=cabinetRow(rows[index]);
    if(!current)throw new NotFoundException('Студия не найдена.');
+   const photos=works.flatMap(work=>work.photos??[]).map(photo=>photo.id);
+   const uploaded=new Set(readStudioWorkUploads(app.profile).map(photo=>photo.id));
+   if(photos.some(photo=>!uploaded.has(photo)))
+    throw new BadRequestException('Используйте только загруженные фотографии этой студии.');
+
    const studioProfile=readStudioProfile({...current.profile,services:input.services,works});
    if(!studioProfile)throw new BadRequestException('Укажите от одной до восьми разных услуг.');
    const next={...(rows[index] as Record<string,unknown>),description,studioProfile};
@@ -77,7 +87,7 @@ export class StudioApplicationsService{
    if(!user.length)throw new ForbiddenException();
    const key={userId:actor.sub,nameKey:data.nameKey};
    const existing=await tx.studioApplication.findUnique({where:{userId_nameKey:key},select});
-   if(existing)return existing;
+   if(existing)return stripPrivateUploads(existing);
    const pending=await tx.studioApplication.count({where:{userId:actor.sub,state:'PENDING'}});
    if(pending>=5)throw new ConflictException('У вас уже пять открытых заявок. Дождитесь решения редакции.');
    return tx.studioApplication.create({data:{...data,userId:actor.sub},select});
@@ -87,7 +97,7 @@ export class StudioApplicationsService{
   admin(actor);const position=at(page);
   const rows=await this.db.studioApplication.findMany({where:{state:'PENDING'},select,
    orderBy:[{createdAt:'asc'},{id:'asc'}],skip:position*limit,take:limit+1});
-  return {items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
+  return {items:rows.slice(0,limit).map(stripPrivateUploads),hasMore:rows.length>limit&&position<99};
  }
  async decide(actor:Actor,id:string,input:StudioDecisionDto){
   admin(actor);
@@ -124,7 +134,7 @@ export class StudioApplicationsService{
    const result=await tx.studioApplication.update({where:{id},data:{state,partnerId,decisionReason:reason,resolvedAt:now},select});
    await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_APPLICATION_'+state,entity:'StudioApplication',entityId:id,
     metadata:{partnerId,published:input.action==='ACCEPT'}}});
-   return result;
+   return stripPrivateUploads(result);
   });
  }
 }

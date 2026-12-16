@@ -12,14 +12,29 @@ function url(value:unknown){
 }
 export function readStudioWorks(value:unknown){
  if(!Array.isArray(value)||value.length>8)return null;
- const works:{title:string;description:string;url:string}[]=[];
+ const works:{title:string;description:string;url?:string;photos?:{id:string;caption:string}[]}[]=[];
+ const used=new Set<string>();
  for(const raw of value){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
   const row=raw as Record<string,unknown>,title=string(row.title,100),link=url(row.url);
   const description=row.description===undefined||row.description===''?'':string(row.description,400);
-  if(!title||!link||row.description!==undefined&&row.description!==''&&!description)return null;
-  if(works.some(work=>work.url===link))return null;
-  works.push({title,description,url:link});
+  const photos:{id:string;caption:string}[]=[];
+  if(row.photos!==undefined){
+   if(!Array.isArray(row.photos)||row.photos.length>6)return null;
+   for(const photo of row.photos){
+    if(!photo||typeof photo!=='object'||Array.isArray(photo))return null;
+    const id=typeof photo.id==='string'?photo.id.toLowerCase():'';
+    const caption=photo.caption===undefined||photo.caption===''?'':string(photo.caption,160);
+    if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)||used.has(id)
+      ||photo.caption!==undefined&&photo.caption!==''&&!caption)return null;
+    used.add(id);
+    photos.push({id,caption});
+   }
+  }
+  if(!title||link===undefined||!link&&!photos.length||used.size>24
+    ||row.description!==undefined&&row.description!==''&&!description)return null;
+  if(link&&works.some(work=>work.url===link))return null;
+  works.push({title,description,...(link?{url:link}:{}),...(photos.length?{photos}:{})});
  }
  return works;
 }

@@ -36,6 +36,7 @@ const title='Как мы собрали новый короб';
 const photo={kind:'image',assetId:'garage-journal-fixture',alt:'Схема сборки',caption:'Готовый короб'};
 const story={id:'fixture-post',title,publishedAt:'2026-12-11T12:00:00Z',description:'Доработка повседневной системы.',car,cover:photo};
 const pageData=items=>({enabled:true,items,hasMore:false});
+const studioPng=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect fill="#1e293b" width="100%" height="100%"/><rect fill="#dc254c" x="30" y="270" width="580" height="20"/><text fill="white" x="30" y="120" font-size="48">USD · GARAGE</text></svg>';
 const browser=await chromium.launch(getBrowserLaunchOptions());
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -46,6 +47,7 @@ try{
   const context=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block',reducedMotion:'reduce'});
   let enabled=true,articleStatus=503,feedStatus=200,cmsStatus=200,longDirectory=false,role=null;
   const writes=[];
+  const uploaded=[];let uploadAttempts=0,publicationAtUploads=0;
   const requestId='studio-request',partnerId='approved-studio';
   let studioWorkflow=false,application=null,approvedCard=null,editedPartner=partner,revision=1,queueClosed=false,failOpening=false;
   const settings=()=>({partners:approvedCard?[studio,approvedCard,editedPartner]:[studio,editedPartner],_partnersRevision:String(revision),featureControls:{usdPro:enabled}});
@@ -65,6 +67,23 @@ try{
      return route.fulfill({status:201,json:application});
     }
     return route.fulfill({json:{items:application?[application]:[]}});
+   }
+   if(target.includes('/photos/')&&target.startsWith('/studio-applications/public/')){
+    const photoId=target.split('/').at(-1);
+    const published=enabled&&approvedCard?.isPublished&&approvedCard.studioProfile.works?.some(work=>work.photos?.some(photo=>photo.id===photoId));
+    return published?route.fulfill({contentType:'image/png',body:studioPng}):route.fulfill({status:404,json:{message:'Фото не найдено'}});
+   }
+   if(target.startsWith('/studio-applications/me/cabinet')&&target.includes('/photos')){
+    if(role!=='PARTICIPANT'||!approvedCard)return route.fulfill({status:404,json:{message:'Фото не найдено'}});
+    if(method==='POST'){
+     uploadAttempts++;
+     assert.match(route.request().headers()['content-type'],/^multipart\/form-data; boundary=/);
+     if(uploadAttempts===2)return route.fulfill({status:503,json:{message:'Тестовый сбой загрузки'}});
+     const id='photo-'+(uploaded.length+1);uploaded.push(id);
+     if(approvedCard.studioProfile.works?.length)publicationAtUploads++;
+     return route.fulfill({status:201,json:{id}});
+    }
+    return route.fulfill({contentType:'image/png',body:studioPng});
    }
    if(target.startsWith('/studio-applications/me/cabinet')){
     const canEdit=role==='PARTICIPANT'&&Boolean(approvedCard);
@@ -283,10 +302,24 @@ try{
    await cabinet.getByRole('button',{name:'Добавить работу',exact:true}).click();
    await cabinet.getByRole('textbox',{name:'Название',exact:true}).fill('Система в тестовом авто');
    await cabinet.getByRole('textbox',{name:'Что сделали',exact:true}).fill('Настроили DSP и установили сабвуфер.');
+   await cabinet.getByLabel('Добавить фотографии').setInputFiles([
+    {name:'project-before.png',mimeType:'image/png',buffer:studioPng},
+    {name:'project-after.png',mimeType:'image/png',buffer:studioPng},
+   ]);
+   await cabinet.getByRole('textbox',{name:'Подпись к фото 1'}).fill('Готовая система');
+   await cabinet.getByRole('textbox',{name:'Подпись к фото 2'}).fill('Настройка DSP');
    await cabinet.getByRole('textbox',{name:'Ссылка на фото, видео или проект',exact:true}).fill('https://example.test/work');
-   await cabinet.getByRole('button',{name:'Сохранить страницу студии'}).click();
+   const save=cabinet.getByRole('button',{name:'Сохранить страницу студии'});
+   await save.click();
+   await cabinet.getByRole('alert').getByText('Тестовый сбой загрузки').waitFor();
+   assert.equal(uploaded.length,1);
+   assert.equal(writes.length,2,'a failed upload must not publish the work');
+   assert.equal(await cabinet.getByRole('textbox',{name:'Подпись к фото 2'}).inputValue(),'Настройка DSP');
+   await save.click();
    await cabinet.getByText('Изменения сохранены.').waitFor();
-   assert.deepEqual(writes[2].works,[{title:'Система в тестовом авто',description:'Настроили DSP и установили сабвуфер.',url:'https://example.test/work'}]);
+   assert.deepEqual(uploaded,['photo-1','photo-2']);assert.equal(uploadAttempts,3);assert.equal(publicationAtUploads,0);
+   assert.deepEqual(writes[2].works,[{title:'Система в тестовом авто',description:'Настроили DSP и установили сабвуфер.',url:'https://example.test/work',
+    photos:[{id:'photo-1',caption:'Готовая система'},{id:'photo-2',caption:'Настройка DSP'}]}]);
    assert.ok(await applicant.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await applicant.screenshot({path:path.join(output,`studio-cabinet-${width}.png`)});
    const publicPath=await cabinet.getByRole('link',{name:'Открыть публичную страницу'}).getAttribute('href');
@@ -296,6 +329,16 @@ try{
    await visitor.getByRole('heading',{name:'Система в тестовом авто'}).waitFor();
    assert.equal(await visitor.getByRole('link',{name:'Посмотреть работу'}).getAttribute('href'),'https://example.test/work');
    assert.equal(await visitor.getByRole('button',{name:'Сохранить страницу студии'}).count(),0);
+   await visitor.getByRole('button',{name:'Открыть фотографии: Система в тестовом авто'}).click();
+   const gallery=visitor.getByRole('dialog',{name:'Фотографии: Система в тестовом авто'});
+   await gallery.getByRole('img',{name:'Готовая система'}).waitFor();
+   await gallery.getByRole('button',{name:'Следующее фото'}).click();
+   await gallery.getByRole('img',{name:'Настройка DSP'}).waitFor();
+   await visitor.waitForFunction(()=>document.querySelector('dialog img')?.naturalWidth>0);
+   await visitor.screenshot({path:path.join(output,`studio-gallery-${width}.png`)});
+   await visitor.keyboard.press('Escape');
+   assert.ok(await visitor.getByRole('button',{name:'Открыть фотографии: Система в тестовом авто'}).evaluate(node=>node===document.activeElement));
+
    await visitor.goto(base+'/partners');
    await visitor.getByRole('heading',{name:partner.name,exact:true}).waitFor();
    assert.equal(await visitor.getByRole('heading',{name:'Тестовая студия'}).count(),0);

@@ -1,4 +1,8 @@
-import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req} from '@nestjs/common';
+import {FileInterceptor} from '@nestjs/platform-express';
+import type {Response} from 'express';
+import {Public} from '../auth/public.decorator';
+import {StudioGalleryService,studioPhotoMaxBytes} from './studio-gallery.service';
+import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req,Res,UploadedFile,UseInterceptors} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Roles} from '../auth/roles.decorator';
 import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto} from './studio-applications.dto';
@@ -6,7 +10,7 @@ import {StudioApplicationsService} from './studio-applications.service';
 
 @Controller('studio-applications')
 export class StudioApplicationsController{
- constructor(private readonly service:StudioApplicationsService){}
+ constructor(private readonly service:StudioApplicationsService,private readonly gallery:StudioGalleryService){}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('me')
  mine(@Req() req:AuthenticatedRequest){return this.service.mine(req.user);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('me')
@@ -16,6 +20,26 @@ export class StudioApplicationsController{
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id')
  saveCabinet(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:StudioCabinetDto){
   return this.service.saveCabinet(req.user,id,dto);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('me/cabinet/:id/photos')
+ @UseInterceptors(FileInterceptor('file',{limits:{fileSize:studioPhotoMaxBytes,files:1,fields:0,parts:2}}))
+ uploadPhoto(@Req() req:AuthenticatedRequest,@Param('id') id:string,@UploadedFile() file?:{buffer:Buffer;mimetype:string}){
+  return this.gallery.upload(req.user.sub,id,file);
+ }
+ @Roles('PARTICIPANT') @Get('me/cabinet/:id/photos/:photoId')
+ async privatePhoto(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Param('photoId') photoId:string,@Res() response:Response){
+  response.setHeader('Cache-Control','private, no-store');
+  this.sendPhoto(response,await this.gallery.ownerPhoto(req.user.sub,id,photoId));
+ }
+ @Public() @Get('public/:id/photos/:photoId')
+ async publicPhoto(@Param('id') id:string,@Param('photoId') photoId:string,@Res() response:Response){
+  response.setHeader('Cache-Control','no-store');
+  this.sendPhoto(response,await this.gallery.publicPhoto(id,photoId));
+ }
+ private sendPhoto(response:Response,photo:{body:Buffer;contentType:string}){
+  response.setHeader('Content-Type',photo.contentType);
+  response.setHeader('X-Content-Type-Options','nosniff');
+  response.send(photo.body);
  }
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin')
  queue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.queue(req.user,page);}

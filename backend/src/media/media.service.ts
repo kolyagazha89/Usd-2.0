@@ -1,3 +1,4 @@
+import {normalizeStudioImage} from './studio-image-normalization';
 import {isEditorialPhoto,isManagedEditorialPhoto,newsPhotoIsPublic,validEditorialPhoto} from '../site-settings/news-article';
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from '../site-settings/feature-controls';
@@ -803,6 +804,25 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     }
     return { success: true, targetType, targetId: normalizedTargetId, deletedVersions: uploads.length, storageCleanupPending };
   }
+
+  // These objects are never registered in MediaUpload or served by its routes.
+  async writeStudioPhoto(objectKey:string,bytes:Buffer,contentType:string){
+    this.assertWritableMediaMode();
+    if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>5*1024*1024||!ALLOWED_IMAGE_TYPES.has(contentType))
+      throw new BadRequestException('Выберите JPEG, PNG или WebP размером до 5 МБ.');
+    const normalized=normalizeStudioImage(bytes,contentType);
+    let response:Response;
+    try{
+      response=await fetch(this.presignedUrl('PUT',objectKey,contentType,120),{
+        method:'PUT',headers:{'Content-Type':contentType},body:normalized as unknown as BodyInit,signal:AbortSignal.timeout(10000),
+      });
+    }catch{throw new ServiceUnavailableException('Не удалось сохранить фотографию. Попробуйте ещё раз.');}
+    await response.body?.cancel().catch(()=>undefined);
+    if(!response.ok)throw new ServiceUnavailableException('Не удалось сохранить фотографию. Попробуйте ещё раз.');
+    return objectKey;
+  }
+
+  readStudioPhoto(objectKey:string){return this.readStoredMedia(objectKey);}
 
   async getSiteAssetBuffer(targetId: string) {
     const upload = await this.prisma.mediaUpload.findFirst({

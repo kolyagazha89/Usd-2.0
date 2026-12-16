@@ -1,3 +1,4 @@
+import {StudioPortfolio,studioWorkPhotoUrl} from './StudioPortfolio';
 import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
 import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
@@ -15,8 +16,8 @@ export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioE
 }
 
 export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string}){
- const cabinet=useStudioCabinet(accountId);
  const params=new URLSearchParams(path.split('?')[1]??''),city=params.get('city')??'',selected=params.get('studio')??'';
+ const cabinet=useStudioCabinet(!selected&&params.get('apply')!=='1'?accountId:undefined);
  const [search,setSearch]=useState(params.get('q')??''),[filter,setFilter]=useState(city);
  const studios=rows.filter(row=>row.tier==='STUDIO'&&row.id&&row.isPublished===true&&studioContact(row.studioProfile?.contactUrl));
  const cities=Array.from(new Set(studios.map(row=>row.studioProfile!.city))).sort((a,b)=>a.localeCompare(b,'ru'));
@@ -37,18 +38,14 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
     <p className="usd-studio-city"><MapPin size={16} aria-hidden/> {studio.city}</p>
     <h2 data-studio-heading tabIndex={-1}>{detail.name}</h2>
     <p className="usd-studio-verified">Контакт проверен <time dateTime={studio.verifiedOn}>{studio.verifiedOn.split('-').reverse().join('.')}</time></p>
+   <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
+    {studioContact(studio.portfolioUrl)&&<a className="u-btn u-quiet" href={studioContact(studio.portfolioUrl)} target="_blank" rel="noopener noreferrer">Посмотреть портфолио</a>}</div>
    </header>
    {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия USD Pro'} className="p-article-cover"/>}
    {detail.description&&<p className="p-lead">{detail.description}</p>}
-   {(studio.works??[]).some(work=>studioContact(work.url))&&<section className="usd-studio-portfolio" aria-label="Примеры работ">
-    <h3>Примеры работ</h3><div className="usd-studio-grid">{studio.works!.filter(work=>studioContact(work.url)).map((work,index)=><article className="u-panel usd-studio-card" key={index}>
-     <h4>{work.title}</h4>{work.description&&<p>{work.description}</p>}
-     <a className="u-btn u-quiet" href={studioContact(work.url)} target="_blank" rel="noopener noreferrer">Посмотреть работу <ArrowUpRight size={16} aria-hidden/></a>
-    </article>)}</div>
-   </section>}
    <h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
-   <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
-    {studioContact(studio.portfolioUrl)&&<a className="u-btn u-quiet" href={studioContact(studio.portfolioUrl)} target="_blank" rel="noopener noreferrer">Посмотреть портфолио</a>}</div>
+
+   <StudioPortfolio studioId={detail.id!} works={studio.works??[]}/>
    <p>Каталог не меняет правила, результаты и зачёт соревнований USD.</p>
   </article>;
  }
@@ -71,13 +68,16 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
    action={studios.length?<Button to={studioPath} quiet>Показать все студии</Button>:undefined}>
    {studios.length?'Попробуйте выбрать другой город или искать по одной услуге.':'Карточки появятся после проверки контактов и публикации редакцией.'}
   </EmptyState>}
-  <div className="usd-studio-grid" data-count={found.length}>{found.map(row=><article className="u-panel public-equipment-card usd-studio-card" key={row.id}>
+  <div className="usd-studio-grid" data-count={found.length}>{found.map(row=>{
+   const cover=row.studioProfile?.works?.find(work=>work.photos?.length)?.photos?.[0];
+   return <article className="u-panel public-equipment-card usd-studio-card" key={row.id}>
+   {cover&&<img className="usd-studio-directory-photo" src={studioWorkPhotoUrl(row.id!,cover.id)} alt="" loading="lazy"/>}
    <small className="usd-studio-city"><MapPin size={14} aria-hidden/> {row.studioProfile!.city}</small>
    <h3><Speaker size={18} aria-hidden/> {row.name}</h3>
    <ul className="usd-studio-services" aria-label="Услуги">{row.studioProfile!.services.slice(0,4).map(service=><li key={service}>{service}</li>)}
     {row.studioProfile!.services.length>4&&<li>+{row.studioProfile!.services.length-4}</li>}
    </ul>
    <Link to={browsePath+'&studio='+encodeURIComponent(row.id!)} className="u-btn u-quiet">Открыть карточку <ArrowUpRight size={16} aria-hidden/></Link>
-  </article>)}</div>
+  </article>})}</div>
  </section>;
 }

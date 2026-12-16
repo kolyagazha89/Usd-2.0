@@ -1,3 +1,4 @@
+import {normalizeStudioImage} from './studio-image-normalization';
 import { deflateSync } from 'node:zlib';
 import { validateDocxBytes, validateImageBytes } from './media-format-validation';
 
@@ -90,4 +91,29 @@ describe('media format validation before S3 promotion', () => {
     ]);
     expect(() => validateDocxBytes(withExternalLinks)).toThrow('внешние связи');
   });
+});
+
+test('studio PNG normalizer removes GPS/text/unknown ancillary chunks while preserving pixels',()=>{
+ const original=png();
+ const withLocation=Buffer.concat([original.subarray(0,33),chunk('eXIf',Buffer.from('gps')),chunk('tEXt',Buffer.from('private')),original.subarray(33)]);
+ expect(normalizeStudioImage(withLocation,'image/png')).toEqual(original);
+});
+test('studio JPEG normalizer strips metadata before or between scans',()=>{
+ const start=Buffer.from([255,216]);
+ const frame=Buffer.from([255,192,0,8,8,0,1,0,1,1]);
+ const meta=Buffer.from([255,225,0,5,71,80,83]);
+ const scan=Buffer.from([255,218,0,2,11,255,0,21]);
+ const end=Buffer.from([255,217]);
+ expect(normalizeStudioImage(Buffer.concat([start,meta,frame,scan,meta,scan,end]),'image/jpeg'))
+  .toEqual(Buffer.concat([start,frame,scan,scan,end]));
+});
+test('studio WebP normalizer removes EXIF and rewrites RIFF size',()=>{
+ const riff=(chunks:Buffer[])=>{
+  const result=Buffer.concat([Buffer.from('RIFF0000WEBP'),...chunks]);
+  result.writeUInt32LE(result.length-8,4);
+  return result;
+ };
+ const vp8l=Buffer.from([86,80,56,76,9,0,0,0,47,0,0,0,0,0,0,0,0,0]);
+ const exif=Buffer.from([69,88,73,70,3,0,0,0,71,80,83,0]);
+ expect(normalizeStudioImage(riff([vp8l,exif]),'image/webp')).toEqual(riff([vp8l]));
 });
