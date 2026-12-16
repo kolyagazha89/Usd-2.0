@@ -1,6 +1,6 @@
 export type ShareCard = {
  id:string; title:string; measure?:string; detail:string[];
- verifyPath?:string; verifyRow?:unknown;
+ verifyPath?:string; verifyRow?:unknown; resultCarId?:string;
 };
 export function fitPosterLines(value:string,width:number,max:number,min:number,count:number,measure:(value:string,size:number)=>number){
  const text=value.trim().replace(/\s+/gu,' ');
@@ -24,7 +24,7 @@ export function fitPosterLines(value:string,width:number,max:number,min:number,c
 
 const family='"Roboto Condensed", sans-serif';
 export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCard,emblem:HTMLImageElement,
- qr:HTMLCanvasElement,photo:HTMLImageElement|null,caption:string,profileUrl:string){
+ qr:HTMLCanvasElement,photo:HTMLImageElement|null,caption:string,profileUrl:string,photoFromAnotherCar=false){
  const portrait=ctx.canvas.height===1920;
  const height=ctx.canvas.height, safe=72, width=1080-safe*2;
  const text=(value:string,y:number,max:number,color:string,weight=750,limit=width,rows=1,x=safe)=>{
@@ -63,7 +63,6 @@ export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCa
   shade.addColorStop(Math.max(.38,(y+h*.18)/hero),'rgba(5,6,9,.08)');
   shade.addColorStop(Math.max(.68,(y+h*.75)/hero),'rgba(5,6,9,0)');shade.addColorStop(1,'#101114');
   ctx.fillStyle=shade;ctx.fillRect(0,0,1080,hero);
-  text('Из гаража: '+caption,hero-72,36,primary);
  }else{
   const side=portrait?540:290;
   ctx.drawImage(emblem,portrait?270:720,portrait?323:65,side,side);
@@ -94,4 +93,19 @@ export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCa
  const left=safe+qrSide+32;
  text('Открыть профиль USD',footer+37,40,primary,800,1080-safe-left,1,left);
  text(new URL(profileUrl).host+new URL(profileUrl).pathname,footer+94,30,muted,500,1080-safe-left,2,left);
+ if(photo){
+  // The source is required, even when the name/result consumes all of the
+  // content area. A fixed line beneath the URL keeps it off the car and score.
+  const source=photoFromAnotherCar?'Фото не с этого замера':'Фото из гаража',label=(photoFromAnotherCar?'':caption).trim().replace(/\s+/gu,' ');
+  const capacity=1080-safe-left;
+  ctx.font='650 34px '+family;
+  let value=label?source+' · '+label:source;
+  if(ctx.measureText(value).width>capacity){
+   const parts=Array.from(new Intl.Segmenter('ru',{granularity:'grapheme'}).segment(label),item=>item.segment);
+   while(parts.length&&ctx.measureText(source+' · '+parts.join('')+'…').width>capacity)parts.pop();
+   value=parts.length?source+' · '+parts.join('').trimEnd()+'…':source;
+  }
+  ctx.fillStyle=muted;
+  ctx.fillText(value,left,footer+194);
+ }
 }

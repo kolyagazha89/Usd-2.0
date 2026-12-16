@@ -49,7 +49,7 @@ function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePa
    detail:[row.direction+' · '+row.className,'Сезон '+row.year],verifyPath:titles.sourcePath(row),verifyRow:row,
   })),
   ...sportAwards.data.filter(award=>award.kind!=='FORMER_RECORD').map(award=>({
-   id:award.source+'-'+award.sourceId,verifyPath:sportAwards.sourcePath(award),verifyRow:award,
+   id:award.source+'-'+award.sourceId,verifyPath:sportAwards.sourcePath(award),verifyRow:award,resultCarId:award.car?.id,
    title:award.kind==='CURRENT_RECORD'?'Рекорд USD':award.kind==='STAGE_WINNER'?'Победа на этапе':'Призовое место',
    measure:publicResultValue(award.value)+' '+unit({...award,className:award.class.name,direction:award.class.direction}),
    detail:[award.class.direction+' · '+award.class.name,award.stage.name+' · '+award.season,...(award.place?[award.place+'-е место']:[])],
