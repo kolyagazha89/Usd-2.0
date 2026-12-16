@@ -1,3 +1,6 @@
+import {visiblePartners} from './partner-model.ts';
+import {studioContact,studioWorkKey,studioWorkRoute} from '../studios/studio-model.ts';
+
 /**
  * Public SEO policy: never advertise private IDs, unpublished stages or arbitrary
  * SPA fallback paths to search engines. CMS overrides are homepage-only.
@@ -55,8 +58,18 @@ export function isIndexablePublicRoute(path:string):boolean{
   return value.length>0&&value.length<=150&&!value.includes('/')&&!value.includes('\\')&&!/[?#]/.test(value);
  }catch{return false}
 }
-export function publicSeoMetadata(path:string,stage?:SeoStage|null):SeoMetadata{
+type SeoStudioSettings={partners?:unknown;features?:{usdPro?:boolean}};
+export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:SeoStudioSettings):SeoMetadata{
  const route=path.split(/[?#]/,1)[0]||'/';
+ const project=studioWorkRoute(route);
+ if(route==='/usd-pro'||project){
+  const fallback={title:'USD Pro',description:'Студии автозвука и их работы в USD Pro.',indexable:false};
+  if(!project||settings?.features?.usdPro===false||new URLSearchParams(path.split('?')[1]).get('apply')==='1')return fallback;
+  const studio=visiblePartners(settings?.partners,'USD_PRO').find(row=>row.id===project.studioId&&studioContact(row.studioProfile?.contactUrl));
+  const work=studio?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
+  if(!work?.title)return fallback;
+  return {...fallback,title:[work.title,studio?.name].filter(Boolean).join(' · ')+' — USD Pro'};
+ }
  if(route==='/market/desk')return {title:'Тестовая выдача — USD Market',description:'Рабочее место сотрудника выдачи.',indexable:false};
  if(route.startsWith('/stages/')&&!isIndexablePublicRoute(route)){
   return {title:'Страница не найдена — USD',description:'Указанная страница недоступна.',indexable:false};
