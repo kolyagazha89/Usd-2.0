@@ -66,10 +66,20 @@ try{
     }
     return route.fulfill({json:{items:application?[application]:[]}});
    }
+   if(target.startsWith('/studio-applications/me/cabinet')){
+    const canEdit=role==='PARTICIPANT'&&Boolean(approvedCard);
+    if(method==='PATCH'){
+     if(!canEdit)return route.fulfill({status:404,json:{message:'Студия не найдена'}});
+     const data=route.request().postDataJSON();writes.push(data);
+     approvedCard={...approvedCard,description:data.description,studioProfile:{...approvedCard.studioProfile,services:data.services,works:data.works}};
+     return route.fulfill({json:{...approvedCard,profile:approvedCard.studioProfile}});
+    }
+    return route.fulfill({json:{items:canEdit?[{...approvedCard,profile:approvedCard.studioProfile}]:[]}});
+   }
    if(target==='/studio-applications/admin')return route.fulfill({json:{items:application&&!queueClosed?[application]:[],hasMore:false}});
    if(target==='/studio-applications/admin/'+requestId&&method==='PATCH'){
     writes.push(route.request().postDataJSON());queueClosed=true;
-    approvedCard={id:partnerId,name:application.name,description:application.description,tier:'STUDIO',isActive:true,isPublished:false,studioPlacement:'USD_PRO',
+    approvedCard={id:partnerId,name:application.name,description:application.description,tier:'STUDIO',isActive:true,isPublished:true,studioPlacement:'USD_PRO',
      studioProfile:{...application.profile,verifiedOn:studio.studioProfile.verifiedOn}};
     application={...application,state:'ACCEPTED',partnerId,decisionReason:'Ссылка проверена'};
     revision++;return route.fulfill({json:application});
@@ -211,7 +221,7 @@ try{
   }
   if(!baseline){
    studioWorkflow=true;
-   const applicationPath='/partners?view=studios&apply=1';
+   const applicationPath='/usd-pro?view=studios&apply=1';
    await page.goto(base+applicationPath);
    assert.match(await page.getByRole('link',{name:'Войти в USD',exact:true}).getAttribute('href'),/next=/);
    role='PARTICIPANT';
@@ -257,43 +267,40 @@ try{
    assert.deepEqual(writes[0],{name:'Тестовая студия',city:'Тюмень',services:['Установка','Настройка'],contactUrl:'https://example.test/contact',portfolioUrl:'',description:'Установка Настройка',acknowledged:true});
    await assertFit();await screenshot('studio-application');
    role='ADMIN';
-   await page.goto(base+'/admin/partners');
-   await page.getByRole('button',{name:'Заявки студий USD Pro',exact:true}).click();
+   await page.goto(base+'/admin/partners?section=usd-pro');
    const review=page.getByRole('region',{name:'Заявки студий USD Pro'});
-   await review.getByRole('button',{name:'Одобрить и создать черновик',exact:true}).click();
+   await review.getByRole('button',{name:'Подтвердить и опубликовать',exact:true}).click();
    await review.getByRole('textbox',{name:'Комментарий для студии'}).fill('Ссылка проверена');
    await review.getByRole('button',{name:'Сохранить решение'}).click();
-   await review.getByText(/Черновик карточки создан/).waitFor();
+   await review.getByText(/Заявка подтверждена/).waitFor();
    assert.deepEqual(writes[1],{action:'ACCEPT',reason:'Ссылка проверена'});
-   await page.getByText('Тестовая студия',{exact:true}).last().waitFor();
-   const open=review.getByRole('button',{name:'Открыть черновик карточки'});
-   failOpening=true;await open.click();await review.getByRole('alert').filter({hasText:'Список карточек временно недоступен'}).waitFor();
-   failOpening=false;await open.click();
-   const editor=page.getByRole('region',{name:'Карточка студии USD Pro'});
-   assert.equal(await editor.getByRole('textbox',{name:'Ссылка для связи со студией',exact:true}).inputValue(),'https://example.test/contact');
-   await editor.getByText(/Заполнение полей её не публикует/).waitFor();
-   await assertFit();await screenshot('studio-editor');
-   const applicant=await context.newPage();
+   await page.locator('tr').filter({hasText:'Тестовая студия'}).waitFor();
    role='PARTICIPANT';
+   const applicant=await context.newPage();
    await applicant.goto(base+applicationPath);
-   const mine=applicant.getByRole('region',{name:'Заявка студии USD Pro'});
-   await mine.getByText(/Карточка пока недоступна в каталоге/).waitFor();
-   assert.equal(await mine.getByRole('link',{name:'Открыть карточку студии'}).count(),0);
-   role='ADMIN';await page.getByRole('button',{name:'Опубликовать студию',exact:true}).click();
-   await page.getByText('Карточка опубликована: Тестовая студия.',{exact:true}).waitFor();
-   assert.deepEqual(writes[2],{id:partnerId,isPublished:true});
-   const publicLink=page.getByRole('link',{name:'Открыть карточку в каталоге'});
-   assert.match(await publicLink.getAttribute('href'),/studio=approved-studio/);
-   const partnerView=await context.newPage();
-   await partnerView.goto(base+'/partners');
-   await partnerView.getByRole('heading',{name:partner.name,exact:true}).waitFor();
-   assert.equal(await partnerView.getByRole('heading',{name:'Тестовая студия',exact:true}).count(),0);
-   await partnerView.close();
-   role='PARTICIPANT';await applicant.reload();
-   await mine.getByRole('link',{name:'Открыть карточку студии'}).click();
-   await applicant.getByRole('heading',{name:'Тестовая студия',exact:true}).waitFor();
-   await applicant.close();
-   role='ADMIN';
+   await applicant.getByRole('link',{name:'Кабинет студии',exact:true}).click();
+   const cabinet=applicant.getByRole('region',{name:'Кабинет студии USD Pro'});
+   await cabinet.getByRole('button',{name:'Добавить работу',exact:true}).click();
+   await cabinet.getByRole('textbox',{name:'Название',exact:true}).fill('Система в тестовом авто');
+   await cabinet.getByRole('textbox',{name:'Что сделали',exact:true}).fill('Настроили DSP и установили сабвуфер.');
+   await cabinet.getByRole('textbox',{name:'Ссылка на фото, видео или проект',exact:true}).fill('https://example.test/work');
+   await cabinet.getByRole('button',{name:'Сохранить страницу студии'}).click();
+   await cabinet.getByText('Изменения сохранены.').waitFor();
+   assert.deepEqual(writes[2].works,[{title:'Система в тестовом авто',description:'Настроили DSP и установили сабвуфер.',url:'https://example.test/work'}]);
+   assert.ok(await applicant.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await applicant.screenshot({path:path.join(output,`studio-cabinet-${width}.png`)});
+   const publicPath=await cabinet.getByRole('link',{name:'Открыть публичную страницу'}).getAttribute('href');
+   role=null;
+   const visitor=await context.newPage();
+   await visitor.goto(base+publicPath);
+   await visitor.getByRole('heading',{name:'Система в тестовом авто'}).waitFor();
+   assert.equal(await visitor.getByRole('link',{name:'Посмотреть работу'}).getAttribute('href'),'https://example.test/work');
+   assert.equal(await visitor.getByRole('button',{name:'Сохранить страницу студии'}).count(),0);
+   await visitor.goto(base+'/partners');
+   await visitor.getByRole('heading',{name:partner.name,exact:true}).waitFor();
+   assert.equal(await visitor.getByRole('heading',{name:'Тестовая студия'}).count(),0);
+   await visitor.close();await applicant.close();
+   role='ADMIN';await page.goto(base+'/admin/partners?section=usd-pro');
    await page.locator('tr').filter({hasText:'Тестовая студия'}).getByTitle('Изменить').click();
    await page.getByRole('button',{name:'Снять с публикации',exact:true}).click();
    await page.getByText('Карточка снята с публикации: Тестовая студия.',{exact:true}).waitFor();

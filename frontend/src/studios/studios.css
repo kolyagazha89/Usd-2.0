@@ -31,3 +31,10 @@
 
 .usd-studio-field{display:grid;align-content:start;gap:6px;min-width:0}
 .usd-studio-field small{color:inherit;opacity:.82;font-size:.875rem;line-height:1.45;overflow-wrap:anywhere}
+
+.usd-studio-cabinet{display:grid;gap:1rem}
+.usd-studio-cabinet>form{max-width:760px;padding:clamp(1rem,3vw,2rem)}
+.usd-studio-cabinet fieldset{min-width:0;border:1px solid var(--u-border,#3a404b);border-radius:12px;padding:1rem}
+.usd-studio-cabinet .usd-studio-fields input,.usd-studio-cabinet .usd-studio-fields textarea{width:100%;min-width:0}
+.usd-studio-portfolio{margin-block:1.75rem}
+.usd-studio-portfolio h4{margin:0}

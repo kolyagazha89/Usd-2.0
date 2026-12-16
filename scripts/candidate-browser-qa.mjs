@@ -1388,12 +1388,12 @@ try{
       await page.getByRole('button',{name:'Сбросить фильтры партнёров'}).click();
       assert.equal(await visibility.inputValue(),'all');
       row.partnerFilters='hidden/published partner filtering without write';
-      await page.getByRole('button',{name:'Заявки студий USD Pro',exact:true}).click();
+      await page.getByRole('link',{name:'Студии USD Pro',exact:true}).click();
       const reviews=page.getByRole('region',{name:'Заявки студий USD Pro',exact:true});
-      await reviews.getByRole('button',{name:'Одобрить и создать черновик',exact:true}).click();
+      await reviews.getByRole('button',{name:'Подтвердить и опубликовать',exact:true}).click();
       await reviews.getByRole('textbox',{name:'Комментарий для студии'}).fill('Тестовая проверка контакта.');
       await reviews.getByRole('button',{name:'Сохранить решение'}).click();
-      await reviews.getByText('Черновик карточки создан. Чтобы он появился в каталоге, опубликуйте его в списке партнёров.',{exact:true}).waitFor();
+      await reviews.getByText('Заявка подтверждена. Кабинет доступен владельцу, карточка опубликована в USD Pro, если каталог включён.',{exact:true}).waitFor();
      }
      if(role==='ADMIN'&&['/admin/stages','/admin/participants','/admin/cars'].includes(route)){
       const table=page.locator('.usd-universal-table').first();

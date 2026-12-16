@@ -18,12 +18,12 @@ import {DEFAULT_PARTNER_IMAGE_LAYOUT} from '../public/partner-image-layout';
 const placementNames:Record<StudioPlacement,string>={PARTNERS:'Только «Партнёры»',USD_PRO:'Только USD Pro',BOTH:'«Партнёры» и USD Pro'};
 const tierRank=(tier:string)=>tier==='GENERAL'?0:tier==='PREMIUM'?1:tier==='REGULAR'?2:tier==='STUDIO'?3:4;
 const sortPartnerRows=(rows:any[])=>[...rows].sort((a:any,b:any)=>tierRank(a.tier)-tierRank(b.tier)||(Number(a.sortOrder)||0)-(Number(b.sortOrder)||0)||String(a.name??'').localeCompare(String(b.name??''),'ru'));
-function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>}){
+function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty,studioOnly=false}: {studioOnly?:boolean;PageFrame:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>}){
  const[query,setQuery]=useState(''),[tierFilter,setTierFilter]=useState('all'),[visibilityFilter,setVisibilityFilter]=useState<PartnerVisibilityFilter>('all');
  const[partners,setPartners]=useState<any[]>([]),[partnersRevision,setPartnersRevision]=useState(''),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[modal,setModal]=useState<any|null>(null),[modalError,setModalError]=useState(''),[confirmHideId,setConfirmHideId]=useState('');
  useEditorScroll('partners',modal!==null,!loading);
  const [loaded,setLoaded]=useState(false);
- const [studioQueue,setStudioQueue]=useState(false);
+ const [studioQueue,setStudioQueue]=useState(studioOnly);
  const [studioPublication,setStudioPublication]=useState<{id:string;name:string;published:boolean;catalogEnabled:boolean}|null>(null);
  const load=async()=>{
   setLoading(true);setError('');
@@ -48,7 +48,7 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
   const response=await getSiteSettings();
   const current=Array.isArray(response?.settings?.partners)?response.settings.partners:[];
   const card=current.find((row:any)=>row.id===id&&row.tier==='STUDIO');
-  if(!card)throw new Error('Карточка не найдена в списке партнёров. Обновите список и проверьте, не снята ли она с каталога.');
+  if(!card)throw new Error('Карточка не найдена в редакции USD Pro. Обновите список и проверьте, не снята ли она с каталога.');
   applyCommittedPartners(response,current);
   setModal(card);setModalError('');setStudioPublication(null);
  };
@@ -95,10 +95,15 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
   }catch(e){setError(e instanceof Error?e.message:'Не удалось изменить статус')}
   finally{setSaving(false)}
  };
- const visiblePartners=filterPartners(partners,query,tierFilter,visibilityFilter);
+ const rows=partners.filter(row=>studioOnly?row.tier==='STUDIO'&&studioPlacement(row)!=='PARTNERS':row.tier!=='STUDIO'||studioPlacement(row)!=='USD_PRO');
+ const visiblePartners=filterPartners(rows,query,tierFilter,visibilityFilter);
  const pagination=useIncrementalRows('partners',visiblePartners,JSON.stringify([query,tierFilter,visibilityFilter]));
  const tierName=(x:string)=>x==='GENERAL'?'Генеральный':x==='PREMIUM'?'Премиальный':x==='STUDIO'?'Студия':'Обычный';
- return <PageFrame title="Партнёры" subtitle="Партнёры USD и размещение на публичном сайте" action={modal===null?<button className="primary-button compact" disabled={!loaded||loading||saving} onClick={()=>{setModal({tier:'REGULAR',isActive:true,isPublished:false,sortOrder:0,imageLayout:{...DEFAULT_PARTNER_IMAGE_LAYOUT,aspectWidth:16,aspectHeight:9}});setModalError("")}}><Plus size={15}/>Добавить партнёра</button>:undefined}>{modal!==null ? <section className="panel resource-editor-page"><div className="resource-editor-heading"><div><span className="eyebrow">КОНТЕНТ САЙТА · ПАРТНЁРЫ</span><h2>{modal.id?'Редактирование партнёра':'Новый партнёр'}</h2><p>Генеральный партнёр получает отдельный крупный блок, премиальный — увеличенную карточку, обычный — место в сетке, а студии-партнёры выводятся отдельным разделом. Порядок внутри категории задаётся ниже.</p></div><button type="button" className="secondary-button" disabled={saving} onClick={()=>{setModal(null);setModalError("")}}><ChevronLeft size={16}/>К списку</button></div>{modalError&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{modalError}</span></div>}<PartnerForm value={modal} saving={saving} onSubmit={save}/></section> : <>
+ return <PageFrame title={studioOnly?'USD Pro':'Партнёры'} subtitle={studioOnly?'Заявки и публичные страницы студий':'Официальные партнёры чемпионата USD'} action={modal===null&&!studioOnly?<button className="primary-button compact" disabled={!loaded||loading||saving} onClick={()=>{setModal({tier:'REGULAR',isActive:true,isPublished:false,sortOrder:0,imageLayout:{...DEFAULT_PARTNER_IMAGE_LAYOUT,aspectWidth:16,aspectHeight:9}});setModalError("")}}><Plus size={15}/>Добавить партнёра</button>:undefined}>{modal!==null ? <section className="panel resource-editor-page"><div className="resource-editor-heading"><div><span className="eyebrow">КОНТЕНТ САЙТА · {studioOnly?'USD PRO':'ПАРТНЁРЫ'}</span><h2>{studioOnly?'Редактирование студии USD Pro':modal.id?'Редактирование партнёра':'Новый партнёр'}</h2><p>Генеральный партнёр получает отдельный крупный блок, премиальный — увеличенную карточку, обычный — место в сетке, а студии-партнёры выводятся отдельным разделом. Порядок внутри категории задаётся ниже.</p></div><button type="button" className="secondary-button" disabled={saving} onClick={()=>{setModal(null);setModalError("")}}><ChevronLeft size={16}/>К списку</button></div>{modalError&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{modalError}</span></div>}<PartnerForm value={modal} saving={saving} onSubmit={save} studioOnly={studioOnly}/></section> : <>
+  <nav className="garage-journal-actions" aria-label="Партнёры и USD Pro">
+   <a className="secondary-button" href="/admin/partners" aria-current={!studioOnly?'page':undefined}>Партнёры</a>
+   <a className="secondary-button" href="/admin/partners?section=usd-pro" aria-current={studioOnly?'page':undefined}>Студии USD Pro</a>
+  </nav>
   {error&&<ErrorPanel message={error} retry={load}/>}
   {studioPublication&&<section className="panel" aria-label="Публикация студии">
    <p role="status">{studioPublication.published
@@ -109,21 +114,21 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty}: {PageFrame:React
   <div className="panel partner-workbench" aria-label="Поиск и фильтры партнёров">
    <div className="partner-workbench-toolbar">
     <label>Поиск<input type="search" aria-label="Поиск партнёров" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Название, описание или сайт" autoComplete="off"/></label>
-    <CollapsibleFilters activeCount={Number(tierFilter!=='all')+Number(visibilityFilter!=='all')}><label>Категория<select aria-label="Категория партнёров" value={tierFilter} onChange={e=>setTierFilter(e.target.value)}><option value="all">Все категории</option><option value="GENERAL">Генеральные</option><option value="PREMIUM">Премиальные</option><option value="REGULAR">Обычные</option><option value="STUDIO">Студия</option></select></label>
+    <CollapsibleFilters activeCount={Number(tierFilter!=='all')+Number(visibilityFilter!=='all')}><label>Категория<select aria-label="Категория партнёров" value={tierFilter} onChange={e=>setTierFilter(e.target.value)}><option value="all">Все категории</option><option value="GENERAL">Генеральные</option><option value="PREMIUM">Премиальные</option><option value="REGULAR">Обычные</option><option value="STUDIO">Студия-партнёр</option></select></label>
     <label>Статус<select aria-label="Видимость партнёров" value={visibilityFilter} onChange={e=>setVisibilityFilter(e.target.value as PartnerVisibilityFilter)}><option value="all">Все статусы</option><option value="visible">Опубликованы</option><option value="draft">Черновики</option><option value="hidden">Скрытые</option></select></label></CollapsibleFilters>
    </div>
-   <div className="partner-workbench-footer"><span role="status">Показано {visiblePartners.length} из {partners.length}</span>{(query||tierFilter!=='all'||visibilityFilter!=='all')&&<button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Сбросить фильтры партнёров</button>}</div>
+   <div className="partner-workbench-footer"><span role="status">Показано {visiblePartners.length} из {rows.length}</span>{(query||tierFilter!=='all'||visibilityFilter!=='all')&&<button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Сбросить фильтры партнёров</button>}</div>
   </div>
   
-  <div className="garage-journal-actions"><button type="button" className="secondary-button" aria-expanded={studioQueue}
-   onClick={()=>setStudioQueue(value=>!value)}>{studioQueue?'Скрыть заявки студий':'Заявки студий USD Pro'}</button></div>
-  {studioQueue&&<StudioApplicationReview onChange={()=>void load()} onOpenCard={openStudioCard}/>}
-  <div className="panel table-wrap">{loading?<LoadingPage small/>:error&&!partners.length?null:visiblePartners.length?<table className="data-table"><thead><tr><th>Партнёр</th><th>Уровень</th><th>Описание</th><th>Сайт</th><th>Статус</th><th/></tr></thead><tbody>{pagination.rows.map((p:any)=><tr key={p.id}><td data-label="Партнёр"><div className="admin-partner-identity">{p.photoUrl&&<img src={p.photoUrl} alt="" loading="lazy"/>}<strong>{p.name}</strong></div></td><td data-label="Уровень"><span className={'badge admin-partner-tier admin-partner-tier--'+String(p.tier??'REGULAR').toLowerCase()}>{tierName(p.tier)}</span>{p.tier==='STUDIO'&&<div className="form-hint">{placementNames[studioPlacement(p)]}</div>}</td><td data-label="Описание">{p.description||'—'}</td><td data-label="Сайт">{p.website||'—'}</td><td data-label="Статус"><span className={'badge '+(p.isActive&&p.isPublished!==false?'good':'')}>{!p.isActive?'Скрыт':p.isPublished===false?'Черновик':'Опубликован'}</span></td><td data-label="Действия" className="row-actions"><button type="button" className="icon-button partner-edit-action" aria-label={'Редактировать партнёра '+p.name} onClick={()=>{setModal(p);setModalError("")}} title="Изменить"><Pencil size={15}/></button>{p.isActive&&(confirmHideId===p.id?<span className="inline-confirm-actions"><span>Скрыть партнёра?</span><button className="danger-button compact" onClick={()=>void remove(p.id)}>Подтвердить</button><button className="secondary-button compact" onClick={()=>setConfirmHideId("")}>Отмена</button></span>:<button className="secondary-button compact" onClick={()=>setConfirmHideId(p.id)}>Скрыть</button>)}</td></tr>)}</tbody></table>:partners.length?<div className="partner-workbench-empty"><Empty text="Партнёры по выбранным фильтрам не найдены"/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Показать всех партнёров</button></div>:<Empty text="Партнёров пока нет"/>}</div>
+  {studioOnly&&<div className="garage-journal-actions"><button type="button" className="secondary-button" aria-expanded={studioQueue}
+   onClick={()=>setStudioQueue(value=>!value)}>{studioQueue?'Скрыть заявки студий':'Заявки студий USD Pro'}</button></div>}
+  {studioOnly&&studioQueue&&<StudioApplicationReview onChange={()=>void load()} onOpenCard={openStudioCard}/>}
+  <div className="panel table-wrap">{loading?<LoadingPage small/>:error&&!partners.length?null:visiblePartners.length?<table className="data-table"><thead><tr><th>Партнёр</th><th>Уровень</th><th>Описание</th><th>Сайт</th><th>Статус</th><th/></tr></thead><tbody>{pagination.rows.map((p:any)=><tr key={p.id}><td data-label="Партнёр"><div className="admin-partner-identity">{p.photoUrl&&<img src={p.photoUrl} alt="" loading="lazy"/>}<strong>{p.name}</strong></div></td><td data-label="Уровень"><span className={'badge admin-partner-tier admin-partner-tier--'+String(p.tier??'REGULAR').toLowerCase()}>{tierName(p.tier)}</span>{p.tier==='STUDIO'&&<div className="form-hint">{placementNames[studioPlacement(p)]}</div>}</td><td data-label="Описание">{p.description||'—'}</td><td data-label="Сайт">{p.website||'—'}</td><td data-label="Статус"><span className={'badge '+(p.isActive&&p.isPublished!==false?'good':'')}>{!p.isActive?'Скрыт':p.isPublished===false?'Черновик':'Опубликован'}</span></td><td data-label="Действия" className="row-actions"><button type="button" className="icon-button partner-edit-action" aria-label={'Редактировать партнёра '+p.name} onClick={()=>{setModal(p);setModalError("")}} title="Изменить"><Pencil size={15}/></button>{p.isActive&&(confirmHideId===p.id?<span className="inline-confirm-actions"><span>Скрыть партнёра?</span><button className="danger-button compact" onClick={()=>void remove(p.id)}>Подтвердить</button><button className="secondary-button compact" onClick={()=>setConfirmHideId("")}>Отмена</button></span>:<button className="secondary-button compact" onClick={()=>setConfirmHideId(p.id)}>Скрыть</button>)}</td></tr>)}</tbody></table>:rows.length?<div className="partner-workbench-empty"><Empty text="Партнёры по выбранным фильтрам не найдены"/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Показать всех партнёров</button></div>:<Empty text={studioOnly?'Студий USD Pro пока нет':'Партнёров пока нет'}/>}</div>
   {!loading&&<AdminLoadMore label="партнёров" total={visiblePartners.length} shown={pagination.rows.length} onMore={pagination.showMore}/>}
 </>}</PageFrame>
 }
 
-function PartnerForm({value,saving,onSubmit}:{value:any;saving:boolean;onSubmit:(v:any)=>Promise<void>}){
+function PartnerForm({value,saving,onSubmit,studioOnly}:{value:any;saving:boolean;studioOnly:boolean;onSubmit:(v:any)=>Promise<void>}){
  const[v,setV]=useState<any>({...value});
  const fileInput=useRef<HTMLInputElement>(null);
  const[imageValid,setImageValid]=useState(true),[fileError,setFileError]=useState('');
@@ -138,10 +143,10 @@ function PartnerForm({value,saving,onSubmit}:{value:any;saving:boolean;onSubmit:
   else if(studioCard&&action==='unpublish')void onSubmit({...v,isPublished:false,studioPublishAction:'unpublish'});
   else void onSubmit(studioCard&&!studioPublished?{...v,isPublished:false}:v);
  }}><fieldset className="content-draft-fields" disabled={saving}>
-  <div className="form-grid-2"><label>Название<input maxLength={160} value={v.name??''} onChange={e=>setV({...v,name:e.target.value})} required/></label><label>Уровень<select value={v.tier??'REGULAR'} disabled={fromStudioApplication(v.id)} onChange={e=>setV({...v,tier:e.target.value})}><option value="GENERAL">Генеральный</option><option value="PREMIUM">Премиальный</option><option value="REGULAR">Обычный</option><option value="STUDIO">Студия</option></select></label></div>
+  <div className="form-grid-2"><label>Название<input maxLength={160} value={v.name??''} onChange={e=>setV({...v,name:e.target.value})} required/></label><label>Уровень<select value={v.tier??'REGULAR'} disabled={studioOnly||fromStudioApplication(v.id)} onChange={e=>setV({...v,tier:e.target.value})}><option value="GENERAL">Генеральный</option><option value="PREMIUM">Премиальный</option><option value="REGULAR">Обычный</option><option value="STUDIO">Студия-партнёр</option></select></label></div>
   <label>Описание<textarea maxLength={3000} value={v.description??''} onChange={e=>setV({...v,description:e.target.value})}/></label>
   {v.tier==='STUDIO'&&<div className="usd-studio-field"><label>Где показывать студию
-   <select aria-describedby="studio-placement-hint" value={placement} onChange={event=>setV({...v,studioPlacement:event.target.value as StudioPlacement})}>
+   <select aria-describedby="studio-placement-hint" value={placement} disabled={fromStudioApplication(v.id)} onChange={event=>setV({...v,studioPlacement:event.target.value as StudioPlacement})}>
     {Object.entries(placementNames).map(([key,label])=><option key={key} value={key}>{label}</option>)}
    </select></label>
    <small id="studio-placement-hint" className="form-hint">«Партнёры» — официальные партнёры USD. USD Pro — каталог студий по городу и услугам. Выключение USD Pro не скрывает партнёров.</small>

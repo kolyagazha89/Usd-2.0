@@ -1,10 +1,11 @@
+import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
 import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
 import {useState,type FormEvent} from 'react';
 import {ArrowUpRight,MapPin,Speaker} from 'lucide-react';
 import {Button,EmptyState,Link,Photo} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
-import {studioBrowsePath,studioContact,studioFilter,studioPath} from './studio-model';
+import {studioBrowsePath,studioCabinetPath,studioContact,studioFilter,studioPath} from './studio-model';
 
 export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioEnabled:boolean}){
  return <nav className="u-actions public-equipment-pages" aria-label="Партнёры и студии">
@@ -14,6 +15,7 @@ export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioE
 }
 
 export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string}){
+ const cabinet=useStudioCabinet(accountId);
  const params=new URLSearchParams(path.split('?')[1]??''),city=params.get('city')??'',selected=params.get('studio')??'';
  const [search,setSearch]=useState(params.get('q')??''),[filter,setFilter]=useState(city);
  const studios=rows.filter(row=>row.tier==='STUDIO'&&row.id&&row.isPublished===true&&studioContact(row.studioProfile?.contactUrl));
@@ -25,6 +27,7 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
   event.preventDefault();
   go(studioBrowsePath(filter,search));
  }
+ if(params.get('cabinet')==='1')return <StudioCabinet accountId={accountId} resource={cabinet}/>;
  if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
@@ -37,6 +40,12 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
    </header>
    {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия USD Pro'} className="p-article-cover"/>}
    {detail.description&&<p className="p-lead">{detail.description}</p>}
+   {(studio.works??[]).some(work=>studioContact(work.url))&&<section className="usd-studio-portfolio" aria-label="Примеры работ">
+    <h3>Примеры работ</h3><div className="usd-studio-grid">{studio.works!.filter(work=>studioContact(work.url)).map((work,index)=><article className="u-panel usd-studio-card" key={index}>
+     <h4>{work.title}</h4>{work.description&&<p>{work.description}</p>}
+     <a className="u-btn u-quiet" href={studioContact(work.url)} target="_blank" rel="noopener noreferrer">Посмотреть работу <ArrowUpRight size={16} aria-hidden/></a>
+    </article>)}</div>
+   </section>}
    <h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
    <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
     {studioContact(studio.portfolioUrl)&&<a className="u-btn u-quiet" href={studioContact(studio.portfolioUrl)} target="_blank" rel="noopener noreferrer">Посмотреть портфолио</a>}</div>
@@ -48,7 +57,7 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
   <header className="usd-studio-intro">
    <div><h2 data-studio-heading tabIndex={-1}>USD Pro · студии автозвука</h2>
     <p className="p-lead">Подберите студию по городу или услуге. В каталоге только проверенные публичные контакты.</p></div>
-   <Link className="u-btn u-quiet" to={browsePath+'&apply=1'}>Подать заявку на добавление студии</Link>
+   <div className="u-actions">{Boolean(cabinet.data?.items.length)&&<Link className="u-btn u-primary" to={studioCabinetPath}>Кабинет студии</Link>}<Link className="u-btn u-quiet" to={browsePath+'&apply=1'}>Подать заявку на добавление студии</Link></div>
   </header>
   <form role="search" className="u-panel public-equipment-search" onSubmit={submit} aria-label="Поиск студий автозвука">
    <label>Название или услуга<input type="search" value={search} onChange={event=>setSearch(event.target.value)} maxLength={100} placeholder="Например, настройка"/></label>

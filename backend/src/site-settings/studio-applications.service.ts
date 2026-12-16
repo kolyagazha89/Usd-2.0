@@ -4,8 +4,8 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {lockSiteSettings} from './catalog-concurrency';
 import {normalizeStudioApplication,studioApplicationIdentity} from './studio-applications-policy';
-import type {StudioApplyDto,StudioDecisionDto} from './studio-applications.dto';
-import {readStudioProfile} from './studio-profile';
+import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto} from './studio-applications.dto';
+import {readStudioProfile,readStudioWorks} from './studio-profile';
 import {siteFeatureEnabled} from './feature-controls';
 
 type Actor=AuthenticatedRequest['user'];
@@ -18,12 +18,54 @@ function at(value?:string){
  return Number(value??0);
 }
 
+function rowsOf(value:unknown){
+ return Array.isArray(value)?value:[];
+}
+function cabinetRow(value:unknown){
+ if(!value||typeof value!=='object'||Array.isArray(value))return null;
+ const row=value as Record<string,unknown>;
+ if(row.tier!=='STUDIO'||typeof row.id!=='string'||typeof row.name!=='string')return null;
+ const profile=readStudioProfile(row.studioProfile);
+ if(!profile)return null;
+ return {id:row.id,name:row.name,description:typeof row.description==='string'?row.description:'',profile,
+  isPublished:row.isPublished===true,isActive:row.isActive!==false};
+}
+
 @Injectable()
 export class StudioApplicationsService{
  constructor(private readonly db:PrismaService){}
  async mine(actor:Actor){
   requireAvailable();
   return {items:await this.db.studioApplication.findMany({where:{userId:actor.sub},select,orderBy:{createdAt:'desc'},take:25})};
+ }
+ async cabinet(actor:Actor){
+  requireAvailable();
+  const apps=await this.db.studioApplication.findMany({where:{userId:actor.sub,state:'ACCEPTED',partnerId:{not:null}},select:{id:true,partnerId:true},take:200});
+  const owned=new Set(apps.filter(app=>app.partnerId==='studio-'+app.id).map(app=>app.partnerId));
+  const settings=await this.db.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
+  return {items:rowsOf(settings?.partners).map(cabinetRow).filter(row=>row!==null&&owned.has(row.id))};
+ }
+ async saveCabinet(actor:Actor,id:string,input:StudioCabinetDto){
+  requireAvailable();
+  if(!/^studio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))throw new NotFoundException('Студия не найдена.');
+  const works=readStudioWorks(input.works),description=typeof input.description==='string'?input.description.trim():null;
+  if(!works||description===null||description.length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(description))
+   throw new BadRequestException('Проверьте описание и примеры работ. Для каждой работы нужна отдельная HTTPS-ссылка.');
+  return this.db.$transaction(async tx=>{
+   await lockSiteSettings(tx);
+   const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true}});
+   if(!app)throw new NotFoundException('Студия не найдена.');
+   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
+   const rows=rowsOf(settings?.partners);
+   const index=rows.findIndex(row=>row&&typeof row==='object'&&!Array.isArray(row)&&row.id===id);
+   const current=cabinetRow(rows[index]);
+   if(!current)throw new NotFoundException('Студия не найдена.');
+   const studioProfile=readStudioProfile({...current.profile,services:input.services,works});
+   if(!studioProfile)throw new BadRequestException('Укажите от одной до восьми разных услуг.');
+   const next={...(rows[index] as Record<string,unknown>),description,studioProfile};
+   await tx.siteSettings.update({where:{id:'default'},data:{partners:rows.map((row,pos)=>pos===index?next:row) as Prisma.InputJsonArray}});
+   return cabinetRow(next);
+  });
  }
  async submit(actor:Actor,input:StudioApplyDto){
   requireAvailable();
@@ -75,13 +117,13 @@ export class StudioApplicationsService{
     if(existing)throw new ConflictException('В этом городе такая студия уже есть в редакции. Проверьте прежнюю карточку.');
     partnerId='studio-'+request.id;
     const draft={id:partnerId,name:request.name,description:request.description,tier:'STUDIO',website:studioProfile.contactUrl,
-     isPublished:false,isActive:true,sortOrder:0,studioPlacement:'USD_PRO',studioProfile};
+     isPublished:true,isActive:true,sortOrder:0,studioPlacement:'USD_PRO',studioProfile};
     await tx.siteSettings.update({where:{id:'default'},data:{partners:[...partners,draft] as Prisma.InputJsonArray}});
    }
    const state=input.action==='ACCEPT'?'ACCEPTED':'DECLINED';
    const result=await tx.studioApplication.update({where:{id},data:{state,partnerId,decisionReason:reason,resolvedAt:now},select});
    await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_APPLICATION_'+state,entity:'StudioApplication',entityId:id,
-    metadata:{partnerId,published:false}}});
+    metadata:{partnerId,published:input.action==='ACCEPT'}}});
    return result;
   });
  }

@@ -1,11 +1,13 @@
-export type StudioProfile={city:string;verifiedOn:string;services:string[];contactUrl:string;portfolioUrl?:string|null};
-export const studioPath='/partners?view=studios';
+export type StudioWork={title:string;description?:string;url:string};
+export type StudioProfile={city:string;verifiedOn:string;services:string[];contactUrl:string;portfolioUrl?:string|null;works?:StudioWork[]};
+export const studioPath='/usd-pro?view=studios';
+export const studioCabinetPath=studioPath+'&cabinet=1';
 export const studioCardPath=(id:string)=>studioPath+'&studio='+encodeURIComponent(id);
 export function studioBrowsePath(city:string,search:string){
  const params=new URLSearchParams({view:'studios'});
  if(city.trim())params.set('city',city.trim());
  if(search.trim())params.set('q',search.trim());
- return '/partners?'+params.toString();
+ return '/usd-pro?'+params.toString();
 }
 export function studioContact(value?:string|null){
  if(!value)return '';
