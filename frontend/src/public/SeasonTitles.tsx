@@ -5,7 +5,7 @@ import {PageSkeleton} from '../ui/PageSkeleton';
 import {ArrowUpRight, Award, Medal, Trophy} from 'lucide-react';
 import {usePublicResource} from './use-public-resource';
 
-import {groupSeasonTitles,seasonClassCaption} from './season-title-gallery';
+import {groupSeasonTitlesByDirection,seasonClassCaption,type SeasonTitleCatalogClass} from './season-title-gallery';
 import './season-title-gallery.css';
 
 export type SeasonTitle = {id:string;year:number;classId:string;className:string;direction:string;participantId:string;
@@ -23,8 +23,8 @@ function TitleProtocol({row}:{row:SeasonTitle}){
   :<a className="u-text-link" href={row.protocolUrl}>Утверждённый итоговый протокол</a>;
 }
 
-function SeasonTitleGallery({rows}:{rows:SeasonTitle[]}){
- return <div className="usd-title-gallery">{groupSeasonTitles(rows).map(season=>{
+function SeasonTitleGallery({rows,catalog}:{rows:SeasonTitle[];catalog:readonly SeasonTitleCatalogClass[]}){
+ return <div className="usd-title-gallery">{groupSeasonTitlesByDirection(rows,catalog).map(season=>{
   const head=season.groups[0].rows[0];
   const sharedFinal=head.sourceStageId&&season.groups.every(group=>group.rows[0].sourceStageId===head.sourceStageId);
   return <section className="usd-title-season" key={season.year}>
@@ -32,11 +32,13 @@ function SeasonTitleGallery({rows}:{rows:SeasonTitle[]}){
     <h2>Сезон {season.year}</h2>
     {sharedFinal&&<TitleProtocol row={head}/>}
    </div>
-   {season.groups.map(group=>{
+   {season.directions.map(direction=><section className="usd-title-direction" key={direction.id}>
+    <h3 className="usd-title-direction__name">{direction.label}</h3>
+    {direction.groups.map(group=>{
     const first=group.rows[0];
     return <section className="usd-title-class" key={group.id}>
      <div className="usd-title-class__heading">
-      <h3>{first.nomination==='KING_OF_BASSRACE'?first.direction:seasonClassCaption(first)}</h3>
+      <h4>{first.nomination==='KING_OF_BASSRACE'?'Особая номинация':first.className}</h4>
       {!sharedFinal&&<TitleProtocol row={first}/>}
      </div>
      <ul className="sport-award-list usd-title-podium">{group.rows.map(row=>{
@@ -54,24 +56,27 @@ function SeasonTitleGallery({rows}:{rows:SeasonTitle[]}){
        {king&&<p>Победа во всех классах финала</p>}
        {row.currentTeam&&<p>Сейчас в команде: {row.currentTeam}</p>}
        {row.seasonCar&&<Link className="usd-title-car" to={'/cars/'+encodeURIComponent(row.seasonCar.id)}>
-        <Photo className="usd-title-car-photo" alt="" src={getPublicEntityPhotoUrl('CAR_PHOTO',row.seasonCar.id)} fallback={<Icon aria-hidden/>}/>
+        <span className="usd-title-car-frame">
+         <Photo className="usd-title-car-photo" alt="" src={getPublicEntityPhotoUrl('CAR_PHOTO',row.seasonCar.id)} fallback={<Icon aria-hidden/>}/>
+        </span>
         <span>{row.sourceStageId?'На финале: ':'На этапе сезона: '}{row.seasonCar.brand} {row.seasonCar.model}</span>
        </Link>}
       </li>;
      })}</ul>
     </section>;
-   })}
+    })}
+   </section>)}
   </section>})}</div>;
 }
 
-export default function SeasonTitles({path,showAthlete=false,showcase=true}:{path:string;showAthlete?:boolean;showcase?:boolean}){
+export default function SeasonTitles({path,showAthlete=false,showcase=true,catalog=[]}:{path:string;showAthlete?:boolean;showcase?:boolean;catalog?:readonly SeasonTitleCatalogClass[]}){
  const {rows,resource,more}=useSeasonTitles(path);
  const gallery=!!rows.length&&showAthlete&&showcase;
  return <section className={gallery?'usd-title-surface':'ath-panel'} aria-label="Сезонные титулы">
   {!gallery&&(showAthlete?<h2>Сезонные титулы</h2>:<h3>Сезонные титулы</h3>)}
   {resource.failed&&<PublicReadError retry={resource.retry} stale={rows.length>0}>Не удалось загрузить сезонные титулы.</PublicReadError>}
   {resource.loading&&<PageSkeleton layout="cards" compact label="Загружаем сезонные титулы"/>}
-  {gallery&&<SeasonTitleGallery rows={rows}/>}
+  {gallery&&<SeasonTitleGallery rows={rows} catalog={catalog}/>}
   {!!rows.length&&(!showAthlete||!showcase)&&<ul className="sport-award-list">{rows.map(row=>{
    const king=row.nomination==='KING_OF_BASSRACE';
    const Icon=icons[row.place-1]??Award;
