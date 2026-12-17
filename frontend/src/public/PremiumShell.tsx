@@ -26,6 +26,33 @@ function BrandingLogo({logoUrl,mobileLogoUrl,alt,lazy=false}:{logoUrl?:string;mo
 }
 export function PremiumHeader({route,go,user,items,settings}:{route:string;go:(p:string)=>void;user?:User|null;items:string[][];settings:any}){
  const headerRef=useHeaderSize('--usd-public-header-size');
+ useEffect(()=>{
+  const header=headerRef.current;
+  const mobile=window.matchMedia?.('(max-width:740px)');
+  if(!header||!mobile)return;
+  let scrolled=false;
+  const measure=()=>{
+   const page=document.scrollingElement??document.documentElement;
+   const y=Math.max(0,page.scrollTop);
+   const next=mobile.matches&&(scrolled?y>30:y>=52);
+   if(next!==scrolled){scrolled=next;header.toggleAttribute('data-header-scrolled',next)}
+  };
+  const viewportChanged=()=>{
+   // The optional mobile paint must not block first render or load on desktop.
+   if(mobile.matches)void import('./mobile-header-glass.css').catch(()=>undefined);
+   measure();
+  };
+  viewportChanged();
+  document.addEventListener('scroll',measure,{passive:true});
+  window.addEventListener('scroll',measure,{passive:true});
+  mobile.addEventListener?.('change',viewportChanged);
+  return ()=>{
+   document.removeEventListener('scroll',measure);
+   window.removeEventListener('scroll',measure);
+   mobile.removeEventListener?.('change',viewportChanged);
+   header.removeAttribute('data-header-scrolled');
+  };
+ },[headerRef]);
  const account=user?'/participant':'/login';
  const adminPath=hasAdminPanelAccess(user)?'/admin':undefined;
  return <><a className="u-skip" href="#public-content" onClick={e=>{e.preventDefault();document.getElementById('public-content')?.focus();document.getElementById('public-content')?.scrollIntoView()}}>Перейти к содержимому</a><header ref={headerRef} className="u-header p-public-header"><div className="u-container u-header-inner"><Link className="u-brand" to="/" aria-label="USD — главная"><BrandingLogo logoUrl={settings?.branding?.logoUrl} mobileLogoUrl={settings?.branding?.mobileLogoUrl} alt={settings?.branding?.siteName||"USD"}/></Link>{adminPath&&<Link to="/admin" className="usd-header-admin-shortcut" aria-label="Перейти в админ-панель">Панель ↗</Link>}<PublicNavigation items={items} route={route} go={go} accountPath={account} accountLabel="Личный кабинет" adminPath={adminPath}/></div></header></>;

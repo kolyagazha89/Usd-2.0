@@ -1,0 +1,22 @@
+/* Mobile public header preview: paint only; preserve menu, geometry and taps. */
+@media(max-width:740px){
+ body .usd-live .u-header.p-public-header{
+  background:rgba(6,9,13,.92)!important;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+ }
+ @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
+  body .usd-live .u-header.p-public-header{background:transparent!important}
+  .usd-live .p-public-header::before,.usd-live .p-public-header::after{
+   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  }
+  .usd-live .p-public-header::before{
+   opacity:0;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+   transition:opacity .18s ease-out;
+  }
+  .usd-live .p-public-header::after{background:rgba(6,9,13,.84)}
+  .usd-live .p-public-header[data-header-scrolled]::before{opacity:1}
+  @media(prefers-reduced-motion:reduce){
+   .usd-live .p-public-header::before{transition:none}
+  }
+ }
+}
