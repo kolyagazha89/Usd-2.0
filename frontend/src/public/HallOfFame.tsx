@@ -64,7 +64,7 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
   const awards = useSportAwards(view==='awards'?'/sport-achievements?' + params:'');
   const clear = () => {setYear(''); setDirection(''); setSportClass(''); setKind('');};
   const shareControl=(compact:boolean)=><>
-    <button type="button" className={compact?'sport-hall-copy':'u-btn u-quiet'} onClick={()=>void share()}>
+    <button type="button" className={compact?'sport-hall-copy':'u-btn u-quiet'} aria-label="Скопировать ссылку на зачёт" onClick={()=>void share()}>
       {compact?<><Link2 size={16} aria-hidden/>Скопировать ссылку</>:'Скопировать ссылку на зачёт'}
     </button>
     {shareState==='copied'&&<span role="status">Ссылка скопирована</span>}
@@ -78,7 +78,7 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     <div className="sport-hall-workbar"><nav className="u-actions" aria-label="Разделы Зала славы">
       {([['awards','Достижения','Награды'],['wins','Победы','Победы'],['podiums','Подиумы','Подиумы'],['titles','Титулы сезонов','Титулы'],['compare','Сравнение','Сравнение']] as const).map(([id,label,short])=>
         <button key={id} type="button" className={view===id?'u-btn u-primary':'u-btn u-quiet'} aria-pressed={view===id}
-          onClick={()=>setView(id==='awards'?'':id)}>{label===short?label:<><span className="sport-hall-label-wide">{label}</span><span className="sport-hall-label-short">{short}</span></>}</button>)}
+          aria-label={id==='titles'?label:undefined} onClick={()=>setView(id==='awards'?'':id)}>{label===short?label:<><span className="sport-hall-label-wide">{label}</span><span className="sport-hall-label-short">{short}</span></>}</button>)}
     </nav>
     {filters.loading && <span className="sport-hall-filter-pending" role="status">Загружаем фильтры…</span>}
     {filters.failed && <PublicReadError retry={filters.retry}>Не удалось загрузить фильтры.</PublicReadError>}
