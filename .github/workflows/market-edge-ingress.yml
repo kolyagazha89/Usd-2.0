@@ -1,0 +1,34 @@
+name: USD Market standalone ingress
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/market-edge-ingress.yml'
+      - '.github/workflows/publish-home-pc-images.yml'
+      - 'deploy/home-pc/compose.yaml'
+      - 'deploy/home-pc/market-edge.conf'
+      - 'deploy/home-pc/test-market-edge.sh'
+      - 'frontend/Dockerfile'
+      - 'frontend/src/market/market-origin.ts'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/market-edge-ingress.yml'
+      - '.github/workflows/publish-home-pc-images.yml'
+      - 'deploy/home-pc/compose.yaml'
+      - 'deploy/home-pc/market-edge.conf'
+      - 'deploy/home-pc/test-market-edge.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cp deploy/home-pc/.env.example deploy/home-pc/.env
+          docker compose --project-directory deploy/home-pc -f deploy/home-pc/compose.yaml config --quiet
+          docker compose --project-directory deploy/home-pc -f deploy/home-pc/compose.yaml --profile market-edge config --quiet
+      - run: bash deploy/home-pc/test-market-edge.sh

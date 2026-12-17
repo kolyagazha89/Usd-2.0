@@ -5,7 +5,15 @@ test('exact opt-in HTTPS pairs; production unaffected by default',()=>{
  assert.equal(configuredMarketHosts(),null);
  const market='https://market.usd-russia.ru',sport='https://app.usd-russia.ru';
  assert.deepEqual(configuredMarketHosts(market,sport),{market,sport});
- assert.equal(configuredMarketHosts(market,'https://usd-russia.ru'),null);
+ const apex='https://usd-russia.ru';
+ assert.deepEqual(configuredMarketHosts(market,apex),{market,sport:apex});
+ assert.equal(marketSportsHref(configuredMarketHosts(market,apex),market,'/'),apex+'/');
+ assert.equal(marketSportsHref(configuredMarketHosts(market,apex),apex,'/'),'/');
+ for(const [m,s] of [[market,undefined],[undefined,apex],[apex,market],[market,market],
+  [market+':443',apex],[market,apex+'/'],['http://market.usd-russia.ru',apex],
+  ['https://other.usd-russia.ru',apex],[market,'https://api.usd-russia.ru'],[market,apex+'?q=1']]){
+  assert.equal(configuredMarketHosts(m,s),null);
+ }
  assert.equal(configuredMarketHosts(market+'/',sport),null);
  assert.equal(configuredMarketHosts('https://market.usd.test:55443','https://sports.usd.test:55443'),null);
  assert.ok(configuredMarketHosts('https://market.usd.test:55443','https://sports.usd.test:55443',true));
