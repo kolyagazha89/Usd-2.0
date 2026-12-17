@@ -6,7 +6,7 @@ import './car-merge.css';
 type Car={id:string;participantId:string;brand:string;model:string;registrationNumber?:string|null;isActive:boolean;participant?:{firstName?:string;lastName?:string;middleName?:string;team?:string}};
 type Request={id:string;sourceId:string;targetId:string;sourceLabel:string;targetLabel:string;createdAt:string;participantId:string;participant?:Car['participant']|null};
 type Preview={source:{id:string;label:string};target:{id:string;label:string}|null;counts:Record<string,number>;conflicts:string[];fingerprint:string};
-const labels:Record<string,string>={registrations:'Регистрации',results:'Результаты',classes:'Классы',numbers:'Стартовые номера',inspections:'Инспекции',configurations:'Конфигурации',configurationVersions:'Исторические версии конфигураций',records:'Рекорды',journal:'Бортжурналы',projectSteps:'Этапы проекта',calculations:'Расчёты',followers:'Подписки',media:'Загрузки фото',photo:'Фото карточки'};
+const labels:Record<string,string>={archivedEmptyImports:'Пустые импортные конфигурации (в архив)',registrations:'Регистрации',results:'Результаты',classes:'Классы',numbers:'Стартовые номера',inspections:'Инспекции',configurations:'Конфигурации',configurationVersions:'Исторические версии конфигураций',records:'Рекорды',journal:'Бортжурналы',projectSteps:'Этапы проекта',calculations:'Расчёты',followers:'Подписки',media:'Загрузки фото',photo:'Фото карточки'};
 const personName=(p:Car['participant']|null|undefined)=>[p?.lastName,p?.firstName,p?.middleName].filter(Boolean).join(' ');
 const ownerName=(car:Car)=>personName(car.participant)||'Участник без имени';
 const vehicleName=(car:Car)=>[car.brand,car.model,car.registrationNumber].filter(Boolean).join(' · ')||'Автомобиль без названия';
@@ -127,7 +127,7 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
           <option value="">Выберите действующий автомобиль</option>{targetOptions.map(c=><option key={c.id} value={c.id}>{carLabel(c)}</option>)}{targetId&&!targetOptions.some(c=>c.id===targetId)&&<option value={targetId}>Карточка недоступна</option>}
         </select></label>}
       </div>}
-      <p>Результаты, номера, классы и исторические версии конфигураций не пересоздаются. Фото действующей карточки сохраняется; старое фото используется только если у действующей его нет. Система переносит связи, проверяет остаток данных и только после этого удаляет исходную карточку.</p>
+      <p>Результаты, номера, классы и исторические версии конфигураций сохраняются. Пустые импортные конфигурации скрываются из активного гаража, а их исторические ссылки остаются. Фото действующей карточки сохраняется; старое фото используется только если у действующей его нет. Система переносит связи, проверяет остаток данных и только после этого удаляет исходную карточку.</p>
       <button type="button" className="primary-button" disabled={busy||loading||!sourceId||(mode==='merge'&&!targetId)||Boolean(requestId&&(!selectedRequest||!source||!target))} onClick={()=>void check()}>{busy?'Проверяем…':'Проверить связанные данные'}</button>
       {preview&&<div className="usd-admin-car-merge-preview">
         <h3>{preview.source.label}{preview.target?' → '+preview.target.label:''}</h3>

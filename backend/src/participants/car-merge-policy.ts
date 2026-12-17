@@ -40,3 +40,11 @@ export function carMergePhotoPlan(source:Pick<Vehicle,'id'|'photoUrl'>,target:Pi
     uploadTargetId:keepTarget?'car-merge-archive:'+source.id:target.id,
     keepTarget};
 }
+
+type ImportedVersion={vibrationIsolation:string|null;additionalDescription:string|null;_count:{amplifiers:number;audioComponents:number;batteries:number;generators:number;headUnits:number;historicalConfirmations:number}};
+const LEGACY_PLACEHOLDER_NOTES=new Set(['','LEGACY_IMPORT: точная конфигурация автомобиля в историческом импорте отсутствовала.','LEGACY_IMPORT: виброизоляция из новой исторической регистрации или не указана.']);
+/** Keep every version and registration reference; only archive genuinely empty import placeholders. */
+export function isEmptyImportedConfiguration(config:{name:string;versions:ImportedVersion[]}):boolean{
+  return config.name==='LEGACY_IMPORT'&&config.versions.every(v=>
+    !v.vibrationIsolation?.trim()&&LEGACY_PLACEHOLDER_NOTES.has(v.additionalDescription?.trim()??'')&&Object.values(v._count).every(n=>n===0));
+}

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { carMergeConflicts, mergeFingerprint, carMergePhotoPlan } from './car-merge-policy';
+import { carMergeConflicts, mergeFingerprint, carMergePhotoPlan, isEmptyImportedConfiguration } from './car-merge-policy';
 
 type Tx=Prisma.TransactionClient;
 const ENTITY='CarMergeRequest';
@@ -126,7 +126,8 @@ export class CarMergeService {
     const related={carId:{in:ids}};
     const [registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,requests]=await Promise.all([
       tx.registration.findMany({where:related,orderBy:order,select:{id:true,carId:true,stageId:true,participantId:true,status:true,stage:{select:{status:true}},inspection:{select:{id:true}},_count:{select:{numbers:true,classes:true,results:true}}}}),
-      tx.carConfiguration.findMany({where:related,orderBy:order,select:{id:true,carId:true,updatedAt:true,_count:{select:{versions:true}}}}),
+      tx.carConfiguration.findMany({where:related,orderBy:order,select:{id:true,carId:true,name:true,isActive:true,updatedAt:true,_count:{select:{versions:true}},
+        versions:{orderBy:order,select:{id:true,vibrationIsolation:true,additionalDescription:true,_count:{select:{amplifiers:true,audioComponents:true,batteries:true,generators:true,headUnits:true,historicalConfirmations:true}}}}}}),
       tx.record.findMany({where:related,orderBy:order,select:{id:true,carId:true,participantId:true,stageId:true,updatedAt:true}}),
       tx.garageJournalEntry.findMany({where:related,orderBy:order,select:{id:true,carId:true,ownerParticipantId:true,requestKey:true,status:true,updatedAt:true}}),
       tx.garageProjectStep.findMany({where:related,orderBy:order,select:{id:true,carId:true,ownerParticipantId:true,requestKey:true,updatedAt:true}}),
@@ -168,11 +169,13 @@ export class CarMergeService {
       if(!request||request.sourceId!==source.id||request.targetId!==target?.id||request.participantId!==source.participantId)
         throw new ConflictException('Заявка изменена или уже обработана');
     }
+    const archivedConfigIds=target?from(configs).filter(c=>c.isActive&&isEmptyImportedConfiguration(c)).map(c=>c.id):[];
     const counts={
+      archivedEmptyImports:archivedConfigIds.length,
       registrations:sourceRegs.length,results:sourceRegs.reduce((n,r)=>n+r._count.results,0),
       classes:sourceRegs.reduce((n,r)=>n+r._count.classes,0),numbers:sourceRegs.reduce((n,r)=>n+r._count.numbers,0),
       inspections:sourceRegs.filter(r=>r.inspection).length,
-      configurations:from(configs).length,configurationVersions:from(configs).reduce((n,r)=>n+r._count.versions,0),
+      configurations:from(configs).length-archivedConfigIds.length,configurationVersions:from(configs).reduce((n,r)=>n+r._count.versions,0),
       records:from(records).length,journal:from(journal).length,projectSteps:from(steps).length,calculations:from(calculations).length,
       followers:from(follows).length,media:sourceMedia.length,photo:source.photoUrl?1:0,
     };
@@ -190,7 +193,7 @@ export class CarMergeService {
       sourceDataCount:Object.values(counts).reduce((a,b)=>a+b,0),
     });
     const fingerprint=mergeFingerprint({p,source,target,registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,conflicts,venueGrants:pendingVenue.map(g=>g.id),venueReviews:pendingReviews.map(r=>({id:r.id,status:r.status,version:r.version})),pending:pending.map(r=>r.id)});
-    return {source,target,counts,conflicts,fingerprint,photoPlan,sourceFollows:from(follows),targetFollows:to(follows)};
+    return {source,target,counts,conflicts,fingerprint,photoPlan,archivedConfigIds,sourceFollows:from(follows),targetFollows:to(follows)};
   }
   async preview(userId:string,value:unknown){
     await this.actor(userId,true);
@@ -218,7 +221,9 @@ export class CarMergeService {
       };
       if(target){
         const data={carId:target.id};
-        exact((await tx.carConfiguration.updateMany({where,data})).count,counts.configurations);
+        // Archived placeholders retain their original version IDs for historical registrations.
+        exact((await tx.carConfiguration.updateMany({where:{...where,id:{in:plan.archivedConfigIds}},data:{...data,isActive:false}})).count,counts.archivedEmptyImports);
+        exact((await tx.carConfiguration.updateMany({where:{...where,id:{notIn:plan.archivedConfigIds}},data})).count,counts.configurations);
         exact((await tx.registration.updateMany({where,data})).count,counts.registrations);
         exact((await tx.record.updateMany({where,data})).count,counts.records);
         exact((await tx.garageJournalEntry.updateMany({where,data})).count,counts.journal);
@@ -247,7 +252,7 @@ export class CarMergeService {
       }});
       await tx.auditLog.create({data:{userId,entity:'Car',entityId:target?.id??source.id,
         action:target?'CAR_MERGED':'CAR_PERMANENTLY_DELETED',
-        metadata:{sourceId:source.id,targetId:target?.id??null,requestId:p.requestId,counts,
+        metadata:{sourceId:source.id,targetId:target?.id??null,requestId:p.requestId,counts,archivedConfigIds:plan.archivedConfigIds,
           archivedPhotoTargetId:plan.photoPlan?.keepTarget?plan.photoPlan.uploadTargetId:null,
           archivedSourcePhotoUrl:plan.photoPlan?.keepTarget?source.photoUrl:null},
       }});
