@@ -646,6 +646,7 @@ model Season {
   disqualifications Disqualification[]
   stages            Stage[]
   sportClassifications SeasonClassification[]
+  activeFinal       SeasonActiveFinal?
 }
 
 model Stage {
@@ -682,6 +683,8 @@ model Stage {
   registrations        Registration[]
   season               Season             @relation(fields: [seasonId], references: [id])
   stageClasses         StageClass[]
+  metadata             StageMetadata?
+  activeSeasonFinal    SeasonActiveFinal?
   registrationNumbers   RegistrationNumber[]
   participantInspections ParticipantStageInspection[]
 
@@ -693,6 +696,22 @@ model Stage {
   venueSyncAuthorizations VenueSyncAuthorization[]
   marketOfflineBatches MarketOfflineBatch[]
 
+}
+
+model StageMetadata {
+  stageId                  String    @id
+  // Valid kinds are enforced by the SQL check on this table.
+  kind                     String    @default("REGULAR")
+  publishedBassRaceClasses Json?
+  programPublishedAt       DateTime? @db.Timestamptz(3)
+  stage                    Stage     @relation(fields: [stageId], references: [id], onDelete: Cascade)
+}
+
+model SeasonActiveFinal {
+  seasonId String @id
+  stageId  String @unique
+  season   Season @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  stage    Stage  @relation(fields: [stageId], references: [id], onDelete: Cascade)
 }
 
 model Direction {

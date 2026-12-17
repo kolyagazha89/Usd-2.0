@@ -7,7 +7,7 @@
 .usd-title-class__heading a{overflow-wrap:anywhere;min-width:0}
 body .usd-live .sport-hall .usd-title-podium{grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));align-items:stretch}
 body .usd-live .usd-title-podium .sport-award-card{border-top:3px solid var(--title-accent);background:var(--usd-velocity-surface,#141619)}
-.usd-title-podium [data-place="1"]{--title-accent:#e9c66e}
+.usd-title-podium [data-place="1"],.usd-title-podium [data-nomination="KING_OF_BASSRACE"]{--title-accent:#e9c66e}
 .usd-title-podium [data-place="2"]{--title-accent:#b9c5d5}
 .usd-title-podium [data-place="3"]{--title-accent:#d9a583}
 .usd-title-podium__rank{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}

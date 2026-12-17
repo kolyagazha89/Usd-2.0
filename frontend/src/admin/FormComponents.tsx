@@ -6,7 +6,7 @@ import {useEffect,useId,useRef,useState,type FormEvent} from 'react';
 import {AlertTriangle,Check,ChevronDown,ChevronLeft,ChevronRight,Info,Loader2,Pencil,Trash2} from 'lucide-react';
 import {formatPlateInput,formatPhoneInput,isValidInternationalPhone,isValidPlate} from '../profile-validation';
 
-type Field={name:string;label:string;type?:string;required?:boolean;options?:string[];optionsPath?:string;optionLabel?:(item:any)=>string;placeholder?:string;help?:string};
+type Field={name:string;label:string;type?:string;required?:boolean;options?:string[];optionsPath?:string;optionLabel?:(item:any)=>string;placeholder?:string;help?:string;readOnlyInEdit?:{display:(item:any)=>string;help:string}};
 
 function fieldPlaceholder(f:Field){if(f.placeholder)return f.placeholder;const p:Record<string,string>={name:'Например: USD Тюмень 2026',lastName:'Фамилия',firstName:'Имя',middleName:'Отчество (необязательно)',city:'Например: Тюмень',team:'Название команды',phone:'+7 900 000-00-00',venue:'Название площадки',address:'Адрес проведения',description:'Короткое описание…',registrationNumber:'Госномер',brand:'Например: Lada',model:'Например: Priora',color:'Например: чёрный'};return p[f.name]??'';}
 export function SearchableSelect({value,options,onChange,placeholder='Выберите…',required=false,ariaLabel,clearOnSearch=false}:{value:any;options:any[];onChange:(value:string)=>void;placeholder?:string;required?:boolean;ariaLabel?:string;clearOnSearch?:boolean}){
@@ -51,7 +51,9 @@ export function EntityForm({fields,initial,saving,relationOptions={},onSubmit,en
  const onReview=hasReview&&activeStep===reviewStep;
  const visible=onReview?[]:groups[activeStep];
  const required=journeyRequiredProgress(fields,v);
- const renderControl=(f:Field)=>{const opts=relationOptions[f.name]??[];const inputValue=f.type==='date'&&typeof v[f.name]==='string'?v[f.name].slice(0,10):f.type==='datetime-local'&&typeof v[f.name]==='string'?v[f.name].slice(0,16):v[f.name]??'';if(f.type==='checkbox')return <div className="field-check"><input type="checkbox" aria-label={f.label} checked={v[f.name]===true} onChange={e=>setV({...v,[f.name]:e.target.checked})}/><span><b>{f.label}</b>{f.help&&<small>{f.help}</small>}</span></div>;if(f.optionsPath){const options=f.name==='team'?opts.map(o=>({value:String(o.name),label:String(o.name)})):opts.map(o=>({id:o.id,label:f.optionLabel?f.optionLabel(o):o.name??o.id}));return <SearchableSelect value={v[f.name]??''} options={options} onChange={value=>setV({...v,[f.name]:value})} required={f.required} ariaLabel={f.label}/>};if(f.options)return <SearchableSelect value={v[f.name]??''} options={f.options.map(o=>({value:o,label:enumLabel(o)}))} onChange={value=>setV({...v,[f.name]:value})} required={f.required} ariaLabel={f.label}/>;if(f.type==='textarea')return <textarea aria-label={f.label} rows={4} required={f.required} value={v[f.name]??''} placeholder={fieldPlaceholder(f)} onChange={e=>setV({...v,[f.name]:e.target.value})}/>;return <input aria-label={f.label} type={f.type??(f.name==='phone'?'tel':'text')} inputMode={f.name==='phone'?'tel':f.name==='registrationNumber'?'text':undefined} autoCapitalize={f.name==='registrationNumber'?'characters':undefined} maxLength={f.name==='registrationNumber'?9:f.name==='phone'?25:undefined} value={inputValue} placeholder={fieldPlaceholder(f)} onChange={e=>setV({...v,[f.name]:f.type==='number'?(e.target.value===''?undefined:Number(e.target.value)):f.name==='registrationNumber'?formatPlateInput(String(v.registrationCountry??'RU'),e.target.value):f.name==='phone'?formatPhoneInput(e.target.value):e.target.value})} required={f.required}/>;};
+ const lockedFieldId=useId();
+ const lockedField=(f:Field)=>initial?.id?f.readOnlyInEdit:undefined;
+ const renderControl=(f:Field)=>{const lock=lockedField(f);if(lock)return <input aria-label={f.label} aria-describedby={lockedFieldId+f.name} readOnly value={lock.display(initial)}/>;const opts=relationOptions[f.name]??[];const inputValue=f.type==='date'&&typeof v[f.name]==='string'?v[f.name].slice(0,10):f.type==='datetime-local'&&typeof v[f.name]==='string'?v[f.name].slice(0,16):v[f.name]??'';if(f.type==='checkbox')return <div className="field-check"><input type="checkbox" aria-label={f.label} checked={v[f.name]===true} onChange={e=>setV({...v,[f.name]:e.target.checked})}/><span><b>{f.label}</b>{f.help&&<small>{f.help}</small>}</span></div>;if(f.optionsPath){const options=f.name==='team'?opts.map(o=>({value:String(o.name),label:String(o.name)})):opts.map(o=>({id:o.id,label:f.optionLabel?f.optionLabel(o):o.name??o.id}));return <SearchableSelect value={v[f.name]??''} options={options} onChange={value=>setV({...v,[f.name]:value})} required={f.required} ariaLabel={f.label}/>};if(f.options)return <SearchableSelect value={v[f.name]??''} options={f.options.map(o=>({value:o,label:enumLabel(o)}))} onChange={value=>setV({...v,[f.name]:value})} required={f.required} ariaLabel={f.label}/>;if(f.type==='textarea')return <textarea aria-label={f.label} rows={4} required={f.required} value={v[f.name]??''} placeholder={fieldPlaceholder(f)} onChange={e=>setV({...v,[f.name]:e.target.value})}/>;return <input aria-label={f.label} type={f.type??(f.name==='phone'?'tel':'text')} inputMode={f.name==='phone'?'tel':f.name==='registrationNumber'?'text':undefined} autoCapitalize={f.name==='registrationNumber'?'characters':undefined} maxLength={f.name==='registrationNumber'?9:f.name==='phone'?25:undefined} value={inputValue} placeholder={fieldPlaceholder(f)} onChange={e=>setV({...v,[f.name]:f.type==='number'?(e.target.value===''?undefined:Number(e.target.value)):f.name==='registrationNumber'?formatPlateInput(String(v.registrationCountry??'RU'),e.target.value):f.name==='phone'?formatPhoneInput(e.target.value):e.target.value})} required={f.required}/>;};
  const invalidValue=()=>{
   if(fields.some(f=>f.name==='phone')&&v.phone&&!isValidInternationalPhone(String(v.phone)))return {message:'Введите международный номер телефона с корректным кодом страны, например +7 999 123-45-67.',field:'phone'};
   const country=String(v.registrationCountry??'RU');
@@ -61,7 +63,13 @@ export function EntityForm({fields,initial,saving,relationOptions={},onSubmit,en
  const submit=(e:FormEvent<HTMLFormElement>)=>{
   e.preventDefault();setValidationError('');
   const missing=missingJourneyField(visible,v);
-  if(missing){setValidationError('Заполните обязательное поле: '+missing.label);return}
+  if(missing){
+   setValidationError('Заполните обязательное поле: '+missing.label);
+   const control=Array.from(e.currentTarget.querySelectorAll<HTMLElement>('input,textarea,select'))
+    .find(el=>el.getAttribute('aria-label')===missing.label);
+   control?.focus();
+   return;
+  }
   if(!onReview&&activeStep<groups.length-1){
    const invalid=invalidValue();
    if(invalid&&groups[activeStep].some(f=>f.name===invalid.field)){
@@ -85,6 +93,8 @@ export function EntityForm({fields,initial,saving,relationOptions={},onSubmit,en
  const reviewValue=(name:string,value:string)=>{
   const field=fields.find(f=>f.name===name);
   if(!field)return value;
+  const lock=lockedField(field);
+  if(lock)return lock.display(initial);
   if(field.optionsPath){
    const selected=(relationOptions[name]??[]).find(item=>String(field.name==='team'?item.name:item.id)===String(v[name]));
    if(selected)return String(field.optionLabel?field.optionLabel(selected):selected.name??selected.id);
@@ -102,7 +112,7 @@ export function EntityForm({fields,initial,saving,relationOptions={},onSubmit,en
    </button>})}{hasReview&&<button type="button" className={'entity-form-step'+(onReview?' is-active':'')} aria-current={onReview?'step':undefined} disabled={saving||Boolean(missingJourneyField(fields,v))} onClick={()=>{setValidationError('');setStep(reviewStep)}}><span>{reviewStep+1}</span><strong>Проверка</strong><small>Перед сохранением</small></button>}</nav>}
   {groups.length>1&&<div className="entity-form-journey-progress"><span>Шаг {activeStep+1} из {groups.length+(hasReview?1:0)}</span><span>Обязательные: {required.done} из {required.total}</span><div className="entity-form-progress-track"><div role="progressbar" aria-label="Заполнение обязательных полей" aria-valuemin={0} aria-valuemax={required.total||1} aria-valuenow={required.done} style={{width:required.total?required.done/required.total*100+'%':'100%'}}/></div></div>}
   {onReview&&<section className="entity-form-review" aria-label="Проверка перед сохранением"><h3>Проверка перед сохранением</h3><p role="status">Проверьте данные. При необходимости вернитесь к нужному шагу — введённые значения сохранятся.</p><dl>{journeyReviewRows(fields,v).map(item=><div key={item.name}><dt>{item.label}</dt><dd>{reviewValue(item.name,item.value)}</dd></div>)}</dl></section>}
-  <div className="entity-fields">{visible.map(f=><label key={f.name} className={f.type==='checkbox'?'checkbox-row field-wrapper':''}><span className="field-label">{f.type==='checkbox'?null:<>{f.label}{f.required&&<em>*</em>}</>}</span>{renderControl(f)}{f.type!=='checkbox'&&f.help&&<small className="field-help">{f.help}</small>}</label>)}</div>
+  <div className="entity-fields">{visible.map(f=><label key={f.name} className={f.type==='checkbox'?'checkbox-row field-wrapper':''}><span className="field-label">{f.type==='checkbox'?null:<>{f.label}{f.required&&<em>*</em>}</>}</span>{renderControl(f)}{lockedField(f)?<small id={lockedFieldId+f.name} className="field-help">{lockedField(f)?.help}</small>:f.type!=='checkbox'&&f.help&&<small className="field-help">{f.help}</small>}</label>)}</div>
   {validationError&&<div className="form-error" role="alert">{validationError}</div>}
   <div className="entity-form-actions">{groups.length>1&&activeStep>0&&<button type="button" className="secondary-button" disabled={saving} onClick={()=>{setValidationError('');setStep(activeStep-1)}}><ChevronLeft size={16}/>Назад</button>}<button type="submit" className="primary-button save-button" disabled={saving}>{saving?<><Loader2 className="spin" size={16}/>Сохраняем…</>:activeStep<groups.length-1?<><ChevronRight size={16}/>Продолжить</>:hasReview&&!onReview?<><ChevronRight size={16}/>Проверить данные</>:<><Check size={16}/>Сохранить изменения</>}</button></div>
  </form>

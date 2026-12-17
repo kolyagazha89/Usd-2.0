@@ -2,7 +2,7 @@ import {getVerifiedSession} from '../api';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import AchievementCardDownload, {profileRevision,type ShareCard} from '../public/AchievementCardDownload';
 import {useSportAwards} from '../public/SportAwards';
-import {useSeasonTitles} from '../public/SeasonTitles';
+import {useSeasonTitles,seasonTitleLabel} from '../public/SeasonTitles';
 import {usePublicResource} from '../public/use-public-resource';
 import {athleteSummary} from '../public/athlete-model';
 import {seasonPerformance} from '../public/sport-insights';
@@ -45,8 +45,10 @@ function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePa
  const shareCards: ShareCard[] = [
   {id:'passport',title:'Спортивный паспорт',detail:[entity.city,entity.team].filter(Boolean)},
   ...titles.rows.filter(row=>row.participantId===entity.id&&row.place>=1&&row.place<=3).map(row=>({
-   id:'title-'+row.id,title:['Чемпион USD','Вице-чемпион USD','Призёр сезона'][row.place-1],measure:row.place+'-е место',
-   detail:[row.direction+' · '+row.className,'Сезон '+row.year],verifyPath:titles.sourcePath(row),verifyRow:row,
+   id:'title-'+row.id,title:seasonTitleLabel(row),
+   ...(row.nomination==='KING_OF_BASSRACE'?{}:{measure:row.place+'-е место'}),
+   detail:[row.nomination==='KING_OF_BASSRACE'?'Победы во всех классах финала':row.direction+' · '+row.className,'Сезон '+row.year],
+   verifyPath:titles.sourcePath(row),verifyRow:row,
   })),
   ...sportAwards.data.filter(award=>award.kind!=='FORMER_RECORD').map(award=>({
    id:award.source+'-'+award.sourceId,verifyPath:sportAwards.sourcePath(award),verifyRow:award,resultCarId:award.car?.id,

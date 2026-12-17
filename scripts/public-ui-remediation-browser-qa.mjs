@@ -53,6 +53,7 @@ let recordsFailed = false;
 let awardsFailed = false;
 let photoBroken=false,sitePosters=true,withdrawn=false;
 let waitForPhoto;
+let kingPublished=true;
 let sessionUser=null;
 let verifiedUser=undefined;
 let documentsFailed = false;
@@ -134,9 +135,12 @@ try {
     year:2020,eventDate:null,direction:'SPL',className:'Synthetic SPL',result:'155 дБ',place:1,title:null}],nextCursor:null};
   } else if (apiPath==='/sport-achievements/filters') body={years:[2026],classes:[{id:classRow.id,name:classRow.name,direction:{id:'spl',name:'SPL'}}]};
   else if (apiPath==='/sport-achievements/classifications') {
-   body={data:[{id:'synthetic-classification',year:2026,classId:classRow.id,className:classRow.name,
+   const champion={id:'synthetic-classification',year:2026,classId:classRow.id,className:classRow.name,
     direction:'SPL',participantId:publicPerson.id,firstName:publicPerson.firstName,lastName:publicPerson.lastName,
-    protocolUrl:'https://example.invalid/synthetic-final.pdf',place:1,currentTeam:'Синтетический клуб',seasonCar:{id:carFixture.id,brand:'Lada',model:'Тестовый автомобиль'}}],nextCursor:null};
+    protocolUrl:'https://example.invalid/synthetic-final.pdf',place:1,currentTeam:'Синтетический клуб',seasonCar:{id:carFixture.id,brand:'Lada',model:'Тестовый автомобиль'}};
+   const king={...champion,id:'synthetic-king',classId:'king-of-bassrace',className:'King of BassRace',direction:'BassRace',
+    nomination:'KING_OF_BASSRACE',sourceStageId:stage.id,sourceStageName:stage.name,protocolUrl:'/results?stageId='+stage.id};
+   body={data:kingPublished?[champion,king]:[champion],nextCursor:null};
   }
   else if (apiPath==='/sport-achievements/totals') {
    const cursor=url.searchParams.get('cursor');
@@ -151,7 +155,7 @@ try {
    body=cursor?{data:data.slice(24),nextCursor:null}:{data:data.slice(0,24),nextCursor:data.length>24?'sport-cursor':null};
    if(awardsFailed)status=503;
   } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
-   body={data:hallAwards.slice(-1),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
+   body={data:hallAwards.slice(-1).map(award=>({...award,historical:true})),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
   } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:withdrawn?[]:[carFixture,{...carFixture,id:'synthetic-car2',model:'Вторая машина'}],registrations:[
    {id:'career-2025',car:carFixture,configurationVersion:{id:'version-1',configurationId:'sound-system',version:1},stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
    {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
@@ -593,8 +597,13 @@ try {
  await page.getByRole('link',{name:'Утверждённый итоговый протокол'}).waitFor();
  assert.equal(await page.getByText('Чемпион USD',{exact:true}).count(),1);
  const gallery=page.locator('.usd-title-gallery');
- await gallery.getByText('Сейчас в команде: Синтетический клуб').waitFor();
- assert.equal(await gallery.locator('a[href="/cars/synthetic-car"]').count(),1);
+ const ordinaryChampion=gallery.locator('.sport-award-card').filter({has:page.getByText('Чемпион USD',{exact:true})});
+ const kingCard=gallery.locator('[data-nomination="KING_OF_BASSRACE"]');
+ await ordinaryChampion.getByText('Сейчас в команде: Синтетический клуб').waitFor();
+ assert.equal(await ordinaryChampion.locator('a[href="/cars/synthetic-car"]').count(),1);
+ assert.equal(await kingCard.count(),1);
+ assert.equal(await kingCard.locator('[aria-label="1-е место"]').count(),0);
+ assert.equal(await kingCard.locator('a[href="/cars/synthetic-car"]').count(),1);
  for(const width of [320,390,1440,1920]){
   await page.setViewportSize({width,height:900});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'title gallery overflow '+width);
@@ -742,6 +751,18 @@ try {
  const withPhoto=card.getByRole('checkbox',{name:/Добавить опубликованное фото/});
  await withPhoto.check();
  await inspectPoster(page,card,base,'square',true,screenshots&&screenshots+'/'+engine+'-poster-square.png');
+ const kingOption=card.getByLabel('Содержание').locator('option[value="title-synthetic-king"]');
+ assert.equal(await kingOption.count(),1);
+ assert.doesNotMatch(await kingOption.textContent(),/1-е место/);
+ await card.getByLabel('Содержание').selectOption('title-synthetic-king');
+ await inspectPoster(page,card,base,'portrait',true,screenshots&&screenshots+'/'+engine+'-poster-king.png');
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ await preview.waitFor();
+ kingPublished=false;
+ await card.getByRole('button',{name:'Скачать PNG'}).click();
+ await card.getByText(/Публичные данные изменились/).waitFor();
+ assert.equal(await preview.count(),0);
+ kingPublished=true;
  await card.getByLabel('Содержание').selectOption('title-synthetic-classification');
  await inspectPoster(page,card,base,'portrait',true,screenshots&&screenshots+'/'+engine+'-poster-title.png');
  await card.getByLabel('Фото из гаража').selectOption('synthetic-car2');
@@ -778,6 +799,11 @@ try {
  await page.getByRole('heading',{name:'Официальные достижения USD'}).waitFor();
  await page.getByRole('heading',{name:'Личные достижения',exact:true}).waitFor();
  await page.locator('.sport-award-card').getByText('Победитель этапа').waitFor();
+ const officialBasis=page.locator('.sport-award-card').filter({hasText:'Победитель этапа'}).locator('details');
+ await officialBasis.locator('summary').click();
+ assert.equal(await officialBasis.getByText('Исторический результат',{exact:false}).count(),0);
+ assert.equal(await officialBasis.locator('time').count(),1);
+ assert.equal(await officialBasis.getByRole('link').getAttribute('href'),'/results?stageId='+stage.id);
  await page.getByText('Тестовое стороннее соревнование',{exact:true}).waitFor();
  await page.getByText('Чемпион USD',{exact:true}).waitFor();
  const externalAwards=page.locator('section').filter({has:page.getByRole('heading',{name:'Подтверждённые достижения в других форматах'})});
