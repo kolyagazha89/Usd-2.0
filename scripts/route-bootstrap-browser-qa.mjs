@@ -90,7 +90,10 @@ async function capture(page,name,width){
   const seat=skeleton?.querySelector('.usd-skeleton-row,.member-home-lead,.usd-skeleton-form,.usd-skeleton-content');
   const filter=skeleton?.querySelector('.boot-reg-filters,.member-registration-filters');
   const registration=filter?{filter:box(filter),columns:getComputedStyle(filter).gridTemplateColumns.split(' ').length}:null;
-  return {path:location.pathname+location.search,registration,boot:boot?.className,tone:boot?.dataset.tone,layout:skeleton?.dataset.layout,
+  const dock=[...document.querySelectorAll('.usd-route-boot-dock,.participant-dock-viewport>.participant-tabs')].find(el=>el.getClientRects().length);
+  const paint=dock?getComputedStyle(dock,'::before'):null;
+  const dockFrame=dock?{box:box(dock),radius:getComputedStyle(dock).borderRadius,paint:paint?.backgroundColor}:null;
+  return {path:location.pathname+location.search,registration,dockFrame,boot:boot?.className,tone:boot?.dataset.tone,layout:skeleton?.dataset.layout,
    theme:getComputedStyle(boot??shell??root).backgroundColor,sidebar:box(sidebar),sidebarColor:sidebar?getComputedStyle(sidebar).backgroundColor:null,
    seat:box(seat),swatch:swatch?getComputedStyle(swatch).backgroundColor:null,activeControls:(boot??root).querySelectorAll('button:not(:disabled),a[href],input,select').length,
    animation:skeleton?.querySelector('.usd-skeleton-bar')?getComputedStyle(skeleton.querySelector('.usd-skeleton-bar')).animationName:null};
@@ -101,11 +104,11 @@ async function capture(page,name,width){
 }
 try{
  for(const width of (process.env.USD_BOOT_QA_WIDTHS??'390,1440').split(',').map(Number)){
-  for(const workspace of ['participant','registrations','admin']){
-   for(const cold of workspace==='registrations'?[true]:[true,false]){
+  for(const workspace of ['participant','profile','registrations','admin']){
+   for(const cold of ['profile','registrations'].includes(workspace)?[true]:[true,false]){
     const {context,gates,requested,page}=await setup(width);
     const registrations=workspace==='registrations';
-    const target=workspace==='admin'?'/admin':registrations?'/participant?tab=registrations':cold?'/participant?tab=cars':'/participant';
+    const target=workspace==='admin'?'/admin':registrations?'/participant?tab=registrations':workspace==='profile'?'/participant?tab=profile':cold?'/participant?tab=cars':'/participant';
     const name=workspace+(cold?'-cold':'-spa');
     try{
      let auth;
@@ -143,7 +146,7 @@ try{
      gates.data.release();
      await page.waitForFunction(()=>!Array.from(document.querySelectorAll('#root .usd-route-boot')).some(el=>el.getClientRects().length));
      await page.locator(workspace==='admin'?'.app-shell .page-heading h1':'.participant-portal-main h1').first().waitFor();
-     await capture(page,name+'-ready',width);
+     const ready=await capture(page,name+'-ready',width);
      const expectedTone=workspace==='admin'?'light':'dark';
      const paints=await page.evaluate(()=>window.usdBootPaints);
      assert.equal(before.tone,expectedTone,name+' boot uses the destination theme');
@@ -160,6 +163,12 @@ try{
       assert.deepEqual(before.seat,pending.seat,'same admin skeleton position, width and height');
       if(width>800)assert.equal(before.sidebarColor,pending.sidebarColor,'same dark admin sidebar');
      }else {
+      if(width<=760){
+       assert.ok(before.dockFrame&&pending.dockFrame&&ready.dockFrame,'mobile island present in all loading stages');
+       assert.deepEqual(before.dockFrame,ready.dockFrame,'delayed bundle must not replace a full-width bottom strip with the island');
+       assert.deepEqual(pending.dockFrame,ready.dockFrame,'first private read does not move or repaint the island');
+       if(auth)assert.deepEqual(auth.dockFrame,ready.dockFrame,'cold auth starts with the same mobile island');
+      }
       assert.equal(pending.boot,before.boot,'member presents one identical placeholder through the first read');
       assert.deepEqual(pending.seat,before.seat,'member scaffold geometry does not move while loading');
       assert.equal(pending.swatch,before.swatch,'member cards keep their tone as lazy CSS arrives');

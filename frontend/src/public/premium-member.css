@@ -373,11 +373,6 @@ body .usd-auth .notice.auth-recovery-notice svg{flex-shrink:0;color:#9fb4c9!impo
  * alignment, with a little more height for the fifth label on narrow devices.
  * Keep Safari's body portal fixed and avoid compositor movement and blur. */
 @media(max-width:760px){
- :root{
-  --usd-member-dock-size:60px;
-  --usd-member-dock-inset:max(5px,calc(env(safe-area-inset-bottom,0px) - 3px));
-  --usd-member-dock-gutter:16px;
- }
  html:has(body > .participant-dock-viewport):not(:has(.cookie-notice)){
   scroll-padding-bottom:calc(var(--usd-member-dock-size) + var(--usd-member-dock-inset) + 10px);
  }
@@ -417,7 +412,6 @@ body .usd-auth .notice.auth-recovery-notice svg{flex-shrink:0;color:#9fb4c9!impo
 }
 
 @media(max-width:360px){
- :root{--usd-member-dock-gutter:12px}
  body > .participant-dock-viewport > .participant-tabs > a[href$="tab=registrations"] span{
   font-size:9.5px;letter-spacing:-.24px;white-space:nowrap;
  }
