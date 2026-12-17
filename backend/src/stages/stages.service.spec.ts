@@ -28,7 +28,7 @@ describe('StagesService public visibility', () => {
         status: { in: ['PUBLISHED', 'COMPLETED'] },
       },
       orderBy: [{ date: 'desc' }, { stageNumber: 'asc' }],
-      include: { season: true },
+      include: { season: true,metadata:{select:{kind:true}} },
     }));
   });
 

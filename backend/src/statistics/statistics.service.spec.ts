@@ -13,11 +13,19 @@ describe('StatisticsService dashboard stage selection', () => {
       status: 'PUBLISHED',
       season: { id: 'season-1', name: 'Сезон', year: 2026 },
     };
+    const seasonId=nearestStage.season.id;
+    const day=(offset:number)=>new Date(nearestStage.date.getTime()+offset*86400000);
+    const opening={...nearestStage,id:'opening',stageNumber:94,status:'COMPLETED',date:day(-12)};
+    const cup={...nearestStage,id:'winter',stageNumber:68,status:'COMPLETED',date:day(-7)};
+    const draft={...nearestStage,id:'draft',stageNumber:888,status:'DRAFT',date:day(10)};
+    const seasonRows=[{...opening,seasonId,metadata:{kind:'OPENING'}},{...cup,seasonId,metadata:{kind:'WINTER_CUP'}},
+      {...nearestStage,seasonId,metadata:{kind:'FINAL'}},{...draft,seasonId,metadata:null},
+      {...opening,id:'outside-dashboard-slice',date:day(-20),seasonId,stageNumber:3,metadata:null}];
     const prisma: any = {
       stage: {
         findFirst: jest.fn().mockResolvedValue(nearestStage),
         count: jest.fn().mockResolvedValue(0),
-        findMany: jest.fn().mockResolvedValue([]),
+        findMany: jest.fn().mockResolvedValueOnce([nearestStage,draft]).mockResolvedValueOnce([cup,opening]).mockResolvedValueOnce(seasonRows),
       },
       registration: { findMany: jest.fn().mockResolvedValue([]) },
       participantStageInspection: { count: jest.fn().mockResolvedValue(0) },
@@ -41,7 +49,17 @@ describe('StatisticsService dashboard stage selection', () => {
 
     const dashboard = await service.getDashboard();
 
-    expect(dashboard.currentStage).toEqual(nearestStage);
+    expect(dashboard.currentStage).toMatchObject({...nearestStage,stageKind:'FINAL',calendarNumber:3});
+    expect(dashboard.upcomingStages).toMatchObject([
+      {id:nearestStage.id,stageKind:'FINAL',stageNumber:4,calendarNumber:3},
+      {id:'draft',stageNumber:888,calendarNumber:null}
+    ]);
+    expect(dashboard.recentStages).toMatchObject([
+      {id:'winter',stageKind:'WINTER_CUP',stageNumber:68,calendarNumber:null},
+      {id:'opening',stageKind:'OPENING',stageNumber:94,calendarNumber:2}
+    ]);
+    expect(prisma.stage.findMany).toHaveBeenCalledTimes(3);
+    expect(prisma.stage.findMany.mock.calls[2][0].where).toMatchObject({isDeleted:false,seasonId:{in:[seasonId]}});
     const stageQuery = prisma.stage.findFirst.mock.calls[0][0];
     expect(stageQuery.where.date.gte).toBeInstanceOf(Date);
     expect(stageQuery.where.date).not.toHaveProperty('lt');

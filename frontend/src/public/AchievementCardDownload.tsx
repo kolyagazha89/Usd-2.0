@@ -29,7 +29,8 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
  const [withPhoto,setWithPhoto]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const qr=useRef<HTMLCanvasElement>(null);
  const active=cards.find(card=>card.id===selected)??cards[0];
- const photo=withPhoto?photos.find(row=>row.id===photoId)??photos[0]:undefined;
+ const choices=active?.finalPhotoId===undefined?photos:photos.filter(row=>row.id===active.finalPhotoId);
+ const photo=withPhoto?choices.find(row=>row.id===photoId)??choices[0]:undefined;
  const url=new URL(profilePath,window.location.origin).href;
  const signature=JSON.stringify([profileStamp,active,format,photo,url]);
  const last=useRef<{signature:string;blob:Blob} | null>(null);
@@ -114,8 +115,9 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
    {(retryTitles||loadTitles)&&<button className="secondary-button" type="button" disabled={busy||loadingMore} onClick={retryTitles??loadTitles}>{retryTitles?'Не удалось загрузить титулы. Повторить':'Ещё титулы'}</button>}
    {(retryAwards||loadAwards)&&<button className="secondary-button" type="button" disabled={busy||loadingMore} onClick={retryAwards??loadAwards}>{retryAwards?'Не удалось загрузить награды. Повторить':'Ещё награды'}</button>}
   </div>}
-  {photos.length>0&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} disabled={busy} onChange={event=>setWithPhoto(event.target.checked)}/> Добавить опубликованное фото автомобиля</label>}
-  {photo&&photos.length>1&&<div className="ath-filter-row"><label>Фото из гаража<select value={photo.id} disabled={busy} onChange={event=>setPhotoId(event.target.value)}>{photos.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>}
+  {choices.length>0&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} disabled={busy} onChange={event=>setWithPhoto(event.target.checked)}/> Добавить опубликованное фото автомобиля{active.finalPhotoId?' с финала: '+choices[0].name:''}</label>}
+  {active.finalPhotoId!==undefined&&!choices.length&&withPhoto&&<small role="status">Для этого титула нет опубликованного фото автомобиля с финала. Карточка будет без фото.</small>}
+  {photo&&choices.length>1&&<div className="ath-filter-row"><label>Фото из гаража<select value={photo.id} disabled={busy} onChange={event=>setPhotoId(event.target.value)}>{choices.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>}
   <div className="member-poster-actions"><button type="button" className="secondary-button" disabled={busy}
    onClick={()=>preview?setPreview(''):void render('preview')}>{preview?'Скрыть предпросмотр':'Предпросмотр'}</button>
    <button type="button" className="primary-button" disabled={busy} onClick={()=>void render('download')}>{busy?'Готовим карточку':'Скачать PNG'}</button></div>
