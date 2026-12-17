@@ -1,3 +1,5 @@
+import {Link2} from 'lucide-react';
+import './hall-mobile-tools.css';
 import CollapsibleFilters from '../CollapsibleFilters';
 import { sportAwardLabels } from './SportBadge';
 import { PageSkeleton } from '../ui/PageSkeleton';
@@ -61,17 +63,22 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
   };
   const awards = useSportAwards(view==='awards'?'/sport-achievements?' + params:'');
   const clear = () => {setYear(''); setDirection(''); setSportClass(''); setKind('');};
-  return <div className="sport-hall">
+  const shareControl=(compact:boolean)=><>
+    <button type="button" className={compact?'sport-hall-copy':'u-btn u-quiet'} onClick={()=>void share()}>
+      {compact?<><Link2 size={16} aria-hidden/>Скопировать ссылку</>:'Скопировать ссылку на зачёт'}
+    </button>
+    {shareState==='copied'&&<span role="status">Ссылка скопирована</span>}
+    {shareState==='manual'&&<label>Ссылка на текущий зачёт<input value={shareUrl()} readOnly onFocus={event=>event.target.select()}/></label>}
+  </>;
+  return <div className="sport-hall" data-hall-view={view}>
     <div className="sport-hall-intro-bar">
       <p className="sport-hall-intro">Победители и призёры этапов, действующие рекордсмены и история рекордов USD.</p>
-      {view!=='compare'&&<button className="u-btn u-quiet" type="button" onClick={()=>void share()}>Скопировать ссылку на зачёт</button>}
-      {shareState==='copied'&&view!=='compare'&&<span role="status">Ссылка скопирована</span>}
-      {shareState==='manual'&&view!=='compare'&&<label>Ссылка на текущий зачёт<input value={shareUrl()} readOnly onFocus={event=>event.target.select()}/></label>}
+      {view!=='compare'&&shareControl(false)}
     </div>
     <div className="sport-hall-workbar"><nav className="u-actions" aria-label="Разделы Зала славы">
-      {([['awards','Достижения'],['wins','Победы'],['podiums','Подиумы'],['titles','Титулы сезонов'],['compare','Сравнение']] as const).map(([id,label])=>
+      {([['awards','Достижения','Награды'],['wins','Победы','Победы'],['podiums','Подиумы','Подиумы'],['titles','Титулы сезонов','Титулы'],['compare','Сравнение','Сравнение']] as const).map(([id,label,short])=>
         <button key={id} type="button" className={view===id?'u-btn u-primary':'u-btn u-quiet'} aria-pressed={view===id}
-          onClick={()=>setView(id==='awards'?'':id)}>{label}</button>)}
+          onClick={()=>setView(id==='awards'?'':id)}>{label===short?label:<><span className="sport-hall-label-wide">{label}</span><span className="sport-hall-label-short">{short}</span></>}</button>)}
     </nav>
     {filters.loading && <span className="sport-hall-filter-pending" role="status">Загружаем фильтры…</span>}
     {filters.failed && <PublicReadError retry={filters.retry}>Не удалось загрузить фильтры.</PublicReadError>}
@@ -96,7 +103,9 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
       </select></label>}
       </CollapsibleFilters>
       {Boolean(params.size) && <button className="u-btn u-quiet" type="button" onClick={clear}>Сбросить фильтры</button>}
-    </div>}</div>
+    </div>}
+    {view!=='compare'&&<div className="sport-hall-mobile-share">{shareControl(true)}</div>}
+    </div>
     {view==='awards'&&<>
       {sportShowcase&&<button className="u-btn u-quiet" type="button" aria-pressed={recordHistory}
         onClick={()=>setKind(recordHistory?'':'RECORD_HISTORY')}>История рекордов</button>}
