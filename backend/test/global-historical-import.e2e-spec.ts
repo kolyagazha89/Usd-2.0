@@ -27,7 +27,7 @@ describe('one-button global historical import with a real test database', () => 
   const protectedPerson = await db.participant.create({ data: { lastName: 'Защищённый', firstName: 'Иван', phone: 'KEEP_PHONE', city: 'KEEP_CITY' } }); protectedId = protectedPerson.id;
   const participant = await db.user.create({ data: { email: 'global-participant-' + suffix + '@example.invalid', passwordHash: 'not-used-by-jwt', role: 'PARTICIPANT', participantId: protectedId, emailVerifiedAt: new Date() } });
   const jwt = app.get(JwtService);
-  const options = { issuer: process.env.JWT_ISSUER ?? 'usd-2.0-api', audience: process.env.JWT_AUDIENCE ?? 'usd-2.0-client' };
+  const options = { expiresIn: 900, issuer: process.env.JWT_ISSUER ?? 'usd-2.0-api', audience: process.env.JWT_AUDIENCE ?? 'usd-2.0-client' };
   // Protected JWTs now require a live refresh-session family. Create
   // synthetic isolated DB sessions, not bearer tokens that bypass revocation.
   const adminFamily = randomUUID(), participantFamily = randomUUID();
@@ -105,7 +105,7 @@ describe('one-button global historical import with a real test database', () => 
   const account=await db.user.create({data:{email:'claim-'+randomUUID()+'@example.invalid',passwordHash:'unused',role:'PARTICIPANT',participantId:person.id,emailVerifiedAt:new Date()}});
   const accountFamilyId=randomUUID();
   await db.refreshSession.create({data:{userId:account.id,familyId:accountFamilyId,tokenHash:'audit-claim-'+randomUUID(),expiresAt:new Date(Date.now()+3600000)}});
-  const token=app.get(JwtService).sign({sub:account.id,fid:accountFamilyId},{issuer:process.env.JWT_ISSUER??'usd-2.0-api',audience:process.env.JWT_AUDIENCE??'usd-2.0-client'});
+  const token=app.get(JwtService).sign({sub:account.id,fid:accountFamilyId},{expiresIn:900,issuer:process.env.JWT_ISSUER??'usd-2.0-api',audience:process.env.JWT_AUDIENCE??'usd-2.0-client'});
   const headers={Authorization:'Bearer '+token};
   const entry=await request(app.getHttpServer()).get('/configurations/me/final-2026').set(headers).expect(200);
   expect(entry.body.items).toHaveLength(1);expect(entry.body.items[0].confirmedAt).toBeNull();
