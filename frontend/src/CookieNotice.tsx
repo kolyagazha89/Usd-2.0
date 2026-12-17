@@ -1,3 +1,4 @@
+import {sportsHref} from './market/MarketSportLink';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const COOKIE_NOTICE_VERSION = '2026-11-analytics-v2';
@@ -64,7 +65,7 @@ export default function CookieNotice() {
       <div className="cookie-notice__copy">
         <strong>Мы используем cookie</strong>
         <p>
-          Необходимые cookie обеспечивают вход и работу сайта. Анонимная аналитика включается только с вашего согласия. <a href="/documents/cookiePolicy">Подробнее о cookie</a>.
+          Необходимые cookie обеспечивают вход и работу сайта. Анонимная аналитика включается только с вашего согласия. <a href={sportsHref("/documents/cookiePolicy")??"/documents/cookiePolicy"}>Подробнее о cookie</a>.
         </p>
       </div>
       <div className="cookie-notice__actions">

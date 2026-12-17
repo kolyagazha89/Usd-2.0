@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fetchWithPublicReadRetry} from '../src/public-read-retry.ts';
+import {fetchWithPublicReadRetry,publicSettingsRetryAt} from '../src/public-read-retry.ts';
 
 const endpoint='https://api.usd-russia.ru/records/current';
 const fetchWith=(path,init,fetcher)=>fetchWithPublicReadRetry(path,endpoint,init,fetcher);
@@ -64,4 +64,23 @@ test('only transport errors are replayed',async()=>{
   calls++;throw new Error('unrelated failure');
  }),/unrelated failure/);
  assert.equal(calls,1);
+});
+
+test('a public settings 429 is never replayed and only the server window opens a countdown',async()=>{
+ const path='/site-settings/public?view=site';
+ let calls=0;
+ const reply=(status,seconds)=>new Response('',{status,headers:seconds===null?{}:{'Retry-After':seconds}});
+ const response=await fetchWith(path,{},async()=>{calls++;return reply(429,'42')});
+ assert.equal(calls,1);
+ assert.equal(response.status,429);
+ assert.equal(publicSettingsRetryAt(path,response,1000),43000);
+ assert.equal(publicSettingsRetryAt(path,reply(429,'1'),1000),2000);
+ assert.equal(publicSettingsRetryAt(path,reply(429,'60'),1000),61000);
+ for(const invalid of [null,'','0','-1','1.5','2e1','61','42 sec','1, 2','Infinity','9000000000']){
+  assert.equal(publicSettingsRetryAt(path,reply(429,invalid),1000),undefined);
+ }
+ for(const other of ['/auth/login','/auth/refresh','/market/orders/me','/site-settings/public','/stages/public']){
+  assert.equal(publicSettingsRetryAt(other,response,1000),undefined);
+ }
+ assert.equal(publicSettingsRetryAt(path,reply(503,'12'),1000),undefined);
 });

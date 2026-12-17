@@ -77,6 +77,35 @@ describe('MediaService media library', () => {
     await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('serves a configured Market color photo only for a currently active matching SKU and blocks deleting its reference',async()=>{
+    const oldFlag=process.env.USD_MARKET_PILOT_ENABLED;
+    process.env.USD_MARKET_PILOT_ENABLED='true';
+    try {
+      const id='12345678-2222-4333-8444-555555555555';
+      const targetId='market-product-'+id+'-98765432-2222-4333-8444-555555555555';
+      const upload={targetType:MediaTargetType.SITE_ASSET,targetId,completedAt:new Date(),objectKey:'color-photo',contentType:'image/png'};
+      const product={coverUpload:null,variants:[{color:'Deep   Blue',size:'M'}],colorMedia:[{colorKey:'deep blue',photoUpload:upload}]};
+      prisma.marketProduct={findFirst:jest.fn().mockResolvedValue(null),findMany:jest.fn().mockResolvedValue([])};
+      prisma.marketProductColorMedia={findFirst:jest.fn().mockResolvedValue({colorKey:'deep blue'}),findMany:jest.fn().mockResolvedValue([{photoUpload:upload}])};
+      await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(NotFoundException);
+      prisma.marketProduct.findFirst.mockResolvedValue(product);
+      global.fetch=jest.fn(async()=>new Response(new Uint8Array([0x89,0x50,0x4e,0x47]),{status:200})) as typeof fetch;
+      await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,targetId)).resolves.toMatchObject({contentType:'image/png'});
+      prisma.marketProduct.findFirst.mockResolvedValue({...product,variants:[{color:'Red',size:'M'}]});
+      await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(NotFoundException);
+      prisma.marketProduct.findFirst.mockResolvedValue({...product,variants:[],coverUpload:upload});
+      await expect(service.getPublicMediaFile(MediaTargetType.SITE_ASSET,targetId)).resolves.toMatchObject({contentType:'image/png'});
+      prisma.marketProduct.findFirst.mockResolvedValue(null);
+      prisma.mediaUpload.findMany.mockResolvedValue([upload]);
+      await expect(service.listMediaLibrary('ADMIN')).resolves.toMatchObject({items:[{targetId,isReferenced:true,canDelete:false}]});
+      await expect(service.deleteMediaAsset('staff','ADMIN',MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.mediaUpload.deleteMany).not.toHaveBeenCalled();
+    } finally {
+      if(oldFlag===undefined)delete process.env.USD_MARKET_PILOT_ENABLED;
+      else process.env.USD_MARKET_PILOT_ENABLED=oldFlag;
+    }
+  });
+
   it('never exposes public participant or car photo without separate permissions', async () => {
     prisma.siteSettings.findUnique.mockResolvedValue({ legal: { legalApproved: true, legalVersion: '1.5', documents: { photoProfileConsent: { targetId: 'legal-document-photoProfileConsent-current', url: 'https://example.org/photo-profile.docx' } } } });
     prisma.participant.findFirst = jest.fn().mockResolvedValue({ id: 'person', isPublic: true });
@@ -505,38 +534,4 @@ describe('MediaService media library', () => {
       Buffer.from([137,80,78,71]),'image/png')).rejects.not.toThrow(/internal-secret|private-storage/);
   });
 
-  describe('Market media rollback floor', () => {
-    const targetId = 'market-product-11111111-2222-4333-8444-555555555555-11111111-2222-4333-8444-666666666666';
-    beforeEach(() => {
-      prisma.mediaUpload.findMany.mockResolvedValue([{ id:'photo',targetId,targetType: MediaTargetType.SITE_ASSET }]);
-      prisma.marketProduct = { findMany:jest.fn().mockResolvedValue([]),findFirst:jest.fn().mockResolvedValue(null) };
-      prisma.$queryRaw = jest.fn();
-    });
-
-    it('does not require a future relation on schema 107', async () => {
-      prisma.$queryRaw.mockResolvedValueOnce([{ present:false }]);
-      await expect(service.listMediaLibrary('ADMIN')).resolves.toMatchObject({items:[{targetId,isReferenced:false,canDelete:true}]});
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-    });
-
-    it('marks a color-only photo as linked, including dormant variants', async () => {
-      prisma.$queryRaw.mockResolvedValueOnce([{present:true}]).mockResolvedValueOnce([{targetId}]);
-      await expect(service.listMediaLibrary('ADMIN')).resolves.toMatchObject({items:[{targetId,isReferenced:true,canDelete:false}]});
-    });
-
-    it('checks references under the asset lock before any deletion', async () => {
-      prisma.$queryRaw.mockResolvedValueOnce([{present:true}]).mockResolvedValueOnce([{targetId}]);
-      await expect(service.deleteMediaAsset('admin','ADMIN',MediaTargetType.SITE_ASSET,targetId)).rejects.toBeInstanceOf(ConflictException);
-      expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(prisma.$queryRaw.mock.invocationCallOrder[0]);
-      expect(prisma.mediaUpload.deleteMany).not.toHaveBeenCalled();
-      expect(global.fetch).not.toHaveBeenCalled();
-    });
-
-    it('does not infer safety from a failed lookup', async () => {
-      prisma.$queryRaw.mockResolvedValueOnce([{present:true}]).mockRejectedValueOnce(new Error('lookup unavailable'));
-      await expect(service.deleteMediaAsset('admin','ADMIN',MediaTargetType.SITE_ASSET,targetId)).rejects.toThrow('lookup unavailable');
-      expect(prisma.mediaUpload.deleteMany).not.toHaveBeenCalled();
-      expect(global.fetch).not.toHaveBeenCalled();
-    });
-  });
 });

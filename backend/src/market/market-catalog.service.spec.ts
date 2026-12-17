@@ -22,6 +22,7 @@ test('filter the same active SKU by stock at the selected point and search befor
  const query=[
   {product:{title:{contains:'XL',mode:'insensitive'}}},
   {code:{contains:'XL',mode:'insensitive'}},{variant:{contains:'XL',mode:'insensitive'}},
+  {color:{contains:'XL',mode:'insensitive'}},{size:{contains:'XL',mode:'insensitive'}},
  ];
  const sku={isActive:true,currency:'RUB',OR:query,inventory:{some:where}};
  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -55,4 +56,53 @@ test('forced storefront pause blocks catalogue, product and point reads without 
  await expect(service.points()).resolves.toEqual([]);
  await expect(service.product('direct-id')).rejects.toBeInstanceOf(NotFoundException);
  for(const read of [findMany,findFirst,findPoints])expect(read).not.toHaveBeenCalled();
+});
+
+test('publishes the configured real photo/swatch only for eligible colors, once across sizes',async()=>{
+ const {findFirst,service}=fixture();
+ findFirst.mockResolvedValue({id:'hoodie',coverUpload:{targetId:'cover'},variants:[
+  {color:'Чёрный',size:'S',inventory:[]},{color:'ЧЁРНЫЙ',size:'M',inventory:[]},{color:'Белый',size:'S',inventory:[]},
+ ],colorMedia:[
+  {colorKey:'чёрный',swatchHex:'#112233',photoUpload:{targetId:'black-photo'}},
+  {colorKey:'белый',swatchHex:'not-css',photoUpload:null},
+  {colorKey:'красный',swatchHex:'#FF0000',photoUpload:{targetId:'old-red-photo'}},
+ ]});
+ await expect(service.product('hoodie')).resolves.toMatchObject({coverAssetId:'cover',colorMedia:[
+  {color:'Чёрный',swatchHex:'#112233',photoAssetId:'black-photo'},
+ ]});
+});
+
+test('rejects invalid swatches, cross-card and unfinished photos; saves and clears the normalized color atomically',async()=>{
+ const id='12345678-2222-4333-8444-555555555555';
+ const asset='market-product-'+id+'-98765432-2222-4333-8444-555555555555';
+ const tx={
+  $queryRaw:jest.fn<any>().mockResolvedValue([{id}]),$executeRaw:jest.fn<any>().mockResolvedValue(1),
+  marketSku:{findMany:jest.fn<any>().mockResolvedValue([{color:'Pearl   White'}])},
+  marketProductColorMedia:{upsert:jest.fn<any>(),deleteMany:jest.fn<any>().mockResolvedValue({count:1})},
+  mediaUpload:{findFirst:jest.fn<any>().mockResolvedValue(null)},
+ };
+ const service=new MarketCatalogService({siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(null)},
+  $transaction:async(fn:any)=>fn(tx)} as any);
+ const actor={role:'ADMIN'} as any;
+ const set=(swatchHex:string|null,photoAssetId:string|null)=>service.colorMedia(actor,id,{color:'Ｐｅａｒｌ White',swatchHex,photoAssetId});
+ await expect(set('red',null)).rejects.toBeInstanceOf(BadRequestException);
+ await expect(set(null,asset.replace(id,'12345679-2222-4333-8444-555555555555'))).rejects.toBeInstanceOf(BadRequestException);
+ await expect(set(null,asset)).rejects.toBeInstanceOf(BadRequestException);
+ expect(tx.marketProductColorMedia.upsert).not.toHaveBeenCalled();
+ tx.mediaUpload.findFirst.mockResolvedValue({id:'actual-upload'});
+ await expect(set('#aa00cc',asset)).resolves.toEqual({color:'Pearl   White',swatchHex:'#AA00CC',photoAssetId:asset});
+ expect(tx.marketProductColorMedia.upsert).toHaveBeenCalledWith(expect.objectContaining({
+  where:{productId_colorKey:{productId:id,colorKey:'pearl white'}},update:{displayColor:'Pearl   White',swatchHex:'#AA00CC',photoUploadId:'actual-upload'},
+ }));
+ await set(null,null);
+ expect(tx.marketProductColorMedia.deleteMany).toHaveBeenCalledWith({where:{productId:id,colorKey:'pearl white'}});
+});
+
+test('admin can discover dormant settings for a renamed SKU color',async()=>{
+ const {findMany,service}=fixture();
+ findMany.mockResolvedValue([{id:'hoodie',coverUpload:null,variants:[{color:'Navy',size:'S'}],
+  colorMedia:[{colorKey:'blue',displayColor:'Blue',swatchHex:null,photoUpload:{targetId:'original-photo'}}]}]);
+ await expect(service.manage({role:'ADMIN'} as any)).resolves.toMatchObject({products:[{colorMedia:[
+  {color:'Blue',swatchHex:null,photoAssetId:'original-photo',dormant:true},
+ ]}]});
 });

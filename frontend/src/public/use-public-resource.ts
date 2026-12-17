@@ -6,6 +6,7 @@ type Snapshot<T> = {
   data?: T;
   pending: boolean;
   failed: boolean;
+  retryAt?: number;
 };
 
 /** Retain the last successful response during a retry of the same resource. */
@@ -23,8 +24,8 @@ export function usePublicResource<T>(path: string) {
     }));
     apiGet<T>(path).then(data => {
       if (active) setSnapshot({path, data, pending: false, failed: false});
-    }, () => {
-      if (active) setSnapshot(previous => ({...previous, path, pending: false, failed: true}));
+    }, (error: {retryAt?: number} | null) => {
+      if (active) setSnapshot(previous => ({...previous, path, pending: false, failed: true, retryAt: error?.retryAt}));
     });
     return () => { active = false; };
   }, [path, revision]);
@@ -34,6 +35,7 @@ export function usePublicResource<T>(path: string) {
     data: current?.data,
     loading: Boolean(path) && (current?.pending ?? true),
     failed: current?.failed ?? false,
+    retryAt: current?.retryAt,
     retry: () => retry(value => value + 1),
   };
 }

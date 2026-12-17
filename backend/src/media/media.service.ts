@@ -3,7 +3,8 @@ import {isEditorialPhoto,isManagedEditorialPhoto,newsPhotoIsPublic,validEditoria
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from '../site-settings/feature-controls';
 import {getMarketStorefront} from '../market/market-storefront-policy';
-import {isMarketPhotoTarget,marketPhotoProduct} from '../market/market-photo-policy';
+import {normalizedSkuOption} from '../market/market-sku-attributes';
+import {isMarketPhotoTarget,marketPhotoContentTypes,marketPhotoProduct} from '../market/market-photo-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
 import {fullTeamManagement} from '../teams/team-management.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
@@ -519,10 +520,19 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
       if(!id||!await marketPilotEnabled(this.prisma)||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
-      const product=await this.prisma.marketProduct.findFirst({where:{id,isActive:true,variants:{some:{isActive:true,currency:'RUB'}},
-        coverUpload:{targetId,targetType,completedAt:{not:null}}},select:{coverUpload:{select:{objectKey:true,contentType:true}}}});
-      if(!product?.coverUpload)throw new NotFoundException('Фотография товара недоступна');
-      return {body:await this.readStoredMedia(product.coverUpload.objectKey),contentType:product.coverUpload.contentType};
+      const activeSku={isActive:true,currency:'RUB'} as const;
+      const asset={targetId,targetType,completedAt:{not:null},contentType:{in:marketPhotoContentTypes}};
+      const file={targetId:true,targetType:true,completedAt:true,objectKey:true,contentType:true} as const;
+      const product=await this.prisma.marketProduct.findFirst({where:{id,isActive:true,variants:{some:activeSku},
+        OR:[{coverUpload:asset},{colorMedia:{some:{photoUpload:asset}}}]},select:{
+         coverUpload:{select:file},colorMedia:{where:{photoUpload:asset},select:{colorKey:true,photoUpload:{select:file}}},
+         variants:{where:activeSku,select:{color:true,size:true}},
+        }});
+      const colors=new Set(product?.variants?.flatMap(({color,size})=>color&&size?[normalizedSkuOption(color)]:[]));
+      const usable=(upload:NonNullable<typeof product>['coverUpload'])=>upload?.targetId===targetId&&upload.targetType===targetType&&upload.completedAt&&marketPhotoContentTypes.includes(upload.contentType);
+      const upload=usable(product?.coverUpload??null)?product!.coverUpload:product?.colorMedia?.find(row=>colors.has(row.colorKey)&&usable(row.photoUpload))?.photoUpload;
+      if(!upload)throw new NotFoundException('Фотография товара недоступна');
+      return {body:await this.readStoredMedia(upload.objectKey),contentType:upload.contentType};
     }
     if (targetType === MediaTargetType.SITE_ASSET) {
       if (!(await this.isPublishedRulesDocument(targetId))) {
@@ -686,23 +696,6 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     return referenced;
   }
 
-  // Rollback API: this client can run before or after Market's additive
-  // color-media migration. Never cache absence across a live upgrade.
-  // Referenced *versions* count: a library action affects the entire target.
-  private async marketColorReferences(db: Pick<PrismaService, '$queryRaw'>, targetId: string | null = null) {
-    const [relation] = await db.$queryRaw<{present: boolean}[]>
-      `SELECT to_regclass('"MarketProductColorMedia"') IS NOT NULL AS present`;
-    if (relation?.present === false) return [];
-    if (relation?.present !== true) throw new ServiceUnavailableException('Не удалось проверить фотографии магазина.');
-    return db.$queryRaw<{targetId: string}[]>`
-      SELECT DISTINCT u."targetId"
-      FROM "MarketProductColorMedia" c
-      JOIN "MediaUpload" u ON u.id = c."photoUploadId"
-      WHERE u."targetType" = 'SITE_ASSET'
-        AND (${targetId}::text IS NULL OR u."targetId" = ${targetId}::text)
-    `;
-  }
-
   async listMediaLibrary(role: string, canManageSiteAssets = false) {
     if (role !== 'ADMIN' && !canManageSiteAssets) throw new ForbiddenException('Нет разрешения на просмотр медиатеки');
     const uploads = await this.prisma.mediaUpload.findMany({
@@ -721,7 +714,8 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if(latest.some(upload=>upload.targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(upload.targetId))){
       const covers=await this.prisma.marketProduct.findMany({where:{coverUploadId:{not:null}},select:{coverUpload:{select:{targetId:true}}}});
       for(const row of covers)if(row.coverUpload)referenced.add(row.coverUpload.targetId);
-      for (const row of await this.marketColorReferences(this.prisma)) referenced.add(row.targetId);
+      const colorPhotos=await this.prisma.marketProductColorMedia.findMany({where:{photoUploadId:{not:null}},select:{photoUpload:{select:{targetId:true}}}});
+      for(const row of colorPhotos)if(row.photoUpload)referenced.add(row.photoUpload.targetId);
     }
     const archivedParticipantIds=latest.filter(item=>item.targetType===MediaTargetType.PARTICIPANT_PHOTO).map(item=>item.targetId);
     const archived=archivedParticipantIds.length
@@ -787,9 +781,8 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'market-cover:'+normalizedTargetId}))`;
         const linked=await tx.marketProduct.findFirst({where:{coverUpload:{targetId:normalizedTargetId}},select:{id:true}});
         if(linked)throw new ConflictException('Сначала уберите обложку из карточки товара.');
-        if ((await this.marketColorReferences(tx, normalizedTargetId)).length) {
-          throw new ConflictException('Файл используется в настройках цвета товара.');
-        }
+        const colorPhoto=await tx.marketProductColorMedia.findFirst({where:{photoUpload:{targetId:normalizedTargetId}},select:{colorKey:true}});
+        if(colorPhoto)throw new ConflictException('Сначала уберите фотографию из настроек цвета товара.');
       }
       if(targetType===MediaTargetType.SITE_ASSET&&isManagedEditorialPhoto(normalizedTargetId)){
         if(role!=='ADMIN')throw new ForbiddenException('Фотографии статей доступны только редакции');

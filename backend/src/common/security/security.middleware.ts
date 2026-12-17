@@ -4,6 +4,8 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
+import { exposeSettingsWait } from './public-origin-policy';
+
 type Bucket = {
   count: number;
   resetAt: number;
@@ -11,6 +13,8 @@ type Bucket = {
 
 @Injectable()
 export class SecurityMiddleware implements NestMiddleware {
+  constructor(private readonly corsOrigins: readonly string[] = []) {}
+
   private readonly buckets = new Map<string, Bucket>();
   private lastCleanupAt = 0;
   private readonly maxBuckets = 50_000;
@@ -68,6 +72,7 @@ export class SecurityMiddleware implements NestMiddleware {
         Math.ceil((bucket.resetAt - now) / 1000),
       );
 
+      exposeSettingsWait(request, response, this.corsOrigins);
       response.setHeader('Retry-After', retryAfterSeconds);
       response.status(429).json({
         statusCode: 429,

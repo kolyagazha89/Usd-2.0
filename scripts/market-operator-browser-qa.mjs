@@ -54,16 +54,16 @@ try{
     const other={id:'other',title:'Другой товар',description:'Не относится к партии',category:'CLOTHING',isActive:true,variants:[]};
     return route.fulfill({json:{products:focus===item.id?(created?[item]:[]):[other,...created?[item]:[]],points:[point],hasMore:false}});
    }
-   if(p.endsWith('/variants.csv/preview')){
-    const csv=req.postDataJSON().csv;
-    const items=['S','M','L'].map(size=>({action:'create',row:{code:'USD-TSHIRT-'+size,variant:'Чёрный · '+size,priceMinor:180000}}));
-    for(const entry of items)assert.ok(csv.includes(entry.row.code+';"'+entry.row.variant+'";;180000;1'));
-    variantPayloads.push(csv);
+   if(p.endsWith('/size-run/preview')){
+    const run=req.postDataJSON();
+    assert.deepEqual(run,{prefix:'USD-TSHIRT',color:'Чёрный',sizes:['S','M','L'],priceMinor:180000});
+    const items=run.sizes.map(size=>({action:'create',row:{code:'USD-TSHIRT-'+size,variant:'Чёрный · '+size,size,color:run.color,priceMinor:180000}}));
+    variantPayloads.push(run);
     return route.fulfill({json:{items,summary:{create:3,update:0,unchanged:0,conflicts:0},revision:'a'.repeat(64)}});
    }
-   if(p.endsWith('/variants.csv/import')){
-    assert.deepEqual(req.postDataJSON(),{csv:variantPayloads.at(-1),revision:'a'.repeat(64),appendOnly:true});
-    item.variants=['S','M','L'].map(size=>({id:'sku-'+size,code:'USD-TSHIRT-'+size,variant:'Чёрный · '+size,priceMinor:180000,isActive:true,inventory:[]}));
+   if(p.endsWith('/size-run')){
+    assert.deepEqual(req.postDataJSON(),{...variantPayloads.at(-1),revision:'a'.repeat(64)});
+    item.variants=['S','M','L'].map(size=>({id:'sku-'+size,code:'USD-TSHIRT-'+size,variant:'Чёрный · '+size,color:'Чёрный',size,priceMinor:180000,isActive:true,inventory:[]}));
     return route.fulfill({json:{summary:{create:3,update:0}}});
    }
    if(p==='/market/admin/sandbox/order-board')return route.fulfill({json:{total:1,hasMore:false,events:[],eventSummary:null,items:[{
@@ -101,19 +101,28 @@ try{
   await a.getByRole('button',{name:'Сохранить',exact:true}).click();
   await a.getByText('Карточка готова. Теперь добавьте размеры и фото.').waitFor();
   assert.equal(await a.getByRole('heading',{name:'Другой товар',exact:true}).count(),0);
-  await a.getByRole('button',{name:'Несколько вариантов'}).click();
+  await a.getByRole('button',{name:'Добавить размеры'}).click();
   const bulk=a.getByRole('form',{name:'Добавить несколько вариантов'});
   await bulk.getByRole('textbox',{name:'Префикс артикулов'}).fill('USD-TSHIRT');
-  await bulk.getByRole('textbox',{name:'Размеры или варианты'}).fill('S, M, L');
-  await bulk.getByRole('textbox',{name:'Цвет или серия'}).fill('Чёрный');
-  await bulk.getByRole('textbox',{name:'Общая цена, ₽'}).fill('1800');
+  await bulk.getByRole('textbox',{name:'Размеры'}).fill('S, M, L');
+  await bulk.getByRole('textbox',{name:'Цвет'}).fill('Чёрный');
+  await bulk.getByRole('textbox',{name:'Цена за штуку, ₽'}).fill('1800');
   await bulk.getByRole('button',{name:'Проверить варианты'}).click();
   await bulk.getByRole('heading',{name:'Проверьте варианты'}).waitFor();
   assert.equal(await bulk.getByText(/Будет добавлен/).count(),3);
   assert.equal((await new AxeBuilder({page:a}).include('.usd-market-admin').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations.length,0);
   if(width!==320){await a.evaluate(()=>scrollTo(0,0));await a.screenshot({path:join(out,'VARIANTS-'+width+'.png'),fullPage:true});}
   await bulk.getByRole('button',{name:'Добавить варианты',exact:true}).click();
-  await a.getByText('Вариантов добавлено: 3. Теперь можно принять поставку.').waitFor();
+  await a.getByText('Вариантов добавлено: 3.').waitFor();
+  await a.getByRole('form',{name:'Цвет · Чёрный'}).getByLabel('Фото этого цвета').waitFor();
+  await a.getByRole('button',{name:'Остатки: USD-TSHIRT-M',exact:true}).click();
+  const adjustForm=a.getByRole('form',{name:'Движение товара'});
+  const selectedSku=adjustForm.getByLabel('Вариант товара');
+  await selectedSku.waitFor();
+  assert.equal(await selectedSku.inputValue(),'sku-M');
+  assert.deepEqual(await selectedSku.locator('option:not([value=""])').evaluateAll(nodes=>nodes.map(node=>node.value)),['sku-S','sku-M','sku-L']);
+  await a.getByRole('button',{name:'Каталог',exact:true}).click();
+  assert.equal(await a.getByRole('heading',{name:'Другой товар',exact:true}).count(),0);
   await a.getByRole('button',{name:'Принять поставку: Чёрный · M',exact:true}).click();
   const receiving=a.getByRole('form',{name:'Приход новой партии'});
   const sku=receiving.getByLabel('Товар',{exact:true});

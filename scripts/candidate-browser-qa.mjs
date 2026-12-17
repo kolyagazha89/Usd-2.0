@@ -497,7 +497,7 @@ try{
        marketCustody={...marketCustody,closedAt:stage.date,orders:[{orderId:'fixture-batch-order',state:'RELEASED'}]};
        return route.fulfill({json:{issued:0,released:1,simulation:true}});
       }
-      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true,offline:role==='ADMIN'}});
+      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,storefrontOpen:true,sandbox:true,offline:role==='ADMIN'}});
 
       const filteredMerch=comparisonScreen.searchParams.get('category')==='CLOTHING';
       const stagePoint={id:'fixture-stage-point',name:'Тестовая точка этапа',pickupNote:'Выдача отключена'};
@@ -513,10 +513,15 @@ try{
       }
       if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:filteredMerch?{...product,variants:[variant,xl]}:product});
       if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:filteredMerch?[point,stagePoint]:[point]});
+      if(method==='GET'&&routePath==='/market/receiving-options')return route.fulfill({json:{options:[
+       {method:'PICKUP',warehouseId:point.id,label:point.name},
+       {method:'EVENT',warehouseId:point.id,stageId:'stage1',label:'Тестовый этап USD'},
+      ]}});
       if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/orders'){
        const body=JSON.parse(request.postData()||'{}');
        assert.deepEqual(body.items,[{skuId:variant.id,quantity:1}]);assert.equal(body.quotedTotalMinor,170000);assert.equal(body.warehouseId,point.id);
-       marketOrder={id:'fixture-order',state:'HELD',payment:'TEST_DISABLED',currency:'RUB',totalMinor:170000,warehouse:point,
+       assert.equal(body.receivingMethod,'EVENT');assert.equal(body.receivingStageId,'stage1');
+       marketOrder={id:'fixture-order',state:'HELD',receivingMethod:'EVENT',receivingStageId:'stage1',payment:'TEST_DISABLED',currency:'RUB',totalMinor:170000,warehouse:point,
         createdAt:stage.date,expiresAt:'2026-11-21T12:15:00Z',lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,
          priceMinor:170000,quantity:1,subtotalMinor:170000}]};
        return route.fulfill({status:201,json:marketOrder});
@@ -2212,6 +2217,7 @@ try{
       if(role===null){
        await cart.getByRole('link',{name:'Войти для оформления'}).waitFor();
       }else{
+       await cart.getByRole('radio',{name:'Получение на этапе · Тестовый этап USD'}).check();
        await clickMarket(cart.getByRole('button',{name:'Оформить тестовый резерв',exact:true}));
        const order=page.getByRole('region',{name:'Тестовый заказ'});
        await order.getByText('В тестовом резерве',{exact:true}).waitFor();
@@ -2219,7 +2225,8 @@ try{
        await order.screenshot({path:path.join(output,`GARAGE-${width}-market.png`)});
        if(width===390||width===1440){
         const sandbox=order.getByRole('region',{name:'Тестовая оплата и получение'});
-        await sandbox.getByRole('combobox',{name:'Как получить тестовый заказ',exact:true}).selectOption('EVENT:');
+        await sandbox.getByText('Получение на этапе',{exact:true}).waitFor();
+        assert.equal(await sandbox.locator('select,input[type="radio"]').count(),0);
         await clickMarket(sandbox.getByRole('button',{name:'Подтвердить способ и сумму',exact:true}));
         const confirm=sandbox.getByRole('checkbox',{name:/Подтверждаю тестовую операцию/});
         await confirm.check();

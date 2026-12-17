@@ -76,6 +76,7 @@ test('forced storefront pause rejects new payment and plan, but never repeats an
 });
 
 test('checkout offers the configured stage only at its warehouse; explicit off does not fall back',async()=>{
+ process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID='configured';
  const {tx,service}=fixture();
  tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickup:{stageId:'configured',warehouseId:'wh'}}});
  tx.stage.findFirst.mockResolvedValue({id:'configured',name:'Кубок USD'});
@@ -92,6 +93,7 @@ test('checkout offers the configured stage only at its warehouse; explicit off d
 });
 
 test('moving event pickup blocks a new payment on an old plan but does not erase the existing receipt',async()=>{
+ process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID='new';
  const {tx,service}=fixture();
  tx.marketOrder.findFirst.mockResolvedValue({...order,checkout:{...order.checkout,method:'EVENT',eventId:'old'}});
  tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickup:{stageId:'new',warehouseId:'wh'}}});
@@ -100,4 +102,48 @@ test('moving event pickup blocks a new payment on an old plan but does not erase
  expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
  tx.marketSandboxPaymentEvent.findUnique.mockResolvedValueOnce(event);
  await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({id:event.id});
+});
+
+test.each([undefined,'other'])('desk stage %s cannot quote or simulate the configured event; replay remains read-only',async active=>{
+ const {tx,service}=fixture();
+ if(active)process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID=active;
+ else delete process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID;
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickup:{stageId:'configured',warehouseId:'wh'}}});
+ tx.marketOrder.findFirst.mockResolvedValue({...order,checkout:{...order.checkout,method:'EVENT',eventId:'configured'}});
+ tx.stage.findFirst.mockResolvedValue({id:'configured',name:'Кубок USD'});
+ expect((await service.choices(actor,'order')).options.map(x=>x.method)).toEqual(['PICKUP','COURIER','COURIER']);
+ await expect(service.plan(actor,'order',{method:'EVENT',expectedEventId:'configured',expectedTotalMinor:170000})).rejects.toBeInstanceOf(NotFoundException);
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
+ expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+ tx.marketSandboxPaymentEvent.findUnique.mockResolvedValueOnce(event);
+ await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({id:event.id});
+});
+
+test('admin options mark only published rows accepted by the test desk without exposing its configuration',async()=>{
+ const rows=[
+  {id:'other',name:'Открытие',city:'Тюмень',date:new Date('2097-01-03')},
+  {id:'s',name:'Финал',city:'Тюмень',date:new Date('2097-03-10')},
+ ];
+ const warehouses=[{id:'wh',name:'Склад'}];
+ const db={
+  stage:{findMany:jest.fn<any>().mockResolvedValue(rows)},
+  marketWarehouse:{findMany:jest.fn<any>().mockResolvedValue(warehouses)},
+ };
+ const service=new MarketSandboxService(db as any);
+ const expected=(eligible:boolean)=>({stages:[{...rows[0],sandboxEligible:false},{...rows[1],sandboxEligible:eligible}],warehouses});
+ await expect(service.pickupSettingsOptions()).resolves.toEqual(expected(true));
+ expect(db.stage.findMany).toHaveBeenCalledWith(expect.objectContaining({
+  where:{isDeleted:false,status:{in:['PUBLISHED']}},
+  select:{id:true,name:true,city:true,date:true},take:100,
+ }));
+ expect(db.marketWarehouse.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{isActive:true}}));
+ process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID='not-in-list';
+ await expect(service.pickupSettingsOptions()).resolves.toEqual(expected(false));
+ process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID='s';
+ process.env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED='false';
+ await expect(service.pickupSettingsOptions()).resolves.toEqual(expected(false));
+ process.env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED='true';
+ process.env.USD_VENUE_LAN_MODE='true';
+ await expect(service.pickupSettingsOptions()).resolves.toEqual(expected(false));
 });

@@ -575,6 +575,7 @@ model MediaUpload {
   @@index([expiresAt])
   @@index([completedAt])
   marketCover MarketProduct?
+  marketColorPhotos MarketProductColorMedia[]
 
 }
 
@@ -1618,10 +1619,24 @@ model MarketProduct {
   createdAt   DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
   variants    MarketSku[]
+  colorMedia MarketProductColorMedia[]
   coverUploadId String? @unique
   coverUpload MediaUpload? @relation(fields: [coverUploadId], references: [id], onDelete: SetNull)
 
   @@index([isActive, category, title])
+}
+
+model MarketProductColorMedia {
+  productId     String
+  colorKey      String
+  displayColor  String @db.VarChar(54)
+  swatchHex     String? @db.VarChar(7)
+  photoUploadId String?
+  product       MarketProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+  photoUpload   MediaUpload? @relation(fields: [photoUploadId], references: [id], onDelete: SetNull)
+
+  @@id([productId, colorKey])
+  @@index([photoUploadId])
 }
 
 model MarketSku {
@@ -1629,6 +1644,8 @@ model MarketSku {
   productId  String
   code       String            @unique @db.VarChar(64)
   variant    String            @db.VarChar(100)
+  color      String?           @db.VarChar(54)
+  size       String?           @db.VarChar(32)
   barcode    String?           @unique @db.VarChar(40)
   priceMinor Int
   currency   String            @default("RUB") @db.VarChar(3)
@@ -1680,6 +1697,8 @@ model MarketInventory {
 }
 
 model MarketOrder {
+  receivingMethod String? @db.VarChar(16)
+  receivingStageId String?
   id          String                @id @default(uuid())
   userId      String?
   warehouseId String

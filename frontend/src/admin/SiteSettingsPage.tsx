@@ -2,7 +2,7 @@ import MarketEventPickupSettings from '../market/MarketEventPickupSettings';
 import {featureCardState,featureStateLabels} from './feature-publishing-model';
 import {visiblePublicNavigationItems} from '../public/navigation-model';
 import './feature-publishing.css';
-import {useEffect,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import SiteSettingsJourney from './SiteSettingsJourney';
 import {normalizeHomeEditorStep,normalizeSiteSection,type HomeEditorStep,type SiteSettingSection} from './site-settings-progress';
 import {Activity,AlertTriangle,Check,ClipboardCheck,Image as ImageIcon,LayoutDashboard,Loader2,Settings2,Trophy} from 'lucide-react';
@@ -29,6 +29,7 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
  const [savedSnapshot,setSavedSnapshot]=useState('');
  const query=new URLSearchParams(routePath.split('?')[1]??'');
  const tab=standaloneMarket?'market':normalizeSiteSection(query.get('section'));
+ const published=useMemo(()=>tab==='market'||tab==='featureControls'?JSON.parse(savedSnapshot||'{}'):{},[savedSnapshot,tab]);
  const homeStep=normalizeHomeEditorStep(query.get('step'));
  const navigate=(section:SiteSettingSection,step:HomeEditorStep='hero')=>go('/admin/site-settings?section='+section+(section==='homepage'?'&step='+step:''));
  const dirty=Boolean(settings&&savedSnapshot&&JSON.stringify(settings)!==savedSnapshot);
@@ -78,7 +79,6 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
     <PanelTitle title="Функции сайта" icon={Settings2}/>
     <p className="settings-help">Здесь видно, что уже открыто посетителям. Выберите разделы, сохраните и откройте нужную страницу. Отключение не удаляет данные.</p>
     <div className="usd-feature-publishing">{ADMIN_FEATURES.map(({key,label,description,href,manage,menu})=>{
-     const published=JSON.parse(savedSnapshot||'{}');
      const draft=settings.featureControls?.[key]===true;
      const live=published.featureControls?.[key]===true;
      const paused=key==='marketPilot'&&published.market?.storefrontPaused===true;
@@ -119,7 +119,7 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
       <span className="setting-toggle-line"><input type="checkbox" checked={settings.market?.storefrontPaused===true}
        aria-describedby="usd-market-pause-hint" onChange={event=>patch('market',{...settings.market,storefrontPaused:event.target.checked})}/>
        <b>{settings.market?.storefrontPaused?'Витрина закрыта':'Пауза снята'}</b></span>
-      <small id="usd-market-pause-hint" className="field-help">После сохранения недоступны витрина, новые резервы, предзаказы и оплата. История, выдача и возвраты остаются.</small>
+      <small id="usd-market-pause-hint" className="field-help">Пауза закрывает витрину, новые резервы, предзаказы и оплату. Существующие заказы и остатки сохраняются.</small>
      </label>
      <label>Провайдер онлайн-оплаты<select value={settings.market?.paymentProvider??'NONE'}
       onChange={event=>patch('market',{...settings.market,paymentProvider:event.target.value})}>
@@ -137,6 +137,8 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
       <small className="field-help">Необязательно. Показывается обычным текстом.</small></label>
     </div>
     <MarketEventPickupSettings
+     savedPickup={published.market?.eventPickup} marketEnabled={published.featureControls?.marketPilot}
+     paused={published.market?.storefrontPaused}
      value={settings.market?.eventPickup} onChange={eventPickup=>patch('market',{...settings.market,eventPickup})}/>
     <div className="settings-save-actions">
      {saved&&!dirty&&<span className="save-ok" role="status"><Check size={14}/>Сохранено</span>}
