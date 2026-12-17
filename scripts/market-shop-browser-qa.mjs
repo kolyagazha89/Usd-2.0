@@ -28,10 +28,16 @@ const browser=await chromium.launch(getBrowserLaunchOptions());
 try{
  for(const width of [320,390,1440]){
 
-  const points=[{id:'home',name:'Основной склад'},{id:'stage',name:'Тестовая точка этапа'}];
+  const points=[{id:'home',name:'Основной склад'},{id:'stage',name:'Тестовая точка этапа',pickupNote:'Вход через центральные ворота'}];
   const product={id:'shirt',title:'Футболка USD',category:'CLOTHING',description:'Синтетический пример',
    variants:[{id:'m',code:'USD-M',variant:'Чёрный · M',priceMinor:180000,points:[{id:'home',available:1}]},
     {id:'xl',code:'USD-XL',variant:'Чёрный · XL',priceMinor:210000,points:[{id:'stage',available:4}]}]};
+  const unavailable={id:'s',code:'USD-S',variant:'Чёрный · S',priceMinor:90000,points:[{id:'home',available:0}]};
+  const listed={...product,coverAssetId:'shirt-cover',variants:[...product.variants,unavailable]};
+  const soldOut={...product,id:'sold',title:'Распроданный мерч',variants:[unavailable]};
+  const single={...product,id:'last',title:'Последний размер',variants:[unavailable,product.variants[0]]};
+  const earlier=Array.from({length:12},(_,i)=>({...listed,id:'shirt-'+i,title:'Футболка №'+i,coverAssetId:'shirt-'+i}));
+  let noGoods=false;
   const ctx=await browser.newContext({viewport:{width,height:width===320?700:844},reducedMotion:'reduce',serviceWorkers:'block'});
   await ctx.route('**/*',async route=>{
    const url=new URL(route.request().url()),p=url.pathname;
@@ -41,10 +47,21 @@ try{
    if(p==='/site-settings/public')return route.fulfill({json:{settings:{branding:{siteName:'USD'},features:{marketPilot:true,marketSandbox:true}}}});
    if(p==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true,offline:false,storefrontOpen:true}});
    if(p==='/market/points')return route.fulfill({json:points});
-   if(p==='/market/catalog/shirt')return route.fulfill({json:product});
+   if(p.startsWith('/media/public-file/SITE_ASSET/shirt-'))return route.fulfill({
+    contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="360" height="270"><rect fill="#31343b" width="360" height="270"/></svg>'});
+   if(p==='/market/catalog/shirt')return route.fulfill({json:listed});
+   if(p==='/market/receiving-options'){
+    const [sku,quantity]=url.searchParams.get('basket').split(':');
+    const storage=product.variants.find(row=>row.id===sku)?.points[0], place=points.find(row=>row.id===storage?.id);
+    return route.fulfill({json:{options:place&&storage.available>=Number(quantity)?[
+     {method:'PICKUP',warehouseId:place.id,label:place.name},
+     ...(sku==='xl'?[{method:'EVENT',warehouseId:place.id,stageId:'fixture-event',label:'Этап USD'}]:[]),
+    ]:[]}});
+   }
    if(p==='/market/catalog'){
     const empty=url.searchParams.get('q')==='Ничего';
-    return route.fulfill({json:{enabled:true,items:empty?[]:[product],hasMore:!empty&&!url.searchParams.has('page')}});
+    const items=noGoods||empty?[]:url.searchParams.has('page')?[...earlier,listed]:[listed,soldOut,single];
+    return route.fulfill({json:{enabled:true,items,hasMore:items.length>0&&!url.searchParams.has('page')}});
    }
    return route.fulfill({json:[]});
   });
@@ -56,7 +73,10 @@ try{
   const search=catalog.getByRole('searchbox'),find=catalog.getByRole('button',{name:'Найти',exact:true});
   const toggle=catalog.getByRole('button',{name:/Фильтры/}),point=catalog.getByRole('combobox',{name:'Точка получения'});
   const category=catalog.getByRole('combobox',{name:'Категория'}),stock=catalog.getByRole('combobox',{name:'Наличие'});
-  const title=catalog.getByRole('link',{name:product.title});
+  const title=catalog.getByRole('link',{name:product.title,exact:true});
+  const card=catalog.getByRole('article').filter({has:a.getByRole('link',{name:product.title,exact:true})});
+  const photo=card.locator('a.usd-market-card-icon');
+  const amount=async el=>(await el.locator('strong').innerText()).replace(/\s/g,'');
   async function check(name){
    assert.ok(await a.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
    const errors=(await new AxeBuilder({page:a}).include('.usd-market').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze()).violations;
@@ -70,9 +90,17 @@ try{
    });
   }
   await title.waitFor();
+  assert.equal(await amount(card),'от1800₽','sold-out SKU must not lower the price');
+  const unavailableCard=catalog.getByRole('article').filter({hasText:soldOut.title});
+  assert.match(await unavailableCard.innerText(),/Нет в наличии/);
+  assert.doesNotMatch(await unavailableCard.innerText(),/₽/);
+  assert.equal(await amount(catalog.getByRole('article').filter({hasText:single.title})),'1800₽');
   await check('CATALOG');
   assert.ok(await visible(find),'search action must be above dock');
   assert.ok(await visible(title),'first product title must be visible');
+  const box=await photo.boundingBox();
+  assert.ok(box.width>=135&&box.height>=160,'merch must show a product photo rather than a tiny icon');
+  assert.equal(await card.getByText(product.description).count(),0,'full description belongs on the product page');
   await search.fill('XL');
   await search.press('Tab');
   if(width<=520){
@@ -96,14 +124,27 @@ try{
   await catalog.getByRole('link',{name:'Дальше'}).click();
   await a.waitForURL(url=>url.searchParams.get('page')==='1');
   const filtered=a.url();
-  await title.click();
+  await catalog.getByText('Футболка №11',{exact:true}).waitFor();
+  assert.equal(await amount(card),'2100₽','only the selected point is eligible');
+  await photo.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+  await photo.locator('img').evaluate(node=>node.decode());
+  assert.equal(await photo.getAttribute('href'),await title.getAttribute('href'));
+  const offset=await a.evaluate(()=>window.scrollY);
+  assert.ok(offset>300);
+  await photo.click();
   const detail=a.getByRole('region',{name:'Карточка товара'});
   await detail.waitFor();
-  assert.equal(await detail.getByRole('combobox',{name:'Точка получения'}).inputValue(),'stage');
-  assert.equal(await detail.getByRole('combobox',{name:'Вариант'}).inputValue(),'xl');
+  assert.equal(await detail.getByRole('combobox',{name:'Способ получения'}).count(),0);
+  assert.equal(await detail.getByRole('combobox',{name:'Точка получения'}).count(),0);
+  assert.equal(await detail.getByRole('radio',{name:'Чёрный · XL',exact:true}).isChecked(),true);
+  assert.ok(await detail.getByRole('button',{name:'В корзину',exact:true}).isEnabled());
+  await check('PRODUCT');
   await a.goBack();await summary.waitFor();assert.equal(a.url(),filtered);
+  const atOffset=()=>a.waitForFunction(y=>Math.abs(window.scrollY-y)<2,offset);
+  await atOffset();
   await a.goForward();await detail.getByRole('link',{name:'К каталогу'}).click();
   await summary.waitFor();assert.equal(a.url(),filtered);
+  await title.waitFor();await atOffset();
   assert.equal(await search.inputValue(),'XL');
   await search.fill('Ничего');await search.press('Enter');
   await catalog.getByText('Товаров по запросу нет',{exact:true}).waitFor();
@@ -117,6 +158,9 @@ try{
   await title.click();await detail.getByRole('link',{name:'К каталогу'}).click();
   await catalog.getByText('Товары в наличии',{exact:true}).waitFor();
   assert.equal(new URL(a.url()).search,'?inStock=1');
+  noGoods=true;await a.goto(base+'/market');
+  await catalog.getByText('В каталоге пока нет товаров',{exact:true}).waitFor();
+  assert.equal(await catalog.getByRole('link',{name:/Сбросить/}).count(),0);
   await ctx.close();console.log(width+': search, keyboard, filters, stock, point, SKU, history, reset, empty, scoped WCAG passed');
  }
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

@@ -5,7 +5,7 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey} from './market-reservation.service';
 import type {MarketSandboxPayDto,MarketSandboxPlanDto} from './market-sandbox.dto';
-import {makeSandboxQuote,marketSandboxEnabled,sandboxPaymentDecision,type SandboxDestination} from './market-sandbox-policy';
+import {makeSandboxQuote,marketSandboxEnabled,sandboxStageAvailable,sandboxPaymentDecision,type SandboxDestination} from './market-sandbox-policy';
 
 type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
@@ -30,7 +30,7 @@ export class MarketSandboxService{
   if(pickup===null||(pickup&&pickup.warehouseId!==warehouseId))return null;
   // Environment fallback is only for the existing isolated candidate fixtures.
   const id=pickup?.stageId??process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID;
-  if(!id)return null;
+  if(!sandboxStageAvailable(id))return null;
   return tx.stage.findFirst({where:{id:marketKey(id),isDeleted:false,status:{in:pickup?[...pickupStageStatus]:['PUBLISHED','COMPLETED']} },
    select:{id:true,name:true}});
  }
@@ -41,7 +41,8 @@ export class MarketSandboxService{
     select:{id:true,name:true,city:true,date:true},orderBy:[{date:'desc'},{id:'desc'}],take:100}),
    this.db.marketWarehouse.findMany({where:{isActive:true},select:{id:true,name:true},orderBy:[{name:'asc'},{id:'asc'}],take:100}),
   ]);
-  return {stages,warehouses};
+  // A published stage is a valid CMS choice, not necessarily a sandbox handoff.
+  return {stages:stages.map(stage=>({...stage,sandboxEligible:sandboxStageAvailable(stage.id)})),warehouses};
  }
 
  private lock(tx:Db,actor:Actor,id:string){

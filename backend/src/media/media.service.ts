@@ -3,7 +3,8 @@ import {isEditorialPhoto,isManagedEditorialPhoto,newsPhotoIsPublic,validEditoria
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from '../site-settings/feature-controls';
 import {getMarketStorefront} from '../market/market-storefront-policy';
-import {isMarketPhotoTarget,marketPhotoProduct} from '../market/market-photo-policy';
+import {normalizedSkuOption} from '../market/market-sku-attributes';
+import {isMarketPhotoTarget,marketPhotoContentTypes,marketPhotoProduct} from '../market/market-photo-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
 import {fullTeamManagement} from '../teams/team-management.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
@@ -519,10 +520,19 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
       if(!id||!await marketPilotEnabled(this.prisma)||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
-      const product=await this.prisma.marketProduct.findFirst({where:{id,isActive:true,variants:{some:{isActive:true,currency:'RUB'}},
-        coverUpload:{targetId,targetType,completedAt:{not:null}}},select:{coverUpload:{select:{objectKey:true,contentType:true}}}});
-      if(!product?.coverUpload)throw new NotFoundException('Фотография товара недоступна');
-      return {body:await this.readStoredMedia(product.coverUpload.objectKey),contentType:product.coverUpload.contentType};
+      const activeSku={isActive:true,currency:'RUB'} as const;
+      const asset={targetId,targetType,completedAt:{not:null},contentType:{in:marketPhotoContentTypes}};
+      const file={targetId:true,targetType:true,completedAt:true,objectKey:true,contentType:true} as const;
+      const product=await this.prisma.marketProduct.findFirst({where:{id,isActive:true,variants:{some:activeSku},
+        OR:[{coverUpload:asset},{colorMedia:{some:{photoUpload:asset}}}]},select:{
+         coverUpload:{select:file},colorMedia:{where:{photoUpload:asset},select:{colorKey:true,photoUpload:{select:file}}},
+         variants:{where:activeSku,select:{color:true,size:true}},
+        }});
+      const colors=new Set(product?.variants?.flatMap(({color,size})=>color&&size?[normalizedSkuOption(color)]:[]));
+      const usable=(upload:NonNullable<typeof product>['coverUpload'])=>upload?.targetId===targetId&&upload.targetType===targetType&&upload.completedAt&&marketPhotoContentTypes.includes(upload.contentType);
+      const upload=usable(product?.coverUpload??null)?product!.coverUpload:product?.colorMedia?.find(row=>colors.has(row.colorKey)&&usable(row.photoUpload))?.photoUpload;
+      if(!upload)throw new NotFoundException('Фотография товара недоступна');
+      return {body:await this.readStoredMedia(upload.objectKey),contentType:upload.contentType};
     }
     if (targetType === MediaTargetType.SITE_ASSET) {
       if (!(await this.isPublishedRulesDocument(targetId))) {

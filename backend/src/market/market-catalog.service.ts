@@ -1,19 +1,36 @@
+import {planSizeRun} from './market-size-run';
 import {getMarketStorefront} from './market-storefront-policy';
-import {attachMarketPhoto} from './market-photo-policy';
+import {attachMarketPhoto,marketPhotoContentTypes} from './market-photo-policy';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
-import {marketCategories,type MarketAdjustDto,type MarketProductDto,type MarketSkuDto,type MarketWarehouseDto} from './market.dto';
+import {marketCategories,type MarketAdjustDto,type MarketColorMediaDto,type MarketProductDto,type MarketSizeRunDto,type MarketSizeRunCommitDto,type MarketSkuDto,type MarketWarehouseDto} from './market.dto';
 import {marketKey,marketPage,marketPilotEnabled,requireMarketPilot} from './market-reservation.service';
 import {availableUnits,inventoryAfterAdjustment,marketCurrency,maxUnitPriceMinor} from './market-stock-policy';
+import {assertUniqueSkuAttributes,normalizedSkuOption,skuAttributeChange,skuColorLabel} from './market-sku-attributes';
 
 type Actor=AuthenticatedRequest['user'];
 type Counts={onHand:number;reserved:number};
 const pageSize=20;
+const colorMediaSelect={colorKey:true,displayColor:true,swatchHex:true,photoUpload:{select:{targetId:true}}} satisfies Prisma.MarketProductColorMediaSelect;
+function visibleColorMedia(
+ variants:readonly {color:string|null;size:string|null}[],
+ media:readonly {colorKey:string;displayColor:string;swatchHex:string|null;photoUpload:{targetId:string}|null}[],
+ includeDormant=false,
+){
+ const names=new Map<string,string>();
+ for(const {color,size} of variants)if(color&&size&&!names.has(normalizedSkuOption(color)))names.set(normalizedSkuOption(color),color);
+ return media.flatMap(({colorKey,displayColor,swatchHex,photoUpload})=>{
+  const currentColor=names.get(colorKey);
+  const color=currentColor??(includeDormant?displayColor:undefined);
+  const hex=swatchHex&&/^#[a-f0-9]{6}$/i.test(swatchHex)?swatchHex:null;
+  return color&&(hex||photoUpload)?[{color,swatchHex:hex,photoAssetId:photoUpload?.targetId??null,...(!currentColor?{dormant:true as const}:{})}]:[];
+ });
+}
 const publicSelect={
  id:true,title:true,category:true,description:true,coverUpload:{select:{targetId:true}},
- variants:{where:{isActive:true,currency:marketCurrency},select:{id:true,code:true,variant:true,priceMinor:true,
+ variants:{where:{isActive:true,currency:marketCurrency},select:{id:true,code:true,variant:true,color:true,size:true,priceMinor:true,
   inventory:{where:{warehouse:{isActive:true}},select:{warehouseId:true,onHand:true,reserved:true}},
  },orderBy:[{priceMinor:'asc' as const},{id:'asc' as const}]},
 } satisfies Prisma.MarketProductSelect;
@@ -71,7 +88,7 @@ export class MarketCatalogService{
   }:undefined;
   const contains={contains:query,mode:'insensitive' as const};
   const variants:Prisma.MarketSkuWhereInput={isActive:true,currency:marketCurrency,
-   ...(query?{OR:[{product:{title:contains}},{code:contains},{variant:contains}]}:{}),
+   ...(query?{OR:[{product:{title:contains}},{code:contains},{variant:contains},{color:contains},{size:contains}]}:{}),
    ...(inventory?{inventory:{some:inventory}}:{})};
   const select={...publicSelect,variants:{...publicSelect.variants,where:variants}};
   const rows=await this.db.marketProduct.findMany({where:{isActive:true,...(category?{category}:{}),variants:{some:variants}},
@@ -82,9 +99,10 @@ export class MarketCatalogService{
  async product(id:string){
   if(!(await this.storefrontOpen()))throw new NotFoundException('Товар недоступен');
   const product=await this.db.marketProduct.findFirst({where:{id:marketKey(id),isActive:true,
-   variants:{some:{isActive:true,currency:marketCurrency}}},select:publicSelect});
+   variants:{some:{isActive:true,currency:marketCurrency}}},select:{...publicSelect,colorMedia:{select:colorMediaSelect,orderBy:{colorKey:'asc'}}}});
   if(!product)throw new NotFoundException('Товар недоступен');
-  return publicItem(product);
+  const {colorMedia,...item}=product;
+  return {...publicItem(item),colorMedia:visibleColorMedia(item.variants,colorMedia)};
  }
 
  async points(){
@@ -98,12 +116,13 @@ export class MarketCatalogService{
   const position=marketPage(page);
   const [products,points]=await Promise.all([
    this.db.marketProduct.findMany({where:product===undefined?undefined:{id:marketKey(product)},select:{id:true,title:true,category:true,description:true,isActive:true,coverUpload:{select:{targetId:true}},
-    variants:{select:{id:true,code:true,variant:true,barcode:true,priceMinor:true,isActive:true,
+    colorMedia:{select:colorMediaSelect,orderBy:{colorKey:'asc'}},
+    variants:{select:{id:true,code:true,variant:true,color:true,size:true,barcode:true,priceMinor:true,isActive:true,
      inventory:{select:{id:true,warehouseId:true,onHand:true,reserved:true}}},orderBy:{code:'asc'}}},
     orderBy:[{title:'asc'},{id:'asc'}],skip:position*pageSize,take:pageSize+1}),
    this.db.marketWarehouse.findMany({select:{id:true,name:true,pickupNote:true,isActive:true},orderBy:{name:'asc'},take:50}),
   ]);
-  return {products:products.slice(0,pageSize).map(({coverUpload,...item})=>({...item,coverAssetId:coverUpload?.targetId??null})),points,hasMore:products.length>pageSize&&position<99};
+  return {products:products.slice(0,pageSize).map(({coverUpload,colorMedia,...item})=>({...item,coverAssetId:coverUpload?.targetId??null,colorMedia:visibleColorMedia(item.variants,colorMedia,true)})),points,hasMore:products.length>pageSize&&position<99};
  }
 
  async addProduct(actor:Actor,input:MarketProductDto){
@@ -123,34 +142,105 @@ export class MarketCatalogService{
   if(assetKey===undefined||assetKey==='')throw new BadRequestException('Укажите новое фото или очистите обложку.');
   return this.db.$transaction(async tx=>{
    let coverUploadId:string|null=null;
-   if(assetKey){
-    attachMarketPhoto(id,assetKey);
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'market-cover:'+assetKey}))`;
-    const upload=await tx.mediaUpload.findFirst({where:{targetType:'SITE_ASSET',targetId:assetKey,completedAt:{not:null},
-     contentType:{in:['image/jpeg','image/png','image/webp']}},select:{id:true},orderBy:{completedAt:'desc'}});
-    if(!upload)throw new BadRequestException('Сначала загрузите изображение товара.');
-    coverUploadId=upload.id;
-   }
+   if(assetKey)coverUploadId=await this.resolvePhoto(tx,id,assetKey);
    const changed=await tx.marketProduct.updateMany({where:{id},data:{coverUploadId}});
    if(!changed.count)throw new NotFoundException('Товар недоступен');
    return {id,coverAssetId:assetKey};
   });
  }
 
+ async colorMedia(actor:Actor,id:string,input:MarketColorMediaDto){
+  await admin(actor,this.db);id=marketKey(id);
+  const inputColor=skuColorLabel(input.color);
+  const colorKey=normalizedSkuOption(inputColor);
+  const {swatchHex,photoAssetId}=input;
+  if(swatchHex!==null&&(typeof swatchHex!=='string'||!/^#[0-9a-f]{6}$/i.test(swatchHex)))throw new BadRequestException('Укажите цвет в формате #RRGGBB или очистите поле.');
+  if(photoAssetId!==null&&(typeof photoAssetId!=='string'||!photoAssetId))throw new BadRequestException('Выберите фото товара или очистите поле.');
+  return this.db.$transaction(async tx=>{
+   // Media deletion and cover writes lock the asset first. SKU/media edits then
+   // serialize on the same product row; no inventory or reservation is touched.
+   const photoUploadId=photoAssetId?await this.resolvePhoto(tx,id,photoAssetId):null;
+   await this.lockSkuProduct(tx,id);
+   const variants=await tx.marketSku.findMany({where:{productId:id,color:{not:null},size:{not:null}},select:{color:true},orderBy:{code:'asc'}});
+   const color=variants.find(row=>row.color&&normalizedSkuOption(row.color)===colorKey)?.color;
+   if(swatchHex===null&&photoUploadId===null){
+    const removed=await tx.marketProductColorMedia.deleteMany({where:{productId:id,colorKey}});
+    if(!color&&!removed.count)throw new BadRequestException('Настройки цвета не найдены.');
+    return {color:color??inputColor,swatchHex:null,photoAssetId:null};
+   }
+   if(!color)throw new BadRequestException('Сначала добавьте цвет в варианты этого товара.');
+   const data={displayColor:color,swatchHex:swatchHex?.toUpperCase()??null,photoUploadId};
+   await tx.marketProductColorMedia.upsert({where:{productId_colorKey:{productId:id,colorKey}},update:data,create:{productId:id,colorKey,...data}});
+   return {color,swatchHex:data.swatchHex,photoAssetId};
+  });
+ }
+
+ private async resolvePhoto(tx:Prisma.TransactionClient,productId:string,assetKey:string){
+  attachMarketPhoto(productId,assetKey);
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'market-cover:'+assetKey}))`;
+  const upload=await tx.mediaUpload.findFirst({where:{targetType:'SITE_ASSET',targetId:assetKey,completedAt:{not:null},
+   contentType:{in:marketPhotoContentTypes}},select:{id:true},orderBy:{completedAt:'desc'}});
+  if(!upload)throw new BadRequestException('Сначала загрузите изображение товара.');
+  return upload.id;
+ }
+
+ private async lockSkuProduct(tx:Prisma.TransactionClient,productId:string){
+  // Also used by CSV: serialize option checks and writes for the same product.
+  const product=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketProduct" WHERE id=${productId} FOR UPDATE`;
+  if(!product.length)throw new NotFoundException('Товар недоступен');
+ }
+
+ async previewSizeRun(actor:Actor,productId:string,input:MarketSizeRunDto){
+  await admin(actor,this.db);
+  const id=marketKey(productId);
+  return this.db.$transaction(tx=>planSizeRun(tx,id,input));
+ }
+
+ async addSizeRun(actor:Actor,productId:string,input:MarketSizeRunCommitDto){
+  await admin(actor,this.db);
+  const id=marketKey(productId);
+  try{
+   return await this.db.$transaction(async tx=>{
+    await this.lockSkuProduct(tx,id);
+    const {revision,items,summary}=await planSizeRun(tx,id,input);
+    if(revision!==input.revision||!summary.create||items.some(item=>item.action==='conflict')){
+     throw new ConflictException('Варианты изменились или уже существуют. Проверьте их ещё раз.');
+    }
+    const data=items.filter(item=>item.action==='create').map(({row})=>({...row,productId:id,currency:marketCurrency,isActive:true}));
+    await tx.marketSku.createMany({data});
+    await tx.auditLog.create({data:{userId:actor.sub,action:'MARKET_VARIANTS_ADDED',entity:'MarketProduct',entityId:id,
+     metadata:{created:summary.create,updated:0}}});
+    return {summary};
+   });
+  }catch(e){return uniqueConflict(e)}
+ }
+
  async addSku(actor:Actor,productId:string,input:MarketSkuDto){
   await admin(actor,this.db);
-  const product=await this.db.marketProduct.findUnique({where:{id:marketKey(productId)},select:{id:true}});
-  if(!product)throw new NotFoundException('Товар недоступен');
-  try{return await this.db.marketSku.create({data:{...skuData(input),productId},select:{id:true}})}
-  catch(e){return uniqueConflict(e)}
+  const id=marketKey(productId),data=skuData(input),attributes=skuAttributeChange(input.color,input.size);
+  try{
+   return await this.db.$transaction(async tx=>{
+    await this.lockSkuProduct(tx,id);
+    await assertUniqueSkuAttributes(tx,id,attributes);
+    return tx.marketSku.create({data:{...data,...attributes,productId:id},select:{id:true}});
+   });
+  }catch(e){return uniqueConflict(e)}
  }
 
  async editSku(actor:Actor,skuId:string,input:MarketSkuDto){
   await admin(actor,this.db);
+  const id=marketKey(skuId),data=skuData(input),attributes=skuAttributeChange(input.color,input.size);
   try{
-   const changed=await this.db.marketSku.updateMany({where:{id:marketKey(skuId)},data:skuData(input)});
-   if(!changed.count)throw new NotFoundException('Вариант недоступен');
-   return {id:skuId};
+   return await this.db.$transaction(async tx=>{
+    const current=await tx.marketSku.findUnique({where:{id},select:{productId:true}});
+    if(!current)throw new NotFoundException('Вариант недоступен');
+    await this.lockSkuProduct(tx,current.productId);
+    await assertUniqueSkuAttributes(tx,current.productId,attributes,id);
+    // An older form or CSV row does not send the newer attributes.
+    const changed=await tx.marketSku.updateMany({where:{id,productId:current.productId},data:{...data,...attributes}});
+    if(!changed.count)throw new NotFoundException('Вариант недоступен');
+    return {id};
+   });
   }catch(e){return uniqueConflict(e)}
  }
 

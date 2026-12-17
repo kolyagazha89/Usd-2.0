@@ -84,7 +84,7 @@ async function bootstrap() {
     }
     next();
   });
-  const securityMiddleware = new SecurityMiddleware();
+  const securityMiddleware = new SecurityMiddleware(corsOrigins);
   expressApp.use((request: Request, response: Response, next: NextFunction) =>
     securityMiddleware.use(request, response, next),
   );

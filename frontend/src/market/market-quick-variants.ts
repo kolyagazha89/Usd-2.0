@@ -1,5 +1,5 @@
 type DraftInput={prefix:string;choices:string;caption:string;price:string};
-type QuickRow={code:string;variant:string;priceMinor:number};
+type QuickRow={code:string;variant:string;priceMinor:number;color?:string;size?:string};
 const header='SKU;Вариант;Штрихкод;Цена_коп;Активен';
 
 export function marketRoubles(value:string){
@@ -10,14 +10,26 @@ export function marketRoubles(value:string){
  if(!Number.isSafeInteger(minor)||minor<1||minor>10_000_000)throw new Error('Укажите цену от 0,01 до 100 000 рублей.');
  return minor;
 }
-export function quickVariantDraft({prefix,choices,caption,price}:DraftInput){
+function draftFields({prefix,choices,caption,price}:DraftInput,structured:boolean){
  const skuPrefix=prefix.trim().toUpperCase(),label=caption.trim().replace(/ +/g,' ');
  if(!/^[A-Z0-9][A-Z0-9_-]{0,47}$/.test(skuPrefix))throw new Error('Префикс артикула: до 48 знаков, латинские буквы, цифры, дефис или подчёркивание.');
- if(label.length>80||/[\x00-\x1f\x7f]/.test(label))throw new Error('Цвет или серия: до 80 символов в одну строку.');
+ if(structured&&(!label||label.length>54||/[\p{Cc}\p{Cf}]/u.test(label)))throw new Error('Укажите цвет до 54 символов в одну строку.');
+ if(!structured&&(label.length>80||/[\x00-\x1f\x7f]/.test(label)))throw new Error('Серия: до 80 символов в одну строку.');
  const sizes=choices.trim().toUpperCase().split(/[\s,;]+/).filter(Boolean);
- if(sizes.length<2||sizes.length>12||sizes.some(size=>!/^[A-Z0-9][A-Z0-9_-]{0,11}$/.test(size)))throw new Error('Введите от 2 до 12 коротких обозначений, например S, M, L.');
+ if(sizes.length<(structured?1:2)||sizes.length>12||sizes.some(size=>!/^[A-Z0-9][A-Z0-9_-]{0,11}$/.test(size))){
+  throw new Error(structured?'Укажите от 1 до 12 размеров через запятую, например S, M, L.':'Введите от 2 до 12 коротких обозначений.');
+ }
  if(new Set(sizes).size!==sizes.length)throw new Error('Каждое обозначение должно встречаться один раз.');
- const priceMinor=marketRoubles(price);
+ return {prefix:skuPrefix,color:label,sizes,priceMinor:marketRoubles(price)};
+}
+export function quickSizeRunDraft(fields:DraftInput){
+ const run=draftFields(fields,true);
+ const {prefix,color,sizes,priceMinor}=run;
+ const rows=sizes.map(size=>({code:prefix+'-'+size,variant:color+' · '+size,color,size,priceMinor}));
+ return {run,rows};
+}
+export function quickVariantDraft(fields:DraftInput){
+ const {prefix:skuPrefix,color:label,sizes,priceMinor}=draftFields(fields,false);
  const rows:QuickRow[]=sizes.map(size=>({code:skuPrefix+'-'+size,variant:label?label+' · '+size:size,priceMinor}));
  const protect=(value:string)=>/^[-=+@]/.test(value)?"'"+value:value;
  const csv=[header,...rows.map(row=>row.code+';"'+protect(row.variant).replace(/"/g,'""')+'";;'+row.priceMinor+';1')].join('\r\n')+'\r\n';
@@ -26,5 +38,6 @@ export function quickVariantDraft({prefix,choices,caption,price}:DraftInput){
 type CheckedRow={row:QuickRow;action:string;reason?:string};
 export function quickVariantConfirmation(items:CheckedRow[],rows:QuickRow[]){
  return items.length===rows.length&&items.some(item=>item.action==='create')&&items.every((item,i)=>
-  ['create','same'].includes(item.action)&&item.row.code===rows[i].code&&item.row.variant===rows[i].variant&&item.row.priceMinor===rows[i].priceMinor);
+  ['create','same'].includes(item.action)&&item.row.code===rows[i].code&&item.row.variant===rows[i].variant&&item.row.priceMinor===rows[i].priceMinor&&
+  (!rows[i].color||(item.row.color===rows[i].color&&item.row.size===rows[i].size)));
 }

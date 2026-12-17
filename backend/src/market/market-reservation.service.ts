@@ -1,16 +1,19 @@
 import {siteFeatureEnabled} from '../site-settings/feature-controls';
-import {lockMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
+import {getMarketStorefront,lockMarketStorefront,pickupStageStatus,requireMarketStorefrontOpen} from './market-storefront-policy';
 import {BadRequestException,ConflictException,Injectable,Logger,NotFoundException,OnModuleDestroy,OnModuleInit} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
-import {normalizeMarketBasket,orderPriceSnapshot,reservationCloseState} from './market-stock-policy';
+import {makeSandboxQuote,marketSandboxEnabled,sandboxDestinations,sandboxStageAvailable,type SandboxDestination} from './market-sandbox-policy';
+import {receivingIntent,type MarketReceivingMethod} from './market-receiving-intent';
+import {assertExpectedSkuAttributes,expectedSkuAttributes,frozenSkuVariant} from './market-sku-attributes';
+import {maxUnitPriceMinor,normalizeMarketBasket,orderPriceSnapshot,reservationCloseState} from './market-stock-policy';
 
 type Actor=AuthenticatedRequest['user'];
 type Counts={onHand:number;reserved:number};
 const pageSize=20;
 const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,issuedQuantity:true,subtotalMinor:true} as const;
-const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,
+const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,receivingMethod:true,receivingStageId:true,
  sandboxIssue:{select:{issuedAt:true}},shipment:{select:{deliveredAt:true}},warehouse:{select:{id:true,name:true,pickupNote:true}},lines:{select:linesSelect,orderBy:{skuCode:'asc' as const}},
  checkout:{select:{method:true,locationLabel:true,goodsMinor:true,feeMinor:true,totalMinor:true,currency:true,
   events:{where:{outcome:'APPROVED'},orderBy:[{createdAt:'asc'},{id:'asc'}],take:1,select:{totalMinor:true,currency:true,createdAt:true}},
@@ -32,7 +35,10 @@ export function marketPage(raw?:string){
  if(raw!==undefined&&(typeof raw!=='string'||!/^(0|[1-9]\d?)$/.test(raw)))throw new BadRequestException('Некорректная страница магазина');
  return Number(raw??0);
 }
-function receipt({sandboxIssue,shipment,checkout,...order}:Order){
+function receipt({sandboxIssue,shipment,checkout,receivingMethod,receivingStageId,...order}:Order){
+ const intent=receivingIntent(receivingMethod,receivingStageId)??{
+  receivingMethod:null,receivingStageId:null,receivingNeedsReview:true as const,
+ };
  const event=checkout?.events[0];
  const testPayment=order.state==='TEST_PAID'&&checkout&&event&&
   checkout.goodsMinor===order.totalMinor&&checkout.feeMinor>=0&&checkout.goodsMinor+checkout.feeMinor===checkout.totalMinor&&
@@ -40,10 +46,44 @@ function receipt({sandboxIssue,shipment,checkout,...order}:Order){
    method:checkout.method,locationLabel:checkout.locationLabel,goodsMinor:checkout.goodsMinor,feeMinor:checkout.feeMinor,
    totalMinor:event.totalMinor,currency:event.currency,approvedAt:event.createdAt,
   }:null;
- return {...order,issuedAt:sandboxIssue?.issuedAt??null,deliveredAt:shipment?.deliveredAt??null,
+ return {...order,...intent,issuedAt:sandboxIssue?.issuedAt??null,deliveredAt:shipment?.deliveredAt??null,
   payment:order.state==='TEST_PAID'?'SIMULATED' as const:'TEST_DISABLED' as const,testPayment};
 }
-type ReserveInput={warehouseId:string;requestKey:string;items:unknown;quotedTotalMinor:number};
+type ReserveInput={warehouseId:string;requestKey:string;items:unknown;quotedTotalMinor:number;receivingMethod?:MarketReceivingMethod;receivingStageId?:string;
+ receivingDestination?:SandboxDestination;expectedReceivingTotalMinor?:number};
+type ReceivingOption={warehouseId:string;method:MarketReceivingMethod;stageId?:string;label:string};
+const reservationDisabled=()=>new NotFoundException({
+ statusCode:404,error:'Not Found',code:'MARKET_RESERVATION_DISABLED',message:'USD Market пока недоступен',
+});
+const receivingUnavailable=(message:string)=>new ConflictException({code:'MARKET_RECEIVING_UNAVAILABLE',message});
+const deliveryChanged=()=>new ConflictException({
+ statusCode:409,code:'MARKET_DELIVERY_QUOTE_CHANGED',message:'Сумма изменилась. Проверьте цены и выберите доставку заново.',
+});
+function confirmedDelivery(input:ReserveInput,method:MarketReceivingMethod|null){
+ const {receivingDestination:destination,expectedReceivingTotalMinor:total}=input;
+ if(destination===undefined&&total===undefined)return null; // Earlier clients still choose a destination after holding goods.
+ if(method!=='COURIER'||typeof destination!=='string'||!Object.hasOwn(sandboxDestinations,destination)||
+  typeof total!=='number'||!Number.isSafeInteger(total)||total<1||total>100_100_000){
+  throw new BadRequestException('Укажите направление и итог тестовой доставки.');
+ }
+ const prices=new Map<string,number>();
+ // The basket has already validated each row and normalized its SKU IDs.
+ for(const row of input.items as {skuId:string;expectedPriceMinor?:number}[]){
+  const unit=row.expectedPriceMinor,previous=prices.get(row.skuId);
+  if(typeof unit!=='number'||!Number.isSafeInteger(unit)||unit<1||unit>maxUnitPriceMinor||(previous!==undefined&&previous!==unit)){
+   throw new BadRequestException('Проверьте цены товаров перед тестовой доставкой.');
+  }
+  prices.set(row.skuId,unit);
+ }
+ return {destination,total,prices};
+}
+function requestedBasket(value:unknown){
+ if(typeof value!=='string'||value.length>4000)throw new BadRequestException('Проверьте корзину');
+ return normalizeMarketBasket(value.split(',').map(line=>{
+  const [skuId,quantity,extra]=line.split(':');
+  return {skuId,quantity:extra===undefined&&/^[1-9][0-9]?$/.test(quantity)?Number(quantity):NaN};
+ }));
+}
 
 @Injectable()
 export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
@@ -60,43 +100,117 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
  }
  onModuleDestroy(){if(this.timer)clearInterval(this.timer)}
 
- async reserve(actor:Actor,input:ReserveInput){
+ async receivingOptions(rawBasket:unknown){
   await requireMarketPilot(this.db);
-  const warehouseId=marketKey(input.warehouseId),basket=normalizeMarketBasket(input.items);
+  const basket=requestedBasket(rawBasket);
+  const storefront=await getMarketStorefront(this.db);
+  requireMarketStorefrontOpen(storefront);
+  const sandbox=marketSandboxEnabled(), event=storefront.eventPickup;
+  const [warehouses,stage]=await Promise.all([
+   this.db.marketWarehouse.findMany({where:{isActive:true,inventory:{some:{skuId:basket[0].skuId}}},
+    orderBy:[{name:'asc'},{id:'asc'}],select:{id:true,name:true,inventory:{
+     where:{skuId:{in:basket.map(item=>item.skuId)},sku:{isActive:true,product:{isActive:true}}},
+     select:{skuId:true,onHand:true,reserved:true,sku:{select:{priceMinor:true,currency:true}}},
+    }}}),
+   event&&sandboxStageAvailable(event.stageId)?this.db.stage.findFirst({where:{id:event.stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},
+    select:{id:true,name:true}}):null,
+  ]);
+  const options:ReceivingOption[]=[];
+  let deliveryWarehouse:typeof warehouses[number]|undefined;
+  for(const warehouse of warehouses){
+   const available=new Map(warehouse.inventory.map(row=>[row.skuId,row.onHand-row.reserved]));
+   if(!basket.every(item=>(available.get(item.skuId)??0)>=item.quantity))continue;
+   options.push({method:'PICKUP',warehouseId:warehouse.id,label:warehouse.name});
+   if(sandbox){
+    options.push({method:'COURIER',warehouseId:warehouse.id,label:warehouse.name});
+    deliveryWarehouse??=warehouse;
+   }
+   if(stage&&event?.warehouseId===warehouse.id)options.push({method:'EVENT',warehouseId:warehouse.id,stageId:stage.id,label:stage.name});
+  }
+  if(!deliveryWarehouse)return {options};
+  const snapshot=orderPriceSnapshot(basket,deliveryWarehouse.inventory.map(({skuId,sku})=>({
+   id:skuId,sku:skuId,title:'',variant:'',active:true,priceMinor:sku.priceMinor,currency:sku.currency,
+  })));
+  const source={goodsMinor:snapshot.totalMinor,warehouse:deliveryWarehouse,event:null};
+  const choices=(Object.keys(sandboxDestinations) as SandboxDestination[]).map(destination=>{
+   const quote=makeSandboxQuote(source,'COURIER',destination);
+   return {destination,label:quote.locationLabel,feeMinor:quote.feeMinor,totalMinor:quote.totalMinor};
+  });
+  return {options,delivery:{warehouseId:deliveryWarehouse.id,currency:snapshot.currency,goodsMinor:snapshot.totalMinor,
+   lines:snapshot.lines.map(({skuId,priceMinor})=>({skuId,priceMinor})),choices}};
+ }
+
+ async reserve(actor:Actor,input:ReserveInput){
+  if(process.env.USD_VENUE_LAN_MODE==='true')throw reservationDisabled();
   return this.db.$transaction(async tx=>{
    const storefront=await lockMarketStorefront(tx);
+   // Read both admin switches under the same settings lock. Unlike a pause,
+   // full disable also blocks lookup of a possibly committed earlier attempt.
+   if(!await marketPilotEnabled(tx))throw reservationDisabled();
+   const warehouseId=marketKey(input.warehouseId),basket=normalizeMarketBasket(input.items);
    // Serializes replay for this account, without blocking buyers with different carts/accounts.
    const account=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND "isActive"=TRUE FOR UPDATE`;
    if(!account.length)throw new NotFoundException('Аккаунт недоступен');
    const existing=await tx.marketOrder.findUnique({where:{userId_requestKey:{userId:actor.sub,requestKey:input.requestKey}},select:orderSelect});
    if(existing)return receipt(existing);
    requireMarketStorefrontOpen(storefront);
-   const warehouse=await tx.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}});
-   if(!warehouse)throw new NotFoundException('Точка получения недоступна');
+   const intent=receivingIntent(input.receivingMethod,input.receivingStageId);
+   if(!intent)throw new BadRequestException('Проверьте выбранный способ получения. Укажите этап только для получения на соревновании.');
+   const {receivingMethod,receivingStageId}=intent;
+   const delivery=confirmedDelivery(input,receivingMethod);
+   // Settings (advisory lock) → buyer → stage → warehouse → sorted SKU → sorted inventory.
+   // Stage and warehouse edits update separate rows; these SHARE locks also
+   // serialize non-key changes (cancellation, visibility and activation).
+   if(receivingMethod==='EVENT'){
+    const pickup=storefront.eventPickup;
+    if(!sandboxStageAvailable(receivingStageId)||pickup?.stageId!==receivingStageId||pickup.warehouseId!==warehouseId||
+     !(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "Stage" WHERE id=${receivingStageId} AND "isDeleted"=FALSE AND status='PUBLISHED' FOR SHARE`).length)
+     throw receivingUnavailable('На этом этапе больше нельзя получить заказ. Выберите другой способ получения.');
+   }else if(receivingMethod==='COURIER'&&!marketSandboxEnabled()){
+    throw receivingUnavailable('Тестовая доставка недоступна. Выберите другой способ получения.');
+   }
+   const warehouse=await tx.$queryRaw<{id:string;name:string}[]>`SELECT id,name FROM "MarketWarehouse" WHERE id=${warehouseId} AND "isActive"=TRUE FOR SHARE`;
+   if(!warehouse.length)throw receivingUnavailable('Эта точка получения больше недоступна. Выберите другую.');
+   const expected=expectedSkuAttributes(input.items);
+   if(expected.size){
+    const ids=basket.filter(item=>expected.has(item.skuId)).map(item=>item.skuId);
+    // Serialize exact pair validation with non-key SKU edits before inventory writes.
+    const exact=await tx.$queryRaw<{id:string;color:string|null;size:string|null}[]>(Prisma.sql`
+     SELECT id,color,size FROM "MarketSku" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE
+    `);
+    const exactById=new Map(exact.map(row=>[row.id,row]));
+    for(const [id,pair] of expected)assertExpectedSkuAttributes(exactById.get(id),pair);
+   }
    const inventory=await tx.marketInventory.findMany({where:{warehouseId,skuId:{in:basket.map(item=>item.skuId)}},select:{
-    id:true,skuId:true,sku:{select:{id:true,code:true,variant:true,priceMinor:true,currency:true,isActive:true,
+    id:true,skuId:true,sku:{select:{id:true,code:true,variant:true,color:true,size:true,priceMinor:true,currency:true,isActive:true,
      product:{select:{title:true,isActive:true}}}},
    }});
    const bySku=new Map(inventory.map(row=>[row.skuId,row]));
    const snapshot=orderPriceSnapshot(basket,inventory.map(row=>({id:row.skuId,sku:row.sku.code,title:row.sku.product.title,
-    variant:row.sku.variant,priceMinor:row.sku.priceMinor,currency:row.sku.currency,active:row.sku.isActive&&row.sku.product.isActive})));
+    variant:frozenSkuVariant(row.sku),priceMinor:row.sku.priceMinor,currency:row.sku.currency,active:row.sku.isActive&&row.sku.product.isActive})));
+   const quote=delivery?makeSandboxQuote({goodsMinor:snapshot.totalMinor,warehouse:warehouse[0],event:null},'COURIER',delivery.destination):null;
+   if(delivery&&(quote?.totalMinor!==delivery.total||snapshot.totalMinor!==input.quotedTotalMinor||
+    snapshot.lines.some(line=>delivery.prices.get(line.skuId)!==line.priceMinor)))throw deliveryChanged();
    if(snapshot.totalMinor!==input.quotedTotalMinor)throw new ConflictException('Цена изменилась. Добавьте товар в корзину заново.');
    const {reserveMinutes}=storefront;
-   const order=await tx.marketOrder.create({data:{warehouseId,userId:actor.sub,requestKey:input.requestKey,state:'HELD',
+   const order=await tx.marketOrder.create({data:{warehouseId,userId:actor.sub,requestKey:input.requestKey,state:'HELD',receivingMethod,receivingStageId,
     currency:snapshot.currency,totalMinor:snapshot.totalMinor,expiresAt:new Date(Date.now()+reserveMinutes*60_000),
+    ...(quote?{checkout:{create:quote}}:{}),
     lines:{create:snapshot.lines.map(({skuId,sku,...fields})=>({...fields,skuCode:sku,inventoryId:bySku.get(skuId)!.id}))},
    },select:{id:true}});
    // normalizeMarketBasket already sorted the SKU IDs; all reservations take
    // row locks in that order. Roll back order, stock and ledger on any error.
    for(const line of snapshot.lines){
-    const inventoryId=bySku.get(line.skuId)!.id;
+    const {id:inventoryId,sku}=bySku.get(line.skuId)!;
     const updated=await tx.$queryRaw<Counts[]>`
      UPDATE "MarketInventory" inventory SET reserved=inventory.reserved+${line.quantity},"updatedAt"=CURRENT_TIMESTAMP
      WHERE inventory.id=${inventoryId} AND inventory."warehouseId"=${warehouseId}
       AND inventory."onHand"-inventory.reserved>=${line.quantity}
       AND EXISTS(SELECT 1 FROM "MarketSku" sku JOIN "MarketProduct" product ON product.id=sku."productId"
        WHERE sku.id=inventory."skuId" AND sku."isActive"=TRUE AND product."isActive"=TRUE
-        AND sku."priceMinor"=${line.priceMinor} AND sku.currency=${snapshot.currency})
+        AND sku."priceMinor"=${line.priceMinor} AND sku.currency=${snapshot.currency}
+        AND sku.color IS NOT DISTINCT FROM ${sku.color??null}::text
+        AND sku.size IS NOT DISTINCT FROM ${sku.size??null}::text)
      RETURNING "onHand",reserved
     `;
     const current=updated[0];
