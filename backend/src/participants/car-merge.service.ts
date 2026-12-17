@@ -60,7 +60,7 @@ export class CarMergeService {
     const decisions=await tx.auditLog.findMany({where:{entity:ENTITY,action:{in:[APPROVED,REJECTED]},entityId:{in:rows.map(r=>r.id)}},orderBy:[{createdAt:'desc'},{id:'desc'}]});
     const decisionMap=new Map<string,string>();
     for(const d of decisions)if(d.entityId&&!decisionMap.has(d.entityId))decisionMap.set(d.entityId,d.action);
-    return rows.flatMap(row=>{
+    return rows.flatMap<RequestInfo>(row=>{
       const m=object(row.metadata);
       if(!row.entityId||typeof m.targetId!=='string'||typeof m.participantId!=='string'||typeof m.sourceLabel!=='string'||typeof m.targetLabel!=='string')return [];
       const decision=decisionMap.get(row.id);
