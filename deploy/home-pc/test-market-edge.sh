@@ -61,11 +61,16 @@ if [[ -n ${USD_MARKET_EDGE_DIST:-} ]]; then
     sleep 1
   done
   grep -Fq '<title>USD Market</title>' "$sandbox/market.html"
-  ! grep -Eq 'usd-legacy-redirect|usd-venue-config|manifest\.webmanifest' "$sandbox/market.html"
+  if grep -Eq 'usd-legacy-redirect|usd-venue-config|manifest\.webmanifest' "$sandbox/market.html"; then
+    echo "Market HTML unexpectedly loads sports-only bootstrap assets" >&2
+    exit 1
+  fi
   for path in '/market/product/test-shirt?color=red' '/login?next=%2Fmarket%2Forders'; do
     test "$(readback "$path")" = "$(cat "$sandbox/market.html")"
   done
   asset=$(grep -oE 'src="/assets/[^"]+\.js"' "$sandbox/market.html" | head -1 | cut -d'"' -f2)
   [[ -n $asset && $(status "$asset") == 200 ]]
-  echo 'Actual built USD storefront loads with its own document and executable JS'
+  css=$(grep -oE 'href="/assets/[^"]+\.css"' "$sandbox/market.html" | head -1 | cut -d'"' -f2)
+  [[ -n $css && $(status "$css") == 200 ]]
+  echo 'Actual built USD storefront loads with its own document, executable JS and stylesheet'
 fi
