@@ -105,3 +105,17 @@ test('reading or updating a calculation cannot bypass the existing feature switc
  await expect(service.update(actor,'c1','a1',{...payload,revision:'a'.repeat(64)})).rejects.toBeInstanceOf(NotFoundException);
  expect(tx.garageCalculation.findFirst).not.toHaveBeenCalled();
 });
+
+test('only the private detail query adds enough context to tell two identical cars apart',async()=>{
+ const {tx,service}=fixture();
+ const car={id:'c1',brand:'Lada',model:'Kalina',registrationNumber:'А111АА72'};
+ tx.garageCalculation.findFirst.mockResolvedValue({...original,car});
+ const saved=await service.get(actor,'c1','a1');
+ expect(saved).toMatchObject({car});
+ expect(tx.garageCalculation.findFirst).toHaveBeenCalledWith({
+  where:{carId:'c1',ownerUserId:'u1',ownerParticipantId:'p1',id:'a1'},
+  select:expect.objectContaining({car:{select:{id:true,brand:true,model:true,registrationNumber:true}}}),
+ });
+ await service.list(actor,'c1');
+ expect(tx.garageCalculation.findMany.mock.calls[0][0].select).not.toHaveProperty('car');
+});

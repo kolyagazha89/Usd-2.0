@@ -34,3 +34,10 @@ test('the login return and scroll identities preserve the saved id and vehicle, 
  assert.notEqual(routeScrollKey(exact),routeScrollKey(savedToolLink('energy','b','calculation-id')));
  assert.notEqual(routeScrollKey(exact),routeScrollKey(savedToolLink('energy','a','another-calculation')));
 });
+
+test('secondary result rows stay in place across a fresh calculation and a JSONB reload',()=>{
+ const client={inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50};
+ const saved={chargeAh:50,energyWh:625,inputWatts:1250,currentAmps:100};
+ assert.deepEqual(orderedToolValues('energy',saved),orderedToolValues('energy',client));
+ assert.equal(orderedToolValues('energy',saved)[0].key,'currentAmps');
+});
