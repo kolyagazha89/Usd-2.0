@@ -53,3 +53,30 @@ test('official direction names are not printed twice or stripped from other clas
  assert.equal(label('SPL','Limited 2.0'),'SPL · Limited 2.0');
  assert.equal(label('SPL','SPLX'),'SPL · SPLX');
 });
+
+test('season gallery nests published classes in the official catalog order with King separate',async()=>{
+ const {groupSeasonTitlesByDirection}=await import('../src/public/season-title-gallery.ts');
+ const spl={id:'dir-spl',name:'SPL'},bass={id:'dir-bass',name:'Bass Race'};
+ const catalog=[{id:'z-spl',direction:spl},{id:'a-spl',direction:spl},{id:'b-bass',direction:bass}];
+ const regular=(classId,className,direction,place=1)=>({...automatic('final',place,classId),className,direction});
+ const king={...regular('king-of-bassrace','King of BassRace','BassRace'),nomination:'KING_OF_BASSRACE'};
+ const [season]=groupSeasonTitlesByDirection([
+  king,regular('a-spl','2x2','SPL'),regular('b-bass','BassRace 129.9','Bass Race'),
+  regular('z-spl','Limited 2.0','SPL',3),regular('z-spl','Limited 2.0','SPL'),
+ ],catalog);
+ assert.deepEqual(season.directions.map(d=>[d.label,d.groups.map(g=>g.classId)]),[
+  ['SPL',['z-spl','a-spl']],['Bass Race',['b-bass','king-of-bassrace']],
+ ]);
+ assert.deepEqual(season.directions[0].groups[0].rows.map(r=>r.place),[1,3]);
+ assert.equal(season.directions[1].groups[1].rows[0].nomination,'KING_OF_BASSRACE');
+});
+
+test('missing filter catalog does not hide an award or mix different seasons',async()=>{
+ const {groupSeasonTitlesByDirection}=await import('../src/public/season-title-gallery.ts');
+ const historic={...title(2025,'historic','edition-a',2),className:'Архив',direction:'Историческое направление'};
+ const current={...automatic('final',1,'spl'),className:'Limited',direction:'SPL'};
+ const seasons=groupSeasonTitlesByDirection([historic,current],[]);
+ assert.deepEqual(seasons.map(s=>[s.year,s.directions[0].label,s.directions[0].groups[0].rows[0].place]),[
+  [2026,'SPL',1],[2025,'Историческое направление',2],
+ ]);
+});
