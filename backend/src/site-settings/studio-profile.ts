@@ -1,3 +1,5 @@
+import {normalizeArticleBlocks,type ArticleBlock} from '../garage-journal/journal-content';
+
 function string(value:unknown,max:number){
  return typeof value==='string'&&value.length<=max&&!/[\x00-\x1f\x7f]/.test(value)?value.trim():'';
 }
@@ -12,7 +14,7 @@ function url(value:unknown){
 }
 export function readStudioWorks(value:unknown){
  if(!Array.isArray(value)||value.length>8)return null;
- const works:{id?:string;title:string;description:string;url?:string;photos?:{id:string;caption:string}[]}[]=[];
+ const works:{id?:string;title:string;description:string;articleBlocks?:ArticleBlock[];url?:string;photos?:{id:string;caption:string}[]}[]=[];
  const used=new Set<string>();
  for(const raw of value){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
@@ -37,7 +39,16 @@ export function readStudioWorks(value:unknown){
   if(!title||link===undefined||!link&&!photos.length||used.size>24
     ||row.description!==undefined&&row.description!==''&&!description)return null;
   if(link&&works.some(work=>work.url===link))return null;
-  works.push({...(id?{id}:{}),title,description,...(link?{url:link}:{}),...(photos.length?{photos}:{})});
+  let articleBlocks:ArticleBlock[]|undefined;
+  if(Array.isArray(row.articleBlocks)){
+   try{
+    const allowed=new Set(photos.map(photo=>photo.id));
+    const validated=normalizeArticleBlocks(row.articleBlocks,undefined,id=>allowed.has(id));
+    const inlineImages=validated.flatMap(block=>block.kind==='image'?[block.assetId]:[]);
+    if(validated.length&&inlineImages.length===photos.length)articleBlocks=validated;
+   }catch{/* Old or inconsistent work uses the preceding text and photo presentation. */}
+  }
+  works.push({...(id?{id}:{}),title,description,...(link?{url:link}:{}),...(photos.length?{photos}:{}),...(articleBlocks?{articleBlocks}:{})});
  }
  return works;
 }

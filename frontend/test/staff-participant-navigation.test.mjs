@@ -77,3 +77,12 @@ test('calculator sign-in restores only the known tool and optional car key',()=>
  assert.equal(accountLanding(user,'/tools?tool=port&car=//elsewhere.test'),'/participant');
  assert.equal(accountLanding(user,'/tools?tool=port&next=/admin'),'/participant');
 });
+
+test('USD Pro login resumes only the exact studio cabinet, not other studio destinations',()=>{
+ const cabinet='/usd-pro?view=studios&cabinet=1';
+ assert.equal(accountLanding(participant,cabinet),cabinet);
+ for(const route of ['/usd-pro','/usd-pro?view=studios','/usd-pro?view=studios&apply=1',
+  '/usd-pro?cabinet=1&view=studios',cabinet+'&city=Tyumen',cabinet+'#works',cabinet+'0']){
+  assert.equal(accountLanding(participant,route),'/participant');
+ }
+});

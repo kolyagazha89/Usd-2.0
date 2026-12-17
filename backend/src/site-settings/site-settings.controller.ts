@@ -52,5 +52,6 @@ export class SiteSettingsController{
       throw new BadRequestException('Не удалось прочитать документ Word');
     }
   }
+  @Public() @Get('public/branding') getPublicBranding(){return this.service.getPublicBranding();}
   @Public() @Get('public') getPublic(@Query('view') view?: string){return this.service.getPublic(view === 'site' || view === 'documents' ? view : undefined);}
 }

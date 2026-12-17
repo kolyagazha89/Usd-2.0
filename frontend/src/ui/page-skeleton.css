@@ -62,7 +62,7 @@
 .usd-route-boot-nav nav{display:flex;gap:8px}
 .usd-route-boot-nav a{display:flex;gap:6px;align-items:center;padding:8px;color:#c3c6cf}
 .usd-route-boot-dock{display:block;height:100%;border-radius:8px;background:#1a2028}
-@media(max-width:760px){.usd-route-boot-nav{height:0;margin:0}.usd-route-boot-dock{position:fixed;inset:auto 0 0;height:calc(80px + env(safe-area-inset-bottom,0px));border-radius:0;background:#0b1017;border-top:1px solid #3d4b54}}
+@media(max-width:760px){.usd-route-boot-nav{height:0;margin:0}}
 
 [data-boot-layout=member-registrations] .usd-route-boot-main{padding-inline:36px}
 .boot-reg{display:grid;gap:16px}

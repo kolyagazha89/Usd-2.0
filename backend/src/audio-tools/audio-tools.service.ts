@@ -27,7 +27,7 @@ function stableJson(value:unknown):string{
 function revisionFor(row:SavedCalculation){
  return createHash('sha256').update(stableJson([row.id,row.kind,row.title,row.formulaVersion,row.input,row.output,row.assumption])).digest('hex');
 }
-function detail(row:SavedCalculation){
+function detail<T extends SavedCalculation>(row:T){
  let editable=false;
  try{
   const result=calculateAudioTool(row.kind,row.input);
@@ -94,7 +94,11 @@ export class AudioToolsService{
   await requireEnabled(this.db);
   return this.db.$transaction(async tx=>{
    const where={...await this.owner(tx,actor,carId),id:key(id)};
-   const row=await tx.garageCalculation.findFirst({where,select});
+   // Only the private owner detail needs to distinguish cars of the same model.
+   // Keep the list, public calculator and write receipts free of vehicle metadata.
+   const row=await tx.garageCalculation.findFirst({where,select:{...select,
+    car:{select:{id:true,brand:true,model:true,registrationNumber:true}},
+   }});
    if(!row)throw new NotFoundException('Расчёт не найден или недоступен для этой машины');
    return detail(row);
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});

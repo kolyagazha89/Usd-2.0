@@ -2,7 +2,7 @@ import {StudioPortfolio,StudioWorkArticle,studioWorkPhotoUrl} from './StudioPort
 import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
 import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
-import {useState,type FormEvent} from 'react';
+import {useEffect,useState,type FormEvent} from 'react';
 import {ArrowUpRight,MapPin,Speaker} from 'lucide-react';
 import {Button,EmptyState,Link,Photo} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
@@ -15,7 +15,20 @@ export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioE
  </nav>;
 }
 
-export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string}){
+type DirectoryProps={rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
+type WorkVisit={work:string;card:string};
+
+// Only a same-tab portfolio click carries the filters. A copied work URL has
+// no search state and always points back to its own studio.
+export function StudioDirectory(props:DirectoryProps){
+ const [visit,remember]=useState<WorkVisit>();
+ useEffect(()=>{
+  if(visit&&props.path!==visit.work&&props.path!==visit.card)remember(undefined);
+ },[props.path,visit]);
+ return <StudioScreen key={props.path} {...props} remember={remember} backTo={visit?.work===props.path?visit.card:undefined}/>;
+}
+
+function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{remember:(visit:WorkVisit)=>void;backTo?:string}){
  const project=studioWorkRoute(path);
  const params=new URLSearchParams(path.split('?')[1]??''),city=params.get('city')??'',selected=project?.studioId??params.get('studio')??'';
  const cabinet=useStudioCabinet(!selected&&params.get('apply')!=='1'?accountId:undefined);
@@ -33,11 +46,12 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
  if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(project){
   const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
-  return detail&&work?<StudioWorkArticle studioId={project.studioId} studioName={detail.name??'Студия USD Pro'} work={work}/>:
+  return detail&&work?<StudioWorkArticle backTo={backTo} studioId={project.studioId} studioName={detail.name??'Студия USD Pro'} work={work}/>:
    <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям USD Pro</Button>}/>;
  }
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
+  const card=found.includes(detail)?browsePath+'&studio='+encodeURIComponent(detail.id!):studioCardPath(detail.id!);
   return <article className="p-article usd-studio-detail" aria-label="Карточка студии">
    <Link className="u-back" to={browsePath}>Все студии USD Pro</Link>
    <header className="usd-studio-heading">
@@ -51,7 +65,7 @@ export function StudioDirectory({rows,path,go,accountId}:{rows:PublicPartner[];p
    {detail.description&&<p className="p-lead">{detail.description}</p>}
    <h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
 
-   <StudioPortfolio studioId={detail.id!} works={studio.works??[]}/>
+   <StudioPortfolio studioId={detail.id!} works={studio.works??[]} onOpen={work=>remember({work,card})}/>
    <p>Каталог не меняет правила, результаты и зачёт соревнований USD.</p>
   </article>;
  }

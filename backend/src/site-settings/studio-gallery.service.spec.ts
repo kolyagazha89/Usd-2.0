@@ -61,3 +61,34 @@ test('works keep old links, accept photo-only entries, and reject foreign shapes
  expect(readStudioWorks([{title:'Работа',photos:[photo,photo]}])).toBeNull();
  expect(readStudioWorks([{title:'Работа',photos:[photo]},{title:'Вторая',photos:[photo]}])).toBeNull();
 });
+
+test('gallery append preserves prior private descriptors verbatim without exposing new metadata',async()=>{
+ const {service,app,profile}=fixture();
+ const stored={id:photoId,contentType:'image/png',requestDigest:'a'.repeat(64),extra:{version:1}};
+ app.profile={city:'Тюмень',studioWorkUploads:[structuredClone(stored)]};
+ const file={buffer:Buffer.from('bytes'),mimetype:'image/png'};
+ const first=await service.upload('owner',studioId,file);
+ const second=await service.upload('owner',studioId,file);
+ expect(Object.keys(first)).toEqual(['id']);
+ expect(Object.keys(second)).toEqual(['id']);
+ expect(first.id).not.toBe(second.id);
+ expect(app.profile).toEqual({city:'Тюмень',studioWorkUploads:[
+  stored,{id:first.id,contentType:'image/png'},{id:second.id,contentType:'image/png'},
+ ]});
+ profile.works=[{title:'Работа',photos:[photo]}];
+ const read={body:Buffer.from('picture'),contentType:'image/png'};
+ await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toEqual(read);
+ await expect(service.publicPhoto(studioId,photoId)).resolves.toEqual(read);
+});
+
+test('unsupported private registry is not truncated and no object is written before a conflict',async()=>{
+ const {service,app,media}=fixture();
+ const valid=app.profile.studioWorkUploads[0];
+ for(const registry of [{version:2},[valid,{id:'future',contentType:'new'}],Array(80).fill(valid)]){
+  app.profile={studioWorkUploads:structuredClone(registry)};
+  await expect(service.upload('owner',studioId,{buffer:Buffer.from('bytes'),mimetype:'image/png'}))
+   .rejects.toMatchObject({status:409});
+  expect(app.profile.studioWorkUploads).toEqual(registry);
+ }
+ expect(media.writeStudioPhoto).not.toHaveBeenCalled();
+});
