@@ -1,0 +1,12 @@
+.usd-car-merge-request{margin:16px 0;padding:16px;border:1px solid var(--border, #34343b);border-radius:12px;min-width:0}
+.usd-car-merge-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.usd-car-merge-heading h3,.usd-car-merge-history h4{margin:0}
+.usd-car-merge-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:end}
+.usd-car-merge-form label{display:grid;gap:6px;min-width:0}
+.usd-car-merge-form select{width:100%;min-width:0;max-width:100%}
+.usd-car-merge-form .usd-car-merge-hint{grid-column:1/-1;margin:0}
+.usd-car-merge-form button{justify-self:start}
+.usd-car-merge-history{margin-top:20px;display:grid;gap:8px}
+.usd-car-merge-history article{display:flex;align-items:baseline;gap:8px 12px;flex-wrap:wrap;border-top:1px solid var(--border,#34343b);padding-top:8px;overflow-wrap:anywhere}
+.usd-car-merge-history article strong{flex:1;min-width:0}
+@media(max-width:600px){.usd-car-merge-form{grid-template-columns:1fr}.usd-car-merge-form button{width:100%}}

@@ -25,7 +25,7 @@ const base='http://127.0.0.1:'+server.address().port;
 const season={id:'season-a',year:2026,name:'USD 2026',status:'ACTIVE'};
 const previous={id:'season-b',year:2025,name:'Сезон 2025',status:'ACTIVE'};
 const stages=[
- {id:'final-a',name:'Финал на фестивале',stageNumber:97,calendarNumber:2,stageKind:'FINAL',status:'COMPLETED',city:'Тюмень',date:'2026-09-10',resultsPublishedAt:'2026-09-10',season,seasonId:season.id,startTimeMsk:'10:00'},
+ {id:'final-a',name:'Финал на фестивале',stageNumber:97,calendarNumber:2,stageKind:'FINAL',status:'COMPLETED',city:'Тюмень',date:'2026-09-10T10:17:23.000Z',resultsPublishedAt:'2026-09-10',season,seasonId:season.id,startTimeMsk:null},
  {id:'cup-a',name:'Снежное соревнование',stageNumber:98,calendarNumber:null,stageKind:'WINTER_CUP',status:'PUBLISHED',city:'Тюмень',date:'2026-08-10',season},
  {id:'opening-a',name:'Открытие чемпионата',stageNumber:99,calendarNumber:1,stageKind:'OPENING',status:'PUBLISHED',city:'Тюмень',date:'2026-07-10',season},
 ];
@@ -125,6 +125,8 @@ try{
   writes.length=0;
 
   await page.goto(base+'/admin/stages/edit?id=final-a');
+  await kind.click();
+  await page.getByRole('option',{name:'Обычный',exact:true}).click();
   await next.click();
   const fixedSeason=page.getByRole('textbox',{name:'Сезон',exact:true});
   await fixedSeason.waitFor();
@@ -140,8 +142,7 @@ try{
   assert.equal(await review.getByText('2025 · Сезон 2025',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Сохранить изменения'}).click();
   await page.waitForURL(/\/admin\/stages(?:\?|$)/);
-  assert.equal(patches.length,1);
-  assert.ok(!Object.hasOwn(patches[0],'seasonId'));
+  assert.deepEqual(patches,[{stageKind:'REGULAR'}],'changing type preserves the old date, time and season');
 
   await page.goto(base+'/admin/stages/new?templateId=final-a');
   await page.getByRole('heading',{name:'Новый этап по шаблону'}).waitFor();

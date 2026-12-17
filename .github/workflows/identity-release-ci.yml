@@ -89,6 +89,10 @@ jobs:
         env:
           USD_COMPETITION_JOURNEY_TEST: '1'
         run: npm run test:e2e -- --runInBand --runTestsByPath test/competition-journey.e2e-spec.ts
+      - name: Verify vehicle merge, request authorization and immutable historical relations
+        env:
+          USD_CAR_MERGE_TEST: '1'
+        run: npm run test:e2e -- --runInBand --runTestsByPath test/car-merge.e2e-spec.ts
 
   auth-session-families:
     runs-on: ubuntu-latest
