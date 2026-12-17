@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {ConflictException} from '@nestjs/common';
 import {Prisma} from '../generated/prisma/client';
 
@@ -45,4 +46,31 @@ export async function syncStageFinal(tx:Prisma.TransactionClient,stage:StageCont
  }
  await tx.seasonActiveFinal.create({data:{seasonId:stage.seasonId,stageId:stage.id}});
  return kind;
+}
+
+// Only used by the private stage detail and the explicit confirmation command.
+export const stageDetailRelations={
+ season:true,
+ metadata:{select:{kind:true,publishedBassRaceClasses:true,programPublishedAt:true}},
+ activeSeasonFinal:{select:{seasonId:true}},
+ stageClasses:{where:{isActive:true},orderBy:[{sortOrder:'asc'},{classId:'asc'}],
+  include:{class:{include:{direction:true}}}},
+} satisfies Prisma.StageInclude;
+
+export const isBassRace=(name:string)=>name.toLowerCase().replace(/[\s_-]/g,'')==='bassrace';
+
+export function pendingBassRaceProgramme(stage:Prisma.StageGetPayload<{include:typeof stageDetailRelations}>){
+ const meta=stage.metadata;
+ if(stage.status!=='COMPLETED'||!stage.resultsPublishedAt||meta?.kind!=='FINAL'||
+    stage.activeSeasonFinal?.seasonId!==stage.seasonId)return;
+ // An intentionally frozen empty programme is not a missing programme.
+ if(meta.publishedBassRaceClasses!=null&&meta.programPublishedAt?.getTime()===stage.resultsPublishedAt.getTime())return;
+ const rows=stage.stageClasses.filter(row=>isBassRace(row.class.direction.name));
+ if(!rows.length)return;
+ const classes=rows.map(row=>row.customName?.trim()||row.class.name);
+ const classIds=rows.map(row=>row.classId);
+ const revision=createHash('sha256').update(JSON.stringify([
+  stage.id,stage.seasonId,stage.resultsPublishedAt,stage.updatedAt,classIds,classes,
+ ])).digest('hex');
+ return {classIds,classes,revision};
 }

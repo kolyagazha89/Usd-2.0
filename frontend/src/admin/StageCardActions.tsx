@@ -2,33 +2,43 @@ import {useEffect,useState} from 'react';
 import {apiDelete,apiGet,apiPost} from '../api';
 import './stage-card-actions.css';
 
-type StageActionItem={id:string;status:string;updatedAt?:string;resultsPublishedAt?:string|null};
+type StageActionItem={id:string;status:string;updatedAt?:string;resultsPublishedAt?:string|null;
+ pendingBassRaceProgramme?:{revision:string;classes:string[]}};
 type CriticalNotice={
  pending:boolean;revision:number;changedLabels:string[];recipients:number;
  canSend:boolean;mailReady:boolean;mailNote:string;sending:boolean;lastSentAt?:string|null;
 };
 
 export function StageCardActions({stage,reload,go}:{stage:StageActionItem;reload:()=>Promise<unknown>;go:(path:string)=>void}){
- const [confirmation,setConfirmation]=useState<'publication'|'cancel'|'notify'|null>(null);
+ type Action='publication'|'cancel'|'notify'|'programme';
+ const [confirmation,setConfirmation]=useState<Action|null>(null);
+ const [review,setReview]=useState<'idle'|'saved'|'stale'>('idle');
+ const programme=stage.pendingBassRaceProgramme;
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [notice,setNotice]=useState<CriticalNotice|null>(null),[noticeLoading,setNoticeLoading]=useState(true);
  const published=Boolean(stage.resultsPublishedAt);
  const loadNotice=async()=>setNotice(await apiGet<CriticalNotice>('/stages/'+encodeURIComponent(stage.id)+'/critical-notice'));
  useEffect(()=>{
   let active=true;setNoticeLoading(true);setNotice(null);
+  setConfirmation(null);setReview('idle');
   apiGet<CriticalNotice>('/stages/'+encodeURIComponent(stage.id)+'/critical-notice')
    .then(value=>{if(active)setNotice(value)})
    .catch(()=>{if(active)setError('Не удалось проверить состояние рассылки. Обновите карточку.')})
    .finally(()=>{if(active)setNoticeLoading(false)});
   return()=>{active=false};
  },[stage.id,stage.updatedAt]);
- const run=async(action:'publication'|'cancel'|'notify')=>{
+ const run=async(action:Action)=>{
   if(busy)return;
   if(action==='notify'&&!notice?.canSend)return;
+  if(action==='programme'&&(!programme||review!=='idle'))return;
   if(confirmation!==action){setConfirmation(action);setError('');return}
   setBusy(true);setError('');
   try{
-   if(action==='publication')await apiPost('/stages/'+encodeURIComponent(stage.id)+'/results-publication',{published:!published,confirmed:true});
+   if(action==='programme'){
+    if(!programme)return;
+    await apiPost('/stages/'+encodeURIComponent(stage.id)+'/results-publication',{confirmed:true,programmeRevision:programme.revision});
+    setReview('saved');
+   }else if(action==='publication')await apiPost('/stages/'+encodeURIComponent(stage.id)+'/results-publication',{published:!published,confirmed:true});
    else if(action==='cancel')await apiDelete('/stages/'+encodeURIComponent(stage.id));
    else{
     const result=await apiPost<{completed:boolean;total:number;accepted:number;failed:number}>(
@@ -39,18 +49,35 @@ export function StageCardActions({stage,reload,go}:{stage:StageActionItem;reload
    setConfirmation(null);
    await reload();
    if(action==='notify')await loadNotice();
-  }catch(e){setError(e instanceof Error?e.message:'Не удалось выполнить действие с этапом');if(action==='notify')await loadNotice().catch(()=>undefined)}
+  }catch(e){
+   if(action==='programme'){setConfirmation(null);setReview('stale')}
+   setError(e instanceof Error?e.message:'Не удалось выполнить действие с этапом');if(action==='notify')await loadNotice().catch(()=>undefined)}
   finally{setBusy(false)}
  };
  return <section className="stage-card-actions" aria-label="Быстрые действия этапа">
   <h3>Быстрые действия</h3>
+  {programme&&review==='idle'&&<div className="stage-programme-review">
+   <button type="button" className="secondary-button" disabled={busy} aria-expanded={confirmation==='programme'}
+    onClick={()=>{setError('');setConfirmation(confirmation==='programme'?null:'programme')}}>Проверить классы BassRace</button>
+   {confirmation==='programme'&&<>
+    <p>Для <strong>King of BassRace</strong> нужны победы во всех этих классах:</p>
+    <ul>{programme.classes.map((name,i)=><li key={i}>{name}</li>)}</ul>
+    <p>Результаты останутся открытыми. Повторных писем не будет.</p>
+    <div className="page-actions">
+     <button type="button" className="primary-button" disabled={busy} onClick={()=>void run('programme')}>Подтвердить классы</button>
+     <button type="button" className="secondary-button" disabled={busy} onClick={()=>setConfirmation(null)}>Отмена</button>
+    </div>
+   </>}
+  </div>}
+  {review==='saved'&&<p role="status">Классы BassRace подтверждены. Дата публикации не изменилась.</p>}
+  {review==='stale'&&<button type="button" className="secondary-button" disabled={busy} onClick={async()=>{await reload();setReview('idle');setError('')}}>Обновить этап</button>}
   <div className="page-actions">
    <button type="button" className="secondary-button" disabled={busy} onClick={()=>go('/admin/stages/poster?stageId='+encodeURIComponent(stage.id))}>Афиша</button>
    <button type="button" className="secondary-button" disabled={busy||noticeLoading||!notice?.canSend}
     onClick={()=>void run('notify')}>{confirmation==='notify'?'Подтвердить отправку '+notice?.recipients+' участникам':'Уведомить участников'}</button>
    <button type="button" className="secondary-button" disabled={busy} onClick={()=>void run('publication')}>{confirmation==='publication'?'Подтвердить: '+(published?'скрыть':'опубликовать')+' результаты':published?'Скрыть результаты':'Опубликовать результаты'}</button>
    {stage.status!=='CANCELLED'&&<button type="button" className="danger-button" disabled={busy} onClick={()=>void run('cancel')}>{confirmation==='cancel'?'Подтвердить отмену этапа':'Отменить этап'}</button>}
-   {confirmation&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>{setConfirmation(null);setError('')}}>Отмена</button>}
+   {confirmation&&confirmation!=='programme'&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>{setConfirmation(null);setError('')}}>Отмена</button>}
   </div>
   {notice?.pending&&<p className="stage-critical-details">
    <strong>Изменения для уведомления:</strong> {notice.changedLabels.join(', ')}.

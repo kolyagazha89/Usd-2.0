@@ -10,7 +10,7 @@ import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, type CriticalStageSnapshot } from './stage-critical-notice';
 
 import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
-import {lockStageSeason,publicStageKind,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
+import {isBassRace,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
 
 @Injectable()
 export class StagesService {
@@ -155,7 +155,7 @@ export class StagesService {
         // Capture every class of the declared programme, including classes with no result.
         const assigned=await tx.stageClass.findMany({where:{stageId:id,isActive:true},
           select:{classId:true,class:{select:{direction:{select:{name:true}}}}},orderBy:{classId:'asc'}});
-        programme=assigned.filter(row=>row.class.direction.name.toLowerCase().replace(/[\s_-]/g,'')==='bassrace').map(row=>row.classId);
+        programme=assigned.filter(row=>isBassRace(row.class.direction.name)).map(row=>row.classId);
         await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:programme,programPublishedAt:publishedAt}});
       }else if(!published&&current.metadata?.publishedBassRaceClasses!=null){
         await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:Prisma.DbNull,programPublishedAt:null}});
@@ -191,20 +191,36 @@ export class StagesService {
   }
 
   async findOne(id: string) {
-    const stage = await this.prisma.stage.findFirst({
-      where: { id, isDeleted: false },
-      include: {
-        season: true,
-        metadata:stageKindSelection,
-        stageClasses: {
-          where: { isActive: true },
-          orderBy: { sortOrder: 'asc' },
-          include: { class: { include: { direction: true } } },
-        },
-      },
-    });
+    const stage = await this.prisma.stage.findFirst({where:{id,isDeleted:false},include:stageDetailRelations});
     if (!stage) throw new NotFoundException('Этап не найден');
-    return {...publicStageKind(stage),calendarNumber:await this.calendarNumberFor(stage)};
+    const pending=pendingBassRaceProgramme(stage);
+    const {activeSeasonFinal:_pointer,...detail}=stage;
+    return {
+      ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage),
+      ...(pending?{pendingBassRaceProgramme:{classes:pending.classes,revision:pending.revision}}:{}),
+    };
+  }
+
+  /** For historical finals only: no Stage update, publication toggle or mail queue. */
+  async confirmFinalProgramme(id:string,revision:string,request:AuthenticatedRequest){
+    const ref=await this.prisma.stage.findFirst({where:{id,isDeleted:false},select:{seasonId:true}});
+    if(!ref)throw new NotFoundException('Этап не найден');
+    return this.prisma.$transaction(async tx=>{
+      await lockStageSeason(tx,ref.seasonId);
+      const stage=await tx.stage.findFirst({where:{id,seasonId:ref.seasonId,isDeleted:false},include:stageDetailRelations});
+      const programme=stage&&pendingBassRaceProgramme(stage);
+      if(!stage?.resultsPublishedAt||!programme||programme.revision!==revision)
+        throw new ConflictException('Протокол или классы изменились. Обновите этап и проверьте состав ещё раз.');
+      await tx.stageMetadata.update({where:{stageId:id},data:{
+        publishedBassRaceClasses:programme.classIds,programPublishedAt:stage.resultsPublishedAt,
+      }});
+      await tx.auditLog.create({data:{
+        userId:request.user.sub,ipAddress:request.ip,entity:'Stage',entityId:id,
+        action:'STAGE_BASSRACE_PROGRAMME_CONFIRMED',
+        metadata:{classes:programme.classes,resultsPublishedAt:stage.resultsPublishedAt.toISOString()},
+      }});
+      return {success:true};
+    });
   }
 
   private async getPublishedRulesSnapshot() {

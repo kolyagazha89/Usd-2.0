@@ -199,6 +199,43 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   expect((await titles.publicList({year:2089})).data.every(row=>row.nomination!=='KING_OF_BASSRACE')).toBe(true);
  });
 
+ it('lets ADMIN confirm a previously published final without touching the publication or sending mail',async()=>{
+  const id=r+'-other-final',classId=r+'-archive-bass', directionId=r+'-archive-bass';
+  const original=await db.stage.findUniqueOrThrow({where:{id}});
+  const messages:string[]=[];
+  const service=new StagesService(db,{log:async()=>undefined} as never,undefined,
+   {resultsPublished:async()=>messages.push('unexpected')} as never);
+  const review=async()=>(await service.findOne(id)).pendingBassRaceProgramme;
+  const confirm=(revision:string)=>service.confirmFinalProgramme(id,revision,request);
+  expect(await review()).toBeUndefined();
+  await db.direction.create({data:{id:directionId,name:'Bass-Race'}});
+  await db.class.create({data:{id:classId,code:classId,name:'BassRace 129.9',directionId}});
+  await db.stageClass.create({data:{stageId:id,classId}});
+  const first=(await review())!;
+  expect(first).toMatchObject({classes:['BassRace 129.9'],revision:expect.stringMatching(/^[a-f0-9]{64}$/)});
+  expect(await service.findPublishedOne(id)).not.toHaveProperty('pendingBassRaceProgramme');
+  await db.stageClass.updateMany({where:{stageId:id},data:{customName:'BassRace 139.9'}});
+  await expect(confirm(first.revision)).rejects.toThrow(ConflictException);
+  const current=(await review())!;
+  expect(current.classes).toEqual(['BassRace 139.9']);
+  await db.stage.update({where:{id},data:{resultsPublishedAt:null}});
+  await expect(confirm(current.revision)).rejects.toThrow(ConflictException);
+  expect((await db.stage.findUniqueOrThrow({where:{id}})).resultsPublishedAt).toBeNull();
+  await db.stage.update({where:{id},data:{resultsPublishedAt:original.resultsPublishedAt}});
+  const before=await db.stage.findUniqueOrThrow({where:{id}});
+  const revision=(await review())!.revision;
+  const attempts=await Promise.allSettled([confirm(revision),confirm(revision)]);
+  expect(attempts.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+  expect(attempts.filter(x=>x.status==='rejected')).toMatchObject([{reason:expect.any(ConflictException)}]);
+  expect(await review()).toBeUndefined();
+  expect(await db.stage.findUniqueOrThrow({where:{id}})).toEqual(before);
+  expect(await db.stageMetadata.findUnique({where:{stageId:id}})).toMatchObject({
+   publishedBassRaceClasses:[classId],programPublishedAt:before.resultsPublishedAt,
+  });
+  expect(await db.auditLog.count({where:{entityId:id,action:'STAGE_BASSRACE_PROGRAMME_CONFIRMED'}})).toBe(1);
+  expect(messages).toEqual([]);
+ });
+
  it('keeps historically approved and withdrawn manual editions and respects approval changes',async()=>{
   const draft=await titles.preview(actor,{year:2088,classId:r,protocolUrl:'https://example.invalid/synthetic-historical.pdf',
    entries:[{participantId:r+'-athlete-2',place:1}]});
