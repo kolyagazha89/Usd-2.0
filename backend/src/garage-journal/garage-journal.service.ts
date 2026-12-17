@@ -8,7 +8,7 @@ import {mayPublish,publicationVersion} from '../participants/publication-consent
 import {PrismaService} from '../prisma/prisma.service';
 import type {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto} from './garage-journal.dto';
 import {articleBlockText,normalizeArticleBlocks,readArticleBlocks,type ArticleBlock} from './journal-content';
-import {canPublishGarageJournal,journalTransition,normalizeJournalText} from './journal-policy';
+import {canPublishGarageJournal,hasJournalText,journalTransition,normalizeJournalText,normalizeJournalTitle} from './journal-policy';
 
 const publicSelect={id:true,title:true,body:true,blocks:true,publishedAt:true} as const;
 const ownerSelect={...publicSelect,status:true,version:true,reviewReason:true,updatedAt:true} as const;
@@ -55,7 +55,8 @@ export class GarageJournalService {
     this.currentConsent(tx),tx.garageJournalEntry.findMany({where:{carId,ownerParticipantId:car.participantId},select:ownerSelect,
      orderBy:[{updatedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1}),
    ]);
-   return {enabled:true,canSubmit:canPublishGarageJournal(car,version),items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
+   return {enabled:true,canPrepareDraft:true,canSubmit:canPublishGarageJournal(car,version),
+    canPublishPhotos:mayPublish(car.participant,'carPhoto',version),items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
 
@@ -197,7 +198,8 @@ export class GarageJournalService {
 
  async create(actor:Actor,carId:string,input:GarageJournalDraftDto){
   await this.requireEnabled();this.carKey(carId);
-  const text=normalizeJournalText(input.title,input.body);
+  // A first upload needs an entry id. An empty document is not a paragraph.
+  const text=input.body===''?{title:normalizeJournalTitle(input.title),body:'',blocks:[]}:normalizeJournalText(input.title,input.body);
   return this.db.$transaction(async tx=>{
    const own=await tx.car.findFirst({where:this.ownerWhere(actor,carId),select:{id:true,participantId:true}});
    if(!own)throw new NotFoundException('Автомобиль не найден');
@@ -216,7 +218,7 @@ export class GarageJournalService {
    const where={id,carId,ownerParticipantId:current.participantId,car:this.ownerWhere(actor,carId)};
    const entry=await tx.garageJournalEntry.findFirst({where,select:{...ownerSelect,car:{select:visibility}}});
    if(!entry)throw new NotFoundException('Запись не найдена');
-   let status=journalTransition(entry.status,'owner',input.action);
+   const status=journalTransition(entry.status,'owner',input.action);
    if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
    if(input.action==='PUBLISH'&&entry.reviewReason)throw new BadRequestException('Измените запись перед повторной публикацией.');
    let blocks:ArticleBlock[]|undefined;
@@ -225,11 +227,21 @@ export class GarageJournalService {
     if(input.blocks!==undefined){
      blocks=normalizeArticleBlocks(input.blocks,id);
      const summary=blocks.filter(block=>block.kind!=='image').map(articleBlockText).join(' ').slice(0,4000);
-     text={title:normalizeJournalText(input.title,'draft').title,body:summary};
+     text={title:normalizeJournalTitle(input.title),body:summary};
     }else text=normalizeJournalText(input.title,input.body);
    }
-   const finalBlocks=blocks??readArticleBlocks(entry.blocks,id,entry.body);
-   const photos=finalBlocks.filter(block=>block.kind==='image').map(block=>block.assetId);
+   // Do not publish a recovery placeholder from a pre-upgrade tab. Keep the
+   // fallback for actual legacy text; never use a summary to publish invalid blocks.
+   const scaffold=entry.status==='DRAFT'&&entry.version===1&&entry.blocks==null&&entry.body==='Черновик статьи';
+   const finalBlocks=blocks??(status==='PUBLISHED'&&entry.blocks!=null?
+    normalizeArticleBlocks(entry.blocks,id):readArticleBlocks(entry.blocks,id,entry.body));
+   const authored=finalBlocks.some(block=>block.kind==='image'||block.kind!=='heading'&&hasJournalText(articleBlockText(block)));
+   if(status==='PUBLISHED'&&(scaffold||!authored)){
+    throw new BadRequestException('Добавьте в статью текст или фото.');
+   }
+   const images=finalBlocks.filter(block=>block.kind==='image');
+   if(status==='PUBLISHED'&&images.some(image=>!hasJournalText(image.alt)))throw new BadRequestException('Укажите описание фотографии.');
+   const photos=images.map(block=>block.assetId);
    if(photos.length&&(input.action==='PUBLISH'||blocks)){
     const completed=await tx.garageJournalPhotoUpload.count({where:{entryId:id,userId:actor.sub,targetId:{in:photos},completedAt:{not:null}}});
     if(completed!==photos.length)throw new BadRequestException('Дождитесь загрузки фотографий в статье.');
@@ -237,9 +249,10 @@ export class GarageJournalService {
    let version:string|null=null;
    if(status==='PUBLISHED'){
     version=await this.currentConsent(tx);
-    if(!canPublishGarageJournal(entry.car,version)||!finalBlocks.length||(photos.length&&!mayPublish(entry.car.participant,'carPhoto',version))){
-     if(input.action==='EDIT'){status='DRAFT';version=null;}
-     else throw new BadRequestException('Чтобы опубликовать статью, откройте профиль и машину. Для статьи с фото разрешите показ фотографий автомобиля.');
+    // A rejected edit must not silently withdraw or replace the published story.
+    // Public reads continue to check current consent independently.
+    if(!canPublishGarageJournal(entry.car,version)||(photos.length&&!mayPublish(entry.car.participant,'carPhoto',version))){
+     throw new BadRequestException('Чтобы опубликовать статью, откройте профиль и машину. Для статьи с фото разрешите показ фотографий автомобиля.');
     }
    }
    const date=status==='PUBLISHED'?(entry.publishedAt??new Date()):null;

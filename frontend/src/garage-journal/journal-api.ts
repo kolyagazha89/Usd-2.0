@@ -7,7 +7,7 @@ export type PublicEntry={id:string;title:string;body:string;blocks?:ArticleBlock
 export type FeedEntry={id:string;title:string;publishedAt:string;description:string;cover?:ArticlePhoto;car:{id:string;brand:string;model:string}};
 export type JournalEntry=PublicEntry&{status:'DRAFT'|'PENDING'|'PUBLISHED';version:number;reviewReason:string|null;updatedAt:string};
 export type ModeratorEntry=JournalEntry&{submittedAt:string|null;car:{id:string;brand:string;model:string}};
-export type JournalPage<T>={enabled:boolean;items:T[];hasMore:boolean;canSubmit?:boolean};
+export type JournalPage<T>={enabled:boolean;items:T[];hasMore:boolean;canSubmit?:boolean;canPrepareDraft?:boolean;canPublishPhotos?:boolean};
 export const garageFollowingLink='/news?feed=garage&view=following';
 export const garageFeedPage=(value:string|null)=>/^(0|[1-9]\d?)$/.test(value??'')?Number(value):0;
 export const garageFeedLink=(following:boolean,page=0)=>(following?garageFollowingLink:'/news?feed=garage')+(page?'&page='+page:'');

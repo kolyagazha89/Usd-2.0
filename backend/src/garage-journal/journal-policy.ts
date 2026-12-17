@@ -21,14 +21,17 @@ export function journalTransition(status:JournalStatus,actor:'owner'|'moderator'
  return null;
 }
 
+// Whitespace and formatting controls alone render an empty article.
+export const hasJournalText=(value:string)=>/[^\s\p{Cf}]/u.test(value);
 function clean(input:unknown,limit:number){
  if(typeof input!=='string')throw new BadRequestException('Укажите заголовок и текст записи');
  const value=input.replace(/\r\n?/g,'\n').trim();
- if(!value||value.length>limit||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)){
+ if(!hasJournalText(value)||value.length>limit||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value)){
   throw new BadRequestException('Проверьте длину и содержимое записи');
  }
  return value;
 }
+export function normalizeJournalTitle(title:unknown){return clean(title,120).replace(/\s+/gu,' ')}
 export function normalizeJournalText(title:unknown,body:unknown){
- return {title:clean(title,120).replace(/\s+/gu,' '),body:clean(body,4000)};
+ return {title:normalizeJournalTitle(title),body:clean(body,4000)};
 }
