@@ -37,7 +37,7 @@ export async function runCarMergeSearch(){
   assert.equal(selects()[0].value,'old');
   assert.deepEqual(Array.from(selects()[1].options).map(o=>o.value),['','a']);
   await act(async()=>{selects()[1].value='a';selects()[1].dispatchEvent(new window.Event('change',{bubbles:true}))});
-  assert.equal(check().disabled,false);
+  assert.equal(check().disabled,false,'a valid manual pair enables preview');
   await search('волга');
   assert.match(results()?.textContent??'',/Другой Олег/);
   assert.equal(selects()[0].value,'','new search must invalidate old source');
@@ -57,9 +57,9 @@ export async function runCarMergeSearch(){
   assert.match(summary.textContent??'',/Тестов Иван/);
   assert.match(summary.textContent??'',/Откуда перенести историю.*Приора.*Скрыт.*Какой автомобиль оставить.*Калина.*А111АА/);
   assert.equal(selects().length,0);
-  assert.equal(check().disabled,false);
+  assert.equal(check().disabled,false,'a valid requested pair enables preview');
   await act(async()=>Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent==='Вернуться к ручному выбору')!.click());
-  assert.equal(summary.isConnected,false);
+  assert.equal(document.querySelector('.usd-admin-car-merge-request-summary'),null,'request summary must disappear on return to manual selection');
   assert.equal(selects()[0].value,'');
   assert.equal(selects()[1].value,'');
   assert.equal(check().disabled,true);
