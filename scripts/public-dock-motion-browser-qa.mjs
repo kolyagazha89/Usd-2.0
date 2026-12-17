@@ -1,5 +1,6 @@
 // Local production bundle, anonymous fixtures; no requests or writes reach a live API.
 import assert from 'node:assert/strict';
+import {readIsland,checkCompactIsland} from './mobile-island-checks.mjs';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -81,7 +82,7 @@ try{
     const grid=await page.locator('.u-next-event').boundingBox();
     assert.equal(g.h,52);assert.ok(Math.abs(g.x-grid.x)<.2&&Math.abs(g.w-grid.width)<.2,JSON.stringify({g,grid}));
     assert.ok(width-g.right>=16&&Math.abs(g.y+g.h-839)<=1,JSON.stringify(g));
-    assert.match(g.color,/rgba\(12, 17, 24, 0\.87/);
+    assert.equal(g.color,'rgba(37, 49, 61, 0.8)');
     assert.ok(g.labels.every(a=>a.w>=44&&a.h>=44&&a.name),JSON.stringify(g.labels));
     assert.equal(g.bottomHit,false);assert.equal(g.sideHit,false);
     await dock.locator('a[aria-current=page]').waitFor();
@@ -150,30 +151,33 @@ try{
     'only the light, not the emblem, responds: '+JSON.stringify({fixedBefore,fixedAfter}));
    assert.equal(animation,reducedMotion==='reduce'?'none':'usd-hero-impulse');
    if(mobile){
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.u-mobile-dock'),'::before').top)===-1);
+    await page.waitForFunction(()=>[...document.styleSheets].some(s=>s.href?.includes('mobile-header-glass')));
+    const expanded=await readIsland(dock);
     await page.evaluate(async()=>{
-     window.scrollTo({top:0,behavior:'instant'});
      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
      window.scrollTo({top:200,behavior:'instant'});
     });
     await page.waitForFunction(()=>window.scrollY>=100).catch(async error=>{
      throw Error(error.message+' '+JSON.stringify(await page.evaluate(()=>({y:scrollY,height:document.scrollingElement.scrollHeight,viewport:innerHeight}))));
     });
-    if(reducedMotion==='no-preference'){
-     await page.locator('body>.u-mobile-dock[data-dock-compact]').waitFor();
-     await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.u-mobile-dock'),'::before').top)===4);
-    }else assert.equal(await dock.getAttribute('data-dock-compact'),null);
+    await page.locator('body>.u-mobile-dock[data-dock-compact]').waitFor();
+    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.u-mobile-dock'),'::before').top)===4);
+    checkCompactIsland(expanded,await readIsland(dock),reducedMotion);
     assert.deepEqual(await dock.evaluate(el=>[el.offsetWidth,el.offsetHeight,...Array.from(el.querySelectorAll('a'),a=>[a.offsetWidth,a.offsetHeight])]),[g.offsetW,g.h,...g.labels.map(a=>[a.w,a.h])]);
     const shell=await dock.evaluate(el=>{const css=getComputedStyle(el,'::before');return [css.top,css.right,css.bottom,css.left]});
-    assert.deepEqual(shell,reducedMotion==='no-preference'?['4px','2px','4px','2px']:['-1px','-1px','-1px','-1px']);
+    assert.deepEqual(shell,['4px','2px','4px','2px']);
     const activeGlow=await dock.locator('[aria-current=page]').evaluate(el=>{
      const layer=getComputedStyle(el,'::before');
      return [layer.top,layer.left,layer.bottom,layer.backgroundColor];
     });
-    assert.deepEqual(activeGlow,[...(reducedMotion==='no-preference'?['4px','3px','4px']:['0px','0px','0px']),'rgba(240, 71, 96, 0.106)']);
+    assert.deepEqual(activeGlow,['4px','3px','4px','rgba(240, 71, 96, 0.106)']);
 
     await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     await page.locator('body>.u-mobile-dock[data-dock-compact]').waitFor({state:'detached'});
     await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.u-mobile-dock'),'::before').top)===-1);
+    assert.deepEqual(await readIsland(dock),expanded,'restore the public icons and labels');
    }
    const record=page.locator('[data-home-block=records] > .u-panel');
    await record.evaluate(el=>scrollTo({top:scrollY+el.getBoundingClientRect().top-470,behavior:'instant'}));
