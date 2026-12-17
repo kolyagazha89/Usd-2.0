@@ -87,30 +87,61 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
     expect(repeated.requestId).toBe(first.requestId);
     expect(await db.adminNotification.count({where:{eventKey:'car-merge-request:'+first.requestId}})).toBe(1);
     expect((await service.list(ids.member))[0].status).toBe('PENDING');
+    expect((await service.list(ids.admin,true))[0]).toMatchObject({participantId:ids.participant,participant:{id:ids.participant,firstName:'Synthetic',lastName:'Owner'}});
     expect(await service.list(ids.other)).toEqual([]);
     expect((await db.registration.findUniqueOrThrow({where:{id:ids.registration}})).carId).toBe(ids.source);
+  });
+  it('ignores expired unused venue exports, but blocks live grants, paired devices and unapplied reviews with the stage name',async()=>{
+    const pair={sourceId:ids.source,targetId:ids.target,requestId:(await service.list(ids.admin,true))[0].id};
+    const grantId=marker+'-grant', reviewId=marker+'-review';
+    const expired=new Date(Date.now()-2*86400000),active=new Date(Date.now()+86400000);
+    try{
+      await db.venueSyncAuthorization.create({data:{id:grantId,stageId:ids.stage,baselineSha256:randomUUID().replace(/-/g,'').repeat(2),tokenHash:randomUUID().replace(/-/g,'').repeat(2),expiresAt:expired}});
+      expect((await service.preview(ids.admin,pair)).conflicts).toEqual([]);
+      await db.venueSyncAuthorization.update({where:{id:grantId},data:{expiresAt:active}});
+      const live=await service.preview(ids.admin,pair);
+      expect(live.conflicts.join(' ')).toMatch(/Synthetic archived stage.*действующий офлайн-пакет/);
+      await db.venueSyncAuthorization.update({where:{id:grantId},data:{expiresAt:expired,venueFingerprint:'a'.repeat(64)}});
+      expect((await service.preview(ids.admin,pair)).conflicts.join(' ')).toMatch(/Synthetic archived stage.*устройство/);
+      await db.venueSyncAuthorization.update({where:{id:grantId},data:{acceptedAt:new Date()}});
+      expect((await service.preview(ids.admin,pair)).conflicts).toEqual([]);
+      await db.venueReturnReview.create({data:{id:reviewId,authorizationId:grantId,stageId:ids.stage,journalEndHash:'b'.repeat(64),journalContentHash:'c'.repeat(64),status:'PENDING',conflicts:[]}});
+      for(const status of ['PENDING','DEFERRED','APPROVED']){
+        await db.venueReturnReview.update({where:{id:reviewId},data:{status}});
+        expect((await service.preview(ids.admin,pair)).conflicts.join(' ')).toMatch(/Synthetic archived stage.*возврат/);
+      }
+      await db.venueReturnReview.update({where:{id:reviewId},data:{status:'APPLIED'}});
+      expect((await service.preview(ids.admin,pair)).conflicts).toEqual([]);
+    }finally{
+      await db.venueReturnReview.deleteMany({where:{id:reviewId}});
+      await db.venueSyncAuthorization.deleteMany({where:{id:grantId}});
+    }
   });
   it('rejects stale confirmation, then transfers dependent IDs and deletes only the duplicate atomically',async()=>{
     const [request]=await service.list(ids.admin,true);
     const pair={sourceId:ids.source,targetId:ids.target,requestId:request.id};
+    const placeholder=await db.carConfiguration.create({data:{carId:ids.source,name:'LEGACY_IMPORT',versions:{create:{version:1,additionalDescription:'LEGACY_IMPORT: точная конфигурация автомобиля в историческом импорте отсутствовала.'}}},include:{versions:true}});
+    await db.registration.update({where:{id:ids.registration},data:{configurationVersionId:placeholder.versions[0].id}});
     const old=await service.preview(ids.admin,pair);
     expect(old.conflicts).toEqual([]);
     await db.car.update({where:{id:ids.target},data:{color:'synthetic colour'}});
     await expect(service.commit(ids.admin,{...pair,confirmation:'ПЕРЕНЕСТИ',fingerprint:old.fingerprint})).rejects.toBeInstanceOf(ConflictException);
     expect(await db.car.findUnique({where:{id:ids.source}})).not.toBeNull();
     const preview=await service.preview(ids.admin,pair);
-    expect(preview.counts).toMatchObject({registrations:1,results:1,numbers:1,classes:1,records:1,configurationVersions:1,journal:1,projectSteps:1,calculations:1,followers:1,media:1});
+    expect(preview.counts).toMatchObject({registrations:1,results:1,numbers:1,classes:1,records:1,configurationVersions:2,archivedEmptyImports:1,configurations:1,journal:1,projectSteps:1,calculations:1,followers:1,media:1});
     await service.commit(ids.admin,{...pair,confirmation:'ПЕРЕНЕСТИ',fingerprint:preview.fingerprint});
     expect(await db.car.findUnique({where:{id:ids.source}})).toBeNull();
     const target=await db.car.findUniqueOrThrow({where:{id:ids.target}});
     expect(target).toMatchObject({model:'Current',legacyId:marker+'-legacy',photoUrl:'current-photo',color:'synthetic colour'});
     const registration=await db.registration.findUniqueOrThrow({where:{id:ids.registration},include:{numbers:true,classes:true,results:true}});
-    expect(registration).toMatchObject({carId:ids.target,configurationVersionId:ids.version,configurationSnapshot:snapshot,participantNumber:11});
+    expect(registration).toMatchObject({carId:ids.target,configurationVersionId:placeholder.versions[0].id,configurationSnapshot:snapshot,participantNumber:11});
     expect(registration.results[0].id).toBe(ids.result);
     expect(registration.results[0].value.toString()).toBe('155.25');
     expect(registration.numbers[0].id).toBe(ids.number);
     expect(registration.classes[0].id).toBe(ids.regClass);
     expect((await db.carConfiguration.findUniqueOrThrow({where:{id:ids.config}})).carId).toBe(ids.target);
+    expect(await db.carConfiguration.findUniqueOrThrow({where:{id:placeholder.id}})).toMatchObject({carId:ids.target,isActive:false});
+    expect(await db.carConfigurationVersion.findUniqueOrThrow({where:{id:placeholder.versions[0].id}})).toMatchObject({configurationId:placeholder.id});
     expect((await db.record.findUniqueOrThrow({where:{id:ids.record}})).carId).toBe(ids.target);
     expect((await db.garageJournalEntry.findUniqueOrThrow({where:{id:ids.journal}})).carId).toBe(ids.target);
     expect((await db.garageProjectStep.findUniqueOrThrow({where:{id:ids.step}})).carId).toBe(ids.target);
