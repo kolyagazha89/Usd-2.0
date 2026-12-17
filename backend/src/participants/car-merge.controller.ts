@@ -21,6 +21,9 @@ export class CarMergeController {
   @Post('admin/car-merges/preview')
   preview(@Req() req:AuthenticatedRequest,@Body() body:unknown){return this.service.preview(req.user.sub,body);}
   @Roles('ADMIN')
+  @Post('admin/car-merges/close-unused-venue-grant')
+  closeUnusedVenueGrant(@Req() req:AuthenticatedRequest,@Body() body:unknown){return this.service.closeUnusedVenueGrant(req.user.sub,body);}
+  @Roles('ADMIN')
   @Post('admin/car-merges/commit')
   commit(@Req() req:AuthenticatedRequest,@Body() body:unknown){return this.service.commit(req.user.sub,body);}
   @Roles('ADMIN')
