@@ -3,7 +3,7 @@ const sections=new Set(['/market','/market/cart','/market/orders','/market/desk'
 const detail=/^\/market\/(?:product|orders)\/[A-Za-z0-9_-]{1,128}$/;
 const sportsPaths=new Set(['/','/admin/market','/privacy','/terms','/consent','/documents/cookiePolicy']);
 export function configuredMarketHosts(market:unknown,sport:unknown,stage=false):MarketHosts|null{
- if(market==='https://market.usd-russia.ru'&&sport==='https://app.usd-russia.ru')return {market,sport};
+ if(market==='https://market.usd-russia.ru'&&(sport==='https://app.usd-russia.ru'||sport==='https://usd-russia.ru'))return {market,sport};
  if(!stage||typeof market!=='string')return null;
  const port=/^https:\/\/market\.usd\.test:([1-9]\d{0,4})$/.exec(market)?.[1];
  return port&&Number(port)<=65535&&sport==='https://sports.usd.test:'+port?{market,sport}:null;
