@@ -24,8 +24,12 @@ import type {
   PushSubscribeDto,
 } from './push.dto';
 
-type Category = 'registrationOpen' | 'reminders' | 'announcements' | 'profileLinks' | 'catalogRequests';
-const adminCategory=(category:Category)=>category==='profileLinks'||category==='catalogRequests';
+const adminCategories = ['profileLinks', 'catalogRequests', 'externalAchievements'] as const;
+type Category = 'registrationOpen' | 'reminders' | 'announcements' | typeof adminCategories[number];
+const adminCategory = (category: Category): category is typeof adminCategories[number] => adminCategories.some(value => value === category);
+const achievementBacklog = 'external-achievement-backlog:v1';
+const achievementPrefix = 'external-achievement-request:';
+const achievementPath = '/admin/external-achievements';
 function calendarDaysUntil(date: Date, now: Date) {
   const day = (value: Date) =>
     Date.UTC(value.getUTCFullYear(), value.getUTCMonth(), value.getUTCDate());
@@ -66,14 +70,14 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       await this.schedule();
       await this.scheduleProfileLinks();
       await this.scheduleCatalogRequests();
+      await this.scheduleExternalAchievements().catch(() => this.logger.error('Achievement PUSH preparation failed'));
       await this.scheduleSports().catch(()=>this.logger.error('Sports PUSH preparation failed'));
       await this.processQueue();
       const expired={createdAt:{lt:new Date(Date.now()-90*86400000)}};
-      // Retain sports event keys for deduplication after republishing archived stages.
-      await this.db.pushDelivery.deleteMany({where:{message:{...expired,eventKey:{startsWith:sportEventPrefix}}}});
-      await this.db.pushMessage.deleteMany({
-        where: {...expired,NOT:{eventKey:{startsWith:sportEventPrefix}}},
-      });
+      // Retain sports keys and the one-time backlog boundary, but not old device receipts.
+      const retain = { OR: [{ eventKey: { startsWith: sportEventPrefix } }, { eventKey: achievementBacklog }] };
+      await this.db.pushDelivery.deleteMany({ where: { message: { ...expired, ...retain } } });
+      await this.db.pushMessage.deleteMany({ where: { ...expired, NOT: retain } });
     } catch {
       this.logger.error(
         'Push worker failed; details omitted to protect subscription credentials',
@@ -85,7 +89,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   /** History for subscriptions still owned by the requesting account.
    * Provider acceptance is not evidence that a phone displayed a message. */
   async history(userId:string,isAdmin:boolean){
-    const categories=['registrationOpen','reminders','announcements',...(isAdmin?['profileLinks','catalogRequests']:[])];
+    const categories=['registrationOpen','reminders','announcements',...(isAdmin?adminCategories:[])];
     const rows=await this.db.pushMessage.findMany({
       where:{category:{in:categories},deliveries:{some:{subscription:{userId}}}},
       orderBy:[{createdAt:'desc'},{id:'asc'}],take:50,
@@ -360,7 +364,9 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   }) {
     // Only internal administrative events may use these exact destinations.
     // User-authored announcements still pass the existing public allowlist.
-    const path = ((input.category === 'profileLinks' && ['/admin/profile-links', '/admin/participants'].includes(input.path)) || (input.category==='catalogRequests' && input.path==='/admin/inbox'))
+    const path = ((input.category === 'profileLinks' && ['/admin/profile-links', '/admin/participants'].includes(input.path))
+      || (input.category === 'catalogRequests' && input.path === '/admin/inbox')
+      || (input.category === 'externalAchievements' && input.path === achievementPath))
       ? input.path : safePushPath(input.path);
     return this.db
       .$transaction(async (tx) => {
@@ -379,6 +385,8 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
           },
           select: { id: true },
         });
+        // Do not consume the backlog or a new submission while no admin can receive it.
+        if (input.category === 'externalAchievements' && !subscriptions.length) return null;
         return tx.pushMessage.create({
           data: {
             eventKey: input.eventKey,
@@ -437,6 +445,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       createdByUserId: userId,
       userIds,
     });
+    if (!message) throw new ServiceUnavailableException('Не удалось создать уведомление');
     await this.audit.log({
       userId,
       action: 'PUSH_ANNOUNCEMENT_QUEUED',
@@ -536,6 +545,59 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         path:'/admin/profile-links',
       });
     }
+  }
+
+  /** A single durable message covers the first non-empty queue, regardless of age.
+   * PostgreSQL's createdAt marks the cutover. Further submissions use the same
+   * 24-hour recovery window as profile requests; changing visibility is not a resubmission.
+   */
+  async scheduleExternalAchievements(now = new Date()) {
+    if (!this.transport.configured() || process.env.USD_VENUE_LAN_MODE === 'true') return;
+    const digest = await this.db.pushMessage.findUnique({
+      where: { eventKey: achievementBacklog }, select: { createdAt: true },
+    });
+    const category = 'externalAchievements';
+    if (!digest) {
+      const pending = await this.db.externalAchievement.findFirst({
+        where: { status: 'PENDING' }, select: { id: true },
+      });
+      if (pending) await this.enqueueAutomatic('externalAchievementRequest', {
+        eventKey: achievementBacklog, category, path: achievementPath,
+      });
+      return;
+    }
+    const requests = await this.db.externalAchievement.findMany({
+      where: { status: 'PENDING', submittedAt: { gt: digest.createdAt, gte: new Date(+now - 86400000) } },
+      select: { id: true, submittedAt: true },
+    });
+    if (!requests.length) return;
+    const keys = requests.map(row => achievementPrefix + row.id + ':' + row.submittedAt.getTime());
+    const queued = await this.db.pushMessage.findMany({
+      where: { eventKey: { in: keys } }, select: { eventKey: true },
+    });
+    const known = new Set(queued.map(row => row.eventKey));
+    const rendered = renderPushTemplate((await this.listTemplates()).templates, 'externalAchievementRequest');
+    if (!rendered) return;
+    for (const eventKey of keys) {
+      if (!known.has(eventKey)) await this.enqueue({ eventKey, category, path: achievementPath, ...rendered });
+    }
+  }
+
+  private async achievementStillPending(message: { eventKey: string; createdAt: Date; path: string }) {
+    if (message.path !== achievementPath ||
+        !renderPushTemplate((await this.listTemplates()).templates, 'externalAchievementRequest')) return false;
+    const digest = message.eventKey === achievementBacklog;
+    const match = /^external-achievement-request:([a-f0-9-]{36}):(\d{13})$/i.exec(message.eventKey);
+    if (!digest && !match) return false;
+    const current = await this.db.externalAchievement.findFirst({
+      where: {
+        status: 'PENDING',
+        ...(match ? { id: match[1], submittedAt: new Date(Number(match[2])) }
+          : { submittedAt: { lte: message.createdAt } }),
+      },
+      select: { id: true },
+    });
+    return Boolean(current);
   }
 
   async scheduleCatalogRequests(now=new Date()) {
@@ -668,6 +730,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         });
         if (request?.status !== 'PENDING') skip = true;
       }
+      if (!skip && category === 'externalAchievements') skip = !(await this.achievementStillPending(row.message));
       if(!skip&&category==='catalogRequests'){
         const requestId=row.message.eventKey.startsWith('catalog-request:')?row.message.eventKey.slice('catalog-request:'.length):'';
         const [request,notice]=await Promise.all([
