@@ -108,6 +108,15 @@ function MemberBootContent({layout}:{layout:SkeletonLayout}){
  </div>;
 }
 
+// The boot-only rules travel with the placeholder, not the public stylesheet.
+const memberBootIsland=`@media(max-width:760px){
+ .usd-route-boot-dock{position:fixed;z-index:1001;bottom:var(--usd-member-dock-inset);inset-inline:max(var(--usd-member-dock-gutter),env(safe-area-inset-left,0px)) max(var(--usd-member-dock-gutter),env(safe-area-inset-right,0px));height:var(--usd-member-dock-size);border-radius:22px;background:none;pointer-events:none}
+}
+@media(max-width:760px) and (display-mode:standalone){
+ .usd-route-boot-nav:has(>.usd-route-boot-dock){position:fixed;inset:0 0 auto;height:100vh;pointer-events:none}
+ .usd-route-boot-dock{position:absolute}
+}`;
+
 function BootHeader(){return <div className="usd-route-boot-header" aria-hidden="true"><span className="usd-skeleton-bar usd-skeleton-avatar"/><Line size="medium"/><Line size="short"/></div>}
 
 /** The fallback follows the committed destination, not the public page that opened it. */
@@ -124,7 +133,7 @@ export function RouteBootSkeleton({path,navigation}:{path:string;navigation?:Rea
  const layout:SkeletonLayout=login?'form':route==='/participant/configurations'?'configuration-list':route==='/participant/car'?'member-car':(route==='/participant'||route==='/participant/')?memberSkeletonLayout(query.get('tab')??'overview',query.get('section')??'personal'):route==='/participant/registration-success'?'member-pass':route==='/participant/registration'?'registration-detail':'form';
  return <div className={'usd-route-boot '+workspace} data-tone="dark" data-boot-layout={layout}>
   <BootHeader/>
-  {workspace==='is-member'&&<div className="usd-route-boot-nav">{navigation??<span aria-hidden="true" className="usd-route-boot-dock"/>}</div>}
+  {workspace==='is-member'&&<div className="usd-route-boot-nav">{navigation??<><style>{memberBootIsland}</style><span aria-hidden="true" className="usd-route-boot-dock" data-usd-island=""/></>}</div>}
   <div className="usd-route-boot-body"><main className="usd-route-boot-main">{workspace==='is-member'&&<div className="usd-sk-boot-intro" aria-hidden="true"><Line size="short"/><Block kind="usd-sk-heading"/><Lines/></div>}
    {workspace==='is-member'?<MemberBootContent layout={layout}/>:<PageSkeleton layout={layout} tone="dark" label="Загрузка страницы"/>}
   </main></div>

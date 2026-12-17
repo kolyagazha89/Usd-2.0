@@ -202,11 +202,17 @@ body .cookie-notice__copy :is(strong,p,a) { white-space:normal; overflow-wrap:an
  [data-dock-compact]>a{--dock-paint:4px 3px}
 }
 
-/* Shared mobile chrome sizes; reserve the notice's actual wrapped height. */
-body { --usd-dock-height:env(safe-area-inset-bottom,0px); }
+/* Keep cabinet chrome geometry in the first stylesheet, before its lazy portal. */
+body{--usd-dock-height:env(safe-area-inset-bottom,0px)}
 @media(max-width:760px){
- body:has(> .participant-dock-viewport) { --usd-dock-height:calc(var(--usd-member-dock-size,60px) + var(--usd-member-dock-inset,max(5px,calc(env(safe-area-inset-bottom,0px) - 3px)))); }
+ :root{
+  --usd-member-dock-size:60px;
+  --usd-member-dock-inset:max(5px,calc(env(safe-area-inset-bottom,0px) - 3px));
+  --usd-member-dock-gutter:16px;
+ }
+ body:has(>.participant-dock-viewport){--usd-dock-height:calc(var(--usd-member-dock-size) + var(--usd-member-dock-inset))}
 }
+@media(max-width:360px){:root{--usd-member-dock-gutter:12px}}
 html:has(.cookie-notice) { scroll-padding-bottom:calc(var(--usd-cookie-height,180px) + 110px); }
 body:has(.cookie-notice) .app-shell .main .content,
 body:has(.cookie-notice) .participant-portal-main,
