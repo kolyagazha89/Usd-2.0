@@ -32,7 +32,8 @@ import {lazy, Suspense, useEffect, useRef, useState, type ReactNode} from 'react
 import {AsYouType, getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode} from 'libphonenumber-js';
 import {QRCodeSVG} from 'qrcode.react';
 import {Photo as PublicPhoto} from './public/PremiumUI';
-import {usePhotoPlaceholders} from './public/usePhotoPlaceholders';
+import {useMemberBranding} from './public/usePhotoPlaceholders';
+import {cacheBrandLogo, useAccountLogo} from './account-logo';
 import {useVehicleDirectory} from './use-vehicle-directory';
 import {VehicleCatalogPicker} from './participant/VehicleCatalogPicker';
 import ParticipantNavigation, {participantTab, type ParticipantTab} from './participant/ParticipantNavigation';
@@ -62,8 +63,8 @@ import {validateImageUpload} from './admin/upload-validation';
 import './catalog.css';
 import {formatPlateInput, formatRussianPhoneInput, isValidInternationalPhone, isValidPlate} from './profile-validation';
 import {AlertTriangle, CheckCircle2, CalendarDays, CarFront, Check, ChevronRight, ClipboardCheck, Gauge, Loader2, LogOut, RefreshCw, ShieldAlert} from 'lucide-react';
-import {apiDelete, apiGet, apiPatch, apiPost, listData, refresh, getMediaUrl, getPublicSiteAsset, findHistoricalProfileCandidates, linkHistoricalProfile, uploadEntityPhoto, releasePrivateMediaUrl, type Role, type User} from './api';
-import {displayCarName, displayPersonName, humanizeAuditKey, readBrandLogo, cacheBrandLogo, loadBrandLogo} from './app-display';
+import {apiDelete, apiGet, apiPatch, apiPost, listData, refresh, getMediaUrl, findHistoricalProfileCandidates, linkHistoricalProfile, uploadEntityPhoto, releasePrivateMediaUrl, type Role, type User} from './api';
+import {displayCarName, displayPersonName, humanizeAuditKey} from './app-display';
 import {PublicResultCards} from './PublicResultCards';
 import './admin/staff-components.css';
 import './admin/admin-shell-layout.css';
@@ -132,8 +133,10 @@ const MemberPassportPoster=lazy(()=>import('./participant/MemberPassportPoster')
 function ParticipantPortalHeader({user,portalLogo,setPortalLogo,onGoSite,onGoAdmin,onRefresh,onLogout}:{user:User;portalLogo:string;setPortalLogo:(value:string)=>void;onGoSite:()=>void;onGoAdmin:()=>void;onRefresh?:()=>void;onLogout:()=>Promise<void>}){const headerRef=useHeaderSize('--usd-member-header-size');return <header ref={headerRef} className="participant-portal-header usd-member-header"><button className="public-brand" onClick={onGoSite} title="Перейти на сайт USD"><span className="participant-brand-logo"><img src={portalLogo||"/usd/usd-original.png"} alt="USD" onError={()=>setPortalLogo("")}/></span><span><strong>ЛИЧНЫЙ КАБИНЕТ</strong>{' '}<small>ULTIMATE SOUND DESTRUCTION</small></span></button><div className="participant-header-actions"><span>{user.email}</span>{onRefresh&&<button className="secondary-button compact participant-refresh" aria-label="Обновить данные" onClick={onRefresh}><RefreshCw size={14}/>Обновить</button>}{hasAdminPanelAccess(user)&&<button className="secondary-button compact participant-admin-switch" onClick={onGoAdmin} aria-label="Перейти в админ-панель"><ShieldAlert size={15}/><span>Админ-панель</span></button>}<button className="secondary-button compact participant-site-return" onClick={onGoSite}>На сайт <ChevronRight size={14}/></button><button className="secondary-button compact participant-logout" aria-label="Выйти из аккаунта" onClick={()=>void onLogout()}><LogOut size={14}/>Выйти</button></div></header>}
 
 function ParticipantPortal({user,path,go,onUserChange,onLogout}:{user:User;path:string;go:(path:string)=>void;onUserChange:(u:User)=>void;onLogout:()=>Promise<void>}){
- const photoPlaceholders=usePhotoPlaceholders();
- const[name,setName]=useState(''),[newLastName,setNewLastName]=useState(''),[newFirstName,setNewFirstName]=useState(''),[newMiddleName,setNewMiddleName]=useState(''),[confirmNewProfile,setConfirmNewProfile]=useState(false),[hasSearchedProfiles,setHasSearchedProfiles]=useState(false),[candidates,setCandidates]=useState<any[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[portalLogo,setPortalLogo]=useState(()=>readBrandLogo()),[phoneCountry,setPhoneCountry]=useState('RU');
+ const branding=useMemberBranding();
+ const photoPlaceholders=branding?.placeholders??{};
+ const [portalLogo,setPortalLogo]=useAccountLogo(branding);
+ const[name,setName]=useState(''),[newLastName,setNewLastName]=useState(''),[newFirstName,setNewFirstName]=useState(''),[newMiddleName,setNewMiddleName]=useState(''),[confirmNewProfile,setConfirmNewProfile]=useState(false),[hasSearchedProfiles,setHasSearchedProfiles]=useState(false),[candidates,setCandidates]=useState<any[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[phoneCountry,setPhoneCountry]=useState('RU');
  const[participant,setParticipant]=useState<any>(null),[cars,setCars]=useState<any[]>([]),[registrations,setRegistrations]=useState<any[]>([]),[stages,setStages]=useState<any[]>([]);
  const [portalLoadedFor,setPortalLoadedFor]=useState<string|null>(null);
  const portalInitialLoading=portalLoadedFor!==user.participantId;
@@ -181,7 +184,6 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout}:{user:User;path:
  useEffect(()=>()=>{portalLoadGeneration.current++;for(const url of portalPhotoUrls.current)releasePrivateMediaUrl(url);portalPhotoUrls.current.clear();for(const url of portalPendingPhotoUrls.current)releasePrivateMediaUrl(url);portalPendingPhotoUrls.current.clear()},[]);
  const report=(e:any,fallback:string)=>setError(e instanceof Error?e.message:fallback);
  const loadPortal=async()=>{const generation=++portalLoadGeneration.current;const current=()=>generation===portalLoadGeneration.current;for(const url of portalPendingPhotoUrls.current)releasePrivateMediaUrl(url);portalPendingPhotoUrls.current.clear();setLoading(true);setStagesState('loading');setDisqualificationState('loading');setError('');try{const jobs=await Promise.allSettled([apiGet<any>('/participants/me'),apiGet<any>('/participants/me/cars'),apiGet<any>('/registrations/me'),apiGet<any>('/stages/public'),apiGet<any>('/auth/newsletter-consent'),apiGet<any>('/auth/legal-consent'),apiGet<any>('/disqualifications/me'),apiGet<any>('/auth/protocol-consent')]);if(!current())return;const photoTasks:Array<()=>Promise<void>>=[];const p=jobs[0].status==='fulfilled'?jobs[0].value:null;const nextParticipant=p?.participant??p?.data?.participant??null;setParticipant(nextParticipant?{...nextParticipant,photoUrl:null}:null);if(nextParticipant?.photoUrl){photoTasks.push(async()=>{const url=await getMediaUrl('PARTICIPANT_PHOTO',nextParticipant.id);if(!current()){releasePrivateMediaUrl(url);return}portalPendingPhotoUrls.current.add(url);setParticipant((old:any)=>old?.id===nextParticipant.id?{...old,photoUrl:url}:old)})}setProfile(nextParticipant?{lastName:nextParticipant.lastName??'',firstName:nextParticipant.firstName??'',middleName:nextParticipant.middleName??'',birthDate:nextParticipant.birthDate?String(nextParticipant.birthDate).slice(0,10):'',city:nextParticipant.city??'',phone:nextParticipant.phone??'',isPublic:nextParticipant.isPublic!==false}:{});if(nextParticipant?.phone)setPhoneCountry(countryForPhone(nextParticipant.phone));else setPhoneCountry('RU');if(jobs[1].status==='fulfilled'){const rows=listData<any>(jobs[1].value);setCars(rows.map((car:any)=>({...car,photoUrl:null})));for(const car of rows){if(car.photoUrl)photoTasks.push(async()=>{const url=await getMediaUrl('CAR_PHOTO',car.id);if(!current()){releasePrivateMediaUrl(url);return}portalPendingPhotoUrls.current.add(url);setCars(previous=>previous.map((item:any)=>item.id===car.id?{...item,photoUrl:url}:item))})}}if(jobs[2].status==='fulfilled')setRegistrations(listData<any>(jobs[2].value));if(jobs[3].status==='fulfilled'){setStages(listData<any>(jobs[3].value));setStagesState('ready')}else{setStages([]);setStagesState('error')}if(jobs[4].status==='fulfilled')setNewsletterConsent(Boolean(jobs[4].value?.consent));if(jobs[5].status==='fulfilled')setLegalConsentState(jobs[5].value);else setLegalConsentState({legalReady:false,version:null,privacyAccepted:false,termsAccepted:false});if(jobs[7].status==='fulfilled')setProtocolConsentState(jobs[7].value);else setProtocolConsentState({legalReady:false,version:null,accepted:false});if(jobs[6].status==='fulfilled'){setActiveDisqualifications(listData<ActiveDisqualification>(jobs[6].value));setDisqualificationState('ready')}else{setActiveDisqualifications([]);setDisqualificationState('error')}const failed=jobs.slice(0,3).some(x=>x.status==='rejected');if(failed)setError('Часть данных не загрузилась. Нажмите «Обновить», чтобы повторить запрос.');void runBoundedTasks(photoTasks,3,current)}catch(e){if(current()){setDisqualificationState('error');report(e,'Не удалось загрузить личный кабинет')}}finally{if(current()){setPortalLoadedFor(user.participantId??null);setLoading(false)}}};
- useEffect(()=>{let active=true;getPublicSiteAsset('branding-logoUrl').then(r=>{if(!active||!r?.url)return;cacheBrandLogo(r.url);setPortalLogo(r.url)}).catch(()=>{});return()=>{active=false}},[]);
  useEffect(()=>{if(user.participantId)void loadPortal()},[user.participantId]);
  const confirmProtocolConsent=async()=>{
    if(!protocolConsentChecked){setError('Сначала отдельно подтвердите согласие на публикацию официального протокола');return}
@@ -447,14 +449,14 @@ function ParticipantCarPage({carId,go,user,onLogout,journeyStage,section}:{journ
  const noSection=Boolean(section&&section!==selected&&!featureRead.loading&&!featureRead.failed);
 
  const {makes,modelsFor,loaded:directoryLoaded,error:directoryError}=useVehicleDirectory();
- const photoPlaceholders=usePhotoPlaceholders();
+ const branding=useMemberBranding();
+ const photoPlaceholders=branding?.placeholders??{};
+ const [portalLogo,setPortalLogo]=useAccountLogo(branding);
  const originalVehicle=useRef<{brand:string;model:string}|null>(null);
  const [car,setCar]=useState<any|null>(null),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[photoNotice,setPhotoNotice]=useState('');
  const activePhotoUrl=useRef<string|null>(null);
  const rememberPhotoUrl=(url:string|null)=>{if(activePhotoUrl.current&&activePhotoUrl.current!==url)releasePrivateMediaUrl(activePhotoUrl.current);activePhotoUrl.current=url?.startsWith('blob:')?url:null};
  useEffect(()=>()=>{if(activePhotoUrl.current)releasePrivateMediaUrl(activePhotoUrl.current)},[]);
- const [portalLogo,setPortalLogo]=useState(()=>readBrandLogo());
- useEffect(()=>{let active=true;getPublicSiteAsset('branding-logoUrl').then(r=>{if(!active||!r?.url)return;cacheBrandLogo(r.url);setPortalLogo(r.url)}).catch(()=>{});return()=>{active=false}},[]);
  const load=async()=>{setLoading(true);setError('');if(carId==='new'){originalVehicle.current=null;setCar({brand:'',model:'',registrationCountry:'RU',registrationNumber:'',color:'',isPublic:true,configurations:[]});setLoading(false);return}try{const response=await apiGet<any>('/participants/me/cars');const rows=listData<any>(response);const found=rows.find((item:any)=>item.id===carId);if(!found)throw new Error('Автомобиль не найден или у вас нет доступа к нему');let photoUrl=found.photoUrl;if(photoUrl){try{photoUrl=await getMediaUrl('CAR_PHOTO',found.id)}catch{}}rememberPhotoUrl(photoUrl);originalVehicle.current={brand:found.brand,model:found.model};setCar({...found,photoUrl})}catch(e){setError(e instanceof Error?e.message:'Не удалось загрузить автомобиль')}finally{setLoading(false)}};
  useEffect(()=>{void load()},[carId]);
  const save=async()=>{if(!car)return;if(!String(car.brand??'').trim()||!String(car.model??'').trim()){setError('Укажите марку и модель автомобиля');return}
@@ -490,13 +492,13 @@ function clean(v:any){return Object.fromEntries(Object.entries(v).filter(([,x])=
 function ResourcePage(props:any){return <ResourcePageModule {...props} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} EntityForm={EntityForm} EntityDetailModal={EntityDetailModal} formatCell={formatCell} getPath={getPath}/>}
 
 export {ParticipantPortal};
-export function StaffPortal(props: Omit<React.ComponentProps<typeof AdminShell>, 'PageContent' | 'roleName' | 'cacheBrandLogo' | 'bootHidden'>){
+export function StaffPortal(props: Omit<React.ComponentProps<typeof AdminShell>, 'PageContent' | 'roleName' | 'bootHidden'>){
  const rootDashboard=isAdminDashboardEntry(props.path,props.user.customRoleId,isVenueLan());
  const [waiting,setWaiting]=useState(rootDashboard);
  const pending=waiting&&rootDashboard;
  useEffect(()=>{if(!rootDashboard)setWaiting(false)},[rootDashboard]);
  return <AdminDashboardEntryReady.Provider value={pending?()=>setWaiting(false):null}>
   {pending&&<RouteBootSkeleton path={props.path}/>}
-  <AdminShell {...props} bootHidden={pending} PageContent={PageContent} roleName={roleName} cacheBrandLogo={cacheBrandLogo}/>
+  <AdminShell {...props} bootHidden={pending} PageContent={PageContent} roleName={roleName}/>
  </AdminDashboardEntryReady.Provider>;
 }

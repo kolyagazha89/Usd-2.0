@@ -35,12 +35,16 @@ export class StudioGalleryService {
   return this.db.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-studio-gallery:'+id}))`;
     const {applicationId,storedProfile}=await this.studio(tx,id,owner);
-    const uploads=readStudioWorkUploads(storedProfile);
-    if(uploads.length>=80)
+    // Append to the private registry, not its deliberately lossy read projection.
+    const stored=asStudioObject(storedProfile);
+    const uploads=stored.studioWorkUploads??[];
+    if(Array.isArray(uploads)&&uploads.length>=80)
      throw new ConflictException('Достигнут предел загрузок студии. Обратитесь в редакцию USD Pro.');
+    if(!Array.isArray(uploads)||readStudioWorkUploads(stored).length!==uploads.length)
+     throw new ConflictException('Не удалось проверить прежние фотографии. Обратитесь в редакцию USD Pro.');
     const contentType=file.mimetype.toLowerCase();
     await this.media.writeStudioPhoto(studioPhotoStorageKey(applicationId,photoId),file.buffer,contentType);
-    const profile={...asStudioObject(storedProfile),studioWorkUploads:[...uploads,{id:photoId,contentType}]} as Prisma.InputJsonObject;
+    const profile={...stored,studioWorkUploads:[...uploads,{id:photoId,contentType}]} as Prisma.InputJsonObject;
     await tx.studioApplication.update({where:{id:applicationId},data:{profile}});
     return {id:photoId};
    },{timeout:17000});

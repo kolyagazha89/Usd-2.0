@@ -117,7 +117,7 @@ export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void
   finally{setOpening(false);}
  }
  return <section className="panel usd-studio-application" aria-label="Заявки студий USD Pro">
-  <h2>Заявки студий</h2><p>Проверьте, открывается ли ссылка для связи и верны ли данные о студии. После одобрения карточка появится в списке партнёров как черновик.</p>
+  <h2>Заявки студий</h2><p>Проверьте данные студии и ссылку для связи. Если каталог USD Pro включён, посетители увидят карточку сразу после подтверждения.</p>
   {resource.loading&&!resource.data&&<p role="status">Загружаем заявки…</p>}
   {resource.failed&&<p role="alert">Заявки не загрузились. <button className="secondary-button" onClick={resource.retry}>Повторить</button></p>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
