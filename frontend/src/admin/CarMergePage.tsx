@@ -91,7 +91,7 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
           <option value="">Выберите действующий автомобиль</option>{targetOptions.map(c=><option key={c.id} value={c.id}>{carLabel(c)}</option>)}{targetId&&!targetOptions.some(c=>c.id===targetId)&&<option value={targetId}>Карточка недоступна</option>}
         </select></label>}
       </div>
-      <p>Результаты, номера, классы и исторические версии конфигураций не пересоздаются. Система переносит связи, проверяет остаток данных и только после этого удаляет исходную карточку.</p>
+      <p>Результаты, номера, классы и исторические версии конфигураций не пересоздаются. Фото действующей карточки сохраняется; старое фото используется только если у действующей его нет. Система переносит связи, проверяет остаток данных и только после этого удаляет исходную карточку.</p>
       <button type="button" className="primary-button" disabled={busy||loading||!sourceId||(mode==='merge'&&!targetId)} onClick={()=>void check()}>{busy?'Проверяем…':'Проверить связанные данные'}</button>
       {preview&&<div className="usd-admin-car-merge-preview">
         <h3>{preview.source.label}{preview.target?' → '+preview.target.label:''}</h3>

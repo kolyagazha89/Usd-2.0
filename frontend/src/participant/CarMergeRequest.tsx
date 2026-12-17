@@ -46,7 +46,7 @@ export default function CarMergeRequest({onClose}:{onClose:()=>void}){
       <label>Какой автомобиль оставить<select value={targetId} required disabled={busy||!sourceId} onChange={e=>setTargetId(e.target.value)}>
         <option value="">Выберите действующую карточку</option>{cars.filter(car=>car.id!==sourceId&&car.isActive!==false).map(car=><option key={car.id} value={car.id}>{label(car)}</option>)}
       </select></label>
-      <p className="usd-car-merge-hint">При одобрении все связанные данные будут перенесены в выбранную действующую карточку, а старая карточка будет удалена.</p>
+      <p className="usd-car-merge-hint">При одобрении все связанные данные будут перенесены в выбранную действующую карточку, а старая карточка будет удалена. Фотография действующей машины сохранится.</p>
       <button type="submit" className="primary-button" disabled={busy||!sourceId||!targetId||sourceId===targetId}>{busy?'Отправляем…':'Отправить на проверку'}</button>
     </form>}
     {requests.length>0&&<div className="usd-car-merge-history"><h4>Мои заявки</h4>{requests.map(r=><article key={r.id}>

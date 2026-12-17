@@ -17,8 +17,6 @@ export function carMergeConflicts(f:MergeFacts):string[]{
     if(!f.target.isActive)conflicts.push('Целевой автомобиль должен быть активным');
     if(f.sourceStageIds.some(id=>f.targetStageIds.includes(id)))conflicts.push('Обе машины зарегистрированы на одном этапе');
     if(f.source.legacyId&&f.target.legacyId&&f.source.legacyId!==f.target.legacyId)conflicts.push('Обе карточки имеют разные импортные идентификаторы');
-    if((f.source.photoUrl||f.sourceUploads)&&(f.target.photoUrl||f.targetUploads))
-      conflicts.push('У обеих карточек есть фото; требуется ручная проверка');
     if(f.sourcePrivateContent&&f.target.isPublic)conflicts.push('Сначала скройте целевую карточку от публичного доступа');
     if(f.keyCollisions)conflicts.push('Обнаружены совпадающие ключи записей гаража; требуется ручная проверка');
     if(f.foreignRecords)conflicts.push('Найдены спортивные или гаражные записи другого владельца');
@@ -33,4 +31,12 @@ export function carMergeConflicts(f:MergeFacts):string[]{
 
 export function mergeFingerprint(value:unknown){
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+/** Existing target cover wins; older uploads must not enter its latest-photo selection. */
+export function carMergePhotoPlan(source:Pick<Vehicle,'id'|'photoUrl'>,target:Pick<Vehicle,'id'|'photoUrl'>,targetUploads:number){
+  const keepTarget=Boolean(target.photoUrl||targetUploads);
+  return {photoUrl:keepTarget?target.photoUrl:source.photoUrl,
+    uploadTargetId:keepTarget?'car-merge-archive:'+source.id:target.id,
+    keepTarget};
 }

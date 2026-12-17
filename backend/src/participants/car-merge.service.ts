@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { carMergeConflicts, mergeFingerprint } from './car-merge-policy';
+import { carMergeConflicts, mergeFingerprint, carMergePhotoPlan } from './car-merge-policy';
 
 type Tx=Prisma.TransactionClient;
 const ENTITY='CarMergeRequest';
@@ -136,6 +136,7 @@ export class CarMergeService {
     const to=<T extends {carId:string|null}>(rows:T[])=>rows.filter(r=>r.carId===target?.id);
     const sourceRegs=from(registrations),targetRegs=to(registrations);
     const sourceMedia=media.filter(m=>m.targetId===source.id),targetMedia=media.filter(m=>m.targetId===target?.id);
+    const photoPlan=target?carMergePhotoPlan(source,target,targetMedia.filter(m=>m.completedAt).length):null;
     const stages=[...new Set([...registrations.map(r=>r.stageId),...records.flatMap(r=>r.stageId?[r.stageId]:[])])].sort();
     const [pendingVenue,pendingReviews]=stages.length?await Promise.all([
       tx.venueSyncAuthorization.count({where:{stageId:{in:stages},revokedAt:null,acceptedAt:null}}),
@@ -164,7 +165,7 @@ export class CarMergeService {
       openStages:registrations.filter(r=>['DRAFT','PUBLISHED'].includes(r.stage.status)).map(r=>r.stageId),
       pendingVenue:pendingVenue+pendingReviews,pendingUploads:media.filter(m=>!m.completedAt&&m.expiresAt>new Date()).length,
       sourceUploads:sourceMedia.filter(m=>m.completedAt).length,targetUploads:targetMedia.filter(m=>m.completedAt).length,
-      sourcePrivateContent:!source.isPublic&&(Boolean(source.photoUrl)||sourceMedia.length>0||from(journal).length>0),
+      sourcePrivateContent:(!source.isPublic||!source.isActive)&&(from(journal).length>0||(!photoPlan?.keepTarget&&(Boolean(source.photoUrl)||sourceMedia.length>0))),
       keyCollisions:collisions(journal,r=>r.ownerParticipantId)+collisions(steps,r=>r.ownerParticipantId)+collisions(calculations,r=>r.ownerUserId),
       foreignRecords:registrations.filter(r=>r.participantId!==source.participantId).length+records.filter(r=>r.participantId&&r.participantId!==source.participantId).length+
         [...journal,...steps,...calculations].filter(r=>r.ownerParticipantId!==source.participantId).length,
@@ -173,7 +174,7 @@ export class CarMergeService {
       sourceDataCount:Object.values(counts).reduce((a,b)=>a+b,0),
     });
     const fingerprint=mergeFingerprint({p,source,target,registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,conflicts,pending:pending.map(r=>r.id)});
-    return {source,target,counts,conflicts,fingerprint,sourceFollows:from(follows),targetFollows:to(follows)};
+    return {source,target,counts,conflicts,fingerprint,photoPlan,sourceFollows:from(follows),targetFollows:to(follows)};
   }
   async preview(userId:string,value:unknown){
     await this.actor(userId,true);
@@ -215,7 +216,7 @@ export class CarMergeService {
         }
         exact((await tx.garageCarFollow.deleteMany({where:{...where,userId:{in:duplicate.map(f=>f.userId)}}})).count,duplicate.length);
         exact((await tx.garageCarFollow.updateMany({where,data})).count,counts.followers-duplicate.length);
-        exact((await tx.mediaUpload.updateMany({where:photoWhere,data:{targetId:target.id}})).count,counts.media);
+        exact((await tx.mediaUpload.updateMany({where:photoWhere,data:{targetId:plan.photoPlan!.uploadTargetId}})).count,counts.media);
       }
       // Never rely on ON DELETE CASCADE to discard garage or sport data.
       const residual=await Promise.all([
@@ -226,11 +227,13 @@ export class CarMergeService {
       if(residual.some(Boolean))throw new ConflictException('После проверки остались связанные записи. Удаление отменено.');
       await tx.car.delete({where:{id:source.id}});
       if(target)await tx.car.update({where:{id:target.id},data:{
-        legacyId:target.legacyId??source.legacyId,photoUrl:target.photoUrl??source.photoUrl,color:target.color??source.color,
+        legacyId:target.legacyId??source.legacyId,photoUrl:plan.photoPlan!.photoUrl,color:target.color??source.color,
       }});
       await tx.auditLog.create({data:{userId,entity:'Car',entityId:target?.id??source.id,
         action:target?'CAR_MERGED':'CAR_PERMANENTLY_DELETED',
-        metadata:{sourceId:source.id,targetId:target?.id??null,requestId:p.requestId,counts},
+        metadata:{sourceId:source.id,targetId:target?.id??null,requestId:p.requestId,counts,
+          archivedPhotoTargetId:plan.photoPlan?.keepTarget?plan.photoPlan.uploadTargetId:null,
+          archivedSourcePhotoUrl:plan.photoPlan?.keepTarget?source.photoUrl:null},
       }});
       if(p.requestId)await this.decide(tx,userId,p.requestId,APPROVED);
       return {success:true,targetId:target?.id??null,counts};

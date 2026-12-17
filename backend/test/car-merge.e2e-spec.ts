@@ -29,7 +29,7 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
     ]});
     await db.car.createMany({data:[
       {id:ids.source,participantId:ids.participant,brand:'Synthetic',model:'Imported',registrationNumber:'TEST1',legacyId:marker+'-legacy',photoUrl:'synthetic-photo'},
-      {id:ids.target,participantId:ids.participant,brand:'Synthetic',model:'Current',registrationNumber:'TEST2'},
+      {id:ids.target,participantId:ids.participant,brand:'Synthetic',model:'Current',registrationNumber:'TEST2',photoUrl:'current-photo'},
       {id:ids.empty,participantId:ids.participant,brand:'Synthetic',model:'Empty',registrationNumber:'TEST3'},
       {id:ids.foreign,participantId:ids.otherParticipant,brand:'Synthetic',model:'Foreign',registrationNumber:'TEST4'},
     ]});
@@ -103,7 +103,7 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
     await service.commit(ids.admin,{...pair,confirmation:'ПЕРЕНЕСТИ',fingerprint:preview.fingerprint});
     expect(await db.car.findUnique({where:{id:ids.source}})).toBeNull();
     const target=await db.car.findUniqueOrThrow({where:{id:ids.target}});
-    expect(target).toMatchObject({model:'Current',legacyId:marker+'-legacy',photoUrl:'synthetic-photo',color:'synthetic colour'});
+    expect(target).toMatchObject({model:'Current',legacyId:marker+'-legacy',photoUrl:'current-photo',color:'synthetic colour'});
     const registration=await db.registration.findUniqueOrThrow({where:{id:ids.registration},include:{numbers:true,classes:true,results:true}});
     expect(registration).toMatchObject({carId:ids.target,configurationVersionId:ids.version,configurationSnapshot:snapshot,participantNumber:11});
     expect(registration.results[0].id).toBe(ids.result);
@@ -116,7 +116,7 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
     expect((await db.garageProjectStep.findUniqueOrThrow({where:{id:ids.step}})).carId).toBe(ids.target);
     expect((await db.garageCalculation.findUniqueOrThrow({where:{id:ids.calculation}})).carId).toBe(ids.target);
     expect((await db.garageCarFollow.findUniqueOrThrow({where:{userId_carId:{userId:ids.other,carId:ids.target}}})).createdAt.toISOString()).toBe('2020-01-01T00:00:00.000Z');
-    expect((await db.mediaUpload.findUniqueOrThrow({where:{id:ids.media}}))).toMatchObject({targetId:ids.target,objectKey:'synthetic/'+marker});
+    expect((await db.mediaUpload.findUniqueOrThrow({where:{id:ids.media}}))).toMatchObject({targetId:'car-merge-archive:'+ids.source,objectKey:'synthetic/'+marker});
     expect((await service.list(ids.member))[0].status).toBe('APPROVED');
     expect((await db.adminNotification.findUniqueOrThrow({where:{eventKey:'car-merge-request:'+request.id}})).completedAt).not.toBeNull();
   });
