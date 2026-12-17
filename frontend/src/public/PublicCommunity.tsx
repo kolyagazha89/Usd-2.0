@@ -61,12 +61,12 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
  useEffect(()=>{E(null);F('');if(!['participants','cars'].includes(kind)||!id){L(false);return;}let active=true;L(true);const url=kind==='cars'&&id?'/cars/'+encodeURIComponent(id):kind==='participants'&&id?'/participants/'+encodeURIComponent(id):'/participants';apiGet<any>(url).then(r=>{if(!active)return;E(r?.data??r)}).catch(e=>{if(active&&!(id&&['participants','cars'].includes(kind)&&(e as {status?:number})?.status===404))F((kind==='participants'?'Не удалось загрузить профиль.':'Не удалось загрузить автомобиль.')+' Проверьте соединение и попробуйте ещё раз.')}).finally(()=>{if(active)L(false)});return()=>{active=false}},[kind,id,retry]);
  const params=new URLSearchParams(path.split('?')[1]??''),showGarage=params.get('feed')==='garage',following=showGarage&&params.get('view')==='following';
  const studioRoute=kind==='usd-pro'||params.get('view')==='studios';
- const studioScreen=!studioRoute?'partners':params.get('apply')==='1'?'application':params.has('studio')?'studio':'directory';
+ const studioScreen=!studioRoute?'partners':segments[2]==='works'?'work':params.get('apply')==='1'?'application':params.has('studio')?'studio':'directory';
  const lastStudioScreen=useRef(studioScreen);
  useEffect(()=>{
   if(!['partners','usd-pro'].includes(kind)||loadingSettings||settingsFailed||lastStudioScreen.current===studioScreen)return;
   lastStudioScreen.current=studioScreen;
-  if(studioScreen!=='studio'&&studioScreen!=='application')return;
+  if(studioScreen!=='studio'&&studioScreen!=='application'&&studioScreen!=='work')return;
   const heading=document.querySelector<HTMLElement>('[data-studio-heading]');
   heading?.focus({preventScroll:true});
  },[kind,loadingSettings,settingsFailed,studioScreen]);
@@ -87,7 +87,7 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
  if(kind==='partners'||kind==='usd-pro'){
   const studios=studioRoute,studioEnabled=settings?.features?.usdPro!==false;
   const partners=visiblePartners(settings.partners,studios?'USD_PRO':'PARTNERS');
-  return <>{!(kind==='usd-pro'&&segments[2]==='works')&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled?<EmptyState title="Каталог USD Pro пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory key={JSON.stringify([path,accountId])} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
+  return <>{!(kind==='usd-pro'&&segments[2]==='works')&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled?<EmptyState title="Каталог USD Pro пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory key={accountId} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
  if(kind==='documents'&&id)return <PublicDocumentReader documentKey={id} document={settings.legal?.documents?.[id]}/>;
  if(kind==='documents'){
   const {status,files}=publicDocumentListState(settings?.legal,settings?.registration,loadingSettings);

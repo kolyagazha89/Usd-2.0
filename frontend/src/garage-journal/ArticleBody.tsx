@@ -1,6 +1,6 @@
 import {ArrowUpRight} from 'lucide-react';
 import {safeHref} from '../public/premium-model';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {getPrivateMediaObjectUrl,getPublicGaragePhotoUrl,releasePrivateMediaUrl} from '../api';
 import type {ArticleBlock,ArticlePhoto} from './journal-api';
 
@@ -26,10 +26,11 @@ export function JournalPhoto({block,privatePreview=false}:{block:ArticlePhoto;pr
  </figure>;
 }
 
-export default function ArticleBody({blocks,body='',privatePreview=false}:{blocks?:ArticleBlock[]|null;body?:string;privatePreview?:boolean}){
+export default function ArticleBody({blocks,body='',privatePreview=false,headingLevel=4,renderPhoto}:{blocks?:ArticleBlock[]|null;body?:string;privatePreview?:boolean;headingLevel?:2|4;renderPhoto?:(photo:ArticlePhoto)=>ReactNode}){
+ const Heading=headingLevel===2?'h2':'h4';
  return <div className="garage-article-body">{(blocks??[{kind:'paragraph' as const,text:body}]).map((block,index)=>
-  block.kind==='image'?<JournalPhoto key={block.assetId} block={block} privatePreview={privatePreview}/>:
-  block.kind==='heading'?<h4 key={index}>{block.text}</h4>:
+  block.kind==='image'?(renderPhoto?<div key={block.assetId}>{renderPhoto(block)}</div>:<JournalPhoto key={block.assetId} block={block} privatePreview={privatePreview}/>):
+  block.kind==='heading'?<Heading key={index}>{block.text}</Heading>:
   block.kind==='quote'?<blockquote key={index} className="garage-article-quote">{block.text}</blockquote>:
   block.kind==='list'?<ul key={index} className="garage-article-points">{block.items.filter(Boolean).map((text,index)=><li key={index}>{text}</li>)}</ul>:
   block.kind==='link'?<p key={index}>{/^https:\/\//i.test(block.href)&&safeHref(block.href)?

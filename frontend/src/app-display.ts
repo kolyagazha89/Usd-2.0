@@ -11,7 +11,3 @@ export function humanizeAuditKey(x:string){const m:Record<string,string>={stageI
 export function displayPersonName(value:any){
  return value==null?'':String(value).normalize('NFKC').trim().replace(/\s+/g,' ');
 }
-const BRAND_LOGO_CACHE='usd_brand_logo';
-export function readBrandLogo(){try{return localStorage.getItem(BRAND_LOGO_CACHE)??''}catch{return''}}
-export function cacheBrandLogo(url:string){try{localStorage.setItem(BRAND_LOGO_CACHE,url)}catch{}}
-export function loadBrandLogo(url:string,onReady:(url:string)=>void){if(!url)return;const img=new Image();img.decoding='async';img.onload=()=>onReady(url);img.onerror=()=>{};img.src=url}

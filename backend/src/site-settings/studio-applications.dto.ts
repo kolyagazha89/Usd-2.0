@@ -1,4 +1,4 @@
-import {ArrayMaxSize,ArrayMinSize,Equals,IsArray,IsIn,IsOptional,IsString,MaxLength} from 'class-validator';
+import {ArrayMaxSize,ArrayMinSize,Equals,IsArray,IsIn,IsOptional,IsString,Matches,MaxLength,ValidateIf} from 'class-validator';
 export class StudioApplyDto{
  @IsString() @MaxLength(120) name!:string;
  @IsString() @MaxLength(80) city!:string;
@@ -16,5 +16,8 @@ export class StudioDecisionDto{
 export class StudioCabinetDto{
  @IsString() @MaxLength(1000) description!:string;
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(8) @IsString({each:true}) @MaxLength(64,{each:true}) services!:string[];
- @IsArray() @ArrayMaxSize(8) works!:unknown[];
+ @IsOptional() @IsIn(['profile','portfolio']) scope?:'profile'|'portfolio';
+ @IsOptional() @IsString() @Matches(/^[a-f0-9]{64}$/) revision?:string;
+ @ValidateIf((value:StudioCabinetDto)=>value.scope!=='profile'||value.works!==undefined)
+ @IsArray() @ArrayMaxSize(8) works?:unknown[];
 }
