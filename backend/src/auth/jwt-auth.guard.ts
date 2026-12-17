@@ -36,11 +36,17 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     try {
-      const payload = await this.jwtService.verifyAsync<{ sub?: string; fid?: string }>(token, {
+      const payload = await this.jwtService.verifyAsync<{ sub?: string; fid?: string; exp?: number }>(token, {
+        algorithms: ['HS256'],
+        maxAge: '15m',
         issuer: process.env.JWT_ISSUER ?? 'usd-2.0-api',
         audience: process.env.JWT_AUDIENCE ?? 'usd-2.0-client',
       });
-      if (!payload.sub || !payload.fid) throw new UnauthorizedException('Сеанс недействителен');
+      if (
+        typeof payload.sub !== 'string' || !payload.sub.trim() ||
+        typeof payload.fid !== 'string' || !payload.fid.trim() ||
+        !Number.isSafeInteger(payload.exp)
+      ) throw new UnauthorizedException('Сеанс недействителен');
 
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },

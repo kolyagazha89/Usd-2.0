@@ -30,6 +30,10 @@ export class SecurityMiddleware implements NestMiddleware {
       .toLowerCase().replace(/\/+$/, '') || '/';
 
     const isAuthRoute = path.startsWith('/auth/');
+    if (isAuthRoute || path === '/admin' || path.startsWith('/admin/') || request.headers?.authorization) {
+      response.setHeader('Cache-Control', 'private, no-store');
+      response.setHeader('Pragma', 'no-cache');
+    }
     // Shared venue Wi-Fi must not make background refreshes exhaust the
     // login or password-recovery quota for other competitors behind one NAT.
     const group = path === '/auth/login' ? 'auth-login'
