@@ -6,7 +6,7 @@ import {useSportAwards} from '../public/SportAwards';
 import {useSeasonTitles,seasonTitleLabel} from '../public/SeasonTitles';
 import {usePublicResource} from '../public/use-public-resource';
 import {athleteSummary} from '../public/athlete-model';
-import {seasonPerformance} from '../public/sport-insights';
+import {resultAndSeasonCards} from '../public/result-poster-cards';
 import {publicGarage} from '../public/passport-model';
 import {personName,carName,stageDate} from '../public/premium-model';
 import {publicEntityPhotoSource} from '../public/photo-source';
@@ -43,30 +43,32 @@ function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePa
  const cars=publicGarage<any>(entity.cars??[]);
  const titlePath='/sport-achievements/classifications?athleteId='+encodeURIComponent(entity.id);
  const titles=useSeasonTitles(entity.sportAwardsVisible?titlePath:'');
+ const sportCards=resultAndSeasonCards(entity.sportAwardsVisible?summary.points:[]);
  const shareCards: ShareCard[] = [
   {id:'passport',title:'Спортивный паспорт',detail:[entity.city,entity.team].filter(Boolean)},
+  ...sportCards.results,
+  ...sportCards.seasons,
   ...titles.rows.filter(row=>row.participantId===entity.id&&row.place>=1&&row.place<=3).map(row=>({
-   id:'title-'+row.id,title:seasonTitleLabel(row),
+   id:'title-'+row.id,group:'Сезонные титулы',title:seasonTitleLabel(row),
    ...(row.nomination==='KING_OF_BASSRACE'?{}:{measure:row.place+'-е место'}),
    detail:[row.nomination==='KING_OF_BASSRACE'?'Победы во всех классах финала':seasonClassCaption(row),'Сезон '+row.year],
    ...(row.sourceStageId?{finalPhotoId:row.seasonCar?.id??null}:{}),
    verifyPath:titles.sourcePath(row),verifyRow:row,
   })),
   ...sportAwards.data.filter(award=>award.kind!=='FORMER_RECORD').map(award=>({
-   id:award.source+'-'+award.sourceId,verifyPath:sportAwards.sourcePath(award),verifyRow:award,resultCarId:award.car?.id,
+   id:award.source+'-'+award.sourceId,group:'Официальные достижения',verifyPath:sportAwards.sourcePath(award),verifyRow:award,resultCarId:award.car?.id,
    title:award.kind==='CURRENT_RECORD'?'Рекорд USD':award.kind==='STAGE_WINNER'?'Победа на этапе':'Призовое место',
    measure:publicResultValue(award.value)+' '+unit({...award,className:award.class.name,direction:award.class.direction}),
    detail:[award.class.direction+' · '+award.class.name,award.stage.name+' · '+award.season,...(award.place?[award.place+'-е место']:[])],
   })),
-  ...summary.bests.map(point=>({id:'personal-'+point.id,title:'Личное лучшее измерение',measure:publicResultValue(point.value)+' '+unit(point),
+  ...summary.bests.map(point=>({id:'personal-'+point.id,group:'Личные лучшие измерения',title:'Личное лучшее измерение',measure:publicResultValue(point.value)+' '+unit(point),
    detail:[point.direction+' · '+point.className,point.stage+' · '+stageDate(point.date)]})),
-  ...seasonPerformance(summary.points).map(season=>({id:'season-'+season.year,title:'Итоги выступлений за сезон',
-   detail:[String(season.year),'Этапов: '+season.stages,'Выступлений: '+season.performances]})),
   ...(summary.stages?[{id:'career',title:'Спортивная карьера',detail:['Этапов: '+summary.stages,'Выступлений: '+summary.performances]}]:[]),
  ];
+ const participantPhotoUrl=publicEntityPhotoSource('PARTICIPANT_PHOTO',entity,getPublicEntityPhotoUrl);
  const photos=cars.map(car=>({id:car.id,name:carName(car),url:publicEntityPhotoSource('CAR_PHOTO',car,getPublicEntityPhotoUrl)})).filter((car):car is {id:string;name:string;url:string}=>!!car.url);
  return <AchievementCardDownload name={personName(entity)} profilePath={profilePath} cards={shareCards}
-  confirmOwner={confirmOwner} loadTitles={titles.resource.data?.nextCursor?titles.more:undefined}
+  confirmOwner={confirmOwner} participantPhotoUrl={participantPhotoUrl} loadTitles={titles.resource.data?.nextCursor?titles.more:undefined}
   loadAwards={sportAwards.hasNext?sportAwards.more:undefined}
   retryTitles={titles.resource.failed?titles.resource.retry:undefined}
   retryAwards={sportAwards.failed?sportAwards.retry:undefined}

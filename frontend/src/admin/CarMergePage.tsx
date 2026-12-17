@@ -1,12 +1,17 @@
 import {useEffect,useState} from 'react';
 import {apiGet,apiPost,listData} from '../api';
+import {AdminRouteLink} from './AdminEntityLink';
 import './car-merge.css';
 
-type Car={id:string;participantId:string;brand:string;model:string;registrationNumber?:string|null;isActive:boolean;participant?:{firstName?:string;lastName?:string}};
-type Request={id:string;sourceId:string;targetId:string;sourceLabel:string;targetLabel:string;createdAt:string};
+type Car={id:string;participantId:string;brand:string;model:string;registrationNumber?:string|null;isActive:boolean;participant?:{firstName?:string;lastName?:string;middleName?:string;team?:string}};
+type Request={id:string;sourceId:string;targetId:string;sourceLabel:string;targetLabel:string;createdAt:string;participantId:string;participant?:Car['participant']|null};
 type Preview={source:{id:string;label:string};target:{id:string;label:string}|null;counts:Record<string,number>;conflicts:string[];fingerprint:string};
-const labels:Record<string,string>={registrations:'Регистрации',results:'Результаты',classes:'Классы',numbers:'Стартовые номера',inspections:'Инспекции',configurations:'Конфигурации',configurationVersions:'Исторические версии конфигураций',records:'Рекорды',journal:'Бортжурналы',projectSteps:'Этапы проекта',calculations:'Расчёты',followers:'Подписки',media:'Загрузки фото',photo:'Фото карточки'};
-const carLabel=(car:Car)=>[car.brand,car.model,car.registrationNumber,[car.participant?.lastName,car.participant?.firstName].filter(Boolean).join(' '),!car.isActive?'скрыт':null].filter(Boolean).join(' · ');
+const labels:Record<string,string>={archivedEmptyImports:'Пустые импортные конфигурации (в архив)',registrations:'Регистрации',results:'Результаты',classes:'Классы',numbers:'Стартовые номера',inspections:'Инспекции',configurations:'Конфигурации',configurationVersions:'Исторические версии конфигураций',records:'Рекорды',journal:'Бортжурналы',projectSteps:'Этапы проекта',calculations:'Расчёты',followers:'Подписки',media:'Загрузки фото',photo:'Фото карточки'};
+const personName=(p:Car['participant']|null|undefined)=>[p?.lastName,p?.firstName,p?.middleName].filter(Boolean).join(' ');
+const ownerName=(car:Car)=>personName(car.participant)||'Участник без имени';
+const vehicleName=(car:Car)=>[car.brand,car.model,car.registrationNumber].filter(Boolean).join(' · ')||'Автомобиль без названия';
+const carLabel=(car:Car)=>[vehicleName(car),ownerName(car),!car.isActive?'скрыт':null].filter(Boolean).join(' · ');
+const normalize=(value:string)=>value.toLocaleLowerCase('ru-RU').replace(/ё/g,'е').trim();
 
 export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:string)=>void;PageFrame:React.ComponentType<any>}){
   const params=new URLSearchParams(path.split('?')[1]??'');
@@ -26,9 +31,19 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
   useEffect(()=>{void load()},[]);
   const resetPreview=()=>{setPreview(null);setConfirmation('');setError('');setNotice('')};
   const source=cars.find(c=>c.id===sourceId);
+  const target=cars.find(c=>c.id===targetId);
+  const selectedRequest=requests.find(r=>r.id===requestId);
+  const requestOwner=(r:Request)=>personName(r.participant)||personName(cars.find(c=>c.participantId===r.participantId)?.participant)||'Имя участника недоступно';
+  const resetSelection=()=>{resetPreview();setRequestId('');setSourceId('');setTargetId('');setSearch('')};
   const targetOptions=cars.filter(c=>c.id!==sourceId&&c.isActive&&c.participantId===source?.participantId);
-  const query=search.trim().toLowerCase();
-  const sources=cars.filter(c=>c.id===sourceId||!query||carLabel(c).toLowerCase().includes(query));
+  const query=normalize(search);
+  const words=query.split(/\s+/).filter(Boolean);
+  const matchingCars=cars.filter(c=>words.every(word=>normalize([carLabel(c),c.participant?.team].filter(Boolean).join(' ')).includes(word)));
+  const profiles=new Map<string,Car[]>();
+  if(query)for(const car of matchingCars){const group=profiles.get(car.participantId);if(group)group.push(car);else profiles.set(car.participantId,[car]);}
+  const sources=cars.filter(c=>c.id===sourceId||matchingCars.includes(c));
+  const chooseSource=(id:string)=>{resetPreview();setSourceId(id);setTargetId('')};
+  const changeSearch=(value:string)=>{setSearch(value);if(value!==search)chooseSource('')};
   const selectRequest=(r:Request)=>{resetPreview();setMode('merge');setSourceId(r.sourceId);setTargetId(r.targetId);setRequestId(r.id);setSearch('')};
   const payload={sourceId,targetId:mode==='merge'?targetId:null,requestId:requestId||null};
   const check=async()=>{
@@ -69,30 +84,51 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
       {loading&&<p role="status">Загрузка заявок…</p>}
       {!loading&&!requests.length&&<p>Нет заявок на объединение.</p>}
       {requests.map(r=><article className="usd-admin-car-merge-row" key={r.id}>
-        <div><strong>{r.sourceLabel} → {r.targetLabel}</strong><small>{new Date(r.createdAt).toLocaleString('ru-RU')}</small></div>
+        <div><strong><AdminRouteLink to={'/admin/participants?view='+encodeURIComponent(r.participantId)}>{requestOwner(r)}</AdminRouteLink></strong><p>{r.sourceLabel} → {r.targetLabel}</p><small>{new Date(r.createdAt).toLocaleString('ru-RU')}</small></div>
         <button type="button" className="primary-button compact" disabled={busy} onClick={()=>selectRequest(r)}>Проверить</button>
         <button type="button" className="secondary-button compact" disabled={busy} onClick={()=>void reject(r)}>Отклонить</button>
       </article>)}
     </section>
     <section className="panel usd-admin-car-merge">
       <h2>{requestId?'Проверка заявки':'Операция администратора'}</h2>
-      <div className="toolbar" role="group" aria-label="Операция">
+      {!requestId&&<div className="toolbar" role="group" aria-label="Операция">
         <button type="button" className="secondary-button compact" aria-pressed={mode==='merge'} disabled={busy} onClick={()=>{resetPreview();setMode('merge');setRequestId('');setTargetId('')}}>Объединить карточки</button>
         <button type="button" className="secondary-button compact" aria-pressed={mode==='delete'} disabled={busy} onClick={()=>{resetPreview();setMode('delete');setRequestId('');setTargetId('')}}>Удалить пустую карточку</button>
-      </div>
+      </div>}
       {error&&<p role="alert" className="form-error">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
-      <div className="usd-admin-car-merge-fields">
-        {!requestId&&<label>Поиск исходного автомобиля<input type="search" value={search} disabled={busy} onChange={e=>setSearch(e.target.value)} placeholder="ФИО, марка, модель, госномер"/></label>}
-        <label>{mode==='merge'?'Откуда перенести историю':'Какую карточку удалить'}<select value={sourceId} disabled={busy||loading||!!requestId} onChange={e=>{resetPreview();setSourceId(e.target.value);setTargetId('')}}>
+      {requestId?<div className="usd-admin-car-merge-request-summary">
+        <div><small>Участник</small><strong>{selectedRequest?requestOwner(selectedRequest):'Заявка недоступна'}</strong>
+          {selectedRequest&&<AdminRouteLink to={'/admin/participants?view='+encodeURIComponent(selectedRequest.participantId)}>Открыть профиль участника</AdminRouteLink>}</div>
+        <div><small>Откуда перенести историю</small><strong>{source?vehicleName(source):selectedRequest?.sourceLabel??'Карточка недоступна'}</strong><small>{source?(source.isActive?'Активен':'Скрыт'):'Карточка недоступна'} · исходная карточка удаляется</small>
+          {source&&<AdminRouteLink to={'/admin/cars?carId='+encodeURIComponent(source.id)+'&visibility='+(source.isActive?'active':'hidden')}>Открыть автомобиль</AdminRouteLink>}</div>
+        <div><small>Какой автомобиль оставить</small><strong>{target?vehicleName(target):selectedRequest?.targetLabel??'Карточка недоступна'}</strong><small>{target?(target.isActive?'Активен':'Скрыт'):'Карточка недоступна'} · получит историю</small>
+          {target&&<AdminRouteLink to={'/admin/cars?carId='+encodeURIComponent(target.id)+'&visibility='+(target.isActive?'active':'hidden')}>Открыть автомобиль</AdminRouteLink>}</div>
+        <button type="button" className="secondary-button compact" disabled={busy} onClick={resetSelection}>Вернуться к ручному выбору</button>
+      </div>:<div className="usd-admin-car-merge-fields">
+        {!requestId&&<div className="usd-admin-car-merge-search">
+          <label>Поиск участника или автомобиля<input type="search" value={search} disabled={busy||loading} onChange={e=>changeSearch(e.target.value)} placeholder="ФИО, марка, модель, госномер"/></label>
+          {query&&<div className="usd-admin-car-merge-search-results" aria-label="Найденные участники">
+            <p role="status">{loading?'Поиск…':profiles.size?'Найдено участников: '+profiles.size+' · автомобилей: '+matchingCars.length:'Ничего не найдено'}</p>
+            {!loading&&Array.from(profiles.entries()).slice(0,12).map(([id,group])=><article key={id} className="usd-admin-car-merge-profile">
+              <strong>{ownerName(group[0])}</strong>
+              {group[0].participant?.team&&<small>{group[0].participant.team}</small>}
+              <div>{group.map(car=><button type="button" className="usd-admin-car-merge-car-choice" key={car.id} aria-pressed={sourceId===car.id} disabled={busy} onClick={()=>chooseSource(car.id)}>
+                <span>{vehicleName(car)}</span><small>{car.isActive?'Активен':'Скрыт'}{sourceId===car.id?' · Выбран':''}</small>
+              </button>)}</div>
+            </article>)}
+            {profiles.size>12&&<small>Показаны первые 12 участников. Уточните запрос или выберите автомобиль в списке ниже.</small>}
+          </div>}
+        </div>}
+        <label>{mode==='merge'?'Откуда перенести историю':'Какую карточку удалить'}<select value={sourceId} disabled={busy||loading||!!requestId} onChange={e=>chooseSource(e.target.value)}>
           <option value="">Выберите автомобиль</option>{sources.map(c=><option key={c.id} value={c.id}>{carLabel(c)}</option>)}{sourceId&&!source&&<option value={sourceId}>Карточка недоступна</option>}
         </select></label>
         {mode==='merge'&&<label>Какой автомобиль оставить<select value={targetId} disabled={busy||loading||!sourceId||!!requestId} onChange={e=>{resetPreview();setTargetId(e.target.value)}}>
           <option value="">Выберите действующий автомобиль</option>{targetOptions.map(c=><option key={c.id} value={c.id}>{carLabel(c)}</option>)}{targetId&&!targetOptions.some(c=>c.id===targetId)&&<option value={targetId}>Карточка недоступна</option>}
         </select></label>}
-      </div>
-      <p>Результаты, номера, классы и исторические версии конфигураций не пересоздаются. Фото действующей карточки сохраняется; старое фото используется только если у действующей его нет. Система переносит связи, проверяет остаток данных и только после этого удаляет исходную карточку.</p>
-      <button type="button" className="primary-button" disabled={busy||loading||!sourceId||(mode==='merge'&&!targetId)} onClick={()=>void check()}>{busy?'Проверяем…':'Проверить связанные данные'}</button>
+      </div>}
+      <p>Результаты, номера, классы и исторические версии конфигураций сохраняются. Пустые импортные конфигурации скрываются из активного гаража, а их исторические ссылки остаются. Фото действующей карточки сохраняется; старое фото используется только если у действующей его нет. Система переносит связи, проверяет остаток данных и только после этого удаляет исходную карточку.</p>
+      <button type="button" className="primary-button" disabled={busy||loading||!sourceId||(mode==='merge'&&!targetId)||Boolean(requestId&&(!selectedRequest||!source||!target))} onClick={()=>void check()}>{busy?'Проверяем…':'Проверить связанные данные'}</button>
       {preview&&<div className="usd-admin-car-merge-preview">
         <h3>{preview.source.label}{preview.target?' → '+preview.target.label:''}</h3>
         <dl>{Object.entries(preview.counts).map(([key,count])=><div key={key}><dt>{labels[key]??key}</dt><dd>{count}</dd></div>)}</dl>

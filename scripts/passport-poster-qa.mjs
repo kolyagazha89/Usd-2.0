@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 
-export async function inspectPoster(page,card,base,format,photo,output){
+export async function inspectPoster(page,card,base,format,photo,output,participantPhoto){
  const height=format==='portrait'?1920:1080;
  await card.getByLabel('Формат').selectOption(format);
  await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
@@ -29,12 +29,16 @@ export async function inspectPoster(page,card,base,format,photo,output){
   const canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;
   const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
   const buffer=ctx.getImageData(0,0,image.width,image.height);
-  let count=0;
-  for(let i=0;i<buffer.data.length;i+=4)if(buffer.data[i]<20&&buffer.data[i+1]>75&&buffer.data[i+2]>65)count++;
-  return {count,url:window.jsQR(buffer.data,image.width,image.height)?.data};
+  let count=0,portraitPixels=0;
+  for(let i=0;i<buffer.data.length;i+=4){
+   if(buffer.data[i]<20&&buffer.data[i+1]>75&&buffer.data[i+2]>65)count++;
+   if(buffer.data[i]>190&&buffer.data[i+1]<65&&buffer.data[i+2]>130)portraitPixels++;
+  }
+  return {count,portraitPixels,url:window.jsQR(buffer.data,image.width,image.height)?.data};
  },png.toString('base64'));
  if(output)await download.saveAs(output);
  assert.equal(actual.url,base+'/participants/public-athlete');
  assert.equal(actual.count>80000,photo,'synthetic teal photo marker');
+ if(participantPhoto!==undefined)assert.equal(actual.portraitPixels>4000,participantPhoto,'synthetic portrait marker');
  await card.getByRole('button',{name:'Скрыть предпросмотр',exact:true}).click();
 }

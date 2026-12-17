@@ -6,9 +6,9 @@ import {getPublicMediaApiBase} from './public-entity-photo-url';
 export type {ShareCard} from './poster-layout';
 
 type Photo={id:string;name:string;url:string};
-type Props={name:string;profilePath:string;photos:Photo[];cards:ShareCard[];profileStamp:string;
+type Props={name:string;profilePath:string;photos:Photo[];cards:ShareCard[];profileStamp:string;participantPhotoUrl?:string;
  confirmOwner:(signal:AbortSignal)=>Promise<boolean>;loadTitles?:()=>void;loadAwards?:()=>void;retryTitles?:()=>void;retryAwards?:()=>void;loadingMore:boolean};
-export const profileRevision=(p:any)=>JSON.stringify([p.id,p.firstName,p.lastName,p.middleName,p.team,p.city,p.isPublic,p.cars,p.sportAwardsVisible,p.registrations]);
+export const profileRevision=(p:any)=>JSON.stringify([p.id,p.firstName,p.lastName,p.middleName,p.team,p.city,p.isPublic,p.photoUrl,p.cars,p.sportAwardsVisible,p.registrations]);
 
 async function readPublic(path:string,signal:AbortSignal){
  const response=await fetch(getPublicMediaApiBase()+path,{credentials:'omit',cache:'no-store',signal});
@@ -23,16 +23,19 @@ async function loadImage(src:string,signal:AbortSignal){
  try{image.src=url;await image.decode();return image}finally{URL.revokeObjectURL(url)}
 }
 
-export default function AchievementCardDownload({name,profilePath,photos,cards,profileStamp,confirmOwner,loadTitles,loadAwards,retryTitles,retryAwards,loadingMore}:Props){
+export default function AchievementCardDownload({name,profilePath,photos,cards,profileStamp,participantPhotoUrl,confirmOwner,loadTitles,loadAwards,retryTitles,retryAwards,loadingMore}:Props){
  const [selected,setSelected]=useState(''),[format,setFormat]=useState('square');
  const [preview,setPreview]=useState(''),[photoId,setPhotoId]=useState('');
  const [withPhoto,setWithPhoto]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [withPortrait,setWithPortrait]=useState(true);
  const qr=useRef<HTMLCanvasElement>(null);
  const active=cards.find(card=>card.id===selected)??cards[0];
- const choices=active?.finalPhotoId===undefined?photos:photos.filter(row=>row.id===active.finalPhotoId);
+ const choices=active?.resultPhotoOnly?photos.filter(row=>row.id===active.resultCarId):
+  active?.finalPhotoId===undefined?photos:photos.filter(row=>row.id===active.finalPhotoId);
  const photo=withPhoto?choices.find(row=>row.id===photoId)??choices[0]:undefined;
+ const portraitUrl=withPortrait?participantPhotoUrl:undefined;
  const url=new URL(profilePath,window.location.origin).href;
- const signature=JSON.stringify([profileStamp,active,format,photo,url]);
+ const signature=JSON.stringify([profileStamp,active,format,photo,portraitUrl,url]);
  const last=useRef<{signature:string;blob:Blob} | null>(null);
  const task=useRef<AbortController|null>(null);
  useEffect(()=>{
@@ -55,24 +58,27 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
    if(profileRevision(person)!==profileStamp||person.isPublic===false||
     (active.verifyPath&&!official?.data?.some((row:unknown)=>JSON.stringify(row)===JSON.stringify(active.verifyRow))))throw new Error('stale');
    let blob=last.current?.signature===signature?last.current.blob:null;
-   if(blob&&photo){
-    // Re-check the publication endpoint, not a local browser-cache entry.
-    // A withdrawn upload must not escape via a still-open preview.
-    const response=await fetch(photo.url,{method:'HEAD',credentials:'omit',cache:'no-store',signal}).catch(()=>null);
-    if(!response?.ok)throw new Error('photo');
+   if(blob){
+    // Revalidate both opted-in images before reusing a downloaded preview.
+    const sources=[photo?.url,portraitUrl].filter((src):src is string=>Boolean(src));
+    await Promise.all(sources.map(async src=>{
+     const response=await fetch(src,{method:'HEAD',credentials:'omit',cache:'no-store',signal}).catch(()=>null);
+     if(!response?.ok)throw new Error('photo');
+    }));
    }
    if(!blob){
     const sample=[name,active.title,...active.detail,'USD ПАСПОРТ 123'].join(' ');
-    const [emblem,image]=await Promise.all([
+    const [emblem,image,participantImage]=await Promise.all([
      loadImage('/usd/usd-emblem-400.webp',signal),
      photo?loadImage(photo.url,signal).catch(()=>{throw new Error('photo')}):null,
+     portraitUrl?loadImage(portraitUrl,signal).catch(()=>{throw new Error('photo')}):null,
      ...[500,750,900].map(weight=>document.fonts.load(weight+' 72px "Roboto Condensed"',sample)),
     ]);
     if(signal.aborted||!qr.current)return;
     const canvas=document.createElement('canvas');
     canvas.width=1080;canvas.height=format==='portrait'?1920:1080;
     const ctx=canvas.getContext('2d');if(!ctx)throw new Error('canvas');
-    drawPoster(ctx,name,active,emblem,qr.current,image,photo?.name??'',url,Boolean(photo&&active.resultCarId&&photo.id!==active.resultCarId));
+    drawPoster(ctx,name,active,emblem,qr.current,image,photo?.name??'',url,Boolean(photo&&active.resultCarId&&photo.id!==active.resultCarId),participantImage);
     blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
     if(!blob)throw new Error('png');
    }
@@ -102,11 +108,20 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
   }
  };
  if(!active)return null;
+ const byGroup=new Map<string,ShareCard[]>();
+ for(const card of cards){
+  const group=card.group??'';
+  const list=byGroup.get(group)??[];
+  list.push(card);byGroup.set(group,list);
+ }
+ const option=(card:ShareCard)=><option key={card.id} value={card.id}>
+  {[card.title,card.measure,...(card.id==='passport'?[]:card.detail)].filter(Boolean).join(' · ')}
+ </option>;
  return <section className="participant-section ath-poster-builder" aria-labelledby="passport-poster-heading">
   <div className="member-poster-title"><Download size={20} aria-hidden/><h2 id="passport-poster-heading">Карточка для публикации</h2></div>
   <p>Создайте PNG для публикации или истории. На карточку попадут только данные вашего публичного паспорта.</p>
   <div className="ath-filter-row">
-   <label>Содержание<select value={active.id} disabled={busy} onChange={event=>setSelected(event.target.value)}>{cards.map(card=><option key={card.id} value={card.id}>{[card.title,card.measure,...(card.id==='passport'?[]:card.detail)].filter(Boolean).join(' · ')}</option>)}</select></label>
+   <label>Содержание<select value={active.id} disabled={busy} onChange={event=>setSelected(event.target.value)}>{[...byGroup].map(([group,items])=>group?<optgroup key={group} label={group}>{items.map(option)}</optgroup>:items.map(option))}</select></label>
    <label>Формат<select value={format} disabled={busy} onChange={event=>setFormat(event.target.value)}><option value="square">1:1 · Публикация</option><option value="portrait">9:16 · История</option></select></label>
   </div>
   {active.verifyPath&&<small>{[active.measure,...active.detail].filter(Boolean).join(' · ')}</small>}
@@ -115,8 +130,9 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
    {(retryTitles||loadTitles)&&<button className="secondary-button" type="button" disabled={busy||loadingMore} onClick={retryTitles??loadTitles}>{retryTitles?'Не удалось загрузить титулы. Повторить':'Ещё титулы'}</button>}
    {(retryAwards||loadAwards)&&<button className="secondary-button" type="button" disabled={busy||loadingMore} onClick={retryAwards??loadAwards}>{retryAwards?'Не удалось загрузить награды. Повторить':'Ещё награды'}</button>}
   </div>}
-  {choices.length>0&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} disabled={busy} onChange={event=>setWithPhoto(event.target.checked)}/> Добавить опубликованное фото автомобиля{active.finalPhotoId?' с финала: '+choices[0].name:''}</label>}
-  {active.finalPhotoId!==undefined&&!choices.length&&withPhoto&&<small role="status">Для этого титула нет опубликованного фото автомобиля с финала. Карточка будет без фото.</small>}
+  {participantPhotoUrl&&<label className="ath-share-photo"><input type="checkbox" checked={withPortrait} disabled={busy} onChange={event=>setWithPortrait(event.target.checked)}/> Добавить опубликованное фото участника</label>}
+  {choices.length>0&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} disabled={busy} onChange={event=>setWithPhoto(event.target.checked)}/> Добавить опубликованное фото автомобиля{active.resultPhotoOnly?' из результата: '+choices[0].name:active.finalPhotoId?' с финала: '+choices[0].name:''}</label>}
+  {!choices.length&&withPhoto&&(active.resultPhotoOnly||active.finalPhotoId!==undefined)&&<small role="status">{active.resultPhotoOnly?'У автомобиля из этого результата нет опубликованного фото. Карточка будет без фото.':'Для этого титула нет опубликованного фото автомобиля с финала. Карточка будет без фото.'}</small>}
   {photo&&choices.length>1&&<div className="ath-filter-row"><label>Фото из гаража<select value={photo.id} disabled={busy} onChange={event=>setPhotoId(event.target.value)}>{choices.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>}
   <div className="member-poster-actions"><button type="button" className="secondary-button" disabled={busy}
    onClick={()=>preview?setPreview(''):void render('preview')}>{preview?'Скрыть предпросмотр':'Предпросмотр'}</button>

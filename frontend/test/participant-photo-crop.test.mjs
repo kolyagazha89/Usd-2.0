@@ -46,3 +46,20 @@ test('profile editor uses drag and pinch only, without zoom/reset buttons',async
  assert.doesNotMatch(component,/member-photo-crop-zoom|zoomBy\(|onClick=\{reset\}/);
  assert.doesNotMatch(css,/member-photo-crop-zoom/);
 });
+
+test('4:3 garage crop clamps both dimensions without stretching a portrait',()=>{
+ const box=cropMetrics(600,1200,400,1,300);
+ assert.equal(box.frameHeight,300);
+ const edge=clampCropOffsets(900,900,box);
+ assert.deepEqual(edge,{x:0,y:250});
+ assert.deepEqual(cropDrawRect(box,edge),{left:0,top:0,width:400,height:800});
+ assert.throws(()=>cropMetrics(600,1200,400,1,0),RangeError);
+});
+
+test('4:3 garage crop pans a wide original without transparent bands',()=>{
+ const box=cropMetrics(1200,600,400,1,300);
+ assert.equal(box.width,600);
+ assert.equal(box.height,300);
+ assert.deepEqual(clampCropOffsets(-999,999,box),{x:-100,y:0});
+ assert.deepEqual(cropDrawRect(box,{x:-100,y:0}),{left:-200,top:0,width:600,height:300});
+});

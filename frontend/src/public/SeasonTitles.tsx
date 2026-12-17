@@ -15,6 +15,7 @@ export type SeasonTitle = {id:string;year:number;classId:string;className:string
 type TitlePage = {data:SeasonTitle[];nextCursor:string|null};
 const labels = ['Чемпион USD','Вице-чемпион USD','Бронзовый призёр сезона'];
 const icons = [Trophy,Award,Medal];
+const seasonGalleryPlaces=['Чемпион сезона','Вице-чемпион сезона','Бронзовый призёр сезона'];
 export const seasonTitleLabel=(row:SeasonTitle)=>row.nomination==='KING_OF_BASSRACE'?'King of BassRace':labels[row.place-1];
 function TitleProtocol({row}:{row:SeasonTitle}){
  return row.sourceStageId
@@ -47,7 +48,7 @@ function SeasonTitleGallery({rows,catalog}:{rows:SeasonTitle[];catalog:readonly 
       return <li className="sport-award-card" key={row.id+'-'+row.place} data-place={king?undefined:row.place} data-nomination={king?row.nomination:undefined}>
        <div className="usd-title-podium__rank">
         {!king&&<strong aria-label={row.place+'-е место'}>{String(row.place).padStart(2,'0')}</strong>}
-        <span>{king&&<Trophy aria-hidden size={18}/>}{seasonTitleLabel(row)}</span>
+        <span>{king&&<Trophy aria-hidden size={18}/>}{king?seasonTitleLabel(row):seasonGalleryPlaces[row.place-1]+' '+row.year}</span>
        </div>
        <Link className="usd-title-identity" to={'/participants/'+encodeURIComponent(row.participantId)}>
         {row.hasPhoto&&<Photo className="usd-title-avatar" alt="" src={getPublicEntityPhotoUrl('PARTICIPANT_PHOTO',row.participantId)} fallback={<Icon aria-hidden/>}/>}
@@ -56,9 +57,7 @@ function SeasonTitleGallery({rows,catalog}:{rows:SeasonTitle[];catalog:readonly 
        {king&&<p>Победа во всех классах финала</p>}
        {row.currentTeam&&<p>Сейчас в команде: {row.currentTeam}</p>}
        {row.seasonCar&&<Link className="usd-title-car" to={'/cars/'+encodeURIComponent(row.seasonCar.id)}>
-        <span className="usd-title-car-frame">
-         <Photo className="usd-title-car-photo" alt="" src={getPublicEntityPhotoUrl('CAR_PHOTO',row.seasonCar.id)} fallback={<Icon aria-hidden/>}/>
-        </span>
+        <Photo className="usd-title-car-photo" alt="" src={getPublicEntityPhotoUrl('CAR_PHOTO',row.seasonCar.id)}/>
         <span>{row.sourceStageId?'На финале: ':'На этапе сезона: '}{row.seasonCar.brand} {row.seasonCar.model}</span>
        </Link>}
       </li>;

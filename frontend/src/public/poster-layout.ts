@@ -1,7 +1,8 @@
 export type ShareCard = {
- id:string; title:string; measure?:string; detail:string[];
- verifyPath?:string; verifyRow?:unknown; resultCarId?:string;
- /** Undefined: general garage photo. Null: no verified final photo is public. */
+ id:string; title:string; measure?:string; detail:string[]; group?:string;
+ seasonStats?:{year:number;stages:number;results:number;wins:number;podiums:number};
+ verifyPath?:string; verifyRow?:unknown; resultCarId?:string; resultPhotoOnly?:boolean;
+ /** Undefined: general garage photo. Null: no verified final car photo is public. */
  finalPhotoId?:string|null;
 };
 export function fitPosterLines(value:string,width:number,max:number,min:number,count:number,measure:(value:string,size:number)=>number){
@@ -26,8 +27,9 @@ export function fitPosterLines(value:string,width:number,max:number,min:number,c
 
 const family='"Roboto Condensed", sans-serif';
 export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCard,emblem:HTMLImageElement,
- qr:HTMLCanvasElement,photo:HTMLImageElement|null,caption:string,profileUrl:string,photoFromAnotherCar=false){
+ qr:HTMLCanvasElement,photo:HTMLImageElement|null,caption:string,profileUrl:string,photoFromAnotherCar=false,participantPhoto:HTMLImageElement|null=null){
  const portrait=ctx.canvas.height===1920;
+ const season=card.seasonStats,measurement=card.resultPhotoOnly&&card.measure;
  const height=ctx.canvas.height, safe=72, width=1080-safe*2;
  const text=(value:string,y:number,max:number,color:string,weight=750,limit=width,rows=1,x=safe)=>{
   const {size,lines}=fitPosterLines(value,limit,max,22,rows,(str,n)=>{
@@ -67,8 +69,12 @@ export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCa
   ctx.fillStyle=shade;ctx.fillRect(0,0,1080,hero);
  }else{
   const side=portrait?540:290;
-  ctx.drawImage(emblem,portrait?270:720,portrait?323:65,side,side);
-  if(!portrait){
+  if(!season||!portrait)ctx.drawImage(emblem,portrait?270:720,portrait?323:65,side,side);
+  if(season){
+   if(portrait)ctx.drawImage(emblem,717,356,290,290);
+   text(String(season.year),portrait?370:140,portrait?220:151,primary,900,620);
+   rect(safe,portrait?660:349,112,8,red);
+  }else if(!portrait){
    text('USD',136,151,primary,900,610);
    rect(safe,349,112,8,red);
   }
@@ -79,14 +85,35 @@ export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCa
  const footer=portrait?1495:846;
  const offset=portrait?hero-25:hero;
  rect(safe,offset+5,9,portrait?56:41,red);
- let y=text(card.title.toUpperCase(),offset,portrait?55:41,red,850,width-30,1,safe+30);
+ let y=text((season&&!photo?'Итоги сезона':card.title).toUpperCase(),offset,portrait?55:41,red,850,width-30,1,safe+30);
  y+=portrait?22:14;
- y=text(name.toUpperCase(),y,portrait?94:73,primary,900,width,2);
- if(card.measure)y=text(card.measure,y+7,portrait?105:79,primary,900);
+ if(measurement)y=text(measurement,y,portrait?112:84,primary,900)+10;
+ if(participantPhoto){
+  const side=portrait?118:96,x=1080-safe-side,top=y;
+  const scale=side/Math.min(participantPhoto.naturalWidth,participantPhoto.naturalHeight);
+  const w=participantPhoto.naturalWidth*scale,h=participantPhoto.naturalHeight*scale;
+  ctx.save();ctx.beginPath();ctx.arc(x+side/2,top+side/2,side/2,0,Math.PI*2);ctx.clip();
+  ctx.drawImage(participantPhoto,x+(side-w)/2,top+(side-h)/2,w,h);ctx.restore();
+  y=Math.max(top+side,text(name.toUpperCase(),top,portrait?92:71,primary,900,width-side-28,2));
+ }else y=text(name.toUpperCase(),y,portrait?94:73,primary,900,width,2);
+ if(card.measure&&!measurement)y=text(card.measure,y+7,portrait?105:79,primary,900);
  y+=portrait?18:8;
- const available=footer-y-18;
- const detailSize=Math.min(portrait?44:36,Math.floor(available/Math.max(1,card.detail.length)/1.13));
- for(const line of card.detail)y=text(line,y,detailSize,muted,550);
+ if(season){
+  const stats:[[number,string],[number,string],[number,string],[number,string]]=[
+   [season.stages,'Этапов'],[season.results,'Результатов'],[season.wins,'Побед'],[season.podiums,'Подиумов'],
+  ];
+  const step=Math.floor(width/stats.length),h=portrait?72:62;
+  for(const [i,[stat,label]] of stats.entries()){
+   const x=safe+i*step;
+   text(String(stat),y,h,primary,900,step-18,1,x);
+   text(label,y+h+3,29,muted,550,step-18,1,x);
+  }
+  y+=h+41;
+ }else{
+  const available=footer-y-18;
+  const detailSize=Math.min(portrait?44:36,Math.floor(available/Math.max(1,card.detail.length)/1.13));
+  for(const line of card.detail)y=text(line,y,detailSize,muted,550);
+ }
  if(y>footer-8)throw new Error('poster-overflow');
  rect(safe,footer,width,2,'#43444b');
  const qrSide=portrait?186:168;

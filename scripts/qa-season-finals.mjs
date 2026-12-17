@@ -187,28 +187,45 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'public calendar must fit '+width);
   await page.goto(base+'/hall-of-fame?view=titles');
   const podium=page.getByRole('region',{name:'Сезонные титулы'});
-  await podium.getByText('Бронзовый призёр сезона',{exact:true}).waitFor();
+  await podium.getByText('Бронзовый призёр сезона 2026',{exact:true}).waitFor();
   const spl=podium.locator('.usd-title-direction').filter({has:page.getByRole('heading',{name:'SPL',exact:true})});
   assert.deepEqual(await podium.locator('.usd-title-direction>h3').allTextContents(),['SPL','BassRace']);
   assert.deepEqual(await spl.locator('h4').allTextContents(),['Limited 2.0','2x2']);
   const medals=spl.locator('.usd-title-class').first().locator('.usd-title-podium [data-place]');
-  const galleryPhotos=medals.locator('.usd-title-car-frame');
-  const firstFrame=galleryPhotos.first();
-  await firstFrame.scrollIntoViewIfNeeded();
-  await page.waitForFunction(()=>[...document.querySelectorAll('.usd-title-car-frame img')].slice(0,2).every(img=>img.complete&&img.naturalWidth>0));
-  const media=await galleryPhotos.evaluateAll(frames=>frames.map(frame=>{
-   const rect=frame.getBoundingClientRect();
-   const img=frame.querySelector('img');
-   return {width:rect.width,height:rect.height,fit:img&&getComputedStyle(img).objectFit,natural:img&&img.naturalWidth/img.naturalHeight};
+  assert.ok(await medals.first().evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineStart)>=12),
+   'each award is a padded, readable editorial card');
+  const screenshotOnly='.u-header,.u-mobile-dock,.u-skip{visibility:hidden!important}';
+  const carLinks=medals.locator('.usd-title-car');
+  await carLinks.first().scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>[...document.querySelectorAll('.usd-title-car img')].slice(0,2).every(img=>img.complete&&img.naturalWidth>0));
+  await carLinks.nth(2).locator('.p-photo-fallback').waitFor({state:'attached'});
+  const media=await carLinks.evaluateAll(links=>links.map(link=>{
+   const img=link.querySelector('img');
+   if(!img)return {fallback:!!link.querySelector('.p-photo-fallback'),hidden:link.querySelector('.p-photo-fallback')?.getClientRects().length===0};
+   const rect=img.getBoundingClientRect();
+   return {width:rect.width,height:rect.height,ratio:img.naturalWidth/img.naturalHeight,
+    direct:img.parentElement===link,captionAfterPhoto:img.nextElementSibling?.tagName==='SPAN'};
   }));
   assert.equal(media.length,3);
-  assert.ok(media[0].natural>1&&media[1].natural<1);
-  assert.ok(media.slice(0,2).every(m=>m.fit==='contain'));
-  assert.ok(media.every(m=>Math.abs(m.width/m.height-1.5)<.01));
+  assert.ok(media[0].ratio>1&&media[1].ratio<1);
+  assert.ok(media.slice(0,2).every(m=>m.direct&&m.captionAfterPhoto&&Math.abs(m.width/m.height-m.ratio)<.015),
+   'show the complete image at its native aspect ratio, without a shared frame');
+  assert.ok(media[0].width>=200&&media[1].height>=210,'both pictures must be comfortably visible on '+width);
+  assert.ok(media[2].fallback&&media[2].hidden,'unavailable photo keeps the model link, without a fake picture');
   assert.equal(await medals.first().locator('.usd-title-car').getAttribute('href'),'/cars/car-1');
+  const inViewport=await medals.evaluateAll(cards=>cards.every(card=>{
+   const rect=card.getBoundingClientRect();
+   return rect.left>=14&&innerWidth-rect.right>=14;
+  }));
+  assert.ok(inViewport,'cards must have visible page gutters at '+width);
+  if(width>=1000){
+   const heights=await medals.evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().height));
+   assert.ok(Math.max(...heights)-Math.min(...heights)<1,'desktop podium cards share a common card height');
+  }
+
   assert.deepEqual(await medals.evaluateAll(rows=>rows.map(row=>Number(row.dataset.place))),[1,2,3],
    'A different award ID for each place must not hide the first two athletes');
-  for(const [index,label] of ['Чемпион USD','Вице-чемпион USD','Бронзовый призёр сезона'].entries()){
+  for(const [index,label] of ['Чемпион сезона 2026','Вице-чемпион сезона 2026','Бронзовый призёр сезона 2026'].entries()){
    const medal=medals.nth(index);
    assert.ok(await medal.getByText(label,{exact:true}).isVisible());
    assert.equal(await medal.locator('.usd-title-identity').getAttribute('href'),'/participants/athlete-'+(index+1));
@@ -225,8 +242,11 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'titles must fit '+width);
   await page.mouse.move(1,1);
   if(screenshots){
+   await page.evaluate(()=>window.scrollTo(0,0));
+   await page.screenshot({path:screenshots+'/'+width+'-titles-page.png',fullPage:true});
    await podium.screenshot({path:screenshots+'/'+width+'-official-final.png'});
-   await spl.screenshot({path:screenshots+'/'+width+'-class-and-photos.png'});
+   await spl.evaluate(el=>{const y=el.getBoundingClientRect().top+window.scrollY;window.scrollTo(0,Math.max(0,y-26))});
+   await page.screenshot({path:screenshots+'/'+width+'-class-and-photos.png',style:screenshotOnly});
   }
   await page.goto(base+'/hall-of-fame?view=titles&year=2026&directionId=dir-spl&classId=other-spl');
   await podium.getByRole('heading',{name:'2x2',exact:true}).waitFor();

@@ -8,8 +8,12 @@ type Gesture={kind:'drag';startX:number;startY:number;x:number;y:number}|
  {kind:'pinch';distance:number;middleX:number;middleY:number;zoom:number;x:number;y:number};
 
 export default function ParticipantPhotoCropper({
- file,busy,onCancel,onSave,
-}:{file:File;busy:boolean;onCancel:()=>void;onSave:(prepared:File)=>Promise<void>}){
+ file,busy,onCancel,onSave,variant='avatar',
+}:{file:File;busy:boolean;variant?:'avatar'|'car';onCancel:()=>void;onSave:(prepared:File)=>Promise<void>}){
+ const car=variant==='car';
+ const committing=useRef(false);
+ const [encoding,setEncoding]=useState(false);
+ const locked=busy||encoding;
  const area=useRef<HTMLDivElement>(null);
  const displayed=useRef<HTMLImageElement>(null);
  const preview=useRef<HTMLCanvasElement>(null);
@@ -21,7 +25,7 @@ export default function ParticipantPhotoCropper({
 
  const measure=()=>{
   const image=imageState.current.image,frame=area.current?.clientWidth??0;
-  return image&&frame>0?cropMetrics(image.naturalWidth,image.naturalHeight,frame,imageState.current.zoom):null;
+  return image&&frame>0?cropMetrics(image.naturalWidth,image.naturalHeight,frame,imageState.current.zoom,car?frame*3/4:frame):null;
  };
  const paint=(canvas:HTMLCanvasElement,circle:boolean)=>{
   const image=imageState.current.image,metrics=measure();
@@ -46,7 +50,7 @@ export default function ParticipantPhotoCropper({
   img.style.height=rect.height+'px';
   img.style.left=rect.left+'px';
   img.style.top=rect.top+'px';
-  if(preview.current)paint(preview.current,true);
+  if(preview.current)paint(preview.current,!car);
  };
  useEffect(()=>{
   let active=true;
@@ -80,14 +84,14 @@ export default function ParticipantPhotoCropper({
   }else gesture.current=null;
  };
  const onDown=(event:PointerEvent<HTMLDivElement>)=>{
-  if(!ready||busy)return;
+  if(!ready||locked)return;
   event.preventDefault();
   event.currentTarget.setPointerCapture(event.pointerId);
   activePointers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
   setupGesture();
  };
  const onMove=(event:PointerEvent<HTMLDivElement>)=>{
-  if(!activePointers.current.has(event.pointerId)||busy)return;
+  if(!activePointers.current.has(event.pointerId)||locked)return;
   event.preventDefault();
   activePointers.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
   const list=points(),g=gesture.current,st=imageState.current;
@@ -110,37 +114,51 @@ export default function ParticipantPhotoCropper({
   setupGesture();
  };
  const save=()=>{
-  if(!ready||busy||!imageState.current.image)return;
+  if(!ready||locked||committing.current||!imageState.current.image)return;
+  committing.current=true;setEncoding(true);
   setError('');
   const canvas=document.createElement('canvas');
-  canvas.width=640;canvas.height=640;
+  canvas.width=car?1200:640;canvas.height=car?900:640;
   paint(canvas,false);
   canvas.toBlob(blob=>{
-   if(!blob){setError('Не удалось сохранить фотографию. Попробуйте другое изображение.');return;}
-   void onSave(new File([blob],'usd-profile-avatar.jpg',{type:'image/jpeg'}))
-    .catch(()=>setError('Не удалось загрузить фотографию. Попробуйте ещё раз.'));
+   if(!blob){
+    setError('Не удалось сохранить фотографию. Попробуйте другое изображение.');
+    committing.current=false;setEncoding(false);return;
+   }
+   void onSave(new File([blob],car?'usd-car-cover.jpg':'usd-profile-avatar.jpg',{type:'image/jpeg'}))
+    .catch(error=>setError(error instanceof Error&&error.message?error.message:'Не удалось загрузить фотографию. Попробуйте ещё раз.'))
+    .finally(()=>{committing.current=false;setEncoding(false)});
   },'image/jpeg',0.9);
  };
 
- return <section className="participant-section member-photo-crop" aria-label="Кадрирование фотографии профиля">
-  <button type="button" className="member-photo-crop-back" onClick={onCancel} disabled={busy}>← К личным данным</button>
+ return <section className={'participant-section member-photo-crop'+(car?' member-photo-crop--car':'')} aria-label={car?'Предпросмотр обложки автомобиля':'Кадрирование фотографии профиля'}>
+  <button type="button" className="member-photo-crop-back" onClick={onCancel} disabled={locked}>{car?'← К автомобилю':'← К личным данным'}</button>
   <div className="participant-section-head"><div>
-   <span className="eyebrow">ФОТО ПРОФИЛЯ / ПРЕДПРОСМОТР</span>
-   <h2>Настройка фото</h2>
-   <p>Передвигайте фото пальцем, увеличивайте двумя пальцами. Без ползунков.</p>
+   <span className="eyebrow">{car?'ГАРАЖ / 4:3':'ФОТО ПРОФИЛЯ / ПРЕДПРОСМОТР'}</span>
+   <h2>{car?'Обложка автомобиля':'Настройка фото'}</h2>
+   <p>{car?'Расположите машину целиком в кадре. Можно перетащить фото или увеличить его двумя пальцами. С клавиатуры: стрелки и +/−.':'Передвигайте фото пальцем, увеличивайте двумя пальцами. Без ползунков.'}</p>
   </div></div>
   <div className="member-photo-crop-frame" ref={area} role="group" aria-label="Выберите область фотографии"
+   tabIndex={car?0:undefined} onKeyDown={car?event=>{
+    if(!ready||locked)return;
+    const steps:Record<string,[number,number]>={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]};
+    const delta=steps[event.key],st=imageState.current;
+    if(delta){st.x+=delta[0];st.y+=delta[1];}
+    else if(event.key==='+'||event.key==='='||event.key==='-')st.zoom=Math.max(1,Math.min(5,st.zoom*(event.key==='-'?1/1.1:1.1)));
+    else return;
+    event.preventDefault();render();
+   }:undefined}
    onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onEnd} onPointerCancel={onEnd}>
    <img ref={displayed} alt="" draggable={false} className="member-photo-crop-source"/>
    <div className="member-photo-crop-ring" aria-hidden="true"/>
    {!ready&&!error&&<span className="member-photo-crop-loading" role="status">Подготавливаем фото…</span>}
   </div>
-  <p className="member-photo-crop-caption">Так будет выглядеть аватар</p>
-  <canvas ref={preview} className="member-photo-crop-preview" width={160} height={160} aria-label="Предпросмотр аватара" role="img"/>
+  <p className="member-photo-crop-caption">{car?'Так будет выглядеть обложка':'Так будет выглядеть аватар'}</p>
+  <canvas ref={preview} className="member-photo-crop-preview" width={car?320:160} height={car?240:160} aria-label={car?'Кадр обложки 4:3':'Предпросмотр аватара'} role="img"/>
   {error&&<p role="alert" className="member-photo-crop-error">{error}</p>}
   <div className="member-photo-crop-actions">
-   <button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Отмена</button>
-   <button type="button" className="primary-button" onClick={save} disabled={!ready||busy}>{busy?'Загружаем…':'Применить фото'}</button>
+   <button type="button" className="secondary-button" onClick={onCancel} disabled={locked}>Отмена</button>
+   <button type="button" className="primary-button" onClick={save} disabled={!ready||locked}>{busy?'Загружаем…':encoding?'Готовим кадр…':car?'Сохранить обложку':'Применить фото'}</button>
   </div>
   <small>Фото загружается только после подтверждения. Исходный файл не меняется.</small>
  </section>;

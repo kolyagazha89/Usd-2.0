@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { carMergeConflicts, mergeFingerprint, carMergePhotoPlan, type MergeFacts } from './car-merge-policy';
+import { carMergeConflicts, mergeFingerprint, carMergePhotoPlan, isEmptyImportedConfiguration, type MergeFacts } from './car-merge-policy';
 
 const facts = (overrides: Partial<MergeFacts> = {}): MergeFacts => ({
   source: { id:'source', participantId:'athlete', isActive:true, isPublic:true, photoUrl:null, legacyId:null },
@@ -50,5 +50,19 @@ describe('duplicate vehicle consolidation policy', () => {
   it('binds confirmation to the precise preview contents, not just totals', () => {
     expect(mergeFingerprint({ids:['a','b']})).not.toBe(mergeFingerprint({ids:['a','c']}));
     expect(mergeFingerprint({ids:['a','b']})).toBe(mergeFingerprint({ids:['a','b']}));
+  });
+});
+
+describe('empty imported configurations',()=>{
+  const version={vibrationIsolation:null,additionalDescription:'LEGACY_IMPORT: точная конфигурация автомобиля в историческом импорте отсутствовала.',_count:{amplifiers:0,audioComponents:0,batteries:0,generators:0,headUnits:0,historicalConfirmations:0}};
+  const config={name:'LEGACY_IMPORT',versions:[version]};
+  it('archives only placeholder import configurations, including those referenced by historical registrations',()=>{
+    expect(isEmptyImportedConfiguration(config)).toBe(true);
+    expect(isEmptyImportedConfiguration({...config,name:'Моя сборка'})).toBe(false);
+  });
+  it('preserves equipment, insulation, descriptions and confirmed versions',()=>{
+    for(const v of [{...version,vibrationIsolation:'Brand'},{...version,additionalDescription:'Real build notes'},
+      {...version,_count:{...version._count,audioComponents:1}},{...version,_count:{...version._count,historicalConfirmations:1}}])
+      expect(isEmptyImportedConfiguration({...config,versions:[version,v]})).toBe(false);
   });
 });

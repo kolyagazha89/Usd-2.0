@@ -51,7 +51,7 @@ let holdSettings;
 let holdCalendar;
 let recordsFailed = false;
 let awardsFailed = false;
-let photoBroken=false,sitePosters=true,withdrawn=false;
+let photoBroken=false,sitePosters=true,withdrawn=false,portraitWithdrawn=false;
 let waitForPhoto;
 let kingPublished=true;
 let sessionUser=null;
@@ -158,12 +158,17 @@ try {
    if(awardsFailed)status=503;
   } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
    body={data:hallAwards.slice(-1).map(award=>({...award,historical:true})),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
-  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,cars:withdrawn?[]:[carFixture,{...carFixture,id:'synthetic-car2',model:'Вторая машина'}],registrations:[
+  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,photoUrl:'synthetic-profile-portrait',cars:withdrawn?[]:[carFixture,{...carFixture,id:'synthetic-car2',model:'Вторая машина'}],registrations:[
    {id:'career-2025',car:carFixture,configurationVersion:{id:'version-1',configurationId:'sound-system',version:1},stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
    {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
   ],sportAwardsVisible:true};
   else if(apiPath==='/participants/'+otherPerson.id) body=otherPerson;
   else if (apiPath==='/cars/'+carFixture.id) body={...carFixture,participant:publicPerson};
+  else if(apiPath==='/media/public-file/PARTICIPANT_PHOTO/'+publicPerson.id){
+   if(portraitWithdrawn)return route.fulfill({status:404,headers:{'access-control-allow-origin':'*'}});
+   return route.fulfill({contentType:'image/svg+xml',headers:{'access-control-allow-origin':'*'},
+    body:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="360"><rect width="100%" height="100%" fill="#dd22aa"/><circle cx="150" cy="145" r="52" fill="#222"/><path d="M75 310q0-110 75-110t75 110" fill="#222"/></svg>'});
+  }
   else if(apiPath.startsWith('/media/public-file/CAR_PHOTO/')){
    if(waitForPhoto)await waitForPhoto;
    if(photoBroken&&request.method()==='HEAD')return route.fulfill({status:404,headers:{'access-control-allow-origin':'*'}});
@@ -750,9 +755,28 @@ try {
  }
  const {inspectPoster}=await import('./passport-poster-qa.mjs');
  await inspectPoster(page,card,base,'square',false,screenshots&&screenshots+'/'+engine+'-poster-text.png');
- const withPhoto=card.getByRole('checkbox',{name:/Добавить опубликованное фото/});
+ const withPhoto=card.getByRole('checkbox',{name:/Добавить опубликованное фото автомобиля/});
  await withPhoto.check();
  await inspectPoster(page,card,base,'square',true,screenshots&&screenshots+'/'+engine+'-poster-square.png');
+ const content=card.getByLabel('Содержание');
+ assert.equal(await content.locator('optgroup[label="Результаты"] option').count(),2);
+ await content.selectOption('measurement-career-record-2026');
+ await card.getByText(/фото автомобиля из результата: Lada Тестовый автомобиль/).waitFor();
+ assert.equal(await card.getByLabel('Фото из гаража').count(),0,'result only permits the car used for that measurement');
+ await inspectPoster(page,card,base,'portrait',true,screenshots&&screenshots+'/'+engine+'-poster-result-2026.png',true);
+ await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+ await preview.waitFor();
+ portraitWithdrawn=true;
+ await card.getByRole('button',{name:'Скачать PNG'}).click();
+ await card.getByText(/Не удалось загрузить фото/).waitFor();
+ assert.equal(await preview.count(),0,'a withdrawn participant photo invalidates the combined preview');
+ portraitWithdrawn=false;
+ await content.selectOption('season-2026');
+ assert.match(await content.locator('option[value="season-2026"]').textContent(),/Итоги сезона 2026.*Результатов: 1/);
+ await withPhoto.uncheck();
+ await inspectPoster(page,card,base,'square',false,screenshots&&screenshots+'/'+engine+'-poster-season-2026.png',true);
+ await content.selectOption('result-sport-award-24');
+ await withPhoto.check();
  const kingOption=card.getByLabel('Содержание').locator('option[value="title-synthetic-king"]');
  assert.equal(await kingOption.count(),1);
  assert.doesNotMatch(await kingOption.textContent(),/1-е место/);
