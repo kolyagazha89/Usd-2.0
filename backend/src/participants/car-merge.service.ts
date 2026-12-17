@@ -72,7 +72,11 @@ export class CarMergeService {
   async list(userId:string,admin=false){
     await this.actor(userId,admin);
     const rows=await this.requests(this.db,admin?undefined:userId);
-    return admin?rows.filter(r=>r.status==='PENDING'):rows;
+    if(!admin)return rows;
+    const pending=rows.filter(r=>r.status==='PENDING');
+    const participants=await this.db.participant.findMany({where:{id:{in:[...new Set(pending.map(r=>r.participantId))]}},select:{id:true,firstName:true,lastName:true,middleName:true,team:true}});
+    const byId=new Map(participants.map(p=>[p.id,p]));
+    return pending.map(r=>({...r,participant:byId.get(r.participantId)??null}));
   }
   async submit(userId:string,value:unknown){
     const actor=await this.actor(userId,false);

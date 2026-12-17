@@ -87,6 +87,7 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
     expect(repeated.requestId).toBe(first.requestId);
     expect(await db.adminNotification.count({where:{eventKey:'car-merge-request:'+first.requestId}})).toBe(1);
     expect((await service.list(ids.member))[0].status).toBe('PENDING');
+    expect((await service.list(ids.admin,true))[0]).toMatchObject({participantId:ids.participant,participant:{id:ids.participant,firstName:'Synthetic',lastName:'Owner'}});
     expect(await service.list(ids.other)).toEqual([]);
     expect((await db.registration.findUniqueOrThrow({where:{id:ids.registration}})).carId).toBe(ids.source);
   });
