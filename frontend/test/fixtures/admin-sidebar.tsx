@@ -14,7 +14,6 @@ export async function runSidebarWorkflow() {
     onLogout: async () => {},
     PageContent: () => <div>Admin page</div>,
     roleName: { ADMIN: "Администратор", PARTICIPANT: "Участник" } as any,
-    cacheBrandLogo: () => {},
   };
   const renderAt = async (path: string) => {
     await act(async () => root.render(<AdminShell {...props} path={path} />));
@@ -55,7 +54,6 @@ export async function runVenueSidebarWorkflow() {
     setMobileOpen:()=>{},onLogout:async()=>{},
     PageContent:()=> <div>Event day workspace</div>,
     roleName:{ADMIN:"Администратор",PARTICIPANT:"Участник"} as any,
-    cacheBrandLogo:()=>{},
   };
   try {
     await act(async()=>root.render(<AdminShell {...props} path="/admin/event-day"/>));
@@ -94,7 +92,7 @@ export async function runDrawerFocusWorkflow(){
   const [path,go]=React.useState('/admin/results');
   return <AdminShell user={{id:'staff',role:'ADMIN',email:'staff@example.invalid'} as any} path={path} go={go}
    mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} onLogout={async()=>{}}
-   PageContent={()=> <button>Рабочий экран</button>} roleName={{ADMIN:'Администратор'} as any} cacheBrandLogo={()=>{}}/>;
+   PageContent={()=> <button>Рабочий экран</button>} roleName={{ADMIN:'Администратор'} as any}/>;
  }
  const el=(selector:string)=>document.querySelector<HTMLElement>(selector)!;
  const click=async(selector:string)=>act(async()=>el(selector).click());

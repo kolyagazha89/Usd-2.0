@@ -5,7 +5,8 @@ import {VENUE_ADMIN_HOME,venueAdminMenuAllowed} from './venue-admin-mode';
 import {bindAdminDrawerSwipe} from '../navigation/admin-drawer-swipe';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {AlertTriangle,BarChart3,Bell,CalendarDays,CarFront,ChevronRight,ClipboardCheck,Database,FileClock,FileInput,Flag, Gauge,History,Layers,LayoutDashboard,LockKeyhole,LogOut,Mail,Menu,Package,Settings2,ShieldAlert,Trophy,UserRound,Users,X,ArrowUpRight,FileText,WifiOff} from 'lucide-react';
-import {apiGet,getPublicSiteAsset,type Role,type User} from '../api';
+import {apiGet,type Role,type User} from '../api';
+import {accountLogoError, useAccountLogo} from '../account-logo';
 
 const nav=[
  {section:'Рабочий стол',label:'Уведомления',path:'/admin/inbox',icon:Bell,roles:['ADMIN']},
@@ -92,10 +93,8 @@ function navPermissionModule(path:string):string {
  return '';
 }
 
-const BRAND_LOGO_CACHE='usd_brand_logo';
-function readBrandLogo(){try{return localStorage.getItem(BRAND_LOGO_CACHE)??''}catch{return''}}
 
-export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageContent,roleName,cacheBrandLogo,bootHidden}:{user:User;bootHidden?:boolean;path:string;go:(p:string)=>void;mobileOpen:boolean;setMobileOpen:(v:boolean)=>void;onLogout:()=>Promise<void>;PageContent:React.ComponentType<any>;roleName:Record<Role,string>;cacheBrandLogo:(url:string)=>void}){
+export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageContent,roleName,bootHidden}:{user:User;bootHidden?:boolean;path:string;go:(p:string)=>void;mobileOpen:boolean;setMobileOpen:(v:boolean)=>void;onLogout:()=>Promise<void>;PageContent:React.ComponentType<any>;roleName:Record<Role,string>}){
  const routePath=path.split('?')[0];
  const venueMode=(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true;
  const shellRef=useRef<HTMLDivElement>(null),drawerState=useRef({mobileOpen,setMobileOpen});
@@ -148,8 +147,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
   return()=>{document.body.style.overflow=previous;document.removeEventListener('keydown',handleKey)};
  },[expanded,setMobileOpen]);
 
- const[logo,setLogo]=useState(readBrandLogo());
- useEffect(()=>{let active=true;getPublicSiteAsset('branding-logoUrl').then(r=>{if(!active||!r?.url)return;cacheBrandLogo(r.url);setLogo(r.url);}).catch(()=>{});return()=>{active=false}},[]);
+ const [logo]=useAccountLogo();
  const [marketPilot,setMarketPilot]=useState(false);
  useEffect(()=>{
   if(venueMode||user.role!=='ADMIN')return;
@@ -172,7 +170,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
   <aside id="usd-admin-sidebar" ref={sidebar} inert={narrow&&!expanded} className={`sidebar ${expanded?'open':''}`}>
    <div className="sidebar-top">
     <button className="brand-button" onClick={()=>go(venueMode?VENUE_ADMIN_HOME:'/admin')} aria-label="USD">
-     <span className="brand-mark small">{logo?<img className="brand-logo-shell" src={logo} alt="USD"/>:<span>USD</span>}</span>
+     <span className="brand-mark small"><img key={logo} className="brand-logo-shell" src={logo} alt="USD" referrerPolicy="no-referrer" onError={accountLogoError}/></span>
      <span className="brand-title">USD</span>
     </button>
     <button ref={closeButton} className="icon-button mobile-close" onClick={()=>setMobileOpen(false)} aria-label="Закрыть меню"><X size={18}/></button>

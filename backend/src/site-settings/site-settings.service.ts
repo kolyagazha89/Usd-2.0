@@ -2,6 +2,7 @@ import {newsPhotoReferences,readNewsBlocks} from './news-article';
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
 import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
+import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
 import {fromStudioApplication,isStudioPlacement,publicPartner,studioPlacement} from './studio-placement';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
@@ -397,6 +398,18 @@ export class SiteSettingsService{
     };
   }
   async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
+  // Account pages need only the configured logo, not the public news, studio
+  // portfolios, legal documents or catalogs. An empty installation is valid.
+  async getPublicBranding() {
+    const row = await this.prisma.siteSettings.findUnique({
+      where: { id: 'default' }, select: { branding: true },
+    });
+    const branding = row?.branding;
+    const url = branding && typeof branding === 'object' && !Array.isArray(branding)
+      ? branding.logoUrl : null;
+    const logoUrl = typeof url === 'string' ? url.trim() || null : null;
+    return rewriteLegacyPublicMediaUrls({ logoUrl }, process.env.API_PUBLIC_URL ?? 'https://api.usd-russia.ru');
+  }
   async getPublic(view?: string) {
     const s = this.shape(await this.prisma.siteSettings.findUnique({ where: { id: 'default' } }));
     const legal = s.legal as Record<string, any>;
@@ -568,6 +581,7 @@ export class SiteSettingsService{
       if(input.featureControls!==undefined&&process.env.USD_VENUE_LAN_MODE==='true')
         throw new BadRequestException('Изменяйте эти функции в онлайн-админке USD.');
       this.validateCatalogs(input.catalogs);
+      input={...input,partners:retainStudioArticlesInPartnerPatch(input.partners,current.partners)};
       this.validatePartners(input.partners,current.partners);
       const newsAssetIds=this.validateNews(input.news,current.news);
       if(newsAssetIds.size){

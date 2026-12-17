@@ -25,6 +25,15 @@ export function publicPartner(row:Record<string,unknown>,proEnabled:boolean){
  if(!studio&&fromStudioApplication(row.id))return null;
  const inPartners=!studio||placement!=='USD_PRO';
  const profile=studio&&placement!=='PARTNERS'&&proEnabled&&row.isPublished===true?readStudioProfile(row.studioProfile):null;
+ // Public readers (including cached builds) already use work.id as the
+ // route segment. Keep the original URL; the cabinet only sees UUIDs.
+ if(profile?.works){
+  const stored=(row.studioProfile as {works:Record<string,unknown>[]}).works;
+  profile.works.forEach((work,index)=>{
+   const key=stored[index].legacyKey;
+   if(typeof key==='string'&&/^project-[1-8]$/.test(key))work.id=key;
+  });
+ }
  const inPro=Boolean(profile&&row.id);
  if(!inPartners&&!inPro)return null;
  // Off or invalid USD Pro cards are not in the public API. A deliberately
