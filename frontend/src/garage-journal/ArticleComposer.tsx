@@ -1,4 +1,4 @@
-import {Fragment,useEffect,useId,useLayoutEffect,useRef,useState,type ClipboardEvent,type KeyboardEvent,type ReactNode} from 'react';
+import {Fragment,useEffect,useId,useLayoutEffect,useRef,useState,type ClipboardEvent,type ChangeEvent,type KeyboardEvent,type ReactNode} from 'react';
 import {ArrowDown,ArrowUp,Heading2,ImagePlus,Link2,List,Quote,Trash2} from 'lucide-react';
 import type {ArticleBlock,ArticlePhoto} from './journal-api';
 import {ARTICLE_BLOCK_LIMIT,PARAGRAPH_LIMIT,isText,paragraph,pasteParagraphs,replaceArticleBlocks,shiftPhotoGap} from './journal-editing';
@@ -7,13 +7,13 @@ import './garage-journal.css';
 
 export type EditorDocument={title:string;blocks:ArticleBlock[]};
 export type PendingPhotoGap={at:number;count:number;nextName?:string;retry:()=>void;skip:()=>void;shift:(at:number)=>void};
-export function ArticleComposer({document,change,addPhotos,busy,incomplete,pending,renderImage,autoFocus=true,titleLimit=120}:{
+export function ArticleComposer({document,change,addPhotos,busy,incomplete,pending,renderImage,autoFocus=true,titleLimit=120,wrapTitle=false}:{
  document:EditorDocument;change:(document:EditorDocument)=>void;addPhotos:(files:File[],position:number,preparedDocument?:EditorDocument)=>void;
- busy:boolean;incomplete:boolean;pending?:PendingPhotoGap;renderImage?:(photo:ArticlePhoto)=>ReactNode;autoFocus?:boolean;titleLimit?:number;
+ busy:boolean;incomplete:boolean;pending?:PendingPhotoGap;renderImage?:(photo:ArticlePhoto)=>ReactNode;autoFocus?:boolean;titleLimit?:number;wrapTitle?:boolean;
 }){
  const [active,setActive]=useState<number|null>(null),[tip,setTip]=useState('');
  const {title,blocks}=document;
- const hintId=useId(),titleInput=useRef<HTMLInputElement>(null),canvas=useRef<HTMLDivElement>(null);
+ const hintId=useId(),titleInput=useRef<HTMLInputElement>(null),wrappedTitle=useRef<HTMLTextAreaElement>(null),canvas=useRef<HTMLDivElement>(null);
  const requestedFocus=useRef<{index:number;caret?:number}|null>(null);
  const structuralLock=busy;
  const capacity=ARTICLE_BLOCK_LIMIT-(pending?.count??0);
@@ -32,8 +32,33 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
  const insertionIndex=Math.min(blocks.length,current+1);
  const replaceEmpty=rows[current]?.kind==='paragraph'&&isText(rows[current])&&rows[current].text.trim()==='';
  const insertLocked=structuralLock||(blocks.length>=capacity&&!replaceEmpty);
+ // The journal can show the full headline on a narrow phone. It remains
+ // one logical line: pasted line breaks are spaces and Enter moves to the body.
+ useLayoutEffect(()=>{
+  const field=wrappedTitle.current;
+  if(!field)return;
+  let width=0,frame:number|undefined;
+  const fit=()=>{
+   frame=undefined;
+   const next=field.clientWidth;
+   if(!next||next===width)return;
+   width=next;
+   field.style.height='auto';
+   field.style.height=field.scrollHeight+'px';
+  };
+  fit();
+  if(typeof ResizeObserver==='undefined')return;
+  // Garage keeps inactive panels mounted. Ignore their zero width and avoid
+  // changing layout inside ResizeObserver delivery when a panel reopens.
+  const observer=new ResizeObserver(()=>{
+   const next=field.clientWidth;
+   if(next&&next!==width&&frame===undefined)frame=requestAnimationFrame(fit);
+  });
+  observer.observe(field);
+  return()=>{observer.disconnect();if(frame!==undefined)cancelAnimationFrame(frame)};
+ },[title,wrapTitle]);
  useEffect(()=>{
-  const input=titleInput.current;
+  const input=wrappedTitle.current??titleInput.current;
   if(!autoFocus||!input||!input.getClientRects().length)return;
   input.focus({preventScroll:true});
   const rect=input.getBoundingClientRect();
@@ -153,6 +178,15 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить ссылку" title="Ссылка" onClick={()=>add('link')}><Link2 size={18}/></button>
   <label className="secondary-button garage-editor-file"><ImagePlus size={18}/>Фото<input type="file" aria-label="Добавить фото" multiple accept="image/jpeg,image/png,image/webp" disabled={structuralLock||incomplete||blocks.length>=capacity} onChange={event=>{photo(Array.from(event.target.files??[]));event.target.value=''}}/></label>
  </div>;
+ const titleProps={
+  className:'garage-editor-prose garage-editor-prose--title',maxLength:titleLimit,value:title,disabled:busy,placeholder:'Моя история',
+  onChange:(event:ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>change({...document,title:event.target.value.replace(/[\r\n]+/g,' ')}),
+  onKeyDown:(event:KeyboardEvent<HTMLInputElement|HTMLTextAreaElement>)=>{
+   if(event.key!=='Enter'||event.nativeEvent.isComposing)return;
+   event.preventDefault();
+   canvas.current?.querySelector<HTMLElement>('[data-composer-row="0"] :is(textarea,input:not([type=file]))')?.focus();
+  },
+ };
  return <div className="garage-editor-composer" onDragOver={event=>{
   if(event.dataTransfer.types.includes('Files'))event.preventDefault();
  }} onDrop={event=>{
@@ -166,8 +200,9 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
   if(images.length){event.preventDefault();photo(images,undefined,event.target)}
  }}>
    <div className="garage-editor-document" ref={canvas}>
-   <label className="garage-editor-title">Заголовок статьи<input className="garage-editor-prose garage-editor-prose--title" ref={titleInput} maxLength={titleLimit} value={title} disabled={busy} placeholder="Моя история" onChange={event=>change({...document,title:event.target.value})}
-    onKeyDown={event=>{if(event.key==='Enter'&&!event.nativeEvent.isComposing){event.preventDefault();canvas.current?.querySelector<HTMLElement>('[data-composer-row="0"] :is(textarea,input:not([type=file]))')?.focus()}}}/></label>
+   <label className="garage-editor-title">Заголовок статьи
+    {wrapTitle?<textarea aria-label="Заголовок статьи" rows={1} ref={wrappedTitle} {...titleProps}/>:<input ref={titleInput} {...titleProps}/>}
+   </label>
    <div className="garage-editor-blocks">{rows.map((block,index)=><Fragment key={block.kind==='image'?block.assetId:index}>{failedPhoto(index)}<div className={'garage-editor-row garage-editor-row--'+block.kind}
     data-composer-row={index} onFocus={()=>setActive(index)}>
     {current===index&&toolbar}

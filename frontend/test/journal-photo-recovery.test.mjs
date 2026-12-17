@@ -14,7 +14,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
  const uploads=[],actions=[];
  const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
   __journalApi:{
-   async apiGet(path){if(path==='/garage-journal/cars/car1/mine/one')return entry;reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,items:entry?[entry]:[]}},
+   async apiGet(path){if(path==='/garage-journal/cars/car1/mine/one')return entry;reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,canPrepareDraft:true,items:entry?[entry]:[]}},
    async apiPost(url,value){creates++;entry={id:'one',status:'DRAFT',version:1,title:value.title,body:value.body};return entry},
    async apiPatch(url,value){if(failSave)throw Error('Временно недоступно (503)');actions.push(value.action);entry={...entry,...value,version:entry.version+1,status:value.action==='PUBLISH'?'PUBLISHED':'DRAFT'};return entry},
    async uploadGarageJournalPhoto(id,file){uploads.push(file.name);if(file.name==='2.png'&&!allowUpload)throw Error('offline');return file.name},
@@ -64,7 +64,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
   failSave=true;
   await click(/Сохранить текст и загруженные фото/);
   assert.match(document.querySelector('[role=alert]').textContent,/503/);
-  assert.equal(document.querySelector('textarea').value,'Текст до загрузки');
+  assert.equal(document.querySelector('[aria-label="Абзац 1"]').value,'Текст до загрузки');
   failSave=false;failRead=true;
   await click(/Сохранить текст и загруженные фото/);
   assert.equal(entry.status,'DRAFT');
@@ -121,7 +121,84 @@ test('garage journal retries only unfinished photos and never publishes an incom
   await click(/Скрыть локальную копию/);
   assert.equal(window.sessionStorage.length,1);
   await click(/Удалить локальную копию/);
+  assert.equal(window.sessionStorage.length,1);
+  await click(/^Отмена$/);
+  assert.equal(window.sessionStorage.length,1);
+  await click(/Удалить локальную копию/);
+  await click(/^Удалить копию$/);
   assert.equal(window.sessionStorage.length,0);
+
+  // The initial upload needs an article id, not a publishable story.
+  const remount=async()=>{await act(async()=>root.render(null));await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-a'})))};
+  entry=null;
+  await remount();
+  await click(/Новая статья/);
+  const journalTitle=document.querySelector('.garage-editor-title textarea');
+  assert.ok(journalTitle,'long journal titles need room to wrap on mobile');
+  await fill('Заголовок статьи','Короб\nдля Калины');
+  assert.equal(journalTitle.value,'Короб для Калины','wrapping should not introduce newlines into saved titles');
+  await act(async()=>journalTitle.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})));
+  assert.equal(document.activeElement.getAttribute('aria-label'),'Абзац 1','Enter should move to the first paragraph');
+  assert.ok(btn(/Опубликовать/).disabled);
+  await fill('Абзац 1','\u200B  \u200D');
+  assert.ok(btn(/Опубликовать/).disabled,'no invisible article');
+  await fill('Абзац 1','Собрал новый корпус');
+  const picker=document.querySelector('input[type=file]');
+  Object.defineProperty(picker,'files',{value:[new window.File(['photo'],'one.png',{type:'image/png'})]});
+  await act(async()=>picker.dispatchEvent(new window.Event('change',{bubbles:true})));
+  await fill('Подпись к фото','После сборки');
+  await fill('Описание фото для доступности','  ');
+  assert.ok(btn(/Опубликовать/).disabled,'one good paragraph does not make an invalid photo publishable');
+  await fill('Описание фото для доступности','Короб в багажнике');
+  assert.equal(btn(/Опубликовать/).disabled,false);
+  assert.equal(entry.body,'');
+  await remount();
+  assert.ok(btn(/Восстановить черновик/));
+  assert.equal(btn(/Опубликовать/),undefined,'no publish shortcut if a local photo draft exists');
+  assert.equal(document.querySelectorAll('.garage-journal-list li').length,0,'no duplicate server shell');
+  await click(/Восстановить черновик/);
+  assert.equal(document.querySelector('[aria-label="Абзац 1"]').value,'Собрал новый корпус');
+  await click(/Предпросмотр/);
+  assert.equal(document.querySelector('figcaption').textContent,'После сборки');
+  await click(/Сохранить черновик/);
+  assert.ok(btn(/Опубликовать/),'saved authored draft is ready');
+  await click(/Редактировать/);
+  await fill('Абзац 1','Дописал абзац');
+  await remount();
+  assert.equal(btn(/Опубликовать/),undefined,'a saved but outdated draft cannot be published over a recovered version');
+  await click(/Восстановить черновик/);
+  assert.equal(document.querySelector('[aria-label="Абзац 1"]').value,'Дописал абзац');
+  await click(/Опубликовать/);
+  assert.equal(entry.status,'PUBLISHED');
+  assert.equal(entry.blocks[0].text,'Дописал абзац');
+  assert.equal(entry.blocks[1].caption,'После сборки');
+
+  entry={id:'one',title:'Старый черновик',status:'DRAFT',version:1,body:'Черновик статьи',blocks:null};
+  await remount();
+  assert.equal(btn(/Опубликовать/),undefined,'older API placeholder cannot be directly published');
+  await click(/Редактировать/);
+  assert.equal(document.querySelector('[aria-label="Абзац 1"]').value,'');
+  assert.ok(btn(/Опубликовать/).disabled);
+  await fill('Абзац 1','Черновик статьи');
+  await click(/Сохранить черновик/);
+  assert.ok(btn(/Опубликовать/),'authored paragraph is real content');
+  entry={...entry,blocks:null,body:'Текст старой публикации',version:1};
+  await remount();
+  assert.ok(btn(/Опубликовать/),'legacy authored text still works');
+  entry={...entry,blocks:[],body:''};
+  await remount();
+  assert.equal(btn(/Опубликовать/),undefined);
+  await click(/Редактировать/);
+  await fill('Абзац 1','Текст с прерванной загрузкой');
+  allowUpload=false;
+  const finalPicker=document.querySelector('input[type=file]');
+  Object.defineProperty(finalPicker,'files',{value:[new window.File(['photo'],'2.png',{type:'image/png'})]});
+  await act(async()=>finalPicker.dispatchEvent(new window.Event('change',{bubbles:true})));
+  await remount();
+  await click(/Восстановить черновик/);
+  assert.ok(btn(/Опубликовать/).disabled,'reselect or explicitly skip incomplete photos after reload');
+  await click(/Продолжить без незагруженных фото/);
+  assert.equal(btn(/Опубликовать/).disabled,false);
  }finally{await act(async()=>root.unmount())}
 });
 
