@@ -13,6 +13,7 @@ import RolesPage from './RolesPage';
 import HistoricalPage from './HistoricalPage';
 import ImportPage from './ImportPage';
 import CarsPage, {CarEditorPage} from './CarsPage';
+import CarMergePage from './CarMergePage';
 import DisqualificationsPage from './DisqualificationsPage';
 import RecordsPage from './RecordsPage';
 import UsersPage from './UsersPage';
@@ -58,6 +59,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
   if(path.startsWith('/admin/participants'))return <ParticipantsPage user={user} ResourcePage={RoutedResourcePage} displayCarName={displayCarName} go={go}/>;
   if(path.startsWith('/admin/teams'))return <TeamsPage routePath={path} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty}/>;
   if(path.startsWith('/admin/vehicle-catalog'))return <VehicleCatalogPage PageFrame={PageFrame} PanelTitle={PanelTitle} LoadingPage={LoadingPage} Empty={Empty}/>;
+  if(path.split('?')[0]==='/admin/car-merges')return user.role==='ADMIN'?<CarMergePage key={path} path={path} go={go} PageFrame={PageFrame}/>:<PageFrame title="Объединение автомобилей" subtitle="Доступно только ADMIN"/>;
   if(path.startsWith('/admin/cars/new'))return <CarEditorPage path={path} user={user} carId="" go={go} PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel} isValidPlate={isValidPlate} clean={clean}/>;
   if(path.startsWith('/admin/cars/edit')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();if(!carId)return <PageFrame title="Редактировать автомобиль" subtitle="Карточка автомобиля участника"><ErrorPanel message="Не указан идентификатор автомобиля"/></PageFrame>;return <CarEditorPage path={path} user={user} carId={carId} go={go} PageFrame={PageFrame} LoadingPage={LoadingPage} ErrorPanel={ErrorPanel} isValidPlate={isValidPlate} clean={clean}/>;}
   if(path.startsWith('/admin/cars/configurations')){const carId=(()=>{try{return new URLSearchParams(path.split('?')[1]??'').get('carId')??''}catch{return''}})();return <ConfigurationsPage carId={carId} go={go} admin LoadingPage={LoadingPage} displayCarName={displayCarName}/>;}

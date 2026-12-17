@@ -8,7 +8,7 @@ const EVENTS=new Set([
  'ParticipantsController','CarsController','ConfigurationsController',
 ]);
 const NO_LAN=new Set([
- 'SystemHealthController',
+ 'SystemHealthController','CarMergeController',
  'GoogleController','ImportsController',
  'AdminDeletionController','HistoricalResultsController','NormalizationDryRunController',
  'ExternalAchievementsController','PushAdminController','AdminNotificationsController','MailController',
