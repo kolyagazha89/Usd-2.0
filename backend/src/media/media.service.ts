@@ -686,6 +686,23 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     return referenced;
   }
 
+  // Rollback API: this client can run before or after Market's additive
+  // color-media migration. Never cache absence across a live upgrade.
+  // Referenced *versions* count: a library action affects the entire target.
+  private async marketColorReferences(db: Pick<PrismaService, '$queryRaw'>, targetId: string | null = null) {
+    const [relation] = await db.$queryRaw<{present: boolean}[]>
+      `SELECT to_regclass('"MarketProductColorMedia"') IS NOT NULL AS present`;
+    if (relation?.present === false) return [];
+    if (relation?.present !== true) throw new ServiceUnavailableException('Не удалось проверить фотографии магазина.');
+    return db.$queryRaw<{targetId: string}[]>`
+      SELECT DISTINCT u."targetId"
+      FROM "MarketProductColorMedia" c
+      JOIN "MediaUpload" u ON u.id = c."photoUploadId"
+      WHERE u."targetType" = 'SITE_ASSET'
+        AND (${targetId}::text IS NULL OR u."targetId" = ${targetId}::text)
+    `;
+  }
+
   async listMediaLibrary(role: string, canManageSiteAssets = false) {
     if (role !== 'ADMIN' && !canManageSiteAssets) throw new ForbiddenException('Нет разрешения на просмотр медиатеки');
     const uploads = await this.prisma.mediaUpload.findMany({
@@ -704,6 +721,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if(latest.some(upload=>upload.targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(upload.targetId))){
       const covers=await this.prisma.marketProduct.findMany({where:{coverUploadId:{not:null}},select:{coverUpload:{select:{targetId:true}}}});
       for(const row of covers)if(row.coverUpload)referenced.add(row.coverUpload.targetId);
+      for (const row of await this.marketColorReferences(this.prisma)) referenced.add(row.targetId);
     }
     const archivedParticipantIds=latest.filter(item=>item.targetType===MediaTargetType.PARTICIPANT_PHOTO).map(item=>item.targetId);
     const archived=archivedParticipantIds.length
@@ -769,6 +787,9 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'market-cover:'+normalizedTargetId}))`;
         const linked=await tx.marketProduct.findFirst({where:{coverUpload:{targetId:normalizedTargetId}},select:{id:true}});
         if(linked)throw new ConflictException('Сначала уберите обложку из карточки товара.');
+        if ((await this.marketColorReferences(tx, normalizedTargetId)).length) {
+          throw new ConflictException('Файл используется в настройках цвета товара.');
+        }
       }
       if(targetType===MediaTargetType.SITE_ASSET&&isManagedEditorialPhoto(normalizedTargetId)){
         if(role!=='ADMIN')throw new ForbiddenException('Фотографии статей доступны только редакции');
