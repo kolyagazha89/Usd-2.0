@@ -12,6 +12,23 @@
 .garage-journal-form .garage-journal-consent{display:flex;align-items:flex-start;gap:.625rem}
 .garage-journal-consent input{margin-top:.25rem;flex-shrink:0}
 .garage-journal-warning{border-inline-start:3px solid #aa1936;padding:.6rem .8rem;background:#fff4f6;color:#633047;overflow-wrap:anywhere}
+.garage-journal-recovery{margin-block:1rem;overflow-wrap:anywhere;max-width:65ch}
+.garage-journal-recovery h3{margin:.35rem 0;font-size:clamp(1.15rem,4vw,1.45rem);line-height:1.2}
+.garage-journal-recovery p{margin:.5rem 0 1rem}
+/* A single member workspace, not a document inside two more cards. */
+.usd-member .garage-journal .garage-editor,
+.usd-member .garage-journal .garage-editor-document,
+.usd-member .garage-journal .garage-editor-preview{padding:0;border:0;border-radius:0;min-width:0}
+body .participant-portal.usd-member .participant-section.garage-journal{max-width:min(100%,844px)!important;margin-inline:auto!important}
+.usd-member .garage-journal .garage-editor{margin-top:0;grid-template-columns:minmax(0,1fr)}
+.usd-member .garage-journal .garage-editor-preview{overflow-wrap:anywhere}
+.usd-member .garage-journal .garage-editor-preview>h3{margin:.5rem 0;font-size:clamp(1.35rem,4vw,2rem);line-height:1.13}
+.usd-member .garage-journal .garage-editor-preview>.garage-article-body img{aspect-ratio:auto}
+.usd-member .garage-journal .garage-editor-preview>.garage-article-body .garage-journal-text{font-size:1.05rem;line-height:1.65;margin:0}
+.usd-member .garage-journal-list>li{padding:1rem 0 0;border:0;border-top:1px solid #404650;border-radius:0;overflow-wrap:anywhere}
+.usd-member .garage-journal-consent{display:flex;align-items:center;gap:.6rem;min-height:44px}
+.usd-member .garage-journal .garage-journal-warning{color:inherit;background:transparent}
+.usd-member .garage-journal .garage-journal-actions button{white-space:normal;max-width:100%;overflow-wrap:anywhere;scroll-margin-block:96px}
 .garage-journal-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .public-garage-journal .garage-journal-list>li{border-color:var(--u-line,#3e4047)}
 
@@ -35,7 +52,6 @@
 .garage-news-card h3{margin:.5rem 0;overflow-wrap:anywhere}
 .garage-news-card p{overflow-wrap:anywhere}
 .public-garage-journal article.u-panel{padding:clamp(16px,3vw,34px)}
-.public-garage-journal .garage-article-body{max-width:76ch;font-size:1.08rem;line-height:1.7}
 
 .garage-editor .garage-article-photo img,.garage-editor .garage-photo-placeholder{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;background:#121923}
 
@@ -43,7 +59,6 @@
 
 .garage-reader-heading{gap:.9rem 1.5rem;margin-bottom:1rem}
 .garage-reader-heading p{margin:.25rem 0 0}
-.garage-reader-heading .u-back{margin-bottom:0}
 .garage-follow .u-btn,.garage-feed-filter .u-btn,.garage-follow-link{min-height:44px}
 .garage-follow-link{display:inline-flex;align-items:center}
 .garage-follow .u-btn[aria-disabled=true]{opacity:.75}
@@ -72,6 +87,8 @@ body :is(.participant-portal.usd-member,.app-shell .main) .garage-editor .garage
  padding:.35rem 0!important;box-shadow:none!important;font-size:var(--journal-prose-size,16px)!important;
 }
 .garage-editor .garage-editor-prose--title{--journal-prose-size:clamp(23px,4vw,34px);font-weight:750;margin-bottom:.75rem}
+.usd-member .garage-editor .garage-editor-title textarea{resize:none;overflow:hidden;overflow-wrap:anywhere;line-height:1.2}
+.usd-member .garage-editor .garage-editor-title textarea:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 .garage-editor .garage-editor-prose--heading{--journal-prose-size:clamp(19px,3vw,25px);font-weight:700}
 .garage-editor .garage-editor-row>textarea{line-height:1.55;resize:none;field-sizing:content;min-height:44px;max-height:min(24rem,34dvh);overflow-y:auto}
 @supports not (field-sizing:content){.garage-editor .garage-editor-row>textarea{min-height:6rem;resize:vertical}}
@@ -91,4 +108,9 @@ body :is(.participant-portal.usd-member,.app-shell .main) .garage-editor .garage
  .garage-editor .garage-editor-composer-tools>:is(button,label){min-height:44px!important}
  .garage-editor .garage-editor-composer-tools>button{flex:0 0 44px;width:44px;min-width:44px;padding-inline:0!important}
  .garage-editor .garage-editor-composer-tools>.garage-editor-file{flex:0 0 76px;width:76px;min-width:76px;padding-inline:0!important;justify-content:center;gap:4px;font-size:.8rem!important}
+}
+
+@media(max-width:350px){
+ .usd-member .garage-journal .garage-editor-composer-tools>.garage-editor-file{flex-basis:60px;width:60px;min-width:60px}
+ .usd-member .garage-journal .garage-editor-composer-tools>.garage-editor-file svg{display:none}
 }
