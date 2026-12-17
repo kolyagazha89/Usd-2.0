@@ -497,7 +497,7 @@ try{
        marketCustody={...marketCustody,closedAt:stage.date,orders:[{orderId:'fixture-batch-order',state:'RELEASED'}]};
        return route.fulfill({json:{issued:0,released:1,simulation:true}});
       }
-      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true,offline:role==='ADMIN'}});
+      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,storefrontOpen:true,sandbox:true,offline:role==='ADMIN'}});
 
       const filteredMerch=comparisonScreen.searchParams.get('category')==='CLOTHING';
       const stagePoint={id:'fixture-stage-point',name:'Тестовая точка этапа',pickupNote:'Выдача отключена'};
@@ -513,10 +513,15 @@ try{
       }
       if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:filteredMerch?{...product,variants:[variant,xl]}:product});
       if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:filteredMerch?[point,stagePoint]:[point]});
+      if(method==='GET'&&routePath==='/market/receiving-options')return route.fulfill({json:{options:[
+       {method:'PICKUP',warehouseId:point.id,label:point.name},
+       {method:'EVENT',warehouseId:point.id,stageId:'stage1',label:'Тестовый этап USD'},
+      ]}});
       if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/orders'){
        const body=JSON.parse(request.postData()||'{}');
        assert.deepEqual(body.items,[{skuId:variant.id,quantity:1}]);assert.equal(body.quotedTotalMinor,170000);assert.equal(body.warehouseId,point.id);
-       marketOrder={id:'fixture-order',state:'HELD',payment:'TEST_DISABLED',currency:'RUB',totalMinor:170000,warehouse:point,
+       assert.equal(body.receivingMethod,'EVENT');assert.equal(body.receivingStageId,'stage1');
+       marketOrder={id:'fixture-order',state:'HELD',receivingMethod:'EVENT',receivingStageId:'stage1',payment:'TEST_DISABLED',currency:'RUB',totalMinor:170000,warehouse:point,
         createdAt:stage.date,expiresAt:'2026-11-21T12:15:00Z',lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,
          priceMinor:170000,quantity:1,subtotalMinor:170000}]};
        return route.fulfill({status:201,json:marketOrder});
@@ -2186,11 +2191,16 @@ try{
       await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
       await catalog.getByText(/2.100.*₽/).waitFor();
       await catalog.screenshot({path:path.join(output,`USD-MARKET-FILTERED-${width}.png`)});
-      await click(catalog.getByRole('link',{name:'Выбрать вариант',exact:true}));
+      await click(catalog.getByRole('link',{name:'Футболка USD',exact:true}));
       const detail=page.getByRole('region',{name:'Карточка товара'});
-      await detail.getByText('В наличии: 4 шт.',{exact:false}).waitFor();
-      assert.equal(await detail.getByRole('combobox',{name:'Вариант',exact:true}).inputValue(),'fixture-sku-xl');
-      assert.equal(await detail.getByRole('combobox',{name:'Точка получения',exact:true}).inputValue(),'fixture-stage-point');
+      await detail.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
+      const xlChoice=detail.getByRole('radio',{name:'Чёрная · XL',exact:true});
+      assert.equal(await xlChoice.inputValue(),'fixture-sku-xl');
+      assert.equal(await xlChoice.isChecked(),true);
+      await detail.getByText(/2.100.*₽/).waitFor();
+      assert.equal(await detail.getByRole('combobox').count(),0);
+      assert.equal(await detail.getByRole('group',{name:'Способ получения',exact:true}).count(),0);
+      assert.equal(await detail.getByRole('button',{name:'В корзину',exact:true}).isEnabled(),true);
       await click(detail.getByRole('link',{name:'К каталогу',exact:true}));
       await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
       assert.equal(await search.inputValue(),'XL');
@@ -2203,7 +2213,7 @@ try{
       if(await consentMarket.isVisible())await consentMarket.click();
       const clickMarket=async button=>{await button.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await button.click()};
       const catalog=page.getByRole('region',{name:'Каталог USD Market'});
-      await clickMarket(catalog.getByRole('link',{name:'Выбрать вариант',exact:true}));
+      await clickMarket(catalog.getByRole('link',{name:'Футболка USD',exact:true}));
       const product=page.getByRole('region',{name:'Карточка товара'});
       await product.getByRole('img',{name:'Футболка USD',exact:true}).evaluate(node=>node.decode());
       await product.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
@@ -2211,9 +2221,11 @@ try{
       await clickMarket(product.getByRole('link',{name:'Открыть корзину',exact:true}));
       const cart=page.getByRole('region',{name:'Корзина',exact:true});
       await cart.getByRole('heading',{name:'Футболка USD'}).waitFor();
+      await cart.getByRole('group',{name:'Способ получения',exact:true}).waitFor();
       if(role===null){
        await cart.getByRole('link',{name:'Войти для оформления'}).waitFor();
       }else{
+       await cart.getByRole('radio',{name:'Получение на этапе · Тестовый этап USD'}).check();
        await clickMarket(cart.getByRole('button',{name:'Оформить тестовый резерв',exact:true}));
        const order=page.getByRole('region',{name:'Тестовый заказ'});
        await order.getByText('В тестовом резерве',{exact:true}).waitFor();
@@ -2221,7 +2233,8 @@ try{
        await order.screenshot({path:path.join(output,`GARAGE-${width}-market.png`)});
        if(width===390||width===1440){
         const sandbox=order.getByRole('region',{name:'Тестовая оплата и получение'});
-        await sandbox.getByRole('combobox',{name:'Как получить тестовый заказ',exact:true}).selectOption('EVENT:');
+        await sandbox.getByText('Получение на этапе',{exact:true}).waitFor();
+        assert.equal(await sandbox.locator('select,input[type="radio"]').count(),0);
         await clickMarket(sandbox.getByRole('button',{name:'Подтвердить способ и сумму',exact:true}));
         const confirm=sandbox.getByRole('checkbox',{name:/Подтверждаю тестовую операцию/});
         await confirm.check();
@@ -2577,8 +2590,9 @@ try{
       await batchCsv.screenshot({path:path.join(output,`MARKET-CSV-${width}.png`)});
       await batchCsv.getByRole('button',{name:'Применить изменения',exact:true}).click();
       await batchCsv.getByText('Импорт готов. Добавлено: 1. Обновлено: 0. Остатки не менялись.',{exact:true}).waitFor();
-      await page.getByRole('button',{name:'Фото товара',exact:true}).click();
-      const cover=page.getByRole('form',{name:'Обложка товара',exact:true});
+      const adminProduct=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Футболка USD',exact:true})});
+      await adminProduct.getByRole('button',{name:'Обложка',exact:true}).click();
+      const cover=adminProduct.getByRole('form',{name:'Обложка товара',exact:true});
       await cover.getByLabel('Выбрать фото товара',{exact:true}).setInputFiles({name:'fixture-merch.png',mimeType:'image/png',buffer:pngFixture});
       await cover.getByRole('img',{name:'Предпросмотр фото товара',exact:true}).evaluate(node=>node.decode());
       await cover.getByRole('button',{name:'Сохранить фото',exact:true}).click();

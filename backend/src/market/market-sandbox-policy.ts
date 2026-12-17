@@ -14,6 +14,12 @@ export function marketSandboxEnabled(env:Record<string,string|undefined>=process
   env.USD_SYNTHETIC_CANDIDATE==='true'&&env.USD_VENUE_LAN_MODE!=='true';
 }
 
+// The synthetic desk only grants access and generates codes for its pinned
+// stage. An independently configured CMS stage must not create unusable holds.
+export function sandboxStageAvailable(stageId:string|null|undefined,env:Record<string,string|undefined>=process.env):stageId is string{
+ return marketSandboxEnabled(env)&&!!stageId&&env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID===stageId;
+}
+
 export function makeSandboxQuote(source:QuoteSource,method:string,destination?:string){
  if(!(sandboxMethods as readonly string[]).includes(method))throw new BadRequestException('Выберите тестовый способ получения');
  if(!Number.isSafeInteger(source.goodsMinor)||source.goodsMinor<1||source.goodsMinor>100_000_000){

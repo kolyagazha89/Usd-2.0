@@ -26,7 +26,7 @@ import {Roles} from '../auth/roles.decorator';
 import {MarketIssueService} from './market-issue.service';
 import {MarketIssueDto} from './market-issue.dto';
 import {MarketCatalogService} from './market-catalog.service';
-import {MarketAdjustDto,MarketCoverDto,MarketProductDto,MarketReserveDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
+import {MarketAdjustDto,MarketColorMediaDto,MarketCoverDto,MarketProductDto,MarketReserveDto,MarketSizeRunDto,MarketSizeRunCommitDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
 import {MarketSandboxPlanDto,MarketSandboxPayDto} from './market-sandbox.dto';
 import {marketSandboxEnabled} from './market-sandbox-policy';
 import {MarketSandboxService} from './market-sandbox.service';
@@ -48,6 +48,9 @@ export class MarketController{
  product(@Param('id') id:string){return this.catalogService.product(id);}
  @Public() @Header('Cache-Control','no-store') @Get('points')
  points(){return this.catalogService.points();}
+
+ @Public() @Header('Cache-Control','no-store') @Get('receiving-options')
+ receivingOptions(@Query('basket') basket?:string){return this.reservation.receivingOptions(basket);}
 
  @Roles('PARTICIPANT') @Post('orders')
  reserve(@Req() req:AuthenticatedRequest,@Body() dto:MarketReserveDto){return this.reservation.reserve(req.user,dto);}
@@ -228,6 +231,12 @@ export class MarketController{
  editProduct(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketProductDto){return this.catalogService.editProduct(req.user,id,dto);}
  @Roles('ADMIN') @Patch('admin/products/:id/cover')
  updateCover(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketCoverDto){return this.catalogService.cover(req.user,id,dto.assetKey);}
+ @Roles('ADMIN') @Patch('admin/products/:id/color-media')
+ updateColorMedia(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketColorMediaDto){return this.catalogService.colorMedia(req.user,id,dto);}
+ @Roles('ADMIN') @Post('admin/products/:id/size-run/preview')
+ previewSizeRun(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSizeRunDto){return this.catalogService.previewSizeRun(req.user,id,dto);}
+ @Roles('ADMIN') @Post('admin/products/:id/size-run')
+ addSizeRun(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSizeRunCommitDto){return this.catalogService.addSizeRun(req.user,id,dto);}
  @Roles('ADMIN') @Post('admin/products/:id/variants')
  addSku(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSkuDto){return this.catalogService.addSku(req.user,id,dto);}
  @Roles('ADMIN') @Patch('admin/variants/:id')

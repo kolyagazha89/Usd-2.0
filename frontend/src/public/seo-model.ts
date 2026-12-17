@@ -71,6 +71,10 @@ export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:Seo
   return {...fallback,title:[work.title,studio?.name].filter(Boolean).join(' · ')+' — USD Pro'};
  }
  if(route==='/market/desk')return {title:'Тестовая выдача — USD Market',description:'Рабочее место сотрудника выдачи.',indexable:false};
+ if(route==='/login')return {title:'Вход — USD Market',description:'Вход для оформления и просмотра заказов.',indexable:false};
+ if(route==='/market/cart')return {title:'Корзина — USD Market',description:'Корзина магазина USD Market.',indexable:false};
+ if(/^\/market\/orders(?:\/[^/]+)?$/.test(route))return {title:'Мои заказы — USD Market',description:'История заказов магазина USD Market.',indexable:false};
+ if(route==='/market'||route.startsWith('/market/product/'))return {title:'USD Market',description:'Официальный магазин мерча USD.',indexable:false};
  if(route.startsWith('/stages/')&&!isIndexablePublicRoute(route)){
   return {title:'Страница не найдена — USD',description:'Указанная страница недоступна.',indexable:false};
  }

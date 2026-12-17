@@ -1,12 +1,12 @@
 import {registerPrivateMediaUrl,releasePrivateMediaUrl as releaseTrustedMediaUrl,clearPrivateMediaUrls} from './private-media-urls';
 import {resolveUsdApiBase} from './venue-api-config';
 import {createInFlightReads} from './public/in-flight-reads';
-import {fetchWithPublicReadRetry} from './public-read-retry';
+import {fetchWithPublicReadRetry,publicSettingsRetryAt} from './public-read-retry';
 const venueRuntime = window as Window & {__USD_VENUE_MODE__?:unknown;__USD_VENUE_API_BASE__?:unknown};
 const API_BASE = resolveUsdApiBase(import.meta.env.VITE_API_URL as string|undefined,
   venueRuntime.__USD_VENUE_MODE__,venueRuntime.__USD_VENUE_API_BASE__);
 
-type ApiError = Error & { status?: number; debug?: string; responseBody?: unknown; requestPath?: string };
+type ApiError = Error & { status?: number; retryAt?: number; debug?: string; responseBody?: unknown; requestPath?: string };
 let accessToken: string | null = null;
 let refreshPromise: Promise<AuthResponse | null> | null = null;
 let logoutPromise: Promise<void> | null = null;
@@ -81,6 +81,7 @@ async function request<T>(path:string, init:RequestInit={}, retry=true):Promise<
     if(!response.ok){
       const e=new Error(data?.message ?? 'Произошла ошибка запроса') as ApiError;
       e.status=response.status;
+      if(response.status===429&&(init.method??'GET')==='GET')e.retryAt=publicSettingsRetryAt(path,response);
       e.responseBody=data;
       e.requestPath=path;
       if(new URLSearchParams(window.location.search).get('debug')==='1'){

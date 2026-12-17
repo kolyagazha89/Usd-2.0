@@ -8,6 +8,9 @@ import {VENUE_ADMIN_HOME, venueEntryPath} from './admin/venue-admin-mode';
 import {clearAuthSession, login, logout, refresh, getPublicSiteAsset, type User} from './api';
 import {isVenueLan} from './venue-runtime';
 import PublicSite from './PublicSite';
+import {onMarketHost} from './market/MarketSportLink';
+import {isMarketPath,shopHostPath,shopLoginDestination} from './market/market-origin';
+const MarketPage=lazy(()=>import('./market/MarketPage'));
 const StaffPortal=lazy(()=>import('./StaffPortal').then(m=>({default:m.StaffPortal})));
 const ParticipantPortal=lazy(()=>import('./StaffPortal').then(m=>({default:m.ParticipantPortal})));
 const LoginScreen=lazy(()=>import('./PublicAccount').then(m=>({default:m.LoginScreen})));
@@ -17,6 +20,11 @@ const OfflineEventPage=lazy(()=>import('./admin/OfflineEventPage'));
 const VenueLiveResults=lazy(()=>import('./public/VenueLiveResults'));
 function initialInstalledPath():string {
  const current=location.pathname+location.search;
+ if(onMarketHost()){
+  const entry=shopHostPath(current);
+  if(entry!==current)history.replaceState({},'',entry);
+  return entry;
+ }
  if(isVenueLan()){
   const entry=venueEntryPath(current,true);
   if(entry!==current)history.replaceState({},'',entry);
@@ -45,6 +53,10 @@ function bootRoute(path:string,content:ReactNode){
 export default function App(){
  // iOS Safari can pin /participant even when the manifest starts at /.
  const[user,setUser]=useState<User|null>(null),[booting,setBooting]=useState(true),[path,setPath]=useState(()=>initialInstalledPath()),[mobileOpen,setMobileOpen]=useState(false);
+ const shopHost=onMarketHost();
+ const loginNext=path.split('?')[0]==='/login'?new URLSearchParams(path.split('?')[1]??'').get('next'):null;
+ const shopLogin=path.split('?')[0]==='/login'&&(shopHost||
+  (loginNext!==null&&isMarketPath(loginNext)&&shopLoginDestination(loginNext)===loginNext));
  const accountWorkspace=/^\/(?:admin|participant|offline-event|login|reset-password|confirm-email-change|verify-email)(?:[/?]|$)/.test(path);
  useEffect(()=>{
   if(!accountWorkspace)return;
@@ -61,10 +73,10 @@ export default function App(){
  const {beforeNavigate,onHistoryNavigation}=useRouteScroll(path);
  useEffect(()=>{if(isVenueLan()&&location.pathname==='/venue/live'){setBooting(false)}else{refresh().then(r=>setUser(r?.user??null)).finally(()=>setBooting(false))}const f=()=>{
   if(!allowJudgingHistoryChange()){setMobileOpen(false);return}
-  onHistoryNavigation();const original=location.pathname+location.search;const next=venueEntryPath(original,isVenueLan());if(next!==original)history.replaceState({},'',next);setPath(next)};addEventListener('popstate',f);return()=>removeEventListener('popstate',f)},[]);
+  onHistoryNavigation();const original=location.pathname+location.search;const next=onMarketHost()?shopHostPath(original):venueEntryPath(original,isVenueLan());if(next!==original)history.replaceState({},'',next);setPath(next)};addEventListener('popstate',f);return()=>removeEventListener('popstate',f)},[]);
  useEffect(()=>{const onExpired=()=>{setUser(null);const current=location.pathname+location.search;if(/^\/(?:admin|participant)(?:\/|\?|$)/.test(current)){const target='/login?next='+encodeURIComponent(current);history.replaceState({},'',target);setPath(target)}};window.addEventListener('usd:session-expired',onExpired);return()=>window.removeEventListener('usd:session-expired',onExpired)},[]);
  const commitRoute=(p:string)=>{
-  const next=venueEntryPath(p,isVenueLan());
+  const next=shopHost?shopHostPath(p):venueEntryPath(p,isVenueLan());
   beforeNavigate();
   history.pushState(routeState(),'',next);
   setPath(next);setMobileOpen(false);
@@ -76,7 +88,7 @@ export default function App(){
  useEffect(()=>{if(!booting&&!user&&/^\/participant(?:\/|\?|$)/.test(path)){const next='/login?next='+encodeURIComponent(path);history.replaceState({},'',next);setPath(next)}},[booting,user,path]);
  useEffect(()=>{if(user&&path.split('?')[0]==='/login'){
   const next=new URLSearchParams(path.split('?')[1]??'').get('next');
-  const destination=accountLanding(user,next);
+  const destination=shopLogin?shopLoginDestination(next):accountLanding(user,next);
   const safeDestination=venueEntryPath(destination,isVenueLan());history.replaceState({},'',safeDestination);setPath(safeDestination);
  }},[user,path]);
  useEffect(()=>{if(user&&path.startsWith('/admin')&&!hasAdminPanelAccess(user)){
@@ -89,6 +101,13 @@ export default function App(){
    history.replaceState({},'',destination);setPath(destination);
  }},[user,path]);
  if(booting&&/^\/(?:admin|participant|login)(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;
+ if(shopLogin){
+  if(user)return <RouteBootSkeleton path={path}/>;
+  return bootRoute(path,<MarketPage path={path} go={go} account={null}
+   login={<LoginScreen market onLogin={async(e,p)=>{const loggedInUser=await login(e,p);setUser(loggedInUser);go(shopLoginDestination(loginNext))}}/>}/>);
+ }
+ // Keep browsing available during restore; undefined is not a confirmed guest.
+ if(isMarketPath(path))return bootRoute(path,<MarketPage path={path} go={go} account={booting?undefined:user}/>);
  const accountAction=path.split('?')[0];
  if(accountAction==='/reset-password'||accountAction==='/confirm-email-change')return bootRoute(path,<AccountActionPage key={path} action={accountAction==='/reset-password'?'reset-password':'confirm-email-change'} path={path} onGoLogin={()=>go('/login')} onSessionReset={()=>{clearAuthSession();setUser(null)}}/>);
  if(path.split('?')[0]==='/verify-email')return bootRoute(path,<EmailVerificationPage key={path+location.hash} onGoLogin={()=>go('/login')}/>);
