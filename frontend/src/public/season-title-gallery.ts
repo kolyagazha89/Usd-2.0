@@ -29,3 +29,43 @@ export function seasonClassCaption({direction,className}:{direction:string;class
  if(label===prefix||label.startsWith(prefix+' '))return className;
  return direction+' · '+className;
 }
+
+export type SeasonTitleCatalogClass = {id:string; direction:{id:string;name:string}};
+type TitledClass = TitleIdentity & {className:string;direction:string;nomination?:string|null};
+const collator=new Intl.Collator('ru',{numeric:true});
+const directionKey=(name:string)=>name.trim().toLowerCase().replace(/^bass[ _-]+race$/u,'bassrace');
+
+/** The public filter catalog already carries the organizer's direction/class order.
+ * Archived/unlisted classes still display; an honorary title never takes a class slot. */
+export function groupSeasonTitlesByDirection<T extends TitledClass>(
+ rows:readonly T[], catalog:readonly SeasonTitleCatalogClass[],
+){
+ const catalogByClass=new Map(catalog.map((entry,index)=>[entry.id,{...entry,index}]));
+ const catalogDirections=new Map<string,{name:string;index:number}>();
+ for(const [index,entry] of catalog.entries()){
+  const key=directionKey(entry.direction.name);
+  if(!catalogDirections.has(key))catalogDirections.set(key,{name:entry.direction.name,index});
+ }
+ return groupSeasonTitles(rows).map(({year,groups})=>{
+  const result=new Map<string,{label:string;order:number;groups:TitleGroup<T>[]}>();
+  for(const group of groups){
+   const first=group.rows[0];
+   const name=catalogByClass.get(group.classId)?.direction.name??first.direction;
+   const key=directionKey(name);
+   const canonical=catalogDirections.get(key);
+   let direction=result.get(key);
+   if(!direction){
+    direction={label:canonical?.name??name,order:canonical?.index??Number.MAX_SAFE_INTEGER,groups:[]};
+    result.set(key,direction);
+   }
+   direction.groups.push(group);
+  }
+  return {year,groups,directions:[...result.entries()]
+   .sort(([a,x],[b,y])=>x.order-y.order||collator.compare(a,b))
+   .map(([id,{label,groups:classes}])=>({id,label,groups:classes.sort((a,b)=>
+    Number(!!a.rows[0].nomination)-Number(!!b.rows[0].nomination)||
+    (catalogByClass.get(a.classId)?.index??Number.MAX_SAFE_INTEGER)-(catalogByClass.get(b.classId)?.index??Number.MAX_SAFE_INTEGER)||
+    collator.compare(a.rows[0].className,b.rows[0].className)||collator.compare(a.classId,b.classId),
+   )}))};
+ });
+}

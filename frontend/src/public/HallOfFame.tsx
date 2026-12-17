@@ -103,7 +103,7 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
       {recordHistory?<RecordTimeline awards={awards}/>:<SportAwardList awards={awards} showAthlete/>}
     </>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
-    {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete showcase={sportShowcase}/>}
+    {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete showcase={sportShowcase} catalog={classes}/>}
     {view==='compare'&&<PublicAthleteComparison initialOpen shareable/>}
   </div>;
 }
