@@ -2189,11 +2189,16 @@ try{
       await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
       await catalog.getByText(/2.100.*₽/).waitFor();
       await catalog.screenshot({path:path.join(output,`USD-MARKET-FILTERED-${width}.png`)});
-      await click(catalog.getByRole('link',{name:'Выбрать вариант',exact:true}));
+      await click(catalog.getByRole('link',{name:'Футболка USD',exact:true}));
       const detail=page.getByRole('region',{name:'Карточка товара'});
-      await detail.getByText('В наличии: 4 шт.',{exact:false}).waitFor();
-      assert.equal(await detail.getByRole('combobox',{name:'Вариант',exact:true}).inputValue(),'fixture-sku-xl');
-      assert.equal(await detail.getByRole('combobox',{name:'Точка получения',exact:true}).inputValue(),'fixture-stage-point');
+      await detail.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
+      const xlChoice=detail.getByRole('radio',{name:'Чёрная · XL',exact:true});
+      assert.equal(await xlChoice.inputValue(),'fixture-sku-xl');
+      assert.equal(await xlChoice.isChecked(),true);
+      await detail.getByText(/2.100.*₽/).waitFor();
+      assert.equal(await detail.getByRole('combobox').count(),0);
+      assert.equal(await detail.getByRole('group',{name:'Способ получения',exact:true}).count(),0);
+      assert.equal(await detail.getByRole('button',{name:'В корзину',exact:true}).isEnabled(),true);
       await click(detail.getByRole('link',{name:'К каталогу',exact:true}));
       await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
       assert.equal(await search.inputValue(),'XL');
@@ -2206,7 +2211,7 @@ try{
       if(await consentMarket.isVisible())await consentMarket.click();
       const clickMarket=async button=>{await button.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await button.click()};
       const catalog=page.getByRole('region',{name:'Каталог USD Market'});
-      await clickMarket(catalog.getByRole('link',{name:'Выбрать вариант',exact:true}));
+      await clickMarket(catalog.getByRole('link',{name:'Футболка USD',exact:true}));
       const product=page.getByRole('region',{name:'Карточка товара'});
       await product.getByRole('img',{name:'Футболка USD',exact:true}).evaluate(node=>node.decode());
       await product.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
@@ -2214,6 +2219,7 @@ try{
       await clickMarket(product.getByRole('link',{name:'Открыть корзину',exact:true}));
       const cart=page.getByRole('region',{name:'Корзина',exact:true});
       await cart.getByRole('heading',{name:'Футболка USD'}).waitFor();
+      await cart.getByRole('group',{name:'Способ получения',exact:true}).waitFor();
       if(role===null){
        await cart.getByRole('link',{name:'Войти для оформления'}).waitFor();
       }else{
@@ -2582,8 +2588,9 @@ try{
       await batchCsv.screenshot({path:path.join(output,`MARKET-CSV-${width}.png`)});
       await batchCsv.getByRole('button',{name:'Применить изменения',exact:true}).click();
       await batchCsv.getByText('Импорт готов. Добавлено: 1. Обновлено: 0. Остатки не менялись.',{exact:true}).waitFor();
-      await page.getByRole('button',{name:'Фото товара',exact:true}).click();
-      const cover=page.getByRole('form',{name:'Обложка товара',exact:true});
+      const adminProduct=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Футболка USD',exact:true})});
+      await adminProduct.getByRole('button',{name:'Обложка',exact:true}).click();
+      const cover=adminProduct.getByRole('form',{name:'Обложка товара',exact:true});
       await cover.getByLabel('Выбрать фото товара',{exact:true}).setInputFiles({name:'fixture-merch.png',mimeType:'image/png',buffer:pngFixture});
       await cover.getByRole('img',{name:'Предпросмотр фото товара',exact:true}).evaluate(node=>node.decode());
       await cover.getByRole('button',{name:'Сохранить фото',exact:true}).click();
