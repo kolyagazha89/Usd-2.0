@@ -1,9 +1,13 @@
 .usd-admin-car-merge{display:grid;gap:12px;margin-bottom:16px;min-width:0}
 .usd-admin-car-merge h2,.usd-admin-car-merge h3,.usd-admin-car-merge p{margin:0}
-.usd-admin-car-merge-head,.usd-admin-car-merge-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.usd-admin-car-merge-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .usd-admin-car-merge-head{justify-content:space-between}
-.usd-admin-car-merge-row{border-top:1px solid #e4e6eb;padding-top:10px}
-.usd-admin-car-merge-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.usd-admin-car-merge-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;border-top:1px solid #e4e6eb;padding-top:12px;min-width:0}
+.usd-admin-car-merge-row>div{min-width:0;overflow-wrap:break-word}
+.usd-admin-car-merge-row-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.usd-admin-car-merge-row-actions button{min-width:0;white-space:normal}
+@media(max-width:900px){.usd-admin-car-merge-row{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:360px){.usd-admin-car-merge-row-actions{grid-template-columns:minmax(0,1fr)}}
 .usd-admin-car-merge-row small{display:block;color:#596170}
 .usd-admin-car-merge-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .usd-admin-car-merge label{display:grid;gap:6px;min-width:0}
@@ -33,3 +37,9 @@
 .usd-admin-car-merge-request-summary small{color:#596170}
 .usd-admin-car-merge-request-summary a{justify-self:start}
 @media(max-width:680px){.usd-admin-car-merge-request-summary{grid-template-columns:1fr}}
+
+.usd-admin-car-merge-zero summary{cursor:pointer;color:#596170;padding:8px 0}
+.usd-admin-car-merge-grant{display:grid;gap:10px;min-width:0;padding:12px;border:1px solid #dfe3e9;border-radius:10px;overflow-wrap:break-word}
+.usd-admin-car-merge-grant small{color:#596170}
+.usd-admin-car-merge label.usd-admin-car-merge-confirm-local{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:8px}
+.usd-admin-car-merge-confirm-local input[type=checkbox]{width:20px;height:20px;margin-top:3px}

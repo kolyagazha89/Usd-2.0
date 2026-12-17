@@ -5,11 +5,14 @@ import './car-merge.css';
 
 type Car={id:string;participantId:string;brand:string;model:string;registrationNumber?:string|null;isActive:boolean;participant?:{firstName?:string;lastName?:string;middleName?:string;team?:string}};
 type Request={id:string;sourceId:string;targetId:string;sourceLabel:string;targetLabel:string;createdAt:string;participantId:string;participant?:Car['participant']|null};
-type Preview={source:{id:string;label:string};target:{id:string;label:string}|null;counts:Record<string,number>;conflicts:string[];fingerprint:string};
+type ClosableGrant={id:string;stageId:string;stageLabel:string;expiresAt:string};
+type Preview={closableVenueGrants?:ClosableGrant[];source:{id:string;label:string};target:{id:string;label:string}|null;counts:Record<string,number>;conflicts:string[];fingerprint:string};
 const labels:Record<string,string>={archivedEmptyImports:'Пустые импортные конфигурации (в архив)',registrations:'Регистрации',results:'Результаты',classes:'Классы',numbers:'Стартовые номера',inspections:'Инспекции',configurations:'Конфигурации',configurationVersions:'Исторические версии конфигураций',records:'Рекорды',journal:'Бортжурналы',projectSteps:'Этапы проекта',calculations:'Расчёты',followers:'Подписки',media:'Загрузки фото',photo:'Фото карточки'};
 const personName=(p:Car['participant']|null|undefined)=>[p?.lastName,p?.firstName,p?.middleName].filter(Boolean).join(' ');
 const ownerName=(car:Car)=>personName(car.participant)||'Участник без имени';
-const vehicleName=(car:Car)=>[car.brand,car.model,car.registrationNumber].filter(Boolean).join(' · ')||'Автомобиль без названия';
+const historicalLabel='Автомобиль из исторического импорта';
+const cleanVehicleLabel=(value:string)=>/^не указано(?:[\s·]+не указано)?$/iu.test(value.trim())?historicalLabel:value;
+const vehicleName=(car:Car)=>{const name=[car.brand,car.model].filter(v=>v&&v.trim().toLowerCase()!=='не указано').join(' · ')||historicalLabel;return [name,car.registrationNumber].filter(Boolean).join(' · ')};
 const carLabel=(car:Car)=>[vehicleName(car),ownerName(car),!car.isActive?'скрыт':null].filter(Boolean).join(' · ');
 const normalize=(value:string)=>value.toLocaleLowerCase('ru-RU').replace(/ё/g,'е').trim();
 
@@ -19,6 +22,7 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
   const [sourceId,setSourceId]=useState(params.get('sourceId')??''),[targetId,setTargetId]=useState('');
   const [requestId,setRequestId]=useState(''),[mode,setMode]=useState<'merge'|'delete'>('merge');
   const [search,setSearch]=useState(''),[preview,setPreview]=useState<Preview|null>(null),[confirmation,setConfirmation]=useState('');
+  const [grantToClose,setGrantToClose]=useState(''),[grantConfirmation,setGrantConfirmation]=useState(''),[noLocalData,setNoLocalData]=useState(false);
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const load=async()=>{
     setLoading(true);setError('');
@@ -29,7 +33,8 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
     finally{setLoading(false)}
   };
   useEffect(()=>{void load()},[]);
-  const resetPreview=()=>{setPreview(null);setConfirmation('');setError('');setNotice('')};
+  const resetGrant=()=>{setGrantToClose('');setGrantConfirmation('');setNoLocalData(false)};
+  const resetPreview=()=>{setPreview(null);setConfirmation('');setError('');setNotice('');resetGrant()};
   const source=cars.find(c=>c.id===sourceId);
   const target=cars.find(c=>c.id===targetId);
   const selectedRequest=requests.find(r=>r.id===requestId);
@@ -51,6 +56,15 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
     setBusy(true);resetPreview();
     try{setPreview(await apiPost<Preview>('/admin/car-merges/preview',payload))}
     catch(e){setError(e instanceof Error?e.message:'Не удалось проверить связанные данные')}
+    finally{setBusy(false)}
+  };
+  const closeGrant=async()=>{
+    if(busy||!preview||!grantToClose||grantConfirmation!=='ЗАКРЫТЬ'||!noLocalData)return;
+    setBusy(true);setError('');setNotice('');
+    try{
+      setPreview(await apiPost<Preview>('/admin/car-merges/close-unused-venue-grant',{...payload,grantId:grantToClose,fingerprint:preview.fingerprint,confirmation:grantConfirmation,noLocalDataConfirmed:noLocalData}));
+      resetGrant();setConfirmation('');setNotice('Неиспользованный допуск закрыт. Спортивные данные не изменены.');
+    }catch(e){setError(e instanceof Error?e.message:'Не удалось закрыть допуск');setPreview(null);resetGrant()}
     finally{setBusy(false)}
   };
   const expected=mode==='merge'?'ПЕРЕНЕСТИ':'УДАЛИТЬ';
@@ -84,9 +98,9 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
       {loading&&<p role="status">Загрузка заявок…</p>}
       {!loading&&!requests.length&&<p>Нет заявок на объединение.</p>}
       {requests.map(r=><article className="usd-admin-car-merge-row" key={r.id}>
-        <div><strong><AdminRouteLink to={'/admin/participants?view='+encodeURIComponent(r.participantId)}>{requestOwner(r)}</AdminRouteLink></strong><p>{r.sourceLabel} → {r.targetLabel}</p><small>{new Date(r.createdAt).toLocaleString('ru-RU')}</small></div>
-        <button type="button" className="primary-button compact" disabled={busy} onClick={()=>selectRequest(r)}>Проверить</button>
-        <button type="button" className="secondary-button compact" disabled={busy} onClick={()=>void reject(r)}>Отклонить</button>
+        <div><strong><AdminRouteLink to={'/admin/participants?view='+encodeURIComponent(r.participantId)}>{requestOwner(r)}</AdminRouteLink></strong><p>{cleanVehicleLabel(r.sourceLabel)} → {cleanVehicleLabel(r.targetLabel)}</p><small>{new Date(r.createdAt).toLocaleString('ru-RU')}</small></div>
+        <div className="usd-admin-car-merge-row-actions"><button type="button" className="primary-button compact" disabled={busy} onClick={()=>selectRequest(r)}>Проверить</button>
+        <button type="button" className="secondary-button compact" disabled={busy} onClick={()=>void reject(r)}>Отклонить</button></div>
       </article>)}
     </section>
     <section className="panel usd-admin-car-merge">
@@ -100,9 +114,9 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
       {requestId?<div className="usd-admin-car-merge-request-summary">
         <div><small>Участник</small><strong>{selectedRequest?requestOwner(selectedRequest):'Заявка недоступна'}</strong>
           {selectedRequest&&<AdminRouteLink to={'/admin/participants?view='+encodeURIComponent(selectedRequest.participantId)}>Открыть профиль участника</AdminRouteLink>}</div>
-        <div><small>Откуда перенести историю</small><strong>{source?vehicleName(source):selectedRequest?.sourceLabel??'Карточка недоступна'}</strong><small>{source?(source.isActive?'Активен':'Скрыт'):'Карточка недоступна'} · исходная карточка удаляется</small>
+        <div><small>Откуда перенести историю</small><strong>{source?vehicleName(source):cleanVehicleLabel(selectedRequest?.sourceLabel??'Карточка недоступна')}</strong><small>{source?(source.isActive?'Активен':'Скрыт'):'Карточка недоступна'} · исходная карточка удаляется</small>
           {source&&<AdminRouteLink to={'/admin/cars?carId='+encodeURIComponent(source.id)+'&visibility='+(source.isActive?'active':'hidden')}>Открыть автомобиль</AdminRouteLink>}</div>
-        <div><small>Какой автомобиль оставить</small><strong>{target?vehicleName(target):selectedRequest?.targetLabel??'Карточка недоступна'}</strong><small>{target?(target.isActive?'Активен':'Скрыт'):'Карточка недоступна'} · получит историю</small>
+        <div><small>Какой автомобиль оставить</small><strong>{target?vehicleName(target):cleanVehicleLabel(selectedRequest?.targetLabel??'Карточка недоступна')}</strong><small>{target?(target.isActive?'Активен':'Скрыт'):'Карточка недоступна'} · получит историю</small>
           {target&&<AdminRouteLink to={'/admin/cars?carId='+encodeURIComponent(target.id)+'&visibility='+(target.isActive?'active':'hidden')}>Открыть автомобиль</AdminRouteLink>}</div>
         <button type="button" className="secondary-button compact" disabled={busy} onClick={resetSelection}>Вернуться к ручному выбору</button>
       </div>:<div className="usd-admin-car-merge-fields">
@@ -130,9 +144,21 @@ export default function CarMergePage({path,go,PageFrame}:{path:string;go:(path:s
       <p>Результаты, номера, классы и исторические версии конфигураций сохраняются. Пустые импортные конфигурации скрываются из активного гаража, а их исторические ссылки остаются. Фото действующей карточки сохраняется; старое фото используется только если у действующей его нет. Система переносит связи, проверяет остаток данных и только после этого удаляет исходную карточку.</p>
       <button type="button" className="primary-button" disabled={busy||loading||!sourceId||(mode==='merge'&&!targetId)||Boolean(requestId&&(!selectedRequest||!source||!target))} onClick={()=>void check()}>{busy?'Проверяем…':'Проверить связанные данные'}</button>
       {preview&&<div className="usd-admin-car-merge-preview">
-        <h3>{preview.source.label}{preview.target?' → '+preview.target.label:''}</h3>
-        <dl>{Object.entries(preview.counts).map(([key,count])=><div key={key}><dt>{labels[key]??key}</dt><dd>{count}</dd></div>)}</dl>
-        {preview.conflicts.length?<><h3>Операция заблокирована</h3><ul>{preview.conflicts.map(c=><li key={c}>{c}</li>)}</ul><p>Разберите конфликты и повторите проверку. Никакие данные не изменены.</p></>:<>
+        <h3>{cleanVehicleLabel(preview.source.label)}{preview.target?' → '+cleanVehicleLabel(preview.target.label):''}</h3>
+        <dl>{Object.entries(preview.counts).filter(([,count])=>count>0).map(([key,count])=><div key={key}><dt>{labels[key]??key}</dt><dd>{count}</dd></div>)}</dl>
+        {Object.values(preview.counts).some(count=>count===0)&&<details className="usd-admin-car-merge-zero"><summary>Без связанных данных ({Object.values(preview.counts).filter(count=>count===0).length})</summary><dl>{Object.entries(preview.counts).filter(([,count])=>count===0).map(([key,count])=><div key={key}><dt>{labels[key]??key}</dt><dd>{count}</dd></div>)}</dl></details>}
+        {preview.conflicts.length?<><h3>Операция заблокирована</h3><ul>{preview.conflicts.map(c=><li key={c}>{c}</li>)}</ul><p>Объединение пока не выполнено. Спортивные данные не изменены.</p>
+          {mode==='merge'&&preview.closableVenueGrants?.map(grant=><div className="usd-admin-car-merge-grant" key={grant.id}>
+            <strong>{grant.stageLabel}</strong><small>Допуск до {new Date(grant.expiresAt).toLocaleDateString('ru-RU')} · сервер не получал подписанный возврат.</small>
+            {grantToClose!==grant.id?<button type="button" className="secondary-button" disabled={busy} onClick={()=>{resetGrant();setGrantToClose(grant.id)}}>Закрыть неиспользованный допуск</button>:<>
+              <p>Проверьте ноутбук площадки: если есть непереданные результаты, сначала отправьте их. Закрытие запретит дальнейшую отправку по этому допуску для всего этапа. Файл на ноутбуке не удаляется.</p>
+              <label className="usd-admin-car-merge-confirm-local"><input type="checkbox" checked={noLocalData} disabled={busy} onChange={e=>setNoLocalData(e.target.checked)}/>На ноутбуке нет непереданных данных этого этапа</label>
+              <label>Для подтверждения введите ЗАКРЫТЬ<input value={grantConfirmation} disabled={busy} onChange={e=>setGrantConfirmation(e.target.value)} autoComplete="off"/></label>
+              <button type="button" className="danger-button" disabled={busy||!noLocalData||grantConfirmation!=='ЗАКРЫТЬ'} onClick={()=>void closeGrant()}>Подтвердить закрытие</button>
+              <button type="button" className="secondary-button" disabled={busy} onClick={resetGrant}>Отмена</button>
+            </>}
+          </div>)}
+        </>:<>
           <p>После подтверждения исходная карточка будет удалена навсегда. Для продолжения введите <strong>{expected}</strong>.</p>
           <label>Подтверждение<input value={confirmation} autoComplete="off" disabled={busy} onChange={e=>setConfirmation(e.target.value)}/></label>
           <button type="button" className="danger-button" disabled={busy||confirmation!==expected} onClick={()=>void commit()}>{mode==='merge'?'Перенести и удалить исходную карточку':'Удалить навсегда'}</button>

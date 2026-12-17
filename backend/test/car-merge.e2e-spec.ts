@@ -117,6 +117,32 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
       await db.venueSyncAuthorization.deleteMany({where:{id:grantId}});
     }
   });
+  it('closes only an explicitly confirmed unused grant for the affected completed stage, without altering results',async()=>{
+    const pair={sourceId:ids.source,targetId:ids.target,requestId:(await service.list(ids.admin,true))[0].id};
+    const grantId=marker+'-close-grant';
+    try{
+      await db.venueSyncAuthorization.create({data:{id:grantId,stageId:ids.stage,baselineSha256:randomUUID().replace(/-/g,'').repeat(2),tokenHash:randomUUID().replace(/-/g,'').repeat(2),expiresAt:new Date(Date.now()+86400000)}});
+      const preview=await service.preview(ids.admin,pair);
+      expect(preview.closableVenueGrants).toEqual([expect.objectContaining({id:grantId,stageId:ids.stage})]);
+      const payload={...pair,grantId,fingerprint:preview.fingerprint,confirmation:'ЗАКРЫТЬ',noLocalDataConfirmed:true};
+      await expect(service.closeUnusedVenueGrant(ids.member,payload)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.closeUnusedVenueGrant(ids.admin,{...payload,noLocalDataConfirmed:false})).rejects.toBeDefined();
+      await db.venueSyncAuthorization.update({where:{id:grantId},data:{venueFingerprint:'a'.repeat(64)}});
+      await expect(service.closeUnusedVenueGrant(ids.admin,payload)).rejects.toBeInstanceOf(ConflictException);
+      expect((await db.venueSyncAuthorization.findUniqueOrThrow({where:{id:grantId}})).revokedAt).toBeNull();
+      expect((await service.preview(ids.admin,pair)).closableVenueGrants).toEqual([]);
+      // Simulate a different never-used test grant by replacing only synthetic fixture state.
+      await db.venueSyncAuthorization.update({where:{id:grantId},data:{venueFingerprint:null}});
+      const fresh=await service.preview(ids.admin,pair);
+      await expect(service.closeUnusedVenueGrant(ids.admin,{...payload,fingerprint:fresh.fingerprint,grantId:'unrelated'})).rejects.toBeInstanceOf(ConflictException);
+      const closed=await service.closeUnusedVenueGrant(ids.admin,{...payload,fingerprint:fresh.fingerprint});
+      expect(closed.conflicts).toEqual([]);
+      expect((await db.venueSyncAuthorization.findUniqueOrThrow({where:{id:grantId}})).revokedAt).not.toBeNull();
+      expect((await db.registration.findUniqueOrThrow({where:{id:ids.registration}})).carId).toBe(ids.source);
+      expect((await db.result.findUniqueOrThrow({where:{id:ids.result}})).value.toString()).toBe('155.25');
+      expect(await db.auditLog.count({where:{userId:ids.admin,action:'VENUE_UNUSED_GRANT_CLOSED',entityId:grantId}})).toBe(1);
+    }finally{await db.venueSyncAuthorization.deleteMany({where:{id:grantId}})}
+  });
   it('rejects stale confirmation, then transfers dependent IDs and deletes only the duplicate atomically',async()=>{
     const [request]=await service.list(ids.admin,true);
     const pair={sourceId:ids.source,targetId:ids.target,requestId:request.id};
