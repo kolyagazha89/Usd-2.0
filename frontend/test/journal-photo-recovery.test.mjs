@@ -10,10 +10,12 @@ test('garage journal retries only unfinished photos and never publishes an incom
  const base=fileURLToPath(new URL('.',import.meta.url));
  const scratch=await mkdtemp(path.join(base,'.journal-recovery-'));
  const dom=new JSDOM('<div id="root"></div>',{url:'https://usd.test/participant/car?carId=car1'});
- let reads=0,creates=0,entry=null,allowUpload=false,failSave=false,failRead=false;
+ dom.window.scrollTo=({top})=>Object.defineProperty(dom.window,'scrollY',{configurable:true,value:top});
+ let reads=0,capabilityProbes=0,creates=0,entry=null,allowUpload=false,failSave=false,failRead=false;
  const uploads=[],actions=[];
  const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
   __journalApi:{
+   async readMountedJournalCapabilities(){capabilityProbes++;return {enabled:true,canSubmit:true,canPrepareDraft:true}},
    async apiGet(path){if(path==='/garage-journal/cars/car1/mine/one')return entry;reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,canPrepareDraft:true,items:entry?[entry]:[]}},
    async apiPost(url,value){creates++;entry={id:'one',status:'DRAFT',version:1,title:value.title,body:value.body};return entry},
    async apiPatch(url,value){if(failSave)throw Error('Временно недоступно (503)');actions.push(value.action);entry={...entry,...value,version:entry.version+1,status:value.action==='PUBLISH'?'PUBLISHED':'DRAFT'};return entry},
@@ -30,15 +32,21 @@ test('garage journal retries only unfinished photos and never publishes an incom
  await build({entryPoints:[path.join(base,'../src/garage-journal/MemberGarageJournal.tsx')],bundle:true,format:'esm',platform:'node',jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},
   plugins:[{name:'mock-journal',setup(b){
    b.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:`
-    export const {apiGet,apiPost,apiPatch,uploadGarageJournalPhoto}=globalThis.__journalApi;
+    export const {apiGet,apiPost,apiPatch,readMountedJournalCapabilities,uploadGarageJournalPhoto}=globalThis.__journalApi;
     export const getPrivateMediaObjectUrl=async()=>'',releasePrivateMediaUrl=()=>{},getPublicGaragePhotoUrl=()=>'';
    `}));
   }}]});
- const {act,createElement}=await import('react');
+ const {act,createElement,useState}=await import('react');
  const {createRoot}=await import('react-dom/client');
  const {default:Journal}=await import(pathToFileURL(outfile).href);
+ function Garage({carId,accountId}){
+  const [writer,setWriter]=useState(null),[notice,setNotice]=useState(undefined);
+  return !writer?createElement(Journal,{carId,accountId,noticeFromWriter:notice,openEditor:(entryId,seed)=>setWriter({entryId,seed})}):
+   createElement(Journal,{carId,accountId,writer:{...writer,close:(message)=>{setNotice(message);setWriter(null)}}});
+ }
+ const page=(carId,accountId)=>createElement(Garage,{carId,accountId,key:accountId+':'+carId});
  const root=createRoot(document.querySelector('#root'));
- const btn=pattern=>[...document.querySelectorAll('button')].find(el=>pattern.test(el.textContent));
+ const btn=pattern=>[...document.querySelectorAll('button')].find(el=>pattern.test(el.getAttribute('aria-label')||el.textContent));
  const click=async pattern=>{const el=btn(pattern);assert.ok(el,pattern.source);await act(async()=>el.click())};
  const fill=async(label,value)=>{
   const input=document.querySelector('[aria-label="'+label+'"]')??[...document.querySelectorAll('label')].find(el=>el.textContent.startsWith(label)).querySelector('input,textarea');
@@ -46,8 +54,11 @@ test('garage journal retries only unfinished photos and never publishes an incom
   await act(async()=>input.dispatchEvent(new window.Event('input',{bubbles:true})));
  };
  try{
-  await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-a'})));
+  await act(async()=>root.render(page('car1','member-a')));
   await click(/Новая статья/);
+  assert.equal(reads,1,'a verified Garage opens directly rather than refetching a complete list');
+  assert.equal(capabilityProbes,1,'standalone writer rechecks feature and account access in the background');
+  assert.equal(document.querySelector('.garage-journal-list'),null,'the writer must not mount the list');
   await fill('Заголовок статьи','Первый запуск');
   await fill('Абзац 1','Текст до загрузки');
   const input=document.querySelector('input[type=file]');
@@ -104,13 +115,13 @@ test('garage journal retries only unfinished photos and never publishes an incom
   assert.equal(window.sessionStorage.length,1);
   assert.equal(window.localStorage.length,0);
   entry={...entry,version:entry.version+1,title:'Новая серверная версия'};
-  await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-b'})));
+  await act(async()=>root.render(page('car1','member-b')));
   assert.equal(window.sessionStorage.length,1);
   assert.doesNotMatch(document.body.textContent,/Черновик изменений/);
-  await act(async()=>root.render(createElement(Journal,{carId:'car2',accountId:'member-a'})));
+  await act(async()=>root.render(page('car2','member-a')));
   assert.equal(window.sessionStorage.length,1);
   assert.doesNotMatch(document.body.textContent,/Черновик изменений/);
-  await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-a'})));
+  await act(async()=>root.render(page('car1','member-a')));
   assert.match(document.body.textContent,/Новая серверная версия/);
   assert.equal(btn(/Восстановить черновик/),undefined);
   await click(/Посмотреть локальную копию/);
@@ -129,7 +140,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
   assert.equal(window.sessionStorage.length,0);
 
   // The initial upload needs an article id, not a publishable story.
-  const remount=async()=>{await act(async()=>root.render(null));await act(async()=>root.render(createElement(Journal,{carId:'car1',accountId:'member-a'})))};
+  const remount=async()=>{await act(async()=>root.render(null));await act(async()=>root.render(page('car1','member-a')))};
   entry=null;
   await remount();
   await click(/Новая статья/);

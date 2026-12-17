@@ -183,6 +183,9 @@ export async function getStageStatistics(stageId:string){return request<any>('/s
 export async function getDataQuality(){return request<{success:boolean;generatedAt:string;counts:{total:number;error:number;warning:number;info:number};healthy:boolean;issues?:any[]}>('/statistics/data-quality/report');}
 export async function prepareHistoricalImport(){return apiPost<any>('/imports/historical/prepare',{});}
 export async function getAudit(page=1,limit=50,entity='',action='',filters:{search?:string;from?:string;to?:string}={}){const q=new URLSearchParams({page:String(page),limit:String(limit)});if(entity)q.set('entity',entity);if(action)q.set('action',action);if(filters.search)q.set('search',filters.search);if(filters.from)q.set('from',filters.from);if(filters.to)q.set('to',filters.to);return request<any>(`/statistics/audit?${q}`);}
+// Probing a mounted writer must not replace its unsaved DOM with an auth screen.
+ // Every write and normal protected read still use the original refresh protocol.
+export async function readMountedJournalCapabilities<T>(base:string){return request<T>(base+'/mine?page=0',{cache:'no-store'},false);}
 export async function apiGet<T=any>(path:string){return coalesciblePublicRead.test(path)?publicReads.run(authGeneration+':'+path,()=>request<T>(path)):request<T>(path);}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}

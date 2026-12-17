@@ -1,0 +1,406 @@
+// The production React bundle with a local, in-memory API contract; no production requests or data.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {createRequire} from 'node:module';
+import {mkdir,readFile} from 'node:fs/promises';
+import {extname,join,resolve,sep} from 'node:path';
+import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
+import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
+
+const browsers=createRequire(resolve(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const dist=resolve(process.env.DIST||'frontend/dist'),out=process.env.USD_WRITER_QA_OUTPUT;
+const types={'.css':'text/css','.js':'text/javascript','.html':'text/html','.woff2':'font/woff2','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml'};
+const server=createServer(async(req,res)=>{
+ try{
+  const p=new URL(req.url,'http://localhost').pathname;
+  const disk=resolve(dist,'.'+(extname(p)?p:'/index.html'));
+  if(!disk.startsWith(dist+sep))return void res.writeHead(404).end();
+  const content=await readFile(disk);
+  res.writeHead(200,{'content-type':types[extname(disk)]??'application/octet-stream'}).end(content);
+ }catch{if(!res.headersSent)res.writeHead(404);res.end()}
+});
+await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+const origin='http://127.0.0.1:'+server.address().port;
+const write='/participant/journal/write?carId=test-car',list='/participant/car?carId=test-car&section=journal';
+const fixtureStoryId='8e3ce83a-8a19-4a22-b24c-37b471bc95d0';
+const api='/garage-journal/cars/test-car',day='2026-12-17T14:00:00.000Z';
+const owner={id:'test-owner',email:'owner@example.invalid',role:'PARTICIPANT',participantId:'test-person'};
+const vehicle={id:'test-car',brand:'Lada',model:'Kalina',isPublic:true,isActive:true,configurations:[]};
+const png=await readFile(resolve('frontend/public/usd/usd-social-preview-v1.png'));
+const storyText=[
+ 'Первые замеры после сборки не показали стабильного результата.',
+ 'Убрали лишний шум, проверили герметичность корпуса и повторили замер.',
+ 'В первую поездку проверили салон на паразитные призвуки.',
+ 'Заменили клемму питания, чтобы исключить падение напряжения.',
+ 'Перепроверили пиковую частоту на длинном сигнале.',
+ 'Отключили всё лишнее перед повторным замером.',
+ 'Положение микрофона оставили прежним.',
+ 'После замера сохранили настройки.',
+];
+const seeded={id:'second-page-story',status:'DRAFT',title:'Калина: как звучит новая система',body:'Первые замеры после сборки.',blocks:storyText.map(text=>({kind:'paragraph',text})),
+ version:7,reviewReason:null,publishedAt:null,updatedAt:day};
+const pause=page=>page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(done)))));
+const isWriter=page=>page.locator('.journal-writer .garage-editor');
+function contextConfig(width){
+ return {viewport:{width,height:width>768?900:844},isMobile:width<=430,hasTouch:width<=430,serviceWorkers:'block',reducedMotion:'reduce'};
+}
+async function createFixture(browser,width){
+ const context=await browser.newContext(contextConfig(width));
+ let entries=new Map([[seeded.id,structuredClone(seeded)]]),mode='owner',active=true,uploadFails=0,listFails=0,lookupCode=200,uploadTarget='',mineCode=200,scheduledMine=null,scheduledWrite=null,writeCode=200;
+ const calls={mine:0,detail:0,uploads:0,writes:[],other:[]};
+ await context.addInitScript(()=>localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2'));
+ await context.route('**/*',async route=>{
+  const request=route.request(),url=new URL(request.url()),p=url.pathname,m=request.method();
+  if(url.origin===origin)return ['GET','HEAD'].includes(m)?route.continue():route.abort();
+  if(!isCandidateApiRequest(url)){calls.other.push(url.origin);return route.abort()}
+  if(m==='OPTIONS')return route.fulfill({status:204});
+  const json=(value,status=200)=>route.fulfill({status,json:value});
+  if(p==='/auth/refresh')return mode==='guest'?json({message:'Нет сессии'},401):json({user:owner,accessToken:'test-only'});
+  if(p==='/auth/me')return json(owner);
+  if(p==='/participants/me/cars')return json([vehicle]);
+  if(p==='/site-settings/public')return json({settings:{features:{communityFollows:active},branding:{},homepage:{blocks:[]},legal:{}}});
+  if(p.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:png});
+  if(p==='/media/prepare'&&m==='POST'){uploadTarget=request.postDataJSON().targetId;return json({uploadToken:'fixture-upload'})}
+  if(p==='/media/upload'&&m==='PUT'){
+   calls.uploads++;
+   if(uploadFails){uploadFails--;return json({message:'Загрузка прервалась'},503)}
+   return json({success:true,targetId:uploadTarget});
+  }
+  if(p===api+'/mine'&&m==='GET'){
+   calls.mine++;
+   if(scheduledMine){const wait=scheduledMine;scheduledMine=null;await wait}
+   if(mineCode!==200)return json({message:'Права изменились'},mineCode);
+   if(listFails){listFails--;return json({message:'Нет связи'},503)}
+   if(!active)return json({enabled:false,items:[],hasMore:false});
+   const page=url.searchParams.get('page');
+   return json({enabled:true,canSubmit:true,canPrepareDraft:true,canPublishPhotos:true,hasMore:page==='0',items:page==='1'?[entries.get(seeded.id)]:[...entries.values()].filter(e=>e.id!==seeded.id)});
+  }
+  if(p.startsWith(api+'/mine/')&&m==='GET'){
+   calls.detail++;
+   const e=entries.get(p.split('/').at(-1));
+   if(lookupCode!==200||!e)return json({message:'Запись недоступна'},lookupCode===200?404:lookupCode);
+   return json(e);
+  }
+  if((p===api+'/entries'&&m==='POST'||p.startsWith(api+'/entries/')&&m==='PATCH')&&writeCode!==200){
+   calls.writes.push(['refused',request.postDataJSON()]);return json({message:'Сеанс закончился'},writeCode);
+  }
+  if(p===api+'/entries'&&m==='POST'){
+   const o=request.postDataJSON(),e={...o,id:fixtureStoryId,status:'DRAFT',version:1,reviewReason:null,publishedAt:null,updatedAt:day,blocks:[]};
+   calls.writes.push(['create',o]);
+   entries.set(e.id,e);return json(e,201)
+  }
+  if(p.startsWith(api+'/entries/')&&m==='PATCH'){
+   const id=p.split('/').at(-1),o=request.postDataJSON(),e=entries.get(id);
+   calls.writes.push([o.action,o]);
+   if(scheduledWrite){const wait=scheduledWrite;scheduledWrite=null;await wait}
+   if(!e||e.version!==o.version)return json({message:'Статья изменилась на сервере'},409);
+   if(o.action==='EDIT'){e.title=o.title;e.blocks=o.blocks;}
+   if(o.action==='PUBLISH'){e.status='PUBLISHED';e.publishedAt=day;}
+   if(o.action==='WITHDRAW'){e.status='DRAFT';e.publishedAt=null;}
+   e.version++;return json(e);
+  }
+  if(p.startsWith(api+'/public/')){
+   const e=entries.get(p.split('/').at(-1));
+   return e?.status==='PUBLISHED'?json({enabled:true,items:[{id:e.id,title:e.title,body:e.body,blocks:e.blocks,publishedAt:e.publishedAt}],hasMore:false}):
+    json({message:'Статья недоступна'},404);
+  }
+  if(p==='/cars/test-car')return json({...vehicle,participant:{id:'test-person',name:'Тестовый участник'}});
+  if(m==='GET')return json([]);
+  return route.abort();
+ });
+ const page=await context.newPage(),errors=[];page.setDefaultTimeout(8000);page.setDefaultNavigationTimeout(10000);page.on('pageerror',error=>errors.push(error.message));
+ return {context,page,calls,errors,entries,setMode:s=>mode=s,setActive:v=>active=v,failUpload:()=>uploadFails++,failList:()=>listFails++,lookup:v=>lookupCode=v,
+  mineStatus:v=>mineCode=v,writeStatus:v=>writeCode=v,holdMine:()=>{let release;scheduledMine=new Promise(ok=>release=ok);return release},
+  holdWrite:()=>{let release;scheduledWrite=new Promise(ok=>release=ok);return release}};
+}
+async function shell(browser,engine,width){
+ const fx=await createFixture(browser,width),{page,calls,context,errors}=fx;
+ try{
+  await page.goto(origin+list);const next=page.getByRole('button',{name:'Дальше',exact:true});
+  await next.waitFor();await next.click();
+  await page.getByRole('button',{name:'Редактировать',exact:true}).click();
+  await isWriter(page).waitFor();assert.equal(new URL(page.url()).pathname,'/participant/journal/write');
+  assert.equal(new URL(page.url()).searchParams.get('entryId'),seeded.id);
+  assert.equal(calls.detail,1,'edit older than the default page by ID');
+  assert.equal(calls.mine,3,'a non-blocking permission check follows the two Garage reads');
+  assert.equal(await page.locator('[data-usd-island], .participant-portal-header, .member-vehicle-workspace').count(),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+  const actions=await page.locator('.journal-writer-header button').evaluateAll(buttons=>buttons.map(b=>{
+   const {left,right,width,height}=b.getBoundingClientRect();return {name:b.getAttribute('aria-label')||b.textContent,left,right,width,height,innerWidth,style:getComputedStyle(b).padding};
+  }));
+  if(out&&[390,1440].includes(width))await page.screenshot({path:join(out,`${engine}-${width}-writer.png`)});
+  assert.ok(actions.every(b=>b.left>=0&&b.right<=b.innerWidth+1&&b.width>=44&&b.height>=44),'writer chrome geometry: '+JSON.stringify(actions));
+  assert.equal(await page.getByLabel('Заголовок статьи').inputValue(),seeded.title);
+  const row=page.getByLabel('Абзац 8',{exact:true});
+  await row.focus();await page.evaluate(()=>document.activeElement.setSelectionRange(5,9));
+  const before=await page.evaluate(()=>({y:scrollY,start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd}));
+  await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+  await page.locator('.garage-editor-preview').waitFor();
+  await page.getByRole('button',{name:'К редактированию',exact:true}).click();await pause(page);
+  assert.deepEqual(await page.evaluate(()=>({y:scrollY,start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd})),before,'preview must preserve the selection and scroll position');
+  if(out&&[390,1440].includes(width))await page.screenshot({path:join(out,`${engine}-${width}-writer.png`)});
+  await page.getByRole('button',{name:'К списку статей',exact:true}).evaluate(button=>{button.click();button.click()});
+  await page.getByRole('heading',{name:seeded.title,exact:true}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('journalPage'),'1');
+  // Direct URL after entering from an unrelated page always goes to this car's journal.
+  await page.goto(origin+'/404.html');await page.goto(origin+write+'&entryId='+seeded.id);
+  await isWriter(page).waitFor();await page.getByRole('button',{name:'К списку статей',exact:true}).click();
+  await page.getByRole('button',{name:'Новая статья',exact:true}).waitFor();
+  assert.equal(page.url(),origin+list);
+  assert.deepEqual(calls.writes,[]);
+  assert.deepEqual(errors,[]);
+  console.log(engine,width,'PASS route, exact car and entry, safe Back, no Garage docks, preview selection');
+ }finally{await context.close()}
+}
+async function gatesAndSaving(browser,engine){
+ const guest=await createFixture(browser,390);
+ try{
+  guest.setMode('guest');
+  await guest.page.goto(origin+write,{waitUntil:'commit'}).catch(error=>{
+   if(new URL(guest.page.url()).pathname!=='/login')throw error;
+  });
+  await guest.page.waitForURL('**/login?next=*',{waitUntil:'commit'});
+  assert.equal(new URL(guest.page.url()).searchParams.get('next'),write);
+  assert.equal(guest.calls.mine,0);
+ }finally{await guest.context.close()}
+ const {page,calls,errors,context,...fx}=await createFixture(browser,390);
+ try{
+  fx.setActive(false);
+  await page.goto(origin+write);
+  await page.getByRole('heading',{name:'Статья недоступна',exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Заголовок статьи').count(),0);
+  fx.setActive(true);fx.lookup(404);
+  await page.goto(origin+write+'&entryId=unowned-story');
+  await page.getByRole('heading',{name:'Статья недоступна',exact:true}).waitFor();
+  assert.equal(await page.getByLabel('Заголовок статьи').count(),0);
+  const before=calls.mine;await page.goto(origin+'/participant/journal/write?carId=car%2Fid');
+  await page.getByRole('heading',{name:'Редактор недоступен',exact:true}).waitFor();assert.equal(calls.mine,before);
+  fx.lookup(200);fx.failList();await page.goto(origin+write);
+  await page.getByRole('heading',{name:'Не удалось открыть редактор',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Повторить',exact:true}).click();
+  await isWriter(page).waitFor();
+  await page.getByLabel('Заголовок статьи').fill('Новый сабвуфер');
+  await page.getByLabel('Абзац 1',{exact:true}).fill('Сравнили первый и повторный замеры.');
+  await page.reload();await page.getByRole('button',{name:'Восстановить черновик',exact:true}).click();
+  assert.equal(await page.getByLabel('Абзац 1',{exact:true}).inputValue(),'Сравнили первый и повторный замеры.');
+  fx.failUpload();const a=page.getByLabel('Абзац 1',{exact:true});await a.focus();await a.press('End');
+  await page.getByLabel('Добавить фото').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
+  await page.getByRole('group',{name:'Незагруженное фото'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Опубликовать',exact:true}).isDisabled(),true);
+  await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+  await page.getByLabel('Подпись к фото').fill('Новая система после сборки');
+  // F5 on the original "new" URL still reattaches to the same uploaded draft.
+  await page.reload();await page.getByRole('button',{name:'Восстановить черновик',exact:true}).click();
+  assert.equal(await page.getByLabel('Подпись к фото').inputValue(),'Новая система после сборки');
+  await page.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+  await page.getByText('Черновик сохранён.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Редактировать',exact:true}).click();
+  await page.getByRole('button',{name:'Опубликовать',exact:true}).click();
+  await page.getByText('Статья опубликована.',{exact:true}).waitFor();
+  const link=page.getByRole('link',{name:'Открыть статью',exact:true}),readPath=await link.getAttribute('href');
+  assert.equal(readPath,'/cars/test-car?journal='+fixtureStoryId);
+  const reader=await browser.newContext(contextConfig(390));
+  try{
+   // Clear session by using an independent page context; apply only the local
+   // public fixture contract, not the author's authenticated upload route.
+   await reader.route('**/*',async route=>{
+    const url=new URL(route.request().url()),path=url.pathname;
+    if(url.origin===origin)return route.continue();
+    if(!isCandidateApiRequest(url))return route.abort();
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:204});
+    if(path.includes('/discussion')||path.includes('/comments')||path.includes('/follow'))
+     return route.fulfill({json:{enabled:false,items:[],likes:0}});
+    if(path==='/auth/refresh')return route.fulfill({status:401,json:{message:'Нет сессии'}});
+    if(path==='/cars/test-car')return route.fulfill({json:vehicle});
+    if(path==='/site-settings/public')return route.fulfill({json:{settings:{features:{communityFollows:true},homepage:{blocks:[]},branding:{}}}});
+    if(path===api+'/public/'+fixtureStoryId){
+     const e=fx.entries.get(fixtureStoryId);
+     return e?.status==='PUBLISHED'?route.fulfill({json:{enabled:true,items:[{id:e.id,title:e.title,body:e.body,blocks:e.blocks,publishedAt:e.publishedAt}],hasMore:false}}):
+      route.fulfill({status:404,json:{message:'Статья недоступна'}});
+    }
+    return route.fulfill({json:[]});
+   });
+   const published=await reader.newPage();published.setDefaultTimeout(8000);
+   published.on('pageerror',error=>console.error('Public reader script:',error.message));
+   await published.goto(origin+readPath);
+   try{await published.getByRole('heading',{name:'Новый сабвуфер',exact:true}).waitFor()}
+   catch(error){console.error('Public reader:',published.url(),(await published.locator('body').innerText()).slice(-1000));throw error;}
+   assert.match(await published.locator('.garage-story-reader').innerText(),/Сравнили первый и повторный замеры/);
+   assert.equal(await published.getByLabel('Заголовок статьи').count(),0);
+   await page.getByRole('button',{name:'Снять с публикации',exact:true}).click();
+   await page.getByText('Статья скрыта.',{exact:true}).waitFor();
+   await published.reload();
+   await published.getByRole('heading',{name:'Статья недоступна',exact:true}).waitFor();
+   assert.equal(await published.getByText('Сравнили первый и повторный замеры.',{exact:true}).count(),0);
+  }finally{await reader.close()}
+  assert.equal(calls.uploads,2);
+  assert.deepEqual(calls.writes.map(row=>row[0]),['create','EDIT','EDIT','PUBLISH','WITHDRAW']);
+  assert.equal(calls.writes[1][1].blocks.at(-1).caption,'Новая система после сборки');
+  assert.deepEqual(errors,[]);
+  console.log(engine,390,'PASS guest, disabled, invalid, ownership 404, 503 retry, F5 draft, photo retry, save, publish, withdraw, public reader before/after');
+ }catch(error){console.error('Gate test state at failure:',page.url(),(await page.locator('body').innerText()).slice(0,600));throw error}
+ finally{await context.close()}
+}
+async function keyboard(browser,engine,width,mode){
+ const {page,context,errors}=await createFixture(browser,width);
+ try{
+  await page.goto(origin+write+'&entryId='+seeded.id);await isWriter(page).waitFor();
+  await page.evaluate(()=>{
+   window.qaKeyboardHeight=410;Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>window.qaKeyboardHeight});
+   const glass=document.createElement('div');glass.id='qa-keyboard';
+   Object.assign(glass.style,{position:'fixed',inset:'292px 0 0',zIndex:9999,background:'#d3d8de',color:'#343b45',pointerEvents:'none',font:'13px system-ui',textAlign:'center',paddingTop:'16px'});
+   glass.textContent='Область клавиатуры · имитация';document.body.append(glass);
+   const field=document.querySelector('.garage-editor-row[data-composer-row="7"] textarea');
+   field.focus({preventScroll:true});field.setSelectionRange(field.value.length,field.value.length);
+  });
+  if(mode==='layout')await page.setViewportSize({width,height:410});
+  await pause(page);
+  const visible=async name=>{
+   const p=await page.evaluate(()=>{const el=document.activeElement,cs=getComputedStyle(el),box=el.getBoundingClientRect(),footer=document.getElementById('qa-keyboard').getBoundingClientRect();return {line:box.top+el.clientTop+parseFloat(cs.paddingTop)+parseFloat(cs.lineHeight),box:box.top,keyboard:footer.top,
+    top:document.querySelector('.garage-editor-writer-tools').getBoundingClientRect().bottom,y:scrollY,text:el.value}});
+   assert.ok(p.line>p.top&&p.line<=p.keyboard+1,engine+' '+width+' '+mode+' '+name+' '+JSON.stringify(p));
+   return p;
+  };
+  await page.evaluate(()=>{const el=document.activeElement;el.setRangeText(' 152.8',el.selectionStart,el.selectionEnd,'end');el.dispatchEvent(new InputEvent('input',{data:' 152.8',inputType:'insertCompositionText',isComposing:true,bubbles:true}));});
+  await pause(page);await visible('IME');
+  await page.keyboard.press('Enter');await pause(page);await visible('Enter');
+  await page.keyboard.insertText('Записываю итог.');await pause(page);const edit=await visible('input');
+  await page.evaluate(()=>{window.dispatchEvent(new Event('touchmove'));window.scrollBy(0,-120);visualViewport.dispatchEvent(new Event('resize'))});await pause(page);
+  assert.ok(Math.abs(await page.evaluate(()=>scrollY)-Math.max(0,edit.y-120))<=2,'resize must not undo manual scroll');
+  await page.keyboard.insertText(' Замер без перегруза.');await pause(page);await visible('typing resumes after drag');
+  if(out&&width===390&&mode==='visual')await page.screenshot({path:join(out,`${engine}-390-keyboard.png`)});
+  // A short mobile keyboard can otherwise clamp the scroll after the preview hides
+  // the original textarea and its temporary scroll tail.
+  await page.evaluate(()=>{
+   window.qaKeyboardHeight=250;document.getElementById('qa-keyboard').style.top='173px';
+   visualViewport.dispatchEvent(new Event('resize'));
+  });
+  if(mode==='layout')await page.setViewportSize({width,height:250});
+  await page.keyboard.insertText(' 152,8');await pause(page);await visible('short preview baseline');
+  const caret=await page.evaluate(()=>({label:document.activeElement.getAttribute('aria-label'),start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd}));
+  await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+  await page.getByRole('button',{name:'К редактированию',exact:true}).click();
+  await pause(page);await visible('preview return under short keyboard');
+  assert.deepEqual(await page.evaluate(()=>({label:document.activeElement.getAttribute('aria-label'),start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd})),caret);
+  assert.deepEqual(errors,[]);console.log(engine,width,mode,'PASS actual writer keyboard geometry, IME, Enter, manual scroll, preview restoration');
+ }finally{await context.close()}
+}
+async function guardAndStalePermissions(browser,engine){
+ // A storage denial may not erase text when Back is clicked or a popstate arrives.
+ const denied=await createFixture(browser,390);
+ try{
+  const {page,context,calls}=denied;
+  await context.addInitScript(()=>{
+   const set=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(key,value){
+    if(key.startsWith('usd-journal-draft-v1:'))throw new DOMException('Quota exceeded','QuotaExceededError');
+    return set.call(this,key,value);
+   };
+  });
+  await page.goto(origin+list);
+  await page.getByRole('button',{name:'Новая статья',exact:true}).click();
+  await page.getByLabel('Заголовок статьи').fill('Копия недоступна');
+  const text=page.getByLabel('Абзац 1',{exact:true});await text.fill('Этот текст нельзя потерять.');
+  await page.getByText('Браузер не разрешил восстановление.',{exact:false}).waitFor();
+  assert.equal(await page.evaluate(()=>dispatchEvent(new Event('beforeunload',{cancelable:true}))),false);
+  let prompts=0;
+  const dismiss=async dialog=>{prompts++;assert.match(dialog.message(),/Выйти без сохранения/);await dialog.dismiss()};
+  page.on('dialog',dismiss);
+  await page.getByRole('button',{name:'К списку статей',exact:true}).click();
+  assert.equal(await text.inputValue(),'Этот текст нельзя потерять.');
+  await page.evaluate(()=>history.back());
+  await page.waitForFunction(()=>location.pathname==='/participant/journal/write'&&document.querySelector('.journal-writing-surface'));
+  assert.equal(await text.inputValue(),'Этот текст нельзя потерять.');
+  assert.equal(prompts,2);
+  assert.equal(calls.writes.length,0);
+  page.removeListener('dialog',dismiss);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'К списку статей',exact:true}).click();
+  await page.getByRole('button',{name:'Новая статья',exact:true}).waitFor();
+ }finally{await denied.context.close()}
+
+ // An older server response may not clear a newer local revision of the same article.
+ const delayed=await createFixture(browser,390);
+ let releaseWrite;
+ try{
+  const {page,calls,entries}=delayed;
+  await page.goto(origin+list);await page.getByRole('button',{name:'Дальше',exact:true}).click();
+  await page.getByRole('button',{name:'Редактировать',exact:true}).click();
+  const text=page.getByLabel('Абзац 1',{exact:true});
+  await text.fill('Первое сохранение задерживается.');
+  releaseWrite=delayed.holdWrite();
+  await page.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+  for(let i=0;i<50&&!calls.writes.length;i++)await new Promise(ok=>setTimeout(ok,50));
+  assert.equal(calls.writes.length,1);
+  await page.evaluate(()=>history.back());
+  await page.getByRole('button',{name:'Восстановить черновик',exact:true}).click();
+  await text.fill('Свежий текст после возврата.');
+  releaseWrite();releaseWrite=undefined;
+  for(let i=0;i<50&&entries.get(seeded.id).version===7;i++)await new Promise(ok=>setTimeout(ok,50));
+  assert.equal(entries.get(seeded.id).version,8);
+  await page.reload();
+  await page.getByRole('button',{name:'Посмотреть локальную копию',exact:true}).click();
+  assert.equal(await page.getByText('Свежий текст после возврата.',{exact:true}).count(),1);
+  assert.equal(calls.writes.length,1);
+ }finally{releaseWrite?.();await delayed.context.close()}
+
+ // Rechecking a once-open journal must not silently send data or interrupt writing.
+ const stale=await createFixture(browser,390);
+ let releaseMine;
+ try{
+  const {page,calls}=stale;
+  await page.goto(origin+list);const create=page.getByRole('button',{name:'Новая статья',exact:true});await create.waitFor();
+  releaseMine=stale.holdMine();
+  await create.click();
+  const text=page.getByLabel('Абзац 1',{exact:true});await text.fill('Текст остаётся в открытом окне.');
+  await page.getByLabel('Заголовок статьи').fill('Проверка доступа');
+  assert.equal(await page.getByRole('button',{name:'Опубликовать',exact:true}).isDisabled(),true,'server status still pending');
+  stale.setActive(false);releaseMine();releaseMine=undefined;
+  await page.getByText('Бортжурнал отключён. Текст остался в редакторе.',{exact:false}).waitFor();
+  assert.equal(await text.inputValue(),'Текст остаётся в открытом окне.');
+  assert.equal(await page.getByRole('button',{name:'Опубликовать',exact:true}).isDisabled(),true);
+  stale.setActive(true);stale.mineStatus(401);await page.getByRole('button',{name:'Проверить ещё раз',exact:true}).click();
+  await page.getByText('Сеанс закончился. Текст остался в редакторе.',{exact:false}).waitFor();
+  assert.equal(await text.inputValue(),'Текст остаётся в открытом окне.');
+  assert.equal(calls.writes.length,0);
+ }finally{releaseMine?.();await stale.context.close()}
+ const expired=await createFixture(browser,390);
+ try{
+  const {page,context,calls}=expired;
+  await context.addInitScript(()=>{
+   const set=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(key,value){
+    if(key.startsWith('usd-journal-draft-v1:'))throw new DOMException('Quota exceeded','QuotaExceededError');
+    return set.call(this,key,value);
+   };
+  });
+  await page.goto(origin+write);
+  await page.getByLabel('Заголовок статьи').fill('Сеанс закончился');
+  const sentence='При истёкшей сессии этот текст остаётся на экране.';
+  await page.getByLabel('Абзац 1',{exact:true}).fill(sentence);
+  expired.setMode('guest');expired.writeStatus(401);
+  await page.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
+  await page.getByRole('button',{name:'Показать текст для копирования',exact:true}).click();
+  assert.match(await page.getByLabel('Текст для копирования').inputValue(),/При истёкшей сессии этот текст остаётся на экране/);
+  assert.equal(page.url(),origin+write);
+  assert.equal(await page.getByRole('button',{name:'Сохранить черновик',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Опубликовать',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByLabel('Добавить фото').isDisabled(),true);
+  assert.equal(calls.mine,1);
+  assert.deepEqual(calls.writes.map(item=>item[0]),['refused']);
+ }finally{await expired.context.close()}
+ console.log(engine,390,'PASS quota denial and Back, late PATCH, OFF/401 and expired auth with no copy all preserve author text');
+}
+
+if(out)await mkdir(out,{recursive:true});
+try{
+ for(const engine of (process.env.USD_WRITER_BROWSERS||'chromium,webkit').split(',')){
+  const browser=await browsers[engine].launch(engine==='webkit'?{headless:true,...(process.env.USD_WEBKIT_EXECUTABLE?{executablePath:process.env.USD_WEBKIT_EXECUTABLE}:{})}:getBrowserLaunchOptions());
+  try{
+   for(const width of (process.env.USD_WRITER_WIDTHS||'320,375,390,430,768,1024,1440,1920').split(',').map(Number))await shell(browser,engine,width);
+   await gatesAndSaving(browser,engine);
+   await guardAndStalePermissions(browser,engine);
+   for(const width of (process.env.USD_WRITER_KEYBOARD_WIDTHS||'320,375,390,430').split(',').map(Number))for(const mode of ['visual','layout'])await keyboard(browser,engine,width,mode);
+  }finally{await browser.close()}
+ }
+}finally{await new Promise(ok=>server.close(ok))}

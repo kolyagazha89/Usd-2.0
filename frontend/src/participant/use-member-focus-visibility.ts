@@ -34,6 +34,9 @@ export function useMemberFocusVisibility(){
    frame=0;
    const field=document.activeElement;
    if(!(field instanceof HTMLElement)||!focusNeedsCorrection(field))return;
+   // The manuscript follows the actual insertion line, not the entire textarea.
+   // Do not counteract that change with a second frame after focus/resize.
+   if(field.closest('[data-writing-keyboard]'))return;
    const portal=field.closest(portalSelector);
    const header=visibleRect(portal?.querySelector('.participant-portal-header'));
    const dock=visibleRect(document.querySelector(mobileDockSelector));

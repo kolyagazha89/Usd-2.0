@@ -11,7 +11,8 @@ export function routeScrollKey(path:string){
  const scoped=route==='/results'?['season']:
   (route==='/usd-pro'||route==='/partners'&&params.get('view')==='studios')?['studio','apply','cabinet','q','city']:
   route==='/tools'?['tool','car','calculation']:
-  route==='/news'?['feed','page']:route.startsWith('/cars/')?['journal']:[];
+  route==='/news'?['feed','page']:route.startsWith('/cars/')?['journal']:route==='/participant/journal/write'?['entryId']:
+  route==='/participant/car'&&params.get('section')==='journal'?['section','journalPage']:[];
  const base=['id','view','rowId','carId','stageId','registrationId','tab'].map(key=>params.get(key)??'');
  return route+'?'+[...base,...scoped.map(key=>encodeURIComponent(params.get(key)??''))].join(':');
 }

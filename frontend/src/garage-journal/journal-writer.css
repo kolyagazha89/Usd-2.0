@@ -1,0 +1,62 @@
+/* A writer, not another Garage tab: one reading column and a quiet editorial bar. */
+#root .participant-portal.usd-member.journal-writer{
+ --journal-surface:#0e141c;
+ --journal-line:#303945;
+ --journal-ink:#edf0f5;
+ --journal-faint:#abb5c3;
+ --journal-gutter:clamp(16px,4vw,36px);
+ --journal-bar:calc(56px + env(safe-area-inset-top,0px));
+ min-height:100dvh;
+ background:var(--journal-surface)!important;
+ color:var(--journal-ink);
+}
+.journal-writer-main{max-width:840px;margin-inline:auto;min-width:0;padding:0 max(var(--journal-gutter),env(safe-area-inset-right,0px)) max(24px,env(safe-area-inset-bottom,0px)) max(var(--journal-gutter),env(safe-area-inset-left,0px))}
+#root .participant-portal.usd-member.journal-writer{padding:0!important}
+body .journal-writer .journal-writing-surface{margin:0;min-width:0}
+.journal-writer-header{
+ display:flex;align-items:center;gap:4px;min-height:var(--journal-bar);padding-top:env(safe-area-inset-top,0px);
+ position:sticky;top:0;z-index:3;background:var(--journal-surface);border-bottom:1px solid var(--journal-line);
+}
+.journal-writer-brand{margin:0 auto 0 4px;font-size:.83rem;color:var(--journal-faint);font-weight:650}
+.journal-writer-header button{flex:none;min-inline-size:44px;min-block-size:44px;white-space:nowrap}
+#root .journal-writer .journal-writer-header .journal-writer-plain{
+ background:transparent!important;border:0!important;box-shadow:none!important;padding:6px!important;font-size:clamp(.72rem,3.1vw,.9rem)!important;color:inherit!important;
+}
+#root .journal-writer .journal-writer-header .journal-writer-back{display:grid!important;place-items:center;inline-size:44px;padding:0!important}
+.journal-writer-actions{display:flex;gap:4px;margin-inline-start:auto}
+#root .journal-writer .journal-writer-header .primary-button{font-size:clamp(.72rem,3.1vw,.9rem)!important;padding:8px clamp(8px,2vw,14px)!important;box-shadow:none!important;border-radius:8px!important}
+.journal-writer-state{margin-block:clamp(2rem,6vw,4rem);max-width:48ch;overflow-wrap:anywhere}
+.journal-writer-state h1,.journal-writer-state h2{margin-block:0 .5rem;font-size:clamp(1.5rem,5vw,2.3rem)}
+.journal-writer-state .secondary-button{min-height:44px}
+body .journal-writer .garage-editor{gap:.75rem}
+.journal-writer div[hidden]{display:none!important}
+body .journal-writer .garage-editor-writer-tools{
+ position:sticky;z-index:2;top:var(--journal-bar);background:var(--journal-surface);
+ gap:4px;min-height:52px;display:flex;align-items:center;border-bottom:1px solid var(--journal-line);padding:3px 0;
+}
+#root .journal-writer .garage-editor-writer-tools button,
+#root .journal-writer .garage-editor-writer-tools .garage-editor-file{
+ flex:0 0 44px;width:44px;min-width:44px;min-height:44px;display:grid!important;place-items:center;
+ border:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;color:inherit!important;white-space:nowrap;
+}
+#root .journal-writer .garage-editor-writer-tools .garage-editor-file svg{display:block}
+.journal-writer .garage-editor-document>.garage-editor-title{margin-block:clamp(1.1rem,5vw,2.75rem) .65rem}
+.journal-writer .garage-editor .garage-editor-prose--title{--journal-prose-size:clamp(26px,5vw,44px)}
+.journal-writer .garage-editor-row>textarea{max-height:unset}
+#root .participant-portal.usd-member.journal-writer .garage-editor-prose:focus-visible{box-shadow:none!important;outline:2px solid #a6c4ff}
+.journal-writer .garage-editor-preview{margin-block:1.3rem 0}
+.journal-writer-status{color:var(--journal-faint);font-size:.85rem;margin:0;overflow-wrap:anywhere}
+.journal-writer .garage-journal-consent{margin-block:.1rem .75rem;font-size:.83rem;color:var(--journal-faint)}
+.journal-writing-surface :is(textarea,input,button):focus-visible,.journal-writer-state :is(a,button):focus-visible{outline:2px solid #a6c4ff;outline-offset:2px}
+.journal-writer-only-label,.journal-writer-icon-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:760px){
+ .journal-writer-brand{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ body .journal-writer .garage-editor-writer-tools{justify-content:space-between}
+}
+
+.journal-writer-draft-icon{display:none}
+@media(max-width:360px){
+ .journal-writer-draft-icon{display:block}
+ .journal-writer-draft-label{display:none}
+}
+.journal-writer-copy{display:block;width:100%;min-height:12rem;resize:vertical;padding:.75rem;margin-bottom:1rem}
