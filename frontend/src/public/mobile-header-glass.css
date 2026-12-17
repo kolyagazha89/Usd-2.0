@@ -1,22 +1,73 @@
-/* Mobile public header preview: paint only; preserve menu, geometry and taps. */
-@media(max-width:740px){
- body .usd-live .u-header.p-public-header{
-  background:rgba(6,9,13,.92)!important;
-  -webkit-backdrop-filter:none;backdrop-filter:none;
- }
+/* Only the two mobile shells load these paint effects. Their fixed geometry,
+ * safe areas and hit targets live in the regular stylesheets. */
+@media(max-width:760px){
+ :root{--usd-mobile-frost:rgba(37,49,61,.8);--usd-mobile-frost-blur:blur(12px)}
  @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
-  body .usd-live .u-header.p-public-header{background:transparent!important}
-  .usd-live .p-public-header::before,.usd-live .p-public-header::after{
+  body :is(.usd-live .u-header.p-public-header,.usd-member .participant-portal-header.usd-member-header)[data-header-glass]{
+   background:transparent!important;
+   -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+  .usd-member-header[data-header-glass]{--header-rest:#0e1218}
+  [data-header-glass]::before,[data-header-glass]::after{
    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   }
-  .usd-live .p-public-header::before{
-   opacity:0;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
-   transition:opacity .18s ease-out;
+  [data-header-glass]::before{
+   opacity:0;-webkit-backdrop-filter:var(--usd-mobile-frost-blur);backdrop-filter:var(--usd-mobile-frost-blur);
   }
-  .usd-live .p-public-header::after{background:rgba(6,9,13,.84)}
-  .usd-live .p-public-header[data-header-scrolled]::before{opacity:1}
-  @media(prefers-reduced-motion:reduce){
-   .usd-live .p-public-header::before{transition:none}
+  /* Sample below the sticky edge too, otherwise a sharp strip of the
+   * underlying headline is visible through the bottom of the glass. */
+  @supports (mask-image:linear-gradient(black,black)){
+   [data-header-glass]::before{
+    bottom:-28px;mask:linear-gradient(black,black) top/100% calc(100% - 28px) no-repeat;
+   }
   }
+  [data-header-glass]::after{background:var(--header-rest,rgba(6,9,13,.84))}
+  [data-header-glass][data-header-scrolled]::before{opacity:1}
+  /* Match the bottom island material after scrolling; never tint the controls. */
+  [data-header-glass][data-header-scrolled]::after{background:var(--usd-mobile-frost)}
+  @media(prefers-reduced-motion:no-preference){
+   [data-header-glass]::before{transition:opacity .18s ease-out}
+   [data-header-glass]::after{transition:background-color .18s ease-out}
+  }
+  @media(prefers-reduced-transparency:reduce){
+   [data-header-glass]::before{display:none}
+   [data-header-glass]::after{background:#0e1218!important}
+  }
+ }
+
+ /* Blur just the paint under the labels, never the fixed navigation.
+  * Keep the iOS boot skeleton, initial fetch and refresh free of this layer. */
+ @media(prefers-reduced-transparency:no-preference){
+  body:not(:has(.usd-route-boot,.usd-member .usd-skeleton,.participant-loading)) nav[data-usd-island]::before{
+   -webkit-backdrop-filter:var(--usd-mobile-frost-blur);backdrop-filter:var(--usd-mobile-frost-blur);
+  }
+ }
+ @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
+  @media(prefers-reduced-transparency:no-preference){
+   body:not(:has(.usd-route-boot,.usd-member .usd-skeleton,.participant-loading)) nav[data-usd-island]::before{
+    background:var(--usd-mobile-frost);
+   }
+   body nav[data-usd-island]:is(.participant-tabs,.u-mobile-dock)>a[aria-current="page"]{color:#ffc3d1!important}
+  }
+ }
+ @media(prefers-reduced-transparency:reduce){
+  nav[data-usd-island]::before{background:#0c1118}
+ }
+
+ /* Keep the tap animation independent from scroll scaling. Tuck both lines
+  * toward their shared centre; neither a link nor the portal is transformed. */
+ [data-usd-island]>a>svg{transform-origin:center 67%}
+ [data-usd-island]>a>span{transform-origin:center -55%}
+ [data-dock-compact]{--dock-paint:4px 2px}
+ [data-dock-compact]>a{--dock-paint:4px 3px}
+ [data-dock-compact]>a>svg{scale:.8}
+ .participant-tabs[data-dock-compact]>a>svg{scale:.84}
+ [data-dock-compact]>a>span{scale:.92}
+ @media(max-width:360px){
+  [data-dock-compact]>a[href$="tab=registrations"]>span{scale:.96}
+ }
+ @media(prefers-reduced-motion:no-preference){
+  [data-usd-island]::before,[data-usd-island]>a::before{transition:inset 160ms ease-out}
+  nav[data-usd-island]>a>:is(svg,span){transition:scale 160ms ease-out,transform 150ms ease-out}
  }
 }

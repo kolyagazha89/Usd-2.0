@@ -196,12 +196,6 @@ body .cookie-notice__copy :is(strong,p,a) { white-space:normal; overflow-wrap:an
  [data-usd-island]>[aria-current]::before{background:#f047601b}
  [data-usd-island]>:active::before{background:#ffffff1a}
 }
-@media(max-width:760px) and (prefers-reduced-motion:no-preference){
- [data-usd-island]::before,[data-usd-island]>a::before{transition:inset 160ms ease-out}
- [data-dock-compact]{--dock-paint:4px 2px}
- [data-dock-compact]>a{--dock-paint:4px 3px}
-}
-
 /* Keep cabinet chrome geometry in the first stylesheet, before its lazy portal. */
 body{--usd-dock-height:env(safe-area-inset-bottom,0px)}
 @media(max-width:760px){
