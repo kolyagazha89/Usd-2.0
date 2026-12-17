@@ -3,7 +3,12 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  build: { manifest: true },
+  build: {
+    manifest: true,
+    rollupOptions: {
+      input: ['index.html','market-shell.html'],
+    },
+  },
   server: {
     port: 5173,
   },
