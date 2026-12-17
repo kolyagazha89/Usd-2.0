@@ -15,3 +15,14 @@
 .usd-admin-car-merge-preview ul{margin:0;padding-left:22px}
 .usd-admin-car-merge-preview label{max-width:320px}
 @media(max-width:680px){.usd-admin-car-merge-fields,.usd-admin-car-merge-preview dl{grid-template-columns:1fr}}
+
+.usd-admin-car-merge-search{grid-column:1/-1;display:grid;gap:8px;min-width:0}
+.usd-admin-car-merge-search-results{display:grid;gap:8px;min-width:0}
+.usd-admin-car-merge-search-results>p,.usd-admin-car-merge-search-results>small{font-size:.875rem;color:#596170}
+.usd-admin-car-merge-profile{border:1px solid #dfe3e9;border-radius:10px;padding:10px 12px;display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.usd-admin-car-merge-profile>small,.usd-admin-car-merge-car-choice small{color:#596170}
+.usd-admin-car-merge-profile>div{display:grid;gap:4px}
+.usd-admin-car-merge-car-choice{width:100%;min-width:0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;text-align:left;font:inherit;color:inherit;background:#f6f7f9;border:1px solid transparent;border-radius:8px;padding:9px 10px;cursor:pointer}
+.usd-admin-car-merge-car-choice[aria-pressed=true]{border-color:#b3243e;background:#fff0f2}
+.usd-admin-car-merge-car-choice:focus-visible{outline:2px solid #b3243e;outline-offset:2px}
+.usd-admin-car-merge-car-choice:disabled{opacity:.6;cursor:default}
