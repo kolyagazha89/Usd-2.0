@@ -128,6 +128,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   if(/^\/teams\/[^/]+\/posts\/[^/]+$/.test(path))return method==='PATCH';
   return false;
  }
+ if(name==='CarMergeController')return path==='/participants/me/car-merge-requests'&&['GET','POST'].includes(method);
  if(name==='ParticipantsController') {
   if(path==='/participants/teams')return method==='GET';
   if(path==='/participants/me')return ['GET','POST','PATCH'].includes(method);

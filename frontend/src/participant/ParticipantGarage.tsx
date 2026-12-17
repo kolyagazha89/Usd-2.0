@@ -1,5 +1,6 @@
 import type {ActiveDisqualification} from './disqualification-policy';
 import MemberCarSport from './MemberCarSport';
+import CarMergeRequest from './CarMergeRequest';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {useState, type Dispatch, type SetStateAction} from 'react';
 import {CarFront, ChevronDown, ChevronRight, EyeOff, Pencil, Plus, RotateCcw} from 'lucide-react';
@@ -32,6 +33,7 @@ const carName = (car: GarageCar) => [car.brand, car.model].filter(Boolean).join(
 const carPlate = (car: GarageCar) => [car.registrationNumber || 'Госномер не указан', car.color].filter(Boolean).join(' · ');
 
 export default function ParticipantGarage({cars, registrations=[], disqualifications, setCars, go, photoPlaceholder}: Props) {
+  const [mergeOpen,setMergeOpen]=useState(false);
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [hiddenCars, setHiddenCars] = useState<GarageCar[]>([]);
   const [hiddenLoading, setHiddenLoading] = useState(false);
@@ -95,8 +97,9 @@ export default function ParticipantGarage({cars, registrations=[], disqualificat
     <section className="participant-section">
       <div className="participant-section-head">
         <div><span className="eyebrow">ГАРАЖ</span><h2>Гараж</h2></div>
-        <button type="button" className="primary-button" onClick={() => go('/participant/car/new')}><Plus size={15}/>Добавить автомобиль</button>
+        <div className="participant-car-actions"><button type="button" className="secondary-button compact" aria-expanded={mergeOpen} onClick={()=>setMergeOpen(v=>!v)}>Объединить автомобили</button><button type="button" className="primary-button" onClick={() => go('/participant/car/new')}><Plus size={15}/>Добавить автомобиль</button></div>
       </div>
+      {mergeOpen&&<CarMergeRequest onClose={()=>setMergeOpen(false)}/>}
       {error && <div className="notice" role="alert">{error}</div>}
       {activeCars.length
         ? <div className="participant-car-grid">
