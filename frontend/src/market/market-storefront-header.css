@@ -1,0 +1,57 @@
+/* Market chrome stays independent of the championship dock and menus. */
+.usd-market-surface .usd-storefront-header{
+ border-bottom:1px solid #394658;background:#0e151d;color:#eef3f8
+}
+.usd-market-surface .usd-storefront-bar{
+ display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;
+ gap:clamp(10px,1.8vw,26px);padding-block:10px;min-width:0;position:relative
+}
+.usd-storefront-brand,.usd-storefront-nav-link,.usd-storefront-menu-toggle{
+ display:inline-flex;align-items:center;gap:8px;min-height:44px;
+ color:#f0f4f9;text-decoration:none
+}
+.usd-storefront-brand{min-width:0}
+.usd-storefront-brand img{flex:none;object-fit:contain}
+.usd-storefront-brand span{display:grid;gap:2px;line-height:1.15;min-width:0}
+.usd-storefront-brand strong{font-size:clamp(17px,2.1vw,22px);font-weight:800;white-space:nowrap}
+.usd-storefront-brand small{font-size:12px;color:#bac9d8;white-space:nowrap}
+.usd-storefront-nav,.usd-storefront-actions{display:flex;align-items:center;gap:5px;min-width:0}
+.usd-storefront-nav{justify-content:center;flex-wrap:wrap}
+.usd-storefront-actions{justify-self:end;grid-column:3;gap:8px}
+.usd-storefront-nav-link,.usd-storefront-menu-toggle{
+ justify-content:center;padding:0 10px;border:1px solid transparent;border-radius:8px;
+ font:inherit;font-size:13px;font-weight:700;white-space:nowrap
+}
+.usd-storefront-nav-link svg,.usd-storefront-menu-toggle svg{flex:none}
+.usd-storefront-nav-link:is(:hover,[aria-current=page]),.usd-storefront-menu-toggle:is(:hover,[aria-expanded=true]){
+ background:#24212d;border-color:#78444f;color:#fff
+}
+.usd-storefront-nav-link b{
+ background:#c71e43;color:#fff;border-radius:999px;padding:2px 6px;font-size:11px;
+ font-variant-numeric:tabular-nums;line-height:1.25
+}
+.usd-storefront-header :is(a,button):focus-visible{outline:2px solid #ff8198;outline-offset:3px}
+.usd-storefront-nav-sport{color:#c6d3e2}
+.usd-storefront-mobile-menu{display:none}
+.usd-storefront-menu[hidden]{display:none}
+@media (max-width:860px){
+ .usd-market-surface .usd-storefront-bar{grid-template-columns:minmax(0,1fr) auto;padding-block:8px;gap:8px}
+ .usd-storefront-actions{grid-column:2}
+ .usd-storefront-nav,.usd-storefront-desktop-sport,.usd-storefront-brand small,.usd-storefront-actions .usd-storefront-nav-cart span{display:none}
+ .usd-storefront-mobile-menu{display:block}
+ .usd-storefront-menu-toggle,.usd-storefront-actions .usd-storefront-nav-cart{
+  position:relative;width:44px;min-width:44px;padding:0;cursor:pointer;
+  background:#161f2a;border-color:#445264
+ }
+ .usd-storefront-actions .usd-storefront-nav-cart b{
+  position:absolute;top:-3px;right:-4px;box-shadow:0 0 0 2px #0e151d
+ }
+ .usd-storefront-menu{
+  position:absolute;z-index:20;right:16px;inset-block-start:calc(100% + 6px);display:grid;gap:2px;
+  min-width:min(238px,calc(100vw - 32px));max-width:calc(100vw - 32px);
+  border:1px solid #445264;border-radius:12px;padding:6px;
+  background:#141c26;box-shadow:0 14px 36px #0008
+ }
+ .usd-storefront-menu .usd-storefront-nav-link{justify-content:flex-start;white-space:normal}
+ .usd-storefront-menu .usd-storefront-nav-sport{margin-top:3px;border-top-color:#394658}
+}

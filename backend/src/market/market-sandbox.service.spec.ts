@@ -14,6 +14,7 @@ function fixture(){
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'order'}]),
   stage:{findFirst:jest.fn<any>().mockResolvedValue({id:'s',name:'Тестовый этап'})},
   marketOrder:{findFirst:jest.fn<any>().mockResolvedValue(order),updateMany:jest.fn<any>().mockResolvedValue({count:1})},
+  marketCommercialPayment:{findFirst:jest.fn<any>().mockResolvedValue(null)},
   marketSandboxCheckout:{upsert:jest.fn<any>().mockResolvedValue({id:'checkout',version:1,method:'COURIER',totalMinor:199000})},
   marketSandboxPaymentEvent:{findUnique:jest.fn<any>().mockResolvedValue(null),create:jest.fn<any>().mockResolvedValue(event)},
  };
@@ -100,4 +101,56 @@ test('moving event pickup blocks a new payment on an old plan but does not erase
  expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
  tx.marketSandboxPaymentEvent.findUnique.mockResolvedValueOnce(event);
  await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({id:event.id});
+});
+
+test('a provider attempt excludes the legacy simulator on the same order',async()=>{
+ const {tx,service}=fixture();
+ tx.marketCommercialPayment.findFirst.mockResolvedValue({id:'provider-attempt'});
+ await expect(service.choices(actor,'order')).resolves.toMatchObject({enabled:false,options:[]});
+ await expect(service.plan(actor,'order',{method:'PICKUP',expectedTotalMinor:170000})).rejects.toBeInstanceOf(ConflictException);
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
+ expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+});
+
+test('confirmed pickup-point delivery cannot fall through to the legacy simulator',async()=>{
+ const {tx,service}=fixture();
+ tx.marketOrder.findFirst.mockResolvedValue({...order,deliveryPreview:{snapshot:{
+  revision:'quote-one',goodsMinor:170000,destination:{pointCode:'PREVIEW-NORTH'},confirmedAt:'2026-12-15T10:00:00Z',
+ }}});
+ expect(await service.choices(actor,'order')).toMatchObject({enabled:false,options:[]});
+ await expect(service.plan(actor,'order',{method:'PICKUP',expectedTotalMinor:170000})).rejects.toThrow('выбор доставки');
+ await expect(service.simulate(actor,'order',payment)).rejects.toThrow('выбор доставки');
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();
+ expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+});
+
+test('multiple configured stages at the same warehouse require the exact chosen event',async()=>{
+ const {tx,service}=fixture();
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickups:[
+  {stageId:'first',warehouseId:'wh'},{stageId:'second',warehouseId:'wh'},{stageId:'remote',warehouseId:'other'},
+ ]}});
+ tx.stage.findFirst.mockImplementation(async ({where}:any)=>({id:where.id,name:where.id}));
+ const choices=await service.choices(actor,'order');
+ expect(choices.options.filter(x=>x.method==='EVENT').map(x=>x.eventId)).toEqual(['first','second']);
+ await expect(service.plan(actor,'order',{method:'EVENT',expectedTotalMinor:170000})).rejects.toBeInstanceOf(ConflictException);
+ await expect(service.plan(actor,'order',{method:'EVENT',expectedEventId:'remote',expectedTotalMinor:170000})).rejects.toBeInstanceOf(ConflictException);
+ await service.plan(actor,'order',{method:'EVENT',expectedEventId:'second',expectedTotalMinor:170000});
+ expect(tx.marketSandboxCheckout.upsert).toHaveBeenCalledWith(expect.objectContaining({
+  create:expect.objectContaining({eventId:'second',warehouseId:'wh'}),
+ }));
+});
+
+test('the frozen stage must still be allowed at the same pickup point before a new simulated payment',async()=>{
+ const {tx,service}=fixture();
+ tx.marketOrder.findFirst.mockResolvedValue({...order,checkout:{...order.checkout,method:'EVENT',eventId:'second'}});
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickups:[{stageId:'first',warehouseId:'wh'},{stageId:'second',warehouseId:'other'}]}});
+ tx.stage.findFirst.mockImplementation(async ({where}:any)=>({id:where.id,name:where.id}));
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickups:[],eventPickup:{stageId:'second',warehouseId:'wh'}}});
+ expect((await service.choices(actor,'order')).options.map(x=>x.method)).not.toContain('EVENT');
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
+ tx.siteSettings.findUnique.mockResolvedValue({market:{eventPickups:[{stageId:'second',warehouseId:'wh'}]}});
+ await expect(service.simulate(actor,'order',payment)).resolves.toMatchObject({outcome:'APPROVED'});
 });

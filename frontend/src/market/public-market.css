@@ -76,3 +76,148 @@
  .usd-market-search{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) auto}
  .usd-market-search .usd-market-filter-actions{grid-column:5}
 }
+
+.usd-market-provider{display:grid;justify-items:start;gap:.8rem;margin-top:1rem}
+.usd-market-provider .usd-market-notice{display:inline-flex;align-items:center;gap:.4rem;margin:0}
+.usd-market-provider .usd-market-quote{width:100%;margin:0}
+.usd-market-provider .usd-market-quote dd{overflow-wrap:anywhere}
+.usd-market-provider-options{min-width:0;width:100%;border:0;padding:0;display:grid;gap:.35rem}
+.usd-market-provider-options legend{font-weight:650;margin-bottom:.3rem}
+.usd-market-provider-options label{display:flex;align-items:center;gap:.65rem;min-height:44px;overflow-wrap:anywhere}
+.usd-market-provider-options small{display:block;color:var(--p-muted, #b8c2cf)}
+.usd-market-provider-recovery{display:grid;justify-items:start;gap:.5rem}
+
+.usd-market-surface .usd-storefront-heading{margin:0 0 1rem}
+.usd-market-surface .usd-storefront-heading span{font-size:11px;letter-spacing:.11em;color:#ff8498;font-weight:800}
+.usd-market-surface .usd-storefront-heading h1{font-size:clamp(30px,5vw,58px);margin:.18em 0;line-height:1.05;font-weight:850}
+.usd-market-surface .usd-storefront-footer{margin:0;border-top:1px solid #394658;background:#0e151d;color:#eef3f8}
+.usd-market-surface .usd-storefront-footer>.u-container{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;padding-block:16px}
+.usd-storefront-footer small{font-size:12px;color:#bac9d8}
+.usd-storefront-footer nav{display:flex;flex-wrap:wrap;gap:0 1rem;margin-inline-start:auto}
+.usd-storefront-footer a{display:inline-flex;align-items:center;min-height:44px;color:#dce7f1;font-size:13px}
+@media (max-width:760px){
+ .usd-storefront-footer nav{margin-inline-start:0}
+}
+body .usd-live.usd-market-surface{padding-top:0!important}
+.usd-market .usd-storefront-product{padding:clamp(14px,2.1vw,28px);gap:clamp(12px,2vw,24px)}
+.usd-market .usd-storefront-product-title{min-width:0}
+.usd-market .usd-storefront-product-title h1{font-size:clamp(25px,3.8vw,48px);line-height:1.04;margin:5px 0 0}
+.usd-market .usd-storefront-product-buy{display:grid;align-content:start;justify-items:start;gap:12px;min-width:0}
+.usd-market .usd-storefront-product-buy .usd-market-form{width:100%;margin:0}
+.usd-market .usd-storefront-product .usd-market-cover-detail{aspect-ratio:4/3;width:100%;max-height:420px;object-fit:contain}
+.usd-market .usd-storefront-product .p-photo-fallback{display:grid;place-items:center}
+@media(min-width:861px){
+ .usd-market .usd-storefront-product[data-has-photo]{
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+  grid-template-areas:"photo title" "photo buy";grid-template-rows:auto 1fr
+ }
+ .usd-storefront-product[data-has-photo] .usd-market-cover-detail{grid-area:photo;align-self:start}
+ .usd-storefront-product[data-has-photo] .usd-storefront-product-title{grid-area:title}
+ .usd-storefront-product[data-has-photo] .usd-storefront-product-buy{grid-area:buy}
+}
+.usd-market .usd-market-detail>.u-back{display:inline-flex;align-items:center;justify-self:start;min-height:44px}
+.usd-market .usd-storefront-availability{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.usd-market .usd-storefront-availability small{color:#bac9d8}
+
+/* Merch catalogue. Keep merchandise itself in the foreground: one image rail,
+   flat captions, no sports-panel boxes around the price or name. */
+.usd-market .usd-catalog-intro{display:grid;gap:6px;margin-block:0 clamp(16px,2.1vw,28px)}
+.usd-market .usd-catalog-intro>span{font-size:11px;font-weight:800;letter-spacing:.13em;color:#ff879a}
+.usd-market .usd-catalog-intro h1{font-size:clamp(34px,6.1vw,76px);line-height:1.04;margin:0;font-weight:850;letter-spacing:-.04em}
+.usd-market .usd-catalog-intro p{margin:2px 0 0;color:#bdcbd9;font-size:clamp(14px,1.3vw,17px)}
+.usd-market .usd-catalog-tools{display:grid;gap:12px;margin-bottom:clamp(16px,2vw,24px)}
+.usd-market .usd-catalog-categories{display:flex;flex-wrap:wrap;gap:5px;border-bottom:1px solid #3c4655}
+.usd-market .usd-catalog-categories a{
+ display:flex;align-items:center;min-height:44px;padding:0 .7rem;
+ border-bottom:2px solid transparent;color:#c0ccda;text-decoration:none;font-weight:700;font-size:13px
+}
+.usd-market .usd-catalog-categories a:is(:hover,[aria-current=page]){border-color:#ff4263;color:#fff}
+.usd-market .usd-catalog-tools .usd-market-search{padding:0;margin:0;border:0;border-radius:0;background:none;box-shadow:none}
+.usd-market .usd-market-search .usd-market-search-query{align-self:end}
+.usd-market .usd-market-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(12px,1.9vw,26px)}
+.usd-market .usd-catalog-tile{min-width:0;height:100%}
+.usd-market .usd-catalog-link{
+ display:flex;flex-direction:column;height:100%;color:#f4f6fb;text-decoration:none;border-radius:10px
+}
+.usd-market .usd-catalog-link:focus-visible{outline:2px solid #ff8098;outline-offset:3px}
+.usd-market .usd-catalog-image{
+ box-sizing:border-box;position:relative;display:grid;place-items:center;aspect-ratio:4/5;padding:5%;min-height:0;
+ background:radial-gradient(ellipse at 50% 40%,#293645 0,#1a2531 55%,#161d27 100%);
+ color:#aab8ca;border-radius:9px;overflow:hidden
+}
+.usd-market .usd-catalog-photo{display:block;width:100%;height:100%;object-fit:contain;min-height:0}
+body .usd-live .usd-market .usd-catalog-photo.p-photo-fallback{display:grid;place-items:center;background:transparent;color:inherit}
+.usd-market .usd-catalog-info{
+ flex:1;display:grid;grid-template-rows:1fr auto auto;gap:5px;min-width:0;padding:10px 2px 8px
+}
+.usd-market .usd-catalog-info h2{margin:0;font-size:clamp(14px,1.4vw,20px);line-height:1.25;font-weight:750;overflow-wrap:anywhere}
+.usd-market .usd-catalog-price-row{display:flex;justify-content:space-between;align-items:center;gap:6px;min-width:0}
+.usd-market .usd-catalog-price-row strong{
+ font-size:clamp(16px,1.85vw,24px);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+.usd-market .usd-catalog-price-row svg{flex:none;color:#f28296}
+.usd-market .usd-catalog-availability{
+ color:#c0ccda;font-size:12px;line-height:1.4;min-height:2lh;overflow-wrap:anywhere
+}
+.usd-market .usd-catalog-availability[data-available=true]{color:#a7dcc6}
+.usd-market .usd-catalog-availability small{font:inherit;color:#bac9d8}
+.usd-market .usd-market-notice{margin:0 0 12px;padding:4px 0;border:0;background:none;color:#bbcadb;font-size:12px}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){
+ .usd-market .usd-catalog-photo{transition:transform 200ms ease}
+ .usd-market .usd-catalog-link:hover .usd-catalog-photo{transform:scale(1.035)}
+}
+@media (max-width:1020px){.usd-market .usd-market-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:680px){
+ .usd-market .usd-market-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .usd-market .usd-catalog-categories{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+ .usd-market .usd-catalog-categories a{flex:none;padding-inline:.57rem;white-space:nowrap}
+ .usd-market .usd-catalog-intro{margin-bottom:13px}
+ .usd-market .usd-catalog-tools{gap:9px;margin-bottom:13px}
+ .usd-market .usd-catalog-tools .usd-market-search .usd-market-search-query{font-size:12px}
+}
+@media(min-width:1021px){
+ .usd-market .usd-market-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .usd-market .usd-market-grid[data-wide=true]{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:350px){
+ .usd-market .usd-market-grid{grid-template-columns:minmax(0,1fr)}
+ .usd-market .usd-catalog-image{aspect-ratio:4/3}
+ .usd-market .usd-catalog-availability{min-height:0}
+}
+@media(max-width:520px){
+ .usd-market .usd-catalog-tools .usd-market-search:not(:has(.usd-market-filter-toggle[aria-expanded=true])){
+  grid-template-columns:minmax(0,1fr) auto 44px;gap:6px;align-items:end
+ }
+ .usd-market .usd-catalog-tools .usd-market-search:not(:has(.usd-market-filter-toggle[aria-expanded=true])) .usd-market-search-query{grid-column:1}
+ .usd-market .usd-catalog-tools .usd-market-search:not(:has(.usd-market-filter-toggle[aria-expanded=true])) .usd-market-search-query>span{
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+ }
+ .usd-market .usd-catalog-tools .usd-market-search:not(:has(.usd-market-filter-toggle[aria-expanded=true])) .usd-market-filter-actions{grid-column:3}
+ .usd-market .usd-catalog-tools .usd-market-search:not(:has(.usd-market-filter-toggle[aria-expanded=true])) .usd-market-filter-actions span{display:none}
+ .usd-market .usd-catalog-tools .usd-market-search .usd-market-filter-toggle{padding-inline:7px;gap:4px}
+}
+.usd-market .usd-storefront-options{border:0;padding:0;margin:0;min-width:0;display:flex;flex-wrap:wrap;gap:7px}
+.usd-market .usd-storefront-options legend{margin-bottom:6px;font-weight:650}
+.usd-market .usd-storefront-options label{
+ position:relative;display:grid;place-items:center;min-height:44px;padding:8px 13px;
+ border:1px solid #536173;border-radius:8px;background:#141c26;cursor:pointer
+}
+.usd-market .usd-storefront-options label:has(input:checked){border-color:#ff5973;background:#32202b;color:#fff}
+.usd-market .usd-storefront-options label:has(input:focus-visible){outline:2px solid #ff8698;outline-offset:2px}
+.usd-market .usd-market-fulfillment label:has(input:disabled){border-style:dashed;color:#aab8ca;cursor:not-allowed}
+.usd-market .usd-market-fulfillment input{pointer-events:none}
+.usd-market .usd-market-delivery-alternative{margin:0 0 16px}
+.usd-market .usd-storefront-options input{
+ position:absolute;inline-size:1px;block-size:1px;min-height:0;opacity:0;padding:0;margin:0
+}
+@media(max-width:680px){
+ body .usd-live.usd-market-surface .public-page-market{padding-block-start:14px!important}
+ .usd-market .usd-catalog-intro>span{display:none}
+}
+@media(min-width:1021px){
+ body .usd-live.usd-market-surface .public-page-market{padding-block-start:25px!important}
+ .usd-market .usd-catalog-intro{margin-bottom:16px}
+ .usd-market .usd-catalog-intro h1{font-size:clamp(42px,4.7vw,68px)}
+ .usd-market .usd-catalog-tools{gap:9px;margin-bottom:17px}
+ .usd-market .usd-catalog-image{aspect-ratio:auto;height:clamp(285px,38vh,420px);padding:4%}
+}

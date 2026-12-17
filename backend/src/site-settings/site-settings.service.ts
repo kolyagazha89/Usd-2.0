@@ -1,6 +1,6 @@
 import {newsPhotoReferences,readNewsBlocks} from './news-article';
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
-import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
+import {parseMarketStorefront,readMarketStorefront,marketEventPickups,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
 import {fromStudioApplication,isStudioPlacement,publicPartner,studioPlacement} from './studio-placement';
@@ -631,13 +631,23 @@ export class SiteSettingsService{
         legal = { ...currentLegal, legalApproved: false, legalApprovedAt: null, legalApprovedBy: null };
       }
       const market=input.market===undefined?current.market:parseMarketStorefront(input.market,current.market);
-      const eventPickup=market.eventPickup;
-      if(eventPickup&&(current.market.eventPickup?.stageId!==eventPickup.stageId||current.market.eventPickup?.warehouseId!==eventPickup.warehouseId)){
-        const [stage,warehouse]=await Promise.all([
-          tx.stage.findFirst({where:{id:eventPickup.stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},select:{id:true}}),
-          tx.marketWarehouse.findFirst({where:{id:eventPickup.warehouseId,isActive:true},select:{id:true}}),
-        ]);
-        if(!stage||!warehouse)throw new BadRequestException('Выберите опубликованный этап и действующую точку выдачи.');
+      if(input.market!==undefined){
+        const previous=marketEventPickups(current.market);
+        const additions=marketEventPickups(market).filter(row=>!previous.some(old=>old.stageId===row.stageId&&old.warehouseId===row.warehouseId));
+        await Promise.all(additions.map(async ({stageId,warehouseId})=>{
+          const [stage,warehouse]=await Promise.all([
+            tx.stage.findFirst({where:{id:stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},select:{id:true}}),
+            tx.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}}),
+          ]);
+          if(!stage||!warehouse)throw new BadRequestException('Выберите опубликованный этап и действующую точку выдачи.');
+        }));
+      }
+      if(market.deliverySetup&&JSON.stringify(market.deliverySetup)!==JSON.stringify(current.market.deliverySetup)){
+        const codes=market.deliverySetup.packages.map(item=>item.skuCode);
+        const skus=await tx.marketSku.findMany({where:{code:{in:codes},isActive:true},select:{code:true}});
+        const active=new Set(skus.map(sku=>sku.code));
+        const unknown=codes.filter(code=>!active.has(code));
+        if(unknown.length)throw new BadRequestException('Нет активных товаров с артикулами: '+unknown.slice(0,5).join(', ')+'.');
       }
       const next={
         market,

@@ -1590,6 +1590,7 @@ enum MarketOrderState {
   CANCELLED
   EXPIRED
   TEST_PAID
+  PAID
 }
 
 enum MarketMovementKind {
@@ -1694,6 +1695,8 @@ model MarketOrder {
   warehouse   MarketWarehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   lines       MarketOrderLine[]
   movements   MarketStockMovement[]
+  commercialPayments MarketCommercialPayment[]
+  deliveryPreview MarketDeliveryPreview?
   checkout    MarketSandboxCheckout?
   shipment    MarketSandboxShipment?
   offlineLocks MarketOfflineOrder[]
@@ -1703,6 +1706,86 @@ model MarketOrder {
   @@unique([userId, requestKey])
   @@index([state, expiresAt])
   @@index([userId, createdAt])
+}
+
+enum MarketCommercialPaymentState {
+  OPEN
+  PENDING
+  SUCCEEDED
+  CANCELED
+  LATE_SUCCESS
+}
+
+enum MarketFiscalRegistration {
+  UNKNOWN
+  PENDING
+  REGISTERED
+  FAILED
+}
+
+enum MarketCommercialMethod {
+  PICKUP
+  EVENT
+}
+
+model MarketCommercialPayment {
+  // The attempt ID is also the immutable provider idempotency key.
+  id                String                       @id @default(uuid()) @db.VarChar(36)
+  orderId           String
+  shopId            String                       @db.VarChar(32)
+  providerPaymentId String?                      @db.VarChar(64)
+  state             MarketCommercialPaymentState @default(OPEN)
+  test              Boolean
+  method            MarketCommercialMethod
+  warehouseId       String
+  eventId           String?
+  locationLabel     String                       @db.VarChar(160)
+  goodsMinor        Int
+  feeMinor          Int
+  totalMinor        Int
+  currency          String                       @db.VarChar(3)
+  checkoutExpiresAt DateTime                     @db.Timestamptz(3)
+  createdAt         DateTime                     @default(now()) @db.Timestamptz(3)
+  verifiedAt        DateTime?                    @db.Timestamptz(3)
+  receiptRegistration MarketFiscalRegistration?
+  fiscalSnapshot    Json?
+  fiscalOutbox      MarketFiscalOutbox[]
+  order             MarketOrder                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([shopId, providerPaymentId])
+  @@index([orderId, createdAt])
+  @@index([state, createdAt])
+}
+
+enum MarketFiscalOutboxState {
+  QUEUED
+  LEASED
+  REGISTERED
+  REVIEW
+}
+
+model MarketFiscalOutbox {
+  id                String                 @id @default(uuid()) @db.VarChar(36)
+  attemptId         String                 @db.VarChar(36)
+  handoffKey        String                 @db.VarChar(64)
+  lines             Json
+  payload           Json
+  state             MarketFiscalOutboxState @default(QUEUED)
+  providerReceiptId String?                @unique @db.VarChar(64)
+  leaseToken        String?                @db.VarChar(36)
+  leaseUntil        DateTime?              @db.Timestamptz(3)
+  availableAt       DateTime               @default(now()) @db.Timestamptz(3)
+  createdAt         DateTime               @default(now()) @db.Timestamptz(3)
+  payment           MarketCommercialPayment @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+
+  @@unique([attemptId, handoffKey])
+  @@index([state, availableAt])
+}
+
+model MarketDeliveryPreview {
+  orderId  String      @id
+  snapshot Json
+  order    MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }
 
 model MarketOrderLine {

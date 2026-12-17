@@ -1,3 +1,5 @@
+import MarketLaunchReadiness from '../market/MarketLaunchReadiness';
+import MarketDeliverySettings from '../market/MarketDeliverySettings';
 import MarketEventPickupSettings from '../market/MarketEventPickupSettings';
 import {featureCardState,featureStateLabels} from './feature-publishing-model';
 import {visiblePublicNavigationItems} from '../public/navigation-model';
@@ -112,7 +114,13 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
    {tab==='contacts'&&<SettingsMap title="Контакты и соцсети" section="contacts" settings={settings} patch={patch} PanelTitle={PanelTitle} humanize={humanize} fields={['phone','email','address','telegram','vk','youtube','rutube','whatsapp']}/>}
    {tab==='seo'&&<SettingsMap title="SEO" section="seo" settings={settings} patch={patch} PanelTitle={PanelTitle} humanize={humanize} fields={['title','description','keywords','ogTitle','ogDescription','ogImage','canonical']}/>}
    {tab==='legal'&&<><SettingsMap title="Юридическая информация" section="legal" settings={settings} patch={patch} PanelTitle={PanelTitle} humanize={humanize} fields={['ipName','inn','ogrnip','operatorAddress','personalDataEmail','copyrightHolder','privacyUrl','consentUrl','termsUrl','rulesUrl','privacyText','consentText','termsText']}/><div className="settings-section legal-approval-panel"><PanelTitle title="Утверждение документов" icon={ClipboardCheck}/><p className="settings-help">Публичные страницы и регистрация доступны только после утверждения организатором. Сначала сохраните окончательные тексты и реквизиты; после любого изменения текста система сбрасывает утверждение, поэтому подтверждение нужно сохранить отдельным действием.</p><label className="checkbox-row"><input type="checkbox" checked={settings.legal.legalApproved===true} onChange={e=>setSettings((s:any)=>({...s,legal:{...s.legal,legalApproved:e.target.checked,legalApprovedAt:e.target.checked?s.legal.legalApprovedAt:null,legalApprovedBy:e.target.checked?s.legal.legalApprovedBy:null}}))}/>Я проверил и утверждаю юридические тексты, данные оператора и контакт для обращений.</label><p className="settings-help">{settings.legal.legalApproved===true?'Утверждённая версия: '+(settings.legal.legalVersion||'—')+'. При редактировании текста утверждение будет сброшено.':'Документы не утверждены. Черновики не публикуются, регистрация аккаунтов временно заблокирована.'}</p></div></>}
-   {tab==='market'&&<form className="settings-section" onSubmit={event=>{event.preventDefault();if(!saving&&dirty)void save()}}><PanelTitle title="Настройки USD Market" icon={Settings2}/>
+   {tab==='market'&&!standaloneMarket&&<div className="settings-section">
+    <PanelTitle title="USD Market" icon={Settings2}/>
+    <p className="settings-help">Витрина, оплата и способы получения настраиваются в отдельном разделе магазина.</p>
+    <button type="button" className="primary-button compact" onClick={()=>go('/admin/market?tab=settings')}>Открыть настройки магазина</button>
+   </div>}
+   {tab==='market'&&standaloneMarket&&<form className="settings-section" onSubmit={event=>{event.preventDefault();if(!saving&&dirty)void save()}}><PanelTitle title="Настройки USD Market" icon={Settings2}/>
+    <MarketLaunchReadiness saved={JSON.parse(savedSnapshot).market}/>
     <p className="settings-help">Заголовок и описание появятся над каталогом после сохранения.</p>
     <div className="settings-form-grid">
      <label className="settings-check"><span className="field-label">Принудительно закрыть витрину</span>
@@ -137,7 +145,10 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
       <small className="field-help">Необязательно. Показывается обычным текстом.</small></label>
     </div>
     <MarketEventPickupSettings
-     value={settings.market?.eventPickup} onChange={eventPickup=>patch('market',{...settings.market,eventPickup})}/>
+     value={settings.market?.eventPickups??(settings.market?.eventPickup?[settings.market.eventPickup]:[])}
+     onChange={eventPickups=>patch('market',{...settings.market,eventPickup:null,eventPickups})}/>
+    <MarketDeliverySettings
+     value={settings.market?.deliverySetup} onChange={deliverySetup=>patch('market',{...settings.market,deliverySetup})}/>
     <div className="settings-save-actions">
      {saved&&!dirty&&<span className="save-ok" role="status"><Check size={14}/>Сохранено</span>}
      <button type="submit" className="primary-button compact" disabled={saving||!dirty}>

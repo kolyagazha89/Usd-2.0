@@ -1,4 +1,4 @@
-import {getMarketStorefront} from './market-storefront-policy';
+import {getMarketStorefront,marketEventPickups,pickupStageStatus} from './market-storefront-policy';
 import {attachMarketPhoto} from './market-photo-policy';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -60,6 +60,26 @@ export class MarketCatalogService{
   return await marketPilotEnabled(this.db)&&!(await getMarketStorefront(this.db)).storefrontPaused;
  }
 
+ /** Only active, explicitly assigned public events may appear on the storefront. */
+ async fulfillment(delivery:boolean){
+  return this.db.$transaction(async tx=>{
+   if(!(await marketPilotEnabled(tx)))return {delivery:false,events:[]};
+   const settings=await getMarketStorefront(tx);
+   if(settings.storefrontPaused)return {delivery:false,events:[]};
+   const pickups=marketEventPickups(settings);
+   if(!pickups.length)return {delivery,events:[]};
+   const [stages,warehouses]=await Promise.all([
+    tx.stage.findMany({where:{id:{in:pickups.map(row=>row.stageId)},isDeleted:false,status:{in:[...pickupStageStatus]}},
+     select:{id:true,name:true,city:true,date:true}}),
+    tx.marketWarehouse.findMany({where:{id:{in:[...new Set(pickups.map(row=>row.warehouseId))]},isActive:true},select:{id:true}}),
+   ]);
+   const active=new Set(warehouses.map(row=>row.id)), stageById=new Map(stages.map(stage=>[stage.id,stage]));
+   return {delivery,events:pickups.flatMap(({stageId,warehouseId})=>{
+    const stage=stageById.get(stageId);
+    return stage&&active.has(warehouseId)?[{stageId,warehouseId,name:stage.name,city:stage.city??'',date:stage.date.toISOString()}]:[];
+   })};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
  async catalog(page?:string,category?:string,q?:string,point?:string,inStock?:string){
   if(!(await this.storefrontOpen()))return {enabled:false,items:[],hasMore:false};
   const position=marketPage(page),query=plain(q,'Сократите запрос до 100 символов',100,false);
