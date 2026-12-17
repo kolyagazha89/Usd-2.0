@@ -602,9 +602,10 @@ try {
  await page.locator('.sport-hall-totals li').nth(24).waitFor();
  await page.getByRole('button',{name:'Титулы сезонов',exact:true}).click();
  await page.getByRole('link',{name:'Утверждённый итоговый протокол'}).waitFor();
- assert.equal(await page.getByText('Чемпион USD',{exact:true}).count(),1);
  const gallery=page.locator('.usd-title-gallery');
- const ordinaryChampion=gallery.locator('.sport-award-card').filter({has:page.getByText('Чемпион USD',{exact:true})});
+ await gallery.getByText('Чемпион сезона 2026',{exact:true}).waitFor();
+ assert.equal(await gallery.getByText('Чемпион сезона 2026',{exact:true}).count(),1);
+ const ordinaryChampion=gallery.locator('.sport-award-card').filter({has:page.getByText('Чемпион сезона 2026',{exact:true})});
  const kingCard=gallery.locator('[data-nomination="KING_OF_BASSRACE"]');
  await ordinaryChampion.getByText('Сейчас в команде: Синтетический клуб').waitFor();
  assert.equal(await ordinaryChampion.locator('a[href="/cars/synthetic-car"]').count(),1);

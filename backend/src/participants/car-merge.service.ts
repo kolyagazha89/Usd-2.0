@@ -26,7 +26,7 @@ function pair(value:unknown,requireTarget=false):Pair{
   if(sourceId===targetId)throw new BadRequestException('Выберите два разных автомобиля');
   return {sourceId,targetId,requestId:b.requestId==null?null:id(b.requestId)};
 }
-const label=(car:{brand:string;model:string})=>[car.brand,car.model].filter(Boolean).join(' ');
+const label=(car:{brand:string;model:string})=>[car.brand,car.model].filter(value=>value&&value.trim().toLowerCase()!=='не указано').join(' ')||'Автомобиль из исторического импорта';
 const order={id:'asc' as const};
 
 @Injectable()
@@ -150,11 +150,14 @@ export class CarMergeService {
     const [pendingVenue,pendingReviews]=stages.length?await Promise.all([
       tx.venueSyncAuthorization.findMany({where:{stageId:{in:stages},revokedAt:null,acceptedAt:null,
         OR:[{expiresAt:{gt:expiryCutoff}},{venueFingerprint:{not:null}},{venuePublicKeyPem:{not:null}},{lastJournalHash:{not:null}}]},
-        orderBy:order,select:{id:true,stageId:true,expiresAt:true,venueFingerprint:true,venuePublicKeyPem:true,lastJournalHash:true,stage:{select:{name:true,date:true}}}}),
+        orderBy:order,select:{id:true,stageId:true,expiresAt:true,venueFingerprint:true,venuePublicKeyPem:true,lastJournalHash:true,stage:{select:{name:true,date:true,status:true}}}}),
       tx.venueReturnReview.findMany({where:{stageId:{in:stages},status:{not:'APPLIED'}},orderBy:order,
         select:{id:true,stageId:true,status:true,version:true,authorization:{select:{stage:{select:{name:true,date:true}}}}}}),
     ]):[[],[]];
-    const stageLabel=(stage:{name:string;date:Date})=>stage.name+' ('+stage.date.toISOString().slice(0,10)+')';
+    const dateLabel=(date:Date)=>date.toLocaleDateString('ru-RU',{timeZone:'UTC'});
+    const stageLabel=(stage:{name:string;date:Date})=>stage.name+' ('+dateLabel(stage.date)+')';
+    const closableVenueGrants=pendingVenue.filter(g=>g.stage.status==='COMPLETED'&&!g.venueFingerprint&&!g.venuePublicKeyPem&&!g.lastJournalHash&&!pendingReviews.some(r=>r.stageId===g.stageId))
+      .map(g=>({id:g.id,stageId:g.stageId,stageLabel:stageLabel(g.stage),expiresAt:g.expiresAt.toISOString()}));
     const venueDetails=[...new Set([
       ...pendingVenue.map(g=>stageLabel(g.stage)+': '+(g.venueFingerprint||g.venuePublicKeyPem||g.lastJournalHash?'устройство связано, возврат ещё не подтверждён':'действующий офлайн-пакет или недавно истёкший допуск; возврат ещё возможен или выполняется')),
       ...pendingReviews.map(r=>stageLabel(r.authorization.stage)+': возврат '+(r.status==='APPROVED'?'согласован, но не перенесён':r.status==='DEFERRED'?'отложен':'ожидает решения')+' — раздел «Офлайн-сервер»'),
@@ -192,15 +195,32 @@ export class CarMergeService {
       otherPendingRequests:pending.filter(r=>r.id!==p.requestId).length,
       sourceDataCount:Object.values(counts).reduce((a,b)=>a+b,0),
     });
-    const fingerprint=mergeFingerprint({p,source,target,registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,conflicts,venueGrants:pendingVenue.map(g=>g.id),venueReviews:pendingReviews.map(r=>({id:r.id,status:r.status,version:r.version})),pending:pending.map(r=>r.id)});
-    return {source,target,counts,conflicts,fingerprint,photoPlan,archivedConfigIds,sourceFollows:from(follows),targetFollows:to(follows)};
+    const fingerprint=mergeFingerprint({p,source,target,registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,conflicts,venueGrants:pendingVenue.map(g=>({id:g.id,expiresAt:g.expiresAt,paired:Boolean(g.venueFingerprint||g.venuePublicKeyPem||g.lastJournalHash),stageStatus:g.stage.status})),closableVenueGrants,venueReviews:pendingReviews.map(r=>({id:r.id,status:r.status,version:r.version})),pending:pending.map(r=>r.id)});
+    return {source,target,counts,conflicts,fingerprint,closableVenueGrants,photoPlan,archivedConfigIds,sourceFollows:from(follows),targetFollows:to(follows)};
+  }
+  private previewResponse(plan:Awaited<ReturnType<CarMergeService['plan']>>){
+    return {source:{id:plan.source.id,label:label(plan.source)},target:plan.target?{id:plan.target.id,label:label(plan.target)}:null,counts:plan.counts,conflicts:plan.conflicts,fingerprint:plan.fingerprint,closableVenueGrants:plan.closableVenueGrants};
   }
   async preview(userId:string,value:unknown){
     await this.actor(userId,true);
     const p=pair(value);
+    return this.transaction(async tx=>this.previewResponse(await this.plan(tx,p)));
+  }
+  async closeUnusedVenueGrant(userId:string,value:unknown){
+    await this.actor(userId,true);
+    const p=pair(value,true),body=object(value),grantId=id(body.grantId);
+    if(body.confirmation!=='ЗАКРЫТЬ'||body.noLocalDataConfirmed!==true||typeof body.fingerprint!=='string')
+      throw new BadRequestException('Подтвердите отсутствие неотправленных данных на ноутбуке и закрытие офлайн-допуска');
     return this.transaction(async tx=>{
       const plan=await this.plan(tx,p);
-      return {source:{id:plan.source.id,label:label(plan.source)},target:plan.target?{id:plan.target.id,label:label(plan.target)}:null,counts:plan.counts,conflicts:plan.conflicts,fingerprint:plan.fingerprint};
+      const grant=plan.closableVenueGrants.find(g=>g.id===grantId);
+      if(!grant||plan.fingerprint!==body.fingerprint)throw new ConflictException('Допуск или связанные данные изменились. Повторите проверку.');
+      // VenueAutoSyncService pins its key with a conditional UPDATE requiring
+      // revokedAt=null. The two competing writes cannot both succeed.
+      const closed=await tx.venueSyncAuthorization.updateMany({where:{id:grant.id,stageId:grant.stageId,revokedAt:null,acceptedAt:null,venueFingerprint:null,venuePublicKeyPem:null,lastJournalHash:null,stage:{status:'COMPLETED'},reviews:{none:{status:{not:'APPLIED'}}}},data:{revokedAt:new Date()}});
+      if(closed.count!==1)throw new ConflictException('Начался офлайн-возврат или допуск изменился. Закрытие отменено.');
+      await tx.auditLog.create({data:{userId,entity:'VenueSyncAuthorization',entityId:grant.id,action:'VENUE_UNUSED_GRANT_CLOSED',metadata:{stageId:grant.stageId,sourceId:p.sourceId,targetId:p.targetId,noLocalDataConfirmed:true}}});
+      return this.previewResponse(await this.plan(tx,p));
     });
   }
   async commit(userId:string,value:unknown){

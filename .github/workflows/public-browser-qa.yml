@@ -64,6 +64,10 @@ jobs:
       - name: Verify populated result cards, long values and protected actions
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-result-cards-browser-qa.mjs
+      - name: Verify vehicle merge request layout and offline grant controls
+        if: matrix.suite == 'core-desktop'
+        run: node scripts/car-merge-browser-qa.mjs
+
       - name: Verify stage list controls and card actions across screen sizes
         if: matrix.suite == 'core-desktop'
         run: node scripts/stage-actions-browser-qa.mjs
