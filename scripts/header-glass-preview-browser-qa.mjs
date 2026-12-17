@@ -1,5 +1,6 @@
 // Standalone fixture for the built public shell. Only a loopback server and fixture API are allowed.
 import assert from 'node:assert/strict';
+import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {extname,resolve,sep} from 'node:path';
@@ -11,7 +12,7 @@ const dist=resolve(process.env.DIST||'frontend/dist');
 const out=resolve(process.env.DEST||'header-glass-qa');
 const lib=process.env.USD_BROWSER_TOOLING;
 assert.ok(lib,'Set USD_BROWSER_TOOLING to the Playwright installation directory');
-const playwright=createRequire(resolve(lib,'package.json'))(lib);
+const playwright=createRequire(resolve(lib,'package.json'))('playwright');
 const api='http://127.0.0.1:48252';
 const types={'.css':'text/css','.js':'text/javascript','.html':'text/html','.woff':'font/woff','.woff2':'font/woff2','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.webmanifest':'application/manifest+json'};
 const server=createServer(async(req,res)=>{
@@ -53,7 +54,7 @@ try{
   await c.route('**/*',async r=>{
    const url=new URL(r.request().url()),method=r.request().method();
    if(url.origin===base)return r.continue();
-   if(url.origin!==api){outside.push(url.origin);return r.abort()}
+   if(url.origin!==api&&!isCandidateApiRequest(url)){outside.push(url.origin);return r.abort()}
    calls.push([method,url.pathname]);
    if(method!=='GET')return r.fulfill({status:401,headers:{'Access-Control-Allow-Origin':base,'Access-Control-Allow-Credentials':'true'},json:{}});
    return r.fulfill({status:200,headers:{'Access-Control-Allow-Origin':base,'Access-Control-Allow-Credentials':'true'},json:fixtures(url.pathname)});
@@ -81,11 +82,11 @@ try{
      return {x:snap(r.x),y:snap(r.y),w:snap(r.width),h:snap(r.height),pointer:r.width>0&&r.height>0&&node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
     };
     const host=getComputedStyle(el),b=getComputedStyle(el,'::before'),a=getComputedStyle(el,'::after'),e=el.querySelector('img.u-logo');
-    const dock=document.querySelector('.u-mobile-dock'),toggle=el.querySelector('.public-nav-toggle');
+    const dock=document.querySelector('.u-mobile-dock'),toggle=el.querySelector('.public-nav-toggle'),dockPaint=getComputedStyle(dock,'::before');
     return {y:Math.round(scrollY),glass:el.hasAttribute('data-header-scrolled'),host:{box:rect(el),background:host.backgroundColor,blur:host.backdropFilter||host.webkitBackdropFilter},
-     layer:{opacity:Number(b.opacity),filter:b.backdropFilter||b.webkitBackdropFilter,duration:b.transitionDuration,transition:b.transitionProperty,tint:a.backgroundColor,pointer:b.pointerEvents},
+     layer:{opacity:Number(b.opacity),filter:b.backdropFilter||b.webkitBackdropFilter,duration:b.transitionDuration,transition:b.transitionProperty,tint:a.backgroundColor,tintDuration:a.transitionDuration,pointer:b.pointerEvents},
      logo:{box:rect(e),filter:getComputedStyle(e).filter},menu:{box:rect(toggle),filter:getComputedStyle(toggle).filter},
-     dock:{box:rect(dock),items:[...dock.querySelectorAll('a')].map(a=>a.textContent.trim()),transform:getComputedStyle(dock).transform},
+     dock:{box:rect(dock),items:[...dock.querySelectorAll('a')].map(a=>a.textContent.trim()),transform:getComputedStyle(dock).transform,tint:dockPaint.backgroundColor,blur:dockPaint.backdropFilter||dockPaint.webkitBackdropFilter},
      width:innerWidth,scrollWidth:document.documentElement.scrollWidth,
      deferred:[...document.styleSheets].filter(s=>s.href?.includes('mobile-header-glass')).map(s=>new URL(s.href).pathname)};
    });
@@ -95,7 +96,7 @@ try{
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
    };
    const show=active=>page.waitForFunction(active=>document.querySelector('header.u-header').hasAttribute('data-header-scrolled')===active,active);
-   const settle=opaque=>page.waitForFunction(opaque=>Math.abs(Number(getComputedStyle(document.querySelector('header.u-header'),'::before').opacity)-Number(opaque))<.005,opaque);
+   const settle=opaque=>page.waitForFunction(opaque=>Number(getComputedStyle(document.querySelector('header.u-header'),'::before').opacity)===Number(opaque),opaque);
    const shot=async label=>{if(reducedMotion==='no-preference'&&[320,390,1440].includes(width))await page.screenshot({path:resolve(out,variant+'-'+engine+'-'+width+'-'+label+'.png'),animations:'disabled'})};
    const top=await state();
    assert.equal(top.y,0);
@@ -124,7 +125,10 @@ try{
    assert.equal(down.dock.items.join('|'),top.dock.items.join('|'));
    if(variant==='release')assert.equal(down.deferred.length,mobile?1:0,'optional CSS should only load on mobile');
    if(enhanced&&mobile){
-    assert.equal(down.layer.filter,'blur(14px)');assert.equal(down.layer.tint,'rgba(6, 9, 13, 0.84)');
+    assert.equal(down.layer.filter,'blur(12px)');assert.equal(down.layer.tint,'rgba(37, 49, 61, 0.8)');
+    assert.equal(down.layer.tint,down.dock.tint,'header and island use the same resting material');
+    assert.equal(down.layer.filter,down.dock.blur,'header and island use the same backdrop softness');
+    assert.equal(down.layer.tintDuration,reducedMotion==='reduce'?'0s':'0.18s');
     assert.equal(down.menu.box.pointer,true);assert.ok(down.menu.box.w>=44&&down.menu.box.h>=44);
    }
    await shot('scroll');
@@ -140,7 +144,7 @@ try{
    }
    await scroll(0);
    const returned=await state();
-   if(enhanced&&mobile){assert.equal(returned.glass,false);assert.equal(returned.layer.opacity,0)}
+   if(enhanced&&mobile){assert.equal(returned.glass,false);assert.equal(returned.layer.opacity,0);assert.equal(returned.layer.tint,top.layer.tint)}
    for(const key of ['host','logo','menu'])checkBox(top[key].box,returned[key].box,key);
    assert.deepEqual(errors,[]);
    assert.deepEqual(httpErrors,[]);

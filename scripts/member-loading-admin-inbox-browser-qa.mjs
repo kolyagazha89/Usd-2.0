@@ -102,7 +102,11 @@ try{
     assert.ok(await page.locator('.usd-route-boot.is-member').evaluate(e=>e.getBoundingClientRect().height>=844),'standalone short page must include the safe area, rather than undersized svh');
     assert.equal(await host.evaluate(e=>getComputedStyle(e).pointerEvents),'none','viewport host must not intercept page controls');
    }
-   if(width<=760)assert.equal(await dock.evaluate(e=>getComputedStyle(e).backdropFilter),'none','translucent dock must not create a Safari backdrop compositing layer during loading');
+   const verifyBootPaint=async()=>{
+    if(width<=760)assert.deepEqual(await dock.evaluate(e=>[getComputedStyle(e).backdropFilter,getComputedStyle(e,'::before').backdropFilter]),
+     ['none','none'],'the dock and its paint must not create a Safari backdrop layer during loading');
+   };
+   await verifyBootPaint();
    await page.screenshot({path:path.join(output,'member-loading-'+width+'-'+standalone+'.png')});
    if(width<=760)assert.ok(Math.abs(loading.y+loading.height-(844-dockInset))<1,'loading island must start at its fixed bottom inset');
    assert.equal(typeof releaseProfile,'function','profile data is still pending when geometry is sampled');
@@ -121,6 +125,7 @@ try{
     assert.equal(await dock.evaluate(e=>e===window.__loadingDock),true,'refresh must retain the navigation element');
     assert.equal(await page.locator('.member-sport-overview').count(),1,'refresh must preserve the already loaded sports overview');
     assert.deepEqual(await dock.boundingBox(),loading,'refresh must not lift the dock');
+    await verifyBootPaint();
     for(const viewport of [{width:390,height:568},{width:740,height:390},{width:390,height:844}]){
      await page.setViewportSize(viewport);
      const box=await dock.boundingBox();assert.ok(Math.abs(box.y+box.height-(viewport.height-dockInset))<1,'pending island must keep its bottom inset across window size and orientation');
