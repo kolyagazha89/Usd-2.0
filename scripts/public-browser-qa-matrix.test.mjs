@@ -33,6 +33,7 @@ test('every original browser QA and offline boundary step remains exactly once a
       'css-cascade-browser-qa.mjs',
       'home-logo-browser-qa.mjs',
       'qa-home-winners.mjs',
+      'qa-season-finals.mjs',
       'partner-image-browser-qa.mjs',
       'rules-browser-qa.mjs',
     ],

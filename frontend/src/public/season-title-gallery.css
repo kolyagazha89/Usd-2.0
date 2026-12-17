@@ -1,27 +1,34 @@
-.usd-title-gallery,.usd-title-season,.usd-title-class{display:grid;gap:1rem;min-width:0}
-.usd-title-season>h3{margin:0;font-size:clamp(1.35rem,3vw,2rem);font-weight:750;line-height:1.2}
-.usd-title-season+.usd-title-season{border-top:1px solid var(--usd-velocity-border,#34383f);padding-top:1.25rem}
-.usd-title-class{padding:clamp(.75rem,2vw,1.25rem);border:1px solid var(--usd-velocity-border,#34383f);border-radius:var(--usd-velocity-radius,16px)}
-.usd-title-class__heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1rem}
-.usd-title-class__heading h4{margin:0;font-size:1rem;overflow-wrap:anywhere;min-width:0}
-.usd-title-class__heading a{overflow-wrap:anywhere;min-width:0}
-body .usd-live .sport-hall .usd-title-podium{grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));align-items:stretch}
-body .usd-live .usd-title-podium .sport-award-card{border-top:3px solid var(--title-accent);background:var(--usd-velocity-surface,#141619)}
-.usd-title-podium [data-place="1"]{--title-accent:#e9c66e}
-.usd-title-podium [data-place="2"]{--title-accent:#b9c5d5}
-.usd-title-podium [data-place="3"]{--title-accent:#d9a583}
-.usd-title-podium__rank{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
-.usd-title-podium__rank>strong{font-size:clamp(1.5rem,4vw,2.25rem);line-height:1;color:var(--title-accent);font-variant-numeric:tabular-nums}
-.usd-title-podium__name{font-size:1.15rem;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
-
-.usd-title-podium .sport-award-card{align-content:stretch;grid-template-rows:auto auto 1fr}
-.usd-title-identity,.usd-title-car{display:flex;align-items:center;gap:.8rem;min-height:44px;min-width:0}
-.usd-title-identity:hover,.usd-title-car:hover{text-decoration:underline}
-.usd-title-avatar{display:grid;place-items:center;flex:none;width:clamp(52px,6vw,80px);aspect-ratio:1;object-fit:cover;border-radius:50%;border:2px solid var(--title-accent)}
-.usd-title-car{display:grid;align-self:end;color:var(--usd-text-muted,#b5b9c1)}
-.usd-title-car-photo{display:grid;place-items:center;width:100%;height:clamp(120px,16vw,215px);object-fit:contain;background:#10151d;border-radius:10px}
-
-@media (min-width:900px){
- .usd-title-podium .sport-award-card:only-child:has(.usd-title-car){grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:auto auto auto;align-content:center}
- .usd-title-podium .sport-award-card:only-child .usd-title-car{grid-column:2;grid-row:1/4;align-self:center}
+.usd-title-surface,.usd-title-gallery,.usd-title-season,.usd-title-class{display:grid;min-width:0;gap:1.25rem}
+.usd-title-gallery{gap:2.5rem}
+.usd-title-season>.usd-title-class__heading>h2{font-size:clamp(1.5rem,3vw,2.25rem);line-height:1.1;margin:0}
+.usd-title-class{gap:.5rem;border-top:1px solid var(--race-line,#34383f);padding-top:1rem}
+.usd-title-class__heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;column-gap:1rem}
+.usd-title-class__heading h3{margin:0;font-size:clamp(1rem,1.4vw,1.2rem);line-height:1.35;overflow-wrap:anywhere;min-width:0}
+.usd-title-class__heading .u-text-link{display:inline-flex;align-items:center;gap:.3rem;min-height:44px;font-size:.875rem;overflow-wrap:anywhere;min-width:0}
+.usd-title-class__heading svg{flex:none}
+body .usd-live .sport-hall .usd-title-podium{grid-template-columns:minmax(0,1fr);align-items:stretch;gap:0}
+body .usd-live .usd-title-podium .sport-award-card{border:0;border-radius:0;background:none;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 .9rem;padding:.65rem 0;align-content:start}
+.usd-title-podium [data-place="1"],.usd-title-podium [data-nomination="KING_OF_BASSRACE"]{--title-accent:#e9c66e}
+.usd-title-podium [data-place="2"]{--title-accent:#c2cedc}
+.usd-title-podium [data-place="3"]{--title-accent:#dfa982}
+.usd-title-podium__rank{display:contents;color:var(--title-accent)}
+.usd-title-podium__rank>strong{grid-column:1;grid-row:1/3;min-width:2ch;font-size:clamp(1.7rem,3vw,2.2rem);line-height:1;font-variant-numeric:tabular-nums}
+.usd-title-podium__rank>span{display:flex;align-items:center;gap:.6rem;font-size:.9rem;font-weight:600;line-height:1.35}
+.usd-title-podium__rank>span,.usd-title-podium .sport-award-card>:not(.usd-title-podium__rank){grid-column:2}
+.usd-title-podium [data-nomination] .usd-title-podium__rank>span,.usd-title-podium .sport-award-card[data-nomination]>:not(.usd-title-podium__rank){grid-column:1/-1}
+.usd-title-identity,.usd-title-car{display:flex;align-items:center;gap:.7rem;min-height:44px;min-width:0}
+.usd-title-identity:hover,.usd-title-car:hover,.usd-title-class__heading a:hover{text-decoration:underline}
+.usd-title-podium__name{font-size:clamp(1.05rem,1.5vw,1.25rem);font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.usd-title-podium p,.usd-title-car{font-size:.875rem;line-height:1.4;color:var(--race-secondary,#b5b9c1)}
+.usd-title-avatar{display:grid;place-items:center;flex:none;width:48px;aspect-ratio:1;object-fit:cover;border-radius:50%;margin-block:.45rem}
+.usd-title-car{margin-top:.65rem}
+.usd-title-car-photo{display:grid;place-items:center;width:clamp(72px,20vw,112px);height:70px;flex:none;object-fit:contain}
+@media(min-width:1000px){
+ body .usd-live .sport-hall .usd-title-podium{grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1.5rem}
+ .usd-title-car{display:grid;gap:.35rem}
+ .usd-title-car-photo{width:100%;height:clamp(130px,13vw,200px)}
+ .usd-title-podium .sport-award-card:only-child:has(.usd-title-car){grid-template-columns:auto minmax(0,1fr) minmax(0,1fr)}
+ .usd-title-podium .sport-award-card:only-child:has(.usd-title-car) .usd-title-car{grid-column:3;grid-row:1/5;margin:0}
+ .usd-title-podium .sport-award-card[data-nomination]:only-child:has(.usd-title-car)>:not(.usd-title-podium__rank,.usd-title-car),
+ .usd-title-podium [data-nomination]:has(.usd-title-car) .usd-title-podium__rank>span{grid-column:1/3}
 }

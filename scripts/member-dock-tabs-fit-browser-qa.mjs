@@ -1,5 +1,6 @@
 // Local production bundle, anonymous fixtures; no requests or writes reach a live API.
 import assert from 'node:assert/strict';
+import {readIsland,checkCompactIsland} from './mobile-island-checks.mjs';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -27,7 +28,7 @@ const out=resolve(process.env.DEST||'candidate-browser-qa/member-dock');
 await mkdir(out,{recursive:true});
 const labels=['Обзор','Профиль','Гараж','Регистрации','Команда'];
 const tabs=['overview','profile','cars','registrations','team'];
-const user={id:'fixture-user',email:'fixture@example.invalid',role:'PARTICIPANT',participantId:'fixture-person'};
+const user={id:'fixture-user',email:'fixture@example.invalid',role:process.env.ROLE==='ADMIN'?'ADMIN':'PARTICIPANT',participantId:'fixture-person'};
 const userProfile={id:'fixture-person',firstName:'Тест',lastName:'Участник',isPublic:true};
 const responseFor=pathname=>pathname==='/auth/refresh'?{accessToken:'synthetic-only',user}:
  pathname==='/participants/me'?{participant:userProfile}:
@@ -37,8 +38,8 @@ const responseFor=pathname=>pathname==='/auth/refresh'?{accessToken:'synthetic-o
  pathname==='/site-settings/public'?{settings:{branding:{},catalogs:{},legal:{},homepage:{}}}:[];
 try{
  for(const width of (process.env.WIDTHS||'320,390,430').split(',').map(Number)){
-  const motion=process.env.MOTION||'reduce';
-  const context=await browser.newContext({viewport:{width,height:844},serviceWorkers:'block',reducedMotion:motion,hasTouch:true,isMobile:true});
+  for(const motion of (process.env.MOTION||'no-preference,reduce').split(',')){
+  const context=await browser.newContext({viewport:{width,height:width===320?568:width===390?667:844},serviceWorkers:'block',reducedMotion:motion,hasTouch:true,isMobile:true});
   try{
    await context.addInitScript(()=>localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2'));
    await context.route('**/*',route=>{
@@ -53,6 +54,8 @@ try{
    await page.goto(base+'/participant');
    await page.locator('.member-sport-overview').waitFor();
    const dock=page.locator('body>.participant-dock-viewport>.participant-tabs');
+   await page.waitForFunction(()=>document.querySelector('.usd-member-header')?.hasAttribute('data-header-glass')
+    &&[...document.styleSheets].some(s=>s.href?.includes('mobile-header-glass')));
    await page.evaluate(()=>document.fonts.ready);
    const snapshot=()=>dock.evaluate(el=>({
     w:el.offsetWidth,h:el.offsetHeight,y:el.getBoundingClientRect().y,
@@ -67,6 +70,22 @@ try{
     assert.ok(metrics.tabs.every(t=>t.w>=44&&t.h>=44&&t.fits&&t.lineCount===1),JSON.stringify(metrics));
    };
    const current=await snapshot();validate(current);
+   assert.ok(await dock.evaluate(el=>{
+    const active=el.querySelector('a[aria-current=page]');
+    return getComputedStyle(active).color===getComputedStyle(active.querySelector('svg')).color;
+   }),'active icon must keep the same contrast as its caption');
+   const expandedIsland=await readIsland(dock);
+   const header=page.locator('.participant-portal-header.usd-member-header');
+   const measureHeader=()=>header.evaluate(h=>{
+    const box=n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+    const tint=getComputedStyle(h,'::after'),frost=getComputedStyle(h,'::before');
+    return {box:box(h),controls:[...h.querySelectorAll('button')].filter(n=>n.getClientRects().length).map(box),
+     tint:tint.backgroundColor,blur:frost.backdropFilter||frost.webkitBackdropFilter,opacity:frost.opacity,
+     duration:tint.transitionDuration};
+   });
+   const top=await measureHeader();
+   assert.equal(top.tint,'rgb(14, 18, 24)');
+   assert.ok(top.controls.every(([x,y,w,h])=>x>=0&&x+w<=width+.1&&w>=44&&h>=44),JSON.stringify(top));
    assert.equal(current.w,width-2*(width<=360?12:16));assert.equal(current.h,60);
    const geometry=await dock.evaluate(el=>{
     const main=document.querySelector('.participant-portal-main'),bounds=main.getBoundingClientRect(),style=getComputedStyle(main);
@@ -76,7 +95,7 @@ try{
    });
    assert.ok(Math.abs(geometry.start-geometry.left)<=1&&Math.abs(geometry.end-geometry.right)<=1,JSON.stringify(geometry));
    assert.equal(geometry.bottom,5,JSON.stringify(geometry));
-   assert.match(geometry.fill,/rgba\(12, 17, 24, 0\.87/);
+   assert.equal(geometry.fill,'rgba(37, 49, 61, 0.8)');
    for(const [i,tab] of tabs.entries()){
     await dock.getByRole('link',{name:labels[i],exact:true}).tap();
     await page.waitForURL(new RegExp('[?]tab='+tab+'$'));
@@ -86,7 +105,7 @@ try{
    const profile=dock.getByRole('link',{name:'Профиль',exact:true});
    await profile.tap();
    await page.waitForURL(/tab=profile$/);
-   await page.evaluate(()=>document.querySelector('.participant-portal-main').style.minHeight='1200px');
+   await page.keyboard.press('Shift');
    const glow=()=>profile.evaluate(link=>{
     const css=getComputedStyle(link,'::before');
     return [css.top,css.left,css.bottom,css.backgroundColor,getComputedStyle(link).backgroundColor];
@@ -99,23 +118,47 @@ try{
     window.scrollTo({top:200,behavior:'instant'});
    });
    await page.waitForFunction(()=>window.scrollY>=100);
-   if(motion==='no-preference'){
-    await page.locator('body>.participant-dock-viewport>.participant-tabs[data-dock-compact]').waitFor();
-    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.participant-dock-viewport>.participant-tabs'),'::before').top)===4);
-   }else assert.equal(await dock.getAttribute('data-dock-compact'),null);
-   if(motion==='no-preference')assert.deepEqual(await glow(),['4px','3px','4px',...expanded.slice(3)]);
-   else assert.deepEqual(await glow(),expanded,'reduced motion leaves both layers expanded');
+   await page.locator('body>.participant-dock-viewport>.participant-tabs[data-dock-compact]').waitFor();
+   await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.participant-dock-viewport>.participant-tabs'),'::before').top)===4);
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.usd-member-header'),'::before').opacity==='1');
+   const scrolled=await measureHeader();
+   assert.deepEqual(scrolled.box,top.box);
+   assert.deepEqual(scrolled.controls,top.controls);
+   assert.equal(scrolled.tint,'rgba(37, 49, 61, 0.8)');
+   assert.equal(scrolled.blur,'blur(12px)');
+   if(motion==='reduce')assert.equal(scrolled.duration,'0s');
+   assert.deepEqual(await glow(),['4px','3px','4px',...expanded.slice(3)]);
+   checkCompactIsland(expandedIsland,await readIsland(dock),motion);
    const shell=await dock.evaluate(el=>{const css=getComputedStyle(el,'::before');return [css.top,css.right,css.bottom,css.left]});
-   assert.deepEqual(shell,motion==='no-preference'?['4px','2px','4px','2px']:['-1px','-1px','-1px','-1px']);
+   assert.deepEqual(shell,['4px','2px','4px','2px']);
    assert.deepEqual(await snapshot(),current,'scroll must not resize or move hit targets');
-   await page.screenshot({path:resolve(out,engine+'-'+width+'-profile-island-scrolled.png')});
-   await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+   await page.screenshot({path:resolve(out,engine+'-'+width+'-'+motion+'-profile-island-scrolled.png')});
+   if(width===320&&motion==='no-preference'){
+    const links=dock.getByRole('link');
+    const offset=await page.evaluate(()=>scrollY);
+    await links.nth(1).focus();
+    await page.keyboard.press('Shift+Tab');
+    for(let i=0;i<labels.length;i++){
+     if(i)await page.keyboard.press('Tab');
+     const reached=await links.nth(i).evaluate(a=>({
+      focused:document.activeElement===a,visible:a.matches(':focus-visible'),offset:scrollY,
+     }));
+     assert.deepEqual(reached,{focused:true,visible:true,offset},'keyboard must reach '+labels[i]+' without moving the page');
+    }
+   }
+   await page.evaluate(()=>window.scrollTo({top:140,behavior:'instant'}));
    await page.locator('body>.participant-dock-viewport>.participant-tabs[data-dock-compact]').waitFor({state:'detached'});
    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('body>.participant-dock-viewport>.participant-tabs'),'::before').top)===-1);
    assert.deepEqual(await glow(),expanded,'both visual layers restore when returning to the top');
-   await page.screenshot({path:resolve(out,engine+'-'+width+'-member-island.png')});
+   assert.deepEqual(await readIsland(dock),expandedIsland,'restore labels and icons when scrolling up');
+   assert.equal((await measureHeader()).opacity,'1','glass persists until the top of the page');
+   await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.usd-member-header'),'::before').opacity==='0');
+   assert.deepEqual(await measureHeader(),top);
+   await page.screenshot({path:resolve(out,engine+'-'+width+'-'+motion+'-member-island.png')});
    assert.deepEqual(errors,[]);
-   console.log(JSON.stringify({engine,width,current,geometry}));
+   console.log(JSON.stringify({engine,width,motion,current,geometry,scrolled}));
   }finally{await context.close()}
+  }
  }
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

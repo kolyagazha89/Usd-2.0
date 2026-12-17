@@ -24,14 +24,18 @@ export type Role = 'ADMIN' | 'PARTICIPANT';
 export type CustomRoleInfo = { id:string; key:string; name:string; permissions:Record<string,string[]> };
 export type User = { id:string; email:string; name?:string|null; role:Role; emailVerifiedAt?:string|null; participantId?:string|null; customRoleId?:string|null; customRole?:CustomRoleInfo|null };
 export type AuthResponse = { success?:boolean; accessToken:string; user:User };
+export type DashboardStage = {
+  id:string;stageNumber:number;calendarNumber?:number|null;stageKind?:string;
+  name:string;city:string|null;date:string;status?:string;
+};
 export type Dashboard = {
   success:boolean; generatedAt:string;
   overview:{participants:number;cars:number;stages:number;registrations:number;results:number;records:number;appearances?:number;currentRecords?:number};
-  currentStage:{id:string;stageNumber:number;name:string;city:string|null;date:string;registrationOpen:boolean;status:string}|null;
+  currentStage:(DashboardStage & {registrationOpen:boolean;status:string})|null;
   attention:{openStages:number;pendingInspections:number;failedInspections:number;resultsToday:number;activeDisqualifications:number;unresolvedImports:number};
   activeRegistrationStats:{registrations:number;participants:number;cars:number};
-  upcomingStages:Array<{id:string;stageNumber:number;name:string;city:string|null;date:string;registrationOpen:boolean}>;
-  recentStages:Array<{id:string;stageNumber:number;name:string;city:string;date:string}>;
+  upcomingStages:Array<DashboardStage & {registrationOpen:boolean}>;
+  recentStages:DashboardStage[];
 };
 
 /** Public CA download: one mobile-friendly link from the online USD API. */

@@ -10,7 +10,8 @@ export function useCompactMobileDock(viewport:string,enabled=true){
  useEffect(()=>{
   const dock=ref.current;
   if(!enabled||!dock||!window.matchMedia)return;
-  const media=window.matchMedia(viewport+' and (prefers-reduced-motion:no-preference)');
+  // Reduced motion skips the transition in CSS, not the compact layout.
+  const media=window.matchMedia(viewport);
   const position=()=>{
    const page=document.scrollingElement??document.documentElement;
    // Safari's elastic scroll reports positions beyond both document edges.
