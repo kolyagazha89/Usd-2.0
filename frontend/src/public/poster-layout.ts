@@ -1,6 +1,8 @@
 export type ShareCard = {
  id:string; title:string; measure?:string; detail:string[];
  verifyPath?:string; verifyRow?:unknown; resultCarId?:string;
+ /** Undefined: general garage photo. Null: no verified final photo is public. */
+ finalPhotoId?:string|null;
 };
 export function fitPosterLines(value:string,width:number,max:number,min:number,count:number,measure:(value:string,size:number)=>number){
  const text=value.trim().replace(/\s+/gu,' ');

@@ -1,3 +1,5 @@
+import { calendarNumbers, stageNumberSelect } from '../stages/stage-calendar-number';
+import { stageKindOf } from '../stages/stage-final-state';
 import {canUseCurrentStageTeams,summarizeStageTeams} from './stage-team-participation';
 import {
   BadRequestException,
@@ -1419,6 +1421,7 @@ export class StatisticsService {
         select: {
           id: true,
           stageNumber: true,
+          status: true,
           name: true,
           city: true,
           date: true,
@@ -1445,6 +1448,7 @@ export class StatisticsService {
         select: {
           id: true,
           stageNumber: true,
+          status: true,
           name: true,
           city: true,
           date: true,
@@ -1487,6 +1491,21 @@ export class StatisticsService {
       }),
     ]);
 
+    // The five visible rows are not a season. Include earlier stages from
+    // the same seasons in one small projection; never use the technical ID
+    // as a calendar number, or number a draft or winter cup.
+    const visible = [...(nextStage ? [nextStage] : []), ...upcomingStages, ...recentStages];
+    const seasonIds = [...new Set(visible.map(stage => stage.season.id))];
+    const calendar = seasonIds.length ? await this.prisma.stage.findMany({
+      where: { isDeleted: false, seasonId: { in: seasonIds } },
+      select: stageNumberSelect,
+    }) : [];
+    const numbers = calendarNumbers(calendar);
+    const kinds = new Map(calendar.map(stage => [stage.id, stageKindOf(stage)]));
+    const withCalendar = <T extends {id:string}>(stage:T) => ({
+      ...stage, stageKind: kinds.get(stage.id), calendarNumber: numbers.get(stage.id) ?? null,
+    });
+
     return {
       success: true,
       generatedAt: now,
@@ -1497,7 +1516,7 @@ export class StatisticsService {
         ...overview.stats,
         topParticipants: overview.topParticipants,
       },
-      currentStage: nextStage,
+      currentStage: nextStage ? withCalendar(nextStage) : null,
       attention: {
         openStages,
         pendingInspections: new Set(pendingInspections.map((item: any) => item.participantId + ':' + item.stageId)).size,
@@ -1515,8 +1534,8 @@ export class StatisticsService {
           activeRegistrationStats.map((registration) => registration.carId),
         ).size,
       },
-      upcomingStages,
-      recentStages,
+      upcomingStages: upcomingStages.map(withCalendar),
+      recentStages: recentStages.map(withCalendar),
     };
   }
 

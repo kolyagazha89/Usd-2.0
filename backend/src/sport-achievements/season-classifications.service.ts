@@ -3,8 +3,10 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
 import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
-import { featureEnabled, featureControlsFromNavigation } from '../site-settings/feature-controls';
 import { verifiedSportResult, canonicalSeasonAthlete, publicAwardConsent, uniqueSeasonPlacement, verifiedSeasonParticipation } from './sport-publication';
+
+import { featureEnabled, featureControlsFromNavigation } from '../site-settings/feature-controls';
+import { seasonFinalSource } from './season-final-source';
 
 type Actor = AuthenticatedRequest['user'];
 type Fields = Record<string, unknown>;
@@ -16,13 +18,16 @@ type PublicTitle = {
   className: string;
   direction: string;
   participantId: string;
-  hasPhoto?: boolean;
-  currentTeam?: string | null;
-  seasonCar?: {id:string; brand:string; model:string} | null;
   firstName: string;
   lastName: string;
   protocolUrl: string;
   place: number;
+  sourceStageId?: string|null;
+  sourceStageName?: string|null;
+  nomination?: 'KING_OF_BASSRACE'|null;
+  hasPhoto?: boolean;
+  currentTeam?: string|null;
+  seasonCar?: {id:string;brand:string;model:string}|null;
 };
 
 const safeId = /^[a-zA-Z0-9_-]{1,120}$/;
@@ -86,45 +91,82 @@ export class SeasonClassificationsService {
     if (owner && !owner.participantId) throw new ForbiddenException('Сначала создайте спортивный профиль');
     const athleteId = owner ? identifier(owner.participantId) : query.athleteId != null ? identifier(query.athleteId) : null;
     const cursor = readPage(query.cursor);
-    const settings = owner ? null : await this.db.siteSettings.findUnique({where:{id:'default'},select:{legal:true,navigation:true}});
+    const settings = await this.db.siteSettings.findUnique({where:{id:'default'},select:{legal:true,navigation:true}});
     const version = publicationVersion(settings?.legal);
     if (!version && !owner) return {data: [], nextCursor: null};
-    // Never infer the title-winning vehicle from the current garage. Select a
-    // public photo only from a verified appearance in this class and season.
-    const showcase = !owner && featureEnabled('sportShowcase',featureControlsFromNavigation(settings?.navigation));
-    const galleryFields = showcase ? Prisma.sql`,
-      CASE WHEN p."publicationConsent" @> '{"team":true}'::jsonb THEN p.team END AS "currentTeam",
-      (p."publicationConsent" @> '{"profilePhoto":true}'::jsonb AND NULLIF(p."photoUrl",'') IS NOT NULL) AS "hasPhoto",
-      CASE WHEN p."publicationConsent" @> '{"car":true,"carPhoto":true}'::jsonb THEN (
+    const automatic=featureEnabled('automaticSeasonChampions',featureControlsFromNavigation(settings?.navigation));
+    const visibility=owner ? Prisma.sql`TRUE` : publicAwardConsent(version);
+    const showcase=!owner&&featureEnabled('sportShowcase',featureControlsFromNavigation(settings?.navigation));
+    const gallery=showcase?Prisma.sql`,
+      CASE WHEN profile."publicationConsent" @> '{"team":true}'::jsonb THEN profile.team END AS "currentTeam",
+      (profile."publicationConsent" @> '{"profilePhoto":true}'::jsonb AND NULLIF(profile."photoUrl",'') IS NOT NULL) AS "hasPhoto",
+      CASE WHEN profile."publicationConsent" @> '{"car":true,"carPhoto":true}'::jsonb THEN (
         SELECT jsonb_build_object('id',car.id,'brand',car.brand,'model',car.model)
         FROM "Registration" e
-        JOIN "Car" car ON car.id=e."carId" AND car."participantId"=p.id
-        JOIN "Stage" g ON g.id=e."stageId" AND g."seasonId"=sc."seasonId"
-        JOIN "RegistrationClass" ec ON ec."registrationId"=e.id AND ec."classId"=sc."classId"
+        JOIN "Car" car ON car.id=e."carId" AND car."participantId"=profile.id
+        JOIN "Stage" g ON g.id=e."stageId" AND g."seasonId"=page."seasonId"
+        LEFT JOIN "StageMetadata" meta ON meta."stageId"=g.id AND meta.kind='FINAL'
+          AND meta."programPublishedAt"=g."resultsPublishedAt"
+        JOIN "RegistrationClass" ec ON ec."registrationId"=e.id
         JOIN "Result" m ON m."registrationId"=e.id AND m."registrationClassId"=ec.id
-        WHERE e."participantId"=p.id AND car."isPublic" AND car."isActive" AND NULLIF(car."photoUrl",'') IS NOT NULL
+        JOIN "Participant" p ON p.id=profile.id
+        WHERE e."participantId"=profile.id AND car."isPublic" AND car."isActive" AND NULLIF(car."photoUrl",'') IS NOT NULL
+          AND (page."sourceStageId" IS NULL OR (g.id=page."sourceStageId" AND m.place=page.place))
+          AND (ec."classId"=page."classId" OR (page.nomination='KING_OF_BASSRACE'
+            AND meta."publishedBassRaceClasses" ? ec."classId" AND m.place=1))
           AND ${verifiedSportResult()}
         ORDER BY g.date DESC,car.id LIMIT 1
-      ) END AS "seasonCar"` : Prisma.empty;
+      ) END AS "seasonCar"`:Prisma.empty;
     const rows = await this.db.$queryRaw<PublicTitle[]>`
-      SELECT sc.id, s.year, c.id AS "classId", c.name AS "className", d.name AS direction,
-        p.id AS "participantId", p."firstName", p."lastName", sc."protocolUrl", e.place ${galleryFields}
-      FROM "SeasonClassification" sc
-      JOIN "Season" s ON s.id=sc."seasonId"
-      JOIN "Class" c ON c.id=sc."classId"
-      JOIN "Direction" d ON d.id=c."directionId"
-      JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
-      ${canonicalSeasonAthlete()}
-      WHERE sc."publishedAt" IS NOT NULL AND sc."closedAt" IS NULL
-      AND ${owner ? Prisma.sql`TRUE` : publicAwardConsent(version)}
-      AND ${verifiedSeasonParticipation()} AND ${uniqueSeasonPlacement()}
-      ${year ? Prisma.sql`AND s.year=${year}::int` : Prisma.empty}
-      ${classId ? Prisma.sql`AND c.id=${classId}` : Prisma.empty}
-      ${directionId ? Prisma.sql`AND d.id=${directionId}` : Prisma.empty}
-      ${athleteId ? Prisma.sql`AND p.id=${athleteId}` : Prisma.empty}
-      ${cursor ? Prisma.sql`AND (s.year < ${cursor.year}::int OR
-         (s.year = ${cursor.year}::int AND (c.id,e.place) > (${cursor.classId},${cursor.place}::int)))` : Prisma.empty}
-      ORDER BY s.year DESC,c.id ASC,e.place ASC LIMIT ${pageSize+1}
+      ${automatic?seasonFinalSource(year,classId,directionId):Prisma.empty}
+      SELECT page.id,page.year,page."classId",page."className",page.direction,page."participantId",
+        page."firstName",page."lastName",page."protocolUrl",page.place,page."sourceStageId",page."sourceStageName",page.nomination ${gallery}
+      FROM (SELECT * FROM (
+        SELECT sc.id, s.year, c.id AS "classId", c.name AS "className", d.name AS direction,
+          p.id AS "participantId", p."firstName", p."lastName", sc."protocolUrl", e.place,
+          NULL::text AS "sourceStageId",NULL::text AS "sourceStageName",NULL::text AS nomination,sc."seasonId"
+        FROM "SeasonClassification" sc
+        JOIN "Season" s ON s.id=sc."seasonId"
+        JOIN "Class" c ON c.id=sc."classId"
+        JOIN "Direction" d ON d.id=c."directionId"
+        JOIN "SeasonClassificationEntry" e ON e."classificationId"=sc.id
+        ${canonicalSeasonAthlete()}
+        WHERE sc."publishedAt" IS NOT NULL AND sc."closedAt" IS NULL
+          AND ${visibility} AND ${verifiedSeasonParticipation()} AND ${uniqueSeasonPlacement()}
+          ${year ? Prisma.sql`AND s.year=${year}::int` : Prisma.empty}
+          ${classId ? Prisma.sql`AND c.id=${classId}` : Prisma.empty}
+          ${directionId ? Prisma.sql`AND d.id=${directionId}` : Prisma.empty}
+          ${athleteId ? Prisma.sql`AND p.id=${athleteId}` : Prisma.empty}
+        ${automatic?Prisma.sql`
+          UNION ALL
+          SELECT concat('final-',f."sourceStageId",'-',f."classId",'-',f.place) AS id,f.year,c.id,c.name,d.name,
+            p.id,p."firstName",p."lastName",concat('/results?stageId=',f."sourceStageId") AS "protocolUrl",
+            f.place,f."sourceStageId",f."sourceStageName",NULL::text AS nomination,f."seasonId"
+          FROM final_placements f
+          JOIN valid_final_classes v USING ("sourceStageId","classId")
+          JOIN "Class" c ON c.id=f."classId"
+          JOIN "Direction" d ON d.id=c."directionId"
+          JOIN "Participant" p ON p.id=f."participantId"
+          WHERE f.eligible AND ${visibility} ${athleteId ? Prisma.sql`AND p.id=${athleteId}` : Prisma.empty}
+        `:Prisma.empty}
+        ${automatic&&!classId?Prisma.sql`
+          UNION ALL
+          SELECT concat('king-',g.id),g.year,'king-of-bassrace','King of BassRace','BassRace',
+            p.id,p."firstName",p."lastName",concat('/results?stageId=',g.id),1,g.id,g.name,'KING_OF_BASSRACE',g."seasonId"
+          FROM kings k JOIN season_finals g ON g.id=k."sourceStageId"
+          JOIN "Participant" p ON p.id=k."participantId"
+          WHERE ${visibility} ${athleteId ? Prisma.sql`AND p.id=${athleteId}` : Prisma.empty}
+            ${directionId?Prisma.sql`AND EXISTS (
+              SELECT 1 FROM king_classes kc JOIN "Class" c ON c.id=kc."classId"
+              WHERE kc."sourceStageId"=g.id AND c."directionId"=${directionId}
+            )`:Prisma.empty}
+        `:Prisma.empty}
+      ) titles
+      ${cursor ? Prisma.sql`WHERE (year < ${cursor.year}::int OR
+        (year = ${cursor.year}::int AND ("classId",place) > (${cursor.classId},${cursor.place}::int)))` : Prisma.empty}
+      ORDER BY year DESC,"classId" ASC,place ASC LIMIT ${pageSize+1}
+      ) page JOIN "Participant" profile ON profile.id=page."participantId"
+      ORDER BY page.year DESC,page."classId" ASC,page.place ASC
     `;
     const data = rows.slice(0,pageSize), last = data.at(-1);
     return {data, nextCursor: rows.length>pageSize && last
