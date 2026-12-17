@@ -220,11 +220,12 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
   catch(e){setError(message(e,'Не удалось отменить резерв.'))}
   finally{setBusy(false)}
  }
- if(id&&order)return <section className="p-section usd-market-order" aria-label="Тестовый заказ">
+ const paymentReview=order?.payment==='REVIEW_REQUIRED';
+ if(id&&order)return <section className="p-section usd-market-order" aria-label={paymentReview?'Заказ':'Тестовый заказ'}>
   <Link className="u-back" to="/market/orders">К моим заказам</Link>
-  <div className="u-panel usd-market-card"><h2>Тестовый заказ №{order.id.slice(0,8)}</h2>
-   <p role="status">{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p><p>{order.warehouse.name}</p>
-   {order.state==='HELD'&&<p>Резерв до {marketTime(order.expiresAt)} по времени устройства.</p>}
+  <div className="u-panel usd-market-card"><h2>{paymentReview?'Заказ':'Тестовый заказ'} №{order.id.slice(0,8)}</h2>
+   <p role="status">{paymentReview?'Оплата на сверке':order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p><p>{order.warehouse.name}</p>
+   {order.state==='HELD'&&!paymentReview&&<p>Резерв до {marketTime(order.expiresAt)} по времени устройства.</p>}
    <ul className="usd-market-order-items">{order.lines.map(line=><li key={line.id}>
     <span>{line.title} · {line.variant} · {line.quantity} шт.{line.issuedQuantity?' · тестово выдано: '+line.issuedQuantity:''}</span><strong>{price(line.subtotalMinor)}</strong>
    </li>)}</ul>
@@ -238,16 +239,16 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
     </dl>
     <small>Подтверждено <time dateTime={order.testPayment.approvedAt}>{marketTime(order.testPayment.approvedAt)}</time>. Это не кассовый чек.</small>
    </section>:<p><span>Товары: </span><strong className="usd-market-price">{price(order.totalMinor)}</strong></p>}
-   <p>{order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
+   <p>{paymentReview?'Не оплачивайте повторно. Статус уточняет магазин.':order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
    {detail.failed&&<PublicReadError retry={detail.retry} stale>Не удалось обновить заказ.</PublicReadError>}
    {error&&<p role="alert">{error}</p>}
-   {order.state==='HELD'&&<div className="u-actions">{confirm?<><span>Отменить резерв?</span>
+   {order.state==='HELD'&&!paymentReview&&<div className="u-actions">{confirm?<><span>Отменить резерв?</span>
     <button type="button" className="u-btn u-primary" disabled={busy} onClick={()=>void cancel(order)}>Подтвердить отмену</button>
     <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>setConfirm(false)}>Оставить резерв</button></>:
     <button type="button" className="u-btn u-quiet" onClick={()=>setConfirm(true)}>Отменить резерв</button>}
    </div>}
   </div>
-  {sandbox&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
+  {sandbox&&!paused&&!paymentReview&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
@@ -260,7 +261,7 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
   {preorderView?<MarketMyPreorders/>:<><h2>Мои заказы</h2>
   {!history.data?.items.length&&<EmptyState title="Тестовых заказов нет" action={<Button to="/market">К каталогу</Button>}/>}
   <ul className="usd-market-lines">{history.data?.items.map(order=><li className="u-panel" key={order.id}>
-   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p>
+   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.payment==='REVIEW_REQUIRED'?'Оплата на сверке':order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p>
     {order.testPayment&&<small>{marketMethod[order.testPayment.method]} · {order.testPayment.locationLabel}</small>}</div>
    <strong>{order.testPayment?'Итого в симуляции: ':'Товары: '}{price(order.testPayment?.totalMinor??order.totalMinor)}</strong><Link className="u-btn u-quiet" to={'/market/orders/'+uid(order.id)}>Открыть заказ</Link>
   </li>)}</ul>

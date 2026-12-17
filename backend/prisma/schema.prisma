@@ -1699,10 +1699,36 @@ model MarketOrder {
   offlineLocks MarketOfflineOrder[]
   sandboxIssue MarketSandboxIssue?
   sandboxReturns MarketSandboxReturn[]
+  commercialPayments MarketCommercialPayment[]
 
   @@unique([userId, requestKey])
   @@index([state, expiresAt])
   @@index([userId, createdAt])
+}
+
+model MarketCommercialPayment {
+  // The attempt ID is also the immutable provider idempotency key.
+  id                String                       @id @default(uuid()) @db.VarChar(36)
+  orderId           String                       @unique
+  shopId            String                       @db.VarChar(32)
+  providerPaymentId String?                      @db.VarChar(64)
+  state             String @default("OPEN") @db.VarChar(16)
+  test              Boolean
+  method            String @db.VarChar(8)
+  warehouseId       String
+  eventId           String?
+  locationLabel     String                       @db.VarChar(160)
+  goodsMinor        Int
+  feeMinor          Int
+  totalMinor        Int
+  currency          String                       @db.VarChar(3)
+  checkoutExpiresAt DateTime                     @db.Timestamptz(3)
+  createdAt         DateTime                     @default(now()) @db.Timestamptz(3)
+  verifiedAt        DateTime?                    @db.Timestamptz(3)
+  order             MarketOrder                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([shopId, providerPaymentId])
+  @@index([state, createdAt])
 }
 
 model MarketOrderLine {
