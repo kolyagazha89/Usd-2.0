@@ -185,12 +185,20 @@ body .cookie-notice__copy :is(strong,p,a) { white-space:normal; overflow-wrap:an
 
 /* Animate both painted layers; links, focus and reserved space stay fixed. */
 @media(max-width:760px){
+ /* Keep the same paint from the first frame, even before route CSS or
+    account data has loaded. Only the backdrop effect is deferred. */
+ :root{--usd-mobile-frost:rgba(37,49,61,.8);--usd-mobile-frost-blur:blur(12px)}
+ @media(prefers-reduced-transparency:reduce){
+  :root{--usd-mobile-frost:#0c1118;--usd-mobile-frost-blur:none}
+ }
+ body nav[data-usd-island]:is(.participant-tabs,.u-mobile-dock)>a[aria-current="page"]{color:#ffc3d1!important}
+
  [data-usd-island]::before,[data-usd-island]>a::before{
   content:"";position:absolute;inset:var(--dock-paint,0);z-index:-1;pointer-events:none;border-radius:inherit
  }
  [data-usd-island]{--dock-paint:-1px}
  [data-usd-island]::before{
-  border:1px solid #ffffff36;background:#0c1118df;box-shadow:0 4px 16px #03060a4d
+  border:1px solid #ffffff36;background:var(--usd-mobile-frost);box-shadow:0 4px 16px #03060a4d
  }
  [data-usd-island]>a{--dock-paint:0;position:relative;z-index:0}
  [data-usd-island]>[aria-current]::before{background:#f047601b}

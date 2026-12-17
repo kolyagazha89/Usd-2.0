@@ -1,7 +1,6 @@
 /* Only the two mobile shells load these paint effects. Their fixed geometry,
  * safe areas and hit targets live in the regular stylesheets. */
 @media(max-width:760px){
- :root{--usd-mobile-frost:rgba(37,49,61,.8);--usd-mobile-frost-blur:blur(12px)}
  @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
   body :is(.usd-live .u-header.p-public-header,.usd-member .participant-portal-header.usd-member-header)[data-header-glass]{
    background:transparent!important;
@@ -37,21 +36,8 @@
 
  /* Blur just the paint under the labels, never the fixed navigation.
   * Keep the iOS boot skeleton, initial fetch and refresh free of this layer. */
- @media(prefers-reduced-transparency:no-preference){
-  body:not(:has(.usd-route-boot,.usd-member .usd-skeleton,.participant-loading)) nav[data-usd-island]::before{
-   -webkit-backdrop-filter:var(--usd-mobile-frost-blur);backdrop-filter:var(--usd-mobile-frost-blur);
-  }
- }
- @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
-  @media(prefers-reduced-transparency:no-preference){
-   body:not(:has(.usd-route-boot,.usd-member .usd-skeleton,.participant-loading)) nav[data-usd-island]::before{
-    background:var(--usd-mobile-frost);
-   }
-   body nav[data-usd-island]:is(.participant-tabs,.u-mobile-dock)>a[aria-current="page"]{color:#ffc3d1!important}
-  }
- }
- @media(prefers-reduced-transparency:reduce){
-  nav[data-usd-island]::before{background:#0c1118}
+ body:not(:has(.usd-route-boot,.usd-member .usd-skeleton,.participant-loading)) nav[data-usd-island]::before{
+  -webkit-backdrop-filter:var(--usd-mobile-frost-blur);backdrop-filter:var(--usd-mobile-frost-blur);
  }
 
  /* Keep the tap animation independent from scroll scaling. Tuck both lines
