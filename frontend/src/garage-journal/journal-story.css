@@ -1,0 +1,16 @@
+.garage-story-reader{width:min(100%,788px);margin-inline:auto;min-width:0}
+.garage-story{min-width:0;overflow-wrap:anywhere}
+:is(.public-page,.participant-portal) .garage-story{font-family:'Exo 2','Segoe UI',sans-serif;background:transparent}
+/* The page shells have different !important H1/H3 styles. Preview the same story typography. */
+body :is(.public-page,.participant-portal) .garage-story .garage-story-title{font-family:inherit!important;font-size:clamp(30px,4vw,48px)!important;font-weight:800!important;line-height:1.12!important;letter-spacing:-.035em!important;text-wrap:balance;overflow-wrap:anywhere;margin:0 0 .75rem}
+.garage-story .garage-story-byline{margin:0 0 1rem;color:var(--race-secondary,var(--muted));font-size:.875rem}
+.garage-story .garage-article-body{font-size:clamp(1rem,1.3vw,1.125rem);line-height:1.65}
+body .garage-story .garage-journal-text{margin:0;line-height:inherit}
+body :is(.public-page,.participant-portal) .garage-story .garage-article-body :is(h2,h4){font-family:inherit!important;margin:.4rem 0 0;font-size:clamp(1.25rem,3vw,1.7rem);line-height:1.2}
+.garage-story figure.garage-article-photo img{width:auto;max-width:100%;height:auto;max-height:520px;aspect-ratio:auto;margin-inline:auto;background:transparent}
+.garage-story .garage-article-photo figcaption{line-height:1.45}
+.garage-story-reader>.u-back,.garage-story-nav a{min-height:44px;display:inline-flex;align-items:center;gap:.45rem}
+.garage-story-reader>.u-back{margin-bottom:.75rem}
+.garage-story-reader :is(.u-back,.garage-story-nav a,.garage-story-footer .u-btn){scroll-margin-block:96px}
+.garage-story-footer{border-block:1px solid var(--race-line,var(--line));margin-top:1.75rem;padding-block:.5rem .75rem}
+.garage-story-nav{display:flex;flex-wrap:wrap;column-gap:1.125rem}

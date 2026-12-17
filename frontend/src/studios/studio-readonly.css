@@ -1,0 +1,6 @@
+.usd-studio-readonly {min-width:0;width:100%;overflow-wrap:anywhere}
+.usd-studio-readonly > summary {min-height:44px;padding-block:12px;cursor:pointer;font-weight:600;line-height:1.45}
+.usd-studio-readonly > summary small {color:#b9c8d6;font-weight:400;white-space:nowrap;margin-inline-start:.4em}
+.usd-studio-readonly > summary:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+.usd-studio-readonly > article {padding-block-start:12px}
+.usd-studio-readonly > article a.u-text-link {display:inline-flex;align-items:center;min-height:44px}

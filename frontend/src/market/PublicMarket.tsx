@@ -601,7 +601,11 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
    desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator/>:
    <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
    product?<ProductView key={JSON.stringify([path,visit])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox} foreignPending={foreignPending}/>:
-   parts[1]==='cart'?<Basket key={buyer??'guest'} cart={cart} onCart={updateCart} account={account} go={go} foreignPending={foreignPending} commitDraft={commitDraft}/>:
+   parts[1]==='cart'?(account===undefined&&tabCart.savedFor
+    ?<section className="usd-retail-basket" aria-label="Корзина" aria-busy="true">
+     <h1>Корзина</h1><p role="status">Восстанавливаем корзину…</p>
+    </section>
+    :<Basket key={buyer??'guest'} cart={cart} onCart={updateCart} account={account} go={go} foreignPending={foreignPending} commitDraft={commitDraft}/>):
    parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused}/>:
    <Products path={path} go={go} copy={copy} position={catalogPosition}/>}
  </div>;

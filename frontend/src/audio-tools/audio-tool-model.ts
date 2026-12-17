@@ -40,7 +40,10 @@ const mainKeys:Record<ToolKind,string>={impedance:'ohms','box-volume':'netLitres
 const numberFormat=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
 export function orderedToolValues(kind:ToolKind,values:ToolResult['values']){
  if(!values||typeof values!=='object'||Array.isArray(values))return [];
- const keys=Object.hasOwn(values,mainKeys[kind])?[mainKeys[kind],...Object.keys(values).filter(key=>key!==mainKeys[kind])]:Object.keys(values);
+ // JSONB does not preserve the calculation engine's key order. Keep comparable
+ // values on the same row before and after the explicit save and reload.
+ const main=mainKeys[kind];
+ const keys=[main,...Object.keys(valueLabels).filter(key=>key!==main)].filter(key=>Object.hasOwn(values,key));
  return keys.flatMap(key=>{
   const label=valueLabels[key],value=values[key];
   if(!label||!(Array.isArray(value)?value.every(item=>typeof item==='number'&&Number.isFinite(item)):typeof value==='number'&&Number.isFinite(value)))return [];
@@ -56,7 +59,9 @@ export function audioDecimal(value:string,label:string){
  return result;
 }
 
-export type SavedToolDetail=SavedTool&{revision:string;editable:boolean};
+export type AudioCar={id:string;brand:string;model:string;registrationNumber?:string;isActive?:boolean};
+// Optional during a compatible rollout. Only the authenticated detail includes the vehicle.
+export type SavedToolDetail=SavedTool&{revision:string;editable:boolean;car?:AudioCar};
 export type CoilGroup={wiring:Wiring;coils:string[]};
 type InputSnapshot={values:Record<string,string>;groups:CoilGroup[];wiring:Wiring;lines:{label:string;value:string}[]};
 

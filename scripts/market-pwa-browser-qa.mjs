@@ -136,16 +136,19 @@ try{
      await page.locator('main [role="status"]').waitFor();
      assert.equal(await page.locator('main a[href^="/login"]').count(),0);
     }else{
-     await page.locator('output[aria-label="Количество"]').waitFor();
-     assert.equal(await button(page,'Проверяем вход…').isDisabled(),true);
-     assert.equal(await page.locator('output[aria-label="Количество"]').textContent(),'1');
+     await page.getByRole('status').filter({hasText:'Восстанавливаем корзину…'}).waitFor();
+     assert.equal(await page.getByRole('heading',{name:'Корзина пуста'}).count(),0);
+     assert.equal(await page.locator('output[aria-label="Количество"]').count(),0,'cart remains private until account restore');
      assert.equal(await link(page,'Войти для оформления').count(),0);
     }
    }finally{resume()}
    if(path.endsWith('/orders')){
     await noOrders.waitFor();
     assert.doesNotMatch(await page.locator('main').innerText(),/Новые материалы появятся/);
-   }else await button(page,'Оформить тестовый резерв').waitFor();
+   }else{
+    await button(page,'Оформить тестовый резерв').waitFor();
+    assert.equal(await page.locator('output[aria-label="Количество"]').textContent(),'1');
+   }
   }
   assert.equal(logins,0);
   console.log(engine,width,'slow session restore: no login prompt on orders or basket');

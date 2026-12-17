@@ -4,6 +4,7 @@ import {PublicWikiIndex,RelatedWikiArticles,WikiByline,WikiSources} from '../wik
 import {wikiPath,wikiTopics,type WikiArticle} from '../wiki/wiki-model';
 import GarageNewsFeed from '../garage-journal/GarageNewsFeed';
 import PublicGarageJournal from '../garage-journal/PublicGarageJournal';
+import PublicJournalReader from '../garage-journal/PublicJournalReader';
 import {garageFeedLink,garageFeedPage} from '../garage-journal/journal-api';
 import {PublicReadError} from './PremiumUI';
 import {PageSkeleton} from '../ui/PageSkeleton';
@@ -38,20 +39,20 @@ function PublicEntry({entry:r}:{entry:any}){
  return <article className="p-history-entry"><div className="p-history-row"><time>{stageDate(stage.date)}</time><div><h3>{stageId?<Link to={'/stages/'+encodeURIComponent(stageId)}>{stage.name||'Этап USD'}</Link>:stage.name||'Этап USD'}</h3><p>{r.car?carName(r.car):'Автомобиль не опубликован'} · {(r.classes??[]).map((c:any)=>c.class?.name).filter(Boolean).join(', ')}</p>{protocolHref&&<Link className="u-text-link" to={protocolHref}>Официальный протокол</Link>}</div><button className="u-btn u-quiet" aria-expanded={open} aria-controls={regionId} onClick={()=>{O(!open);if(!open&&rows===null&&!loading)void load()}}>{open?'Скрыть результаты':'Показать результаты'}</button></div>{open&&<div className="p-entry-results" id={regionId} aria-label="Опубликованные результаты">{loading?<PageSkeleton layout="results" compact label="Загружаем результаты"/>:error?<div role="status"><p>{/не опубликованы|пока не опубликованы/i.test(error)?'Результаты этого этапа пока не опубликованы.':'Не удалось загрузить результаты.'}</p><button className="u-btn u-quiet" onClick={()=>void load()}>Попробовать ещё раз</button></div>:rows?.length?<ul>{rows.map((row:any)=>{const cls=row.registrationClass?.class??row.class??{};return <li key={row.id}><span>{cls.direction?.name}{cls.direction?.name?' · ':''}{cls.name||'Класс USD'}</span><strong>{publicResultValue(row.value)} <small>{publicResultUnit(row.unit??cls.unit,cls)}</small></strong><span>{row.place?row.place+' место':'Место не присвоено'}</span></li>})}</ul>:<p>Опубликованных результатов пока нет.</p>}</div>}</article>;
 }
 
-function PublicCarPassport({car,entryId,accountId,showEquipment,journalFirst,feedHref}:{car:any;entryId?:string;accountId?:string;showEquipment?:boolean;journalFirst?:boolean;feedHref?:string}){
+function PublicCarPassport({car,accountId,showEquipment,journalFirst}:{car:any;accountId?:string;showEquipment?:boolean;journalFirst?:boolean}){
  const owner=car.participant?.id;
  const resource=usePublicResource<{registrations?:any[]}>(owner?'/participants/'+encodeURIComponent(owner):'');
  const entries=carEntries(resource.data?.registrations??[],car.id);
  return <>
   {owner&&<Link className="u-back" to={'/participants/'+encodeURIComponent(owner)+'?garage='+encodeURIComponent(car.id)}>В гараж участника</Link>}
-  {(entryId||journalFirst)&&<PublicGarageJournal key={entryId??'list'} accountId={accountId} carId={car.id} entryId={entryId} carLabel={carName(car)} feedHref={feedHref}/>}
+  {journalFirst&&<PublicGarageJournal accountId={accountId} carId={car.id}/>}
   <GarageCarDetail car={car} person={car.participant} entries={entries} pageTitle progress={<>
    {resource.loading&&<PageSkeleton layout="cards" compact label="Загружаем спортивную историю"/>}
    {resource.failed&&<PublicReadError retry={resource.retry}>Не удалось загрузить спортивную историю автомобиля.</PublicReadError>}
    {entries.length>0&&<><Progress entries={entries}/><ConfigurationTimeline entries={entries}/></>}
   </>}/>
   {showEquipment&&<div className="p-section"><Link className="u-btn u-quiet" to="/equipment">Каталог оборудования USD</Link></div>}
-  {!entryId&&!journalFirst&&<PublicGarageJournal key={entryId??'list'} accountId={accountId} carId={car.id}/>}
+  {!journalFirst&&<PublicGarageJournal accountId={accountId} carId={car.id}/>}
  </>;
 }
 
@@ -61,12 +62,12 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
  useEffect(()=>{E(null);F('');if(!['participants','cars'].includes(kind)||!id){L(false);return;}let active=true;L(true);const url=kind==='cars'&&id?'/cars/'+encodeURIComponent(id):kind==='participants'&&id?'/participants/'+encodeURIComponent(id):'/participants';apiGet<any>(url).then(r=>{if(!active)return;E(r?.data??r)}).catch(e=>{if(active&&!(id&&['participants','cars'].includes(kind)&&(e as {status?:number})?.status===404))F((kind==='participants'?'Не удалось загрузить профиль.':'Не удалось загрузить автомобиль.')+' Проверьте соединение и попробуйте ещё раз.')}).finally(()=>{if(active)L(false)});return()=>{active=false}},[kind,id,retry]);
  const params=new URLSearchParams(path.split('?')[1]??''),showGarage=params.get('feed')==='garage',following=showGarage&&params.get('view')==='following';
  const studioRoute=kind==='usd-pro'||params.get('view')==='studios';
- const studioScreen=!studioRoute?'partners':params.get('apply')==='1'?'application':params.has('studio')?'studio':'directory';
+ const studioScreen=!studioRoute?'partners':segments[2]==='works'?'work':params.get('apply')==='1'?'application':params.has('studio')?'studio':'directory';
  const lastStudioScreen=useRef(studioScreen);
  useEffect(()=>{
   if(!['partners','usd-pro'].includes(kind)||loadingSettings||settingsFailed||lastStudioScreen.current===studioScreen)return;
   lastStudioScreen.current=studioScreen;
-  if(studioScreen!=='studio'&&studioScreen!=='application')return;
+  if(studioScreen!=='studio'&&studioScreen!=='application'&&studioScreen!=='work')return;
   const heading=document.querySelector<HTMLElement>('[data-studio-heading]');
   heading?.focus({preventScroll:true});
  },[kind,loadingSettings,settingsFailed,studioScreen]);
@@ -82,12 +83,26 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
  if(kind==='participants')return <AthleteCatalog/>;
  if(kind==='teams')return <PublicTeamsPage path={path} accountId={accountId} followingEnabled={settings?.features?.communityFollows===true}/>;
  if(kind==='cars'&&!id)return <><EmptyState title="Гаражи участников" action={<Button to="/participants?garage=1">Участники с публичными автомобилями</Button>}>Откройте спортивный профиль и вкладку «Гараж», чтобы посмотреть автомобиль и его аудиосистему.</EmptyState></>;
- if(kind==='cars'){if(!entity)return <><h1>Автомобиль недоступен</h1><EmptyState title="Автомобиль не найден">Владелец мог закрыть автомобиль для публичного просмотра.</EmptyState><Button to="/participants" quiet>Все участники</Button></>;return <PublicCarPassport key={entity.id} showEquipment={settings?.features?.publicEquipment===true} accountId={accountId} car={entity} entryId={params.get('journal')??undefined} journalFirst={params.get('view')==='journal'} feedHref={garageFeedLink(params.get('source')==='following',garageFeedPage(params.get('feedPage'))) }/>}
+ if(kind==='cars'){
+  if(!entity)return <><h1>Автомобиль недоступен</h1><EmptyState title="Автомобиль не найден">Владелец мог закрыть автомобиль для публичного просмотра.</EmptyState><Button to="/participants" quiet>Все участники</Button></>;
+  const entryId=params.get('journal');
+  if(entryId){
+   const source=params.get('source');
+   const feedReturn=source==='garage'||source==='following'?{
+    href:garageFeedLink(source==='following',garageFeedPage(params.get('feedPage'))),
+    label:source==='following'?'К подпискам':'В ленту бортжурналов',
+   }:undefined;
+   const owner=entity.participant?.id;
+   const ownerHref=owner?'/participants/'+encodeURIComponent(owner)+'?garage='+encodeURIComponent(entity.id):undefined;
+   return <PublicJournalReader key={entryId} carId={entity.id} entryId={entryId} accountId={accountId} carLabel={carName(entity)} feedReturn={feedReturn} ownerHref={ownerHref}/>;
+  }
+  return <PublicCarPassport key={entity.id} showEquipment={settings?.features?.publicEquipment===true} accountId={accountId} car={entity} journalFirst={params.get('view')==='journal'}/>;
+ }
  if(kind==='news'){if(id)return post?<article className="p-article"><Link className="u-back" to={post.wiki?wikiPath:'/news'}>{post.wiki?'К базе знаний':'Все новости'}</Link><time>{post.publishedAt?stageDate(post.publishedAt):'USD / Новости'}</time><h1>{post.title}</h1>{post.wiki&&<WikiByline editorial={post.wiki}/>} {post.excerpt&&<p className="p-lead">{post.excerpt}</p>}{(!post.wiki||post.photoUrl)&&<Photo src={post.photoUrl} alt={post.title} className="p-article-cover" fallback={<span>USD / Новости</span>}/>}<EditorialBody blocks={post.blocks} body={post.body}/>{post.wiki&&<><WikiSources editorial={post.wiki}/><RelatedWikiArticles article={post as WikiArticle} articles={wiki}/></>} {!post.wiki&&safeHref(post.url)&&<a className="u-btn u-quiet" href={safeHref(post.url)} target="_blank" rel="noopener noreferrer">Открыть источник</a>}</article>:<><h1>Новость недоступна</h1><EmptyState title="Материал не найден" action={<Button to="/news" quiet>Все новости</Button>}>Новость могла быть снята с публикации.</EmptyState></>;return <GarageNewsFeed key={JSON.stringify([accountId,showGarage,following,showWiki,params.get('page')])} page={garageFeedPage(params.get('page'))} showGarage={showGarage} following={following} showWiki={showWiki} wikiEnabled={wikiEnabled} accountId={accountId} official={showWiki&&!wikiEnabled?<EmptyState title="База знаний пока недоступна" action={<Button to="/news" quiet>Новости USD</Button>}/>:showWiki?<PublicWikiIndex articles={wiki} topic={Object.hasOwn(wikiTopics,topic)?topic:''}/>:official.length?<div className="u-grid u-grid-3" data-count={official.length}>{official.map(n=><NewsCard key={n.id} post={n}/>)}</div>:<EmptyState title="Новые истории уже на подходе">Опубликованные новости чемпионата появятся здесь.</EmptyState>}/>;}
  if(kind==='partners'||kind==='usd-pro'){
   const studios=studioRoute,studioEnabled=settings?.features?.usdPro!==false;
   const partners=visiblePartners(settings.partners,studios?'USD_PRO':'PARTNERS');
-  return <>{!(kind==='usd-pro'&&segments[2]==='works')&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled?<EmptyState title="Каталог USD Pro пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory key={JSON.stringify([path,accountId])} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
+  return <>{!(kind==='usd-pro'&&segments[2]==='works')&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled?<EmptyState title="Каталог USD Pro пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory key={accountId} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
  if(kind==='documents'&&id)return <PublicDocumentReader documentKey={id} document={settings.legal?.documents?.[id]}/>;
  if(kind==='documents'){
   const {status,files}=publicDocumentListState(settings?.legal,settings?.registration,loadingSettings);

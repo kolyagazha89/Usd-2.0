@@ -3,10 +3,11 @@ import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotF
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
-import {lockSiteSettings} from './catalog-concurrency';
+import {lockSiteSettings,catalogRevision} from './catalog-concurrency';
 import {normalizeStudioApplication,studioApplicationIdentity} from './studio-applications-policy';
 import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto} from './studio-applications.dto';
 import {readStudioProfile,readStudioWorks} from './studio-profile';
+import {cabinetWorkId,retainStoredStudioWorks} from './studio-owner-reader-floor';
 import {siteFeatureEnabled} from './feature-controls';
 
 type Actor=AuthenticatedRequest['user'];
@@ -32,8 +33,10 @@ function cabinetRow(value:unknown){
  if(row.tier!=='STUDIO'||typeof row.id!=='string'||typeof row.name!=='string')return null;
  const profile=readStudioProfile(row.studioProfile);
  if(!profile)return null;
+ // A legacy cabinet can echo a stable UUID even before the first edit.
+ profile.works?.forEach((work,index)=>{work.id??=cabinetWorkId(work,index);});
  return {id:row.id,name:row.name,description:typeof row.description==='string'?row.description:'',profile,
-  isPublished:row.isPublished===true,isActive:row.isActive!==false};
+  canComposeStudioWork:false,revision:catalogRevision(value),isPublished:row.isPublished===true,isActive:row.isActive!==false};
 }
 
 @Injectable()
@@ -53,8 +56,11 @@ export class StudioApplicationsService{
  async saveCabinet(actor:Actor,id:string,input:StudioCabinetDto){
   requireAvailable();
   if(!/^studio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))throw new NotFoundException('Студия не найдена.');
-  const works=readStudioWorks(input.works),description=typeof input.description==='string'?input.description.trim():null;
-  if(!works||description===null||description.length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(description))
+  const profileOnly=input.scope==='profile';
+  const submitted=input.works??[];
+  const incoming=profileOnly?[]:readStudioWorks(input.works);
+  const description=typeof input.description==='string'?input.description.trim():null;
+  if(!incoming||profileOnly&&submitted.length>0||description===null||description.length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(description))
    throw new BadRequestException('Проверьте описание и примеры работ. Для каждой работы нужна отдельная HTTPS-ссылка.');
   return this.db.$transaction(async tx=>{
    await lockSiteSettings(tx);
@@ -65,16 +71,27 @@ export class StudioApplicationsService{
    const index=rows.findIndex(row=>row&&typeof row==='object'&&!Array.isArray(row)&&row.id===id);
    const current=cabinetRow(rows[index]);
    if(!current)throw new NotFoundException('Студия не найдена.');
-   const photos=works.flatMap(work=>work.photos??[]).map(photo=>photo.id);
+   if((input.scope!==undefined||input.revision!==undefined)&&input.revision!==current.revision)
+    throw new ConflictException('Страница изменилась в другой вкладке. Скопируйте правки и обновите страницу.');
+   const original=rows[index] as Record<string,unknown>;
+   const stored=asStudioObject(original.studioProfile);
+   const retained=profileOnly?{works:stored.works,forValidation:[]}:
+    retainStoredStudioWorks(stored.works,incoming,submitted);
+   const photos=retained.forValidation.flatMap(work=>work.photos??[]).map(photo=>photo.id);
    const uploaded=new Set(readStudioWorkUploads(app.profile).map(photo=>photo.id));
    if(photos.some(photo=>!uploaded.has(photo)))
     throw new BadRequestException('Используйте только загруженные фотографии этой студии.');
 
-   const studioProfile=readStudioProfile({...current.profile,services:input.services,works});
+   const services=input.scope==='portfolio'?current.profile.services:input.services;
+   const studioProfile=readStudioProfile({...current.profile,services,works:retained.works});
    if(!studioProfile)throw new BadRequestException('Укажите от одной до восьми разных услуг.');
-   const next={...(rows[index] as Record<string,unknown>),description,studioProfile};
-   await tx.siteSettings.update({where:{id:'default'},data:{partners:rows.map((row,pos)=>pos===index?next:row) as Prisma.InputJsonArray}});
-   return cabinetRow(next);
+   const next={...original,description:input.scope==='portfolio'?current.description:description,
+    studioProfile:profileOnly?{...stored,services:studioProfile.services}:
+     {...stored,...studioProfile,works:retained.works}};
+   // The client must receive the revision of the actual JSONB snapshot, not JS insertion order.
+   const saved=await tx.siteSettings.update({where:{id:'default'},select:{partners:true},
+    data:{partners:rows.map((row,pos)=>pos===index?next:row) as Prisma.InputJsonArray}});
+   return cabinetRow(rowsOf(saved.partners)[index]);
   });
  }
  async submit(actor:Actor,input:StudioApplyDto){

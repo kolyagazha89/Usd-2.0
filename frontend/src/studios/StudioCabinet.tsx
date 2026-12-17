@@ -1,3 +1,4 @@
+import {StudioReadOnlyWork} from './StudioReadOnlyWork';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl,uploadStudioWorkPhoto} from '../api';
 import {Link} from '../public/PremiumUI';
@@ -41,7 +42,7 @@ function PhotoPreview({photo,studioId}:{photo:DraftPhoto;studioId:string}){
  return src?<img src={src} alt={photo.caption||'Предпросмотр работы'}/>:<span role="status">Загружаем фото…</span>;
 }
 
-type Card={id:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+type Card={id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
 export function useStudioCabinet(accountId?:string){
  const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
  // A mismatched API response must not break browsing or imply that ownership was lost.
@@ -116,7 +117,7 @@ function StudioEditor({card}:{card:Card}){
     payload.push({id:work.id??crypto.randomUUID(),title:work.title.trim(),description:work.description?.trim()??'',url:work.url?.trim()??'',...(photos.length?{photos}:{})});
    }
    setProgress('Сохраняем страницу…');
-   const updated=await apiPatch<Card>(endpoint+'/'+encodeURIComponent(card.id),{description:description.trim(),services:list,works:payload});
+   const updated=await apiPatch<Card>(endpoint+'/'+encodeURIComponent(card.id),{description:description.trim(),services:list,works:payload,...(saved.revision?{revision:saved.revision}:{})});
    setWorks(previous=>previous.map((row,index)=>({...row,id:payload[index]?.id,photos:row.photos.map(({file,...photo})=>photo)})));
    setSaved(updated);setNotice('Изменения сохранены.');
   }catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить изменения.')}
@@ -131,7 +132,9 @@ function StudioEditor({card}:{card:Card}){
   <section className="usd-studio-fields" aria-label="Примеры работ">
    <h4>Примеры работ</h4>
    {!works.length&&<p>Добавьте первую работу: например, установку системы в автомобиле клиента.</p>}
-   {works.map((work,index)=><fieldset className="usd-studio-fields" key={work.key} disabled={busy}>
+   {works.map((work,index)=>work.articleBlocks?.length?
+   <StudioReadOnlyWork key={work.key} work={work}
+    photo={(id,caption)=><PhotoPreview studioId={card.id} photo={{key:id,id,caption}}/>}/>:<fieldset className="usd-studio-fields" key={work.key} disabled={busy}>
     <legend>Работа {index+1}</legend>
     <label>Название<input value={work.title} maxLength={100} onChange={event=>change(work.key,{title:event.target.value})} required/></label>
     <label>Что сделали<textarea rows={5} value={work.description??''} maxLength={4000} onChange={event=>change(work.key,{description:event.target.value})}/></label>

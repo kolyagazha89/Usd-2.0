@@ -100,6 +100,52 @@ describe('garage journal access, moderation and publication',()=>{
    data:expect.objectContaining({status:'PUBLISHED',submittedPublicationVersion:recorded,publishedAt:expect.any(Date)}),
   }));
  });
+ it('prepares an empty owner-only draft for uploads without creating example copy',async()=>{
+  const {tx,service}=fixture();
+  await expect(service.mine(actor,'car')).resolves.toMatchObject({canPrepareDraft:true,canSubmit:true});
+  await service.create(actor,'car',{...data,body:''});
+  expect(tx.garageJournalEntry.upsert).toHaveBeenCalledWith(expect.objectContaining({
+   create:expect.objectContaining({carId:'car',ownerParticipantId:'owner-athlete',title:data.title,body:'',blocks:[]}),update:{},
+  }));
+  await expect(service.create(actor,'car',{...data,title:' ',body:''})).rejects.toBeInstanceOf(BadRequestException);
+  expect(tx.garageJournalEntry.upsert).toHaveBeenCalledTimes(1);
+ });
+ it('never promotes an unfinished upload, empty body or invalid rich text via the legacy fallback',async()=>{
+  const {tx,service}=fixture();
+  for(const sample of [
+   {body:'Черновик статьи',blocks:null},{body:'',blocks:[]},{body:'Старое описание',blocks:[]},
+   {body:'\u200B\u200D',blocks:null},{body:'',blocks:[{kind:'paragraph',text:'\u200B'}]},
+   {body:'Старое описание',blocks:[{kind:'image',assetId:'bad-reference'}]},
+   {body:'Только заголовок',blocks:[{kind:'heading',text:'Только заголовок'}]},
+  ]){
+   tx.garageJournalEntry.findFirst.mockResolvedValueOnce({...pending,status:'DRAFT',version:1,...sample});
+   await expect(service.ownerAction(actor,'car','journal',{version:1,action:'PUBLISH'})).rejects.toBeInstanceOf(BadRequestException);
+  }
+  expect(tx.garageJournalEntry.updateMany).not.toHaveBeenCalled();
+  expect(tx.auditLog.create).not.toHaveBeenCalled();
+  // Author-supplied text in an actual article is not a reserved phrase.
+  tx.garageJournalEntry.findFirst.mockResolvedValueOnce({...pending,status:'DRAFT',blocks:[{kind:'paragraph',text:'Черновик статьи'}],body:'Черновик статьи'});
+  await service.ownerAction(actor,'car','journal',{version:2,action:'PUBLISH'});
+  expect(tx.garageJournalEntry.updateMany).toHaveBeenCalledTimes(1);
+ });
+ it('keeps the existing publication on rejected edits; only an explicit withdrawal takes it down',async()=>{
+  const {tx,service}=fixture();
+  const id='12345678-1000-4000-8000-0123456789ab';
+  const edit={version:2,action:'EDIT',title:'Изменения'} as const;
+  const image={kind:'image',assetId:'garage-journal-'+id+'-12345678-1000-4000-8000-0123456789ac',caption:'Фото',alt:'Короб'};
+  await expect(service.ownerAction(actor,'car',id,{...edit,blocks:[]})).rejects.toThrow(/текст или фото/);
+  await expect(service.ownerAction(actor,'car',id,{...edit,blocks:[image]})).rejects.toThrow(/загрузки/);
+  tx.garageJournalPhotoUpload.count.mockResolvedValueOnce(1);
+  await expect(service.ownerAction(actor,'car',id,{...edit,blocks:[image]})).rejects.toThrow(/фотографий/);
+  expect(tx.garageJournalEntry.updateMany).not.toHaveBeenCalled();
+  expect(tx.auditLog.create).not.toHaveBeenCalled();
+  tx.garageJournalEntry.findFirst.mockResolvedValueOnce({...pending,car:{...car,participant:{...car.participant,publicationConsent:{identity:true,car:true,carPhoto:true}}}});
+  tx.garageJournalPhotoUpload.count.mockResolvedValueOnce(1);
+  await service.ownerAction(actor,'car',id,{...edit,blocks:[image]});
+  expect(tx.garageJournalEntry.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+   data:expect.objectContaining({blocks:[image],status:'PUBLISHED',publishedAt:pending.publishedAt}),
+  }));
+ });
  it('admits only ADMIN takedowns, not approval of drafts',async()=>{
   const {tx,service}=fixture();
   await expect(service.moderate(actor,'journal',{version:2,action:'HIDE',reason:'Причина'})).rejects.toBeInstanceOf(ForbiddenException);
