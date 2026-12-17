@@ -4,7 +4,7 @@ type Vehicle = { id:string; participantId:string; isActive:boolean; isPublic:boo
 export type MergeFacts = {
   source:Vehicle; target:Vehicle|null;
   sourceStageIds:string[]; targetStageIds:string[]; openStages:string[];
-  pendingVenue:number; pendingUploads:number; sourceUploads:number; targetUploads:number;
+  pendingVenue:number; pendingVenueDetails?:string[]; pendingUploads:number; sourceUploads:number; targetUploads:number;
   sourcePrivateContent:boolean; keyCollisions:number; foreignRecords:number;
   unknownForeignKeys:string[]; otherPendingRequests:number; sourceDataCount:number;
 };
@@ -22,7 +22,7 @@ export function carMergeConflicts(f:MergeFacts):string[]{
     if(f.foreignRecords)conflicts.push('Найдены спортивные или гаражные записи другого владельца');
   }else if(f.sourceDataCount)conflicts.push('У автомобиля есть связанные данные; сначала объедините карточки');
   if(f.openStages.length)conflicts.push('Есть регистрации на незавершённых этапах');
-  if(f.pendingVenue)conflicts.push('Есть незавершённый офлайн-возврат');
+  if(f.pendingVenue)conflicts.push(...(f.pendingVenueDetails?.length?f.pendingVenueDetails:['Есть незавершённый офлайн-возврат']));
   if(f.pendingUploads)conflicts.push('Есть незавершённые загрузки фото');
   if(f.unknownForeignKeys.length)conflicts.push('Найдены непроверенные связи автомобилей');
   if(f.otherPendingRequests)conflicts.push('Сначала обработайте другие заявки на объединение этих автомобилей');

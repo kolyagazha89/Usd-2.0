@@ -90,6 +90,32 @@ suite('vehicle consolidation on isolated PostgreSQL 18',()=>{
     expect(await service.list(ids.other)).toEqual([]);
     expect((await db.registration.findUniqueOrThrow({where:{id:ids.registration}})).carId).toBe(ids.source);
   });
+  it('ignores expired unused venue exports, but blocks live grants, paired devices and unapplied reviews with the stage name',async()=>{
+    const pair={sourceId:ids.source,targetId:ids.target,requestId:(await service.list(ids.admin,true))[0].id};
+    const grantId=marker+'-grant', reviewId=marker+'-review';
+    const expired=new Date(Date.now()-2*86400000),active=new Date(Date.now()+86400000);
+    try{
+      await db.venueSyncAuthorization.create({data:{id:grantId,stageId:ids.stage,baselineSha256:randomUUID().replace(/-/g,'').repeat(2),tokenHash:randomUUID().replace(/-/g,'').repeat(2),expiresAt:expired}});
+      expect((await service.preview(ids.admin,pair)).conflicts).toEqual([]);
+      await db.venueSyncAuthorization.update({where:{id:grantId},data:{expiresAt:active}});
+      const live=await service.preview(ids.admin,pair);
+      expect(live.conflicts.join(' ')).toMatch(/Synthetic archived stage.*действующий офлайн-пакет/);
+      await db.venueSyncAuthorization.update({where:{id:grantId},data:{expiresAt:expired,venueFingerprint:'a'.repeat(64)}});
+      expect((await service.preview(ids.admin,pair)).conflicts.join(' ')).toMatch(/Synthetic archived stage.*устройство/);
+      await db.venueSyncAuthorization.update({where:{id:grantId},data:{acceptedAt:new Date()}});
+      expect((await service.preview(ids.admin,pair)).conflicts).toEqual([]);
+      await db.venueReturnReview.create({data:{id:reviewId,authorizationId:grantId,stageId:ids.stage,journalEndHash:'b'.repeat(64),journalContentHash:'c'.repeat(64),status:'PENDING',conflicts:[]}});
+      for(const status of ['PENDING','DEFERRED','APPROVED']){
+        await db.venueReturnReview.update({where:{id:reviewId},data:{status}});
+        expect((await service.preview(ids.admin,pair)).conflicts.join(' ')).toMatch(/Synthetic archived stage.*возврат/);
+      }
+      await db.venueReturnReview.update({where:{id:reviewId},data:{status:'APPLIED'}});
+      expect((await service.preview(ids.admin,pair)).conflicts).toEqual([]);
+    }finally{
+      await db.venueReturnReview.deleteMany({where:{id:reviewId}});
+      await db.venueSyncAuthorization.deleteMany({where:{id:grantId}});
+    }
+  });
   it('rejects stale confirmation, then transfers dependent IDs and deletes only the duplicate atomically',async()=>{
     const [request]=await service.list(ids.admin,true);
     const pair={sourceId:ids.source,targetId:ids.target,requestId:request.id};

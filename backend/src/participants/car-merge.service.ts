@@ -138,10 +138,22 @@ export class CarMergeService {
     const sourceMedia=media.filter(m=>m.targetId===source.id),targetMedia=media.filter(m=>m.targetId===target?.id);
     const photoPlan=target?carMergePhotoPlan(source,target,targetMedia.filter(m=>m.completedAt).length):null;
     const stages=[...new Set([...registrations.map(r=>r.stageId),...records.flatMap(r=>r.stageId?[r.stageId]:[])])].sort();
+    // A grant can first be paired by a return that started just before expiration.
+    // Keep a conservative grace interval; paired devices and unresolved reviews
+    // are never dismissed just because the grant expired.
+    const expiryCutoff=new Date(Date.now()-60*60*1000);
     const [pendingVenue,pendingReviews]=stages.length?await Promise.all([
-      tx.venueSyncAuthorization.count({where:{stageId:{in:stages},revokedAt:null,acceptedAt:null}}),
-      tx.venueReturnReview.count({where:{stageId:{in:stages},status:'PENDING'}}),
-    ]):[0,0];
+      tx.venueSyncAuthorization.findMany({where:{stageId:{in:stages},revokedAt:null,acceptedAt:null,
+        OR:[{expiresAt:{gt:expiryCutoff}},{venueFingerprint:{not:null}},{venuePublicKeyPem:{not:null}},{lastJournalHash:{not:null}}]},
+        orderBy:order,select:{id:true,stageId:true,expiresAt:true,venueFingerprint:true,venuePublicKeyPem:true,lastJournalHash:true,stage:{select:{name:true,date:true}}}}),
+      tx.venueReturnReview.findMany({where:{stageId:{in:stages},status:{not:'APPLIED'}},orderBy:order,
+        select:{id:true,stageId:true,status:true,version:true,authorization:{select:{stage:{select:{name:true,date:true}}}}}}),
+    ]):[[],[]];
+    const stageLabel=(stage:{name:string;date:Date})=>stage.name+' ('+stage.date.toISOString().slice(0,10)+')';
+    const venueDetails=[...new Set([
+      ...pendingVenue.map(g=>stageLabel(g.stage)+': '+(g.venueFingerprint||g.venuePublicKeyPem||g.lastJournalHash?'устройство связано, возврат ещё не подтверждён':'действующий офлайн-пакет или недавно истёкший допуск; возврат ещё возможен или выполняется')),
+      ...pendingReviews.map(r=>stageLabel(r.authorization.stage)+': возврат '+(r.status==='APPROVED'?'согласован, но не перенесён':r.status==='DEFERRED'?'отложен':'ожидает решения')+' — раздел «Офлайн-сервер»'),
+    ])];
     const collisions=<T extends {carId:string|null;requestKey:string}>(rows:T[],owner:(r:T)=>string)=>{
       const keys=new Set(to(rows).map(r=>JSON.stringify([owner(r),r.requestKey])));
       return from(rows).filter(r=>keys.has(JSON.stringify([owner(r),r.requestKey]))).length;
@@ -163,7 +175,7 @@ export class CarMergeService {
     const conflicts=carMergeConflicts({
       source,target,sourceStageIds:sourceRegs.map(r=>r.stageId),targetStageIds:targetRegs.map(r=>r.stageId),
       openStages:registrations.filter(r=>['DRAFT','PUBLISHED'].includes(r.stage.status)).map(r=>r.stageId),
-      pendingVenue:pendingVenue+pendingReviews,pendingUploads:media.filter(m=>!m.completedAt&&m.expiresAt>new Date()).length,
+      pendingVenue:pendingVenue.length+pendingReviews.length,pendingVenueDetails:venueDetails,pendingUploads:media.filter(m=>!m.completedAt&&m.expiresAt>new Date()).length,
       sourceUploads:sourceMedia.filter(m=>m.completedAt).length,targetUploads:targetMedia.filter(m=>m.completedAt).length,
       sourcePrivateContent:(!source.isPublic||!source.isActive)&&(from(journal).length>0||(!photoPlan?.keepTarget&&(Boolean(source.photoUrl)||sourceMedia.length>0))),
       keyCollisions:collisions(journal,r=>r.ownerParticipantId)+collisions(steps,r=>r.ownerParticipantId)+collisions(calculations,r=>r.ownerUserId),
@@ -173,7 +185,7 @@ export class CarMergeService {
       otherPendingRequests:pending.filter(r=>r.id!==p.requestId).length,
       sourceDataCount:Object.values(counts).reduce((a,b)=>a+b,0),
     });
-    const fingerprint=mergeFingerprint({p,source,target,registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,conflicts,pending:pending.map(r=>r.id)});
+    const fingerprint=mergeFingerprint({p,source,target,registrations,configs,records,journal,steps,calculations,follows,media,foreignKeys,conflicts,venueGrants:pendingVenue.map(g=>g.id),venueReviews:pendingReviews.map(r=>({id:r.id,status:r.status,version:r.version})),pending:pending.map(r=>r.id)});
     return {source,target,counts,conflicts,fingerprint,photoPlan,sourceFollows:from(follows),targetFollows:to(follows)};
   }
   async preview(userId:string,value:unknown){
