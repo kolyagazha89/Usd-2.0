@@ -1,3 +1,5 @@
+@import 'prosemirror-view/style/prosemirror.css';
+
 .journal-rich-writer{
  --journal-surface:#14171c;--journal-line:#3b424d;--journal-ink:#f4f4f5;--journal-faint:#b5bac4;
  color:var(--journal-ink);color-scheme:dark;

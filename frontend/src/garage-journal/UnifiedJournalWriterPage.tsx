@@ -12,7 +12,6 @@ import type {DocumentBlock} from './document-engine/model';
 import {readUnifiedEditorRecovery,commitUnifiedEditorRecovery,clearUnifiedEditorRecovery,readLegacyEditorRecovery,type RecoveryPhoto,type UnifiedRecoverySnapshot} from './unified-editor-recovery';
 import {readTabDraft,writeTabDraft,clearTabDraft,writerPayload,writerLengthProblem,writerPublicationProblem,sameJournalRevision,
  type JournalAuthorDraft,type JournalManuscript,type JournalRemoteVersion,type JournalPublishRequest,type JournalWriterIdentity,type JournalTabDraft} from './unified-journal-writer-model';
-import 'prosemirror-view/style/prosemirror.css';
 import './unified-journal-writer.css';
 
 type Engine=ReturnType<typeof mountDocument>;
