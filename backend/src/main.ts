@@ -15,6 +15,7 @@ import {
 } from './common/security/security.constants';
 import { SecurityMiddleware } from './common/security/security.middleware';
 import { withApprovedUsdApexOrigin } from './common/security/public-origin-policy';
+import { validAuthInput } from './common/security/auth-input';
 import { permitsAuthOrigin } from './common/security/auth-origin';
 import { assertSyntheticCandidate } from './common/staging-candidate';
 
@@ -142,11 +143,6 @@ async function bootstrap() {
       );
     }
 
-    if (request.path.startsWith('/auth/')) {
-      response.setHeader('Cache-Control', 'no-store');
-      response.setHeader('Pragma', 'no-cache');
-    }
-
     next();
   });
 
@@ -198,6 +194,10 @@ async function bootstrap() {
 
   const authOrigins = trustedOrigins.length ? trustedOrigins : corsOrigins;
   app.use((request: Request, response: Response, next: NextFunction) => {
+    if (!validAuthInput(request.path, request.body, request.headers.cookie, process.env.AUTH_COOKIE_NAME ?? 'usd_refresh_token')) {
+      response.status(400).json({ statusCode: 400, message: 'Некорректный запрос авторизации' });
+      return;
+    }
     if (!permitsAuthOrigin(request.method, request.path, request.get('Origin'), request.get('Sec-Fetch-Site'), authOrigins)) {
       response.status(403).json({ statusCode: 403, message: 'Недопустимый источник запроса' });
       return;

@@ -61,7 +61,7 @@ integration('team/commander HTTP acceptance on isolated PostgreSQL 18', () => {
       throw Error('PostgreSQL 18 required');
     const jwt = new JwtService({
       secret: 'synthetic-team-test-secret-minimum-32-characters',
-      signOptions: { issuer: 'usd-2.0-api', audience: 'usd-2.0-client' },
+      signOptions: { expiresIn: '15m', issuer: 'usd-2.0-api', audience: 'usd-2.0-client' },
     });
     app = module.createNestApplication(new ExpressAdapter());
     app.useGlobalPipes(
