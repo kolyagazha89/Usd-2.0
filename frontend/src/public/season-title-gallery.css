@@ -25,18 +25,25 @@ body .usd-live .usd-title-podium .sport-award-card{border:1px solid var(--race-l
 .usd-title-podium p,.usd-title-car{font-size:.875rem;line-height:1.4;color:var(--race-secondary,#b5b9c1)}
 .usd-title-avatar{display:grid;place-items:center;flex:none;width:48px;aspect-ratio:1;object-fit:cover;border-radius:50%;margin-block:.45rem}
 .usd-title-podium .sport-award-card>.usd-title-car{display:grid;grid-column:1/-1;justify-items:start;gap:.45rem;margin-top:.8rem;overflow-wrap:anywhere}
-.usd-title-car img.usd-title-car-photo{display:block;width:auto;height:auto;max-width:min(100%,26rem);max-height:clamp(218px,61vw,270px);object-fit:contain;justify-self:center}
+.usd-title-car img.usd-title-car-photo{display:block;width:min(100%,26rem);height:auto;aspect-ratio:4/3;max-width:100%;object-fit:contain;object-position:center;background:var(--race-surface,#111820);justify-self:center}
 .usd-title-car .usd-title-car-photo.p-photo-fallback{display:none}
 @media(min-width:1000px){
  body .usd-live .sport-hall .usd-title-podium{grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));align-items:stretch;gap:1rem}
+ /* Photo renders an img immediately, including while loading, and replaces it with a
+    fallback after a terminal error. Only then should an award lose its photo-sized panel. */
+ body .usd-live .usd-title-podium .sport-award-card:not(:has(.usd-title-car>img)){
+  align-self:start
+ }
+ .usd-title-podium .sport-award-card:not(:only-child):has(.usd-title-car>img)>.usd-title-identity{
+  min-height:3.9rem
+ }
  .usd-title-podium .sport-award-card:not(:only-child)>.usd-title-car:has(img){
-  grid-template-rows:13.75rem auto;
+  grid-template-rows:auto auto;
   align-items:center;
  }
- .usd-title-podium .sport-award-card:not(:only-child) .usd-title-car-photo{max-height:13.75rem}
  .usd-title-podium .sport-award-card:only-child{width:100%;max-width:34rem}
- .usd-title-podium .sport-award-card:only-child:has(.usd-title-car){max-width:56rem;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr)}
- .usd-title-podium .sport-award-card:only-child:has(.usd-title-car) .usd-title-car{grid-column:3;grid-row:1/5;margin:0}
- .usd-title-podium .sport-award-card[data-nomination]:only-child:has(.usd-title-car)>:not(.usd-title-podium__rank,.usd-title-car),
- .usd-title-podium [data-nomination]:has(.usd-title-car) .usd-title-podium__rank>span{grid-column:1/3}
+ .usd-title-podium .sport-award-card:only-child:has(.usd-title-car>img){max-width:56rem;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr)}
+ .usd-title-podium .sport-award-card:only-child:has(.usd-title-car>img) .usd-title-car{grid-column:3;grid-row:1/5;margin:0}
+ .usd-title-podium .sport-award-card[data-nomination]:only-child:has(.usd-title-car>img)>:not(.usd-title-podium__rank,.usd-title-car),
+ .usd-title-podium [data-nomination]:has(.usd-title-car>img) .usd-title-podium__rank>span{grid-column:1/3}
 }
