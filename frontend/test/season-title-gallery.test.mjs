@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groupSeasonTitles,seasonClassCaption} from '../src/public/season-title-gallery.ts';
+import {groupSeasonTitles,seasonClassCaption,seasonDirectionMedalGroups,formatSeasonFinalMeasure} from '../src/public/season-title-gallery.ts';
 
 const title=(year,classId,id,place,firstName='Спортсмен')=>({year,classId,id,place,firstName});
 
@@ -79,4 +79,29 @@ test('missing filter catalog does not hide an award or mix different seasons',as
  assert.deepEqual(seasons.map(s=>[s.year,s.directions[0].label,s.directions[0].groups[0].rows[0].place]),[
   [2026,'SPL',1],[2025,'Историческое направление',2],
  ]);
+});
+
+
+test('direction results show all champions first without inventing places or merging the same athlete',()=>{
+ const make=(classId,place,participantId,nomination)=>({year:2026,classId,id:classId+'-'+place,place,className:classId,direction:'SPL',participantId,nomination});
+ const {places,nominations}=seasonDirectionMedalGroups([
+  {id:'limited',classId:'limited',rows:[make('limited',1,'a'),make('limited',3,'b')]},
+  {id:'2x2',classId:'2x2',rows:[make('2x2',1,'b'),make('2x2',2,'a')]},
+  {id:'nomination',classId:'nomination',rows:[make('nomination',1,'a','KING_OF_BASSRACE')]},
+ ]);
+ assert.deepEqual(places.map(tier=>[tier.place,tier.rows.map(row=>[row.classId,row.participantId])]),[
+  [1,[['limited','a'],['2x2','b']]],[2,[['2x2','a']]],[3,[['limited','b']]],
+ ]);
+ assert.deepEqual(nominations.map(row=>row.classId),['nomination']);
+});
+
+test('formats only a recorded final reading with a known unit; no surrogate for BassRace or manual awards',()=>{
+ const final={sourceStageId:'final',className:'Стрит',direction:'SPL',finalMeasure:{value:152.375,unit:'DB'}};
+ assert.equal(formatSeasonFinalMeasure(final),'152,375 дБ');
+ assert.equal(formatSeasonFinalMeasure({...final,finalMeasure:{value:24.48,unit:'MPS'}}),'24,48 м/с');
+ for(const change of [{sourceStageId:null},{finalMeasure:null},{finalMeasure:{value:null,unit:'DB'}},
+   {finalMeasure:{value:NaN,unit:'MPS'}},{finalMeasure:{value:100,unit:'OTHER'}},
+   {className:'Bass-Race 129.9'},{direction:'Bass Race'},{nomination:'KING_OF_BASSRACE'}]){
+  assert.equal(formatSeasonFinalMeasure({...final,...change}),null);
+ }
 });
