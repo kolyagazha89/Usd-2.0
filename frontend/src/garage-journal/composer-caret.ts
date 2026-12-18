@@ -21,6 +21,9 @@ function lineInField(field:HTMLTextAreaElement){
  }finally{mirror.remove()}
 }
 
+export const COMPOSER_PHOTO_BEFORE='usd:composer-photo-before';
+export const COMPOSER_PHOTO_AFTER='usd:composer-photo-after';
+
 export function followComposerEdits(canvas:HTMLElement){
  if(!window.visualViewport)return ()=>{};
  let frame=0,normalHeight=window.innerHeight,width=window.innerWidth,tail:HTMLDivElement|null=null;
@@ -36,8 +39,16 @@ export function followComposerEdits(canvas:HTMLElement){
   const open=keyboardOpen();canvas.toggleAttribute('data-writing-keyboard',open);if(!open)clearTail();
   if(open&&(resumeField===document.activeElement||editField===document.activeElement&&performance.now()<editUntil))queue();
  };
- let mounted=true;
- const afterBlur=()=>queueMicrotask(()=>{if(mounted)geometry()});
+ type Field=HTMLTextAreaElement|HTMLInputElement;
+ let mounted=true,manualSinceEdit=false,photoAt:number|null=null,photoTimer=0;
+ let photoWatch:{field:Field;observer:ResizeObserver|null}|null=null;
+ const stopPhotoWatch=()=>{
+  photoAt=null;
+  photoWatch?.observer?.disconnect();photoWatch=null;
+  window.clearTimeout(photoTimer);photoTimer=0;
+ };
+ const afterBlur=()=>{stopPhotoWatch();queueMicrotask(()=>{if(mounted)geometry()})};
+ const focused=()=>{manualSinceEdit=false};
  const shift=(delta:number)=>{
   if(delta>0){
    const doc=document.scrollingElement;
@@ -52,39 +63,80 @@ export function followComposerEdits(canvas:HTMLElement){
  };
 
  const cancel=()=>{if(frame)cancelAnimationFrame(frame);frame=0};
- const follow=()=>{
-  frame=0;
-  const vp=window.visualViewport,field=document.activeElement;
-  if(!vp||vp.scale!==1||!canvas.contains(field)||!(field instanceof HTMLTextAreaElement||field instanceof HTMLInputElement))return;
-  // Unlike desktop resize (and pinch zoom), an on-screen keyboard removes
-  // a substantial part of the layout viewport from the visual viewport.
-  if(!keyboardOpen())return;
-  canvas.setAttribute('data-writing-keyboard','');
-  // Keep the current line in the writing area, with room for the next lines
-  // and native accessory controls that an embedded browser may not report.
+ const writingField=()=>{
+  const field=document.activeElement;
+  return !previewing&&viewport.scale===1&&canvas.contains(field)&&
+   (field instanceof HTMLTextAreaElement||field instanceof HTMLInputElement)&&keyboardOpen()?field:null;
+ };
+ const bounds=()=>{
   const toolbar=canvas.querySelector<HTMLElement>('[data-writing-toolbar]');
   const toolbarBottom=toolbar?.getBoundingClientRect().bottom??0;
-  const ceiling=Math.max(vp.offsetTop+Math.min(56,vp.height*.12),Math.min(vp.offsetTop+vp.height*.35,toolbarBottom+8));
-  const floor=vp.offsetTop+vp.height-Math.min(152,vp.height*.36)-6; // Keep the whole line clear, including descent below the active glyph.
-  const rect=field.getBoundingClientRect();
+  return {
+   ceiling:Math.max(viewport.offsetTop+Math.min(56,viewport.height*.12),Math.min(viewport.offsetTop+viewport.height*.35,toolbarBottom+8)),
+   floor:viewport.offsetTop+viewport.height-Math.min(152,viewport.height*.36)-6,
+  };
+ };
+ const measure=(field:Field)=>field instanceof HTMLTextAreaElement?lineInField(field):field.getBoundingClientRect();
+ const keepInView=(field:Field)=>{
+  const {ceiling,floor}=bounds(),rect=field.getBoundingClientRect();
   if(rect.top>=ceiling&&rect.bottom<=floor)return;
-  const line=field instanceof HTMLTextAreaElement?lineInField(field):rect;
+  const line=measure(field);
   const delta=line.bottom>floor?Math.ceil(line.bottom-floor):line.top<ceiling?Math.floor(line.top-ceiling):0;
   if(delta)shift(delta);
  };
+ const follow=()=>{
+  frame=0;
+  const field=writingField();
+  if(!field)return;
+  canvas.setAttribute('data-writing-keyboard','');
+  keepInView(field);
+ };
+ const followPhoto=()=>{
+  if(photoWatch&&writingField()===photoWatch.field&&!manualSinceEdit)keepInView(photoWatch.field);
+  else stopPhotoWatch();
+ };
+ const beforePhoto=(event:Event)=>{
+  // Do not jump to a focused but intentionally off-screen paragraph.
+  const at=(event as CustomEvent<number>).detail,field=writingField();
+  const row=field?.closest<HTMLElement>('[data-composer-row]');
+  if(manualSinceEdit||!field||!row||!Number.isInteger(at)||Number(row.dataset.composerRow)<at){stopPhotoWatch();return}
+  const {ceiling,floor}=bounds(),line=measure(field);
+  if(line.top<ceiling-1||line.bottom>floor+1){stopPhotoWatch();return}
+  if(photoWatch?.field!==field){
+   stopPhotoWatch();
+   photoWatch={field,observer:typeof ResizeObserver==='function'?new ResizeObserver(followPhoto):null};
+  }
+  photoAt=at;
+ };
+ const afterPhoto=(event:Event)=>{
+  if(!photoWatch||photoAt!==(event as CustomEvent<number>).detail)return;
+  const row=canvas.querySelector<HTMLElement>('[data-composer-row="'+photoAt+'"].garage-editor-row--image');
+  photoAt=null;
+  if(!row)return;
+  followPhoto();
+  // Observe only the just-inserted photo row, briefly. Its decoded image or
+  // error fallback can change height after the first synchronous commit.
+  if(photoWatch){
+   photoWatch.observer?.observe(row);
+   window.clearTimeout(photoTimer);
+   photoTimer=window.setTimeout(stopPhotoWatch,2200);
+  }
+ };
  const queue=()=>{if(!frame)frame=requestAnimationFrame(follow)};
  const clearResume=()=>{resumeField=null;window.clearTimeout(resumeTimer)};
- const edited=()=>{editField=document.activeElement;editUntil=performance.now()+450;queue()};
- const cancelManual=()=>{editField=null;editUntil=0;clearResume();cancel()};
+ const edited=()=>{manualSinceEdit=false;stopPhotoWatch();editField=document.activeElement;editUntil=performance.now()+450;queue()};
+ const cancelManual=()=>{manualSinceEdit=true;stopPhotoWatch();editField=null;editUntil=0;clearResume();cancel()};
  const preview=()=>{previewing=true;cancelManual()};
  const restore=()=>{
-  previewing=false;clearResume();
+  previewing=false;manualSinceEdit=false;clearResume();
   resumeField=document.activeElement;
   resumeTimer=window.setTimeout(clearResume,550);
   queue(); // A user explicitly returned to this caret, even if viewport is still settling.
  };
  const enter=(e:KeyboardEvent)=>{if(e.key==='Enter'&&!e.isComposing)edited()};
  window.addEventListener('resize',geometry);viewport.addEventListener('resize',geometry);canvas.addEventListener('focusout',afterBlur);
+ canvas.addEventListener('focusin',focused);
+ canvas.addEventListener(COMPOSER_PHOTO_BEFORE,beforePhoto);canvas.addEventListener(COMPOSER_PHOTO_AFTER,afterPhoto);
  canvas.addEventListener('input',edited);
  canvas.addEventListener('compositionend',edited);
  canvas.addEventListener('usd:composer-edit',edited);
@@ -94,7 +146,9 @@ export function followComposerEdits(canvas:HTMLElement){
  for(const event of ['pointerdown','touchmove','wheel'])window.addEventListener(event,cancelManual,{capture:true,passive:true});
  return ()=>{
   mounted=false;clearTail();canvas.removeAttribute('data-writing-caret');canvas.removeAttribute('data-writing-keyboard');window.removeEventListener('resize',geometry);viewport.removeEventListener('resize',geometry);canvas.removeEventListener('focusout',afterBlur);
-  clearResume();cancel();canvas.removeEventListener('usd:composer-edit',edited);
+  clearResume();cancel();stopPhotoWatch();canvas.removeEventListener('focusin',focused);
+  canvas.removeEventListener(COMPOSER_PHOTO_BEFORE,beforePhoto);canvas.removeEventListener(COMPOSER_PHOTO_AFTER,afterPhoto);
+  canvas.removeEventListener('usd:composer-edit',edited);
   canvas.removeEventListener('usd:composer-preview',preview);canvas.removeEventListener('usd:composer-resume',restore);canvas.removeEventListener('input',edited);canvas.removeEventListener('compositionend',edited);
   canvas.removeEventListener('keydown',enter);
   for(const event of ['pointerdown','touchmove','wheel'])window.removeEventListener(event,cancelManual,true);

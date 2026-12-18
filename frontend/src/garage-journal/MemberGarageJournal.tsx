@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {flushSync} from 'react-dom';
+import {COMPOSER_PHOTO_AFTER,COMPOSER_PHOTO_BEFORE} from './composer-caret';
 import {apiGet,apiPatch,apiPost,readMountedJournalCapabilities,uploadGarageJournalPhoto} from '../api';
 import {journalCarPath,journalDate,journalLink,journalMessage,journalStatus,type JournalEntry,type JournalPage,type JournalWriterSeed,useJournalPage} from './journal-api';
 import JournalWriterBack from './JournalWriterBack';
@@ -193,6 +194,8 @@ function MemberGarageJournalScope({carId,accountId,openEditor,writer,page=0,chan
      if(uploadDenied.current)throw stopped();
      const at=photoPosition.current++;
      const editRevision=crypto.randomUUID();
+     const caretCanvas=window.document.activeElement?.closest('[data-writing-caret]');
+     caretCanvas?.dispatchEvent(new CustomEvent(COMPOSER_PHOTO_BEFORE,{detail:at}));
      // Commit the new block and its new gap together before another input event
      // can produce an edit from older props. Synchronous commits occur only at
      // a completed network request, never while handling typing.
@@ -203,6 +206,7 @@ function MemberGarageJournalScope({carId,accountId,openEditor,writer,page=0,chan
       }:current);
       setRemaining(queue.slice(index+1));
      });
+     caretCanvas?.dispatchEvent(new CustomEvent(COMPOSER_PHOTO_AFTER,{detail:at}));
     }
     setNotice(queue.length===1?'Фото добавлено.':'Выбранные фотографии добавлены.');
    }catch(error){if(mounted.current)setFailure(journalMessage(error,'Не удалось загрузить фото. Повторите попытку.'))}

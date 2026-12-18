@@ -284,6 +284,63 @@ async function writeDuringPhotoUpload(browser,engine,width){
  }
 }
 
+async function photoWhileKeyboardVisible(browser,engine,manualScroll=false){
+ const {context,page,entries,errors,holdPhotoUpload}=await createFixture(browser,375);
+ const held=holdPhotoUpload(1);
+ let releasePreview;
+ const previewGate=new Promise(ok=>releasePreview=ok);
+ await context.route('**/media/private-file/SITE_ASSET/garage-journal-*',async route=>{if(route.request().method()==='GET')await previewGate;return route.fallback()});
+ const where=()=>page.evaluate(()=>{
+  const field=document.activeElement,box=field.getBoundingClientRect(),css=getComputedStyle(field);
+  return {text:field.value,y:box.top+field.clientTop+parseFloat(css.paddingTop)+parseFloat(css.lineHeight),scroll:scrollY};
+ });
+ try{
+  entries.set(fixtureStoryId,{...structuredClone(seeded),id:fixtureStoryId});
+  await page.goto(origin+write+'&entryId='+fixtureStoryId);
+  await page.getByLabel('Заголовок статьи').fill('Фото и клавиатура');
+  const lead=page.getByRole('textbox',{name:'Абзац 1',exact:true});
+  await lead.fill('Начало.Финал.');
+  await lead.evaluate(el=>{el.focus();el.setSelectionRange(7,7)});
+  await page.getByLabel('Добавить фото').setInputFiles({name:'ahead.png',mimeType:'image/png',buffer:png});
+  await held.arrived();
+  await page.evaluate(()=>{
+   Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>410});
+   visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await page.getByRole('textbox',{name:'Абзац 2',exact:true}).focus();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Собрали.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Замер.');
+  await pause(page);
+  // A slow response lands AFTER the normal post-keystroke follow window.
+  await page.waitForTimeout(510);
+  await page.evaluate(()=>window.scrollBy(0,42));
+  if(manualScroll)await page.evaluate(()=>{
+   window.dispatchEvent(new WheelEvent('wheel',{deltaY:-12}));window.scrollBy(0,-12);
+  });
+  const before=await where();
+  assert.ok(before.y>108&&before.y<=263,JSON.stringify(before));
+  assert.equal(before.text,'Замер.');
+  held.release();
+  await page.locator('.garage-editor-row--image').waitFor();
+  await pause(page);
+  const inserted=await where();
+  if(!manualScroll)assert.ok(inserted.y>108&&inserted.y<=263,'the pending image frame must not cover the caret: '+JSON.stringify({before,inserted}));
+  await page.waitForTimeout(500); // Decode/fallback is a second, independent layout change.
+  releasePreview();
+  await page.locator('.garage-editor-row--image img').waitFor();
+  await page.waitForFunction(()=>document.querySelector('.garage-editor-row--image img')?.complete);
+  await pause(page);
+  const after=await where();
+  assert.equal(after.text,before.text,'the active field survives the async photo');
+  if(manualScroll)assert.ok(Math.abs(after.scroll-before.scroll)<=2,'do not snap to caret after a user scroll: '+JSON.stringify({before,after}));
+  else assert.ok(after.y>108&&after.y<=263,'the async photo may not push the active row under the keyboard: '+JSON.stringify({before,after}));
+  assert.deepEqual(errors,[]);
+  console.log(engine,375,manualScroll?'PASS user scroll is not overridden by an async photo':'PASS caret stays above the keyboard after a slow photo');
+ }finally{held.release();releasePreview();await context.close()}
+}
+
 async function distinguishAdjacentHeadings(browser,engine){
  const {context,page,errors,calls}=await createFixture(browser,375);
  try{
@@ -668,6 +725,7 @@ try{
    await restorePhotoGap(browser,engine,true);
    for(const width of [375,1440])await writeDuringPhotoUpload(browser,engine,width);
    await distinguishAdjacentHeadings(browser,engine);
+   for(const manual of [false,true])await photoWhileKeyboardVisible(browser,engine,manual);
    await enforceLength(browser,engine);
    await guardAndStalePermissions(browser,engine);
    for(const width of [320,1440])await writeList(browser,engine,width);
