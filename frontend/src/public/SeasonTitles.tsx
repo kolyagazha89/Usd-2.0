@@ -1,10 +1,11 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {EmptyState, Link, PublicReadError} from './PremiumUI';
+import {getPublicEntityPhotoUrl} from './public-entity-photo-url';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {ArrowUpRight, Award, Medal, Trophy} from 'lucide-react';
 import {usePublicResource} from './use-public-resource';
 
-import {groupSeasonTitlesByDirection,seasonDirectionMedalGroups,seasonClassCaption,formatSeasonFinalMeasure,type SeasonFinalMeasure,type SeasonTitleCatalogClass} from './season-title-gallery';
+import {groupSeasonTitlesByDirection,seasonClassCaption,formatSeasonFinalMeasure,type SeasonFinalMeasure,type SeasonTitleCatalogClass} from './season-title-gallery';
 import './season-title-gallery.css';
 
 export type SeasonTitle = {id:string;year:number;classId:string;className:string;direction:string;participantId:string;
@@ -15,6 +16,9 @@ type TitlePage = {data:SeasonTitle[];nextCursor:string|null};
 const labels = ['Чемпион USD','Вице-чемпион USD','Бронзовый призёр сезона'];
 const icons = [Trophy,Award,Medal];
 const podiumHeadings=['Чемпионы','Вице-чемпионы','Бронзовые призёры'];
+const podiumRoles=['Чемпион','Вице-чемпион','Бронзовый призёр'];
+export type TitlePlace = 1 | 2 | 3;
+export function readTitlePlace(value:string):TitlePlace{return value==='2'?2:value==='3'?3:1;}
 export const seasonTitleLabel=(row:SeasonTitle)=>row.nomination==='KING_OF_BASSRACE'?'King of BassRace':labels[row.place-1];
 function TitleProtocol({row}:{row:SeasonTitle}){
  return row.sourceStageId
@@ -23,70 +27,96 @@ function TitleProtocol({row}:{row:SeasonTitle}){
   :<a className="u-text-link" href={row.protocolUrl}>Утверждённый итоговый протокол</a>;
 }
 
-function SeasonAwardRow({row,showProtocol,feature=false}:{row:SeasonTitle;showProtocol:boolean;feature?:boolean}){
+function SeasonPortrait({participantId}:{participantId:string}){
+ const [failed,markFailed]=useState(false);
+ const url=getPublicEntityPhotoUrl('PARTICIPANT_PHOTO',participantId);
+ return !failed&&url?<img className="usd-title-portrait" src={url} alt="" width={24} height={24} loading="lazy"
+  decoding="async" onError={()=>markFailed(true)}/>:null;
+}
+
+function SeasonAwardRow({row,showProtocol,step=false}:{row:SeasonTitle;showProtocol:boolean;step?:boolean}){
  const king=row.nomination==='KING_OF_BASSRACE';
  const measure=formatSeasonFinalMeasure(row);
- return <li className="usd-title-result" data-feature={feature||undefined} data-place={king?undefined:row.place} data-nomination={king?row.nomination:undefined} data-class={row.classId}>
-   <div className="usd-title-result__athlete">
+ return <li className="usd-title-result" data-place={king?undefined:row.place} data-nomination={king?row.nomination:undefined} data-class={row.classId}>
+  <div className="usd-title-result__athlete">
    <Link className="usd-title-identity" to={'/participants/'+encodeURIComponent(row.participantId)}>
+    {step&&row.hasPhoto===true&&<SeasonPortrait key={row.participantId} participantId={row.participantId}/>}
     <span className="usd-title-result__identity-copy">
-     {feature&&<span className="usd-title-feature-class">{row.className}</span>}
      {king&&<span className="usd-title-result__label">{seasonTitleLabel(row)}</span>}
-     <span className="usd-title-podium__name">{row.lastName} {row.firstName}</span>
-     {!king&&!feature&&<span className="usd-title-result__label">{row.className}</span>}
+     <span className="usd-title-podium__name">{row.firstName} {row.lastName}</span>
     </span>
    </Link>
    {king&&<p className="usd-title-result__note">Победа во всех классах финала</p>}
   </div>
+  {measure&&<span className="usd-title-measure"><span className="usd-title-measure__context">Результат финала: </span>{measure}</span>}
+  {step&&<span className="usd-season-podium-role">{podiumRoles[row.place-1]}</span>}
   {(row.currentTeam||row.seasonCar||showProtocol)&&<div className="usd-title-result__meta">
    {row.currentTeam&&<p className="usd-title-result__team"><span className="usd-title-measure__context">Сейчас в команде: </span>{row.currentTeam}</p>}
    {row.seasonCar&&<Link className="usd-title-car" to={'/cars/'+encodeURIComponent(row.seasonCar.id)}
     aria-label={(row.sourceStageId?'На финале: ':'На этапе сезона: ')+row.seasonCar.brand+' '+row.seasonCar.model}>
-    <span>{row.seasonCar.brand} {row.seasonCar.model}</span>
-    <ArrowUpRight aria-hidden size={14}/>
+    <span>{row.seasonCar.brand} {row.seasonCar.model}</span><ArrowUpRight aria-hidden size={14}/>
    </Link>}
    {showProtocol&&<TitleProtocol row={row}/>}
   </div>}
-  {measure&&feature&&<span className="usd-title-measure usd-title-board-measure"><span className="usd-title-measure__context">Результат финала: </span><strong>{measure.slice(0,measure.lastIndexOf(' '))}</strong> <span>{measure.slice(measure.lastIndexOf(' ')+1)}</span></span>}
-  {measure&&!feature&&<span className="usd-title-measure usd-title-measure--column"><span className="usd-title-measure__context">Результат финала: </span>{measure}</span>}
  </li>;
 }
 
-function SeasonTitleGallery({rows,catalog,partialYear}:{rows:SeasonTitle[];catalog:readonly SeasonTitleCatalogClass[];partialYear?:number}){
- return <div className="usd-title-gallery">{groupSeasonTitlesByDirection(rows,catalog).map(season=>{
-  const head=season.groups[0].rows[0];
-  const partial=season.year===partialYear;
-  const sharedFinal=!partial&&head.sourceStageId&&season.groups.every(group=>group.rows.every(row=>row.sourceStageId===head.sourceStageId));
-  return <section className="usd-title-season" key={season.year}>
-   <h2 className="usd-title-measure__context">Сезон {season.year}</h2>
-   {partial&&<p className="sport-hall-note" role="status">Не все классы сезона загружены. Призёры появятся после всех чемпионов.</p>}
-   {season.directions.map((direction,index)=>{
-    const lead=direction.groups[0].rows[0];
-    const directionFinal=!partial&&lead.sourceStageId&&direction.groups.every(group=>group.rows.every(row=>row.sourceStageId===lead.sourceStageId));
-    const showRowProtocol=!sharedFinal&&!directionFinal;
-    const {places,nominations}=seasonDirectionMedalGroups(direction.groups);
-    if(partial&&!places.some(section=>section.place===1))return null;
-    return <section className="usd-title-direction" key={direction.id}>
-     <div className="usd-title-heading">
-      <div className="usd-title-scope"><h3 className="usd-title-direction__name">{direction.label}</h3>{index===0&&<span aria-hidden className="usd-title-year">Сезон {season.year}</span>}</div>
-      {sharedFinal&&index===0?<TitleProtocol row={head}/>:!sharedFinal&&directionFinal?<TitleProtocol row={lead}/>:null}
-     </div>
-     <div className="usd-title-edition">
-      {places.filter(section=>!partial||section.place===1).map(({place,rows})=><section className="usd-title-medal" data-medal={place} key={place}>
-       <h4 className="usd-title-medal__heading">{place===1?<>Чемпионы<span className="usd-title-measure__context"> сезона {season.year}</span></>:podiumHeadings[place-1]??('Место '+place)}</h4>
-       <ul className="usd-title-podium">{rows.map(row=><SeasonAwardRow key={row.id+'-'+row.place} row={row} showProtocol={showRowProtocol} feature={place===1}/>)}</ul>
-      </section>)}
-      {!partial&&!!nominations.length&&<section className="usd-title-medal" data-medal="special">
-       <h4 className="usd-title-medal__heading"><Trophy size={18} aria-hidden/>Особая номинация</h4>
-       <ul className="usd-title-podium">{nominations.map(row=><SeasonAwardRow key={row.id} row={row} showProtocol={showRowProtocol}/>)}</ul>
-      </section>}
-     </div>
-    </section>;
-   })}
-  </section>})}</div>;
+type SeasonDirection=ReturnType<typeof groupSeasonTitlesByDirection<SeasonTitle>>[number]['directions'][number];
+
+function SeasonDirectionShowcase({direction,partial,place,selectedClass,onSelect}:{direction:SeasonDirection;partial:boolean;place:TitlePlace;selectedClass?:string;onSelect:(classId:string)=>void}){
+ const nominations=direction.groups.flatMap(group=>group.rows.filter(row=>row.nomination));
+ const classes=direction.groups.flatMap(group=>{
+  const rows=group.rows.filter(row=>!row.nomination&&row.place>=1&&row.place<=3);
+  const nominee=rows.find(row=>row.place===place);
+  return nominee&&(!partial||place===1)?[{id:group.id,classId:group.classId,rows,nominee}]:[];
+ });
+ const selected=classes.find(group=>group.classId===selectedClass)??classes[0];
+ const podium=selected?.rows.filter(row=>!partial||row.place===1)??[];
+ const lead=podium[0];
+ const shared=!partial&&lead&&podium.every(row=>lead.sourceStageId
+  ?row.sourceStageId===lead.sourceStageId
+  :!row.sourceStageId&&row.protocolUrl===lead.protocolUrl);
+ return <section className="usd-title-direction">
+  <header className="usd-title-heading"><h3 className="usd-title-direction__name">{direction.label}</h3></header>
+  {selected?<div className="usd-season-scene">
+   <div className="usd-season-directory">
+    <h4>{podiumHeadings[place-1]} по классам</h4>
+    <ul className="usd-season-class-list">{classes.map(group=><li key={group.id}>
+     <button type="button" aria-pressed={group===selected} data-class={group.classId} onClick={()=>onSelect(group.classId)}>
+      <span className="usd-season-class-name">{group.nominee.className}</span>
+      <span className="usd-season-class-athlete">{group.nominee.firstName} {group.nominee.lastName}</span>
+     </button>
+    </li>)}</ul>
+   </div>
+   <div className="usd-season-selected">
+    <span className="usd-season-kicker">{partial?'Опубликованный титул':lead?.sourceStageId?'Пьедестал финала':'Пьедестал сезона'}</span>
+    <h4 aria-live="polite">{selected.nominee.className}</h4>
+    <ul className="usd-title-podium usd-season-steps" data-complete={!partial&&podium.length===3?'true':undefined}>
+     {podium.map(row=><SeasonAwardRow key={row.id+'-'+row.place} row={row} showProtocol={!shared} step/>)}
+    </ul>
+    {shared&&<div className="usd-season-protocol"><TitleProtocol row={lead}/></div>}
+   </div>
+  </div>:!partial&&<p className="sport-hall-note">Для этого титула нет опубликованных результатов в выбранном направлении.</p>}
+  {!partial&&!!nominations.length&&<section className="usd-season-nominations">
+   <h4>Особая номинация</h4><ul className="usd-title-podium">{nominations.map(row=><SeasonAwardRow key={row.id} row={row} showProtocol/>)}</ul>
+  </section>}
+ </section>;
 }
 
-export default function SeasonTitles({path,showAthlete=false,showcase=true,catalog=[]}:{path:string;showAthlete?:boolean;showcase?:boolean;catalog?:readonly SeasonTitleCatalogClass[]}){
+function SeasonTitleGallery({rows,catalog,partialYear,place,podiumClass,onSelect}:{rows:SeasonTitle[];catalog:readonly SeasonTitleCatalogClass[];partialYear?:number;place:TitlePlace;podiumClass:string;onSelect:(value:string)=>void}){
+ return <div className="usd-title-gallery">{groupSeasonTitlesByDirection(rows,catalog).map(season=>{
+  const partial=season.year===partialYear;
+  const prefix=season.year+':';
+  const selectedClass=podiumClass.startsWith(prefix)?podiumClass.slice(prefix.length):undefined;
+  return <section className="usd-title-season" key={season.year}>
+   <h2 className="usd-season-title">{podiumHeadings[place-1]} сезона {season.year}</h2>
+   {partial&&<p className="sport-hall-note" role="status">Не все классы сезона загружены. Призёры появятся после всех чемпионов.</p>}
+   {season.directions.map(direction=><SeasonDirectionShowcase key={direction.id} direction={direction} partial={partial} place={place} selectedClass={selectedClass} onSelect={classId=>onSelect(prefix+classId)}/>)}
+  </section>;
+ })}</div>;
+}
+
+export default function SeasonTitles({path,showAthlete=false,showcase=true,catalog=[],place=1,podiumClass='',onSelect=()=>{}}:{path:string;showAthlete?:boolean;showcase?:boolean;catalog?:readonly SeasonTitleCatalogClass[];place?:TitlePlace;podiumClass?:string;onSelect?:(value:string)=>void}){
  const {rows,resource,more,partialYear,stalled,restart}=useSeasonTitles(path,showAthlete&&showcase);
  const gallery=!!rows.length&&showAthlete&&showcase;
  return <section className={gallery?'usd-title-surface':'ath-panel'} aria-label="Сезонные титулы">
@@ -94,7 +124,7 @@ export default function SeasonTitles({path,showAthlete=false,showcase=true,catal
   {resource.failed&&<PublicReadError retry={resource.retry} stale={rows.length>0}>Не удалось загрузить сезонные титулы.</PublicReadError>}
   {stalled&&<PublicReadError retry={restart} stale>Не удалось продолжить список титулов.</PublicReadError>}
   {resource.loading&&!rows.length&&<PageSkeleton layout="cards" compact label="Загружаем сезонные титулы"/>}
-  {gallery&&<SeasonTitleGallery rows={rows} catalog={catalog} partialYear={partialYear}/>}
+  {gallery&&<SeasonTitleGallery rows={rows} catalog={catalog} partialYear={partialYear} place={place} podiumClass={podiumClass} onSelect={onSelect}/>}
   {!!rows.length&&(!showAthlete||!showcase)&&<ul className="sport-award-list">{rows.map(row=>{
    const king=row.nomination==='KING_OF_BASSRACE';
    const Icon=icons[row.place-1]??Award;

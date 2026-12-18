@@ -1,102 +1,3 @@
-.usd-title-surface,.usd-title-gallery,.usd-title-season,.usd-title-direction{display:grid;min-width:0}
-.usd-title-surface{gap:1.15rem}
-.usd-title-gallery{width:100%;margin-inline:auto;row-gap:clamp(2.8rem,5vw,5rem)}
-.usd-title-season{row-gap:clamp(.65rem,1.4vw,1.15rem)}
-.usd-title-scope{display:flex;align-items:center;gap:.45rem .8rem;flex-wrap:wrap;min-width:0}
-.usd-title-year{color:#afbdce;font:600 clamp(.78rem,1.3vw,.93rem)/1.2 system-ui,sans-serif}
-.usd-title-scope>.usd-title-year{padding-inline-start:.85rem;border-inline-start:1px solid #536275}
-.usd-title-direction{min-width:0;gap:0}
-.usd-title-season>.usd-title-direction + .usd-title-direction{margin-block-start:clamp(1.3rem,3vw,2.7rem)}
-.usd-title-heading{
- display:flex;justify-content:space-between;align-items:center;gap:0 .9rem;flex-wrap:wrap;
- border-block-start:1px solid #525b6a;padding:.15rem 0 0
-}
-.usd-title-direction__name{
- min-width:0;margin:0;padding:.4rem 0;color:#e3e7ed;overflow-wrap:anywhere;
- font:750 clamp(.9rem,1.45vw,1.18rem)/1.1 system-ui,sans-serif;letter-spacing:.025em
-}
-.usd-title-heading .u-text-link,.usd-title-result__meta .u-text-link{
- display:inline-flex;align-items:center;gap:.28rem;min-height:44px;min-width:0;
- color:#ced3dc;font-size:.81rem;overflow-wrap:anywhere
-}
-.usd-title-heading svg{flex:none}
-.usd-title-edition{display:grid;min-width:0;align-items:start;gap:1.15rem}
-.usd-title-medal{min-width:0}
-.usd-title-medal__heading{
- min-width:0;margin:0;padding:0 0 .45rem;border-block-end:1px solid #3b4655;
- color:#c2cad5;font:650 .91rem/1.26 system-ui,sans-serif;overflow-wrap:anywhere
-}
-.usd-title-medal[data-medal="special"] .usd-title-medal__heading{display:flex;align-items:center;gap:.4rem}
-.usd-title-medal[data-medal="special"] .usd-title-medal__heading svg{width:15px;height:15px;flex:none}
-
-.usd-title-podium{list-style:none;padding:0;margin:0;min-width:0}
-.usd-title-result{
- display:grid;grid-template-columns:minmax(0,1fr) max-content;align-content:start;column-gap:.6rem;min-width:0;
- padding:.35rem 0;border-block-end:1px solid #333e4b;overflow-wrap:anywhere
-}
-.usd-title-result__athlete,.usd-title-result__meta,.usd-title-result__identity-copy{min-width:0}
-.usd-title-result__identity-copy{display:grid;gap:.12rem}
-.usd-title-result p{margin:0}
-.usd-title-result__label,.usd-title-result .usd-title-result__note,.usd-title-result .usd-title-result__team{
- color:#aeb8c7;font-size:.8rem;line-height:1.35
-}
-.usd-title-result__meta{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:0 .85rem}
-.usd-title-result__note{padding-block-end:.25rem}
-.usd-title-identity,.usd-title-car{display:flex;align-items:center;width:fit-content;max-width:100%;min-height:44px;min-width:0}
-.usd-title-identity{color:#f3f5f8;text-decoration:none}
-.usd-title-identity:hover,.usd-title-car:hover,.usd-title-heading a:hover{text-decoration:underline;text-underline-offset:.2em}
-.usd-title-podium__name{font:690 1rem/1.18 system-ui,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
-.usd-title-car{gap:.3rem;color:#bac4d2;font-size:.8rem;line-height:1.32}
-.usd-title-car svg{flex:none;opacity:.8}
-.usd-title-identity:focus-visible,.usd-title-car:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:2px}
-.usd-title-measure__context{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.usd-title-measure{color:#f2f5f8;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650}
-.usd-title-measure--column{display:block;grid-column:2;grid-row:1;align-self:center;text-align:end;font-size:.88rem}
-
-/* One shared timing surface. Equal lanes for champions from different classes;
-   the measurement is evidence of the result, not a way of ranking classes. */
-.usd-title-medal[data-medal="1"]{grid-column:1/-1}
-.usd-title-medal[data-medal="1"] .usd-title-medal__heading{
- margin:0;padding:.12rem 0 .5rem;border:0;color:#f8f9fb;
- font:760 clamp(1.55rem,4vw,3.55rem)/1.01 system-ui,sans-serif;letter-spacing:-.04em
-}
-.usd-title-medal[data-medal="1"]>.usd-title-podium{
- display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:1px;
- background:#495568;border-block-start:2px solid #ed3b52;border-block-end:1px solid #495568
-}
-.usd-title-result[data-feature]{
- position:relative;grid-template-columns:minmax(0,1fr) max-content;align-items:start;
- gap:0 clamp(.55rem,2vw,1.7rem);background:#161c26;border:0;
- padding:clamp(.68rem,1.65vw,1.35rem) clamp(.7rem,2vw,1.6rem) .25rem
-}
-.usd-title-result[data-feature] .usd-title-result__athlete{grid-column:1;grid-row:1}
-.usd-title-result[data-feature] .usd-title-identity{display:grid;width:fit-content}
-.usd-title-result[data-feature] .usd-title-result__identity-copy{gap:.22rem}
-.usd-title-feature-class{color:#afbdce;font:650 clamp(.75rem,1.15vw,.9rem)/1.25 system-ui,sans-serif}
-.usd-title-result[data-feature] .usd-title-podium__name{
- font-size:clamp(1.16rem,2.4vw,2.25rem);font-weight:770;line-height:1.07;letter-spacing:-.035em
-}
-.usd-title-result[data-feature] .usd-title-result__meta{grid-column:1/-1;min-height:1.1rem;opacity:.97}
-.usd-title-result[data-feature] .usd-title-result__team,.usd-title-result[data-feature] .usd-title-car{font-size:.77rem}
-.usd-title-board-measure{
- grid-column:2;grid-row:1;align-self:end;margin:0 0 .04rem;display:block;text-align:right;line-height:.98
-}
-.usd-title-board-measure strong{
- font:780 clamp(1.62rem,4vw,3.45rem)/.98 system-ui,sans-serif;letter-spacing:-.04em;font-variant-numeric:tabular-nums
-}
-.usd-title-board-measure>span:last-child{margin-inline-start:.12em;font-size:clamp(.7rem,1.12vw,.9rem);color:#bfccdb}
-@media(min-width:760px){
- .usd-title-edition{grid-template-columns:repeat(2,minmax(0,1fr));gap:1.7rem clamp(1.15rem,4vw,3.35rem)}
- .usd-title-result{grid-template-columns:minmax(0,1fr) max-content;column-gap:.6rem;padding-block:.5rem}
- .usd-title-result__meta{grid-column:1/-1}
- .usd-title-medal[data-medal="1"]>.usd-title-podium{grid-template-columns:repeat(2,minmax(0,1fr))}
- .usd-title-medal[data-medal="1"]>.usd-title-podium>.usd-title-result:only-child{grid-column:1/-1}
- .usd-title-medal[data-medal="1"]>.usd-title-podium>.usd-title-result:nth-child(odd):last-child{grid-column:1/-1}
-}
-@media(max-width:359px){
- .usd-title-result[data-feature]{padding-inline:.6rem}
- .usd-title-board-measure strong{font-size:1.5rem}
-}
 @media(min-width:701px){
  body .usd-live .sport-hall[data-hall-view="titles"]>.sport-hall-intro-bar{display:none}
  body .usd-live .sport-hall[data-hall-view="titles"] .sport-hall-workbar{align-items:center;gap:.4rem 1.2rem;background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;border-bottom:1px solid #374251!important;padding:0!important}
@@ -120,7 +21,69 @@ body .usd-live .public-page-hall-of-fame:has(.sport-hall[data-hall-view="titles"
 body .usd-live .public-page-hall-of-fame:has(.sport-hall[data-hall-view="titles"])>.public-page-heading h1{
  margin:0;font-size:clamp(1.75rem,4vw,3.35rem);line-height:1.04
 }
-@media(min-width:760px){
- .usd-title-result[data-feature] .usd-title-board-measure{margin-inline-end:clamp(.1rem,1vw,.5rem)}
-}
 body .usd-live .public-page-hall-of-fame:has(.sport-hall[data-hall-view="titles"])>.public-page-heading .public-page-kicker{display:none}
+
+.usd-title-surface,.usd-title-gallery,.usd-title-season,.usd-title-direction{display:grid;min-width:0}
+.usd-title-surface{gap:1rem}
+.usd-title-gallery{gap:2rem;color:var(--dv-copy);font-family:'Exo 2',system-ui,sans-serif}
+.usd-title-season{gap:.65rem}
+.usd-title-season .usd-season-title{margin:0;color:var(--dv-copy);font:750 clamp(1.34rem,3vw,2.1rem)/1.1 'Roboto Condensed','Exo 2',sans-serif;letter-spacing:-.02em}
+.usd-title-direction{gap:.75rem}
+.usd-title-direction + .usd-title-direction{margin-block-start:1rem}
+.usd-title-heading{border-block-end:1px solid var(--dv-line)}
+.usd-title-heading .usd-title-direction__name{margin:0;padding:0 0 .45rem;font:700 clamp(1.05rem,2vw,1.35rem)/1.1 'Roboto Condensed','Exo 2',sans-serif}
+.usd-title-filter-summary{margin:0;min-width:0;max-width:38ch;overflow-wrap:anywhere;color:var(--dv-muted);font-size:.84rem}
+.usd-season-scene{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(.85rem,3vw,2.4rem);min-width:0}
+.usd-season-directory,.usd-season-selected{min-width:0}
+.usd-season-directory h4,.usd-season-nominations h4{margin:0 0 .5rem;color:var(--dv-muted);font:550 .9rem/1.3 'Exo 2',sans-serif}
+.usd-season-class-list,.usd-title-podium{list-style:none;padding:0;margin:0;min-width:0}
+.usd-season-class-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .55rem}
+.usd-season-class-list li{min-width:0}
+.usd-season-class-list button{display:grid;position:relative;text-align:start;gap:.12rem;width:100%;height:100%;min-height:48px;min-width:0;padding:.42rem 1rem .42rem .52rem;background:transparent;color:var(--dv-copy);border:0;border-bottom:1px solid var(--dv-line);font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.usd-season-class-list button::after{content:'';position:absolute;inset-inline-end:.34rem;inset-block-start:50%;width:.34rem;height:.34rem;border-top:1px solid var(--dv-muted);border-right:1px solid var(--dv-muted);transform:translateY(-50%) rotate(45deg)}
+.usd-season-class-list button[aria-pressed=true]{background:var(--dv-surface);box-shadow:inset 2px 0 var(--dv-red)}
+.usd-season-class-list button[aria-pressed=true]::after{border-color:var(--dv-red-hot)}
+.usd-season-class-list button:focus-visible,.usd-title-result a:focus-visible,.usd-season-protocol a:focus-visible{outline:2px solid var(--dv-red-hot);outline-offset:-2px}
+.usd-season-class-name{color:var(--dv-muted);font-size:.72rem;line-height:1.15}
+.usd-season-class-athlete{font-size:.87rem;font-weight:720;line-height:1.18}
+.usd-season-selected h4{margin:.14rem 0 .45rem;font:760 clamp(1.65rem,5vw,3rem)/1.01 'Roboto Condensed','Exo 2',sans-serif;letter-spacing:-.03em;overflow-wrap:anywhere}
+.usd-season-kicker{display:block;color:var(--dv-red-hot);font:650 .7rem/1.25 'Exo 2',sans-serif;letter-spacing:.045em}
+.usd-season-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7.5rem),1fr));gap:.35rem;align-items:end}
+.usd-season-steps[data-complete=true]{grid-template-columns:repeat(3,minmax(0,1fr))}
+.usd-season-steps[data-complete=true]>[data-place="1"]{grid-column:2;grid-row:1}
+.usd-season-steps[data-complete=true]>[data-place="2"]{grid-column:1;grid-row:1}
+.usd-season-steps[data-complete=true]>[data-place="3"]{grid-column:3;grid-row:1}
+.usd-title-result{min-width:0;overflow-wrap:anywhere}
+.usd-title-result p{margin:0}
+.usd-title-identity,.usd-title-car,.usd-title-result .u-text-link,.usd-season-protocol .u-text-link{display:inline-flex;align-items:center;gap:.24rem;min-height:44px;max-width:100%;min-width:0}
+.usd-title-result a svg,.usd-season-protocol a svg{flex:none}
+.usd-title-identity{color:var(--dv-copy);text-decoration:none}
+.usd-title-identity:hover,.usd-title-car:hover{text-decoration:underline;text-underline-offset:.2em}
+.usd-title-result__identity-copy{display:grid;min-width:0}
+.usd-title-podium__name{font:740 clamp(.91rem,2.2vw,1.62rem)/1.06 'Roboto Condensed','Exo 2',sans-serif;overflow-wrap:anywhere}
+.usd-title-car,.usd-title-result__meta,.usd-title-result__note,.usd-title-result__label,.usd-title-result .u-text-link,.usd-season-protocol .u-text-link{color:var(--dv-muted);font-size:.76rem}
+.usd-title-result__meta{display:flex;flex-wrap:wrap;align-items:center;min-width:0;gap:0 .45rem}
+.usd-season-steps .usd-title-result__meta{align-items:flex-start;flex-direction:column}
+.usd-title-measure__context{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.usd-title-measure{display:block;margin:0 0 .35rem;color:var(--dv-copy);font:650 clamp(.87rem,2vw,1.24rem)/1.15 'Roboto Condensed','Exo 2',sans-serif;font-variant-numeric:tabular-nums}
+.usd-season-podium-role{display:block;min-height:37px;padding:.32rem .33rem;color:var(--dv-muted);background:var(--dv-surface);border-block-start:1px solid var(--dv-line);font-size:clamp(.64rem,1.15vw,.83rem);font-weight:700;line-height:1.13}
+.usd-season-steps[data-complete=true] .usd-title-result[data-place="2"] .usd-season-podium-role{min-height:52px}
+.usd-title-result[data-place="1"] .usd-season-podium-role{min-height:64px;background:var(--dv-surface-high);border-color:var(--dv-red);color:var(--dv-copy)}
+.usd-season-protocol,.usd-season-nominations{margin-block-start:.45rem;border-block-start:1px solid var(--dv-line)}
+.usd-season-nominations{padding-block-start:.5rem}
+@media(min-width:760px){
+ .usd-season-scene{grid-template-columns:minmax(12rem,.95fr) minmax(0,2.1fr)}
+ .usd-season-class-list{grid-template-columns:1fr}
+ .usd-season-class-list button{padding-inline:.7rem 1.2rem}
+ .usd-season-class-name{font-size:.75rem}
+ .usd-season-class-athlete{font-size:1.03rem}
+ .usd-season-steps{gap:.65rem}
+ .usd-season-podium-role{padding:.52rem .6rem}
+}
+.usd-title-rank-filter{display:grid;grid-column:1/-1;gap:.12rem;min-width:0}
+.usd-title-rank-filter>span{padding:.1rem .42rem;color:var(--dv-muted);font-size:.875rem}
+.usd-title-rank-filter button{min-height:44px;min-width:0;background:transparent;color:var(--dv-copy);border:0;border-inline-start:2px solid transparent;text-align:start;padding:.3rem .42rem;font:inherit;cursor:pointer}
+.usd-title-rank-filter button[aria-pressed=true]{border-inline-start-color:var(--dv-red-hot);background:var(--dv-surface-high)}
+.usd-title-rank-filter button:focus-visible{outline:2px solid var(--dv-red-hot);outline-offset:-2px}
+.usd-title-portrait{display:block;width:24px;height:24px;object-fit:cover;border-radius:50%;flex:none}
+.usd-title-identity{flex-wrap:wrap}

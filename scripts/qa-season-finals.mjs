@@ -207,104 +207,122 @@ try{
   await page.goto(base+'/hall-of-fame?view=titles');
   const policyNotice=page.getByRole('button',{name:'Только необходимые',exact:true});
   const podium=page.getByRole('region',{name:'Сезонные титулы'});
-  await podium.getByRole('heading',{name:'Бронзовые призёры',exact:true}).waitFor();
+  await podium.getByRole('heading',{name:'Чемпионы по классам',exact:true}).first().waitFor();
   if(await policyNotice.isVisible())await policyNotice.click();
   const hallNav=page.getByRole('navigation',{name:'Разделы Зала славы'});
   assert.equal(await hallNav.getByRole('button').count(),5);
-  assert.equal(await page.getByRole('button',{name:/Скопировать ссылку/}).count(),1,
-   'expose only one share control to keyboard and screen readers');
+  assert.equal(await page.getByRole('button',{name:/Скопировать ссылку/}).count(),1,'only one exposed share control');
+  const spl=podium.locator('.usd-title-direction').filter({has:page.getByRole('heading',{name:'SPL',exact:true})});
+  const bass=podium.locator('.usd-title-direction').filter({has:page.getByRole('heading',{name:'BassRace',exact:true})});
+  const selected=spl.locator('.usd-season-selected'), medals=selected.locator('li.usd-title-result[data-place]');
+  const choices=spl.locator('.usd-season-class-list button');
+  const choice=id=>spl.locator('.usd-season-class-list button[data-class="'+id+'"]');
+  assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading h3').allTextContents(),['SPL','BassRace']);
+  await podium.getByRole('heading',{name:'Чемпионы сезона 2026',exact:true}).waitFor();
+  assert.deepEqual(await choices.evaluateAll(buttons=>buttons.map(b=>b.dataset.class)),['spl','other-spl']);
+  assert.equal(await choice('spl').getAttribute('aria-pressed'),'true');
+  await selected.getByRole('heading',{name:'Limited 2.0',exact:true}).waitFor();
+  assert.deepEqual(await medals.evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),
+   [['1','spl'],['2','spl'],['3','spl']],'one selected class; attention and reading order start with champion');
+  assert.match(await choice('spl').innerText(),/Илья Марков/);
+  assert.match(await choice('other-spl').innerText(),/Максим Воронов/);
   if(width<=430){
    const nav=await hallNav.boundingBox();
    assert.ok(nav&&nav.height<=90,'all five sections must fit within two touch rows');
    const controls=await hallNav.getByRole('button').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
    assert.ok(controls.every(r=>r.height>=44&&r.width>=44&&r.left>=0&&r.right<=width));
-   {
-    const entry=podium.locator('[data-feature]').first();
-    const top=await entry.locator('.usd-title-measure:visible').boundingBox();
-    const dock=await page.locator('.u-mobile-dock').boundingBox();
-    assert.ok(top&&dock&&top.y+top.height<dock.y,'first athlete must be visible above the dock');
-   }
+   const firstAthlete=choice('spl').locator('.usd-season-class-athlete');
+   const top=await firstAthlete.boundingBox(),dock=await page.locator('.u-mobile-dock').boundingBox();
+   assert.ok(top&&dock&&top.y>=0&&top.y+top.height<dock.y,'first named class winner must be above the dock');
   }
-  const spl=podium.locator('.usd-title-direction').filter({has:page.getByRole('heading',{name:'SPL',exact:true})});
-  assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading h3').allTextContents(),['SPL','BassRace']);
-  assert.deepEqual(await spl.locator('.usd-title-medal').evaluateAll(groups=>groups.map(group=>group.dataset.medal)),['1','2','3']);
-  assert.deepEqual(await spl.locator('.usd-title-result').evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),
-   [['1','spl'],['1','other-spl'],['2','spl'],['2','other-spl'],['3','spl']]);
-  assert.equal(await spl.getByRole('heading',{name:'Чемпионы сезона 2026',exact:true}).count(),1);
-  assert.equal(await spl.locator('.usd-title-medal').nth(1).getByRole('heading',{name:'Вице-чемпионы',exact:true}).count(),1);
-  const championGroup=spl.locator('[data-medal="1"]'), silverGroup=spl.locator('[data-medal="2"]'), bronzeGroup=spl.locator('[data-medal="3"]');
-  const championBox=await championGroup.boundingBox(), silverBox=await silverGroup.boundingBox(), bronzeBox=await bronzeGroup.boundingBox();
-  assert.ok(championBox&&silverBox&&bronzeBox);
-  assert.ok(championBox.y+championBox.height<=silverBox.y&&championBox.y+championBox.height<=bronzeBox.y);
-  const twoChampions=await championGroup.locator('li[data-feature]').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
-  assert.equal(twoChampions.length,2);
-  assert.ok(width>=760
-   ? Math.abs(twoChampions[0].top-twoChampions[1].top)<2&&twoChampions[0].right<=twoChampions[1].left
-   : Math.abs(twoChampions[0].left-twoChampions[1].left)<2&&twoChampions[0].bottom<=twoChampions[1].top,
-   'class champions share one timing surface, side by side only when it has room');
-  const medals=spl.locator('.usd-title-result[data-class="spl"]');
-  const score=medals.first().locator('.usd-title-measure:visible');
+  assert.ok(await medals.evaluateAll(rows=>rows.every(node=>{
+   const box=node.getBoundingClientRect();return box.left>=12&&innerWidth-box.right>=12;
+  })),'safe gutters on each rank');
+  // Reading order stays 1/2/3; visual order is silver, gold, bronze when three columns fit.
+  const layout=await medals.evaluateAll(rows=>rows.map(r=>r.getBoundingClientRect().toJSON()));
+  if(width>=1024)assert.ok(layout[1].right<=layout[0].left+1&&layout[0].right<=layout[2].left+1,'champion is visually centered on desktop');
+  const score=medals.first().locator('.usd-title-measure');
   assert.match(await score.innerText(),/152,375 дБ/);
   assert.equal(await medals.nth(1).locator('.usd-title-measure').count(),0);
-  assert.equal(await podium.locator('[data-class="bass"] .usd-title-measure,[data-nomination] .usd-title-measure').count(),0);
-  const scoreBox=await score.boundingBox(),nameBox=await medals.first().locator('.usd-title-podium__name').boundingBox();
-  assert.ok(scoreBox&&nameBox&&scoreBox.x>=nameBox.x+nameBox.width-1&&Math.abs(scoreBox.y-nameBox.y)<48,'reading belongs next to the named athlete, not in a general scoreboard');
-  const screenshotOnly='.u-header,.u-mobile-dock,.u-skip{visibility:hidden!important}';
-  assert.equal(await medals.count(),3);
-  assert.equal(await podium.locator('img:not(.usd-title-avatar,.usd-title-portrait)').count(),0,'season titles use only athlete portraits');
-  assert.equal(await medals.nth(1).locator('.usd-title-avatar').count(),0,'no empty portrait frame if unavailable');
-  await medals.first().scrollIntoViewIfNeeded();
-  assert.equal(await podium.locator('img').count(),0,'season typography must stand on its own without fetching portraits or artwork');
+  assert.equal(await bass.locator('.usd-title-measure').count(),0,'no invented BassRace score/unit, including honorary nomination');
+  assert.equal(await bass.locator('[data-class="bass"] .usd-title-car').count(),0,'no car link without an approved car');
   for(const [index,name] of ['Toyota Celica','Honda Civic','Lada Kalina Sport'].entries()){
-   const car=medals.nth(index).getByRole('link',{name:'На финале: '+name});
-   assert.equal(await car.getAttribute('href'),'/cars/car-'+(index+1));
+   const row=medals.nth(index);
+   assert.equal(await row.locator('.usd-title-identity').getAttribute('href'),'/participants/athlete-'+(index+1));
+   assert.equal(await row.getByRole('link',{name:'На финале: '+name}).getAttribute('href'),'/cars/car-'+(index+1));
   }
-  await medals.nth(2).locator('.usd-title-identity').focus();
-  await page.keyboard.press('Tab');
+  await medals.nth(2).locator('.usd-title-identity').focus();await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('href')),'/cars/car-3');
-  const noCar=podium.locator('.usd-title-result[data-class="bass"]');
-  assert.equal(await noCar.locator('.usd-title-car').count(),0);
-  assert.ok(await medals.evaluateAll(rows=>rows.every(node=>{
-   const box=node.getBoundingClientRect();
-   return box.left>=14&&innerWidth-box.right>=14&&box.height<(node.hasAttribute('data-feature')?450:155);
-  })), 'podium entries stay compact with safe gutters at '+width);
-  assert.ok(!titlePhotoRequests.some(url=>url.includes('/PARTICIPANT_PHOTO/')),'portrait availability never changes the roll of honour');
-  assert.ok(!titlePhotoRequests.some(url=>url.includes('/CAR_PHOTO/')),'the title view does not fetch car images');
-  assert.deepEqual(await medals.evaluateAll(rows=>rows.map(row=>Number(row.dataset.place))),[1,2,3],
-   'A different award ID for each place must not hide the first two athletes');
-  for(let index=0;index<3;index++){
-   const medal=medals.nth(index);
-   assert.ok(await medal.getByText('Limited 2.0',{exact:true}).isVisible());
-   assert.equal(await medal.locator('.usd-title-identity').getAttribute('href'),'/participants/athlete-'+(index+1));
-  }
-  await podium.getByText('King of BassRace',{exact:true}).waitFor();
-  const king=podium.locator('[data-nomination="KING_OF_BASSRACE"]');
+  const king=bass.locator('[data-nomination="KING_OF_BASSRACE"]');
   assert.equal(await king.count(),1);
-  assert.equal(await king.locator('[aria-label="1-е место"]').count(),0);
+  assert.equal(await king.getAttribute('data-place'),null);
+  assert.equal(await bass.locator('.usd-season-class-list [data-class="king-of-bassrace"],.usd-season-selected [data-nomination]').count(),0);
   assert.ok(await king.getByText('Победа во всех классах финала').isVisible());
-  assert.equal(await podium.getByRole('link',{name:/Протокол финала/}).count(),1,'one link per shared official final');
-  assert.equal(await podium.getByRole('link',{name:/Протокол финала/}).first().getAttribute('href'),'/results?stageId=final-a');
-  assert.ok(await podium.evaluate(el=>[...el.querySelectorAll('a')].every(a=>a.getBoundingClientRect().height>=44)),
-   'each athlete and protocol must have a usable touch target');
+  for(const direction of [spl,bass]){
+   const source=direction.locator('.usd-season-selected').getByRole('link',{name:/Протокол финала/});
+   assert.equal(await source.count(),1);assert.equal(await source.getAttribute('href'),'/results?stageId=final-a');
+  }
+  assert.ok(await podium.evaluate(el=>[...el.querySelectorAll('a,button')].every(a=>a.getBoundingClientRect().height>=44)),
+   'each class, athlete and protocol must have a usable touch target');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'titles must fit '+width);
+  const publicPortrait=medals.first().locator('img.usd-title-portrait');
+  await publicPortrait.scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>[...document.querySelectorAll('.usd-season-selected img.usd-title-portrait')].some(image=>image.src.includes('/athlete-1')&&image.complete&&image.naturalWidth>0));
+  assert.equal(await medals.nth(1).locator('img').count(),0,'no portrait for an athlete without a public photo');
+  assert.equal(await podium.locator('img:not(.usd-title-portrait)').count(),0,'no car photos, placeholders or decoration in the title view');
   await page.mouse.move(1,1);
   if(screenshots){
    await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();window.scrollTo(0,0)});
    await page.screenshot({path:screenshots+'/'+width+'-first-screen.png'});
    await page.screenshot({path:screenshots+'/'+width+'-titles-page.png',fullPage:true});
    await podium.screenshot({path:screenshots+'/'+width+'-official-final.png'});
-   await spl.evaluate(el=>{const y=el.getBoundingClientRect().top+window.scrollY;window.scrollTo(0,Math.max(0,y-26))});
-   await page.screenshot({path:screenshots+'/'+width+'-champions.png',style:screenshotOnly});
+   await spl.evaluate(el=>{window.scrollTo(0,Math.max(0,el.getBoundingClientRect().top+scrollY-26))});
+   await page.screenshot({path:screenshots+'/'+width+'-champions.png',style:'.u-header,.u-mobile-dock,.u-skip{visibility:hidden!important}'});
+  }
+  await choice('other-spl').click();
+  assert.equal(await choice('other-spl').getAttribute('aria-pressed'),'true');
+  assert.equal(new URL(page.url()).searchParams.get('podium'),'2026:other-spl');
+  assert.equal(new URL(page.url()).searchParams.has('classId'),false,'a local class switch does not scope the whole server archive');
+  await selected.getByRole('heading',{name:'2x2',exact:true}).waitFor();
+  assert.deepEqual(await medals.evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),[['1','other-spl'],['2','other-spl']]);
+  assert.match(await medals.first().locator('.usd-title-measure').innerText(),/149,2 дБ/);
+  assert.match(await medals.last().locator('.usd-title-measure').innerText(),/148,54 дБ/);
+  const previousSelection=page.url();
+  await medals.first().locator('.usd-title-identity').click();await page.waitForURL(base+'/participants/athlete-3');
+  await page.goBack();await page.waitForURL(previousSelection);await selected.getByRole('heading',{name:'2x2',exact:true}).waitFor();
+  assert.equal(await choice('other-spl').getAttribute('aria-pressed'),'true','class remains active after opening the athlete and returning');
+  // Opening the title filter, choosing each rank and sharing/reloading its URL
+  // changes the index, not the underlying podium. Bronze has no 2x2 nominee.
+  const disclosure=page.locator('.usd-filter-layout details');
+  const rankGroup=page.getByRole('group',{name:'Титул',exact:true});
+  const trigger=disclosure.locator('summary');
+  await trigger.click();await rankGroup.getByRole('button').first().focus();await page.keyboard.press('Escape');
+  assert.ok(await disclosure.evaluate(el=>!el.open&&document.activeElement===el.querySelector('summary')),'Escape closes filter and restores focus');
+  for(const [value,heading,ids] of [['2','Вице-чемпионы по классам',['spl','other-spl']],['3','Бронзовые призёры по классам',['spl']],['','Чемпионы по классам',['spl','other-spl']]]){
+   if(!await disclosure.evaluate(el=>el.open))await disclosure.locator('summary').click();
+   const filterName=heading.replace(' по классам','');
+   const rank=rankGroup.getByRole('button',{name:filterName,exact:true});
+   const activeBefore=rankGroup.getByRole('button',{pressed:true});
+   assert.equal(await activeBefore.count(),1);await rank.click();
+   assert.ok(await disclosure.evaluate(el=>!el.open&&document.activeElement===el.querySelector('summary')),'one action applies rank and closes filter with focus restored');
+   await spl.getByRole('heading',{name:heading,exact:true}).waitFor();
+   assert.equal(new URL(page.url()).searchParams.get('titlePlace'),value||null);
+   assert.deepEqual(await choices.evaluateAll(nodes=>nodes.map(el=>el.dataset.class)),ids);
+   assert.match(await choice('spl').innerText(),value==='2'?/Артём Крылов/:value==='3'?/Максим Воронов/:/Илья Марков/);
+   if(value==='3'){await page.reload();await spl.getByRole('heading',{name:heading,exact:true}).waitFor();assert.equal(await choices.count(),1);}
   }
   missingPortrait=true;
+  const failedPortrait=page.waitForResponse(r=>r.url().includes('/PARTICIPANT_PHOTO/')&&r.url().includes('/athlete-3')&&r.status()===404);
   await page.goto(base+'/hall-of-fame?view=titles&year=2026&directionId=dir-spl&classId=other-spl');
-  await podium.getByText('2x2',{exact:true}).first().waitFor();
+  await selected.getByRole('heading',{name:'2x2',exact:true}).waitFor();
   assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading h3').allTextContents(),['SPL']);
-  assert.deepEqual(await podium.locator('.usd-title-result').evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),
-   [['1','other-spl'],['2','other-spl']]);
-  await podium.locator('[data-feature] .usd-title-portrait').waitFor({state:'detached'});
-  await podium.locator('[data-feature]').getByRole('link',{name:/Воронов Максим/}).waitFor();
-  assert.match(await podium.locator('[data-feature] .usd-title-measure:visible').innerText(),/149,2 дБ/);
+  assert.deepEqual(await medals.evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),[['1','other-spl'],['2','other-spl']]);
+  await medals.first().getByRole('link',{name:/Максим Воронов/}).waitFor();
+  assert.match(await medals.first().locator('.usd-title-measure').innerText(),/149,2 дБ/);
+  await medals.first().scrollIntoViewIfNeeded();await failedPortrait;await medals.first().locator('img.usd-title-portrait').waitFor({state:'detached'});
+  assert.ok(await medals.first().locator('.usd-title-identity').isVisible(),'failed portrait must not hide the athlete');
+  assert.ok(!titlePhotoRequests.some(url=>url.includes('/CAR_PHOTO/')),'the title view never fetches vehicle photos');
+  assert.ok(!titlePhotoRequests.some(url=>url.includes('/PARTICIPANT_PHOTO/')&&url.endsWith('athlete-2')),'an unpublished portrait is never requested');
   if(screenshots)await page.screenshot({path:screenshots+'/'+width+'-filtered-no-portrait.png'});
   await verifySeasonClassHandoff({context,page,base,width});
   await context.close();

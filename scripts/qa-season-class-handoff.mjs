@@ -35,30 +35,31 @@ export async function verifySeasonClassHandoff({context,page,base,width}){
  const navigate=()=>page.goto(base+entry);
  await navigate();
  const title=page.getByRole('region',{name:'Сезонные титулы'});
- const champions=title.locator('[data-medal="1"] li');
- await champions.first().waitFor();
+ const choices=title.locator('.usd-season-class-list button');
+ const choice=id=>title.locator('.usd-season-class-list button[data-class="'+id+'"]');
+ const selected=title.locator('.usd-season-selected'), ranks=selected.locator('li[data-place]');
+ const classContext=page.locator('.usd-title-filter-summary');
+ const globalProtocol=title.locator('.usd-title-season>.usd-title-heading a,.usd-title-direction>.usd-title-heading a,.usd-season-protocol a');
+ await ranks.first().waitFor();
  try{
-  const initial={width,champions:await champions.count(),silver:await title.locator('[data-medal="2"] li').count(),
-   bronze:await title.locator('[data-medal="3"] li').count(),globalProtocol:await title.locator('.usd-title-season>.usd-title-heading a').count(),
-   ninthChampion:await title.locator('[data-class="spl-9"][data-place="1"]').count()};
-  console.log('Late class, pending page:',JSON.stringify(initial));
-  const firstName=champions.first().locator('.usd-title-podium__name');
+  const available=await choices.evaluateAll(buttons=>buttons.map(button=>button.dataset.class));
+  assert.deepEqual(available,classes.slice(0,8).map(c=>c.id));
+  const firstName=ranks.first().locator('.usd-title-podium__name');
   assert.match(await firstName.innerText(),/Преображенский-Нижегородский/);
   assert.ok(await firstName.evaluate(el=>{
    const range=document.createRange();range.selectNodeContents(el);
    const area=el.closest('li').getBoundingClientRect();
-   return getComputedStyle(el).overflow==='visible'&&[...range.getClientRects()].every(r=>r.x>=area.x-1&&r.right<=area.right+1&&r.top>=area.top-1&&r.bottom<=area.bottom+1);
+   return [...range.getClientRects()].every(r=>r.x>=area.x-1&&r.right<=area.right+1&&r.top>=area.top-1&&r.bottom<=area.bottom+1)&&el.scrollWidth<=el.clientWidth+1;
   }),'every line of a long name stays within its own entry without clipping');
   if(process.env.USD_SEASON_FINALS_SCREENSHOTS)await page.screenshot({path:process.env.USD_SEASON_FINALS_SCREENSHOTS+'/'+width+'-partial-long.png'});
-  assert.equal(initial.champions,8);
-  assert.equal(initial.silver,0,'must not publish lower places ahead of a still-unloaded champion');
-  assert.equal(initial.bronze,0);assert.equal(initial.globalProtocol,0,'a partial season is not proof of a shared protocol');
-  assert.equal(await title.locator('.usd-title-direction>.usd-title-heading a').count(),0);
+  assert.deepEqual(await ranks.evaluateAll(nodes=>nodes.map(el=>el.dataset.place)),['1']);
+  assert.equal(await title.locator('[data-place="2"],[data-place="3"]').count(),0,'no lower medals while another class page is pending');
+  assert.equal(await globalProtocol.count(),0,'no shared protocol can be inferred while page is partial');
   await title.getByRole('status').filter({hasText:'Не все классы'}).waitFor();
-  assert.equal(await champions.first().getByRole('link',{name:/Протокол/}).getAttribute('href'),'/results?stageId=final-a');
+  assert.equal(await ranks.first().getByRole('link',{name:/Протокол/}).getAttribute('href'),'/results?stageId=final-a');
   // No archive traversal for the direct class query, even when the previous view is still waiting.
   const finder=page.locator('.usd-filter-layout summary');
-  assert.match(await finder.innerText(),/Найти класс/);
+  assert.match(await finder.innerText(),/Фильтры/);
   const area=await finder.boundingBox();const dock=await page.locator('.u-mobile-dock').boundingBox();
   assert.ok(area&&area.y>=0&&area.height>=44&&area.y+area.height<(dock?.y??900),'class finder is usable on first screen');
   await finder.click();
@@ -75,7 +76,7 @@ export async function verifySeasonClassHandoff({context,page,base,width}){
   assert.ok(await apply.evaluate(el=>document.activeElement===el));
   await apply.press('Enter');assert.equal(await picker.count(),0);
   assert.ok(await finder.evaluate(el=>document.activeElement===el));
-  assert.match(await finder.innerText(),/Класс: Класс 9 .*Любительский фронт/);
+  assert.match(await classContext.innerText(),/Класс: Класс 9 .*Любительский фронт/);
   const selectedSummary=await finder.boundingBox();
   assert.ok(selectedSummary&&selectedSummary.x>=0&&selectedSummary.x+selectedSummary.width<=width);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'long selected class must not widen the page');
@@ -87,23 +88,35 @@ export async function verifySeasonClassHandoff({context,page,base,width}){
   const picked=page.url();
   for(const [key,value] of [['year','2026'],['directionId','dir-spl'],['classId','spl-9'],['view','titles']])
    assert.equal(new URL(picked).searchParams.get(key),value);
-  const external=late.getByRole('link',{name:'Утверждённый итоговый протокол'});
+  const external=selected.getByRole('link',{name:'Утверждённый итоговый протокол'});
   assert.equal(await external.getAttribute('href'),manual);
   await external.click();await page.waitForURL(manual);await page.goBack();await page.waitForURL(picked);await late.waitFor();
   assert.equal(await page.locator('#sport-class').inputValue(),'spl-9');
-  assert.match(await finder.innerText(),/Класс: Класс 9/);
+  assert.match(await classContext.innerText(),/Класс: Класс 9/);
   hold=false;release();outage=true;await navigate();
-  await title.getByRole('button',{name:'Повторить загрузку'}).waitFor();
-  assert.equal(await title.locator('[data-medal="2"]').count(),0);
-  assert.equal(await title.locator('.usd-title-season>.usd-title-heading a').count(),0);
-  outage=false;await title.getByRole('button',{name:'Повторить загрузку'}).click();await late.waitFor();
-  assert.deepEqual(await title.locator('li[data-place]').evaluateAll(nodes=>nodes.map(el=>Number(el.dataset.place))),[1,2,3].flatMap(p=>Array(9).fill(p)));
-  assert.equal(await title.locator('.usd-title-heading a').count(),0);
-  assert.equal(await late.getByRole('link',{name:'Утверждённый итоговый протокол'}).getAttribute('href'),manual);
-  const auto=title.locator('[data-place="1"][data-class="spl-1"]');
-  const official=auto.getByRole('link',{name:/Протокол/});
-  await official.click();await page.waitForURL(base+'/results?stageId=final-a');await page.goBack();await page.waitForURL(base+entry);
-  await late.waitFor();assert.equal(await title.locator('li[data-class]').count(),27);
+  const retry=title.getByRole('button',{name:'Повторить загрузку'});
+  try{await retry.waitFor();}catch(error){throw new Error('Expected failed cursor at '+page.url()+' after '+requests+' requests; visible: '+(await title.innerText()).slice(0,800),{cause:error})}
+  assert.equal(await title.locator('[data-place="2"],[data-place="3"]').count(),0,'retry must not expose lower medals');
+  assert.equal(await globalProtocol.count(),0);
+  outage=false;await title.getByRole('button',{name:'Повторить загрузку'}).click();await choice('spl-9').waitFor();
+  const complete=await choices.evaluateAll(nodes=>nodes.map(el=>el.dataset.class));
+  assert.deepEqual(complete,classes.map(c=>c.id));
+  for(let n=1;n<=9;n++){
+   const id='spl-'+n,button=choice(id);
+   await button.click();
+   assert.equal(await button.getAttribute('aria-pressed'),'true');
+   assert.equal(await title.locator('.usd-season-class-list button[aria-pressed="true"]').count(),1);
+   assert.deepEqual(await ranks.evaluateAll(nodes=>nodes.map(el=>[el.dataset.class,el.dataset.place])),[1,2,3].map(p=>[id,String(p)]));
+   assert.deepEqual(await ranks.locator('.usd-title-identity').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('href'))),[1,2,3].map(p=>'/participants/p-'+n+'-'+p));
+   assert.equal(await selected.locator('.usd-season-protocol a').getAttribute('href'),n===9?manual:'/results?stageId=final-a');
+  }
+  assert.equal(await title.locator('.usd-title-season>.usd-title-heading a,.usd-title-direction>.usd-title-heading a').count(),0,'mixed sources must not become one season/direction protocol');
+  await choice('spl-1').click();
+  const official=selected.getByRole('link',{name:/Протокол/});
+  const officialPage=page.url();
+  await official.click();await page.waitForURL(base+'/results?stageId=final-a');await page.goBack();await page.waitForURL(officialPage);
+  await choice('spl-9').waitFor();await choice('spl-9').click();
+  assert.equal(await selected.getByRole('link',{name:'Утверждённый итоговый протокол'}).getAttribute('href'),manual);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.ok(requests>=3);console.log('Verified 9 × 3, retry, exact manual and automatic sources + browser Back at '+width+'px');
  }finally{hold=false;release()}
