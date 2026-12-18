@@ -5,7 +5,8 @@ import {extname,resolve,sep} from 'node:path';
 import {mkdir,readFile} from 'node:fs/promises';
 
 const require=createRequire(resolve(process.env.USD_BROWSER_TOOLING??'node_modules','package.json'));
-const {chromium}=require('playwright');
+const {chromium,webkit}=require('playwright');
+const engine=process.env.USD_WEBKIT_PATH?webkit:chromium;
 const dist=resolve('frontend/dist');
 const screenshots=process.env.USD_SEASON_FINALS_SCREENSHOTS;
 if(screenshots)await mkdir(screenshots,{recursive:true});
@@ -35,20 +36,20 @@ const catalog=[
  {id:'bass',name:'BassRace 129.9',direction:{id:'dir-bass',name:'BassRace'}},
 ];
 const titles=[1,2,3].map(place=>({id:'title-'+place,place,year:2026,participantId:'athlete-'+place,classId:'spl',className:'Limited 2.0',
- seasonCar:{id:'car-'+place,brand:'USD',model:place===1?'Машина с горизонтальным фото':place===2?'Машина с вертикальным фото':'Машина без доступного фото'},
- hasPhoto:place!==2,firstName:'Спортсмен '+place,lastName:'Синтетический',direction:'SPL',sourceStageId:stages[0].id,sourceStageName:stages[0].name,protocolUrl:'/results?stageId=final-a'}));
+ seasonCar:{id:'car-'+place,brand:['Toyota','Honda','Lada'][place-1],model:['Celica','Civic','Kalina Sport'][place-1]},
+ currentTeam:place===1?'Гараж Север':undefined,hasPhoto:place!==2,firstName:['Илья','Артём','Максим'][place-1],lastName:['Марков','Крылов','Воронов'][place-1],direction:'SPL',sourceStageId:stages[0].id,sourceStageName:stages[0].name,protocolUrl:'/results?stageId=final-a'}));
 titles.push({...titles[0],id:'king-fixture',classId:'king-of-bassrace',className:'King of BassRace',direction:'BassRace',nomination:'KING_OF_BASSRACE'});
 titles.push(
- {...titles[2],id:'other-spl',classId:'other-spl',className:'2x2',place:1,seasonCar:{id:'car-4',brand:'USD',model:'Выбранный кадр 4:3'}},
+ {...titles[2],id:'other-spl',classId:'other-spl',className:'2x2',place:1,seasonCar:{id:'car-4',brand:'Lada',model:'2114'}},
  {...titles[2],id:'bass',classId:'bass',className:'BassRace 129.9',direction:'BassRace',place:1,seasonCar:null},
 );
 let browser;
 try{
- browser=await chromium.launch({executablePath:process.env.USD_CHROMIUM_PATH||undefined,args:['--no-sandbox']});
- for(const width of [320,390,1440]){
-  const height=width===320?568:width===390?844:900;
+ browser=await engine.launch({executablePath:process.env.USD_WEBKIT_PATH||process.env.USD_CHROMIUM_PATH||undefined,...(engine===chromium?{args:['--no-sandbox']}:{})});
+ for(const width of (process.env.USD_TITLE_WIDTHS??'320,390,1440').split(',').map(Number)){
+  const height=width===320?568:width===375?812:width<=430?844:900;
   const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',serviceWorkers:'block'});
-  let releaseMissingPhoto;const missingPhotoReady=new Promise(resolve=>{releaseMissingPhoto=resolve});let waitingForPhoto=false;
+  const titlePhotoRequests=[];let inspectTitleMedia=false;
   let role='ADMIN'; const writes=[],patches=[];
   await context.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
@@ -59,11 +60,8 @@ try{
    if(request.method()==='OPTIONS')return route.fulfill({status:204,headers:{...headers,'access-control-allow-methods':'GET,POST,PUT,PATCH,OPTIONS','access-control-allow-headers':'authorization,content-type'}});
    if(api.startsWith('/media/public-file/')){
     const id=api.split('/').at(-1),avatar=api.includes('/PARTICIPANT_PHOTO/');
-    if(id==='car-3'){
-     waitingForPhoto=true;
-     if(width>=1000)await missingPhotoReady;
-     return route.fulfill({status:404,headers});
-    }
+    if(inspectTitleMedia)titlePhotoRequests.push(api);
+    if(id==='car-3')return route.fulfill({status:404,headers});
     const [w,h]=avatar?[160,160]:id==='car-2'?[350,700]:id==='car-4'?[640,480]:[1200,400];
     const color=avatar?'#7b695d':id==='car-2'?'#293f45':'#344456';
     const figure=avatar?'<circle cx="50%" cy="40%" r="20%" fill="#d8c6ba"/><ellipse cx="50%" cy="100%" rx="45%" ry="40%" fill="#d8c6ba"/>':
@@ -94,6 +92,7 @@ try{
    return route.fulfill({status,json:body,headers});
   });
   const page=await context.newPage();page.setDefaultTimeout(12000);
+  if(!process.env.USD_TITLE_ONLY){
   await page.goto(base+'/admin/stages');
   const table=page.locator('table[aria-label="Таблица: Этапы"]');
   await table.getByText('Зимний кубок',{exact:true}).waitFor();
@@ -185,7 +184,6 @@ try{
   assert.equal(writes[0].stageNumber,undefined);
   assert.equal(writes[0].status,'DRAFT');
 
-  role=null;
   await page.goto(base+'/stages?season=2026');
   const finalCard=page.locator('.public-stage-card').filter({has:page.getByRole('heading',{name:stages[0].name,exact:true})});
   await finalCard.getByText('Этап №2 · Финал',{exact:false}).waitFor();
@@ -193,9 +191,14 @@ try{
   assert.ok((await winterCard.textContent()).includes('Зимний кубок'));
   assert.doesNotMatch(await winterCard.textContent(),/Этап №/);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'public calendar must fit '+width);
+  }
+  role=null;
+  inspectTitleMedia=true;
   await page.goto(base+'/hall-of-fame?view=titles');
+  const policyNotice=page.getByRole('button',{name:'Только необходимые',exact:true});
   const podium=page.getByRole('region',{name:'Сезонные титулы'});
   await podium.getByText('Бронзовый призёр сезона 2026',{exact:true}).waitFor();
+  if(await policyNotice.isVisible())await policyNotice.click();
   const hallNav=page.getByRole('navigation',{name:'Разделы Зала славы'});
   assert.equal(await hallNav.getByRole('button').count(),5);
   assert.equal(await page.getByRole('button',{name:/Скопировать ссылку/}).count(),1,
@@ -215,80 +218,28 @@ try{
   assert.deepEqual(await podium.locator('.usd-title-direction>h3').allTextContents(),['SPL','BassRace']);
   assert.deepEqual(await spl.locator('h4').allTextContents(),['Limited 2.0','2x2']);
   const medals=spl.locator('.usd-title-class').first().locator('.usd-title-podium [data-place]');
-  assert.ok(await medals.first().evaluate(el=>parseFloat(getComputedStyle(el).paddingInlineStart)>=12),
-   'each award is a padded, readable editorial card');
   const screenshotOnly='.u-header,.u-mobile-dock,.u-skip{visibility:hidden!important}';
-  const carLinks=medals.locator('.usd-title-car');
-  await carLinks.first().scrollIntoViewIfNeeded();
-  await page.waitForFunction(()=>[...document.querySelectorAll('.usd-title-car img')].slice(0,2).every(img=>img.complete&&img.naturalWidth>0));
-  const unavailable=medals.nth(2);
-  if(width>=1000){
-   await unavailable.scrollIntoViewIfNeeded();
-   const pendingPhoto=unavailable.locator('img.usd-title-car-photo');
-   await pendingPhoto.waitFor();
-   const initialHeight=(await unavailable.boundingBox()).height;
-   assert.ok(await pendingPhoto.evaluate(img=>!img.complete&&img.naturalWidth===0),
-    'image remains mounted during a delayed response');
-   assert.ok(Math.abs(initialHeight-(await medals.first().boundingBox()).height)<1,
-    'no compact state while the image is pending');
-   assert.equal(await unavailable.evaluate(node=>getComputedStyle(node).alignSelf),'auto');
-   for(let n=0;!waitingForPhoto&&n<60;n++)await new Promise(r=>setTimeout(r,30));
-   assert.equal(waitingForPhoto,true,'the pending network request has reached the fixture');
-   await unavailable.locator('.usd-title-identity').focus();
-   await page.keyboard.press('Tab');
-   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('href')),'/cars/car-3');
-   releaseMissingPhoto();
-   await unavailable.locator('.p-photo-fallback').waitFor({state:'attached'});
-   const finalHeight=(await unavailable.boundingBox()).height;
-   assert.ok(initialHeight-finalHeight>120,'terminal image failure compacts the card');
-   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('href')),'/cars/car-3','focus survives terminal image error');
-   console.log('PODIUM PHOTO ERROR pending='+initialHeight.toFixed(1)+' compact='+finalHeight.toFixed(1));
-  }
-  await unavailable.locator('.p-photo-fallback').waitFor({state:'attached'});
-  const media=await carLinks.evaluateAll(links=>links.map(link=>{
-   const img=link.querySelector('img');
-   if(!img)return {fallback:!!link.querySelector('.p-photo-fallback'),hidden:link.querySelector('.p-photo-fallback')?.getClientRects().length===0};
-   const rect=img.getBoundingClientRect();
-   return {width:rect.width,height:rect.height,y:rect.top,ratio:img.naturalWidth/img.naturalHeight,
-    fit:getComputedStyle(img).objectFit,position:getComputedStyle(img).objectPosition,direct:img.parentElement===link,captionAfterPhoto:img.nextElementSibling?.tagName==='SPAN'};
-  }));
-  assert.equal(media.length,3);
-  assert.ok(media[0].ratio>1&&media[1].ratio<1);
-  assert.ok(media.slice(0,2).every(m=>m.direct&&m.captionAfterPhoto&&m.width>=200&&m.fit==='contain'&&m.position==='50% 50%'&&Math.abs(m.width/m.height-4/3)<.015),
-   'unequal legacy photos use a consistent 4:3 canvas with no distortion or second crop');
-  const matching=spl.locator('img.usd-title-car-photo[src$="/car-4"]');
-  await matching.scrollIntoViewIfNeeded();await page.waitForFunction(()=>document.querySelector('img[src$="/car-4"]')?.naturalWidth>0);
-  assert.ok(await matching.evaluate(img=>Math.abs(img.getBoundingClientRect().width/img.getBoundingClientRect().height-img.naturalWidth/img.naturalHeight)<.015),
-   'saved 4:3 image fills the slot without letterboxing');
-  assert.equal(await medals.nth(1).locator('.usd-title-avatar').count(),0,'missing athlete photo is not a second empty frame');
+  assert.equal(await medals.count(),3);
+  assert.equal(await podium.locator('img:not(.usd-title-avatar)').count(),0,'season titles use only athlete portraits');
+  assert.equal(await medals.nth(1).locator('.usd-title-avatar').count(),0,'no empty portrait frame if unavailable');
   await medals.first().scrollIntoViewIfNeeded();
   await page.waitForFunction(()=>!!document.querySelector('.usd-title-avatar')?.naturalWidth);
-  assert.ok(await medals.first().locator('.usd-title-avatar').evaluate(img=>img.tagName==='IMG'&&img.offsetWidth===48&&img.offsetHeight===48&&getComputedStyle(img).objectFit==='cover'),
-   'athlete portrait remains a separate 48 px avatar beside their name');
-  if(screenshots){
-   await page.mouse.move(0,0);await spl.locator('.usd-title-class').first().screenshot({path:screenshots+'/'+width+'-3-athletes-and-cars.png'});
-   await matching.screenshot({path:screenshots+'/'+width+'-approved-4x3.png'});
-   console.log('Verified images at '+width,JSON.stringify(media));
+  assert.ok(await medals.first().locator('.usd-title-avatar').evaluate(img=>img.tagName==='IMG'&&img.offsetWidth===40&&img.offsetHeight===40&&getComputedStyle(img).objectFit==='cover'));
+  for(const [index,name] of ['Toyota Celica','Honda Civic','Lada Kalina Sport'].entries()){
+   const car=medals.nth(index).getByRole('link',{name:'На финале: '+name});
+   assert.equal(await car.getAttribute('href'),'/cars/car-'+(index+1));
   }
-  assert.ok(media[2].fallback&&media[2].hidden,'unavailable photo keeps the model link, without a fake picture');
-  assert.equal(await medals.first().locator('.usd-title-car').getAttribute('href'),'/cars/car-1');
-  const inViewport=await medals.evaluateAll(cards=>cards.every(card=>{
-   const rect=card.getBoundingClientRect();
-   return rect.left>=14&&innerWidth-rect.right>=14;
-  }));
-  assert.ok(inViewport,'cards must have visible page gutters at '+width);
-  if(width>=1000){
-   const heights=await medals.evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().height));
-   assert.ok(Math.abs(heights[0]-heights[1])<1,'desktop podium cards with photos stay at a common height');
-   assert.ok(heights[2]+120<Math.min(heights[0],heights[1]),'no empty box under the result when the image is unavailable');
-   assert.ok(Math.abs(media[0].width-media[1].width)<1&&Math.abs(media[0].height-media[1].height)<1,
-    'both visible 4:3 photo slots stay aligned in size');
-   assert.ok(Math.abs(media[0].y-media[1].y)<1,'desktop photos align when only one athlete has a portrait');
-   const noCar=podium.locator('.usd-title-class').filter({has:page.getByRole('heading',{name:'BassRace 129.9',exact:true})}).locator('.sport-award-card');
-   assert.equal(await noCar.locator('.usd-title-car').count(),0);
-   assert.ok((await noCar.boundingBox()).height<heights[2],'a result with no car has no photo space or fake link');
-  }
-
+  await medals.nth(2).locator('.usd-title-identity').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('href')),'/cars/car-3');
+  const noCar=podium.locator('.usd-title-class').filter({has:page.getByRole('heading',{name:'BassRace 129.9',exact:true})}).locator('.usd-title-result');
+  assert.equal(await noCar.locator('.usd-title-car').count(),0);
+  assert.ok(await medals.evaluateAll(rows=>rows.every(node=>{
+   const box=node.getBoundingClientRect();
+   return box.left>=14&&innerWidth-box.right>=14&&box.height<155;
+  })), 'podium entries stay compact with safe gutters at '+width);
+  assert.ok(titlePhotoRequests.some(url=>url.includes('/PARTICIPANT_PHOTO/')));
+  assert.ok(!titlePhotoRequests.some(url=>url.includes('/CAR_PHOTO/')),'the title view does not fetch car images');
   assert.deepEqual(await medals.evaluateAll(rows=>rows.map(row=>Number(row.dataset.place))),[1,2,3],
    'A different award ID for each place must not hide the first two athletes');
   for(const [index,label] of ['Чемпион сезона 2026','Вице-чемпион сезона 2026','Бронзовый призёр сезона 2026'].entries()){
@@ -308,17 +259,17 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'titles must fit '+width);
   await page.mouse.move(1,1);
   if(screenshots){
-   await page.evaluate(()=>window.scrollTo(0,0));
+   await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();window.scrollTo(0,0)});
    await page.screenshot({path:screenshots+'/'+width+'-titles-page.png',fullPage:true});
    await podium.screenshot({path:screenshots+'/'+width+'-official-final.png'});
    await spl.evaluate(el=>{const y=el.getBoundingClientRect().top+window.scrollY;window.scrollTo(0,Math.max(0,y-26))});
-   await page.screenshot({path:screenshots+'/'+width+'-class-and-photos.png',style:screenshotOnly});
+   await page.screenshot({path:screenshots+'/'+width+'-champions.png',style:screenshotOnly});
   }
   await page.goto(base+'/hall-of-fame?view=titles&year=2026&directionId=dir-spl&classId=other-spl');
   await podium.getByRole('heading',{name:'2x2',exact:true}).waitFor();
   assert.deepEqual(await podium.locator('.usd-title-direction>h3').allTextContents(),['SPL']);
   assert.deepEqual(await podium.locator('.usd-title-direction h4').allTextContents(),['2x2']);
   await context.close();
-  console.log('Verified dashboard to shared stage form, focus, create/edit season, copy, calendar and official final at '+width+'px');
+  console.log((process.env.USD_TITLE_ONLY?'Verified official season titles':'Verified dashboard to stage form, calendar and official season titles')+' at '+width+'px');
  }
 } finally {await browser?.close();server.close()}
