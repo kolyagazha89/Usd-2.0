@@ -10,6 +10,13 @@ const engine=process.env.USD_WEBKIT_PATH?webkit:chromium;
 const dist=resolve('frontend/dist');
 const screenshots=process.env.USD_SEASON_FINALS_SCREENSHOTS;
 if(screenshots)await mkdir(screenshots,{recursive:true});
+// Optional synthetic demo portraits, never requested from the production site.
+const demoSheet=process.env.USD_TITLE_DEMO_PORTRAITS?await readFile(process.env.USD_TITLE_DEMO_PORTRAITS):null;
+const demoPortrait=(index)=>{
+ const width=demoSheet.readUInt32BE(16),height=demoSheet.readUInt32BE(20);
+ return '<svg xmlns="http://www.w3.org/2000/svg" width="'+(width/2)+'" height="'+height+'" viewBox="'+(index*width/2)+' 0 '+(width/2)+' '+height+'"><image width="'+width+'" height="'+height+'" href="data:image/png;base64,'+demoSheet.toString('base64')+'"/></svg>';
+};
+
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2'};
 const server=createServer(async(req,res)=>{
  const path=new URL(req.url,'http://127.0.0.1').pathname;
@@ -50,7 +57,7 @@ try{
  for(const width of (process.env.USD_TITLE_WIDTHS??'320,390,1440').split(',').map(Number)){
   const height=width===320?568:width===375?812:width<=430?844:900;
   const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',serviceWorkers:'block'});
-  const titlePhotoRequests=[];let inspectTitleMedia=false;
+  const titlePhotoRequests=[];let inspectTitleMedia=false,missingPortrait=false;
   let role='ADMIN'; const writes=[],patches=[];
   await context.route('**/*',async route=>{
    const request=route.request(),url=new URL(request.url());
@@ -62,7 +69,8 @@ try{
    if(api.startsWith('/media/public-file/')){
     const id=api.split('/').at(-1),avatar=api.includes('/PARTICIPANT_PHOTO/');
     if(inspectTitleMedia)titlePhotoRequests.push(api);
-    if(id==='car-3')return route.fulfill({status:404,headers});
+    if(id==='car-3'||(missingPortrait&&avatar&&id==='athlete-3'))return route.fulfill({status:404,headers:{...headers,'cache-control':'no-store'}});
+    if(avatar&&demoSheet&&['athlete-1','athlete-3'].includes(id))return route.fulfill({headers,contentType:'image/svg+xml',body:demoPortrait(id==='athlete-1'?0:1)});
     const [w,h]=avatar?[160,160]:id==='car-2'?[350,700]:id==='car-4'?[640,480]:[1200,400];
     const color=avatar?'#7b695d':id==='car-2'?'#293f45':'#344456';
     const figure=avatar?'<circle cx="50%" cy="40%" r="20%" fill="#d8c6ba"/><ellipse cx="50%" cy="100%" rx="45%" ry="40%" fill="#d8c6ba"/>':
@@ -210,7 +218,8 @@ try{
    const controls=await hallNav.getByRole('button').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
    assert.ok(controls.every(r=>r.height>=44&&r.width>=44&&r.left>=0&&r.right<=width));
    {
-    const top=await podium.locator('.usd-title-identity').first().boundingBox();
+    const entry=podium.locator('[data-feature]').first();
+    const top=await entry.locator('.usd-title-measure:visible').boundingBox();
     const dock=await page.locator('.u-mobile-dock').boundingBox();
     assert.ok(top&&dock&&top.y+top.height<dock.y,'first athlete must be visible above the dock');
    }
@@ -225,9 +234,10 @@ try{
   const championGroup=spl.locator('[data-medal="1"]'), silverGroup=spl.locator('[data-medal="2"]'), bronzeGroup=spl.locator('[data-medal="3"]');
   const championBox=await championGroup.boundingBox(), silverBox=await silverGroup.boundingBox(), bronzeBox=await bronzeGroup.boundingBox();
   assert.ok(championBox&&silverBox&&bronzeBox);
-  assert.ok(width>=1040
-   ? championBox.x+championBox.width<silverBox.x&&Math.abs(silverBox.x-bronzeBox.x)<2
-   : Math.abs(championBox.x-silverBox.x)<2&&championBox.y+championBox.height<=silverBox.y);
+  assert.ok(championBox.y+championBox.height<=silverBox.y&&championBox.y+championBox.height<=bronzeBox.y);
+  const twoChampions=await championGroup.locator('li[data-feature]').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
+  assert.equal(twoChampions.length,2);
+  assert.ok(Math.abs(twoChampions[0].top-twoChampions[1].top)<2&&twoChampions[0].right<twoChampions[1].left,'the gallery gives both champion classes equal space');
   assert.ok(await championGroup.evaluate(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el,'::before').content==='none'));
   const medals=spl.locator('.usd-title-result[data-class="spl"]');
   const score=medals.first().locator('.usd-title-measure:visible');
@@ -235,14 +245,14 @@ try{
   assert.equal(await medals.nth(1).locator('.usd-title-measure').count(),0);
   assert.equal(await podium.locator('[data-class="bass"] .usd-title-measure,[data-nomination] .usd-title-measure').count(),0);
   const scoreBox=await score.boundingBox(),nameBox=await medals.first().locator('.usd-title-podium__name').boundingBox();
-  assert.ok(scoreBox&&nameBox&&(width>=760?scoreBox.x>=nameBox.x+nameBox.width:scoreBox.y>=nameBox.y+nameBox.height-1),'responsive final result placement');
+  assert.ok(scoreBox&&nameBox&&scoreBox.y>=nameBox.y+nameBox.height-1,'responsive final result placement');
   const screenshotOnly='.u-header,.u-mobile-dock,.u-skip{visibility:hidden!important}';
   assert.equal(await medals.count(),3);
-  assert.equal(await podium.locator('img:not(.usd-title-avatar)').count(),0,'season titles use only athlete portraits');
+  assert.equal(await podium.locator('img:not(.usd-title-avatar,.usd-title-portrait)').count(),0,'season titles use only athlete portraits');
   assert.equal(await medals.nth(1).locator('.usd-title-avatar').count(),0,'no empty portrait frame if unavailable');
   await medals.first().scrollIntoViewIfNeeded();
-  await page.waitForFunction(()=>!!document.querySelector('.usd-title-avatar')?.naturalWidth);
-  assert.ok(await medals.first().locator('.usd-title-avatar').evaluate(img=>img.tagName==='IMG'&&img.offsetWidth===40&&img.offsetHeight===40&&getComputedStyle(img).objectFit==='cover'));
+  await page.waitForFunction(()=>!!document.querySelector('.usd-title-portrait')?.naturalWidth);
+  assert.ok(await medals.first().locator('.usd-title-portrait').evaluate(img=>img.tagName==='IMG'&&img.offsetWidth>=120&&img.offsetHeight>=86&&getComputedStyle(img).objectFit==='cover'));
   for(const [index,name] of ['Toyota Celica','Honda Civic','Lada Kalina Sport'].entries()){
    const car=medals.nth(index).getByRole('link',{name:'На финале: '+name});
    assert.equal(await car.getAttribute('href'),'/cars/car-'+(index+1));
@@ -254,7 +264,7 @@ try{
   assert.equal(await noCar.locator('.usd-title-car').count(),0);
   assert.ok(await medals.evaluateAll(rows=>rows.every(node=>{
    const box=node.getBoundingClientRect();
-   return box.left>=14&&innerWidth-box.right>=14&&box.height<155;
+   return box.left>=14&&innerWidth-box.right>=14&&box.height<(node.hasAttribute('data-feature')?450:155);
   })), 'podium entries stay compact with safe gutters at '+width);
   assert.ok(titlePhotoRequests.some(url=>url.includes('/PARTICIPANT_PHOTO/')));
   assert.ok(!titlePhotoRequests.some(url=>url.includes('/CAR_PHOTO/')),'the title view does not fetch car images');
@@ -283,11 +293,15 @@ try{
    await spl.evaluate(el=>{const y=el.getBoundingClientRect().top+window.scrollY;window.scrollTo(0,Math.max(0,y-26))});
    await page.screenshot({path:screenshots+'/'+width+'-champions.png',style:screenshotOnly});
   }
+  missingPortrait=true;
   await page.goto(base+'/hall-of-fame?view=titles&year=2026&directionId=dir-spl&classId=other-spl');
   await podium.getByText('2x2',{exact:true}).first().waitFor();
   assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading > h3').allTextContents(),['SPL']);
   assert.deepEqual(await podium.locator('.usd-title-result').evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),
    [['1','other-spl'],['2','other-spl']]);
+  await podium.locator('[data-feature] .usd-title-portrait').waitFor({state:'detached'});
+  await podium.locator('[data-feature]').getByRole('link',{name:/Воронов Максим/}).waitFor();
+  assert.match(await podium.locator('[data-feature] .usd-title-measure:visible').innerText(),/149,2 дБ/);
   await context.close();
   console.log((process.env.USD_TITLE_ONLY?'Verified official season titles':'Verified dashboard to stage form, calendar and official season titles')+' at '+width+'px');
  }
