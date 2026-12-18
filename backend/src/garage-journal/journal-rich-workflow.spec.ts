@@ -64,7 +64,7 @@ test('only explicit publication advances the legacy projection, adds one audit a
  expect(receipt).toMatchObject({legacyVersion:5,published:true});
  const plain=[{kind:'paragraph',text:'Новый абзац'}];
  expect(tx.garageJournalEntry.updateMany).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({
-  blocks:plain,title:req.title,status:'PUBLISHED',publishedAt:article.publishedAt,
+  blocks:plain,title:req.title,status:'PUBLISHED',publishedAt:article.publishedAt,submittedAt:article.publishedAt,
  })}));
  const published={...article,version:5,title:req.title,body:'Новый абзац',blocks:plain};
  const sidecar={...save,draft:null,draftLegacyHash:null,published:save.draft,

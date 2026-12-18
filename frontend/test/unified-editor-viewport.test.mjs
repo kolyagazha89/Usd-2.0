@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import { followUnifiedEditorEdits, unifiedCaretScrollDelta } from "../src/garage-journal/unified-editor-viewport.ts";
 
-function writer(t, {container = false} = {}) {
+function writer(t, {container = false, formattingTop} = {}) {
   const {window} = new JSDOM(
     "<main class='journal-writing-surface'><header class='journal-writer-header'></header><div id='scroll'><div id='editor' tabindex='0' contenteditable='true'><p>Начало</p><p>Продолжение</p></div></div></main>",
   );
@@ -44,7 +44,10 @@ function writer(t, {container = false} = {}) {
   };
 
   let suspended = false;
-  const stop = followUnifiedEditorEdits(view, {scrollContainer: container ? owner : undefined, isSuspended: () => suspended});
+  const bar = formattingTop === undefined ? undefined : window.document.createElement('div');
+  if (bar) bar.getBoundingClientRect = () => ({top:formattingTop,bottom:formattingTop+48,height:48});
+  const stop = followUnifiedEditorEdits(view, {scrollContainer: container ? owner : undefined,
+    formattingBar:()=>bar??null,isSuspended: () => suspended});
   t.after(() => { stop(); window.close(); });
   const flush = () => {
     const pending = [...frames.values()];
@@ -124,6 +127,15 @@ test("measures the line under the sticky heading and only scrolls the configured
   plain.insert();
   plain.flush();
   assert.deepEqual(plain.calls, [{top: -6, behavior: "instant"}]);
+});
+
+test("keeps the active line clear of both bars only when they are stuck together", (t)=>{
+ const stuck=writer(t,{formattingTop:60});
+ stuck.focus();stuck.caret(90,108);stuck.insert();stuck.flush();
+ assert.deepEqual(stuck.calls,[{top:-26,behavior:'instant'}]);
+ const normal=writer(t,{formattingTop:140});
+ normal.focus();normal.caret(90,108);normal.insert();normal.flush();
+ assert.deepEqual(normal.calls,[]);
 });
 
 test("an edit after manual scrolling can be followed, but pending edits do not hijack wheel, drag or page keys", (t) => {

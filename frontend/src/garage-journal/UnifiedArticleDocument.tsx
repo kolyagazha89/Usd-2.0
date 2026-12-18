@@ -35,13 +35,14 @@ export function UnifiedArticleDocument(props:UnifiedArticleDocumentProps){
   });
   const stopFollowing=followUnifiedEditorEdits(editor.view,{
    header:()=>options.current.stickyHeader?.()??mount.current?.closest('.journal-writer')?.querySelector<HTMLElement>('.journal-writer-header')??null,
+   formattingBar:()=>mount.current?.closest('.usd-unified-article')?.querySelector<HTMLElement>('.usd-unified-toolbar')??null,
    isSuspended:()=>!!options.current.suspended,
   });
   editor.view.setProps({
    editable:()=>!options.current.readOnly,
    handleScrollToSelection:()=>{
     const viewport=window.visualViewport;
-    return !!viewport&&window.innerHeight-viewport.height>=120;
+    return !!options.current.stickyHeader||(!!viewport&&window.innerHeight-viewport.height>=120);
    },
   });
   engine.current=editor;options.current.onMount?.(editor);
@@ -88,7 +89,7 @@ export function UnifiedArticleDocument(props:UnifiedArticleDocumentProps){
    <button ref={linkTrigger} type="button" aria-label="Добавить ссылку" title="Добавить ссылку" disabled={props.readOnly} onPointerDown={keepFocus} onClick={openLink}><Link2 aria-hidden size={17}/></button>
    <button type="button" aria-label="Вставить фотографии" title="Вставить фотографии" disabled={props.readOnly||!props.onFiles} onPointerDown={keepFocus} onClick={()=>picker.current?.click()}><ImagePlus aria-hidden size={18}/></button>
    <button type="button" aria-label="Отменить действие" title="Отменить действие" disabled={props.readOnly} onPointerDown={keepFocus} onClick={()=>run('undo')}><Undo2 aria-hidden size={18}/></button>
-   <button type="button" aria-label="Повторить действие" title="Повторить действие" disabled={props.readOnly} onPointerDown={keepFocus} onClick={()=>run('redo')}><Redo2 aria-hidden size={18}/></button>
+   <button className="usd-unified-redo-wide" type="button" aria-label="Повторить действие" title="Повторить действие" disabled={props.readOnly} onPointerDown={keepFocus} onClick={()=>run('redo')}><Redo2 aria-hidden size={18}/></button>
    <input ref={picker} aria-label="Выбрать фотографии" type="file" accept="image/*" hidden multiple onChange={event=>{
     const files=[...(event.currentTarget.files??[])];event.currentTarget.value='';engine.current?.startPhotos(files);
    }}/>
@@ -97,6 +98,7 @@ export function UnifiedArticleDocument(props:UnifiedArticleDocumentProps){
      ['paragraph','Обычный текст'],['heading','Заголовок'],['subheading','Подзаголовок'],['quote','Цитата'],
      ['bullets','Маркированный список'],['numbering','Нумерованный список'],['divider','Разделитель'],['clearMarks','Очистить форматирование'],
     ] as const).map(([command,label])=><button type="button" key={command} onPointerDown={keepFocus} onClick={()=>run(command)}>{label}</button>)}
+    <button className="usd-unified-redo-compact" type="button" onPointerDown={keepFocus} onClick={()=>run('redo')}>Повторить действие</button>
    </div>}
    {panel==='link'&&<form className="usd-unified-popover usd-unified-link-form" onSubmit={setLink}>
     <label htmlFor={linkId}>Адрес ссылки</label>

@@ -326,7 +326,7 @@ export class GarageJournalService {
    if(rich?.draft&&!savedDraft)throw new ConflictException('Сохранённый черновик не распознан. Его данные не изменены.');
    const conflict=journalRichDraftConflicts(entry,rich);
    return {format:2 as const,id,title:rich?.draftTitle??entry.title,
-    document:savedDraft??published??source,draftRevision:rich?.draftRevision??0,
+    document:savedDraft??published??source,hasDraft:Boolean(savedDraft),draftRevision:rich?.draftRevision??0,
     legacyVersion:entry.version,published:entry.status==='PUBLISHED',
     conflict,
     ...(conflict?{current:{title:entry.title,document:source}}:{})};
@@ -394,7 +394,7 @@ export class GarageJournalService {
     throw new BadRequestException('Измените запись перед повторной публикацией.');
    }
    const changed=await tx.garageJournalEntry.updateMany({where:{...where,version:input.legacyVersion,status:entry.status},
-    data:{...projection,publishedAt,submittedAt:new Date(),version:legacyVersion,status:'PUBLISHED',reviewReason:null,submittedPublicationVersion:consent}});
+    data:{...projection,publishedAt,submittedAt:publishedAt,version:legacyVersion,status:'PUBLISHED',reviewReason:null,submittedPublicationVersion:consent}});
    const advanced=await tx.garageJournalRichDocument.updateMany({where:{entryId:id,legacyVersion:input.legacyVersion,draftRevision:input.draftRevision},
     data:{published:{format:2,blocks},publishedLegacyHash:journalLegacyHash(projection),legacyVersion,publicationRequestKey:input.requestKey,
      draft:Prisma.DbNull,draftTitle:null,draftLegacyHash:null}});

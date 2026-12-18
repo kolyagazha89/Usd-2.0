@@ -5,6 +5,7 @@ type VerticalBounds = { top: number; bottom: number };
 type WriterViewportOptions = {
   /** The sticky header (or its current element when the toolbar is rerendered). */
   header?: HTMLElement | (() => HTMLElement | null);
+  formattingBar?: () => HTMLElement | null;
   scrollContainer?: HTMLElement;
   isSuspended?: () => boolean;
 };
@@ -88,6 +89,8 @@ export function followUnifiedEditorEdits(view: EditorView, options: WriterViewpo
     if (headerRect && headerRect.height > 0 && headerRect.top <= top + 8 && headerRect.bottom > top) {
       top = headerRect.bottom;
     }
+    const barRect = options.formattingBar?.()?.getBoundingClientRect();
+    if (barRect && barRect.height > 0 && barRect.top <= top + 8 && barRect.bottom > top) top = barRect.bottom;
     return {top, bottom};
   };
 

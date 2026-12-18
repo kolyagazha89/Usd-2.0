@@ -88,7 +88,11 @@ export function mountDocument(parent:HTMLElement,options:DocumentEngineOptions){
     const preview=options.renderPhoto?.({kind:'image',assetId:node.attrs.assetId,alt:node.attrs.alt,caption:node.textContent});
     if(preview)media.append(preview.element);
     dom.append(media,caption);
-    return {dom,contentDOM:caption,update:next=>next.type===node.type&&next.sameMarkup(node),destroy:()=>preview?.dispose?.()};
+    return {dom,contentDOM:caption,update:next=>next.type===node.type&&next.sameMarkup(node),
+      ignoreMutation:mutation=>mutation.target===media||media.contains(mutation.target),
+      stopEvent:event=>event.target instanceof Node&&media.contains(event.target)&&
+        !(event.type==='dragstart'&&event.target instanceof HTMLImageElement),
+      destroy:()=>preview?.dispose?.()};
   };
   const editorKeys=keymap({'Mod-z':undo,'Mod-y':redo,'Shift-Mod-z':redo,'Mod-b':commands.strong,'Mod-i':commands.emphasis,
     'Enter':chainCommands(exitSingleLine,enterList),'Shift-Enter':chainCommands(exitSingleLine,exitCode,hardBreak)});
@@ -122,13 +126,25 @@ export function mountDocument(parent:HTMLElement,options:DocumentEngineOptions){
   return {view,blocks:()=>toArticleBlocks(view.state.doc),
     run(cmd:Command){if(view.isDestroyed||!view.editable)return false;return cmd(view.state,view.dispatch,view)},
     saveSelection(){if(!view.isDestroyed)view.dispatch(view.state.tr.setMeta(tracked,{save:true} satisfies Meta))},
-    restoreSelection(){
+    restoreSelection(focus=true){
       if(view.isDestroyed)return false;
       const mark=tracked.getState(view.state)?.selection;if(!mark)return false;
       const tr=view.state.tr.setSelection(mark.resolve(view.state.doc)).setMeta(tracked,{clear:true} satisfies Meta);
-      view.dispatch(tr);view.focus();return true;
+      view.dispatch(tr);if(focus)view.focus();return true;
     },
-    startPhotos(files:File[]){return capture(files.filter(isImage),view.state.selection.from)},
+    startPhotos(files:File[],gap?:number){
+      const doc=view.state.doc;
+      if(gap===undefined)return capture(files.filter(isImage),view.state.selection.from);
+      if(!Number.isInteger(gap)||gap<0||gap>doc.childCount)return false;
+      let pos=0;for(let i=0;i<gap;i++)pos+=doc.child(i).nodeSize;
+      return capture(files.filter(isImage),pos);
+    },
+    photoGap(id:string){
+      const anchor=tracked.getState(view.state)?.pending.find(a=>a.id===id);
+      if(!anchor)return null;
+      const at=view.state.doc.resolve(anchor.pos);
+      return at.depth?at.index(0)+1:at.index(0);
+    },
     cancelPhotos(id:string){if(!view.isDestroyed)view.dispatch(view.state.tr.setMeta(tracked,{remove:id} satisfies Meta))},
     /** Completing photos is one transaction; its caret is the original live
      * post-mapping selection, not the insertion position. Retry retains id. */
@@ -137,10 +153,12 @@ export function mountDocument(parent:HTMLElement,options:DocumentEngineOptions){
       const anchor=tracked.getState(view.state)?.pending.find(a=>a.id===id);
       if(!anchor||!photos.length||!view.editable)return false;
       const tr=closeHistory(view.state.tr),initial=view.state.selection.getBookmark();
-      tr.setSelection(Selection.near(tr.doc.resolve(anchor.pos)));
-      for(const p of photos){
-        const node=s.nodes.photo.create({assetId:p.assetId,alt:p.alt,galleryId:p.galleryId??null},p.caption?s.text(p.caption):null);
-        tr.replaceSelectionWith(node,false);
+      const resolved=tr.doc.resolve(anchor.pos);
+      const nodes=photos.map(p=>s.nodes.photo.create({assetId:p.assetId,alt:p.alt,galleryId:p.galleryId??null},p.caption?s.text(p.caption):null));
+      if(!resolved.depth)tr.insert(anchor.pos,nodes);
+      else{
+        tr.setSelection(Selection.near(resolved));
+        for(const node of nodes)tr.replaceSelectionWith(node,false);
       }
       tr.setSelection(initial.map(tr.mapping).resolve(tr.doc));tr.setMeta(tracked,{remove:id} satisfies Meta);
       view.dispatch(tr);return true;

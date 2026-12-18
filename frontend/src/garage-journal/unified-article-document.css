@@ -41,3 +41,44 @@
 .usd-document-surface hr{border:0;border-top:1px solid var(--article-rule);margin:1.1em 0}
 .usd-document-surface figure img{display:block;max-width:100%;height:auto;margin-inline:auto}
 .usd-document-surface figure figcaption{font-size:.875rem;line-height:1.45;color:var(--article-muted);margin-block-start:.45rem}
+
+.usd-unified-article .usd-unified-toolbar .usd-unified-redo-compact{display:none}
+@media(max-width:365px){
+ .usd-unified-article .usd-unified-toolbar .usd-unified-redo-wide{display:none}
+ .usd-unified-article .usd-unified-toolbar .usd-unified-redo-compact{display:inline-flex}
+ body .usd-unified-article .usd-unified-toolbar button{min-width:44px;min-height:44px}
+}
+
+/* Keep the writing column and headline on one axis. Member forms use global
+   input styles; the document headline deliberately is not a form-row field. */
+#root .journal-writer .journal-rich-writer{--journal-editor-measure:42rem}
+#root .journal-writer .journal-rich-writer .journal-rich-title{
+ width:min(100%,var(--journal-editor-measure));color:var(--journal-ink)!important;
+ -webkit-text-fill-color:var(--journal-ink)!important;
+ font-size:clamp(1.75rem,4.7vw,2.7rem)!important;
+}
+#root .journal-writer .journal-rich-writer .journal-rich-title::placeholder{
+ color:var(--journal-faint)!important;-webkit-text-fill-color:var(--journal-faint)!important
+}
+#root .journal-writer .journal-rich-writer :is(.usd-unified-column,.journal-rich-preview .garage-article-body,.journal-rich-preview>h2){
+ max-width:var(--journal-editor-measure);margin-inline:auto
+}
+#root .journal-writer .journal-rich-writer .usd-unified-toolbar{
+ position:sticky;top:var(--journal-bar);z-index:2;background:var(--article-paper);color:var(--article-ink)
+}
+#root .journal-writer .journal-rich-writer .usd-unified-toolbar button{
+ min-width:44px;min-height:44px;color:inherit!important;background:transparent!important;box-shadow:none!important;
+}
+#root .journal-writer .journal-rich-writer .journal-writer-header button{min-inline-size:44px;min-block-size:44px}
+#root .journal-writer .journal-rich-writer .journal-writer-header .journal-writer-back{inline-size:44px}
+
+#root .journal-writer .journal-rich-photo img[hidden]{display:none!important}
+#root .journal-writer .journal-rich-writer .journal-rich-title{padding-inline:0!important}
+.journal-rich-writer .journal-rich-save svg{display:none}
+@media(max-width:365px){
+ .journal-rich-writer .journal-rich-save svg{display:inline}
+ .journal-rich-writer .journal-rich-save span{display:none}
+ #root .journal-writer .journal-rich-writer .journal-writer-header .primary-button{
+  max-inline-size:calc(100vw - 212px);overflow-wrap:anywhere;white-space:normal
+ }
+}
