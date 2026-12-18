@@ -1,3 +1,4 @@
+import {verifySeasonClassHandoff} from './qa-season-class-handoff.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
@@ -239,6 +240,10 @@ try{
   assert.equal(twoChampions.length,2);
   assert.ok(Math.abs(twoChampions[0].top-twoChampions[1].top)<2&&twoChampions[0].right<twoChampions[1].left,'the gallery gives both champion classes equal space');
   assert.ok(await championGroup.evaluate(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el,'::before').content==='none'));
+  if(width===320){
+   const scores=await championGroup.locator('.usd-title-measure:visible').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().y));
+   assert.ok(scores.length===2&&Math.abs(scores[0]-scores[1])<2,'paired final result baselines line up with one- and two-line names');
+  }
   const medals=spl.locator('.usd-title-result[data-class="spl"]');
   const score=medals.first().locator('.usd-title-measure:visible');
   assert.match(await score.innerText(),/152,375 дБ/);
@@ -251,8 +256,8 @@ try{
   assert.equal(await podium.locator('img:not(.usd-title-avatar,.usd-title-portrait)').count(),0,'season titles use only athlete portraits');
   assert.equal(await medals.nth(1).locator('.usd-title-avatar').count(),0,'no empty portrait frame if unavailable');
   await medals.first().scrollIntoViewIfNeeded();
-  await page.waitForFunction(()=>!!document.querySelector('.usd-title-portrait')?.naturalWidth);
-  assert.ok(await medals.first().locator('.usd-title-portrait').evaluate(img=>img.tagName==='IMG'&&img.offsetWidth>=120&&img.offsetHeight>=86&&getComputedStyle(img).objectFit==='cover'));
+  assert.equal(await podium.locator('img').count(),0,'season typography must stand on its own without fetching portraits or artwork');
+  assert.equal(await podium.locator('.usd-title-imprint[aria-hidden="true"]').count(),1,'one decorative engraving for this season');
   for(const [index,name] of ['Toyota Celica','Honda Civic','Lada Kalina Sport'].entries()){
    const car=medals.nth(index).getByRole('link',{name:'На финале: '+name});
    assert.equal(await car.getAttribute('href'),'/cars/car-'+(index+1));
@@ -266,7 +271,7 @@ try{
    const box=node.getBoundingClientRect();
    return box.left>=14&&innerWidth-box.right>=14&&box.height<(node.hasAttribute('data-feature')?450:155);
   })), 'podium entries stay compact with safe gutters at '+width);
-  assert.ok(titlePhotoRequests.some(url=>url.includes('/PARTICIPANT_PHOTO/')));
+  assert.ok(!titlePhotoRequests.some(url=>url.includes('/PARTICIPANT_PHOTO/')),'portrait availability never changes the roll of honour');
   assert.ok(!titlePhotoRequests.some(url=>url.includes('/CAR_PHOTO/')),'the title view does not fetch car images');
   assert.deepEqual(await medals.evaluateAll(rows=>rows.map(row=>Number(row.dataset.place))),[1,2,3],
    'A different award ID for each place must not hide the first two athletes');
@@ -288,6 +293,7 @@ try{
   await page.mouse.move(1,1);
   if(screenshots){
    await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();window.scrollTo(0,0)});
+   await page.screenshot({path:screenshots+'/'+width+'-first-screen.png'});
    await page.screenshot({path:screenshots+'/'+width+'-titles-page.png',fullPage:true});
    await podium.screenshot({path:screenshots+'/'+width+'-official-final.png'});
    await spl.evaluate(el=>{const y=el.getBoundingClientRect().top+window.scrollY;window.scrollTo(0,Math.max(0,y-26))});
@@ -302,6 +308,8 @@ try{
   await podium.locator('[data-feature] .usd-title-portrait').waitFor({state:'detached'});
   await podium.locator('[data-feature]').getByRole('link',{name:/Воронов Максим/}).waitFor();
   assert.match(await podium.locator('[data-feature] .usd-title-measure:visible').innerText(),/149,2 дБ/);
+  if(screenshots)await page.screenshot({path:screenshots+'/'+width+'-filtered-no-portrait.png'});
+  await verifySeasonClassHandoff({context,page,base,width});
   await context.close();
   console.log((process.env.USD_TITLE_ONLY?'Verified official season titles':'Verified dashboard to stage form, calendar and official season titles')+' at '+width+'px');
  }

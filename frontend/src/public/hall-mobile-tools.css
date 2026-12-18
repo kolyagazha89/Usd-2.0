@@ -58,3 +58,14 @@
  body .usd-live .sport-hall[data-hall-view="titles"]{gap:8px}
  body .usd-live .sport-hall[data-hall-view="titles"] .usd-title-season{gap:12px}
 }
+
+.usd-title-class-picker{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:end;max-width:36rem}
+.usd-title-class-picker label{display:grid;gap:4px;min-width:0;font-size:.875rem}
+.usd-title-class-picker button{min-height:44px}
+@media(max-width:700px){
+ body .usd-live .sport-hall[data-hall-view="titles"] .sport-hall-workbar .usd-filter-layout{min-width:0}
+ body .usd-live .sport-hall[data-hall-view="titles"] .usd-filter-trigger{max-width:100%}
+ body .usd-live .sport-hall[data-hall-view="titles"] .usd-filter-trigger>span:first-child{
+  min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:start
+ }
+}

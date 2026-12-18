@@ -17,6 +17,31 @@ type Filters = {years: number[]; classes: Array<{id: string; name: string; direc
 
 type Total = {id: string; firstName: string; lastName: string; total: number};
 
+function ClassOptions({classes,direction}:{classes:Filters['classes'];direction:string}){
+  return <>
+    <option value="">Все классы</option>
+    {classes.filter(row=>!direction||row.direction.id===direction).map(row=><option key={row.id} value={row.id}>{direction?row.name:row.direction.name+' · '+row.name}</option>)}
+  </>;
+}
+
+function TitleClassPicker({classes,direction,value,onApply}:{classes:Filters['classes'];direction:string;value:string;onApply:(value:string)=>void}){
+  const [choice,choose]=useState(value);
+  return <form className="usd-title-class-picker" onSubmit={event=>{
+    event.preventDefault();
+    if(choice===value)return;
+    const disclosure=event.currentTarget.closest('details');
+    onApply(choice);
+    // Only an explicit submission closes the picker. Native keyboard
+    // navigation through the options must not navigate or trigger requests.
+    if(disclosure){disclosure.open=false;disclosure.querySelector('summary')?.focus({preventScroll:true});}
+  }}>
+    <label>Класс<select id="sport-class" value={choice} onChange={event=>choose(event.target.value)}>
+      <ClassOptions classes={classes} direction={direction}/>
+    </select></label>
+    <button className="u-btn u-quiet" type="submit" disabled={choice===value}>Показать класс</button>
+  </form>;
+}
+
 function PodiumTotals({query, metric}: {query: string; metric: 'wins' | 'podiums'}) {
   const [page, setPage] = useState<{rows: Total[]; cursor: string}>();
   const response = usePublicResource<{data: Total[]; nextCursor: string | null}>(
@@ -70,6 +95,8 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     {shareState==='copied'&&<span role="status">Ссылка скопирована</span>}
     {shareState==='manual'&&<label>Ссылка на текущий зачёт<input value={shareUrl()} readOnly onFocus={event=>event.target.select()}/></label>}
   </>;
+  const selectedClass=classes.find(row=>row.id===sportClass);
+  const titleFilterLabel=selectedClass?'Класс: '+selectedClass.name:'Найти класс';
   return <div className="sport-hall" data-hall-view={view}>
     <div className="sport-hall-intro-bar">
       <p className="sport-hall-intro">Победители и призёры этапов, действующие рекордсмены и история рекордов USD.</p>
@@ -83,7 +110,8 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     {filters.loading && <span className="sport-hall-filter-pending" role="status">Загружаем фильтры…</span>}
     {filters.failed && <PublicReadError retry={filters.retry}>Не удалось загрузить фильтры.</PublicReadError>}
     {filters.data && <div className="usd-filter-layout">
-      <CollapsibleFilters theme="public" activeCount={params.size} compactGrid>
+      <CollapsibleFilters theme="public" activeCount={params.size} compactGrid label={view==='titles'?titleFilterLabel:'Фильтры'}>
+      {view==='titles'&&<TitleClassPicker key={JSON.stringify([year,direction,sportClass])} classes={classes} direction={direction} value={sportClass} onApply={setSportClass}/>}
       <label>Сезон<select id="sport-season" value={year} onChange={event => setYear(event.target.value)}>
         <option value="">Все сезоны</option>
         {filters.data.years.map(value => <option key={value} value={value}>{value}</option>)}
@@ -92,10 +120,9 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
         <option value="">Все направления</option>
         {directions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></label>
-      <label>Класс<select id="sport-class" value={sportClass} onChange={event => setSportClass(event.target.value)}>
-        <option value="">Все классы</option>
-        {classes.filter(row => !direction || row.direction.id === direction).map(row => <option key={row.id} value={row.id}>{direction ? row.name : row.direction.name + ' · ' + row.name}</option>)}
-      </select></label>
+      {view!=='titles'&&<label>Класс<select id="sport-class" value={sportClass} onChange={event=>setSportClass(event.target.value)}>
+        <ClassOptions classes={classes} direction={direction}/>
+      </select></label>}
       {view==='awards'&&<label>Достижение<select id="sport-kind" value={activeKind} onChange={event => setKind(event.target.value)}>
         <option value="">Все достижения</option>
         {sportShowcase&&<option value="RECORD_HISTORY">История рекордов</option>}
