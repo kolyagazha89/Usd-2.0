@@ -12,14 +12,14 @@ test('garage journal retries only unfinished photos and never publishes an incom
  const dom=new JSDOM('<div id="root"></div>',{url:'https://usd.test/participant/car?carId=car1'});
  dom.window.scrollTo=({top})=>Object.defineProperty(dom.window,'scrollY',{configurable:true,value:top});
  let reads=0,capabilityProbes=0,creates=0,entry=null,allowUpload=false,failSave=false,failRead=false;
- const uploads=[],actions=[];
+ const uploads=[],actions=[];let heldUpload;
  const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
   __journalApi:{
    async readMountedJournalCapabilities(){capabilityProbes++;return {enabled:true,canSubmit:true,canPrepareDraft:true}},
    async apiGet(path){if(path==='/garage-journal/cars/car1/mine/one')return entry;reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,canPrepareDraft:true,items:entry?[entry]:[]}},
    async apiPost(url,value){creates++;entry={id:'one',status:'DRAFT',version:1,title:value.title,body:value.body};return entry},
    async apiPatch(url,value){if(failSave)throw Error('Временно недоступно (503)');actions.push(value.action);entry={...entry,...value,version:entry.version+1,status:value.action==='PUBLISH'?'PUBLISHED':'DRAFT'};return entry},
-   async uploadGarageJournalPhoto(id,file){uploads.push(file.name);if(file.name==='2.png'&&!allowUpload)throw Error('offline');return file.name},
+   async uploadGarageJournalPhoto(id,file){uploads.push(file.name);if(heldUpload)await heldUpload;if(file.name==='2.png'&&!allowUpload)throw Error('offline');return file.name},
   }};
  const previous=new Map(Object.keys(globals).map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
  Object.assign(globalThis,globals);
@@ -208,8 +208,44 @@ test('garage journal retries only unfinished photos and never publishes an incom
   await remount();
   await click(/Восстановить черновик/);
   assert.ok(btn(/Опубликовать/).disabled,'reselect or explicitly skip incomplete photos after reload');
-  await click(/Продолжить без незагруженных фото/);
+  const recovered=document.querySelector('[aria-label="Незагруженное фото"]');
+  assert.ok(recovered,'reload restores the actual gap instead of appending the photo at the bottom');
+  assert.match(recovered.textContent,/2.png/);
+  const retryFile=document.querySelector('[aria-label="Выбрать файлы для восстановления"]');
+  assert.ok(retryFile);
+  await fill('Абзац 1','Текст после обновления во время восстановления');
+  const choose=async(names)=>{
+   Object.defineProperty(retryFile,'files',{configurable:true,value:names.map(n=>new window.File(['photo'],n,{type:'image/png'}))});
+   await act(async()=>retryFile.dispatchEvent(new window.Event('change',{bubbles:true})));
+  };
+  const lastUpload=uploads.length;
+  await choose(['other.png']);
+  assert.match(document.body.textContent,/2.png/);
+  assert.equal(uploads.length,lastUpload,'a different selection is not silently uploaded');
+  allowUpload=true;
+  await choose(['2.png']);
+  assert.equal(uploads.length,lastUpload+1);
+  assert.equal(document.querySelector('[aria-label="Незагруженное фото"]'),null);
+  assert.equal(document.querySelector('[aria-label="Абзац 1"]').value,'Текст после обновления во время восстановления');
   assert.equal(btn(/Опубликовать/).disabled,false);
+  // An old writer cannot start further file requests after a role/session change or Back.
+  for(const scopeChange of ['unmount','expired']){
+   const carId='guard-'+scopeChange;
+   const writer={entryId:'',seed:{capabilities:{enabled:true,canSubmit:true,canPrepareDraft:true}},close:()=>{}};
+   await act(async()=>root.render(createElement(Journal,{carId,accountId:'member-a',writer})));
+   await fill('Заголовок статьи','Проверка очереди');
+   await fill('Абзац 1','Текст');
+   let release;
+   heldUpload=new Promise(resolve=>release=resolve);
+   const count=uploads.length;
+   const picker=document.querySelector('[aria-label="Добавить фото"]');
+   Object.defineProperty(picker,'files',{value:['first.png','must-not-start.png'].map(n=>new window.File(['photo'],n,{type:'image/png'}))});
+   await act(async()=>picker.dispatchEvent(new window.Event('change',{bubbles:true})));
+   assert.equal(uploads.length,count+1);
+   await act(async()=>root.render(scopeChange==='expired'?createElement(Journal,{carId,accountId:'member-a',writer:{...writer,sessionExpired:true}}):null));
+   await act(async()=>{heldUpload=undefined;release()});
+   assert.deepEqual(uploads.slice(count),['first.png'],'no new file after '+scopeChange);
+  }
  }finally{await act(async()=>root.unmount())}
 });
 

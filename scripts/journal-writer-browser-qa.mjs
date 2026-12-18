@@ -6,6 +6,7 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {extname,join,resolve,sep} from 'node:path';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
+import {verifyJournalWriterPresentation} from './journal-writer-presentation-qa.mjs';
 
 const browsers=createRequire(resolve(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
 const dist=resolve(process.env.DIST||'frontend/dist'),out=process.env.USD_WRITER_QA_OUTPUT;
@@ -46,7 +47,7 @@ function contextConfig(width){
 }
 async function createFixture(browser,width){
  const context=await browser.newContext(contextConfig(width));
- let entries=new Map([[seeded.id,structuredClone(seeded)]]),mode='owner',active=true,uploadFails=0,listFails=0,lookupCode=200,uploadTarget='',mineCode=200,scheduledMine=null,scheduledWrite=null,writeCode=200;
+ let entries=new Map([[seeded.id,structuredClone(seeded)]]),mode='owner',active=true,uploadFails=0,failUploadNumber=0,listFails=0,lookupCode=200,uploadTarget='',mineCode=200,scheduledMine=null,scheduledWrite=null,writeCode=200;
  const calls={mine:0,detail:0,uploads:0,writes:[],other:[]};
  await context.addInitScript(()=>localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2'));
  await context.route('**/*',async route=>{
@@ -63,7 +64,7 @@ async function createFixture(browser,width){
   if(p==='/media/prepare'&&m==='POST'){uploadTarget=request.postDataJSON().targetId;return json({uploadToken:'fixture-upload'})}
   if(p==='/media/upload'&&m==='PUT'){
    calls.uploads++;
-   if(uploadFails){uploadFails--;return json({message:'Загрузка прервалась'},503)}
+   if(uploadFails||calls.uploads===failUploadNumber){if(uploadFails)uploadFails--;return json({message:'Загрузка прервалась'},503)}
    return json({success:true,targetId:uploadTarget});
   }
   if(p===api+'/mine'&&m==='GET'){
@@ -109,9 +110,67 @@ async function createFixture(browser,width){
   return route.abort();
  });
  const page=await context.newPage(),errors=[];page.setDefaultTimeout(8000);page.setDefaultNavigationTimeout(10000);page.on('pageerror',error=>errors.push(error.message));
- return {context,page,calls,errors,entries,setMode:s=>mode=s,setActive:v=>active=v,failUpload:()=>uploadFails++,failList:()=>listFails++,lookup:v=>lookupCode=v,
+ return {context,page,calls,errors,entries,setMode:s=>mode=s,setActive:v=>active=v,failUpload:()=>uploadFails++,failUploadAt:n=>failUploadNumber=n,failList:()=>listFails++,lookup:v=>lookupCode=v,
   mineStatus:v=>mineCode=v,writeStatus:v=>writeCode=v,holdMine:()=>{let release;scheduledMine=new Promise(ok=>release=ok);return release},
   holdWrite:()=>{let release;scheduledWrite=new Promise(ok=>release=ok);return release}};
+}
+async function restorePhotoGap(browser,engine,collision=false){
+ const {context,page,calls,entries,errors,failUploadAt}=await createFixture(browser,375);
+ // WebKit's intercepted binary PUT does not expose postDataBuffer. Observe the actual
+ // outgoing File size on the page, without transforming the request or weakening order checks.
+ await context.addInitScript(()=>{
+  window.__journalTestUploadSizes=[];
+  const fetch=window.fetch;
+  window.fetch=function(input,init){
+   if(init?.method==='PUT'&&init?.body instanceof Blob&&String(input).endsWith('/media/upload'))window.__journalTestUploadSizes.push(init.body.size);
+   return fetch.call(this,input,init);
+  };
+ });
+ try{
+  await page.goto(origin+write);
+  await page.getByLabel('Заголовок статьи').fill('Сборка по шагам');
+  const lead=page.getByLabel('Абзац 1',{exact:true});
+  await lead.fill('Начало.Финал.');
+  await lead.evaluate(el=>{el.focus();el.setSelectionRange(7,7)});
+  const files=['before','middle','last'].map(name=>({name:name+'.png',mimeType:'image/png',buffer:png}));
+  if(collision){files[1].name=files[2].name='image.png'}
+  else{files[2].name=files[1].name;files[2].buffer=Buffer.concat([files[2].buffer,Buffer.from([1])])}
+  failUploadAt(2);
+  await page.getByLabel('Добавить фото').setInputFiles(files);
+  await page.getByRole('group',{name:'Незагруженное фото'}).waitFor();
+  assert.equal(calls.uploads,2);await page.getByLabel('Подпись к фото').fill('Первый кадр');
+  await page.reload();await page.getByRole('button',{name:'Восстановить черновик'}).click();
+  const gap=page.getByRole('group',{name:'Незагруженное фото'});
+  await gap.waitFor();assert.ok((await gap.textContent()).includes(files[1].name));
+  assert.equal(await gap.evaluate(el=>el.nextElementSibling.querySelector('textarea').value),'Финал.');
+  // The missing slot follows an author who inserts a new paragraph before it.
+  await lead.focus();await lead.press('End');await lead.press('Enter');
+  await page.getByLabel('Абзац 2',{exact:true}).fill('Перед фото дописал текст.');
+  const picker=page.getByLabel('Выбрать файлы для восстановления');
+  const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Выбрать фото заново'}).click();
+  await (await chooser).setFiles([files[0]]);
+  await page.getByRole('alert').filter({hasText:'Этот файл не входит'}).waitFor();
+  assert.equal(calls.uploads,2,'already uploaded photo is not uploaded again');
+  await picker.setInputFiles([files[2],files[1]]);
+  if(collision){
+   await page.getByRole('alert').filter({hasText:'Выберите по одному'}).waitFor();
+   assert.equal(calls.uploads,2,'ambiguous batch is never reordered or uploaded silently');
+   await picker.setInputFiles(files[1]);
+   await page.getByRole('group',{name:'Незагруженное фото'}).getByText(/Не загружено фото: 1/).waitFor();
+   await picker.setInputFiles(files[2]);
+  }
+  await gap.waitFor({state:'detached'});
+  await page.getByLabel('Подпись к фото').nth(2).waitFor();
+  assert.equal(calls.uploads,4,'only unfinished files, once each');
+  assert.deepEqual(await page.evaluate(()=>window.__journalTestUploadSizes),[files[1].buffer.length,files[2].buffer.length],'same-name photos keep source order regardless of file picker order');
+  const cap=page.getByLabel('Подпись к фото');
+  assert.equal(await cap.nth(0).inputValue(),'Первый кадр');
+  await cap.nth(1).fill('Второй кадр');await cap.nth(2).fill('Третий кадр');
+  await page.getByRole('button',{name:'Опубликовать',exact:true}).click();
+  await page.getByText('Статья опубликована.',{exact:true}).waitFor();
+  assert.deepEqual(entries.get(fixtureStoryId).blocks.map(b=>b.kind==='image'?b.caption:b.text),['Начало.','Перед фото дописал текст.','Первый кадр','Второй кадр','Третий кадр','Финал.']);
+  assert.deepEqual(errors,[]);console.log(engine,375,collision?'same name+size':'same names, different sizes','PASS F5, exact failed photo slot, existing photo caption, intervening edits and selective retry through publication');
+ }finally{await context.close()}
 }
 async function shell(browser,engine,width){
  const fx=await createFixture(browser,width),{page,calls,context,errors}=fx;
@@ -392,6 +451,68 @@ async function guardAndStalePermissions(browser,engine){
  console.log(engine,390,'PASS quota denial and Back, late PATCH, OFF/401 and expired auth with no copy all preserve author text');
 }
 
+async function writeList(browser,engine,width){
+ const {context,page,calls,errors}=await createFixture(browser,width);
+ try{
+  await page.goto(origin+write);
+  await isWriter(page).waitFor();
+  await page.getByLabel('Заголовок статьи').fill('Сборка: порядок работ');
+  await page.getByRole('button',{name:'Добавить список'}).click();
+  const first=page.getByRole('textbox',{name:'Пункт 1 блока 1',exact:true});
+  await first.press('Backspace');
+  assert.equal(await page.getByRole('textbox',{name:'Абзац 1',exact:true}).evaluate(el=>el===document.activeElement),true);
+  await page.getByRole('button',{name:'Добавить список'}).click();
+  await first.fill('Проверить питание');
+  await first.dispatchEvent('keydown',{key:'Enter',code:'Enter',isComposing:true});
+  assert.equal(await page.getByRole('textbox',{name:'Пункт 2 блока 1',exact:true}).count(),0,'IME confirmation is not a new list line');
+  await first.press('End');
+  await first.press('Enter');
+  const second=page.getByRole('textbox',{name:'Пункт 2 блока 1',exact:true});
+  assert.equal(await second.evaluate(el=>el===document.activeElement),true);
+  await second.fill('Подключить усилитель');
+  await second.press('End');
+  await second.press('Enter');
+  const third=page.getByRole('textbox',{name:'Пункт 3 блока 1',exact:true});
+  await third.press('Backspace');
+  assert.equal(await second.evaluate(el=>el===document.activeElement&&el.selectionStart===el.value.length),true);
+  await second.press('Enter');
+  await third.press('Enter');
+  const prose=page.getByRole('textbox',{name:'Абзац 2',exact:true});
+  assert.equal(await prose.evaluate(el=>el===document.activeElement),true);
+  await prose.fill('После сборки проверили результат.');
+  await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
+  const preview=page.locator('.garage-editor-preview');
+  assert.deepEqual(await preview.locator('li').allTextContents(),['Проверить питание','Подключить усилитель']);
+  assert.equal(await preview.getByText('После сборки проверили результат.',{exact:true}).count(),1);
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(calls.writes,[]);
+  console.log(engine,width,'PASS native list keyboard flow, exact caret and reader preview');
+ }finally{await context.close()}
+}
+
+async function enforceLength(browser,engine){
+ const {context,page,calls}=await createFixture(browser,375);
+ try{
+  await page.goto(origin+write);
+  await page.getByLabel('Заголовок статьи').fill('Отчёт о сборке');
+  for(let i=1;i<=6;i++){
+   const line=page.getByRole('textbox',{name:'Абзац '+i,exact:true});
+   await line.fill('Ж'.repeat(2100));
+   if(i<6){await line.press('End');await line.press('Enter');}
+  }
+  await page.getByText('В статье может быть до 12 000 знаков.',{exact:false}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Опубликовать',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Сохранить черновик',exact:true}).isDisabled(),true);
+  assert.deepEqual(calls.writes,[]);
+  await page.reload();await page.getByRole('button',{name:'Восстановить черновик'}).click();
+  const last=page.getByRole('textbox',{name:'Абзац 6',exact:true});
+  assert.equal((await last.inputValue()).length,2100,'excess survives reload');
+  await last.fill('Ж'.repeat(1500));
+  assert.equal(await page.getByRole('button',{name:'Опубликовать',exact:true}).isEnabled(),true);
+  console.log(engine,375,'PASS article length feedback; no write, no text loss, 12,000 signs accepted');
+ }finally{await context.close()}
+}
+
 if(out)await mkdir(out,{recursive:true});
 try{
  for(const engine of (process.env.USD_WRITER_BROWSERS||'chromium,webkit').split(',')){
@@ -399,7 +520,15 @@ try{
   try{
    for(const width of (process.env.USD_WRITER_WIDTHS||'320,375,390,430,768,1024,1440,1920').split(',').map(Number))await shell(browser,engine,width);
    await gatesAndSaving(browser,engine);
+   await restorePhotoGap(browser,engine);
+   await restorePhotoGap(browser,engine,true);
+   await enforceLength(browser,engine);
    await guardAndStalePermissions(browser,engine);
+   for(const width of [320,1440])await writeList(browser,engine,width);
+   for(const width of [320,375,1440]){
+    await verifyJournalWriterPresentation(createFixture,browser,width,origin,write);
+    console.log(engine,width,'PASS stable writer, explicit fragment selection, keyboard and safe deletion');
+   }
    for(const width of (process.env.USD_WRITER_KEYBOARD_WIDTHS||'320,375,390,430').split(',').map(Number))for(const mode of ['visual','layout'])await keyboard(browser,engine,width,mode);
   }finally{await browser.close()}
  }

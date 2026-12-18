@@ -60,3 +60,24 @@ body .journal-writer .garage-editor-writer-tools{
  .journal-writer-draft-label{display:none}
 }
 .journal-writer-copy{display:block;width:100%;min-height:12rem;resize:vertical;padding:.75rem;margin-bottom:1rem}
+
+/* Optional commands and help must not change the manuscript's line positions. */
+.journal-fragment-menu{position:relative;flex:0 0 44px}
+.journal-fragment-sheet{position:absolute;inset:auto 0 auto auto;z-index:4;min-width:11rem;max-width:min(16rem,calc(100vw - 32px));padding:4px;background:var(--journal-surface);border:1px solid var(--journal-line);border-radius:8px;box-shadow:0 5px 16px #0005}
+.journal-fragment-sheet p{margin:8px;font-size:.88rem}
+#root .journal-writer .garage-editor-writer-tools .journal-fragment-sheet button{width:100%;display:flex!important;justify-content:flex-start;align-items:center;gap:8px;text-align:left;padding-inline:10px!important}
+#root .journal-writer .garage-editor-writer-tools .journal-fragment-sheet button:focus-visible{outline-offset:-3px}
+.journal-writer-foot{margin-block:clamp(20px,4vw,36px) 0;color:var(--journal-faint);font-size:.875rem;line-height:1.55}
+.journal-writer-foot p{margin:0 0 .45rem}
+.journal-writer-foot>details{max-width:60ch}
+.journal-writer-foot>details>summary{display:flex;align-items:center;gap:.45rem;min-height:44px;width:fit-content;list-style:none;cursor:pointer}
+.journal-writer-foot>details>summary::-webkit-details-marker{display:none}
+.journal-writer-foot>details>summary::after{content:'';width:.4em;height:.4em;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);margin-top:-.15em}
+.journal-writer-foot>details[open]>summary::after{transform:rotate(225deg);margin-top:.15em}
+.journal-writer-foot>details>summary:focus-visible{outline:2px solid #a6c4ff;outline-offset:2px}
+.journal-writing-surface:has(.journal-writer-header [aria-pressed=true]) .journal-writer-foot{display:none}
+
+@media(max-width:760px){body .journal-writer .garage-editor-writer-tools{justify-content:flex-start}.journal-fragment-menu{margin-inline-start:auto}}
+.journal-fragment-menu>button:disabled{visibility:hidden}
+
+.journal-fragment-sheet small{display:block;color:var(--journal-faint);overflow-wrap:anywhere}

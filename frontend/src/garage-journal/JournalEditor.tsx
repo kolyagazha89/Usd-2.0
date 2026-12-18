@@ -1,6 +1,6 @@
 import {Save} from 'lucide-react';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {hasJournalText,journalContentError} from './journal-editing';
+import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import {hasJournalText,journalContentError,journalLengthError} from './journal-editing';
 import JournalStory from './JournalStory';
 import JournalWriterBack from './JournalWriterBack';
 import {ArticleComposer,type EditorDocument,type PendingPhotoGap} from './ArticleComposer';
@@ -17,7 +17,7 @@ export default function JournalEditor({document,change,addPhotos,save,saveCheckp
  const warning=useRef<HTMLDivElement>(null),view=useRef<HTMLDivElement>(null),lastField=useRef<HTMLElement|null>(null);
  const previousScroll=useRef(0),incomplete=Boolean(pending);
  const needsPhotoConsent=!photosAllowed&&blocks.some(block=>block.kind==='image');
- const issue=journalContentError(blocks),hasTitle=hasJournalText(title);
+ const lengthIssue=journalLengthError(blocks),issue=journalContentError(blocks,lengthIssue),hasTitle=hasJournalText(title),lengthId=useId();
  const publishBlocked=!canSend||checkingPublication||busy||incomplete||Boolean(skipMissing)||!canPublish||!hasTitle||Boolean(issue)||needsPhotoConsent;
  useEffect(()=>{
   if(!busy&&editorError&&!incomplete)warning.current?.focus();
@@ -47,13 +47,13 @@ export default function JournalEditor({document,change,addPhotos,save,saveCheckp
    <h1 className="journal-writer-brand">{preview?'Предпросмотр':'Бортжурнал'}</h1>
    <div className="journal-writer-actions">
     {!published&&<button type="button" className="secondary-button journal-writer-plain journal-writer-draft" aria-label="Сохранить черновик" title="Сохранить черновик"
-     disabled={!canSend||busy||incomplete||Boolean(skipMissing)||!hasTitle} onClick={save}><Save className="journal-writer-draft-icon" size={18} aria-hidden="true"/><span className="journal-writer-draft-label">В черновики</span></button>}
+     disabled={!canSend||busy||incomplete||Boolean(skipMissing)||!hasTitle||!!lengthIssue} aria-describedby={lengthIssue?lengthId:undefined} onClick={save}><Save className="journal-writer-draft-icon" size={18} aria-hidden="true"/><span className="journal-writer-draft-label">В черновики</span></button>}
     <button type="button" className="secondary-button journal-writer-plain" aria-label={preview?'К редактированию':'Предпросмотр'}
      aria-pressed={preview} disabled={busy||sessionExpired&&!preview} onPointerDown={event=>{
       if(!preview&&lastField.current===window.document.activeElement)event.preventDefault();
      }} onClick={toggle}>{preview?'Править':'Просмотр'}</button>
-    {!published&&canPublish&&<button type="button" className="primary-button" disabled={publishBlocked} onClick={publish}>Опубликовать</button>}
-    {published&&<button type="button" className="primary-button" aria-label="Сохранить изменения" disabled={publishBlocked} onClick={save}>Сохранить</button>}
+    {!published&&canPublish&&<button type="button" className="primary-button" disabled={publishBlocked} aria-describedby={lengthIssue?lengthId:undefined} onClick={publish}>Опубликовать</button>}
+    {published&&<button type="button" className="primary-button" aria-label="Сохранить изменения" disabled={publishBlocked} aria-describedby={lengthIssue?lengthId:undefined} onClick={save}>Сохранить</button>}
    </div>
   </header>
   <div hidden={preview} onFocusCapture={event=>{
@@ -65,13 +65,14 @@ export default function JournalEditor({document,change,addPhotos,save,saveCheckp
   {!busy&&(incomplete||editorError)&&<div ref={warning} className="garage-journal-warning" tabIndex={-1}>
    <div role="alert">{editorError}{incomplete&&<p>Перед публикацией загрузите или пропустите оставшиеся фото в тексте статьи.</p>}</div>
    {incomplete&&<div className="garage-journal-actions">
-    {!published&&<button type="button" className="secondary-button" disabled={!canSend||!hasTitle} onClick={saveCheckpoint}>Сохранить текст и загруженные фото</button>}
+    {!published&&<button type="button" className="secondary-button" disabled={!canSend||!hasTitle||!!lengthIssue} aria-describedby={lengthIssue?lengthId:undefined} onClick={saveCheckpoint}>Сохранить текст и загруженные фото</button>}
    </div>}
   </div>}
   {!busy&&skipMissing&&<div className="garage-journal-actions">
    <button type="button" className="secondary-button" onClick={skipMissing}>Продолжить без незагруженных фото</button>
   </div>}
   {canPublish&&needsPhotoConsent&&<p role="status">Для статьи с фото проверьте <a href="/participant?tab=profile&section=consents">разрешение на публикацию фотографий автомобиля</a>.</p>}
-  {issue&&!busy&&!incomplete&&!skipMissing&&(hasTitle||published)&&<p role="status">{issue}{published?' На сайте остаётся прежняя версия.':''}</p>}
+  {lengthIssue&&<p id={lengthId} role="status">{lengthIssue}</p>}
+  {issue&&!lengthIssue&&!busy&&!incomplete&&!skipMissing&&(hasTitle||published)&&<p role="status">{issue}{published?' На сайте остаётся прежняя версия.':''}</p>}
  </section>;
 }
