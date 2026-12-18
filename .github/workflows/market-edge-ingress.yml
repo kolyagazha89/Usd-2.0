@@ -11,6 +11,8 @@ on:
       - 'deploy/home-pc/compose.market-dev.yaml'
       - 'deploy/home-pc/verify-market-profile.py'
       - 'deploy/home-pc/test-market-profile.py'
+      - 'deploy/home-pc/prepare-market-snapshot.py'
+      - 'deploy/home-pc/test-prepare-market-snapshot.py'
       - 'deploy/home-pc/install-local-deployer.sh'
       - 'deploy/home-pc/MARKET-EDGE.md'
       - 'frontend/Dockerfile'
@@ -32,6 +34,8 @@ on:
       - 'deploy/home-pc/compose.market-dev.yaml'
       - 'deploy/home-pc/verify-market-profile.py'
       - 'deploy/home-pc/test-market-profile.py'
+      - 'deploy/home-pc/prepare-market-snapshot.py'
+      - 'deploy/home-pc/test-prepare-market-snapshot.py'
       - 'deploy/home-pc/install-local-deployer.sh'
       - 'deploy/home-pc/MARKET-EDGE.md'
 
@@ -43,10 +47,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - shell: bash
+        run: |
           cp deploy/home-pc/.env.example deploy/home-pc/.env
           cd deploy/home-pc
           python3 test-market-profile.py
+          python3 test-prepare-market-snapshot.py
           compose=(docker compose --project-name usd-home --project-directory "$PWD" --env-file .env -f compose.yaml -f compose.local.yaml)
           "${compose[@]}" config --services > "$RUNNER_TEMP/usd-default-services"
           if grep -Fxq market-edge "$RUNNER_TEMP/usd-default-services"; then exit 1; fi

@@ -15,76 +15,40 @@ install-local-deployer.sh** ради профиля: локальные согл
 принадлежит root и не доступен на запись другим пользователям. Не выполнять
 скрипты с sudo и не копировать конфиги из рабочего каталога пользователя usd.
 
-Проверить, что сейчас не идёт релиз, профиль не запущен, а `ss -ltn '( sport =
-:18081 )'` не показывает слушателя. В root-shell из защищённого checkout:
+Из проверенного root-owned checkout, в каталоге которого нет локальных
+изменений, оператор копирует только проверенные файлы в закрытый каталог.
+Нужно взять **новый одобренный SHA** этой подготовки, не SHA старого PR #774.
 
 ```bash
 set -euo pipefail
 : "${APPROVED_SHA:?задай проверенный полный SHA выпуска}"
 [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
 [[ $(git rev-parse HEAD) == "$APPROVED_SHA" ]]
-git diff --quiet "$APPROVED_SHA" -- deploy/home-pc/verify-market-profile.py
-D=/etc/usd-deployer/compose
-exec 9>/run/lock/usd-home-deploy.lock
-flock -n 9 || { echo 'Идёт выпуск; повторить позже'; exit 75; }
-# Сначала проверить существующий снимок, а не накрывать местные изменения.
-for dir in / /etc /etc/usd-deployer "$D"; do
-  [[ -d "$dir" && ! -L "$dir" && $(stat -c %u:%g "$dir") == 0:0 ]]
-  (( (8#$(stat -c %a "$dir") & 022) == 0 ))
+stage=$(mktemp -d /root/usd-market-prepare.XXXXXXXX)
+for name in compose.yaml market-edge.conf verify-market-profile.py prepare-market-snapshot.py; do
+  git show "$APPROVED_SHA:deploy/home-pc/$name" >"$stage/$name"
 done
-for name in compose.yaml compose.local.yaml; do
-  [[ -f "$D/$name" && ! -L "$D/$name" && $(stat -c %u:%g "$D/$name") == 0:0 ]]
-  (( (8#$(stat -c %a "$D/$name") & 022) == 0 ))
-done
-before=$(sha256sum "$D/compose.yaml"); before=${before%% *}
-case "$before" in
-  304d0ab0b19236cafc8e0ae6006c9a289571f007af382b4dc342c2f55b29935e|54583fc6b60d087f20750d3e13636a56327114b896d146dac14b1644f02756a8|f44154ecac21f45da1bd815c14af638f9ac1ed06c5c1e45a8ea1ff05b96af25f) ;;
-  *) echo 'Неизвестный/изменённый снимок: ничего не перезаписывать'; exit 1 ;;
-esac
-backup=$(mktemp -d "$D/.before-market.XXXXXXXX")
-cp -p -- "$D/compose.yaml" "$backup/"
-if [[ -e "$D/market-edge.conf" || -L "$D/market-edge.conf" ]]; then
-  [[ -f "$D/market-edge.conf" && ! -L "$D/market-edge.conf" ]]
-  [[ $(stat -c %u:%g "$D/market-edge.conf") == 0:0 ]]
-  (( (8#$(stat -c %a "$D/market-edge.conf") & 022) == 0 ))
-  git show "$APPROVED_SHA:deploy/home-pc/market-edge.conf" | cmp -s - "$D/market-edge.conf"
-  cp -p -- "$D/market-edge.conf" "$backup/"
-fi
-for name in market-edge.conf compose.yaml; do
-  git show "$APPROVED_SHA:deploy/home-pc/$name" >"$backup/new-$name"
-done
-# Narrow upgrade: exact reviewed profile only, not a later unrelated Compose.
-printf '%s  %s\n' f44154ecac21f45da1bd815c14af638f9ac1ed06c5c1e45a8ea1ff05b96af25f "$backup/new-compose.yaml" | sha256sum -c -
-printf '%s  %s\n' 55f2786452def04193a50c15307ff3a35de53c2ce0b0c0a2e2506ac528051954 "$backup/new-market-edge.conf" | sha256sum -c -
-for name in market-edge.conf compose.yaml; do
-  chmod 0644 "$backup/new-$name"
-  mv -T -- "$backup/new-$name" "$D/$name"
-done
-printf 'Предыдущее состояние: %s\n' "$backup"
+python3 -I "$stage/prepare-market-snapshot.py"
 ```
 
-Команда ниже использует штатный env и `--project-directory` действующего проекта,
-но только **root-owned** Compose-файлы. Выполнять в том же root-shell; не
-выводить полный JSON и не включать shell tracing (в модели других сервисов
-бывают секреты). Не использовать вместо этого один `config --quiet`: он
-возвращал успех на прежнем файле, где вообще не было профиля.
-
-```bash
-P=/home/usd/usd-deploy/deploy/home-pc
-c=(docker compose --project-name usd-home --project-directory "$P" --env-file "$P/.env" -f "$D/compose.yaml" -f "$D/compose.local.yaml")
-"${c[@]}" config --services >"$backup/default-services"
-if grep -Fxq market-edge "$backup/default-services"; then echo 'Не dormant'; exit 1; fi
-"${c[@]}" config --profiles | grep -Fx market-edge
-"${c[@]}" --profile market-edge config --format json market-edge |
-  python3 deploy/home-pc/verify-market-profile.py --check-files
-flock -u 9
-```
-
-При любой ошибке **не запускать** профиль. Под той же блокировкой вернуть
-`compose.yaml` из root-only `$backup` атомарной заменой; прежний Nginx-файл,
-если был, тоже вернуть. Если изначально его не было — убрать только созданный
-`$D/market-edge.conf` после возврата YAML. Ни `compose down`, ни удаление
-контейнеров/томов, ни рестарт основного сайта для этого не нужны.
+Помощник не меняет службы и не запускает Nginx. Под одной блокировкой релизера он:
+1. Проверяет, что порт свободен, контейнера магазина нет, а фактические labels
+   работающих api/frontend/db указывают на штатный проект и **одинаковую
+   последовательность root-owned** `compose.yaml,compose.local.yaml`. Если метки
+   указывают в каталог пользователя или на старую схему, **останавливается до
+   записи**. Это намеренно строже штатного релизера: не исправлять метки перезапуском.
+2. Сверяет права и SHA-256 исходных и новых файлов. В памяти рендерит старый
+   и подготовленный Compose в том же project-directory, с теми же env-файлом
+   и существующим локальным overlay. В обычном режиме итоговые конфигурации
+   должны полностью совпасть. С явным профилем проверяет наличие market-edge,
+   единственный loopback-порт, точный абсолютный read-only bind без автосоздания.
+   `config --quiet` один не подходит. JSON с конфигурацией не выводится.
+3. Оставляет защищённую резервную копию, атомарно заменяет ровно Nginx-файл и
+   базовый YAML, повторно читает байты и проверяет итоговую модель. При ошибке
+   восстанавливает оба прежних состояния **до освобождения блокировки**.
+   Если сервер потерял питание, не запускать контейнеры вслепую: проверить
+   сохранённую пару под тем же lock; профиль остаётся отключённым. Не трогать
+   `.env`, `compose.local.yaml`, данные, текущие образы или helper v2.
 
 ## Изолированная проверка и отдельное решение о запуске
 
