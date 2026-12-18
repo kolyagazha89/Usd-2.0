@@ -69,3 +69,16 @@ export function groupSeasonTitlesByDirection<T extends TitledClass>(
    )}))};
  });
 }
+
+/** Reshelf already approved awards by place in the official class order.
+ * An honorific award is not a place and never appears among class winners. */
+export function seasonDirectionMedalGroups<T extends TitledClass>(classes:readonly TitleGroup<T>[]){
+ const byPlace=new Map<number,T[]>();
+ const nominations:T[]=[];
+ for(const group of classes)for(const row of group.rows){
+  if(row.nomination){nominations.push(row);continue;}
+  const awardRows=byPlace.get(row.place)??[];
+  awardRows.push(row);byPlace.set(row.place,awardRows);
+ }
+ return {places:[...byPlace].sort(([a],[b])=>a-b).map(([place,rows])=>({place,rows})),nominations};
+}

@@ -41,6 +41,7 @@ const titles=[1,2,3].map(place=>({id:'title-'+place,place,year:2026,participantI
 titles.push({...titles[0],id:'king-fixture',classId:'king-of-bassrace',className:'King of BassRace',direction:'BassRace',nomination:'KING_OF_BASSRACE'});
 titles.push(
  {...titles[2],id:'other-spl',classId:'other-spl',className:'2x2',place:1,seasonCar:{id:'car-4',brand:'Lada',model:'2114'}},
+ {...titles[0],id:'other-spl-second',classId:'other-spl',className:'2x2',place:2,seasonCar:null},
  {...titles[2],id:'bass',classId:'bass',className:'BassRace 129.9',direction:'BassRace',place:1,seasonCar:null},
 );
 let browser;
@@ -197,7 +198,7 @@ try{
   await page.goto(base+'/hall-of-fame?view=titles');
   const policyNotice=page.getByRole('button',{name:'Только необходимые',exact:true});
   const podium=page.getByRole('region',{name:'Сезонные титулы'});
-  await podium.getByText('Бронзовый призёр сезона 2026',{exact:true}).waitFor();
+  await podium.getByRole('heading',{name:'Бронзовые призёры',exact:true}).waitFor();
   if(await policyNotice.isVisible())await policyNotice.click();
   const hallNav=page.getByRole('navigation',{name:'Разделы Зала славы'});
   assert.equal(await hallNav.getByRole('button').count(),5);
@@ -215,9 +216,13 @@ try{
    }
   }
   const spl=podium.locator('.usd-title-direction').filter({has:page.getByRole('heading',{name:'SPL',exact:true})});
-  assert.deepEqual(await podium.locator('.usd-title-direction>h3').allTextContents(),['SPL','BassRace']);
-  assert.deepEqual(await spl.locator('h4').allTextContents(),['Limited 2.0','2x2']);
-  const medals=spl.locator('.usd-title-class').first().locator('.usd-title-podium [data-place]');
+  assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading > h3').allTextContents(),['SPL','BassRace']);
+  assert.deepEqual(await spl.locator('.usd-title-medal').evaluateAll(groups=>groups.map(group=>group.dataset.medal)),['1','2','3']);
+  assert.deepEqual(await spl.locator('.usd-title-result').evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),
+   [['1','spl'],['1','other-spl'],['2','spl'],['2','other-spl'],['3','spl']]);
+  assert.equal(await spl.getByRole('heading',{name:'Чемпионы сезона 2026',exact:true}).count(),1);
+  assert.equal(await spl.locator('.usd-title-medal').nth(1).getByRole('heading',{name:'Вице-чемпионы',exact:true}).count(),1);
+  const medals=spl.locator('.usd-title-result[data-class="spl"]');
   const screenshotOnly='.u-header,.u-mobile-dock,.u-skip{visibility:hidden!important}';
   assert.equal(await medals.count(),3);
   assert.equal(await podium.locator('img:not(.usd-title-avatar)').count(),0,'season titles use only athlete portraits');
@@ -232,7 +237,7 @@ try{
   await medals.nth(2).locator('.usd-title-identity').focus();
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('href')),'/cars/car-3');
-  const noCar=podium.locator('.usd-title-class').filter({has:page.getByRole('heading',{name:'BassRace 129.9',exact:true})}).locator('.usd-title-result');
+  const noCar=podium.locator('.usd-title-result[data-class="bass"]');
   assert.equal(await noCar.locator('.usd-title-car').count(),0);
   assert.ok(await medals.evaluateAll(rows=>rows.every(node=>{
    const box=node.getBoundingClientRect();
@@ -242,9 +247,9 @@ try{
   assert.ok(!titlePhotoRequests.some(url=>url.includes('/CAR_PHOTO/')),'the title view does not fetch car images');
   assert.deepEqual(await medals.evaluateAll(rows=>rows.map(row=>Number(row.dataset.place))),[1,2,3],
    'A different award ID for each place must not hide the first two athletes');
-  for(const [index,label] of ['Чемпион сезона 2026','Вице-чемпион сезона 2026','Бронзовый призёр сезона 2026'].entries()){
+  for(let index=0;index<3;index++){
    const medal=medals.nth(index);
-   assert.ok(await medal.getByText(label,{exact:true}).isVisible());
+   assert.ok(await medal.getByText('Limited 2.0',{exact:true}).isVisible());
    assert.equal(await medal.locator('.usd-title-identity').getAttribute('href'),'/participants/athlete-'+(index+1));
   }
   await podium.getByText('King of BassRace',{exact:true}).waitFor();
@@ -266,9 +271,10 @@ try{
    await page.screenshot({path:screenshots+'/'+width+'-champions.png',style:screenshotOnly});
   }
   await page.goto(base+'/hall-of-fame?view=titles&year=2026&directionId=dir-spl&classId=other-spl');
-  await podium.getByRole('heading',{name:'2x2',exact:true}).waitFor();
-  assert.deepEqual(await podium.locator('.usd-title-direction>h3').allTextContents(),['SPL']);
-  assert.deepEqual(await podium.locator('.usd-title-direction h4').allTextContents(),['2x2']);
+  await podium.getByText('2x2',{exact:true}).first().waitFor();
+  assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading > h3').allTextContents(),['SPL']);
+  assert.deepEqual(await podium.locator('.usd-title-result').evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),
+   [['1','other-spl'],['2','other-spl']]);
   await context.close();
   console.log((process.env.USD_TITLE_ONLY?'Verified official season titles':'Verified dashboard to stage form, calendar and official season titles')+' at '+width+'px');
  }
