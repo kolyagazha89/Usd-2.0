@@ -106,22 +106,37 @@ def atomic_bytes(dest, data, mode):
 
 def transaction(dest, candidate, before, verify, checkpoint=lambda _: None):
     # Caller holds the same release lock through final verify AND rollback.
-    try:
+    # Allocate BOTH new files and restore copies before touching live snapshots.
+    # Rollback then needs just renames/unlinks, not additional space to write copies.
+    with tempfile.TemporaryDirectory(prefix=".market-txn-", dir=dest) as stage_name:
+        stage = Path(stage_name)
         for name in (EDGE, BASE):
-            atomic_bytes(dest / name, candidate[name], 0o644)
-            checkpoint(name)
-        verify()
-    except BaseException:
-        # Reverse order, including the initially absent conffile. Never touch other files.
-        for name in (BASE, EDGE):
-            p = dest / name
-            if before[name] is None:
-                p.unlink(missing_ok=True)
+            atomic_bytes(stage / ("new-" + name), candidate[name], 0o644)
+            if before[name] is not None:
+                atomic_bytes(stage / ("old-" + name), *before[name])
+        installed = []
+        try:
+            for name in (EDGE, BASE):
+                os.replace(stage / ("new-" + name), dest / name)
+                installed.append(name)
                 sync_dir(dest)
-            else:
-                data, mode = before[name]
-                atomic_bytes(p, data, mode)
-        raise
+                checkpoint(name)
+            verify()
+        except BaseException:
+            failed = []
+            for name in reversed(installed):
+                try:
+                    if before[name] is None:
+                        (dest / name).unlink(missing_ok=True)
+                    else:
+                        os.replace(stage / ("old-" + name), dest / name)
+                    sync_dir(dest)
+                except OSError:
+                    failed.append(name)
+            if failed:
+                # The separate protected rollback copy made by prepare() is never consumed.
+                raise OSError("rollback I/O failure: " + ", ".join(failed) + "; inspect protected backup") from None
+            raise
 
 
 def prepare():

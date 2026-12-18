@@ -72,6 +72,23 @@ class Preparation(unittest.TestCase):
                         self.assertEqual((dest / EDGE).read_bytes(), before[EDGE][0])
                         self.assertEqual((dest / EDGE).stat().st_mode & 0o777, 0o600)
 
+    def test_unreplaceable_second_target_does_not_prevent_first_rollback(self):
+        # A failed rename (e.g. immutable base) did not change that destination.
+        # Rollback must NOT retry replacing it before restoring the first file.
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            (dest / BASE).write_bytes(b"old")
+            before = {BASE: (b"old", 0o644), EDGE: None}
+            real_rename = api["os"].replace
+            def reject_base(src, target):
+                if target == dest / BASE:
+                    raise PermissionError("cannot replace base")
+                return real_rename(src, target)
+            with patch.object(api["os"], "replace", reject_base), self.assertRaises(PermissionError):
+                api["transaction"](dest, {BASE: b"new", EDGE: b"edge"}, before, lambda: None)
+            self.assertEqual((dest / BASE).read_bytes(), b"old")
+            self.assertFalse((dest / EDGE).exists())
+
     def test_success_installs_pair(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp)
