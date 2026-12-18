@@ -51,8 +51,8 @@ function readRuns(value: unknown, projected: string, budget: {remaining: number}
 }
 
 /** Legacy normalization runs first, preserving limits, media ownership and plain clients. */
-export function normalizeRichArticle(raw: unknown, entryId?: string, allowImage?: (assetId: string) => boolean): ValidatedRichArticle {
-  const legacyBlocks = normalizeArticleBlocks(raw, entryId, allowImage);
+export function normalizeRichArticle(raw: unknown, entryId?: string, allowImage?: (assetId: string) => boolean, options: {allowEmptyAlt?: boolean} = {}): ValidatedRichArticle {
+  const legacyBlocks = normalizeArticleBlocks(raw, entryId, allowImage, options);
   const input = raw as unknown[];
   const budget = {remaining: limit - legacyBlocks.reduce((sum, block) => sum + (block.kind === 'image' ?
     block.alt.length + block.caption.length : articleBlockText(block).length + (block.kind === 'link' ? block.href.length : 0)), 0)};

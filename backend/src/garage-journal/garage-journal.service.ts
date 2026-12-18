@@ -6,8 +6,10 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {mayPublish,publicationVersion} from '../participants/publication-consent';
 import {PrismaService} from '../prisma/prisma.service';
-import type {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto} from './garage-journal.dto';
-import {articleBlockText,normalizeArticleBlocks,readArticleBlocks,type ArticleBlock} from './journal-content';
+import type {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto,GarageJournalRichDraftDto,GarageJournalRichPublishDto} from './garage-journal.dto';
+import {articleBlockText,normalizeArticleBlocks,readArticleBlocks,unsafeArticleText,type ArticleBlock} from './journal-content';
+import {normalizeRichArticle} from './journal-rich-document';
+import {journalLegacyHash,journalRichDraftConflicts,readJournalRichSnapshot,readPublishedJournalRich} from './journal-rich-storage';
 import {canPublishGarageJournal,hasJournalText,journalTransition,normalizeJournalText,normalizeJournalTitle} from './journal-policy';
 
 const publicSelect={id:true,title:true,body:true,blocks:true,publishedAt:true} as const;
@@ -55,7 +57,8 @@ export class GarageJournalService {
     this.currentConsent(tx),tx.garageJournalEntry.findMany({where:{carId,ownerParticipantId:car.participantId},select:ownerSelect,
      orderBy:[{updatedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1}),
    ]);
-   return {enabled:true,canPrepareDraft:true,canSubmit:canPublishGarageJournal(car,version),
+   const unifiedEditor=await siteFeatureEnabled(tx,'garageArticleEditorV2');
+   return {enabled:true,unifiedEditor,canPrepareDraft:true,canSubmit:canPublishGarageJournal(car,version),
     canPublishPhotos:mayPublish(car.participant,'carPhoto',version),items:rows.slice(0,limit),hasMore:rows.length>limit&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
@@ -71,7 +74,7 @@ export class GarageJournalService {
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
 
- async published(carId:string,page?:string,id?:string){
+ async published(carId:string,page?:string,id?:string,wantRich=false){
   if(!await this.enabled())return this.empty();
   this.carKey(carId);
   const position=this.page(page);
@@ -81,7 +84,12 @@ export class GarageJournalService {
     orderBy:[{publishedAt:'desc'},{id:'desc'}],skip:position*limit,take:limit+1});
    if(id&&!rows.length)throw new NotFoundException('Статья недоступна');
    const showImages=mayPublish(car.participant,'carPhoto',version);
-   return {enabled:true,items:rows.slice(0,limit).map(row=>({...row,blocks:readArticleBlocks(row.blocks,row.id,row.body,showImages)})),
+   const detail=id&&wantRich&&rows[0]?await tx.garageJournalRichDocument.findUnique({where:{entryId:id}}):null;
+   return {enabled:true,items:rows.slice(0,limit).map(row=>{
+    const rich=detail&&row.id===id?readPublishedJournalRich(row,detail):null;
+    return rich?{...row,articleFormat:2 as const,blocks:rich.blocks.filter(block=>showImages||block.kind!=='image')}:
+     {...row,blocks:readArticleBlocks(row.blocks,row.id,row.body,showImages)};
+   }),
     hasMore:!id&&rows.length>limit&&position<99};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
@@ -218,6 +226,12 @@ export class GarageJournalService {
    const where={id,carId,ownerParticipantId:current.participantId,car:this.ownerWhere(actor,carId)};
    const entry=await tx.garageJournalEntry.findFirst({where,select:{...ownerSelect,car:{select:visibility}}});
    if(!entry)throw new NotFoundException('Запись не найдена');
+   const rich=await tx.garageJournalRichDocument.findUnique({where:{entryId:id},select:{
+    entryId:true,legacyVersion:true,draftLegacyHash:true,publishedLegacyHash:true,
+   }});
+   if(input.action!=='WITHDRAW'&&rich){
+    throw new ConflictException('Откройте актуальный редактор. Сохранённая версия статьи не изменена.');
+   }
    const status=journalTransition(entry.status,'owner',input.action);
    if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
    if(input.action==='PUBLISH'&&entry.reviewReason)throw new BadRequestException('Измените запись перед повторной публикацией.');
@@ -261,8 +275,132 @@ export class GarageJournalService {
     submittedAt:date,
    }});
    if(changed.count!==1)throw new ConflictException('Запись изменилась. Обновите список.');
+   if(input.action==='WITHDRAW'&&rich&&!journalRichDraftConflicts({...entry,id},rich))await tx.garageJournalRichDocument.updateMany({
+    where:{entryId:id,legacyVersion:entry.version},data:{legacyVersion:entry.version+1},
+   });
    await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_'+input.action,entity:'GarageJournalEntry',entityId:id,metadata:{carId,status}}});
    return tx.garageJournalEntry.findFirstOrThrow({where,select:ownerSelect});
+  });
+ }
+
+ private async requireRichWriter(db:Db){
+  if(!await siteFeatureEnabled(db,'garageArticleEditorV2'))throw new NotFoundException('Новый редактор недоступен');
+ }
+
+ private async richEntry(db:Db,actor:Actor,carId:string,id:string){
+  const where={id,carId,car:this.ownerWhere(actor,carId)};
+  const entry=await db.garageJournalEntry.findFirst({
+   where,select:{...ownerSelect,ownerParticipantId:true,car:{select:visibility}},
+  });
+  if(!entry||entry.ownerParticipantId!==entry.car.participantId)throw new NotFoundException('Статья недоступна');
+  return {entry,where:{...where,ownerParticipantId:entry.car.participantId}};
+ }
+
+ private async atomicRichWrite<T>(run:(db:Db)=>Promise<T>){
+  try{return await this.db.$transaction(run,{isolationLevel:Prisma.TransactionIsolationLevel.Serializable})}
+  catch(error){
+   if(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2034'].includes(error.code)){
+    throw new ConflictException('Статья изменилась в другой вкладке. Ваш черновик не перезаписан.');
+   }
+   throw error;
+  }
+ }
+
+ private async richPhotos(db:Db,actor:Actor,id:string,blocks:ArticleBlock[]){
+  const photos=blocks.flatMap(block=>block.kind==='image'?[block.assetId]:[]);
+  if(photos.length&&await db.garageJournalPhotoUpload.count({
+   where:{entryId:id,userId:actor.sub,targetId:{in:photos},completedAt:{not:null}},
+  })!==photos.length)throw new BadRequestException('Дождитесь загрузки фотографий в статье.');
+  return photos;
+ }
+
+ async richDraft(actor:Actor,carId:string,id:string){
+  await this.requireEnabled();this.carKey(carId);this.carKey(id);
+  return this.db.$transaction(async tx=>{
+   await this.requireRichWriter(tx);
+   const {entry}=await this.richEntry(tx,actor,carId,id);
+   const rich=await tx.garageJournalRichDocument.findUnique({where:{entryId:id}});
+   const published=rich?readPublishedJournalRich(entry,rich):null;
+   const source={format:2 as const,blocks:readArticleBlocks(entry.blocks,id,entry.body)};
+   const savedDraft=rich?.draft?readJournalRichSnapshot(rich.draft,id):null;
+   if(rich?.draft&&!savedDraft)throw new ConflictException('Сохранённый черновик не распознан. Его данные не изменены.');
+   const conflict=journalRichDraftConflicts(entry,rich);
+   return {format:2 as const,id,title:rich?.draftTitle??entry.title,
+    document:savedDraft??published??source,draftRevision:rich?.draftRevision??0,
+    legacyVersion:entry.version,published:entry.status==='PUBLISHED',
+    conflict,
+    ...(conflict?{current:{title:entry.title,document:source}}:{})};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+
+ async saveRichDraft(actor:Actor,carId:string,id:string,input:GarageJournalRichDraftDto){
+  await this.requireEnabled();this.carKey(carId);this.carKey(id);
+  return this.atomicRichWrite(async tx=>{
+   await this.requireRichWriter(tx);
+   const {entry}=await this.richEntry(tx,actor,carId,id);
+   const prior=await tx.garageJournalRichDocument.findUnique({where:{entryId:id}});
+   if(entry.version!==input.legacyVersion||(prior?.draftRevision??0)!==input.draftRevision||
+      prior&&journalRichDraftConflicts(entry,prior)){
+    throw new ConflictException('Статья изменилась. Сравните с сохранённой версией.');
+   }
+   if(unsafeArticleText.test(input.title))throw new BadRequestException('Проверьте заголовок статьи.');
+   const draftTitle=hasJournalText(input.title)?normalizeJournalTitle(input.title):'';
+   const {blocks}=normalizeRichArticle(input.blocks,id,undefined,{allowEmptyAlt:true});
+   await this.richPhotos(tx,actor,id,blocks);
+   const draft={format:2 as const,blocks};
+   const draftLegacyHash=journalLegacyHash(entry);
+   const draftRevision=input.draftRevision+1;
+   if(!prior)await tx.garageJournalRichDocument.create({data:{entryId:id,legacyVersion:entry.version,draftRevision,draftTitle,draftLegacyHash,draft}});
+   else if((await tx.garageJournalRichDocument.updateMany({
+    where:{entryId:id,legacyVersion:entry.version,draftRevision:input.draftRevision},
+    data:{draft,draftTitle,draftLegacyHash,draftRevision},
+   })).count!==1)throw new ConflictException('Черновик изменился в другой вкладке.');
+   return {format:2 as const,id,draftRevision,legacyVersion:entry.version};
+  });
+ }
+
+ async publishRichDraft(actor:Actor,carId:string,id:string,input:GarageJournalRichPublishDto){
+  await this.requireEnabled();this.carKey(carId);this.carKey(id);
+  return this.atomicRichWrite(async tx=>{
+   await this.requireRichWriter(tx);
+   const {entry,where}=await this.richEntry(tx,actor,carId,id);
+   const rich=await tx.garageJournalRichDocument.findUnique({where:{entryId:id}});
+   if(rich?.publicationRequestKey===input.requestKey&&rich.legacyVersion===entry.version&&
+      entry.version===input.legacyVersion+1&&rich.draftRevision===input.draftRevision&&entry.status==='PUBLISHED'&&readPublishedJournalRich(entry,rich)){
+    return {format:2 as const,id,published:true,legacyVersion:entry.version,draftRevision:rich.draftRevision};
+   }
+   if(!rich||entry.version!==input.legacyVersion||rich.draftRevision!==input.draftRevision||
+      journalRichDraftConflicts(entry,rich)||!rich.draft||rich.publicationRequestKey===input.requestKey){
+    throw new ConflictException('Черновик изменился. Перед публикацией сравните версии.');
+   }
+   if(typeof rich.draft!=='object'||Array.isArray(rich.draft)||rich.draft.format!==2)throw new BadRequestException('Формат черновика не распознан.');
+   const {blocks,legacyBlocks}=normalizeRichArticle(rich.draft.blocks,id,undefined,{allowEmptyAlt:true});
+   if(blocks.some(block=>block.kind==='image'&&!hasJournalText(block.alt))){
+    throw new BadRequestException('Укажите альтернативное описание для каждого фото.');
+   }
+   if(!blocks.some(block=>block.kind==='image'||block.kind!=='heading'&&block.variant!=='divider'&&hasJournalText(articleBlockText(block)))){
+    throw new BadRequestException('Добавьте в статью текст или фото.');
+   }
+   const title=normalizeJournalTitle(rich.draftTitle);
+   const body=legacyBlocks.filter(block=>block.kind!=='image').map(articleBlockText).join(' ').slice(0,4000);
+   const photos=await this.richPhotos(tx,actor,id,legacyBlocks);
+   const consent=await this.currentConsent(tx);
+   if(!canPublishGarageJournal(entry.car,consent)||(photos.length&&!mayPublish(entry.car.participant,'carPhoto',consent))){
+    throw new BadRequestException('Чтобы опубликовать статью, откройте профиль и машину. Для статьи с фото разрешите показ фотографий автомобиля.');
+   }
+   const publishedAt=entry.publishedAt??new Date();
+   const legacyVersion=entry.version+1, projection={title,body,blocks:legacyBlocks};
+   if(entry.reviewReason&&journalLegacyHash(projection)===journalLegacyHash(entry)){
+    throw new BadRequestException('Измените запись перед повторной публикацией.');
+   }
+   const changed=await tx.garageJournalEntry.updateMany({where:{...where,version:input.legacyVersion,status:entry.status},
+    data:{...projection,publishedAt,submittedAt:new Date(),version:legacyVersion,status:'PUBLISHED',reviewReason:null,submittedPublicationVersion:consent}});
+   const advanced=await tx.garageJournalRichDocument.updateMany({where:{entryId:id,legacyVersion:input.legacyVersion,draftRevision:input.draftRevision},
+    data:{published:{format:2,blocks},publishedLegacyHash:journalLegacyHash(projection),legacyVersion,publicationRequestKey:input.requestKey,
+     draft:Prisma.DbNull,draftTitle:null,draftLegacyHash:null}});
+   if(changed.count!==1||advanced.count!==1)throw new ConflictException('Статья изменилась. Версия не опубликована.');
+   await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_PUBLISH',entity:'GarageJournalEntry',entityId:id,metadata:{carId,status:'PUBLISHED',format:2}}});
+   return {format:2 as const,id,published:true,legacyVersion,draftRevision:rich.draftRevision};
   });
  }
 
@@ -285,7 +423,7 @@ export class GarageJournalService {
   await this.requireEnabled();this.requireAdmin(actor);
   const reason=input.reason?.trim();
   if(!reason)throw new BadRequestException('Укажите причину снятия с публикации.');
-  const entry=await tx.garageJournalEntry.findUnique({where:{id},select:{carId:true,status:true,version:true}});
+  const entry=await tx.garageJournalEntry.findUnique({where:{id},select:{id:true,carId:true,status:true,version:true,title:true,body:true,blocks:true}});
   if(!entry)throw new NotFoundException('Запись не найдена');
   const status=journalTransition(entry.status,'moderator',input.action);
   if(!status||entry.version!==input.version)throw new ConflictException('Запись изменилась. Обновите список.');
@@ -293,6 +431,12 @@ export class GarageJournalService {
    status,version:{increment:1},publishedAt:null,reviewReason:reason,submittedAt:null,submittedPublicationVersion:null,
   }});
   if(changed.count!==1)throw new ConflictException('Запись изменилась. Обновите список.');
+  const rich=await tx.garageJournalRichDocument.findUnique({where:{entryId:id},select:{
+   legacyVersion:true,draftLegacyHash:true,publishedLegacyHash:true,
+  }});
+  if(rich&&!journalRichDraftConflicts(entry,rich))await tx.garageJournalRichDocument.updateMany({
+   where:{entryId:id,legacyVersion:entry.version},data:{legacyVersion:entry.version+1},
+  });
   await tx.auditLog.create({data:{userId:actor.sub,action:'GARAGE_JOURNAL_HIDE',entity:'GarageJournalEntry',entityId:id,metadata:{carId:entry.carId,status}}});
   return tx.garageJournalEntry.findUniqueOrThrow({where:{id},select:ownerSelect});
  }

@@ -92,8 +92,8 @@ function MemberGarageJournalScope({carId,accountId,openEditor,writer,page=0,chan
  };
  const launch=(entryId='',restore=false)=>{
   if(!data?.enabled)return;
-  const {enabled,canPrepareDraft,canSubmit,canPublishPhotos}=data;
-  openEditor?.(entryId,{capabilities:{enabled,canPrepareDraft,canSubmit,canPublishPhotos},restore});
+  const {enabled,canPrepareDraft,canSubmit,canPublishPhotos,unifiedEditor}=data;
+  openEditor?.(entryId,{capabilities:{enabled,canPrepareDraft,canSubmit,canPublishPhotos,unifiedEditor},restore});
  };
  const restore=()=>{
   if(!pendingRecovery||!data?.enabled||!canRestore)return;

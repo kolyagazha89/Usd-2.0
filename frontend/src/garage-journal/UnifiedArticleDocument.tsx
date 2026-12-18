@@ -89,7 +89,7 @@ export function UnifiedArticleDocument(props:UnifiedArticleDocumentProps){
    <button type="button" aria-label="Вставить фотографии" title="Вставить фотографии" disabled={props.readOnly||!props.onFiles} onPointerDown={keepFocus} onClick={()=>picker.current?.click()}><ImagePlus aria-hidden size={18}/></button>
    <button type="button" aria-label="Отменить действие" title="Отменить действие" disabled={props.readOnly} onPointerDown={keepFocus} onClick={()=>run('undo')}><Undo2 aria-hidden size={18}/></button>
    <button type="button" aria-label="Повторить действие" title="Повторить действие" disabled={props.readOnly} onPointerDown={keepFocus} onClick={()=>run('redo')}><Redo2 aria-hidden size={18}/></button>
-   <input ref={picker} type="file" accept="image/*" hidden multiple onChange={event=>{
+   <input ref={picker} aria-label="Выбрать фотографии" type="file" accept="image/*" hidden multiple onChange={event=>{
     const files=[...(event.currentTarget.files??[])];event.currentTarget.value='';engine.current?.startPhotos(files);
    }}/>
    {panel==='format'&&<div className="usd-unified-popover" role="group" aria-label="Виды блоков">
@@ -100,7 +100,7 @@ export function UnifiedArticleDocument(props:UnifiedArticleDocumentProps){
    </div>}
    {panel==='link'&&<form className="usd-unified-popover usd-unified-link-form" onSubmit={setLink}>
     <label htmlFor={linkId}>Адрес ссылки</label>
-    <input id={linkId} ref={linkField} type="text" inputMode="url" aria-invalid={Boolean(error)}
+    <input id={linkId} aria-label="Адрес ссылки" ref={linkField} type="text" inputMode="url" aria-invalid={Boolean(error)}
      value={href} onChange={event=>{setHref(event.currentTarget.value);setError('')}} placeholder="https://"/>
     <div><button type="button" onClick={dismiss}>Отмена</button><button type="submit">Вставить</button></div>
     {error&&<p role="status">{error}</p>}

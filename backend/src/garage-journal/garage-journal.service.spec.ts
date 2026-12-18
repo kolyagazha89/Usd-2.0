@@ -20,6 +20,7 @@ function fixture(){
    upsert:jest.fn<any>().mockResolvedValue({id:'journal',status:'DRAFT'}),findFirstOrThrow:jest.fn<any>().mockResolvedValue({id:'journal'}),
    findUniqueOrThrow:jest.fn<any>().mockResolvedValue({id:'journal'})},
   garageCarFollow:{findUnique:jest.fn<any>().mockResolvedValue(null),createMany:jest.fn<any>().mockResolvedValue({count:1}),deleteMany:jest.fn<any>().mockResolvedValue({count:1})},
+  garageJournalRichDocument:{findUnique:jest.fn<any>().mockResolvedValue(null)},
   garageJournalPhotoUpload:{count:jest.fn<any>().mockResolvedValue(0)},
   auditLog:{create:jest.fn<any>().mockResolvedValue({id:'audit'})},
  };

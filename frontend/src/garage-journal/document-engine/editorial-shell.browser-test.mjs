@@ -71,12 +71,21 @@ try{
     assert.equal(await line.getByText('Лог замеров',{exact:false}).count(),1);
     assert.ok(await line.locator('br').count());
     assert.equal(await line.evaluate(node=>getComputedStyle(node).outlineStyle),'none');
+    await page.evaluate(()=>{
+     const [a,b]=document.querySelectorAll('.usd-document-surface>p');
+     const selection=document.getSelection();selection.setBaseAndExtent(a.firstChild,2,b.firstChild,3);
+     document.dispatchEvent(new Event('selectionchange'));
+    });
+    await page.getByRole('button',{name:'Полужирный',exact:true}).click();
+    assert.ok(await line.locator('strong').count(),'toolbar applies formatting to the first selected paragraph');
+    assert.ok(await editor.locator(':scope > p').nth(1).locator('strong').count(),'toolbar keeps selection through the second paragraph');
+
     if(images&&[375,1440].includes(width))await page.screenshot({path:resolve(images,name+'-'+width+'-writer.png'),fullPage:true});
     await page.getByRole('button',{name:'Предпросмотр',exact:true}).click();
     const reader=page.locator('.garage-article-body--editorial');
     assert.equal(await reader.locator('h3').textContent(),'Что изменилось в системе');
     assert.equal(await reader.locator('ol li').count(),3);
-    assert.equal(await reader.locator('strong').textContent(),'Финальная ');
+    assert.equal(await reader.getByText('Финальная',{exact:true}).textContent(),'Финальная ');
     assert.equal(await reader.locator('em').textContent(),'настройка');
     assert.ok(await reader.getByText('Лог замеров',{exact:false}).isVisible());
     assert.equal(await reader.locator('hr').count(),1);

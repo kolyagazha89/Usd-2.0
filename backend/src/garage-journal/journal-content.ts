@@ -29,7 +29,7 @@ export function normalizeArticleLink(raw:unknown){
 export function articleBlockText(block:ArticleBlock){
  return block.kind==='image'?block.caption:block.kind==='list'?block.items.join(' '):block.text;
 }
-export function normalizeArticleBlocks(raw:unknown,entryId?:string,allowImage?:(assetId:string)=>boolean):ArticleBlock[]{
+export function normalizeArticleBlocks(raw:unknown,entryId?:string,allowImage?:(assetId:string)=>boolean,options:{allowEmptyAlt?:boolean}={}):ArticleBlock[]{
  if(!Array.isArray(raw)||raw.length>40)throw new BadRequestException('В статье может быть до 40 блоков.');
  const seen=new Set<string>();
  const blocks=raw.map((value):ArticleBlock=>{
@@ -45,7 +45,7 @@ export function normalizeArticleBlocks(raw:unknown,entryId?:string,allowImage?:(
    throw new BadRequestException('Добавьте фотографии, загруженные в эту статью.');
   }
   seen.add(value.assetId);
-  return {kind,assetId:value.assetId,alt:text(value.alt,180),caption:text(value.caption??'',240,true)};
+  return {kind,assetId:value.assetId,alt:text(value.alt,180,options.allowEmptyAlt===true),caption:text(value.caption??'',240,true)};
  });
  if(seen.size>8||blocks.reduce((n,block)=>n+(block.kind==='image'?block.caption.length+block.alt.length:articleBlockText(block).length+(block.kind==='link'?block.href.length:0)),0)>12000){
   throw new BadRequestException('В статье помещается до 8 фотографий и 12 000 знаков.');
