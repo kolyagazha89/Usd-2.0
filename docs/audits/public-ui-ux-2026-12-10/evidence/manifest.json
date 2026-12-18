@@ -1,0 +1,120 @@
+[
+  {
+    "route": "/",
+    "width": 1440,
+    "source": "0006-1440.png",
+    "file": "evidence/home-desktop.webp",
+    "crop": "top 850 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/",
+    "width": 390,
+    "source": "0004-390.png",
+    "file": "evidence/home-mobile.webp",
+    "crop": "top 800 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/stages",
+    "width": 390,
+    "source": "0001-390.png",
+    "file": "evidence/calendar-mobile.webp",
+    "crop": "top 750 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/stages",
+    "width": 1440,
+    "source": "0003-1440.png",
+    "file": "evidence/calendar-desktop.webp",
+    "crop": "top 750 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/rules",
+    "width": 390,
+    "source": "0009-390.png",
+    "file": "evidence/rules-mobile.webp",
+    "crop": "top 850 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/news",
+    "width": 1440,
+    "source": "0021-1440.png",
+    "file": "evidence/news-desktop.webp",
+    "crop": "top 750 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/cars",
+    "width": 390,
+    "source": "0016-390.png",
+    "file": "evidence/cars-empty.webp",
+    "crop": "top 600 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/about",
+    "width": 390,
+    "source": "0026-390.png",
+    "file": "evidence/about-mobile.webp",
+    "crop": "top 800 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/login",
+    "width": 1440,
+    "source": "0036-1440.png",
+    "file": "evidence/login-desktop.webp",
+    "crop": "top 900 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/stages/missing",
+    "width": 390,
+    "source": "0049-390.png",
+    "file": "evidence/stage-unavailable.webp",
+    "crop": "top 500 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/news/missing",
+    "width": 390,
+    "source": "0056-390.png",
+    "file": "evidence/news-unavailable.webp",
+    "crop": "top 500 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/stages/%E0%A4%A",
+    "width": 390,
+    "source": "0060-390.png",
+    "file": "evidence/malformed-url.webp",
+    "crop": "top 600 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/does-not-exist",
+    "width": 390,
+    "source": "0044-390.png",
+    "file": "evidence/unknown-url.webp",
+    "crop": "top 650 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "route": "/offline-event",
+    "width": 390,
+    "source": "0043-390.png",
+    "file": "evidence/offline-event.webp",
+    "crop": "top 800 pixels; no repaint",
+    "sourceLocation": "local-only raw capture; not committed"
+  },
+  {
+    "file": "evidence/profile-mobile.png",
+    "width": 390,
+    "route": "/participants/dd51b11a-c2b8-4c3f-87ac-f7225908688c",
+    "treatment": "photos masked; name/city synthetic DOM substitution; original pre-substitution geometry in final-probes.json"
+  }
+]

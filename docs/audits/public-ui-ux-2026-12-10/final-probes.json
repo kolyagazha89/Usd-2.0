@@ -1,0 +1,105 @@
+{
+  "profile": {
+    "route": "/participants/dd51b11a-c2b8-4c3f-87ac-f7225908688c",
+    "layout": [
+      {
+        "class": "ath-profile-avatar",
+        "width": 64,
+        "height": 64,
+        "scrollWidth": 60,
+        "clientWidth": 60
+      },
+      {
+        "class": "ath-identity",
+        "width": 15.765625,
+        "height": 184.296875,
+        "scrollWidth": 64,
+        "clientWidth": 16
+      },
+      {
+        "class": "ath-share",
+        "width": 104.75,
+        "height": 44,
+        "scrollWidth": 103,
+        "clientWidth": 103
+      },
+      {
+        "class": "ath-share",
+        "width": 113.484375,
+        "height": 44,
+        "scrollWidth": 111,
+        "clientWidth": 111
+      }
+    ],
+    "nameGeometry": {
+      "characters": 11,
+      "width": 64.4375,
+      "height": 49.65625,
+      "fontSize": "23px",
+      "overflow": "visible",
+      "whiteSpace": "normal"
+    }
+  },
+  "archiveLinks": [
+    {
+      "route": "/participants/666ddc3c-91f4-47d6-8a67-9b5eba88442c",
+      "parent": "/",
+      "status": 404
+    },
+    {
+      "route": "/participants/d0c2e9fa-0afd-41a1-ad67-a58c09c7e26f",
+      "parent": "/",
+      "status": 404
+    },
+    {
+      "route": "/participants/fe11df7f-7191-4e4c-9d11-d44f26c4bb11",
+      "parent": "/",
+      "status": 404
+    },
+    {
+      "route": "/participants/d4ed63bc-e4b3-48eb-8303-5fae279be3c7",
+      "parent": "/records",
+      "status": 404
+    },
+    {
+      "route": "/participants/ae8895e6-b402-4bf4-b3dc-09048690c04a",
+      "parent": "/records",
+      "status": 404
+    },
+    {
+      "route": "/participants/07dad020-b17f-4efa-921b-3bcb8023b5d4",
+      "parent": "/records",
+      "status": 404
+    },
+    {
+      "route": "/participants/3281f52d-a430-41d0-a953-cf05b673c132",
+      "parent": "/records",
+      "status": 404
+    },
+    {
+      "route": "/participants/dbde6210-6d24-4c44-98df-6721f307d348",
+      "parent": "/records",
+      "status": 404
+    },
+    {
+      "route": "/participants/3fce59b4-a4bd-42fd-8e59-8e263385887e",
+      "parent": "/records",
+      "status": 404
+    },
+    {
+      "route": "/participants/278ce4a3-6d99-4338-9a9a-3121b6544437",
+      "parent": "/records",
+      "status": 404
+    },
+    {
+      "route": "/participants/6fe693ae-9397-455c-bf04-4c8cd11db0ce",
+      "parent": "/records",
+      "status": 404
+    },
+    {
+      "route": "/participants/ec5ba1a7-1cf6-4e79-be16-8630d2594d39",
+      "parent": "/records",
+      "status": 404
+    }
+  ]
+}

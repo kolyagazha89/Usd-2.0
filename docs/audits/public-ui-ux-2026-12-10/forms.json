@@ -1,0 +1,81 @@
+[
+  {
+    "name": "signup",
+    "url": "https://usd-russia.ru/login",
+    "inputs": [
+      {
+        "type": "email",
+        "required": true,
+        "autocomplete": "email"
+      },
+      {
+        "type": "password",
+        "required": true,
+        "autocomplete": "new-password"
+      },
+      {
+        "type": "password",
+        "required": true,
+        "autocomplete": "new-password"
+      },
+      {
+        "type": "checkbox",
+        "required": true,
+        "autocomplete": ""
+      },
+      {
+        "type": "checkbox",
+        "required": true,
+        "autocomplete": ""
+      },
+      {
+        "type": "checkbox",
+        "required": false,
+        "autocomplete": ""
+      }
+    ],
+    "axe": [],
+    "scrollWidth": 390
+  },
+  {
+    "name": "forgot",
+    "url": "https://usd-russia.ru/login",
+    "inputs": [
+      {
+        "type": "email",
+        "required": true,
+        "autocomplete": "email"
+      }
+    ],
+    "axe": [],
+    "scrollWidth": 390
+  },
+  {
+    "name": "verification",
+    "url": "https://usd-russia.ru/login",
+    "inputs": [
+      {
+        "type": "email",
+        "required": true,
+        "autocomplete": "email"
+      },
+      {
+        "type": "password",
+        "required": true,
+        "autocomplete": "current-password"
+      },
+      {
+        "type": "email",
+        "required": true,
+        "autocomplete": "email"
+      }
+    ],
+    "axe": [],
+    "scrollWidth": 390
+  },
+  {
+    "name": "cookie settings",
+    "dialogs": 1,
+    "text": "Мы используем cookieТехнические cookie нужны для авторизации, защиты и корректной работы USD. Анонимную статистику разделов и типов устройств собираем только с вашего разрешения — без IP, ФИО и идентификаторов. Подробнее — в политике конфиденциальности.Только необходимыеРазрешить аналитику"
+  }
+]
