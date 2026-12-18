@@ -95,6 +95,7 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   const rows=(await titles.publicList({year:2088,classId:r,directionId:r})).data;
   expect(rows.map(row=>[row.participantId,row.place,row.protocolUrl])).toEqual([1,2,3].map(place=>[r+'-athlete-'+place,place,'/results?stageId='+r+'-final']));
   expect(rows[0].id).toBe('final-'+r+'-final-'+r+'-1');
+  expect(rows.map(row=>row.finalMeasure)).toEqual([101,102,103].map(value=>({value,unit:'DB'}))); // later stage's 105 is not the final
   expect(rows[0].seasonCar).toMatchObject({id:r+'-row-1'});
   expect(rows[0].seasonCar?.id).not.toBe(r+'-row-5');
   await db.participant.update({where:{id:r+'-athlete-1'},data:{publicationConsent:{identity:true,results:true,car:true,carPhoto:false}}});
@@ -177,6 +178,7 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   await stages.setResultsPublication(stageId,true,true,request);
   expect((await db.stageMetadata.findUnique({where:{stageId}}))?.programPublishedAt?.toISOString()).toBe(newer.toISOString());
   const finalKing=await king();
+  expect((await titles.publicList({year:2088,directionId:bassId})).data.every(row=>row.finalMeasure===null)).toBe(true);
   expect(finalKing?.seasonCar?.id).toMatch(new RegExp(r+'-bass-row-'));
   expect((await titles.publicList({year:2088,directionId:bassId})).data.filter(row=>row.nomination==='KING_OF_BASSRACE')).toHaveLength(1);
 
@@ -241,7 +243,7 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
    entries:[{participantId:r+'-athlete-2',place:1}]});
   expect((await titles.publicList({year:2088,classId:r})).data[0].participantId).toBe(r+'-athlete-1');
   await titles.publish(actor,draft.id,{confirmed:true,currentId:null});
-  expect((await titles.publicList({year:2088,classId:r})).data).toMatchObject([{id:draft.id,participantId:r+'-athlete-2',sourceStageId:null}]);
+  expect((await titles.publicList({year:2088,classId:r})).data).toMatchObject([{id:draft.id,participantId:r+'-athlete-2',sourceStageId:null,finalMeasure:null}]);
   await titles.withdraw(actor,draft.id,{reason:'Synthetic QA'});
   expect((await titles.publicList({year:2088,classId:r})).data).toEqual([]);
   await stages.setResultsPublication(r+'-other-final',false,true,request);

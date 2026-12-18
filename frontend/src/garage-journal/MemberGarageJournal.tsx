@@ -15,7 +15,7 @@ import {clearJournalRecovery,journalRecoveryKey,readJournalRecovery,writeJournal
 type Editor=EditorDocument&{entry?:JournalEntry;requestKey:string;recoveryId:string;editRevision:string;dirty?:boolean;keepOnDevice?:boolean};
 type QueuedPhoto={name:string;size?:number;file?:File};
 type JournalScope={carId:string;accountId?:string;noticeFromWriter?:string}
- & ({writer:{entryId:string;close:(message?:string)=>void;seed?:JournalWriterSeed;sessionExpired?:boolean};openEditor?:never;page?:never;changePage?:never}
+ & ({writer:{entryId:string;close:(message?:string)=>void;seed?:JournalWriterSeed;verifiedPermission?:JournalPage<JournalEntry>;sessionExpired?:boolean};openEditor?:never;page?:never;changePage?:never}
    |{writer?:never;openEditor:(entryId:string,seed:JournalWriterSeed)=>void;page?:number;changePage?:(page:number)=>void});
 type Lookup={id:string;article?:JournalEntry;problem?:'unavailable'|'session'|'network'};
 export default function MemberGarageJournal(props:JournalScope){
@@ -24,7 +24,7 @@ export default function MemberGarageJournal(props:JournalScope){
 }
 function MemberGarageJournalScope({carId,accountId,openEditor,writer,page=0,changePage,noticeFromWriter}:JournalScope){
  const base=journalCarPath(carId);
- const {data,error,refresh}=useJournalPage<JournalEntry>(base+'/mine?page='+page,{keepOnFailure:true,paused:writer?.sessionExpired,initialData:writer?.seed?{...writer.seed.capabilities,items:[],hasMore:false}:undefined});
+ const {data,error,refresh}=useJournalPage<JournalEntry>(base+'/mine?page='+page,{keepOnFailure:true,paused:writer?.sessionExpired,initialData:writer?.verifiedPermission??(writer?.seed?{...writer.seed.capabilities,items:[],hasMore:false}:undefined)});
  const recoveryKey=journalRecoveryKey(accountId,carId);
  const readRecovery=()=>readJournalRecovery(recoveryKey,writer);
  const [recovery,setRecovery]=useState(readRecovery);

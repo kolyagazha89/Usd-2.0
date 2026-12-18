@@ -64,7 +64,7 @@ function ResolveWriter({target,user,close,seed,sessionExpired}:Props){
    onVerifyCapability={()=>retry(n=>n+1)} sessionExpired={sessionExpired} close={close}/>
  </Suspense>;
  return <MemberGarageJournal key={user.id} carId={target.carId} accountId={user.role==='PARTICIPANT'?user.id:undefined}
-  writer={{entryId:target.entryId,close,seed,sessionExpired}}/>;
+  writer={{entryId:target.entryId,close,seed,sessionExpired,verifiedPermission:seed?undefined:permission}}/>;
 }
 export function JournalWriterPage(props:Props){
  const {target,user,close}=props;

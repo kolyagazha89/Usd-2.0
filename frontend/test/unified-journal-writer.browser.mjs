@@ -130,9 +130,13 @@ try{
    await page.reload();await page.getByText('Не удалось открыть редактор',{exact:true}).waitFor();
    assert.equal(await page.locator('.ProseMirror').count(),0);
    mineStatus=200;
+   const beforeLegacy=requests.length;
    await page.goto(origin+'/participant/journal/write?carId=legacy-car');
    await page.locator('.garage-editor').waitFor();
    assert.equal(await page.locator('.ProseMirror').count(),0);
+   const legacyOpen=requests.slice(beforeLegacy).filter(([,path])=>path.includes('/legacy-car/'));
+   assert.deepEqual(legacyOpen,[['GET','/api/garage-journal/cars/legacy-car/mine']],
+    'reuse the freshly verified permission on the direct legacy route without an extra read or a write');
    assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
    console.log(browserType.name(),width,'PASS actual route, flag fallback, autosave, reload, private photo/failure/retry, alt/caption/preview, idempotent publish after lost response and F5, private post-publication edit, 503 local recovery and reconnect, 403 denies recovery');
    await page.close();

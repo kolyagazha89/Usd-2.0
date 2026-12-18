@@ -21,3 +21,11 @@ Read **[docs/USD_MASTER_PLAN.md](docs/USD_MASTER_PLAN.md)** before making produc
 2. Select one coherent acceptance milestone; implement with tests and PR, not a stream of unverified micro-fixes.
 3. Run CI, review migration/security/rollback risks, merge only verified compatible work, deploy to prerelease only through safe approved path, then test on real devices/browser.
 4. Update issue #114 after every meaningful milestone with separate states: **code merged**, **CI passed**, **deployed**, **live accepted**. Do not mark complete until all requirements in the canonical plan are actually satisfied.
+
+## Product quality and evidence
+
+- Treat "merged", "deployed" and "accepted by the owner" as different states. Show a concrete test route and expected behavior before asking for acceptance; report the installed SHA only after verification on the running site and API. Show the result before merging; obtain the owner’s approval unless already granted for that scope.
+- For a substantial block, split independent roles (implementation, browser QA and reviewer) across isolated worktrees; never let two workers edit the same surface. Keep integration ownership in one place. While CI runs work on non-overlapping tasks; never weaken a gate to get a green result.
+- Review changed screens with populated, empty, loading and error states. Check 320/375/390/430/768/1024/1440/1920 px as applicable, keyboard and scroll, Safari/WebKit, reduced motion and focus. Capture real mobile and desktop screenshots before/after. Browser emulation is not proof of physical iPhone/PWA acceptance.
+- Keep Dark Velocity, but use composition, typography, photography and the shortest clear user flow rather than stacked cards and decoration. Batman is limited to the approved brand lettering, result numbers and podium; never use it for Russian text.
+- For any change that affects data or deployment, review failure, retry and rollback with isolated synthetic data. No destructive work, real-payment enablement, or feature rollout as an incidental side effect of a merge.

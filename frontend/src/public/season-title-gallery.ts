@@ -69,3 +69,27 @@ export function groupSeasonTitlesByDirection<T extends TitledClass>(
    )}))};
  });
 }
+
+/** Reshelf already approved awards by place in the official class order.
+ * An honorific award is not a place and never appears among class winners. */
+export function seasonDirectionMedalGroups<T extends TitledClass>(classes:readonly TitleGroup<T>[]){
+ const byPlace=new Map<number,T[]>();
+ const nominations:T[]=[];
+ for(const group of classes)for(const row of group.rows){
+  if(row.nomination){nominations.push(row);continue;}
+  const awardRows=byPlace.get(row.place)??[];
+  awardRows.push(row);byPlace.set(row.place,awardRows);
+ }
+ return {places:[...byPlace].sort(([a],[b])=>a-b).map(([place,rows])=>({place,rows})),nominations};
+}
+
+export type SeasonFinalMeasure = {value:number;unit:'DB'|'MPS'};
+const finalNumber=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
+/** Never substitute a personal best or infer a unit from the discipline. */
+export function formatSeasonFinalMeasure(row:{sourceStageId?:string|null;className:string;direction:string;nomination?:string|null;finalMeasure?:SeasonFinalMeasure|null}){
+ const m=row.finalMeasure;
+ if(!row.sourceStageId||row.nomination||!m||!Number.isFinite(m.value)||m.value<0||
+   /bass[\s_-]*race/i.test(row.direction+' '+row.className))return null;
+ const unit=m.unit==='DB'?'дБ':m.unit==='MPS'?'м/с':null;
+ return unit?finalNumber.format(m.value)+' '+unit:null;
+}

@@ -24,6 +24,17 @@ describe('SecurityMiddleware', () => {
       originalUrl: path,
     }) as any;
 
+  it('prevents caching private requests, including mixed-case routes', () => {
+    const middleware = new SecurityMiddleware();
+    for (const path of ['/AUTH/me/', '/Admin/users', '/participants/me']) {
+      const response = createResponse();
+      const request = createRequest('192.0.2.1', path);
+      if (path === '/participants/me') request.headers = { authorization: 'Bearer synthetic' };
+      middleware.use(request, response, jest.fn());
+      expect(response.headers.get('Cache-Control')).toContain('no-store');
+    }
+  });
+
   it('only exposes public settings wait time to the exact approved site, without changing budgets', () => {
     const site = 'https://app.usd-russia.ru';
     const apex = 'https://usd-russia.ru';

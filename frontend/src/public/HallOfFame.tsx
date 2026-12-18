@@ -1,3 +1,5 @@
+import {Link2} from 'lucide-react';
+import './hall-mobile-tools.css';
 import CollapsibleFilters from '../CollapsibleFilters';
 import { sportAwardLabels } from './SportBadge';
 import { PageSkeleton } from '../ui/PageSkeleton';
@@ -5,7 +7,7 @@ import { EmptyState, Link, PublicReadError } from './PremiumUI';
 import { useEffect, useState } from 'react';
 import { personName } from './premium-model';
 import PublicAthleteComparison from './PublicAthleteComparison';
-import SeasonTitles from './SeasonTitles';
+import SeasonTitles, {readTitlePlace} from './SeasonTitles';
 import RecordTimeline from './RecordTimeline';
 import { SportAwardList, useSportAwards } from './SportAwards';
 import { usePublicQuery } from './use-public-query';
@@ -14,6 +16,31 @@ import { usePublicResource } from './use-public-resource';
 type Filters = {years: number[]; classes: Array<{id: string; name: string; direction: {id: string; name: string}}>};
 
 type Total = {id: string; firstName: string; lastName: string; total: number};
+
+function ClassOptions({classes,direction}:{classes:Filters['classes'];direction:string}){
+  return <>
+    <option value="">Все классы</option>
+    {classes.filter(row=>!direction||row.direction.id===direction).map(row=><option key={row.id} value={row.id}>{direction?row.name:row.direction.name+' · '+row.name}</option>)}
+  </>;
+}
+
+function TitleClassPicker({classes,direction,value,onApply}:{classes:Filters['classes'];direction:string;value:string;onApply:(value:string)=>void}){
+  const [choice,choose]=useState(value);
+  return <form className="usd-title-class-picker" onSubmit={event=>{
+    event.preventDefault();
+    if(choice===value)return;
+    const disclosure=event.currentTarget.closest('details');
+    onApply(choice);
+    // Only an explicit submission closes the picker. Native keyboard
+    // navigation through the options must not navigate or trigger requests.
+    if(disclosure){disclosure.open=false;disclosure.querySelector('summary')?.focus({preventScroll:true});}
+  }}>
+    <label>Класс<select id="sport-class" value={choice} onChange={event=>choose(event.target.value)}>
+      <ClassOptions classes={classes} direction={direction}/>
+    </select></label>
+    <button className="u-btn u-quiet" type="submit" disabled={choice===value}>Показать класс</button>
+  </form>;
+}
 
 function PodiumTotals({query, metric}: {query: string; metric: 'wins' | 'podiums'}) {
   const [page, setPage] = useState<{rows: Total[]; cursor: string}>();
@@ -39,6 +66,9 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
   const [year, setYear] = usePublicQuery('year');
   const [direction, setDirection] = usePublicQuery('directionId');
   const [sportClass, setSportClass] = usePublicQuery('classId');
+  const [podiumClass,setPodiumClass]=usePublicQuery('podium');
+  const [titlePlace,setTitlePlace]=usePublicQuery('titlePlace');
+  const place=readTitlePlace(titlePlace);
   const [kind, setKind] = usePublicQuery('kind');
   const [requestedView, setView] = usePublicQuery('view');
   const view = requestedView==='wins'||requestedView==='podiums'||requestedView==='titles'||requestedView==='compare'?requestedView:'awards';
@@ -52,6 +82,10 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
   const [shareState,setShareState]=useState<'idle'|'copied'|'manual'>('idle');
   const currentQuery=new URLSearchParams(view==='compare'?'':params);
   if(view!=='awards')currentQuery.set('view',view);
+  if(view==='titles'&&sportShowcase){
+    if(place!==1)currentQuery.set('titlePlace',String(place));
+    if(podiumClass)currentQuery.set('podium',podiumClass);
+  }
   const shareUrl=()=>new URL('/hall-of-fame'+(currentQuery.size?'?'+currentQuery:''),window.location.origin).href;
   const shareKey=currentQuery.toString();
   useEffect(()=>setShareState('idle'),[shareKey]);
@@ -60,50 +94,76 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     catch{setShareState('manual');}
   };
   const awards = useSportAwards(view==='awards'?'/sport-achievements?' + params:'');
-  const clear = () => {setYear(''); setDirection(''); setSportClass(''); setKind('');};
-  return <div className="sport-hall">
+  const clear = () => {setYear(''); setDirection(''); setSportClass(''); setKind(''); if(view==='titles'){setTitlePlace('');setPodiumClass('');}};
+  const shareControl=(compact:boolean)=><>
+    <button type="button" className={compact?'sport-hall-copy':'u-btn u-quiet'} aria-label="Скопировать ссылку на зачёт" onClick={()=>void share()}>
+      {compact?<><Link2 size={16} aria-hidden/>Скопировать ссылку</>:'Скопировать ссылку на зачёт'}
+    </button>
+    {shareState==='copied'&&<span role="status">Ссылка скопирована</span>}
+    {shareState==='manual'&&<label>Ссылка на текущий зачёт<input value={shareUrl()} readOnly onFocus={event=>event.target.select()}/></label>}
+  </>;
+  const selectedClass=classes.find(row=>row.id===sportClass);
+  const hallFilterCount=params.size+Number(view==='titles'&&sportShowcase&&place!==1);
+  const directionLabel=directions.find(row=>row.id===direction)?.name;
+  const titleFilterContext=[year?'Сезон '+year:'Все сезоны',directionLabel,selectedClass?'Класс: '+selectedClass.name:undefined,place===2?'Вице-чемпионы':place===3?'Бронзовые призёры':undefined].filter(Boolean).join(' · ');
+  return <div className="sport-hall" data-hall-view={view}>
     <div className="sport-hall-intro-bar">
       <p className="sport-hall-intro">Победители и призёры этапов, действующие рекордсмены и история рекордов USD.</p>
-      {view!=='compare'&&<button className="u-btn u-quiet" type="button" onClick={()=>void share()}>Скопировать ссылку на зачёт</button>}
-      {shareState==='copied'&&view!=='compare'&&<span role="status">Ссылка скопирована</span>}
-      {shareState==='manual'&&view!=='compare'&&<label>Ссылка на текущий зачёт<input value={shareUrl()} readOnly onFocus={event=>event.target.select()}/></label>}
+      {view!=='compare'&&shareControl(false)}
     </div>
     <div className="sport-hall-workbar"><nav className="u-actions" aria-label="Разделы Зала славы">
-      {([['awards','Достижения'],['wins','Победы'],['podiums','Подиумы'],['titles','Титулы сезонов'],['compare','Сравнение']] as const).map(([id,label])=>
+      {([['awards','Достижения','Награды'],['wins','Победы','Победы'],['podiums','Подиумы','Подиумы'],['titles','Титулы сезонов','Титулы'],['compare','Сравнение','Сравнение']] as const).map(([id,label,short])=>
         <button key={id} type="button" className={view===id?'u-btn u-primary':'u-btn u-quiet'} aria-pressed={view===id}
-          onClick={()=>setView(id==='awards'?'':id)}>{label}</button>)}
+          aria-label={id==='titles'?label:undefined} onClick={()=>setView(id==='awards'?'':id)}>{label===short?label:<><span className="sport-hall-label-wide">{label}</span><span className="sport-hall-label-short">{short}</span></>}</button>)}
     </nav>
     {filters.loading && <span className="sport-hall-filter-pending" role="status">Загружаем фильтры…</span>}
     {filters.failed && <PublicReadError retry={filters.retry}>Не удалось загрузить фильтры.</PublicReadError>}
-    {filters.data && <div className="usd-filter-layout">
-      <CollapsibleFilters theme="public" activeCount={params.size} compactGrid>
-      <label>Сезон<select id="sport-season" value={year} onChange={event => setYear(event.target.value)}>
+    {filters.data && <div className="usd-filter-layout" onKeyDown={event=>{
+      if(view!=='titles'||event.key!=='Escape')return;
+      const disclosure=event.currentTarget.querySelector('details[open]') as HTMLDetailsElement|null;
+      if(disclosure){event.preventDefault();disclosure.open=false;disclosure.querySelector('summary')?.focus({preventScroll:true});}
+    }}>
+      {view==='titles'&&<p className="usd-title-filter-summary" role="status">{titleFilterContext}</p>}
+      <CollapsibleFilters theme="public" activeCount={hallFilterCount} compactGrid label="Фильтры">
+      {view==='titles'&&<TitleClassPicker key={JSON.stringify([year,direction,sportClass])} classes={classes} direction={direction} value={sportClass} onApply={value=>{setSportClass(value);setPodiumClass('');}}/>}
+      <label>Сезон<select id="sport-season" value={year} onChange={event => {setYear(event.target.value);if(view==='titles')setPodiumClass('');}}>
         <option value="">Все сезоны</option>
         {filters.data.years.map(value => <option key={value} value={value}>{value}</option>)}
       </select></label>
-      <label>Направление<select id="sport-direction" value={direction} onChange={event => {setDirection(event.target.value); setSportClass('');}}>
+      <label>Направление<select id="sport-direction" value={direction} onChange={event => {setDirection(event.target.value); setSportClass('');if(view==='titles')setPodiumClass('');}}>
         <option value="">Все направления</option>
         {directions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></label>
-      <label>Класс<select id="sport-class" value={sportClass} onChange={event => setSportClass(event.target.value)}>
-        <option value="">Все классы</option>
-        {classes.filter(row => !direction || row.direction.id === direction).map(row => <option key={row.id} value={row.id}>{direction ? row.name : row.direction.name + ' · ' + row.name}</option>)}
-      </select></label>
+      {view!=='titles'&&<label>Класс<select id="sport-class" value={sportClass} onChange={event=>setSportClass(event.target.value)}>
+        <ClassOptions classes={classes} direction={direction}/>
+      </select></label>}
+      {view==='titles'&&sportShowcase&&<div className="usd-title-rank-filter" role="group" aria-labelledby="usd-title-rank-label">
+        <span id="usd-title-rank-label">Титул</span>
+        {([[1,'Чемпионы'],[2,'Вице-чемпионы'],[3,'Бронзовые призёры']] as const).map(([rank,label])=><button
+          key={rank} type="button" aria-pressed={place===rank} onClick={event=>{
+            setTitlePlace(rank===1?'':String(rank));
+            const disclosure=event.currentTarget.closest('details');
+            if(disclosure){disclosure.open=false;disclosure.querySelector('summary')?.focus({preventScroll:true});}
+          }}>{label}</button>)}
+      </div>}
       {view==='awards'&&<label>Достижение<select id="sport-kind" value={activeKind} onChange={event => setKind(event.target.value)}>
         <option value="">Все достижения</option>
         {sportShowcase&&<option value="RECORD_HISTORY">История рекордов</option>}
         {Object.entries(sportAwardLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
       </select></label>}
+      {view==='titles'&&hallFilterCount>0&&<button className="u-btn u-quiet" type="button" onClick={clear}>Сбросить фильтры</button>}
       </CollapsibleFilters>
-      {Boolean(params.size) && <button className="u-btn u-quiet" type="button" onClick={clear}>Сбросить фильтры</button>}
-    </div>}</div>
+      {view!=='titles'&&Boolean(params.size)&&<button className="u-btn u-quiet" type="button" onClick={clear}>Сбросить фильтры</button>}
+    </div>}
+    {view!=='compare'&&<div className="sport-hall-mobile-share">{shareControl(true)}</div>}
+    </div>
     {view==='awards'&&<>
       {sportShowcase&&<button className="u-btn u-quiet" type="button" aria-pressed={recordHistory}
         onClick={()=>setKind(recordHistory?'':'RECORD_HISTORY')}>История рекордов</button>}
       {recordHistory?<RecordTimeline awards={awards}/>:<SportAwardList awards={awards} showAthlete/>}
     </>}
     {(view==='wins'||view==='podiums')&&<PodiumTotals key={view+params} query={params.toString()} metric={view}/>}
-    {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete showcase={sportShowcase} catalog={classes}/>}
+    {view==='titles'&&<SeasonTitles key={params.toString()} path={'/sport-achievements/classifications?'+params} showAthlete showcase={sportShowcase} catalog={classes} place={place} podiumClass={podiumClass} onSelect={setPodiumClass}/>}
     {view==='compare'&&<PublicAthleteComparison initialOpen shareable/>}
   </div>;
 }
