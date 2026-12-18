@@ -35,7 +35,7 @@ const catalog=[
  {id:'other-spl',name:'2x2',direction:{id:'dir-spl',name:'SPL'}},
  {id:'bass',name:'BassRace 129.9',direction:{id:'dir-bass',name:'BassRace'}},
 ];
-const titles=[1,2,3].map(place=>({id:'title-'+place,place,year:2026,participantId:'athlete-'+place,classId:'spl',className:'Limited 2.0',
+const titles=[1,2,3].map(place=>({id:'title-'+place,finalMeasure:place===1?{value:152.375,unit:'DB'}:null,place,year:2026,participantId:'athlete-'+place,classId:'spl',className:'Limited 2.0',
  seasonCar:{id:'car-'+place,brand:['Toyota','Honda','Lada'][place-1],model:['Celica','Civic','Kalina Sport'][place-1]},
  currentTeam:place===1?'Гараж Север':undefined,hasPhoto:place!==2,firstName:['Илья','Артём','Максим'][place-1],lastName:['Марков','Крылов','Воронов'][place-1],direction:'SPL',sourceStageId:stages[0].id,sourceStageName:stages[0].name,protocolUrl:'/results?stageId=final-a'}));
 titles.push({...titles[0],id:'king-fixture',classId:'king-of-bassrace',className:'King of BassRace',direction:'BassRace',nomination:'KING_OF_BASSRACE'});
@@ -223,6 +223,12 @@ try{
   assert.equal(await spl.getByRole('heading',{name:'Чемпионы сезона 2026',exact:true}).count(),1);
   assert.equal(await spl.locator('.usd-title-medal').nth(1).getByRole('heading',{name:'Вице-чемпионы',exact:true}).count(),1);
   const medals=spl.locator('.usd-title-result[data-class="spl"]');
+  const score=medals.first().locator('.usd-title-measure:visible');
+  assert.match(await score.innerText(),/152,375 дБ/);
+  assert.equal(await medals.nth(1).locator('.usd-title-measure').count(),0);
+  assert.equal(await podium.locator('[data-class="bass"] .usd-title-measure,[data-nomination] .usd-title-measure').count(),0);
+  const scoreBox=await score.boundingBox(),nameBox=await medals.first().locator('.usd-title-podium__name').boundingBox();
+  assert.ok(scoreBox&&nameBox&&(width>=760?scoreBox.x>=nameBox.x+nameBox.width:scoreBox.y>=nameBox.y+nameBox.height-1),'responsive final result placement');
   const screenshotOnly='.u-header,.u-mobile-dock,.u-skip{visibility:hidden!important}';
   assert.equal(await medals.count(),3);
   assert.equal(await podium.locator('img:not(.usd-title-avatar)').count(),0,'season titles use only athlete portraits');

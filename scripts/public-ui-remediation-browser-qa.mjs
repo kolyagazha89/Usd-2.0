@@ -603,9 +603,13 @@ try {
  await page.getByRole('button',{name:'Титулы сезонов',exact:true}).click();
  await page.getByRole('link',{name:'Утверждённый итоговый протокол'}).waitFor();
  const gallery=page.locator('.usd-title-gallery');
- await gallery.getByText('Чемпион сезона 2026',{exact:true}).waitFor();
- assert.equal(await gallery.getByText('Чемпион сезона 2026',{exact:true}).count(),1);
- const ordinaryChampion=gallery.locator('.sport-award-card').filter({has:page.getByText('Чемпион сезона 2026',{exact:true})});
+ const splTitles=gallery.locator('.usd-title-direction').filter({has:page.getByRole('heading',{name:'SPL',exact:true})});
+ const winners=splTitles.locator('.usd-title-medal[data-medal="1"]');
+ await winners.getByRole('heading',{name:'Чемпионы сезона 2026',exact:true}).waitFor();
+ assert.equal(await winners.count(),1);
+ const ordinaryChampion=winners.locator('.usd-title-result[data-place="1"]').filter({has:page.getByText(classRow.name,{exact:true})});
+ assert.equal(await ordinaryChampion.count(),1);
+ assert.equal(await ordinaryChampion.locator('.usd-title-measure').count(),0,'a manual edition has no linked final reading');
  const kingCard=gallery.locator('[data-nomination="KING_OF_BASSRACE"]');
  await ordinaryChampion.getByText('Сейчас в команде: Синтетический клуб').waitFor();
  assert.equal(await ordinaryChampion.locator('a[href="/cars/synthetic-car"]').count(),1);

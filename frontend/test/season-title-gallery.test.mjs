@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {groupSeasonTitles,seasonClassCaption,seasonDirectionMedalGroups} from '../src/public/season-title-gallery.ts';
+import {groupSeasonTitles,seasonClassCaption,seasonDirectionMedalGroups,formatSeasonFinalMeasure} from '../src/public/season-title-gallery.ts';
 
 const title=(year,classId,id,place,firstName='Спортсмен')=>({year,classId,id,place,firstName});
 
@@ -93,4 +93,15 @@ test('direction results show all champions first without inventing places or mer
   [1,[['limited','a'],['2x2','b']]],[2,[['2x2','a']]],[3,[['limited','b']]],
  ]);
  assert.deepEqual(nominations.map(row=>row.classId),['nomination']);
+});
+
+test('formats only a recorded final reading with a known unit; no surrogate for BassRace or manual awards',()=>{
+ const final={sourceStageId:'final',className:'Стрит',direction:'SPL',finalMeasure:{value:152.375,unit:'DB'}};
+ assert.equal(formatSeasonFinalMeasure(final),'152,375 дБ');
+ assert.equal(formatSeasonFinalMeasure({...final,finalMeasure:{value:24.48,unit:'MPS'}}),'24,48 м/с');
+ for(const change of [{sourceStageId:null},{finalMeasure:null},{finalMeasure:{value:null,unit:'DB'}},
+   {finalMeasure:{value:NaN,unit:'MPS'}},{finalMeasure:{value:100,unit:'OTHER'}},
+   {className:'Bass-Race 129.9'},{direction:'Bass Race'},{nomination:'KING_OF_BASSRACE'}]){
+  assert.equal(formatSeasonFinalMeasure({...final,...change}),null);
+ }
 });

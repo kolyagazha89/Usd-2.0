@@ -25,6 +25,7 @@ type PublicTitle = {
   sourceStageId?: string|null;
   sourceStageName?: string|null;
   nomination?: 'KING_OF_BASSRACE'|null;
+  finalMeasure?: {value:number;unit:'DB'|'MPS'}|null;
   hasPhoto?: boolean;
   currentTeam?: string|null;
   seasonCar?: {id:string;brand:string;model:string}|null;
@@ -97,7 +98,7 @@ export class SeasonClassificationsService {
     const automatic=featureEnabled('automaticSeasonChampions',featureControlsFromNavigation(settings?.navigation));
     const visibility=owner ? Prisma.sql`TRUE` : publicAwardConsent(version);
     const showcase=!owner&&featureEnabled('sportShowcase',featureControlsFromNavigation(settings?.navigation));
-    const gallery=showcase?Prisma.sql`,
+    const gallery=showcase?Prisma.sql`,page."finalMeasure",
       CASE WHEN profile."publicationConsent" @> '{"team":true}'::jsonb THEN profile.team END AS "currentTeam",
       (profile."publicationConsent" @> '{"profilePhoto":true}'::jsonb AND NULLIF(profile."photoUrl",'') IS NOT NULL) AS "hasPhoto",
       CASE WHEN profile."publicationConsent" @> '{"car":true,"carPhoto":true}'::jsonb THEN (
@@ -124,7 +125,7 @@ export class SeasonClassificationsService {
       FROM (SELECT * FROM (
         SELECT sc.id, s.year, c.id AS "classId", c.name AS "className", d.name AS direction,
           p.id AS "participantId", p."firstName", p."lastName", sc."protocolUrl", e.place,
-          NULL::text AS "sourceStageId",NULL::text AS "sourceStageName",NULL::text AS nomination,sc."seasonId"
+          NULL::text AS "sourceStageId",NULL::text AS "sourceStageName",NULL::text AS nomination,sc."seasonId",NULL::jsonb AS "finalMeasure"
         FROM "SeasonClassification" sc
         JOIN "Season" s ON s.id=sc."seasonId"
         JOIN "Class" c ON c.id=sc."classId"
@@ -141,7 +142,10 @@ export class SeasonClassificationsService {
           UNION ALL
           SELECT concat('final-',f."sourceStageId",'-',f."classId",'-',f.place) AS id,f.year,c.id,c.name,d.name,
             p.id,p."firstName",p."lastName",concat('/results?stageId=',f."sourceStageId") AS "protocolUrl",
-            f.place,f."sourceStageId",f."sourceStageName",NULL::text AS nomination,f."seasonId"
+            f.place,f."sourceStageId",f."sourceStageName",NULL::text AS nomination,f."seasonId",
+            CASE WHEN f.unit IN ('DB','MPS') AND f.value>=0
+              AND concat_ws(' ',d.name,c.name,c.code) !~* 'bass[[:space:]_-]*race'
+              THEN jsonb_build_object('value',f.value,'unit',f.unit) END
           FROM final_placements f
           JOIN valid_final_classes v USING ("sourceStageId","classId")
           JOIN "Class" c ON c.id=f."classId"
@@ -152,7 +156,7 @@ export class SeasonClassificationsService {
         ${automatic&&!classId?Prisma.sql`
           UNION ALL
           SELECT concat('king-',g.id),g.year,'king-of-bassrace','King of BassRace','BassRace',
-            p.id,p."firstName",p."lastName",concat('/results?stageId=',g.id),1,g.id,g.name,'KING_OF_BASSRACE',g."seasonId"
+            p.id,p."firstName",p."lastName",concat('/results?stageId=',g.id),1,g.id,g.name,'KING_OF_BASSRACE',g."seasonId",NULL::jsonb
           FROM kings k JOIN season_finals g ON g.id=k."sourceStageId"
           JOIN "Participant" p ON p.id=k."participantId"
           WHERE ${visibility} ${athleteId ? Prisma.sql`AND p.id=${athleteId}` : Prisma.empty}

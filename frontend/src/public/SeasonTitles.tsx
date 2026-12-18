@@ -5,13 +5,13 @@ import {PageSkeleton} from '../ui/PageSkeleton';
 import {ArrowUpRight, Award, Medal, Trophy} from 'lucide-react';
 import {usePublicResource} from './use-public-resource';
 
-import {groupSeasonTitlesByDirection,seasonDirectionMedalGroups,seasonClassCaption,type SeasonTitleCatalogClass} from './season-title-gallery';
+import {groupSeasonTitlesByDirection,seasonDirectionMedalGroups,seasonClassCaption,formatSeasonFinalMeasure,type SeasonFinalMeasure,type SeasonTitleCatalogClass} from './season-title-gallery';
 import './season-title-gallery.css';
 
 export type SeasonTitle = {id:string;year:number;classId:string;className:string;direction:string;participantId:string;
  firstName:string;lastName:string;protocolUrl:string;place:number;
  sourceStageId?:string|null;sourceStageName?:string|null;nomination?:'KING_OF_BASSRACE'|null;
- hasPhoto?:boolean;currentTeam?:string|null;seasonCar?:{id:string;brand:string;model:string}|null};
+ finalMeasure?:SeasonFinalMeasure|null;hasPhoto?:boolean;currentTeam?:string|null;seasonCar?:{id:string;brand:string;model:string}|null};
 type TitlePage = {data:SeasonTitle[];nextCursor:string|null};
 const labels = ['Чемпион USD','Вице-чемпион USD','Бронзовый призёр сезона'];
 const icons = [Trophy,Award,Medal];
@@ -27,6 +27,7 @@ function TitleProtocol({row}:{row:SeasonTitle}){
 function SeasonAwardRow({row,showProtocol}:{row:SeasonTitle;showProtocol:boolean}){
  const king=row.nomination==='KING_OF_BASSRACE';
  const Icon=icons[row.place-1]??Award;
+ const measure=formatSeasonFinalMeasure(row);
  return <li className="usd-title-result" data-place={king?undefined:row.place} data-nomination={king?row.nomination:undefined} data-class={row.classId}>
   <div className="usd-title-result__athlete">
    <Link className="usd-title-identity" to={'/participants/'+encodeURIComponent(row.participantId)}>
@@ -34,7 +35,7 @@ function SeasonAwardRow({row,showProtocol}:{row:SeasonTitle;showProtocol:boolean
     <span className="usd-title-result__identity-copy">
      {king&&<span className="usd-title-result__label">{seasonTitleLabel(row)}</span>}
      <span className="usd-title-podium__name">{row.lastName} {row.firstName}</span>
-     {!king&&<span className="usd-title-result__label">{row.className}</span>}
+     {!king&&<span className="usd-title-result__label"><span>{row.className}</span>{measure&&<span className="usd-title-measure usd-title-measure--inline"><span aria-hidden> · </span><span className="usd-title-measure__context">Результат финала: </span>{measure}</span>}</span>}
     </span>
    </Link>
    {king&&<p className="usd-title-result__note">Победа во всех классах финала</p>}
@@ -47,6 +48,7 @@ function SeasonAwardRow({row,showProtocol}:{row:SeasonTitle;showProtocol:boolean
    </Link>}
    {showProtocol&&<TitleProtocol row={row}/>}
   </div>}
+  {measure&&<span className="usd-title-measure usd-title-measure--column"><span className="usd-title-measure__context">Результат финала: </span>{measure}</span>}
  </li>;
 }
 

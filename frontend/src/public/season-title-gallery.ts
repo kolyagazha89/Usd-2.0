@@ -82,3 +82,14 @@ export function seasonDirectionMedalGroups<T extends TitledClass>(classes:readon
  }
  return {places:[...byPlace].sort(([a],[b])=>a-b).map(([place,rows])=>({place,rows})),nominations};
 }
+
+export type SeasonFinalMeasure = {value:number;unit:'DB'|'MPS'};
+const finalNumber=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
+/** Never substitute a personal best or infer a unit from the discipline. */
+export function formatSeasonFinalMeasure(row:{sourceStageId?:string|null;className:string;direction:string;nomination?:string|null;finalMeasure?:SeasonFinalMeasure|null}){
+ const m=row.finalMeasure;
+ if(!row.sourceStageId||row.nomination||!m||!Number.isFinite(m.value)||m.value<0||
+   /bass[\s_-]*race/i.test(row.direction+' '+row.className))return null;
+ const unit=m.unit==='DB'?'дБ':m.unit==='MPS'?'м/с':null;
+ return unit?finalNumber.format(m.value)+' '+unit:null;
+}
