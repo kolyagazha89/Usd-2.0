@@ -16,7 +16,7 @@ test('garage journal retries only unfinished photos and never publishes an incom
  const globals={window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
   __journalApi:{
    async readMountedJournalCapabilities(){capabilityProbes++;return {enabled:true,canSubmit:true,canPrepareDraft:true}},
-   async apiGet(path){if(path==='/garage-journal/cars/car1/mine/one')return entry;reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,canPrepareDraft:true,items:entry?[entry]:[]}},
+   async apiGet(path){if(/^\/garage-journal\/cars\/[^/]+\/mine\/one$/.test(path))return entry;reads++;if(failRead)throw Object.assign(Error('Временно недоступно (503)'),{status:503});if(reads>1&&!actions.length)throw Error('offline');return {enabled:true,canSubmit:true,canPrepareDraft:true,items:entry?[entry]:[]}},
    async apiPost(url,value){creates++;entry={id:'one',status:'DRAFT',version:1,title:value.title,body:value.body};return entry},
    async apiPatch(url,value){if(failSave)throw Error('Временно недоступно (503)');actions.push(value.action);entry={...entry,...value,version:entry.version+1,status:value.action==='PUBLISH'?'PUBLISHED':'DRAFT'};return entry},
    async uploadGarageJournalPhoto(id,file){uploads.push(file.name);if(heldUpload)await heldUpload;if(file.name==='2.png'&&!allowUpload)throw Error('offline');return file.name},
@@ -228,6 +228,47 @@ test('garage journal retries only unfinished photos and never publishes an incom
   assert.equal(document.querySelector('[aria-label="Незагруженное фото"]'),null);
   assert.equal(document.querySelector('[aria-label="Абзац 1"]').value,'Текст после обновления во время восстановления');
   assert.equal(btn(/Опубликовать/).disabled,false);
+  // A slow upload must not lock typing or replace the latest local revision.
+  {
+   const writer={entryId:'',seed:{capabilities:{enabled:true,canSubmit:true,canPrepareDraft:true}},close:()=>{}};
+   await act(async()=>root.render(createElement(Journal,{carId:'background',accountId:'member-a',writer})));
+   await fill('Заголовок статьи','Кузов');
+   await fill('Абзац 1','Текст до фото');
+   let firstDone,secondDone;
+   heldUpload=new Promise(resolve=>firstDone=resolve);
+   const count=uploads.length;
+   const picker=document.querySelector('[aria-label="Добавить фото"]');
+   Object.defineProperty(picker,'files',{value:['first.png','second.png'].map(n=>new window.File(['photo'],n,{type:'image/png'}))});
+   await act(async()=>picker.dispatchEvent(new window.Event('change',{bubbles:true})));
+   assert.equal(uploads.length,count+1);
+   const lead=document.querySelector('[aria-label="Абзац 1"]');
+   assert.equal(lead.disabled,false,'typing stays available while the first upload awaits transfer');
+   assert.ok(btn(/Сохранить черновик/).disabled,'no document mutation while media is pending');
+   assert.ok(btn(/Опубликовать/).disabled);
+   await fill('Заголовок статьи','Кузов и усилитель');
+   await fill('Абзац 1','Новый текст до фото');
+   await act(async()=>{heldUpload=new Promise(resolve=>secondDone=resolve);firstDone()});
+   assert.equal(uploads.length,count+2);
+   await fill('Абзац 1','Обновлённый текст после первого фото');
+   await fill('Подпись к фото','Первая фотография');
+   await act(async()=>{heldUpload=undefined;secondDone()});
+   assert.equal(document.querySelector('[aria-label="Заголовок статьи"]').value,'Кузов и усилитель');
+   assert.equal(document.querySelector('[aria-label="Абзац 1"]').value,'Обновлённый текст после первого фото');
+   assert.equal([...document.querySelectorAll('figure')].length,2);
+   const scopedSnapshot=()=>Array.from({length:window.sessionStorage.length},(_,idx)=>window.sessionStorage.key(idx))
+    .filter(key=>key?.includes(':background:')).map(key=>JSON.parse(window.sessionStorage.getItem(key)))[0];
+   assert.deepEqual(scopedSnapshot().article,{id:'one',version:1},'latest text and uploads retain the server draft reference');
+   await act(async()=>root.render(null)); // Re-open this writer as after a fresh load.
+   await act(async()=>root.render(createElement(Journal,{carId:'background',accountId:'member-a',writer})));
+   await click(/Восстановить черновик/);
+   assert.equal(document.querySelector('[aria-label="Абзац 1"]').value,'Обновлённый текст после первого фото');
+   assert.equal([...document.querySelectorAll('figure')].length,2);
+   const before=creates;
+   await click(/Сохранить черновик/);
+   assert.equal(creates,before,'recovery does not create another article');
+   assert.deepEqual({id:entry.id,version:entry.version},{id:'one',version:2});
+   assert.deepEqual(entry.blocks.map(block=>block.kind==='image'?block.caption:block.text),['Обновлённый текст после первого фото','Первая фотография','']);
+  }
   // An old writer cannot start further file requests after a role/session change or Back.
   for(const scopeChange of ['unmount','expired']){
    const carId='guard-'+scopeChange;

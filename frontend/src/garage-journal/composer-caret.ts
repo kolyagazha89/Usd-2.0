@@ -1,7 +1,7 @@
 import {memberSoftKeyboardOpen} from "../participant/member-soft-keyboard";
 
-// Follow edits, never scroll/viewport events: after a reader drags away the
-// document stays put until they actually write again. No selection mutation.
+// Follow edits and the keyboard settling immediately after them. Manual
+// scrolling cancels this brief correction. Never mutate the selection.
 function lineInField(field:HTMLTextAreaElement){
  const rect=field.getBoundingClientRect(),css=getComputedStyle(field);
  const mirror=document.createElement('div'),mark=document.createElement('span');
@@ -24,7 +24,7 @@ function lineInField(field:HTMLTextAreaElement){
 export function followComposerEdits(canvas:HTMLElement){
  if(!window.visualViewport)return ()=>{};
  let frame=0,normalHeight=window.innerHeight,width=window.innerWidth,tail:HTMLDivElement|null=null;
- let previewing=false,resumeField:Element|null=null,resumeTimer=0;
+ let previewing=false,resumeField:Element|null=null,resumeTimer=0,editField:Element|null=null,editUntil=0;
  const viewport=window.visualViewport;
  canvas.setAttribute('data-writing-caret','');
  const keyboardOpen=()=>memberSoftKeyboardOpen(navigator.maxTouchPoints>0||window.matchMedia('(pointer: coarse)').matches,canvas.contains(document.activeElement),Math.max(normalHeight,window.innerHeight),viewport.height,viewport.scale);
@@ -34,7 +34,7 @@ export function followComposerEdits(canvas:HTMLElement){
    width=window.innerWidth;normalHeight=window.innerHeight;
   }else normalHeight=Math.max(normalHeight,window.innerHeight);
   const open=keyboardOpen();canvas.toggleAttribute('data-writing-keyboard',open);if(!open)clearTail();
-  if(open&&resumeField===document.activeElement)queue();
+  if(open&&(resumeField===document.activeElement||editField===document.activeElement&&performance.now()<editUntil))queue();
  };
  let mounted=true;
  const afterBlur=()=>queueMicrotask(()=>{if(mounted)geometry()});
@@ -65,7 +65,7 @@ export function followComposerEdits(canvas:HTMLElement){
   const toolbar=canvas.querySelector<HTMLElement>('[data-writing-toolbar]');
   const toolbarBottom=toolbar?.getBoundingClientRect().bottom??0;
   const ceiling=Math.max(vp.offsetTop+Math.min(56,vp.height*.12),Math.min(vp.offsetTop+vp.height*.35,toolbarBottom+8));
-  const floor=vp.offsetTop+vp.height-Math.min(128,vp.height*.31)-4; // Keep the whole line clear, including descent below the active glyph.
+  const floor=vp.offsetTop+vp.height-Math.min(152,vp.height*.36)-6; // Keep the whole line clear, including descent below the active glyph.
   const rect=field.getBoundingClientRect();
   if(rect.top>=ceiling&&rect.bottom<=floor)return;
   const line=field instanceof HTMLTextAreaElement?lineInField(field):rect;
@@ -74,27 +74,28 @@ export function followComposerEdits(canvas:HTMLElement){
  };
  const queue=()=>{if(!frame)frame=requestAnimationFrame(follow)};
  const clearResume=()=>{resumeField=null;window.clearTimeout(resumeTimer)};
- const cancelManual=()=>{clearResume();cancel()};
- const preview=()=>{previewing=true;clearResume();cancel()};
+ const edited=()=>{editField=document.activeElement;editUntil=performance.now()+450;queue()};
+ const cancelManual=()=>{editField=null;editUntil=0;clearResume();cancel()};
+ const preview=()=>{previewing=true;cancelManual()};
  const restore=()=>{
   previewing=false;clearResume();
   resumeField=document.activeElement;
   resumeTimer=window.setTimeout(clearResume,550);
   queue(); // A user explicitly returned to this caret, even if viewport is still settling.
  };
- const enter=(e:KeyboardEvent)=>{if(e.key==='Enter'&&!e.isComposing)queue()};
+ const enter=(e:KeyboardEvent)=>{if(e.key==='Enter'&&!e.isComposing)edited()};
  window.addEventListener('resize',geometry);viewport.addEventListener('resize',geometry);canvas.addEventListener('focusout',afterBlur);
- canvas.addEventListener('input',queue);
- canvas.addEventListener('compositionend',queue);
- canvas.addEventListener('usd:composer-edit',queue);
+ canvas.addEventListener('input',edited);
+ canvas.addEventListener('compositionend',edited);
+ canvas.addEventListener('usd:composer-edit',edited);
  canvas.addEventListener('usd:composer-preview',preview);
  canvas.addEventListener('usd:composer-resume',restore);
  canvas.addEventListener('keydown',enter);
  for(const event of ['pointerdown','touchmove','wheel'])window.addEventListener(event,cancelManual,{capture:true,passive:true});
  return ()=>{
   mounted=false;clearTail();canvas.removeAttribute('data-writing-caret');canvas.removeAttribute('data-writing-keyboard');window.removeEventListener('resize',geometry);viewport.removeEventListener('resize',geometry);canvas.removeEventListener('focusout',afterBlur);
-  clearResume();cancel();canvas.removeEventListener('usd:composer-edit',queue);
-  canvas.removeEventListener('usd:composer-preview',preview);canvas.removeEventListener('usd:composer-resume',restore);canvas.removeEventListener('input',queue);canvas.removeEventListener('compositionend',queue);
+  clearResume();cancel();canvas.removeEventListener('usd:composer-edit',edited);
+  canvas.removeEventListener('usd:composer-preview',preview);canvas.removeEventListener('usd:composer-resume',restore);canvas.removeEventListener('input',edited);canvas.removeEventListener('compositionend',edited);
   canvas.removeEventListener('keydown',enter);
   for(const event of ['pointerdown','touchmove','wheel'])window.removeEventListener(event,cancelManual,true);
  };

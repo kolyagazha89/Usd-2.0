@@ -48,7 +48,8 @@ function contextConfig(width){
 async function createFixture(browser,width){
  const context=await browser.newContext(contextConfig(width));
  let entries=new Map([[seeded.id,structuredClone(seeded)]]),mode='owner',active=true,uploadFails=0,failUploadNumber=0,listFails=0,lookupCode=200,uploadTarget='',mineCode=200,scheduledMine=null,scheduledWrite=null,writeCode=200;
- const calls={mine:0,detail:0,uploads:0,writes:[],other:[]};
+ const calls={mine:0,detail:0,uploads:0,uploadedAssets:[],writes:[],other:[]};
+ const photoUploadGates=new Map();
  await context.addInitScript(()=>localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2'));
  await context.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url()),p=url.pathname,m=request.method();
@@ -63,9 +64,11 @@ async function createFixture(browser,width){
   if(p.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:png});
   if(p==='/media/prepare'&&m==='POST'){uploadTarget=request.postDataJSON().targetId;return json({uploadToken:'fixture-upload'})}
   if(p==='/media/upload'&&m==='PUT'){
-   calls.uploads++;
-   if(uploadFails||calls.uploads===failUploadNumber){if(uploadFails)uploadFails--;return json({message:'Загрузка прервалась'},503)}
-   return json({success:true,targetId:uploadTarget});
+   const number=++calls.uploads,targetId=uploadTarget,gate=photoUploadGates.get(number);
+   if(gate){gate.markArrived();await gate.waitForRelease}
+   if(uploadFails||number===failUploadNumber){if(uploadFails)uploadFails--;return json({message:'Загрузка прервалась'},503)}
+   calls.uploadedAssets.push(targetId);
+   return json({success:true,targetId});
   }
   if(p===api+'/mine'&&m==='GET'){
    calls.mine++;
@@ -112,7 +115,18 @@ async function createFixture(browser,width){
  const page=await context.newPage(),errors=[];page.setDefaultTimeout(8000);page.setDefaultNavigationTimeout(10000);page.on('pageerror',error=>errors.push(error.message));
  return {context,page,calls,errors,entries,setMode:s=>mode=s,setActive:v=>active=v,failUpload:()=>uploadFails++,failUploadAt:n=>failUploadNumber=n,failList:()=>listFails++,lookup:v=>lookupCode=v,
   mineStatus:v=>mineCode=v,writeStatus:v=>writeCode=v,holdMine:()=>{let release;scheduledMine=new Promise(ok=>release=ok);return release},
-  holdWrite:()=>{let release;scheduledWrite=new Promise(ok=>release=ok);return release}};
+  holdWrite:()=>{let release;scheduledWrite=new Promise(ok=>release=ok);return release},
+  holdPhotoUpload:number=>{
+   let markArrived,release;
+   const began=new Promise(resolve=>{markArrived=resolve}),waitForRelease=new Promise(resolve=>{release=resolve});
+   photoUploadGates.set(number,{markArrived,waitForRelease});
+   return {release,arrived:async()=>{
+    let timer;
+    try{await Promise.race([began,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Photo PUT '+number+' did not start')),8000)})])}
+    finally{clearTimeout(timer)}
+   }};
+  }};
+
 }
 async function restorePhotoGap(browser,engine,collision=false){
  const {context,page,calls,entries,errors,failUploadAt}=await createFixture(browser,375);
@@ -172,6 +186,130 @@ async function restorePhotoGap(browser,engine,collision=false){
   assert.deepEqual(errors,[]);console.log(engine,375,collision?'same name+size':'same names, different sizes','PASS F5, exact failed photo slot, existing photo caption, intervening edits and selective retry through publication');
  }finally{await context.close()}
 }
+async function writeDuringPhotoUpload(browser,engine,width){
+ const {context,page,calls,entries,errors,failUploadAt,holdPhotoUpload}=await createFixture(browser,width);
+ const first=holdPhotoUpload(1),failed=holdPhotoUpload(2),retry=holdPhotoUpload(3),last=holdPhotoUpload(4);
+ const gates=[first,failed,retry,last];
+ await context.addInitScript(()=>{
+  window.__journalBackgroundFiles=[];
+  const fetch=window.fetch;
+  window.fetch=function(input,init){
+   if(init?.method==='PUT'&&init?.body instanceof File&&String(input).endsWith('/media/upload'))window.__journalBackgroundFiles.push(init.body.name);
+   return fetch.call(this,input,init);
+  };
+ });
+ const para=n=>page.getByRole('textbox',{name:'Абзац '+n,exact:true});
+ const caps=page.getByLabel('Подпись к фото');
+ const save=page.getByRole('button',{name:'Сохранить черновик',exact:true});
+ const publish=page.getByRole('button',{name:'Опубликовать',exact:true});
+ const type=async text=>{await page.keyboard.insertText(text);await pause(page)};
+ const selection=()=>page.evaluate(()=>{
+  const input=document.activeElement;
+  return {text:input?.value,start:input?.selectionStart,end:input?.selectionEnd,direction:input?.selectionDirection};
+ });
+ const setSelection=(field,start,end)=>field.evaluate((el,[from,to])=>el.setSelectionRange(from,to,'backward'),[start,end]);
+ const assertSaveGuard=async()=>{
+  assert.equal(await save.isDisabled(),true,'no server save while a photo is outstanding');
+  assert.equal(await publish.isDisabled(),true,'no publication while a photo is outstanding');
+  assert.deepEqual(calls.writes.map(([action])=>action),['create'],'only the empty server draft used for uploads exists');
+ };
+ try{
+  await page.goto(origin+write);
+  await page.getByLabel('Заголовок статьи').fill('Работаю, пока грузятся фото');
+  await para(1).fill('Начало.Финал.');
+  await para(1).evaluate(el=>{el.focus();el.setSelectionRange(7,7)});
+  failUploadAt(2);
+  const files=['before','middle','last'].map(name=>({name:name+'.png',mimeType:'image/png',buffer:png}));
+  await page.getByLabel('Добавить фото').setInputFiles(files);
+  await first.arrived();
+  await assertSaveGuard();
+  assert.equal(await para(2).isEditable(),true,'the manuscript is editable while the PUT is in flight');
+  await para(2).focus();await page.keyboard.press('End');
+  await type(' Проверили.');
+  await page.keyboard.press('Enter');
+  await type('Замер на месте.');
+  assert.equal(await para(3).inputValue(),'Замер на месте.');
+  await setSelection(para(3),0,5);
+  const beforeFirst=await selection();
+  assert.equal(beforeFirst.text,'Замер на месте.');
+  first.release();
+  await failed.arrived();
+  await caps.nth(0).waitFor();
+  await pause(page);
+  assert.deepEqual(await selection(),beforeFirst,'inserting a photo before the live paragraph preserves focus and selected text');
+  await type('Результат');
+  assert.equal(await para(4).inputValue(),'Результат на месте.','the next keystroke replaces only the intended selection');
+  await assertSaveGuard();
+  failed.release();
+  const gap=page.getByRole('group',{name:'Незагруженное фото'});
+  await gap.waitFor();
+  await assertSaveGuard();
+  assert.equal(await para(4).inputValue(),'Результат на месте.');
+  await caps.nth(0).fill('Первый кадр');
+  await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+  await retry.arrived();
+  await assertSaveGuard();
+  await para(4).focus();await page.keyboard.press('End');
+  await page.keyboard.press('Enter');await type('Итог оставили.');
+  retry.release();
+  await last.arrived();
+  await caps.nth(1).waitFor();
+  await pause(page);
+  assert.equal((await selection()).text,'Итог оставили.','resuming a failed photo cannot send focus back to its slot');
+  assert.equal(await para(6).inputValue(),'Итог оставили.');
+  await setSelection(para(6),5,13);
+  const beforeLast=await selection();
+  last.release();
+  await gap.waitFor({state:'detached'});
+  await caps.nth(2).waitFor();
+  await pause(page);
+  assert.deepEqual(await selection(),beforeLast,'last photo completion does not steal focus or selection');
+  await type('сохранили');
+  assert.equal(await para(7).inputValue(),'Итог сохранили.');
+  assert.equal(await caps.nth(0).inputValue(),'Первый кадр','retry preserves edits to already uploaded photos');
+  assert.equal(calls.uploads,4);
+  assert.deepEqual(await page.evaluate(()=>window.__journalBackgroundFiles),['before.png','middle.png','middle.png','last.png']);
+  assert.equal(await save.isEnabled(),true);
+  await save.click();
+  await page.getByText('Черновик сохранён.',{exact:true}).waitFor();
+  assert.deepEqual(calls.writes.map(([action])=>action),['create','EDIT']);
+  const blocks=entries.get(fixtureStoryId).blocks;
+  assert.deepEqual(blocks.map(b=>b.kind==='image'?b.caption:b.text),['Начало.','Первый кадр','','','Финал. Проверили.','Результат на месте.','Итог сохранили.']);
+  assert.deepEqual(blocks.filter(b=>b.kind==='image').map(b=>b.assetId),calls.uploadedAssets,'final save has each successful image once in selection order');
+  assert.deepEqual(errors,[]);
+  console.log(engine,width,'PASS writing and selection during delayed uploads, failed-photo retry, exact final save');
+ }finally{
+  for(const gate of gates)gate.release();
+  await context.close();
+ }
+}
+
+async function distinguishAdjacentHeadings(browser,engine){
+ const {context,page,errors,calls}=await createFixture(browser,375);
+ try{
+  await page.goto(origin+write);
+  await page.getByLabel('Заголовок статьи').fill('Два соседних заголовка');
+  const lead=page.getByRole('textbox',{name:'Абзац 1',exact:true});
+  await lead.fill('Начало.');
+  await lead.press('End');
+  const insert=page.getByRole('button',{name:'Добавить подзаголовок',exact:true});
+  const heading=n=>page.getByRole('textbox',{name:'Подзаголовок '+n,exact:true});
+  await insert.click();await heading(2).fill('Исходный раздел');
+  // Insert another heading ahead of a live heading (not a replacement).
+  await lead.focus();await lead.press('End');await insert.click();
+  await heading(2).fill('Вставленный раздел');
+  assert.equal(await heading(3).inputValue(),'Исходный раздел');
+  await heading(3).focus();
+  await page.getByRole('button',{name:'Действия с фрагментом',exact:true}).click();
+  assert.equal(await page.getByRole('group',{name:'Действия с фрагментом 3',exact:true}).count(),1,
+   'adjacent same-kind blocks must have separate active identities');
+  await page.getByRole('button',{name:'Удалить блок 3',exact:true}).click();
+  assert.match(await page.locator('.journal-fragment-sheet small').textContent(),/Исходный раздел/);
+  assert.deepEqual(errors,[]);assert.deepEqual(calls.writes,[]);
+  console.log(engine,375,'PASS adjacent headings retain distinct identities and correct toolbar targets');
+ }finally{await context.close()}
+}
+
 async function shell(browser,engine,width){
  const fx=await createFixture(browser,width),{page,calls,context,errors}=fx;
  try{
@@ -307,7 +445,7 @@ async function keyboard(browser,engine,width,mode){
   await page.evaluate(()=>{
    window.qaKeyboardHeight=410;Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>window.qaKeyboardHeight});
    const glass=document.createElement('div');glass.id='qa-keyboard';
-   Object.assign(glass.style,{position:'fixed',inset:'292px 0 0',zIndex:9999,background:'#d3d8de',color:'#343b45',pointerEvents:'none',font:'13px system-ui',textAlign:'center',paddingTop:'16px'});
+   Object.assign(glass.style,{position:'fixed',inset:'270px 0 0',zIndex:9999,background:'#d3d8de',color:'#343b45',pointerEvents:'none',font:'13px system-ui',textAlign:'center',paddingTop:'16px'});
    glass.textContent='Область клавиатуры · имитация';document.body.append(glass);
    const field=document.querySelector('.garage-editor-row[data-composer-row="7"] textarea');
    field.focus({preventScroll:true});field.setSelectionRange(field.value.length,field.value.length);
@@ -323,15 +461,21 @@ async function keyboard(browser,engine,width,mode){
   await page.evaluate(()=>{const el=document.activeElement;el.setRangeText(' 152.8',el.selectionStart,el.selectionEnd,'end');el.dispatchEvent(new InputEvent('input',{data:' 152.8',inputType:'insertCompositionText',isComposing:true,bubbles:true}));});
   await pause(page);await visible('IME');
   await page.keyboard.press('Enter');await pause(page);await visible('Enter');
-  await page.keyboard.insertText('Записываю итог.');await pause(page);const edit=await visible('input');
+  await page.keyboard.insertText('Записываю итог.');await pause(page);await visible('input');
+  // The keyboard/accessory frame can finish moving after Safari has delivered input.
+  await page.evaluate(()=>{
+   window.qaKeyboardHeight=380;document.getElementById('qa-keyboard').style.top='242px';
+   visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await pause(page);const settled=await visible('keyboard resizes shortly after input');
   await page.evaluate(()=>{window.dispatchEvent(new Event('touchmove'));window.scrollBy(0,-120);visualViewport.dispatchEvent(new Event('resize'))});await pause(page);
-  assert.ok(Math.abs(await page.evaluate(()=>scrollY)-Math.max(0,edit.y-120))<=2,'resize must not undo manual scroll');
+  assert.ok(Math.abs(await page.evaluate(()=>scrollY)-Math.max(0,settled.y-120))<=2,'resize must not undo manual scroll');
   await page.keyboard.insertText(' Замер без перегруза.');await pause(page);await visible('typing resumes after drag');
   if(out&&width===390&&mode==='visual')await page.screenshot({path:join(out,`${engine}-390-keyboard.png`)});
   // A short mobile keyboard can otherwise clamp the scroll after the preview hides
   // the original textarea and its temporary scroll tail.
   await page.evaluate(()=>{
-   window.qaKeyboardHeight=250;document.getElementById('qa-keyboard').style.top='173px';
+   window.qaKeyboardHeight=250;document.getElementById('qa-keyboard').style.top='160px';
    visualViewport.dispatchEvent(new Event('resize'));
   });
   if(mode==='layout')await page.setViewportSize({width,height:250});
@@ -522,6 +666,8 @@ try{
    await gatesAndSaving(browser,engine);
    await restorePhotoGap(browser,engine);
    await restorePhotoGap(browser,engine,true);
+   for(const width of [375,1440])await writeDuringPhotoUpload(browser,engine,width);
+   await distinguishAdjacentHeadings(browser,engine);
    await enforceLength(browser,engine);
    await guardAndStalePermissions(browser,engine);
    for(const width of [320,1440])await writeList(browser,engine,width);
