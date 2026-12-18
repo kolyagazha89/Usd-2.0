@@ -40,8 +40,8 @@ const titles=[1,2,3].map(place=>({id:'title-'+place,finalMeasure:place===1?{valu
  currentTeam:place===1?'Гараж Север':undefined,hasPhoto:place!==2,firstName:['Илья','Артём','Максим'][place-1],lastName:['Марков','Крылов','Воронов'][place-1],direction:'SPL',sourceStageId:stages[0].id,sourceStageName:stages[0].name,protocolUrl:'/results?stageId=final-a'}));
 titles.push({...titles[0],id:'king-fixture',classId:'king-of-bassrace',className:'King of BassRace',direction:'BassRace',nomination:'KING_OF_BASSRACE'});
 titles.push(
- {...titles[2],id:'other-spl',classId:'other-spl',className:'2x2',place:1,seasonCar:{id:'car-4',brand:'Lada',model:'2114'}},
- {...titles[0],id:'other-spl-second',classId:'other-spl',className:'2x2',place:2,seasonCar:null},
+ {...titles[2],id:'other-spl',finalMeasure:{value:149.2,unit:'DB'},classId:'other-spl',className:'2x2',place:1,seasonCar:{id:'car-4',brand:'Lada',model:'2114'}},
+ {...titles[0],id:'other-spl-second',finalMeasure:{value:148.54,unit:'DB'},classId:'other-spl',className:'2x2',place:2,seasonCar:null},
  {...titles[2],id:'bass',classId:'bass',className:'BassRace 129.9',direction:'BassRace',place:1,seasonCar:null},
 );
 let browser;
@@ -222,6 +222,13 @@ try{
    [['1','spl'],['1','other-spl'],['2','spl'],['2','other-spl'],['3','spl']]);
   assert.equal(await spl.getByRole('heading',{name:'Чемпионы сезона 2026',exact:true}).count(),1);
   assert.equal(await spl.locator('.usd-title-medal').nth(1).getByRole('heading',{name:'Вице-чемпионы',exact:true}).count(),1);
+  const championGroup=spl.locator('[data-medal="1"]'), silverGroup=spl.locator('[data-medal="2"]'), bronzeGroup=spl.locator('[data-medal="3"]');
+  const championBox=await championGroup.boundingBox(), silverBox=await silverGroup.boundingBox(), bronzeBox=await bronzeGroup.boundingBox();
+  assert.ok(championBox&&silverBox&&bronzeBox);
+  assert.ok(width>=1040
+   ? championBox.x+championBox.width<silverBox.x&&Math.abs(silverBox.x-bronzeBox.x)<2
+   : Math.abs(championBox.x-silverBox.x)<2&&championBox.y+championBox.height<=silverBox.y);
+  assert.ok(await championGroup.evaluate(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el,'::before').content==='none'));
   const medals=spl.locator('.usd-title-result[data-class="spl"]');
   const score=medals.first().locator('.usd-title-measure:visible');
   assert.match(await score.innerText(),/152,375 дБ/);

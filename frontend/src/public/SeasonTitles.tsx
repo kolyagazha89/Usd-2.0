@@ -41,9 +41,10 @@ function SeasonAwardRow({row,showProtocol}:{row:SeasonTitle;showProtocol:boolean
    {king&&<p className="usd-title-result__note">Победа во всех классах финала</p>}
   </div>
   {(row.currentTeam||row.seasonCar||showProtocol)&&<div className="usd-title-result__meta">
-   {row.currentTeam&&<p className="usd-title-result__team">Сейчас в команде: {row.currentTeam}</p>}
-   {row.seasonCar&&<Link className="usd-title-car" to={'/cars/'+encodeURIComponent(row.seasonCar.id)}>
-    <span>{row.sourceStageId?'На финале: ':'На этапе сезона: '}{row.seasonCar.brand} {row.seasonCar.model}</span>
+   {row.currentTeam&&<p className="usd-title-result__team"><span className="usd-title-measure__context">Сейчас в команде: </span>{row.currentTeam}</p>}
+   {row.seasonCar&&<Link className="usd-title-car" to={'/cars/'+encodeURIComponent(row.seasonCar.id)}
+    aria-label={(row.sourceStageId?'На финале: ':'На этапе сезона: ')+row.seasonCar.brand+' '+row.seasonCar.model}>
+    <span>{row.seasonCar.brand} {row.seasonCar.model}</span>
     <ArrowUpRight aria-hidden size={14}/>
    </Link>}
    {showProtocol&&<TitleProtocol row={row}/>}
@@ -66,22 +67,22 @@ function SeasonTitleGallery({rows,catalog}:{rows:SeasonTitle[];catalog:readonly 
     const directionFinal=lead.sourceStageId&&direction.groups.every(group=>group.rows[0].sourceStageId===lead.sourceStageId);
     const showRowProtocol=!sharedFinal&&!directionFinal;
     const {places,nominations}=seasonDirectionMedalGroups(direction.groups);
+    const splitEdition=places.some(group=>group.place===1)&&(places.length>1||nominations.length>0);
     return <section className="usd-title-direction" key={direction.id}>
      <div className="usd-title-heading">
       <h3 className="usd-title-direction__name">{direction.label}</h3>
       {!sharedFinal&&directionFinal&&<TitleProtocol row={lead}/>}
      </div>
-     {places.map(({place,rows})=><section className="usd-title-medal" data-medal={place} key={place}>
-      <h4 className="usd-title-medal__heading">
-       <span className="usd-title-medal__number" aria-hidden>{String(place).padStart(2,'0')}</span>
-       <span>{place===1?'Чемпионы сезона '+season.year:podiumHeadings[place-1]??('Место '+place)}</span>
-      </h4>
-      <ul className="usd-title-podium">{rows.map(row=><SeasonAwardRow key={row.id+'-'+row.place} row={row} showProtocol={showRowProtocol}/>)}</ul>
-     </section>)}
-     {!!nominations.length&&<section className="usd-title-medal" data-medal="special">
-      <h4 className="usd-title-medal__heading"><Trophy size={18} aria-hidden/>Особая номинация</h4>
-      <ul className="usd-title-podium">{nominations.map(row=><SeasonAwardRow key={row.id} row={row} showProtocol={showRowProtocol}/>)}</ul>
-     </section>}
+     <div className="usd-title-edition" data-split={splitEdition||undefined}>
+      {places.map(({place,rows})=><section className="usd-title-medal" data-medal={place} key={place}>
+       <h4 className="usd-title-medal__heading">{place===1?'Чемпионы сезона '+season.year:podiumHeadings[place-1]??('Место '+place)}</h4>
+       <ul className="usd-title-podium">{rows.map(row=><SeasonAwardRow key={row.id+'-'+row.place} row={row} showProtocol={showRowProtocol}/>)}</ul>
+      </section>)}
+      {!!nominations.length&&<section className="usd-title-medal" data-medal="special">
+       <h4 className="usd-title-medal__heading"><Trophy size={18} aria-hidden/>Особая номинация</h4>
+       <ul className="usd-title-podium">{nominations.map(row=><SeasonAwardRow key={row.id} row={row} showProtocol={showRowProtocol}/>)}</ul>
+      </section>}
+     </div>
     </section>;
    })}
   </section>})}</div>;
