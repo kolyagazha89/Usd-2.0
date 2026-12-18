@@ -226,7 +226,7 @@ try{
    }
   }
   const spl=podium.locator('.usd-title-direction').filter({has:page.getByRole('heading',{name:'SPL',exact:true})});
-  assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading > h3').allTextContents(),['SPL','BassRace']);
+  assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading h3').allTextContents(),['SPL','BassRace']);
   assert.deepEqual(await spl.locator('.usd-title-medal').evaluateAll(groups=>groups.map(group=>group.dataset.medal)),['1','2','3']);
   assert.deepEqual(await spl.locator('.usd-title-result').evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),
    [['1','spl'],['1','other-spl'],['2','spl'],['2','other-spl'],['3','spl']]);
@@ -238,26 +238,23 @@ try{
   assert.ok(championBox.y+championBox.height<=silverBox.y&&championBox.y+championBox.height<=bronzeBox.y);
   const twoChampions=await championGroup.locator('li[data-feature]').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
   assert.equal(twoChampions.length,2);
-  assert.ok(Math.abs(twoChampions[0].top-twoChampions[1].top)<2&&twoChampions[0].right<twoChampions[1].left,'the gallery gives both champion classes equal space');
-  assert.ok(await championGroup.evaluate(el=>getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el,'::before').content==='none'));
-  if(width===320){
-   const scores=await championGroup.locator('.usd-title-measure:visible').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().y));
-   assert.ok(scores.length===2&&Math.abs(scores[0]-scores[1])<2,'paired final result baselines line up with one- and two-line names');
-  }
+  assert.ok(width>=760
+   ? Math.abs(twoChampions[0].top-twoChampions[1].top)<2&&twoChampions[0].right<=twoChampions[1].left
+   : Math.abs(twoChampions[0].left-twoChampions[1].left)<2&&twoChampions[0].bottom<=twoChampions[1].top,
+   'class champions share one timing surface, side by side only when it has room');
   const medals=spl.locator('.usd-title-result[data-class="spl"]');
   const score=medals.first().locator('.usd-title-measure:visible');
   assert.match(await score.innerText(),/152,375 дБ/);
   assert.equal(await medals.nth(1).locator('.usd-title-measure').count(),0);
   assert.equal(await podium.locator('[data-class="bass"] .usd-title-measure,[data-nomination] .usd-title-measure').count(),0);
   const scoreBox=await score.boundingBox(),nameBox=await medals.first().locator('.usd-title-podium__name').boundingBox();
-  assert.ok(scoreBox&&nameBox&&scoreBox.y>=nameBox.y+nameBox.height-1,'responsive final result placement');
+  assert.ok(scoreBox&&nameBox&&scoreBox.x>=nameBox.x+nameBox.width-1&&Math.abs(scoreBox.y-nameBox.y)<48,'reading belongs next to the named athlete, not in a general scoreboard');
   const screenshotOnly='.u-header,.u-mobile-dock,.u-skip{visibility:hidden!important}';
   assert.equal(await medals.count(),3);
   assert.equal(await podium.locator('img:not(.usd-title-avatar,.usd-title-portrait)').count(),0,'season titles use only athlete portraits');
   assert.equal(await medals.nth(1).locator('.usd-title-avatar').count(),0,'no empty portrait frame if unavailable');
   await medals.first().scrollIntoViewIfNeeded();
   assert.equal(await podium.locator('img').count(),0,'season typography must stand on its own without fetching portraits or artwork');
-  assert.equal(await podium.locator('.usd-title-imprint[aria-hidden="true"]').count(),1,'one decorative engraving for this season');
   for(const [index,name] of ['Toyota Celica','Honda Civic','Lada Kalina Sport'].entries()){
    const car=medals.nth(index).getByRole('link',{name:'На финале: '+name});
    assert.equal(await car.getAttribute('href'),'/cars/car-'+(index+1));
@@ -302,7 +299,7 @@ try{
   missingPortrait=true;
   await page.goto(base+'/hall-of-fame?view=titles&year=2026&directionId=dir-spl&classId=other-spl');
   await podium.getByText('2x2',{exact:true}).first().waitFor();
-  assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading > h3').allTextContents(),['SPL']);
+  assert.deepEqual(await podium.locator('.usd-title-direction > .usd-title-heading h3').allTextContents(),['SPL']);
   assert.deepEqual(await podium.locator('.usd-title-result').evaluateAll(rows=>rows.map(row=>[row.dataset.place,row.dataset.class])),
    [['1','other-spl'],['2','other-spl']]);
   await podium.locator('[data-feature] .usd-title-portrait').waitFor({state:'detached'});

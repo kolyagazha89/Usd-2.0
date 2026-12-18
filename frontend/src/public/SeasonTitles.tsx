@@ -27,13 +27,13 @@ function SeasonAwardRow({row,showProtocol,feature=false}:{row:SeasonTitle;showPr
  const king=row.nomination==='KING_OF_BASSRACE';
  const measure=formatSeasonFinalMeasure(row);
  return <li className="usd-title-result" data-feature={feature||undefined} data-place={king?undefined:row.place} data-nomination={king?row.nomination:undefined} data-class={row.classId}>
-  <div className="usd-title-result__athlete">
+   <div className="usd-title-result__athlete">
    <Link className="usd-title-identity" to={'/participants/'+encodeURIComponent(row.participantId)}>
     <span className="usd-title-result__identity-copy">
      {feature&&<span className="usd-title-feature-class">{row.className}</span>}
      {king&&<span className="usd-title-result__label">{seasonTitleLabel(row)}</span>}
      <span className="usd-title-podium__name">{row.lastName} {row.firstName}</span>
-     {!king&&<span className="usd-title-result__label">{!feature&&<span>{row.className}</span>}{measure&&<span className="usd-title-measure usd-title-measure--inline">{!feature&&<span aria-hidden> · </span>}<span className="usd-title-measure__context">Результат финала: </span>{measure}</span>}</span>}
+     {!king&&!feature&&<span className="usd-title-result__label">{row.className}</span>}
     </span>
    </Link>
    {king&&<p className="usd-title-result__note">Победа во всех классах финала</p>}
@@ -47,28 +47,9 @@ function SeasonAwardRow({row,showProtocol,feature=false}:{row:SeasonTitle;showPr
    </Link>}
    {showProtocol&&<TitleProtocol row={row}/>}
   </div>}
+  {measure&&feature&&<span className="usd-title-measure usd-title-board-measure"><span className="usd-title-measure__context">Результат финала: </span><strong>{measure.slice(0,measure.lastIndexOf(' '))}</strong> <span>{measure.slice(measure.lastIndexOf(' ')+1)}</span></span>}
   {measure&&!feature&&<span className="usd-title-measure usd-title-measure--column"><span className="usd-title-measure__context">Результат финала: </span>{measure}</span>}
  </li>;
-}
-
-/** Original line engraving of a loudspeaker. Decorative, never a plot of measured results. */
-function SeasonImprint(){
- return <svg className="usd-title-imprint" viewBox="0 0 246 105" aria-hidden="true" focusable="false" preserveAspectRatio="xMaxYMid meet">
-  <g transform="translate(2 1) rotate(-8 123 53)" fill="#12171c" stroke="currentColor" strokeLinejoin="round">
-   <path d="M92 75a32 8 0 0 1 64 0v11a32 8 0 0 1-64 0z"/><ellipse cx="124" cy="85" rx="32" ry="8"/>
-   <path d="M94 87v4a30 7 0 0 0 60 0v-4m-60 2a30 7 0 0 0 60 0" fill="none"/>
-   <path d="m31 35 13 3 48 34c5 4 58 7 65-1l43-37 16-4-58 48c-7 6-60 5-69-1z"/>
-   <path d="m48 45 14 4 40 23-10-1zm31 8 13 2 17 20-6-2zm43 1 6-2 2 24h-8zm34-3 15-3-23 27-9 1zm26-8 12-4-39 34-7 1z"/>
-   <ellipse cx="123" cy="33" rx="96" ry="28"/>
-   <path d="M27 29a96 28 0 0 1 192 0v5a96 28 0 0 1-192 0z"/>
-   <ellipse cx="123" cy="29" rx="96" ry="28"/><ellipse cx="123" cy="29" rx="90" ry="24"/>
-   <ellipse cx="123" cy="29" rx="85" ry="21"/><ellipse cx="123" cy="29" rx="80" ry="18"/>
-   {Array.from({length:7},(_,i)=><ellipse key={i} cx="123" cy={29+i*.66} rx={75-i*6.4} ry={17-i*1.35} fill="none" opacity={.8-i*.05}/>)}
-   <path d="M94 35q29-21 58 0a29 6 0 0 1-58 0z"/>
-   <path d="M101 31q9-5 18-5" fill="none" stroke="#f14c53" strokeWidth="2"/>
-   <g stroke="none" fill="currentColor"><circle cx="32" cy="29" r="1.5"/><circle cx="214" cy="29" r="1.5"/><circle cx="123" cy="55" r="1.5"/><circle cx="126" cy="3" r="1.3"/></g>
-  </g>
- </svg>;
 }
 
 function SeasonTitleGallery({rows,catalog,partialYear}:{rows:SeasonTitle[];catalog:readonly SeasonTitleCatalogClass[];partialYear?:number}){
@@ -77,9 +58,7 @@ function SeasonTitleGallery({rows,catalog,partialYear}:{rows:SeasonTitle[];catal
   const partial=season.year===partialYear;
   const sharedFinal=!partial&&head.sourceStageId&&season.groups.every(group=>group.rows.every(row=>row.sourceStageId===head.sourceStageId));
   return <section className="usd-title-season" key={season.year}>
-   <div className="usd-title-heading">
-    <div className="usd-title-mast"><h2><span className="usd-title-mast__word">Сезон</span> <span className="usd-title-mast__year">{season.year}</span></h2><SeasonImprint/></div>
-   </div>
+   <h2 className="usd-title-measure__context">Сезон {season.year}</h2>
    {partial&&<p className="sport-hall-note" role="status">Не все классы сезона загружены. Призёры появятся после всех чемпионов.</p>}
    {season.directions.map((direction,index)=>{
     const lead=direction.groups[0].rows[0];
@@ -89,12 +68,12 @@ function SeasonTitleGallery({rows,catalog,partialYear}:{rows:SeasonTitle[];catal
     if(partial&&!places.some(section=>section.place===1))return null;
     return <section className="usd-title-direction" key={direction.id}>
      <div className="usd-title-heading">
-      <h3 className="usd-title-direction__name">{direction.label}</h3>
+      <div className="usd-title-scope"><h3 className="usd-title-direction__name">{direction.label}</h3>{index===0&&<span aria-hidden className="usd-title-year">Сезон {season.year}</span>}</div>
       {sharedFinal&&index===0?<TitleProtocol row={head}/>:!sharedFinal&&directionFinal?<TitleProtocol row={lead}/>:null}
      </div>
      <div className="usd-title-edition">
       {places.filter(section=>!partial||section.place===1).map(({place,rows})=><section className="usd-title-medal" data-medal={place} key={place}>
-       <h4 className="usd-title-medal__heading">{place===1?<><span>Чемпионы</span><span className="usd-title-measure__context"> сезона {season.year}</span></>:podiumHeadings[place-1]??('Место '+place)}</h4>
+       <h4 className="usd-title-medal__heading">{place===1?<>Чемпионы<span className="usd-title-measure__context"> сезона {season.year}</span></>:podiumHeadings[place-1]??('Место '+place)}</h4>
        <ul className="usd-title-podium">{rows.map(row=><SeasonAwardRow key={row.id+'-'+row.place} row={row} showProtocol={showRowProtocol} feature={place===1}/>)}</ul>
       </section>)}
       {!partial&&!!nominations.length&&<section className="usd-title-medal" data-medal="special">
