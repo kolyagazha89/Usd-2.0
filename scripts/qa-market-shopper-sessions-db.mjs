@@ -69,7 +69,20 @@ try {
   const devices = await auth.listMySessions(a.id, device.refreshToken);
   const currentDevice = devices.find(item => item.isCurrent);
   assert.ok(currentDevice, 'legacy Devices view identifies the current session');
-  await auth.revokeMySession(a.id, currentDevice.id);
+  // The confirmation dialog still has the row from the old list after
+  // refreshing the same signed-in browser; it must end this device only.
+  const sameBuyerOtherDevice = await login(a, password);
+  const sameBuyerOtherPermission = await shop.exchange(sameBuyerOtherDevice.accessToken);
+  const rotatedDevice = await auth.refresh(device.refreshToken);
+  const moreRotation = await Promise.allSettled([
+    auth.refresh(rotatedDevice.refreshToken), auth.revokeMySession(a.id, currentDevice.id),
+  ]);
+  assert.equal(moreRotation[1].status, 'fulfilled', 'stale Devices row ends the active family');
+  assert.equal(await db.refreshSession.count({where: {
+    userId: a.id, familyId: currentDevice.familyId, revokedAt: null,
+  }}), 0);
+  assert.equal((await shop.authorize(permissionB)).userId, b.id);
+  assert.equal((await shop.authorize(sameBuyerOtherPermission)).userId, a.id, 'other device of same shopper survives Devices revoke');
   await assert.rejects(shop.authorize(permission), blocked(401));
   const signedBackIn = await login(a, password);
   const newPermission = await shop.exchange(signedBackIn.accessToken);
