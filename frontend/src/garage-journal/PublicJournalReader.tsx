@@ -11,7 +11,7 @@ export type JournalReturn={href:string;label:string};
 export default function PublicJournalReader({carId,entryId,accountId,carLabel,feedReturn,ownerHref}:{
  carId:string;entryId:string;accountId?:string;carLabel:string;feedReturn?:JournalReturn;ownerHref?:string;
 }){
- const {data,error,refresh}=useJournalPage<PublicEntry>(journalCarPath(carId)+'/public/'+encodeURIComponent(entryId));
+ const {data,error,refresh}=useJournalPage<PublicEntry>(journalCarPath(carId)+'/public/'+encodeURIComponent(entryId)+'?format=2');
  const carPath='/cars/'+encodeURIComponent(carId),journalPath=carPath+'?view=journal';
  const back=feedReturn??{href:journalPath,label:'Все статьи машины'};
  const entry=data?.enabled?data.items[0]:null;
@@ -27,7 +27,7 @@ export default function PublicJournalReader({carId,entryId,accountId,carLabel,fe
   {missing?<><h1>Статья недоступна</h1><p>Запись могла быть снята с публикации или закрыта владельцем.</p>{related}</>:
    error?<><PublicReadError retry={refresh} retryLabel="Повторить">Не удалось загрузить статью.</PublicReadError>{related}</>:
    !entry?<p role="status">Загружаем статью…</p>:
-   <><JournalStory title={entry.title} blocks={entry.blocks} body={entry.body} byline={<p className="garage-story-byline">
+   <><JournalStory title={entry.title} blocks={entry.blocks} body={entry.body} articleFormat={entry.articleFormat} byline={<p className="garage-story-byline">
     {carLabel}{entry.publishedAt&&<> · <time dateTime={entry.publishedAt}>{journalDate(entry.publishedAt)}</time></>}
    </p>}/>
     <footer className="garage-story-footer">

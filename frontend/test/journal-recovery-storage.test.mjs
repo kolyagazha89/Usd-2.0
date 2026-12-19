@@ -37,4 +37,11 @@ test('separate tab copies on a trusted device never overwrite or clear each othe
  tab(left);
  assert.equal(left.length,1);
  assert.equal(readJournalRecovery(scope).snapshot.title,'Текст A');
+ // An invalid-to-publish but editable manuscript still survives F5.
+ const longBlocks=Array.from({length:31},()=>({kind:'paragraph',text:'"'.repeat(2500)}));
+ assert.equal(writeJournalRecovery(scope,{...snapshot,recoveryId:'left',title:'Длинный черновик',blocks:longBlocks},true),true);
+ assert.deepEqual(readJournalRecovery(scope).snapshot.blocks,longBlocks);
+ const tooLarge=Array.from({length:40},()=>({kind:'paragraph',text:'"'.repeat(12_000)}));
+ assert.equal(writeJournalRecovery(scope,{...snapshot,recoveryId:'left',title:'Нет места',blocks:tooLarge},true),false);
+ assert.equal(readJournalRecovery(scope).snapshot.title,'Длинный черновик');
 });

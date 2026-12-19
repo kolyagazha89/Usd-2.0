@@ -1,34 +1,49 @@
 import {Fragment,useEffect,useId,useLayoutEffect,useRef,useState,type ClipboardEvent,type ChangeEvent,type KeyboardEvent,type ReactNode} from 'react';
 import {ArrowDown,ArrowUp,Heading2,ImagePlus,Link2,List,Quote,Trash2} from 'lucide-react';
 import type {ArticleBlock,ArticlePhoto} from './journal-api';
-import {ARTICLE_BLOCK_LIMIT,PARAGRAPH_LIMIT,isText,paragraph,pasteParagraphs,replaceArticleBlocks,shiftPhotoGap} from './journal-editing';
+import {ARTICLE_BLOCK_LIMIT,LIST_ITEM_LIMIT,PARAGRAPH_LIMIT,editListOnKey,isText,paragraph,pasteParagraphs,replaceArticleBlocks,shiftPhotoGap} from './journal-editing';
+import {followComposerEdits} from './composer-caret';
 import {JournalPhoto} from './ArticleBody';
+import JournalFragmentActions from './JournalFragmentActions';
 import './garage-journal.css';
 
 export type EditorDocument={title:string;blocks:ArticleBlock[]};
-export type PendingPhotoGap={at:number;count:number;nextName?:string;retry:()=>void;skip:()=>void;shift:(at:number)=>void};
-export function ArticleComposer({document,change,addPhotos,busy,incomplete,pending,renderImage,autoFocus=true,titleLimit=120,wrapTitle=false}:{
+export type PendingPhotoGap={at:number;count:number;nextName?:string;retryLabel?:string;retry:()=>void;skip:()=>void;shift:(at:number)=>void};
+export function ArticleComposer({document,change,addPhotos,busy,uploading=false,incomplete,pending,renderImage,autoFocus=true,titleLimit=120,wrapTitle=false,workspaceTools=false,allowUpload=true}:{
  document:EditorDocument;change:(document:EditorDocument)=>void;addPhotos:(files:File[],position:number,preparedDocument?:EditorDocument)=>void;
- busy:boolean;incomplete:boolean;pending?:PendingPhotoGap;renderImage?:(photo:ArticlePhoto)=>ReactNode;autoFocus?:boolean;titleLimit?:number;wrapTitle?:boolean;
+ busy:boolean;uploading?:boolean;incomplete:boolean;pending?:PendingPhotoGap;renderImage?:(photo:ArticlePhoto)=>ReactNode;autoFocus?:boolean;titleLimit?:number;wrapTitle?:boolean;workspaceTools?:boolean;allowUpload?:boolean;
 }){
- const [active,setActive]=useState<number|null>(null),[tip,setTip]=useState('');
+ const [active,setActive]=useState<string|null>(null),[tip,setTip]=useState('');
+ const [selectedFragment,setSelectedFragment]=useState<string|null>(null);
  const {title,blocks}=document;
  const hintId=useId(),titleInput=useRef<HTMLInputElement>(null),wrappedTitle=useRef<HTMLTextAreaElement>(null),canvas=useRef<HTMLDivElement>(null);
- const requestedFocus=useRef<{index:number;caret?:number}|null>(null);
+ useLayoutEffect(()=>canvas.current?followComposerEdits(canvas.current):undefined,[]);
+ const requestedFocus=useRef<{index:number;caret?:number;item?:number}|null>(null);
+ // Row ids are UI-only: a photo landing earlier in the document must not
+ // remount the field that currently owns the keyboard/IME selection.
+ const identities=useRef(new WeakMap<ArticleBlock,string>()),sequence=useRef(0),tail=useRef(paragraph());
+ const rowId=(block:ArticleBlock)=>{
+  const prior=identities.current.get(block);
+  if(prior)return prior;
+  const id='row-'+(++sequence.current);
+  identities.current.set(block,id);return id;
+ };
+ const activeId=(block:ArticleBlock,index:number)=>workspaceTools?rowId(block):String(index);
  const structuralLock=busy;
  const capacity=ARTICLE_BLOCK_LIMIT-(pending?.count??0);
  const moveBlocked=(index:number,delta:number)=>busy||pending?.at===Math.max(index,index+delta);
- const failedPhoto=(index:number)=>!busy&&pending?.at===index&&<div className="garage-editor-pending garage-journal-warning" aria-label="Незагруженное фото" role="group" tabIndex={-1}>
+ const failedPhoto=(index:number)=>!busy&&!uploading&&pending?.at===index&&<div className="garage-editor-pending garage-journal-warning" aria-label="Незагруженное фото" role="group" tabIndex={-1}>
   <p role="status">Не загружено фото: {pending.count}. {pending.nextName&&<bdi style={{overflowWrap:'anywhere'}}>{pending.nextName}</bdi>}</p>
   <div className="garage-journal-actions">
-   <button type="button" className="secondary-button" onClick={pending.retry}>Повторить загрузку</button>
+   <button type="button" className="secondary-button" onClick={pending.retry}>{pending.retryLabel??'Повторить загрузку'}</button>
    <button type="button" className="secondary-button" onClick={pending.skip}>Пропустить это фото</button>
   </div>
  </div>;
 
  const last=blocks.at(-1),hasTail=blocks.length<capacity&&last?.kind!=='paragraph';
- const rows=hasTail?[...blocks,paragraph()]:blocks;
- const current=Math.min(active??Math.max(0,blocks.length-1),rows.length-1);
+ const rows=hasTail?[...blocks,tail.current]:blocks;
+ const activeIndex=active===null?-1:rows.findIndex((row,index)=>activeId(row,index)===active);
+ const current=activeIndex>=0?activeIndex:Math.min(Math.max(0,blocks.length-1),rows.length-1);
  const insertionIndex=Math.min(blocks.length,current+1);
  const replaceEmpty=rows[current]?.kind==='paragraph'&&isText(rows[current])&&rows[current].text.trim()==='';
  const insertLocked=structuralLock||(blocks.length>=capacity&&!replaceEmpty);
@@ -68,21 +83,27 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
   const target=requestedFocus.current;
   if(!target||busy)return;
   requestedFocus.current=null;
-  const field=canvas.current?.querySelector<HTMLInputElement|HTMLTextAreaElement>('[data-composer-row="'+target.index+'"] :is(textarea,input:not([type=file]))');
-  field?.focus();
+  const selector=target.item===undefined?':is(textarea,input:not([type=file]))':'[data-composer-list-item="'+target.item+'"]';
+  const field=canvas.current?.querySelector<HTMLInputElement|HTMLTextAreaElement>('[data-composer-row="'+target.index+'"] '+selector);
+  const managed=workspaceTools&&canvas.current?.hasAttribute('data-writing-keyboard');
+  field?.focus(managed?{preventScroll:true}:undefined);
   if(field&&target.caret!==undefined&&field.type!=='url')field.setSelectionRange(target.caret,target.caret);
+  if(managed&&field)field.dispatchEvent(new Event('usd:composer-edit',{bubbles:true}));
  });
  useEffect(()=>{
-  if(!busy&&incomplete)canvas.current?.querySelector<HTMLElement>('.garage-editor-pending')?.focus();
- },[busy,incomplete]);
- const apply=(next:ArticleBlock[],index?:number,caret?:number)=>{
-  if(index!==undefined){requestedFocus.current={index,caret};setActive(index)}
-  setTip('');change({...document,blocks:next});
+  if(!busy&&!uploading&&incomplete&&!canvas.current?.contains(window.document.activeElement))canvas.current?.querySelector<HTMLElement>('.garage-editor-pending')?.focus();
+ },[busy,uploading,incomplete]);
+ const apply=(next:ArticleBlock[],index?:number,caret?:number,item?:number)=>{
+  if(index!==undefined){requestedFocus.current={index,caret,item};setActive(activeId(next[index]??tail.current,index))}
+  setTip('');change({title,blocks:next});
  };
- const splice=(index:number,remove:number,replacement:ArticleBlock[],focus?:number,caret?:number)=>{
+ const splice=(index:number,remove:number,replacement:ArticleBlock[],focus?:number,caret?:number,item?:number)=>{
   const removed=Math.max(0,Math.min(remove,blocks.length-index));
+  const previous=rows[index];
+  if(previous&&(removed>0||previous===tail.current)&&replacement[0]?.kind===previous.kind)identities.current.set(replacement[0],rowId(previous));
+  if(previous===tail.current&&replacement.length)tail.current=paragraph();
   if(pending)pending.shift(shiftPhotoGap(pending.at,index,removed,replacement.length));
-  apply(replaceArticleBlocks(blocks,index,removed,replacement),focus,caret);
+  apply(replaceArticleBlocks(blocks,index,removed,replacement),focus,caret,item);
  };
  const update=(index:number,block:ArticleBlock)=>splice(index,1,[block]);
  const move=(index:number,delta:number)=>{
@@ -93,7 +114,8 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
  const proseAt=(index:number)=>canvas.current?.querySelector<HTMLTextAreaElement>('[data-composer-row="'+index+'"] .garage-editor-row-text');
  const openInsert=(event:KeyboardEvent<HTMLInputElement|HTMLTextAreaElement>)=>{
   if(!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.code!=='KeyI')return false;
-  const control=event.currentTarget.closest('[data-composer-row]')?.querySelector<HTMLElement>('.garage-editor-composer-tools :is(button,input):not([disabled])');
+  const controls=workspaceTools?canvas.current:event.currentTarget.closest('[data-composer-row]');
+  const control=controls?.querySelector<HTMLElement>('.garage-editor-composer-tools :is(button,input):not([disabled])');
   if(!control)return false;
   event.preventDefault();control.focus();return true;
  };
@@ -113,7 +135,7 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
   splice(index,replaceEmpty?1:0,[block],index);
  };
  const photo=(files:File[],afterBlock?:number,target?:EventTarget|null)=>{
-  if(!files.length||structuralLock||incomplete||blocks.length>=capacity)return;
+  if(!allowUpload||!files.length||structuralLock||uploading||incomplete||blocks.length>=capacity)return;
   // Drop belongs to the nearest block edge. The picker and image paste use
   // the caret from the active paragraph (even after focus moves to the picker).
   const targetRow=target instanceof window.Element?target.closest<HTMLElement>('[data-composer-row]'):null;
@@ -128,10 +150,13 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
    else if(pos<block.text.length){
     if(blocks.length+1>=capacity){setTip('Чтобы вставить фото внутри абзаца, освободите два места в статье.');return}
     position=index+1;
-    preparedDocument={...document,blocks:replaceArticleBlocks(blocks,index,1,[paragraph(block.text.slice(0,pos)),paragraph(block.text.slice(pos))])};
+    const left=paragraph(block.text.slice(0,pos));
+    identities.current.set(left,rowId(block));
+    preparedDocument={title,blocks:replaceArticleBlocks(blocks,index,1,[left,paragraph(block.text.slice(pos))])};
    }
   }
-  setActive(position);addPhotos(files,position,preparedDocument);
+  if(!workspaceTools)setActive(String(position));
+  addPhotos(files,position,preparedDocument);
  };
  const enter=(index:number,block:ArticleBlock,target:HTMLInputElement|HTMLTextAreaElement)=>{
   if(!isText(block))return;
@@ -152,6 +177,18 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
    event.preventDefault();splice(index,1,[],index-1);
   }
  };
+ const onListKey=(event:KeyboardEvent<HTMLInputElement>,index:number,items:string[],item:number)=>{
+  if(event.nativeEvent.isComposing||event.nativeEvent.keyCode===229||openInsert(event)||structuralLock||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+  const field=event.currentTarget,start=field.selectionStart??0,end=field.selectionEnd??start;
+  const edit=editListOnKey(items,item,start,end,event.key,capacity-blocks.length);
+  if(edit){
+   event.preventDefault();
+   splice(index,1,edit.blocks,index+edit.rowOffset,edit.caret,edit.item);
+  }else if(event.key==='Enter'){
+   event.preventDefault();
+   setTip(items[item]?.trim()?'В одном списке помещается до 12 пунктов.':'Чтобы продолжить статью после списка, освободите место для новых блоков.');
+  }
+ };
  const pasteText=(event:ClipboardEvent<HTMLTextAreaElement>,index:number,block:ArticleBlock)=>{
   if(!isText(block)||block.kind!=='paragraph'||event.clipboardData.files.length)return;
   const text=event.clipboardData.getData('text/plain');
@@ -167,20 +204,33 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
   splice(index,1,parts,index+parts.length-1,isText(tail)?tail.text.length-(block.text.length-end):0);
  };
  const names={paragraph:'Абзац',heading:'Подзаголовок',quote:'Цитата',list:'Список',link:'Ссылка',image:'Фотография'} as const;
- const toolbar=<div className="garage-editor-composer-tools" role="group" aria-label="Вставка в статью" onKeyDown={event=>{
+ const selected=blocks[current]&&selectedFragment===rowId(blocks[current])?blocks[current]:undefined;
+ const excerpt=selected?(selected.kind==='list'?selected.items.join(' · '):selected.kind==='image'?selected.caption||selected.alt:selected.text).trim():'';
+ const fragmentDescription=selected?names[selected.kind]+(excerpt?': '+Array.from(excerpt).slice(0,56).join('')+(Array.from(excerpt).length>56?'…':''):''):'';
+ const toolbar=<div className={workspaceTools?"garage-editor-composer-tools garage-editor-writer-tools":"garage-editor-composer-tools"} data-writing-toolbar={workspaceTools||undefined} role="group" aria-label="Вставка в статью" onPointerDown={event=>{
+  const target=event.target,field=window.document.activeElement;
+  // A tap on formatting should not first hand focus, and the keyboard, to an icon.
+  if(workspaceTools&&target instanceof window.Element&&target.closest('button:not([disabled])')&&
+   field?.matches('textarea,input:not([type=file])')&&canvas.current?.contains(field))event.preventDefault();
+ }} onKeyDown={event=>{
   if(event.key!=='Escape')return;
-  const field=event.currentTarget.parentElement?.querySelector<HTMLElement>(':is(textarea,input:not([type=file])):not(.garage-editor-composer-tools *)');
+  const row=workspaceTools?canvas.current?.querySelector('[data-composer-row="'+current+'"]'):event.currentTarget.parentElement;
+  const field=row?.querySelector<HTMLElement>(':is(textarea,input:not([type=file])):not(.garage-editor-composer-tools *)');
   if(field){event.preventDefault();field.focus();}
  }}>
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить подзаголовок" title="Подзаголовок" onClick={()=>add('heading')}><Heading2 size={18}/></button>
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить цитату" title="Цитата" onClick={()=>add('quote')}><Quote size={18}/></button>
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить список" title="Список" onClick={()=>add('list')}><List size={18}/></button>
   <button type="button" className="secondary-button" disabled={insertLocked} aria-label="Добавить ссылку" title="Ссылка" onClick={()=>add('link')}><Link2 size={18}/></button>
-  <label className="secondary-button garage-editor-file"><ImagePlus size={18}/>Фото<input type="file" aria-label="Добавить фото" multiple accept="image/jpeg,image/png,image/webp" disabled={structuralLock||incomplete||blocks.length>=capacity} onChange={event=>{photo(Array.from(event.target.files??[]));event.target.value=''}}/></label>
+  <label className="secondary-button garage-editor-file"><ImagePlus size={18} aria-hidden="true"/><span className={workspaceTools?"journal-writer-icon-label":undefined}>Фото</span><input type="file" aria-label="Добавить фото" multiple accept="image/jpeg,image/png,image/webp" disabled={!allowUpload||structuralLock||uploading||incomplete||blocks.length>=capacity} onChange={event=>{photo(Array.from(event.target.files??[]));event.target.value=''}}/></label>
+  {workspaceTools&&<JournalFragmentActions index={current} description={fragmentDescription} available={Boolean(selected)&&!structuralLock&&current>=0&&current<blocks.length&&(blocks[current]?.kind!=='paragraph'||blocks.length>1)}
+   canMoveUp={current>0&&!moveBlocked(current,-1)} canMoveDown={current<blocks.length-1&&!moveBlocked(current,1)}
+   move={delta=>move(current,delta)} remove={()=>splice(current,1,[],Math.max(0,current-1))}/>}
  </div>;
  const titleProps={
   className:'garage-editor-prose garage-editor-prose--title',maxLength:titleLimit,value:title,disabled:busy,placeholder:'Моя история',
-  onChange:(event:ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>change({...document,title:event.target.value.replace(/[\r\n]+/g,' ')}),
+  onFocus:()=>{if(workspaceTools)setSelectedFragment(null)},
+  onChange:(event:ChangeEvent<HTMLInputElement|HTMLTextAreaElement>)=>change({blocks,title:event.target.value.replace(/[\r\n]+/g,' ')}),
   onKeyDown:(event:KeyboardEvent<HTMLInputElement|HTMLTextAreaElement>)=>{
    if(event.key!=='Enter'||event.nativeEvent.isComposing)return;
    event.preventDefault();
@@ -200,12 +250,13 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
   if(images.length){event.preventDefault();photo(images,undefined,event.target)}
  }}>
    <div className="garage-editor-document" ref={canvas}>
-   <label className="garage-editor-title">Заголовок статьи
+   {workspaceTools&&toolbar}
+   <label className="garage-editor-title"><span className={workspaceTools?"journal-writer-only-label":undefined}>Заголовок статьи</span>
     {wrapTitle?<textarea aria-label="Заголовок статьи" rows={1} ref={wrappedTitle} {...titleProps}/>:<input ref={titleInput} {...titleProps}/>}
    </label>
-   <div className="garage-editor-blocks">{rows.map((block,index)=><Fragment key={block.kind==='image'?block.assetId:index}>{failedPhoto(index)}<div className={'garage-editor-row garage-editor-row--'+block.kind}
-    data-composer-row={index} onFocus={()=>setActive(index)}>
-    {current===index&&toolbar}
+   <div className="garage-editor-blocks">{rows.map((block,index)=><Fragment key={workspaceTools?rowId(block):block.kind==='image'?block.assetId:index}>{failedPhoto(index)}<div className={'garage-editor-row garage-editor-row--'+block.kind}
+    data-composer-row={index} onFocus={()=>{const id=activeId(block,index);setActive(id);if(workspaceTools)setSelectedFragment(id)}}>
+    {!workspaceTools&&current===index&&toolbar}
     {block.kind==='image'?<>
      {renderImage?renderImage(block):<JournalPhoto block={{...block,caption:''}} privatePreview/>}
      <label>Подпись к фото<input value={block.caption} maxLength={240} disabled={busy} onChange={event=>update(index,{...block,caption:event.target.value})}/></label>
@@ -214,11 +265,11 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
      </details>
     </>:block.kind==='list'?<>
      {block.items.map((value,pos)=><div className="garage-editor-list-row" key={pos}><label className="garage-editor-bullet"><span aria-hidden>•</span><input aria-label={'Пункт '+(pos+1)+' блока '+(index+1)} value={value}
-      placeholder="Пункт списка" maxLength={240} disabled={busy} onChange={event=>update(index,{...block,items:block.items.map((row,k)=>k===pos?event.target.value:row)})}/></label>
+      placeholder="Пункт списка" maxLength={240} enterKeyHint="next" data-composer-list-item={pos} disabled={busy} onKeyDown={event=>onListKey(event,index,block.items,pos)} onChange={event=>update(index,{...block,items:block.items.map((row,k)=>k===pos?event.target.value:row)})}/></label>
       <button type="button" className="secondary-button" disabled={busy||block.items.length<=1} aria-label={'Убрать пункт '+(pos+1)+' блока '+(index+1)}
        onClick={()=>update(index,{...block,items:block.items.filter((_,k)=>k!==pos)})}><Trash2 size={16} aria-hidden/></button></div>)}
-     <button type="button" className="secondary-button" disabled={busy||block.items.length>=12}
-      onClick={()=>update(index,{...block,items:[...block.items,'']})}>Добавить пункт</button>
+     <button type="button" className="secondary-button" disabled={busy||block.items.length>=LIST_ITEM_LIMIT}
+      onClick={()=>splice(index,1,[{...block,items:[...block.items,'']}],index,0,block.items.length)}>Добавить пункт</button>
     </>:block.kind==='link'?<>
      <label>Текст ссылки {index+1}<input value={block.text} maxLength={140} disabled={busy}
       onChange={event=>update(index,{...block,text:event.target.value})}/></label>
@@ -238,7 +289,7 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
         }else setTip('В статье помещается до 40 блоков, включая выбранные фото.');
        }else update(index,{...block,text:event.target.value});
       }}/>}
-    {current===index&&<>
+    {!workspaceTools&&current===index&&<>
      {index<blocks.length&&(block.kind!=='paragraph'||blocks.length>1)&&<details className="garage-editor-extra">
       <summary>Действия с фрагментом</summary>
       <div className="garage-editor-tools">
@@ -250,7 +301,7 @@ export function ArticleComposer({document,change,addPhotos,busy,incomplete,pendi
     </>}
    </div></Fragment>)}{failedPhoto(rows.length)}</div>
    </div>
-   <small>Enter — новый абзац. Alt+I — инструменты вставки, Esc — обратно к тексту. Фото можно перетащить или вставить из буфера. До 8 фото по 10 МБ.</small>
+   {!workspaceTools&&<small>Enter — новый абзац. Alt+I — инструменты вставки, Esc — обратно к тексту. Фото можно перетащить или вставить из буфера. До 8 фото по 10 МБ.</small>}
    {tip&&<p role="status">{tip}</p>}
  </div>;
 }

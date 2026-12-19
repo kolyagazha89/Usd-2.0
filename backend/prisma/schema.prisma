@@ -311,11 +311,27 @@ model GarageJournalEntry {
   reactions                  GarageArticleReaction[]
   comments                   GarageArticleComment[]
   reports                    GarageArticleReport[]
+  richDocument               GarageJournalRichDocument?
 
   @@unique([carId, ownerParticipantId, requestKey])
   @@index([carId, status, publishedAt, id])
   @@index([carId, updatedAt, id])
   @@index([status, submittedAt, id])
+}
+
+/// Independent private and public rich snapshots; v1 writers only touch GarageJournalEntry.
+model GarageJournalRichDocument {
+  entryId               String             @id
+  draft                 Json?
+  draftTitle            String?            @db.VarChar(120)
+  draftRevision         Int                @default(0)
+  draftLegacyHash       String?            @db.VarChar(64)
+  published             Json?
+  publishedLegacyHash   String?            @db.VarChar(64)
+  legacyVersion         Int
+  publicationRequestKey String?            @db.VarChar(36)
+  updatedAt             DateTime           @updatedAt @db.Timestamptz(3)
+  entry                 GarageJournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
 }
 
 enum GarageCommentState {

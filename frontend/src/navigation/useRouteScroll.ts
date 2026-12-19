@@ -1,5 +1,5 @@
 import {useCallback,useLayoutEffect,useRef} from 'react';
-import {readViewState,restoreScroll} from '../admin/view-state';
+import {readViewState,restoreScroll,scrollIntentEvents} from '../admin/view-state';
 import {liveRoutePath,routeScrollKey,routeScrollTarget} from './route-scroll-model';
 
 export function useRouteScroll(path:string){
@@ -26,8 +26,8 @@ export function useRouteScroll(path:string){
   const remember=()=>{if(Math.abs(window.scrollY-top)<2)save()};
   const userControl=()=>{window.removeEventListener('scroll',remember);window.addEventListener('scroll',save)};
   window.addEventListener('scroll',remember);
-  for(const event of ['wheel','touchstart','pointerdown','keydown'])window.addEventListener(event,userControl,{once:true});
-  return()=>{stop();window.removeEventListener('scroll',remember);window.removeEventListener('scroll',save);for(const event of ['wheel','touchstart','pointerdown','keydown'])window.removeEventListener(event,userControl)};
+  for(const event of scrollIntentEvents)window.addEventListener(event,userControl,{once:true});
+  return()=>{stop();window.removeEventListener('scroll',remember);window.removeEventListener('scroll',save);for(const event of scrollIntentEvents)window.removeEventListener(event,userControl)};
  },[screen]);
  return {beforeNavigate,onHistoryNavigation};
 }

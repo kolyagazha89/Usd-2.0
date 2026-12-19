@@ -17,6 +17,7 @@ const ADMIN_FEATURES=[
  {key:'sportShowcase',href:'/hall-of-fame?view=titles',manage:null,menu:'/hall-of-fame',label:'Галерея чемпионов и история рекордов',description:'Фото и команды в галерее, хронология рекордов по классам. При отключении остаются списки титулов и официальные протоколы.'},
  {key:'sportPosters',href:'/participants',manage:null,menu:'/participants',label:'Карточки для публикации',description:'Показывать предпросмотр и скачивание PNG в спортивных паспортах. Ранее сохранённые файлы останутся у пользователей.'},
  {key:'communityFollows',href:'/news?feed=garage',manage:'/admin/garage-journal',menu:'/news',label:'Бортжурналы и подписки',description:'Статьи, проекты и подписки в гараже; опубликованные статьи видны в новостях.'},
+ {key:'garageArticleEditorV2',menu:null,href:'/participant?tab=garage',manage:'/admin/garage-journal',label:'Новый редактор бортжурнала',description:'Единый текстовый редактор с отдельной рабочей копией. Без включённых бортжурналов недоступен.'},
  {key:'publicEquipment',href:'/equipment',manage:'/admin/components',menu:'/equipment',label:'Каталог оборудования',description:'Публичный каталог моделей, связи с результатами и отзывы.'},
  {key:'audioTools',href:'/tools',manage:null,menu:'/tools',label:'Калькуляторы',description:'Публичные расчёты и сохранение расчётов в гараже.'},
  {key:'wiki',href:'/news?feed=wiki',manage:'/admin/news?section=wiki',menu:'/news',label:'USD Wiki',description:'База знаний и прямые ссылки на статьи. При отключении редакция сохраняет доступ к текстам.'},
@@ -83,7 +84,7 @@ function SiteSettingsPage({PageFrame,PanelTitle,LoadingPage,ErrorPanel,cacheBran
      const draft=settings.featureControls?.[key]===true;
      const live=published.featureControls?.[key]===true;
      const paused=key==='marketPilot'&&published.market?.storefrontPaused===true;
-     const inMenu=visiblePublicNavigationItems(published.navigation,{features:published.featureControls,market:published.market}).some(([path])=>path===menu);
+     const inMenu=menu===null||visiblePublicNavigationItems(published.navigation,{features:published.featureControls,market:published.market}).some(([path])=>path===menu);
      const state=featureCardState(live,draft,paused,inMenu);
      return <article className="usd-feature-publishing-card" key={key}>
       <label className="settings-check"><span className="field-label">{label}</span>

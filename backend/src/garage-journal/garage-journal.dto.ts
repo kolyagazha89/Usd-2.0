@@ -17,3 +17,18 @@ export class GarageJournalReviewDto {
  @IsIn(['HIDE']) action!:'HIDE';
  @IsOptional() @IsString() @MaxLength(600) reason?:string;
 }
+
+/** Changes the working copy only. Neither a debounce nor a network retry can publish. */
+export class GarageJournalRichDraftDto {
+ @IsIn([2]) format!:2;
+ @IsInt() @Min(1) legacyVersion!:number;
+ @IsInt() @Min(0) draftRevision!:number;
+ @IsString() @MaxLength(120) title!:string;
+ @IsArray() @ArrayMaxSize(40) blocks!:unknown[];
+}
+export class GarageJournalRichPublishDto {
+ @IsIn([2]) format!:2;
+ @IsInt() @Min(1) legacyVersion!:number;
+ @IsInt() @Min(1) draftRevision!:number;
+ @IsUUID('4') requestKey!:string;
+}

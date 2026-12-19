@@ -1,5 +1,6 @@
 import type {ReactNode} from 'react';
 import './page-skeleton.css';
+import {journalWriterRoute} from '../garage-journal/journal-writer-route';
 
 export type SkeletonLayout='cards'|'results'|'table'|'profile'|'document'|'form'|'dashboard'|'member-registrations'|'member-garage'|'member-team'|'member-personal'|'member-consents'|'member-security'|'member-sessions'|'member-notifications'|'member-car'|'configuration-list'|'configuration-history'|'calendar'|'scoreboard'|'records'|'stage-detail'|'athlete-catalog'|'athlete-profile'|'team-catalog'|'team-profile'|'news-detail'|'event-results'|'member-pass'|'registration-detail';
 type SkeletonProps={layout?:SkeletonLayout;compact?:boolean;label?:string;className?:string;tone?:'light'|'dark'};
@@ -122,6 +123,11 @@ function BootHeader(){return <div className="usd-route-boot-header" aria-hidden=
 /** The fallback follows the committed destination, not the public page that opened it. */
 export function RouteBootSkeleton({path,navigation}:{path:string;navigation?:ReactNode}){
  const route=path.split('?')[0],query=new URLSearchParams(path.split('?')[1]??'');
+ if(route===journalWriterRoute)return <div className="usd-route-boot is-member" data-boot-layout="document" data-tone="dark">
+  <BootHeader/><div className="usd-route-boot-body"><main className="usd-route-boot-main">
+   <PageSkeleton layout="document" label="Открываем редактор" tone="dark"/>
+  </main></div>
+ </div>;
  if(/^\/admin(?:\/|$)/.test(route))return <div className="usd-route-boot is-admin" data-tone="light">
   <aside className="usd-route-boot-sidebar" aria-hidden="true"><BootHeader/><Rows count={8}/></aside>
   <div className="usd-route-boot-admin-workspace"><BootHeader/><main className="usd-route-boot-main">

@@ -2875,10 +2875,15 @@ try{
       await activate(journal.getByRole('button',{name:'Новая статья'}));
       await journal.getByLabel('Заголовок статьи',{exact:true}).fill('Тестовая статья');
       await journal.getByLabel('Абзац 1',{exact:true}).fill('Поставил новый корпус и проверил крепление.');
+      assert.equal(new URL(page.url()).pathname,'/participant/journal/write');
+      assert.equal(await workspace.count(),0,'the separate writer never mounts Garage tabs');
+      assert.equal(await page.locator('[data-usd-island]').count(),0,'the writer never mounts the mobile dock');
+      await activate(journal.getByRole('button',{name:'К списку статей',exact:true}));
       await workspace.getByRole('button',{name:/Данные авто/}).click();
       await page.getByLabel('Государственный номер',{exact:true}).waitFor();
       await workspace.getByRole('button',{name:/Бортжурнал/}).click();
-      assert.equal(await journal.getByLabel('Заголовок статьи',{exact:true}).inputValue(),'Тестовая статья','switching vehicle panels preserves an open article draft');
+      await activate(journal.getByRole('button',{name:'Восстановить черновик',exact:true}));
+      assert.equal(await journal.getByLabel('Заголовок статьи',{exact:true}).inputValue(),'Тестовая статья','leaving the writer and changing Garage tabs preserves the article draft');
 
       await page.reload();
       await activate(journal.getByRole('button',{name:'Восстановить черновик',exact:true}));

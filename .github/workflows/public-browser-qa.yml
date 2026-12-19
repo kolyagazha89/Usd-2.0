@@ -105,6 +105,17 @@ jobs:
         run: node scripts/qa-home-winners.mjs
         env:
           USD_CANDIDATE_QA_WIDTHS: '320,390,630,631,900,901,1440,1920'
+      - name: Verify the document editor, private drafts and author recovery
+        if: matrix.suite == 'visuals'
+        working-directory: frontend
+        env:
+          USD_TEST_WIDTHS: '320,375,1440'
+        run: |
+          export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
+          node src/garage-journal/document-engine/browser-test.mjs
+          node src/garage-journal/document-engine/editorial-shell.browser-test.mjs
+          node test/unified-editor-recovery.browser.mjs
+          node test/unified-journal-writer.browser.mjs
       - name: Verify the stages editor, seasonal calendar and official finals
         if: matrix.suite == 'visuals'
         run: node scripts/qa-season-finals.mjs

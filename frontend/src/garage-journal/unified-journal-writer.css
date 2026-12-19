@@ -1,0 +1,42 @@
+@import 'prosemirror-view/style/prosemirror.css';
+
+.journal-rich-writer{
+ --journal-surface:#14171c;--journal-line:#3b424d;--journal-ink:#f4f4f5;--journal-faint:#b5bac4;
+ color:var(--journal-ink);color-scheme:dark;
+}
+.journal-rich-writer[data-writer-theme=light]{
+ --journal-surface:#fbfaf8;--journal-line:#cbc8c4;--journal-ink:#212124;--journal-faint:#555960;
+ color-scheme:light;
+}
+#root .journal-writer:has(.journal-rich-writer[data-writer-theme=light]){background:#fbfaf8!important}
+.journal-rich-writer .journal-writer-header{gap:0}
+.journal-rich-writer .journal-writer-actions{gap:0;align-items:center}
+.journal-rich-writer .journal-writer-actions svg{vertical-align:middle}
+#root .journal-writer .journal-rich-title{
+ display:block;width:min(100%,74ch);box-sizing:border-box;min-height:1.55em;resize:none;overflow:hidden;
+ margin:clamp(1.35rem,5vw,3rem) auto .9rem;padding:.1em 0;overflow-wrap:anywhere;
+ border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;
+ font-size:clamp(1.8rem,5vw,3rem);line-height:1.13;font-weight:720;color:var(--journal-ink);
+}
+#root .journal-writer .journal-rich-title::placeholder{color:var(--journal-faint)}
+.journal-rich-writer .usd-unified-article{--article-paper:var(--journal-surface);--article-rule:var(--journal-line);--article-ink:var(--journal-ink);--article-muted:var(--journal-faint)}
+.journal-rich-writer .usd-unified-column{padding-inline:0;max-width:67ch}
+.journal-rich-preview,.journal-rich-recovery{padding-block:1rem}
+.journal-rich-preview h2{color:inherit;font-size:clamp(1.8rem,5vw,3rem);line-height:1.13;overflow-wrap:anywhere}
+.journal-rich-preview .garage-article-body,.journal-rich-recovery .garage-article-body{color:inherit}
+.journal-rich-preview .garage-article-body{max-width:67ch;margin-inline:auto}
+.journal-rich-preview .garage-article-body :is(p,h2,h3,blockquote,figcaption){overflow-wrap:anywhere;color:inherit}
+.journal-rich-photo img{width:auto;max-width:100%;height:auto}
+.journal-rich-photo-menu{font-size:.875rem;line-height:1.45;color:var(--journal-faint);margin-top:.25rem}
+.journal-rich-photo-menu label{display:block}
+.journal-rich-photo-menu input{display:block;width:100%;min-height:44px;background:var(--journal-surface);color:var(--journal-ink);border:1px solid var(--journal-line);font:inherit;font-size:16px}
+.journal-rich-photo-menu button,.journal-rich-photo>button{color:inherit;background:transparent;border:0;text-decoration:underline;text-underline-offset:.2em;min-height:44px}
+.journal-rich-photo-menu summary{cursor:pointer;min-height:44px;display:list-item;padding-block:.75rem}
+.journal-rich-recovery{border-block-end:1px solid var(--journal-line);overflow-wrap:anywhere}
+.journal-rich-recovery summary{cursor:pointer;font-weight:650;padding-block:.4rem}
+.journal-rich-recovery button,.journal-rich-photo-commands button{min-height:44px;margin-inline-end:.4rem;margin-bottom:.3rem}
+.journal-rich-writer .journal-writer-foot{margin-block:1rem 2rem;overflow-wrap:anywhere}
+.journal-rich-writer .journal-writer-foot>a{display:inline-flex;align-items:center;gap:.3em;min-height:44px}
+@media(max-width:365px){
+ #root .journal-writer .journal-rich-writer .journal-writer-header .primary-button{white-space:normal;max-width:9rem}
+}

@@ -5,7 +5,7 @@ import {Body,Controller,Delete,Get,Header,Param,Patch,Post,Put,Query,Req} from '
 import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
-import {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto} from './garage-journal.dto';
+import {GarageJournalDraftDto,GarageJournalOwnerDto,GarageJournalReviewDto,GarageJournalRichDraftDto,GarageJournalRichPublishDto} from './garage-journal.dto';
 import {CreateGarageProjectStepDto,UpdateGarageProjectStepDto} from './garage-project.dto';
 import {GarageProjectService} from './garage-project.service';
 import {GarageJournalService} from './garage-journal.service';
@@ -21,7 +21,7 @@ export class GarageJournalController {
  @Public()
  @Header('Cache-Control','no-store')
  @Get('cars/:carId/public/:id')
- article(@Param('carId') carId:string,@Param('id') id:string){return this.service.published(carId,undefined,id);}
+ article(@Param('carId') carId:string,@Param('id') id:string,@Query('format') format?:string){return this.service.published(carId,undefined,id,format==='2');}
 
  @Public()
  @Header('Cache-Control','no-store')
@@ -92,6 +92,27 @@ export class GarageJournalController {
  @Patch('cars/:carId/entries/:id')
  edit(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string,@Body() dto:GarageJournalOwnerDto){
   return this.service.ownerAction(req.user,carId,id,dto);
+ }
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get('cars/:carId/entries/:id/document')
+ editorDocument(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string){
+  return this.service.richDraft(req.user,carId,id);
+ }
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Put('cars/:carId/entries/:id/document')
+ saveEditorDocument(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string,@Body() dto:GarageJournalRichDraftDto){
+  return this.service.saveRichDraft(req.user,carId,id,dto);
+ }
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Put('cars/:carId/entries/:id/publication')
+ publishEditorDocument(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('id') id:string,@Body() dto:GarageJournalRichPublishDto){
+  return this.service.publishRichDraft(req.user,carId,id,dto);
  }
 
  @Roles('PARTICIPANT')
