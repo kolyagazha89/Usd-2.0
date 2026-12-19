@@ -29,16 +29,22 @@ export function followComposerEdits(canvas:HTMLElement){
  let frame=0,normalHeight=window.innerHeight,width=window.innerWidth,tail:HTMLDivElement|null=null;
  let previewing=false,resumeField:Element|null=null,resumeTimer=0,editField:Element|null=null,editUntil=0;
  const viewport=window.visualViewport;
+ let viewportTop=viewport.offsetTop;
  canvas.setAttribute('data-writing-caret','');
  const keyboardOpen=()=>memberSoftKeyboardOpen(navigator.maxTouchPoints>0||window.matchMedia('(pointer: coarse)').matches,canvas.contains(document.activeElement),Math.max(normalHeight,window.innerHeight),viewport.height,viewport.scale);
  const clearTail=()=>{tail?.remove();tail=null};
  const geometry=()=>{
+  viewportTop=viewport.offsetTop;
   if(window.innerWidth!==width||!previewing&&!resumeField&&!canvas.contains(document.activeElement)){
    width=window.innerWidth;normalHeight=window.innerHeight;
   }else normalHeight=Math.max(normalHeight,window.innerHeight);
   const open=keyboardOpen();canvas.toggleAttribute('data-writing-keyboard',open);if(!open)clearTail();
   if(open&&(resumeField===document.activeElement||editField===document.activeElement&&performance.now()<editUntil))queue();
  };
+ // Safari can move the visual viewport after native caret panning without
+ // changing its height. Recheck only during the existing edit/resume window,
+ // not on the document scroll produced by the correction itself.
+ const visualPan=()=>{if(viewport.offsetTop!==viewportTop)geometry()};
  type Field=HTMLTextAreaElement|HTMLInputElement;
  let mounted=true,manualSinceEdit=false,photoAt:number|null=null,photoTimer=0;
  let photoWatch:{field:Field;observer:ResizeObserver|null}|null=null;
@@ -134,7 +140,7 @@ export function followComposerEdits(canvas:HTMLElement){
   queue(); // A user explicitly returned to this caret, even if viewport is still settling.
  };
  const enter=(e:KeyboardEvent)=>{if(e.key==='Enter'&&!e.isComposing)edited()};
- window.addEventListener('resize',geometry);viewport.addEventListener('resize',geometry);canvas.addEventListener('focusout',afterBlur);
+ window.addEventListener('resize',geometry);viewport.addEventListener('resize',geometry);viewport.addEventListener('scroll',visualPan);canvas.addEventListener('focusout',afterBlur);
  canvas.addEventListener('focusin',focused);
  canvas.addEventListener(COMPOSER_PHOTO_BEFORE,beforePhoto);canvas.addEventListener(COMPOSER_PHOTO_AFTER,afterPhoto);
  canvas.addEventListener('input',edited);
@@ -145,7 +151,7 @@ export function followComposerEdits(canvas:HTMLElement){
  canvas.addEventListener('keydown',enter);
  for(const event of ['pointerdown','touchmove','wheel'])window.addEventListener(event,cancelManual,{capture:true,passive:true});
  return ()=>{
-  mounted=false;clearTail();canvas.removeAttribute('data-writing-caret');canvas.removeAttribute('data-writing-keyboard');window.removeEventListener('resize',geometry);viewport.removeEventListener('resize',geometry);canvas.removeEventListener('focusout',afterBlur);
+  mounted=false;clearTail();canvas.removeAttribute('data-writing-caret');canvas.removeAttribute('data-writing-keyboard');window.removeEventListener('resize',geometry);viewport.removeEventListener('resize',geometry);viewport.removeEventListener('scroll',visualPan);canvas.removeEventListener('focusout',afterBlur);
   clearResume();cancel();stopPhotoWatch();canvas.removeEventListener('focusin',focused);
   canvas.removeEventListener(COMPOSER_PHOTO_BEFORE,beforePhoto);canvas.removeEventListener(COMPOSER_PHOTO_AFTER,afterPhoto);
   canvas.removeEventListener('usd:composer-edit',edited);
