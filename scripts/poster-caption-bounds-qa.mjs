@@ -54,7 +54,7 @@ try{
    {id:'passport',title:'Спортивный паспорт',detail:['Тюмень','Команда «Север»']},
    {id:'measurement-demo',group:'Результаты',title:'Результат этапа',measure:'158,72 дБ',detail,resultPhotoOnly:true},
    {id:'season-2026',group:'Итоги сезонов',title:'Итоги сезона 2026',detail:[],seasonStats:{year:2026,stages:7,results:19,wins:4,podiums:8}},
-   {id:'title-demo',group:'Сезонные титулы',title:'Чемпион сезона 2026',measure:'1-е место',detail:['BFSPL · Unlimited Pro','Сезон 2026']},
+   {id:'title-demo',group:'Сезонные титулы',title:'Чемпион сезона 2026',measure:'1-е место',detail:['BFSPL · Unlimited Pro']},
    {id:'record-demo',group:'Официальные достижения',title:'Рекорд USD',measure:'160,9 дБ',detail},
    {id:'personal-demo',group:'Личные лучшие измерения',title:'Личное лучшее измерение',measure:'158,72 дБ',detail},
    {id:'career',title:'Спортивная карьера',detail:['Этапов: 12','Выступлений: 38']},
