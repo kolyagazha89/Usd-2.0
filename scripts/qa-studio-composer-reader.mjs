@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {getCandidateQaOptions,isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
-const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
-const output=path.resolve('candidate-browser-qa/studio-composer-reader');
+const browsers=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const engine=process.env.USD_BROWSER_ENGINE||'chromium';
+if(engine!=='chromium'&&engine!=='webkit')throw new Error('Unsupported browser engine');
+const output=path.resolve('candidate-browser-qa','studio-composer-reader'+(engine==='chromium'?'':'-'+engine));
 await mkdir(output,{recursive:true});
 const dist=path.resolve('frontend/dist');
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
@@ -23,7 +25,7 @@ const server=createServer(async(req,res)=>{
 });
 
 const studioPng=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
-const browser=await chromium.launch(getBrowserLaunchOptions());
+const browser=await browsers[engine].launch(getBrowserLaunchOptions());
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='http://127.0.0.1:'+server.address().port;
 const id='studio-reader',rich='rich-article',legacy='project-2';
@@ -39,7 +41,7 @@ try{
  for(const width of getCandidateQaOptions().widths){
   const context=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block',reducedMotion:'reduce'});
   const reads=[];
-  let richProjection=false;
+  let richProjection=false,failNextImage=false;
   await context.route('**/*',route=>{
    const url=new URL(route.request().url());
    if(url.origin===base)return route.continue();
@@ -52,6 +54,7 @@ try{
    }
    if(url.pathname.includes('/photos/')){
     reads.push(url.pathname);
+    if(failNextImage){failNextImage=false;return route.fulfill({status:503,headers:{'Cache-Control':'no-store'},body:''})}
     if(url.pathname.startsWith('/studio-applications/public/'+id+'/photos/'))return route.fulfill({contentType:'image/png',body:studioPng});
     return route.fulfill({status:404,json:{}});
    }
@@ -84,6 +87,23 @@ try{
   assert.equal(await article.locator('.garage-article-body').evaluate(el=>getComputedStyle(el).display),'grid');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.screenshot({path:path.join(output,`structured-${width}.png`),fullPage:true});
+  // A project is still readable when its media request fails. Retry just the
+  // affected public asset, not the page, session or other images.
+  failNextImage=true;
+  await page.reload();
+  const retry=article.getByRole('button',{name:'Повторить загрузку фотографии'});
+  await retry.waitFor();await article.getByText('Второй шаг').waitFor();
+  assert.equal(await article.locator('figcaption').textContent(),'Подпись');
+  const beforeRetry=reads.length,docs=await page.evaluate(()=>performance.timeOrigin);
+  await retry.focus();await retry.press('Enter');
+  const original=article.getByRole('link',{name:/Открыть фотографию: Синтетическое фото/});
+  await original.waitFor();await photo.evaluate(img=>img.decode());
+  assert.equal(await original.getAttribute('target'),'_blank');
+  assert.match(await original.getAttribute('href'),/\/studio-applications\/public\/studio-reader\/photos\/bound-photo$/);
+  assert.equal(await original.evaluate(el=>document.activeElement===el),true);
+  assert.equal(await page.evaluate(()=>performance.timeOrigin),docs);
+  assert.equal(reads.length,beforeRetry+1);
+  assert.equal(await article.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),studio.studioProfile.contactUrl);
   // A real portfolio click retains the result set; a copied URL cannot borrow it.
   await page.goto(base+'/partners?view=studios');
   const search=page.getByRole('search',{name:'Поиск студий автозвука'});
@@ -112,6 +132,8 @@ try{
   await page.goto(base+'/usd-pro/'+id+'/works/'+legacy);
   const old=page.getByRole('article',{name:'Работа студии: Прежняя работа'});
   await old.getByText('Архивный абзац').waitFor();
+  assert.equal(await old.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),studio.studioProfile.contactUrl);
+  assert.equal(await old.getByRole('link',{name:'Ссылка на проект'}).getAttribute('href'),'https://example.test/archive');
   await old.getByRole('img',{name:'Архивное фото'}).evaluate(img=>img.decode());
   assert.equal(await old.locator('.garage-article-body').count(),0);
   assert.ok(await old.getByRole('img',{name:'Архивное фото'}).evaluate(naturalSize));
