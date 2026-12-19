@@ -82,6 +82,17 @@ try{
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
     const heights=await front.locator('..').evaluate(label=>({name:label.querySelector('b').getBoundingClientRect().bottom,note:label.querySelector('small').getBoundingClientRect().top}));
     assert.ok(heights.note>=heights.name,'class name and equipment text must be on distinct lines');
+    const contrast=await sub.locator('..').evaluate(label=>{
+     const note=label.querySelector('small'),rgb=str=>str.match(/[\d.]+/g).slice(0,3).map(Number);
+     const lum=values=>values.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+     let opacity=1;
+     for(let el=note;el;el=el.parentElement)opacity*=Number(getComputedStyle(el).opacity);
+     const bg=rgb(getComputedStyle(label).backgroundColor),fg=rgb(getComputedStyle(note).color);
+     const text=lum(fg.map((c,i)=>c*opacity+bg[i]*(1-opacity))),back=lum(bg);
+     return (Math.max(text,back)+.05)/(Math.min(text,back)+.05);
+    });
+    assert.ok(contrast>=4.5,'missing equipment explanation needs contrast >=4.5:1; actual '+contrast);
+    console.log(engine,width,'reason contrast',contrast.toFixed(2));
     await classes.locator('.stage-class-modal-list').scrollIntoViewIfNeeded();
     await page.screenshot({path:path.join(output,engine+'-'+width+'.png')});
     await page.getByRole('button',{name:'Продолжить',exact:true}).click();
