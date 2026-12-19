@@ -48,7 +48,7 @@ try{
   const qr=window.renderPosterQr(url);
   const long='Автомобиль с очень длинным названием '.repeat(14)+'🚗';
   const typical='Александр Волков';
-  const difficult='Константин Александрович Синтетический-Длиннофамильский';
+  const difficult='Штейнберг-Васильевский-Привольский Александр-Константин-Николай Александрович-Максимилианович';
   const detail=['BFSPL · Unlimited Pro 2026','Финал чемпионата USD · Тюмень','1-е место'];
   const cards=[
    {id:'passport',title:'Спортивный паспорт',detail:['Тюмень','Команда «Север»']},
@@ -77,7 +77,7 @@ try{
    for(const card of cards){
     for(const mode of ['no-photo','photo','worst']){
      const variant=render(card,mode==='photo'?car:mode==='worst'?narrowCar:null,mode==='worst'?long:'Lada Vesta',false,mode==='worst'?difficult:typical,mode==='worst'?athlete:null);
-     all.push({height,frame,id:card.id,mode,written:variant.written,measure:card.measure,details:card.detail,decoded:variant.decoded===url,smallQR:variant.smallQR===url,
+     all.push({height,frame,id:card.id,mode,written:variant.written,measure:card.measure,details:card.detail,name:mode==='worst'?difficult:typical,decoded:variant.decoded===url,smallQR:variant.smallQR===url,
       png:mode==='worst'?null:variant.canvas.toDataURL('image/png').split(',')[1]});
     }
    }
@@ -99,6 +99,7 @@ try{
   assert.ok(written.every(row=>!/(https?:|usd-russia\.ru|\/participants\/)/u.test(row.text)));
   assert.ok(written.every(row=>row.x>=frame.edge&&row.x+row.width<=frame.right+.01&&
    row.y-row.ascent>=frame.top&&(row.y+row.descent<=height-(frame.story?220:22))), 'Text in safe region: '+label);
+  assert.ok(written.map(row=>row.text).join('').replace(/\s+/gu,'').includes(variant.name.replace(/\s+/gu,'')),'Full athlete name: '+label);
   if(measure)assert.ok(written.some(row=>row.text===measure),'Measure not cut: '+label);
   if(id==='title-king')assert.ok(!written.some(row=>row.text.includes('1-е место')));
   if(mode==='no-photo')assert.ok(!written.some(row=>row.text.startsWith('Фото из гаража')));

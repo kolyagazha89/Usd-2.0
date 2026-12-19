@@ -107,7 +107,14 @@ export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCa
    const number=block(metric,compact?87:story?(photo?163:205):(photo?124:160),46,1,900);
    put(number.height,compact?6:20,y=>write(number,edge,y+1,paper));
   }
-  const athlete=block(name,compact?45:nameFirst?(story?105:82):story?82:68,28,2,900,nameWidth);
+  const nameSize=compact?45:nameFirst?(story?105:82):story?82:68;
+  let athlete:Block;
+  try{athlete=block(name,nameSize,28,2,900,nameWidth);}
+  catch{
+   // Use extra lines before sacrificing the full legal name.
+   try{athlete=block(name,Math.min(nameSize,43),22,4,900,nameWidth);}
+   catch{athlete=block(shorten(name,nameWidth,28,900),28,28,1,900,nameWidth);}
+  }
   const personHeight=Math.max(portraitSide,athlete.height);
   put(personHeight,compact?10:21,y=>{
    write(athlete,edge,y+Math.floor((personHeight-athlete.height)/2),paper);
@@ -136,7 +143,10 @@ export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCa
    });
   }
   for(const [i,detail] of details.entries()){
-   const b=block(detail,compact?32:story?41:35,26,2,i===0?750:500);
+   const weight=i===0?750:500;
+   let b:Block;
+   try{b=block(detail,compact?32:story?41:35,26,2,weight);}
+   catch{b=block(shorten(detail,width,26,weight),26,26,1,weight);}
    put(b.height,compact?3:6,y=>write(b,edge,y,i===0?paper:muted));
   }
   return at;
