@@ -25,9 +25,10 @@ for(const height of [1080,1920])test('poster text is inside the safe area, inclu
  };
  const name='Синтетический-Длиннофамильский Участник';
  drawPoster(ctx,name,{id:'result',title:'Победа на этапе',measure:'158,12 дБ',
-  detail:['SPL · Limited 2.0','Этап в Тюмени · 2026','1-е место']},{},{},null,'',
-  'https://app.usd-russia.ru/participants/00000000-0000-0000-0000-000000000000');
+  detail:['SPL · Limited 2.0','Этап в Тюмени · 2026','1-е место']},{},{},null,'');
  assert.ok(rows.some(([s])=>s==='158,12 дБ'));
  assert.ok(rows.some(([s])=>s==='1-е место'));
+ assert.ok(rows.some(([s])=>s==='Открыть профиль USD'));
+ assert.ok(rows.every(([s])=>!s.includes('usd-russia.ru')&&!s.includes('/participants/')),'the actual URL lives in the QR only');
  assert.ok(rows.every(([,x,y,width])=>x>=72&&x+width<=1008&&y>=(height===1920?170:40)&&y<=height-(height===1920?205:32)));
 });
