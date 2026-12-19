@@ -11,7 +11,7 @@ import {loadOperationalStages} from './operational-stages';
 import {isPastStageCalendar} from './stage-calendar';
 import {AdminEntityLink} from './AdminEntityLink';
 import './form-journey.css';
-import {walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,searchWalkInProfiles,retainWalkInConfiguration} from './walk-in-form-journey';
+import {walkInEquipmentReadiness,walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,searchWalkInProfiles,retainWalkInConfiguration} from './walk-in-form-journey';
 import {readViewState,useViewState,useEditorScroll,seasonYears,matchesSeason,stageYear} from './view-state';
 import {canOpenWalkInRegistration,filterInspections,isPendingInspection,summarizeInspections} from './event-ops-model';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
@@ -505,8 +505,10 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
 
 
  const classGroups=Object.values(stageClasses.filter((x:any)=>x.isActive!==false).reduce((acc:Record<string,{name:string;items:any[]}>,item:any)=>{const name=item.class?.direction?.name||'Без направления';if(!acc[name])acc[name]={name,items:[]};acc[name].items.push(item);return acc},{}));
+ const readinessByClass=new Map(stageClasses.map(option=>[String(option.classId??option.class?.id),walkInEquipmentReadiness(selectedCar?.configurations??[],configurationVersionId,option.registrationEquipmentZone)]));
+ const equipmentConflict=classIds.some(id=>readinessByClass.get(id)?.state==='missing');
  const toggleClass=(id:string)=>{const next=chooseWalkInClass(classIds,id,stageClasses);if(!next.includes(id)&&!classIds.includes(id)){setError('На основном номере не более 5 классов; для BassRace выделяются новые номера.');return}setError('');setClassIds(next)};
- const walkInReady=walkInStepProgress({participantId,carId,classIds,primaryClassCount:primaryNumberClassCount(classIds,stageClasses),legalReady,privacyConsent,termsAccepted,rulesAccepted,protocolConsent});
+ const walkInReady=walkInStepProgress({participantId,carId,classIds,equipmentConflict,primaryClassCount:primaryNumberClassCount(classIds,stageClasses),legalReady,privacyConsent,termsAccepted,rulesAccepted,protocolConsent});
  const walkInSteps=['Участник и автомобиль','Классы','Подтверждение регистрации'] as const;
  const goWalkInStep=(value:0|1|2)=>{setWalkInStep(value);setError('')};
  const nextWalkInStep=()=>goWalkInStep(walkInNextStep(walkInStep,walkInReady));
@@ -613,14 +615,16 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
    </div>
    <div id="walk-in-classes" className="form-wizard-panel" hidden={walkInStep!==1}>
    <div className="walk-in-identity-summary"><strong>{selectedParticipant?[selectedParticipant.lastName,selectedParticipant.firstName,selectedParticipant.middleName].filter(Boolean).join(' '):'Участник'}</strong><span>{selectedCar?[selectedCar.brand,selectedCar.model,selectedCar.registrationNumber].filter(Boolean).join(' · '):''}</span><small>Номер назначится автоматически при сохранении.</small></div>
-   <div className="config-section"><div className="config-section-head"><div className="config-section-title"><div><strong>Классы этапа</strong><small>Один класс в каждом направлении; в BassRace можно выбрать несколько</small></div></div></div><p className="field-help" role="status">Всего классов: {classIds.length}. На основном номере: {primaryNumberClassCount(classIds,stageClasses)} из {MAX_PRIMARY_NUMBER_CLASSES}. BassRace можно выбрать во всех доступных классах — для дополнительных выдаются отдельные номера.</p><div className="stage-class-modal-list">{classGroups.map((group:any)=><section key={group.name} className="registration-admin-class-group"><strong>{group.name}</strong>{group.items.map((x:any)=>{const id=x.classId??x.class?.id;const checked=classIds.includes(id);const disabled=!checked&&!chooseWalkInClass(classIds,id,stageClasses).includes(id);return <label key={id} className={'checkbox-row walk-in-class-choice'+(checked?' is-selected':'')}><input type="checkbox" checked={checked} disabled={disabled} onChange={()=>toggleClass(id)}/><span><b>{x.class?.name||x.name}</b><small>{enumLabel(x.class?.unit||x.unit||'DB')}</small></span></label>})}</section>)}</div></div>
+   {configurationVersionId&&<div className="field-help"><strong>{configurations.find(option=>option.id===configurationVersionId)?.label}</strong> · <button type="button" className="secondary-button compact" onClick={()=>goWalkInStep(0)}>Изменить конфигурацию</button></div>}
+   {equipmentConflict&&<p role="alert" className="form-error">Для выбранных классов не хватает оборудования. Снимите отметку с такого класса или выберите другую конфигурацию.</p>}
+   <div className="config-section"><div className="config-section-head"><div className="config-section-title"><div><strong>Классы этапа</strong><small>Один класс в каждом направлении; в BassRace можно выбрать несколько</small></div></div></div><p className="field-help" role="status">Всего классов: {classIds.length}. На основном номере: {primaryNumberClassCount(classIds,stageClasses)} из {MAX_PRIMARY_NUMBER_CLASSES}. BassRace можно выбрать во всех доступных классах — для дополнительных выдаются отдельные номера.</p><div className="stage-class-modal-list">{classGroups.map((group:any)=><section key={group.name} className="registration-admin-class-group"><strong>{group.name}</strong>{group.items.map((x:any)=>{const id=x.classId??x.class?.id;const checked=classIds.includes(id);const readiness=readinessByClass.get(id);const disabled=!checked&&!chooseWalkInClass(classIds,id,stageClasses).includes(id);const missingForVersion=!checked&&readiness?.state==='missing';return <label key={id} className={'checkbox-row walk-in-class-choice'+(checked?' is-selected':'')}><input type="checkbox" checked={checked} disabled={disabled||missingForVersion} onChange={()=>toggleClass(id)}/><span><b>{x.class?.name||x.name}</b><small>{[enumLabel(x.class?.unit||x.unit||'DB'),readiness?.label].filter(Boolean).join(' · ')}</small></span></label>})}</section>)}</div></div>
 
    </div>
    <div id="walk-in-review" className="form-wizard-panel" hidden={walkInStep!==2}>
     <div className="form-wizard-review" aria-label="Проверка регистрации"><h4>Проверьте регистрацию до выдачи номера</h4><dl>
      <div><dt>Участник</dt><dd>{selectedParticipant?[selectedParticipant.lastName,selectedParticipant.firstName,selectedParticipant.middleName].filter(Boolean).join(' '):'Не выбран'}</dd></div>
      <div><dt>Автомобиль</dt><dd>{selectedCar?[selectedCar.brand,selectedCar.model,selectedCar.registrationNumber].filter(Boolean).join(' · '):'Не выбран'}</dd></div>
-     <div><dt>Конфигурация</dt><dd>{configurationVersionId?'Версия подтверждена':'Черновик — заполнить после этапа'}</dd></div>
+     <div><dt>Конфигурация</dt><dd>{configurationVersionId?(configurations.find(option=>option.id===configurationVersionId)?.label??'Выбрана версия'):'Черновик — заполнить после этапа'}</dd></div>
      <div><dt>Классов</dt><dd>{classIds.length}. На основном номере: {primaryNumberClassCount(classIds,stageClasses)} из {MAX_PRIMARY_NUMBER_CLASSES}.</dd></div>
     </dl><div className="form-wizard-class-summary">{classGroups.map(group=><section key={group.name}><strong>{group.name}</strong><ul>{group.items.filter(item=>classIds.includes(item.classId??item.class?.id)).map(item=><li key={item.classId??item.class?.id}>{item.class?.name??item.name}</li>)}</ul></section>).filter(Boolean)}</div>
     <p role="status">{walkInReady[2]?'Все обязательные согласия подтверждены. После сохранения участник получит регистрационный номер.':'Не подтверждены все обязательные согласия. Вернитесь к первому шагу.'}</p></div>

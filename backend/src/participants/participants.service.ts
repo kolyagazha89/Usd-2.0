@@ -1,3 +1,4 @@
+import {filledEquipmentZones} from '../registrations/equipment-admission';
 import {
   BadRequestException,
   ConflictException,
@@ -1436,7 +1437,7 @@ export class ParticipantsService {
       participantId,
     );
 
-    return this.prisma.car.findMany({
+    const cars=await this.prisma.car.findMany({
       where: {
         participantId,
         isActive,
@@ -1508,6 +1509,11 @@ export class ParticipantsService {
         },
       },
     });
+    return cars.map(car=>({...car,configurations:car.configurations.map(configuration=>({
+      ...configuration,versions:configuration.versions.map(version=>({
+        ...version,registrationEquipmentZones:filledEquipmentZones(version.audioComponents),
+      })),
+    }))}));
   }
 
   // =========================================================
