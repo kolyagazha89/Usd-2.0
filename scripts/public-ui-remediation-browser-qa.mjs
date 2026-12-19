@@ -777,6 +777,7 @@ try {
   assert.ok(!calls.slice(start).some(path=>path.startsWith('/media/public-file/CAR_PHOTO/')),'the output requests no car image for '+id);
  };
  await inspectWithoutCar('result-sport-award-24',/нет подтверждённого публичного фото автомобиля/,'poster-historical-award');
+ assert.match(await content.locator('option[value="title-synthetic-classification"]').textContent(),/Чемпион сезона 2026/u);
  await inspectWithoutCar('title-synthetic-classification',/нет подтверждённого публичного фото автомобиля/,'poster-archived-title');
  await content.selectOption('result-career-record-2026');
  await card.getByLabel(/фото автомобиля из результата: Lada Тестовый автомобиль/).waitFor();
