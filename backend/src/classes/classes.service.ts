@@ -266,9 +266,8 @@ export class ClassesService {
       ],
       include: { class: { include: { direction: true } } },
     });
-    // Match the exact name/direction projection used when assigning a number.
-    // Completion of old records can additionally use historical class codes.
-    return rows.map(row=>({...row, registrationEquipmentZone:requiredEquipmentZone({name:row.class.name,direction:row.class.direction})}));
+    // Imported BFSPL/BDW classes can have a generic name and an SPL parent.
+    return rows.map(row=>({...row, registrationEquipmentZone:requiredEquipmentZone(row.class)}));
   }
 
   private async getStageClass(stageId: string, classId: string) {

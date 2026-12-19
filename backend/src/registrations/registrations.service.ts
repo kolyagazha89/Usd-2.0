@@ -936,6 +936,7 @@ export class RegistrationsService {
                 select: {
                   directionId: true,
                   name: true,
+                  code: true,
                   direction: { select: { name: true } },
                 },
               },
