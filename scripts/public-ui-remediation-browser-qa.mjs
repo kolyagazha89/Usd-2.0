@@ -52,7 +52,7 @@ let holdCalendar;
 let recordsFailed = false;
 let awardsFailed = false;
 let photoBroken=false,sitePosters=true,withdrawn=false,portraitWithdrawn=false;
-let waitForPhoto;
+let waitForPhoto,measuredPhotoAbsent=false;
 let kingPublished=true;
 let sessionUser=null;
 let verifiedUser=undefined;
@@ -158,7 +158,7 @@ try {
    if(awardsFailed)status=503;
   } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
    body={data:hallAwards.slice(-1).map(award=>({...award,historical:true})),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
-  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,photoUrl:'synthetic-profile-portrait',cars:withdrawn?[]:[carFixture,{...carFixture,id:'synthetic-car2',model:'Вторая машина'}],registrations:[
+  } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,photoUrl:'synthetic-profile-portrait',cars:withdrawn?[]:[measuredPhotoAbsent?{...carFixture,photoUrl:null}:carFixture,{...carFixture,id:'synthetic-car2',model:'Вторая машина'}],registrations:[
    {id:'career-2025',car:carFixture,configurationVersion:{id:'version-1',configurationId:'sound-system',version:1},stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
    {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
   ],sportAwardsVisible:true};
@@ -765,6 +765,29 @@ try {
  await withPhoto.check();
  await inspectPoster(page,card,base,'square',true,screenshots&&screenshots+'/'+engine+'-poster-square.png');
  const content=card.getByLabel('Содержание');
+ // A previously selected garage photo must not be attributed to a different car's personal best.
+ await card.getByLabel('Фото из гаража').selectOption('synthetic-car2');
+ await content.selectOption('personal-career-record-2026');
+ assert.equal(await card.getByLabel('Фото из гаража').count(),0,'personal best must not offer unrelated garage cars');
+ await card.getByLabel(/фото автомобиля из результата: Lada Тестовый автомобиль/).waitFor();
+ for(const format of ['square','portrait']){
+  const start=calls.length;
+  await inspectPoster(page,card,base,format,true,screenshots&&screenshots+'/'+engine+'-personal-best-'+format+'.png',true);
+  const loaded=calls.slice(start).filter(path=>path.startsWith('/media/public-file/CAR_PHOTO/'));
+  assert.ok(loaded.length>=2&&loaded.every(path=>path==='/media/public-file/CAR_PHOTO/synthetic-car'),'preview and download use only the measured car');
+ }
+ // The other car remains public even when the measured car does not have a public photo.
+ measuredPhotoAbsent=true;
+ await page.reload();await card.waitFor();
+ await withPhoto.check();
+ await content.selectOption('personal-career-record-2026');
+ await card.getByText(/У автомобиля из этого результата нет опубликованного фото/).waitFor();
+ assert.equal(await withPhoto.count(),0,'no replacement car photo when the measured car has none');
+ const withoutCarStart=calls.length;
+ await inspectPoster(page,card,base,'portrait',false,screenshots&&screenshots+'/'+engine+'-personal-best-no-car.png',true);
+ assert.ok(!calls.slice(withoutCarStart).some(path=>path.startsWith('/media/public-file/CAR_PHOTO/')),'the output requests no car image');
+ measuredPhotoAbsent=false;
+ await page.reload();await card.waitFor();await withPhoto.check();
  assert.equal(await content.locator('optgroup[label="Результаты"] option').count(),2);
  await content.selectOption('measurement-career-record-2026');
  await card.getByText(/фото автомобиля из результата: Lada Тестовый автомобиль/).waitFor();

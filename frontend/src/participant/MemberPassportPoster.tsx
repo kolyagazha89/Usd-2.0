@@ -61,7 +61,8 @@ function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePa
    measure:publicResultValue(award.value)+' '+unit({...award,className:award.class.name,direction:award.class.direction}),
    detail:[award.class.direction+' · '+award.class.name,award.stage.name+' · '+award.season,...(award.place?[award.place+'-е место']:[])],
   })),
-  ...summary.bests.map(point=>({id:'personal-'+point.id,group:'Личные лучшие измерения',title:'Личное лучшее измерение',measure:publicResultValue(point.value)+' '+unit(point),
+  ...summary.bests.map(point=>({id:'personal-'+point.id,group:'Личные лучшие измерения',title:'Личное лучшее измерение',
+   resultCarId:point.carId||undefined,resultPhotoOnly:true,measure:publicResultValue(point.value)+' '+unit(point),
    detail:[point.direction+' · '+point.className,point.stage+' · '+stageDate(point.date)]})),
   ...(summary.stages?[{id:'career',title:'Спортивная карьера',detail:['Этапов: '+summary.stages,'Выступлений: '+summary.performances]}]:[]),
  ];
