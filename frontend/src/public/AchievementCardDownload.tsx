@@ -30,7 +30,8 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
  const [withPortrait,setWithPortrait]=useState(true);
  const qr=useRef<HTMLCanvasElement>(null);
  const active=cards.find(card=>card.id===selected)??cards[0];
- const choices=active?.resultPhotoOnly?photos.filter(row=>row.id===active.resultCarId):
+ const exactResultPhoto=Boolean(active?.resultPhotoOnly||active?.resultCarId!==undefined);
+ const choices=exactResultPhoto?photos.filter(row=>row.id===active?.resultCarId):
   active?.finalPhotoId===undefined?photos:photos.filter(row=>row.id===active.finalPhotoId);
  const photo=withPhoto?choices.find(row=>row.id===photoId)??choices[0]:undefined;
  const portraitUrl=withPortrait?participantPhotoUrl:undefined;
@@ -131,8 +132,10 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
    {(retryAwards||loadAwards)&&<button className="secondary-button" type="button" disabled={busy||loadingMore} onClick={retryAwards??loadAwards}>{retryAwards?'Не удалось загрузить награды. Повторить':'Ещё награды'}</button>}
   </div>}
   {participantPhotoUrl&&<label className="ath-share-photo"><input type="checkbox" checked={withPortrait} disabled={busy} onChange={event=>setWithPortrait(event.target.checked)}/> Добавить опубликованное фото участника</label>}
-  {choices.length>0&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} disabled={busy} onChange={event=>setWithPhoto(event.target.checked)}/> Добавить опубликованное фото автомобиля{active.resultPhotoOnly?' из результата: '+choices[0].name:active.finalPhotoId?' с финала: '+choices[0].name:''}</label>}
-  {!choices.length&&withPhoto&&(active.resultPhotoOnly||active.finalPhotoId!==undefined)&&<small role="status">{active.resultPhotoOnly?'У автомобиля из этого результата нет опубликованного фото. Карточка будет без фото.':'Для этого титула нет опубликованного фото автомобиля с финала. Карточка будет без фото.'}</small>}
+  {choices.length>0&&<label className="ath-share-photo"><input type="checkbox" checked={withPhoto} disabled={busy} onChange={event=>setWithPhoto(event.target.checked)}/> Добавить опубликованное фото автомобиля{exactResultPhoto?' из результата: '+choices[0].name:active.finalPhotoId?' с финала: '+choices[0].name:''}</label>}
+  {!choices.length&&withPhoto&&(exactResultPhoto||active.finalPhotoId!==undefined)&&<small role="status">{active.resultPhotoOnly
+   ?'У автомобиля из этого результата нет опубликованного фото. Карточка будет без фото машины.'
+   :'Для этой карточки нет подтверждённого публичного фото автомобиля. Карточка будет без фото машины.'}</small>}
   {photo&&choices.length>1&&<div className="ath-filter-row"><label>Фото из гаража<select value={photo.id} disabled={busy} onChange={event=>setPhotoId(event.target.value)}>{choices.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label></div>}
   <div className="member-poster-actions"><button type="button" className="secondary-button" disabled={busy}
    onClick={()=>preview?setPreview(''):void render('preview')}>{preview?'Скрыть предпросмотр':'Предпросмотр'}</button>

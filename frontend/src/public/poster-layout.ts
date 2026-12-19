@@ -1,7 +1,9 @@
 export type ShareCard = {
  id:string; title:string; measure?:string; detail:string[]; group?:string;
  seasonStats?:{year:number;stages:number;results:number;wins:number;podiums:number};
- verifyPath?:string; verifyRow?:unknown; resultCarId?:string; resultPhotoOnly?:boolean;
+ verifyPath?:string; verifyRow?:unknown; resultPhotoOnly?:boolean;
+ /** Undefined: general garage photo unless resultPhotoOnly. Null: no verified result car. */
+ resultCarId?:string|null;
  /** Undefined: general garage photo. Null: no verified final car photo is public. */
  finalPhotoId?:string|null;
 };
