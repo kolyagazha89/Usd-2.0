@@ -17,7 +17,7 @@ import { AuditService } from '../common/audit/audit.service';
 import { PushTransport } from './push.transport';
 import {sportAccountPath,sportEventPrefix,sportPushEvents} from './sport-push-events';
 import { safePushPath } from './push-endpoint';
-import { configurationStillPending } from '../registrations/pending-configuration';
+import { configurationStillPending, pendingEquipmentClassProjection } from '../registrations/pending-configuration';
 import type {
   PushAnnouncementDto,
   PushPreferencesDto,
@@ -514,12 +514,12 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
           participant: { user: { isActive: true, emailVerifiedAt: { not: null } } },
         },
         select: {
-          id: true, carId: true, configurationSnapshot: true,
+          id: true, carId: true, configurationSnapshot: true, classes:pendingEquipmentClassProjection,
           participant: { select: { user: { select: { id: true } } } },
         },
       });
       for (const registration of unfinished) {
-        if (!configurationStillPending(registration.configurationSnapshot)) continue;
+        if (!configurationStillPending(registration.configurationSnapshot,registration.classes)) continue;
         const userId = registration.participant.user?.id;
         if (!userId) continue; // Unlinked gate profiles cannot receive push.
         await this.enqueueAutomatic('configurationPending',{
@@ -763,10 +763,10 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
               id: pendingKey[1], stageId: stage.id, status: 'ACTIVE',
               participant: { user: { id: subscription.userId } },
             },
-            select: { configurationSnapshot: true },
+            select: { configurationSnapshot: true, classes:pendingEquipmentClassProjection },
           });
           currentPendingReminder = reminderDays !== null && Number(pendingKey[2]) === -reminderDays &&
-            configurationStillPending(registration?.configurationSnapshot);
+            configurationStillPending(registration?.configurationSnapshot,registration?.classes);
         }
         if (
           !stage ||

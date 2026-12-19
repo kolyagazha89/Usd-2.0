@@ -50,7 +50,7 @@ test('account and entry flow expose actionable next-stage guard, while backend r
  assert.match(app,/tab==='registrations'.*?overdueEquipment\(registrations\)/,'the member can find the pending requirement in registrations');
  assert.match(panel,/\/participant\/configurations\?carId=/);
  assert.match(panel,/apiPatch\('\/registrations\/'\+encodeURIComponent\(registration\.id\)\+'\/configuration'/);
- assert.match(panel,/isUndocumentedEquipment\(registration\.configurationSnapshot\)/);
+ assert.match(panel,/isUndocumentedEquipment\(registration\.configurationSnapshot,registration\.classes\)/);
  assert.match(panel,/setOptions\(found\);setVersionId\(''\)/,'participant must explicitly select the recorded configuration');
 });
 
@@ -59,4 +59,14 @@ test('a saved gate draft opens a clean editable configuration, not an internal d
  assert.match(editor,/additionalDescription:initial\.additionalDescription==='USD_ON_SITE_DRAFT_PENDING'\?'':withoutBoxLine/);
  assert.match(editor,/boxFromDescription\(initial\.additionalDescription==='USD_ON_SITE_DRAFT_PENDING'\?'':initial\.additionalDescription\?\?''\)/);
  assert.match(editor,/Ожидает заполнения после этапа/);
+});
+
+test('a later switch away from the deferred equipment zone does not show a stale overdue task',()=>{
+ const snapshot={configurationPending:true,deferredEquipmentClassIds:['old-class'],deferredEquipmentZones:['FRONT']};
+ const spl=[{class:{name:'Street',direction:{name:'SPL'}}}];
+ const stillFront=[{class:{name:'Gate',code:'BFSPL-1',direction:{name:'SPL'}}}];
+ assert.equal(isUndocumentedEquipment(snapshot,spl),false);
+ assert.equal(isUndocumentedEquipment(snapshot,stillFront),true);
+ assert.equal(isUndocumentedEquipment(snapshot,undefined),true);
+ assert.equal(isUndocumentedEquipment({configurationPending:true},spl),true);
 });

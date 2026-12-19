@@ -1,15 +1,11 @@
 import {useEffect,useState} from 'react';
 import {apiGet,apiPatch,listData} from '../api';
-import {isUndocumentedEquipment} from './pending-equipment-policy';
+import {equipmentDeferralLabels,isUndocumentedEquipment} from './pending-equipment-policy';
 
 /** Completing an event-day draft is a later documentary addendum. */
 export default function PendingEquipment({registration,onFinished,onGo}:{registration:any;onFinished:()=>Promise<void>;onGo:(path:string)=>void}){
- const pending=registration.status==='ACTIVE' && isUndocumentedEquipment(registration.configurationSnapshot);
- const requested=registration.configurationSnapshot?.deferredEquipmentClassIds;
- const deferredNames=Array.isArray(requested)&&Array.isArray(registration.classes)
-  ?registration.classes.filter((row:any)=>requested.includes(row.classId??row.class?.id))
-    .map((row:any)=>row.class?.name).filter((name:unknown):name is string=>typeof name==='string'&&Boolean(name.trim()))
-  :[];
+ const pending=registration.status==='ACTIVE' && isUndocumentedEquipment(registration.configurationSnapshot,registration.classes);
+ const deferredNames=equipmentDeferralLabels(registration.configurationSnapshot,registration.classes);
  const [options,setOptions]=useState<Array<{id:string;name:string}>>([]);
  const [versionId,setVersionId]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const carId=String(registration.carId??registration.car?.id??'');

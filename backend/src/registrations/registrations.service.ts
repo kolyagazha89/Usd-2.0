@@ -1,4 +1,4 @@
-import {missingEquipmentRequirement} from './equipment-admission';
+import {missingEquipmentRequirement,requiredEquipmentZone} from './equipment-admission';
 import { randomUUID } from 'crypto';
 import {
   BadRequestException,
@@ -16,7 +16,7 @@ import { currentProtocolConsentVersion } from '../auth/protocol-consent-document
 import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { isValidRegistrationPlate } from '../participants/profile-validation';
 import { normalizePlateNumber,canonicalPlateIdentity,plateAdvisoryKey } from '../participants/plate-identity';
-import { configurationStillPending } from './pending-configuration';
+import { configurationStillPending, pendingEquipmentClassProjection } from './pending-configuration';
 import {readSignedVenueDisqualifications} from '../stages/venue-disqualification-snapshot';
 import { redactArchivedRegistration } from '../participants/car-visibility';
 import { MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers } from './registration-class-numbering';
@@ -452,7 +452,7 @@ export class RegistrationsService {
         }
       }
       if (registration.source !== 'ON_SITE' || registration.status !== 'ACTIVE' ||
-          !configurationStillPending(registration.configurationSnapshot)) {
+          !configurationStillPending(registration.configurationSnapshot, registration.classes)) {
         throw new ConflictException('Подтверждение доступно только для незаполненной регистрации на месте');
       }
       // The participant can complete the equipment record AFTER the stage,
@@ -823,9 +823,9 @@ export class RegistrationsService {
               stage: { isDeleted: false, date: { lt: now } },
               configurationSnapshot: { path: ['configurationPending'], equals: true },
             },
-            select: { id: true, configurationSnapshot: true },
+            select: { id: true, configurationSnapshot: true, classes: pendingEquipmentClassProjection },
           });
-          const missing = prior.find(item => configurationStillPending(item.configurationSnapshot));
+          const missing = prior.find(item => configurationStillPending(item.configurationSnapshot,item.classes));
           if (missing) {
             throw new ConflictException({
               code: 'PREVIOUS_CONFIGURATION_REQUIRED',
@@ -1047,6 +1047,7 @@ export class RegistrationsService {
               id: chosenVersionId,
               configuration: {
                 carId,
+                ...(deferredEquipment.size ? {isActive:true} : {}),
               },
             },
             include: {
@@ -1080,12 +1081,15 @@ export class RegistrationsService {
         // class set or claim equipment is ready. Derive and store the exact
         // missing set using this version inside the registration transaction.
         const missingClasses: string[] = [];
+        const missingZones = new Set<string>();
         if (!isOnSiteDraft) {
           for (const stageClass of stageClasses) {
             const missing = missingEquipmentRequirement(stageClass.class, configurationVersion.audioComponents);
             if (!missing) continue;
             if (!deferredEquipment.has(stageClass.classId)) throw new BadRequestException(missing);
             missingClasses.push(stageClass.classId);
+            const zone=requiredEquipmentZone(stageClass.class);
+            if(zone)missingZones.add(zone);
           }
           if (missingClasses.length !== deferredEquipment.size) {
             throw new ConflictException('Изменился состав незаполненного оборудования. Проверьте конфигурацию и направления заново.');
@@ -1148,7 +1152,7 @@ export class RegistrationsService {
           configurationVersionId: configurationVersion.id,
           configurationSnapshot: {
             configurationPending: isOnSiteDraft || missingClasses.length > 0,
-            ...(missingClasses.length ? { deferredEquipmentClassIds: missingClasses.sort() } : {}),
+            ...(missingClasses.length ? { deferredEquipmentClassIds: missingClasses.sort(), deferredEquipmentZones:[...missingZones].sort() } : {}),
             configurationId: configurationVersion.configurationId,
             configurationName: configurationVersion.configuration.name,
             version: configurationVersion.version,

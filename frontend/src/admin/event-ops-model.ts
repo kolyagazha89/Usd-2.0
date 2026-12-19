@@ -1,3 +1,5 @@
+import {isUndocumentedEquipment} from '../participant/pending-equipment-policy.ts';
+
 /**
  * Shared operations model for the registration desk and entrance inspection.
  * The backend is the source of truth; client-side filtering only changes what
@@ -36,7 +38,7 @@ type OperationsRow = {
   } | null;
   classes?: Array<{
     number?: {number?: number | string | null} | null;
-    class?: {name?: string | null;direction?: {name?: string | null} | null} | null;
+    class?: {name?: string | null;code?: string | null;direction?: {name?: string | null} | null} | null;
   }> | null;
   inspection?: {status?: string | null} | null;
   stageInspection?: {status?: string | null} | null;
@@ -52,9 +54,7 @@ const compactPlate=(value:string)=>normalize(value).replace(/[\s\-–—]/g,'');
 const inspectionStatus=(row:OperationsRow)=>row.inspection?.status??row.stageInspection?.status??'';
 /** An active entry-day draft still awaiting documentation; cancellation never blocks another stage. */
 export function isPendingEquipment(row:OperationsRow):boolean {
-  const completedVersion=row.configurationSnapshot?.postStageCompletion?.versionId;
-  return row.status==='ACTIVE'&&row.configurationSnapshot?.configurationPending===true
-    &&!(typeof completedVersion==='string'&&completedVersion.trim().length>0);
+  return row.status==='ACTIVE'&&isUndocumentedEquipment(row.configurationSnapshot,row.classes);
 }
 
 export const isPendingInspection=(row:OperationsRow):boolean=>row.status==='ACTIVE'&&!['PASSED','FAILED'].includes(inspectionStatus(row));
