@@ -29,7 +29,7 @@ export function fitPosterLines(value:string,width:number,max:number,min:number,c
 
 const family='"Roboto Condensed", sans-serif';
 export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCard,emblem:HTMLImageElement,
- qr:HTMLCanvasElement,photo:HTMLImageElement|null,caption:string,profileUrl:string,photoFromAnotherCar=false,participantPhoto:HTMLImageElement|null=null){
+ qr:HTMLCanvasElement,photo:HTMLImageElement|null,caption:string,photoFromAnotherCar=false,participantPhoto:HTMLImageElement|null=null){
  const portrait=ctx.canvas.height===1920;
  const season=card.seasonStats,measurement=card.resultPhotoOnly&&card.measure;
  const height=ctx.canvas.height, safe=72, width=1080-safe*2;
@@ -122,11 +122,12 @@ export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCa
  ctx.imageSmoothingEnabled=false;
  ctx.drawImage(qr,safe,footer+24,qrSide,qrSide);ctx.imageSmoothingEnabled=true;
  const left=safe+qrSide+32;
- text('Открыть профиль USD',footer+37,40,primary,800,1080-safe-left,1,left);
- text(new URL(profileUrl).host+new URL(profileUrl).pathname,footer+94,30,muted,500,1080-safe-left,2,left);
+ // The address is encoded in the QR only. Keep the action and optional
+ // attribution together instead of reserving two rows for raw URL text.
+ text('Открыть профиль USD',footer+(photo?54:24+Math.floor((qrSide-40)/2)),40,primary,800,1080-safe-left,1,left);
  if(photo){
   // The source is required, even when the name/result consumes all of the
-  // content area. A fixed line beneath the URL keeps it off the car and score.
+  // content area. Keep it below the QR instruction, off the car and score.
   const source=photoFromAnotherCar?'Фото не с этого замера':'Фото из гаража',label=(photoFromAnotherCar?'':caption).trim().replace(/\s+/gu,' ');
   const capacity=1080-safe-left;
   ctx.font='650 34px '+family;
@@ -137,6 +138,6 @@ export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCa
    value=parts.length?source+' · '+parts.join('').trimEnd()+'…':source;
   }
   ctx.fillStyle=muted;
-  ctx.fillText(value,left,footer+194);
+  ctx.fillText(value,left,footer+139);
  }
 }
