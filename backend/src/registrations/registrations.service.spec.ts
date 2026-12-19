@@ -369,6 +369,26 @@ describe('RegistrationsService', () => {
     await expect(service.create(participantRequest, requestBody)).resolves.toEqual({ id: 'registration-1' });
   });
 
+  it.each([{code:'BFSPL-1',part:validFront,requirement:'фронтальную акустику'},
+    {code:'BDW-1',part:validRear,requirement:'тыловую акустику'}])(
+    'admits $code when equipment matches its imported code, not the SPL parent', async ({code,part,requirement}) => {
+      for (const [component, ready] of [[part,true],[validSub,false]] as const) {
+        const tx=equipmentTransaction('Gate 1–6','SPL',[component]);
+        tx.stageClass.findMany.mockImplementation(async ({select})=>[{
+          classId:'class-1',class:{name:'Gate 1–6',directionId:'direction-1',direction:{name:'SPL'},
+            ...(select.class.select.code?{code}:{})},
+        }]);
+        setupTransaction(tx);
+        const attempt=service.create(staffRegistrationRequest,onSiteRegistrationBody);
+        if(ready) await expect(attempt).resolves.toEqual({id:'registration-1'});
+        else {
+          await expect(attempt).rejects.toThrow(requirement);
+          expect(tx.registration.create).not.toHaveBeenCalled();
+        }
+      }
+    },
+  );
+
   it('creates a registration with an immutable configuration snapshot', async () => {
     const tx = baseTx();
     setupTransaction(tx);
@@ -683,9 +703,10 @@ describe('RegistrationsService', () => {
 
   function selectedPartiallyReadyVersion() {
     const tx = baseTx({carConfiguration: { create: jest.fn() }});
-    tx.stageClass.findMany.mockResolvedValue([
+    tx.stageClass.findMany.mockImplementation(async ({select})=>[
       { classId: 'class-1', participantLimit: null, class: { directionId: 'sub', name: 'SPL 1x2', direction: { name: 'SPL' } } },
-      { classId: 'class-2', participantLimit: null, class: { directionId: 'front', code: 'BFSPL-1', name: 'Gate 1–6', direction: { name: 'BFSPL' } } },
+      { classId: 'class-2', participantLimit: null, class: { directionId: 'front', name: 'Gate 1–6', direction: { name: 'SPL' },
+        ...(select.class.select.code?{code:'BFSPL-1'}:{}) } },
     ]);
     tx.carConfigurationVersion.findFirst.mockResolvedValue({
       id: 'configuration-version-1', configurationId: 'configuration-1', version: 3,

@@ -266,7 +266,7 @@ export class ClassesService {
       ],
       include: { class: { include: { direction: true } } },
     });
-    // Include the historical code: a generic class name with an SPL parent can still be BFSPL or BDW.
+    // Imported BFSPL/BDW classes can have a generic name and an SPL parent.
     return rows.map(row=>({...row, registrationEquipmentZone:requiredEquipmentZone(row.class)}));
   }
 
