@@ -1,0 +1,10 @@
+# Explicit developer-only override. Never include in trusted Ubuntu commands.
+services:
+  market-edge:
+    volumes:
+      - type: bind
+        source: ./market-edge.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
