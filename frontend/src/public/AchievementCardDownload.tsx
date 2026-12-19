@@ -79,7 +79,7 @@ export default function AchievementCardDownload({name,profilePath,photos,cards,p
     const canvas=document.createElement('canvas');
     canvas.width=1080;canvas.height=format==='portrait'?1920:1080;
     const ctx=canvas.getContext('2d');if(!ctx)throw new Error('canvas');
-    drawPoster(ctx,name,active,emblem,qr.current,image,photo?.name??'',url,Boolean(photo&&active.resultCarId&&photo.id!==active.resultCarId),participantImage);
+    drawPoster(ctx,name,active,emblem,qr.current,image,photo?.name??'',Boolean(photo&&active.resultCarId&&photo.id!==active.resultCarId),participantImage);
     blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'));
     if(!blob)throw new Error('png');
    }

@@ -28,115 +28,166 @@ export function fitPosterLines(value:string,width:number,max:number,min:number,c
 }
 
 const family='"Roboto Condensed", sans-serif';
+const ink='#101114',paper='#f7f6f2',muted='#c3c4ca',red='#ff4056',line='#393b42';
+export function posterFrame(height:number){
+ const story=height===1920;
+ return {story,edge:84,right:996,top:story?236:54,footer:story?1460:838,qr:story?198:180};
+}
+
 export function drawPoster(ctx:CanvasRenderingContext2D,name:string,card:ShareCard,emblem:HTMLImageElement,
- qr:HTMLCanvasElement,photo:HTMLImageElement|null,caption:string,profileUrl:string,photoFromAnotherCar=false,participantPhoto:HTMLImageElement|null=null){
- const portrait=ctx.canvas.height===1920;
- const season=card.seasonStats,measurement=card.resultPhotoOnly&&card.measure;
- const height=ctx.canvas.height, safe=72, width=1080-safe*2;
- const text=(value:string,y:number,max:number,color:string,weight=750,limit=width,rows=1,x=safe)=>{
-  const {size,lines}=fitPosterLines(value,limit,max,22,rows,(str,n)=>{
-   ctx.font=weight+' '+n+'px '+family;return ctx.measureText(str).width;
+ qr:HTMLCanvasElement,photo:HTMLImageElement|null,caption:string,photoFromAnotherCar=false,participantPhoto:HTMLImageElement|null=null){
+ const {story,edge,right,top,footer,qr:qrSide}=posterFrame(ctx.canvas.height);
+ const width=right-edge;
+ const rect=(x:number,y:number,w:number,h:number,fill:string)=>{
+  ctx.fillStyle=fill;ctx.fillRect(x,y,w,h);
+ };
+ const measure=(value:string,n:number,weight:number)=>{
+  ctx.font=weight+' '+n+'px '+family;return ctx.measureText(value).width;
+ };
+ const block=(value:string,max:number,min:number,rows:number,weight:number,limit=width)=>{
+  const {size,lines}=fitPosterLines(value,limit,max,min,rows,(str,n)=>measure(str,n,weight));
+  const leading=Math.ceil(size*1.08);
+  return {size,lines,leading,height:lines.length*leading,weight};
+ };
+ type Block=ReturnType<typeof block>;
+ const write=(b:Block,x:number,y:number,color:string)=>{
+  measure('',b.size,b.weight);ctx.fillStyle=color;
+  for(const row of b.lines){ctx.fillText(row,x,y+b.size);y+=b.leading;}
+ };
+ const shorten=(value:string,limit:number,size:number,weight:number)=>{
+  if(measure(value,size,weight)<=limit)return value;
+  const parts=Array.from(new Intl.Segmenter('ru',{granularity:'grapheme'}).segment(value),item=>item.segment);
+  while(parts.length&&measure(parts.join('').trimEnd()+'…',size,weight)>limit)parts.pop();
+  return parts.join('').trimEnd()+'…';
+ };
+ const stamp=(value:string,x:number,y:number,limit:number,color=muted)=>{
+  const text=shorten(value.trim().replace(/\s+/gu,' '),limit,29,500);
+  write(block(text,29,29,1,500,limit),x,y,color);
+ };
+ rect(0,0,1080,ctx.canvas.height,ink);
+
+ const group=card.group??(card.id==='career'?'Спортивная история':'Паспорт участника');
+ ctx.drawImage(emblem,edge,top,56,56);
+ write(block('ULTIMATE SOUND DESTRUCTION',26,26,1,900,440),edge+74,top+13,paper);
+ // Align the category to the right of the shared masthead, not inside a badge.
+ const section=group.toLocaleUpperCase('ru');
+ const sectionBlock=block(section,28,24,1,750,width-500);
+ write(sectionBlock,edge+width-measure(section,sectionBlock.size,750),top+13,muted);
+ rect(edge,top+72,width,2,line);
+ rect(edge,top+72,74,3,red);
+
+ const pictureTop=top+97;
+ let pictureHeight=photo?(story?475:285):0;
+ const spacing=photo?24:12;
+ const season=card.seasonStats;
+ const isScore=Boolean(card.measure)&&card.group!=='Сезонные титулы'&&!card.id.startsWith('title-')&&!card.measure?.includes('место');
+ const isCareer=card.id==='career', isPassport=card.id==='passport';
+ const metric=isScore?card.measure:season?String(season.year):undefined;
+ const portraitSide=participantPhoto?(story?104:76):0;
+ const nameWidth=width-(portraitSide?portraitSide+23:0);
+ const points=season?[[season.stages,'Этапов'],[season.results,'Результатов'],[season.wins,'Побед'],[season.podiums,'Подиумов']] as const:[];
+ const career= isCareer?card.detail.map(row=>/^(Этапов|Выступлений):\s*(\d+)$/u.exec(row)): [];
+ const stats=season?points:career.length&&career.every(Boolean)?career.map(row=>[Number(row![2]),row![1]] as const):[];
+ const details=season||stats.length?[]:card.detail;
+ const title=season?'Итоги сезона':card.title;
+ // A passport is signed by the athlete, not headed by a duplicate category.
+ const nameFirst=isPassport||isCareer;
+ const parts:Array<{dy:number;paint:(y:number)=>void}>=[];
+ const buildContents=(compact:boolean)=>{
+  parts.length=0;
+  let at=0;
+  const put=(height:number,gap:number,paint:(y:number)=>void)=>{
+   parts.push({dy:at,paint});at+=height+gap;
+  };
+  const displayTitle=block(title,compact?42:metric?(story?60:52):nameFirst?40:photo?(story?70:60):(story?104:84),30,2,900);
+  put(displayTitle.height,compact?5:12,y=>write(displayTitle,edge,y,metric||nameFirst?muted:paper));
+  if(metric){
+   // A score is one semantic string, including the unit. Keeping it on
+   // one line also avoids mismatched spacing with the mixed Cyrillic glyphs.
+   const number=block(metric,compact?87:story?(photo?163:205):(photo?124:160),46,1,900);
+   put(number.height,compact?6:20,y=>write(number,edge,y+1,paper));
+  }
+  const nameSize=compact?45:nameFirst?(story?105:82):story?82:68;
+  let athlete:Block;
+  try{athlete=block(name,nameSize,28,2,900,nameWidth);}
+  catch{
+   // Use extra lines before sacrificing the full legal name.
+   try{athlete=block(name,Math.min(nameSize,43),22,4,900,nameWidth);}
+   catch{athlete=block(shorten(name,nameWidth,28,900),28,28,1,900,nameWidth);}
+  }
+  const personHeight=Math.max(portraitSide,athlete.height);
+  put(personHeight,compact?10:21,y=>{
+   write(athlete,edge,y+Math.floor((personHeight-athlete.height)/2),paper);
+   if(participantPhoto){
+    const scale=portraitSide/Math.min(participantPhoto.naturalWidth,participantPhoto.naturalHeight);
+    const w=participantPhoto.naturalWidth*scale,h=participantPhoto.naturalHeight*scale;
+    const px=edge+width-portraitSide,py=y+(personHeight-portraitSide)/2;
+    ctx.save();ctx.beginPath();ctx.rect(px,py,portraitSide,portraitSide);ctx.clip();
+    ctx.drawImage(participantPhoto,px+(portraitSide-w)/2,py+(portraitSide-h)/2,w,h);
+    ctx.restore();
+   }
   });
-  ctx.font=weight+' '+size+'px '+family;ctx.fillStyle=color;
-  for(const line of lines){ctx.fillText(line,x,y+size);y+=Math.ceil(size*1.12)}
-  return y;
+  if(card.measure&&!metric){
+   const b=block(card.measure,compact?37:story?60:49,28,1,900);
+   put(b.height,compact?11:18,y=>write(b,edge,y,red));
+  }
+  if(stats.length){
+   const step=Math.floor(width/stats.length),numberSize=compact?43:story?76:60,labelSize=compact?26:30;
+   put(numberSize+labelSize+13,0,y=>{
+    rect(edge,y,width,2,line);
+    for(const [i,[stat,label]] of stats.entries()){
+     const x=edge+i*step;
+     write(block(String(stat),numberSize,29,1,900,step-18),x,y+8,paper);
+     write(block(label,labelSize,24,1,500,step-18),x,y+numberSize+11,muted);
+    }
+   });
+  }
+  for(const [i,detail] of details.entries()){
+   const weight=i===0?750:500;
+   let b:Block;
+   try{b=block(detail,compact?32:story?41:35,26,2,weight);}
+   catch{b=block(shorten(detail,width,26,weight),26,26,1,weight);}
+   put(b.height,compact?3:6,y=>write(b,edge,y,i===0?paper:muted));
+  }
+  return at;
  };
- const rect=(x:number,y:number,w:number,h:number,color:string)=>{
-  ctx.fillStyle=color;ctx.fillRect(x,y,w,h);
- };
- const primary='#f7f8fa',muted='#c8cbd0',red='#ff344c';
- rect(0,0,1080,height,'#101114');
- const top=portrait?176:44;
- const hero=portrait?934:410;
+ let contentHeight=buildContents(false);
+ const space=footer-16-pictureTop-spacing;
+ if(contentHeight+pictureHeight>space)contentHeight=buildContents(true);
+ if(photo&&contentHeight+pictureHeight>space){
+  pictureHeight=Math.max(story?260:150,space-contentHeight);
+ }
+ const contentTop=pictureTop+pictureHeight+spacing;
+ if(contentHeight>footer-14-contentTop)throw new Error('poster-overflow');
  if(photo){
-  // A fixed cover crop can erase most of a tall car photo or cut off the
-  // wheels on a story. Keep its proportions; feather the image into the ink.
-  const scale=Math.min(1080/photo.naturalWidth,(portrait?hero-120:hero*1.35)/photo.naturalHeight);
-  const w=photo.naturalWidth*scale,h=photo.naturalHeight*scale;
-  ctx.save();ctx.beginPath();ctx.rect(0,0,1080,hero);ctx.clip();
-  const x=(1080-w)/2, y=portrait?hero-h:(hero-h)/2;
-  ctx.drawImage(photo,x,y,w,h);
-  if(w<1080){
-   const edges=ctx.createLinearGradient(x,0,x+w,0);
-   edges.addColorStop(0,'#101114');edges.addColorStop(.08,'rgba(16,17,20,0)');
-   edges.addColorStop(.92,'rgba(16,17,20,0)');edges.addColorStop(1,'#101114');
-   ctx.fillStyle=edges;ctx.fillRect(x,y,w,h);
+  rect(edge,pictureTop,width,pictureHeight,'#191b20');
+  const ratio=Math.min(width/photo.naturalWidth,pictureHeight/photo.naturalHeight);
+  const w=photo.naturalWidth*ratio,h=photo.naturalHeight*ratio;
+  // A low-contrast wash from the same photograph fills the side margins.
+  // The actual photograph is still rendered in full, in front of it.
+  if(typeof ctx.filter==='string'&&w<width-40){
+   ctx.save();ctx.beginPath();ctx.rect(edge,pictureTop,width,pictureHeight);ctx.clip();
+   const scale=Math.max((width+80)/photo.naturalWidth,(pictureHeight+80)/photo.naturalHeight);
+   const wide=photo.naturalWidth*scale,tall=photo.naturalHeight*scale;
+   ctx.filter='blur(27px) brightness(0.37) saturate(0.72)';
+   ctx.drawImage(photo,edge+(width-wide)/2,pictureTop+(pictureHeight-tall)/2,wide,tall);
+   ctx.restore();
   }
-  ctx.restore();
-  const shade=ctx.createLinearGradient(0,0,0,hero);
-  shade.addColorStop(0,'#101114');
-  if(y>0)shade.addColorStop(y/hero,'#101114');
-  shade.addColorStop(Math.max(.38,(y+h*.18)/hero),'rgba(5,6,9,.08)');
-  shade.addColorStop(Math.max(.68,(y+h*.75)/hero),'rgba(5,6,9,0)');shade.addColorStop(1,'#101114');
-  ctx.fillStyle=shade;ctx.fillRect(0,0,1080,hero);
- }else{
-  const side=portrait?540:290;
-  if(!season||!portrait)ctx.drawImage(emblem,portrait?270:720,portrait?323:65,side,side);
-  if(season){
-   if(portrait)ctx.drawImage(emblem,717,356,290,290);
-   text(String(season.year),portrait?370:140,portrait?220:151,primary,900,620);
-   rect(safe,portrait?660:349,112,8,red);
-  }else if(!portrait){
-   text('USD',136,151,primary,900,610);
-   rect(safe,349,112,8,red);
-  }
+  ctx.drawImage(photo,edge+(width-w)/2,pictureTop+(pictureHeight-h)/2,w,h);
  }
- if(photo)ctx.drawImage(emblem,safe,top,100,100);
- text('ULTIMATE SOUND DESTRUCTION',top+7,34,primary,850,728,1,photo?196:safe);
- text('АВТОЗВУК   /   ЧЕМПИОНАТ USD',top+51,27,muted,650,728,1,photo?196:safe);
- const footer=portrait?1495:846;
- const offset=portrait?hero-25:hero;
- rect(safe,offset+5,9,portrait?56:41,red);
- let y=text((season&&!photo?'Итоги сезона':card.title).toUpperCase(),offset,portrait?55:41,red,850,width-30,1,safe+30);
- y+=portrait?22:14;
- if(measurement)y=text(measurement,y,portrait?112:84,primary,900)+10;
- if(participantPhoto){
-  const side=portrait?118:96,x=1080-safe-side,top=y;
-  const scale=side/Math.min(participantPhoto.naturalWidth,participantPhoto.naturalHeight);
-  const w=participantPhoto.naturalWidth*scale,h=participantPhoto.naturalHeight*scale;
-  ctx.save();ctx.beginPath();ctx.arc(x+side/2,top+side/2,side/2,0,Math.PI*2);ctx.clip();
-  ctx.drawImage(participantPhoto,x+(side-w)/2,top+(side-h)/2,w,h);ctx.restore();
-  y=Math.max(top+side,text(name.toUpperCase(),top,portrait?92:71,primary,900,width-side-28,2));
- }else y=text(name.toUpperCase(),y,portrait?94:73,primary,900,width,2);
- if(card.measure&&!measurement)y=text(card.measure,y+7,portrait?105:79,primary,900);
- y+=portrait?18:8;
- if(season){
-  const stats:[[number,string],[number,string],[number,string],[number,string]]=[
-   [season.stages,'Этапов'],[season.results,'Результатов'],[season.wins,'Побед'],[season.podiums,'Подиумов'],
-  ];
-  const step=Math.floor(width/stats.length),h=portrait?72:62;
-  for(const [i,[stat,label]] of stats.entries()){
-   const x=safe+i*step;
-   text(String(stat),y,h,primary,900,step-18,1,x);
-   text(label,y+h+3,29,muted,550,step-18,1,x);
-  }
-  y+=h+41;
- }else{
-  const available=footer-y-18;
-  const detailSize=Math.min(portrait?44:36,Math.floor(available/Math.max(1,card.detail.length)/1.13));
-  for(const line of card.detail)y=text(line,y,detailSize,muted,550);
- }
- if(y>footer-8)throw new Error('poster-overflow');
- rect(safe,footer,width,2,'#43444b');
- const qrSide=portrait?186:168;
+ const breathe=photo?0:Math.floor((footer-contentTop-contentHeight)*.44);
+ for(const item of parts)item.paint(contentTop+breathe+item.dy);
+
+ rect(edge,footer,width,2,line);
+ const qrTop=footer+22;
  ctx.imageSmoothingEnabled=false;
- ctx.drawImage(qr,safe,footer+24,qrSide,qrSide);ctx.imageSmoothingEnabled=true;
- const left=safe+qrSide+32;
- text('Открыть профиль USD',footer+37,40,primary,800,1080-safe-left,1,left);
- text(new URL(profileUrl).host+new URL(profileUrl).pathname,footer+94,30,muted,500,1080-safe-left,2,left);
+ ctx.drawImage(qr,edge,qrTop,qrSide,qrSide);ctx.imageSmoothingEnabled=true;
+ const left=edge+qrSide+28,capacity=edge+width-left;
+ const label=block('Открыть профиль USD',story?38:34,29,1,750,capacity);
+ write(label,left,qrTop+(photo?30:Math.floor((qrSide-label.height)/2)),paper);
  if(photo){
-  // The source is required, even when the name/result consumes all of the
-  // content area. A fixed line beneath the URL keeps it off the car and score.
-  const source=photoFromAnotherCar?'Фото не с этого замера':'Фото из гаража',label=(photoFromAnotherCar?'':caption).trim().replace(/\s+/gu,' ');
-  const capacity=1080-safe-left;
-  ctx.font='650 34px '+family;
-  let value=label?source+' · '+label:source;
-  if(ctx.measureText(value).width>capacity){
-   const parts=Array.from(new Intl.Segmenter('ru',{granularity:'grapheme'}).segment(label),item=>item.segment);
-   while(parts.length&&ctx.measureText(source+' · '+parts.join('')+'…').width>capacity)parts.pop();
-   value=parts.length?source+' · '+parts.join('').trimEnd()+'…':source;
-  }
-  ctx.fillStyle=muted;
-  ctx.fillText(value,left,footer+194);
+  const source=photoFromAnotherCar?'Фото не с этого замера':'Фото из гаража';
+  const car=photoFromAnotherCar?'':caption.trim().replace(/\s+/gu,' ');
+  stamp(car?source+' · '+car:source,left,qrTop+83,capacity);
  }
 }

@@ -14,6 +14,8 @@ import {getPublicEntityPhotoUrl} from '../public/public-entity-photo-url';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
 import './member-passport-poster.css';
 
+const posterTitleRoles=['Чемпион','Вице-чемпион','Бронзовый призёр'];
+
 const unit=(point:{unit:string;direction:string;className:string})=>
  publicResultUnit(point.unit,{name:point.className,direction:{name:point.direction}});
 
@@ -56,9 +58,9 @@ function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePa
   ...sportCards.results,
   ...sportCards.seasons,
   ...titles.rows.filter(row=>row.participantId===entity.id&&row.place>=1&&row.place<=3).map(row=>({
-   id:'title-'+row.id,group:'Сезонные титулы',title:seasonTitleLabel(row),
+   id:'title-'+row.id,group:'Сезонные титулы',title:row.nomination==='KING_OF_BASSRACE'?seasonTitleLabel(row):posterTitleRoles[row.place-1]+' сезона '+row.year,
    ...(row.nomination==='KING_OF_BASSRACE'?{}:{measure:row.place+'-е место'}),
-   detail:[row.nomination==='KING_OF_BASSRACE'?'Победы во всех классах финала':seasonClassCaption(row),'Сезон '+row.year],
+   detail:row.nomination==='KING_OF_BASSRACE'?['Победы во всех классах финала','Сезон '+row.year]:[seasonClassCaption(row)],
    finalPhotoId:row.sourceStageId?row.seasonCar?.id??null:null,
    verifyPath:titles.sourcePath(row),verifyRow:row,
   })),
