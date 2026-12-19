@@ -3,7 +3,7 @@ type Row=Record<string,any>;
 export type RecoveryState='confirmed'|'different'|'missing'|'unknown';
 export type MeasurementAttempt={registrationId:string;registrationClassId:string;value:unknown;notes?:unknown;place?:unknown};
 export type InspectionAttempt={status:'PASSED'|'FAILED';notes?:unknown};
-export type OnSiteAttempt={stageId:string;participantId:string;carId:string;classIds:string[];configurationVersionId?:string};
+export type OnSiteAttempt={stageId:string;participantId:string;carId:string;classIds:string[];configurationVersionId?:string;deferredEquipmentClassIds?:string[]};
 const cleanNote=(value:unknown)=>typeof value==='string'?value.trim():'';
 function decimal(value:unknown){
  const normalized=String(value??'').trim().replace(',','.');
@@ -46,9 +46,13 @@ export function matchSavedOnSiteRegistration(rows:unknown,attempt:OnSiteAttempt,
  const row=matches[0];
  const classIds=Array.isArray(row.classes)?row.classes.map((item:Row)=>item.classId).sort():[];
  const expected=[...attempt.classIds].sort();
+ const savedDeferral=row.configurationSnapshot?.deferredEquipmentClassIds;
+ const deferred=Array.isArray(savedDeferral)?[...savedDeferral].sort():[];
+ const intended=attempt.deferredEquipmentClassIds? [...attempt.deferredEquipmentClassIds].sort():null;
+ const exactDeferral=intended===null||(deferred.length===intended.length&&deferred.every((id,index)=>id===intended[index]));
  const exact=matches.length===1&&row.id&&row.participantId===attempt.participantId&&row.source==='ON_SITE'&&
   row.consentCapturedByUserId===actor&&(!attempt.configurationVersionId||row.configurationVersionId===attempt.configurationVersionId)&&
-  classIds.length===expected.length&&classIds.every((id:string,index:number)=>id===expected[index]);
+  exactDeferral&&classIds.length===expected.length&&classIds.every((id:string,index:number)=>id===expected[index]);
  return exact?{state:'confirmed',registration:row}:{state:'different',registration:matches.length===1?row:undefined};
 }
 

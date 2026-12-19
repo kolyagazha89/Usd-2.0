@@ -24,6 +24,14 @@ export class CreateRegistrationDto {
   @IsUUID()
   configurationVersionId?: string;
 
+  /** Explicit staff acknowledgment of unfilled equipment for these selected classes. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @IsUUID('4', { each: true })
+  deferredEquipmentClassIds?: string[];
+
   @IsOptional()
   @IsBoolean()
   rulesAccepted?: boolean;

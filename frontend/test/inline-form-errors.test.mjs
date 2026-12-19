@@ -164,6 +164,46 @@ test('registration search and configuration errors are local to the action',asyn
     assert.equal(document.querySelectorAll('[role="alert"]').length,1,'no stale error at another action');
    }finally{await unmount()}
   });
+  await t.test('walk-in explicitly defers only missing equipment for the selected version',async()=>{
+   const oldGet=globalThis.__formGet;
+   globalThis.__formGet=async url=>{
+    if(url.endsWith('/classes'))return [
+     {classId:'sub',registrationEquipmentZone:'SUB',class:{id:'sub',name:'SPL Street',direction:{id:'spl',name:'SPL'}}},
+     {classId:'front',registrationEquipmentZone:'FRONT',class:{id:'front',name:'BFSPL Gate',direction:{id:'bfs',name:'BFSPL'}}},
+    ];
+    if(url.includes('/cars'))return [{id:'car',brand:'Lada',model:'Vesta',configurations:[{name:'Первая',versions:[
+     {id:'version-1',version:1,registrationEquipmentZones:['SUB']},{id:'version-2',version:2,registrationEquipmentZones:['SUB']},
+    ]}]}];
+    return oldGet(url);
+   };
+   let attempt;
+   globalThis.__formPost=async(url,data)=>{assert.equal(url,'/registrations');attempt=data;return {id:'registered'}};
+   await mount(walkIn());
+   try{
+    await input(document.querySelector('.registration-profile-search input'),'тест');
+    await click(document.querySelector('.registration-profile-choice'));
+    const car=[...document.querySelectorAll('select')].find(el=>el.parentElement.textContent==='АвтомобильВыберитеLada · Vesta');
+    await input(car,'car');
+    const config=[...document.querySelectorAll('select')].find(el=>el.querySelector('option[value="version-1"]'));
+    await input(config,'version-1');
+    for(const box of document.querySelectorAll('.consent-option input'))await click(box);
+    await click(button('Продолжить'));
+    const chosen=name=>[...document.querySelectorAll('label.walk-in-class-choice')].find(x=>x.textContent.includes(name)).querySelector('input');
+    const defer=()=>document.querySelector('[aria-label="Оборудование для BFSPL Gate заполнить позже"]');
+    await click(chosen('SPL Street'));await click(chosen('BFSPL Gate'));
+    assert.equal(button('Зарегистрировать и к инспекции').disabled,true);
+    await click(defer());
+    assert.equal(button('Зарегистрировать и к инспекции').disabled,false);
+    await click(button('Изменить конфигурацию'));await input(config,'version-2');
+    await click(button('Продолжить'));
+    assert.equal(defer().checked,false,'changing the version clears the old acknowledgment');
+    assert.equal(button('Зарегистрировать и к инспекции').disabled,true);
+    await click(defer());await click(button('Зарегистрировать и к инспекции'));
+    assert.equal(attempt.configurationVersionId,'version-2');
+    assert.deepEqual([...attempt.classIds].sort(),['front','sub']);
+    assert.deepEqual(attempt.deferredEquipmentClassIds,['front']);
+   }finally{await unmount();globalThis.__formGet=oldGet;delete globalThis.__formPost}
+  });
   await t.test('inspection rejection error stays in the reason confirmation panel',async()=>{
    await mount(React.createElement(InspectionDetailPage,{registration:{id:'reg',stageId:'stage',classes:[],car:{id:'car'}},user:{id:'admin',role:'ADMIN'},readOnly:false,onBack(){},onSaved:async()=>{},go(){},displayCarName:()=>''}));try{
     await click(button('Не прошёл'));

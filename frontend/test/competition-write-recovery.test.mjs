@@ -88,3 +88,14 @@ test('a successful HTTP envelope is not a measurement receipt',()=>{
  assert.equal(isMeasurementReceipt({...row,createdByUserId:'someone-else'},request,'judge'),false);
  assert.equal(isMeasurementReceipt({...row,registrationClassId:'other'},request,'judge'),false);
 });
+
+test('on-site readback compares the exact deferred equipment scope, including an explicit empty scope',()=>{
+ const attempt={stageId:'stage',participantId:'person',carId:'car',classIds:['a','b'],configurationVersionId:'build'};
+ const reg={id:'entry',stageId:'stage',participantId:'person',carId:'car',source:'ON_SITE',status:'ACTIVE',
+  consentCapturedByUserId:'judge',configurationVersionId:'build',classes:[{classId:'a'},{classId:'b'}],
+  configurationSnapshot:{configurationPending:true,deferredEquipmentClassIds:['b']}};
+ assert.equal(matchSavedOnSiteRegistration([reg],{...attempt,deferredEquipmentClassIds:['b']},'judge').state,'confirmed');
+ assert.equal(matchSavedOnSiteRegistration([reg],{...attempt,deferredEquipmentClassIds:[]},'judge').state,'different');
+ assert.equal(matchSavedOnSiteRegistration([reg],{...attempt,deferredEquipmentClassIds:['a']},'judge').state,'different');
+ assert.equal(matchSavedOnSiteRegistration([{...reg,configurationSnapshot:{}}],{...attempt,deferredEquipmentClassIds:['b']},'judge').state,'different');
+});

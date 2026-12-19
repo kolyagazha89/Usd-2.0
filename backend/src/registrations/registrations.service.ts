@@ -525,6 +525,7 @@ export class RegistrationsService {
       carId: string;
       classIds: string[];
       configurationVersionId?: string;
+      deferredEquipmentClassIds?: string[];
       source?: RegistrationSource;
       rulesAccepted?: boolean;
       privacyConsent?: boolean;
@@ -561,6 +562,16 @@ export class RegistrationsService {
       throw new BadRequestException(
         'Для операции требуется профиль участника',
       );
+    }
+
+    const requestedDeferral = body.deferredEquipmentClassIds ?? [];
+    const deferredEquipment = new Set(requestedDeferral);
+    if (deferredEquipment.size && (source !== 'ON_SITE' || !configurationVersionId)) {
+      throw new BadRequestException('Отложенное заполнение доступно только на месте для выбранной конфигурации');
+    }
+    if (deferredEquipment.size !== requestedDeferral.length ||
+        requestedDeferral.some(id => !classIds.includes(id))) {
+      throw new BadRequestException('Можно отметить только выбранные классы, без повторов');
     }
 
     if (!configurationVersionId && source !== 'ON_SITE') {
@@ -936,6 +947,7 @@ export class RegistrationsService {
                 select: {
                   directionId: true,
                   name: true,
+                  code: true,
                   direction: { select: { name: true } },
                 },
               },
@@ -1064,17 +1076,19 @@ export class RegistrationsService {
           throw new BadRequestException('Служебный черновик конфигурации нельзя использовать для новой регистрации');
         }
 
-        // Configuration completeness is a hard admission rule. Validate on the
-        // server so the checks cannot be bypassed by sending a direct API request.
+        // Explicit staff acknowledgment is not a license to bypass the chosen
+        // class set or claim equipment is ready. Derive and store the exact
+        // missing set using this version inside the registration transaction.
+        const missingClasses: string[] = [];
         if (!isOnSiteDraft) {
           for (const stageClass of stageClasses) {
-            const missingRequirement = missingEquipmentRequirement(
-              stageClass.class,
-              configurationVersion.audioComponents,
-            );
-            if (missingRequirement) {
-              throw new BadRequestException(missingRequirement);
-            }
+            const missing = missingEquipmentRequirement(stageClass.class, configurationVersion.audioComponents);
+            if (!missing) continue;
+            if (!deferredEquipment.has(stageClass.classId)) throw new BadRequestException(missing);
+            missingClasses.push(stageClass.classId);
+          }
+          if (missingClasses.length !== deferredEquipment.size) {
+            throw new ConflictException('Изменился состав незаполненного оборудования. Проверьте конфигурацию и направления заново.');
           }
         }
 
@@ -1133,7 +1147,8 @@ export class RegistrationsService {
           carId,
           configurationVersionId: configurationVersion.id,
           configurationSnapshot: {
-            configurationPending: isOnSiteDraft,
+            configurationPending: isOnSiteDraft || missingClasses.length > 0,
+            ...(missingClasses.length ? { deferredEquipmentClassIds: missingClasses.sort() } : {}),
             configurationId: configurationVersion.configurationId,
             configurationName: configurationVersion.configuration.name,
             version: configurationVersion.version,

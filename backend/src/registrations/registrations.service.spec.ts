@@ -681,6 +681,60 @@ describe('RegistrationsService', () => {
     expect(tx.registration.create).not.toHaveBeenCalled();
   });
 
+  function selectedPartiallyReadyVersion() {
+    const tx = baseTx({carConfiguration: { create: jest.fn() }});
+    tx.stageClass.findMany.mockResolvedValue([
+      { classId: 'class-1', participantLimit: null, class: { directionId: 'sub', name: 'SPL 1x2', direction: { name: 'SPL' } } },
+      { classId: 'class-2', participantLimit: null, class: { directionId: 'front', code: 'BFSPL-1', name: 'Gate 1–6', direction: { name: 'BFSPL' } } },
+    ]);
+    tx.carConfigurationVersion.findFirst.mockResolvedValue({
+      id: 'configuration-version-1', configurationId: 'configuration-1', version: 3,
+      configuration: { name: 'Основная', isActive: true }, additionalDescription: 'Описание',
+      audioComponents: [{ direction: 'SUB', type: 'SUBWOOFER', brand: 'USD QA', model: 'Demo', quantity: 1 }],
+      headUnits: [], amplifiers: [], batteries: [], generators: [],
+    });
+    setupTransaction(tx);
+    return tx;
+  }
+
+  it('stores the chosen version and explicitly deferred equipment only for the missing class, without creating a garage draft', async () => {
+    const tx = selectedPartiallyReadyVersion();
+    const body = { ...onSiteRegistrationBody, classIds: ['class-1','class-2'], deferredEquipmentClassIds: ['class-2'] };
+    await expect(service.create(staffRegistrationRequest, body)).resolves.toEqual({ id: 'registration-1' });
+    expect(tx.carConfiguration.create).not.toHaveBeenCalled();
+    expect(tx.registration.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      configurationVersionId: 'configuration-version-1',
+      configurationSnapshot: expect.objectContaining({
+        configurationPending: true, deferredEquipmentClassIds: ['class-2'],
+        configurationId: 'configuration-1', audioComponents: expect.arrayContaining([expect.objectContaining({ direction: 'SUB' })]),
+      }),
+    }) }));
+    expect(tx.registrationClass.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
+      expect.objectContaining({classId: 'class-1'}), expect.objectContaining({classId: 'class-2'}),
+    ]) });
+  });
+
+  it.each([
+    {provided: undefined, reason: 'заполнить фронтальную акустику'},
+    {provided: ['class-1','class-2'], reason: 'Изменился состав незаполненного оборудования'},
+    {provided: ['class-other'], reason: 'отметить только выбранные классы'},
+    {provided: ['class-2','class-2'], reason: 'отметить только выбранные классы'},
+  ])('does not silently defer stale, unrelated, duplicate or unconfirmed classes ($reason)', async ({provided,reason}) => {
+    const tx = selectedPartiallyReadyVersion();
+    const body = { ...onSiteRegistrationBody, classIds: ['class-1','class-2'], deferredEquipmentClassIds: provided };
+    await expect(service.create(staffRegistrationRequest, body)).rejects.toThrow(reason);
+    expect(tx.registration.create).not.toHaveBeenCalled();
+    expect(tx.carConfiguration.create).not.toHaveBeenCalled();
+  });
+
+  it('does not permit the deferred list in online preregistration or without a selected version', async () => {
+    const tx = selectedPartiallyReadyVersion();
+    const online = { ...requestBody, classIds: ['class-2'], deferredEquipmentClassIds: ['class-2'] };
+    await expect(service.create(participantRequest,online)).rejects.toThrow('Отложенное заполнение доступно только');
+    await expect(service.create(staffRegistrationRequest,{...online,...onSiteRegistrationBody,configurationVersionId:undefined})).rejects.toThrow('Отложенное заполнение доступно только');
+    expect(tx.registration.create).not.toHaveBeenCalled();
+  });
+
   it('creates an explicitly pending hardware snapshot for staff ON_SITE without a configuration', async () => {
     const tx = baseTx({
       carConfiguration: {
