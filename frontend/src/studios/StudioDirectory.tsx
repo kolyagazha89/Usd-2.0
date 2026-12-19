@@ -46,7 +46,7 @@ function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{r
  if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(project){
   const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
-  return detail&&work?<StudioWorkArticle backTo={backTo} studioId={project.studioId} studioName={detail.name??'Студия USD Pro'} work={work}/>:
+  return detail&&work?<StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия USD Pro'} work={work}/>:
    <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям USD Pro</Button>}/>;
  }
  if(detail&&detail.studioProfile){
