@@ -2,7 +2,7 @@ import {getVerifiedSession} from '../api';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import AchievementCardDownload, {profileRevision,type ShareCard} from '../public/AchievementCardDownload';
 import {seasonClassCaption} from '../public/season-title-gallery';
-import {useSportAwards} from '../public/SportAwards';
+import {useSportAwards,type SportAward} from '../public/SportAwards';
 import {useSeasonTitles,seasonTitleLabel} from '../public/SeasonTitles';
 import {usePublicResource} from '../public/use-public-resource';
 import {athleteSummary} from '../public/athlete-model';
@@ -44,6 +44,13 @@ function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePa
  const titlePath='/sport-achievements/classifications?athleteId='+encodeURIComponent(entity.id);
  const titles=useSeasonTitles(entity.sportAwardsVisible?titlePath:'');
  const sportCards=resultAndSeasonCards(entity.sportAwardsVisible?summary.points:[]);
+ const pointsById=new Map(summary.points.map(point=>[point.id,point]));
+ const verifiedAwardCar=(award:SportAward)=>{
+  if(award.car!==undefined)return award.car?.id??null;
+  // Podium award sourceId is the result ID; record sourceId is a different entity.
+  const point=award.source==='result'?pointsById.get(award.sourceId):undefined;
+  return point&&point.stageId===award.stage.id&&point.classId===award.class.id?point.carId||null:null;
+ };
  const shareCards: ShareCard[] = [
   {id:'passport',title:'Спортивный паспорт',detail:[entity.city,entity.team].filter(Boolean)},
   ...sportCards.results,
@@ -52,11 +59,11 @@ function OwnerPosterData({entity,profilePath,confirmOwner}:{entity:any;profilePa
    id:'title-'+row.id,group:'Сезонные титулы',title:seasonTitleLabel(row),
    ...(row.nomination==='KING_OF_BASSRACE'?{}:{measure:row.place+'-е место'}),
    detail:[row.nomination==='KING_OF_BASSRACE'?'Победы во всех классах финала':seasonClassCaption(row),'Сезон '+row.year],
-   ...(row.sourceStageId?{finalPhotoId:row.seasonCar?.id??null}:{}),
+   finalPhotoId:row.sourceStageId?row.seasonCar?.id??null:null,
    verifyPath:titles.sourcePath(row),verifyRow:row,
   })),
   ...sportAwards.data.filter(award=>award.kind!=='FORMER_RECORD').map(award=>({
-   id:award.source+'-'+award.sourceId,group:'Официальные достижения',verifyPath:sportAwards.sourcePath(award),verifyRow:award,resultCarId:award.car?.id,
+   id:award.source+'-'+award.sourceId,group:'Официальные достижения',verifyPath:sportAwards.sourcePath(award),verifyRow:award,resultCarId:verifiedAwardCar(award),
    title:award.kind==='CURRENT_RECORD'?'Рекорд USD':award.kind==='STAGE_WINNER'?'Победа на этапе':'Призовое место',
    measure:publicResultValue(award.value)+' '+unit({...award,className:award.class.name,direction:award.class.direction}),
    detail:[award.class.direction+' · '+award.class.name,award.stage.name+' · '+award.season,...(award.place?[award.place+'-е место']:[])],

@@ -157,10 +157,12 @@ try {
    body=cursor?{data:data.slice(24),nextCursor:null}:{data:data.slice(0,24),nextCursor:data.length>24?'sport-cursor':null};
    if(awardsFailed)status=503;
   } else if (apiPath==='/sport-achievements/athlete/'+publicPerson.id) {
-   body={data:hallAwards.slice(-1).map(award=>({...award,historical:true})),nextCursor:null,summary:{wins:1,podiums:1,records:24}};
+   const historical={...hallAwards.at(-1),historical:true};
+   const linked={...historical,sourceId:'career-record-2026',kind:'STAGE_PODIUM',place:2,historical:false};
+   body={data:[historical,linked],nextCursor:null,summary:{wins:1,podiums:2,records:24}};
   } else if (apiPath==='/participants/'+publicPerson.id) body={...publicPerson,photoUrl:'synthetic-profile-portrait',cars:withdrawn?[]:[measuredPhotoAbsent?{...carFixture,photoUrl:null}:carFixture,{...carFixture,id:'synthetic-car2',model:'Вторая машина'}],registrations:[
    {id:'career-2025',car:carFixture,configurationVersion:{id:'version-1',configurationId:'sound-system',version:1},stage:{...stage,id:'sport-2025',date:'2025-08-20',season:{year:2025}},results:[rows[0]]},
-   {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155}]},
+   {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155,place:2}]},
   ],sportAwardsVisible:true};
   else if(apiPath==='/participants/'+otherPerson.id) body=otherPerson;
   else if (apiPath==='/cars/'+carFixture.id) body={...carFixture,participant:publicPerson};
@@ -760,11 +762,31 @@ try {
   await card.getByRole('status').getByText('Карточка скачана.').waitFor();
  }
  const {inspectPoster}=await import('./passport-poster-qa.mjs');
- await inspectPoster(page,card,base,'square',false,screenshots&&screenshots+'/'+engine+'-poster-text.png');
  const withPhoto=card.getByRole('checkbox',{name:/Добавить опубликованное фото автомобиля/});
- await withPhoto.check();
- await inspectPoster(page,card,base,'square',true,screenshots&&screenshots+'/'+engine+'-poster-square.png');
  const content=card.getByLabel('Содержание');
+ // Start with a deliberately selected different garage car.
+ await content.selectOption('passport');
+ await withPhoto.check();
+ await card.getByLabel('Фото из гаража').selectOption('synthetic-car2');
+ const inspectWithoutCar=async(id,status,filename)=>{
+  await content.selectOption(id);
+  assert.equal(await withPhoto.count(),0,'no replacement photograph is offered for '+id);
+  await card.getByText(status).waitFor();
+  const start=calls.length;
+  await inspectPoster(page,card,base,'portrait',false,screenshots&&screenshots+'/'+engine+'-'+filename+'.png',true);
+  assert.ok(!calls.slice(start).some(path=>path.startsWith('/media/public-file/CAR_PHOTO/')),'the output requests no car image for '+id);
+ };
+ await inspectWithoutCar('result-sport-award-24',/нет подтверждённого публичного фото автомобиля/,'poster-historical-award');
+ await inspectWithoutCar('title-synthetic-classification',/нет подтверждённого публичного фото автомобиля/,'poster-archived-title');
+ await content.selectOption('result-career-record-2026');
+ await card.getByLabel(/фото автомобиля из результата: Lada Тестовый автомобиль/).waitFor();
+ assert.equal(await card.getByLabel('Фото из гаража').count(),0,'the exact published measurement provides the award car');
+ const linkedStart=calls.length;
+ await inspectPoster(page,card,base,'square',true,screenshots&&screenshots+'/'+engine+'-poster-linked-award.png',true);
+ const linkedCarRequests=calls.slice(linkedStart).filter(path=>path.startsWith('/media/public-file/CAR_PHOTO/'));
+ assert.ok(linkedCarRequests.length>=2&&linkedCarRequests.every(path=>path==='/media/public-file/CAR_PHOTO/synthetic-car'));
+ await content.selectOption('passport');
+ await inspectPoster(page,card,base,'square',true,screenshots&&screenshots+'/'+engine+'-poster-square.png');
  // A previously selected garage photo must not be attributed to a different car's personal best.
  await card.getByLabel('Фото из гаража').selectOption('synthetic-car2');
  await content.selectOption('personal-career-record-2026');
@@ -804,7 +826,7 @@ try {
  assert.match(await content.locator('option[value="season-2026"]').textContent(),/Итоги сезона 2026.*Результатов: 1/);
  await withPhoto.uncheck();
  await inspectPoster(page,card,base,'square',false,screenshots&&screenshots+'/'+engine+'-poster-season-2026.png',true);
- await content.selectOption('result-sport-award-24');
+ await content.selectOption('passport');
  await withPhoto.check();
  const kingOption=card.getByLabel('Содержание').locator('option[value="title-synthetic-king"]');
  assert.equal(await kingOption.count(),1);
@@ -812,7 +834,7 @@ try {
  await card.getByLabel('Фото из гаража').selectOption('synthetic-car2');
  await card.getByLabel('Содержание').selectOption('title-synthetic-final-no-photo');
  assert.equal(await withPhoto.count(),0,'no garage photo can substitute for an unconfirmed final photo');
- await card.getByText(/нет опубликованного фото автомобиля с финала/).waitFor();
+ await card.getByText(/нет подтверждённого публичного фото автомобиля/).waitFor();
  await inspectPoster(page,card,base,'square',false,screenshots&&screenshots+'/'+engine+'-poster-final-no-photo.png');
  await card.getByLabel('Содержание').selectOption('title-synthetic-king');
  assert.equal(await card.getByLabel('Фото из гаража').count(),0,'a later garage car is not a final photo');
@@ -825,8 +847,7 @@ try {
  await card.getByText(/Публичные данные изменились/).waitFor();
  assert.equal(await preview.count(),0);
  kingPublished=true;
- await card.getByLabel('Содержание').selectOption('title-synthetic-classification');
- await inspectPoster(page,card,base,'portrait',true,screenshots&&screenshots+'/'+engine+'-poster-title.png');
+ await content.selectOption('passport');
  await card.getByLabel('Фото из гаража').selectOption('synthetic-car2');
  photoBroken=true;
  await card.getByRole('button',{name:'Предпросмотр',exact:true}).click();
