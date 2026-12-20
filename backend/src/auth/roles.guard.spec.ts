@@ -88,6 +88,30 @@ describe('RolesGuard', () => {
     expect(prisma.role.findUnique).not.toHaveBeenCalled();
   });
 
+  it('allows only personal threaded discussion actions for a custom judge without discussion permissions', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['PARTICIPANT']);
+    const user = { sub: 'judge', role: 'PARTICIPANT', customRoleId: 'role-1' };
+    const comment = '/garage-journal/cars/car-1/articles/article-1/comments/comment-1';
+    const discussion = (method: string, path: string) => context({ method, path, user }, 'GarageDiscussionController');
+    for (const method of ['PUT', 'DELETE']) {
+      await expect(guard.canActivate(discussion(method, comment + '/reaction'))).resolves.toBe(true);
+    }
+    await expect(guard.canActivate(discussion('GET', comment + '/replies/me'))).resolves.toBe(true);
+    expect(prisma.role.findUnique).not.toHaveBeenCalled();
+
+    for (const [method, path] of [
+      ['GET', comment + '/reaction'],
+      ['POST', comment + '/reaction'],
+      ['PATCH', comment + '/replies/me'],
+      ['GET', comment + '/replies/me/other'],
+    ]) {
+      await expect(guard.canActivate(discussion(method, path))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['ADMIN']);
+    await expect(guard.canActivate(discussion('GET', '/garage-journal/admin/reports'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(discussion('PATCH', '/garage-journal/admin/reports/reply-fixture'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('keeps built-in role restrictions when no custom role is assigned', async () => {
     (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['ADMIN']);
     const ctx = context({ method: 'GET', path: '/stages', user: { sub: 'judge', role: 'PARTICIPANT' } });
