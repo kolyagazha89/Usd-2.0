@@ -1,3 +1,5 @@
+import {MarketTransferDocumentService} from './market-transfer-document.service';
+import {MarketTransferDocumentDto,MarketTransferOperationDto} from './market-transfer-document.dto';
 import {MarketOrderBoardService} from './market-order-board.service';
 import {MarketVariantCsvDto,MarketVariantCsvCommitDto} from './market-variant-import.dto';
 import {MarketVariantImportService} from './market-variant-import.service';
@@ -34,7 +36,7 @@ import {MarketReservationService} from './market-reservation.service';
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly transferDocuments:MarketTransferDocumentService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  async status(){const sandbox=marketSandboxEnabled();return {enabled:await this.catalogService.enabled(),storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
@@ -110,6 +112,17 @@ export class MarketController{
  stockJournalExport(@Req() req:AuthenticatedRequest,@Query('from') from?:string,@Query('to') to?:string,
   @Query('warehouse') warehouse?:string,@Query('sku') sku?:string,@Query('kind') kind?:string){
   return this.reports.journalExport(req.user,{from,to,warehouse,sku,kind});
+ }
+
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/transfer-documents')
+ transferDocumentQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string,@Query('open') open?:string){return this.transferDocuments.queue(req.user,page,open);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/transfer-documents/:id')
+ transferDocumentDetail(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Query('page') page?:string){return this.transferDocuments.detail(req.user,id,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/transfer-documents')
+ dispatchTransferDocument(@Req() req:AuthenticatedRequest,@Body() dto:MarketTransferDocumentDto){return this.transferDocuments.dispatch(req.user,dto);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/transfer-documents/:id/operations')
+ postTransferDocumentOperation(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketTransferOperationDto){
+  return this.transferDocuments.postOperation(req.user,id,dto);
  }
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/transfers')

@@ -1691,6 +1691,7 @@ model MarketSku {
 
   @@index([productId, isActive])
   transfers   MarketTransfer[]
+  transferDocumentLines MarketTransferDocumentLine[]
 
   receivingLots MarketReceivingLot[]
   preorderOffer MarketPreorderOffer?
@@ -1707,6 +1708,8 @@ model MarketWarehouse {
   orders     MarketOrder[]
   transfersOut MarketTransfer[] @relation("MarketTransferFrom")
   transfersIn  MarketTransfer[] @relation("MarketTransferTo")
+  transferDocumentsOut MarketTransferDocument[] @relation("MarketTransferDocumentFrom")
+  transferDocumentsIn MarketTransferDocument[] @relation("MarketTransferDocumentTo")
 
   receivingLots MarketReceivingLot[]
   issueGrants MarketIssueGrant[]
@@ -1804,6 +1807,8 @@ model MarketStockMovement {
 
   receivingLot MarketReceivingLot? @relation(fields: [receivingLotId], references: [id], onDelete: Restrict)
   inventoryCount MarketInventoryCount? @relation(fields: [inventoryCountId], references: [id], onDelete: Restrict)
+
+  transferOperationLine MarketTransferOperationLine?
 
   @@unique([transferId, kind])
   @@unique([orderId, inventoryId, kind, operationKey])
@@ -2028,6 +2033,66 @@ model MarketTransfer {
   movements    MarketStockMovement[]
 
   @@index([state, createdAt])
+}
+
+// V2 groups stock movements without changing any legacy transfer row.
+model MarketTransferDocument {
+  id        String   @id @default(uuid())
+  fromId    String
+  toId      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  from      MarketWarehouse @relation("MarketTransferDocumentFrom", fields: [fromId], references: [id], onDelete: Restrict)
+  to        MarketWarehouse @relation("MarketTransferDocumentTo", fields: [toId], references: [id], onDelete: Restrict)
+  lines     MarketTransferDocumentLine[]
+  operations MarketTransferOperation[]
+
+  @@index([createdAt, id], map: "MarketTransferDocument_history_idx")
+  @@index([toId], map: "MarketTransferDocument_to_idx")
+}
+
+model MarketTransferDocumentLine {
+  id            String @id @default(uuid())
+  documentId    String
+  skuId         String
+  position      Int
+  sentQuantity  Int
+  document      MarketTransferDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  sku           MarketSku @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  operationLines MarketTransferOperationLine[]
+
+  @@unique([id, documentId], map: "MarketTransferDocumentLine_identity")
+  @@unique([documentId, skuId], map: "MarketTransferDocumentLine_document_sku")
+  @@unique([documentId, position], map: "MarketTransferDocumentLine_document_position")
+}
+
+model MarketTransferOperation {
+  id           String @id @default(uuid())
+  documentId   String
+  kind         String @db.VarChar(16)
+  sequence     Int
+  requestKey   String @unique @db.VarChar(36)
+  reason       String @db.VarChar(240)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  document     MarketTransferDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  lines        MarketTransferOperationLine[]
+
+  @@unique([id, documentId], map: "MarketTransferOperation_identity")
+  @@unique([documentId, sequence], map: "MarketTransferOperation_sequence_key")
+}
+
+model MarketTransferOperationLine {
+  operationId String
+  lineId      String
+  documentId  String
+  movementId  String @unique
+  quantity    Int
+  remainingAfter Int
+  operation   MarketTransferOperation @relation(fields: [operationId, documentId], references: [id, documentId], onDelete: Restrict)
+  line        MarketTransferDocumentLine @relation(fields: [lineId, documentId], references: [id, documentId], onDelete: Restrict)
+  movement    MarketStockMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+
+  @@id([operationId, lineId])
+  @@index([lineId, documentId], map: "MarketTransferOperationLine_line_idx")
 }
 
 model MarketSupplier {
