@@ -1,6 +1,7 @@
 import {Save} from 'lucide-react';
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {hasJournalText,journalContentError,journalLengthError} from './journal-editing';
+import JournalCoverPicker from './JournalCoverPicker';
 import JournalStory from './JournalStory';
 import JournalWriterBack from './JournalWriterBack';
 import {ArticleComposer,type EditorDocument,type PendingPhotoGap} from './ArticleComposer';
@@ -60,6 +61,11 @@ export default function JournalEditor({document,change,addPhotos,save,saveCheckp
   <div hidden={preview} onFocusCapture={event=>{
    if(event.target instanceof window.HTMLElement&&event.target.matches('textarea,input:not([type=file])'))lastField.current=event.target;
   }}>
+   <JournalCoverPicker blocks={blocks} disabled={busy||sessionExpired} onChange={id=>change({...document,blocks:blocks.map(block=>{
+    if(block.kind!=='image')return block;
+    const {cover,...photo}=block;void cover;
+    return photo.assetId===id?{...photo,cover:true}:photo;
+   })})}/>
    <ArticleComposer workspaceTools wrapTitle autoFocus={false} allowUpload={canSend} document={document} change={change} addPhotos={addPhotos} busy={busy} uploading={uploading} incomplete={incomplete} pending={pending}/>
   </div>
   {preview&&<div className="garage-editor-preview" tabIndex={-1} ref={view}><JournalStory title={title||'Без заголовка'} blocks={blocks} privatePreview/></div>}

@@ -53,7 +53,7 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
     {following&&data.enabled&&<Link className="u-btn u-quiet" to="/news?feed=garage">Найти интересные машины</Link>}
    </div>}
    <div className="garage-news-grid">{data?.items.map(story=><article className="u-panel garage-news-card" key={story.id}>
-    {story.cover&&<JournalPhoto block={story.cover}/>}
+    {story.cover&&<div className="garage-news-cover"><JournalPhoto block={{...story.cover,caption:''}}/></div>}
     <div><small><Link className="u-text-link" to={'/cars/'+encodeURIComponent(story.car.id)}>{story.car.brand} {story.car.model}</Link> · {journalDate(story.publishedAt)}</small>
      <h3><Link to={journalFromFeed(story.car.id,story.id,following,page)}>{story.title}</Link></h3>
      {story.description&&<p>{story.description}</p>}

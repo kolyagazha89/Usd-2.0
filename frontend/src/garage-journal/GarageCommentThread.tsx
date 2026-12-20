@@ -68,8 +68,8 @@ function CommentLine({comment,base,member,social,replyBusy,onReply,onReport,onCh
     })}><Heart size={17} aria-hidden fill={liked?'currentColor':'none'}/><span aria-live="polite">{likes}</span></button>
    <button type="button" className="garage-discussion-action" disabled={busy||replyBusy} onClick={onReply}>Ответить</button></>}
    <div className="garage-comment-manage">{comment.mine?<>
-    <button ref={editButton} type="button" className="garage-discussion-action" disabled={busy} onClick={()=>setEdit(comment.body)}>Изменить</button>
-    <button type="button" className="garage-discussion-action" disabled={busy} onClick={()=>setConfirm(true)}>Удалить</button>
+    <button ref={editButton} type="button" className="garage-discussion-action" aria-label="Изменить комментарий" disabled={busy} onClick={()=>setEdit(comment.body)}>Изменить</button>
+    <button type="button" className="garage-discussion-action" aria-label="Удалить комментарий" disabled={busy} onClick={()=>setConfirm(true)}>Удалить</button>
    </>:<button type="button" className="garage-discussion-action" disabled={busy} onClick={onReport}
     aria-label="Пожаловаться на комментарий" title="Пожаловаться на комментарий"><Flag size={16} aria-hidden/></button>}</div>
   </div>}

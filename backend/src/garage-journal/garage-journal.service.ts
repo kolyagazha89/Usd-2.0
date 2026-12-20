@@ -135,7 +135,7 @@ export class GarageJournalService {
    const items=rows.slice(0,limit).flatMap(row=>{
     if(row.ownerParticipantId!==row.car.participantId||!canPublishGarageJournal(row.car,version))return [];
     const blocks=readArticleBlocks(row.blocks,row.id,row.body,mayPublish(row.car.participant,'carPhoto',version));
-    const cover=blocks.find(block=>block.kind==='image');
+    const cover=blocks.find(block=>block.kind==='image'&&block.cover)||blocks.find(block=>block.kind==='image');
     const description=blocks.filter(block=>block.kind!=='image'&&block.kind!=='heading').map(articleBlockText).join(' ').slice(0,220);
     return [{id:row.id,title:row.title,publishedAt:row.publishedAt,description,cover,
      car:{id:row.car.id,brand:row.car.brand,model:row.car.model}}];

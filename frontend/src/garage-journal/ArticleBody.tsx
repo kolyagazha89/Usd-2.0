@@ -5,7 +5,7 @@ import {getPrivateMediaObjectUrl,getPublicGaragePhotoUrl,releasePrivateMediaUrl}
 import type {ArticleBlock,ArticlePhoto} from './journal-api';
 import type {RichArticleBlock,RichRun} from './rich-article-types';
 
-export function JournalPhoto({block,privatePreview=false}:{block:ArticlePhoto;privatePreview?:boolean}){
+export function JournalPhoto({block,privatePreview=false,thumbnail=false}:{block:ArticlePhoto;privatePreview?:boolean;thumbnail?:boolean}){
  const [src,setSrc]=useState(''),[failed,setFailed]=useState(false);
  const [revision,retry]=useState(0);
  useEffect(()=>{
@@ -20,11 +20,12 @@ export function JournalPhoto({block,privatePreview=false}:{block:ArticlePhoto;pr
   return()=>{active=false;if(url)releasePrivateMediaUrl(url);setSrc('')};
  },[block.assetId,privatePreview,revision]);
  const photo=privatePreview?src:getPublicGaragePhotoUrl(block.assetId);
- return <figure className="garage-article-photo">
+ const Container=thumbnail?'span':'figure';
+ return <Container className="garage-article-photo">
   {photo&&!failed?<img src={photo} alt={block.alt} loading="lazy" decoding="async" onError={()=>setFailed(true)}/>:
-   failed?<span className="garage-photo-error">Фото недоступно{privatePreview&&<button type="button" className="secondary-button" onClick={()=>retry(n=>n+1)}>Повторить</button>}</span>:<span className="garage-photo-placeholder" aria-hidden="true"/>}
-  {block.caption&&<figcaption>{block.caption}</figcaption>}
- </figure>;
+   failed?<span className="garage-photo-error">Фото недоступно{privatePreview&&!thumbnail&&<button type="button" className="secondary-button" onClick={()=>retry(n=>n+1)}>Повторить</button>}</span>:<span className="garage-photo-placeholder" aria-hidden="true"/>}
+  {!thumbnail&&block.caption&&<figcaption>{block.caption}</figcaption>}
+ </Container>;
 }
 
 function editorialHref(input:string){
