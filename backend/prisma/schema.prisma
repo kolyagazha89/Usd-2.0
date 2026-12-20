@@ -1709,6 +1709,7 @@ model MarketWarehouse {
   transfersIn  MarketTransfer[] @relation("MarketTransferTo")
 
   receivingLots MarketReceivingLot[]
+  receiptDocuments MarketReceiptDocument[]
   issueGrants MarketIssueGrant[]
   offlineBatches MarketOfflineBatch[]
 
@@ -2037,6 +2038,7 @@ model MarketSupplier {
   isActive    Boolean              @default(true)
   createdAt   DateTime             @default(now()) @db.Timestamptz(3)
   lots        MarketReceivingLot[]
+  receiptDocuments MarketReceiptDocument[]
 }
 
 model MarketReceivingLot {
@@ -2054,6 +2056,7 @@ model MarketReceivingLot {
   warehouse     MarketWarehouse    @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   supplier      MarketSupplier     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   movement      MarketStockMovement?
+  receiptLine   MarketReceiptDocumentLine?
 
   @@unique([supplierId, batchCode, skuId, warehouseId])
   @@index([receivedOn, createdAt])
@@ -2209,4 +2212,31 @@ model MarketPreorderRequest {
 
   @@unique([userId, requestKey])
   @@index([offerId, state])
+}
+
+// Document groups the existing cost-bearing lots; inventory is posted exactly once per lot.
+model MarketReceiptDocument {
+  id          String                    @id @default(uuid())
+  supplierId  String
+  warehouseId String
+  batchCode   String                    @db.VarChar(64)
+  receivedOn  String                    @db.VarChar(10)
+  requestKey  String                    @unique @db.VarChar(36)
+  createdAt   DateTime                  @default(now()) @db.Timestamptz(3)
+  supplier    MarketSupplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  warehouse   MarketWarehouse           @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  lines       MarketReceiptDocumentLine[]
+
+  @@unique([supplierId, warehouseId, batchCode], map: "MarketReceiptDocument_business_key")
+  @@index([receivedOn, createdAt, id], map: "MarketReceiptDocument_history_idx")
+}
+
+model MarketReceiptDocumentLine {
+  documentId String
+  position   Int
+  lotId      String                @unique
+  document   MarketReceiptDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  lot        MarketReceivingLot    @relation(fields: [lotId], references: [id], onDelete: Restrict)
+
+  @@id([documentId, position])
 }
