@@ -90,3 +90,54 @@ assert.equal(stock.find(row=>row.id===chosen.id).inventory[0].onHand,1);
 assert.equal(stock.find(row=>row.id===chosen.id).inventory[0].reserved,0);
 assert.deepEqual(stock.filter(row=>row.id!==chosen.id).map(row=>row.inventory[0].onHand),[2,2]);
 console.log('Market operator journey: hidden product, three sizes in one non-overwriting batch, three receipts with retry, published purchase by size, event handoff and exactly one deduction.');
+
+// Follow the same event-issued SKU across the buyer's return, warehouse,
+// financial journal, and a second shopper. Nobody can sell quarantine.
+const inventoryId=stock.find(row=>row.id===chosen.id).inventory[0].id;
+const returnsPath=checkout+'/returns';
+const line=(await request('GET',returnsPath,200,buyer)).lines[0];
+assert.equal(line.issuedQuantity,1);
+const newPrice=priceMinor+15000;
+await request('PATCH',adminMarket+'/variants/'+chosen.id,200,admin,{
+ code:chosen.code,variant:chosen.variant,priceMinor:newPrice,isActive:true,
+});
+const claimInput={lineId:line.id,quantity:1,reason:'Synthetic wrong size',requestKey:randomUUID()};
+const claim=await request('POST',returnsPath,201,buyer,claimInput);
+assert.equal((await request('POST',returnsPath,201,buyer,claimInput)).id,claim.id);
+assert.equal(claim.creditMinor,priceMinor,'refund the purchase, not the new retail price');
+const returnDesk=adminMarket+'/sandbox/returns/'+claim.id;
+const quarantine=await request('PATCH',returnDesk,200,admin,{action:'RECEIVE',revision:claim.revision});
+assert.equal(quarantine.state,'QUARANTINED');
+const stockOfSize=async()=>((await request('GET',productPath,200)).variants.find(row=>row.id===chosen.id)).points.find(row=>row.id===point.id).available;
+assert.equal(await stockOfSize(),1);
+const basket={warehouseId:point.id,quotedTotalMinor:newPrice*2,items:[{skuId:chosen.id,quantity:2}],requestKey:randomUUID()};
+await request('POST','/market/orders',409,secondBuyer,basket);
+const finances=async()=>(await request('GET',adminMarket+'/sandbox/settlement',200,admin)).totals;
+const beforeCredit=await finances();
+const disposition={action:'RESTOCK',revision:quarantine.revision};
+const credited=await request('PATCH',returnDesk,200,admin,disposition);
+assert.equal(credited.state,'TEST_REFUNDED');
+await request('PATCH',returnDesk,409,admin,disposition);
+const afterCredit=await finances();
+assert.equal(afterCredit.refunds,beforeCredit.refunds+1);
+assert.equal(afterCredit.refundMinor-beforeCredit.refundMinor,priceMinor);
+assert.equal(afterCredit.grossMinor,beforeCredit.grossMinor);
+assert.equal(await stockOfSize(),2);
+const secondOrder=await request('POST','/market/orders',201,secondBuyer,basket);
+assert.equal((await request('POST','/market/orders',201,secondBuyer,basket)).id,secondOrder.id);
+assert.equal(await stockOfSize(),0);
+const cancel='/market/orders/me/'+secondOrder.id+'/cancel';
+assert.equal((await request('PATCH',cancel,200,secondBuyer,{})).state,'CANCELLED');
+assert.equal((await request('PATCH',cancel,200,secondBuyer,{})).state,'CANCELLED');
+assert.equal(await stockOfSize(),2);
+const movements=(await request('GET',adminMarket+'/inventory/'+inventoryId,200,admin)).items;
+const deltas=id=>movements.filter(row=>row.orderId===id)
+ .map(({kind,onHandDelta,reservedDelta,quarantineDelta})=>[kind,onHandDelta,reservedDelta,quarantineDelta])
+ .sort(([a],[b])=>a.localeCompare(b));
+assert.deepEqual(deltas(purchase.id),[
+ ['ISSUE',-1,-1,0],['QUARANTINE',0,0,1],['RESERVE',0,1,0],['RETURN_RESTOCK',1,0,-1],
+]);
+assert.deepEqual(deltas(secondOrder.id),[['RELEASE',0,-2,0],['RESERVE',0,2,0]]);
+const finalStock=(await request('GET',adminMarket+'?product='+product.id,200,admin)).products[0].variants;
+assert.ok(finalStock.every(row=>row.inventory[0].onHand===2&&row.inventory[0].reserved===0));
+console.log('Market event return to resale: quarantine excluded, frozen price credited exactly once, same SKU reserved at its new price, cancellation restores the exact lot-independent balance.');
