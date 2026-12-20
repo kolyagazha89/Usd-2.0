@@ -44,6 +44,11 @@ suite('garage social discussion HTTP API on disposable PostgreSQL 18', () => {
       navigation: { featureControls: { communityFollows: true } },
       legal: { legalApproved: true, legalVersion: '1', documents: { photoProfileConsent: { targetId: terms, url: '/test/consent' } } },
     } });
+    // Exercise the real custom-role guard used for judges in production. A
+    // competition permission must not be required for personal discussion.
+    const judgeRole = await db.role.create({ data: {
+      key: 'social-fixture-judge', name: 'Social fixture judge', permissions: { stages: ['view'] },
+    } });
     for (const actor of [owner, reader, reporter, admin]) {
       const participantId = actor === admin ? null : `${actor}-participant`;
       if (participantId) await db.participant.create({ data: {
@@ -51,7 +56,8 @@ suite('garage social discussion HTTP API on disposable PostgreSQL 18', () => {
         publicationConsent: consent, publicationConsentAt: new Date(), publicationConsentVersion: `publication-v1@${terms}`,
       } });
       await db.user.create({ data: { id: actor, email: `${actor}@example.invalid`, passwordHash: 'synthetic-only',
-        emailVerifiedAt: new Date(), role: actor === admin ? 'ADMIN' : 'PARTICIPANT', participantId } });
+        emailVerifiedAt: new Date(), role: actor === admin ? 'ADMIN' : 'PARTICIPANT', participantId,
+        customRoleId: actor === owner ? judgeRole.id : null } });
       const familyId = `family-${actor}`;
       await db.refreshSession.create({ data: { familyId, userId: actor, tokenHash: `hash-${actor}`, expiresAt: new Date(Date.now() + 600000) } });
       tokens[actor] = jwt.sign({ sub: actor, fid: familyId }, { issuer: process.env.JWT_ISSUER ?? 'usd-2.0-api',
@@ -108,6 +114,7 @@ suite('garage social discussion HTTP API on disposable PostgreSQL 18', () => {
     expect((await http.get(story + '/discussion').expect(200)).body.likes).toBe(1);
     // Both generations must remain on the same thread. Hide a reply without exposing it through the follow-up.
     const adminReports = '/garage-journal/admin/reports';
+    await http.get(adminReports).set('Authorization', auth(owner)).expect(403);
     const resolveHide = async (commentId: string) => {
       const queue = (await http.get(adminReports).set('Authorization', auth(admin)).expect(200)).body.items;
       const report = queue.find((item: { commentId: string }) => item.commentId === commentId);
