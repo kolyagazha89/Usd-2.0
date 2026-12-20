@@ -104,6 +104,8 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(/^\/audio-tools\/cars\/[^/]+\/saved\/[^/]+$/.test(path)&&method==='DELETE');
  if(name==='GarageDiscussionController')return (/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/discussion\/me$/.test(path)&&method==='GET')
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+\/replies\/me$/.test(path)&&method==='GET')
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/(?:comments|reports)$/.test(path)&&method==='POST')
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+$/.test(path)&&method==='PATCH');
  if(name==='GarageJournalController')return (/^\/garage-journal\/feed\/following(?:\/(?:cars|teams))?$/.test(path)&&method==='GET')

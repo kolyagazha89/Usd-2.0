@@ -2,6 +2,7 @@ import {IsIn,IsInt,IsOptional,IsString,IsUUID,MaxLength,Min} from 'class-validat
 
 export class GarageCommentDto{
  @IsUUID('4') requestKey!:string;
+ @IsOptional() @IsString() @MaxLength(128) replyToId?:string;
  @IsString() @MaxLength(1200) body!:string;
 }
 export class EditGarageCommentDto{
