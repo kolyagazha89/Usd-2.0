@@ -126,7 +126,8 @@ test('the registration desk enters the correct live stage and never offers walk-
  assert.match(inspection,/privacyConsent,termsAccepted,/,'consent is sent before any new identity record is stored');
  assert.match(inspection,/const updated=await load\(\)/,'new registration must be reloaded from the server');
  assert.match(inspection,/!configurationVersionId&&carId&&/,'missing hardware must be explicitly shown as pending');
- assert.match(inspection,/r\.configurationSnapshot\?\.configurationPending===true/,'the inspection list and detail must warn about the pending equipment draft');
+ assert.match(inspection,/isPendingEquipment\(r\)/,'the inspection list uses the shared pending equipment policy');
+ assert.match(inspection,/pendingEquipment&&<section/,'the inspection detail uses the same policy');
  assert.match(inspection,/apiPost<\{participantId:string;carId:string\}>\('\/registrations\/on-site\/car'/,'existing participants can add a new car without duplicate profiles');
  assert.match(inspection,/setCarId\(created\.carId\)/,'new car is selected for continued registration');
  assert.match(inspection,/apiPatch\('\/registrations\/'\+encodeURIComponent\(registrationId\)\+'\/configuration'/,'operator can confirm the actual equipment');

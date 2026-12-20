@@ -813,7 +813,7 @@ export class StatisticsService {
           pending: Math.max(0, registrations.length - inspections.length),
         },
         pendingConfigurations: registrations
-          .filter((registration) => configurationStillPending(registration.configurationSnapshot))
+          .filter((registration) => configurationStillPending(registration.configurationSnapshot,registration.classes))
           .map((registration) => ({
             registrationId: registration.id,
             participantNumber: registration.participantNumber,

@@ -636,3 +636,28 @@ test('offline UPDATE restores a centrally deleted result even if another online 
  assert.equal(db.overrides[0].reason,'OFFLINE_STAGE_SLOT_REPLACED');
  assert.equal((await applyCompleteVenueJournal(offline,db,opts)).alreadyApplied,true);
 });
+
+test('returning a venue registration preserves deferred equipment on its existing version without a new garage object',async()=>{
+ const snapshot={configurationPending:true,deferredEquipmentClassIds:[cls.classId],configurationId:config.id,version:1};
+ const db=memoryDb({existing:{Participant:[participant],Car:[car],CarConfiguration:[config],CarConfigurationVersion:[version]}});
+ const transaction=db.transaction;
+ db.transaction=(cb,options)=>transaction(tx=>{
+  tx.linkedIds=async()=>({participants:new Set([ids.participant]),cars:new Set([ids.car]),
+   configurations:new Set([ids.config]),versions:new Set([ids.version])});
+  return cb(tx);
+ },options);
+ const delta=packet([
+  event(1,'Registration','INSERT',{...reg,source:'ON_SITE',configurationSnapshot:snapshot}),
+  event(2,'RegistrationNumber','INSERT',number),
+  event(3,'RegistrationClass','INSERT',cls),
+  event(4,'Inspection','INSERT',insp),
+  event(5,'Result','INSERT',result),
+ ]);
+ assert.equal((await applyCompleteVenueJournal(delta,db,opts)).appliedEvents,5);
+ assert.equal(db.rows.get('CarConfiguration').size,1);
+ assert.equal(db.rows.get('CarConfigurationVersion').size,1);
+ assert.equal(db.rows.get('Registration').get(ids.reg).configurationVersionId,ids.version);
+ assert.deepEqual(db.rows.get('Registration').get(ids.reg).configurationSnapshot,snapshot);
+ assert.equal(db.rows.get('Result').get(ids.result).value,'153.200');
+ assert.equal((await applyCompleteVenueJournal(delta,db,opts)).alreadyApplied,true);
+});
