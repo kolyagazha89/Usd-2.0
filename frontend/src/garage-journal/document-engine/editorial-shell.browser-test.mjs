@@ -8,10 +8,11 @@ import {build} from 'esbuild';
 const require=createRequire(resolve(process.env.USD_BROWSER_TOOLING??'node_modules','package.json'));
 const {chromium,webkit}=require('playwright');
 const pack=await build({stdin:{sourcefile:'shell.tsx',loader:'tsx',contents:`
-import React,{useState} from 'react';
+import React,{useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {UnifiedArticleDocument} from './src/garage-journal/UnifiedArticleDocument.tsx';
 import ArticleBody from './src/garage-journal/ArticleBody.tsx';
+import JournalCoverPicker from './src/garage-journal/JournalCoverPicker.tsx';
 import './src/garage-journal/garage-journal.css';
 const manuscript=[
  {kind:'heading',text:'Звук без лишних компромиссов'},
@@ -21,14 +22,17 @@ const manuscript=[
  {kind:'list',ordered:true,items:['Двери подготовили и закрепили проставки','Корпус сабвуфера проверили на герметичность','Усилитель настроили после замеров']},
  {kind:'quote',text:'Сначала устранили призвуки, потом подняли уровень сигнала.'},
  {kind:'paragraph',text:'—',variant:'divider'},
+ {kind:'image',assetId:'first-fixture',alt:'Первая фотография',caption:'Первый кадр'},
+ {kind:'image',assetId:'second-fixture',alt:'Вторая фотография',caption:'Второй кадр'},
  {kind:'paragraph',text:'Финальная настройка',runs:[{text:'Финальная ',bold:true},{text:'настройка',italic:true}]},
 ];
 function Page(){
  const [blocks,setBlocks]=useState(manuscript),[theme,setTheme]=useState('light'),[preview,show]=useState(false);
+ const engine=useRef(null);
  return <main className="qa-editorial">
   <header><h1>Калина: от замеров до чистого баса</h1><button onClick={()=>setTheme(theme==='light'?'dark':'light')}>Тема</button>
   <button onClick={()=>show(!preview)}>{preview?'К статье':'Предпросмотр'}</button></header>
-  <div hidden={preview}><UnifiedArticleDocument blocks={blocks} onChange={setBlocks} theme={theme}/></div>
+  <div hidden={preview}><JournalCoverPicker blocks={blocks} offline onChange={id=>engine.current.setCover(id)}/><output hidden id="photo-order">{JSON.stringify(blocks.filter(b=>b.kind==='image'))}</output><UnifiedArticleDocument blocks={blocks} onMount={value=>{engine.current=value}} onChange={setBlocks} theme={theme}/></div>
   {preview&&<ArticleBody blocks={blocks} articleFormat={2} headingLevel={2}/>}
  </main>;
 }
@@ -60,6 +64,19 @@ try{
     await editor.waitFor();
     assert.equal(await page.locator('[contenteditable=true]').count(),1);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.getByText('Обложка для ленты',{exact:false}).first().click();
+    const picker=page.getByRole('group',{name:'Выбрать обложку'});
+    const second=picker.getByRole('button',{name:'Фото №2: Вторая фотография'});
+    const inlinePhoto=editor.locator('figure').nth(1);
+    await inlinePhoto.evaluate(node=>{window.coverProof=node});
+    await second.click();
+    assert.equal(await inlinePhoto.evaluate(node=>window.coverProof===node),true,'choosing a cover must not rebuild its inline photo');
+    assert.equal(await second.getAttribute('aria-pressed'),'true');
+    const chosen=JSON.parse(await page.locator('#photo-order').textContent());
+    assert.deepEqual(chosen.map(photo=>[photo.assetId,photo.cover??null]),[['first-fixture',null],['second-fixture',true]]);
+    await page.getByRole('button',{name:'Использовать первое фото',exact:true}).click();
+    assert.equal(await second.getAttribute('aria-pressed'),'false');
+    await second.click();
     const surface=page.locator('.usd-unified-article');
     const light=await surface.evaluate(node=>getComputedStyle(node).backgroundColor);
     await page.getByRole('button',{name:'Тема',exact:true}).click();

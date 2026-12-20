@@ -3,6 +3,7 @@ import {ArrowUpRight,Eye,Moon,Save,Sun} from 'lucide-react';
 import {apiGet,apiPost,apiPut,getPrivateMediaObjectUrl,releasePrivateMediaUrl,uploadGarageJournalPhoto} from '../api';
 import {UnifiedArticleDocument} from './UnifiedArticleDocument';
 import ArticleBody from './ArticleBody';
+import JournalCoverPicker from './JournalCoverPicker';
 import JournalWriterBack from './JournalWriterBack';
 import {hasJournalText} from './journal-editing';
 import {allowJournalWriterExit,useJournalWriterExit} from './journal-writer-exit';
@@ -519,6 +520,8 @@ export default function UnifiedJournalWriterPage({scope,permission,offlineCapabi
    <label className="journal-writer-only-label" htmlFor="journal-rich-title">Заголовок статьи</label>
    <textarea id="journal-rich-title" ref={title} className="journal-rich-title" rows={1} placeholder="Заголовок" value={draft.title}
     readOnly={sessionExpired||editingBlocked||publishing||uncertain} onChange={event=>changed({...current.current,title:event.currentTarget.value.replace(/\n/g,' ')})}/>
+   <JournalCoverPicker blocks={draft.blocks} offline={offlineCapability} disabled={sessionExpired||editingBlocked||publishing||uncertain}
+    onChange={id=>{engine.current?.setCover(id)}}/>
    <UnifiedArticleDocument key={revision} blocks={draft.blocks} readOnly={sessionExpired||editingBlocked||publishing||uncertain} suspended={preview}
     theme={theme} stickyHeader={()=>header.current} onMount={value=>{engine.current=value}}
     onChange={blocks=>changed({...current.current,blocks})} renderPhoto={renderPhoto} onFiles={offlineCapability?undefined:queuePhotos}/>

@@ -4,7 +4,7 @@ export type ArticleBlock =
  | {kind:'paragraph'|'heading'|'quote';text:string}
  | {kind:'list';items:string[]}
  | {kind:'link';text:string;href:string}
- | {kind:'image';assetId:string;alt:string;caption:string};
+ | {kind:'image';assetId:string;alt:string;caption:string;cover?:true};
 
 const uuid='[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const photoPattern=new RegExp('^garage-journal-('+uuid+')-('+uuid+')$','i');
@@ -32,6 +32,7 @@ export function articleBlockText(block:ArticleBlock){
 export function normalizeArticleBlocks(raw:unknown,entryId?:string,allowImage?:(assetId:string)=>boolean,options:{allowEmptyAlt?:boolean}={}):ArticleBlock[]{
  if(!Array.isArray(raw)||raw.length>40)throw new BadRequestException('В статье может быть до 40 блоков.');
  const seen=new Set<string>();
+ let hasCover=false;
  const blocks=raw.map((value):ArticleBlock=>{
   if(!value||typeof value!=='object'||Array.isArray(value))throw new BadRequestException('Некорректный блок статьи.');
   const {kind}=value;
@@ -44,8 +45,10 @@ export function normalizeArticleBlocks(raw:unknown,entryId?:string,allowImage?:(
   if(kind!=='image'||typeof value.assetId!=='string'||!(allowImage?allowImage(value.assetId):entryId&&garagePhotoEntryId(value.assetId)===entryId)||seen.has(value.assetId)){
    throw new BadRequestException('Добавьте фотографии, загруженные в эту статью.');
   }
+  if(value.cover!==undefined&&(value.cover!==true||hasCover))throw new BadRequestException('Выберите одну обложку из фотографий статьи.');
+  if(value.cover===true)hasCover=true;
   seen.add(value.assetId);
-  return {kind,assetId:value.assetId,alt:text(value.alt,180,options.allowEmptyAlt===true),caption:text(value.caption??'',240,true)};
+  return {kind,assetId:value.assetId,alt:text(value.alt,180,options.allowEmptyAlt===true),caption:text(value.caption??'',240,true),...(value.cover===true?{cover:true as const}:{})};
  });
  if(seen.size>8||blocks.reduce((n,block)=>n+(block.kind==='image'?block.caption.length+block.alt.length:articleBlockText(block).length+(block.kind==='link'?block.href.length:0)),0)>12000){
   throw new BadRequestException('В статье помещается до 8 фотографий и 12 000 знаков.');

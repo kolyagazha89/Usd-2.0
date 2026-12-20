@@ -88,7 +88,10 @@ export function mountDocument(parent:HTMLElement,options:DocumentEngineOptions){
     const preview=options.renderPhoto?.({kind:'image',assetId:node.attrs.assetId,alt:node.attrs.alt,caption:node.textContent});
     if(preview)media.append(preview.element);
     dom.append(media,caption);
-    return {dom,contentDOM:caption,update:next=>next.type===node.type&&next.sameMarkup(node),
+    // Selecting a cover doesn't change the rendered photo; don't reload it or
+    // collapse the inline image while the writer is still on the same page.
+    return {dom,contentDOM:caption,update:next=>next.type===node.type&&
+      next.attrs.assetId===node.attrs.assetId&&next.attrs.alt===node.attrs.alt&&next.attrs.galleryId===node.attrs.galleryId,
       ignoreMutation:mutation=>mutation.target===media||media.contains(mutation.target),
       stopEvent:event=>event.target instanceof Node&&media.contains(event.target)&&
         !(event.type==='dragstart'&&event.target instanceof HTMLImageElement),
@@ -125,6 +128,19 @@ export function mountDocument(parent:HTMLElement,options:DocumentEngineOptions){
   });
   return {view,blocks:()=>toArticleBlocks(view.state.doc),
     run(cmd:Command){if(view.isDestroyed||!view.editable)return false;return cmd(view.state,view.dispatch,view)},
+    setCover(id:string|null){
+      if(view.isDestroyed||!view.editable)return false;
+      const {doc,tr}=view.state;
+      let found=id===null;
+      doc.forEach(node=>{if(node.type===s.nodes.photo&&node.attrs.assetId===id)found=true});
+      if(!found)return false;
+      doc.forEach((node,pos)=>{if(node.type===s.nodes.photo){
+        const cover=node.attrs.assetId===id;
+        if(node.attrs.cover!==cover)tr.setNodeAttribute(pos,'cover',cover);
+      }});
+      if(tr.docChanged)view.dispatch(closeHistory(tr));
+      return true;
+    },
     saveSelection(){if(!view.isDestroyed)view.dispatch(view.state.tr.setMeta(tracked,{save:true} satisfies Meta))},
     restoreSelection(focus=true){
       if(view.isDestroyed)return false;

@@ -62,7 +62,7 @@ export function normalizeRichArticle(raw: unknown, entryId?: string, allowImage?
     const previousGallery = lastGallery;
     lastGallery = undefined;
     if (block.kind === 'image') {
-      const row = only(input[index], ['kind', 'assetId', 'alt', 'caption', 'galleryId']);
+      const row = only(input[index], ['kind', 'assetId', 'alt', 'caption', 'galleryId', 'cover']);
       if (row.galleryId === undefined) return block;
       if (typeof row.galleryId !== 'string' || !mediaGrouping.test(row.galleryId)) invalid();
       const galleryId = row.galleryId.toLowerCase();
