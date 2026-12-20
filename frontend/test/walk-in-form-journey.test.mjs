@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,retainWalkInConfiguration} from '../src/admin/walk-in-form-journey.ts';
+import {walkInEquipmentReadiness,walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,retainWalkInConfiguration} from '../src/admin/walk-in-form-journey.ts';
 const registration={participantId:'person',carId:'car',classIds:['c1'],primaryClassCount:1,legalReady:true,privacyConsent:true,termsAccepted:true,rulesAccepted:true,protocolConsent:true};
 test('on-site registration gates each stage without discarding data',()=>{
  assert.deepEqual(walkInStepProgress(registration),[true,true,true]);
@@ -98,4 +98,15 @@ test('refresh preserves a still-valid selected configuration and falls back only
  assert.equal(retainWalkInConfiguration(options,'two'),'two');
  assert.equal(retainWalkInConfiguration(options,'old'),'one');
  assert.equal(retainWalkInConfiguration([],'two'),'');
+});
+
+test('gate uses only the chosen version, canonical stage requirement and an explicit equipment projection',()=>{
+ const configs=[{name:'Первая',versions:[{id:'one',registrationEquipmentZones:['SUB']}]},{name:'Вторая',versions:[{id:'two',registrationEquipmentZones:['FRONT','REAR']}]},{name:'Старая LAN',versions:[{id:'legacy'}]}];
+ assert.equal(walkInEquipmentReadiness(configs,'one','SUB').state,'ready');
+ assert.deepEqual(walkInEquipmentReadiness(configs,'one','FRONT'),{state:'missing',label:'Не указана фронтальная акустика'});
+ assert.equal(walkInEquipmentReadiness(configs,'two','FRONT').state,'ready');
+ for(const [id,zone] of [['legacy','SUB'],['one',undefined],['unknown','SUB'],['','SUB']])assert.equal(walkInEquipmentReadiness(configs,id,zone).state,'unknown');
+ assert.equal(walkInEquipmentReadiness(configs,'one',null).state,'unrestricted');
+ assert.equal(canSubmitWalkIn(1,walkInStepProgress({...registration,equipmentConflict:true})),false);
+ assert.equal(walkInNextStep(1,walkInStepProgress({...registration,equipmentConflict:true})),1);
 });

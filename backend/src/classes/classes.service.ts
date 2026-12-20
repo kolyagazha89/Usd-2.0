@@ -1,3 +1,4 @@
+import {requiredEquipmentZone} from '../registrations/equipment-admission';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../generated/prisma/client';
@@ -253,7 +254,7 @@ export class ClassesService {
     const stage = await this.prisma.stage.findFirst({ where: { id: stageId, isDeleted: false } });
     if (!stage) throw new NotFoundException('Этап не найден');
 
-    return this.prisma.stageClass.findMany({
+    const rows=await this.prisma.stageClass.findMany({
       where: {
         stageId,
         ...(includeInactive ? {} : { isActive: true }),
@@ -265,6 +266,8 @@ export class ClassesService {
       ],
       include: { class: { include: { direction: true } } },
     });
+    // Imported BFSPL/BDW classes can have a generic name and an SPL parent.
+    return rows.map(row=>({...row, registrationEquipmentZone:requiredEquipmentZone(row.class)}));
   }
 
   private async getStageClass(stageId: string, classId: string) {

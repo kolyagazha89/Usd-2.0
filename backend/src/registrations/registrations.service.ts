@@ -1,3 +1,4 @@
+import {missingEquipmentRequirement} from './equipment-admission';
 import { randomUUID } from 'crypto';
 import {
   BadRequestException,
@@ -97,46 +98,6 @@ export class RegistrationsService {
     const normalize = (value: string) => value.trim().toLowerCase().replace(/[\s_-]/g, '');
     return normalize(className).includes('bassrace') ||
       normalize(directionName).includes('bassrace');
-  }
-
-  private getMissingConfigurationRequirement(
-    stageClass: { class: { name: string; code?: string | null; direction?: { name?: string | null } | null } },
-    configurationVersion: { audioComponents: { direction: string; type: string; brand?: string | null; model?: string | null; quantity?: number | null }[] },
-  ): string | null {
-    const normalize = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[\s_-]/g, '');
-    const hasUsableAudio = (direction: 'SUB' | 'FRONT' | 'REAR', requireSubwoofer = false) =>
-      configurationVersion.audioComponents.some((item) =>
-        item.direction === direction &&
-        (!requireSubwoofer || item.type === 'SUBWOOFER') &&
-        Boolean(String(item.brand ?? '').trim()) &&
-        Boolean(String(item.model ?? '').trim()) &&
-        Number.isSafeInteger(Number(item.quantity)) &&
-        Number(item.quantity) > 0,
-      );
-    const className = normalize(stageClass.class.name);
-    const directionName = normalize(stageClass.class.direction?.name);
-    const code = normalize(stageClass.class.code);
-    const identity = className + ' ' + directionName + ' ' + code;
-
-    // Imported classes can carry the legacy SPL parent direction. The
-    // specific BFSPL/BDW identity must win before the generic SPL rule.
-    if (identity.includes('bfspl')) {
-      return hasUsableAudio('FRONT') ? null : 'Для участия в BFSPL необходимо заполнить фронтальную акустику в конфигурации автомобиля.';
-    }
-
-    if (identity.includes('bdw') || identity.includes('dbwspl') || directionName === 'dbw') {
-      return hasUsableAudio('REAR') ? null : 'Для участия в BDW необходимо заполнить тыловую акустику в конфигурации автомобиля.';
-    }
-
-    if (
-      ['spl', 'bassrace', 'hurrican', 'hurricane'].includes(directionName) ||
-      identity.includes('bassrace') ||
-      identity.includes('stormwall')
-    ) {
-      return hasUsableAudio('SUB', true) ? null : 'Для направлений SPL, BassRace и Hurrican необходимо добавить сабвуфер в конфигурацию автомобиля.';
-    }
-
-    return null;
   }
 
   private async getActiveDisqualifications(
@@ -512,7 +473,7 @@ export class RegistrationsService {
         throw new BadRequestException('Выберите заполненную конфигурацию этого автомобиля');
       }
       for (const row of registration.classes) {
-        const missing = this.getMissingConfigurationRequirement(row, config);
+        const missing = missingEquipmentRequirement(row.class, config.audioComponents);
         if (missing) throw new BadRequestException(missing);
       }
       // Append documentary evidence, never alter equipment recorded on event day.
@@ -975,6 +936,7 @@ export class RegistrationsService {
                 select: {
                   directionId: true,
                   name: true,
+                  code: true,
                   direction: { select: { name: true } },
                 },
               },
@@ -1107,9 +1069,9 @@ export class RegistrationsService {
         // server so the checks cannot be bypassed by sending a direct API request.
         if (!isOnSiteDraft) {
           for (const stageClass of stageClasses) {
-            const missingRequirement = this.getMissingConfigurationRequirement(
-              stageClass,
-              configurationVersion,
+            const missingRequirement = missingEquipmentRequirement(
+              stageClass.class,
+              configurationVersion.audioComponents,
             );
             if (missingRequirement) {
               throw new BadRequestException(missingRequirement);
