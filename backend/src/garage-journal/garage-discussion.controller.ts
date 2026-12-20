@@ -25,6 +25,32 @@ export class GarageDiscussionController{
   return this.service.memberThread(req.user,carId,entryId,page);
  }
 
+ @Public()
+ @Header('Cache-Control','no-store')
+ @Get(story+'/comments/:rootId/replies')
+ replies(@Param('carId') carId:string,@Param('entryId') entryId:string,@Param('rootId') rootId:string,@Query('page') page?:string){
+  return this.service.publicReplies(carId,entryId,rootId,page);
+ }
+
+ @Roles('PARTICIPANT')
+ @Header('Cache-Control','private, no-store')
+ @Get(story+'/comments/:rootId/replies/me')
+ repliesMine(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('entryId') entryId:string,@Param('rootId') rootId:string,@Query('page') page?:string){
+  return this.service.memberReplies(req.user,carId,entryId,rootId,page);
+ }
+
+ @Roles('PARTICIPANT')
+ @Put(story+'/comments/:id/reaction')
+ likeComment(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('entryId') entryId:string,@Param('id') id:string){
+  return this.service.setCommentReaction(req.user,carId,entryId,id,true);
+ }
+
+ @Roles('PARTICIPANT')
+ @Delete(story+'/comments/:id/reaction')
+ unlikeComment(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('entryId') entryId:string,@Param('id') id:string){
+  return this.service.setCommentReaction(req.user,carId,entryId,id,false);
+ }
+
  @Roles('PARTICIPANT')
  @Put(story+'/reaction')
  like(@Req() req:AuthenticatedRequest,@Param('carId') carId:string,@Param('entryId') entryId:string){

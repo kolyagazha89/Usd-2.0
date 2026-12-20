@@ -5,7 +5,8 @@ import {GarageDiscussionService} from './garage-discussion.service';
 const author={sub:'u1',role:'PARTICIPANT'} as const;
 const moderator={sub:'moderator',role:'ADMIN'} as const;
 const comment={id:'comment',userId:'u1',body:'Как закрепили?',version:1,createdAt:new Date('2026-12-13'),updatedAt:new Date('2026-12-13'),
- user:{participant:{firstName:'Подписчик',isPublic:false,mergeAsSource:null}}};
+ user:{participant:{firstName:'Подписчик',isPublic:false,mergeAsSource:null}},
+ _count:{threadReplies:0,reactions:0},reactions:[]};
 const article={id:'story',carId:'car',version:2,title:'Постройка'};
 const key='5ee7674d-be3f-4ecc-aa36-bffb4677c158';
 
@@ -14,6 +15,12 @@ function fixture(){
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'u1'}]),
   garageArticleReaction:{count:jest.fn<any>().mockResolvedValue(1),findUnique:jest.fn<any>().mockResolvedValue(null),
    createMany:jest.fn<any>().mockResolvedValue({count:1}),deleteMany:jest.fn<any>().mockResolvedValue({count:1})},
+  garageCommentReaction:{count:jest.fn<any>().mockResolvedValue(1),createMany:jest.fn<any>().mockResolvedValue({count:1}),
+   deleteMany:jest.fn<any>().mockResolvedValue({count:1})},
+  garageCommentThreadReply:{create:jest.fn<any>().mockResolvedValue({}),updateMany:jest.fn<any>().mockResolvedValue({count:1}),
+   findFirst:jest.fn<any>().mockResolvedValue(null)},
+  garageCommentReplyReport:{count:jest.fn<any>().mockResolvedValue(0),findUnique:jest.fn<any>().mockResolvedValue(null),
+   create:jest.fn<any>().mockResolvedValue({state:'OPEN'}),findMany:jest.fn<any>().mockResolvedValue([])},
   garageArticleComment:{findMany:jest.fn<any>().mockResolvedValue([comment]),findFirst:jest.fn<any>().mockResolvedValue(comment),
    findUnique:jest.fn<any>().mockResolvedValue(null),count:jest.fn<any>().mockResolvedValue(0),
    create:jest.fn<any>().mockResolvedValue(comment),updateMany:jest.fn<any>().mockResolvedValue({count:1})},
@@ -36,7 +43,7 @@ test('projects only public comment content and uses a neutral label when profile
  expect(Object.hasOwn(result.items[0],'userId')).toBe(false);
  expect(Object.hasOwn(result.items[0],'user')).toBe(false);
  expect(tx.garageArticleComment.findMany).toHaveBeenCalledWith(expect.objectContaining({
-  where:{entryId:'story',state:'VISIBLE',user:{isActive:true}},
+  where:expect.objectContaining({entryId:'story',state:'VISIBLE',user:{isActive:true}}),
  }));
 });
 
@@ -80,6 +87,39 @@ test('never permits editing another account’s comment',async()=>{
  await expect(service.editComment({sub:'other',role:'PARTICIPANT'},'car','story','comment',{version:1,action:'EDIT',body:'Не мой'}))
   .rejects.toBeInstanceOf(NotFoundException);
  expect(tx.garageArticleComment.updateMany).not.toHaveBeenCalled();
+});
+
+test('a reply to another reply is written under the original thread and retry cannot change its target',async()=>{
+ const {tx,service}=fixture();
+ const input={requestKey:key,replyToId:'first-reply',body:'Поделиться замером?'};
+ tx.garageArticleComment.findFirst.mockResolvedValueOnce({id:'first-reply',thread:{rootId:'original'}});
+ await service.createComment(author,'car','story',input);
+ expect(tx.garageArticleComment.create).toHaveBeenCalledWith(expect.objectContaining({
+  data:expect.objectContaining({state:'HIDDEN',body:input.body}),
+ }));
+ expect(tx.garageCommentThreadReply.create).toHaveBeenCalledWith({
+  data:{commentId:comment.id,rootId:'original',replyToId:'first-reply'},
+ });
+ tx.garageArticleComment.findUnique.mockResolvedValueOnce({id:comment.id,version:1,thread:{replyToId:'first-reply'}});
+ await expect(service.createComment(author,'car','story',input)).resolves.toEqual({id:comment.id,version:1});
+ tx.garageArticleComment.findUnique.mockResolvedValueOnce({id:comment.id,version:1,thread:{replyToId:'first-reply'}});
+ await expect(service.createComment(author,'car','story',{...input,replyToId:'original'})).rejects.toMatchObject({status:409});
+ expect(tx.garageArticleComment.create).toHaveBeenCalledTimes(1);
+ expect(tx.garageCommentThreadReply.create).toHaveBeenCalledTimes(1);
+});
+
+test('comment reactions are idempotent and do not write to article reactions',async()=>{
+ const {tx,service}=fixture();
+ await expect(service.setCommentReaction(author,'car','story','comment',true)).resolves.toEqual({liked:true,likes:1});
+ await service.setCommentReaction(author,'car','story','comment',true);
+ expect(tx.garageCommentReaction.createMany).toHaveBeenCalledTimes(2);
+ expect(tx.garageCommentReaction.createMany).toHaveBeenCalledWith({
+  data:[{commentId:'comment',userId:'u1'}],skipDuplicates:true,
+ });
+ await service.setCommentReaction(author,'car','story','comment',false);
+ expect(tx.garageCommentReaction.deleteMany).toHaveBeenCalledWith({where:{commentId:'comment',userId:'u1'}});
+ expect(tx.garageArticleReaction.createMany).not.toHaveBeenCalled();
+ expect(tx.garageArticleReaction.deleteMany).not.toHaveBeenCalled();
 });
 
 test('one report per reporter and target, with no report state leaking to the public thread',async()=>{
