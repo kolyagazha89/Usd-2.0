@@ -1329,17 +1329,41 @@ export class AuthService {
     return sessions.map((session) => current?.id === session.id ? { ...session, isCurrent: true } : session);
   }
 
-  async revokeMySession(userId: string, sessionId: string) {
-    const result = await this.prisma.refreshSession.updateMany({
-      where: { id: sessionId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-
-    if (result.count !== 1) {
-      throw new BadRequestException('Сессия не найдена или уже завершена');
+  // The Devices UI identifies the row it displayed, not a credential. Rotation
+  // can replace that row while the owner is reading the confirmation dialog.
+  // Never resolve a row outside the requested account or accept a family ID
+  // supplied by the browser. The legacy route and response remain unchanged.
+  private async revokeListedDevice(userId: string, sessionId: string) {
+    const data = { revokedAt: new Date() };
+    let count: number;
+    if (process.env.USD_MARKET_SHOPPER_SESSIONS === 'true' && process.env.USD_VENUE_LAN_MODE !== 'true') {
+      count = await this.prisma.$transaction(async tx => {
+        const listed = await tx.refreshSession.findFirst({
+          where: { userId, id: sessionId },
+          select: { familyId: true },
+        });
+        if (!listed) return 0;
+        // Same protocol as sports refresh/logout and Market logout: after
+        // acquiring this lock READ COMMITTED also sees a rotated successor.
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('USD_AUTH_SESSION_FAMILY'), hashtext(${listed.familyId}))::text AS locked`;
+        const result = await tx.refreshSession.updateMany({
+          where: { userId, familyId: listed.familyId, revokedAt: null },
+          data,
+        });
+        return result.count;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    } else {
+      const result = await this.prisma.refreshSession.updateMany({
+        where: { id: sessionId, userId, revokedAt: null }, data,
+      });
+      count = result.count;
     }
-
+    if (!count) throw new BadRequestException('Сессия не найдена или уже завершена');
     return { success: true };
+  }
+
+  async revokeMySession(userId: string, sessionId: string) {
+    return this.revokeListedDevice(userId, sessionId);
   }
 
   async revokeAllMySessions(userId: string) {
@@ -1381,16 +1405,7 @@ export class AuthService {
   }
 
   async revokeUserSession(userId: string, sessionId: string) {
-    const result = await this.prisma.refreshSession.updateMany({
-      where: { id: sessionId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-
-    if (result.count !== 1) {
-      throw new BadRequestException('Сессия не найдена или уже завершена');
-    }
-
-    return { success: true };
+    return this.revokeListedDevice(userId, sessionId);
   }
 
   async revokeAllUserSessions(userId: string) {

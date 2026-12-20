@@ -66,3 +66,63 @@ describe('AuthService own-session identification', () => {
     });
   });
 });
+
+describe('Devices with Market shared sessions enabled', () => {
+  const savedFlag = process.env.USD_MARKET_SHOPPER_SESSIONS;
+  const savedVenue = process.env.USD_VENUE_LAN_MODE;
+  const owner = 'synthetic-owner';
+  const displayed = 'synthetic-displayed-row';
+  const familyId = 'synthetic-family';
+
+  beforeEach(() => {
+    process.env.USD_MARKET_SHOPPER_SESSIONS = 'true';
+    delete process.env.USD_VENUE_LAN_MODE;
+  });
+  afterEach(() => {
+    for (const [k, v] of Object.entries({USD_MARKET_SHOPPER_SESSIONS: savedFlag, USD_VENUE_LAN_MODE: savedVenue})) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  });
+
+  function setup(found: {familyId: string} | null, count = 1) {
+    const calls: string[] = [];
+    const tx = {
+      refreshSession: {
+        findFirst: jest.fn(async (_args: unknown) => { calls.push('owner-row'); return found; }),
+        updateMany: jest.fn(async (_args: unknown) => { calls.push('revoke'); return {count}; }),
+      },
+      $queryRaw: jest.fn(async (_sql: unknown, _value: unknown) => { calls.push('family-lock'); return []; }),
+    };
+    const db = {
+      $transaction: jest.fn(async (fn: (value: typeof tx) => Promise<number>, _policy: unknown) => fn(tx)),
+      refreshSession: {updateMany: jest.fn(async (_args: unknown) => ({count: 1}))},
+    };
+    return { tx, db, calls, auth: new AuthService(db as never, {} as never, {} as never) };
+  }
+
+  it.each(['revokeMySession', 'revokeUserSession'] as const)('revokes the owner’s current family through %s even when the displayed row rotated', async method => {
+    const {auth, tx, db, calls} = setup({familyId});
+    await expect(auth[method](owner, displayed)).resolves.toEqual({success:true});
+    expect(tx.refreshSession.findFirst).toHaveBeenCalledWith({where: {id: displayed, userId: owner}, select: {familyId: true}});
+    expect(tx.$queryRaw.mock.calls[0][1]).toBe(familyId);
+    expect(tx.refreshSession.updateMany).toHaveBeenCalledWith({where: {userId: owner, familyId, revokedAt: null}, data: {revokedAt: expect.any(Date)}});
+    expect(calls).toEqual(['owner-row','family-lock','revoke']);
+    expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {isolationLevel:'ReadCommitted'});
+  });
+  it('does not lock or change any other device when the owner’s row is absent', async () => {
+    const {auth,calls} = setup(null);
+    await expect(auth.revokeMySession(owner, displayed)).rejects.toThrow('Сессия не найдена');
+    expect(calls).toEqual(['owner-row']);
+  });
+  it('reports an already ended device without recreating a session', async () => {
+    const {auth} = setup({familyId},0);
+    await expect(auth.revokeMySession(owner, displayed)).rejects.toThrow('Сессия не найдена');
+  });
+  it('preserves the offline venue’s existing single-row path', async () => {
+    process.env.USD_VENUE_LAN_MODE = 'true';
+    const {auth, db, calls} = setup(null);
+    await expect(auth.revokeMySession(owner, displayed)).resolves.toEqual({success:true});
+    expect(calls).toEqual([]);
+    expect(db.refreshSession.updateMany).toHaveBeenCalledWith({where:{userId:owner,id:displayed,revokedAt:null},data:{revokedAt:expect.any(Date)}});
+  });
+});
