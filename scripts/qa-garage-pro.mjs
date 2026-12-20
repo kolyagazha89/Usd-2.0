@@ -38,6 +38,7 @@ const story={id:'fixture-post',title,publishedAt:'2026-12-11T12:00:00Z',descript
 const pageData=items=>({enabled:true,items,hasMore:false});
 const studioPng=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect fill="#1e293b" width="100%" height="100%"/><rect fill="#dc254c" x="30" y="270" width="580" height="20"/><text fill="white" x="30" y="120" font-size="48">USD · GARAGE</text></svg>';
+const portrait='<svg xmlns="http://www.w3.org/2000/svg" width="946" height="2048"><rect fill="#172331" width="100%" height="100%"/><rect fill="#db264a" x="32" y="32" width="882" height="100"/><rect fill="#db264a" x="32" y="1916" width="882" height="100"/><text fill="white" x="60" y="400" font-size="70">USD · GARAGE</text></svg>';
 const browser=await chromium.launch(getBrowserLaunchOptions());
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='http://127.0.0.1:'+server.address().port;
@@ -113,6 +114,7 @@ try{
     }
     return route.fulfill({json:{settings:settings()}});
    }
+   if(target.startsWith('/media/')&&target.includes('garage-journal-fixture'))return route.fulfill({contentType:'image/svg+xml',body:portrait});
    if(target.startsWith('/media/'))return route.fulfill({contentType:'image/svg+xml',body:svg});
    if(target==='/site-settings/public')return route.fulfill({status:cmsStatus,json:{settings:{features:{usdPro:enabled,communityFollows:true},homepage:{blocks:[]},branding:{},news:[],partners:[studio,hiddenStudio,partner,legacyBoth,...(longDirectory?Array.from({length:10},(_,i)=>({...secondStudio,id:'extra-studio-'+i,name:'Студия Краснодар '+(10+i)})):[secondStudio]),...(approvedCard?.isPublished?[approvedCard]:[])],legal:{}}}});
    if(target==='/garage-journal/public/feed')return route.fulfill({status:feedStatus,json:{...pageData([story]),hasMore:url.searchParams.get('page')==='0'}});
@@ -184,7 +186,17 @@ try{
    await page.getByRole('button',{name:'Повторить',exact:true}).click();
   }
   await page.getByRole('heading',{name:title,exact:true}).waitFor();
-  assert.equal(await page.locator('.public-garage-journal figcaption').textContent(),'Готовый короб');
+  assert.equal(await page.locator('.garage-story-reader figcaption').textContent(),'Готовый короб');
+  if(!baseline){
+   const image=page.getByRole('img',{name:'Схема сборки'});
+   await image.scrollIntoViewIfNeeded();
+   await page.waitForFunction(()=>document.querySelector('.garage-story figure img')?.naturalHeight===2048);
+   const fit=await image.evaluate(img=>{
+    const b=img.getBoundingClientRect(),a=img.closest('figure').getBoundingClientRect(),css=getComputedStyle(img);
+    return {inside:b.left>=a.left-1&&b.right<=a.right+1&&a.left>=0&&a.right<=innerWidth,fit:css.objectFit};
+   });
+   assert.deepEqual(fit,{inside:true,fit:'contain'},'portrait photo must fit the article without cropping or horizontal scroll');
+  }
   await assertFit();await screenshot('article');
   if(!baseline){
    assert.equal(await page.getByRole('link',{name:'В ленту бортжурналов',exact:true}).getAttribute('href'),'/news?feed=garage');
@@ -201,7 +213,7 @@ try{
    articleStatus=404;
    await page.goto(base+'/cars/fixture-car?journal=fixture-post&source=following&feedPage=2');
    await page.getByRole('heading',{name:'Статья недоступна',exact:true}).waitFor();
-   assert.equal(await page.getByRole('link',{name:'В ленту бортжурналов',exact:true}).getAttribute('href'),'/news?feed=garage&view=following&page=2');
+   assert.equal(await page.getByRole('link',{name:'К подпискам',exact:true}).getAttribute('href'),'/news?feed=garage&view=following&page=2');
    assert.equal(await page.getByRole('button',{name:'Повторить',exact:true}).count(),0);
    await page.goto(base+'/partners?view=studios&city='+encodeURIComponent('Тюмень')+'&q=idontexist');
    await page.getByText('Студий по запросу нет',{exact:true}).waitFor();

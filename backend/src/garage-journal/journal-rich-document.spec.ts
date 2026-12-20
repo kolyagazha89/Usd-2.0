@@ -49,3 +49,13 @@ test('rejects a document above the shared limit after inline destinations are no
  expect(()=>normalizeArticleBlocks(value,article)).not.toThrow();
  expect(()=>normalizeRichArticle(value,article)).toThrow();
 });
+
+test('keeps an explicit cover on the selected article photo in both document formats',()=>{
+ const next=[photo('3cedee5496a0'),{...photo('3cedee5496a1'),cover:true}];
+ const result=normalizeRichArticle(next,article);
+ expect(result.blocks).toEqual(next);
+ expect(readArticleBlocks(result.legacyBlocks,article,'').map(block=>block.kind==='image'?block.cover:undefined)).toEqual([undefined,true]);
+ expect(readArticleBlocks(result.legacyBlocks,article,'',false)).toEqual([]);
+ expect(()=>normalizeRichArticle(next.map(block=>({...block,cover:true})),article)).toThrow();
+ expect(()=>normalizeRichArticle([{...next[1],cover:'true'}],article)).toThrow();
+});

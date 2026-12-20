@@ -123,8 +123,8 @@ function validateDocument(doc:unknown,legacy=false):'ok'|'invalid'|'limit'{
   case 'image':
    photos++;
    if(photos>LIMIT.photos)return 'limit';
-   if(!keys(block,legacy?['kind','assetId','alt','caption']:['kind','assetId','alt','caption','galleryId'])||
-    !validId(block.assetId)||!draftText(block.alt)||!draftText(block.caption)||(block.galleryId!==undefined&&!validId(block.galleryId)))return boundedFailure();
+   if(!keys(block,legacy?['kind','assetId','alt','caption','cover']:['kind','assetId','alt','caption','galleryId','cover'])||
+    (block.cover!==undefined&&block.cover!==true)||!validId(block.assetId)||!draftText(block.alt)||!draftText(block.caption)||(block.galleryId!==undefined&&!validId(block.galleryId)))return boundedFailure();
    break;
   default:return 'invalid';
   }

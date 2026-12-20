@@ -9,7 +9,7 @@ export type DocumentBlock =
   | {kind:'quote';text:string;runs?:RichRun[]}
   | {kind:'link';text:string;href:string}
   | {kind:'list';items:string[];ordered?:true;itemRuns?:RichRun[][]}
-  | {kind:'image';assetId:string;alt:string;caption:string;galleryId?:string};
+  | {kind:'image';assetId:string;alt:string;caption:string;galleryId?:string;cover?:true};
 
 export function safeDocumentLink(raw:unknown):string|null {
   if(typeof raw!=='string'||raw.length>1000||/[\s\\\u0000-\u001f\u007f]/u.test(raw))return null;
@@ -33,7 +33,7 @@ const nodes:Record<string, NodeSpec>={
   // The caption is real editable content, not a second textbox. The node view
   // resolves only the authorized media ID. Pasted HTML does not create media.
   photo:{group:'block',content:'text*',marks:'',isolating:true,defining:true,draggable:true,
-    attrs:{assetId:{},alt:{default:''},galleryId:{default:null}},toDOM:()=>['figure',['figcaption',0]]},
+    attrs:{assetId:{},alt:{default:''},galleryId:{default:null},cover:{default:false}},toDOM:()=>['figure',['figcaption',0]]},
   text:{group:'inline'},
   hard_break:{inline:true,group:'inline',selectable:false,parseDOM:[{tag:'br'}],toDOM:()=>['br']},
 };
@@ -70,7 +70,7 @@ export function fromArticleBlocks(blocks:readonly DocumentBlock[]):DocNode{
       case 'quote':return n.quote.create(null,inline(b.text,b.runs));
       case 'link':if(!safeDocumentLink(b.href))throw Error('Invalid article link');return n.legacy_link.create({href:b.href},textNodes(b.text));
       case 'list':return (b.ordered?n.ordered_list:n.bullet_list).create(null,b.items.map((s,i)=>n.list_item.create(null,n.paragraph.create(null,inline(s,b.itemRuns?.[i])))));
-      case 'image':return n.photo.create({assetId:b.assetId,alt:b.alt,galleryId:b.galleryId??null},textNodes(b.caption));
+      case 'image':return n.photo.create({assetId:b.assetId,alt:b.alt,galleryId:b.galleryId??null,cover:b.cover===true},textNodes(b.caption));
     }
   });
   const doc=n.doc.create(null,rows.length?rows:[n.paragraph.create()]);doc.check();return doc;
@@ -101,7 +101,7 @@ export function toArticleBlocks(doc:DocNode):DocumentBlock[]{
     else if(b.type===n.quote)blocks.push({kind:'quote',...inlineText(b)});
     else if(b.type===n.legacy_link)blocks.push({kind:'link',text:b.textContent,href:b.attrs.href});
     else if(b.type===n.divider)blocks.push({kind:'paragraph',text:'—',variant:'divider'});
-    else if(b.type===n.photo)blocks.push({kind:'image',assetId:b.attrs.assetId,alt:b.attrs.alt,caption:b.textContent,...(b.attrs.galleryId?{galleryId:b.attrs.galleryId}:{})});
+    else if(b.type===n.photo)blocks.push({kind:'image',assetId:b.attrs.assetId,alt:b.attrs.alt,caption:b.textContent,...(b.attrs.cover===true?{cover:true as const}:{}),...(b.attrs.galleryId?{galleryId:b.attrs.galleryId}:{})});
     else if(b.type===n.bullet_list||b.type===n.ordered_list){
       const itemRuns:RichRun[][]=[];b.forEach(item=>itemRuns.push(inlineRuns(item.firstChild!)));
       blocks.push({kind:'list',items:itemRuns.map(r=>r.map(t=>t.text).join('')),...(b.type===n.ordered_list?{ordered:true as const}:{}),...(itemRuns.some(r=>r.some(marked))?{itemRuns}:{})});
