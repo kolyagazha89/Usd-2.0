@@ -100,6 +100,14 @@ jobs:
         run: |
           node scripts/public-dock-motion-browser-qa.mjs
           ENGINE=webkit WIDTHS=390,1440 node scripts/public-dock-motion-browser-qa.mjs
+      - name: Verify studio authoring, archive and local recovery
+        if: matrix.suite == 'visuals'
+        working-directory: frontend
+        env:
+          USD_TEST_WIDTHS: '375,1440'
+        run: |
+          export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
+          node test/studio-work-document.browser.mjs
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs
