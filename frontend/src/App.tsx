@@ -15,6 +15,7 @@ import {onMarketHost} from './market/MarketSportLink';
 import {isMarketPath,shopHostPath,shopLoginDestination} from './market/market-origin';
 const MarketPage=lazy(()=>import('./market/MarketPage'));
 const StaffPortal=lazy(()=>import('./StaffPortal').then(m=>({default:m.StaffPortal})));
+const StudioPreviewRoute=lazy(()=>import('./studios/StudioPreviewRoute'));
 const StudioWriterRoute=lazy(()=>import('./studios/StudioWriterRoute'));
 const JournalWriterPage=lazy(()=>import('./garage-journal/JournalWriterPage').then(m=>({default:m.JournalWriterPage})));
 const ParticipantPortal=lazy(()=>import('./StaffPortal').then(m=>({default:m.ParticipantPortal})));
@@ -156,6 +157,7 @@ export default function App(){
  // A spectator board is available ONLY on a deliberately bootstrapped venue LAN.
  if(path.split('?')[0]==='/venue/live' && (window as Window & {__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)
   return bootRoute(path,<VenueLiveResults/>);
+ if(user&&accountAction==='/participant/studio/preview')return bootRoute(path,<StudioPreviewRoute key={user.id+path} account={user.id} path={path} go={go}/>);
  if(user&&accountAction==='/participant/studio/write')return bootRoute(path,<StudioWriterRoute key={user.id+path} account={user.id} path={path} go={go}/>);
  const writerIdentity=user??retainedAccount;
  if(writerTarget&&writerIdentity)return bootRoute(path,<JournalWriterPage target={writerTarget} user={writerIdentity}

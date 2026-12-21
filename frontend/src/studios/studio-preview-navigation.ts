@@ -1,0 +1,23 @@
+import {studioCabinetPath} from './studio-model';
+
+const route='/participant/studio/preview';
+export const studioPreviewPath=(author:string,work:string)=>route+'?'+new URLSearchParams({author,work});
+export function studioPreviewSource(path:string){
+ const [page,query]=path.split('?'),params=new URLSearchParams(query);
+ if(params.get('cabinet')!=='1'||params.has('studio')||params.has('apply'))return studioCabinetPath;
+ if(page==='/usd-pro'&&(!params.has('view')||params.get('view')==='studios'))return path;
+ return page==='/partners'&&params.get('view')==='studios'?path:studioCabinetPath;
+}
+
+type Visit={account:string;author:string;source:string;target:string;scroll:number;revision?:string;draft?:{description:string;services:string};created:number};
+let visit:Visit|undefined;
+export function beginStudioPreview(value:Omit<Visit,'created'>){visit={...value,created:Date.now()};}
+export function readStudioPreview(account:string){
+ if(visit&&(visit.account!==account||Date.now()-visit.created>300_000))visit=undefined;
+ return visit;
+}
+export function finishStudioPreview(account:string,author:string,path:string){
+ const current=readStudioPreview(account);
+ if(current?.author!==author||current.source!==path)return;
+ visit=undefined;return current;
+}
