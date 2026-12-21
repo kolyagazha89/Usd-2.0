@@ -184,6 +184,7 @@
   padding-top:.35rem;border-top:1px solid var(--retail-line);
 }
 .usd-retail-cart-tools > :is(p,[role=status],[role=alert]) { flex-basis:100%; }
+.usd-market:has(> .usd-shop-history) { max-width:64rem;margin-inline:auto; }
 .usd-shop-view-switch { display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;border-bottom:1px solid #354354;margin:0 0 1.25rem; }
 .usd-shop-view-switch a {
   display:inline-flex;align-items:center;min-height:44px;max-width:100%;color:#afbbc7;text-decoration:none;
