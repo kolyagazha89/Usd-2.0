@@ -13,6 +13,12 @@ export function isStudioPlacement(value:unknown):value is StudioPlacement {
 export const fromStudioApplication = (id:unknown):boolean =>
  typeof id==='string'&&/^studio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
+/** Sequence belongs to the existing server-owned studio row. Old rows start at zero. */
+export function studioOwnerVisibilityVersion(row:Record<string,unknown>):number{
+ const value=row.ownerVisibilityVersion;
+ return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:0;
+}
+
 export function studioPlacement(row:Record<string,unknown>):StudioPlacement {
  if(fromStudioApplication(row.id))return 'USD_PRO';
  if(isStudioPlacement(row.studioPlacement))return row.studioPlacement;
@@ -33,12 +39,13 @@ export function retainStudioOwnerVisibilityInPartnerPatch(
  const seen=new Set<string>();
  const result=incoming.map(row=>{
   if(!row||typeof row!=='object'||Array.isArray(row))return row;
-  const {hiddenByOwner:_hidden,ownerVisibilityRevision:_ownerRevision,...next}=row;
+  const {hiddenByOwner:_hidden,ownerVisibilityRevision:_ownerRevision,ownerVisibilityVersion:_ownerVersion,...next}=row;
   const old=typeof row.id==='string'?stored.get(row.id):undefined;
   if(!old)return next;
   seen.add(old.id as string);
   return {...next,...(old.hiddenByOwner===true?{hiddenByOwner:true}:{}),
-   ...(typeof old.ownerVisibilityRevision==='string'?{ownerVisibilityRevision:old.ownerVisibilityRevision}:{})};
+   ...(typeof old.ownerVisibilityRevision==='string'?{ownerVisibilityRevision:old.ownerVisibilityRevision}:{}),
+   ...(studioOwnerVisibilityVersion(old)>0?{ownerVisibilityVersion:studioOwnerVisibilityVersion(old)}:{})};
  });
  if([...stored].some(([id,row])=>row.hiddenByOwner===true&&!seen.has(id))){
   throw new ConflictException('Эта студия временно скрыта владельцем. Вместо удаления можно снять её с публикации.');

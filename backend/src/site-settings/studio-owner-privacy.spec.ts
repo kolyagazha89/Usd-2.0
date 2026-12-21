@@ -31,15 +31,15 @@ test('owner changes exact fresh row, not private app/archives or editorial flags
  findApp.mockResolvedValue({id:applicationId});
  const paused=await svc.setOwnerVisibility(owner,id,hide);
  expect(lock.mock.invocationCallOrder[0]).toBeLessThan(findApp.mock.invocationCallOrder[0]);
- expect(paused).toMatchObject({ownerHidden:true,isPublished:false,isActive:true});
+ expect(paused).toMatchObject({ownerHidden:true,ownerVisibilityVersion:1,isPublished:false,isActive:true});
  expect(rows[0].studioProfile).toBe(profile);
  expect(rows[1]).toEqual({id:'other',keep:true});
  await expect(svc.setOwnerVisibility(owner,id,{revision,hidden:false})).rejects.toBeInstanceOf(ConflictException);
  const original=paused!.revision;
- expect(await svc.setOwnerVisibility(owner,id,{revision:original,hidden:true})).toMatchObject({revision:original});
+ expect(await svc.setOwnerVisibility(owner,id,{revision:original,hidden:true})).toMatchObject({revision:original,ownerVisibilityVersion:1});
  expect(write).toHaveBeenCalledTimes(1);
  const restored=await svc.setOwnerVisibility(owner,id,{revision:original,hidden:false});
- expect(restored).toMatchObject({ownerHidden:false,isPublished:false,isActive:true});
+ expect(restored).toMatchObject({ownerHidden:false,ownerVisibilityVersion:2,isPublished:false,isActive:true});
  expect(restored!.revision).not.toBe(revision);
  expect(publicPartner(rows[0],true)).toBeNull();
  expect(write).toHaveBeenCalledTimes(2);

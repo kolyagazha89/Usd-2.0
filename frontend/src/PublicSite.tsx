@@ -15,7 +15,7 @@ import {Photo as PublicPhoto, Link as PublicLink, EmptyState, Button, PublicRead
 import {recordConsentedTrafficVisit} from './public/traffic-tracking';
 import {communityRoutes, communityTitle} from './public/community-routes';
 import {studioWorkRoute} from './studios/studio-model';
-import {studioVisibilityChanged,updateHiddenStudioIds,withoutHiddenStudios,type StudioVisibilityChange} from './studios/studio-owner-visibility-model';
+import {studioVisibilityChanged,updateStudioHideFloors,withoutHiddenStudios,type StudioVisibilityChange} from './studios/studio-owner-visibility-model';
 import {useStudioPublicReader} from './studios/use-studio-public-reader';
 import {publicLegalPageDocumentPath} from './public/public-document-links';
 import {PremiumProvider, PremiumHeader, PremiumFooter, PublicMetadata} from './public/PremiumShell';
@@ -64,15 +64,15 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const [stageDetailLoading,setStageDetailLoading]=useState(false),[stageDetailSettledId,setStageDetailSettledId]=useState<string|null>(null),[stageDetailError,setStageDetailError]=useState(''),[stageDetailRetry,setStageDetailRetry]=useState(0),[stageDetailData,setStageDetailData]=useState<any>(null);
  const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=route==='/tools'?'tools':/^\/equipment(?:\/[^/]+)?$/.test(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))||studioWorkRoute(route)?'community':route==='/'?'home':'not-found';
  const settingsRead=usePublicResource<any>('/site-settings/public?view=site');
- const [studioChanges,setStudioChanges]=useState<{epoch:number;hidden:ReadonlySet<string>}>({epoch:0,hidden:new Set()});
+ const [studioChanges,setStudioChanges]=useState<{epoch:number;hideFloors:ReadonlyMap<string,number>}>({epoch:0,hideFloors:new Map()});
  const studioQuery=new URLSearchParams(path.split('?')[1]??'');
  const studioArea=route==='/partners'||route==='/usd-pro'||Boolean(studioWorkRoute(route));
  const studioReader=useStudioPublicReader(studioArea&&(route!=='/partners'||studioQuery.get('view')==='studios')&&studioQuery.get('cabinet')!=='1'&&studioQuery.get('apply')!=='1'?path:'',studioChanges.epoch);
  useEffect(()=>{
   const record=(event:Event)=>{
    const change=(event as CustomEvent<StudioVisibilityChange>).detail;
-   if(!change||typeof change.id!=='string'||!change.id||change.id.length>160||typeof change.visible!=='boolean')return;
-   setStudioChanges(state=>({epoch:state.epoch+1,hidden:updateHiddenStudioIds(state.hidden,change)}));
+   if(!change||typeof change.id!=='string'||!change.id||change.id.length>160||typeof change.visible!=='boolean'||typeof change.ownerHidden!=='boolean')return;
+   setStudioChanges(state=>({epoch:state.epoch+1,hideFloors:updateStudioHideFloors(state.hideFloors,change)}));
   };
   window.addEventListener(studioVisibilityChanged,record);
   return()=>window.removeEventListener(studioVisibilityChanged,record);
@@ -89,8 +89,8 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   const publication=studioReader.data;
   const reader=studioReader.needed?{...shared,partners:publication?.partners??EMPTY_ROWS,
    features:typeof publication?.enabled==='boolean'?{...shared.features,usdPro:publication.enabled}:shared.features}:shared;
-  return withoutHiddenStudios(reader,studioChanges.hidden);
- },[fullSettings,baseSettings,studioChanges.hidden,studioReader.needed,studioReader.data]);
+  return withoutHiddenStudios(reader,studioChanges.hideFloors,Boolean(publication));
+ },[fullSettings,baseSettings,studioChanges.hideFloors,studioReader.needed,studioReader.data]);
  const stagesRead=usePublicResource<any>(['home','results'].includes(page)?'/stages/public':'');
  const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
  const calendarFilterCount=[stageSeason!=='LATEST',calendarFilter!=='all',savedStagesOnly].filter(Boolean).length;

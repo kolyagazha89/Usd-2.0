@@ -34,8 +34,8 @@ export default function StudioOwnerVisibility<T extends StudioVisibilitySnapshot
  function accept(next:T){
   listeners.current.onCommitted(next);
   const oldVisible=isStudioPubliclyVisible(snapshot),newVisible=isStudioPubliclyVisible(next);
-  if(oldVisible!==newVisible){
-   const detail:StudioVisibilityChange={id:next.id,visible:newVisible};
+  if(oldVisible!==newVisible||snapshot.ownerHidden!==next.ownerHidden){
+   const detail:StudioVisibilityChange={id:next.id,visible:newVisible,ownerHidden:next.ownerHidden===true,version:next.ownerVisibilityVersion};
    window.dispatchEvent(new CustomEvent(studioVisibilityChanged,{detail}));
   }
  }

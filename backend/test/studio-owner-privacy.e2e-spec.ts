@@ -80,19 +80,22 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   const publicSettings=(view='site')=>http.get('/site-settings/public?view='+view).expect(200).expect('Cache-Control','no-store');
   const adminSave=async(isPublished:boolean)=>{
    const settings=(await get('/site-settings',admin).expect(200)).body.settings;
-   const {hiddenByOwner:_,ownerVisibilityRevision:_rev,...plain}=settings.partners[0];
+   const {hiddenByOwner:_,ownerVisibilityRevision:_rev,ownerVisibilityVersion:_version,...plain}=settings.partners[0];
    await http.patch('/site-settings').set('Authorization',tokens[admin])
-    .send({_partnersRevision:settings._partnersRevision,partners:[{...plain,isPublished}]}).expect(200);
+    .send({_partnersRevision:settings._partnersRevision,partners:[{...plain,isPublished,ownerVisibilityVersion:777}]}).expect(200);
   };
-  const expectedPublic=async(present:boolean)=>{
+  const expectedPublic=async(present:boolean,ownerVisibilityVersion?:number)=>{
    for(const view of ['site','documents','all']){
     const result=await publicSettings(view);
-    expect(result.body.settings.partners.find((x:{id:string})=>x.id===studioId)!==undefined).toBe(present);
+    const entry=result.body.settings.partners.find((x:{id:string})=>x.id===studioId);
+    expect(entry!==undefined).toBe(present);
+    expect(entry?.ownerVisibilityVersion).toBe(ownerVisibilityVersion);
+    if(present){expect(entry).not.toHaveProperty('ownerVisibilityRevision');expect(entry).not.toHaveProperty('hiddenByOwner');}
     if(!present){expect(result.text).not.toContain(studio.name);expect(result.text).not.toContain(rawWork.title);}
    }
   };
   const initial=await privateCabinet();
-  expect(initial).toMatchObject({ownerHidden:false,canManageStudioVisibility:false,isPublished:true,isActive:true});
+  expect(initial).toMatchObject({ownerHidden:false,ownerVisibilityVersion:0,canManageStudioVisibility:false,isPublished:true,isActive:true});
   await expectedPublic(true);await http.get(photoPath).expect(200).expect('Cache-Control','no-store');
   await patch(initial.revision,true).expect(404);
   process.env[flag]='true';
@@ -104,7 +107,7 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   const responses=await Promise.all([patch(initial.revision,true),patch(initial.revision,true)]);
   expect(responses.map(r=>r.status).sort()).toEqual([200,409]);
   const hidden=responses.find(r=>r.status===200)!.body;
-  expect(hidden).toMatchObject({ownerHidden:true,isPublished:true,isActive:true,profile:{works:[{title:rawWork.title}]}});
+  expect(hidden).toMatchObject({ownerHidden:true,ownerVisibilityVersion:1,isPublished:true,isActive:true,profile:{works:[{title:rawWork.title}]}});
   await expectedPublic(false);
   const n=byteRead;await http.get(photoPath).expect(404);
   expect(byteRead).toBe(n);
@@ -118,12 +121,12 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   process.env[flag]='true';
   await adminSave(false);
   const moderated=await privateCabinet();
-  expect(moderated).toMatchObject({ownerHidden:true,isPublished:false});
-  await patch(moderated.revision,false).expect(200).expect(res=>{expect(res.body).toMatchObject({ownerHidden:false,isPublished:false})});
+  expect(moderated).toMatchObject({ownerHidden:true,ownerVisibilityVersion:1,isPublished:false});
+  await patch(moderated.revision,false).expect(200).expect(res=>{expect(res.body).toMatchObject({ownerHidden:false,ownerVisibilityVersion:2,isPublished:false})});
   await expectedPublic(false);
   await http.get(photoPath).expect(404);
   await adminSave(true);
-  await expectedPublic(true);await http.get(photoPath).expect(200);
+  await expectedPublic(true,2);await http.get(photoPath).expect(200);
   const current=await privateCabinet();
   expect(current).toMatchObject({ownerHidden:false,isPublished:true});
   await patch(initial.revision,true).expect(409);

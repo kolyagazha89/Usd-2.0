@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {fromStudioApplication} from './studio-placement';
+import {fromStudioApplication,studioOwnerVisibilityVersion} from './studio-placement';
 import {writeStudioDocument,moveStudioDocument} from './studio-work-document';
 import {asStudioObject,readStudioWorkUploads} from './studio-photo-registry';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
@@ -42,6 +42,7 @@ function cabinetRow(value:unknown){
  profile.works?.forEach((work,index)=>{work.id??=cabinetWorkId(work,index);});
  return {id:row.id,name:row.name,description:typeof row.description==='string'?row.description:'',profile,
   canComposeStudioWork:true,ownerHidden:row.hiddenByOwner===true,canManageStudioVisibility:canManageStudioVisibility(),
+  ownerVisibilityVersion:studioOwnerVisibilityVersion(row),
   revision:catalogRevision(value),isPublished:row.isPublished===true,isActive:row.isActive!==false};
 }
 
@@ -119,7 +120,8 @@ export class StudioApplicationsService{
    // Do not touch the publication/activation flags, content, URLs or private app JSON.
    // Rotating the change ID prevents a stale tab matching after pause then unpause.
    const {hiddenByOwner:_,...original}=row;
-   const update={...original,ownerVisibilityRevision:randomUUID(),...(input.hidden?{hiddenByOwner:true}:{})};
+   if(current.ownerVisibilityVersion===Number.MAX_SAFE_INTEGER)throw new ConflictException('Не удалось изменить видимость.');
+   const update={...original,ownerVisibilityRevision:randomUUID(),ownerVisibilityVersion:current.ownerVisibilityVersion+1,...(input.hidden?{hiddenByOwner:true}:{})};
    const saved=await tx.siteSettings.update({where:{id:'default'},data:{
     partners:rows.map((entry,i)=>i===index?update:entry) as Prisma.InputJsonArray,
    },select:{partners:true}});

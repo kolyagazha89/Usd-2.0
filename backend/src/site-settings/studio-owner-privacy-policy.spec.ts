@@ -4,7 +4,7 @@ const applicationId='b0000000-0000-4000-8000-000000000001',id='studio-'+applicat
 const profile={city:'Тюмень',services:['Настройка DSP'],verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',
  works:[{title:'Публичная работа',url:'https://example.test/work',rawMetadata:{keep:true}}]};
 const row={id,name:'Студия',tier:'STUDIO',isActive:true,isPublished:true,studioProfile:profile};
-const paused={...row,hiddenByOwner:true,ownerVisibilityRevision:'a0000000-0000-4000-8000-000000000002'};
+const paused={...row,hiddenByOwner:true,ownerVisibilityRevision:'a0000000-0000-4000-8000-000000000002',ownerVisibilityVersion:7};
 
 test('public projection hides the whole claimed studio and all works, not unrelated partners',()=>{
  expect(publicPartner(row,true)?.studioProfile?.works?.[0].title).toBe('Публичная работа');
@@ -16,7 +16,7 @@ test('public projection hides the whole claimed studio and all works, not unrela
 
 test('generic partner writes cannot forge, clear or remove the owner pause',()=>{
  expect(retainStudioOwnerVisibilityInPartnerPatch([row],[paused])).toEqual([paused]);
- expect(retainStudioOwnerVisibilityInPartnerPatch([{...row,hiddenByOwner:false,ownerVisibilityRevision:'bad',isPublished:false}],[paused]))
+ expect(retainStudioOwnerVisibilityInPartnerPatch([{...row,hiddenByOwner:false,ownerVisibilityRevision:'bad',ownerVisibilityVersion:8,isPublished:false}],[paused]))
   .toEqual([{...paused,isPublished:false}]);
  expect(retainStudioOwnerVisibilityInPartnerPatch([paused],[row])).toEqual([row]);
  expect(retainStudioOwnerVisibilityInPartnerPatch(undefined,[paused])).toBeUndefined();

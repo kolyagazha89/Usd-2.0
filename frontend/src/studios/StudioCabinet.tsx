@@ -25,7 +25,7 @@ export function PhotoPreview({photo,studioId}:{photo:{id:string;caption:string};
  return src?<img src={src} alt={photo.caption||'Предпросмотр работы'}/>:<span role="status">Загружаем фото…</span>;
 }
 
-export type StudioCabinetCard={canComposeStudioWork?:boolean;ownerHidden?:boolean;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+export type StudioCabinetCard={canComposeStudioWork?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
 type Card=StudioCabinetCard;
 export function useStudioCabinet(accountId?:string){
  const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');

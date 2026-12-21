@@ -29,11 +29,12 @@ try{
  for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){
   const context=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'}),writes=[],profileWrites=[];
   const profile={city:'Тюмень',verifiedOn:'2026-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:work,title:'Система для Toyota',description:'Разбор настройки',photos:[]}]};
-  let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,revision:'r0',canComposeStudioWork:true,canManageStudioVisibility:true};
+  let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,ownerVisibilityVersion:0,revision:'r0',canComposeStudioWork:true,canManageStudioVisibility:true};
   const user={id:'fixture-account',email:'synthetic@example.test',role:'PARTICIPANT',participantId:'fixture-participant'};
-  let mode='ok',readMode='ok',catalogMode='current',catalogReads=0,response,guestReads=0,guestMode='current',releaseGuest;
+  let mode='ok',readMode='ok',catalogMode='current',catalogReads=0,response,guestReads=0,guestMode='current',releaseGuest,holdOwner;
   const guest=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'});
-  const publicPartner=()=>({id:studio,name:row.name,description:row.description,tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,studioProfile:row.profile});
+  const publicPartner=()=>({id:studio,name:row.name,description:row.description,tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,studioProfile:row.profile,ownerVisibilityVersion:row.ownerVisibilityVersion});
+  const stalePartner=publicPartner();
   const configure=async (target,owner)=>target.route('**/*',async route=>{
    const url=new URL(route.request().url()),method=route.request().method();
    if(url.origin===origin)return route.continue();
@@ -48,8 +49,10 @@ try{
     const readMode=owner?catalogMode:guestMode;
     if(readMode==='failure')return json({message:'Temporary error'},503);
     if(readMode==='hold')await new Promise(r=>releaseGuest=r);
-    return json({settings:{partners:readMode==='stale'||(!row.ownerHidden&&row.isActive&&row.isPublished)?[publicPartner()]:[],
-     features:{usdPro:true,studioComposer:true},homepage:{blocks:[]}}});
+    const settings={partners:readMode==='stale'?[stalePartner]:!row.ownerHidden&&row.isActive&&row.isPublished?[publicPartner()]:[],
+     features:{usdPro:true,studioComposer:true},homepage:{blocks:[]}};
+    if(readMode==='hold-owner')await holdOwner();
+    return json({settings});
    }
    if(!owner&&url.pathname.startsWith(endpoint))return json({message:'Not signed in'},401);
    if(url.pathname===endpoint&&method==='GET')return readMode==='ok'?json({items:[row]}):json({message:'Temporary error'},503);
@@ -57,7 +60,7 @@ try{
     const draft=route.request().postDataJSON();writes.push(draft);
     if(mode==='conflict'||draft.revision!==row.revision)return json({message:'Conflict'},409);
     if(mode==='unknown')return route.abort('failed');
-    row={...row,ownerHidden:draft.hidden,revision:'r'+writes.length};
+    row={...row,ownerHidden:draft.hidden,ownerVisibilityVersion:row.ownerVisibilityVersion+1,revision:'r'+writes.length};
     if(mode==='lost')return route.abort('failed');
     if(mode==='delay')await new Promise(r=>response=r);
     return json(row);
@@ -108,7 +111,7 @@ try{
   assert.equal(await draft.inputValue(),'Важно: сохранить мой несохранённый текст');
   assert.equal(catalogReads,readsBefore,'no global skeleton over the dirty editor');
   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
-  assert.deepEqual(await page.evaluate(()=>window.visibilityCalls),[{id:studio,visible:false}]);
+  assert.deepEqual(await page.evaluate(()=>window.visibilityCalls),[{id:studio,visible:false,ownerHidden:true,version:1}]);
   assert.deepEqual(writes,[{hidden:true,revision:'r0'}]);
   const guestBefore=guestReads;
   guestMode='hold';
@@ -150,9 +153,66 @@ try{
   await page.evaluate(path=>{history.pushState({},'',path);dispatchEvent(new PopStateEvent('popstate'))},publicWork);
   await page.getByText('Работа недоступна',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>performance.timeOrigin),elapsed,'reader stayed in the same warm document');
+  // The same account can restore from a different browser. A's previously hidden
+  // floor must not override a fresher authoritative publication or accept an
+  // older response delivered after it.
+  const second=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'});
+  await configure(second,true);
+  const remoteOwner=await second.newPage();remoteOwner.setDefaultTimeout(13_000);
+  await remoteOwner.goto(origin+cabinet);
+  const remoteConsent=remoteOwner.getByRole('button',{name:'Только необходимые',exact:true});
+  await remoteConsent.waitFor({timeout:1800}).then(()=>remoteConsent.click(),()=>{});
+  const remoteControl=remoteOwner.getByRole('region',{name:'Видимость студии'});
+  await remoteControl.getByRole('button',{name:'Показать студию',exact:true}).waitFor();
+  let unblockOld;
+  mode='ok';catalogMode='hold-owner';
+  const old=page.waitForRequest(result=>isCandidateApiRequest(result.url())&&new URL(result.url()).pathname==='/site-settings/public');
+  const ownerSpa=async path=>page.evaluate(next=>{history.pushState({},'',next);dispatchEvent(new PopStateEvent('popstate'))},path);
+  holdOwner=()=>new Promise(resolve=>unblockOld=resolve);
+  await ownerSpa(catalog+'&from=older');
+  const oldRequest=await old;
+  await page.getByLabel('Проверяем публикацию студий').waitFor();
+  await remoteControl.getByRole('button',{name:'Показать студию',exact:true}).click();
+  await remoteControl.getByRole('button',{name:'Подтвердить показ',exact:true}).click();
+  await remoteControl.getByRole('button',{name:'Скрыть студию',exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:row.name,exact:true}).count(),0);
+  assert.deepEqual((await page.evaluate(()=>window.visibilityCalls)).map(x=>x.visible),[false],'the first document received no restore event');
+  catalogMode='current';await ownerSpa(catalog);
+  await page.getByRole('heading',{name:row.name,exact:true}).waitFor();
+  await page.evaluate(()=>{
+   window.newPublicationDisappeared=false;
+   const node=document.querySelector('main');
+   const observe=new MutationObserver(()=>{
+    if(!Array.from(node.querySelectorAll('h2')).some(heading=>heading.textContent==='Точный настрой'))window.newPublicationDisappeared=true;
+   });
+   observe.observe(node,{subtree:true,characterData:true,childList:true});
+   window.stopPublicationObserver=()=>observe.disconnect();
+  });
+  assert.equal(typeof unblockOld,'function');unblockOld();
+  const oldResponse=await oldRequest.response();
+  assert.ok(oldResponse);assert.deepEqual((await oldResponse.json()).settings.partners,[],'the old reply actually omits the studio');
+  assert.equal(await page.evaluate(async ()=>{
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   window.stopPublicationObserver();return window.newPublicationDisappeared;
+  }),false,'the delayed old omission never replaced the authoritative newer result');
+  assert.equal(await page.getByRole('heading',{name:row.name,exact:true}).count(),1);
+  catalogMode='stale';await ownerSpa(publicWork);
+  await page.getByText('Работа недоступна',{exact:true}).waitFor();
+  catalogMode='failure';await ownerSpa(catalog);
+  await page.getByRole('alert').filter({hasText:'Не удалось проверить публикацию студий.'}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:row.name,exact:true}).count(),0);
+  catalogMode='current';await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+  await page.getByRole('heading',{name:row.name,exact:true}).waitFor();
+  await ownerSpa(publicWork);await page.getByRole('heading',{name:'Система для Toyota',exact:true}).waitFor();
+  // Prepare the original lost-reply/readback scenarios without issuing a local
+  // event for the remote visibility change.
+  await remoteControl.getByRole('button',{name:'Скрыть студию',exact:true}).click();
+  await remoteControl.getByRole('button',{name:'Подтвердить скрытие',exact:true}).click();
+  await remoteControl.getByRole('button',{name:'Показать студию',exact:true}).waitFor();
+  await second.close();
   await page.goto(origin+cabinet);await show.waitFor(); // server-authoritative hidden state survives reload
   await show.click();mode='lost';await control.getByRole('button',{name:'Подтвердить показ'}).click();
-  await hide.waitFor();assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),1);assert.equal(writes.length,2);
+  await hide.waitFor();assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),1);assert.equal(writes.length,4);
   mode='unknown';readMode='error';await hide.click();await confirm.click();
   await control.getByRole('alert').filter({hasText:/Не удалось подтвердить/}).waitFor();assert.equal(await hide.count(),0);
   readMode='ok';await control.getByRole('button',{name:'Проверить видимость'}).click();await hide.waitFor();
@@ -161,7 +221,7 @@ try{
   await hide.click();await confirm.click();await control.getByRole('alert').filter({hasText:/Кабинет изменился/}).waitFor();
   await control.getByText('Публикация недоступна',{exact:true}).waitFor();
   await control.getByText(/Ваше скрытие тоже сохранено/).waitFor();
-  assert.equal(await hide.count()+await show.count(),0);assert.equal(writes.length,4);
+  assert.equal(await hide.count()+await show.count(),0);assert.equal(writes.length,6);
   assert.equal(await draft.inputValue(),'Мой локальный черновик');
   await page.getByRole('button',{name:'Сохранить профиль'}).click();
   await page.getByRole('alert').filter({hasText:/Кабинет изменился/}).last().waitFor();
@@ -170,7 +230,7 @@ try{
   await page.getByText(/Карточка скрыта в кабинете/).waitFor();
   assert.equal(await control.count(),0,'writer off must not offer a control');
   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
-  console.log(engine,width,'owner hide/show; dirty draft and stale-write guard; independent warm guest fails closed; owner stale listing stays hidden; admin precedence; writer OFF');
+  console.log(engine,width,'owner hide/show; dirty draft and stale-write guard; independent warm guest fails closed; remote restore wins over hide only with a newer version; late response and errors cannot revive a cached row; admin precedence; writer OFF');
   await context.close();
  }
 }finally{await browser.close();await new Promise(r=>server.close(r))}
