@@ -47,7 +47,7 @@ function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{r
  if(project){
   const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
   return detail&&work?<StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия автозвука'} work={work}/>:
-   <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям автозвука</Button>}/>;
+   <section className="usd-studio-detail"><h1 data-studio-heading tabIndex={-1}>Работа недоступна</h1><div><Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>{detail?.id?'К студии':'К каталогу студий'}</Button></div></section>;
  }
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
@@ -64,7 +64,7 @@ function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{r
    {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия автозвука'} className="p-article-cover usd-studio-detail-cover"/>}
    {detail.description&&<p className="p-lead usd-studio-description">{detail.description}</p>}
    <section className="usd-studio-section" aria-labelledby="studio-services-heading">
-    <h3 id="studio-services-heading">Услуги</h3>
+    <h2 id="studio-services-heading">Услуги</h2>
     <ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
    </section>
 

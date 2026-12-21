@@ -59,11 +59,17 @@ try{
     // A cold visit should present two equally prominent, independent consent choices.
     const allow=page.getByRole('button',{name:'Разрешить аналитику',exact:true});
     await cookies.waitFor();await allow.waitFor();
-    const appearance=button=>button.evaluate(el=>{
-     const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.color,s.fontWeight,s.minHeight];
-    });
-    assert.deepEqual(await appearance(allow),await appearance(cookies),'both consent choices have equal visual weight');
-    assert.ok((await allow.boundingBox()).height>=44&&(await cookies.boundingBox()).height>=44);
+    // Read both buttons in one layout frame after lazy CSS and any initial paint settle.
+    // Pin the intended final appearance: matching unstyled or still-fading values are not a pass.
+    await page.mouse.move(0,0);
+    await page.waitForFunction(()=>{
+     const choices=[...document.querySelectorAll('.cookie-notice__actions button')];
+     if(choices.length!==2)return false;
+     const styles=choices.map(el=>getComputedStyle(el));
+     return choices.every(el=>el.getBoundingClientRect().height>=44)
+      &&styles.every(s=>s.backgroundColor==='rgb(41, 42, 48)'&&s.borderColor==='rgb(77, 78, 84)'&&s.color==='rgb(255, 255, 255)')
+      &&styles[0].fontWeight===styles[1].fontWeight&&styles[0].minHeight===styles[1].minHeight;
+    },null,{timeout:5000,polling:'raf'});
     // Each context is new. Alternate the choice at the smallest/desktop widths, then reload.
     if(width===390||width===1440){
      await page.getByRole('article',{name:'Карточка студии',exact:true}).waitFor();
@@ -92,6 +98,9 @@ try{
    assert.equal(await detail.locator('.u-btn:not(.u-quiet)').count(),1);
    assert.equal(await page.getByRole('heading',{level:1}).count(),1);
    assert.equal(await detail.getByRole('heading',{level:1}).textContent(),studio.name);
+   assert.equal(await detail.getByRole('heading',{level:2,name:'Услуги',exact:true}).count(),1);
+   assert.equal(await detail.getByRole('heading',{level:2,name:'Примеры работ',exact:true}).count(),1);
+   assert.equal(await detail.getByRole('heading',{level:3,name:'Замена штатной акустики',exact:true}).count(),1);
    assert.equal(await page.locator('.usd-studio-tabs').count(),0);
    const services=detail.getByRole('heading',{name:'Услуги',exact:true});
    const first=detail.getByText('Установка автозвука',{exact:true});
@@ -120,6 +129,9 @@ try{
    assert.equal(await page.getByRole('search',{name:'Поиск студий автозвука'}).locator('.u-btn:not(.u-quiet)').count(),1);
    await page.goto(base+'/usd-pro?studio=unknown');
    await page.getByRole('heading',{level:1,name:'Карточка студии недоступна',exact:true}).waitFor();
+   await page.goto(base+'/usd-pro/'+studio.id+'/works/unknown');
+   await page.getByRole('heading',{level:1,name:'Работа недоступна',exact:true}).waitFor();
+   assert.equal(await page.getByRole('link',{name:'К студии',exact:true}).getAttribute('href'),pagePath);
    studioEnabled=false;
    await page.goto(base+pagePath);
    await page.getByText('Каталог студий автозвука пока недоступен',{exact:true}).waitFor();

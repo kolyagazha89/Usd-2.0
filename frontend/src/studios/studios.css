@@ -41,7 +41,7 @@ body .usd-live .usd-studio-detail .usd-studio-contact-actions>.u-btn{min-height:
 .usd-studio-detail-cover{display:block;max-height:360px;width:100%;margin:0;object-fit:contain}
 .usd-studio-detail .usd-studio-description{margin:0;max-width:65ch}
 .usd-studio-section{display:grid;gap:12px}
-.usd-studio-section h3,.usd-studio-detail .usd-studio-portfolio>h3{margin:0;font-size:clamp(1.15rem,2.5vw,1.4rem);line-height:1.25}
+.usd-studio-section>h2,.usd-studio-detail .usd-studio-portfolio>h2{margin:0;font-size:clamp(1.15rem,2.5vw,1.4rem);line-height:1.25}
 .usd-studio-detail .usd-studio-services{margin:0;gap:8px}
 .usd-studio-detail .usd-studio-services li{border-color:var(--race-line,#414d5c);border-radius:8px;color:#c9d2dc;padding:5px 10px}
 .usd-studio-detail .usd-studio-portfolio{
@@ -67,9 +67,9 @@ body .usd-live .usd-studio-tabs>.u-btn[aria-current="page"]{
 .usd-studio-cabinet fieldset{min-width:0;border:1px solid var(--u-border,#3a404b);border-radius:12px;padding:1rem}
 .usd-studio-cabinet .usd-studio-fields input,.usd-studio-cabinet .usd-studio-fields textarea{width:100%;min-width:0}
 .usd-studio-portfolio{margin-block:1.75rem}
-.usd-studio-portfolio h4{margin:0}
+.usd-studio-portfolio h3{margin:0}
 
-.usd-studio-portfolio>h3{margin:.35rem 0 1rem}
+.usd-studio-portfolio>h2{margin:.35rem 0 1rem}
 .usd-studio-work-list{display:grid;gap:0}
 .usd-studio-work+.usd-studio-work{border-top:1px solid var(--border,#303b40)}
 .usd-studio-work-link{display:grid;gap:16px;align-items:center;padding:clamp(14px,2.4vw,24px) 0;color:inherit;text-decoration:none}
@@ -77,7 +77,7 @@ body .usd-live .usd-studio-tabs>.u-btn[aria-current="page"]{
 .usd-studio-work-cover{overflow:hidden;background:var(--panel2,#10181c);border-radius:8px}
 .usd-studio-work-cover img,.usd-studio-directory-photo,.usd-studio-draft-photo img{width:100%;aspect-ratio:4/3;display:block;object-fit:cover}
 .usd-studio-work-copy{min-width:0}
-.usd-studio-work-copy h4{font-size:clamp(1.05rem,2vw,1.35rem);margin:0}
+.usd-studio-work-copy h3{font-size:clamp(1.05rem,2vw,1.35rem);margin:0}
 .usd-studio-work-copy p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:.6rem 0}
 .usd-studio-work-open{display:inline-flex;align-items:center;gap:.45rem;margin-top:.55rem;color:#ff8597}
 .usd-studio-work-link:hover .usd-studio-work-open{text-decoration:underline;text-underline-offset:.2em}
