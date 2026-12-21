@@ -4,6 +4,9 @@ import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
 // A return can be committed even when the response never reaches the phone.
 export async function verifyBuyerReturn(browser,base,out,width){
+ for(const mode of ['confirmed','missing','stale','legacy'])await verifyRecovery(browser,base,out,width,mode);
+}
+async function verifyRecovery(browser,base,out,width,mode){
  const ctx=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce',serviceWorkers:'block'});
  try{
   const id='fixture-issued',issuedAt='2026-12-20T14:00:00Z',orderPath='/market/orders/'+id;
@@ -23,16 +26,21 @@ export async function verifyBuyerReturn(browser,base,out,width){
    if(p==='/market/sandbox/orders/'+id+'/issue')return route.fulfill({json:{issuedAt}});
    if(p==='/market/sandbox/orders/'+id+'/shipment')return route.fulfill({json:{courier:false,shipment:null}});
    if(p==='/market/sandbox/orders/'+id+'/returns'){
-    if(req.method()==='GET')return route.fulfill({json:{simulation:true,lines,sandboxReturns:cases}});
+    if(req.method()==='GET'){
+     const visible=mode==='stale'&&calls.length===1?[]:cases; // server committed, replica/GET has not caught up yet
+     return route.fulfill({json:{simulation:true,lines,sandboxReturns:visible}});
+    }
     const original=req.postDataJSON();calls.push(original);
+    const makeCase=()=>({id:'return-one',orderId:id,lineId:lines[0].id,quantity:1,creditMinor:180000,state:'REQUESTED',revision:0,
+     reason:original.reason,decisionReason:null,createdAt:issuedAt,line:lines[0],...(mode!=='legacy'&&{requestKey:original.requestKey})});
     if(calls.length===1){
      assert.equal(original.lineId,lines[0].id);assert.equal(original.quantity,1);assert.equal(original.reason,'Не подошёл размер');
      assert.ok(original.requestKey);
-     cases.push({id:'return-one',orderId:id,lineId:lines[0].id,quantity:1,creditMinor:180000,state:'REQUESTED',revision:0,
-      reason:original.reason,decisionReason:null,createdAt:issuedAt,line:lines[0]});
+     if(mode!=='missing')cases.push(makeCase());
      return route.abort('failed');
     }
     assert.deepEqual(original,calls[0],'retry must not return another item or create a new request');
+    if(!cases.length)cases.push(makeCase());
     return route.fulfill({status:201,json:cases[0]});
    }
    return route.fulfill({json:[]});
@@ -43,27 +51,37 @@ export async function verifyBuyerReturn(browser,base,out,width){
   const scope=page.getByRole('region',{name:'Тестовые возвраты заказа'}),form=scope.getByRole('form');
   await form.getByLabel('Причина').fill('Не подошёл размер');
   await form.getByRole('button',{name:'Запросить тестовый возврат'}).click();
-  await scope.getByText('Заявка на возврат ·',{exact:false}).waitFor(); // refresh now excludes black M
   const verify=scope.getByRole('button',{name:'Проверить отправленную заявку'});
-  await verify.waitFor();
-  assert.equal(await form.count(),0,'a different SKU must not silently inherit the first reason');
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await scope.screenshot({path:join(out,'buyer-return-recovery-'+width+'.png')});
-  // A fresh tab after the dropped acknowledgement reads the committed case, never the lost action or its reason.
-  const fresh=await ctx.newPage();await fresh.goto(base+orderPath);
-  const reopened=fresh.getByRole('region',{name:'Тестовые возвраты заказа'});
-  await reopened.getByText('Заявка на возврат ·',{exact:false}).waitFor();
-  assert.equal(await reopened.locator('li').count(),1);
-  assert.equal(await reopened.getByLabel('Товар').inputValue(),lines[1].id);
-  assert.equal(await reopened.getByLabel('Причина').inputValue(),'');
-  assert.equal(calls.length,1,'reopening must never submit a return');
-  await fresh.close();
-  await verify.click();
+  if(mode==='confirmed'){
+   await scope.getByText('Заявка на тестовый возврат отправлена.').waitFor();
+   assert.equal(await verify.count(),0,'owner history confirms this exact request without a second POST');
+   assert.equal(calls.length,1);
+   await scope.screenshot({path:join(out,'buyer-return-confirmed-'+width+'.png')});
+  }else{
+   await verify.waitFor();
+   assert.equal(await form.count(),0,'a different SKU must not silently inherit the first reason');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(mode==='missing')await scope.screenshot({path:join(out,'buyer-return-recovery-'+width+'.png')});
+   // The old API does not expose a correlation key. A fresh tab after that lost response
+   // uses server history and never carries over the reason or auto-submits an action.
+   if(mode==='legacy'){
+    const fresh=await ctx.newPage();await fresh.goto(base+orderPath);
+    const reopened=fresh.getByRole('region',{name:'Тестовые возвраты заказа'});
+    await reopened.getByText('Заявка на возврат ·',{exact:false}).waitFor();
+    assert.equal(await reopened.locator('li').count(),1);
+    assert.equal(await reopened.getByLabel('Товар').inputValue(),lines[1].id);
+    assert.equal(await reopened.getByLabel('Причина').inputValue(),'');
+    assert.equal(calls.length,1,'reopening must never submit a return');
+    await fresh.close();
+   }
+   await verify.click();
+  }
   await scope.getByText('Заявка на тестовый возврат отправлена.').waitFor();
+  await scope.getByText('Заявка на возврат ·',{exact:false}).waitFor(); // the order refresh finishes after POST
   assert.equal(await form.getByLabel('Товар').inputValue(),lines[1].id);
   assert.equal(await form.getByLabel('Причина').inputValue(),'');
   await page.reload();await scope.getByText('Заявка на возврат ·',{exact:false}).waitFor();
-  assert.equal(await scope.locator('li').count(),1);assert.equal(calls.length,2);
-  console.log(width+': buyer return, lost acknowledgement, exact retry, reload and separate remaining SKU passed');
+  assert.equal(await scope.locator('li').count(),1);assert.equal(calls.length,mode==='confirmed'?1:2);
+  console.log(width+': buyer return '+mode+' acknowledgement, reload and remaining SKU passed');
  }finally{await ctx.close()}
 }

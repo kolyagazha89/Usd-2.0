@@ -1,4 +1,4 @@
-import {useRef,useState,type FormEvent} from 'react';
+import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {apiPatch,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {marketTime,price} from './market-model';
@@ -9,7 +9,7 @@ type Action='RECEIVE'|'REJECT'|'RESTOCK'|'SCRAP';
 type Line={id:string;title:string;variant:string;priceMinor:number;issuedQuantity:number};
 type Case={id:string;orderId:string;lineId:string;quantity:number;creditMinor:number;state:State;revision:number;
  reason:string;decisionReason:string|null;disposition:'RESTOCK'|'SCRAP'|null;createdAt:string;line:{title:string;variant:string}};
-type Receipt={lines:Line[];sandboxReturns:Case[];simulation:true};
+type Receipt={lines:Line[];sandboxReturns:(Case&{requestKey?:string})[];simulation:true};
 const status={REQUESTED:'Заявка на возврат',QUARANTINED:'Принят в карантин',TEST_REFUNDED:'Тестовый возврат оформлен',REJECTED:'Отклонён'} as const;
 
 export function MarketReturnRequest({orderId}:{orderId:string}){
@@ -20,6 +20,14 @@ export function MarketReturnRequest({orderId}:{orderId:string}){
  const [pending,setPending]=useState<PendingReturn|null>(null);
  const posting=useRef(false);
  const cases=data.data?.sandboxReturns??[];
+ // A receipt in this account's order history is enough; never retransmit in an effect.
+ useEffect(()=>{
+  if(!pending)return;
+  const {requestKey,lineId,quantity,reason}=pending.payload;
+  const confirmed=data.data?.sandboxReturns.some(row=>row.requestKey===requestKey&&row.lineId===lineId&&row.quantity===quantity&&row.reason===reason);
+  if(!confirmed)return;
+  setPending(null);setError('');setReason('');setQuantity(1);setNotice('Заявка на тестовый возврат отправлена.');
+ },[pending,data.data]);
  const available=(data.data?.lines??[]).map(line=>({...line,left:line.issuedQuantity-
   cases.filter(row=>row.lineId===line.id&&row.state!=='REJECTED').reduce((n,row)=>n+row.quantity,0)})).filter(line=>line.left>0);
  const line=available.find(row=>row.id===selected)??available[0];
@@ -55,7 +63,7 @@ export function MarketReturnRequest({orderId}:{orderId:string}){
     <p>{status[row.state]} · {price(row.creditMinor)} за товары</p>{row.decisionReason&&<p>{row.decisionReason}</p>}</li>)}</ul>}
   {pending&&<div className="usd-market-form">
    <strong>{pending.title} · {pending.variant} · {pending.payload.quantity} шт.</strong>
-   <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>void post(pending)}>Проверить отправленную заявку</button>
+   <button type="button" className="u-btn u-quiet" disabled={busy||data.loading} onClick={()=>void post(pending)}>Проверить отправленную заявку</button>
   </div>}
   {line&&!pending&&<form className="usd-market-form" aria-label="Заявка на тестовый возврат" onSubmit={event=>void submit(event)}>
    <label>Товар<select value={line.id} disabled={busy} onChange={event=>{setSelected(event.target.value);setQuantity(1);change()}}>
