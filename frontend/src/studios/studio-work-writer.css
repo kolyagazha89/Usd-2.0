@@ -9,7 +9,7 @@
 /* A writing desk, not a light account form with a dark widget inside it. */
 #root .usd-studio-manuscript{background:#121519;color:#f5f4f1;color-scheme:dark;max-width:none;min-height:100svh;font-family:inherit}
 #root .usd-studio-manuscript>header{background:#121519;border-bottom:1px solid #35393e;max-width:68rem;margin:auto;padding:max(.5rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) .5rem max(1rem,env(safe-area-inset-left))}
-#root .usd-studio-manuscript>header .u-back{font-size:.875rem;color:#dbdddf;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+#root .usd-studio-manuscript>header .u-back{font-size:.875rem;color:#dbdddf!important;text-decoration:none;min-height:44px;display:inline-flex;align-items:center;margin:0}
 #root .usd-studio-manuscript>header .u-back::before{content:'‹';padding-right:.45rem;font-size:1.55rem}
 #root .usd-studio-writing-column{width:min(100%,46rem);padding:clamp(1.5rem,5vw,4rem) max(1rem,env(safe-area-inset-left)) max(5rem,env(safe-area-inset-bottom))}
 #root .usd-studio-byline{font-size:.82rem!important;color:#b1b8c0;margin:0 0 .65rem}

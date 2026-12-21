@@ -9,7 +9,7 @@ const saved={id:'black-m',productId:id,code:'BLACK-M',variant:'Чёрный · M
 function fixture(){
  const tx={
   auditLog:{create:jest.fn<any>()},
-  $queryRaw:jest.fn<any>().mockResolvedValue([{id}]),
+  $queryRaw:jest.fn<any>().mockResolvedValue([{id}]),$executeRaw:jest.fn<any>().mockResolvedValue(1),
   marketProduct:{findUnique:jest.fn<any>().mockResolvedValue({id})},
   marketSku:{findMany:jest.fn<any>().mockResolvedValue([]),createMany:jest.fn<any>().mockResolvedValue({count:2})},
  };
@@ -68,5 +68,17 @@ test('role, disabled store module, missing product and server-side validation ar
   {type:'body',metatype:MarketSizeRunCommitDto})).rejects.toBeInstanceOf(BadRequestException);
  tx.marketProduct.findUnique.mockResolvedValue(null);
  await expect(preview()).rejects.toBeInstanceOf(NotFoundException);
+ expect(tx.marketSku.createMany).not.toHaveBeenCalled();
+});
+
+test('automatic series preserves a manually issued M, skips occupied articles and rejects changed previews',async()=>{
+ const {preview,save,tx}=fixture();
+ const external={...saved,id:'other',productId:'sibling',code:'USD-SHIRT-015'};
+ tx.marketSku.findMany.mockResolvedValue([saved,external]);
+ const first=await preview({prefix:undefined});
+ expect(first.items.map(i=>[i.action,i.row.code])).toEqual([['same','BLACK-M'],['create','USD-SHIRT-016']]);
+ expect((await preview({prefix:undefined})).revision).toBe(first.revision);
+ tx.marketSku.findMany.mockResolvedValue([saved,external,{...external,id:'later',code:'USD-SHIRT-016'}]);
+ await expect(save(first.revision,{prefix:undefined})).rejects.toBeInstanceOf(ConflictException);
  expect(tx.marketSku.createMany).not.toHaveBeenCalled();
 });

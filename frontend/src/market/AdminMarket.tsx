@@ -58,6 +58,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const [receivingSku,setReceivingSku]=useState(''),[labelSku,setLabelSku]=useState('');
  const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
+ const [createSkuKey,setCreateSkuKey]=useState('');
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
  const status=usePublicResource<{enabled?:boolean;sandbox?:boolean;offline?:boolean;storefrontOpen?:boolean}>('/market/status');
  const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true);
@@ -76,7 +77,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const currentPoint=points.find(item=>item.id===selectedPoint);
  const inventory=currentSku?.inventory.find(stock=>stock.warehouseId===selectedPoint);
  const movements=usePublicResource<MovePage>(tab==='stock'&&inventory?.id?endpoint+'/inventory/'+uid(inventory.id)+'?page='+movementPage:'');
- const open=(edit:Editor)=>{setError('');setNotice('');setEditor(edit)};
+ const open=(edit:Editor)=>{if(edit.type==='sku'&&!edit.item)setCreateSkuKey(crypto.randomUUID());setError('');setNotice('');setEditor(edit)};
  async function commit(fn:()=>Promise<unknown>,done:string){
   if(busy)return false;
   setBusy(true);setError('');setNotice('');
@@ -104,7 +105,8 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
     if(Boolean(color)!==Boolean(size))throw new Error('Укажите цвет и размер вместе или оставьте оба поля пустыми.');
     const variant=formValue(form,'variant')||(color&&size?`${color} · ${size}`:'');
     if(!variant)throw new Error('Укажите название варианта.');
-    const data={code:formValue(form,'code').toUpperCase(),variant,color,size,barcode:formValue(form,'barcode')||null,
+    const code=formValue(form,'code').toUpperCase();
+    const data={...(code?{code}:{}),...(!editor.item?{requestKey:createSkuKey}:{}),variant,color,size,barcode:formValue(form,'barcode')||null,
      priceMinor:marketRoubles(formValue(form,'price')),isActive};
     return editor.item?apiPatch(endpoint+'/variants/'+uid(editor.item.id),data):apiPost(endpoint+'/products/'+uid(editor.product.id)+'/variants',data);
    },'Вариант сохранён.'))setEditor(null);
@@ -160,7 +162,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
        <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??false}/> Доступна для тестового резерва</label>
       </>:<>
        <h2>{editor.item?'Изменить вариант':'Новый вариант'}: {editor.product.title}</h2>
-       <label>Артикул SKU<input name="code" defaultValue={editor.item?.code??''} readOnly={Boolean(editor.item)} autoCapitalize="characters" maxLength={64} required/></label>
+       {editor.item&&<label>Артикул SKU<input name="code" value={editor.item.code} readOnly/></label>}
        <label>Название варианта<input name="variant" defaultValue={editor.item?.variant??''} maxLength={100}/></label>
        <label>Цвет<input name="color" defaultValue={editor.item?.color??''} maxLength={54}/></label>
        <label>Размер<input name="size" defaultValue={editor.item?.size??''} maxLength={32}/></label>
@@ -169,6 +171,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
        <small id="market-barcode-help">Для собственного мерча оставьте поле пустым: складскую этикетку сформирует USD.</small>
        <label>Цена, ₽<input name="price" inputMode="decimal" defaultValue={editor.item?String(editor.item.priceMinor/100):''} maxLength={10} required/></label>
        <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??true}/> Вариант доступен</label>
+       {!editor.item&&<details className="usd-market-article-override"><summary>Указать свой артикул</summary><label>Артикул SKU<input name="code" autoCapitalize="characters" maxLength={64} placeholder="Автоматически"/></label></details>}
       </>}
       <div className="garage-journal-actions"><button type="submit" className="primary-button">Сохранить</button>
        <button type="button" className="secondary-button" onClick={()=>setEditor(null)}>Отмена</button></div>

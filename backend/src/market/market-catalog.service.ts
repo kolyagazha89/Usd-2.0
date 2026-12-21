@@ -1,3 +1,4 @@
+import {articlePrefix,articleSequence,lockArticlePrefix} from './market-auto-article';
 import {planSizeRun} from './market-size-run';
 import {getMarketStorefront} from './market-storefront-policy';
 import {attachMarketPhoto,marketPhotoContentTypes} from './market-photo-policy';
@@ -5,7 +6,7 @@ import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotF
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
-import {marketCategories,type MarketAdjustDto,type MarketColorMediaDto,type MarketProductDto,type MarketSizeRunDto,type MarketSizeRunCommitDto,type MarketSkuDto,type MarketWarehouseDto} from './market.dto';
+import {marketCategories,type MarketAdjustDto,type MarketColorMediaDto,type MarketCreateSkuDto,type MarketProductDto,type MarketSizeRunDto,type MarketSizeRunCommitDto,type MarketSkuDto,type MarketWarehouseDto} from './market.dto';
 import {marketKey,marketPage,marketPilotEnabled,requireMarketPilot} from './market-reservation.service';
 import {availableUnits,inventoryAfterAdjustment,marketCurrency,maxUnitPriceMinor} from './market-stock-policy';
 import {assertUniqueSkuAttributes,normalizedSkuOption,skuAttributeChange,skuColorLabel} from './market-sku-attributes';
@@ -226,6 +227,7 @@ export class MarketCatalogService{
   try{
    return await this.db.$transaction(async tx=>{
     await this.lockSkuProduct(tx,id);
+    if(input.prefix===undefined)await lockArticlePrefix(tx,id);
     const {revision,items,summary}=await planSizeRun(tx,id,input);
     if(revision!==input.revision||!summary.create||items.some(item=>item.action==='conflict')){
      throw new ConflictException('Варианты изменились или уже существуют. Проверьте их ещё раз.');
@@ -239,14 +241,41 @@ export class MarketCatalogService{
   }catch(e){return uniqueConflict(e)}
  }
 
- async addSku(actor:Actor,productId:string,input:MarketSkuDto){
+ async addSku(actor:Actor,productId:string,input:MarketCreateSkuDto){
   await admin(actor,this.db);
-  const id=marketKey(productId),data=skuData(input),attributes=skuAttributeChange(input.color,input.size);
+  const id=marketKey(productId),attributes=skuAttributeChange(input.color,input.size);
+  const automatic=input.code===undefined;
+  const requestKey=input.requestKey?.toLowerCase();
+  if((automatic||input.requestKey!==undefined)&&!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requestKey??'')){
+   throw new BadRequestException('Повторите сохранение варианта из редактора.');
+  }
   try{
    return await this.db.$transaction(async tx=>{
     await this.lockSkuProduct(tx,id);
+    let code=input.code;
+    if(requestKey){
+     // Persist the form operation key as the new row ID: retries cannot create a second accessory.
+     const previous=await tx.marketSku.findUnique({where:{id:requestKey!},select:{
+      id:true,productId:true,code:true,variant:true,barcode:true,color:true,size:true,priceMinor:true,isActive:true,currency:true}});
+     if(previous){
+      const intent=skuData({...input,code:previous.code});
+      if(previous.productId!==id||(input.code!==undefined&&previous.code!==input.code)||previous.variant!==intent.variant||previous.barcode!==intent.barcode||
+         previous.priceMinor!==intent.priceMinor||previous.currency!==intent.currency||previous.isActive!==intent.isActive||
+         previous.color!==(attributes?.color??null)||previous.size!==(attributes?.size??null)){
+       throw new ConflictException('Этот вариант уже был сохранён с другими данными. Обновите карточку товара.');
+      }
+      return {id:previous.id,code:previous.code};
+     }
+    }
+    if(automatic){
+     await lockArticlePrefix(tx,id);
+     const prefix=articlePrefix(id);
+     const codes=await tx.marketSku.findMany({where:{code:{startsWith:prefix}},select:{code:true}});
+     code=articleSequence(prefix,codes)();
+    }
+    const data=skuData({...input,code:code!});
     await assertUniqueSkuAttributes(tx,id,attributes);
-    return tx.marketSku.create({data:{...data,...attributes,productId:id},select:{id:true}});
+    return tx.marketSku.create({data:{...data,...attributes,productId:id,...(requestKey?{id:requestKey}:{})},select:{id:true,code:true}});
    });
   }catch(e){return uniqueConflict(e)}
  }

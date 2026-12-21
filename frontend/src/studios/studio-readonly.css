@@ -4,3 +4,5 @@
 .usd-studio-readonly > summary:focus-visible {outline:2px solid currentColor;outline-offset:-2px}
 .usd-studio-readonly > article {padding-block-start:12px}
 .usd-studio-readonly > article a.u-text-link {display:inline-flex;align-items:center;min-height:44px}
+
+.usd-studio-readonly-description{white-space:pre-line}

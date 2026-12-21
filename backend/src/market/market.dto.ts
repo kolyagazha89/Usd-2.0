@@ -1,6 +1,6 @@
 import {marketReceivingMethods,type MarketReceivingMethod} from './market-receiving-intent';
 import {sandboxDestinations,type SandboxDestination} from './market-sandbox-policy';
-import {ArrayMaxSize,ArrayMinSize,ArrayUnique,IsArray,IsBoolean,IsIn,IsInt,IsOptional,IsString,IsUUID,Matches,Max,MaxLength,Min} from 'class-validator';
+import {ArrayMaxSize,ArrayMinSize,ArrayUnique,IsArray,IsBoolean,IsIn,IsInt,IsOptional,IsString,IsUUID,Matches,Max,MaxLength,Min,ValidateIf} from 'class-validator';
 
 export const marketCategories=['CLOTHING','ACCESSORIES','COLLECTIONS','SETS'] as const;
 
@@ -10,8 +10,7 @@ export class MarketProductDto{
  @IsIn(marketCategories) category!:typeof marketCategories[number];
  @IsBoolean() isActive!:boolean;
 }
-export class MarketSkuDto{
- @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,63}$/) code!:string;
+class MarketSkuFieldsDto{
  @IsString() @MaxLength(100) variant!:string;
  @IsOptional() @IsString() @MaxLength(54) color?:string|null;
  @IsOptional() @IsString() @MaxLength(32) size?:string|null;
@@ -19,8 +18,15 @@ export class MarketSkuDto{
  @IsInt() @Min(1) @Max(10_000_000) priceMinor!:number;
  @IsBoolean() isActive!:boolean;
 }
+export class MarketSkuDto extends MarketSkuFieldsDto{
+ @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,63}$/) code!:string;
+}
+export class MarketCreateSkuDto extends MarketSkuFieldsDto{
+ @ValidateIf((_o,v)=>v!==undefined) @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,63}$/) code?:string;
+ @ValidateIf((o,v)=>o.code===undefined||v!==undefined) @IsUUID('4') requestKey?:string;
+}
 export class MarketSizeRunDto{
- @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,47}$/) prefix!:string;
+ @ValidateIf((_o,v)=>v!==undefined) @IsString() @Matches(/^[A-Z0-9][A-Z0-9_-]{0,47}$/) prefix?:string;
  @IsString() @MaxLength(54) color!:string;
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(12) @ArrayUnique()
  @IsString({each:true}) @Matches(/^[A-Z0-9][A-Z0-9_-]{0,11}$/,{each:true}) sizes!:string[];

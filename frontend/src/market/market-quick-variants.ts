@@ -12,7 +12,7 @@ export function marketRoubles(value:string){
 }
 function draftFields({prefix,choices,caption,price}:DraftInput,structured:boolean){
  const skuPrefix=prefix.trim().toUpperCase(),label=caption.trim().replace(/ +/g,' ');
- if(!/^[A-Z0-9][A-Z0-9_-]{0,47}$/.test(skuPrefix))throw new Error('Префикс артикула: до 48 знаков, латинские буквы, цифры, дефис или подчёркивание.');
+ if((skuPrefix||!structured)&&!/^[A-Z0-9][A-Z0-9_-]{0,47}$/.test(skuPrefix))throw new Error('Префикс артикула: до 48 знаков, латинские буквы, цифры, дефис или подчёркивание.');
  if(structured&&(!label||label.length>54||/[\p{Cc}\p{Cf}]/u.test(label)))throw new Error('Укажите цвет до 54 символов в одну строку.');
  if(!structured&&(label.length>80||/[\x00-\x1f\x7f]/.test(label)))throw new Error('Серия: до 80 символов в одну строку.');
  const sizes=choices.trim().toUpperCase().split(/[\s,;]+/).filter(Boolean);
@@ -25,8 +25,8 @@ function draftFields({prefix,choices,caption,price}:DraftInput,structured:boolea
 export function quickSizeRunDraft(fields:DraftInput){
  const run=draftFields(fields,true);
  const {prefix,color,sizes,priceMinor}=run;
- const rows=sizes.map(size=>({code:prefix+'-'+size,variant:color+' · '+size,color,size,priceMinor}));
- return {run,rows};
+ const rows=sizes.map(size=>({code:prefix?prefix+'-'+size:'',variant:color+' · '+size,color,size,priceMinor}));
+ return {run:{...run,prefix:prefix||undefined},rows};
 }
 export function quickVariantDraft(fields:DraftInput){
  const {prefix:skuPrefix,color:label,sizes,priceMinor}=draftFields(fields,false);
@@ -37,7 +37,7 @@ export function quickVariantDraft(fields:DraftInput){
 }
 type CheckedRow={row:QuickRow;action:string;reason?:string};
 export function quickVariantConfirmation(items:CheckedRow[],rows:QuickRow[]){
- return items.length===rows.length&&items.some(item=>item.action==='create')&&items.every((item,i)=>
-  ['create','same'].includes(item.action)&&item.row.code===rows[i].code&&item.row.variant===rows[i].variant&&item.row.priceMinor===rows[i].priceMinor&&
+ return items.length===rows.length&&new Set(items.map(item=>item.row.code)).size===items.length&&items.some(item=>item.action==='create')&&items.every((item,i)=>
+  ['create','same'].includes(item.action)&&(rows[i].code?item.row.code===rows[i].code:Boolean(rows[i].color)&&/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(item.row.code))&&item.row.variant===rows[i].variant&&item.row.priceMinor===rows[i].priceMinor&&
   (!rows[i].color||(item.row.color===rows[i].color&&item.row.size===rows[i].size)));
 }

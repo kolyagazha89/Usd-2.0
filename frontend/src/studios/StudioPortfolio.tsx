@@ -1,9 +1,9 @@
-import {useLayoutEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useRef,useState,type ReactNode,Fragment} from 'react';
 import ArticleBody from '../garage-journal/ArticleBody';
 import {ArrowUpRight,ArrowRight} from 'lucide-react';
 import {Link} from '../public/PremiumUI';
 import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
-import {studioCardPath,studioContact,studioWorkKey,studioWorkPath,type StudioWork} from './studio-model';
+import {studioCardPath,studioContact,studioWorkIncludesProjectLink,studioWorkKey,studioWorkPath,type StudioWork} from './studio-model';
 
 export const studioWorkPhotoUrl=(studioId:string,id:string)=>getPublicMediaApiBase()+'/studio-applications/public/'+encodeURIComponent(studioId)+'/photos/'+encodeURIComponent(id);
 
@@ -35,7 +35,7 @@ function WorkPhoto({studioId,id,alt,caption,hero=false}:{studioId:string;id:stri
 
 export function StudioPortfolio({studioId,works,onOpen}:{studioId:string;works:StudioWork[];onOpen:(href:string)=>void}){
  if(!works.length)return null;
- return <section className="usd-studio-portfolio" aria-label="Примеры работ">
+ return <section id="studio-portfolio" tabIndex={-1} className="usd-studio-portfolio" aria-label="Примеры работ">
   <h3>Примеры работ</h3>
   <div className="usd-studio-work-list">{works.map((work,index)=>{
    const cover=work.photos?.[0],href=studioWorkPath(studioId,studioWorkKey(work,index));
@@ -52,29 +52,29 @@ export function StudioPortfolio({studioId,works,onOpen}:{studioId:string;works:S
  </section>;
 }
 
-export function StudioWorkArticle({studioId,studioName,work,contactUrl,backTo=studioCardPath(studioId)}:{studioId:string;studioName:string;work:StudioWork;contactUrl?:string;backTo?:string}){
+export function StudioWorkArticle({studioId,studioName,work,contactUrl,previewPhoto,backTo=studioCardPath(studioId)}:{studioId:string;studioName:string;work:StudioWork;contactUrl?:string;backTo?:string;previewPhoto?:(photo:{id:string;alt:string;caption?:string;hero?:boolean})=>ReactNode}){
  const [cover,...details]=work.photos??[];
  const contact=studioContact(contactUrl),project=studioContact(work.url);
+ const photo=(id:string,alt:string,caption?:string,hero?:boolean)=>previewPhoto?previewPhoto({id,alt,caption,hero}):<WorkPhoto studioId={studioId} id={id} alt={alt} caption={caption} hero={hero}/>;
  return <article className="usd-studio-work-article" aria-label={'Работа студии: '+work.title}>
-  <Link className="u-back" to={backTo}>Все работы студии</Link>
+  {!previewPhoto&&<Link className="u-back" to={backTo}>Все работы студии</Link>}
   <header className="usd-studio-work-header">
-   <h1 data-studio-heading tabIndex={-1}>{work.title}</h1>
+   {previewPhoto?<h2>{work.title}</h2>:<><h1 data-studio-heading tabIndex={-1}>{work.title}</h1>
+    <p className="studio-work-byline">Проект студии <Link to={backTo}>{studioName}</Link></p></>}
   </header>
-  {work.articleBlocks?.length?<ArticleBody blocks={work.articleBlocks} articleFormat={work.articleFormat} headingLevel={2} renderPhoto={photo=>
-   <WorkPhoto studioId={studioId} id={photo.assetId} alt={photo.alt||work.title} caption={photo.caption}/>}/>:<>
-  {cover&&<WorkPhoto studioId={studioId} id={cover.id} alt={cover.caption||work.title} caption={cover.caption} hero/>}
+  {work.articleBlocks?.length?<ArticleBody blocks={work.articleBlocks} articleFormat={work.articleFormat} headingLevel={2} renderPhoto={p=>photo(p.assetId,p.alt||work.title,p.caption)}/>:<>
+  {cover&&photo(cover.id,cover.caption||work.title,cover.caption,true)}
   {work.description&&<div className="usd-studio-work-story">
    {work.description.split(/\n\s*\n/).map((paragraph,index)=><p key={index}>{paragraph}</p>)}
   </div>}
   {details.length>0&&<section aria-label="Фотографии проекта" className="usd-studio-work-details">
-   {details.map((photo,index)=><WorkPhoto key={photo.id} studioId={studioId} id={photo.id}
-    alt={photo.caption||work.title+' · фото '+(index+2)} caption={photo.caption}/>)}
+   {details.map((p,index)=><Fragment key={p.id}>{photo(p.id,p.caption||work.title+' · фото '+(index+2),p.caption)}</Fragment>)}
   </section>}
   </>}
-  {project&&project!==contact&&<a className="u-btn u-quiet" href={project} target="_blank" rel="noopener noreferrer">Ссылка на проект <ArrowUpRight size={16} aria-hidden/></a>}
-  <footer className="usd-studio-work-author">
-   <div><small>Проект студии</small><Link className="u-text-link" to={backTo}>{studioName}</Link></div>
-   {contact&&<a className="u-btn u-primary" href={contact} target="_blank" rel="noopener noreferrer">Связаться со студией <ArrowUpRight size={16} aria-hidden/></a>}
-  </footer>
+  {project&&project!==contact&&!studioWorkIncludesProjectLink(work,project)&&<a className="u-btn u-quiet" href={project} target="_blank" rel="noopener noreferrer"
+   aria-label={previewPhoto?'Ссылка на проект':'Проект на другом сайте (в новой вкладке)'}>{previewPhoto?'Ссылка на проект':'Проект на другом сайте'} <ArrowUpRight size={16} aria-hidden/></a>}
+  {!previewPhoto&&contact&&<footer className="usd-studio-work-author">
+   <a className="u-btn u-primary" href={contact} target="_blank" rel="noopener noreferrer">Связаться со студией <ArrowUpRight size={16} aria-hidden/></a>
+  </footer>}
  </article>;
 }

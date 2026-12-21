@@ -28,7 +28,7 @@ import {Roles} from '../auth/roles.decorator';
 import {MarketIssueService} from './market-issue.service';
 import {MarketIssueDto} from './market-issue.dto';
 import {MarketCatalogService} from './market-catalog.service';
-import {MarketAdjustDto,MarketColorMediaDto,MarketCoverDto,MarketProductDto,MarketReserveDto,MarketSizeRunDto,MarketSizeRunCommitDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
+import {MarketAdjustDto,MarketColorMediaDto,MarketCoverDto,MarketCreateSkuDto,MarketProductDto,MarketReserveDto,MarketSizeRunDto,MarketSizeRunCommitDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
 import {MarketSandboxPlanDto,MarketSandboxPayDto} from './market-sandbox.dto';
 import {marketSandboxEnabled} from './market-sandbox-policy';
 import {MarketSandboxService} from './market-sandbox.service';
@@ -262,7 +262,7 @@ export class MarketController{
  @Roles('ADMIN') @Post('admin/products/:id/size-run')
  addSizeRun(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSizeRunCommitDto){return this.catalogService.addSizeRun(req.user,id,dto);}
  @Roles('ADMIN') @Post('admin/products/:id/variants')
- addSku(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSkuDto){return this.catalogService.addSku(req.user,id,dto);}
+ addSku(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketCreateSkuDto){return this.catalogService.addSku(req.user,id,dto);}
  @Roles('ADMIN') @Patch('admin/variants/:id')
  editSku(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSkuDto){return this.catalogService.editSku(req.user,id,dto);}
  @Roles('ADMIN') @Post('admin/points')
