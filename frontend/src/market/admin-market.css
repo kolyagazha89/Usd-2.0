@@ -144,3 +144,12 @@
 .usd-market-receipt-form .searchable-select input{padding-inline-end:2rem}
 .usd-market-receipt-sku-code{display:block;color:#536273;font-size:.81em;margin-block-start:.25rem;overflow-wrap:anywhere}
 @media (max-width:520px){.usd-market-receipt-header>label:nth-child(-n+2){grid-column:1/-1}}
+
+/* Keep optional supplier codes outside the main creation fields. */
+.usd-market-article-override{justify-self:start;max-width:100%}
+.usd-market-article-override summary{display:flex;align-items:center;gap:.45rem;min-height:44px;cursor:pointer;color:#43556a;list-style:none;font-size:.875rem}
+.usd-market-article-override summary::-webkit-details-marker{display:none}
+.usd-market-article-override summary::before{content:'';width:.4rem;height:.4rem;border:solid currentColor;border-width:1px 1px 0 0;transform:rotate(45deg)}
+.usd-market-article-override[open] summary::before{transform:rotate(135deg)}
+@media(min-width:360px) and (max-width:767px){.usd-market-run-auto>label:last-child{grid-column:1/-1}}
+@media(min-width:768px){.usd-market-run-fields.usd-market-run-auto{grid-template-columns:repeat(3,minmax(0,1fr))}}

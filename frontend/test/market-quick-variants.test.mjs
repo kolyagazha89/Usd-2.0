@@ -46,3 +46,14 @@ test('one explicit color and its sizes survive preview, not just a CSV caption',
   assert.throws(()=>quickSizeRunDraft({...fields,...patch}));
  }
 });
+
+test('automatic size runs preview server codes; manual and CSV rows still require the exact requested codes',()=>{
+ const draft=quickSizeRunDraft({prefix:'',choices:'M L',caption:'Чёрный',price:'900'});
+ assert.equal(draft.run.prefix,undefined);
+ const preview=draft.rows.map((row,i)=>({row:{...row,code:i?'USD-12345678-001':'SUPPLIER-M'},action:i?'create':'same'}));
+ assert.equal(quickVariantConfirmation(preview,draft.rows),true);
+ assert.equal(quickVariantConfirmation(preview.map(i=>({...i,row:{...i.row,code:'DUP'}})),draft.rows),false);
+ assert.equal(quickVariantConfirmation(preview.map(i=>({...i,row:{...i.row,code:''}})),draft.rows),false);
+ assert.equal(quickVariantConfirmation(preview.map(i=>({...i,row:{...i.row,priceMinor:1}})),draft.rows),false);
+ assert.throws(()=>quickVariantDraft({prefix:'',choices:'M L',caption:'Набор',price:'900'}));
+});
