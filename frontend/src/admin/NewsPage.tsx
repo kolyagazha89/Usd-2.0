@@ -1,3 +1,5 @@
+import UnifiedEditorialComposer from './UnifiedEditorialComposer';
+import {fromArticleBlocks,toSavedArticleBlocks,type DocumentBlock} from '../garage-journal/document-engine/model';
 import {clearEditorialDraft,editorialDraftKey,readEditorialDraft,storeEditorialDraft} from './news-editor-recovery';
 import EditorialBody from '../public/EditorialBody';
 import {EditorialComposer,EditorialCover} from './EditorialArticle';
@@ -27,7 +29,10 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const [editing,setEditing]=useState<any|null>(null),[preview,setPreview]=useState(false);
  const [editorBaseline,setEditorBaseline]=useState(''),[pendingEditor,setPendingEditor]=useState<{value:any}|null>(null);
  const [pendingPhotos,setPendingPhotos]=useState<{files:File[];at:number}|null>(null);
- const dirty=editing!==null&&(Boolean(pendingPhotos)||JSON.stringify(editing)!==editorBaseline);
+ const [richPending,setRichPending]=useState(false);
+ const unified=settings?._newsArticleFormat===2;
+ const unavailableRich=Boolean(editing&&!unified&&(editing.articleFormat===2||editing.draftFormat===2));
+ const dirty=editing!==null&&(richPending||Boolean(pendingPhotos)||JSON.stringify(editing)!==editorBaseline);
  useEffect(()=>{
   if(!dirty)return;
   const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
@@ -42,8 +47,8 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
  const [photoBusy,setPhotoBusy]=useState(false);
  useEffect(()=>{
   if(!editing||(!dirty&&!pendingPhotos&&!photoBusy))return;
-  setTabSaved(storeEditorialDraft(recoveryKey,editing,editorBaseline,Boolean(editing.file||pendingPhotos||photoBusy)));
- },[editing,dirty,editorBaseline,pendingPhotos,photoBusy,recoveryKey]);
+  setTabSaved(storeEditorialDraft(recoveryKey,editing,editorBaseline,Boolean(editing.file||pendingPhotos||photoBusy||richPending)));
+ },[editing,dirty,editorBaseline,pendingPhotos,photoBusy,richPending,recoveryKey]);
  const [confirmDeleteId,setConfirmDeleteId]=useState('');
  const [scope,setScope]=useState<WikiEditorialScope>(initialScope);
  useEffect(()=>setScope(initialScope),[initialScope]);
@@ -72,20 +77,21 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   if(!snapshot)throw new Error('Сначала загрузите новости.');
   // An unchanged revision is required even for toggles and deletion. On
   // conflict the editor remains open: no lost ADMIN draft or bulk overwrite.
-  const response=await updateSiteSettings({_newsRevision:snapshot._newsRevision,news:next});
+  const response=await updateSiteSettings({_newsRevision:snapshot._newsRevision,...(unified?{_newsWriterVersion:2}:{}),news:next});
   setSettings(response.settings);
   setItems(Array.isArray(response.settings?.news)?response.settings.news:next);
  };
  const showError=(e:unknown)=>setError(e instanceof Error?e.message:'Не удалось сохранить изменения. Обновите страницу.');
  const save=async()=>{
-  if(!settings||!editing||saving||photoBusy||pendingPhotos)return;
+  if(!settings||!editing||saving||photoBusy||pendingPhotos||richPending||unavailableRich)return;
   setSaving(true);setPendingEditor(null);setError('');
   try{
-   const {editorialId:id,draftBlocks,...fields}=editing;
-   const blocks=draftBlocks===undefined?undefined:cleanEditorialBlocks(draftBlocks);
+   const {editorialId:id,draftBlocks,draftFormat:localFormat,...fields}=editing;
+   void localFormat;
+   const blocks=draftBlocks===undefined?undefined:unified?toSavedArticleBlocks(fromArticleBlocks(draftBlocks)):cleanEditorialBlocks(draftBlocks);
    // Older media-library readers recognize targetId; assetId is the typed editor key.
    const linkedBlocks=blocks?.map(block=>block.kind==='image'?{...block,targetId:block.assetId}:block);
-   let item=prepareNewsItem(blocks===undefined?fields:{...fields,blocks:linkedBlocks,body:editorialBlockBody(blocks)},id,new Date().toISOString());
+   let item=prepareNewsItem(blocks===undefined?fields:{...fields,...(unified?{articleFormat:2}:{}),blocks:linkedBlocks,body:editorialBlockBody(blocks)},id,new Date().toISOString());
    if(editing.file instanceof File){
     const uploadError=validateImageUpload(editing.file);
     if(uploadError)throw new Error(uploadError);
@@ -106,7 +112,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
      throw new Error('Эту статью изменили в другом окне. Ваш текст остался в редакторе; сначала сравните обе версии.');
     await persist(replace(fresh.news),fresh);
    }
-   clearEditorialDraft(recoveryKey);setRecovery(null);setRecoveryNote('');setEditing(null);setPreview(false);
+   setRichPending(false);clearEditorialDraft(recoveryKey);setRecovery(null);setRecoveryNote('');setEditing(null);setPreview(false);
   }catch(e){showError(e)}finally{setSaving(false)}
  };
  const toggle=async(item:any)=>{
@@ -129,7 +135,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
   const updated=item?{...item,editorialId:item.id??crypto.randomUUID()}:null;
   clearEditorialDraft(recoveryKey);setRecovery(null);setRecoveryNote('');setTabSaved(false);
   setError('');setPreview(false);setEditing(updated);setEditorBaseline(updated?JSON.stringify(updated):'');
-  setPendingEditor(null);setPendingPhotos(null);
+  setPendingEditor(null);setPendingPhotos(null);setRichPending(false);
  };
  const original=recovery?.editing.id?items.find(row=>row.id===recovery.editing.id):null;
  const recoveryConflicts=Boolean(recovery?.editing.id&&(!original||JSON.stringify({...original,editorialId:original.id})!==recovery.baseline));
@@ -197,19 +203,28 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
    </div>
   </section>}
   {pendingEditor&&<div className="content-draft-warning" role="alert"><strong>Есть несохранённая новость</strong><p>Продолжите редактирование или отбросьте изменения перед переходом.</p><div className="page-actions"><button type="button" className="secondary-button compact" disabled={saving} onClick={()=>setPendingEditor(null)}>Продолжить редактирование</button><button type="button" className="danger-button compact" disabled={saving} onClick={()=>applyEditor(pendingEditor.value)}>Отбросить изменения</button></div></div>}
-  {editing&&<div className="panel news-editor"><fieldset className="content-draft-fields" disabled={saving||photoBusy}>
+  {unavailableRich&&<section className="panel news-editor" aria-label="Статья только для чтения">
+   <h2>{editing.title||'Новая статья'}</h2><p role="status">Сервер пока не поддерживает это оформление. Текст и фотографии сохранены без изменений.</p>
+   <EditorialBody articleFormat={2} blocks={editing.draftBlocks??editing.blocks} body={editing.body} privatePreview/>
+   <button type="button" className="secondary-button compact" onClick={()=>{setEditing(null);setRecovery(readEditorialDraft(recoveryKey))}}>К материалам</button>
+  </section>}
+  {editing&&!unavailableRich&&<div className="panel news-editor"><fieldset className="content-draft-fields" disabled={saving||photoBusy}>
    <PanelTitle title={editing.wiki?(editing.id?'Редактировать статью Wiki':'Новая статья Wiki · черновик'):(editing.id?'Редактировать новость':'Новая новость · черновик')} icon={Bell}/>
    {recoveryNote&&<p role="status">{recoveryNote}</p>}
    {dirty&&tabSaved&&<p className="settings-help">Несохранённые правки остаются в этой вкладке. Чтобы открыть черновик с другого устройства, нажмите «Сохранить черновик».</p>}
    <p className="settings-help">Новая новость не появляется на сайте до явной публикации. Сначала проверьте текст и изображение.</p>
    <div className="settings-form-grid">
+    {unified?<UnifiedEditorialComposer key={editing.editorialId} id={editing.editorialId}
+     title={editing.title??''} blocks={blocks as DocumentBlock[]} readOnly={saving}
+     onTitle={title=>setEditing((row:any)=>({...row,title}))}
+     onBody={draftBlocks=>setEditing((row:any)=>({...row,draftBlocks,draftFormat:2}))} onPending={setRichPending}/>:
     <EditorialComposer document={{title:editing.title??'',blocks}}
      change={doc=>setEditing({...editing,title:doc.title,...(doc.blocks===blocks?{}:{draftBlocks:doc.blocks})})}
      addPhotos={(files,position,prepared)=>void uploadPhotos(files,position,prepared)} busy={saving||photoBusy} incomplete={Boolean(pendingPhotos)}
      pending={pendingPhotos?{at:pendingPhotos.at,count:pendingPhotos.files.length,nextName:pendingPhotos.files[0]?.name,
       retry:()=>void uploadPhotos(pendingPhotos.files,pendingPhotos.at),
       skip:()=>{setError('');setPendingPhotos(pendingPhotos.files.length>1?{...pendingPhotos,files:pendingPhotos.files.slice(1)}:null)},
-      shift:at=>setPendingPhotos(current=>current?{...current,at}:null)}:undefined}/>
+      shift:at=>setPendingPhotos(current=>current?{...current,at}:null)}:undefined}/>}
     {photoBusy&&<p className="settings-field-wide" role="status">Загружаем фотографии в статью…</p>}
     <WikiEditorialFields value={editing.wiki??null} onChange={wiki=>setEditing({...editing,wiki})}/>
     {!editing.wiki&&<label>Ссылка на материал (HTTPS)<input type="url" value={editing.url??''} placeholder="https://…"
@@ -234,18 +249,18 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
     <EditorialCover url={editing.photoUrl} localUrl={previewPhoto}/>
     <h3>{String(editing.title??'').trim()||'Заголовок новости'}</h3>
     {editing.excerpt&&<p>{editing.excerpt}</p>}
-    <EditorialBody blocks={editing.draftBlocks??(Array.isArray(editing.blocks)?blocks:null)} body={editing.body} privatePreview/>
+    <EditorialBody articleFormat={unified||editing.articleFormat===2?2:undefined} blocks={editing.draftBlocks??(Array.isArray(editing.blocks)?blocks:null)} body={editing.body} privatePreview/>
     {editing.wiki&&<><WikiByline editorial={editing.wiki}/><WikiSources editorial={editing.wiki}/></>}
    </section>}
    {error&&<div className="form-error" role="alert"><AlertTriangle size={16}/><span>{error}</span></div>}
    <div className="page-actions">
-    <button type="button" className="primary-button compact" disabled={saving||photoBusy||Boolean(pendingPhotos)}
+    <button type="button" className="primary-button compact" disabled={saving||photoBusy||Boolean(pendingPhotos)||richPending}
      onClick={()=>void save()}>{saving?'Сохраняем…':editing.isPublished!==false?'Сохранить и опубликовать':'Сохранить черновик'}</button>
     <button type="button" className="secondary-button compact" disabled={saving}
      onClick={()=>openEditor(null)}>Отмена</button>
    </div>
   </fieldset></div>}
-  <div className="panel news-workbench">
+  {(!editing||!unified)&&<><div className="panel news-workbench">
    <nav className="page-actions" aria-label="Тип публикации">
     {([{key:'all',name:'Все материалы'},{key:'news',name:'Новости USD'},{key:'wiki',name:'USD Wiki'}] as const).map(tab=>
      <button type="button" className={(scope===tab.key?'primary':'secondary')+'-button compact'} aria-pressed={scope===tab.key}
@@ -279,7 +294,7 @@ function NewsPage({PageFrame,PanelTitle,LoadingPage,Empty,formatDate,accountId,i
        onClick={()=>setConfirmDeleteId(n.id)} title="Удалить"><Trash2 size={14}/></button>}
     </td>
    </tr>)}</tbody>
-  </table>:!settings?null:items.length?<div className="news-workbench-empty"><Empty text="По выбранным фильтрам новости не найдены."/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all');setScope('all')}}>{scope==='wiki'?'Показать все материалы':'Показать все новости'}</button></div>:<Empty text="Новостей пока нет. Создайте первую публикацию."/>}</div>
+  </table>:!settings?null:items.length?<div className="news-workbench-empty"><Empty text="По выбранным фильтрам новости не найдены."/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setPublicationFilter('all');setScope('all')}}>{scope==='wiki'?'Показать все материалы':'Показать все новости'}</button></div>:<Empty text="Новостей пока нет. Создайте первую публикацию."/>}</div> </>}
  </PageFrame>
 }
 

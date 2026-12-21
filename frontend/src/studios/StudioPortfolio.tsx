@@ -60,7 +60,7 @@ export function StudioWorkArticle({studioId,studioName,work,contactUrl,backTo=st
   <header className="usd-studio-work-header">
    <h1 data-studio-heading tabIndex={-1}>{work.title}</h1>
   </header>
-  {work.articleBlocks?.length?<ArticleBody blocks={work.articleBlocks} headingLevel={2} renderPhoto={photo=>
+  {work.articleBlocks?.length?<ArticleBody blocks={work.articleBlocks} articleFormat={work.articleFormat} headingLevel={2} renderPhoto={photo=>
    <WorkPhoto studioId={studioId} id={photo.assetId} alt={photo.alt||work.title} caption={photo.caption}/>}/>:<>
   {cover&&<WorkPhoto studioId={studioId} id={cover.id} alt={cover.caption||work.title} caption={cover.caption} hero/>}
   {work.description&&<div className="usd-studio-work-story">

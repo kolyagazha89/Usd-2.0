@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {getCandidateQaOptions,isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
-const {chromium}=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const {chromium,webkit}=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
 const dist=resolve('frontend/dist');
 const png=await readFile(resolve('frontend/public/usd/usd-social-preview-v1.png'));
 const out=resolve(process.env.USD_EDITORIAL_QA_OUTPUT??'candidate-browser-qa/news-editor');
@@ -22,13 +22,14 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
 const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch(getBrowserLaunchOptions());
+const useWebkit=process.env.USD_NEWS_BROWSER==='webkit';
+const browser=useWebkit?await webkit.launch({headless:true,...(process.env.USD_WEBKIT_EXECUTABLE?{executablePath:process.env.USD_WEBKIT_EXECUTABLE}:{})}):await chromium.launch(getBrowserLaunchOptions());
 try{
  for(const width of getCandidateQaOptions().widths){
   const legacy={id:'legacy',title:'Прежняя новость',body:'Первый старый абзац.\n\nВторой старый абзац.',isPublished:true,publishedAt:'2026-01-01T10:00:00Z'};
-  const settings={features:{wiki:true},featureControls:{wiki:true},news:[legacy],branding:{},homepage:{blocks:[]},partners:[],legal:{},_newsRevision:'1'};
+  const settings={_newsArticleFormat:2,features:{wiki:true},featureControls:{wiki:true},news:[legacy],branding:{},homepage:{blocks:[]},partners:[],legal:{},_newsRevision:'1'};
   const uploaded=new Set(),pending=new Map();
-  let failUpload=false,failSave=false,wikiEnabled=true;
+  let failUpload=false,failAfter=-1,failSave=false,wikiEnabled=true;
   const setup=async(admin)=>{
    const ctx=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block',reducedMotion:'reduce'});
    await ctx.route('**/*',async r=>{
@@ -55,7 +56,7 @@ try{
      return r.fulfill({json:{uploadToken:token}});
     }
     if(admin&&p==='/media/upload'){
-     if(failUpload){failUpload=false;return r.fulfill({status:503,json:{message:'Не удалось загрузить фото'}});}
+     if(failUpload||failAfter--===0){failUpload=false;return r.fulfill({status:503,json:{message:'Не удалось загрузить фото'}});}
      const key=pending.get(r.request().headers()['x-upload-token']);
      if(!key)return r.abort();
      uploaded.add(key);return r.fulfill({json:{success:true,targetId:key}});
@@ -96,31 +97,43 @@ try{
     await a.getByRole('button',{name:'Убрать источник 2',exact:true}).click();
    }
    await a.getByRole('textbox',{name:'Заголовок статьи'}).fill(title);
-   const first=a.getByRole('textbox',{name:'Абзац 1',exact:true});
-   if(wiki){
-    await first.fill('Вступление Продолжение');
-    await first.evaluate(el=>el.setSelectionRange(11,11));
-   }else{
-    await first.fill('Вступление');
-    await first.press('End');
-    await first.press('Enter');
-    await a.getByRole('textbox',{name:'Абзац 2',exact:true}).fill('Продолжение');
+   const doc=a.getByRole('textbox',{name:'Текст статьи',exact:true});
+   const first=doc.locator(':scope > p').first(),last=doc.locator(':scope > p').last();
+   await doc.click();await a.keyboard.insertText('Вступление');await a.keyboard.press('Enter');
+   await a.keyboard.insertText('Продолжение');
+   // Exercise the real inline toolbar rather than synthesizing a formatted payload.
+   await a.keyboard.press('Home');await a.keyboard.press('Shift+End');
+   await a.getByRole('button',{name:'Полужирный',exact:true}).click();
+   await last.locator('strong').filter({hasText:'Продолжение'}).waitFor();
+   await first.click();await a.keyboard.press('End');
+   // Two files: first succeeds, second fails. Cancelling the remaining file or
+   // recovering this tab must retain the successful photo and its article position.
+   failAfter=1;
+   await a.getByLabel('Выбрать фотографии',{exact:true}).setInputFiles([
+    {name:'already-saved.png',mimeType:'image/png',buffer:png},{name:'pending.png',mimeType:'image/png',buffer:png}]);
+   await a.getByRole('button',{name:'Повторить загрузку',exact:true}).waitFor();
+   if(wiki)await a.getByRole('button',{name:'Убрать загрузку',exact:true}).click();
+   else{
+    a.once('dialog',dialog=>dialog.accept());await a.reload();
+    await a.getByRole('button',{name:'Продолжить статью',exact:true}).click();
    }
-   await first.focus();
+   await doc.locator('figure img[alt="already saved"]').waitFor();assert.equal(await doc.locator('figure').count(),1);
+   await doc.getByText('Настройки фото',{exact:true}).click();
+   await doc.getByRole('button',{name:'Удалить фото',exact:true}).click();assert.equal(await doc.locator('figure').count(),0);
+   await first.click();await a.keyboard.press('End');
    failUpload=true;
-   await a.getByLabel('Добавить фото',{exact:true}).setInputFiles({name:'setup.png',mimeType:'image/png',buffer:png});
-   await a.getByText(/Не загружено фото: 1/).waitFor();
+   await a.getByLabel('Выбрать фотографии',{exact:true}).setInputFiles({name:'setup.png',mimeType:'image/png',buffer:png});
    await a.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
-   await a.getByRole('textbox',{name:'Подпись к фото'}).fill('Схема установки');
-   assert.equal((await a.getByRole('textbox',{name:'Абзац 3',exact:true}).inputValue()).trim(),'Продолжение');
+   const cap=doc.locator('figcaption');
+   await cap.click();await a.keyboard.insertText('Схема установки');
+   assert.equal(await last.textContent(),'Продолжение');
    if(!wiki){
     await a.getByText(/Несохранённые правки остаются в этой вкладке/).waitFor();
-    a.once('dialog',dialog=>dialog.accept());
-    await a.reload();
+    a.once('dialog',dialog=>dialog.accept());await a.reload();
     await a.getByRole('button',{name:'Продолжить статью',exact:true}).click();
     assert.equal(await a.getByRole('textbox',{name:'Заголовок статьи'}).inputValue(),title);
-    assert.equal(await a.getByRole('textbox',{name:'Подпись к фото'}).inputValue(),'Схема установки');
-    assert.equal(await a.getByRole('textbox',{name:'Абзац 3',exact:true}).inputValue(),'Продолжение');
+    assert.equal(await cap.textContent(),'Схема установки');
+    assert.equal(await last.locator('strong').textContent(),'Продолжение');
    }
    await a.getByLabel('Обложка новости').setInputFiles({name:'cover.png',mimeType:'image/png',buffer:png});
    await a.getByRole('button',{name:'Предпросмотр',exact:true}).click();
@@ -134,8 +147,8 @@ try{
     failSave=true;
     await a.getByRole('button',{name:'Сохранить черновик',exact:true}).click();
     await a.getByText('Новости изменились другим администратором',{exact:true}).waitFor();
-    assert.equal(await first.inputValue(),'Вступление');
-    assert.equal(await a.getByRole('textbox',{name:'Подпись к фото'}).inputValue(),'Схема установки');
+    assert.equal(await first.textContent(),'Вступление');
+    assert.equal(await cap.textContent(),'Схема установки');
    }
    if(wiki){
     settings.news=[{...legacy,excerpt:'Другое окно изменило старую новость'},...settings.news.filter(n=>n.id!==legacy.id)];
@@ -146,6 +159,7 @@ try{
    const row=a.getByRole('row').filter({hasText:title});
    await row.getByText('Черновик',{exact:true}).waitFor();
    const story=settings.news.find(n=>n.title===title);
+   assert.equal(story.articleFormat,2);assert.equal(story.blocks.at(-1).runs[0].bold,true);
    assert.deepEqual(story.blocks.map(b=>b.kind),['paragraph','image','paragraph']);
    const bodyUrl='https://api.usd-russia.ru/media/public-file/SITE_ASSET/'+story.blocks[1].assetId;
    const photoStatus=async url=>{
@@ -162,6 +176,7 @@ try{
    await g.getByRole('heading',{name:title,exact:true}).waitFor();
    const caption=g.getByText('Схема установки',{exact:true});
    await caption.waitFor();
+   await g.locator('article strong').filter({hasText:'Продолжение'}).waitFor();
    assert.equal(await photoStatus(bodyUrl),200);
    assert.equal(await photoStatus(story.photoUrl),200);
    if(wiki){
@@ -179,6 +194,15 @@ try{
    await g.reload();await g.getByText('Материал не найден',{exact:true}).waitFor();
    assert.equal(await photoStatus(bodyUrl),404);
   }
+  // Mixed-release rollback: old API returns raw stored records but no v2 capability.
+  // Never send rich body edits to a server incapable of validating their marks.
+  delete settings._newsArticleFormat;
+  await a.reload();await a.getByRole('row').filter({hasText:'Репортаж с площадки'}).getByRole('button',{name:'Изменить'}).click();
+  await a.getByRole('region',{name:'Статья только для чтения'}).waitFor();
+  assert.equal(await a.getByRole('button',{name:'Сохранить черновик',exact:true}).count(),0);
+  await a.getByRole('button',{name:'К материалам',exact:true}).click();
+  await a.getByRole('row').filter({hasText:'Прежняя новость'}).getByRole('button',{name:'Изменить'}).click();
+  await a.getByRole('textbox',{name:'Абзац 1',exact:true}).waitFor();
   await editor.ctx.close();await reader.ctx.close();
   console.log(width,'news + Wiki: authoring, upload retry, private preview, draft visibility, publish, public read, revocation, legacy');
  }

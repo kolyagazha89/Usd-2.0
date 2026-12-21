@@ -1,5 +1,7 @@
 import {normalizeArticleBlocks,type ArticleBlock} from '../garage-journal/journal-content';
 
+import {normalizeRichArticle,type RichArticleBlock} from '../garage-journal/journal-rich-document';
+
 function string(value:unknown,max:number){
  return typeof value==='string'&&value.length<=max&&!/[\x00-\x1f\x7f]/.test(value)?value.trim():'';
 }
@@ -14,7 +16,7 @@ function url(value:unknown){
 }
 export function readStudioWorks(value:unknown){
  if(!Array.isArray(value)||value.length>8)return null;
- const works:{id?:string;title:string;description:string;articleBlocks?:ArticleBlock[];url?:string;photos?:{id:string;caption:string}[]}[]=[];
+ const works:{id?:string;title:string;description:string;articleFormat?:2;articleBlocks?:RichArticleBlock[];url?:string;photos?:{id:string;caption:string}[]}[]=[];
  const used=new Set<string>();
  for(const raw of value){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
@@ -39,16 +41,16 @@ export function readStudioWorks(value:unknown){
   if(!title||link===undefined||!link&&!photos.length||used.size>24
     ||row.description!==undefined&&row.description!==''&&!description)return null;
   if(link&&works.some(work=>work.url===link))return null;
-  let articleBlocks:ArticleBlock[]|undefined;
+  let articleBlocks:ArticleBlock[]|undefined;let articleFormat:2|undefined;
   if(Array.isArray(row.articleBlocks)){
    try{
     const allowed=new Set(photos.map(photo=>photo.id));
-    const validated=normalizeArticleBlocks(row.articleBlocks,undefined,id=>allowed.has(id));
+    const validated=row.articleFormat===2?normalizeRichArticle(row.articleBlocks,undefined,id=>allowed.has(id),{allowEmptyAlt:true}).blocks:normalizeArticleBlocks(row.articleBlocks,undefined,id=>allowed.has(id));
     const inlineImages=validated.flatMap(block=>block.kind==='image'?[block.assetId]:[]);
-    if(validated.length&&inlineImages.length===photos.length)articleBlocks=validated;
+    if(validated.length&&inlineImages.length===photos.length){articleBlocks=validated;if(row.articleFormat===2)articleFormat=2;}
    }catch{/* Old or inconsistent work uses the preceding text and photo presentation. */}
   }
-  works.push({...(id?{id}:{}),title,description,...(link?{url:link}:{}),...(photos.length?{photos}:{}),...(articleBlocks?{articleBlocks}:{})});
+  works.push({...(id?{id}:{}),title,description,...(link?{url:link}:{}),...(photos.length?{photos}:{}),...(articleBlocks?{articleBlocks}:{}),...(articleFormat?{articleFormat}:{})});
  }
  return works;
 }

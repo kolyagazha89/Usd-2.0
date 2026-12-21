@@ -1,6 +1,7 @@
 import {useState,type FormEvent} from 'react';
 import {apiPatch,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
+import Documents from './MarketTransferDocuments';
 import {marketTime} from './market-model';
 
 type Point={id:string;name:string;isActive:boolean};
@@ -10,12 +11,14 @@ type Transfer={id:string;state:'IN_TRANSIT'|'RECEIVED'|'RETURNED';quantity:numbe
 const endpoint='/market/admin/sandbox/transfers';
 const status={IN_TRANSIT:'В пути',RECEIVED:'Принято на точке',RETURNED:'Возвращено отправителю'} as const;
 
-export default function MarketTransfers({points,variants,onChange}:{points:Point[];variants:Choice[];onChange:()=>void}){
+export default function MarketTransfers({points,variants,onChange,operatorId}:{operatorId:string;points:Point[];variants:Choice[];onChange:()=>void}){
+ const [legacyOpen,setLegacyOpen]=useState(false);
  const warehouses=points.filter(row=>row.isActive);
  const [sku,setSku]=useState(''),[from,setFrom]=useState(''),[to,setTo]=useState(''),[quantity,setQuantity]=useState(1),[reason,setReason]=useState('');
  const [page,setPage]=useState(0),[choice,setChoice]=useState<{id:string;action:'RECEIVE'|'RETURN'}|null>(null),[closeReason,setCloseReason]=useState('');
  const [key,setKey]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const resource=usePublicResource<{items:Transfer[];hasMore:boolean}>(endpoint+'?page='+page);
+ const resource=usePublicResource<{items:Transfer[];hasMore:boolean;transferDocuments?:{available:boolean;dispatchEnabled:boolean}}>(endpoint+'?page='+page);
+ const caps=resource.data?.transferDocuments;
  const balance=variants.find(row=>row.sku.id===sku)?.sku.inventory.find(row=>row.warehouseId===from);
  const count=balance?balance.onHand-balance.reserved:0;
  const valid=Boolean(sku&&from&&to&&to!==from&&Number.isInteger(quantity)&&quantity>0&&quantity<=count&&reason.trim());
@@ -40,8 +43,7 @@ export default function MarketTransfers({points,variants,onChange}:{points:Point
   }catch(e){setError(e instanceof Error?e.message:'Не удалось закрыть перемещение.');resource.retry()}
   finally{setBusy(false)}
  }
- return <section className="usd-market-returns" aria-label="Перемещения товара">
-  <h2>Перемещения товара</h2><p>Песочница: складские движения тестовые. Пока товар в пути, купить его со второй точки нельзя. Резервы заказов сохраняются.</p>
+ const legacy=<>
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
   {warehouses.length<2?<p>Для нового перемещения нужны две активные точки.</p>:<form className="usd-market-admin-form" aria-label="Новое перемещение" onSubmit={event=>void dispatch(event)}>
    <div className="form-grid-2">
@@ -79,5 +81,11 @@ export default function MarketTransfers({points,variants,onChange}:{points:Point
    <button className="secondary-button" onClick={()=>setPage(value=>value-1)} disabled={!page||busy}>Назад</button>
    <button className="secondary-button" onClick={()=>setPage(value=>value+1)} disabled={!resource.data?.hasMore||busy}>Дальше</button>
   </nav>}
+ </>;
+ return <section className="usd-market-returns" aria-label="Перемещения товара">
+  <h2>Перемещения товара</h2><p>Песочница: складские движения тестовые. Пока товар в пути, купить его со второй точки нельзя. Резервы заказов сохраняются.</p>
+  {!resource.data&&<p role={resource.failed?'alert':'status'}>{resource.failed?'Список перемещений недоступен.':'Загружаем перемещения…'} {resource.failed&&<button className="secondary-button" onClick={resource.retry}>Повторить</button>}</p>}
+  {caps?.available===true&&<Documents operatorId={operatorId} dispatchEnabled={caps.dispatchEnabled===true} points={points} variants={variants} onChange={()=>{onChange();resource.retry()}}/>}
+  {resource.data&&(caps?.available===true?<details className="usd-move-legacy" open={legacyOpen} onToggle={e=>setLegacyOpen(e.currentTarget.open)}><summary>Однопозиционные перемещения</summary>{legacyOpen&&legacy}</details>:legacy)}
  </section>;
 }

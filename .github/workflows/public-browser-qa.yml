@@ -100,6 +100,14 @@ jobs:
         run: |
           node scripts/public-dock-motion-browser-qa.mjs
           ENGINE=webkit WIDTHS=390,1440 node scripts/public-dock-motion-browser-qa.mjs
+      - name: Verify studio authoring, archive and local recovery
+        if: matrix.suite == 'visuals'
+        working-directory: frontend
+        env:
+          USD_TEST_WIDTHS: '375,1440'
+        run: |
+          export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
+          node test/studio-work-document.browser.mjs
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs
@@ -116,6 +124,11 @@ jobs:
           node src/garage-journal/document-engine/editorial-shell.browser-test.mjs
           node test/unified-editor-recovery.browser.mjs
           node test/unified-journal-writer.browser.mjs
+      - name: Verify news and Wiki writing, rich rollback, and publication permissions
+        if: matrix.suite == 'visuals'
+        run: |
+          USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-chromium node scripts/news-editor-browser-qa.mjs
+          USD_NEWS_BROWSER=webkit USD_CANDIDATE_QA_WIDTHS=375 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-webkit node scripts/news-editor-browser-qa.mjs
       - name: Verify the stages editor, seasonal calendar and official finals
         if: matrix.suite == 'visuals'
         run: node scripts/qa-season-finals.mjs
@@ -234,6 +247,8 @@ jobs:
         env:
           USD_CANDIDATE_QA_WIDTHS: "320,390,1440"
         run: node scripts/market-receipt-browser-qa.mjs
+      - name: Verify split transfer receipts, physical returns and safe retries
+        run: node scripts/market-transfer-documents-browser-qa.mjs
       - name: Verify the Market operator order, delivery and return flow
         run: node scripts/market-order-flow-browser-qa.mjs
       - name: Verify the Market catalogue on mobile and desktop
@@ -249,6 +264,7 @@ jobs:
             candidate-browser-a11y/
             candidate-market-operator/
             candidate-market-receipt/
+            candidate-market-transfers/
             candidate-market-flow/
             candidate-market-shop/
             candidate-navigation-cms/

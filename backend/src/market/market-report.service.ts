@@ -16,9 +16,18 @@ const pageSize=30,exportLimit=2500;
 
 function admin(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw new ForbiddenException();}
 function base(warehouseId:string|null,low:number|null){
- return Prisma.sql`WITH transit AS (
-  SELECT "skuId","toId" AS "warehouseId",sum(quantity)::int AS incoming
-  FROM "MarketTransfer" WHERE state='IN_TRANSIT' GROUP BY "skuId","toId"
+ return Prisma.sql`WITH transfer_remaining AS (
+  SELECT "skuId","toId" AS "warehouseId",quantity::bigint AS incoming
+  FROM "MarketTransfer" WHERE state='IN_TRANSIT'
+  UNION ALL
+  SELECT l."skuId",d."toId",l."sentQuantity"-COALESCE(SUM(ol.quantity) FILTER (WHERE op.kind IN ('RECEIVE','RETURN')),0)
+  FROM "MarketTransferDocumentLine" l JOIN "MarketTransferDocument" d ON d.id=l."documentId"
+  LEFT JOIN "MarketTransferOperationLine" ol ON ol."lineId"=l.id AND ol."documentId"=d.id
+  LEFT JOIN "MarketTransferOperation" op ON op.id=ol."operationId"
+  GROUP BY l.id,l."skuId",d."toId",l."sentQuantity"
+ ), transit AS (
+  SELECT "skuId","warehouseId",SUM(incoming)::double precision AS incoming
+  FROM transfer_remaining WHERE incoming>0 GROUP BY "skuId","warehouseId"
  ), quarantine AS (
   SELECT "inventoryId",sum("quarantineDelta")::int AS quantity
   FROM "MarketStockMovement" WHERE "quarantineDelta"<>0 GROUP BY "inventoryId"
@@ -29,7 +38,7 @@ function base(warehouseId:string|null,low:number|null){
    sku."isActive" AND product."isActive" AND wh."isActive" AS active,
    coalesce(stock."onHand",0)::int AS "onHand",coalesce(stock.reserved,0)::int AS reserved,
    (coalesce(stock."onHand",0)-coalesce(stock.reserved,0))::int AS available,
-   coalesce(quarantine.quantity,0)::int AS quarantine,coalesce(transit.incoming,0)::int AS incoming
+   coalesce(quarantine.quantity,0)::int AS quarantine,coalesce(transit.incoming,0)::double precision AS incoming
   FROM keys JOIN "MarketSku" sku ON sku.id=keys."skuId" JOIN "MarketProduct" product ON product.id=sku."productId"
    JOIN "MarketWarehouse" wh ON wh.id=keys."warehouseId"
    LEFT JOIN "MarketInventory" stock ON stock."skuId"=keys."skuId" AND stock."warehouseId"=keys."warehouseId"
@@ -49,7 +58,7 @@ const operationLabels={
 } satisfies Record<MarketMovementKind,string>;
 const movementSelect={
  id:true,kind:true,createdAt:true,reason:true,onHandDelta:true,reservedDelta:true,quarantineDelta:true,
- onHandAfter:true,reservedAfter:true,actor:{select:{name:true}},
+ onHandAfter:true,reservedAfter:true,actor:{select:{name:true}},transferOperationLine:{select:{operationId:true,documentId:true}},
  inventory:{select:{warehouse:{select:{name:true}},sku:{select:{code:true,variant:true,product:{select:{title:true}}}}}},
 } satisfies Prisma.MarketStockMovementSelect;
 type Movement=Prisma.MarketStockMovementGetPayload<{select:typeof movementSelect}>;
@@ -69,9 +78,10 @@ function journalFilter(input:MovementFilter){
  return {where,from:range.from,to:range.to};
 }
 const latest:Prisma.MarketStockMovementOrderByWithRelationInput[]=[{createdAt:'desc'},{id:'desc'}];
-function publicMovement({inventory,actor,kind,...row}:Movement){
+function publicMovement({inventory,actor,kind,transferOperationLine,...row}:Movement){
  return {...row,kind,label:operationLabels[kind],warehouse:inventory.warehouse.name,code:inventory.sku.code,
   variant:inventory.sku.variant,title:inventory.sku.product.title,
+  ...(transferOperationLine?{transferDocumentId:transferOperationLine.documentId,transferOperationId:transferOperationLine.operationId}:{}),
   operator:kind==='RESERVE'||kind==='RELEASE'?null:actor?.name??null};
 }
 

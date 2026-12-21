@@ -1402,12 +1402,12 @@ try{
       await page.getByRole('button',{name:'Сбросить фильтры партнёров'}).click();
       assert.equal(await visibility.inputValue(),'all');
       row.partnerFilters='hidden/published partner filtering without write';
-      await page.getByRole('link',{name:'Студии USD Pro',exact:true}).click();
-      const reviews=page.getByRole('region',{name:'Заявки студий USD Pro',exact:true});
+      await page.getByRole('link',{name:'Студии автозвука',exact:true}).click();
+      const reviews=page.getByRole('region',{name:'Заявки студий автозвука',exact:true});
       await reviews.getByRole('button',{name:'Подтвердить и опубликовать',exact:true}).click();
       await reviews.getByRole('textbox',{name:'Комментарий для студии'}).fill('Тестовая проверка контакта.');
       await reviews.getByRole('button',{name:'Сохранить решение'}).click();
-      await reviews.getByText('Заявка подтверждена. Кабинет доступен владельцу, карточка опубликована в USD Pro, если каталог включён.',{exact:true}).waitFor();
+      await reviews.getByText('Заявка подтверждена. Кабинет доступен владельцу, карточка опубликована в каталоге студий автозвука, если каталог включён.',{exact:true}).waitFor();
      }
      if(role==='ADMIN'&&['/admin/stages','/admin/participants','/admin/cars'].includes(route)){
       const table=page.locator('.usd-universal-table').first();
@@ -2739,18 +2739,18 @@ try{
       await page.getByRole('region',{name:'Каталог оборудования',exact:true}).getByText('Производитель:',{exact:false}).first().waitFor();
      }
      if(role==='PARTICIPANT'&&route==='/partners?view=studios'){
-      await page.getByRole('region',{name:'Каталог студий USD Pro'}).waitFor();
+      await page.getByRole('region',{name:'Каталог студий автозвука'}).waitFor();
       assert.equal(await page.getByRole('link',{name:'Кабинет студии',exact:true}).count(),0);
      }
      if(role==='PARTICIPANT'&&route==='/partners?view=studios&cabinet=1'){
-      const cabinet=page.getByRole('region',{name:'Кабинет студии USD Pro'});
+      const cabinet=page.getByRole('region',{name:'Кабинет студии'});
       await cabinet.getByRole('alert').getByRole('button',{name:'Повторить'}).click();
       await cabinet.getByText('Подтверждённых студий пока нет.',{exact:false}).waitFor();
       assert.equal(await cabinet.getByRole('alert').count(),0);
      }
      if(role==='PARTICIPANT'&&route==='/partners?view=studios&apply=1'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
-      const form=page.getByRole('region',{name:'Заявка студии USD Pro',exact:true});
+      const form=page.getByRole('region',{name:'Заявка на добавление студии',exact:true});
       await form.getByRole('textbox',{name:'Название студии',exact:true}).fill('Заявка студии USD');
       await form.getByRole('textbox',{name:'Город',exact:true}).fill('Тюмень');
       await form.getByRole('textbox',{name:'Услуги студии',exact:true}).fill('Установка');
@@ -2763,7 +2763,7 @@ try{
      }
      if(role===null&&route==='/partners?view=studios'){
       const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
-      const studios=page.getByRole('region',{name:'Каталог студий USD Pro'});
+      const studios=page.getByRole('region',{name:'Каталог студий автозвука'});
       await studios.getByRole('combobox',{name:'Город',exact:true}).selectOption('Тюмень');
       await studios.getByRole('button',{name:'Найти студию'}).click();
       await page.waitForURL(url=>url.searchParams.get('city')==='Тюмень');
@@ -2772,7 +2772,7 @@ try{
       const studio=page.getByRole('article',{name:'Карточка студии'});
       assert.equal(await studio.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),'https://example.invalid/studio/contact');
       await studio.screenshot({path:path.join(output,`STUDIOS-${width}.png`)});
-      await studio.getByRole('link',{name:'Все студии USD Pro'}).click();
+      await studio.getByRole('link',{name:'Все студии автозвука'}).click();
       await studios.waitFor();
      }
      if(role==='PARTICIPANT'&&['/participants/p1?community=1','/teams/USD%20Follow%20Team'].includes(route)){
