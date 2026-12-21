@@ -39,3 +39,9 @@ export class StudioOwnerVisibilityDto{
  @IsBoolean() hidden!:boolean;
  @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
 }
+
+export class StudioWorkOrderDto{
+ @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
+ @IsArray() @ArrayMaxSize(8) @IsString({each:true})
+ @Matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/,{each:true}) workIds!:string[];
+}

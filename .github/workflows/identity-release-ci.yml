@@ -41,6 +41,14 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx tsx prisma/seed.ts
+      - name: Verify studio work order without changing articles or their public links on PostgreSQL 18
+        env:
+          USD_STUDIO_ORDER_TEST: '1'
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_studio_order_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_studio_order_test
+          npx prisma migrate deploy
+          npm run test:e2e -- --runInBand --runTestsByPath test/studio-work-order.e2e-spec.ts
       - name: Replay all archive rows and repeat without duplicates
         env:
           USD_FULL_ARCHIVE_REPLAY: '1'

@@ -1,11 +1,12 @@
-import {useEffect,useId,useRef,useState,type FormEvent,type MouseEvent} from 'react';
-import {apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl} from '../api';
+import {useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type MouseEvent} from 'react';
+import {ArrowDown,ArrowUp} from 'lucide-react';
+import {apiGet,apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl} from '../api';
 import {Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import StudioOwnerVisibility from './StudioOwnerVisibility';
 import {isStudioPubliclyVisible,studioVisibilityCaption,studioProfileDraftVisibilityRevision} from './studio-owner-visibility-model';
 import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSource,type StudioProfileDraft} from './studio-preview-navigation';
-import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile} from './studio-model';
+import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile,type StudioWork} from './studio-model';
 
 const endpoint='/studio-applications/me/cabinet';
 const workLimit=8;
@@ -25,7 +26,7 @@ export function PhotoPreview({photo,studioId}:{photo:{id:string;caption:string};
  return src?<img src={src} alt={photo.caption||'Предпросмотр работы'}/>:<span role="status">Загружаем фото…</span>;
 }
 
-export type StudioCabinetCard={canComposeStudioWork?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+export type StudioCabinetCard={canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
 type Card=StudioCabinetCard;
 export function useStudioCabinet(accountId?:string){
  const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
@@ -50,12 +51,33 @@ export function StudioCabinet({accountId,resource}:{accountId?:string;resource:R
 }
 
 type Feedback={error?:string;notice?:string};
+const workIdShape=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+function orderedIds(works:StudioWork[]){
+ const ids=works.map(work=>work.id??'');
+ return ids.every(id=>workIdShape.test(id))&&new Set(ids).size===ids.length?ids:[];
+}
+const sameOrder=(a:string[],b:string[])=>a.length===b.length&&a.every((id,index)=>id===b[index]);
 function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts:Map<string,StudioProfileDraft>}){
  const headingId=useId(),portfolioId=useId(),profileId=useId(),servicesHelpId=useId();
  const [saved,setSaved]=useState(card),[archivedWorks,setArchivedWorks]=useState(card.archivedWorks??[]);
  const [description,setDescription]=useState(card.description),[services,setServices]=useState(card.profile.services.join('; '));
- const [operation,setOperation]=useState<'profile'|'restore'|'visibility'|null>(null);
+ const [operation,setOperation]=useState<'profile'|'restore'|'visibility'|'order-save'|'order-refresh'|null>(null);
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
+ const [order,setOrder]=useState<string[]|null>(null),[orderStale,setOrderStale]=useState(false),[orderUncertain,setOrderUncertain]=useState(false),[orderPosition,setOrderPosition]=useState('');
+ const [profileNeedsReview,setProfileNeedsReview]=useState(false);
+ const orderOpener=useRef<HTMLButtonElement>(null),orderHeading=useRef<HTMLHeadingElement>(null);
+ const movedControl=useRef<HTMLButtonElement|null>(null);
+ const orderFocus=useRef<'heading'|'opener'|null>(null);
+ useLayoutEffect(()=>{
+  // Focus the newly mounted control at commit time, so a later frame
+  // cannot steal focus from someone who already started moving a work.
+  if(orderFocus.current==='heading'&&order){orderFocus.current=null;orderHeading.current?.focus();}
+  if(orderFocus.current==='opener'&&!order){orderFocus.current=null;orderOpener.current?.focus();}
+  const control=movedControl.current;
+  movedControl.current=null;
+  // WebKit can drop focus when React moves the keyed row in the DOM.
+  if(control?.isConnected&&document.activeElement===document.body)control.focus({preventScroll:true});
+ },[order]);
  const submitting=useRef(false),draftRevision=useRef<string|undefined>(undefined),rowLinks=useRef(new Map<string,HTMLAnchorElement>());
  const revision=saved.revision,busy=operation!==null;
  const restored=useRef<ReturnType<typeof finishStudioPreview>>(undefined);
@@ -76,6 +98,8 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   return()=>cancelAnimationFrame(frame);
  },[accountId,card.id]);
  const canCompose=saved.canComposeStudioWork===true&&!!revision,works=saved.profile.works??[];
+ const baseOrder=orderedIds(works),canOrder=saved.canOrderStudioWorks===true&&!!revision&&baseOrder.length>=2;
+ const byId=new Map(works.map(work=>[work.id,work]));
  const unsaved=description!==saved.description||services!==saved.profile.services.join('; ');
  useEffect(()=>{
   if(unsaved)drafts.set(card.id,{description,services,revision:draftRevision.current??revision});
@@ -83,33 +107,107 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  },[drafts,card.id,description,services,revision,unsaved]);
  const cabinetUrl=endpoint+'/'+encodeURIComponent(card.id);
  function commitVisibility(next:Card){
-  if(unsaved)draftRevision.current=studioProfileDraftVisibilityRevision(saved,next,draftRevision.current);
-  else{draftRevision.current=undefined;setDescription(next.description);setServices(next.profile.services.join('; '));}
-  setSaved(next);
+  acceptCabinetSnapshot(next);
   if(Array.isArray(next.archivedWorks))setArchivedWorks(next.archivedWorks);
  }
  const writerLink=(id:string)=>'/participant/studio/write?author='+encodeURIComponent(card.id)+'&work='+encodeURIComponent(id);
  function guardWriterLink(event:MouseEvent<HTMLAnchorElement>){
   if(submitting.current||unsaved&&!window.confirm('В кабинете есть несохранённые изменения. Открыть редактор без них?'))event.preventDefault();
  }
+ function closeOrder(){
+  orderFocus.current='opener';
+  setOrder(null);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');
+ }
+ function beginOrder(){
+  if(!canOrder||submitting.current)return;
+  orderFocus.current='heading';
+  setOrder(baseOrder);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');setWorkFeedback({});
+ }
+ function moveInOrder(index:number,offset:-1|1,control:HTMLButtonElement){
+  if(!order||submitting.current||orderStale||orderUncertain)return;
+  const target=index+offset;
+  if(target<0||target>=order.length)return;
+  const changed=[...order];[changed[index],changed[target]]=[changed[target],changed[index]];
+  const title=byId.get(order[index])?.title??'Работа';
+  if(document.activeElement===control)movedControl.current=control;
+  setOrder(changed);setOrderPosition(`${title}: позиция ${target+1} из ${order.length}.`);setWorkFeedback({});
+ }
+ // A portfolio refresh may observe independent profile edits. Never discard work
+ // entered in this tab or silently overwrite someone else's edit to that field.
+ function acceptCabinetSnapshot(updated:Card){
+  const beforeServices=saved.profile.services.join('; '),afterServices=updated.profile.services.join('; ');
+  // A non-profile write can advance the shared revision. A preview draft
+  // may only rebase if its original profile and revision are still known.
+  if(draftRevision.current!==undefined)
+   draftRevision.current=studioProfileDraftVisibilityRevision(saved,updated,draftRevision.current);
+  if(description===saved.description)setDescription(updated.description);
+  if(services===beforeServices)setServices(afterServices);
+  if(description!==saved.description&&updated.description!==saved.description&&description!==updated.description||
+   services!==beforeServices&&afterServices!==beforeServices&&services!==afterServices){
+   draftRevision.current??=saved.revision;
+   setProfileNeedsReview(true);setProfileFeedback({notice:'Профиль обновили в другой вкладке. Ваши правки остались здесь. Проверьте поля и подтвердите сохранение.'});
+  }
+  setSaved(updated);
+ }
+ async function saveOrder(){
+  if(!canOrder||!revision||!order||orderStale||sameOrder(order,baseOrder)||submitting.current)return;
+  submitting.current=true;setOperation('order-save');setWorkFeedback({});
+  try{
+   const updated=await apiPatch<Card>(cabinetUrl+'/works/order',{revision,workIds:order});
+   if(updated?.id!==card.id||!updated.revision||!Array.isArray(updated.profile?.services)||!sameOrder(orderedIds(updated.profile.works??[]),order))
+    throw new Error('Сервер не подтвердил новый порядок. Можно повторить.');
+   acceptCabinetSnapshot(updated);closeOrder();setWorkFeedback({notice:'Порядок работ сохранён.'});
+  }catch(e){
+   if((e as {status?:number}|null)?.status===409){
+    setOrderStale(true);setWorkFeedback({error:'Портфолио изменилось. Сверьте свежий список перед сохранением.'});
+   }else{
+    // The server might have committed while the response was lost. Keep the
+    // exact attempted order and show no cached list as authoritative yet.
+    setOrderUncertain(true);setWorkFeedback({error:'Не удалось подтвердить сохранение. Сверьте свежий список или повторите ту же отправку.'});
+   }
+  }finally{submitting.current=false;setOperation(null);}
+ }
+ async function refreshOrder(intent:'reconcile'|'cancel'='reconcile'){
+  if(!order||(!orderStale&&!orderUncertain)||submitting.current)return;
+  submitting.current=true;setOperation('order-refresh');setWorkFeedback({});
+  try{
+   const data=await apiGet<{items:Card[]}>(endpoint);
+   const updated=data.items?.find(item=>item.id===card.id);
+   if(!updated?.revision||!Array.isArray(updated.profile?.services))throw new Error();
+   acceptCabinetSnapshot(updated);
+   if(Array.isArray(updated.archivedWorks))setArchivedWorks(updated.archivedWorks);
+   const fresh=orderedIds(updated.profile.works??[]);
+   if(updated.canOrderStudioWorks!==true||fresh.length<2){closeOrder();setWorkFeedback({notice:'Список обновлён. Менять порядок пока нельзя.'});return;}
+   if(sameOrder(order,fresh)){closeOrder();setWorkFeedback({notice:'Этот порядок уже сохранён.'});return;}
+   if(intent==='cancel'){closeOrder();setWorkFeedback({notice:'Показан актуальный порядок работ.'});return;}
+   const sameWorks=order.length===fresh.length&&fresh.every(id=>order.includes(id));
+   setOrder(sameWorks?order:fresh);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');
+   setWorkFeedback({notice:sameWorks?'Список обновлён. Проверьте и сохраните ваш порядок.':'Состав портфолио изменился. Расставьте работы заново.'});
+  }catch{setWorkFeedback({error:'Не удалось обновить список. Ваш порядок не потерян. Попробуйте снова.'});}
+  finally{submitting.current=false;setOperation(null);}
+ }
+ function cancelOrder(){
+  if(orderStale||orderUncertain){void refreshOrder('cancel');return;}
+  closeOrder();setWorkFeedback({});
+ }
  async function restoreArticle(id:string){
-  if(submitting.current||!canCompose||!revision)return;
+  if(order||submitting.current||!canCompose||!revision)return;
   if(works.length>=workLimit){setWorkFeedback({error:'В портфолио уже восемь работ.'});return;}
   submitting.current=true;setOperation('restore');setWorkFeedback({});
   try{
    const updated=await apiPatch<Card>(cabinetUrl+'/works/'+encodeURIComponent(id)+'/visibility',{revision,action:'restore'});
    if(updated.id!==card.id||!updated.revision||!updated.profile.works?.some(w=>w.id===id))
     throw new Error('Сервер не подтвердил возврат работы. Обновите кабинет.');
-   setSaved(updated);setArchivedWorks(old=>old.filter(w=>w.id!==id));setWorkFeedback({notice:'Работа возвращена в портфолио.'});
+   acceptCabinetSnapshot(updated);setArchivedWorks(old=>old.filter(w=>w.id!==id));setWorkFeedback({notice:'Работа возвращена в портфолио.'});
   }catch(e){setWorkFeedback({error:e instanceof Error?e.message:'Не удалось вернуть работу.'});}
   finally{submitting.current=false;setOperation(null);}
  }
  function editProfile(nextDescription:string,nextServices:string){
-  if(nextDescription===saved.description&&nextServices===saved.profile.services.join('; '))draftRevision.current=undefined;
+  if(nextDescription===saved.description&&nextServices===saved.profile.services.join('; ')){draftRevision.current=undefined;setProfileNeedsReview(false);}
   setDescription(nextDescription);setServices(nextServices);
  }
  async function saveProfile(event:FormEvent<HTMLFormElement>){
-  event.preventDefault();if(!canCompose||!revision||submitting.current)return;
+  event.preventDefault();if(order||!canCompose||!revision||submitting.current)return;
   setProfileFeedback({});
   const list=services.split(';').map(value=>value.trim()).filter(Boolean);
   if(!list.length||list.length>8||list.some(value=>value.length>64)||new Set(list.map(value=>value.toLocaleLowerCase('ru'))).size!==list.length){
@@ -117,10 +215,10 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   }
   submitting.current=true;setOperation('profile');
   try{
-   const updated=await apiPatch<Card>(cabinetUrl,{scope:'profile',revision:draftRevision.current??revision,description:description.trim(),services:list});
+   const updated=await apiPatch<Card>(cabinetUrl,{scope:'profile',revision:profileNeedsReview?revision:draftRevision.current??revision,description:description.trim(),services:list});
    if(updated.id!==card.id||!updated.revision||!Array.isArray(updated.profile?.services))
     throw new Error('Сервер не подтвердил сохранение. Обновите кабинет.');
-   draftRevision.current=undefined;setSaved(updated);setDescription(updated.description);setServices(updated.profile.services.join('; '));setProfileFeedback({notice:'Профиль студии сохранён.'});
+   draftRevision.current=undefined;setSaved(updated);setDescription(updated.description);setServices(updated.profile.services.join('; '));setProfileNeedsReview(false);setProfileFeedback({notice:'Профиль студии сохранён.'});
   }catch(e){setProfileFeedback({error:e instanceof Error?e.message:'Не удалось сохранить профиль студии.'});}
   finally{submitting.current=false;setOperation(null);}
  }
@@ -128,17 +226,35 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   <header className="usd-studio-cabinet-heading"><div><h3 id={headingId}>{saved.name}</h3>
    <p>{saved.profile.city} · {studioVisibilityCaption(saved)}</p></div>
    {isStudioPubliclyVisible(saved)&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}</header>
-  <StudioOwnerVisibility cabinetUrl={cabinetUrl} snapshot={saved} disabled={busy} onCommitted={commitVisibility} onBusyChange={pending=>{
+  <StudioOwnerVisibility cabinetUrl={cabinetUrl} snapshot={saved} disabled={busy||!!order} onCommitted={commitVisibility} onBusyChange={pending=>{
    submitting.current=pending;setOperation(pending?'visibility':null);
   }}/>
   <section className="usd-studio-cabinet-portfolio" aria-labelledby={portfolioId}>
    <header className="usd-studio-cabinet-section-head"><h4 id={portfolioId}>Портфолио</h4>
-    {canCompose&&works.length<workLimit&&<Link className="u-btn u-primary" onClick={guardWriterLink} aria-disabled={busy||undefined} to={writerLink('new')}>Добавить работу</Link>}
+    {!order&&<div className="usd-studio-cabinet-portfolio-actions">
+     {canOrder&&<button ref={orderOpener} type="button" className="u-btn u-quiet" disabled={busy} onClick={beginOrder}>Порядок работ</button>}
+     {canCompose&&works.length<workLimit&&<Link className="u-btn u-primary" onClick={guardWriterLink} aria-disabled={busy||undefined} to={writerLink('new')}>Добавить работу</Link>}
+    </div>}
    </header>
    {!canCompose&&<p role="status">Редактор работ пока недоступен.{works.length>0&&' Сохранённые работы можно посмотреть ниже.'}</p>}
    {canCompose&&works.length>=workLimit&&<p>В портфолио восемь работ. Чтобы добавить новую, перенесите одну из опубликованных статей в архив.</p>}
    {canCompose&&!works.length&&<p>Здесь появятся статьи о ваших работах.</p>}
-   {works.length>0&&<ol className="usd-studio-cabinet-works">{works.map((work,index)=><li key={work.id??index}>
+   {order?<section className="usd-studio-order" aria-label="Изменение порядка работ" aria-busy={busy||undefined}>
+    <h5 ref={orderHeading} tabIndex={-1}>Порядок работ</h5><p>Работы появятся на публичной странице в этом же порядке.</p>
+    <ol className="usd-studio-cabinet-works usd-studio-order-list" aria-label="Работы по порядку">{order.map((id,index)=>{
+     const work=byId.get(id);if(!work)return null;
+     return <li key={id}><span className="usd-studio-order-title">{work.title}</span><div className="usd-studio-order-controls">
+      <button type="button" className="u-btn u-quiet" aria-label={'Поднять: '+work.title} disabled={busy||orderStale||orderUncertain} aria-disabled={index===0||undefined} onClick={event=>moveInOrder(index,-1,event.currentTarget)}><ArrowUp size={18} aria-hidden/></button>
+      <button type="button" className="u-btn u-quiet" aria-label={'Опустить: '+work.title} disabled={busy||orderStale||orderUncertain} aria-disabled={index===order.length-1||undefined} onClick={event=>moveInOrder(index,1,event.currentTarget)}><ArrowDown size={18} aria-hidden/></button>
+     </div></li>;
+    })}</ol>
+    <p className="usd-studio-order-announcement" aria-live="polite">{orderPosition}</p>
+    <div className="usd-studio-cabinet-portfolio-actions">
+     {!orderStale&&<button type="button" className="u-btn u-primary" disabled={busy||sameOrder(order,baseOrder)} onClick={()=>void saveOrder()}>{operation==='order-save'?'Сохраняем…':orderUncertain?'Повторить сохранение':'Сохранить порядок'}</button>}
+     {(orderStale||orderUncertain)&&<button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>void refreshOrder()}>{operation==='order-refresh'?'Обновляем список…':'Сверить свежий список'}</button>}
+     <button type="button" className="u-btn u-quiet" disabled={busy} onClick={cancelOrder}>Отмена</button>
+    </div>
+   </section>:works.length>0&&<ol className="usd-studio-cabinet-works" aria-label="Работы по порядку">{works.map((work,index)=><li key={work.id??index}>
     {work.id?<Link className="u-text-link usd-studio-cabinet-preview" aria-label={'Предпросмотр: '+work.title}
      ref={(element:HTMLAnchorElement|null)=>{if(element)rowLinks.current.set(work.id!,element);else rowLinks.current.delete(work.id!);}}
      to={studioPreviewPath(card.id,work.id)} onClick={(event:MouseEvent<HTMLAnchorElement>)=>{if(submitting.current)event.preventDefault();}}
@@ -150,7 +266,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
      aria-disabled={busy||undefined} onClick={guardWriterLink} to={writerLink(work.id)}>Редактировать</Link>}
    </li>)}</ol>}
    {!!archivedWorks.length&&<details className="usd-studio-cabinet-archive"><summary>Архив работ</summary><ul>
-    {archivedWorks.map(w=><li key={w.id}><span>{w.title}</span><button type="button" className="u-btn u-quiet" disabled={busy||!canCompose}
+    {archivedWorks.map(w=><li key={w.id}><span>{w.title}</span><button type="button" className="u-btn u-quiet" disabled={busy||!canCompose||!!order}
      onClick={()=>void restoreArticle(w.id)}>Вернуть в портфолио</button></li>)}</ul></details>}
    {workFeedback.error&&<p role="alert">{workFeedback.error}</p>}{workFeedback.notice&&<p role="status">{workFeedback.notice}</p>}
   </section>
@@ -159,7 +275,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
    <label>О студии<textarea rows={4} maxLength={1000} value={description} onChange={event=>editProfile(event.target.value,services)} readOnly={busy||!canCompose}/></label>
    <label>Услуги<input maxLength={530} value={services} onChange={event=>editProfile(description,event.target.value)} required readOnly={busy||!canCompose} aria-describedby={canCompose?servicesHelpId:undefined}/></label>
    {canCompose&&<><small id={servicesHelpId}>До 8 услуг через точку с запятой.</small>
-    <button className="u-btn u-quiet" type="submit" disabled={busy||!unsaved}>{operation==='profile'?'Сохраняем…':'Сохранить профиль'}</button></>}
+    <button className="u-btn u-quiet" type="submit" disabled={busy||!unsaved||!!order}>{operation==='profile'?'Сохраняем…':profileNeedsReview?'Сохранить мои правки профиля':'Сохранить профиль'}</button></>}
    {profileFeedback.error&&<p role="alert">{profileFeedback.error}</p>}{profileFeedback.notice&&<p role="status">{profileFeedback.notice}</p>}
   </form>
  </article>;

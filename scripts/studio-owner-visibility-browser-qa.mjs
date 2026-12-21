@@ -10,7 +10,7 @@ import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 const tool=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'));
 const {chromium,webkit}=tool('playwright');
 const dist=resolve('frontend/dist');
-const endpoint='/studio-applications/me/cabinet',studio='fixture-studio',work='fixture-work';
+const endpoint='/studio-applications/me/cabinet',studio='studio-00000000-0000-4000-8000-000000000001',work='00000000-0000-4000-8000-000000000002';
 const cabinet='/usd-pro?view=studios&cabinet=1',catalog='/usd-pro?view=studios',publicWork='/usd-pro/'+studio+'/works/'+work;
 const server=createServer(async(req,res)=>{
  const path=resolve(dist,'.'+new URL(req.url,'http://127.0.0.1').pathname);
@@ -28,8 +28,9 @@ const browser=await ({chromium,webkit})[engine].launch(getBrowserLaunchOptions()
 try{
  for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){
   const context=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'}),writes=[],profileWrites=[];
-  const profile={city:'Тюмень',verifiedOn:'2026-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:work,title:'Система для Toyota',description:'Разбор настройки',photos:[]}]};
-  let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,ownerVisibilityVersion:0,revision:'r0',canComposeStudioWork:true,canManageStudioVisibility:true};
+  const secondWork={id:"00000000-0000-4000-8000-000000000003",title:"Установка фронта",description:"Динамики"},archived={id:"00000000-0000-4000-8000-000000000004",title:"Работа из архива"};
+  const profile={city:'Тюмень',verifiedOn:'2026-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:work,title:'Система для Toyota',description:'Разбор настройки',photos:[]},secondWork]};
+  let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,ownerVisibilityVersion:0,revision:'r0',canComposeStudioWork:true,canOrderStudioWorks:true,canManageStudioVisibility:true,archivedWorks:[archived]};
   const user={id:'fixture-account',email:'synthetic@example.test',role:'PARTICIPANT',participantId:'fixture-participant'};
   let mode='ok',readMode='ok',catalogMode='current',catalogReads=0,response,guestReads=0,guestMode='current',releaseGuest,holdOwner;
   const guest=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'});
@@ -65,6 +66,20 @@ try{
     if(mode==='delay')await new Promise(r=>response=r);
     return json(row);
    }
+   if(url.pathname===endpoint+'/'+studio+'/works/order'&&method==='PATCH'){
+    const draft=route.request().postDataJSON();
+    if(draft.revision!==row.revision)return json({message:'Conflict'},409);
+    assert.deepEqual(draft.workIds,[secondWork.id,work]);
+    row={...row,profile:{...row.profile,works:[...row.profile.works].reverse()},revision:'order-saved'};
+    return json(row);
+   }
+   if(url.pathname===endpoint+'/'+studio+'/works/'+archived.id+'/visibility'&&method==='PATCH'){
+    const draft=route.request().postDataJSON();
+    if(draft.revision!==row.revision)return json({message:'Conflict'},409);
+    assert.equal(draft.action,'restore');
+    row={...row,profile:{...row.profile,works:[...row.profile.works,archived]},archivedWorks:[],revision:'archive-restored'};
+    return json(row);
+   }
    if(url.pathname===endpoint+'/'+studio&&method==='PATCH'){
     const draft=route.request().postDataJSON();profileWrites.push(draft);
     if(draft.revision!==row.revision)return json({message:'Кабинет изменился'},409);
@@ -96,6 +111,11 @@ try{
    new MutationObserver(inspect).observe(document.documentElement,{subtree:true,characterData:true,childList:true});
   });
   await draft.fill('Важно: сохранить мой несохранённый текст');
+  await page.getByRole('link',{name:'Предпросмотр: Система для Toyota',exact:true}).click();
+  await page.getByRole('heading',{name:'Предпросмотр работы',exact:true}).waitFor();
+  await page.getByRole('button',{name:/В кабинет студии/}).click();
+  await hide.waitFor();
+  assert.equal(await draft.inputValue(),'Важно: сохранить мой несохранённый текст');
   await hide.click();await control.getByRole('button',{name:'Отмена',exact:true}).click();
   assert.equal(writes.length,0);
   assert.equal(await hide.evaluate(el=>document.activeElement===el),true);
@@ -138,9 +158,23 @@ try{
   await visitor.getByText('Работа недоступна',{exact:true}).waitFor();
   await guest.close();
 
-  await page.getByRole('button',{name:'Сохранить профиль'}).click();
+  const portfolio=page.getByRole('region',{name:'Портфолио',exact:true});
+  await portfolio.getByRole('button',{name:'Порядок работ',exact:true}).click();
+  const order=portfolio.getByRole('region',{name:'Изменение порядка работ',exact:true});
+  assert.equal(await show.isDisabled(),true,'visibility cannot change during an unresolved ordering operation');
+  await order.getByRole('button',{name:'Поднять: Установка фронта',exact:true}).click();
+  await order.getByRole('button',{name:'Сохранить порядок',exact:true}).click();
+  await portfolio.getByText('Порядок работ сохранён.',{exact:true}).waitFor();
+  assert.equal(await show.isEnabled(),true);
+  await portfolio.locator('summary').click();
+  await portfolio.getByRole('button',{name:'Вернуть в портфолио',exact:true}).click();
+  await portfolio.getByText('Работа возвращена в портфолио.',{exact:true}).waitFor();
+  const titles=await portfolio.getByRole('list',{name:'Работы по порядку'}).locator('.usd-studio-cabinet-preview span').allTextContents();
+  assert.deepEqual(titles,[secondWork.title,'Система для Toyota',archived.title]);
+  assert.equal(await draft.inputValue(),'Важно: сохранить мой несохранённый текст');
+  await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
-  assert.equal(profileWrites[0].revision,'r1','visibility-only change safely rebases unchanged profile base');
+  assert.equal(profileWrites[0].revision,'archive-restored','successive hide, order and archive safely advance the unchanged preview draft base');
   if(process.env.USD_VISIBILITY_PROOF_DIR){await mkdir(process.env.USD_VISIBILITY_PROOF_DIR,{recursive:true});await control.screenshot({path:join(process.env.USD_VISIBILITY_PROOF_DIR,engine+'-'+width+'.png')})}
   const elapsed=await page.evaluate(()=>performance.timeOrigin);
   catalogMode='stale';
@@ -217,20 +251,27 @@ try{
   await control.getByRole('alert').filter({hasText:/Не удалось подтвердить/}).waitFor();assert.equal(await hide.count(),0);
   readMode='ok';await control.getByRole('button',{name:'Проверить видимость'}).click();await hide.waitFor();
   await draft.fill('Мой локальный черновик');
-  mode='conflict';row={...row,description:'Другой автор менял описание',ownerHidden:true,isActive:false,revision:'admin-changed'};
+  mode='conflict';row={...row,description:'Другой автор менял описание',ownerHidden:true,ownerVisibilityVersion:row.ownerVisibilityVersion+1,isActive:false,revision:'admin-changed'};
   await hide.click();await confirm.click();await control.getByRole('alert').filter({hasText:/Кабинет изменился/}).waitFor();
   await control.getByText('Публикация недоступна',{exact:true}).waitFor();
   await control.getByText(/Ваше скрытие тоже сохранено/).waitFor();
   assert.equal(await hide.count()+await show.count(),0);assert.equal(writes.length,6);
   assert.equal(await draft.inputValue(),'Мой локальный черновик');
-  await page.getByRole('button',{name:'Сохранить профиль'}).click();
+  await page.getByText(/Профиль обновили в другой вкладке/).waitFor();
+  assert.equal(profileWrites.length,1,'visibility conflict must not write or clear the profile');
+  assert.equal(await page.getByRole('button',{name:'Сохранить профиль',exact:true}).count(),0);
+  // A second external edit after the notice still cannot be overwritten.
+  row={...row,description:'Ещё одна правка в другой вкладке',revision:'admin-changed-again'};
+  await page.getByRole('button',{name:'Сохранить мои правки профиля',exact:true}).click();
   await page.getByRole('alert').filter({hasText:/Кабинет изменился/}).last().waitFor();
-  assert.notEqual(profileWrites.at(-1).revision,'admin-changed','a conflicting remote profile edit still blocks stale Save');
+  assert.equal(profileWrites.at(-1).revision,'admin-changed','the explicit review only applies to the reported revision');
+  assert.equal(await draft.inputValue(),'Мой локальный черновик');
+  assert.equal(row.description,'Ещё одна правка в другой вкладке');
   row={...row,isActive:true,canManageStudioVisibility:false};await page.reload();
   await page.getByText(/Карточка скрыта в кабинете/).waitFor();
   assert.equal(await control.count(),0,'writer off must not offer a control');
   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
-  console.log(engine,width,'owner hide/show; dirty draft and stale-write guard; independent warm guest fails closed; remote restore wins over hide only with a newer version; late response and errors cannot revive a cached row; admin precedence; writer OFF');
+  console.log(engine,width,'owner hide/show; preview draft survives order/archive; stale-write guard; independent warm guest fails closed; remote restore wins over hide only with a newer version; late response and errors cannot revive a cached row; admin precedence; writer OFF');
   await context.close();
  }
 }finally{await browser.close();await new Promise(r=>server.close(r))}

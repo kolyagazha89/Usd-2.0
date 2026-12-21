@@ -5,7 +5,7 @@ import {StudioGalleryService,studioPhotoMaxBytes} from './studio-gallery.service
 import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req,Res,UploadedFile,UseInterceptors} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Roles} from '../auth/roles.decorator';
-import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkVisibilityDto} from './studio-applications.dto';
+import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto} from './studio-applications.dto';
 import {StudioApplicationsService} from './studio-applications.service';
 
 @Controller('studio-applications')
@@ -32,6 +32,10 @@ export class StudioApplicationsController{
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/works/:workId/visibility')
  setVisibility(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Param('workId') workId:string,@Body() dto:StudioWorkVisibilityDto){
   return this.service.saveDocument(req.user,id,workId,dto);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/works/order')
+ orderWorks(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:StudioWorkOrderDto){
+  return this.service.orderWorks(req.user,id,dto);
  }
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('me/cabinet/:id/photos')
  @UseInterceptors(FileInterceptor('file',{limits:{fileSize:studioPhotoMaxBytes,files:1,fields:0,parts:2}}))

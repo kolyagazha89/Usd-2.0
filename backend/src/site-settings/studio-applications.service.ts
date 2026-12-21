@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {fromStudioApplication,studioOwnerVisibilityVersion} from './studio-placement';
+import {reorderStudioWorks} from './studio-work-order';
 import {writeStudioDocument,moveStudioDocument} from './studio-work-document';
 import {asStudioObject,readStudioWorkUploads} from './studio-photo-registry';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
@@ -8,7 +9,7 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {lockSiteSettings,catalogRevision} from './catalog-concurrency';
 import {normalizeStudioApplication,studioApplicationIdentity} from './studio-applications-policy';
-import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkVisibilityDto} from './studio-applications.dto';
+import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto} from './studio-applications.dto';
 import {readStudioProfile,readStudioWorks} from './studio-profile';
 import {cabinetWorkId,retainStoredStudioWorks} from './studio-owner-reader-floor';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from './feature-controls';
@@ -41,7 +42,7 @@ function cabinetRow(value:unknown){
  // A legacy cabinet can echo a stable UUID even before the first edit.
  profile.works?.forEach((work,index)=>{work.id??=cabinetWorkId(work,index);});
  return {id:row.id,name:row.name,description:typeof row.description==='string'?row.description:'',profile,
-  canComposeStudioWork:true,ownerHidden:row.hiddenByOwner===true,canManageStudioVisibility:canManageStudioVisibility(),
+  canComposeStudioWork:true,canOrderStudioWorks:true,ownerHidden:row.hiddenByOwner===true,canManageStudioVisibility:canManageStudioVisibility(),
   ownerVisibilityVersion:studioOwnerVisibilityVersion(row),
   revision:catalogRevision(value),isPublished:row.isPublished===true,isActive:row.isActive!==false};
 }
@@ -157,6 +158,28 @@ export class StudioApplicationsService{
    if(moved)await tx.studioApplication.update({where:{id:id.slice(7)},data:{profile:{...privateProfile,studioWorkArchive:moved.archive} as Prisma.InputJsonObject}});
    const updated=rows.map((entry,i)=>i===index?{...row,studioProfile:{...profile,works}}:entry);
    const saved=await tx.siteSettings.update({where:{id:'default'},data:{partners:updated as Prisma.InputJsonArray},select:{partners:true}});
+   return cabinetRow(rowsOf(saved.partners)[index]);
+  });
+ }
+ async orderWorks(actor:Actor,id:string,input:StudioWorkOrderDto){
+  requireAvailable();
+  if(!/^studio-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))throw new NotFoundException('Студия не найдена.');
+  return this.db.$transaction(async tx=>{
+   // Serializes with document saves, publication/archiving and admin settings edits.
+   // No application JSON is read or written, so no separate gallery lock is needed.
+   await lockSiteSettings(tx);
+   const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true}});
+   if(!app)throw new NotFoundException('Студия не найдена.');
+   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:true}});
+   if(!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
+   const rows=rowsOf(settings?.partners),index=rows.findIndex(entry=>asStudioObject(entry).id===id);
+   const row=asStudioObject(rows[index]),current=cabinetRow(row);
+   if(!current)throw new NotFoundException('Студия не найдена.');
+   if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Откройте свежий список работ и повторите перестановку.');
+   const profile=asStudioObject(row.studioProfile),works=reorderStudioWorks(profile.works,input.workIds);
+   if(!works)return current;
+   const partners=rows.map((entry,i)=>i===index?{...row,studioProfile:{...profile,works}}:entry);
+   const saved=await tx.siteSettings.update({where:{id:'default'},data:{partners:partners as Prisma.InputJsonArray},select:{partners:true}});
    return cabinetRow(rowsOf(saved.partners)[index]);
   });
  }
