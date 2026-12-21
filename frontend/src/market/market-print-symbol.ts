@@ -1,4 +1,4 @@
-import {marketLabelKind} from './market-label-model.ts';
+import {marketStockQr} from './market-label-model.ts';
 
 export type PaperFormat='a4'|'roll'|'wide';
 // Usable width after padding and quiet zones that are included in the symbol.
@@ -14,9 +14,9 @@ export function code128Modules(value:string){
  const check=symbols.reduce((sum,n,i)=>sum+(i+1)*n,104)%103;
  return quiet+[104,...symbols,check,106].map(n=>Array.from(widths[n],(v,i)=>(i%2?'0':'1').repeat(Number(v))).join('')).join('')+quiet;
 }
-export function marketPrintSymbol(code:string,barcode:string|null,format:PaperFormat){
- const existing=marketLabelKind(code,barcode);
- if(!existing||existing.format==='EAN13')return existing;
+export function marketPrintSymbol(code:string,format:PaperFormat){
+ const existing=marketStockQr(code);
+ if(!existing)return null;
  const data='USD:'+code,modules=code128Modules(data);
  return modules&&modules.length*labelModuleMm[format]<=labelFormatWidth[format]?{format:'CODE128',data} as const:existing;
 }

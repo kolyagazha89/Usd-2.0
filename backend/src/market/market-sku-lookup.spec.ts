@@ -32,6 +32,19 @@ test('numeric manual input checks both namespaces without preferring the wrong v
  await service.lookupSku(admin,'manual',' usd-abc_1 ');
  expect(findMany.mock.calls[2][0].where).toEqual({code:'USD-ABC_1'});
 });
+test('a previously printed stock code still selects the original row after supplier EAN reassignment',async()=>{
+ const original={...sample,id:'first',code:'CAP-L',barcode:'4006381333931' as string|null};
+ const replacement={...sample,id:'second',code:'CAP-M',barcode:null as string|null};
+ const {findMany,service}=fixture();
+ findMany.mockImplementation(async ({where:{code,barcode}}:{where:{code?:string;barcode?:string}})=>
+  [original,replacement].filter(row=>code?row.code===code:row.barcode===barcode));
+ const oldSticker='CAP-L';
+ await expect(service.lookupSku(admin,'sku',oldSticker)).resolves.toMatchObject({sku:{id:'first'}});
+ await expect(service.lookupSku(admin,'barcode','4006381333931')).resolves.toMatchObject({sku:{id:'first'}});
+ replacement.barcode=original.barcode;original.barcode=null;
+ await expect(service.lookupSku(admin,'barcode','4006381333931')).resolves.toMatchObject({sku:{id:'second'}});
+ await expect(service.lookupSku(admin,'sku',oldSticker)).resolves.toMatchObject({sku:{id:'first'}});
+});
 test('explicit rejection or not found does not trigger a fuzzy match or stock action',async()=>{
  const {findMany,service}=fixture();
  for(const [kind,value] of [['unknown','SKU'],['barcode','123'],['sku','https://foo'],['manual','Aß'],

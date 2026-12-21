@@ -16,15 +16,18 @@ LINEAR = 'USD:'
 QR = 'USD-MARKET-SKU:'
 EAN = '4006381333931'
 for name, mm, expected in [
-    ('a4',(210,297),[[('Code128',LINEAR+AUTO)] * 2 + [('EAN13',EAN),('QRCode',QR+LONG)]]),
-    ('roll',(58,40),[[('QRCode',QR+AUTO)],[('QRCode',QR+AUTO)],[('EAN13',EAN)],[('Code128',LINEAR+'A')]]),
-    ('wide',(80,40),[[('Code128',LINEAR+AUTO)],[('Code128',LINEAR+AUTO)],[('EAN13',EAN)],[('Code128',LINEAR+'A')]])
+    ('a4',(210,297),[[('Code128',LINEAR+AUTO)] * 2 + [('Code128',LINEAR+'CAP-L'),('QRCode',QR+LONG)]]),
+    ('manufacturer',(210,297),[[('EAN13',EAN)]]),
+    ('roll',(58,40),[[('QRCode',QR+AUTO)],[('QRCode',QR+AUTO)],[('Code128',LINEAR+'CAP-L')],[('Code128',LINEAR+'A')]]),
+    ('wide',(80,40),[[('Code128',LINEAR+AUTO)],[('Code128',LINEAR+AUTO)],[('Code128',LINEAR+'CAP-L')],[('Code128',LINEAR+'A')]])
 ]:
     with fitz.open(DIRECTORY / (name+'.pdf')) as document:
         assert len(document) == len(expected), (name,'page count',len(document))
         for page, symbols in zip(document,expected):
             assert all(abs(n*25.4/72-size) < 0.4 for n,size in zip((page.rect.width,page.rect.height),mm)), (name,page.rect)
-            assert 'Футболка USD' in page.get_text() and 'Параметры этикетки' not in page.get_text(), (name,'print-only content')
+            text = page.get_text()
+            assert 'Футболка USD' in text and 'Параметры этикетки' not in text, (name,'print-only content')
+            assert ('EAN-13 производителя' in text) == (name == 'manufacturer'), (name,'printed label source')
             for dpi in [203,300]:
                 raster = page.get_pixmap(dpi=dpi,colorspace=fitz.csGRAY)
                 image = Image.frombytes('L',(raster.width,raster.height),raster.samples)
