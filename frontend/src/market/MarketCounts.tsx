@@ -88,10 +88,10 @@ export default function MarketCounts({points,variants,onChange}:{points:Point[];
   {!selected&&<MarketStockProductScan onPicked={item=>{setScanned(item);setSku(item.id);setSelected(null);}}/>}
   <form className="usd-market-admin-form" aria-label="Позиция для сверки" onSubmit={event=>{event.preventDefault();if(point&&sku)setSelected({sku,point})}}>
    <div className="form-grid-2">
-    <label>Точка<select value={point} onChange={event=>{setPoint(event.target.value);setSelected(null)}} required>
+    <label>Точка<select aria-label="Точка" value={point} onChange={event=>{setPoint(event.target.value);setSelected(null)}} required>
      <option value="">Выберите точку</option>{points.filter(item=>item.isActive).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>
-    <label>Товар<select value={sku} onChange={event=>{setSku(event.target.value);setSelected(null)}} required>
+    <label>Товар<select aria-label="Товар" value={sku} onChange={event=>{setSku(event.target.value);setSelected(null)}} required>
      <option value="">Выберите товар</option>{scanned&&!variants.some(item=>item.sku.id===scanned.id)&&<option value={scanned.id}>{scanned.label}</option>}{variants.map(item=><option key={item.sku.id} value={item.sku.id}>{item.title} · {item.sku.variant} · {item.sku.code}</option>)}
     </select></label>
    </div>

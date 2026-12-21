@@ -256,10 +256,10 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
      {resource.data&&<><form key={selectedSku} className="usd-market-admin-form" onSubmit={event=>void adjust(event)} aria-label="Движение товара" onChange={()=>setAdjustKey(null)}>
       <fieldset disabled={busy}>
        <h2>Движение товара</h2>
-       <label>Точка получения<select value={currentPoint?.id??''} required onChange={event=>{setSelectedPoint(event.target.value);setMovementPage(0)}}>
+       <label>Точка получения<select aria-label="Точка получения" value={currentPoint?.id??''} required onChange={event=>{setSelectedPoint(event.target.value);setMovementPage(0)}}>
         <option value="">Выберите точку</option>{points.map(point=><option key={point.id} value={point.id}>{point.name}</option>)}
        </select></label>
-       <label>Вариант товара<select value={currentSku?.id??''} required onChange={event=>{setSelectedSku(event.target.value);setMovementPage(0)}}>
+       <label>Вариант товара<select aria-label="Вариант товара" value={currentSku?.id??''} required onChange={event=>{setSelectedSku(event.target.value);setMovementPage(0)}}>
         <option value="">Выберите SKU</option>{variants.map(({sku,title})=><option key={sku.id} value={sku.id}>{sku.code} · {title} · {sku.variant}</option>)}
        </select></label>
        {currentSku&&currentPoint&&<p>На складе: {inventory?.onHand??0} · В резерве: {inventory?.reserved??0} · Доступно: {(inventory?.onHand??0)-(inventory?.reserved??0)}</p>}

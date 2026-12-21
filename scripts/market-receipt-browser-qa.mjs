@@ -132,7 +132,7 @@ try{
    await selection.getByRole('button',{name:'Открыть сверку'}).click();
    const count=counts.getByRole('form',{name:'Сверка физического остатка'});
    await count.waitFor();
-   assert.match(await count.getByRole('definition').first().innerText(),/8/);
+   assert.match(await count.locator('.usd-market-stock-summary dd').first().innerText(),/8/);
    assert.equal(await count.getByRole('button',{name:'Подтвердить сверку'}).isDisabled(),true);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'stock scanner and result must fit the viewport');
    await page.getByRole('button',{name:'Остатки',exact:true}).click();
