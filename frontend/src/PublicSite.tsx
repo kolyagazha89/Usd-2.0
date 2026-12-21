@@ -9,12 +9,13 @@ import {ArrowUpRight} from "lucide-react";
 import {usePublicFavorites} from './public/use-public-favorites';
 import type {CalendarFilter} from './participant/interface-filters';
 import {PageSkeleton} from './ui/PageSkeleton';
-import {lazy, Suspense, useCallback, useMemo, useEffect, useState} from 'react';
+import {lazy, Suspense, useCallback, useMemo, useEffect, useRef, useState} from 'react';
 import PremiumHome from './public/PremiumHome';
 import {Photo as PublicPhoto, Link as PublicLink, EmptyState, Button, PublicReadError} from './public/PremiumUI';
 import {recordConsentedTrafficVisit} from './public/traffic-tracking';
 import {communityRoutes, communityTitle} from './public/community-routes';
 import {studioWorkRoute} from './studios/studio-model';
+import {studioVisibilityChanged,updateHiddenStudioIds,withoutHiddenStudios,type StudioVisibilityChange} from './studios/studio-owner-visibility-model';
 import {publicLegalPageDocumentPath} from './public/public-document-links';
 import {PremiumProvider, PremiumHeader, PremiumFooter, PublicMetadata} from './public/PremiumShell';
 import {visiblePublicNavigationItems} from './public/navigation-model';
@@ -62,11 +63,33 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const [stageDetailLoading,setStageDetailLoading]=useState(false),[stageDetailSettledId,setStageDetailSettledId]=useState<string|null>(null),[stageDetailError,setStageDetailError]=useState(''),[stageDetailRetry,setStageDetailRetry]=useState(0),[stageDetailData,setStageDetailData]=useState<any>(null);
  const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=route==='/tools'?'tools':/^\/equipment(?:\/[^/]+)?$/.test(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))||studioWorkRoute(route)?'community':route==='/'?'home':'not-found';
  const settingsRead=usePublicResource<any>('/site-settings/public?view=site');
+ const [studioChanges,setStudioChanges]=useState<{epoch:number;hidden:ReadonlySet<string>}>({epoch:0,hidden:new Set()});
+ const studioSettingsRequested=useRef(0);
+ const studioArea=/^\/(?:usd-pro|partners)(?:\/|$)/.test(route);
+ const studioCabinet=studioArea&&new URLSearchParams(path.split('?')[1]??'').get('cabinet')==='1';
+ useEffect(()=>{
+  const record=(event:Event)=>{
+   const change=(event as CustomEvent<StudioVisibilityChange>).detail;
+   if(!change||typeof change.id!=='string'||!change.id||change.id.length>160||typeof change.visible!=='boolean')return;
+   setStudioChanges(state=>({epoch:state.epoch+1,hidden:updateHiddenStudioIds(state.hidden,change)}));
+  };
+  window.addEventListener(studioVisibilityChanged,record);
+  return()=>window.removeEventListener(studioVisibilityChanged,record);
+ },[]);
+ useEffect(()=>{
+  // The settings loading skeleton would otherwise unmount the owner cabinet.
+  // Refresh only in a reader; suppress an authoritatively hidden card even
+  // if the old response is still visible or the network call fails.
+  if(studioArea&&!studioCabinet&&studioChanges.epoch>studioSettingsRequested.current){
+   studioSettingsRequested.current=studioChanges.epoch;
+   settingsRead.retry();
+  }
+ },[studioArea,studioCabinet,studioChanges.epoch]);
  const requiresDocuments=['rules','stage-detail','privacy','terms','consent'].includes(page)||route==='/documents';
  const documentRead=usePublicResource<any>(requiresDocuments?'/site-settings/public?view=documents':'');
  const baseSettings=settingsRead.data?.settings??settingsRead.data??EMPTY_SETTINGS;
  const fullSettings=documentRead.data?.settings??documentRead.data;
- const settings=useMemo(()=>fullSettings?{...baseSettings,...fullSettings}:baseSettings,[fullSettings,baseSettings]);
+ const settings=useMemo(()=>withoutHiddenStudios(fullSettings?{...baseSettings,...fullSettings}:baseSettings,studioChanges.hidden),[fullSettings,baseSettings,studioChanges.hidden]);
  const stagesRead=usePublicResource<any>(['home','results'].includes(page)?'/stages/public':'');
  const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
  const calendarFilterCount=[stageSeason!=='LATEST',calendarFilter!=='all',savedStagesOnly].filter(Boolean).length;
