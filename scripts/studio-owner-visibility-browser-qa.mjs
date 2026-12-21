@@ -1,0 +1,132 @@
+// Built USD on loopback; all private/public responses are synthetic.
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {readFile,mkdir} from 'node:fs/promises';
+import {join,resolve,extname,sep} from 'node:path';
+import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
+import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
+
+const tool=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'));
+const {chromium,webkit}=tool('playwright');
+const dist=resolve('frontend/dist');
+const endpoint='/studio-applications/me/cabinet',studio='fixture-studio',work='fixture-work';
+const cabinet='/usd-pro?view=studios&cabinet=1',catalog='/usd-pro?view=studios',publicWork='/usd-pro/'+studio+'/works/'+work;
+const server=createServer(async(req,res)=>{
+ const path=resolve(dist,'.'+new URL(req.url,'http://127.0.0.1').pathname);
+ if(!path.startsWith(dist+sep)&&path!==dist){res.writeHead(404).end();return}
+ try{
+  const fallback=path===dist||!extname(path);
+  const file=fallback?join(dist,'index.html'):path;
+  const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.woff2':'font/woff2','.png':'image/png','.svg':'image/svg+xml','.webp':'image/webp'};
+  res.writeHead(200,{'Content-Type':mime[extname(file)]??'application/octet-stream'}).end(await readFile(file));
+ }catch{res.writeHead(404).end()}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const origin='http://127.0.0.1:'+server.address().port,engine=process.env.USD_QA_BROWSER??'chromium';
+const browser=await ({chromium,webkit})[engine].launch(getBrowserLaunchOptions());
+try{
+ for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){
+  const context=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'}),writes=[],profileWrites=[];
+  const profile={city:'Тюмень',verifiedOn:'2026-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:work,title:'Система для Toyota',description:'Разбор настройки',photos:[]}]};
+  let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,revision:'r0',canComposeStudioWork:true,canManageStudioVisibility:true};
+  const user={id:'fixture-account',email:'synthetic@example.test',role:'PARTICIPANT',participantId:'fixture-participant'};
+  let mode='ok',readMode='ok',catalogMode='current',catalogReads=0,response;
+  const publicPartner=()=>({id:studio,name:row.name,description:row.description,tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,studioProfile:row.profile});
+  await context.route('**/*',async route=>{
+   const url=new URL(route.request().url()),method=route.request().method();
+   if(url.origin===origin)return route.continue();
+   if(!isCandidateApiRequest(url))return route.abort();
+   const cors={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,PATCH,POST,OPTIONS','access-control-allow-headers':'content-type,authorization'};
+   const json=(data,status=200)=>route.fulfill({json:data,status,headers:cors});
+   if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
+   if(url.pathname==='/auth/refresh')return json({user,accessToken:'fixed-synthetic-token'});
+   if(url.pathname==='/auth/me')return json(user);
+   if(url.pathname==='/site-settings/public'){
+    catalogReads++;
+    if(catalogMode==='failure')return json({message:'Temporary error'},503);
+    return json({settings:{partners:catalogMode==='stale'||(!row.ownerHidden&&row.isActive&&row.isPublished)?[publicPartner()]:[],
+     features:{usdPro:true,studioComposer:true},homepage:{blocks:[]}}});
+   }
+   if(url.pathname===endpoint&&method==='GET')return readMode==='ok'?json({items:[row]}):json({message:'Temporary error'},503);
+   if(url.pathname===endpoint+'/'+studio+'/visibility'&&method==='PATCH'){
+    const draft=route.request().postDataJSON();writes.push(draft);
+    if(mode==='conflict'||draft.revision!==row.revision)return json({message:'Conflict'},409);
+    if(mode==='unknown')return route.abort('failed');
+    row={...row,ownerHidden:draft.hidden,revision:'r'+writes.length};
+    if(mode==='lost')return route.abort('failed');
+    if(mode==='delay')await new Promise(r=>response=r);
+    return json(row);
+   }
+   if(url.pathname===endpoint+'/'+studio&&method==='PATCH'){
+    const draft=route.request().postDataJSON();profileWrites.push(draft);
+    if(draft.revision!==row.revision)return json({message:'Кабинет изменился'},409);
+    row={...row,description:draft.description,profile:{...row.profile,services:draft.services},revision:'profile-saved'};
+    return json(row);
+   }
+   return json([]);
+  });
+  const page=await context.newPage();page.setDefaultTimeout(13_000);
+  await page.addInitScript(()=>{window.visibilityCalls=[];window.addEventListener('usd:studio-visibility-changed',e=>window.visibilityCalls.push(e.detail))});
+  await page.goto(origin+cabinet);
+  const dismiss=page.getByRole('button',{name:'Только необходимые',exact:true});
+  await dismiss.waitFor({timeout:1800}).then(()=>dismiss.click(),()=>{});
+  const control=page.getByRole('region',{name:'Видимость студии'}),draft=page.getByRole('textbox',{name:'О студии'});
+  const hide=control.getByRole('button',{name:'Скрыть студию',exact:true}),show=control.getByRole('button',{name:'Показать студию',exact:true});
+  await draft.fill('Важно: сохранить мой несохранённый текст');
+  await hide.click();await control.getByRole('button',{name:'Отмена',exact:true}).click();
+  assert.equal(writes.length,0);
+  assert.equal(await hide.evaluate(el=>document.activeElement===el),true);
+  await hide.click();mode='delay';
+  const confirm=control.getByRole('button',{name:'Подтвердить скрытие',exact:true});
+  const readsBefore=catalogReads;
+  await confirm.click();
+  const waiting=control.getByRole('button',{name:'Сохраняем…',exact:true});
+  await waiting.waitFor();assert.equal(await waiting.isEnabled(),false);assert.equal(await control.getByText('В каталоге',{exact:true}).count(),1);
+  for(let i=0;!response&&i<100;i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(typeof response,'function');response();
+  await show.waitFor();
+  assert.equal(await draft.inputValue(),'Важно: сохранить мой несохранённый текст');
+  assert.equal(catalogReads,readsBefore,'no global skeleton over the dirty editor');
+  assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.visibilityCalls),[{id:studio,visible:false}]);
+  assert.deepEqual(writes,[{hidden:true,revision:'r0'}]);
+  await page.getByRole('button',{name:'Сохранить профиль'}).click();
+  await page.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
+  assert.equal(profileWrites[0].revision,'r1','visibility-only change safely rebases unchanged profile base');
+  if(process.env.USD_VISIBILITY_PROOF_DIR){await mkdir(process.env.USD_VISIBILITY_PROOF_DIR,{recursive:true});await control.screenshot({path:join(process.env.USD_VISIBILITY_PROOF_DIR,engine+'-'+width+'.png')})}
+  const elapsed=await page.evaluate(()=>performance.timeOrigin);
+  catalogMode='stale';
+  const warmRead=page.waitForResponse(result=>isCandidateApiRequest(result.url())&&new URL(result.url()).pathname==='/site-settings/public');
+  await page.getByRole('link',{name:'Каталог студий автозвука'}).click();
+  await page.waitForURL(origin+catalog);
+  await warmRead;
+  await page.getByText('Проверенные карточки ещё не опубликованы',{exact:true}).waitFor();
+  assert.ok(catalogReads>readsBefore);assert.equal(await page.getByRole('heading',{name:row.name,exact:true}).count(),0);
+  await page.evaluate(path=>{history.pushState({},'',path);dispatchEvent(new PopStateEvent('popstate'))},publicWork);
+  await page.getByText('Работа недоступна',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>performance.timeOrigin),elapsed,'reader stayed in the same warm document');
+  await page.goto(origin+cabinet);await show.waitFor(); // server-authoritative hidden state survives reload
+  await show.click();mode='lost';await control.getByRole('button',{name:'Подтвердить показ'}).click();
+  await hide.waitFor();assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),1);assert.equal(writes.length,2);
+  mode='unknown';readMode='error';await hide.click();await confirm.click();
+  await control.getByRole('alert').filter({hasText:/Не удалось подтвердить/}).waitFor();assert.equal(await hide.count(),0);
+  readMode='ok';await control.getByRole('button',{name:'Проверить видимость'}).click();await hide.waitFor();
+  await draft.fill('Мой локальный черновик');
+  mode='conflict';row={...row,description:'Другой автор менял описание',ownerHidden:true,isActive:false,revision:'admin-changed'};
+  await hide.click();await confirm.click();await control.getByRole('alert').filter({hasText:/Кабинет изменился/}).waitFor();
+  await control.getByText('Публикация недоступна',{exact:true}).waitFor();
+  await control.getByText(/Ваше скрытие тоже сохранено/).waitFor();
+  assert.equal(await hide.count()+await show.count(),0);assert.equal(writes.length,4);
+  assert.equal(await draft.inputValue(),'Мой локальный черновик');
+  await page.getByRole('button',{name:'Сохранить профиль'}).click();
+  await page.getByRole('alert').filter({hasText:/Кабинет изменился/}).last().waitFor();
+  assert.notEqual(profileWrites.at(-1).revision,'admin-changed','a conflicting remote profile edit still blocks stale Save');
+  row={...row,isActive:true,canManageStudioVisibility:false};await page.reload();
+  await page.getByText(/Карточка скрыта в кабинете/).waitFor();
+  assert.equal(await control.count(),0,'writer off must not offer a control');
+  assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
+  console.log(engine,width,'owner hide/show; dirty draft and stale-write guard; warm hidden catalog/work; admin precedence; writer OFF');
+  await context.close();
+ }
+}finally{await browser.close();await new Promise(r=>server.close(r))}

@@ -2,6 +2,8 @@ import {useEffect,useId,useRef,useState,type FormEvent,type MouseEvent} from 're
 import {apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl} from '../api';
 import {Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
+import StudioOwnerVisibility from './StudioOwnerVisibility';
+import {isStudioPubliclyVisible,studioVisibilityCaption,studioProfileDraftVisibilityRevision} from './studio-owner-visibility-model';
 import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSource,type StudioProfileDraft} from './studio-preview-navigation';
 import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile} from './studio-model';
 
@@ -23,7 +25,7 @@ export function PhotoPreview({photo,studioId}:{photo:{id:string;caption:string};
  return src?<img src={src} alt={photo.caption||'Предпросмотр работы'}/>:<span role="status">Загружаем фото…</span>;
 }
 
-export type StudioCabinetCard={canComposeStudioWork?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+export type StudioCabinetCard={canComposeStudioWork?:boolean;ownerHidden?:boolean;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
 type Card=StudioCabinetCard;
 export function useStudioCabinet(accountId?:string){
  const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
@@ -52,7 +54,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const headingId=useId(),portfolioId=useId(),profileId=useId(),servicesHelpId=useId();
  const [saved,setSaved]=useState(card),[archivedWorks,setArchivedWorks]=useState(card.archivedWorks??[]);
  const [description,setDescription]=useState(card.description),[services,setServices]=useState(card.profile.services.join('; '));
- const [operation,setOperation]=useState<'profile'|'restore'|null>(null);
+ const [operation,setOperation]=useState<'profile'|'restore'|'visibility'|null>(null);
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
  const submitting=useRef(false),draftRevision=useRef<string|undefined>(undefined),rowLinks=useRef(new Map<string,HTMLAnchorElement>());
  const revision=saved.revision,busy=operation!==null;
@@ -80,6 +82,12 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   else drafts.delete(card.id);
  },[drafts,card.id,description,services,revision,unsaved]);
  const cabinetUrl=endpoint+'/'+encodeURIComponent(card.id);
+ function commitVisibility(next:Card){
+  if(unsaved)draftRevision.current=studioProfileDraftVisibilityRevision(saved,next,draftRevision.current);
+  else{draftRevision.current=undefined;setDescription(next.description);setServices(next.profile.services.join('; '));}
+  setSaved(next);
+  if(Array.isArray(next.archivedWorks))setArchivedWorks(next.archivedWorks);
+ }
  const writerLink=(id:string)=>'/participant/studio/write?author='+encodeURIComponent(card.id)+'&work='+encodeURIComponent(id);
  function guardWriterLink(event:MouseEvent<HTMLAnchorElement>){
   if(submitting.current||unsaved&&!window.confirm('В кабинете есть несохранённые изменения. Открыть редактор без них?'))event.preventDefault();
@@ -118,8 +126,11 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  }
  return <article className="usd-studio-cabinet-card" aria-labelledby={headingId}>
   <header className="usd-studio-cabinet-heading"><div><h3 id={headingId}>{saved.name}</h3>
-   <p>{saved.profile.city} · {saved.isPublished&&saved.isActive?'Карточка опубликована':'Карточка скрыта редакцией'}</p></div>
-   {saved.isPublished&&saved.isActive&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}</header>
+   <p>{saved.profile.city} · {studioVisibilityCaption(saved)}</p></div>
+   {isStudioPubliclyVisible(saved)&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}</header>
+  <StudioOwnerVisibility cabinetUrl={cabinetUrl} snapshot={saved} disabled={busy} onCommitted={commitVisibility} onBusyChange={pending=>{
+   submitting.current=pending;setOperation(pending?'visibility':null);
+  }}/>
   <section className="usd-studio-cabinet-portfolio" aria-labelledby={portfolioId}>
    <header className="usd-studio-cabinet-section-head"><h4 id={portfolioId}>Портфолио</h4>
     {canCompose&&works.length<workLimit&&<Link className="u-btn u-primary" onClick={guardWriterLink} aria-disabled={busy||undefined} to={writerLink('new')}>Добавить работу</Link>}
