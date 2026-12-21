@@ -116,6 +116,14 @@ jobs:
         run: |
           node scripts/studio-hub-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/studio-hub-browser-qa.mjs
+      - name: Verify studio work ordering, retries and preservation of unsaved profile changes
+        if: matrix.suite == 'visuals'
+        working-directory: frontend
+        env:
+          USD_TEST_WIDTHS: '320,390,1440'
+        run: |
+          export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
+          node test/studio-work-order.browser.mjs
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs
