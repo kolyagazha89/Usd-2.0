@@ -15,7 +15,7 @@ const fixtures=[
 const archived={id:'02ac70f8-8846-4564-9ed0-9f737704d1a4',title:'Архивная работа'};
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1';
 const base='/api/studio-applications/me/cabinet';
-let works,revision,description,capability,failures,requests,pack,css;
+let works,revision,description,capability,failures,failedReads,requests,pack,css;
 const card=(withArchive=true)=>({id,name:'Студия «Контур»',description,isPublished:true,isActive:true,canComposeStudioWork:true,
  ...(capability?{canOrderStudioWorks:true}:{}),...(withArchive?{archivedWorks:[archived]}:{}),revision:String(revision).padStart(64,'0'),
  profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services:['DSP'],works}});
@@ -25,7 +25,10 @@ const server=createServer(async(req,res)=>{
  if(pathname==='/test.js')return res.writeHead(200,{'content-type':'text/javascript'}).end(pack);
  if(pathname==='/test.css')return res.writeHead(200,{'content-type':'text/css'}).end(css);
  if(pathname==='/api/auth/refresh')return end(res,{accessToken:'fixture-token',user:{id:'fixture',role:'PARTICIPANT'}});
- if(pathname===base&&req.method==='GET')return end(res,{items:[card()]});
+ if(pathname===base&&req.method==='GET'){
+  if(failedReads>0){failedReads--;return end(res,{message:'Список временно недоступен'},503);}
+  return end(res,{items:[card()]});
+ }
  if(pathname===`${base}/${id}/works/order`&&req.method==='PATCH'){
   let body='';for await(const chunk of req)body+=chunk;
   const input=JSON.parse(body);requests.push(input);
@@ -57,12 +60,12 @@ try{
    try{
     const page=await context.newPage();page.setDefaultTimeout(7500);
     await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    works=fixtures.slice(0,2);revision=1;description='Описание на сайте';capability=true;failures=[];requests=[];
+    works=fixtures.slice(0,2);revision=1;description='Описание на сайте';capability=true;failures=[];failedReads=0;requests=[];
     await page.goto(origin);
     const portfolio=page.getByRole('region',{name:'Портфолио',exact:true});
     const opener=portfolio.getByRole('button',{name:'Порядок работ',exact:true});
     const start=()=>opener.click();
-    const save=()=>portfolio.getByRole('button',{name:'Сохранить порядок',exact:true}).click();
+    const save=()=>portfolio.getByRole('button',{name:/^(Сохранить порядок|Повторить сохранение)$/}).click();
     const order=page.getByRole('region',{name:'Изменение порядка работ'});
     await opener.waitFor();
     assert.match(await portfolio.getByRole('link',{name:'Добавить работу',exact:true}).getAttribute('href'),/work=new$/);
@@ -86,7 +89,7 @@ try{
     assert.equal(requests.length,0);assert.equal(await page.getByLabel('О студии').inputValue(),'Локальные правки профиля');
     assert.match((await titles(page))[0],/Монтаж/);
     await start();await move.click();
-    failures.push('before');await save();await portfolio.getByRole('alert').getByText(/Не удалось сохранить порядок/).waitFor();
+    failures.push('before');await save();await portfolio.getByRole('alert').getByText(/Не удалось подтвердить сохранение/).waitFor();
     assert.deepEqual(await titles(page),[fixtures[1].title,fixtures[0].title]);
     await save();await pauseOnSaved(page);
     assert.deepEqual(requests[1],requests[0],'retry uses the identical payload');
@@ -102,7 +105,7 @@ try{
     assert.equal(requests.length,sent,'fresh snapshot is read-only');
     assert.equal(await page.getByLabel('О студии').inputValue(),'Локальные правки профиля');
     assert.equal(await page.getByRole('button',{name:'Сохранить мои правки профиля'}).count(),1);
-    failures.push('after');await save();await portfolio.getByRole('alert').getByText(/Не удалось сохранить порядок/).waitFor();
+    failures.push('after');await save();await portfolio.getByRole('alert').getByText(/Не удалось подтвердить сохранение/).waitFor();
     await save();await order.getByRole('button',{name:'Сверить свежий список'}).click();
     await portfolio.getByText('Этот порядок уже сохранён.',{exact:true}).waitFor();
     assert.equal(requests.at(-2).revision,requests.at(-1).revision);assert.equal(description,'Обновили в другом окне');
@@ -113,6 +116,21 @@ try{
     assert.equal(await order.getByRole('button',{name:'Сохранить порядок'}).isDisabled(),true);
     assert.equal(await page.getByLabel('О студии').inputValue(),'Локальные правки профиля');
     await order.getByRole('button',{name:'Отмена',exact:true}).click();
+    // A lost response might have committed, so Cancel must read the real
+    // order before showing the ordinary portfolio. Reconciliation is read-only.
+    await start();await moveForFirst(page).click();failures.push('after');await save();
+    await portfolio.getByRole('alert').getByText(/Не удалось подтвердить сохранение/).waitFor();
+    assert.equal(await moveForFirst(page).isDisabled(),true);
+    const beforeCancelWrites=requests.length;
+    failedReads=1;await order.getByRole('button',{name:'Отмена',exact:true}).click();
+    await portfolio.getByRole('alert').getByText(/Не удалось обновить список/).waitFor();
+    assert.equal(await order.isVisible(),true,'a failed read cannot hide unresolved order');
+    assert.equal(await page.getByLabel('О студии').inputValue(),'Локальные правки профиля');
+    await order.getByRole('button',{name:'Отмена',exact:true}).click();
+    await portfolio.getByText('Этот порядок уже сохранён.',{exact:true}).waitFor();
+    assert.equal(await order.count(),0);
+    assert.deepEqual((await titles(page)).map(title=>title.replace(/ Предпросмотр$/, '')),works.map(work=>work.title));
+    assert.equal(requests.length,beforeCancelWrites,'Cancel never re-sends an order');
     capability=false;await page.reload();await portfolio.getByRole('link',{name:'Добавить работу',exact:true}).waitFor();
     assert.equal(await opener.count(),0,'old backend never exposes the control');
     capability=true;works=[fixtures[0]];await page.reload();await portfolio.getByRole('link',{name:'Редактировать: Монтаж усилителя'}).waitFor();

@@ -60,7 +60,7 @@ function StudioEditor({card}:{card:Card}){
  const [description,setDescription]=useState(card.description),[services,setServices]=useState(card.profile.services.join('; '));
  const [operation,setOperation]=useState<'profile'|'restore'|'order-save'|'order-refresh'|null>(null);
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
- const [order,setOrder]=useState<string[]|null>(null),[orderStale,setOrderStale]=useState(false),[orderPosition,setOrderPosition]=useState('');
+ const [order,setOrder]=useState<string[]|null>(null),[orderStale,setOrderStale]=useState(false),[orderUncertain,setOrderUncertain]=useState(false),[orderPosition,setOrderPosition]=useState('');
  const [profileNeedsReview,setProfileNeedsReview]=useState(false);
  const orderOpener=useRef<HTMLButtonElement>(null),orderHeading=useRef<HTMLHeadingElement>(null);
  const submitting=useRef(false),revision=saved.revision,busy=operation!==null;
@@ -74,16 +74,16 @@ function StudioEditor({card}:{card:Card}){
   if(submitting.current||unsaved&&!window.confirm('В кабинете есть несохранённые изменения. Открыть редактор без них?'))event.preventDefault();
  }
  function closeOrder(){
-  setOrder(null);setOrderStale(false);setOrderPosition('');
+  setOrder(null);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');
   requestAnimationFrame(()=>orderOpener.current?.focus());
  }
  function beginOrder(){
   if(!canOrder||submitting.current)return;
-  setOrder(baseOrder);setOrderStale(false);setOrderPosition('');setWorkFeedback({});
+  setOrder(baseOrder);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');setWorkFeedback({});
   requestAnimationFrame(()=>orderHeading.current?.focus());
  }
  function moveInOrder(index:number,offset:-1|1){
-  if(!order||submitting.current||orderStale)return;
+  if(!order||submitting.current||orderStale||orderUncertain)return;
   const target=index+offset;
   if(target<0||target>=order.length)return;
   const changed=[...order];[changed[index],changed[target]]=[changed[target],changed[index]];
@@ -113,11 +113,15 @@ function StudioEditor({card}:{card:Card}){
   }catch(e){
    if((e as {status?:number}|null)?.status===409){
     setOrderStale(true);setWorkFeedback({error:'Портфолио изменилось. Сверьте свежий список перед сохранением.'});
-   }else setWorkFeedback({error:'Не удалось сохранить порядок. Попробуйте ещё раз.'});
+   }else{
+    // The server might have committed while the response was lost. Keep the
+    // exact attempted order and show no cached list as authoritative yet.
+    setOrderUncertain(true);setWorkFeedback({error:'Не удалось подтвердить сохранение. Сверьте свежий список или повторите ту же отправку.'});
+   }
   }finally{submitting.current=false;setOperation(null);}
  }
- async function refreshOrder(){
-  if(!order||!orderStale||submitting.current)return;
+ async function refreshOrder(intent:'reconcile'|'cancel'='reconcile'){
+  if(!order||(!orderStale&&!orderUncertain)||submitting.current)return;
   submitting.current=true;setOperation('order-refresh');setWorkFeedback({});
   try{
    const data=await apiGet<{items:Card[]}>(endpoint);
@@ -128,11 +132,16 @@ function StudioEditor({card}:{card:Card}){
    const fresh=orderedIds(updated.profile.works??[]);
    if(updated.canOrderStudioWorks!==true||fresh.length<2){closeOrder();setWorkFeedback({notice:'Список обновлён. Менять порядок пока нельзя.'});return;}
    if(sameOrder(order,fresh)){closeOrder();setWorkFeedback({notice:'Этот порядок уже сохранён.'});return;}
+   if(intent==='cancel'){closeOrder();setWorkFeedback({notice:'Показан актуальный порядок работ.'});return;}
    const sameWorks=order.length===fresh.length&&fresh.every(id=>order.includes(id));
-   setOrder(sameWorks?order:fresh);setOrderStale(false);setOrderPosition('');
+   setOrder(sameWorks?order:fresh);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');
    setWorkFeedback({notice:sameWorks?'Список обновлён. Проверьте и сохраните ваш порядок.':'Состав портфолио изменился. Расставьте работы заново.'});
   }catch{setWorkFeedback({error:'Не удалось обновить список. Ваш порядок не потерян. Попробуйте снова.'});}
   finally{submitting.current=false;setOperation(null);}
+ }
+ function cancelOrder(){
+  if(orderStale||orderUncertain){void refreshOrder('cancel');return;}
+  closeOrder();setWorkFeedback({});
  }
  async function restoreArticle(id:string){
   if(order||submitting.current||!canCompose||!revision)return;
@@ -181,15 +190,15 @@ function StudioEditor({card}:{card:Card}){
     <ol className="usd-studio-cabinet-works usd-studio-order-list" aria-label="Работы по порядку">{order.map((id,index)=>{
      const work=byId.get(id);if(!work)return null;
      return <li key={id}><span className="usd-studio-order-title">{work.title}</span><div className="usd-studio-order-controls">
-      <button type="button" className="u-btn u-quiet" aria-label={'Поднять: '+work.title} disabled={busy||orderStale} aria-disabled={index===0||undefined} onClick={()=>moveInOrder(index,-1)}><ArrowUp size={18} aria-hidden/></button>
-      <button type="button" className="u-btn u-quiet" aria-label={'Опустить: '+work.title} disabled={busy||orderStale} aria-disabled={index===order.length-1||undefined} onClick={()=>moveInOrder(index,1)}><ArrowDown size={18} aria-hidden/></button>
+      <button type="button" className="u-btn u-quiet" aria-label={'Поднять: '+work.title} disabled={busy||orderStale||orderUncertain} aria-disabled={index===0||undefined} onClick={()=>moveInOrder(index,-1)}><ArrowUp size={18} aria-hidden/></button>
+      <button type="button" className="u-btn u-quiet" aria-label={'Опустить: '+work.title} disabled={busy||orderStale||orderUncertain} aria-disabled={index===order.length-1||undefined} onClick={()=>moveInOrder(index,1)}><ArrowDown size={18} aria-hidden/></button>
      </div></li>;
     })}</ol>
     <p className="usd-studio-order-announcement" aria-live="polite">{orderPosition}</p>
     <div className="usd-studio-cabinet-portfolio-actions">
-     {orderStale?<button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>void refreshOrder()}>{operation==='order-refresh'?'Обновляем список…':'Сверить свежий список'}</button>:
-      <button type="button" className="u-btn u-primary" disabled={busy||sameOrder(order,baseOrder)} onClick={()=>void saveOrder()}>{operation==='order-save'?'Сохраняем…':'Сохранить порядок'}</button>}
-     <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>{closeOrder();setWorkFeedback({});}}>Отмена</button>
+     {!orderStale&&<button type="button" className="u-btn u-primary" disabled={busy||sameOrder(order,baseOrder)} onClick={()=>void saveOrder()}>{operation==='order-save'?'Сохраняем…':orderUncertain?'Повторить сохранение':'Сохранить порядок'}</button>}
+     {(orderStale||orderUncertain)&&<button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>void refreshOrder()}>{operation==='order-refresh'?'Обновляем список…':'Сверить свежий список'}</button>}
+     <button type="button" className="u-btn u-quiet" disabled={busy} onClick={cancelOrder}>Отмена</button>
     </div>
    </section>:works.length>0&&<ol className="usd-studio-cabinet-works" aria-label="Работы по порядку">{works.map((work,index)=><li key={work.id??index}>
     <StudioReadOnlyWork work={work} photo={(id,caption)=><PhotoPreview studioId={card.id} photo={{id,caption}}/>}/>
