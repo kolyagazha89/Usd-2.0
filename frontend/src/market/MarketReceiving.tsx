@@ -2,6 +2,7 @@ import {useState,type FormEvent} from 'react';
 import {apiPatch,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {price} from './market-model';
+import MarketReceiptDocument from './MarketReceiptDocument';
 
 type Point={id:string;name:string;isActive:boolean};
 type Choice={sku:{id:string;code:string;variant:string};title:string;productId:string};
@@ -21,7 +22,7 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
  const [batch,setBatch]=useState(''),[date,setDate]=useState(''),[quantity,setQuantity]=useState('1'),[unitPrice,setUnitPrice]=useState('');
  const [page,setPage]=useState(0),[key,setKey]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [lastReceipt,setLastReceipt]=useState<{batch:string;productId:string;sku:string}|null>(null);
- const data=usePublicResource<{suppliers:Supplier[];lots:Lot[];hasMore:boolean}>(endpoint+'?page='+page);
+ const data=usePublicResource<{suppliers:Supplier[];lots:Lot[];hasMore:boolean;receiptDocuments?:true}>(endpoint+'?page='+page);
  const suppliers=(data.data?.suppliers??[]).filter(row=>row.isActive),quantityNum=Number(quantity),minor=cost(unitPrice);
  const valid=Boolean(variants.some(row=>row.sku.id===sku)&&point&&supplier&&batch.trim()&&date&&Number.isInteger(quantityNum)&&quantityNum>0&&quantityNum<=1000000&&minor!==null);
  function changed(){setKey(null);setError('');setNotice('')}
@@ -74,7 +75,7 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
     <button type="button" className="secondary-button" disabled={busy} onClick={()=>void toggle(item)}>{item.isActive?'Отключить':'Включить'}</button>
    </li>)}</ul>
   </details>
-  {suppliers.length>0&&<form className="usd-market-admin-form" aria-label="Приход новой партии" onSubmit={event=>void record(event)}>
+  {suppliers.length>0&&(data.data?.receiptDocuments===true?<MarketReceiptDocument points={points} suppliers={suppliers} variants={variants} initialSku={initialSku} onPosted={()=>{data.retry();onChange()}}/>:<form className="usd-market-admin-form" aria-label="Приход новой партии" onSubmit={event=>void record(event)}>
    <div className="form-grid-2">
     <label>Поставщик<select aria-label="Поставщик" value={supplier} disabled={busy} onChange={event=>{setSupplier(event.target.value);changed()}}><option value="">Выберите поставщика</option>
      {suppliers.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
@@ -89,8 +90,9 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
    </div>
    {minor!==null&&Number.isSafeInteger(quantityNum)&&quantityNum>0&&quantityNum<=1000000&&<p>Тестовая себестоимость партии: {price(minor*quantityNum)}</p>}
    <button className="primary-button" type="submit" disabled={!valid||busy}>Записать тестовый приход</button>
-  </form>}
+  </form>)}
   {data.data&&!suppliers.length&&<p>Сначала добавьте активного поставщика.</p>}
+  {data.data?.receiptDocuments===true&&<h3>История партий по товарам</h3>}
   {data.data?.lots.length===0&&<p>Приходных партий ещё нет.</p>}
   <div className="usd-market-admin-list">{data.data?.lots.map(row=><article key={row.id}>
    <small>{row.receivedOn} · {row.batchCode} · {row.warehouse.name}</small>

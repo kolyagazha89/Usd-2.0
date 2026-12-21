@@ -12,7 +12,7 @@ import {MarketIssueGrantDto} from './market-desk.dto';
 import {MarketDeskService} from './market-desk.service';
 import {MarketCountDto} from './market-count.dto';
 import {MarketCountService} from './market-count.service';
-import {MarketLotDto,MarketSupplierDto} from './market-receiving.dto';
+import {MarketLotDto,MarketReceiptDocumentDto,MarketSupplierDto} from './market-receiving.dto';
 import {MarketReceivingService} from './market-receiving.service';
 import {MarketReportService} from './market-report.service';
 import {MarketTransferDto,MarketTransferDecisionDto} from './market-transfer.dto';
@@ -85,6 +85,12 @@ export class MarketController{
 
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/receiving')
  receiptQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.receiving.queue(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/receiving/skus')
+ receiptSkus(@Req() req:AuthenticatedRequest,@Query('q') q?:string){return this.receiving.skus(req.user,q);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/receiving/documents')
+ receiptDocuments(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.receiving.documents(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/receiving/documents')
+ postReceiptDocument(@Req() req:AuthenticatedRequest,@Body() dto:MarketReceiptDocumentDto){return this.receiving.receiveDocument(req.user,dto);}
  @Roles('ADMIN') @Post('admin/sandbox/receiving')
  receiveLot(@Req() req:AuthenticatedRequest,@Body() dto:MarketLotDto){return this.receiving.receive(req.user,dto);}
  @Roles('ADMIN') @Post('admin/sandbox/suppliers')
