@@ -20,3 +20,5 @@ export function readWorkRecovery(key:string,expected?:string):StudioDraft|null{
   fromArticleBlocks(draft.blocks);return draft;
  }catch{return null;}
 }
+
+export const studioDraftKey=(account:string,studio:string,work:string)=>'usd.studio-work.tab:'+JSON.stringify([account,studio,work]);

@@ -72,17 +72,17 @@ try{
    await editor.click();await page.keyboard.press('Control+End');
    await page.locator('input[type=file]').setInputFiles({name:'front.png',mimeType:'image/png',buffer:image});
    await page.getByRole('button',{name:'Повторить загрузку'}).click();await editor.locator('figure img').waitFor();
-   await editor.locator('figcaption').click();await page.keyboard.insertText('Измерительный микрофон');
+   await editor.locator('figcaption').click();await page.keyboard.insertText('Сабвуфер в тестовом корпусе');
    await page.getByRole('button',{name:'Предпросмотр'}).click();await page.getByRole('button',{name:'Вернуться к тексту'}).click();
    await page.locator('summary').filter({hasText:'Фотографии и ссылка'}).click();
-   await page.getByLabel('Описание фото 1 для незрячих').fill('Измерительный микрофон в салоне');
+   await page.getByLabel('Описание фото 1 для незрячих').fill('Сабвуфер в корпусе со снятой защитной решёткой');
    await page.locator('summary').filter({hasText:'Фотографии и ссылка'}).click();
-   if(process.env.USD_QA_SHOTS&&(width===390||width===1440)){await mkdir(process.env.USD_QA_SHOTS,{recursive:true});await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'studio-work-'+browserType.name()+'-'+width+'.png')})}
+   if(process.env.USD_QA_SHOTS&&(width===390||width===1440)){await mkdir(process.env.USD_QA_SHOTS,{recursive:true});await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'studio-work-'+browserType.name()+'-'+width+'.png')})}
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
    await page.getByRole('button',{name:'Опубликовать работу'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    assert.equal(requests.length,1);assert.equal(requests[0].mode,'create');
    assert.ok(requests[0].blocks.some(b=>b.runs?.some(r=>r.bold)));
-   assert.ok(requests[0].blocks.some(b=>b.kind==='image'&&b.caption.includes('микрофон')));
+   assert.ok(requests[0].blocks.some(b=>b.kind==='image'&&b.caption.includes('корпусе')));
    await page.goto(origin+cabinet);await page.getByRole('link',{name:/Редактировать статью/}).click();
    assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),saved.title);
    let name=saved.title;revision++;await page.getByRole('textbox',{name:'Название работы'}).fill('Конфликт версий');
@@ -97,6 +97,17 @@ try{
    await page.locator('summary').filter({hasText:'Публикация работы'}).click();await page.getByRole('button',{name:'Убрать в архив'}).click();await page.getByRole('button',{name:'Подтвердить перенос в архив'}).click();
    await page.locator('summary').filter({hasText:'Архив работ'}).click();assert.equal(saved,null);
    await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await page.getByRole('link',{name:/Редактировать статью/}).waitFor();assert.equal(saved.id,publicId);
+   // Previous gallery cover does not have to be the first image inside an old v1 article.
+   const img2='bddddd22-3333-4444-8999-222222222222';
+   saved={id:publicId,title:'Архив',articleBlocks:[{kind:'image',assetId:photo,caption:'А',alt:'А'},{kind:'image',assetId:img2,caption:'Б',alt:'Б'}],photos:[{id:img2,caption:'Б'},{id:photo,caption:'А'}]};
+   await page.goto(origin+cabinet);await page.getByRole('link',{name:/Редактировать статью/}).click();
+   await page.getByRole('textbox',{name:'Название работы'}).fill('Новый заголовок');await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
+   assert.deepEqual(saved.articleBlocks.map(b=>b.assetId),[photo,img2]);assert.equal(saved.articleBlocks.find(b=>b.cover)?.assetId,img2);
+   await page.getByRole('textbox',{name:'Название работы'}).fill('Локальный рассказ');
+   archived=saved;saved=null;revision++;await page.reload();
+   await page.getByRole('button',{name:'Сравнить с текущей версией'}).click();await page.getByRole('button',{name:'Подготовить как новую работу'}).click();
+   await page.getByRole('button',{name:'Опубликовать работу'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
+   assert.equal(saved.title,'Локальный рассказ');assert.notEqual(saved.id,publicId);assert.equal(archived.id,publicId);
    stats.push([browserType.name(),width]);
   }finally{await page.close()}
  }}finally{await browser.close()}}

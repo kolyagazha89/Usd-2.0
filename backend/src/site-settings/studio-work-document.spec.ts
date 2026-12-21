@@ -39,6 +39,7 @@ test('rejects unknown authoring formats, unrelated assets, duplicate creates, im
  const rows=writeStudioDocument([],id,doc,set);
  expect(()=>writeStudioDocument(rows,id,doc,set)).toThrow();
  expect(()=>writeStudioDocument([],id,{...doc,mode:'edit'},set)).toThrow();
+ expect(()=>writeStudioDocument([{...rows[0] as object,articleFormat:undefined,articleBlocks:[{kind:'heading',text:'Заголовок',futureMark:'unknown'},{kind:'image',assetId:img,caption:'Фронт',alt:'Фронт'}]}],id,{...doc,mode:'edit'},set)).toThrow();
  expect(()=>writeStudioDocument([{...rows[0] as object,articleFormat:3}],id,{...doc,mode:'edit'},set)).toThrow();
  expect(()=>writeStudioDocument(Array.from({length:8},(_,i)=>({title:'Архив',url:'https://example.test/'+i})),id,doc,set)).toThrow();
 });

@@ -5,6 +5,10 @@ import {asStudioObject} from './studio-photo-registry';
 import {cabinetWorkId} from './studio-owner-reader-floor';
 import {readStudioWorks} from './studio-profile';
 
+const legacyKeys:Record<string,string[]>={paragraph:['kind','text'],heading:['kind','text'],quote:['kind','text'],list:['kind','items'],link:['kind','text','href'],image:['kind','assetId','alt','caption','cover']};
+function unknownLegacyBlocks(blocks:unknown){
+ return Array.isArray(blocks)&&blocks.some(b=>{const row=asStudioObject(b);const keys=legacyKeys[String(row.kind)];return !keys||Object.keys(row).some(k=>!keys.includes(k))});
+}
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 export type StudioDocumentInput={mode:'create'|'edit';title:string;url?:string;blocks:unknown[]};
 
@@ -21,7 +25,7 @@ export function writeStudioDocument(stored:unknown,workId:string,input:StudioDoc
  }
  if(at<0&&raw.length>=8)throw new BadRequestException('В портфолио помещается до восьми работ.');
  const old=asStudioObject(raw[at]),current=works[at];
- if(current&&((Object.hasOwn(old,'articleBlocks')&&!current.articleBlocks)||
+ if(current&&(Object.hasOwn(old,'articleDocument')||old.articleFormat===undefined&&unknownLegacyBlocks(old.articleBlocks)||(Object.hasOwn(old,'articleBlocks')&&!current.articleBlocks)||
   (old.articleFormat!==undefined&&(old.articleFormat!==2||!current.articleFormat)))){
   throw new ConflictException('Эта версия документа недоступна для редактирования. Работа не изменена.');
  }

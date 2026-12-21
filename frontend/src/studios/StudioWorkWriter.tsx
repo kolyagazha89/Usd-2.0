@@ -9,26 +9,26 @@ import type {DocumentBlock} from '../garage-journal/document-engine/model';
 import {writerLengthProblem,writerPayload} from '../garage-journal/unified-journal-writer-model';
 import {studioCabinetPath,studioContact,type StudioWork} from './studio-model';
 import type {StudioCabinetCard} from './StudioCabinet';
-import {openWork,readWorkRecovery,type StudioDraft} from './studio-document-draft';
+import {openWork,readWorkRecovery,studioDraftKey,type StudioDraft} from './studio-document-draft';
 import {preparePhoto,validPhoto} from './studio-photo-preparation';
 import './studio-work-writer.css';
 type Engine=ReturnType<typeof mountDocument>;
 type Photo=Extract<DocumentBlock,{kind:'image'}>;
 type Pending={anchor:string;files:File[];sent:Photo[];error?:string};
 
-export default function StudioWorkWriter({account,card,work}:{account:string;card:StudioCabinetCard;work?:StudioWork}){
- const draftKey=(id:string)=>'usd.studio-work.tab:'+JSON.stringify([account,card.id,id]);
- const initialKey=draftKey(work?.id??'new');
- const [recovery]=useState(()=>readWorkRecovery(initialKey,work?.id));
+export default function StudioWorkWriter({account,card,work,requestedId}:{account:string;card:StudioCabinetCard;work?:StudioWork;requestedId?:string}){
+ const draftKey=(id:string)=>studioDraftKey(account,card.id,id);
+ const initialKey=draftKey(work?.id??requestedId??'new');
+ const [recovery]=useState(()=>readWorkRecovery(initialKey,work?.id??requestedId));
  const [draft,setDraft]=useState<StudioDraft>(()=>recovery??openWork(work,card.revision!));
- const [mode,setMode]=useState<'create'|'edit'>(work?'edit':'create');
- const key=draftKey(mode==='create'?'new':draft.workId);
+ const [mode,setMode]=useState<'create'|'edit'>(work||requestedId?'edit':'create');
+ const key=initialKey; // use the actual URL as the recovery slot until a confirmed navigation
  const titleField=useRef<HTMLTextAreaElement>(null);
  useLayoutEffect(()=>{const el=titleField.current;if(el){el.style.height='auto';el.style.height=el.scrollHeight+'px'}},[draft.title]);
  const engine=useRef<Engine|null>(null),alive=useRef(true),header=useRef<HTMLElement>(null);
  const flashKey=initialKey+':confirmed';
  const [notice,setNotice]=useState(()=>{if(recovery)return 'Восстановлен черновик этой вкладки.';try{if(work&&sessionStorage.getItem(flashKey)===card.revision)return card.isActive&&card.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.'}catch{}return ''}),[error,setError]=useState('');
- const [conflict,setConflict]=useState(!!recovery&&recovery.revision!==card.revision),[comparison,compare]=useState<StudioCabinetCard|null>(null),[checking,setChecking]=useState(false),[archiveConfirm,askArchive]=useState(false);
+ const [conflict,setConflict]=useState(!!recovery&&(recovery.revision!==card.revision||!!requestedId&&!work)),[comparison,compare]=useState<StudioCabinetCard|null>(null),[checking,setChecking]=useState(false),[archiveConfirm,askArchive]=useState(false);
  const [documentKey,remount]=useState(0);
  useEffect(()=>{try{sessionStorage.removeItem(flashKey)}catch{}},[flashKey]);
  const [previewing,setPreviewing]=useState(false),[replacing,setReplacing]=useState(false),replaceLock=useRef(false);
@@ -124,8 +124,9 @@ export default function StudioWorkWriter({account,card,work}:{account:string;car
    if(!alive.current)return;
    setMode('edit');const clean={...current,revision:next.revision!};draftRef.current=clean;setDraft(clean);
    dirty.current=false;try{sessionStorage.removeItem(key)}catch{/* optional */}
-   if(mode!=='create')setNotice(next.isActive&&next.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.');
-   if(mode==='create'){
+   const needsCanonicalUrl=new URL(window.location.href).searchParams.get('work')!==current.workId;
+   if(!needsCanonicalUrl)setNotice(next.isActive&&next.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.');
+   if(needsCanonicalUrl){
     const url=new URL(window.location.href);url.searchParams.set('work',current.workId);
     try{sessionStorage.setItem(draftKey(current.workId)+':confirmed',next.revision!)}catch{}
     window.location.replace(url.href);

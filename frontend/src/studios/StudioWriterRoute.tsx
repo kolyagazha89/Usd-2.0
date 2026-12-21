@@ -2,6 +2,7 @@ import {PremiumNavigation,Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import {useStudioCabinet} from './StudioCabinet';
 import {studioCabinetPath} from './studio-model';
+import {readWorkRecovery,studioDraftKey} from './studio-document-draft';
 import StudioWorkWriter from './StudioWorkWriter';
 
 /** Separate protected author workspace: the public header, tabs and mobile dock do not mount. */
@@ -9,10 +10,13 @@ export default function StudioWriterRoute({account,path,go}:{account:string;path
  const params=new URLSearchParams(path.split('?')[1]??''),author=params.get('author'),target=params.get('work');
  const resources=useStudioCabinet(account),settings=usePublicResource<{features?:{usdPro?:boolean}}>('/site-settings/public');
  const card=resources.data?.items.find(c=>c.id===author),work=card?.profile.works?.find(w=>w.id===target);
+ // If an approved owner's work was withdrawn in another tab, do not strand
+ // its still-local manuscript behind a 'not found' after a reload.
+ const localOnly=!!(card&&target&&target!=='new'&&!work&&readWorkRecovery(studioDraftKey(account,card.id,target),target));
  const waiting=resources.loading||settings.loading,failed=resources.failed||settings.failed;
  return <PremiumNavigation.Provider value={go}>{waiting?<p role="status">Открываем редактор…</p>:
   failed?<section><p role="alert">Не удалось загрузить кабинет.</p><button onClick={()=>{resources.retry();settings.retry()}}>Повторить</button></section>:
-  settings.data?.features?.usdPro!==false&&card?.canComposeStudioWork&&card.revision&&(work||target==='new')?
-  <StudioWorkWriter key={[account,author,target].join(':')} card={card} account={account} work={work}/>:
+  settings.data?.features?.usdPro!==false&&card?.canComposeStudioWork&&card.revision&&(work||target==='new'||localOnly)?
+  <StudioWorkWriter key={[account,author,target].join(':')} card={card} account={account} work={work} requestedId={target==='new'?undefined:target??undefined}/>:
   <section><p>Работа недоступна для редактирования.</p><Link to={studioCabinetPath}>В кабинет студии</Link></section>}</PremiumNavigation.Provider>;
 }
