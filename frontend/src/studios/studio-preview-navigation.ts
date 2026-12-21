@@ -1,4 +1,4 @@
-import {studioCabinetPath} from './studio-model';
+import {studioCabinetPath} from './studio-model.ts';
 
 const route='/participant/studio/preview';
 export const studioPreviewPath=(author:string,work:string)=>route+'?'+new URLSearchParams({author,work});
@@ -9,15 +9,22 @@ export function studioPreviewSource(path:string){
  return page==='/partners'&&params.get('view')==='studios'?path:studioCabinetPath;
 }
 
-type Visit={account:string;author:string;source:string;target:string;scroll:number;revision?:string;draft?:{description:string;services:string};created:number};
+export type StudioProfileDraft={description:string;services:string;revision?:string};
+type Visit={account:string;author:string;source:string;target:string;scroll:number;drafts:Map<string,StudioProfileDraft>};
 let visit:Visit|undefined;
-export function beginStudioPreview(value:Omit<Visit,'created'>){visit={...value,created:Date.now()};}
+let canReturn=false;
+export function beginStudioPreview(value:Visit){visit={...value,drafts:new Map(value.drafts)};canReturn=true;}
 export function readStudioPreview(account:string){
- if(visit&&(visit.account!==account||Date.now()-visit.created>300_000))visit=undefined;
- return visit;
+ if(visit?.account!==account){visit=undefined;canReturn=false;}
+ return canReturn?visit:undefined;
 }
 export function finishStudioPreview(account:string,author:string,path:string){
- const current=readStudioPreview(account);
- if(current?.author!==author||current.source!==path)return;
- visit=undefined;return current;
+ if(visit?.account!==account||visit.source!==path)return;
+ const draft=visit.drafts.get(author);
+ const selected=author===visit.author&&canReturn;
+ visit.drafts.delete(author);
+ if(selected)canReturn=false;
+ const result=selected||draft?{target:visit.target,scroll:selected?visit.scroll:undefined,draft}:undefined;
+ if(!canReturn&&!visit.drafts.size)visit=undefined;
+ return result;
 }
