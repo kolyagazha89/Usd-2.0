@@ -44,12 +44,16 @@ try{
   const mobile=width<=740,height=width===320?668:mobile?780:960;
   const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',serviceWorkers:'block'});
   const check=(name,ok,details)=>{if(!ok)faults.push(JSON.stringify({engine,width,name,details}));};
+  let signedInOwner=false;
+  const owner={id:'fixture-studio-owner',email:'studio-owner@example.test',role:'PARTICIPANT',participantId:'fixture-participant'};
   try{
    await context.route('**/*',async r=>{
     const url=new URL(r.request().url()),path=url.pathname;
     if(url.origin===base)return r.continue();
     if(!isCandidateApiRequest(url))return r.abort();
-    if(path==='/auth/refresh')return r.fulfill({status:401,json:{}});
+    if(path==='/auth/refresh')return signedInOwner?r.fulfill({json:{accessToken:'studio-keyboard-qa-only',user:owner}}):r.fulfill({status:401,json:{}});
+    if(path==='/auth/me')return signedInOwner?r.fulfill({json:owner}):r.fulfill({status:401,json:{}});
+    if(path==='/studio-applications/me/cabinet')return r.fulfill({json:{items:signedInOwner?[{...rows[0],profile:rows[0].studioProfile}]:[]}});
     if(path==='/site-settings/public')return r.fulfill({json:{settings:{features:{usdPro:true},homepage:{blocks:[]},branding:{},partners:rows,legal:{}}}});
     if(path.endsWith('/photos/'+photo))return r.fulfill({contentType:'image/png',body:fixture});
     return r.fulfill({json:[]});
@@ -64,6 +68,33 @@ try{
     await page.screenshot({path:resolve(shots,engine+'-'+label+'-'+width+'.png')});
    };
    const fit=()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1);
+   const countLocator=(area,n)=>area.getByRole('status',{name:''}).filter({hasText:'Найдено: '+n});
+   async function searchWithKeyboard(screen,area,phrase,count){
+    const search=area.getByRole('searchbox',{name:'Название или услуга'});
+    await search.fill(phrase);await search.press('Enter');
+    await screen.waitForURL(url=>url.searchParams.get('q')===phrase);
+    const status=countLocator(area,count);await status.waitFor();
+    await screen.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    return status;
+   }
+   async function checkTabDestination(screen,expected,label){
+    await screen.keyboard.press('Tab');
+    const focused=await expected.evaluate(el=>document.activeElement===el);
+    const current=await screen.evaluate(()=>document.activeElement?.textContent?.trim().slice(0,100));
+    check(label,focused,current);
+    return focused;
+   }
+   async function testEmpty(screen,area,label){
+    const status=await searchWithKeyboard(screen,area,'Нет совпадений USD',0);
+    check(label+' zero-result status receives focus',await status.evaluate(el=>document.activeElement===el));
+    check(label+' has no false result links',await area.getByRole('link',{name:/Открыть карточку/}).count()===0);
+    const reset=area.getByRole('link',{name:'Показать все студии',exact:true});
+    const focused=await checkTabDestination(screen,reset,label+' next Tab offers to show all studios');
+    if(focused)await screen.keyboard.press('Enter');
+    else await reset.click();
+    await countLocator(area,4).waitFor();
+    check(label+' reset restores all studios',await area.getByRole('link',{name:/Открыть карточку/}).count()===4);
+   }
    await page.goto(base+catalogue);
    const area=page.getByRole('region',{name:'Каталог студий автозвука'});
    const first=area.getByRole('article').filter({has:page.getByRole('heading',{name:'Контур',exact:true})});
@@ -98,7 +129,9 @@ try{
    await search.press('Enter');
    check('Enter on the same query focuses the result without a duplicate history entry',await count.evaluate((el,len)=>document.activeElement===el&&history.length===len,historyLength));
    await capture('matched');
-   await open.click();
+   const guestFocused=await checkTabDestination(page,open,'guest next Tab visits first matched studio');
+   if(guestFocused)await page.keyboard.press('Enter');
+   else await open.click();
    const studio=page.getByRole('article',{name:'Карточка студии'});
    const internal=studio.getByRole('link',{name:/К примерам работ/}),external=studio.getByRole('link',{name:/Портфолио на другом сайте/});
    await studio.waitFor();
@@ -117,6 +150,22 @@ try{
    check('external project link stays distinct and on the same destination',await domainLink.count()===1&&await domainLink.getAttribute('href')===projectUrl&&await domainLink.getAttribute('target')==='_blank');
    check('reader does not overflow',await fit());
    await capture('reader');
+   await page.goto(base+catalogue);await countLocator(area,4).waitFor();
+   await testEmpty(page,area,'guest');
+   signedInOwner=true;
+   const ownerPage=await context.newPage();ownerPage.setDefaultTimeout(7500);
+   ownerPage.on('pageerror',error=>faults.push(String(error)));
+   await ownerPage.goto(base+catalogue);
+   const ownerArea=ownerPage.getByRole('region',{name:'Каталог студий автозвука'});
+   const cabinet=ownerArea.getByRole('link',{name:'Кабинет студии',exact:true});
+   await cabinet.waitFor();
+   await ownerArea.getByRole('link',{name:'Добавить студию',exact:true}).waitFor();
+   const ownerStatus=await searchWithKeyboard(ownerPage,ownerArea,rareService,1);
+   await cabinet.waitFor();
+   check('owner matched-result status receives focus',await ownerStatus.evaluate(el=>document.activeElement===el));
+   const ownerOpen=ownerArea.getByRole('link',{name:'Открыть карточку: Контур',exact:true});
+   await checkTabDestination(ownerPage,ownerOpen,'owner next Tab visits first matched studio, not cabinet or apply');
+   await testEmpty(ownerPage,ownerArea,'owner');
   }finally{await context.close()}
  }
  assert.deepEqual(faults,[]);

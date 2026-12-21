@@ -70,11 +70,12 @@ export default function StudioHub({studios,found,city,query,path,browsePath,hasC
    </div>
   </form>
   <div className="studio-hub-summary">
-   <p ref={results} role="status" tabIndex={-1} className="studio-hub-count">Найдено: {found.length}</p>
    <div className="studio-hub-owner-actions">
     {hasCabinet&&<Link className="studio-hub-text-link" to={studioCabinetPath}>Кабинет студии</Link>}
     <Link className="studio-hub-text-link" to={browsePath+'&apply=1'}>Добавить студию</Link>
    </div>
+   {/* Keep owner links before the focused status: the next Tab then follows the results. */}
+   <p ref={results} role="status" tabIndex={-1} className="studio-hub-count">Найдено: {found.length}</p>
   </div>
   {found.length>0?<ul className="studio-hub-list" aria-label="Результаты поиска студий">
    {found.map(row=><StudioResult key={row.id} row={row} browsePath={browsePath} query={query}/>)}

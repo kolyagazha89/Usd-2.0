@@ -19,7 +19,7 @@ body .usd-live .studio-hub-search :is(input,select){
 .studio-hub-filter-actions,.studio-hub-owner-actions{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
 .studio-hub-filter-actions .u-btn{min-block-size:44px;padding-inline:16px}
 .studio-hub-summary{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 12px;border-block-end:1px solid var(--race-line,#3a404b)}
-.studio-hub-count{margin:0;color:var(--usd-muted,#b9c8d6);font-size:.875rem;font-variant-numeric:tabular-nums;scroll-margin-block-start:calc(78px + env(safe-area-inset-top,0px))}
+.studio-hub-count{order:-1;margin:0;color:var(--usd-muted,#b9c8d6);font-size:.875rem;font-variant-numeric:tabular-nums;scroll-margin-block-start:calc(78px + env(safe-area-inset-top,0px))}
 .studio-hub-count:focus{outline:2px solid #ff839b;outline-offset:3px}
 .studio-hub-owner-actions{justify-content:flex-end;margin-inline-start:auto}
 .studio-hub-text-link,.studio-hub-open,.studio-public-destinations a{
