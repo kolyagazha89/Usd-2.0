@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,useState,type FormEvent,type MouseEvent} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type MouseEvent} from 'react';
 import {ArrowDown,ArrowUp} from 'lucide-react';
 import {apiGet,apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl} from '../api';
 import {Link} from '../public/PremiumUI';
@@ -63,6 +63,13 @@ function StudioEditor({card}:{card:Card}){
  const [order,setOrder]=useState<string[]|null>(null),[orderStale,setOrderStale]=useState(false),[orderUncertain,setOrderUncertain]=useState(false),[orderPosition,setOrderPosition]=useState('');
  const [profileNeedsReview,setProfileNeedsReview]=useState(false);
  const orderOpener=useRef<HTMLButtonElement>(null),orderHeading=useRef<HTMLHeadingElement>(null);
+ const movedControl=useRef<HTMLButtonElement|null>(null);
+ useLayoutEffect(()=>{
+  const control=movedControl.current;
+  movedControl.current=null;
+  // WebKit can drop focus when React moves the keyed row in the DOM.
+  if(control?.isConnected&&document.activeElement===document.body)control.focus({preventScroll:true});
+ },[order]);
  const submitting=useRef(false),revision=saved.revision,busy=operation!==null;
  const canCompose=saved.canComposeStudioWork===true&&!!revision,works=saved.profile.works??[];
  const baseOrder=orderedIds(works),canOrder=saved.canOrderStudioWorks===true&&!!revision&&baseOrder.length>=2;
@@ -82,12 +89,13 @@ function StudioEditor({card}:{card:Card}){
   setOrder(baseOrder);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');setWorkFeedback({});
   requestAnimationFrame(()=>orderHeading.current?.focus());
  }
- function moveInOrder(index:number,offset:-1|1){
+ function moveInOrder(index:number,offset:-1|1,control:HTMLButtonElement){
   if(!order||submitting.current||orderStale||orderUncertain)return;
   const target=index+offset;
   if(target<0||target>=order.length)return;
   const changed=[...order];[changed[index],changed[target]]=[changed[target],changed[index]];
   const title=byId.get(order[index])?.title??'Работа';
+  if(document.activeElement===control)movedControl.current=control;
   setOrder(changed);setOrderPosition(`${title}: позиция ${target+1} из ${order.length}.`);setWorkFeedback({});
  }
  // An order refresh may observe independent profile edits. Never discard work
@@ -190,8 +198,8 @@ function StudioEditor({card}:{card:Card}){
     <ol className="usd-studio-cabinet-works usd-studio-order-list" aria-label="Работы по порядку">{order.map((id,index)=>{
      const work=byId.get(id);if(!work)return null;
      return <li key={id}><span className="usd-studio-order-title">{work.title}</span><div className="usd-studio-order-controls">
-      <button type="button" className="u-btn u-quiet" aria-label={'Поднять: '+work.title} disabled={busy||orderStale||orderUncertain} aria-disabled={index===0||undefined} onClick={()=>moveInOrder(index,-1)}><ArrowUp size={18} aria-hidden/></button>
-      <button type="button" className="u-btn u-quiet" aria-label={'Опустить: '+work.title} disabled={busy||orderStale||orderUncertain} aria-disabled={index===order.length-1||undefined} onClick={()=>moveInOrder(index,1)}><ArrowDown size={18} aria-hidden/></button>
+      <button type="button" className="u-btn u-quiet" aria-label={'Поднять: '+work.title} disabled={busy||orderStale||orderUncertain} aria-disabled={index===0||undefined} onClick={event=>moveInOrder(index,-1,event.currentTarget)}><ArrowUp size={18} aria-hidden/></button>
+      <button type="button" className="u-btn u-quiet" aria-label={'Опустить: '+work.title} disabled={busy||orderStale||orderUncertain} aria-disabled={index===order.length-1||undefined} onClick={event=>moveInOrder(index,1,event.currentTarget)}><ArrowDown size={18} aria-hidden/></button>
      </div></li>;
     })}</ol>
     <p className="usd-studio-order-announcement" aria-live="polite">{orderPosition}</p>

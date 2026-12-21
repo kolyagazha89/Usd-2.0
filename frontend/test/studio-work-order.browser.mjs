@@ -76,6 +76,7 @@ try{
     assert.equal(await order.getByRole('button',{name:'Сохранить порядок'}).isDisabled(),true);
     const move=order.getByRole('button',{name:'Опустить: Монтаж усилителя'});
     await move.focus();await page.keyboard.press('Enter');
+    await order.locator('button[aria-label="Опустить: Монтаж усилителя"][aria-disabled=true]').waitFor();
     assert.equal(await move.evaluate(el=>document.activeElement===el),true,'focus moves with the work');
     assert.equal(await move.getAttribute('aria-disabled'),'true');
     assert.deepEqual(await titles(page),[fixtures[1].title,fixtures[0].title]);
