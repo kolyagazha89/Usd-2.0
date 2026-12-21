@@ -35,7 +35,17 @@ test('synchronizes untouched generated link on preview and save without replacin
  const custom={...changed,blocks:[{...draft.blocks[0],text:'Авторская ссылка'}]};
  assert.equal(syncStudioProjectLink(custom),custom);
  const multiple={...changed,blocks:[...draft.blocks,paragraph]};
- assert.equal(syncStudioProjectLink(multiple),multiple);
+ assert.deepEqual(writerPayload(syncStudioProjectLink(multiple)).blocks,[
+  {kind:'link',text:'Открыть проект',href:changedUrl},paragraph,
+ ]);
+ const image={kind:'image',assetId:'keep-photo',alt:'',caption:''};
+ const cleared=syncStudioProjectLink({...multiple,url:'',blocks:[...multiple.blocks,image]});
+ assert.deepEqual(cleared.blocks,[paragraph,image]);
+ assert.equal(cleared.projectLinkSeed,undefined);
+ const duplicated={...changed,blocks:[...draft.blocks,...draft.blocks]};
+ assert.equal(syncStudioProjectLink(duplicated),duplicated);
+ const reopened=openWork({...work,articleFormat:2,articleBlocks:[...draft.blocks,paragraph]},revision);
+ assert.equal(syncStudioProjectLink({...reopened,url:changedUrl}).blocks[0].href,changedUrl);
  const invalid={...changed,url:'http://example.test/unsafe'};
  assert.equal(syncStudioProjectLink(invalid),invalid);
 });

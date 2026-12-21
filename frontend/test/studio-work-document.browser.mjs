@@ -162,16 +162,21 @@ try{
    saved={id:publicId,title:'Работа только со ссылкой',url:oldProject,photos:[]};
    const writesBeforeOpening=requests.length;
    await page.goto(origin+cabinet);await openWork(saved.title);
-   await editor.getByText('Открыть проект',{exact:true}).waitFor();
+   const sourceLink=editor.getByText('Открыть проект',{exact:true}),newParagraph='Добавили замеры после настройки.';
+   await sourceLink.waitFor();
    assert.equal(requests.length,writesBeforeOpening,'opening a legacy URL must not write a draft to the server');
+   await sourceLink.click();await page.keyboard.press('End');await page.keyboard.press('Enter');
+   await page.keyboard.insertText(newParagraph);
+   await editor.getByText(newParagraph,{exact:true}).waitFor();
    await page.locator('summary').filter({hasText:'Фотографии и ссылка на проект'}).click();
    const projectField=page.getByRole('textbox',{name:'Ссылка на проект',exact:true});
    assert.equal(await projectField.inputValue(),oldProject);await projectField.fill(newProject);
    await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    assert.equal(saved.id,publicId);assert.equal(saved.url,newProject);
-   assert.deepEqual(requests.at(-1).blocks,[{kind:'link',text:'Открыть проект',href:newProject}]);
+   assert.deepEqual(requests.at(-1).blocks,[{kind:'link',text:'Открыть проект',href:newProject},{kind:'paragraph',text:newParagraph}]);
    await page.goto(origin+legacyPublicPath);
    assert.equal(await page.getByRole('link',{name:'Открыть проект',exact:true}).getAttribute('href'),newProject);
+   await page.getByText(newParagraph,{exact:true}).waitFor();
    // Previous gallery cover does not have to be the first image inside an old v1 article.
    const img2='bddddd22-3333-4444-8999-222222222222';
    saved={id:publicId,title:'Архив',articleBlocks:[{kind:'image',assetId:photo,caption:'А',alt:'А'},{kind:'image',assetId:img2,caption:'Б',alt:'Б'}],photos:[{id:img2,caption:'Б'},{id:photo,caption:'А'}]};

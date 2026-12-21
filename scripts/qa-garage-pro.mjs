@@ -359,6 +359,9 @@ try{
    await add.click();await applicant.waitForURL(base+writerPath+'new');
    const editor=applicant.locator('.ProseMirror');
    const publish=applicant.getByRole('button',{name:'Опубликовать работу',exact:true});
+   await publish.waitFor();
+   const writerConsent=applicant.getByRole('button',{name:'Только необходимые',exact:true});
+   if(await writerConsent.isVisible())await writerConsent.click();
    await applicant.getByRole('textbox',{name:'Название работы',exact:true}).fill('Система в тестовом авто');
    await editor.click();await applicant.keyboard.insertText('Настроили DSP.');
    await applicant.keyboard.press('Enter');await applicant.keyboard.insertText('Установили сабвуфер.');

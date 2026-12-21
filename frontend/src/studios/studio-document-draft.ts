@@ -3,11 +3,11 @@ import type {StudioWork} from './studio-model';
 
 export type StudioDraft={workId:string;sourceId?:string;revision:string;title:string;url:string;blocks:DocumentBlock[];projectLinkSeed?:string};
 const projectLinkLabel='Открыть проект';
-const blankParagraph=(block:DocumentBlock)=>block.kind==='paragraph'&&!block.variant&&!block.text.trim();
-const soleLink=(blocks:DocumentBlock[])=>{
- const meaningful=blocks.filter(block=>!blankParagraph(block));
- return meaningful.length===1&&meaningful[0].kind==='link'?meaningful[0]:undefined;
-};
+function generatedProjectLink(blocks:DocumentBlock[],previous:string){
+ const matching=blocks.filter((block):block is Extract<DocumentBlock,{kind:'link'}>=>
+  block.kind==='link'&&block.text===projectLinkLabel&&safeDocumentLink(block.href)===previous);
+ return matching.length===1?matching[0]:undefined;
+}
 
 export function openWork(work:StudioWork|undefined,revision:string):StudioDraft{
  const url=work?.url??'',href=safeDocumentLink(url.trim());
@@ -18,8 +18,7 @@ export function openWork(work:StudioWork|undefined,revision:string):StudioDraft{
  // A URL-only gallery already has meaningful content. Show the real project
  // link in the new editor; do not make a write until the owner saves.
  if(work&&!work.articleFormat&&!blocks.length&&href)blocks.push({kind:'link',text:projectLinkLabel,href});
- const existingLink=soleLink(blocks);
- const projectLinkSeed=href&&existingLink?.text===projectLinkLabel&&safeDocumentLink(existingLink.href)===href?href:undefined;
+ const projectLinkSeed=href&&generatedProjectLink(blocks,href)?href:undefined;
  const selected=work?.photos?.[0]?.id;
  const initial=selected&&!blocks.some(b=>b.kind==='image'&&b.cover)?blocks.map(b=>b.kind==='image'&&b.assetId===selected?{...b,cover:true as const}:b):blocks;
  return {workId:work?.id??crypto.randomUUID(),title:work?.title??'',url,blocks:initial,revision,...(projectLinkSeed?{projectLinkSeed}:{})};
@@ -28,8 +27,11 @@ export function openWork(work:StudioWork|undefined,revision:string):StudioDraft{
 export function syncStudioProjectLink(draft:StudioDraft):StudioDraft{
  const previous=draft.projectLinkSeed;
  if(!previous)return draft;
- const link=soleLink(draft.blocks),href=safeDocumentLink(draft.url.trim());
- if(!link||link.text!==projectLinkLabel||safeDocumentLink(link.href)!==previous||!href||href===previous)return draft;
+ const link=generatedProjectLink(draft.blocks,previous),value=draft.url.trim();
+ if(!link)return draft;
+ if(!value)return {...draft,url:'',blocks:draft.blocks.filter(block=>block!==link),projectLinkSeed:undefined};
+ const href=safeDocumentLink(value);
+ if(!href||href===previous)return draft;
  return {...draft,blocks:draft.blocks.map(block=>block===link?{...link,href}:block),projectLinkSeed:href};
 }
 
