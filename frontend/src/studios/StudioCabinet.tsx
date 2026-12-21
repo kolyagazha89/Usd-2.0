@@ -2,7 +2,7 @@ import {useEffect,useId,useRef,useState,type FormEvent,type MouseEvent} from 're
 import {apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl} from '../api';
 import {Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
-import {StudioReadOnlyWork} from './StudioReadOnlyWork';
+import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSource,type StudioProfileDraft} from './studio-preview-navigation';
 import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile} from './studio-model';
 
 const endpoint='/studio-applications/me/cabinet';
@@ -35,6 +35,7 @@ export function useStudioCabinet(accountId?:string){
 }
 
 export function StudioCabinet({accountId,resource}:{accountId?:string;resource:ReturnType<typeof useStudioCabinet>}){
+ const drafts=useRef(new Map<string,StudioProfileDraft>()).current;
  return <section className="p-section usd-studio-cabinet" aria-label="Кабинет студии">
   <Link className="u-back" to={studioPath}>Каталог студий автозвука</Link>
   <h2 data-studio-heading tabIndex={-1}>Кабинет студии</h2>
@@ -42,20 +43,42 @@ export function StudioCabinet({accountId,resource}:{accountId?:string;resource:R
    resource.loading&&!resource.data?<p role="status">Загружаем ваши студии…</p>:
    resource.failed&&!resource.data?<p role="alert">Не удалось загрузить кабинет. <button className="u-btn u-quiet" onClick={resource.retry}>Повторить</button></p>:
    !resource.data?.items.length?<p>Подтверждённых студий пока нет. <Link className="u-text-link" to={studioPath+'&apply=1'}>Открыть мои заявки</Link></p>:
-   resource.data.items.map(card=><StudioEditor key={JSON.stringify([accountId,card.id])} card={card}/>)}
+   resource.data.items.map(card=><StudioEditor key={JSON.stringify([accountId,card.id])} card={card} accountId={accountId} drafts={drafts}/>)}
  </section>;
 }
 
 type Feedback={error?:string;notice?:string};
-function StudioEditor({card}:{card:Card}){
+function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts:Map<string,StudioProfileDraft>}){
  const headingId=useId(),portfolioId=useId(),profileId=useId(),servicesHelpId=useId();
  const [saved,setSaved]=useState(card),[archivedWorks,setArchivedWorks]=useState(card.archivedWorks??[]);
  const [description,setDescription]=useState(card.description),[services,setServices]=useState(card.profile.services.join('; '));
  const [operation,setOperation]=useState<'profile'|'restore'|null>(null);
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
- const submitting=useRef(false),revision=saved.revision,busy=operation!==null;
+ const submitting=useRef(false),draftRevision=useRef<string|undefined>(undefined),rowLinks=useRef(new Map<string,HTMLAnchorElement>());
+ const revision=saved.revision,busy=operation!==null;
+ const restored=useRef<ReturnType<typeof finishStudioPreview>>(undefined);
+ useEffect(()=>{
+  const previous=restored.current??finishStudioPreview(accountId,card.id,location.pathname+location.search);
+  if(!previous)return;
+  restored.current=previous;
+  if(previous.draft){
+   const {description:localDescription,services:localServices,revision:original}=previous.draft;
+   if(localDescription!==card.description||localServices!==card.profile.services.join('; ')){
+    setDescription(localDescription);setServices(localServices);draftRevision.current=original;
+   }
+  }
+  const scroll=previous.scroll;
+  if(scroll===undefined)return;
+  const work=new URLSearchParams(previous.target.split('?')[1]).get('work');
+  const frame=requestAnimationFrame(()=>{window.scrollTo(0,scroll);if(work)rowLinks.current.get(work)?.focus({preventScroll:true});});
+  return()=>cancelAnimationFrame(frame);
+ },[accountId,card.id]);
  const canCompose=saved.canComposeStudioWork===true&&!!revision,works=saved.profile.works??[];
  const unsaved=description!==saved.description||services!==saved.profile.services.join('; ');
+ useEffect(()=>{
+  if(unsaved)drafts.set(card.id,{description,services,revision:draftRevision.current??revision});
+  else drafts.delete(card.id);
+ },[drafts,card.id,description,services,revision,unsaved]);
  const cabinetUrl=endpoint+'/'+encodeURIComponent(card.id);
  const writerLink=(id:string)=>'/participant/studio/write?author='+encodeURIComponent(card.id)+'&work='+encodeURIComponent(id);
  function guardWriterLink(event:MouseEvent<HTMLAnchorElement>){
@@ -73,6 +96,10 @@ function StudioEditor({card}:{card:Card}){
   }catch(e){setWorkFeedback({error:e instanceof Error?e.message:'Не удалось вернуть работу.'});}
   finally{submitting.current=false;setOperation(null);}
  }
+ function editProfile(nextDescription:string,nextServices:string){
+  if(nextDescription===saved.description&&nextServices===saved.profile.services.join('; '))draftRevision.current=undefined;
+  setDescription(nextDescription);setServices(nextServices);
+ }
  async function saveProfile(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!canCompose||!revision||submitting.current)return;
   setProfileFeedback({});
@@ -82,10 +109,10 @@ function StudioEditor({card}:{card:Card}){
   }
   submitting.current=true;setOperation('profile');
   try{
-   const updated=await apiPatch<Card>(cabinetUrl,{scope:'profile',revision,description:description.trim(),services:list});
+   const updated=await apiPatch<Card>(cabinetUrl,{scope:'profile',revision:draftRevision.current??revision,description:description.trim(),services:list});
    if(updated.id!==card.id||!updated.revision||!Array.isArray(updated.profile?.services))
     throw new Error('Сервер не подтвердил сохранение. Обновите кабинет.');
-   setSaved(updated);setDescription(updated.description);setServices(updated.profile.services.join('; '));setProfileFeedback({notice:'Профиль студии сохранён.'});
+   draftRevision.current=undefined;setSaved(updated);setDescription(updated.description);setServices(updated.profile.services.join('; '));setProfileFeedback({notice:'Профиль студии сохранён.'});
   }catch(e){setProfileFeedback({error:e instanceof Error?e.message:'Не удалось сохранить профиль студии.'});}
   finally{submitting.current=false;setOperation(null);}
  }
@@ -101,7 +128,13 @@ function StudioEditor({card}:{card:Card}){
    {canCompose&&works.length>=workLimit&&<p>В портфолио восемь работ. Чтобы добавить новую, перенесите одну из опубликованных статей в архив.</p>}
    {canCompose&&!works.length&&<p>Здесь появятся статьи о ваших работах.</p>}
    {works.length>0&&<ol className="usd-studio-cabinet-works">{works.map((work,index)=><li key={work.id??index}>
-    <StudioReadOnlyWork work={work} photo={(id,caption)=><PhotoPreview studioId={card.id} photo={{id,caption}}/>}/>
+    {work.id?<Link className="u-text-link usd-studio-cabinet-preview" aria-label={'Предпросмотр: '+work.title}
+     ref={(element:HTMLAnchorElement|null)=>{if(element)rowLinks.current.set(work.id!,element);else rowLinks.current.delete(work.id!);}}
+     to={studioPreviewPath(card.id,work.id)} onClick={(event:MouseEvent<HTMLAnchorElement>)=>{if(submitting.current)event.preventDefault();}}
+     onNavigate={()=>{const target=studioPreviewPath(card.id,work.id!);beginStudioPreview({account:accountId,author:card.id,
+      source:studioPreviewSource(location.pathname+location.search),target,scroll:window.scrollY,drafts});}}>
+      <span>{work.title}</span><small>Предпросмотр</small>
+    </Link>:<span>{work.title}</span>}
     {canCompose&&work.id&&<Link className="u-text-link usd-studio-cabinet-edit" aria-label={'Редактировать: '+work.title}
      aria-disabled={busy||undefined} onClick={guardWriterLink} to={writerLink(work.id)}>Редактировать</Link>}
    </li>)}</ol>}
@@ -112,8 +145,8 @@ function StudioEditor({card}:{card:Card}){
   </section>
   <form className="usd-studio-fields usd-studio-cabinet-profile" onSubmit={saveProfile} aria-labelledby={profileId}>
    <h4 id={profileId}>Профиль студии</h4>
-   <label>О студии<textarea rows={4} maxLength={1000} value={description} onChange={event=>setDescription(event.target.value)} readOnly={busy||!canCompose}/></label>
-   <label>Услуги<input maxLength={530} value={services} onChange={event=>setServices(event.target.value)} required readOnly={busy||!canCompose} aria-describedby={canCompose?servicesHelpId:undefined}/></label>
+   <label>О студии<textarea rows={4} maxLength={1000} value={description} onChange={event=>editProfile(event.target.value,services)} readOnly={busy||!canCompose}/></label>
+   <label>Услуги<input maxLength={530} value={services} onChange={event=>editProfile(description,event.target.value)} required readOnly={busy||!canCompose} aria-describedby={canCompose?servicesHelpId:undefined}/></label>
    {canCompose&&<><small id={servicesHelpId}>До 8 услуг через точку с запятой.</small>
     <button className="u-btn u-quiet" type="submit" disabled={busy||!unsaved}>{operation==='profile'?'Сохраняем…':'Сохранить профиль'}</button></>}
    {profileFeedback.error&&<p role="alert">{profileFeedback.error}</p>}{profileFeedback.notice&&<p role="status">{profileFeedback.notice}</p>}

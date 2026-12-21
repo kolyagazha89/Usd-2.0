@@ -95,3 +95,10 @@
 .usd-studio-work-author>div{display:grid;min-width:0}
 .usd-studio-work-author small{color:#b9c8d6}
 .usd-studio-work-author .u-text-link{display:inline-flex;align-items:center;font-size:1.125rem;font-weight:650}
+
+.usd-studio-detail .usd-studio-heading .u-actions{margin-block-start:12px}
+.usd-studio-detail>h3+.usd-studio-services{margin-block-start:8px}
+.usd-studio-detail .usd-studio-portfolio>h3{margin-block-end:14px}
+.usd-studio-cabinet-works .usd-studio-cabinet-preview{justify-self:stretch;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;text-align:start;padding-block:8px}
+.usd-studio-cabinet-preview small{color:#b9c8d6}
+@media(max-width:600px){.usd-studio-cabinet{padding-block-end:calc(env(safe-area-inset-bottom) + 24px)}}
