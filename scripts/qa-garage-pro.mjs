@@ -274,11 +274,15 @@ try{
    await page.getByText(/Не удалось загрузить настройки сайта/).first().waitFor();
    assert.equal(await page.getByText('Проверенные карточки ещё не опубликованы',{exact:true}).count(),0);
    cmsStatus=200;feedStatus=503;
-   await page.goto(base+'/news?feed=garage');
-   await page.getByText('Не удалось загрузить ленту.',{exact:false}).first().waitFor();
-   feedStatus=200;
-   await page.getByRole('button',{name:'Повторить',exact:true}).click();
-   await page.getByText(title,{exact:true}).waitFor();
+   // The preceding studio route may still canonicalize its own legacy address.
+   const feedFailurePage=await context.newPage();
+   try{
+    await feedFailurePage.goto(base+'/news?feed=garage');
+    await feedFailurePage.getByText('Не удалось загрузить ленту.',{exact:false}).first().waitFor();
+    feedStatus=200;
+    await feedFailurePage.getByRole('button',{name:'Повторить',exact:true}).click();
+    await feedFailurePage.getByText(title,{exact:true}).waitFor();
+   }finally{await feedFailurePage.close()}
   }
   if(!baseline){
    studioWorkflow=true;
