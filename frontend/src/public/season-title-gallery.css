@@ -1,9 +1,6 @@
 @media(min-width:701px){
  body .usd-live .sport-hall[data-hall-view="titles"]>.sport-hall-intro-bar{display:none}
  body .usd-live .sport-hall[data-hall-view="titles"] .sport-hall-workbar{align-items:center;gap:.4rem 1.2rem;background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;border-bottom:1px solid #374251!important;padding:0!important}
- body .usd-live .sport-hall[data-hall-view="titles"] .sport-hall-workbar nav{gap:0 .7rem}
- body .usd-live .sport-hall[data-hall-view="titles"] .sport-hall-workbar nav .u-btn{padding:8px 0;min-height:44px;background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:#b5c1d1!important}
- body .usd-live .sport-hall[data-hall-view="titles"] .sport-hall-workbar nav .u-btn[aria-pressed=true]{color:white!important;box-shadow:inset 0 -2px #ed3b52!important}
  body .usd-live .sport-hall[data-hall-view="titles"] .sport-hall-mobile-share{display:flex;align-items:center}
  body .usd-live .sport-hall[data-hall-view="titles"] :is(.sport-hall-copy,.usd-filter-trigger){display:inline-flex;align-items:center;gap:6px;min-height:44px;border:0!important;background:none!important;color:#b5c1d1;font:inherit;font-size:.88rem;cursor:pointer}
  body .usd-live .sport-hall[data-hall-view="titles"] .sport-hall-workbar:has(details[open]){flex-wrap:wrap}

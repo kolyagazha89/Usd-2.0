@@ -35,9 +35,9 @@ export function PublicWikiIndex({articles,topic}:{articles:WikiArticle[];topic:s
    <h2>USD Wiki</h2><p>Инструкции и материалы по автозвуку с автором, источниками и датой проверки редакцией.</p>
   </div></div>
   <label className="usd-wiki-search">Поиск по базе знаний<input type="search" maxLength={100} value={query} onChange={event=>setQuery(event.target.value)} placeholder="Название или автор"/></label>
-  <nav className="u-actions usd-wiki-topics" aria-label="Темы базы знаний">
-   <Link to={wikiPath} className={'u-btn '+(!topic?'u-primary':'u-quiet')} aria-current={!topic?'page':undefined}>Все темы</Link>
-   {Object.entries(wikiTopics).map(([id,label])=><Link key={id} to={wikiPath+'&topic='+id} className={'u-btn '+(topic===id?'u-primary':'u-quiet')}
+  <nav className="usd-wiki-topics" aria-label="Темы базы знаний">
+   <Link to={wikiPath} aria-current={!topic?'page':undefined}>Все темы</Link>
+   {Object.entries(wikiTopics).map(([id,label])=><Link key={id} to={wikiPath+'&topic='+id}
     aria-current={topic===id?'page':undefined}>{label}</Link>)}
   </nav>
   <p className="usd-wiki-count" role="status">Найдено: {items.length}</p>

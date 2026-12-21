@@ -108,6 +108,30 @@ jobs:
         run: |
           export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
           node test/studio-work-document.browser.mjs
+      - name: Verify clear primary actions on the home and studio pages
+        if: matrix.suite == 'visuals'
+        run: |
+          USD_CANDIDATE_QA_WIDTHS=390,1440 node scripts/studio-action-hierarchy-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit USD_CANDIDATE_QA_WIDTHS=390,1440 node scripts/studio-action-hierarchy-browser-qa.mjs
+      - name: Verify public community navigation and equipment primary actions
+        if: matrix.suite == 'core-desktop'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=390,1440 node scripts/qa-community-action-hierarchy.mjs
+          done
+          USD_ACTIONS_WIDTHS=390,1440 node scripts/equipment-tools-actions-browser-qa.mjs
+      - name: Verify event and protocol actions across viewport widths
+        if: matrix.suite == 'core-mobile'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" node scripts/public-event-action-hierarchy-qa.mjs
+          done
+      - name: Verify catalogue and order action hierarchy
+        if: matrix.suite == 'accounts'
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_MARKET_QA_WIDTHS=390,1440 node scripts/market-public-actions-browser-qa.mjs
+          done
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs

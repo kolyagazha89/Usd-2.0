@@ -3,15 +3,15 @@ import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
 import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
 import {useEffect,useState,type FormEvent} from 'react';
-import {ArrowUpRight,MapPin,Speaker} from 'lucide-react';
+import {ArrowLeft,ArrowUpRight,MapPin,Speaker} from 'lucide-react';
 import {Button,EmptyState,Link,Photo} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
 import {studioBrowsePath,studioCabinetPath,studioCardPath,studioContact,studioFilter,studioPath,studioWorkKey,studioWorkRoute} from './studio-model';
 
 export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioEnabled:boolean}){
- return <nav className="u-actions public-equipment-pages" aria-label="Партнёры и студии">
-  <Link to="/partners" className={'u-btn '+(!studios?'u-primary':'u-quiet')} aria-current={!studios?'page':undefined}>Партнёры USD</Link>
-  {studioEnabled&&<Link to={studioPath} className={'u-btn '+(studios?'u-primary':'u-quiet')} aria-current={studios?'page':undefined}>Студии автозвука</Link>}
+ return <nav className="u-actions public-equipment-pages usd-studio-tabs" aria-label="Партнёры и студии">
+  <Link to="/partners" className="u-btn u-quiet" aria-current={!studios?'page':undefined}>Партнёры USD</Link>
+  {studioEnabled&&<Link to={studioPath} className="u-btn u-quiet" aria-current={studios?'page':undefined}>Студии автозвука</Link>}
  </nav>;
 }
 
@@ -47,33 +47,36 @@ function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{r
  if(project){
   const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
   return detail&&work?<StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия автозвука'} work={work}/>:
-   <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям автозвука</Button>}/>;
+   <section className="usd-studio-detail"><h1 data-studio-heading tabIndex={-1}>Работа недоступна</h1><div><Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>{detail?.id?'К студии':'К каталогу студий'}</Button></div></section>;
  }
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
   const card=found.includes(detail)?browsePath+'&studio='+encodeURIComponent(detail.id!):studioCardPath(detail.id!);
-  return <article className="p-article usd-studio-detail" aria-label="Карточка студии">
-   <Link className="u-back" to={browsePath}>Все студии автозвука</Link>
+  return <article className="usd-studio-detail" aria-label="Карточка студии">
+   <Link className="u-back usd-studio-back" to={browsePath}><ArrowLeft size={16} aria-hidden/>Все студии автозвука</Link>
    <header className="usd-studio-heading">
     <p className="usd-studio-city"><MapPin size={16} aria-hidden/> {studio.city}</p>
-    <h2 data-studio-heading tabIndex={-1}>{detail.name}</h2>
+    <h1 data-studio-heading tabIndex={-1}>{detail.name}</h1>
     <p className="usd-studio-verified">Контакт проверен <time dateTime={studio.verifiedOn}>{studio.verifiedOn.split('-').reverse().join('.')}</time></p>
-   <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
-    {studioContact(studio.portfolioUrl)&&<a className="u-btn u-quiet" href={studioContact(studio.portfolioUrl)} target="_blank" rel="noopener noreferrer">Посмотреть портфолио</a>}</div>
+   <div className="u-actions usd-studio-contact-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
+    {studioContact(studio.portfolioUrl)&&<a className="u-text-link usd-studio-secondary" href={studioContact(studio.portfolioUrl)} target="_blank" rel="noopener noreferrer">Посмотреть портфолио</a>}</div>
    </header>
-   {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия автозвука'} className="p-article-cover"/>}
-   {detail.description&&<p className="p-lead">{detail.description}</p>}
-   <h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
+   {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия автозвука'} className="p-article-cover usd-studio-detail-cover"/>}
+   {detail.description&&<p className="p-lead usd-studio-description">{detail.description}</p>}
+   <section className="usd-studio-section" aria-labelledby="studio-services-heading">
+    <h2 id="studio-services-heading">Услуги</h2>
+    <ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
+   </section>
 
    <StudioPortfolio studioId={detail.id!} works={studio.works??[]} onOpen={work=>remember({work,card})}/>
-   <p>Каталог не меняет правила, результаты и зачёт соревнований USD.</p>
+   <p className="usd-studio-note">Каталог не меняет правила, результаты и зачёт соревнований USD.</p>
   </article>;
  }
- if(selected)return <EmptyState title="Карточка студии недоступна" action={<Button to={browsePath} quiet>К каталогу</Button>}/>;
+ if(selected)return <section className="usd-studio-detail"><h1 data-studio-heading tabIndex={-1}>Карточка студии недоступна</h1><div><Button to={browsePath} quiet>К каталогу</Button></div></section>;
  return <section className="p-section public-equipment usd-studio-directory" aria-label="Каталог студий автозвука">
   <header className="usd-studio-intro">
    <div><p className="p-lead">Подберите студию по городу или услуге. В каталоге только проверенные публичные контакты.</p></div>
-   <div className="u-actions">{Boolean(cabinet.data?.items.length)&&<Link className="u-btn u-primary" to={studioCabinetPath}>Кабинет студии</Link>}<Link className="u-btn u-quiet" to={browsePath+'&apply=1'}>Подать заявку на добавление студии</Link></div>
+   <div className="u-actions">{Boolean(cabinet.data?.items.length)&&<Link className="u-btn u-quiet" to={studioCabinetPath}>Кабинет студии</Link>}<Link className="u-btn u-quiet" to={browsePath+'&apply=1'}>Подать заявку на добавление студии</Link></div>
   </header>
   <form role="search" className="u-panel public-equipment-search" onSubmit={submit} aria-label="Поиск студий автозвука">
    <label>Название или услуга<input type="search" value={search} onChange={event=>setSearch(event.target.value)} maxLength={100} placeholder="Например, настройка"/></label>

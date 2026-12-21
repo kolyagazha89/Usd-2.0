@@ -1,0 +1,29 @@
+/* An action row belongs after the identity, not between the name and description. */
+.team-passport-controls{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px;margin-block-start:4px}
+.team-passport-controls .u-btn{min-height:44px;max-width:100%;width:auto;white-space:normal;overflow-wrap:anywhere}
+.team-passport-controls .team-passport-save,
+.ath-shell .ath-profile .ath-share{
+ display:inline-flex;align-items:center;gap:7px;min-height:44px;min-width:44px;
+ padding:6px 8px;background:transparent;color:var(--ath-muted,#c3c4ca);
+ border:0;border-radius:4px;box-shadow:none;font:inherit;font-size:.9375rem;
+ line-height:1.35;text-decoration:none;overflow-wrap:anywhere;
+}
+.ath-shell .ath-profile .ath-share svg{flex:none}
+.ath-shell .ath-profile .ath-share[aria-pressed=true],
+.team-passport-controls .team-passport-save[aria-pressed=true]{color:inherit;text-decoration:underline;text-underline-offset:.25em}
+:is(.ath-profile-actions,.team-passport-controls) :is(button,a):focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+@media(hover:hover){
+ .ath-shell .ath-profile .ath-share:hover,.team-passport-controls .team-passport-save:hover{color:inherit;text-decoration:underline;text-underline-offset:.25em}
+}
+@media(max-width:600px){
+ .ath-shell .ath-profile .ath-profile-actions{display:flex;align-items:center;flex-wrap:wrap;gap:0 8px}
+ .ath-shell .ath-profile .ath-profile-actions>.ath-share{width:auto;height:auto;justify-content:flex-start}
+ .ath-shell .ath-profile .ath-follow-action{flex-basis:100%}
+ .ath-shell .ath-profile-actions .ath-follow-action .u-btn{width:auto}
+}
+
+.ath-shell .ath-profile .ath-share span{font-size:inherit}
+
+/* Its max-content switch must wrap inside the page, not size the implicit grid track. */
+.team-public.usd-public-teams-approved{grid-template-columns:minmax(0,1fr)}
+.team-public .usd-team-switch button{min-block-size:44px;min-inline-size:44px}

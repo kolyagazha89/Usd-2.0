@@ -36,13 +36,13 @@ function WorkPhoto({studioId,id,alt,caption,hero=false}:{studioId:string;id:stri
 export function StudioPortfolio({studioId,works,onOpen}:{studioId:string;works:StudioWork[];onOpen:(href:string)=>void}){
  if(!works.length)return null;
  return <section className="usd-studio-portfolio" aria-label="Примеры работ">
-  <h3>Примеры работ</h3>
+  <h2>Примеры работ</h2>
   <div className="usd-studio-work-list">{works.map((work,index)=>{
    const cover=work.photos?.[0],href=studioWorkPath(studioId,studioWorkKey(work,index));
    return <article className="usd-studio-work" key={studioWorkKey(work,index)}>
     <Link className="usd-studio-work-link" to={href} onNavigate={()=>onOpen(href)} aria-label={'Открыть работу: '+work.title}>
      {cover&&<div className="usd-studio-work-cover"><img src={studioWorkPhotoUrl(studioId,cover.id)} alt="" loading="lazy"/></div>}
-     <div className="usd-studio-work-copy"><h4>{work.title}</h4>
+     <div className="usd-studio-work-copy"><h3>{work.title}</h3>
       {work.description&&<p>{work.description}</p>}
       <span className="usd-studio-work-open">Читать о проекте <ArrowRight size={17} aria-hidden/></span>
      </div>

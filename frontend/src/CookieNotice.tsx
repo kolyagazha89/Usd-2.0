@@ -133,6 +133,14 @@ export default function CookieNotice() {
         .cookie-notice__button.secondary:hover{background:#36383e}
         .cookie-notice__button:hover { background: #b91425; }
         .cookie-notice__button:focus-visible { outline: 3px solid rgba(226, 29, 47, .5); outline-offset: 3px; }
+        /* Privacy preferences are peer choices, not a second primary page action. */
+        body:has(.usd-live) .cookie-notice .cookie-notice__button {
+          background: #292a30;
+          border: 1px solid #4d4e54;
+        }
+        body:has(.usd-live) .cookie-notice .cookie-notice__button:hover {
+          background: #36383e;
+        }
         @media (max-width: 900px) {
           .cookie-notice { left: 12px; right: 12px; bottom: calc(var(--usd-dock-height, 0px) + max(12px, env(safe-area-inset-bottom))); align-items: stretch; flex-direction: column; gap: 12px; padding: 16px; }
           .cookie-notice__actions{flex-direction:column;align-items:stretch;width:100%}
