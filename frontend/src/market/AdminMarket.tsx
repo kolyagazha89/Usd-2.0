@@ -46,7 +46,7 @@ function orderedSkus(variants:Sku[]){
 }
 function formValue(form:FormData,name:string){return String(form.get(name)??'').trim()}
 
-export default function AdminMarket({PageFrame,routePath,go}:{PageFrame:ComponentType<any>;routePath:string;go:(path:string)=>void}){
+export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operatorId:string;PageFrame:ComponentType<any>;routePath:string;go:(path:string)=>void}){
  const [requested,setRequested]=usePublicQuery('tab','catalog',routePath),[page,setPage]=useState(0);
  const [remembered,setRemembered]=useState<Partial<Record<MarketAreaId,MarketTab>>>({});
  const [requestedOrder,setRequestedOrder]=usePublicQuery('order','',routePath);
@@ -259,7 +259,7 @@ export default function AdminMarket({PageFrame,routePath,go}:{PageFrame:Componen
     {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
     {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry}/>}
     {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
-    {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers points={points} variants={variants} onChange={resource.retry}/>}
+    {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers operatorId={operatorId} points={points} variants={variants} onChange={resource.retry}/>}
     {tab==='stockReport'&&status.data?.sandbox&&<MarketStockReport points={points}/>}
     {tab==='stockJournal'&&status.data?.sandbox&&<MarketStockJournal points={points}/>}
     {tab==='preorder'&&status.data?.sandbox&&<MarketPreorderAdmin variants={variants}/>}
