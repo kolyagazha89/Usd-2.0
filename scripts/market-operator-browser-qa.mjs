@@ -103,6 +103,7 @@ try{
   assert.equal(await a.getByRole('heading',{name:'Другой товар',exact:true}).count(),0);
   await a.getByRole('button',{name:'Добавить размеры'}).click();
   const bulk=a.getByRole('form',{name:'Добавить несколько вариантов'});
+  await bulk.getByText('Свой префикс артикулов',{exact:true}).click();
   await bulk.getByRole('textbox',{name:'Префикс артикулов'}).fill('USD-TSHIRT');
   await bulk.getByRole('textbox',{name:'Размеры'}).fill('S, M, L');
   await bulk.getByRole('textbox',{name:'Цвет'}).fill('Чёрный');

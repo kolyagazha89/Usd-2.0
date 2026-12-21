@@ -33,15 +33,17 @@ export default function MarketQuickVariants({id,structured,onSaved,onCancel}:{id
   }catch(e){setReceipt(null);setError(e instanceof Error?e.message:'Не удалось сохранить варианты. Проверьте ещё раз.')}
   finally{setBusy(false)}
  }
+ const prefixField=<label>Префикс артикулов<input value={fields.prefix} onChange={event=>patch('prefix',event.target.value)} maxLength={48} autoCapitalize="characters" placeholder={structured?'USD-BLK':'USD-SET'} required={!structured}/></label>;
  return <form className="usd-market-admin-form usd-market-size-run" aria-label="Добавить несколько вариантов" onSubmit={event=>void check(event)}>
   <fieldset disabled={busy}>
    <legend>{structured?'Размеры одного цвета':'Несколько вариантов'}</legend>
-   <div className="usd-market-run-fields">
+   <div className={structured?'usd-market-run-fields usd-market-run-auto':'usd-market-run-fields'}>
     <label>{structured?'Цвет':'Серия'}<input value={fields.caption} onChange={event=>patch('caption',event.target.value)} maxLength={structured?54:80} placeholder={structured?'Чёрный':'Необязательно'} required={structured}/></label>
     <label>{structured?'Размеры':'Варианты'}<input value={fields.choices} onChange={event=>patch('choices',event.target.value)} maxLength={160} autoCapitalize="characters" placeholder={structured?'S, M, L':'01, 02, 03'} required/></label>
-    <label>Префикс артикулов<input value={fields.prefix} onChange={event=>patch('prefix',event.target.value)} maxLength={48} autoCapitalize="characters" placeholder={structured?'USD-BLK':'USD-SET'} required/></label>
+    {!structured&&prefixField}
     <label>Цена за штуку, ₽<input value={fields.price} onChange={event=>patch('price',event.target.value)} maxLength={10} inputMode="decimal" required/></label>
    </div>
+   {structured&&<details className="usd-market-article-override"><summary>Свой префикс артикулов</summary>{prefixField}</details>}
    {error&&<p role="alert">{error}</p>}
    {receipt&&<section aria-label="Предпросмотр новых вариантов">
     <h3>Проверьте варианты</h3>
