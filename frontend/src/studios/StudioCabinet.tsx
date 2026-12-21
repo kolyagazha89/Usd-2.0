@@ -39,8 +39,8 @@ export function useStudioCabinet(accountId?:string){
 }
 
 export function StudioCabinet({accountId,resource}:{accountId?:string;resource:ReturnType<typeof useStudioCabinet>}){
- return <section className="p-section usd-studio-cabinet" aria-label="Кабинет студии USD Pro">
-  <Link className="u-back" to={studioPath}>Каталог USD Pro</Link>
+ return <section className="p-section usd-studio-cabinet" aria-label="Кабинет студии">
+  <Link className="u-back" to={studioPath}>Каталог студий автозвука</Link>
   <h2 data-studio-heading tabIndex={-1}>Кабинет студии</h2>
   {!accountId?<><p>Кабинет доступен владельцу после подтверждения заявки.</p><Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(studioCabinetPath)}>Войти в USD</Link></>:
    resource.loading&&!resource.data?<p role="status">Загружаем ваши студии…</p>:

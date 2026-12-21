@@ -100,14 +100,14 @@ test('USD Pro work uses only the visible public studio and exact work on reload'
  const studio={id:'abc',name:'Аудио',tier:'STUDIO',isActive:true,isPublished:true,studioPlacement:'USD_PRO',
   studioProfile:{contactUrl:'https://example.test/',works:[{id:'demo',title:'Проект 2107'}]}};
  const settings={features:{usdPro:true},partners:[studio]};
- assert.equal(publicSeoMetadata(path).title,'USD Pro');
- assert.equal(publicSeoMetadata(path+'?utm_source=share',null,settings).title,'Проект 2107 · Аудио — USD Pro');
+ assert.equal(publicSeoMetadata(path).title,'Студии автозвука');
+ assert.equal(publicSeoMetadata(path+'?utm_source=share',null,settings).title,'Проект 2107 · Аудио — Студии автозвука');
  for(const patch of [{isActive:false},{isPublished:false},{studioPlacement:'PARTNERS'},{id:'other'},{studioProfile:{...studio.studioProfile,contactUrl:''}}]){
   const meta=publicSeoMetadata(path,null,{...settings,partners:[{...studio,...patch}]});
-  assert.equal(meta.title,'USD Pro');
+  assert.equal(meta.title,'Студии автозвука');
   assert.equal(meta.indexable,false);
  }
- assert.equal(publicSeoMetadata(path,null,{...settings,features:{usdPro:false}}).title,'USD Pro');
- assert.equal(publicSeoMetadata(path+'2',null,settings).title,'USD Pro');
+ assert.equal(publicSeoMetadata(path,null,{...settings,features:{usdPro:false}}).title,'Студии автозвука');
+ assert.equal(publicSeoMetadata(path+'2',null,settings).title,'Студии автозвука');
  assert.doesNotMatch(publicSeoMetadata(path+'/extra',null,settings).title,/Проект 2107/);
 });

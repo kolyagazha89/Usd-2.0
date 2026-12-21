@@ -122,7 +122,7 @@ try{
   assert.equal(page.url(),oldCanonical);
   assert.equal(await article.getByRole('link',{name:studio.name}).getAttribute('href'),card.slice(base.length));
   await back.click();
-  await page.getByRole('link',{name:'Все студии USD Pro'}).click();
+  await page.getByRole('link',{name:'Все студии автозвука'}).click();
   await search.waitFor();
   assert.equal(page.url(),results);
   assert.equal(await search.getByRole('searchbox').inputValue(),'настройка DSP');
