@@ -1,0 +1,104 @@
+/** Synthetic accepted-owner journey through the real cabinet, document editor and public reader. */
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {readFile,mkdir} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {build} from 'esbuild';
+const require=createRequire(resolve(process.env.USD_BROWSER_TOOLING??'node_modules','package.json'));
+const {chromium,webkit}=require('playwright');
+const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
+const image=await readFile(new URL('../../scripts/qa-fixtures/garage-speaker.png',import.meta.url));
+const cabinet='/usd-pro?view=studios&cabinet=1',stats=[];
+let saved,archived,requests,revision,pack,css,fail;
+const card=()=>({id,name:'Студия «Контур»',description:'',isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
+ revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:saved?[saved]:[]}});
+const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
+const server=createServer(async(req,res)=>{
+ const path=new URL(req.url,'http://localhost').pathname;
+ if(path==='/test.js')return res.writeHead(200,{'content-type':'text/javascript'}).end(pack);
+ if(path==='/test.css')return res.writeHead(200,{'content-type':'text/css'}).end(css);
+ if(!path.startsWith('/api/'))return res.writeHead(200,{'content-type':'text/html;charset=utf-8'}).end('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/test.css"><div id=root></div><script src="/test.js"></script>');
+ if(path==='/api/auth/refresh')return end(res,{accessToken:'fixture-token',user:{id:'fixture',role:'PARTICIPANT'}});
+ if(path==='/api/studio-applications/me/cabinet')return end(res,{items:[card()]});
+ if(path==='/api/site-settings/public')return end(res,{features:{usdPro:true}});
+ if(path==='/api/public-study-fixture'){const c=card();return end(res,[{...c,studioProfile:c.profile}])}
+ if(path.endsWith('/photos/'+photo))return res.writeHead(200,{'content-type':'image/png'}).end(image);
+ if(path.endsWith('/photos')&&req.method==='POST'){
+  for await(const b of req)void b;
+  if(fail){fail=false;return end(res,{message:'Сбой загрузки.'},503)}
+  return end(res,{id:photo});
+ }
+ if(path.endsWith('/visibility')&&req.method==='PATCH'){
+  let data='';for await(const b of req)data+=b;
+  const input=JSON.parse(data);
+  if(input.revision!==card().revision)return end(res,{message:'Кабинет изменился.'},409);
+  if(input.action==='withdraw'){archived=saved;saved=null}else{saved=archived;archived=null}
+  revision++;return end(res,card());
+ }
+ if(path.endsWith('/document')&&req.method==='PATCH'){
+  let data='';for await(const b of req)data+=b;
+  const input=JSON.parse(data);requests.push(input);
+  if(input.revision!==card().revision)return end(res,{message:'Кабинет изменился.'},409);
+  const workId=path.split('/').at(-2);
+  saved={title:input.title,id:workId,articleFormat:2,articleBlocks:input.blocks,url:input.url,photos:input.blocks.filter(b=>b.kind==='image').map(b=>({id:b.assetId,caption:b.caption}))};
+  revision++;return end(res,card());
+ }
+ return end(res,{message:'Unknown test route '+path},404);
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+try{
+ const out=await build({stdin:{contents:`
+ import React,{useEffect,useState} from 'react';import {createRoot} from 'react-dom/client';
+ import {PremiumNavigation} from './src/public/PremiumUI';
+ import {StudioDirectory} from './src/studios/StudioDirectory';import StudioWriterRoute from './src/studios/StudioWriterRoute';
+ import './src/styles.css';import './src/ui-consistency.css';import './src/premium-ui.css';import './src/public/premium-base.css';import './src/public/premium-public.css';import './src/approved-public-refresh.css';import './src/dark-velocity-sitewide.css';import './src/sitewide-finish.css';import './src/sitewide-premium-2026.css';import './src/studios/studios.css';
+ function App(){const [rows,set]=useState([]);useEffect(()=>{fetch('/api/public-study-fixture').then(r=>r.json()).then(set)},[]);
+ const go=p=>location.assign(p);if(location.pathname==='/participant/studio/write')return <StudioWriterRoute account="fixture" path={location.pathname+location.search} go={go}/>;return <PremiumNavigation.Provider value={go}><StudioDirectory rows={rows} path={location.pathname+location.search} go={go} accountId="fixture"/></PremiumNavigation.Provider>}
+ createRoot(document.querySelector('#root')).render(<App/>);`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,external:['/usd/*'],loader:{'.woff2':'dataurl','.ttf':'dataurl','.svg':'dataurl'},jsx:'automatic',outfile:'studio-test.js',write:false,define:{'import.meta.env.VITE_API_URL':JSON.stringify(origin+'/api')}});
+ pack=out.outputFiles.find(f=>f.path.endsWith('.js')).contents;css=out.outputFiles.find(f=>f.path.endsWith('.css')).contents;
+ for(const [browserType,application] of [[chromium,process.env.USD_CHROMIUM_PATH],...(process.env.USD_WEBKIT_PATH?[[webkit,process.env.USD_WEBKIT_PATH]]:[])]){
+ const browser=await browserType.launch({executablePath:application||undefined,...(browserType===chromium?{args:['--no-sandbox']}:{})});
+ try{for(const width of (process.env.USD_TEST_WIDTHS??'375,390,430,768,1024,1440,1920').split(',').map(Number)){
+  saved=archived=null;revision=1;requests=[];fail=true;
+  const page=await browser.newPage({viewport:{width,height:width<500?812:920}});page.setDefaultTimeout(7500);
+  try{
+   await page.goto(origin+cabinet);await page.getByRole('link',{name:'Написать о работе'}).click();
+   await page.getByRole('textbox',{name:'Название работы'}).fill('Как мы настроили фронт');
+   const editor=page.locator('.ProseMirror');await editor.click();await page.keyboard.insertText('Замерили салон до настройки.');await page.keyboard.press('Enter');
+   await page.getByRole('button',{name:'Полужирный'}).click();await page.keyboard.insertText('После настройки сцена стала ровнее.');
+   await page.reload();await page.getByText('Восстановлен черновик этой вкладки.').waitFor();
+   assert.match(await editor.textContent(),/После настройки/);
+   await editor.click();await page.keyboard.press('Control+End');
+   await page.locator('input[type=file]').setInputFiles({name:'front.png',mimeType:'image/png',buffer:image});
+   await page.getByRole('button',{name:'Повторить загрузку'}).click();await editor.locator('figure img').waitFor();
+   await editor.locator('figcaption').click();await page.keyboard.insertText('Измерительный микрофон');
+   await page.getByRole('button',{name:'Предпросмотр'}).click();await page.getByRole('button',{name:'Вернуться к тексту'}).click();
+   await page.locator('summary').filter({hasText:'Фотографии и ссылка'}).click();
+   await page.getByLabel('Описание фото 1 для незрячих').fill('Измерительный микрофон в салоне');
+   await page.locator('summary').filter({hasText:'Фотографии и ссылка'}).click();
+   if(process.env.USD_QA_SHOTS&&(width===390||width===1440)){await mkdir(process.env.USD_QA_SHOTS,{recursive:true});await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'studio-work-'+browserType.name()+'-'+width+'.png')})}
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+   await page.getByRole('button',{name:'Опубликовать работу'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
+   assert.equal(requests.length,1);assert.equal(requests[0].mode,'create');
+   assert.ok(requests[0].blocks.some(b=>b.runs?.some(r=>r.bold)));
+   assert.ok(requests[0].blocks.some(b=>b.kind==='image'&&b.caption.includes('микрофон')));
+   await page.goto(origin+cabinet);await page.getByRole('link',{name:/Редактировать статью/}).click();
+   assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),saved.title);
+   let name=saved.title;revision++;await page.getByRole('textbox',{name:'Название работы'}).fill('Конфликт версий');
+   await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByRole('alert').filter({hasText:'Кабинет изменился'}).waitFor();
+   assert.equal(saved.title,name);
+   await page.getByRole('button',{name:'Сравнить с текущей версией'}).click();await page.getByRole('button',{name:'Оставить мою версию для сохранения'}).click();
+   await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
+   name='Конфликт версий';assert.equal(saved.title,name);
+   await page.goto(origin+'/usd-pro/'+id+'/works/'+saved.id);await page.getByRole('heading',{name}).waitFor();await page.locator('strong').filter({hasText:'После настройки'}).waitFor();
+   const publicId=saved.id;
+   await page.goto(origin+cabinet);await page.getByRole('link',{name:/Редактировать статью/}).click();
+   await page.locator('summary').filter({hasText:'Публикация работы'}).click();await page.getByRole('button',{name:'Убрать в архив'}).click();await page.getByRole('button',{name:'Подтвердить перенос в архив'}).click();
+   await page.locator('summary').filter({hasText:'Архив работ'}).click();assert.equal(saved,null);
+   await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await page.getByRole('link',{name:/Редактировать статью/}).waitFor();assert.equal(saved.id,publicId);
+   stats.push([browserType.name(),width]);
+  }finally{await page.close()}
+ }}finally{await browser.close()}}
+ console.log('Verified cabinet → writer → recover → upload retry → save → conflict → public reader:',stats);
+}finally{await new Promise(r=>server.close(r))}

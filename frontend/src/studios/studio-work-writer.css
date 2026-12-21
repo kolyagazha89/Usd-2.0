@@ -1,0 +1,20 @@
+.usd-studio-manuscript {max-width:54rem;margin-inline:auto;min-width:0;color:var(--text,inherit)}
+.usd-studio-manuscript>header{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:.55rem;padding:.65rem .3rem;background:var(--bg,#111317)}
+.usd-studio-manuscript>.usd-studio-writing-column{width:min(100%,43rem);margin-inline:auto;padding:clamp(1rem,4vw,3rem) .4rem max(5rem,env(safe-area-inset-bottom));box-sizing:border-box}
+.usd-studio-manuscript .usd-studio-title{border:0;border-bottom:1px solid currentColor;border-radius:0;background:transparent;color:inherit;width:100%;font:inherit;font-weight:700;font-size:clamp(1.7rem,5vw,3rem);margin:0 0 1.1rem;padding:.2em 0;box-sizing:border-box}
+.usd-studio-byline{font-size:.83rem;margin:0 0 .4rem}
+.usd-studio-manuscript details{margin:1.75rem 0}.usd-studio-manuscript summary{cursor:pointer;padding:.65rem 0}.usd-studio-manuscript fieldset{margin:.65rem 0}.usd-studio-manuscript label{display:block;margin:.45rem 0}
+.usd-studio-preview-toggle{margin:0 0 .45rem;border:0;background:transparent;color:inherit;text-decoration:underline;text-underline-offset:.2em;min-height:44px}
+.usd-studio-photo-settings{margin:.75rem 0 1.2rem}.usd-studio-writing-column figure img{display:block;max-width:100%;height:auto}.usd-studio-manuscript [hidden]{display:none!important}
+/* A writing desk, not a light account form with a dark widget inside it. */
+#root .usd-studio-manuscript{background:#121519;color:#f5f4f1;color-scheme:dark;max-width:none;min-height:100svh;font-family:inherit}
+#root .usd-studio-manuscript>header{background:#121519;border-bottom:1px solid #35393e;max-width:68rem;margin:auto;padding:max(.5rem,env(safe-area-inset-top)) max(1rem,env(safe-area-inset-right)) .5rem max(1rem,env(safe-area-inset-left))}
+#root .usd-studio-manuscript>header .u-back{font-size:.875rem;color:#dbdddf;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}
+#root .usd-studio-manuscript>header .u-back::before{content:'‹';padding-right:.45rem;font-size:1.55rem}
+#root .usd-studio-writing-column{width:min(100%,46rem);padding:clamp(1.5rem,5vw,4rem) max(1rem,env(safe-area-inset-left)) max(5rem,env(safe-area-inset-bottom))}
+#root .usd-studio-byline{font-size:.82rem!important;color:#b1b8c0;margin:0 0 .65rem}
+#root .usd-studio-manuscript .usd-studio-title{display:block;width:100%;margin:0 0 .45rem!important;padding:0!important;resize:none;overflow:hidden;font:inherit;font-weight:720!important;font-size:clamp(1.85rem,5vw,3rem)!important;letter-spacing:-.025em;line-height:1.15!important;min-height:1.15em;color:inherit!important;background:transparent!important;box-shadow:none!important;border:0!important;border-radius:0!important}
+#root .usd-studio-title::placeholder{color:#a1a8af}#root .usd-studio-title:focus-visible{outline:2px solid #d77b89;outline-offset:3px}
+#root .usd-studio-manuscript .usd-unified-article{--article-paper:#121519}#root .usd-studio-manuscript .usd-unified-column{padding-inline:0;max-width:100%}#root .usd-studio-manuscript .usd-unified-toolbar{justify-content:flex-start}
+#root .usd-studio-manuscript .usd-studio-preview-toggle{font:inherit;font-size:.86rem;color:#c5cbd0}
+#root .usd-studio-writing-column>.garage-article-body{color:#f5f4f1}
