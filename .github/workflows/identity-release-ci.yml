@@ -41,6 +41,14 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx tsx prisma/seed.ts
+      - name: Verify published studio work discussions and moderation on a separate PostgreSQL 18 database
+        env:
+          USD_STUDIO_DISCUSSION_TEST: '1'
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_studio_discussion_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_studio_discussion_test
+          npx prisma migrate deploy
+          npm run test:e2e -- --runInBand --runTestsByPath test/studio-discussion.e2e-spec.ts
       - name: Replay all archive rows and repeat without duplicates
         env:
           USD_FULL_ARCHIVE_REPLAY: '1'

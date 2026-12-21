@@ -10,13 +10,17 @@ type Thread=JournalPage<GarageComment>&{likes:number;liked?:boolean};
 type Report={commentId?:string;reason:'SPAM'|'ABUSE'|'OTHER';note:string};
 
 export default function GarageDiscussion({carId,entryId,accountId}:{carId:string;entryId:string;accountId?:string}){
- const base=journalCarPath(carId)+'/articles/'+encodeURIComponent(entryId),titleId=useId(),reportId=useId();
+ return <ArticleDiscussion base={journalCarPath(carId)+'/articles/'+encodeURIComponent(entryId)} returnPath={journalLink(carId,entryId)} accountId={accountId}/>;
+}
+
+export function ArticleDiscussion({base,returnPath,accountId,studio=false}:{base:string;returnPath:string;accountId?:string;studio?:boolean}){
+ const titleId=useId(),reportId=useId();
  const [page,setPage]=useState(0),[body,setBody]=useState('');
  const [report,setReport]=useState<Report|null>(null);
  const [reaction,setReaction]=useState<CommentReaction|null>(null),[busy,setBusy]=useState(false),[feedback,setFeedback]=useState(''),[failure,setFailure]=useState('');
  const request=useRef<{key:string;body:string}|null>(null),submitting=useRef(false);
  const {data,error,refresh}=useJournalPage<GarageComment,Thread>(base+'/discussion'+(accountId?'/me':'')+'?page='+page,{keepOnFailure:true});
- const returnTo='/login?next='+encodeURIComponent(journalLink(carId,entryId));
+ const returnTo='/login?next='+encodeURIComponent(returnPath);
  const liked=reaction?.liked??data?.liked??false;
  const likes=reaction?.likes??data?.likes??0;
 
@@ -44,7 +48,7 @@ export default function GarageDiscussion({carId,entryId,accountId}:{carId:string
  }
  const notFound=(error as {status?:number}|null)?.status===404;
  if(notFound)return null;
- return <section className="p-section garage-discussion" aria-labelledby={titleId} aria-busy={busy}>
+ return <section className={studio?"studio-work-discussion garage-discussion":"p-section garage-discussion"} aria-labelledby={titleId} aria-busy={busy}>
   <header className="garage-journal-heading garage-reader-heading">
    <h2 id={titleId}>Обсуждение</h2>
    {data&&<div className="garage-journal-actions">
@@ -54,7 +58,7 @@ export default function GarageDiscussion({carId,entryId,accountId}:{carId:string
       return '';
      })}><Heart size={17} aria-hidden fill={liked?'currentColor':'none'}/> {likes} <span>Нравится</span></button>:
      <Link className="u-btn u-quiet" to={returnTo}><Heart size={17} aria-hidden/> {likes} <span>Войти и оценить</span></Link>}
-    {accountId&&<button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>setReport({reason:'SPAM',note:''})}>
+    {accountId&&!studio&&<button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>setReport({reason:'SPAM',note:''})}>
      <Flag size={16} aria-hidden/> Пожаловаться на статью
     </button>}
    </div>}
