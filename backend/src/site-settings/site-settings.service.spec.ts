@@ -415,6 +415,17 @@ describe('SiteSettingsService partner CMS safety', () => {
       city:meta.city,verifiedOn:meta.verifiedOn,services:meta.services,contactUrl:meta.contactUrl,portfolioUrl:meta.portfolioUrl,
     });
   });
+  it('keeps owner-hidden studio out of every public settings view after an older CMS full save',async()=>{
+    const draft={id:'studio-a0000000-0000-4000-8000-000000000001',name:'Студия владельца',tier:'STUDIO',isActive:true,isPublished:true,
+      hiddenByOwner:true,ownerVisibilityRevision:'a0000000-0000-4000-8000-000000000002',studioProfile:{
+        city:'Тюмень',verifiedOn:'2026-01-10',services:['Установка'],contactUrl:'https://example.invalid/contact',
+      }};
+    const {service}=makeService({id:'default',partners:[draft]});
+    const {hiddenByOwner:_hidden,ownerVisibilityRevision:_revision,...oldForm}=draft;
+    await updateContentSettings(service,{partners:[{...oldForm,name:'Новое название'}]},'admin');
+    expect((await service.getAdmin()).settings.partners).toEqual([{...draft,name:'Новое название'}]);
+    for(const view of [undefined,'site','documents'])expect((await service.getPublic(view)).settings.partners).toEqual([]);
+  });
   it('publishes all three tiers but never leaks internal CMS metadata', async () => {
     const { service } = makeService();
     const partners = (['GENERAL', 'PREMIUM', 'REGULAR'] as const).map((tier, index) => ({

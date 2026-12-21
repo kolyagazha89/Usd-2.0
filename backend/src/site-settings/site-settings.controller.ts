@@ -1,4 +1,4 @@
-import {BadRequestException,Body,Controller,Get,NotFoundException,Param,Patch,Post,Req, Query } from '@nestjs/common';
+import {BadRequestException,Body,Controller,Get,Header,NotFoundException,Param,Patch,Post,Req, Query } from '@nestjs/common';
 import {Roles} from '../auth/roles.decorator';
 import {Public} from '../auth/public.decorator';
 import {SiteSettingsService} from './site-settings.service';
@@ -53,5 +53,5 @@ export class SiteSettingsController{
     }
   }
   @Public() @Get('public/branding') getPublicBranding(){return this.service.getPublicBranding();}
-  @Public() @Get('public') getPublic(@Query('view') view?: string){return this.service.getPublic(view === 'site' || view === 'documents' ? view : undefined);}
+  @Public() @Header('Cache-Control','no-store') @Get('public') getPublic(@Query('view') view?: string){return this.service.getPublic(view === 'site' || view === 'documents' ? view : undefined);}
 }

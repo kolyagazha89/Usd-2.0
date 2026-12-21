@@ -3,7 +3,7 @@ import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,typ
 import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
-import {fromStudioApplication,isStudioPlacement,publicPartner,studioPlacement} from './studio-placement';
+import {fromStudioApplication,isStudioPlacement,publicPartner,retainStudioOwnerVisibilityInPartnerPatch,studioPlacement} from './studio-placement';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
@@ -586,7 +586,8 @@ export class SiteSettingsService{
       if(input.featureControls!==undefined&&process.env.USD_VENUE_LAN_MODE==='true')
         throw new BadRequestException('Изменяйте эти функции в онлайн-админке USD.');
       this.validateCatalogs(input.catalogs);
-      input={...input,partners:retainStudioArticlesInPartnerPatch(input.partners,current.partners)};
+      input={...input,partners:retainStudioOwnerVisibilityInPartnerPatch(
+        retainStudioArticlesInPartnerPatch(input.partners,current.partners),current.partners)};
       this.validatePartners(input.partners,current.partners);
       const newsAssetIds=this.validateNews(input.news,current.news,contentInput._newsWriterVersion);
       if(newsAssetIds.size){
