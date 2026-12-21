@@ -35,7 +35,7 @@ function WorkPhoto({studioId,id,alt,caption,hero=false}:{studioId:string;id:stri
 
 export function StudioPortfolio({studioId,works,onOpen}:{studioId:string;works:StudioWork[];onOpen:(href:string)=>void}){
  if(!works.length)return null;
- return <section className="usd-studio-portfolio" aria-label="Примеры работ">
+ return <section id="studio-portfolio" tabIndex={-1} className="usd-studio-portfolio" aria-label="Примеры работ">
   <h3>Примеры работ</h3>
   <div className="usd-studio-work-list">{works.map((work,index)=>{
    const cover=work.photos?.[0],href=studioWorkPath(studioId,studioWorkKey(work,index));
@@ -59,7 +59,8 @@ export function StudioWorkArticle({studioId,studioName,work,contactUrl,previewPh
  return <article className="usd-studio-work-article" aria-label={'Работа студии: '+work.title}>
   {!previewPhoto&&<Link className="u-back" to={backTo}>Все работы студии</Link>}
   <header className="usd-studio-work-header">
-   {previewPhoto?<h2>{work.title}</h2>:<h1 data-studio-heading tabIndex={-1}>{work.title}</h1>}
+   {previewPhoto?<h2>{work.title}</h2>:<><h1 data-studio-heading tabIndex={-1}>{work.title}</h1>
+    <p className="studio-work-byline">Проект студии <Link to={backTo}>{studioName}</Link></p></>}
   </header>
   {work.articleBlocks?.length?<ArticleBody blocks={work.articleBlocks} articleFormat={work.articleFormat} headingLevel={2} renderPhoto={p=>photo(p.assetId,p.alt||work.title,p.caption)}/>:<>
   {cover&&photo(cover.id,cover.caption||work.title,cover.caption,true)}
@@ -70,10 +71,10 @@ export function StudioWorkArticle({studioId,studioName,work,contactUrl,previewPh
    {details.map((p,index)=><Fragment key={p.id}>{photo(p.id,p.caption||work.title+' · фото '+(index+2),p.caption)}</Fragment>)}
   </section>}
   </>}
-  {project&&project!==contact&&!studioWorkIncludesProjectLink(work,project)&&<a className="u-btn u-quiet" href={project} target="_blank" rel="noopener noreferrer">Ссылка на проект <ArrowUpRight size={16} aria-hidden/></a>}
-  {!previewPhoto&&<footer className="usd-studio-work-author">
-   <div><small>Проект студии</small><Link className="u-text-link" to={backTo}>{studioName}</Link></div>
-   {contact&&<a className="u-btn u-primary" href={contact} target="_blank" rel="noopener noreferrer">Связаться со студией <ArrowUpRight size={16} aria-hidden/></a>}
+  {project&&project!==contact&&!studioWorkIncludesProjectLink(work,project)&&<a className="u-btn u-quiet" href={project} target="_blank" rel="noopener noreferrer"
+   aria-label={previewPhoto?'Ссылка на проект':'Проект на другом сайте (в новой вкладке)'}>{previewPhoto?'Ссылка на проект':'Проект на другом сайте'} <ArrowUpRight size={16} aria-hidden/></a>}
+  {!previewPhoto&&contact&&<footer className="usd-studio-work-author">
+   <a className="u-btn u-primary" href={contact} target="_blank" rel="noopener noreferrer">Связаться со студией <ArrowUpRight size={16} aria-hidden/></a>
   </footer>}
  </article>;
 }

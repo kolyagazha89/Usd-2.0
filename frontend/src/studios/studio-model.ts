@@ -27,8 +27,16 @@ export function studioContact(value?:string|null){
 }
 
 export function freshStudioProfile():StudioProfile{return {city:'',verifiedOn:'',services:[],contactUrl:'',portfolioUrl:''}}
+const studioSearchKey=(value:string)=>value.trim().toLocaleLowerCase('ru').replaceAll('ё','е');
 export function studioFilter<T extends {name?:string;studioProfile?:StudioProfile}>(rows:readonly T[],city:string,search:string){
- const key=search.trim().toLocaleLowerCase('ru').replaceAll('ё','е');
+ const key=studioSearchKey(search);
  return rows.filter(row=>row.studioProfile&&(!city||row.studioProfile.city===city)&&
-  (!key||[row.name,...row.studioProfile.services].some(value=>value?.toLocaleLowerCase('ru').replaceAll('ё','е').includes(key))));
+  (!key||[row.name,...row.studioProfile.services].some(value=>value&&studioSearchKey(value).includes(key))));
+}
+export function studioServicePreview(services:readonly string[],search:string){
+ const key=studioSearchKey(search);
+ const marked=services.map(service=>({service,matched:Boolean(key&&studioSearchKey(service).includes(key))}));
+ const matches=marked.filter(item=>item.matched);
+ const shown=[...matches,...marked.filter(item=>!item.matched).slice(0,Math.max(0,3-matches.length))];
+ return {shown,more:services.length-shown.length};
 }
