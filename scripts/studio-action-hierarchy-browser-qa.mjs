@@ -55,7 +55,27 @@ try{
    const cookies=page.getByRole('button',{name:'Только необходимые',exact:true});
    const assertFit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'horizontal overflow');
    await page.goto(base+pagePath);
-   if(await cookies.isVisible())await cookies.click();
+   if(!baseline){
+    // A cold visit should present two equally prominent, independent consent choices.
+    const allow=page.getByRole('button',{name:'Разрешить аналитику',exact:true});
+    await cookies.waitFor();await allow.waitFor();
+    const appearance=button=>button.evaluate(el=>{
+     const s=getComputedStyle(el);return [s.backgroundColor,s.borderColor,s.color,s.fontWeight,s.minHeight];
+    });
+    assert.deepEqual(await appearance(allow),await appearance(cookies),'both consent choices have equal visual weight');
+    assert.ok((await allow.boundingBox()).height>=44&&(await cookies.boundingBox()).height>=44);
+    // Each context is new. Alternate the choice at the smallest/desktop widths, then reload.
+    if(width===390||width===1440){
+     await page.getByRole('article',{name:'Карточка студии',exact:true}).waitFor();
+     await page.screenshot({path:join(out,engine+'-'+width+'-first-visit.png')});
+    }
+    const analytics=width>=1024;
+    await (analytics?allow:cookies).click();
+    assert.equal(await page.evaluate(()=>localStorage.getItem('usd_traffic_analytics_consent_v1')),analytics?'yes':'no');
+    await page.reload();
+    await page.getByRole('article',{name:'Карточка студии',exact:true}).waitFor();
+    assert.equal(await page.getByRole('region',{name:'Настройки cookie',exact:true}).count(),0);
+   }else if(await cookies.isVisible())await cookies.click();
    const detail=page.getByRole('article',{name:'Карточка студии',exact:true});
    const contact=detail.getByRole('link',{name:'Связаться со студией',exact:true});
    await contact.waitFor();assert.equal(await contact.getAttribute('href'),studio.studioProfile.contactUrl);
