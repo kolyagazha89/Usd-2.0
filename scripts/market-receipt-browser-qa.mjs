@@ -49,6 +49,7 @@ try{
     if(p==='/market/admin')return route.fulfill({json:{products:[url.searchParams.get('product')===item.id?{...item,
      variants:[mainSku,{...otherSku,isActive:true,inventory:[{id:'stock-other',warehouseId:point.id,onHand:8,reserved:2}]}]}:item],points:[point],hasMore:false}});
     if(p==='/market/admin/adjust'&&req.method()==='POST')throw Error('Scanning must not post a stock adjustment');
+    if(p==='/market/admin/inventory/stock-other'&&req.method()==='GET')return route.fulfill({json:{items:[],hasMore:false}});
     if(p==='/market/admin/sandbox/receiving')return route.fulfill({json:{suppliers:[supplier],lots:[],hasMore:false,receiptDocuments:true}});
     if(p==='/market/admin/sandbox/receiving/skus')return route.fulfill({json:{items:[otherSku].filter(row=>row.code.toLowerCase().includes(url.searchParams.get('q').toLowerCase()))}});
     if(p==='/market/admin/sandbox/counts/'+point.id+'/'+otherSku.id&&req.method()==='GET')return route.fulfill({json:{
