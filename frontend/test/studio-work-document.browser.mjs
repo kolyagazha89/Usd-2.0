@@ -10,9 +10,9 @@ const {chromium,webkit}=require('playwright');
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
 const image=await readFile(new URL('../../scripts/qa-fixtures/garage-speaker.png',import.meta.url));
 const cabinet='/usd-pro?view=studios&cabinet=1',stats=[];
-let saved,archived,requests,revision,pack,css,fail,catalogEnabled;
-const card=()=>({id,name:'Студия «Контур»',description:'',isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
- revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:saved?[saved]:[]}});
+let saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled;
+const card=()=>({id,name:'Студия «Контур»',description,isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
+ revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services,works:saved?[saved]:[]}});
 const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
 const server=createServer(async(req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
@@ -21,6 +21,13 @@ const server=createServer(async(req,res)=>{
  if(!path.startsWith('/api/'))return res.writeHead(200,{'content-type':'text/html;charset=utf-8'}).end('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/test.css"><div id=root></div><script src="/test.js"></script>');
  if(path==='/api/auth/refresh')return end(res,{accessToken:'fixture-token',user:{id:'fixture',role:'PARTICIPANT'}});
  if(path==='/api/studio-applications/me/cabinet')return end(res,{items:[card()]});
+ if(path==='/api/studio-applications/me/cabinet/'+id&&req.method==='PATCH'){
+  let data='';for await(const b of req)data+=b;
+  const input=JSON.parse(data);profileWrites.push(input);
+  if(input.revision!==card().revision)return end(res,{message:'Кабинет изменился.'},409);
+  if(input.scope!=='profile'||'works' in input)return end(res,{message:'Профиль не может менять работы.'},400);
+  description=input.description;services=input.services;revision++;return end(res,card());
+ }
  if(path==='/api/site-settings/public')return end(res,{success:true,settings:{features:{usdPro:catalogEnabled}}});
  if(path==='/api/public-study-fixture'){const c=card();return end(res,[{...c,studioProfile:c.profile}])}
  if(path.endsWith('/photos/'+photo))return res.writeHead(200,{'content-type':'image/png'}).end(image);
@@ -60,10 +67,29 @@ try{
  for(const [browserType,application] of [[chromium,process.env.USD_CHROMIUM_PATH],...(process.env.USD_WEBKIT_PATH?[[webkit,process.env.USD_WEBKIT_PATH]]:[])]){
  const browser=await browserType.launch({executablePath:application||undefined,...(browserType===chromium?{args:['--no-sandbox']}:{})});
  try{for(const width of (process.env.USD_TEST_WIDTHS??'375,390,430,768,1024,1440,1920').split(',').map(Number)){
-  saved=archived=null;revision=1;requests=[];fail=true;catalogEnabled=true;
+  saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;
   const page=await browser.newPage({viewport:{width,height:width<500?812:920}});page.setDefaultTimeout(7500);
   try{
-   await page.goto(origin+cabinet);await page.getByRole('link',{name:'Написать о работе'}).click();
+   await page.goto(origin+cabinet);await page.getByRole('heading',{name:'Студия «Контур»',exact:true}).waitFor();
+   const add=page.getByRole('link',{name:'Добавить работу',exact:true});
+   const assertCabinetControls=async()=>{
+    assert.equal(await add.count(),1,'one authoring CTA goes directly to the document');
+    assert.equal(await page.getByRole('button',{name:'Добавить работу',exact:true}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'Написать о работе',exact:true}).count(),0);
+    assert.equal(await page.getByRole('textbox',{name:'Что сделали',exact:true}).count(),0);
+    assert.equal(await page.locator('input[type=file]').count(),0);
+   };
+   const writerPath=work=>'/participant/studio/write?author='+id+'&work='+work;
+   const editWork=name=>page.getByRole('link',{name:'Редактировать: '+name,exact:true});
+   const openWork=async name=>{
+    const edit=editWork(name);
+    await edit.waitFor();assert.equal(await edit.count(),1);
+    assert.equal(await edit.getAttribute('href'),writerPath(saved.id));
+    await edit.click();await page.waitForURL(origin+writerPath(saved.id));
+   };
+   await assertCabinetControls();
+   assert.equal(await add.getAttribute('href'),writerPath('new'));
+   await add.click();await page.waitForURL(origin+writerPath('new'));
    await page.getByRole('textbox',{name:'Название работы'}).fill('Как мы настроили фронт');
    const editor=page.locator('.ProseMirror');await editor.click();await page.keyboard.insertText('Замерили салон до настройки.');await page.keyboard.press('Enter');
    await page.getByRole('button',{name:'Полужирный'}).click();await page.keyboard.insertText('После настройки сцена стала ровнее.');
@@ -83,7 +109,18 @@ try{
    assert.equal(requests.length,1);assert.equal(requests[0].mode,'create');
    assert.ok(requests[0].blocks.some(b=>b.runs?.some(r=>r.bold)));
    assert.ok(requests[0].blocks.some(b=>b.kind==='image'&&b.caption.includes('корпусе')));
-   await page.goto(origin+cabinet);await page.getByRole('link',{name:/Редактировать статью/}).click();
+   assert.deepEqual(Object.keys(requests[0]).sort(),['blocks','mode','revision','title']);
+   assert.match(saved.id,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+   await page.goto(origin+cabinet);await editWork(saved.title).waitFor();await assertCabinetControls();
+   const snapshot=structuredClone(saved),profileRevision=card().revision;
+   await page.getByRole('textbox',{name:'О студии'}).fill('Новый профиль мастерской');
+   await page.getByRole('textbox',{name:'Услуги',exact:true}).fill('Настройка DSP; Установка');
+   await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+   await page.getByText('Профиль студии сохранён.',{exact:true}).waitFor();
+   assert.deepEqual(profileWrites,[{scope:'profile',revision:profileRevision,description:'Новый профиль мастерской',services:['Настройка DSP','Установка']}]);
+   assert.deepEqual(saved,snapshot,'a profile write must retain the saved work byte for byte');
+   assert.equal(requests.length,1,'profile edits must not call the document endpoint');
+   await openWork(saved.title);
    assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),saved.title);
    let name=saved.title;revision++;await page.getByRole('textbox',{name:'Название работы'}).fill('Конфликт версий');
    await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByRole('alert').filter({hasText:'Кабинет изменился'}).waitFor();
@@ -93,17 +130,52 @@ try{
    name='Конфликт версий';assert.equal(saved.title,name);
    await page.goto(origin+'/usd-pro/'+id+'/works/'+saved.id);await page.getByRole('heading',{name}).waitFor();await page.locator('strong').filter({hasText:'После настройки'}).waitFor();
    const publicId=saved.id;
-   await page.goto(origin+cabinet);await page.getByRole('link',{name:/Редактировать статью/}).click();
+   await page.goto(origin+cabinet);await openWork(saved.title);
    await page.locator('summary').filter({hasText:'Публикация работы'}).click();await page.getByRole('button',{name:'Убрать в архив'}).click();await page.getByRole('button',{name:'Подтвердить перенос в архив'}).click();
    await page.locator('summary').filter({hasText:'Архив работ'}).click();assert.equal(saved,null);
    const profileDescription=page.getByRole('textbox',{name:'О студии'});
    await profileDescription.fill('Несохранённое описание кабинета');
-   await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await page.getByRole('link',{name:/Редактировать статью/}).waitFor();assert.equal(saved.id,publicId);
+   await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await editWork(saved.title).waitFor();assert.equal(saved.id,publicId);
    assert.equal(await profileDescription.inputValue(),'Несохранённое описание кабинета');
+   assert.equal(profileWrites.length,1,'restoring an article must not save unsaved profile form fields');
+   // The old description-only work opens in the same writer. Save only its title
+   // and prove the legacy narrative, project link, cover and public URL survive.
+   saved={id:publicId,title:'Работа прежнего формата',description:'Собрали подиумы.\n\nЗамерили результат.',url:'https://example.test/legacy',photos:[{id:photo,caption:'Фронт после настройки'}]};
+   await page.goto(origin+cabinet);await editWork(saved.title).waitFor();await assertCabinetControls();await openWork(saved.title);
+   assert.match(await editor.textContent(),/Собрали подиумы.*Замерили результат/s);
+   assert.equal(await editor.locator('figcaption').textContent(),'Фронт после настройки');
+   await page.getByRole('textbox',{name:'Название работы'}).fill('Работа после обновления');
+   await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
+   assert.equal(saved.id,publicId);assert.equal(saved.url,'https://example.test/legacy');
+   assert.equal(requests.at(-1).mode,'edit');
+   assert.deepEqual(saved.articleBlocks.filter(b=>b.kind==='paragraph').map(b=>b.text),['Собрали подиумы.','Замерили результат.']);
+   assert.deepEqual(saved.articleBlocks.find(b=>b.kind==='image'),{kind:'image',assetId:photo,alt:'Фронт после настройки',caption:'Фронт после настройки',cover:true});
+   const legacyPublicPath='/usd-pro/'+id+'/works/'+publicId;
+   await page.goto(origin+legacyPublicPath);
+   await page.getByRole('heading',{name:'Работа после обновления',exact:true}).waitFor();
+   await page.getByText('Замерили результат.',{exact:true}).waitFor();
+   await page.getByRole('img',{name:'Фронт после настройки',exact:true}).waitFor();
+   assert.equal(await page.getByRole('link',{name:'Ссылка на проект',exact:true}).getAttribute('href'),'https://example.test/legacy');
+   // Link-only legacy entries had no body. Opening one seeds the link locally
+   // and editing its project URL should update, not duplicate, that seeded block.
+   const oldProject='https://example.test/only-link',newProject='https://example.test/updated-project';
+   saved={id:publicId,title:'Работа только со ссылкой',url:oldProject,photos:[]};
+   const writesBeforeOpening=requests.length;
+   await page.goto(origin+cabinet);await openWork(saved.title);
+   await editor.getByText('Открыть проект',{exact:true}).waitFor();
+   assert.equal(requests.length,writesBeforeOpening,'opening a legacy URL must not write a draft to the server');
+   await page.locator('summary').filter({hasText:'Фотографии и ссылка на проект'}).click();
+   const projectField=page.getByRole('textbox',{name:'Ссылка на проект',exact:true});
+   assert.equal(await projectField.inputValue(),oldProject);await projectField.fill(newProject);
+   await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
+   assert.equal(saved.id,publicId);assert.equal(saved.url,newProject);
+   assert.deepEqual(requests.at(-1).blocks,[{kind:'link',text:'Открыть проект',href:newProject}]);
+   await page.goto(origin+legacyPublicPath);
+   assert.equal(await page.getByRole('link',{name:'Открыть проект',exact:true}).getAttribute('href'),newProject);
    // Previous gallery cover does not have to be the first image inside an old v1 article.
    const img2='bddddd22-3333-4444-8999-222222222222';
    saved={id:publicId,title:'Архив',articleBlocks:[{kind:'image',assetId:photo,caption:'А',alt:'А'},{kind:'image',assetId:img2,caption:'Б',alt:'Б'}],photos:[{id:img2,caption:'Б'},{id:photo,caption:'А'}]};
-   await page.goto(origin+cabinet);await page.getByRole('link',{name:/Редактировать статью/}).click();
+   await page.goto(origin+cabinet);await openWork(saved.title);
    await page.getByRole('textbox',{name:'Название работы'}).fill('Новый заголовок');await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    assert.deepEqual(saved.articleBlocks.map(b=>b.assetId),[photo,img2]);assert.equal(saved.articleBlocks.find(b=>b.cover)?.assetId,img2);
    await page.getByRole('textbox',{name:'Название работы'}).fill('Локальный рассказ');

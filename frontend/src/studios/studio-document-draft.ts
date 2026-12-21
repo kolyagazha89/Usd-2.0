@@ -1,23 +1,45 @@
-import {fromArticleBlocks,type DocumentBlock} from '../garage-journal/document-engine/model';
+import {fromArticleBlocks,safeDocumentLink,type DocumentBlock} from '../garage-journal/document-engine/model.ts';
 import type {StudioWork} from './studio-model';
 
-export type StudioDraft={workId:string;sourceId?:string;revision:string;title:string;url:string;blocks:DocumentBlock[]};
+export type StudioDraft={workId:string;sourceId?:string;revision:string;title:string;url:string;blocks:DocumentBlock[];projectLinkSeed?:string};
+const projectLinkLabel='Открыть проект';
+const blankParagraph=(block:DocumentBlock)=>block.kind==='paragraph'&&!block.variant&&!block.text.trim();
+const soleLink=(blocks:DocumentBlock[])=>{
+ const meaningful=blocks.filter(block=>!blankParagraph(block));
+ return meaningful.length===1&&meaningful[0].kind==='link'?meaningful[0]:undefined;
+};
+
 export function openWork(work:StudioWork|undefined,revision:string):StudioDraft{
- const blocks:DocumentBlock[]=work?.articleBlocks??[
-  ...(work?.description??'').split(/\n\s*\n/).filter(Boolean).map(text=>({kind:'paragraph' as const,text})),
+ const url=work?.url??'',href=safeDocumentLink(url.trim());
+ const blocks:DocumentBlock[]=work?.articleBlocks?[...work.articleBlocks]:[
+  ...(work?.description??'').split(/\n\s*\n/).filter(text=>text.trim()).map(text=>({kind:'paragraph' as const,text})),
   ...(work?.photos??[]).map((p,i)=>({kind:'image' as const,assetId:p.id,alt:p.caption??'',caption:p.caption??'',...(i===0?{cover:true as const}:{})})),
  ];
+ // A URL-only gallery already has meaningful content. Show the real project
+ // link in the new editor; do not make a write until the owner saves.
+ if(work&&!work.articleFormat&&!blocks.length&&href)blocks.push({kind:'link',text:projectLinkLabel,href});
+ const existingLink=soleLink(blocks);
+ const projectLinkSeed=href&&existingLink?.text===projectLinkLabel&&safeDocumentLink(existingLink.href)===href?href:undefined;
  const selected=work?.photos?.[0]?.id;
  const initial=selected&&!blocks.some(b=>b.kind==='image'&&b.cover)?blocks.map(b=>b.kind==='image'&&b.assetId===selected?{...b,cover:true as const}:b):blocks;
- return {workId:work?.id??crypto.randomUUID(),title:work?.title??'',url:work?.url??'',blocks:initial,revision};
+ return {workId:work?.id??crypto.randomUUID(),title:work?.title??'',url,blocks:initial,revision,...(projectLinkSeed?{projectLinkSeed}:{})};
 }
+/** Keep an untouched generated link in agreement with the separate project URL. */
+export function syncStudioProjectLink(draft:StudioDraft):StudioDraft{
+ const previous=draft.projectLinkSeed;
+ if(!previous)return draft;
+ const link=soleLink(draft.blocks),href=safeDocumentLink(draft.url.trim());
+ if(!link||link.text!==projectLinkLabel||safeDocumentLink(link.href)!==previous||!href||href===previous)return draft;
+ return {...draft,blocks:draft.blocks.map(block=>block===link?{...link,href}:block),projectLinkSeed:href};
+}
+
 export function readWorkRecovery(key:string,expected?:string):StudioDraft|null{
  try{
   const raw=sessionStorage.getItem(key);if(!raw||raw.length>524288)return null;
   const draft=JSON.parse(raw) as StudioDraft;
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(draft.workId)||expected&&draft.workId!==expected&&draft.sourceId!==expected||
    draft.sourceId!==undefined&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(draft.sourceId)||
-   !/^[a-f0-9]{64}$/.test(draft.revision)||typeof draft.title!=='string'||typeof draft.url!=='string'||!Array.isArray(draft.blocks)||draft.blocks.length>256)return null;
+   !/^[a-f0-9]{64}$/.test(draft.revision)||typeof draft.title!=='string'||typeof draft.url!=='string'||draft.projectLinkSeed!==undefined&&safeDocumentLink(draft.projectLinkSeed)!==draft.projectLinkSeed||!Array.isArray(draft.blocks)||draft.blocks.length>256)return null;
   fromArticleBlocks(draft.blocks);return draft;
  }catch{return null;}
 }

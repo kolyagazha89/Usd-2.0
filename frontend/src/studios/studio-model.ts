@@ -2,6 +2,9 @@ import type {ArticleBlock} from '../garage-journal/journal-api.ts';
 export type StudioPhoto={id:string;caption?:string};
 export type StudioWork={id?:string;title:string;description?:string;articleFormat?:2;articleBlocks?:ArticleBlock[];url?:string;photos?:StudioPhoto[]};
 export type StudioProfile={city:string;verifiedOn:string;services:string[];contactUrl:string;portfolioUrl?:string|null;works?:StudioWork[]};
+export function studioWorkIncludesProjectLink(work:Pick<StudioWork,'articleBlocks'>,url:string){
+ return Boolean(url&&work.articleBlocks?.some(block=>block.kind==='link'&&studioContact(block.href)===url));
+}
 export const studioPath='/usd-pro?view=studios';
 export const studioCabinetPath=studioPath+'&cabinet=1';
 export const studioWorkKey=(work:StudioWork,index:number)=>work.id??'project-'+(index+1);

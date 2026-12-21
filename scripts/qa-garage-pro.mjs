@@ -50,7 +50,12 @@ try{
   let enabled=true,articleStatus=503,feedStatus=200,cmsStatus=200,longDirectory=false,role=null;
   const writes=[];
   const uploaded=[];let uploadAttempts=0,publicationAtUploads=0;
-  const requestId='studio-request',partnerId='approved-studio';
+  const requestId='bca94023-dbe4-433f-82cb-40a02cb367a1',partnerId='studio-'+requestId;
+  const gallery=['fa999888-2222-4222-8222-000000000001','fa999888-2222-4222-8222-000000000002'];
+  const documentWrites=[],profileWrites=[];
+  let cabinetRevision=1;
+  const cabinetToken=()=>cabinetRevision.toString(16).padStart(64,'0');
+  const studioCabinet=()=>({...approvedCard,profile:approvedCard.studioProfile,canComposeStudioWork:true,revision:cabinetToken(),archivedWorks:[]});
   let studioWorkflow=false,application=null,approvedCard=null,editedPartner=partner,revision=1,queueClosed=false,failOpening=false;
   const settings=()=>({partners:approvedCard?[studio,approvedCard,editedPartner]:[studio,editedPartner],_partnersRevision:String(revision),featureControls:{usdPro:enabled}});
   await context.route('**/*',async route=>{
@@ -81,7 +86,7 @@ try{
      uploadAttempts++;
      assert.match(route.request().headers()['content-type'],/^multipart\/form-data; boundary=/);
      if(uploadAttempts===2)return route.fulfill({status:503,json:{message:'Тестовый сбой загрузки'}});
-     const id='photo-'+(uploaded.length+1);uploaded.push(id);
+     const id=gallery[uploaded.length];assert.ok(id,'a retry must not re-upload the successful first photo');uploaded.push(id);
      if(approvedCard.studioProfile.works?.length)publicationAtUploads++;
      return route.fulfill({status:201,json:{id}});
     }
@@ -91,11 +96,31 @@ try{
     const canEdit=role==='PARTICIPANT'&&Boolean(approvedCard);
     if(method==='PATCH'){
      if(!canEdit)return route.fulfill({status:404,json:{message:'Студия не найдена'}});
-     const data=route.request().postDataJSON();writes.push(data);
-     approvedCard={...approvedCard,description:data.description,studioProfile:{...approvedCard.studioProfile,services:data.services,works:data.works}};
-     return route.fulfill({json:{...approvedCard,profile:approvedCard.studioProfile}});
+     const data=route.request().postDataJSON();
+     if(data.revision!==cabinetToken())return route.fulfill({status:409,json:{message:'Кабинет изменился.'}});
+     const apiRoot='/studio-applications/me/cabinet/'+partnerId;
+     if(target===apiRoot){
+      profileWrites.push(data);
+      if(data.scope!=='profile'||'works' in data)return route.fulfill({status:400,json:{message:'Запрос профиля не может менять работы.'}});
+      approvedCard={...approvedCard,description:data.description,studioProfile:{...approvedCard.studioProfile,services:data.services}};
+     }else{
+      assert.ok(target.startsWith(apiRoot+'/works/')&&target.endsWith('/document'));
+      const workId=target.split('/').at(-2);
+      assert.match(workId,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+      documentWrites.push({id:workId,...data});
+      assert.equal(data.mode,'create');
+      const images=data.blocks.filter(block=>block.kind==='image');
+      assert.ok(images.every(image=>uploaded.includes(image.assetId)),'only successfully uploaded photos may be published');
+      const pictures=[...images.filter(image=>image.cover),...images.filter(image=>!image.cover)];
+      const work={id:workId,title:data.title,url:data.url,articleFormat:2,articleBlocks:data.blocks,
+       description:data.blocks.filter(block=>block.kind==='paragraph').map(block=>block.text).join('\n\n'),
+       photos:pictures.map(image=>({id:image.assetId,caption:image.caption}))};
+      approvedCard={...approvedCard,studioProfile:{...approvedCard.studioProfile,works:[work]}};
+     }
+     cabinetRevision++;
+     return route.fulfill({json:studioCabinet()});
     }
-    return route.fulfill({json:{items:canEdit?[{...approvedCard,profile:approvedCard.studioProfile}]:[]}});
+    return route.fulfill({json:{items:canEdit?[studioCabinet()]:[]}});
    }
    if(target==='/studio-applications/admin')return route.fulfill({json:{items:application&&!queueClosed?[application]:[],hasMore:false}});
    if(target==='/studio-applications/admin/'+requestId&&method==='PATCH'){
@@ -317,36 +342,70 @@ try{
    await applicant.goto(base+applicationPath);
    await applicant.getByRole('link',{name:'Кабинет студии',exact:true}).click();
    const cabinet=applicant.getByRole('region',{name:'Кабинет студии'});
-   await cabinet.getByRole('button',{name:'Добавить работу',exact:true}).click();
-   await cabinet.getByRole('textbox',{name:'Название',exact:true}).fill('Система в тестовом авто');
-   await cabinet.getByRole('textbox',{name:'Что сделали',exact:true}).fill('Настроили DSP.\n\nУстановили сабвуфер.');
-   await cabinet.getByLabel('Добавить фотографии').setInputFiles([
+   await cabinet.getByRole('heading',{name:'Тестовая студия',exact:true}).waitFor();
+   const add=cabinet.getByRole('link',{name:'Добавить работу',exact:true});
+   assert.equal(await add.count(),1);
+   assert.equal(await cabinet.getByRole('button',{name:'Добавить работу',exact:true}).count(),0);
+   assert.equal(await cabinet.getByRole('link',{name:'Написать о работе',exact:true}).count(),0);
+   assert.equal(await cabinet.getByRole('textbox',{name:'Что сделали',exact:true}).count(),0);
+   assert.equal(await cabinet.locator('input[type=file]').count(),0);
+   const publicPath=await cabinet.getByRole('link',{name:'Открыть публичную страницу'}).getAttribute('href');
+   const writerPath='/participant/studio/write?author='+partnerId+'&work=';
+   assert.equal(await add.getAttribute('href'),writerPath+'new');
+   await add.click();await applicant.waitForURL(base+writerPath+'new');
+   const editor=applicant.locator('.ProseMirror');
+   const publish=applicant.getByRole('button',{name:'Опубликовать работу',exact:true});
+   await applicant.getByRole('textbox',{name:'Название работы',exact:true}).fill('Система в тестовом авто');
+   await editor.click();await applicant.keyboard.insertText('Настроили DSP.');
+   await applicant.keyboard.press('Enter');await applicant.keyboard.insertText('Установили сабвуфер.');
+   await applicant.getByLabel('Выбрать фотографии',{exact:true}).setInputFiles([
     {name:'project-before.png',mimeType:'image/png',buffer:studioPng},
     {name:'project-after.png',mimeType:'image/png',buffer:studioPng},
    ]);
-   await cabinet.getByRole('textbox',{name:'Подпись к фото 1'}).fill('Готовая система');
-   await cabinet.getByRole('textbox',{name:'Подпись к фото 2'}).fill('Настройка DSP');
-   await cabinet.getByRole('textbox',{name:'Ссылка на фото, видео или проект',exact:true}).fill('https://example.test/work');
-   const save=cabinet.getByRole('button',{name:'Сохранить страницу студии'});
-   await save.click();
-   await cabinet.getByRole('alert').getByText('Тестовый сбой загрузки').waitFor();
-   assert.equal(uploaded.length,1);
-   assert.equal(writes.length,2,'a failed upload must not publish the work');
-   assert.equal(await cabinet.getByRole('textbox',{name:'Подпись к фото 2'}).inputValue(),'Настройка DSP');
-   await save.click();
-   await cabinet.getByText('Изменения сохранены.').waitFor();
-   assert.deepEqual(uploaded,['photo-1','photo-2']);assert.equal(uploadAttempts,3);assert.equal(publicationAtUploads,0);
-   const projectId=writes[2].works[0].id;assert.match(projectId,/^[0-9a-f-]{36}$/);
-   assert.deepEqual(writes[2].works,[{id:projectId,title:'Система в тестовом авто',description:'Настроили DSP.\n\nУстановили сабвуфер.',url:'https://example.test/work',
-    photos:[{id:'photo-1',caption:'Готовая система'},{id:'photo-2',caption:'Настройка DSP'}]}]);
+   await applicant.getByRole('alert').getByText('Тестовый сбой загрузки').waitFor();
+   assert.deepEqual(uploaded,gallery.slice(0,1));
+   assert.equal(documentWrites.length,0,'a failed upload must not publish the work');
+   assert.equal(await publish.isEnabled(),false);
+   assert.match(await editor.textContent(),/Настроили DSP.*Установили сабвуфер/s);
+   await applicant.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+   const figures=editor.locator('figure');
+   await figures.nth(1).locator('img').waitFor();
+   for(const [index,caption] of ['Готовая система','Настройка DSP'].entries()){
+    await figures.nth(index).locator('figcaption').click();await applicant.keyboard.insertText(caption);
+   }
+   await applicant.locator('summary').filter({hasText:'Фотографии и ссылка на проект'}).click();
+   await applicant.getByLabel('Описание фото 1 для незрячих').fill('Готовая система');
+   await applicant.getByLabel('Описание фото 2 для незрячих').fill('Настройка DSP');
+   await applicant.getByRole('textbox',{name:'Ссылка на проект',exact:true}).fill('https://example.test/work');
+   const documentRevision=cabinetToken();
+   await publish.click();
+   await applicant.getByText('Сохранено в портфолио студии.',{exact:true}).waitFor();
+   assert.deepEqual(uploaded,gallery);assert.equal(uploadAttempts,3);assert.equal(publicationAtUploads,0);
+   assert.equal(documentWrites.length,1);assert.equal(profileWrites.length,0);
+   const [{id:projectId,mode,revision:sentRevision,title:projectTitle,url,blocks}]=documentWrites;
+   assert.deepEqual({projectTitle,mode,url,sentRevision},{projectTitle:'Система в тестовом авто',mode:'create',url:'https://example.test/work',sentRevision:documentRevision});
+   assert.deepEqual(blocks.filter(block=>block.kind==='paragraph').map(block=>block.text),['Настроили DSP.','Установили сабвуфер.']);
+   assert.deepEqual(blocks.filter(block=>block.kind==='image').map(({assetId,caption,alt})=>({assetId,caption,alt})),[
+    {assetId:gallery[0],caption:'Готовая система',alt:'Готовая система'},
+    {assetId:gallery[1],caption:'Настройка DSP',alt:'Настройка DSP'},
+   ]);
+   await applicant.waitForURL(base+writerPath+projectId);
+   await applicant.getByRole('link',{name:'Кабинет студии',exact:true}).click();
+   assert.equal(await cabinet.getByRole('link',{name:'Редактировать: Система в тестовом авто',exact:true}).getAttribute('href'),writerPath+projectId);
+   const frozen=structuredClone(approvedCard.studioProfile.works),profileRevision=cabinetToken();
+   await cabinet.getByRole('textbox',{name:'О студии',exact:true}).fill('Мастерская обновила описание.');
+   await cabinet.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+   await cabinet.getByText('Профиль студии сохранён.',{exact:true}).waitFor();
+   assert.deepEqual(profileWrites,[{scope:'profile',revision:profileRevision,description:'Мастерская обновила описание.',services:['Установка','Настройка']}]);
+   assert.deepEqual(approvedCard.studioProfile.works,frozen);
+   assert.equal(documentWrites.length,1);
    assert.ok(await applicant.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await applicant.screenshot({path:path.join(output,`studio-cabinet-${width}.png`)});
-   const publicPath=await cabinet.getByRole('link',{name:'Открыть публичную страницу'}).getAttribute('href');
    role=null;
    const visitor=await context.newPage();
    await visitor.goto(base+publicPath);
    await visitor.getByRole('heading',{name:'Система в тестовом авто'}).waitFor();
-   assert.equal(await visitor.getByRole('button',{name:'Сохранить страницу студии'}).count(),0);
+   assert.equal(await visitor.getByRole('button',{name:'Сохранить профиль'}).count(),0);
    const projectLink=visitor.getByRole('link',{name:'Открыть работу: Система в тестовом авто'});
    const projectPath=await projectLink.getAttribute('href');
    assert.equal(projectPath,'/usd-pro/'+partnerId+'/works/'+projectId);
@@ -363,7 +422,7 @@ try{
    assert.equal(await visitor.getByRole('navigation',{name:'Партнёры и студии'}).count(),0);
    await visitor.reload();
    await project.getByRole('img',{name:'Готовая система'}).waitFor();
-   await visitor.waitForFunction(()=>document.querySelector('.usd-studio-work-hero img')?.naturalWidth>0);
+   await project.getByRole('img',{name:'Готовая система',exact:true}).evaluate(img=>img.decode());
    assert.ok(await visitor.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    await visitor.screenshot({path:path.join(output,`studio-project-${width}.png`),fullPage:true});
    await project.getByRole('link',{name:'Все работы студии'}).click();
@@ -377,7 +436,7 @@ try{
    await page.locator('tr').filter({hasText:'Тестовая студия'}).getByTitle('Изменить').click();
    await page.getByRole('button',{name:'Снять с публикации',exact:true}).click();
    await page.getByText('Карточка снята с публикации: Тестовая студия.',{exact:true}).waitFor();
-   assert.deepEqual(writes[3],{id:partnerId,isPublished:false});
+   assert.deepEqual(writes[2],{id:partnerId,isPublished:false});
    role=null;const hiddenVisitor=await context.newPage();await hiddenVisitor.goto(base+projectPath);
    await hiddenVisitor.getByText('Работа недоступна',{exact:true}).waitFor();await hiddenVisitor.close();
 

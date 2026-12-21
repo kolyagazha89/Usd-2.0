@@ -9,7 +9,7 @@ import type {DocumentBlock} from '../garage-journal/document-engine/model';
 import {writerLengthProblem,writerPayload} from '../garage-journal/unified-journal-writer-model';
 import {studioCabinetPath,studioContact,type StudioWork} from './studio-model';
 import type {StudioCabinetCard} from './StudioCabinet';
-import {openWork,readWorkRecovery,studioDraftKey,type StudioDraft} from './studio-document-draft';
+import {openWork,readWorkRecovery,studioDraftKey,syncStudioProjectLink,type StudioDraft} from './studio-document-draft';
 import {preparePhoto,validPhoto} from './studio-photo-preparation';
 import './studio-work-writer.css';
 type Engine=ReturnType<typeof mountDocument>;
@@ -113,7 +113,7 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
  }
  async function save(){
   if(conflict||saveLock.current||activeUpload.current||replaceLock.current)return;
-  const current=draftRef.current,document=writerPayload(current),problem=writerLengthProblem(document);
+  const initial=draftRef.current,current=syncStudioProjectLink(initial),document=writerPayload(current),problem=writerLengthProblem(document);
   setError('');setNotice('');
   if(!document.title||!document.blocks.length||problem||current.url&&!studioContact(current.url)||!current.url&&!document.blocks.some(b=>b.kind==='image')){
    setError(problem||(!document.title?'Напишите название работы.':!document.blocks.length?'Добавьте текст или фотографию.':current.url?'Проверьте ссылку на проект (HTTPS).':'Добавьте фотографию или ссылку на проект.'));return;
@@ -124,6 +124,7 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
     {revision:current.revision,mode,title:document.title,url:current.url.trim()||undefined,blocks:document.blocks});
    if(!alive.current)return;
    setMode('edit');const clean={...current,revision:next.revision!};draftRef.current=clean;setDraft(clean);
+   if(current.blocks!==initial.blocks)remount(n=>n+1);
    dirty.current=false;try{sessionStorage.removeItem(key)}catch{/* optional */}
    const needsCanonicalUrl=new URL(window.location.href).searchParams.get('work')!==current.workId;
    if(!needsCanonicalUrl)setNotice(next.isActive&&next.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.');
@@ -137,14 +138,14 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
  }
  const photos=draft.blocks.filter((b):b is Photo=>b.kind==='image');
  return <article className="usd-studio-manuscript">
-  <header ref={header}><Link className="u-back" to={studioCabinetPath}>Кабинет студии</Link>
+  <header ref={header}><Link className="u-back" to={studioCabinetPath} aria-label="Кабинет студии">Кабинет студии</Link>
   <button type="button" className="u-btn u-primary" disabled={saving||!!pending||replacing||conflict} onClick={()=>void save()}>{saving?'Сохраняем…':card.isActive&&card.isPublished?(mode==='create'?'Опубликовать работу':'Сохранить на сайте'):'Сохранить работу'}</button></header>
   <section className="usd-studio-writing-column"><p className="usd-studio-byline">{card.name} · Портфолио</p>
   <textarea ref={titleField} rows={1} className="usd-studio-title" aria-label="Название работы" placeholder="Название работы" maxLength={100} disabled={saving} value={draft.title} onChange={e=>change({title:e.target.value.replace(/\r?\n/g,' ')})}/>
   <button className="usd-studio-preview-toggle" type="button" aria-pressed={previewing} onClick={()=>setPreviewing(v=>!v)}>{previewing?'Вернуться к тексту':'Предпросмотр'}</button>
   <div hidden={previewing}><UnifiedArticleDocument key={documentKey} theme="dark" blocks={draft.blocks} readOnly={saving} stickyHeader={()=>header.current} onMount={value=>{engine.current=value}}
     onChange={blocks=>change({blocks})} renderPhoto={preview} onFiles={files} suspended={previewing}/></div>
-  {previewing&&<ArticleBody blocks={writerPayload(draft).blocks} articleFormat={2} headingLevel={2} renderPhoto={p=><figure><PhotoPreview studioId={card.id} photo={{key:p.assetId,id:p.assetId,caption:p.alt}}/>{p.caption&&<figcaption>{p.caption}</figcaption>}</figure>}/>}
+  {previewing&&<ArticleBody blocks={writerPayload(syncStudioProjectLink(draft)).blocks} articleFormat={2} headingLevel={2} renderPhoto={p=><figure><PhotoPreview studioId={card.id} photo={{id:p.assetId,caption:p.alt}}/>{p.caption&&<figcaption>{p.caption}</figcaption>}</figure>}/>}
   {pending&&<div role={pending.error?'alert':'status'}>{pending.error??'Загружаем фотографии…'}{!busy&&<>
    <button type="button" onClick={()=>void upload(pending)}>Повторить загрузку</button>
    <button type="button" onClick={()=>{engine.current?.cancelPhotos(pending.anchor);activeUpload.current=undefined;setPending(undefined)}}>Отменить вставку</button></>}</div>}
@@ -165,7 +166,7 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
     <button type="button" onClick={()=>askArchive(false)}>Оставить в портфолио</button></>}</details>}
   {conflict&&<section aria-label="Сверка версий"><h3>Кабинет изменился</h3>
    {!comparison?<button type="button" disabled={checking} onClick={()=>void readFresh()}>Сравнить с текущей версией</button>:<>
-    {freshWork?<><h4>Сейчас на сайте: {freshWork.title}</h4><ArticleBody articleFormat={freshWork.articleFormat} blocks={openWork(freshWork,comparison.revision!).blocks} renderPhoto={p=><PhotoPreview studioId={card.id} photo={{key:p.assetId,id:p.assetId,caption:p.alt}}/>}/></>:<p>Этой работы больше нет в портфолио.</p>}
+    {freshWork?<><h4>Сейчас на сайте: {freshWork.title}</h4><ArticleBody articleFormat={freshWork.articleFormat} blocks={openWork(freshWork,comparison.revision!).blocks} renderPhoto={p=><PhotoPreview studioId={card.id} photo={{id:p.assetId,caption:p.alt}}/>}/></>:<p>Этой работы больше нет в портфолио.</p>}
     <button type="button" onClick={()=>resolveConflict(true)}>{freshWork?'Оставить мою версию для сохранения':'Подготовить как новую работу'}</button>
     {freshWork&&<button type="button" onClick={()=>resolveConflict(false)}>Отказаться от моих правок и открыть текущую</button>}</>}
    </section>}
