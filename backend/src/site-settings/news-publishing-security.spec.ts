@@ -23,6 +23,31 @@ const store=async(service:SiteSettingsService,news:any[])=>{
 };
 
 describe('CMS news publication security',()=>{
+ it('round-trips approved inline formatting while preventing old editors from erasing it',async()=>{
+  const rich={
+   ...story,articleFormat:2,body:'Итоги\n\nПервый\nВторой',blocks:[
+    {kind:'heading',text:'Итоги',level:3,runs:[{text:'Итоги',bold:true}]},
+    {kind:'list',ordered:true,items:['Первый','Второй'],itemRuns:[
+     [{text:'Первый',href:'https://example.test/one'}],[{text:'Второй',italic:true}]]}],
+  };
+  const {service}=cms();
+  const write=async(item:any,version?:number)=>{
+   const {settings}=await service.getAdmin();
+   return service.update({_newsRevision:settings._newsRevision,_newsWriterVersion:version,news:[item]} as any,'admin');
+  };
+  expect((await service.getAdmin()).settings._newsArticleFormat).toBe(2);
+  await write(rich,2);
+  expect((await service.getPublic()).settings.news).toEqual([]);
+  const published={...rich,isPublished:true,publishedAt:'2026-12-01T10:00:00Z'};
+  await write(published);
+  expect((await service.getPublic()).settings.news[0]).toMatchObject({articleFormat:2,blocks:rich.blocks});
+  const plain={...published,blocks:[{kind:'paragraph',text:'Другой текст'}],body:'Другой текст'};
+  await expect(write(plain)).rejects.toThrow('Обновите редактор');
+  await write(plain,2);
+  expect((await service.getPublic()).settings.news[0].blocks).toEqual(plain.blocks);
+  const mismatch={...plain,blocks:[{...plain.blocks[0],runs:[{text:'Лишний текст',bold:true}]}]};
+  await expect(write(mismatch,2)).rejects.toThrow('форматирование');
+ });
  it('keeps drafts entirely private and strips arbitrary metadata from public published stories',async()=>{
   const published={...story,id:'public',isPublished:true,publishedAt:'2026-11-10T08:00:00Z',
    photoUrl:'/media/public-file/SITE_ASSET/news-public',excerpt:'Hello',

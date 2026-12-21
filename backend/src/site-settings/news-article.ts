@@ -1,5 +1,6 @@
 import {BadRequestException} from '@nestjs/common';
 import {createHash} from 'node:crypto';
+import {formatValidatedArticleBlocks} from '../garage-journal/journal-rich-document';
 import type {ArticleBlock} from '../garage-journal/journal-content';
 import {visibleWikiArticle} from './wiki-editorial';
 
@@ -59,11 +60,25 @@ export function normalizeNewsBlocks(raw:unknown,id:string):ArticleBlock[]{
  return blocks;
 }
 
+function editorialDocument(row:Record<string,unknown>,id:string){
+ const projection=normalizeNewsBlocks(row.blocks,id);
+ if(row.articleFormat===undefined||row.articleFormat===1)return projection;
+ if(row.articleFormat!==2)return bad('Версия формата статьи не поддерживается.');
+ // Media library indexes legacy targetId; never pass a mismatched alias or trust it as a grant.
+ const input=(row.blocks as Record<string,unknown>[]).map(block=>{
+  if(block.kind!=='image')return block;
+  const {targetId,...photo}=block;
+  if(targetId!==undefined&&targetId!==photo.assetId)return bad('Некорректная ссылка на фотографию.');
+  return photo;
+ });
+ return formatValidatedArticleBlocks(input,projection,60000);
+}
+
 export const newsBodyFromBlocks=(blocks:ArticleBlock[])=>blocks.map(b=>b.kind==='image'?b.caption:b.kind==='list'?b.items.join('\n'):b.text).filter(Boolean).join('\n\n');
 export function readNewsBlocks(row:Record<string,unknown>){
  if(!Array.isArray(row.blocks)||typeof row.id!=='string')return null;
  try{
-  const blocks=normalizeNewsBlocks(row.blocks,row.id);
+  const blocks=editorialDocument(row,row.id);
   return row.body===newsBodyFromBlocks(blocks)?blocks:null;
  }catch{return null;}
 }
@@ -72,7 +87,7 @@ export function newsPhotoReferences(row:Record<string,unknown>,strict=false){
  if(typeof row.id!=='string')return [];
  const cover=editorialPhotoFromCover(row.photoUrl);
  if(cover&&!belongs(row.id,cover)&&strict)return bad('Обложка должна быть загружена в эту статью.');
- const blocks=strict&&row.blocks!==undefined?normalizeNewsBlocks(row.blocks,row.id):readNewsBlocks(row)??[];
+ const blocks=strict&&row.blocks!==undefined?editorialDocument(row,row.id):readNewsBlocks(row)??[];
  if(strict&&row.blocks!==undefined&&row.body!==newsBodyFromBlocks(blocks))return bad('Текст не совпадает с содержимым статьи.');
  const assets=blocks.flatMap(b=>b.kind==='image'?[b.assetId]:[]);
  if(cover&&belongs(row.id,cover))assets.push(cover);
