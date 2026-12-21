@@ -5,6 +5,7 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {join,resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
+import {verifyBuyerReturn} from './market-buyer-return-scenario.mjs';
 import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
 const load=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'));
@@ -27,6 +28,7 @@ const base='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch(getBrowserLaunchOptions());
 try{
  for(const width of [390,1440]){
+  await verifyBuyerReturn(browser,base,out,width);
   const user={id:'fixture-admin',role:'ADMIN',email:'synthetic@example.invalid',participantId:null};
   const item={id:'test-shirt',title:'Тестовая футболка USD',description:'Синтетический товар',category:'CLOTHING',isActive:false,variants:[]};
   const point={id:'stock-point',name:'Учебный склад',isActive:true,pickupNote:''};
