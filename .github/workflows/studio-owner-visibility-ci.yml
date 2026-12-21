@@ -1,0 +1,116 @@
+name: Studio owner visibility QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/studio-owner-visibility-ci.yml'
+      - 'backend/package*.json'
+      - 'backend/prisma7.config.ts'
+      - 'backend/prisma/**'
+      - 'backend/src/auth/*guard.ts'
+      - 'backend/src/site-settings/studio-*.ts'
+      - 'backend/src/site-settings/site-settings.controller.ts'
+      - 'backend/src/site-settings/site-settings.service.ts'
+      - 'backend/src/site-settings/catalog-concurrency.ts'
+      - 'backend/test/studio-owner-privacy.e2e-spec.ts'
+      - 'frontend/package*.json'
+      - 'frontend/src/api.ts'
+      - 'frontend/src/PublicSite.tsx'
+      - 'frontend/src/public/use-public-resource.ts'
+      - 'frontend/src/studios/**'
+      - 'scripts/browser-qa-config.mjs'
+      - 'scripts/candidate-browser-qa-config.mjs'
+      - 'scripts/ci-backend-install.sh'
+      - 'scripts/studio-owner-visibility-browser-qa.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-owner-visibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-postgres:
+    name: Studio visibility on disposable PostgreSQL 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://postgres:synthetic-studios-ci@127.0.0.1:5432/usd_studio_owner_visibility_test
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-studios-ci
+          POSTGRES_DB: usd_studio_owner_visibility_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d usd_studio_owner_visibility_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: bash ../scripts/ci-backend-install.sh
+      - name: Apply migrations and generate Prisma on an empty fixture
+        run: |
+          npx --no-install prisma migrate deploy
+          npx --no-install prisma generate
+      - name: Verify visibility, authorization, conflicts and rollback-floor reads
+        env:
+          USD_STUDIO_OWNER_VISIBILITY_TEST: '1'
+        run: npm run test:e2e -- --runInBand --runTestsByPath test/studio-owner-privacy.e2e-spec.ts
+
+  browser:
+    name: Studio visibility in Chromium and WebKit
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 15
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-studio-visibility-browser-tooling
+      USD_QA_WIDTHS: '320,375,390,430,768,1024,1440,1920'
+      USD_VISIBILITY_PROOF_DIR: ${{ github.workspace }}/studio-visibility-proof
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install isolated browser tooling
+        run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+      - name: Build candidate frontend
+        id: build
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: Verify Chromium and capture synthetic evidence
+        env:
+          USD_QA_BROWSER: chromium
+        run: node scripts/studio-owner-visibility-browser-qa.mjs
+      - name: Verify WebKit and capture synthetic evidence
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          USD_QA_BROWSER: webkit
+        run: node scripts/studio-owner-visibility-browser-qa.mjs
+      - name: Save synthetic UI screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-visibility-screenshots
+          path: studio-visibility-proof
+          if-no-files-found: warn
+          retention-days: 7
