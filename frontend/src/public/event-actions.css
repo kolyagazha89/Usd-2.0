@@ -19,7 +19,7 @@
 }
 .passport-event .event-actions .event-action-main{
  padding:10px 16px;border:1px solid transparent;border-radius:var(--dv-radius-sm,6px);
- background:#dc1334;background:color-mix(in srgb,var(--dv-red,#ef1839) 92%,black);color:#fff;font-weight:750;
+ background:#d81734;color:#fff;font-weight:750;
 }
 .passport-event .event-actions .event-action-main:hover{background:#b7122f}
 .passport-event .event-action-related{color:var(--dv-copy,#f3f4f6);font-weight:600}

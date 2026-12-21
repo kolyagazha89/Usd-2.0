@@ -36,7 +36,9 @@ try{
   let body=[],status=200;
   if(path==='/auth/refresh'||path==='/auth/me')status=401;
   else if(q.method()!=='GET')return r.abort();
-  else if(path==='/site-settings/public')body={settings:{branding:{},homepage:{},liveResults:{enabled:true,stageId:live.id},stream:{enabled:true,url:'https://example.test/stream'}}};
+  else if(path==='/site-settings/public')body={settings:{features:{sportShowcase:true},branding:{},homepage:{},liveResults:{enabled:true,stageId:live.id},stream:{enabled:true,url:'https://example.test/stream'}}};
+  else if(path==='/sport-achievements/filters')body={classes:[],years:[]};
+  else if(path==='/sport-achievements')body={data:[],nextCursor:null};
   else if(path==='/stages/public')body=stages;
   else if(path.startsWith('/stages/public/'))body=stages.find(x=>path.endsWith('/'+x.id))||{};
   else if(path==='/results/stage/'+final.id)body=[result];
@@ -71,6 +73,14 @@ try{
   assert.ok((await share.boundingBox()).height>=44);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'protocol horizontal overflow at '+width);
   if(output&&[390,1440].includes(width))await page.locator('.score-stage-hero').screenshot({path:resolve(output,engine+'-protocol-'+width+'.png')});
+  await page.goto(base+'/hall-of-fame');
+  const hall=page.getByRole('navigation',{name:'Разделы Зала славы'});await hall.waitFor();
+  for(const name of ['Победы','Подиумы','Титулы сезонов','Сравнение']){
+   const tab=hall.getByRole('button',{name,exact:true});await tab.click();assert.equal(await tab.getAttribute('aria-pressed'),'true');
+   assert.equal(await hall.getByRole('button',{pressed:true}).count(),1);
+   const css=await tab.evaluate(el=>({image:getComputedStyle(el).backgroundImage,h:el.getBoundingClientRect().height}));
+   assert.ok(css.h>=44&&css.image==='none',JSON.stringify({name,engine,width,css}));
+  }
  }
  assert.deepEqual(errors,[]);console.log(engine+': 8 widths × (open/finished/closed/live stage + official protocol) passed');
 }finally{await browser?.close();await new Promise(r=>server.close(r))}

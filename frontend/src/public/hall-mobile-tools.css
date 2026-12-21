@@ -69,3 +69,18 @@
   min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:start
  }
 }
+
+/* Navigation keeps the same visual language when switching between Hall sections.
+   A selected section is a location, not the page's main action. */
+@media(min-width:701px){
+ body .usd-live .sport-hall .sport-hall-workbar nav.u-actions{gap:0 .7rem}
+ body .usd-live .sport-hall .sport-hall-workbar nav.u-actions .u-btn{
+  min-width:44px;min-height:44px;max-width:100%;padding:8px 0;
+  background:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  color:var(--dv-muted,#b5c1d1)!important;transform:none;
+ }
+ body .usd-live .sport-hall .sport-hall-workbar nav.u-actions .u-btn[aria-pressed=true]{
+  color:var(--dv-copy,#fff)!important;box-shadow:inset 0 -2px var(--dv-red-hot,#ed3b52)!important;
+ }
+ body .usd-live .sport-hall .sport-hall-workbar nav.u-actions .u-btn:hover{text-decoration:underline;text-underline-offset:.2em}
+}
