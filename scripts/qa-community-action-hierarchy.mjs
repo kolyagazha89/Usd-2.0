@@ -51,7 +51,7 @@ try{
   const inspect=async(loc,slug)=>{
    const boxes=await loc.evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.height),Math.round(r.width),r.left,r.right]}));
    assert.ok(boxes.length>0,slug+' missing controls');
-   if(!baseline){for(const [h,w,left,right] of boxes){assert.ok(h>=44&&w>=44,slug+' small target '+[h,w]);assert.ok(left>=0&&right<=width+1,slug+' clipped');}
+   if(!baseline){for(const [h,w,left,right] of boxes){assert.ok(h>=44&&w>=44,slug+' small target '+[h,w]);assert.ok(left>=0&&right<=width+1,slug+' clipped: '+[left,right,width]);}
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'page overflow '+slug);}
    if(out&&[390,1440].includes(width))await page.screenshot({path:resolve(out,engine+'-'+width+'-'+slug+'.png')});
   };

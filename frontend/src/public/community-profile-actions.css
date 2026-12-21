@@ -24,5 +24,6 @@
 
 .ath-shell .ath-profile .ath-share span{font-size:inherit}
 
-/* Keep the directory's compact selector, but not a compact hit target. */
+/* Its max-content switch must wrap inside the page, not size the implicit grid track. */
+.team-public.usd-public-teams-approved{grid-template-columns:minmax(0,1fr)}
 .team-public .usd-team-switch button{min-block-size:44px;min-inline-size:44px}
