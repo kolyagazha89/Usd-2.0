@@ -58,12 +58,12 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
   }catch(e){setError(e instanceof Error?e.message:'Не удалось отправить заявку.')}
   finally{setBusy(false)}
  }
- return <section className="u-panel public-equipment-card usd-studio-application" aria-label="Заявка студии USD Pro">
-  <Link className="u-back" to={returnPath}>Все студии USD Pro</Link>
-  <h2 data-studio-heading tabIndex={-1}>Добавить студию в USD Pro</h2>
+ return <section className="u-panel public-equipment-card usd-studio-application" aria-label="Заявка на добавление студии">
+  <Link className="u-back" to={returnPath}>Все студии автозвука</Link>
+  <h2 data-studio-heading tabIndex={-1}>Добавить студию в каталог</h2>
   {!accountId?<><p>Войдите в USD, чтобы отправить заявку и увидеть решение редакции.</p>
    <Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(returnPath+'&apply=1')}>Войти в USD</Link></>:<>
-    <p>Расскажите о студии и укажите, как с ней связаться. После подтверждения редакцией откроется кабинет, а карточка появится в USD Pro, если каталог включён. Статус можно посмотреть ниже, в «Моих заявках».</p>
+    <p>Расскажите о студии и укажите, как с ней связаться. После подтверждения редакцией откроется кабинет, а карточка появится в каталоге студий автозвука, если каталог включён. Статус можно посмотреть ниже, в «Моих заявках».</p>
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
     <form noValidate className="usd-studio-fields" onSubmit={event=>void submit(event)}>
      <label>Название студии<input value={draft.name} name="name" aria-invalid={Boolean(fieldErrors.name)} aria-describedby={fieldDescription('name')} onChange={event=>patch('name',event.target.value)} maxLength={120} required disabled={busy}/></label>{fieldError('name')}
@@ -104,7 +104,7 @@ export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void
   setBusy(true);setNotice('');setError('');setApprovedId('');
   try{
    const result=await apiPatch<Application>(path+'/admin/'+encodeURIComponent(id),{action:choice.action,reason});
-   setNotice(result.state==='ACCEPTED'?'Заявка подтверждена. Кабинет доступен владельцу, карточка опубликована в USD Pro, если каталог включён.':'Заявка отклонена.');
+   setNotice(result.state==='ACCEPTED'?'Заявка подтверждена. Кабинет доступен владельцу, карточка опубликована в каталоге студий автозвука, если каталог включён.':'Заявка отклонена.');
    setChoice(null);setReason('');resource.retry();if(result.state==='ACCEPTED'){setApprovedId(result.partnerId??'');onChange();}
   }catch(e){setError(e instanceof Error?e.message:'Решение не сохранено.');resource.retry()}
   finally{setBusy(false)}
@@ -116,8 +116,8 @@ export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void
   catch(e){setError(e instanceof Error?e.message:'Не удалось открыть карточку. Повторите попытку.');}
   finally{setOpening(false);}
  }
- return <section className="panel usd-studio-application" aria-label="Заявки студий USD Pro">
-  <h2>Заявки студий</h2><p>Проверьте данные студии и ссылку для связи. Если каталог USD Pro включён, посетители увидят карточку сразу после подтверждения.</p>
+ return <section className="panel usd-studio-application" aria-label="Заявки студий автозвука">
+  <h2>Заявки студий</h2><p>Проверьте данные студии и ссылку для связи. Если каталог студий автозвука включён, посетители увидят карточку сразу после подтверждения.</p>
   {resource.loading&&!resource.data&&<p role="status">Загружаем заявки…</p>}
   {resource.failed&&<p role="alert">Заявки не загрузились. <button className="secondary-button" onClick={resource.retry}>Повторить</button></p>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
