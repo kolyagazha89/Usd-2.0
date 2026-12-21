@@ -30,7 +30,7 @@ export class MarketReturnService{
  async list(actor:Actor,id:string){
   requireMarketSandbox();id=marketKey(id);
   const order=await this.db.marketOrder.findFirst({where:{id,userId:actor.sub},select:{
-   sandboxReturns:{select,orderBy:{createdAt:'desc'}},lines:{select:{id:true,title:true,variant:true,priceMinor:true,issuedQuantity:true}},
+   sandboxReturns:{select:{...select,requestKey:true},orderBy:{createdAt:'desc'}},lines:{select:{id:true,title:true,variant:true,priceMinor:true,issuedQuantity:true}},
   }});
   if(!order)throw new NotFoundException('Тестовый заказ не найден');
   return {...order,simulation:true};
