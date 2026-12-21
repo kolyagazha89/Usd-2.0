@@ -53,12 +53,20 @@ function readRuns(value: unknown, projected: string, budget: {remaining: number}
 /** Legacy normalization runs first, preserving limits, media ownership and plain clients. */
 export function normalizeRichArticle(raw: unknown, entryId?: string, allowImage?: (assetId: string) => boolean, options: {allowEmptyAlt?: boolean} = {}): ValidatedRichArticle {
   const legacyBlocks = normalizeArticleBlocks(raw, entryId, allowImage, options);
-  const input = raw as unknown[];
-  const budget = {remaining: limit - legacyBlocks.reduce((sum, block) => sum + (block.kind === 'image' ?
+  const blocks = formatValidatedArticleBlocks(raw as unknown[], legacyBlocks, limit);
+  const legacyHash = createHash('sha256').update(JSON.stringify(legacyBlocks)).digest('hex');
+  return {format: 2, blocks, legacyBlocks, legacyHash};
+}
+
+/** Validate formatting after the owning domain has validated its own limits and media IDs.
+ * Never use this as a substitute for checking ownership or publication permissions. */
+export function formatValidatedArticleBlocks(input: unknown[], legacyBlocks: ArticleBlock[], maxSize: number): RichArticleBlock[] {
+  if (input.length !== legacyBlocks.length) invalid();
+  const budget = {remaining: maxSize - legacyBlocks.reduce((sum, block) => sum + (block.kind === 'image' ?
     block.alt.length + block.caption.length : articleBlockText(block).length + (block.kind === 'link' ? block.href.length : 0)), 0)};
   const seenGalleries = new Set<string>();
   let lastGallery: string | undefined;
-  const blocks = legacyBlocks.map((block, index): RichArticleBlock => {
+  return legacyBlocks.map((block, index): RichArticleBlock => {
     const previousGallery = lastGallery;
     lastGallery = undefined;
     if (block.kind === 'image') {
@@ -93,6 +101,4 @@ export function normalizeRichArticle(raw: unknown, entryId?: string, allowImage?
     return {...block, ...(row.runs === undefined ? {} : {runs: readRuns(row.runs, block.text, budget)}),
       ...(row.level === 2 || row.level === 3 ? {level: row.level} : {})};
   });
-  const legacyHash = createHash('sha256').update(JSON.stringify(legacyBlocks)).digest('hex');
-  return {format: 2, blocks, legacyBlocks, legacyHash};
 }
