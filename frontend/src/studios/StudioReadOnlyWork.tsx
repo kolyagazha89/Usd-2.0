@@ -1,10 +1,10 @@
 import {useState,type ReactNode} from 'react';
 import ArticleBody from '../garage-journal/ArticleBody';
-import {studioContact,type StudioWork} from './studio-model';
+import {studioContact,studioWorkIncludesProjectLink,type StudioWork} from './studio-model';
 import './studio-readonly.css';
 
 type Props={
- work:Pick<StudioWork,'title'|'articleFormat'|'articleBlocks'|'url'>;
+ work:Pick<StudioWork,'title'|'articleFormat'|'articleBlocks'|'description'|'photos'|'url'>;
  photo:(id:string,alt:string)=>ReactNode;
 };
 
@@ -14,14 +14,19 @@ export function StudioReadOnlyWork({work,photo}:Props){
  const [open,setOpen]=useState(false);
  const url=studioContact(work.url);
  return <details className="usd-studio-readonly" onToggle={event=>setOpen(event.currentTarget.open)}>
-  <summary>{work.title} <small>Только просмотр</small></summary>
+  <summary>{work.title} <small>Предпросмотр</small></summary>
   {open&&<article aria-label={'Работа студии: '+work.title}>
-   <ArticleBody blocks={work.articleBlocks} articleFormat={work.articleFormat} renderPhoto={block=>
+   {work.articleBlocks?.length?<ArticleBody blocks={work.articleBlocks} articleFormat={work.articleFormat} renderPhoto={block=>
     <figure className="usd-studio-work-figure">
      {photo(block.assetId,block.alt)}
      {block.caption&&<figcaption>{block.caption}</figcaption>}
-    </figure>}/>
-   {url&&<a className="u-text-link" href={url} target="_blank" rel="noopener noreferrer">Ссылка на проект</a>}
+    </figure>}/>:<>
+    {work.description&&<p className="usd-studio-readonly-description">{work.description}</p>}
+    {work.photos?.map(p=><figure className="usd-studio-work-figure" key={p.id}>
+     {photo(p.id,p.caption??'')}{p.caption&&<figcaption>{p.caption}</figcaption>}
+    </figure>)}
+   </>}
+   {url&&!studioWorkIncludesProjectLink(work,url)&&<a className="u-text-link" href={url} target="_blank" rel="noopener noreferrer">Ссылка на проект</a>}
   </article>}
  </details>;
 }

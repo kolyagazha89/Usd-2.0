@@ -3,7 +3,7 @@ import ArticleBody from '../garage-journal/ArticleBody';
 import {ArrowUpRight,ArrowRight} from 'lucide-react';
 import {Link} from '../public/PremiumUI';
 import {getPublicMediaApiBase} from '../public/public-entity-photo-url';
-import {studioCardPath,studioContact,studioWorkKey,studioWorkPath,type StudioWork} from './studio-model';
+import {studioCardPath,studioContact,studioWorkIncludesProjectLink,studioWorkKey,studioWorkPath,type StudioWork} from './studio-model';
 
 export const studioWorkPhotoUrl=(studioId:string,id:string)=>getPublicMediaApiBase()+'/studio-applications/public/'+encodeURIComponent(studioId)+'/photos/'+encodeURIComponent(id);
 
@@ -71,7 +71,7 @@ export function StudioWorkArticle({studioId,studioName,work,contactUrl,backTo=st
     alt={photo.caption||work.title+' · фото '+(index+2)} caption={photo.caption}/>)}
   </section>}
   </>}
-  {project&&project!==contact&&<a className="u-btn u-quiet" href={project} target="_blank" rel="noopener noreferrer">Ссылка на проект <ArrowUpRight size={16} aria-hidden/></a>}
+  {project&&project!==contact&&!studioWorkIncludesProjectLink(work,project)&&<a className="u-btn u-quiet" href={project} target="_blank" rel="noopener noreferrer">Ссылка на проект <ArrowUpRight size={16} aria-hidden/></a>}
   <footer className="usd-studio-work-author">
    <div><small>Проект студии</small><Link className="u-text-link" to={backTo}>{studioName}</Link></div>
    {contact&&<a className="u-btn u-primary" href={contact} target="_blank" rel="noopener noreferrer">Связаться со студией <ArrowUpRight size={16} aria-hidden/></a>}
