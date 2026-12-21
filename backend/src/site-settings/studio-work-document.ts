@@ -34,7 +34,7 @@ export function writeStudioDocument(stored:unknown,workId:string,input:StudioDoc
  if(!blocks.length)throw new BadRequestException('Добавьте рассказ или фотографию.');
  const pictures=blocks.flatMap(b=>b.kind==='image'?[b]:[]);
  const photos=[...pictures.filter(p=>p.cover),...pictures.filter(p=>!p.cover)].map(p=>({id:p.assetId,caption:p.caption.slice(0,160).replace(/[\x00-\x1f\x7f]+/g,' ').trim()}));
- const description=blocks.filter(b=>b.kind!=='image').map(articleBlockText).join('\n\n').slice(0,4000).trim();
+ const description=blocks.filter(b=>b.kind!=='image').map(articleBlockText).join('\n\n').replace(/\t/g,' ').slice(0,4000).trim();
  const next={...old,id:workId,title:input.title,description,url:input.url?.trim()||undefined,
   photos,articleFormat:2,articleBlocks:blocks,...(current&&!old.id?{legacyKey:'project-'+(at+1)}:{})};
  // Preserve old-reader readability: a legacy work needs either a photo or an HTTPS project URL.

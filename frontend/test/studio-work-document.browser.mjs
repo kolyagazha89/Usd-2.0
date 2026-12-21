@@ -96,7 +96,10 @@ try{
    await page.goto(origin+cabinet);await page.getByRole('link',{name:/Редактировать статью/}).click();
    await page.locator('summary').filter({hasText:'Публикация работы'}).click();await page.getByRole('button',{name:'Убрать в архив'}).click();await page.getByRole('button',{name:'Подтвердить перенос в архив'}).click();
    await page.locator('summary').filter({hasText:'Архив работ'}).click();assert.equal(saved,null);
+   const profileDescription=page.getByRole('textbox',{name:'О студии'});
+   await profileDescription.fill('Несохранённое описание кабинета');
    await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await page.getByRole('link',{name:/Редактировать статью/}).waitFor();assert.equal(saved.id,publicId);
+   assert.equal(await profileDescription.inputValue(),'Несохранённое описание кабинета');
    // Previous gallery cover does not have to be the first image inside an old v1 article.
    const img2='bddddd22-3333-4444-8999-222222222222';
    saved={id:publicId,title:'Архив',articleBlocks:[{kind:'image',assetId:photo,caption:'А',alt:'А'},{kind:'image',assetId:img2,caption:'Б',alt:'Б'}],photos:[{id:img2,caption:'Б'},{id:photo,caption:'А'}]};
@@ -106,6 +109,7 @@ try{
    await page.getByRole('textbox',{name:'Название работы'}).fill('Локальный рассказ');
    archived=saved;saved=null;revision++;await page.reload();
    await page.getByRole('button',{name:'Сравнить с текущей версией'}).click();await page.getByRole('button',{name:'Подготовить как новую работу'}).click();
+   await page.reload();assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),'Локальный рассказ');
    await page.getByRole('button',{name:'Опубликовать работу'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    assert.equal(saved.title,'Локальный рассказ');assert.notEqual(saved.id,publicId);assert.equal(archived.id,publicId);
    stats.push([browserType.name(),width]);

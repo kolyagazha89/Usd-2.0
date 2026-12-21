@@ -21,14 +21,15 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
  const initialKey=draftKey(work?.id??requestedId??'new');
  const [recovery]=useState(()=>readWorkRecovery(initialKey,work?.id??requestedId));
  const [draft,setDraft]=useState<StudioDraft>(()=>recovery??openWork(work,card.revision!));
- const [mode,setMode]=useState<'create'|'edit'>(work||requestedId?'edit':'create');
+ const preparedCopy=!!requestedId&&recovery?.sourceId===requestedId&&recovery.workId!==requestedId;
+ const [mode,setMode]=useState<'create'|'edit'>(preparedCopy?'create':work||requestedId?'edit':'create');
  const key=initialKey; // use the actual URL as the recovery slot until a confirmed navigation
  const titleField=useRef<HTMLTextAreaElement>(null);
  useLayoutEffect(()=>{const el=titleField.current;if(el){el.style.height='auto';el.style.height=el.scrollHeight+'px'}},[draft.title]);
  const engine=useRef<Engine|null>(null),alive=useRef(true),header=useRef<HTMLElement>(null);
  const flashKey=initialKey+':confirmed';
  const [notice,setNotice]=useState(()=>{if(recovery)return 'Восстановлен черновик этой вкладки.';try{if(work&&sessionStorage.getItem(flashKey)===card.revision)return card.isActive&&card.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.'}catch{}return ''}),[error,setError]=useState('');
- const [conflict,setConflict]=useState(!!recovery&&(recovery.revision!==card.revision||!!requestedId&&!work)),[comparison,compare]=useState<StudioCabinetCard|null>(null),[checking,setChecking]=useState(false),[archiveConfirm,askArchive]=useState(false);
+ const [conflict,setConflict]=useState(!!recovery&&(recovery.revision!==card.revision||!!requestedId&&!work&&!preparedCopy)),[comparison,compare]=useState<StudioCabinetCard|null>(null),[checking,setChecking]=useState(false),[archiveConfirm,askArchive]=useState(false);
  const [documentKey,remount]=useState(0);
  useEffect(()=>{try{sessionStorage.removeItem(flashKey)}catch{}},[flashKey]);
  const [previewing,setPreviewing]=useState(false),[replacing,setReplacing]=useState(false),replaceLock=useRef(false);
@@ -94,7 +95,7 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
  function resolveConflict(keepMine:boolean){
   if(!comparison?.revision)return;
   if(keepMine){const id=freshWork?draft.workId:mode==='create'?draft.workId:crypto.randomUUID();
-   setMode(freshWork?'edit':'create');change({revision:comparison.revision,workId:id});
+   setMode(freshWork?'edit':'create');change({revision:comparison.revision,workId:id,...(!freshWork&&requestedId?{sourceId:requestedId}:{})});
    setNotice('Выбрана ваша версия. Проверьте текст и сохраните его.');
   }else if(freshWork){
    const fresh=openWork(freshWork,comparison.revision);setDraft(fresh);draftRef.current=fresh;dirty.current=false;
