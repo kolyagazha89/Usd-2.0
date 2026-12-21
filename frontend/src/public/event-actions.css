@@ -1,0 +1,39 @@
+/* Stage actions follow the phase: compete, watch live, or read the protocol.
+   Saving and calendar export remain low-emphasis, full-size touch controls. */
+.passport-event .event-back-link,
+.passport-event .event-actions :is(.event-action,.event-tool){
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;
+ min-width:44px;max-width:100%;margin:0;box-sizing:border-box;font:inherit;
+ font-size:.875rem;line-height:1.35;text-decoration:none;text-align:center;cursor:pointer;
+}
+.passport-event .event-back-link{justify-self:start;color:var(--dv-muted,#b5b9c1)}
+.passport-event .event-back-link:hover,.passport-event .event-action-related:hover{
+ text-decoration:underline;text-underline-offset:.2em;
+}
+.passport-event .event-actions{
+ display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;
+ gap:4px;padding-top:0;margin:clamp(16px,2.4vw,24px) 0 0;
+}
+.passport-event .event-links,.passport-event .event-tools{
+ display:flex;flex-wrap:wrap;align-items:center;max-width:100%;gap:0 12px;
+}
+.passport-event .event-actions .event-action-main{
+ padding:10px 16px;border:1px solid transparent;border-radius:var(--dv-radius-sm,6px);
+ background:#dc1334;background:color-mix(in srgb,var(--dv-red,#ef1839) 92%,black);color:#fff;font-weight:750;
+}
+.passport-event .event-actions .event-action-main:hover{background:#b7122f}
+.passport-event .event-action-related{color:var(--dv-copy,#f3f4f6);font-weight:600}
+.passport-event .event-actions .event-tool{
+ width:auto;padding:5px 2px;background:none;border:0;border-radius:0;color:var(--dv-muted,#b5b9c1);
+}
+.passport-event .event-tool:hover,.passport-event .event-tool[aria-pressed=true]{color:var(--dv-copy,#f3f4f6)}
+.passport-event .event-registration-state{color:var(--dv-muted,#b5b9c1);font:inherit;font-size:.8125rem}
+.passport-event .event-actions svg,.passport-event .event-back-link svg{flex:none}
+.passport-event .event-back-link:focus-visible,.passport-event .event-actions :focus-visible{
+ outline:2px solid currentColor;outline-offset:2px;
+}
+@media(max-width:550px){
+ .passport-event .event-actions{justify-items:stretch}
+ .passport-event .event-links{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:0}
+ .passport-event .event-actions .event-action-main{width:100%}
+}
