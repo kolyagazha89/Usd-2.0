@@ -1,5 +1,5 @@
 import '../admin/profile-links.css';
-import {useState} from 'react';
+import {useState,type ReactNode} from 'react';
 import {ArrowRight,CarFront,CheckCircle2,ChevronRight,Clock3,History,LogOut,Search,ShieldCheck,Sparkles,UserRound,UserRoundPlus,Users,X} from 'lucide-react';
 import './first-login-onboarding.css';
 
@@ -12,6 +12,7 @@ type Candidate={
 };
 
 type FirstLoginOnboardingProps={
+ accountIdentity?:ReactNode;
  email:string;
  portalLogo:string;
  canAccessAdmin:boolean;
@@ -44,7 +45,7 @@ const readableCar=(car:NonNullable<Candidate['cars']>[number])=>
  [car.brand,car.model].filter(Boolean).join(' ')+(car.registrationNumber?' · '+car.registrationNumber:'');
 
 export default function FirstLoginOnboarding({
- email,portalLogo,canAccessAdmin,searchName,candidates,loading,hasSearchedProfiles,
+ accountIdentity,email,portalLogo,canAccessAdmin,searchName,candidates,loading,hasSearchedProfiles,
  confirmNewProfile,newLastName,newFirstName,newMiddleName,error,
  onGoSite,onGoAdmin,onLogout,onSearchNameChange,onSearch,onLink,onRequestLink,linkRequests,onCreate,onCancelCreate,
  onNewLastNameChange,onNewFirstNameChange,onNewMiddleNameChange,
@@ -92,6 +93,7 @@ export default function FirstLoginOnboarding({
      </aside>
     </section>
 
+    {accountIdentity}
     <section className="profile-match-search" aria-labelledby="profile-match-search-title">
      <div className="profile-match-search-heading">
       <span className="profile-match-section-icon"><Search size={22} aria-hidden="true"/></span>

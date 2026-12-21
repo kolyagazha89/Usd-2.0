@@ -428,7 +428,7 @@ function Basket({cart,onCart,account,go,foreignPending,commitDraft}:{cart:Cart;o
  </section>;
 }
 
-function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean}){
+function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean;eventPickupProof?:boolean}){
  const query=new URLSearchParams(path.split('?')[1]??'');
  const page=marketOrderPage(query.get('page')),preorderView=!id&&sandbox&&query.get('view')==='preorders';
  const history=usePublicResource<Orders>(account&&!id&&!preorderView?shopUrl('/market/orders/me',{page:String(page)}):'');
@@ -482,7 +482,7 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
    </div>
   </div>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
-  {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
+  {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id} eventPilot={eventPickupProof&&(order.receivingMethod??order.testPayment?.method)==='EVENT'}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
  </section>;
  return <section className="p-section" aria-label="Мои заказы">
@@ -530,7 +530,7 @@ function StorefrontEntry({frame,children,onMode}:{frame:(body:ReactNode,mode?:St
  return children?frame(children,'open'):frame(<Loading/>);
 }
 
-export default function PublicMarket({path,go,account,enabled,sandbox,copy,paused}:{path:string;go:(path:string)=>void;account:User|null|undefined;enabled?:boolean;sandbox?:boolean;copy?:StorefrontCopy;paused?:boolean}){
+export default function PublicMarket({path,go,account,enabled,sandbox,copy,paused,eventPickupProof=false}:{path:string;go:(path:string)=>void;account:User|null|undefined;enabled?:boolean;sandbox?:boolean;copy?:StorefrontCopy;paused?:boolean;eventPickupProof?:boolean}){
  const catalogPosition=useRef<CatalogPosition|null>(null);
  useEffect(()=>{
   const saved=catalogPosition.current;
@@ -598,7 +598,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
   {parts[1]==='desk'?(!sandbox?<EmptyState title="Тестовая выдача не открыта"/>:
    !account?<EmptyState title="Войдите как сотрудник выдачи" action={<Button to="/login?next=%2Fmarket%2Fdesk">Войти в USD</Button>}/>:
    desk.loading&&!desk.data?<Loading/>:desk.failed?<PublicReadError retry={desk.retry}>Не удалось проверить доступ к выдаче.</PublicReadError>:
-   desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator/>:
+   desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator eventProof={eventPickupProof}/>:
    <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
    product?<ProductView key={JSON.stringify([path,visit])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox} foreignPending={foreignPending}/>:
    parts[1]==='cart'?(account===undefined&&tabCart.savedFor
@@ -606,7 +606,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
      <h1>Корзина</h1><p role="status">Восстанавливаем корзину…</p>
     </section>
     :<Basket key={buyer??'guest'} cart={cart} onCart={updateCart} account={account} go={go} foreignPending={foreignPending} commitDraft={commitDraft}/>):
-   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused}/>:
+   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused} eventPickupProof={eventPickupProof}/>:
    <Products path={path} go={go} copy={copy} position={catalogPosition}/>}
  </div>;
  return section==='cart'&&!directCart?<StorefrontEntry key="cart" frame={frame} onMode={setLastMode}>{body}</StorefrontEntry>:frame(body);

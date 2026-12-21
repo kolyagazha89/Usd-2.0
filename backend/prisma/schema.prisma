@@ -97,6 +97,8 @@ model User {
   @@index([role])
   @@index([isActive])
   @@index([emailVerifiedAt])
+  marketEventPickupProof MarketEventPickupProof?
+  marketEventPickupReadyMarks MarketEventPickupReady[]
   marketSandboxIssues MarketSandboxIssue[]
 
   equipmentReviews EquipmentReview[]
@@ -1805,6 +1807,7 @@ model MarketOrder {
   checkout    MarketSandboxCheckout?
   shipment    MarketSandboxShipment?
   offlineLocks MarketOfflineOrder[]
+  eventPickupReady MarketEventPickupReady?
   sandboxIssue MarketSandboxIssue?
   sandboxReturns MarketSandboxReturn[]
 
@@ -1922,6 +1925,27 @@ model MarketSandboxIssue {
   issuedById String?
   order      MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   issuedBy   User?       @relation(fields: [issuedById], references: [id], onDelete: SetNull)
+}
+
+// Isolated online pickup. No plain bearer or per-order PIN is persisted here.
+model MarketEventPickupProof {
+  userId      String   @id
+  digest      String   @unique @db.VarChar(64)
+  stageId     String   @db.VarChar(128)
+  warehouseId String   @db.VarChar(128)
+  createdAt   DateTime @db.Timestamptz(3)
+  expiresAt   DateTime @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+model MarketEventPickupReady {
+  orderId      String      @id
+  preparedAt   DateTime    @db.Timestamptz(3)
+  preparedById String?
+  order        MarketOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  preparedBy   User?       @relation(fields: [preparedById], references: [id], onDelete: SetNull)
 }
 
 enum EquipmentReviewState {

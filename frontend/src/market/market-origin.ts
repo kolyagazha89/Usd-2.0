@@ -1,7 +1,7 @@
 export type MarketHosts={market:string;sport:string};
 const sections=new Set(['/market','/market/cart','/market/orders','/market/desk']);
 const detail=/^\/market\/(?:product|orders)\/[A-Za-z0-9_-]{1,128}$/;
-const sportsPaths=new Set(['/','/admin/market','/privacy','/terms','/consent','/documents/cookiePolicy']);
+const sportsPaths=new Set(['/','/participant/usd-id','/admin/market','/privacy','/terms','/consent','/documents/cookiePolicy']);
 export function configuredMarketHosts(market:unknown,sport:unknown,stage=false):MarketHosts|null{
  if(market==='https://market.usd-russia.ru'&&(sport==='https://app.usd-russia.ru'||sport==='https://usd-russia.ru'))return {market,sport};
  if(!stage||typeof market!=='string')return null;
