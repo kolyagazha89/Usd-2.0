@@ -32,11 +32,15 @@ if(out)await mkdir(out,{recursive:true});
 try{
  for(const width of getCandidateQaOptions().widths){
   const c=await b.newContext({viewport:{width,height:width<600?844:920},reducedMotion:'reduce',serviceWorkers:'block'});
+  let signedIn=false;
+  const user={id:'fixture-account',email:'account@example.invalid',role:'PARTICIPANT',participantId:athlete.id};
   await c.route('**/*',route=>{
    const url=new URL(route.request().url());if(url.origin===base)return route.continue();
    if(!isCandidateApiRequest(url))return route.abort();
    const p=url.pathname;
-   if(p==='/auth/refresh')return route.fulfill({status:401,json:{}});
+   if(p==='/auth/refresh')return signedIn?route.fulfill({json:{accessToken:'synthetic-fixture',user}}):route.fulfill({status:401,json:{}});
+   if(p==='/auth/me')return route.fulfill({json:user});
+   if(p.endsWith('/follow'))return route.fulfill({json:{following:route.request().method()==='PUT'}});
    const data=p==='/site-settings/public'?{settings:{features:{wiki:true,communityFollows:true},homepage:{blocks:[]},branding:{},news:[],partners:[],legal:{}}}:
     p==='/participants/pilot'?athlete:p==='/teams/public'?[team]:p==='/teams/mode'?{fullManagement:true}:
     p==='/cars/fixture-car'?car:p==='/garage-journal/public/feed'||p==='/garage-journal/cars/fixture-car/public'?{enabled:true,items:[story],hasMore:false}:[];
@@ -52,7 +56,7 @@ try{
    if(out&&[390,1440].includes(width))await page.screenshot({path:resolve(out,engine+'-'+width+'-'+slug+'.png')});
   };
   await page.goto(base+'/news?feed=garage&view=following');
-  const accept=page.getByRole('button',{name:'Только необходимые',exact:true});if(await accept.isVisible())await accept.click();
+  const accept=page.getByRole('button',{name:'Только необходимые',exact:true});await accept.waitFor();await accept.click();
   const signIn=page.locator('.garage-feed-empty a');
   await signIn.waitFor();
   await inspect(page.locator('.garage-news-tabs a,.garage-feed-filter a,.garage-feed-empty a'),'feed');
@@ -79,6 +83,14 @@ try{
   await inspect(page.locator('.ath-profile-actions :is(a,button)'),'athlete');
   await page.getByRole('button',{name:'В избранное',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'В избранном',exact:true}).getAttribute('aria-pressed'),'true');
+  if(!baseline){
+   signedIn=true;
+   await page.goto(base+'/teams/'+encodeURIComponent(team.name));
+   const follow=page.getByRole('button',{name:'Подписка на команду',exact:true});await follow.waitFor();
+   assert.ok(!(await follow.getAttribute('class')).includes('u-primary'));
+   await follow.click();await page.locator('.garage-follow button[aria-pressed=true]').waitFor();
+   assert.equal(await page.locator('.team-public .u-primary').count(),1);
+  }
   assert.deepEqual(errors,[]);
   console.log(engine,width,'feed/guest, feed/populated, wiki, car journal, team, athlete: OK');
   await c.close();
