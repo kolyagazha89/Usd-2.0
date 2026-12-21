@@ -63,12 +63,12 @@ export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:Seo
  const route=path.split(/[?#]/,1)[0]||'/';
  const project=studioWorkRoute(route);
  if(route==='/usd-pro'||project){
-  const fallback={title:'USD Pro',description:'Студии автозвука и их работы в USD Pro.',indexable:false};
+  const fallback={title:'Студии автозвука',description:'Каталог студий автозвука: услуги, контакты и примеры работ.',indexable:false};
   if(!project||settings?.features?.usdPro===false||new URLSearchParams(path.split('?')[1]).get('apply')==='1')return fallback;
   const studio=visiblePartners(settings?.partners,'USD_PRO').find(row=>row.id===project.studioId&&studioContact(row.studioProfile?.contactUrl));
   const work=studio?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
   if(!work?.title)return fallback;
-  return {...fallback,title:[work.title,studio?.name].filter(Boolean).join(' · ')+' — USD Pro'};
+  return {...fallback,title:[work.title,studio?.name].filter(Boolean).join(' · ')+' — Студии автозвука'};
  }
  if(route==='/market/desk')return {title:'Тестовая выдача — USD Market',description:'Рабочее место сотрудника выдачи.',indexable:false};
  if(route==='/login')return {title:'Вход — USD Market',description:'Вход для оформления и просмотра заказов.',indexable:false};

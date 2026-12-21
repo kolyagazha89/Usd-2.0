@@ -11,7 +11,7 @@ import {studioBrowsePath,studioCabinetPath,studioCardPath,studioContact,studioFi
 export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioEnabled:boolean}){
  return <nav className="u-actions public-equipment-pages" aria-label="Партнёры и студии">
   <Link to="/partners" className={'u-btn '+(!studios?'u-primary':'u-quiet')} aria-current={!studios?'page':undefined}>Партнёры USD</Link>
-  {studioEnabled&&<Link to={studioPath} className={'u-btn '+(studios?'u-primary':'u-quiet')} aria-current={studios?'page':undefined}>Студии USD Pro</Link>}
+  {studioEnabled&&<Link to={studioPath} className={'u-btn '+(studios?'u-primary':'u-quiet')} aria-current={studios?'page':undefined}>Студии автозвука</Link>}
  </nav>;
 }
 
@@ -46,14 +46,14 @@ function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{r
  if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(project){
   const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
-  return detail&&work?<StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия USD Pro'} work={work}/>:
-   <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям USD Pro</Button>}/>;
+  return detail&&work?<StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия автозвука'} work={work}/>:
+   <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям автозвука</Button>}/>;
  }
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
   const card=found.includes(detail)?browsePath+'&studio='+encodeURIComponent(detail.id!):studioCardPath(detail.id!);
   return <article className="p-article usd-studio-detail" aria-label="Карточка студии">
-   <Link className="u-back" to={browsePath}>Все студии USD Pro</Link>
+   <Link className="u-back" to={browsePath}>Все студии автозвука</Link>
    <header className="usd-studio-heading">
     <p className="usd-studio-city"><MapPin size={16} aria-hidden/> {studio.city}</p>
     <h2 data-studio-heading tabIndex={-1}>{detail.name}</h2>
@@ -61,7 +61,7 @@ function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{r
    <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
     {studioContact(studio.portfolioUrl)&&<a className="u-btn u-quiet" href={studioContact(studio.portfolioUrl)} target="_blank" rel="noopener noreferrer">Посмотреть портфолио</a>}</div>
    </header>
-   {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия USD Pro'} className="p-article-cover"/>}
+   {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия автозвука'} className="p-article-cover"/>}
    {detail.description&&<p className="p-lead">{detail.description}</p>}
    <h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
 
@@ -70,9 +70,9 @@ function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{r
   </article>;
  }
  if(selected)return <EmptyState title="Карточка студии недоступна" action={<Button to={browsePath} quiet>К каталогу</Button>}/>;
- return <section className="p-section public-equipment usd-studio-directory" aria-label="Каталог студий USD Pro">
+ return <section className="p-section public-equipment usd-studio-directory" aria-label="Каталог студий автозвука">
   <header className="usd-studio-intro">
-   <div><h2 data-studio-heading tabIndex={-1}>USD Pro · студии автозвука</h2>
+   <div><h2 data-studio-heading tabIndex={-1}>Студии автозвука</h2>
     <p className="p-lead">Подберите студию по городу или услуге. В каталоге только проверенные публичные контакты.</p></div>
    <div className="u-actions">{Boolean(cabinet.data?.items.length)&&<Link className="u-btn u-primary" to={studioCabinetPath}>Кабинет студии</Link>}<Link className="u-btn u-quiet" to={browsePath+'&apply=1'}>Подать заявку на добавление студии</Link></div>
   </header>

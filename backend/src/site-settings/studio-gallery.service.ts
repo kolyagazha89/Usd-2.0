@@ -39,9 +39,9 @@ export class StudioGalleryService {
     const stored=asStudioObject(storedProfile);
     const uploads=stored.studioWorkUploads??[];
     if(Array.isArray(uploads)&&uploads.length>=80)
-     throw new ConflictException('Достигнут предел загрузок студии. Обратитесь в редакцию USD Pro.');
+     throw new ConflictException('Достигнут предел загрузок студии. Обратитесь в редакцию каталога.');
     if(!Array.isArray(uploads)||readStudioWorkUploads(stored).length!==uploads.length)
-     throw new ConflictException('Не удалось проверить прежние фотографии. Обратитесь в редакцию USD Pro.');
+     throw new ConflictException('Не удалось проверить прежние фотографии. Обратитесь в редакцию каталога.');
     const contentType=file.mimetype.toLowerCase();
     await this.media.writeStudioPhoto(studioPhotoStorageKey(applicationId,photoId),file.buffer,contentType);
     const profile={...stored,studioWorkUploads:[...uploads,{id:photoId,contentType}]} as Prisma.InputJsonObject;

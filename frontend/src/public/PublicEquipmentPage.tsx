@@ -46,7 +46,7 @@ function EquipmentDirectoryTabs({brands}:{brands:boolean}){
  return <nav className="u-actions public-equipment-pages" aria-label="Разделы оборудования">
   <Link className={'u-btn '+(!brands?'u-primary':'u-quiet')} aria-current={!brands?'page':undefined} to="/equipment">Модели</Link>
   <Link className={'u-btn '+(brands?'u-primary':'u-quiet')} aria-current={brands?'page':undefined} to="/equipment?view=brands">Производители</Link>
-  <Link className="u-btn u-quiet" to="/usd-pro?view=studios">Студии USD Pro</Link>
+  <Link className="u-btn u-quiet" to="/usd-pro?view=studios">Студии автозвука</Link>
  </nav>;
 }
 
