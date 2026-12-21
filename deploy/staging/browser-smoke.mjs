@@ -55,8 +55,11 @@ try {
       assert.match(response.headers()['x-robots-tag'] ?? '', /noindex/);
       await page.getByRole('heading', { name: 'Synthetic stage', exact: true }).waitFor();
       await assertMetadata(page, stagePath);
-      await page.getByRole('button', { name: 'Результаты этапа', exact: true }).click();
-      await page.waitForURL(origin + '/results?stageId=rehearsal-stage');
+      const resultsPath = '/results?stageId=rehearsal-stage';
+      const stageResults = page.getByRole('link', { name: 'Результаты этапа', exact: true });
+      assert.equal(await stageResults.getAttribute('href'), resultsPath, 'stage results must point to this protocol');
+      await stageResults.click();
+      await page.waitForURL(origin + resultsPath);
       const results = page.locator('.public-results-workspace[data-results-state="ready"]');
       // Scoreboard renders layout-specific copies; the first DOM match can
       // belong to the CSS-hidden desktop podium on a phone.

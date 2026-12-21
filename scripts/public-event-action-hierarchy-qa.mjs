@@ -66,7 +66,11 @@ try{
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'stage horizontal overflow at '+width);
    if(output&&[390,1440].includes(width)&&[future,final].includes(stage))await page.locator('.public-stage-detail').screenshot({path:resolve(output,engine+'-'+stage.id+'-'+width+'.png')});
   }
-  await page.goto(base+'/results?stageId='+final.id);
+  await page.goto(base+'/stages/'+final.id);
+  const stageResults=page.getByRole('link',{name:'Результаты этапа',exact:true});
+  assert.equal(await stageResults.getAttribute('href'),'/results?stageId='+final.id);
+  await stageResults.click();
+  await page.waitForURL(base+'/results?stageId='+final.id);
   const links=page.locator('.score-stage-actions');await links.waitFor();
   assert.ok((await links.getByRole('link',{name:'Карточка этапа'}).getAttribute('href')).endsWith('/'+final.id));
   const share=links.getByRole('button',{name:'Поделиться',exact:true});
