@@ -112,6 +112,27 @@ describe('RolesGuard', () => {
     await expect(guard.canActivate(discussion('PATCH', '/garage-journal/admin/reports/reply-fixture'))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('allows custom staff to use only the two personal studio work PATCH routes', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['PARTICIPANT']);
+    const user = { sub: 'studio-owner', role: 'PARTICIPANT', customRoleId: 'role-1' };
+    const studio = '/studio-applications/me/cabinet/studio-fixture/works/work-fixture';
+    const action = (method: string, path: string, name = 'StudioApplicationsController') =>
+      guard.canActivate(context({ method, path, user }, name));
+    await expect(action('PATCH', studio + '/document')).resolves.toBe(true);
+    await expect(action('PATCH', studio.toUpperCase() + '/VISIBILITY/')).resolves.toBe(true);
+    expect(prisma.role.findUnique).not.toHaveBeenCalled();
+
+    for (const [method, path] of [
+      ['GET', studio + '/document'], ['POST', studio + '/document'],
+      ['PUT', studio + '/visibility'], ['DELETE', studio + '/visibility'],
+      ['PATCH', studio + '/document/history'], ['PATCH', studio + '/moderation'],
+      ['PATCH', studio.replace('/me/', '/admin/') + '/document'],
+    ]) {
+      await expect(action(method, path)).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    await expect(action('PATCH', studio + '/document', 'StagesController')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('keeps built-in role restrictions when no custom role is assigned', async () => {
     (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['ADMIN']);
     const ctx = context({ method: 'GET', path: '/stages', user: { sub: 'judge', role: 'PARTICIPANT' } });

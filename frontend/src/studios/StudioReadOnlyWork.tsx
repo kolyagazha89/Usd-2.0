@@ -4,7 +4,7 @@ import {studioContact,type StudioWork} from './studio-model';
 import './studio-readonly.css';
 
 type Props={
- work:Pick<StudioWork,'title'|'articleBlocks'|'url'>;
+ work:Pick<StudioWork,'title'|'articleFormat'|'articleBlocks'|'url'>;
  photo:(id:string,alt:string)=>ReactNode;
 };
 
@@ -16,7 +16,7 @@ export function StudioReadOnlyWork({work,photo}:Props){
  return <details className="usd-studio-readonly" onToggle={event=>setOpen(event.currentTarget.open)}>
   <summary>{work.title} <small>Только просмотр</small></summary>
   {open&&<article aria-label={'Работа студии: '+work.title}>
-   <ArticleBody blocks={work.articleBlocks} renderPhoto={block=>
+   <ArticleBody blocks={work.articleBlocks} articleFormat={work.articleFormat} renderPhoto={block=>
     <figure className="usd-studio-work-figure">
      {photo(block.assetId,block.alt)}
      {block.caption&&<figcaption>{block.caption}</figcaption>}

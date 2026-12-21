@@ -1,3 +1,4 @@
+import {validPhoto,preparePhoto} from './studio-photo-preparation';
 import {StudioReadOnlyWork} from './StudioReadOnlyWork';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl,uploadStudioWorkPhoto} from '../api';
@@ -9,24 +10,8 @@ const endpoint='/studio-applications/me/cabinet';
 type DraftPhoto={key:string;id?:string;file?:File;caption:string};
 type DraftWork=Omit<StudioWork,'photos'>&{key:number;photos:DraftPhoto[]};
 const photoLimit=6,studioPhotoLimit=24;
-const validPhoto=(file:File)=>['image/jpeg','image/png','image/webp'].includes(file.type)&&file.size>0&&file.size<=10*1024*1024;
 
-async function preparePhoto(file:File){
- const image=await createImageBitmap(file);
- try{
-  const scale=Math.min(1,1920/Math.max(image.width,image.height));
-  const canvas=document.createElement('canvas');
-  canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
-  const context=canvas.getContext('2d');
-  if(!context)throw new Error('Не удалось подготовить фотографию.');
-  context.drawImage(image,0,0,canvas.width,canvas.height);
-  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/webp',.88));
-  if(!blob||blob.size>5*1024*1024)throw new Error('Не удалось подготовить фотографию.');
-  return new File([blob],blob.type==='image/webp'?'portfolio.webp':'portfolio.png',{type:blob.type});
- }finally{image.close();}
-}
-
-function PhotoPreview({photo,studioId}:{photo:DraftPhoto;studioId:string}){
+export function PhotoPreview({photo,studioId}:{photo:DraftPhoto;studioId:string}){
  const [src,setSrc]=useState(''),[failed,setFailed]=useState(false),[reload,retry]=useState(0);
  useEffect(()=>{
   let active=true;let url='';
@@ -42,7 +27,8 @@ function PhotoPreview({photo,studioId}:{photo:DraftPhoto;studioId:string}){
  return src?<img src={src} alt={photo.caption||'Предпросмотр работы'}/>:<span role="status">Загружаем фото…</span>;
 }
 
-type Card={id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+export type StudioCabinetCard={canComposeStudioWork?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+type Card=StudioCabinetCard;
 export function useStudioCabinet(accountId?:string){
  const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
  // A mismatched API response must not break browsing or imply that ownership was lost.
@@ -65,14 +51,31 @@ export function StudioCabinet({accountId,resource}:{accountId?:string;resource:R
 }
 
 function StudioEditor({card}:{card:Card}){
- const [saved,setSaved]=useState(card);
+ const [saved,setSaved]=useState(card),[archivedWorks,setArchivedWorks]=useState(card.archivedWorks??[]),[unsaved,setUnsaved]=useState(false);
+ const guardWriterLink=(event:{preventDefault:()=>void})=>{if(unsaved&&!window.confirm('В кабинете есть несохранённые изменения. Открыть редактор без них?'))event.preventDefault()};
  const [description,setDescription]=useState(card.description),[services,setServices]=useState(card.profile.services.join('; '));
  const [works,setWorks]=useState<DraftWork[]>((card.profile.works??[]).map((work,key)=>({...work,key,photos:(work.photos??[]).map(photo=>({...photo,key:photo.id,caption:photo.caption??''}))})));
  const nextKey=useRef(works.length);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[progress,setProgress]=useState('');
  const submitting=useRef(false);
- const change=(key:number,patch:Partial<DraftWork>)=>setWorks(old=>old.map(work=>work.key===key?{...work,...patch}:work));
+ const change=(key:number,patch:Partial<DraftWork>)=>{setUnsaved(true);setWorks(old=>old.map(work=>work.key===key?{...work,...patch}:work))};
+ const writerLink=(id:string)=>'/participant/studio/write?author='+encodeURIComponent(card.id)+'&work='+encodeURIComponent(id);
  const photoCount=works.reduce((sum,work)=>sum+work.photos.length,0);
+ async function restoreArticle(id:string){
+  if(submitting.current||!saved.revision)return;
+  if(works.length>=8){setError('В портфолио уже восемь работ.');return}
+  submitting.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   const updated=await apiPatch<Card>(endpoint+'/'+encodeURIComponent(card.id)+'/works/'+encodeURIComponent(id)+'/visibility',{revision:saved.revision,action:'restore'});
+   const restored=updated.profile.works?.find(w=>w.id===id);
+   if(!restored)throw new Error('Сервер не подтвердил возврат работы. Обновите кабинет.');
+   const key=nextKey.current++;
+   setWorks(old=>[...old,{...restored,key,photos:(restored.photos??[]).map(p=>({...p,key:p.id,caption:p.caption??''}))}]);
+   setSaved(updated);setArchivedWorks(old=>old.filter(w=>w.id!==id));setNotice('Работа возвращена в портфолио.');
+  }
+  catch(e){setError(e instanceof Error?e.message:'Не удалось вернуть работу.')}
+  finally{submitting.current=false;setBusy(false)}
+ }
  function addPhotos(work:DraftWork,files:File[]){
   setError('');setNotice('');
   if(files.some(file=>!validPhoto(file))){setError('Выберите JPG, PNG или WebP до 10 МБ на файл.');return;}
@@ -80,7 +83,7 @@ function StudioEditor({card}:{card:Card}){
   change(work.key,{photos:[...work.photos,...files.map(file=>({key:crypto.randomUUID(),file,caption:''}))]});
  }
  function moveWork(index:number,step:number){
-  setWorks(previous=>{
+  setUnsaved(true);setWorks(previous=>{
    if(!previous[index+step])return previous;
    const next=[...previous];[next[index],next[index+step]]=[next[index+step],next[index]];return next;
   });
@@ -119,11 +122,11 @@ function StudioEditor({card}:{card:Card}){
    setProgress('Сохраняем страницу…');
    const updated=await apiPatch<Card>(endpoint+'/'+encodeURIComponent(card.id),{description:description.trim(),services:list,works:payload,...(saved.revision?{revision:saved.revision}:{})});
    setWorks(previous=>previous.map((row,index)=>({...row,id:payload[index]?.id,photos:row.photos.map(({file,...photo})=>photo)})));
-   setSaved(updated);setNotice('Изменения сохранены.');
+   setSaved(updated);setUnsaved(false);setNotice('Изменения сохранены.');
   }catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить изменения.')}
   finally{submitting.current=false;setBusy(false);setProgress('');}
  }
- return <form className="u-panel usd-studio-card usd-studio-fields" onSubmit={save} aria-label={'Редактировать '+card.name}>
+ return <form className="u-panel usd-studio-card usd-studio-fields" onSubmit={save} onChangeCapture={()=>setUnsaved(true)} aria-label={'Редактировать '+card.name}>
   <header><h3>{card.name}</h3><p>{card.profile.city} · {saved.isPublished&&saved.isActive?'Карточка опубликована':'Карточка скрыта редакцией'}</p>
    {saved.isPublished&&saved.isActive&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}</header>
   <label>О студии<textarea rows={4} maxLength={1000} value={description} onChange={event=>setDescription(event.target.value)} disabled={busy}/></label>
@@ -133,9 +136,11 @@ function StudioEditor({card}:{card:Card}){
    <h4>Примеры работ</h4>
    {!works.length&&<p>Добавьте первую работу: например, установку системы в автомобиле клиента.</p>}
    {works.map((work,index)=>work.articleBlocks?.length?
-   <StudioReadOnlyWork key={work.key} work={work}
-    photo={(id,caption)=><PhotoPreview studioId={card.id} photo={{key:id,id,caption}}/>}/>:<fieldset className="usd-studio-fields" key={work.key} disabled={busy}>
+   <div key={work.key}>{saved.canComposeStudioWork&&work.id&&<Link className="u-text-link" onClick={guardWriterLink} to={writerLink(work.id)}>Редактировать статью «{work.title}»</Link>}
+   <StudioReadOnlyWork work={work}
+    photo={(id,caption)=><PhotoPreview studioId={card.id} photo={{key:id,id,caption}}/>}/></div>:<fieldset className="usd-studio-fields" key={work.key} disabled={busy}>
     <legend>Работа {index+1}</legend>
+    {saved.canComposeStudioWork&&work.id&&saved.profile.works?.some(w=>w.id===work.id)&&<Link className="u-text-link" onClick={guardWriterLink} to={writerLink(work.id)}>Открыть в редакторе статей</Link>}
     <label>Название<input value={work.title} maxLength={100} onChange={event=>change(work.key,{title:event.target.value})} required/></label>
     <label>Что сделали<textarea rows={5} value={work.description??''} maxLength={4000} onChange={event=>change(work.key,{description:event.target.value})}/></label>
     <div className="usd-studio-photo-list" aria-label={'Фото работы '+(index+1)}>
@@ -153,11 +158,13 @@ function StudioEditor({card}:{card:Card}){
     <div className="u-actions">
      {index>0&&<button className="u-btn u-quiet" type="button" onClick={()=>moveWork(index,-1)}>Поднять работу {index+1}</button>}
      {index<works.length-1&&<button className="u-btn u-quiet" type="button" onClick={()=>moveWork(index,1)}>Опустить работу {index+1}</button>}
-     <button className="u-btn u-quiet" type="button" onClick={()=>setWorks(old=>old.filter(row=>row.key!==work.key))}>Убрать работу {index+1}</button>
+     <button className="u-btn u-quiet" type="button" onClick={()=>{setUnsaved(true);setWorks(old=>old.filter(row=>row.key!==work.key))}}>Убрать работу {index+1}</button>
     </div>
    </fieldset>)}
-   {works.length<8&&<button className="u-btn u-quiet" type="button" disabled={busy} onClick={()=>{const key=nextKey.current++,id=crypto.randomUUID();setWorks(old=>[...old,{key,id,title:'',description:'',url:'',photos:[]}]);}}>Добавить работу</button>}
+   {works.length<8&&saved.canComposeStudioWork&&<Link className="u-btn u-primary" onClick={guardWriterLink} to={writerLink('new')}>Написать о работе</Link>}
+   {works.length<8&&<button className="u-btn u-quiet" type="button" disabled={busy} onClick={()=>{setUnsaved(true);const key=nextKey.current++,id=crypto.randomUUID();setWorks(old=>[...old,{key,id,title:'',description:'',url:'',photos:[]}]);}}>Добавить работу</button>}
   </section>
+  {!!archivedWorks.length&&<details><summary>Архив работ</summary>{archivedWorks.map(w=><p key={w.id}>{w.title} <button type="button" className="u-text-link" disabled={busy} onClick={()=>void restoreArticle(w.id)}>Вернуть в портфолио</button></p>)}</details>}
   {error&&<p role="alert">{error}</p>}{(progress||notice)&&<p role="status">{progress||notice}</p>}
   <button className="u-btn u-primary" type="submit" disabled={busy}>{busy?'Сохраняем…':'Сохранить страницу студии'}</button>
  </form>

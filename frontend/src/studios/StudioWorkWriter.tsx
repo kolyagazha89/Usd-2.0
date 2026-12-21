@@ -1,0 +1,175 @@
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {apiGet,apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl,uploadStudioWorkPhoto} from '../api';
+import {Link} from '../public/PremiumUI';
+import ArticleBody from '../garage-journal/ArticleBody';
+import {PhotoPreview} from './StudioCabinet';
+import {UnifiedArticleDocument} from '../garage-journal/UnifiedArticleDocument';
+import type {mountDocument} from '../garage-journal/document-engine/view';
+import type {DocumentBlock} from '../garage-journal/document-engine/model';
+import {writerLengthProblem,writerPayload} from '../garage-journal/unified-journal-writer-model';
+import {studioCabinetPath,studioContact,type StudioWork} from './studio-model';
+import type {StudioCabinetCard} from './StudioCabinet';
+import {openWork,readWorkRecovery,studioDraftKey,type StudioDraft} from './studio-document-draft';
+import {preparePhoto,validPhoto} from './studio-photo-preparation';
+import './studio-work-writer.css';
+type Engine=ReturnType<typeof mountDocument>;
+type Photo=Extract<DocumentBlock,{kind:'image'}>;
+type Pending={anchor:string;files:File[];sent:Photo[];error?:string};
+
+export default function StudioWorkWriter({account,card,work,requestedId}:{account:string;card:StudioCabinetCard;work?:StudioWork;requestedId?:string}){
+ const draftKey=(id:string)=>studioDraftKey(account,card.id,id);
+ const initialKey=draftKey(work?.id??requestedId??'new');
+ const [recovery]=useState(()=>readWorkRecovery(initialKey,work?.id??requestedId));
+ const [draft,setDraft]=useState<StudioDraft>(()=>recovery??openWork(work,card.revision!));
+ const preparedCopy=!!requestedId&&recovery?.sourceId===requestedId&&recovery.workId!==requestedId;
+ const [mode,setMode]=useState<'create'|'edit'>(preparedCopy?'create':work||requestedId?'edit':'create');
+ const key=initialKey; // use the actual URL as the recovery slot until a confirmed navigation
+ const titleField=useRef<HTMLTextAreaElement>(null);
+ useLayoutEffect(()=>{const el=titleField.current;if(el){el.style.height='auto';el.style.height=el.scrollHeight+'px'}},[draft.title]);
+ const engine=useRef<Engine|null>(null),alive=useRef(true),header=useRef<HTMLElement>(null);
+ const flashKey=initialKey+':confirmed';
+ const [notice,setNotice]=useState(()=>{if(recovery)return 'Восстановлен черновик этой вкладки.';try{if(work&&sessionStorage.getItem(flashKey)===card.revision)return card.isActive&&card.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.'}catch{}return ''}),[error,setError]=useState('');
+ const [conflict,setConflict]=useState(!!recovery&&(recovery.revision!==card.revision||!!requestedId&&!work&&!preparedCopy)),[comparison,compare]=useState<StudioCabinetCard|null>(null),[checking,setChecking]=useState(false),[archiveConfirm,askArchive]=useState(false);
+ const [documentKey,remount]=useState(0);
+ useEffect(()=>{try{sessionStorage.removeItem(flashKey)}catch{}},[flashKey]);
+ const [previewing,setPreviewing]=useState(false),[replacing,setReplacing]=useState(false),replaceLock=useRef(false);
+ const [saving,setSaving]=useState(false),saveLock=useRef(false),[busy,setBusy]=useState(false),[pending,setPending]=useState<Pending>();
+ const activeUpload=useRef<Pending|undefined>(undefined),dirty=useRef(!!recovery),[storageFailed,setStorageFailed]=useState(false);
+ const draftRef=useRef(draft);draftRef.current=draft;
+ const otherPhotos=(card.profile.works??[]).filter(w=>w.id!==work?.id).reduce((n,w)=>n+(w.photos?.length??0),0);
+ useEffect(()=>{alive.current=true;const warn=(e:BeforeUnloadEvent)=>{if(dirty.current||activeUpload.current){e.preventDefault();e.returnValue=''}};
+  window.addEventListener('beforeunload',warn);return()=>{alive.current=false;window.removeEventListener('beforeunload',warn)}},[]);
+ function change(patch:Partial<StudioDraft>){
+  dirty.current=true;setNotice('');const next={...draftRef.current,...patch};draftRef.current=next;setDraft(next);
+  try{sessionStorage.setItem(key,JSON.stringify(next));setStorageFailed(false)}catch{setStorageFailed(true)}
+ }
+ function preview(photo:Photo){
+  const img=document.createElement('img');img.alt=photo.alt;let cancelled=false,url='';
+  void getPrivateStudioWorkPhoto(card.id,photo.assetId).then(src=>{if(cancelled){releasePrivateMediaUrl(src);return}url=src;img.src=src}).catch(()=>{img.alt=photo.alt||'Фото недоступно'});
+  return {element:img,dispose:()=>{cancelled=true;if(url)releasePrivateMediaUrl(url)}};
+ }
+ async function upload(batch:Pending){
+  activeUpload.current=batch;setBusy(true);setError('');setPending(batch);
+  try{
+   for(let i=batch.sent.length;i<batch.files.length;i++){
+    const saved=await uploadStudioWorkPhoto(card.id,await preparePhoto(batch.files[i]));
+    if(!alive.current)return;
+    batch.sent.push({kind:'image',assetId:saved.id,alt:'',caption:''});
+   }
+   if(!engine.current?.insertPhotos(batch.anchor,batch.sent))throw Error('Не удалось вставить фотографии.');
+   setPending(undefined);activeUpload.current=undefined;
+  }catch(e){if(alive.current)setPending({...batch,error:e instanceof Error?e.message:'Не удалось загрузить фото.'})}
+  finally{if(alive.current)setBusy(false)}
+ }
+ function files(files:File[],anchor:string){
+  const photos=draftRef.current.blocks.filter(b=>b.kind==='image').length;
+  if(replaceLock.current||activeUpload.current||files.some(f=>!validPhoto(f))||photos+files.length>Math.min(6,24-otherPhotos)){
+   engine.current?.cancelPhotos(anchor);setError((replaceLock.current||activeUpload.current)?'Дождитесь загрузки фотографий.':'Выберите JPG, PNG или WebP до 10 МБ: до 6 фото на работу и 24 на студию.');return;
+  }
+  void upload({files,anchor,sent:[]});
+ }
+ function modifyPhoto(id:string,patch:{assetId?:string;alt?:string}|null){
+  const view=engine.current?.view;if(!view||view.isDestroyed||!view.editable||saveLock.current)return;
+  let pos=-1;view.state.doc.forEach((node,offset)=>{if(node.type.name==='photo'&&node.attrs.assetId===id)pos=offset});
+  const node=pos<0?null:view.state.doc.nodeAt(pos);if(!node)return;
+  view.dispatch(patch?view.state.tr.setNodeMarkup(pos,undefined,{...node.attrs,...patch}):view.state.tr.delete(pos,pos+node.nodeSize));
+ }
+ async function replacePhoto(id:string,file:File){
+  if(saveLock.current||activeUpload.current||replaceLock.current)return;
+  if(!validPhoto(file)){setError('Выберите JPG, PNG или WebP до 10 МБ.');return}
+  replaceLock.current=true;setReplacing(true);setError('');
+  try{const photo=await uploadStudioWorkPhoto(card.id,await preparePhoto(file));
+   if(alive.current)modifyPhoto(id,{assetId:photo.id});
+  }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Не удалось заменить фотографию. Исходная осталась в статье.')}
+  finally{replaceLock.current=false;if(alive.current)setReplacing(false)}
+ }
+ async function readFresh(){
+  setChecking(true);
+  try{const response=await apiGet<{items:StudioCabinetCard[]}>('/studio-applications/me/cabinet');
+   const fresh=response.items.find(c=>c.id===card.id&&c.revision&&c.canComposeStudioWork);
+   if(alive.current){if(fresh)compare(fresh);else setError('Кабинет сейчас недоступен. Черновик остался в этой вкладке.')}
+  }catch{if(alive.current)setError('Не удалось получить свежую версию. Можно повторить.')}
+  finally{if(alive.current)setChecking(false)}
+ }
+ const freshWork=comparison?.profile.works?.find(w=>w.id===draft.workId);
+ function resolveConflict(keepMine:boolean){
+  if(!comparison?.revision)return;
+  if(keepMine){const id=freshWork?draft.workId:mode==='create'?draft.workId:crypto.randomUUID();
+   setMode(freshWork?'edit':'create');change({revision:comparison.revision,workId:id,...(!freshWork&&requestedId?{sourceId:requestedId}:{})});
+   setNotice('Выбрана ваша версия. Проверьте текст и сохраните его.');
+  }else if(freshWork){
+   const fresh=openWork(freshWork,comparison.revision);setDraft(fresh);draftRef.current=fresh;dirty.current=false;
+   try{sessionStorage.removeItem(key)}catch{}setMode('edit');remount(n=>n+1);setNotice('Открыта версия из портфолио.');
+  }else return;
+  setConflict(false);compare(null);setError('');
+ }
+ async function withdraw(){
+  if(!archiveConfirm||saveLock.current||activeUpload.current||replaceLock.current)return;
+  saveLock.current=true;setSaving(true);
+  try{await apiPatch('/studio-applications/me/cabinet/'+encodeURIComponent(card.id)+'/works/'+encodeURIComponent(draft.workId)+'/visibility',{revision:draft.revision,action:'withdraw'});
+   if(alive.current){dirty.current=false;try{sessionStorage.removeItem(key)}catch{}window.location.replace(studioCabinetPath)}
+  }catch(e){if(alive.current){setError(e instanceof Error?e.message:'Не удалось убрать работу.');if((e as {status?:number}).status===409)setConflict(true)}}
+  finally{saveLock.current=false;if(alive.current)setSaving(false)}
+ }
+ async function save(){
+  if(conflict||saveLock.current||activeUpload.current||replaceLock.current)return;
+  const current=draftRef.current,document=writerPayload(current),problem=writerLengthProblem(document);
+  setError('');setNotice('');
+  if(!document.title||!document.blocks.length||problem||current.url&&!studioContact(current.url)||!current.url&&!document.blocks.some(b=>b.kind==='image')){
+   setError(problem||(!document.title?'Напишите название работы.':!document.blocks.length?'Добавьте текст или фотографию.':current.url?'Проверьте ссылку на проект (HTTPS).':'Добавьте фотографию или ссылку на проект.'));return;
+  }
+  saveLock.current=true;setSaving(true);
+  try{
+   const next=await apiPatch<StudioCabinetCard>('/studio-applications/me/cabinet/'+encodeURIComponent(card.id)+'/works/'+encodeURIComponent(current.workId)+'/document',
+    {revision:current.revision,mode,title:document.title,url:current.url.trim()||undefined,blocks:document.blocks});
+   if(!alive.current)return;
+   setMode('edit');const clean={...current,revision:next.revision!};draftRef.current=clean;setDraft(clean);
+   dirty.current=false;try{sessionStorage.removeItem(key)}catch{/* optional */}
+   const needsCanonicalUrl=new URL(window.location.href).searchParams.get('work')!==current.workId;
+   if(!needsCanonicalUrl)setNotice(next.isActive&&next.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.');
+   if(needsCanonicalUrl){
+    const url=new URL(window.location.href);url.searchParams.set('work',current.workId);
+    try{sessionStorage.setItem(draftKey(current.workId)+':confirmed',next.revision!)}catch{}
+    window.location.replace(url.href);
+   }
+  }catch(e){if(alive.current){setError(e instanceof Error?e.message:'Не удалось сохранить. Черновик остался в этой вкладке.');if((e as {status?:number}).status===409)setConflict(true)}}
+  finally{saveLock.current=false;if(alive.current)setSaving(false)}
+ }
+ const photos=draft.blocks.filter((b):b is Photo=>b.kind==='image');
+ return <article className="usd-studio-manuscript">
+  <header ref={header}><Link className="u-back" to={studioCabinetPath}>Кабинет студии</Link>
+  <button type="button" className="u-btn u-primary" disabled={saving||!!pending||replacing||conflict} onClick={()=>void save()}>{saving?'Сохраняем…':card.isActive&&card.isPublished?(mode==='create'?'Опубликовать работу':'Сохранить на сайте'):'Сохранить работу'}</button></header>
+  <section className="usd-studio-writing-column"><p className="usd-studio-byline">{card.name} · Портфолио</p>
+  <textarea ref={titleField} rows={1} className="usd-studio-title" aria-label="Название работы" placeholder="Название работы" maxLength={100} disabled={saving} value={draft.title} onChange={e=>change({title:e.target.value.replace(/\r?\n/g,' ')})}/>
+  <button className="usd-studio-preview-toggle" type="button" aria-pressed={previewing} onClick={()=>setPreviewing(v=>!v)}>{previewing?'Вернуться к тексту':'Предпросмотр'}</button>
+  <div hidden={previewing}><UnifiedArticleDocument key={documentKey} theme="dark" blocks={draft.blocks} readOnly={saving} stickyHeader={()=>header.current} onMount={value=>{engine.current=value}}
+    onChange={blocks=>change({blocks})} renderPhoto={preview} onFiles={files} suspended={previewing}/></div>
+  {previewing&&<ArticleBody blocks={writerPayload(draft).blocks} articleFormat={2} headingLevel={2} renderPhoto={p=><figure><PhotoPreview studioId={card.id} photo={{key:p.assetId,id:p.assetId,caption:p.alt}}/>{p.caption&&<figcaption>{p.caption}</figcaption>}</figure>}/>}
+  {pending&&<div role={pending.error?'alert':'status'}>{pending.error??'Загружаем фотографии…'}{!busy&&<>
+   <button type="button" onClick={()=>void upload(pending)}>Повторить загрузку</button>
+   <button type="button" onClick={()=>{engine.current?.cancelPhotos(pending.anchor);activeUpload.current=undefined;setPending(undefined)}}>Отменить вставку</button></>}</div>}
+  <details><summary>Фотографии и ссылка на проект</summary>
+   {photos.length>0&&<fieldset disabled={saving}><legend>Обложка работы</legend>
+    {photos.map((p,i)=><div className="usd-studio-photo-settings" key={p.assetId}><label><input type="radio" name="studio-cover" checked={photos.some(x=>x.cover)?!!p.cover:i===0}
+      onChange={()=>engine.current?.setCover(p.assetId)}/>{p.caption||'Фото '+(i+1)}</label>
+     <label>Описание фото {i+1} для незрячих<input maxLength={180} value={p.alt} onChange={e=>modifyPhoto(p.assetId,{alt:e.target.value})}/></label>
+     <label>Заменить фото {i+1}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={!!pending||replacing}
+      onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void replacePhoto(p.assetId,file)}}/></label>
+     <button type="button" disabled={replacing} className="u-text-link" onClick={()=>modifyPhoto(p.assetId,null)}>Убрать фото {i+1}</button></div>)}</fieldset>}
+   <label>Ссылка на проект<input type="url" disabled={saving} value={draft.url} maxLength={500} onChange={e=>change({url:e.target.value})}/></label>
+  </details>
+  {mode==='edit'&&work?.articleFormat===2&&<details><summary>Публикация работы</summary>
+   {!archiveConfirm?<button type="button" disabled={saving||dirty.current||!!pending||replacing||conflict} onClick={()=>askArchive(true)}>Убрать в архив</button>:
+    <><p>Работа исчезнет из портфолио. Текст и фото останутся в архиве кабинета.</p>
+    <button type="button" disabled={saving||dirty.current||!!pending||replacing||conflict} onClick={()=>void withdraw()}>Подтвердить перенос в архив</button>
+    <button type="button" onClick={()=>askArchive(false)}>Оставить в портфолио</button></>}</details>}
+  {conflict&&<section aria-label="Сверка версий"><h3>Кабинет изменился</h3>
+   {!comparison?<button type="button" disabled={checking} onClick={()=>void readFresh()}>Сравнить с текущей версией</button>:<>
+    {freshWork?<><h4>Сейчас на сайте: {freshWork.title}</h4><ArticleBody articleFormat={freshWork.articleFormat} blocks={openWork(freshWork,comparison.revision!).blocks} renderPhoto={p=><PhotoPreview studioId={card.id} photo={{key:p.assetId,id:p.assetId,caption:p.alt}}/>}/></>:<p>Этой работы больше нет в портфолио.</p>}
+    <button type="button" onClick={()=>resolveConflict(true)}>{freshWork?'Оставить мою версию для сохранения':'Подготовить как новую работу'}</button>
+    {freshWork&&<button type="button" onClick={()=>resolveConflict(false)}>Отказаться от моих правок и открыть текущую</button>}</>}
+   </section>}
+  {storageFailed&&<p role="alert">Копия черновика недоступна на устройстве. Не закрывайте страницу до сохранения.</p>}
+  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  </section></article>;
+}

@@ -7,7 +7,7 @@ import {readStudioWorks} from './studio-profile';
 type Work=NonNullable<ReturnType<typeof readStudioWorks>>[number];
 const hasBlocks=(value:unknown)=>Object.hasOwn(asStudioObject(value),'articleBlocks');
 const withoutBlocks=(value:Work,omitId=false)=>{
- const {articleBlocks:_,id,...fallback}=value;
+ const {articleBlocks:_,articleFormat:_format,id,...fallback}=value;
  return omitId||!id?fallback:{id,...fallback};
 };
 const conflict=()=>new ConflictException('Новый редактор пока выключен. Сохраните изменения этой статьи отдельно; опубликованная версия не изменена.');

@@ -21,3 +21,16 @@ export class StudioCabinetDto{
  @ValidateIf((value:StudioCabinetDto)=>value.scope!=='profile'||value.works!==undefined)
  @IsArray() @ArrayMaxSize(8) works?:unknown[];
 }
+
+export class StudioWorkDocumentDto{
+ @IsIn(['create','edit']) mode!:'create'|'edit';
+ @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
+ @IsString() @MaxLength(100) title!:string;
+ @IsOptional() @IsString() @MaxLength(500) url?:string;
+ @IsArray() @ArrayMinSize(1) @ArrayMaxSize(40) blocks!:unknown[];
+}
+
+export class StudioWorkVisibilityDto{
+ @IsIn(['withdraw','restore']) action!:'withdraw'|'restore';
+ @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
+}

@@ -12,7 +12,7 @@ const conflict=()=>new ConflictException('Партнёрская карточк�
 const withoutBlocks=(works:unknown[],omitKeys=false)=>works.map(work=>{
  const row=object(work);
  if(!row)return work;
- const {articleBlocks:_,legacyKey,...legacy}=row;
+ const {articleBlocks:_,articleFormat:_format,legacyKey,...legacy}=row;
  return omitKeys||legacyKey===undefined?legacy:{...legacy,legacyKey};
 });
 
