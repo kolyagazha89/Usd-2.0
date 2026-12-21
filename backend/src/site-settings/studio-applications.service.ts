@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {fromStudioApplication} from './studio-placement';
 import {writeStudioDocument,moveStudioDocument} from './studio-work-document';
 import {asStudioObject,readStudioWorkUploads} from './studio-photo-registry';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
@@ -6,7 +8,7 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {lockSiteSettings,catalogRevision} from './catalog-concurrency';
 import {normalizeStudioApplication,studioApplicationIdentity} from './studio-applications-policy';
-import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioWorkDocumentDto,StudioWorkVisibilityDto} from './studio-applications.dto';
+import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkVisibilityDto} from './studio-applications.dto';
 import {readStudioProfile,readStudioWorks} from './studio-profile';
 import {cabinetWorkId,retainStoredStudioWorks} from './studio-owner-reader-floor';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from './feature-controls';
@@ -18,6 +20,8 @@ function stripPrivateUploads<T extends {profile:unknown}>(app:T){
  return {...app,profile};
 }
 const limit=12;
+// Reader protection stays on during writer rollout, freeze and rollback.
+const canManageStudioVisibility=()=>process.env.USD_STUDIO_OWNER_VISIBILITY_ENABLED==='true';
 function requireAvailable(){if(process.env.USD_VENUE_LAN_MODE==='true')throw new NotFoundException('Каталог студий недоступен в офлайн-режиме этапа');}
 function admin(actor:Actor){requireAvailable();if(actor.role!=='ADMIN')throw new ForbiddenException();}
 function at(value?:string){
@@ -37,7 +41,7 @@ function cabinetRow(value:unknown){
  // A legacy cabinet can echo a stable UUID even before the first edit.
  profile.works?.forEach((work,index)=>{work.id??=cabinetWorkId(work,index);});
  return {id:row.id,name:row.name,description:typeof row.description==='string'?row.description:'',profile,
-  canComposeStudioWork:true,ownerHidden:row.hiddenByOwner===true,canManageStudioVisibility:false,
+  canComposeStudioWork:true,ownerHidden:row.hiddenByOwner===true,canManageStudioVisibility:canManageStudioVisibility(),
   revision:catalogRevision(value),isPublished:row.isPublished===true,isActive:row.isActive!==false};
 }
 
@@ -93,6 +97,34 @@ export class StudioApplicationsService{
    // The client must receive the revision of the actual JSONB snapshot, not JS insertion order.
    const saved=await tx.siteSettings.update({where:{id:'default'},select:{partners:true},
     data:{partners:rows.map((row,pos)=>pos===index?next:row) as Prisma.InputJsonArray}});
+   return cabinetRow(rowsOf(saved.partners)[index]);
+  });
+ }
+ async setOwnerVisibility(actor:Actor,id:string,input:StudioOwnerVisibilityDto){
+  requireAvailable();
+  if(!canManageStudioVisibility()||!fromStudioApplication(id))throw new NotFoundException('Управление видимостью студии недоступно.');
+  if(typeof input.hidden!=='boolean')throw new BadRequestException('Укажите новую видимость студии.');
+  return this.db.$transaction(async tx=>{
+   // Same barrier as the generic CMS writer, authoring, moderation and decisions.
+   // Pausing while the entire directory is disabled is a valid owner preference.
+   await lockSiteSettings(tx);
+   const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true}});
+   if(!app)throw new NotFoundException('Студия не найдена.');
+   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
+   const rows=rowsOf(settings?.partners),index=rows.findIndex(entry=>asStudioObject(entry).id===id);
+   const row=asStudioObject(rows[index]),current=cabinetRow(row);
+   if(!current)throw new NotFoundException('Студия не найдена.');
+   if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Обновите страницу и повторите действие.');
+   if(input.hidden===current.ownerHidden)return current;
+   // Do not touch the publication/activation flags, content, URLs or private app JSON.
+   // Rotating the change ID prevents a stale tab matching after pause then unpause.
+   const {hiddenByOwner:_,...original}=row;
+   const update={...original,ownerVisibilityRevision:randomUUID(),...(input.hidden?{hiddenByOwner:true}:{})};
+   const saved=await tx.siteSettings.update({where:{id:'default'},data:{
+    partners:rows.map((entry,i)=>i===index?update:entry) as Prisma.InputJsonArray,
+   },select:{partners:true}});
+   await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_OWNER_VISIBILITY_CHANGED',entity:'StudioApplication',entityId:app.id,
+    metadata:{hidden:input.hidden}}});
    return cabinetRow(rowsOf(saved.partners)[index]);
   });
  }
