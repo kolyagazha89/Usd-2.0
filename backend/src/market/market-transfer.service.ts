@@ -4,6 +4,7 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
 import {requireMarketSandbox} from './market-sandbox.service';
+import {canDispatchDocument} from './market-transfer-document.service';
 import {canDispatch,transferClose} from './market-transfer-policy';
 import type {MarketTransferDecisionDto,MarketTransferDto} from './market-transfer.dto';
 
@@ -25,7 +26,10 @@ export class MarketTransferService{
   admin(actor); const at=marketPage(page),limit=12;
   const rows=await this.db.marketTransfer.findMany({select,orderBy:[{state:'asc'},{createdAt:'desc'},{id:'desc'}],
    take:limit+1,skip:at*limit});
-  return {items:rows.slice(0,limit),hasMore:rows.length>limit&&at<99};
+  const dispatchEnabled=canDispatchDocument();
+  const available=dispatchEnabled||!!await this.db.marketTransferDocument.findFirst({select:{id:true}});
+  return {items:rows.slice(0,limit),hasMore:rows.length>limit&&at<99,
+   ...(available?{transferDocuments:{available:true,dispatchEnabled}}:{})};
  }
  async dispatch(actor:Actor,input:MarketTransferDto){
   admin(actor);

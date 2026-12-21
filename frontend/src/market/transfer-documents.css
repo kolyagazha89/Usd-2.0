@@ -1,0 +1,23 @@
+.usd-move-docs,.usd-move-detail{display:grid;gap:1rem;min-width:0}
+.usd-move-docs .usd-move-eyebrow,.usd-move-docs small{color:#495b6b;font-size:.85rem}
+.usd-move-docs h3{margin:.25rem 0;font-size:clamp(1.25rem,2.4vw,1.65rem);letter-spacing:-.02em}
+.usd-move-docs h4{margin:.25rem 0;font-size:1.04rem}
+.usd-move-docs [hidden]{display:none!important}
+.usd-move-docs :is(li,strong,span,p,small,label,button){overflow-wrap:anywhere;min-width:0}
+.usd-move-toolbar,.usd-move-toolbar>div,.usd-move-docs .garage-journal-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.usd-move-toolbar{justify-content:space-between}
+.usd-move-toolbar button[aria-pressed=true]{color:#fff;background:#243446;border-color:#243446}
+.usd-move-list,.usd-move-history{list-style:none;padding:0;margin:.5rem 0}
+.usd-move-list>li,.usd-move-history>li{padding:.9rem 0;border-bottom:1px solid #d5dce2}
+.usd-move-list>li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem}
+.usd-move-list>li>div{display:grid;gap:.23rem}
+.usd-move-list dl{display:flex;gap:.8rem;margin:0;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.usd-move-list dt{font-size:.77rem;color:#495b6b}.usd-move-list dd{margin:0;font-weight:700}
+.usd-move-editline,.usd-move-route{display:grid;align-items:end;gap:.6rem;min-width:0}
+.usd-move-route{grid-template-columns:repeat(2,minmax(0,1fr))}
+.usd-move-editline{grid-template-columns:minmax(0,1fr) minmax(4rem,7rem) auto;padding:.65rem 0;border-top:1px solid #d5dce2}
+.usd-move-editline>:first-child{min-width:0}.usd-move-variant{display:block;margin:.25rem 0 0;overflow-wrap:anywhere}.usd-move-line-note{grid-column:1/-1}
+.usd-move-remove{width:44px;padding:0;justify-content:center}.usd-move-add{width:fit-content}
+.usd-move-history ul{padding-inline-start:1rem}.usd-move-pending,.usd-move-legacy{padding:.8rem;border:1px solid #ccdae3;border-radius:8px;overflow-wrap:anywhere}
+.usd-move-legacy summary{cursor:pointer;min-height:44px;align-content:center;font-weight:650}
+@media(max-width:600px){.usd-move-route{grid-template-columns:minmax(0,1fr)}.usd-move-editline{grid-template-columns:minmax(0,1fr) auto}.usd-move-editline>:first-child{grid-column:1/-1}.usd-move-list>li>div{min-width:0}.usd-move-toolbar{align-items:flex-start}}
