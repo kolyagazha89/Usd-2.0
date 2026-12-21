@@ -11,3 +11,35 @@
  padding:.625rem;font:inherit;scroll-margin-block:96px}
 .garage-discussion textarea{resize:vertical}
 .garage-report-quote{margin:.5rem 0;padding:.4rem .8rem;border-inline-start:2px solid currentColor}
+
+/* A clean reading list: one separator per conversation, no nested cards. */
+.garage-discussion-list{display:block;margin-block:1rem}
+.garage-discussion-list>.garage-comment-thread{padding:1rem 0;border-block-start:1px solid var(--usd-panel-stroke,rgba(170,186,212,.23))}
+.garage-discussion-form:not(.u-panel){padding-inline:0}
+.garage-comment-line{min-width:0}
+.garage-comment-meta,.garage-comment-actions,.garage-comment-manage{display:flex;align-items:center;flex-wrap:wrap}
+.garage-comment-meta{gap:.25rem .75rem;align-items:baseline;line-height:1.35}
+.garage-comment-meta strong,.garage-comment-target{overflow-wrap:anywhere;min-width:0}
+.garage-comment-meta time,.garage-comment-target,.garage-comment-likes,.garage-discussion-feedback{color:var(--usd-muted,#b0bdcf)}
+.garage-comment-meta time,.garage-comment-target,.garage-comment-likes,.garage-discussion-action{font-size:.875rem}
+.garage-comment-meta time{font-variant-numeric:tabular-nums}
+.garage-comment-target,.garage-comment-likes{display:inline-flex;align-items:center;gap:.375rem;margin-block-start:.25rem}
+.garage-comment-line .garage-comment-body{margin:.5rem 0 .25rem;line-height:1.55}
+.garage-comment-actions{gap:0 .375rem}
+.garage-comment-manage{margin-inline-start:auto}
+.garage-discussion-action{display:inline-flex;min-block-size:44px;min-inline-size:44px;align-items:center;justify-content:center;gap:.375rem;padding:.25rem .5rem;
+ background:none;color:var(--usd-muted,#b0bdcf);border:0;border-radius:.375rem;font-family:inherit;font-weight:650;cursor:pointer}
+.garage-discussion-action:hover{color:inherit;text-decoration:underline;text-underline-offset:.2em}
+.garage-discussion-action:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+.garage-discussion-action[aria-pressed=true]{color:var(--usd-brand-bright,#ff6368)}
+.garage-discussion-action:disabled{opacity:.62;cursor:default}
+.garage-reply-toggle{justify-content:flex-start;padding-inline-start:0}
+.garage-reply-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.garage-comment-branch:not([hidden]){border-inline-start:1px solid var(--usd-panel-stroke,rgba(170,186,212,.23));padding-inline-start:clamp(.75rem,2vw,1.25rem);margin-block-start:.25rem}
+.garage-reply-list{list-style:none;padding-inline-start:0;margin-block:0}
+.garage-reply-list>li{padding-block:.65rem;min-width:0}
+.garage-reply-list>li+li{border-block-start:1px solid var(--usd-panel-stroke,rgba(170,186,212,.23))}
+.garage-reply-form{margin-block:.5rem}
+.garage-discussion-feedback{margin:.375rem 0}
+.garage-discussion-feedback[role=alert]{color:var(--usd-brand-bright,#ff999b)}
+.garage-discussion textarea{font-size:max(1rem,16px)}

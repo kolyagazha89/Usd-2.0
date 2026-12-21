@@ -175,6 +175,18 @@ describe('garage journal access, moderation and publication',()=>{
    car:{id:'car',brand:'Lada',model:'Vesta'},cover:undefined}]);
  });
 
+ it('uses the author’s later photo as the feed cover, but still honors photo consent',async()=>{
+  const {tx,service}=fixture();
+  const id='ed1882ca-fc8e-41eb-960a-2db582917f88';
+  const picture={kind:'image',assetId:'garage-journal-'+id+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0',alt:'Первое',caption:''};
+  const cover={...picture,assetId:picture.assetId.slice(0,-1)+'1',alt:'Обложка',cover:true};
+  const row={...pending,id,title:'История',blocks:[picture,cover],car:{...car,id:'car',brand:'Lada',model:'Vesta'}};
+  const permitted={...row,car:{...row.car,participant:{...car.participant,publicationConsent:{identity:true,car:true,carPhoto:true}}}};
+  tx.garageJournalEntry.findMany.mockResolvedValueOnce([permitted]).mockResolvedValueOnce([row]);
+  expect((await service.feed()).items[0].cover).toEqual(cover);
+  expect((await service.feed()).items[0].cover).toBeUndefined();
+ });
+
  it('writes and removes a single car follow under the authenticated account',async()=>{
   const {tx,service}=fixture();
   const key={userId:actor.sub,carId:'car'};

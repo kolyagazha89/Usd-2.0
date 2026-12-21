@@ -230,6 +230,10 @@ jobs:
         run: node scripts/candidate-browser-qa.mjs
       - name: Check the Market operator journey and interrupted issue confirmation
         run: node scripts/market-operator-browser-qa.mjs
+      - name: Verify a multi-line receipt and an interrupted acknowledgement
+        env:
+          USD_CANDIDATE_QA_WIDTHS: "320,390,1440"
+        run: node scripts/market-receipt-browser-qa.mjs
       - name: Verify the Market operator order, delivery and return flow
         run: node scripts/market-order-flow-browser-qa.mjs
       - name: Verify the Market catalogue on mobile and desktop
@@ -244,6 +248,7 @@ jobs:
           path: |
             candidate-browser-a11y/
             candidate-market-operator/
+            candidate-market-receipt/
             candidate-market-flow/
             candidate-market-shop/
             candidate-navigation-cms/

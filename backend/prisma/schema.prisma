@@ -66,8 +66,10 @@ model User {
   garageProjectSteps          GarageProjectStep[]
   garageCalculations          GarageCalculation[]
   garageArticleReactions      GarageArticleReaction[]
+  garageCommentReactions      GarageCommentReaction[]
   garageArticleComments       GarageArticleComment[]
   garageArticleReports        GarageArticleReport[]
+  garageCommentReplyReports   GarageCommentReplyReport[]
   marketOrders                MarketOrder[]
   marketStockMovements        MarketStockMovement[]
   marketInventoryCounts       MarketInventoryCount[]
@@ -379,9 +381,57 @@ model GarageArticleComment {
   entry      GarageJournalEntry   @relation(fields: [entryId], references: [id], onDelete: Cascade)
   user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   reports    GarageArticleReport[]
+  thread       GarageCommentThreadReply?  @relation("GarageThreadMessage")
+  threadReplies GarageCommentThreadReply[] @relation("GarageThreadRoot")
+  addressedReplies GarageCommentThreadReply[] @relation("GarageThreadRecipient")
+  reactions     GarageCommentReaction[]
 
   @@unique([entryId, userId, requestKey])
   @@index([entryId, state, createdAt, id])
+  @@index([userId, createdAt])
+}
+
+// A reply reuses comment identity, editing, reporting and quota, but is never
+// published as a stand-alone legacy comment. Only this membership publishes it
+// inside a visible thread. Old API versions therefore cannot expose replies.
+model GarageCommentThreadReply {
+  commentId String @id
+  rootId    String
+  replyToId String?
+  hidden    Boolean @default(false)
+  comment   GarageArticleComment @relation("GarageThreadMessage", fields: [commentId], references: [id], onDelete: Cascade)
+  root      GarageArticleComment @relation("GarageThreadRoot", fields: [rootId], references: [id], onDelete: Cascade)
+  replyTo   GarageArticleComment? @relation("GarageThreadRecipient", fields: [replyToId], references: [id], onDelete: SetNull)
+  reports   GarageCommentReplyReport[]
+  @@index([rootId, hidden])
+  @@index([replyToId])
+}
+
+model GarageCommentReaction {
+  commentId String
+  userId    String
+  comment   GarageArticleComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@index([userId])
+}
+
+model GarageCommentReplyReport {
+  id         String                   @id @default(uuid())
+  commentId  String
+  userId     String
+  reason     String                   @db.VarChar(16)
+  note       String                   @default("") @db.VarChar(600)
+  state      String                   @default("OPEN") @db.VarChar(16)
+  decision   String?                  @db.VarChar(16)
+  createdAt  DateTime                 @default(now()) @db.Timestamptz(3)
+  resolvedAt DateTime?                @db.Timestamptz(3)
+  reply      GarageCommentThreadReply @relation(fields: [commentId], references: [commentId], onDelete: Cascade)
+  user       User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
+  @@index([state, createdAt, id])
   @@index([userId, createdAt])
 }
 
@@ -1709,6 +1759,7 @@ model MarketWarehouse {
   transfersIn  MarketTransfer[] @relation("MarketTransferTo")
 
   receivingLots MarketReceivingLot[]
+  receiptDocuments MarketReceiptDocument[]
   issueGrants MarketIssueGrant[]
   offlineBatches MarketOfflineBatch[]
 
@@ -2037,6 +2088,7 @@ model MarketSupplier {
   isActive    Boolean              @default(true)
   createdAt   DateTime             @default(now()) @db.Timestamptz(3)
   lots        MarketReceivingLot[]
+  receiptDocuments MarketReceiptDocument[]
 }
 
 model MarketReceivingLot {
@@ -2054,6 +2106,7 @@ model MarketReceivingLot {
   warehouse     MarketWarehouse    @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   supplier      MarketSupplier     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   movement      MarketStockMovement?
+  receiptLine   MarketReceiptDocumentLine?
 
   @@unique([supplierId, batchCode, skuId, warehouseId])
   @@index([receivedOn, createdAt])
@@ -2209,4 +2262,31 @@ model MarketPreorderRequest {
 
   @@unique([userId, requestKey])
   @@index([offerId, state])
+}
+
+// Document groups the existing cost-bearing lots; inventory is posted exactly once per lot.
+model MarketReceiptDocument {
+  id          String                    @id @default(uuid())
+  supplierId  String
+  warehouseId String
+  batchCode   String                    @db.VarChar(64)
+  receivedOn  String                    @db.VarChar(10)
+  requestKey  String                    @unique @db.VarChar(36)
+  createdAt   DateTime                  @default(now()) @db.Timestamptz(3)
+  supplier    MarketSupplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  warehouse   MarketWarehouse           @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  lines       MarketReceiptDocumentLine[]
+
+  @@unique([supplierId, warehouseId, batchCode], map: "MarketReceiptDocument_business_key")
+  @@index([receivedOn, createdAt, id], map: "MarketReceiptDocument_history_idx")
+}
+
+model MarketReceiptDocumentLine {
+  documentId String
+  position   Int
+  lotId      String                @unique
+  document   MarketReceiptDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  lot        MarketReceivingLot    @relation(fields: [lotId], references: [id], onDelete: Restrict)
+
+  @@id([documentId, position])
 }

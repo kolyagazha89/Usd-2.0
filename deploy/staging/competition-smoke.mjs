@@ -266,9 +266,40 @@ const commentPath=discussion+'/comments/'+comment.id;
 await request('PATCH',commentPath,404,member,{action:'EDIT',version:comment.version,body:'Must not change'});
 await request('PATCH',commentPath,200,judge,{action:'EDIT',version:comment.version,body:'Updated discussion text'});
 const publicDiscussion=await request('GET',discussion+'/discussion',200);
-assert.deepEqual(Object.keys(publicDiscussion.items[0]).sort(),['author','body','createdAt','id','updatedAt']);
+const publicCommentKeys=['author','body','createdAt','id','likes','replyCount','updatedAt'];
+assert.equal(publicDiscussion.items.length,1);
+assert.deepEqual(Object.keys(publicDiscussion.items[0]).sort(),publicCommentKeys);
 assert.equal(publicDiscussion.items[0].author,'Участник USD');
+assert.equal(publicDiscussion.items[0].likes,0);
+assert.equal(publicDiscussion.items[0].replyCount,0);
 assert.equal((await request('GET',discussion+'/discussion/me',200,judge)).items[0].mine,true);
+
+const repliesPath=commentPath+'/replies';
+assert.deepEqual((await request('GET',repliesPath,200)).items,[]);
+await request('GET',repliesPath+'/me',401);
+const replyInput={requestKey:'6d7f0b68-9247-486b-9a1f-5a72bbaff096',body:'Synthetic first reply',replyToId:comment.id};
+const reply=await request('POST',discussion+'/comments',201,member,replyInput);
+assert.equal((await request('POST',discussion+'/comments',201,member,replyInput)).id,reply.id);
+const followUp=await request('POST',discussion+'/comments',201,judge,{
+ requestKey:'50ccfd93-86fb-4482-bc55-3f2667ba7e5d',body:'Synthetic reply to reply',replyToId:reply.id,
+});
+const commentReaction=discussion+'/comments/'+reply.id+'/reaction';
+await request('PUT',commentReaction,401);
+assert.deepEqual(await request('PUT',commentReaction,200,judge),{liked:true,likes:1});
+assert.deepEqual(await request('PUT',commentReaction,200,judge),{liked:true,likes:1});
+const afterReply=await request('GET',discussion+'/discussion',200);
+assert.equal(afterReply.likes,0,'reply reactions must not change article likes');
+assert.deepEqual(afterReply.items.map(item=>[item.id,item.replyCount,item.likes]),[[comment.id,2,0]]);
+const publicReplies=(await request('GET',repliesPath,200)).items;
+assert.deepEqual(publicReplies.map(item=>[item.id,item.likes]),[[reply.id,1],[followUp.id,0]]);
+assert.equal(publicReplies[0].replyToAuthor,'Участник USD','addressing a commenter does not bypass identity consent');
+for(const item of publicReplies)assert.deepEqual(Object.keys(item).sort(),[...publicCommentKeys,'replyToAuthor'].sort());
+const judgeReplies=(await request('GET',repliesPath+'/me',200,judge)).items;
+const ownerReplies=(await request('GET',repliesPath+'/me',200,member)).items;
+assert.equal(judgeReplies.find(item=>item.id===reply.id)?.liked,true);
+assert.equal(ownerReplies.find(item=>item.id===reply.id)?.liked,false);
+assert.deepEqual(await request('DELETE',commentReaction,200,judge),{liked:false,likes:0});
+
 const reportInput={reason:'SPAM',commentId:comment.id,note:'Synthetic report'};
 await request('POST',discussion+'/reports',201,member,reportInput);
 await request('POST',discussion+'/reports',201,member,reportInput);
@@ -281,6 +312,7 @@ assert.equal(Object.hasOwn(openReports[0],'userId'),false);
 await request('PATCH',reportQueue+'/'+openReports[0].id,403,judge,{action:'HIDE',note:'Not allowed'});
 await request('PATCH',reportQueue+'/'+openReports[0].id,200,admin,{action:'HIDE',note:'Synthetic moderator decision'});
 assert.deepEqual((await request('GET',discussion+'/discussion',200)).items,[]);
+await request('GET',repliesPath,404);
 assert.deepEqual((await request('GET',reportQueue,200,admin)).items,[]);
 
 await request('PATCH',url,409,member,{action:'WITHDRAW',version:editedStory.version});

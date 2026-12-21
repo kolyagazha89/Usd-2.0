@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fromArticleBlocks,toArticleBlocks,safeDocumentLink} from './model.ts';
+import {fromArticleBlocks,toArticleBlocks,toSavedArticleBlocks,safeDocumentLink} from './model.ts';
 const cycle=blocks=>toArticleBlocks(fromArticleBlocks(blocks));
 test('round trip does not reinterpret any of the six old kinds or private photo IDs',()=>{
  const old=[{kind:'heading',text:'Звук'},{kind:'paragraph',text:'Сначала\nсцена'},
@@ -38,4 +38,11 @@ test('local editing keeps the empty tail, only payload projection omits unfilled
  assert.deepEqual(saved,[{kind:'list',ordered:true,items:['Один'],itemRuns:[[{text:'Один ',bold:true}]]}]);
  assert.deepEqual(toSavedArticleBlocks(fromArticleBlocks(saved)),saved);
  assert.deepEqual(toArticleBlocks(doc),draft);
+});
+
+test('preserves the cover mark independently of gallery and position',()=>{
+ const chosen={kind:'image',assetId:'chosen',alt:'Второе фото',caption:'Подпись',cover:true};
+ const rows=[{kind:'image',assetId:'first',alt:'Первое фото',caption:''},chosen];
+ assert.deepEqual(toArticleBlocks(fromArticleBlocks(rows)),rows);
+ assert.deepEqual(toSavedArticleBlocks(fromArticleBlocks(rows)),rows);
 });

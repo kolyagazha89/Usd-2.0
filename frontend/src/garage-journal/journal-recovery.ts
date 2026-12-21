@@ -35,7 +35,7 @@ function isBlock(value:unknown):value is ArticleBlock{
  case 'heading':return isString(row.text,120);
  case 'quote':return isString(row.text,1000);
  case 'link':return isString(row.text,140)&&isString(row.href,1000);
- case 'image':return isId(row.assetId)&&isString(row.alt,180)&&isString(row.caption,240);
+ case 'image':return (row.cover===undefined||row.cover===true)&&isId(row.assetId)&&isString(row.alt,180)&&isString(row.caption,240);
  case 'list':return Array.isArray(row.items)&&row.items.length<=12&&row.items.every(item=>isString(item,240));
  default:return false;
  }
