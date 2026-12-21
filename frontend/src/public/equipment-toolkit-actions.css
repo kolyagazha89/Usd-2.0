@@ -1,0 +1,85 @@
+/* Navigating to a different directory/calculator is not submitting the form. */
+.equipment-toolkit-switcher {
+  display:flex;
+  align-items:stretch;
+  flex-wrap:wrap;
+  gap:0 clamp(.8rem,2.4vw,1.8rem);
+  margin-block:.25rem 1rem;
+  border-block-end:1px solid var(--border,#35404a);
+}
+.equipment-toolkit-switcher > a,
+.equipment-local-link,
+.equipment-reset {
+  display:inline-flex;
+  align-items:center;
+  min-height:44px;
+  min-width:44px;
+  font-size:.875rem;
+  line-height:1.35;
+  color:var(--muted,#b7c1ca);
+  text-decoration:none;
+  overflow-wrap:anywhere;
+}
+.equipment-toolkit-switcher > a {
+  position:relative;
+  font-weight:550;
+  padding:.375rem .125rem;
+}
+.equipment-toolkit-switcher > a[aria-current="page"] {
+  color:var(--text,#f3f5f7);
+  font-weight:750;
+}
+.equipment-toolkit-switcher > a[aria-current="page"]::after {
+  content:"";
+  position:absolute;
+  inset:auto .125rem 0;
+  height:2px;
+  background:currentColor;
+}
+@media (hover:hover) {
+  .equipment-toolkit-switcher > a:hover {color:var(--text,#f3f5f7)}
+  .equipment-local-link:hover,
+  .equipment-reset:hover {color:var(--text,#f3f5f7);text-decoration:underline;text-underline-offset:.2em}
+}
+.equipment-toolkit-switcher > a:focus-visible,
+.equipment-local-link:focus-visible,
+.equipment-reset:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.public-equipment-directory .public-equipment-search {
+  padding:0;
+  grid-template-columns:minmax(0,2fr) minmax(0,1.35fr) auto;
+  margin-block:1.125rem .875rem;
+}
+.public-equipment-directory .public-equipment-search:has(.equipment-reset) {
+  grid-template-columns:minmax(0,2fr) minmax(0,1.35fr) auto auto;
+}
+.public-equipment-directory .public-equipment-search:not(:has(select)) {
+  grid-template-columns:minmax(0,32rem) max-content max-content;
+}
+.public-equipment-directory .equipment-result-count {
+  margin:0 0 .65rem;
+  padding-top:.875rem;
+  border-top:1px solid var(--border,#35404a);
+  font-size:.875rem;
+  color:var(--muted,#b7c1ca);
+}
+.public-equipment-directory .public-equipment-card a {display:inline-flex;align-items:center;min-height:44px}
+.public-equipment-directory .public-equipment-card h2 {margin:0}
+.equipment-detail-actions {display:flex;align-items:center;gap:.25rem 1.25rem;flex-wrap:wrap;margin-top:.75rem}
+.public-equipment-detail .u-back {display:inline-flex;align-items:center;min-height:44px;margin:0}
+.usd-tool-page .equipment-toolkit-kinds {margin-block:.65rem 1.25rem}
+.usd-tool-page .usd-tool-workspace:has(.usd-tool-form) + .u-actions {margin-top:1.5rem}
+@media(min-width:681px) {
+  .usd-tool-page .usd-tool-form > fieldset > button,
+  .usd-tool-page .usd-tool-save > button {justify-self:start}
+}
+@media(max-width:680px) {
+  .public-equipment-directory .public-equipment-search,
+  .public-equipment-directory .public-equipment-search:has(.equipment-reset),
+  .public-equipment-directory .public-equipment-search:not(:has(select)) {
+    grid-template-columns:minmax(0,1fr) max-content;
+  }
+  .public-equipment-directory .public-equipment-search:not(:has(.equipment-reset)) > button {grid-column:1/-1}
+  .equipment-toolkit-switcher {gap:0 .75rem}
+  .equipment-toolkit-kinds {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .875rem}
+  .equipment-toolkit-kinds > a {justify-self:start}
+}
