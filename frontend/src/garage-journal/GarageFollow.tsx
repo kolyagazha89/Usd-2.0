@@ -6,7 +6,7 @@ import {garageFollowingLink,journalCarPath,journalLink} from './journal-api';
 
 type FollowState={following:boolean};
 
-export function FollowTarget({endpoint,returnTo,accountId,label}:{endpoint:string;returnTo:string;accountId?:string;label:string}){
+export function FollowTarget({endpoint,returnTo,accountId,label,secondary=false}:{endpoint:string;returnTo:string;accountId?:string;label:string;secondary?:boolean}){
  const [following,setFollowing]=useState<boolean|null>(null);
  const [pending,setPending]=useState(false);
  const [error,setError]=useState('');
@@ -42,7 +42,7 @@ export function FollowTarget({endpoint,returnTo,accountId,label}:{endpoint:strin
  if(!available)return null;
  return <div className="garage-follow">
   <div className="garage-journal-actions">
-   {following!==null?<button type="button" className={'u-btn '+(following?'u-quiet':'u-primary')} aria-label={label}
+   {following!==null?<button type="button" className={'u-btn '+(following||secondary?'u-quiet':'u-primary')} aria-label={label}
     aria-pressed={following} aria-disabled={pending||undefined} onClick={()=>void toggle()}>
     {following?<BookmarkCheck size={16} aria-hidden/>:<Bookmark size={16} aria-hidden/>}
     {pending?'Сохраняем…':following?'Вы подписаны':'Подписаться'}
