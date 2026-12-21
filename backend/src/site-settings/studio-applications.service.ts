@@ -9,7 +9,7 @@ import {normalizeStudioApplication,studioApplicationIdentity} from './studio-app
 import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioWorkDocumentDto,StudioWorkVisibilityDto} from './studio-applications.dto';
 import {readStudioProfile,readStudioWorks} from './studio-profile';
 import {cabinetWorkId,retainStoredStudioWorks} from './studio-owner-reader-floor';
-import {siteFeatureEnabled} from './feature-controls';
+import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from './feature-controls';
 
 type Actor=AuthenticatedRequest['user'];
 const select={id:true,name:true,profile:true,description:true,state:true,partnerId:true,decisionReason:true,createdAt:true,resolvedAt:true} as const;
@@ -105,7 +105,8 @@ export class StudioApplicationsService{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-studio-gallery:'+id}))`;
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{profile:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
-   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
+   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:true}});
+   if(!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
    const rows=rowsOf(settings?.partners);
    const index=rows.findIndex(row=>asStudioObject(row).id===id);
    const row=asStudioObject(rows[index]),current=cabinetRow(row);

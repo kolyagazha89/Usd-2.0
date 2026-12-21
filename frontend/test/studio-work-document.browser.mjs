@@ -10,7 +10,7 @@ const {chromium,webkit}=require('playwright');
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
 const image=await readFile(new URL('../../scripts/qa-fixtures/garage-speaker.png',import.meta.url));
 const cabinet='/usd-pro?view=studios&cabinet=1',stats=[];
-let saved,archived,requests,revision,pack,css,fail;
+let saved,archived,requests,revision,pack,css,fail,catalogEnabled;
 const card=()=>({id,name:'Студия «Контур»',description:'',isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
  revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:saved?[saved]:[]}});
 const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
@@ -21,7 +21,7 @@ const server=createServer(async(req,res)=>{
  if(!path.startsWith('/api/'))return res.writeHead(200,{'content-type':'text/html;charset=utf-8'}).end('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/test.css"><div id=root></div><script src="/test.js"></script>');
  if(path==='/api/auth/refresh')return end(res,{accessToken:'fixture-token',user:{id:'fixture',role:'PARTICIPANT'}});
  if(path==='/api/studio-applications/me/cabinet')return end(res,{items:[card()]});
- if(path==='/api/site-settings/public')return end(res,{features:{usdPro:true}});
+ if(path==='/api/site-settings/public')return end(res,{success:true,settings:{features:{usdPro:catalogEnabled}}});
  if(path==='/api/public-study-fixture'){const c=card();return end(res,[{...c,studioProfile:c.profile}])}
  if(path.endsWith('/photos/'+photo))return res.writeHead(200,{'content-type':'image/png'}).end(image);
  if(path.endsWith('/photos')&&req.method==='POST'){
@@ -60,7 +60,7 @@ try{
  for(const [browserType,application] of [[chromium,process.env.USD_CHROMIUM_PATH],...(process.env.USD_WEBKIT_PATH?[[webkit,process.env.USD_WEBKIT_PATH]]:[])]){
  const browser=await browserType.launch({executablePath:application||undefined,...(browserType===chromium?{args:['--no-sandbox']}:{})});
  try{for(const width of (process.env.USD_TEST_WIDTHS??'375,390,430,768,1024,1440,1920').split(',').map(Number)){
-  saved=archived=null;revision=1;requests=[];fail=true;
+  saved=archived=null;revision=1;requests=[];fail=true;catalogEnabled=true;
   const page=await browser.newPage({viewport:{width,height:width<500?812:920}});page.setDefaultTimeout(7500);
   try{
    await page.goto(origin+cabinet);await page.getByRole('link',{name:'Написать о работе'}).click();
@@ -112,6 +112,9 @@ try{
    await page.reload();assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),'Локальный рассказ');
    await page.getByRole('button',{name:'Опубликовать работу'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    assert.equal(saved.title,'Локальный рассказ');assert.notEqual(saved.id,publicId);assert.equal(archived.id,publicId);
+   // The live settings contract wraps its flags; disabling the catalog closes even an existing editor URL.
+   catalogEnabled=false;await page.reload();await page.getByText('Работа недоступна для редактирования.').waitFor();
+   assert.equal(await page.getByRole('textbox',{name:'Название работы'}).count(),0);
    stats.push([browserType.name(),width]);
   }finally{await page.close()}
  }}finally{await browser.close()}}

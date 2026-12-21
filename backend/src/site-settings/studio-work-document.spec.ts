@@ -45,7 +45,8 @@ test('rejects unknown authoring formats, unrelated assets, duplicate creates, im
 });
 test('before replacing anything, service locks the catalogue and checks accepted ownership and exact revision',async()=>{
  const update=jest.fn();const findFirst=jest.fn<any>();const query=jest.fn<any>().mockResolvedValue([]);
- const tx={studioApplication:{findFirst},siteSettings:{findUnique:async()=>({partners:[card]}),update},$queryRaw:query,$executeRaw:query};
+ let catalogEnabled=true;
+ const tx={studioApplication:{findFirst},siteSettings:{findUnique:async()=>({partners:[card],navigation:{featureControls:{usdPro:catalogEnabled}}}),update},$queryRaw:query,$executeRaw:query};
  const db={$transaction:(fn:(t:typeof tx)=>unknown)=>fn(tx)},svc=new StudioApplicationsService(db as never);
  const user={sub:'fixture',role:'PARTICIPANT'} as never;
  const input={...doc,revision:catalogRevision(card)};
@@ -53,6 +54,9 @@ test('before replacing anything, service locks the catalogue and checks accepted
  expect(findFirst.mock.calls[0][0].where).toMatchObject({userId:'fixture',state:'ACCEPTED',partnerId:studio});
  findFirst.mockResolvedValue({profile:{}});
  await expect(svc.saveDocument(user,studio,id,{...input,revision:'0'.repeat(64)})).rejects.toThrow('Кабинет изменился');
+ catalogEnabled=false;
+ await expect(svc.saveDocument(user,studio,id,input)).rejects.toThrow('Редактор работ студии сейчас недоступен');
+ await expect(svc.saveDocument(user,studio,id,{action:'restore',revision:input.revision})).rejects.toThrow('Редактор работ студии сейчас недоступен');
  expect(update).not.toHaveBeenCalled();
 });
 test('withdraw is reversible and does not change neighbouring positional URLs or leak photos in the public view',async()=>{
