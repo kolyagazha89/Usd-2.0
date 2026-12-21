@@ -108,6 +108,14 @@ jobs:
         run: |
           export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
           node test/studio-work-document.browser.mjs
+      - name: Verify studio catalogue search, reader links and mobile fold
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,1440'
+          USD_QA_SHOTS: candidate-browser-qa/studio-hub
+        run: |
+          node scripts/studio-hub-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/studio-hub-browser-qa.mjs
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs

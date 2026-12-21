@@ -31,23 +31,27 @@ try{
   const profile={city:'Тюмень',verifiedOn:'2026-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:work,title:'Система для Toyota',description:'Разбор настройки',photos:[]}]};
   let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,revision:'r0',canComposeStudioWork:true,canManageStudioVisibility:true};
   const user={id:'fixture-account',email:'synthetic@example.test',role:'PARTICIPANT',participantId:'fixture-participant'};
-  let mode='ok',readMode='ok',catalogMode='current',catalogReads=0,response;
+  let mode='ok',readMode='ok',catalogMode='current',catalogReads=0,response,guestReads=0,guestMode='current',releaseGuest;
+  const guest=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'});
   const publicPartner=()=>({id:studio,name:row.name,description:row.description,tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,studioProfile:row.profile});
-  await context.route('**/*',async route=>{
+  const configure=async (target,owner)=>target.route('**/*',async route=>{
    const url=new URL(route.request().url()),method=route.request().method();
    if(url.origin===origin)return route.continue();
    if(!isCandidateApiRequest(url))return route.abort();
    const cors={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,PATCH,POST,OPTIONS','access-control-allow-headers':'content-type,authorization'};
    const json=(data,status=200)=>route.fulfill({json:data,status,headers:cors});
    if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
-   if(url.pathname==='/auth/refresh')return json({user,accessToken:'fixed-synthetic-token'});
-   if(url.pathname==='/auth/me')return json(user);
+   if(url.pathname==='/auth/refresh')return owner?json({user,accessToken:'fixed-synthetic-token'}):json({message:'Not signed in'},401);
+   if(url.pathname==='/auth/me')return owner?json(user):json({message:'Not signed in'},401);
    if(url.pathname==='/site-settings/public'){
-    catalogReads++;
-    if(catalogMode==='failure')return json({message:'Temporary error'},503);
-    return json({settings:{partners:catalogMode==='stale'||(!row.ownerHidden&&row.isActive&&row.isPublished)?[publicPartner()]:[],
+    if(owner)catalogReads++;else guestReads++;
+    const readMode=owner?catalogMode:guestMode;
+    if(readMode==='failure')return json({message:'Temporary error'},503);
+    if(readMode==='hold')await new Promise(r=>releaseGuest=r);
+    return json({settings:{partners:readMode==='stale'||(!row.ownerHidden&&row.isActive&&row.isPublished)?[publicPartner()]:[],
      features:{usdPro:true,studioComposer:true},homepage:{blocks:[]}}});
    }
+   if(!owner&&url.pathname.startsWith(endpoint))return json({message:'Not signed in'},401);
    if(url.pathname===endpoint&&method==='GET')return readMode==='ok'?json({items:[row]}):json({message:'Temporary error'},503);
    if(url.pathname===endpoint+'/'+studio+'/visibility'&&method==='PATCH'){
     const draft=route.request().postDataJSON();writes.push(draft);
@@ -66,6 +70,7 @@ try{
    }
    return json([]);
   });
+  await configure(context,true);await configure(guest,false);
   const page=await context.newPage();page.setDefaultTimeout(13_000);
   await page.addInitScript(()=>{window.visibilityCalls=[];window.addEventListener('usd:studio-visibility-changed',e=>window.visibilityCalls.push(e.detail))});
   await page.goto(origin+cabinet);
@@ -73,6 +78,20 @@ try{
   await dismiss.waitFor({timeout:1800}).then(()=>dismiss.click(),()=>{});
   const control=page.getByRole('region',{name:'Видимость студии'}),draft=page.getByRole('textbox',{name:'О студии'});
   const hide=control.getByRole('button',{name:'Скрыть студию',exact:true}),show=control.getByRole('button',{name:'Показать студию',exact:true});
+  const visitor=await guest.newPage();visitor.setDefaultTimeout(13_000);
+  const spa=async(path)=>visitor.evaluate(next=>{history.pushState({},'',next);dispatchEvent(new PopStateEvent('popstate'))},path);
+  await visitor.goto(origin+catalog);
+  await visitor.getByRole('heading',{name:row.name,exact:true}).waitFor();
+  const visitStart=await visitor.evaluate(()=>performance.timeOrigin);
+  await spa(publicWork);
+  await visitor.getByRole('heading',{name:'Система для Toyota',exact:true}).waitFor();
+  await spa('/partners');
+  await visitor.getByRole('link',{name:'Студии автозвука',exact:true}).waitFor();
+  await visitor.evaluate(()=>{
+   window.guestLeakedStudio=false;
+   const inspect=()=>{if(/Точный настрой|Система для Toyota/.test(document.body.innerText+' '+document.title))window.guestLeakedStudio=true};
+   new MutationObserver(inspect).observe(document.documentElement,{subtree:true,characterData:true,childList:true});
+  });
   await draft.fill('Важно: сохранить мой несохранённый текст');
   await hide.click();await control.getByRole('button',{name:'Отмена',exact:true}).click();
   assert.equal(writes.length,0);
@@ -91,6 +110,31 @@ try{
   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
   assert.deepEqual(await page.evaluate(()=>window.visibilityCalls),[{id:studio,visible:false}]);
   assert.deepEqual(writes,[{hidden:true,revision:'r0'}]);
+  const guestBefore=guestReads;
+  guestMode='hold';
+  const freshRequest=visitor.waitForRequest(result=>isCandidateApiRequest(result.url())&&new URL(result.url()).pathname==='/site-settings/public',{timeout:3500});
+  await visitor.getByRole('link',{name:'Студии автозвука',exact:true}).click();
+  await freshRequest;
+  await visitor.getByLabel('Проверяем публикацию студий').waitFor();
+  assert.equal(await visitor.getByRole('heading',{name:row.name,exact:true}).count(),0,'no stale studio even before the fresh response');
+  for(let i=0;!releaseGuest&&i<100;i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(typeof releaseGuest,'function');guestMode='current';releaseGuest();
+  await visitor.getByText('Проверенные карточки ещё не опубликованы',{exact:true}).waitFor();
+  assert.equal(guestReads,guestBefore+1);
+  const guestCard=catalog+'&studio='+studio;
+  await spa(guestCard);
+  await visitor.getByText('Карточка студии недоступна',{exact:true}).waitFor();
+  guestMode='failure';
+  await spa(publicWork);
+  await visitor.getByRole('alert').filter({hasText:'Не удалось проверить публикацию студий.'}).waitFor();
+  assert.equal(await visitor.getByRole('heading',{name:'Система для Toyota',exact:true}).count(),0,'backend errors cannot revive a cached work');
+  assert.equal(await visitor.evaluate(()=>window.guestLeakedStudio),false,'fresh entry never painted a revoked row, work or title');
+  assert.equal(await visitor.evaluate(()=>performance.timeOrigin),visitStart,'a different account stayed in its own warm SPA');
+  guestMode='current';
+  await visitor.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
+  await visitor.getByText('Работа недоступна',{exact:true}).waitFor();
+  await guest.close();
+
   await page.getByRole('button',{name:'Сохранить профиль'}).click();
   await page.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
   assert.equal(profileWrites[0].revision,'r1','visibility-only change safely rebases unchanged profile base');
@@ -126,7 +170,7 @@ try{
   await page.getByText(/Карточка скрыта в кабинете/).waitFor();
   assert.equal(await control.count(),0,'writer off must not offer a control');
   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
-  console.log(engine,width,'owner hide/show; dirty draft and stale-write guard; warm hidden catalog/work; admin precedence; writer OFF');
+  console.log(engine,width,'owner hide/show; dirty draft and stale-write guard; independent warm guest fails closed; owner stale listing stays hidden; admin precedence; writer OFF');
   await context.close();
  }
 }finally{await browser.close();await new Promise(r=>server.close(r))}

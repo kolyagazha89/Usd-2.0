@@ -9,13 +9,14 @@ import {ArrowUpRight} from "lucide-react";
 import {usePublicFavorites} from './public/use-public-favorites';
 import type {CalendarFilter} from './participant/interface-filters';
 import {PageSkeleton} from './ui/PageSkeleton';
-import {lazy, Suspense, useCallback, useMemo, useEffect, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useMemo, useEffect, useState} from 'react';
 import PremiumHome from './public/PremiumHome';
 import {Photo as PublicPhoto, Link as PublicLink, EmptyState, Button, PublicReadError} from './public/PremiumUI';
 import {recordConsentedTrafficVisit} from './public/traffic-tracking';
 import {communityRoutes, communityTitle} from './public/community-routes';
 import {studioWorkRoute} from './studios/studio-model';
 import {studioVisibilityChanged,updateHiddenStudioIds,withoutHiddenStudios,type StudioVisibilityChange} from './studios/studio-owner-visibility-model';
+import {useStudioPublicReader} from './studios/use-studio-public-reader';
 import {publicLegalPageDocumentPath} from './public/public-document-links';
 import {PremiumProvider, PremiumHeader, PremiumFooter, PublicMetadata} from './public/PremiumShell';
 import {visiblePublicNavigationItems} from './public/navigation-model';
@@ -64,9 +65,9 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=route==='/tools'?'tools':/^\/equipment(?:\/[^/]+)?$/.test(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))||studioWorkRoute(route)?'community':route==='/'?'home':'not-found';
  const settingsRead=usePublicResource<any>('/site-settings/public?view=site');
  const [studioChanges,setStudioChanges]=useState<{epoch:number;hidden:ReadonlySet<string>}>({epoch:0,hidden:new Set()});
- const studioSettingsRequested=useRef(0);
- const studioArea=/^\/(?:usd-pro|partners)(?:\/|$)/.test(route);
- const studioCabinet=studioArea&&new URLSearchParams(path.split('?')[1]??'').get('cabinet')==='1';
+ const studioQuery=new URLSearchParams(path.split('?')[1]??'');
+ const studioArea=route==='/partners'||route==='/usd-pro'||Boolean(studioWorkRoute(route));
+ const studioReader=useStudioPublicReader(studioArea&&(route!=='/partners'||studioQuery.get('view')==='studios')&&studioQuery.get('cabinet')!=='1'&&studioQuery.get('apply')!=='1'?path:'',studioChanges.epoch);
  useEffect(()=>{
   const record=(event:Event)=>{
    const change=(event as CustomEvent<StudioVisibilityChange>).detail;
@@ -77,19 +78,19 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   return()=>window.removeEventListener(studioVisibilityChanged,record);
  },[]);
  useEffect(()=>{
-  // The settings loading skeleton would otherwise unmount the owner cabinet.
-  // Refresh only in a reader; suppress an authoritatively hidden card even
-  // if the old response is still visible or the network call fails.
-  if(studioArea&&!studioCabinet&&studioChanges.epoch>studioSettingsRequested.current){
-   studioSettingsRequested.current=studioChanges.epoch;
-   settingsRead.retry();
-  }
- },[studioArea,studioCabinet,studioChanges.epoch]);
+  if(studioReader.needed&&!studioReader.pending&&!studioReader.failed)document.querySelector<HTMLElement>('[data-studio-heading]')?.focus({preventScroll:true});
+ },[path,studioReader.needed,studioReader.pending,studioReader.failed]);
  const requiresDocuments=['rules','stage-detail','privacy','terms','consent'].includes(page)||route==='/documents';
  const documentRead=usePublicResource<any>(requiresDocuments?'/site-settings/public?view=documents':'');
  const baseSettings=settingsRead.data?.settings??settingsRead.data??EMPTY_SETTINGS;
  const fullSettings=documentRead.data?.settings??documentRead.data;
- const settings=useMemo(()=>withoutHiddenStudios(fullSettings?{...baseSettings,...fullSettings}:baseSettings,studioChanges.hidden),[fullSettings,baseSettings,studioChanges.hidden]);
+ const settings=useMemo(()=>{
+  const shared=fullSettings?{...baseSettings,...fullSettings}:baseSettings;
+  const publication=studioReader.data;
+  const reader=studioReader.needed?{...shared,partners:publication?.partners??EMPTY_ROWS,
+   features:typeof publication?.enabled==='boolean'?{...shared.features,usdPro:publication.enabled}:shared.features}:shared;
+  return withoutHiddenStudios(reader,studioChanges.hidden);
+ },[fullSettings,baseSettings,studioChanges.hidden,studioReader.needed,studioReader.data]);
  const stagesRead=usePublicResource<any>(['home','results'].includes(page)?'/stages/public':'');
  const now=new Date(),day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
  const calendarFilterCount=[stageSeason!=='LATEST',calendarFilter!=='all',savedStagesOnly].filter(Boolean).length;
@@ -157,7 +158,9 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const formatStageDate=(value:any)=>{const d=new Date(value);return Number.isNaN(d.getTime())?'Дата уточняется':new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(d)};
  const pageTitle=page==='tools'?'Калькуляторы USD':page==='equipment'?'Оборудование USD':page==='usd-id'?'Постоянный USD ID':page==='community'?communityTitle(route.split('/')[1],new URLSearchParams(path.split('?')[1]).get('view')):page==='not-found'?'Страница не найдена':page==='stages'?'Этапы чемпионата':page==='stage-detail'?(stageDetailData?.id===stageDetailId?stageDetailData.name:'Карточка этапа'):page==='results'?'Результаты соревнований':page==='records'?'Рекорды USD':page==='hall-of-fame'?'Зал славы':page==='rules'?'Правила и документы':page==='privacy'?'Политика обработки персональных данных':page==='terms'?'Пользовательское соглашение':page==='consent'?'Согласие на обработку персональных данных':'Звук. Мощность. Характер.';
  const preliminaryNews=publishedNews(settings.news).find(post=>/предварительн.*календар/iu.test(post.title));
- const settingsError=settingsRead.failed&&<PublicReadError retry={settingsRead.retry} stale={Boolean(settingsRead.data)}>Не удалось загрузить настройки сайта.</PublicReadError>;
+ const settingsError=!studioReader.needed&&settingsRead.failed&&<PublicReadError retry={settingsRead.retry} stale={Boolean(settingsRead.data)}>Не удалось загрузить настройки сайта.</PublicReadError>;
+ const community=page==='community'?<PublicCommunity key={route==='/partners'||studioWorkRoute(route)?'/usd-pro':route} accountId={user?.id} path={path} go={go} settings={settings}
+  studioReaderPending={studioReader.pending||studioReader.failed} loadingSettings={!studioReader.needed&&loading} settingsFailed={!studioReader.needed&&((settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data))}/>:null;
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
  const recordsError=recordsRead.failed&&<PublicReadError retry={recordsRead.retry} stale={Boolean(recordsRead.data)}>Не удалось загрузить рекорды.</PublicReadError>;
  return <PremiumProvider go={go} placeholders={settings.branding?.placeholders}><div className="usd usd-live" data-home={page==='home'?'':undefined}><PublicMetadata path={path} settings={settings} stage={stageDetailData?.id===stageDetailId?stageDetailData:null}/><PremiumHeader route={route} go={go} user={user} items={navItems} settings={settings}/>
@@ -170,7 +173,9 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
    {page==='usd-id'&&<UsdIdLanding token={route.split('/')[2]} user={user} go={go}/>}
    {page==='tools'&&(settingsRead.loading?<PageSkeleton layout="form" label="Загружаем калькуляторы"/>:<PublicAudioTools path={path} enabled={settings?.features?.audioTools===true} wikiEnabled={settings?.features?.wiki!==false} accountId={user?.id}/>)}
    {page==='equipment'&&<PublicEquipmentPage path={path} go={go} accountId={user?.id} toolsEnabled={settings?.features?.audioTools===true}/>}
-   {page==='community'&&<PublicCommunity key={route==='/partners'||studioWorkRoute(route)?'/usd-pro':route} accountId={user?.id} path={path} go={go} settings={settings} loadingSettings={loading} settingsFailed={(settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data)}/>}
+   {page==='community'&&(studioArea?<>{studioReader.pending&&<PageSkeleton layout={studioWorkRoute(route)?'document':'cards'} label="Проверяем публикацию студий"/>}
+    {studioReader.failed&&<PublicReadError retry={studioReader.retry}>Не удалось проверить публикацию студий.</PublicReadError>}
+    {community}</>:community)}
    {page==='not-found'&&<div className="p-empty"><p>Проверьте адрес страницы или вернитесь к календарю соревнований.</p><button className="u-btn" onClick={()=>go('/stages')}>Календарь этапов</button><Button to="/results" quiet>Результаты</Button></div>}
    {(page==='privacy'||page==='terms'||page==='consent')&&(!documentRead.failed||documentRead.data)&&(loading?<PageSkeleton layout="document" label="Загружаем документ"/>:(()=>{const key=page==='privacy'?'privacyText':page==='terms'?'termsText':'consentText';const text=String(settings.legal?.[key]??'').trim();return <article className="public-legal-document">{text?<div className="public-legal-text">{legalDocumentParagraphs(text).map((paragraph,index)=>paragraph.heading?<h2 key={index} id={'section-'+(index+1)}>{paragraph.text}</h2>:<p key={index}>{paragraph.text}</p>)}</div>:<div className="public-empty-state">{settings.legal?.legalApproved===true?'Документ пока не опубликован. Администратор USD должен добавить утверждённый текст в разделе «Настройки сайта → Юридическое».':'Документ находится на согласовании организатора и пока не является утверждённым. Регистрация аккаунтов временно недоступна.'}</div>}<nav className="public-legal-document-links" aria-label="Юридические документы">{publicLegalPageDocumentPath(page,settings.legal)&&<a className="u-btn u-quiet" href={publicLegalPageDocumentPath(page,settings.legal)!}>Открыть документ</a>}<a className="u-btn u-quiet" href="/documents">Все документы USD</a></nav>{settings.legal?.ipName&&<p className="public-legal-operator">Оператор: {settings.legal.ipName}{settings.legal.inn?' · ИНН '+settings.legal.inn:''}{settings.legal.ogrnip?' · ОГРНИП '+settings.legal.ogrnip:''}{settings.legal?.operatorAddress?' · Адрес: '+settings.legal.operatorAddress:''}{settings.legal?.personalDataEmail?' · По персональным данным: '+settings.legal.personalDataEmail:''}</p>}</article>})())}
    {page==='stages'&&preliminaryNews&&<p className="public-calendar-announcement"><PublicLink to={'/news/'+encodeURIComponent(preliminaryNews.id)}>{preliminaryNews.title} <ArrowUpRight size={16} aria-hidden/></PublicLink></p>}
