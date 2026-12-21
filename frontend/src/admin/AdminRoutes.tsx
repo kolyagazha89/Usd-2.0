@@ -80,7 +80,7 @@ function AdminRouteContent({path,go,user,PageFrame,ErrorPanel,LoadingPage,Empty,
     LoadingPage={LoadingPage} ErrorPanel={ErrorPanel} cacheBrandLogo={cacheBrandLogo} humanize={humanize}/>:
     <PageFrame title="USD Market" subtitle="Раздел доступен только ADMIN"/>;
   }
-  if(path.split('?')[0]==='/admin/market')return user.role==='ADMIN'?<AdminMarket PageFrame={PageFrame} routePath={path} go={go}/>:<PageFrame title="USD Market" subtitle="Раздел доступен только ADMIN"/>;
+  if(path.split('?')[0]==='/admin/market')return user.role==='ADMIN'?<AdminMarket key={user.id} operatorId={user.id} PageFrame={PageFrame} routePath={path} go={go}/>:<PageFrame title="USD Market" subtitle="Раздел доступен только ADMIN"/>;
   if(path.split('?')[0]==='/admin/garage-journal')return user.role==='ADMIN'?<GarageJournalModeration PageFrame={PageFrame}/>:<PageFrame title="Бортжурнал" subtitle="Раздел доступен только ADMIN"/>;
   if(path.startsWith('/admin/external-achievements'))return user.role==='ADMIN'?<ExternalAchievementsPage PageFrame={PageFrame}/>:<PageFrame title="Сторонние достижения" subtitle="Раздел доступен только ADMIN"/>;
   if(path.startsWith('/admin/records'))return <RecordsPage user={user} PageFrame={PageFrame} ErrorPanel={ErrorPanel} LoadingPage={LoadingPage} Empty={Empty} EntityDetailModal={EntityDetailModal} displayCarName={displayCarName} formatDate={formatDate}/>;

@@ -234,6 +234,8 @@ jobs:
         env:
           USD_CANDIDATE_QA_WIDTHS: "320,390,1440"
         run: node scripts/market-receipt-browser-qa.mjs
+      - name: Verify split transfer receipts, physical returns and safe retries
+        run: node scripts/market-transfer-documents-browser-qa.mjs
       - name: Verify the Market operator order, delivery and return flow
         run: node scripts/market-order-flow-browser-qa.mjs
       - name: Verify the Market catalogue on mobile and desktop
@@ -249,6 +251,7 @@ jobs:
             candidate-browser-a11y/
             candidate-market-operator/
             candidate-market-receipt/
+            candidate-market-transfers/
             candidate-market-flow/
             candidate-market-shop/
             candidate-navigation-cms/

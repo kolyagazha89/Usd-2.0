@@ -227,7 +227,7 @@ try{
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
    let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'};
-   let storefrontRevision='market-fixture-v1';
+   let storefrontRevision='market-fixture-v1', buyerReturnReceipt=null;
    let featureFixture={communityFollows:true,publicEquipment:false,audioTools:false,marketPilot:true};
    let registrationCalendarFailures=0;
    let classificationEdition;
@@ -347,9 +347,13 @@ try{
         const requestBody=request.postDataJSON();
         assert.equal(requestBody.lineId,line.id);
         assert.equal(requestBody.quantity,1);assert.equal(requestBody.reason,'Тестовый возврат покупателя');
-        return route.fulfill({status:201,json:{id:'buyer-return',state:'REQUESTED'}});
+        assert.match(requestBody.requestKey,/^[a-f0-9-]{36}$/i);
+        buyerReturnReceipt={id:'buyer-return',orderId:'fixture-return-order',lineId:line.id,quantity:1,reason:requestBody.reason,
+         requestKey:requestBody.requestKey,creditMinor:line.priceMinor,state:'REQUESTED',revision:1,decisionReason:null,disposition:null,
+         createdAt:stage.date,line:{title:line.title,variant:line.variant}};
+        return route.fulfill({status:201,json:buyerReturnReceipt});
        }
-       return route.fulfill({json:{simulation:true,sandboxReturns:[],lines:[line]}});
+       return route.fulfill({json:{simulation:true,sandboxReturns:buyerReturnReceipt?[buyerReturnReceipt]:[],lines:[line]}});
       }
       if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order/returns'){
        return route.fulfill({json:{simulation:true,sandboxReturns:[],
@@ -2265,6 +2269,9 @@ try{
       const send=form.getByRole('button',{name:'Запросить тестовый возврат',exact:true});
       await send.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await send.click();
       await returns.getByText('Заявка на тестовый возврат отправлена.',{exact:true}).waitFor();
+      await returns.getByRole('listitem').getByText(/Заявка на возврат/).waitFor();
+      assert.equal(await returns.getByRole('listitem').count(),1);
+      assert.equal(await form.count(),0,'issued SKU is no longer available once the request is in history');
       await returns.screenshot({path:path.join(output,`MARKET-${width}-returns.png`)});
       row.marketReturn='issued-item-only return request, no real refund';
      }
