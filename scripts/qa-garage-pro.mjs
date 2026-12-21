@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {getCandidateQaOptions,isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
-const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const engine=process.env.USD_BROWSER_ENGINE||'chromium';
+const { [engine]: browserType }=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
 const output=path.resolve('candidate-browser-qa/garage-pro');
 await mkdir(output,{recursive:true});
 const dist=path.resolve('frontend/dist');
@@ -39,7 +40,7 @@ const pageData=items=>({enabled:true,items,hasMore:false});
 const studioPng=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
 const svg='<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect fill="#1e293b" width="100%" height="100%"/><rect fill="#dc254c" x="30" y="270" width="580" height="20"/><text fill="white" x="30" y="120" font-size="48">USD · GARAGE</text></svg>';
 const portrait='<svg xmlns="http://www.w3.org/2000/svg" width="946" height="2048"><rect fill="#172331" width="100%" height="100%"/><rect fill="#db264a" x="32" y="32" width="882" height="100"/><rect fill="#db264a" x="32" y="1916" width="882" height="100"/><text fill="white" x="60" y="400" font-size="70">USD · GARAGE</text></svg>';
-const browser=await chromium.launch(getBrowserLaunchOptions());
+const browser=await browserType.launch(getBrowserLaunchOptions());
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='http://127.0.0.1:'+server.address().port;
 const baseline=process.env.USD_GARAGE_PRO_BASELINE==='1';
@@ -131,8 +132,12 @@ try{
   const assertFit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.goto(base+'/partners?view=studios&city='+encodeURIComponent('Тюмень')+'&q='+encodeURIComponent('настройка'));
   const consent=page.getByRole('button',{name:'Только необходимые',exact:true});if(await consent.isVisible())await consent.click();
-  const studioRegion=page.getByRole('region',{name:'Каталог студий USD Pro'});
+  const studioRegion=page.getByRole('region',{name:'Каталог студий автозвука'});
   await studioRegion.getByRole('link',{name:/Открыть карточку/}).waitFor();
+  await page.getByRole('heading',{level:1,name:'Студии автозвука',exact:true}).waitFor();
+  const studioTab=page.getByRole('link',{name:'Студии автозвука',exact:true});
+  assert.equal(await studioTab.getAttribute('aria-current'),'page');
+  assert.match(await studioTab.getAttribute('href'),/^\/usd-pro\b/);
   await assertFit();await screenshot('studios');
   const studioLinks=studioRegion.getByRole('link',{name:/Открыть карточку/});
   assert.equal(await studioLinks.count(),1);
@@ -141,7 +146,7 @@ try{
   const detail=page.getByRole('article',{name:'Карточка студии'});
   await detail.getByRole('link',{name:'Связаться со студией'}).waitFor();
   assert.equal(await detail.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),studio.studioProfile.contactUrl);
-  const link=detail.getByRole('link',{name:'Все студии USD Pro'});
+  const link=detail.getByRole('link',{name:'Все студии автозвука'});
   const back=await link.getAttribute('href');
   await assertFit();await screenshot('studio-detail');
   if(baseline)console.log(width,'studio return loses q and city',back);
@@ -225,7 +230,7 @@ try{
    assert.equal(await page.getByRole('heading',{name:studio.name,exact:true}).count(),0);
    enabled=false;
    await page.goto(base+'/partners?view=studios&studio=fixture-studio');
-   await page.getByText('Каталог USD Pro пока недоступен',{exact:true}).waitFor();
+   await page.getByText('Каталог студий автозвука пока недоступен',{exact:true}).waitFor();
    assert.equal(await page.locator('a[href="'+studio.studioProfile.contactUrl+'"]').count(),0);
    await page.goto(base+'/partners');
    await page.getByRole('heading',{name:partner.name,exact:true}).waitFor();
@@ -257,7 +262,7 @@ try{
    assert.match(await page.getByRole('link',{name:'Войти в USD',exact:true}).getAttribute('href'),/next=/);
    role='PARTICIPANT';
    await page.reload();
-   const form=page.getByRole('region',{name:'Заявка студии USD Pro'});
+   const form=page.getByRole('region',{name:'Заявка на добавление студии'});
    await form.getByRole('textbox',{name:'Название студии',exact:true}).fill('Тестовая студия');
    await form.getByRole('textbox',{name:'Город',exact:true}).fill('Тюмень');
    await form.getByRole('textbox',{name:'Услуги студии',exact:true}).fill('Установка; Настройка');
@@ -300,7 +305,7 @@ try{
    await assertFit();await screenshot('studio-application');
    role='ADMIN';
    await page.goto(base+'/admin/partners?section=usd-pro');
-   const review=page.getByRole('region',{name:'Заявки студий USD Pro'});
+   const review=page.getByRole('region',{name:'Заявки студий автозвука'});
    await review.getByRole('button',{name:'Подтвердить и опубликовать',exact:true}).click();
    await review.getByRole('textbox',{name:'Комментарий для студии'}).fill('Ссылка проверена');
    await review.getByRole('button',{name:'Сохранить решение'}).click();
@@ -311,7 +316,7 @@ try{
    const applicant=await context.newPage();
    await applicant.goto(base+applicationPath);
    await applicant.getByRole('link',{name:'Кабинет студии',exact:true}).click();
-   const cabinet=applicant.getByRole('region',{name:'Кабинет студии USD Pro'});
+   const cabinet=applicant.getByRole('region',{name:'Кабинет студии'});
    await cabinet.getByRole('button',{name:'Добавить работу',exact:true}).click();
    await cabinet.getByRole('textbox',{name:'Название',exact:true}).fill('Система в тестовом авто');
    await cabinet.getByRole('textbox',{name:'Что сделали',exact:true}).fill('Настроили DSP.\n\nУстановили сабвуфер.');

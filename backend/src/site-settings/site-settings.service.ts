@@ -163,11 +163,11 @@ export class SiteSettingsService{
         throw new BadRequestException('Некорректный порядок партнёра.');
       if(item.studioPlacement!==undefined&&(item.tier!=='STUDIO'||!isStudioPlacement(item.studioPlacement))
         ||item.tier!=='STUDIO'&&(item.studioProfile!=null||fromStudioApplication(id))){
-        throw new BadRequestException('Выберите, где показывать студию: в партнёрах, в USD Pro или в обоих разделах.');
+        throw new BadRequestException('Выберите, где показывать студию: в партнёрах, в каталоге студий автозвука или в обоих разделах.');
       }
       const placement=item.tier==='STUDIO'?studioPlacement(item):null;
       if(placement&&placement!=='PARTNERS'&&item.isPublished!==false&&!readStudioProfile(item.studioProfile)){
-        throw new BadRequestException('Для публикации в USD Pro заполните город, услуги, дату проверки и HTTPS-контакт студии.');
+        throw new BadRequestException('Для публикации в каталоге студий автозвука заполните город, услуги, дату проверки и HTTPS-контакт студии.');
       }
       if(item.imageLayout!==undefined&&!readPartnerImageLayout(item.imageLayout))
         throw new BadRequestException('Проверьте оформление изображения партнёра: пропорции, масштаб и положение.');
