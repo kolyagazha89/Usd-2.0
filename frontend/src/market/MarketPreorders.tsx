@@ -14,7 +14,7 @@ const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeZone:'UTC'});
 const displayDay=(value:string)=>date.format(new Date(value+'T00:00:00Z'));
 const moscowDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
-function SubmitInterest({offer,product,account,onChange}:{offer:Offer;product:string;account?:User|null;onChange:()=>void}){
+function SubmitInterest({offer,product,account,onChange,prioritize}:{offer:Offer;product:string;account?:User|null;onChange:()=>void;prioritize:boolean}){
  const [quantity,setQuantity]=useState('1'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[sent,setSent]=useState(false),[sync,setSync]=useState<string|null>(null);
  async function send(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
@@ -25,7 +25,7 @@ function SubmitInterest({offer,product,account,onChange}:{offer:Offer;product:st
   catch(e){setError(e instanceof Error?e.message:'Заявку не удалось записать.')}
   finally{setBusy(false)}
  }
- return <section className="u-panel usd-market-card" aria-label="Тестовый предзаказ">
+ return <section className="usd-retail-preorder" aria-label="Тестовый предзаказ">
   <h2>Тестовый предзаказ</h2>
   <p>{offer.variant} · заявки до {displayDay(offer.closesOn)}. Ориентир поступления: {displayDay(offer.plannedOn)}. Для заявок доступно: {offer.available} шт.</p>
   <p>Это одна заявка на вариант товара. Оплаты, заказа и складского резерва нет.</p>
@@ -33,18 +33,18 @@ function SubmitInterest({offer,product,account,onChange}:{offer:Offer;product:st
    account?<form className="usd-market-form" aria-label="Заявка предзаказа" onSubmit={event=>void send(event)}>
     <label>Сколько нужно<input type="number" step={1} min={1} max={Math.min(5,offer.available)} required value={quantity}
      disabled={busy} onChange={event=>{setQuantity(event.target.value);setSync(null);setError('')}}/></label>
-    <button className="u-btn u-primary" type="submit" disabled={busy}>Записать тестовую заявку</button>
-   </form>:<Link className="u-btn u-quiet" to={'/login?next='+encodeURIComponent('/market/product/'+product)}>Войти для предзаказа</Link>}
+    <button className={prioritize?'usd-retail-cta':'usd-shop-quiet-action'} type="submit" disabled={busy}>Записать тестовую заявку</button>
+   </form>:<Link className={prioritize?'usd-retail-cta':'usd-shop-quiet-action'} to={'/login?next='+encodeURIComponent('/market/product/'+product)}>Войти для предзаказа</Link>}
   {error&&<p role="alert">{error}</p>}
  </section>;
 }
-export function MarketProductPreorder({product,sku,account}:{product:string;sku:string;account?:User|null}){
+export function MarketProductPreorder({product,sku,account,prioritize}:{product:string;sku:string;account?:User|null;prioritize:boolean}){
  const resource=usePublicResource<{items:Offer[]}>('/market/sandbox/products/'+encodeURIComponent(product)+'/preorders');
  const available=resource.data?.items?.find(item=>item.skuId===sku);
  const [last,setLast]=useState<Offer|null>(null);
  const selected=available??(last?.skuId===sku?last:null);
  if(!selected)return null;
- return <SubmitInterest key={selected.id} offer={selected} product={product} account={account}
+ return <SubmitInterest key={selected.id} offer={selected} product={product} account={account} prioritize={prioritize}
   onChange={()=>{setLast(selected);resource.retry()}}/>;
 }
 
