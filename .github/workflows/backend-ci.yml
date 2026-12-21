@@ -105,6 +105,15 @@ jobs:
           DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
           TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-receipt-documents-db.mjs
 
+      - name: Verify expiry progresses past holds requiring reconciliation
+        env:
+          USD_MARKET_EXPIRY_TEST: '1'
+          USD_MARKET_EXPIRY_DB: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_expiry_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_expiry_test
+          DATABASE_URL="$USD_MARKET_EXPIRY_DB" npx --no-install prisma migrate deploy --config prisma7.config.ts
+          DATABASE_URL="$USD_MARKET_EXPIRY_DB" npm run test:e2e -- --runInBand --runTestsByPath test/market-reservation-expiry.e2e-spec.ts
+
       - name: E2E tests
         run: npm run test:e2e -- --runInBand
 

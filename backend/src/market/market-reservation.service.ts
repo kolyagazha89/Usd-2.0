@@ -12,6 +12,8 @@ import {maxUnitPriceMinor,normalizeMarketBasket,orderPriceSnapshot,reservationCl
 type Actor=AuthenticatedRequest['user'];
 type Counts={onHand:number;reserved:number};
 const pageSize=20;
+const expiryBatchSize=25;
+type DuePosition={expiresAt:Date;id:string};
 const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,issuedQuantity:true,subtotalMinor:true} as const;
 const orderSelect={id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,receivingMethod:true,receivingStageId:true,
  sandboxIssue:{select:{issuedAt:true}},shipment:{select:{deliveredAt:true}},warehouse:{select:{id:true,name:true,pickupNote:true}},lines:{select:linesSelect,orderBy:{skuCode:'asc' as const}},
@@ -90,6 +92,7 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
  private readonly logger=new Logger(MarketReservationService.name);
  private timer:ReturnType<typeof setInterval>|null=null;
  private sweeping=false;
+ private expiryPass:{cutoff:Date;after:DuePosition}|null=null;
 
  constructor(private readonly db:PrismaService){}
 
@@ -275,8 +278,17 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
   if(this.sweeping||process.env.USD_VENUE_LAN_MODE==='true')return;
   this.sweeping=true;
   try{
-   const due=await this.db.marketOrder.findMany({where:{state:'HELD',expiresAt:{lte:new Date()}},
-    select:{id:true},orderBy:{expiresAt:'asc'},take:25});
+   // Freeze each pass so continuous arrivals cannot postpone retries forever. The keyset
+   // doesn't depend on the last row still being HELD. No suspect order is modified here.
+   const load=(cutoff:Date,after?:DuePosition)=>this.db.marketOrder.findMany({where:{state:'HELD',expiresAt:{lte:cutoff},
+    ...(after?{OR:[{expiresAt:{gt:after.expiresAt}},{expiresAt:after.expiresAt,id:{gt:after.id}}]}:{})},
+    select:{id:true,expiresAt:true},orderBy:[{expiresAt:'asc'},{id:'asc'}],take:expiryBatchSize});
+   let cutoff=this.expiryPass?.cutoff??new Date();
+   let due=await load(cutoff,this.expiryPass?.after);
+   if(!due.length&&this.expiryPass){cutoff=new Date();due=await load(cutoff)}
+   // At most one page of per-order transactions per tick, including after a wrap.
+   // Failed closes roll back as before and are retried on the next pass.
+   this.expiryPass=due.length===expiryBatchSize?{cutoff,after:due[due.length-1]}:null;
    for(const order of due){
     try{await this.close(order.id,'TIMEOUT')}catch{this.logger.warn('Synthetic reserve needs inventory reconciliation')}
    }
