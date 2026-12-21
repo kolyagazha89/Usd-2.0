@@ -4,7 +4,7 @@ import {MarketReturnRequest} from './MarketReturns';
 import {MarketShipmentTrack} from './MarketShipment';
 import {MarketProductPreorder,MarketMyPreorders} from './MarketPreorders';
 import {useEffect,useId,useMemo,useRef,useState,type FormEvent,type ReactNode} from 'react';
-import {Package,Search,ShoppingBag,SlidersHorizontal} from 'lucide-react';
+import {ChevronRight,Package,Search,ShoppingBag,SlidersHorizontal} from 'lucide-react';
 import {apiGet,apiPatch,apiPost,type User} from '../api';
 import {Button,EmptyState,Link,Photo,PublicReadError} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
@@ -110,7 +110,7 @@ function Products({path,go,copy,position}:{position:{current:CatalogPosition|nul
      {inStock&&<span>Товары в наличии</span>}
      {current>0&&<span>Страница {current+1}</span>}
     </div>
-    <Link className="u-btn u-quiet" to="/market">Сбросить</Link>
+    <Link className="usd-shop-inline-link" to="/market">Сбросить</Link>
    </div>}
    {points.failed&&<PublicReadError retry={points.retry}>Не удалось загрузить список точек.</PublicReadError>}
   </form>
@@ -246,7 +246,7 @@ function ProductView({id,path,cart,onAdd,account,sandbox,foreignPending}:{id:str
     {item.description.trim()&&<div className="usd-retail-description"><h2>Описание</h2><p>{item.description}</p></div>}
    </div>
   </article>
-  {sandbox&&sku&&account!==undefined&&<MarketProductPreorder product={id} sku={sku.id} account={account}/>}
+  {sandbox&&sku&&account!==undefined&&<MarketProductPreorder product={id} sku={sku.id} account={account} prioritize={available===0&&!pending}/>}
  </section>;
 }
 
@@ -421,8 +421,10 @@ function Basket({cart,onCart,account,go,foreignPending,commitDraft}:{cart:Cart;o
      account?<button type="button" className="usd-retail-cta" disabled={busy||wrongOwner||(!pending&&!selected)} onClick={()=>void reserve()}>
      {busy?'Проверяем резерв…':pending?'Проверить статус резерва':delivery?'Подтвердить сумму и зарезервировать':'Оформить тестовый резерв'}</button>:
      <Link className="usd-retail-cta" to="/login?next=%2Fmarket%2Fcart">Войти для оформления</Link>}
-    {recover}
-    <button type="button" className="usd-retail-text-action" disabled={cannotEdit} onClick={()=>{setRestored('');onCart(emptyCart())}}>Очистить корзину</button>
+    <div className="usd-retail-cart-tools">
+     {recover}
+     <button type="button" className="usd-retail-text-action" disabled={cannotEdit} onClick={()=>{setRestored('');onCart(emptyCart())}}>Очистить корзину</button>
+    </div>
    </div>
   </div>
  </section>;
@@ -485,19 +487,19 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
   {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
  </section>;
- return <section className="p-section" aria-label="Мои заказы">
-  {sandbox&&<nav className="u-actions" aria-label="История покупок и предзаказов">
-   <Link className={preorderView?'u-btn u-quiet':'u-btn u-primary'} aria-current={!preorderView?'page':undefined} to="/market/orders">Заказы</Link>
-   <Link className={preorderView?'u-btn u-primary':'u-btn u-quiet'} aria-current={preorderView?'page':undefined} to="/market/orders?view=preorders">Предзаказы</Link>
+ return <section className="p-section usd-shop-history" aria-label="Мои заказы">
+  {sandbox&&<nav className="usd-shop-view-switch" aria-label="История покупок и предзаказов">
+   <Link aria-current={!preorderView?'page':undefined} to="/market/orders">Заказы</Link>
+   <Link aria-current={preorderView?'page':undefined} to="/market/orders?view=preorders">Предзаказы</Link>
   </nav>}
   {preorderView?<MarketMyPreorders/>:<><h2>Мои заказы</h2>
   {!history.data?.items.length&&<div className="p-empty"><p>У вас пока нет заказов.</p>
    {!paused&&<Button to="/market">К каталогу</Button>}
   </div>}
-  <ul className="usd-market-lines">{history.data?.items.map(order=><li className="u-panel" key={order.id}>
+  <ul className="usd-shop-order-list">{history.data?.items.map(order=><li key={order.id}>
    <div><strong>№{order.id.slice(0,8)}</strong><p>{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p>
     {order.testPayment&&<small>{marketMethod[order.testPayment.method]} · {order.testPayment.locationLabel}</small>}</div>
-   <strong>{order.testPayment?'Итого в симуляции: ':'Товары: '}{price(order.testPayment?.totalMinor??order.totalMinor)}</strong><Link className="u-btn u-quiet" to={marketOrderDetailPath(order.id,page)}>Открыть заказ</Link>
+   <strong>{order.testPayment?'Итого в симуляции: ':'Товары: '}{price(order.testPayment?.totalMinor??order.totalMinor)}</strong><Link className="usd-shop-inline-link" to={marketOrderDetailPath(order.id,page)}>Открыть заказ <ChevronRight size={16} aria-hidden/></Link>
   </li>)}</ul>
   {(page>0||history.data?.hasMore)&&<nav className="u-actions" aria-label="Страницы заказов">
    {page>0&&<Link className="u-btn u-quiet" to={shopUrl('/market/orders',{page:page===1?null:String(page-1)})}>Назад</Link>}

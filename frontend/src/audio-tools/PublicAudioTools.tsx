@@ -7,6 +7,7 @@ import {wikiPath,wikiTopics} from '../wiki/wiki-model';
 import {vehicleWorkspacePath} from '../participant/garage-workspace-model';
 import {audioDecimal,audioKey,descriptions,fields,orderedToolValues,readAudioSnapshot,savedToolLink,savedToolPath,supportedAudioFormula,toolKind,toolLink,toolOrder,tools,type CoilGroup,type SavedTool,type AudioCar,type SavedToolDetail,type ToolKind,type ToolResult,type Wiring} from './audio-tool-model';
 import './audio-tools.css';
+import '../public/equipment-toolkit-actions.css';
 
 type Group=CoilGroup;
 type Editing={saved:SavedToolDetail;carId:string;snapshot:NonNullable<ReturnType<typeof readAudioSnapshot>>;reload:()=>void;update:(saved:SavedToolDetail)=>void};
@@ -243,8 +244,8 @@ function ToolPage({kind,car,accountId,wikiEnabled,vehicle}:ToolPageProps&{vehicl
    <Link className="u-back" to={vehicleWorkspacePath(vehicle.id,'calculations')}>К расчётам в гараже</Link>
    <span className="usd-tool-vehicle">{carName(vehicle)}</span>
   </header>:<p className="p-lead">Расчёты для автозвука. Они не заменяют измерений.</p>}
-  <nav className="u-actions usd-tool-tabs" aria-label="Выбор калькулятора">
-   {toolOrder.map(item=><Link className={'u-btn '+(item===kind?'u-primary':'u-quiet')} aria-current={item===kind?'page':undefined}
+  <nav className="equipment-toolkit-switcher equipment-toolkit-kinds" aria-label="Выбор калькулятора">
+   {toolOrder.map(item=><Link aria-current={item===kind?'page':undefined}
     to={toolLink(item,car)} key={item}>{tools[item].title}</Link>)}
   </nav>
   <PublicCalculator key={JSON.stringify([kind,accountId,car])} kind={kind} carId={car} accountId={accountId} vehicle={vehicle}/>
