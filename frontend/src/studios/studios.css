@@ -6,17 +6,8 @@
 .usd-studio-consent{display:flex;align-items:center;gap:10px;min-height:44px}
 .usd-studio-consent input{inline-size:20px;block-size:20px;flex:none}
 
-/* USD Pro reuses the public palette and controls, with a directory layout
-   rather than the editorial partner carousel. */
-.usd-studio-intro,.usd-studio-city,.usd-studio-detail .u-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
-.usd-studio-intro{justify-content:space-between;margin-bottom:20px}
-.usd-studio-intro>div{flex:1 1 36rem;min-width:0}
-.usd-studio-intro h2,.usd-studio-intro p{margin:0 0 6px}
-.usd-studio-count{color:#b0becd;font-variant-numeric:tabular-nums;margin:18px 0 8px}
-.usd-studio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:16px}
-.usd-studio-card{display:flex;flex-direction:column;align-items:start;gap:10px;overflow-wrap:anywhere}
-.usd-studio-card h3{margin:0}
-.usd-studio-card .u-btn{margin-top:auto}
+/* Shared controls for the studio card, cabinet and public reader. */
+.usd-studio-city,.usd-studio-detail .u-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .usd-studio-city{gap:6px;color:#b9c8d6}
 .usd-studio-city svg{flex:none;color:#ff7089}
 .usd-studio-services{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0 0 12px}
@@ -26,7 +17,7 @@
 .usd-studio-heading{border-left:3px solid #ff4967;padding-left:clamp(12px,2vw,24px);margin-bottom:20px}
 .usd-studio-heading h2{margin:4px 0}
 .usd-studio-verified{margin:0;color:#aab8c7;font-size:.875rem}
-.usd-studio-directory .u-btn,.usd-studio-detail .u-btn,.usd-studio-application .u-btn{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.usd-studio-detail .u-btn,.usd-studio-application .u-btn{min-height:44px;white-space:normal;overflow-wrap:anywhere}
 [data-studio-heading]:focus-visible{outline:2px solid #ff7089;outline-offset:4px}
 
 .usd-studio-field{display:grid;align-content:start;gap:6px;min-width:0}
@@ -59,7 +50,7 @@
 .usd-studio-work-link{display:grid;gap:16px;align-items:center;padding:clamp(14px,2.4vw,24px) 0;color:inherit;text-decoration:none}
 .usd-studio-work-link:has(.usd-studio-work-cover){grid-template-columns: minmax(0,1.3fr) minmax(0,1fr)}
 .usd-studio-work-cover{overflow:hidden;background:var(--panel2,#10181c);border-radius:8px}
-.usd-studio-work-cover img,.usd-studio-directory-photo{width:100%;aspect-ratio:4/3;display:block;object-fit:cover}
+.usd-studio-work-cover img{width:100%;aspect-ratio:4/3;display:block;object-fit:cover}
 .usd-studio-work-copy{min-width:0}
 .usd-studio-work-copy h4{font-size:clamp(1.05rem,2vw,1.35rem);margin:0}
 .usd-studio-work-copy p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:.6rem 0}
@@ -80,7 +71,6 @@
 .usd-studio-work-story{max-width:68ch;margin:clamp(22px,4vw,48px) 0;white-space:pre-line}
 .usd-studio-work-details{display:grid;gap:clamp(15px,3vw,28px);margin:1.2rem 0}
 .usd-studio-photo-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
-.usd-studio-directory-photo{border-radius:8px}
 @media(max-width:620px){
  .usd-studio-work-link:has(.usd-studio-work-cover){grid-template-columns:minmax(0,1fr)}
 }
@@ -92,9 +82,6 @@
 .usd-studio-photo-recovery button{background:none;border:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer}
 .usd-studio-photo-recovery button[aria-disabled=true]{cursor:wait}
 .usd-studio-work-author{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1.5rem;flex-wrap:wrap;border-top:1px solid var(--border,#303b40);margin-top:clamp(1.5rem,4vw,3rem);padding-top:1rem}
-.usd-studio-work-author>div{display:grid;min-width:0}
-.usd-studio-work-author small{color:#b9c8d6}
-.usd-studio-work-author .u-text-link{display:inline-flex;align-items:center;font-size:1.125rem;font-weight:650}
 
 .usd-studio-detail .usd-studio-heading .u-actions{margin-block-start:12px}
 .usd-studio-detail>h3+.usd-studio-services{margin-block-start:8px}

@@ -442,7 +442,7 @@ try{
    await project.getByRole('img',{name:'Настройка DSP'}).scrollIntoViewIfNeeded();
    await project.getByText('Настроили DSP.',{exact:true}).waitFor();
    await project.getByText('Установили сабвуфер.',{exact:true}).waitFor();
-   assert.equal(await project.getByRole('link',{name:'Ссылка на проект'}).getAttribute('href'),'https://example.test/work');
+   assert.equal(await project.getByRole('link',{name:/Проект на другом сайте/}).getAttribute('href'),'https://example.test/work');
    assert.equal(await visitor.getByRole('dialog').count(),0);
    assert.equal(await project.getByRole('heading',{level:1}).count(),1);
    assert.equal(await visitor.getByRole('navigation',{name:'Партнёры и студии'}).count(),0);

@@ -155,7 +155,7 @@ try{
    await page.getByRole('heading',{name:'Работа после обновления',exact:true}).waitFor();
    await page.getByText('Замерили результат.',{exact:true}).waitFor();
    await page.getByRole('img',{name:'Фронт после настройки',exact:true}).waitFor();
-   assert.equal(await page.getByRole('link',{name:'Ссылка на проект',exact:true}).getAttribute('href'),'https://example.test/legacy');
+   assert.equal(await page.getByRole('link',{name:/Проект на другом сайте/,exact:true}).getAttribute('href'),'https://example.test/legacy');
    // Link-only legacy entries had no body. Opening one seeds the link locally
    // and editing its project URL should update, not duplicate, that seeded block.
    const oldProject='https://example.test/only-link',newProject='https://example.test/updated-project';

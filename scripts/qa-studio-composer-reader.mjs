@@ -133,7 +133,7 @@ try{
   const old=page.getByRole('article',{name:'Работа студии: Прежняя работа'});
   await old.getByText('Архивный абзац').waitFor();
   assert.equal(await old.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),studio.studioProfile.contactUrl);
-  assert.equal(await old.getByRole('link',{name:'Ссылка на проект'}).getAttribute('href'),'https://example.test/archive');
+  assert.equal(await old.getByRole('link',{name:/Проект на другом сайте/}).getAttribute('href'),'https://example.test/archive');
   await old.getByRole('img',{name:'Архивное фото'}).evaluate(img=>img.decode());
   assert.equal(await old.locator('.garage-article-body').count(),0);
   assert.ok(await old.getByRole('img',{name:'Архивное фото'}).evaluate(naturalSize));
