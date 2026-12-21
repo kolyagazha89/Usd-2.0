@@ -61,7 +61,12 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   const previous=restored.current??finishStudioPreview(accountId,card.id,location.pathname+location.search);
   if(!previous)return;
   restored.current=previous;
-  if(previous.draft){setDescription(previous.draft.description);setServices(previous.draft.services);draftRevision.current=previous.draft.revision;}
+  if(previous.draft){
+   const {description:localDescription,services:localServices,revision:original}=previous.draft;
+   if(localDescription!==card.description||localServices!==card.profile.services.join('; ')){
+    setDescription(localDescription);setServices(localServices);draftRevision.current=original;
+   }
+  }
   const scroll=previous.scroll;
   if(scroll===undefined)return;
   const work=new URLSearchParams(previous.target.split('?')[1]).get('work');
