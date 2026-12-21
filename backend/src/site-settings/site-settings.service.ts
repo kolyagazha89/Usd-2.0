@@ -199,7 +199,7 @@ export class SiteSettingsService{
     }
   }
   /** News drafts never become public by omission; old unchanged imports remain editable. */
-  private validateNews(value:unknown,previous:Record<string,unknown>[]){
+  private validateNews(value:unknown,previous:Record<string,unknown>[],writerVersion?:number){
     const assets=new Set<string>();
     if(value===undefined)return assets;
     if(!Array.isArray(value)||value.length>200)
@@ -218,6 +218,11 @@ export class SiteSettingsService{
         throw new BadRequestException('У новости должен быть уникальный идентификатор.');
       ids.add(id);
       if(old&&JSON.stringify(old)===JSON.stringify(item))continue;
+      if(old?.articleFormat===2 && (item.articleFormat!==2 ||
+        (writerVersion!==2 && (item.body!==old.body || JSON.stringify(item.blocks)!==JSON.stringify(old.blocks)))))
+        throw new ConflictException('Обновите редактор: прежняя версия не сохраняет оформление этой статьи.');
+      if(item.articleFormat!==undefined && (item.articleFormat!==2 || !Array.isArray(item.blocks)))
+        throw new BadRequestException('Некорректная версия статьи.');
       const text=(field:string,max:number,required=false)=>{
         const v=item[field];
         return (!required&&(v===undefined||v===null))||(typeof v==='string'&&v.length<=max
@@ -397,7 +402,7 @@ export class SiteSettingsService{
       blocks: published.blocks,
     };
   }
-  async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
+  async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
   // Account pages need only the configured logo, not the public news, studio
   // portfolios, legal documents or catalogs. An empty installation is valid.
   async getPublicBranding() {
@@ -458,7 +463,7 @@ export class SiteSettingsService{
           (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
             ...Object.fromEntries(Object.entries(item).filter(([key])=>
               ['id','title','excerpt','body','photoUrl','url','isPublished','publishedAt','createdAt'].includes(key))),
-            ...(Array.isArray(item.blocks)?{blocks:readNewsBlocks(item)}:{}),
+            ...(Array.isArray(item.blocks)?{blocks:readNewsBlocks(item),...(item.articleFormat===2?{articleFormat:2}:{})}:{}),
             ...(item.wiki ? {wiki:readWikiEditorial(item.wiki)} : {}),
           })),
         legal: {
@@ -563,7 +568,7 @@ export class SiteSettingsService{
       // Compare-and-swap under the same PostgreSQL advisory transaction lock.
       // A stale ADMIN page must not silently replace another ADMIN's news,
       // partner logo layout, publishing status or historical CMS content.
-      const contentInput=input as Partial<SiteSettingsShape>&{_newsRevision?:string;_partnersRevision?:string;_marketRevision?:string};
+      const contentInput=input as Partial<SiteSettingsShape>&{_newsRevision?:string;_newsWriterVersion?:number;_partnersRevision?:string;_marketRevision?:string};
       if(input.news!==undefined&&contentInput._newsRevision!==siteContentRevision(current.news))
         throw new ConflictException('Новости изменились другим администратором. Обновите страницу и повторите действие.');
       if(input.partners!==undefined&&contentInput._partnersRevision!==siteContentRevision(current.partners))
@@ -583,7 +588,7 @@ export class SiteSettingsService{
       this.validateCatalogs(input.catalogs);
       input={...input,partners:retainStudioArticlesInPartnerPatch(input.partners,current.partners)};
       this.validatePartners(input.partners,current.partners);
-      const newsAssetIds=this.validateNews(input.news,current.news);
+      const newsAssetIds=this.validateNews(input.news,current.news,contentInput._newsWriterVersion);
       if(newsAssetIds.size){
         const existing=await tx.mediaUpload.findMany({where:{targetType:'SITE_ASSET',targetId:{in:[...newsAssetIds]},
           completedAt:{not:null},contentType:{in:['image/jpeg','image/png','image/webp']}},select:{targetId:true}});
@@ -665,7 +670,7 @@ export class SiteSettingsService{
       phase = 'audit';
       await tx.auditLog.create({data:{userId,action:'SITE_SETTINGS_UPDATED',entity:'SiteSettings',entityId:'default',metadata:{sections}}});
       const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row.catalogs)};
-      return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};
+      return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};
       });
     } catch (error) {
       // Expected validation errors remain 4xx and are not logged as server failures.

@@ -124,6 +124,11 @@ jobs:
           node src/garage-journal/document-engine/editorial-shell.browser-test.mjs
           node test/unified-editor-recovery.browser.mjs
           node test/unified-journal-writer.browser.mjs
+      - name: Verify news and Wiki writing, rich rollback, and publication permissions
+        if: matrix.suite == 'visuals'
+        run: |
+          USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-chromium node scripts/news-editor-browser-qa.mjs
+          USD_NEWS_BROWSER=webkit USD_CANDIDATE_QA_WIDTHS=375 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-webkit node scripts/news-editor-browser-qa.mjs
       - name: Verify the stages editor, seasonal calendar and official finals
         if: matrix.suite == 'visuals'
         run: node scripts/qa-season-finals.mjs
