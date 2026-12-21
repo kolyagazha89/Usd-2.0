@@ -73,7 +73,14 @@ try{
   await page.locator('.public-garage-journal article').waitFor();
   await inspect(page.locator('.public-garage-journal article a'),'car-journal');
   assert.match(await page.getByRole('link',{name:'Читать статью',exact:true}).getAttribute('href'),/journal=fixture-story/);
-  await page.goto(base+'/teams/'+encodeURIComponent(team.name));
+  await page.goto(base+'/teams');
+  const sections=page.getByRole('group',{name:'Раздел команд'});
+  await sections.getByRole('button',{name:'Каталог команд'}).waitFor();
+  await inspect(sections.getByRole('button'),'team-directory');
+  const standings=sections.getByRole('button',{name:'Результаты по этапам и сезонам'});
+  await standings.click();assert.equal(await standings.getAttribute('aria-pressed'),'true');
+  await sections.getByRole('button',{name:'Каталог команд'}).click();
+  await page.getByRole('link',{name:/Открыть команду/}).click();
   const fav=page.getByRole('button',{name:'В избранное',exact:true});await fav.click();
   assert.equal(await page.getByRole('button',{name:'В избранном',exact:true}).getAttribute('aria-pressed'),'true');
   await inspect(page.locator('.passport-team-hero :is(button,a)'),'team');

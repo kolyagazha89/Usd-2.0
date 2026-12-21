@@ -23,3 +23,6 @@
 }
 
 .ath-shell .ath-profile .ath-share span{font-size:inherit}
+
+/* Keep the directory's compact selector, but not a compact hit target. */
+.team-public .usd-team-switch button{min-block-size:44px;min-inline-size:44px}
