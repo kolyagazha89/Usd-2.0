@@ -36,7 +36,7 @@ const browser=await browserType.launch({...getBrowserLaunchOptions(),...(engine=
 try{
  for(const width of getCandidateQaOptions().widths){
   const ctx=await browser.newContext({viewport:{width,height:925},locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block'});
-  let showHero=true;
+  let showHero=true, showCommunity=true, studioEnabled=true, hasUpcomingStage=true, settingsAvailable=true;
   const errors=[];
   try{
    await ctx.route('**/*',route=>{
@@ -45,8 +45,8 @@ try{
     if(!isCandidateApiRequest(url))return route.abort();
     if(p==='/auth/refresh')return route.fulfill({json:{accessToken:'fixture-token',user}});
     if(p==='/auth/me')return route.fulfill({json:user});
-    if(p==='/site-settings/public')return route.fulfill({json:{settings:{features:{usdPro:true},branding:{},partners:[studio],news:[],legal:{},homepage:{blocks:[{id:'hero',enabled:showHero}]}}}});
-    if(p==='/stages/public')return route.fulfill({json:[stage]});
+    if(p==='/site-settings/public')return settingsAvailable?route.fulfill({json:{settings:{features:{usdPro:studioEnabled},branding:{},partners:[studio],news:[],legal:{},homepage:{blocks:[{id:'hero',enabled:showHero},{id:'community',enabled:showCommunity}]}}}}):route.fulfill({status:503,json:{}});
+    if(p==='/stages/public')return route.fulfill({json:hasUpcomingStage?[stage]:[]});
     if(p.includes('/photos/audio-fixture'))return route.fulfill({body:image,contentType:'image/png'});
     return route.fulfill({json:[]});
    });
@@ -83,11 +83,28 @@ try{
     await panel.waitFor();
     assert.ok((await panel.boundingBox()).height>=44);
     assert.equal(await panel.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+    await page.getByRole('button',{name:'Открыть меню',exact:true}).click();
+    for(const item of await page.locator('.p-public-header .public-nav-links[data-open=true]>a').all()){
+     assert.ok((await item.boundingBox()).height>=44,'each menu link has a 44px target');
+    }
+    await page.getByRole('button',{name:'Закрыть меню',exact:true}).click();
    }else{
     const account=page.locator('.p-public-header .public-nav-login');
     await account.waitFor();
     assert.equal(await account.evaluate(el=>getComputedStyle(el).backgroundImage),'none');
    }
+   await page.goto(base+'/usd-pro?studio=');
+   const tabs=page.getByRole('navigation',{name:'Партнёры и студии',exact:true});
+   await tabs.getByRole('link',{name:'Студии автозвука',exact:true}).waitFor();
+   assert.equal(await tabs.locator('.u-primary').count(),0);
+   assert.equal(await page.getByRole('search',{name:'Поиск студий автозвука'}).locator('.u-btn:not(.u-quiet)').count(),1);
+   await page.goto(base+'/usd-pro?studio=unknown');
+   await page.getByRole('heading',{level:1,name:'Карточка студии недоступна',exact:true}).waitFor();
+   studioEnabled=false;
+   await page.goto(base+pagePath);
+   await page.getByText('Каталог студий автозвука пока недоступен',{exact:true}).waitFor();
+   await tabs.getByRole('link',{name:'Партнёры USD',exact:true}).waitFor();
+   assert.equal(await page.getByRole('heading',{level:1}).count(),1);
    await page.goto(base+'/');
    const next=page.locator('.u-next-center .u-actions');
    await next.locator('.u-btn').first().waitFor();
@@ -100,6 +117,16 @@ try{
    const promoted=next.locator('.u-btn:not(.u-quiet)');
    assert.equal(await promoted.count(),1);
    assert.equal(await promoted.getAttribute('href'),'/login?next='+encodeURIComponent('/participant/register?stageId='+stage.id));
+   showCommunity=false;hasUpcomingStage=false;
+   await page.reload();
+   await page.locator('.u-next-event[data-awaiting-stage]').waitFor();
+   assert.equal(await page.locator('main .u-btn:not(.u-quiet)').count(),1);
+   assert.equal(await page.locator('main .u-btn:not(.u-quiet)').getAttribute('href'),'/stages');
+   settingsAvailable=false;
+   await page.goto(base+pagePath);
+   await page.locator('main [role="alert"]').first().waitFor();
+   assert.equal(await page.getByRole('heading',{level:1}).count(),1);
+
    assert.deepEqual(errors,[]);
    console.log(engine,width,'studio, navigation and home primary actions verified');
   }finally{await ctx.close()}

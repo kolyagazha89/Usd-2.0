@@ -786,7 +786,7 @@ body .modal-backdrop{
  }
  body .usd-live .p-public-header .public-nav-links[data-open="true"]>a{
    display:flex!important;flex:0 0 auto!important;width:100%!important;min-width:0!important;
-   min-height:43px!important;margin:0!important;padding:10px 13px!important;
+   min-height:44px!important;margin:0!important;padding:10px 13px!important;
    text-align:left!important;justify-content:flex-start!important;
    border:0!important;border-radius:9px!important;box-sizing:border-box!important;
  }
