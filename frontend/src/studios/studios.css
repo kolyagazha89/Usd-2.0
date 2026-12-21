@@ -21,11 +21,41 @@
 .usd-studio-city svg{flex:none;color:#ff7089}
 .usd-studio-services{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0 0 12px}
 .usd-studio-services li{border:1px solid #536173;border-radius:20px;padding:4px 10px;line-height:1.35;overflow-wrap:anywhere;max-width:100%}
-.usd-studio-detail{max-width:860px;min-width:0;overflow-wrap:anywhere}
-.usd-studio-detail .p-article-cover{max-height:360px;object-fit:contain}
-.usd-studio-heading{border-left:3px solid #ff4967;padding-left:clamp(12px,2vw,24px);margin-bottom:20px}
-.usd-studio-heading h2{margin:4px 0}
-.usd-studio-verified{margin:0;color:#aab8c7;font-size:.875rem}
+.usd-studio-detail{
+ display:grid;justify-items:stretch;gap:clamp(24px,4vw,36px);
+ width:min(100%,46rem);min-width:0;margin-inline:auto;padding-block:4px 12px;overflow-wrap:anywhere;
+}
+.usd-live .usd-studio-detail .usd-studio-back{
+ display:inline-flex;align-items:center;justify-self:start;gap:8px;
+ min-height:44px;margin:0 0 -12px;font-size:.875rem;color:var(--race-secondary,#b9c8d6);
+}
+.usd-studio-back svg,.usd-studio-contact-actions svg{flex:none}
+.usd-studio-heading{display:grid;justify-items:start;gap:8px}
+.usd-studio-detail .usd-studio-city{margin:0;font-size:.875rem}
+.usd-studio-detail .usd-studio-city svg{color:inherit}
+.usd-studio-heading h1{margin:0;font-size:clamp(1.7rem,5vw,2.7rem);line-height:1.1}
+.usd-studio-verified{margin:0;color:#aab8c7;font-size:.875rem;line-height:1.45}
+.usd-live .usd-studio-detail .usd-studio-contact-actions{gap:8px 18px;margin:8px 0 0}
+body .usd-live .usd-studio-detail .usd-studio-contact-actions>.u-btn{min-height:46px;padding:10px 16px;gap:10px;font-size:.8125rem}
+.usd-studio-secondary{display:inline-flex;align-items:center;min-height:44px;color:var(--race-secondary,#b9c8d6);text-underline-offset:.2em}
+.usd-studio-detail-cover{display:block;max-height:360px;width:100%;margin:0;object-fit:contain}
+.usd-studio-detail .usd-studio-description{margin:0;max-width:65ch}
+.usd-studio-section{display:grid;gap:12px}
+.usd-studio-section h3,.usd-studio-detail .usd-studio-portfolio>h3{margin:0;font-size:clamp(1.15rem,2.5vw,1.4rem);line-height:1.25}
+.usd-studio-detail .usd-studio-services{margin:0;gap:8px}
+.usd-studio-detail .usd-studio-services li{border-color:var(--race-line,#414d5c);border-radius:8px;color:#c9d2dc;padding:5px 10px}
+.usd-studio-detail .usd-studio-portfolio{
+ display:grid;gap:14px;margin:0;padding-top:clamp(20px,3vw,30px);border-top:1px solid var(--race-line,#414d5c);
+}
+.usd-studio-detail .usd-studio-work:first-child .usd-studio-work-link{padding-top:0}
+.usd-studio-detail .usd-studio-work-link{gap:12px 16px}
+.usd-studio-detail .usd-studio-work-copy p{margin-block:5px}
+.usd-studio-detail .usd-studio-work-open{margin-top:5px;color:#c1ced9}
+.usd-studio-detail .usd-studio-note{font-size:.875rem;color:#aab8c7;margin:0}
+body .usd-live .usd-studio-tabs>.u-btn[aria-current="page"]{
+ background:rgba(191,205,222,.12)!important;border-color:rgba(191,205,222,.44)!important;
+ color:#f0f3f6!important;box-shadow:none!important;
+}
 .usd-studio-directory .u-btn,.usd-studio-detail .u-btn,.usd-studio-application .u-btn{min-height:44px;white-space:normal;overflow-wrap:anywhere}
 [data-studio-heading]:focus-visible{outline:2px solid #ff7089;outline-offset:4px}
 
