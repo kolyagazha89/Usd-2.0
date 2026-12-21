@@ -92,3 +92,14 @@ test('unsupported private registry is not truncated and no object is written bef
  }
  expect(media.writeStudioPhoto).not.toHaveBeenCalled();
 });
+
+test('owner pause blocks direct public image bytes before storage access, without blocking the owner',async()=>{
+ const {service,card,profile,media}=fixture();
+ profile.works=[{title:'Работа',photos:[photo]}];
+ await expect(service.publicPhoto(studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+ Object.assign(card,{hiddenByOwner:true});
+ await expect(service.publicPhoto(studioId,photoId)).rejects.toMatchObject({status:404});
+ expect(media.readStudioPhoto).toHaveBeenCalledTimes(1);
+ await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+ expect(media.readStudioPhoto).toHaveBeenCalledTimes(2);
+});

@@ -1,3 +1,4 @@
+import {ConflictException} from '@nestjs/common';
 import {readStudioProfile} from './studio-profile';
 
 export type StudioPlacement='PARTNERS'|'USD_PRO'|'BOTH';
@@ -18,9 +19,37 @@ export function studioPlacement(row:Record<string,unknown>):StudioPlacement {
  return row.studioProfile!=null?'BOTH':'PARTNERS';
 }
 
+/**
+ * A studio owner pause is not the CMS publication or activation flag.
+ * Only persisted server state can carry it through a replacement partners list,
+ * including older admin clients and rows with no authored works yet.
+ */
+export function retainStudioOwnerVisibilityInPartnerPatch(
+ incoming:Record<string,unknown>[]|undefined,
+ previous:Record<string,unknown>[],
+):Record<string,unknown>[]|undefined{
+ if(!Array.isArray(incoming))return incoming;
+ const stored=new Map(previous.flatMap(row=>row?.tier==='STUDIO'&&typeof row.id==='string'&&fromStudioApplication(row.id)?[[row.id,row] as const]:[]));
+ const seen=new Set<string>();
+ const result=incoming.map(row=>{
+  if(!row||typeof row!=='object'||Array.isArray(row))return row;
+  const {hiddenByOwner:_hidden,ownerVisibilityRevision:_ownerRevision,...next}=row;
+  const old=typeof row.id==='string'?stored.get(row.id):undefined;
+  if(!old)return next;
+  seen.add(old.id as string);
+  return {...next,...(old.hiddenByOwner===true?{hiddenByOwner:true}:{}),
+   ...(typeof old.ownerVisibilityRevision==='string'?{ownerVisibilityRevision:old.ownerVisibilityRevision}:{})};
+ });
+ if([...stored].some(([id,row])=>row.hiddenByOwner===true&&!seen.has(id))){
+  throw new ConflictException('Эта студия временно скрыта владельцем. Вместо удаления можно снять её с публикации.');
+ }
+ return result;
+}
+
 export function publicPartner(row:Record<string,unknown>,proEnabled:boolean){
  if(!row||typeof row!=='object'||Array.isArray(row)||row.isActive===false||row.isPublished===false)return null;
  const studio=row.tier==='STUDIO';
+ if(studio&&fromStudioApplication(row.id)&&row.hiddenByOwner===true)return null;
  const placement=studioPlacement(row);
  if(!studio&&fromStudioApplication(row.id))return null;
  const inPartners=!studio||placement!=='USD_PRO';
