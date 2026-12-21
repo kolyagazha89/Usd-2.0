@@ -134,7 +134,7 @@ try{
   const consent=page.getByRole('button',{name:'Только необходимые',exact:true});if(await consent.isVisible())await consent.click();
   const studioRegion=page.getByRole('region',{name:'Каталог студий автозвука'});
   await studioRegion.getByRole('link',{name:/Открыть карточку/}).waitFor();
-  await studioRegion.getByRole('heading',{name:'Студии автозвука',exact:true}).waitFor();
+  await page.getByRole('heading',{level:1,name:'Студии автозвука',exact:true}).waitFor();
   const studioTab=page.getByRole('link',{name:'Студии автозвука',exact:true});
   assert.equal(await studioTab.getAttribute('aria-current'),'page');
   assert.match(await studioTab.getAttribute('href'),/^\/usd-pro\b/);

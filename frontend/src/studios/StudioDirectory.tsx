@@ -72,8 +72,7 @@ function StudioScreen({rows,path,go,accountId,remember,backTo}:DirectoryProps&{r
  if(selected)return <EmptyState title="Карточка студии недоступна" action={<Button to={browsePath} quiet>К каталогу</Button>}/>;
  return <section className="p-section public-equipment usd-studio-directory" aria-label="Каталог студий автозвука">
   <header className="usd-studio-intro">
-   <div><h2 data-studio-heading tabIndex={-1}>Студии автозвука</h2>
-    <p className="p-lead">Подберите студию по городу или услуге. В каталоге только проверенные публичные контакты.</p></div>
+   <div><p className="p-lead">Подберите студию по городу или услуге. В каталоге только проверенные публичные контакты.</p></div>
    <div className="u-actions">{Boolean(cabinet.data?.items.length)&&<Link className="u-btn u-primary" to={studioCabinetPath}>Кабинет студии</Link>}<Link className="u-btn u-quiet" to={browsePath+'&apply=1'}>Подать заявку на добавление студии</Link></div>
   </header>
   <form role="search" className="u-panel public-equipment-search" onSubmit={submit} aria-label="Поиск студий автозвука">
