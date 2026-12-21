@@ -5,7 +5,7 @@ import {StudioGalleryService,studioPhotoMaxBytes} from './studio-gallery.service
 import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req,Res,UploadedFile,UseInterceptors} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Roles} from '../auth/roles.decorator';
-import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioWorkDocumentDto,StudioWorkVisibilityDto} from './studio-applications.dto';
+import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkVisibilityDto} from './studio-applications.dto';
 import {StudioApplicationsService} from './studio-applications.service';
 
 @Controller('studio-applications')
@@ -20,6 +20,10 @@ export class StudioApplicationsController{
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id')
  saveCabinet(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:StudioCabinetDto){
   return this.service.saveCabinet(req.user,id,dto);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/visibility')
+ setOwnerVisibility(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:StudioOwnerVisibilityDto){
+  return this.service.setOwnerVisibility(req.user,id,dto);
  }
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/works/:workId/document')
  saveDocument(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Param('workId') workId:string,@Body() dto:StudioWorkDocumentDto){
