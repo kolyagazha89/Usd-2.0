@@ -1,4 +1,4 @@
-const IMMUTABLE_METADATA = new Set(['updatedAt', '_newsRevision', '_partnersRevision', '_marketRevision']);
+const IMMUTABLE_METADATA = new Set(['updatedAt', '_newsArticleFormat', '_newsRevision', '_partnersRevision', '_marketRevision']);
 
 /**
  * Form drafts can outlive changes made by other admins and independent CMS
