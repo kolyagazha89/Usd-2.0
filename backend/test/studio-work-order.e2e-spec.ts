@@ -67,6 +67,7 @@ suite('cabinet work order on isolated PostgreSQL 18',()=>{
  it('permutes the article and legacy independently without changing raw data, links, ownership or the archive',async()=>{
   const http=request(app.getHttpServer());
   const first=(await http.get(cabinet).set('Authorization',tokens[owner]).expect(200)).body.items[0];
+  expect(first.canOrderStudioWorks).toBe(true);
   const old=first.profile.works[0].id;
   const order={revision:first.revision,workIds:[publishedId,old]};
   const submit=(actor:string,body:unknown=order)=>http.patch(endpoint).set('Authorization',tokens[actor]).send(body);

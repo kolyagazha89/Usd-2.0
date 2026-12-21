@@ -38,7 +38,7 @@ function cabinetRow(value:unknown){
  // A legacy cabinet can echo a stable UUID even before the first edit.
  profile.works?.forEach((work,index)=>{work.id??=cabinetWorkId(work,index);});
  return {id:row.id,name:row.name,description:typeof row.description==='string'?row.description:'',profile,
-  canComposeStudioWork:true,revision:catalogRevision(value),isPublished:row.isPublished===true,isActive:row.isActive!==false};
+  canComposeStudioWork:true,canOrderStudioWorks:true,revision:catalogRevision(value),isPublished:row.isPublished===true,isActive:row.isActive!==false};
 }
 
 @Injectable()
