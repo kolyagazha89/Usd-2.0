@@ -3,8 +3,8 @@ import {StudioLinkField} from './StudioLinkField';
 import type {StudioProfile} from './studio-model';
 
 export function StudioEditorial({value,onChange}:{value:StudioProfile;onChange:(value:StudioProfile)=>void}){
- return <section aria-label="Карточка студии USD Pro">
-  <h3>USD Pro</h3>
+ return <section aria-label="Карточка студии автозвука">
+  <h3>Студии автозвука</h3>
   <div className="form-grid-2">
    <label>Город студии<input value={value.city} maxLength={80} required onChange={event=>onChange({...value,city:event.target.value})}/></label>
    <div className="usd-studio-field">
