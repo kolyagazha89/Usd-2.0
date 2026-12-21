@@ -247,6 +247,14 @@ jobs:
         env:
           USD_CANDIDATE_QA_WIDTHS: "320,390,1440"
         run: node scripts/market-receipt-browser-qa.mjs
+      - name: Verify warehouse label printing and camera lookup on both engines
+        env:
+          USD_QA_WIDTHS: "375,1440"
+        run: |
+          for engine in chromium webkit; do
+            USD_QA_BROWSER="$engine" node scripts/market-product-camera-browser-qa.mjs
+            USD_QA_ENGINE="$engine" USD_QA_OUTPUT="candidate-market-labels-$engine" node scripts/market-print-labels-browser-qa.mjs
+          done
       - name: Verify split transfer receipts, physical returns and safe retries
         run: node scripts/market-transfer-documents-browser-qa.mjs
       - name: Verify the Market operator order, delivery and return flow
@@ -264,6 +272,7 @@ jobs:
             candidate-browser-a11y/
             candidate-market-operator/
             candidate-market-receipt/
+            candidate-market-labels-*/
             candidate-market-transfers/
             candidate-market-flow/
             candidate-market-shop/

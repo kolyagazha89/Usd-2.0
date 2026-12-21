@@ -10,6 +10,7 @@ import MarketSettlement from './MarketSettlement';
 import {MarketShipmentDesk} from './MarketShipment';
 import MarketDeskAccess from './MarketDeskAccess';
 import MarketLabels from './MarketLabels';
+import MarketStockProductScan from './MarketStockProductScan';
 import MarketCounts from './MarketCounts';
 import MarketReceiving from './MarketReceiving';
 import MarketStockReport from './MarketStockReport';
@@ -54,7 +55,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const [quickProduct,setQuickProduct]=useState<Product|null>(null);
  const [newColor,setNewColor]=useState('');
  const [focusedProduct,setFocusedProduct]=useState<{id:string;title:string}|null>(null);
- const [receivingSku,setReceivingSku]=useState('');
+ const [receivingSku,setReceivingSku]=useState(''),[labelSku,setLabelSku]=useState('');
  const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
@@ -66,7 +67,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
   const destination=resolveMarketTab(groups,next);
   setRemembered(old=>({...old,[area.id]:tab,[destination.area.id]:next}));
   setRequested(next);setRequestedOrder(next==='issue'?orderId:'');setEditor(null);setCoverProduct('');setMediaProduct('');setCsvProduct('');setQuickProduct(null);setError('');setNotice('');
-  setReceivingSku(next==='receiving'?orderId:'');if(next!=='catalog'&&next!=='receiving'&&next!=='stock'){setFocusedProduct(null);setPage(0)}
+  setReceivingSku(next==='receiving'?orderId:'');setLabelSku(next==='labels'?orderId:'');if(next!=='catalog'&&next!=='receiving'&&next!=='stock'&&!(next==='labels'&&orderId)){setFocusedProduct(null);setPage(0)}
  };
  const resource=usePublicResource<AdminCatalog>(endpoint+'?page='+page+(focusedProduct?'&product='+uid(focusedProduct.id):''));
  const products=resource.data?.products??[],points=resource.data?.points??[];
@@ -159,12 +160,13 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
        <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??false}/> Доступна для тестового резерва</label>
       </>:<>
        <h2>{editor.item?'Изменить вариант':'Новый вариант'}: {editor.product.title}</h2>
-       <label>Артикул SKU<input name="code" defaultValue={editor.item?.code??''} autoCapitalize="characters" maxLength={64} required/></label>
+       <label>Артикул SKU<input name="code" defaultValue={editor.item?.code??''} readOnly={Boolean(editor.item)} autoCapitalize="characters" maxLength={64} required/></label>
        <label>Название варианта<input name="variant" defaultValue={editor.item?.variant??''} maxLength={100}/></label>
        <label>Цвет<input name="color" defaultValue={editor.item?.color??''} maxLength={54}/></label>
        <label>Размер<input name="size" defaultValue={editor.item?.size??''} maxLength={32}/></label>
        <small>Для выбора цвета и размера заполните оба поля. Для обычного варианта оставьте их пустыми.</small>
-       <label>Штрихкод<input name="barcode" inputMode="numeric" defaultValue={editor.item?.barcode??''} maxLength={40}/></label>
+       <label>Штрихкод производителя <span>(если есть)</span><input name="barcode" inputMode="numeric" defaultValue={editor.item?.barcode??''} maxLength={40} aria-describedby="market-barcode-help"/></label>
+       <small id="market-barcode-help">Для собственного мерча оставьте поле пустым: складскую этикетку сформирует USD.</small>
        <label>Цена, ₽<input name="price" inputMode="decimal" defaultValue={editor.item?String(editor.item.priceMinor/100):''} maxLength={10} required/></label>
        <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??true}/> Вариант доступен</label>
       </>}
@@ -172,13 +174,13 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
        <button type="button" className="secondary-button" onClick={()=>setEditor(null)}>Отмена</button></div>
      </fieldset>
     </form>}
-    {focusedProduct&&['catalog','receiving','stock'].includes(tab)&&<div className="garage-journal-actions" aria-label="Выбранный товар">
+    {focusedProduct&&['catalog','receiving','stock','labels'].includes(tab)&&<div className="garage-journal-actions" aria-label="Выбранный товар">
      {tab!=='catalog'&&<strong>{focusedProduct.title}</strong>}<button className="secondary-button" type="button" disabled={busy||Boolean(quickProduct)}
-      onClick={()=>{setFocusedProduct(null);setReceivingSku('');setSelectedSku('');setPage(0)}}>Все товары</button>
+      onClick={()=>{setFocusedProduct(null);setReceivingSku('');setLabelSku('');setSelectedSku('');setPage(0)}}>Все товары</button>
     </div>}
     {tab==='catalog'&&<>
      {!focusedProduct&&<button type="button" className="primary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'product'})}>Добавить товар</button>}
-     {!products.length&&<p>Тестовых товаров пока нет.</p>}
+     {!products.length&&<p>{status.data?.sandbox?'Тестовых товаров пока нет.':'Товаров пока нет.'}</p>}
      <div className="usd-market-admin-list">{products.map(product=><article key={product.id}>
       <h3>{product.title}</h3><small>{marketCategories[product.category]} · {product.isActive?'В каталоге':'Скрыт'}</small>
       {quickProduct?.id!==product.id&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'product',item:product})}>Изменить товар</button>
@@ -215,6 +217,8 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
          setFocusedProduct(product);setPage(0);setSelectedSku(sku.id);setSelectedPoint('');setMovementPage(0);setAdjustKey(null);changeTab('stock');
         }}>Остатки</button>
        <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'sku',product,item:sku})}>Изменить вариант</button>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)}
+        aria-label={'Этикетка: '+sku.code} onClick={()=>{setPage(0);setFocusedProduct(product);changeTab('labels',sku.id)}}>Этикетка</button>
        {status.data?.sandbox&&sku.isActive&&<button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)}
         aria-label={'Принять поставку: '+sku.variant} onClick={()=>{setPage(0);setFocusedProduct(product);changeTab('receiving',sku.id)}}>Принять поставку</button>}</li>)}</ul>
      </article>)}</div>
@@ -226,8 +230,30 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'point',item:point})}>Изменить точку</button>
      </article>)}</div>
     </>}
-    {tab==='stock'&&<>
-     <form className="usd-market-admin-form" onSubmit={event=>void adjust(event)} aria-label="Движение товара" onChange={()=>setAdjustKey(null)}>
+    {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
+    {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry}/>}
+    {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
+    {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers operatorId={operatorId} points={points} variants={variants} onChange={resource.retry}/>}
+    {tab==='stockReport'&&status.data?.sandbox&&<MarketStockReport points={points}/>}
+    {tab==='stockJournal'&&status.data?.sandbox&&<MarketStockJournal points={points}/>}
+    {tab==='preorder'&&status.data?.sandbox&&<MarketPreorderAdmin variants={variants}/>}
+    {tab==='custody'&&status.data?.offline&&<MarketCustody points={points}/>}
+    {tab==='settlement'&&status.data?.sandbox&&<MarketSettlement/>}
+    {tab==='shipments'&&status.data?.sandbox&&<MarketShipmentDesk onChange={resource.retry}/>}
+    {tab==='deskAccess'&&status.data?.sandbox&&<MarketDeskAccess points={points}/>}
+    {tab==='counts'&&status.data?.sandbox&&<MarketCounts points={points} variants={variants} onChange={resource.retry}/>}
+    {tab==='receiving'&&status.data?.sandbox&&<MarketReceiving key={receivingSku} initialSku={receivingSku} points={points} variants={variants} onChange={resource.retry}/>}
+    {(tab==='stock'||tab==='catalog'||tab==='labels'||tab==='preorder')&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
+     <button type="button" className="secondary-button" disabled={!page||busy} onClick={()=>setPage(n=>n-1)}>Назад</button>
+     <button type="button" className="secondary-button" disabled={!resource.data.hasMore||busy} onClick={()=>setPage(n=>n+1)}>Дальше</button>
+    </nav>}
+   </>}
+    {tab==='stock'&&status.data?.enabled&&<>
+     {!busy&&!adjustKey&&<MarketStockProductScan onPicked={item=>{
+      setFocusedProduct({id:item.productId,title:item.productTitle});setPage(0);
+      setSelectedSku(item.id);setMovementPage(0);setAdjustKey(null);
+     }}/>}
+     {resource.data&&<><form key={selectedSku} className="usd-market-admin-form" onSubmit={event=>void adjust(event)} aria-label="Движение товара" onChange={()=>setAdjustKey(null)}>
       <fieldset disabled={busy}>
        <h2>Движение товара</h2>
        <label>Точка получения<select value={currentPoint?.id??''} required onChange={event=>{setSelectedPoint(event.target.value);setMovementPage(0)}}>
@@ -255,26 +281,9 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
        <button type="button" className="secondary-button" disabled={!movements.data?.hasMore} onClick={()=>setMovementPage(n=>n+1)}>Дальше</button>
       </nav>}
      </section>}
+     </>}
     </>}
-    {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
-    {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry}/>}
-    {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
-    {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers operatorId={operatorId} points={points} variants={variants} onChange={resource.retry}/>}
-    {tab==='stockReport'&&status.data?.sandbox&&<MarketStockReport points={points}/>}
-    {tab==='stockJournal'&&status.data?.sandbox&&<MarketStockJournal points={points}/>}
-    {tab==='preorder'&&status.data?.sandbox&&<MarketPreorderAdmin variants={variants}/>}
-    {tab==='custody'&&status.data?.offline&&<MarketCustody points={points}/>}
-    {tab==='settlement'&&status.data?.sandbox&&<MarketSettlement/>}
-    {tab==='shipments'&&status.data?.sandbox&&<MarketShipmentDesk onChange={resource.retry}/>}
-    {tab==='deskAccess'&&status.data?.sandbox&&<MarketDeskAccess points={points}/>}
-    {tab==='labels'&&status.data?.sandbox&&<MarketLabels variants={variants}/>}
-    {tab==='counts'&&status.data?.sandbox&&<MarketCounts points={points} variants={variants} onChange={resource.retry}/>}
-    {tab==='receiving'&&status.data?.sandbox&&<MarketReceiving key={receivingSku} initialSku={receivingSku} points={points} variants={variants} onChange={resource.retry}/>}
-    {(tab==='stock'||tab==='catalog'||tab==='labels'||tab==='preorder')&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
-     <button type="button" className="secondary-button" disabled={!page||busy} onClick={()=>setPage(n=>n-1)}>Назад</button>
-     <button type="button" className="secondary-button" disabled={!resource.data.hasMore||busy} onClick={()=>setPage(n=>n+1)}>Дальше</button>
-    </nav>}
-   </>}
+   {tab==='labels'&&status.data?.enabled&&<MarketLabels variants={variants} initialSku={labelSku} loading={resource.loading}/> }
   </section>
  </PageFrame>;
 }

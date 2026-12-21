@@ -7,7 +7,7 @@ const legacy={code:'TEST',variant:'Универсальная',priceMinor:10000,
 function fixture(){
  const tx={
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'design'}]),
-  marketSku:{findUnique:jest.fn<any>().mockResolvedValue({productId:'design'}),findMany:jest.fn<any>().mockResolvedValue([]),
+  marketSku:{findUnique:jest.fn<any>().mockResolvedValue({productId:'design',code:legacy.code}),findMany:jest.fn<any>().mockResolvedValue([]),
    create:jest.fn<any>().mockResolvedValue({id:'sku'}),updateMany:jest.fn<any>().mockResolvedValue({count:1})},
  };
  const db={siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(null)},$transaction:jest.fn<any>().mockImplementation(async fn=>fn(tx))};
@@ -55,4 +55,15 @@ test('frozen legacy label and exact pair, and malformed item expectations',()=>{
  expect(()=>expectedSkuAttributes([
   {skuId:'a',expectedColor:'Чёрный',expectedSize:'M'},{skuId:'a',expectedColor:'Чёрный',expectedSize:'L'},
  ])).toThrow('разные цвет и размер');
+});
+
+test('printed article cannot be reassigned through edit; price edits retain its reference',async()=>{
+ const {tx,service}=fixture();
+ await expect(service.editSku(admin,'sku',{...legacy,code:'REPLACEMENT'})).rejects.toMatchObject({status:409});
+ expect(tx.marketSku.updateMany).not.toHaveBeenCalled();
+ await expect(service.editSku(admin,'sku',{...legacy,priceMinor:9900})).resolves.toEqual({id:'sku'});
+ expect(tx.marketSku.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+  where:{id:'sku',productId:'design',code:legacy.code},
+  data:expect.objectContaining({code:legacy.code,priceMinor:9900}),
+ }));
 });

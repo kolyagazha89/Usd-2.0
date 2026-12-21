@@ -111,6 +111,30 @@ export class MarketCatalogService{
    orderBy:[{name:'asc'},{id:'asc'}],take:50});
  }
 
+ /** A label identifies merchandise, it does not authorize or change a stock operation. */
+ async lookupSku(actor:Actor,kind:unknown,value:unknown){
+  await admin(actor,this.db);
+  if(typeof value!=='string'||value.length>80||(kind!=='sku'&&kind!=='barcode'&&kind!=='manual')){
+   throw new BadRequestException('Укажите артикул или штрихкод товара.');
+  }
+  const input=kind==='manual'?value.trim():value;
+  const barcode=/^[0-9]{6,40}$/.test(input);
+  const article=(kind==='manual'?/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/:/^[A-Z0-9][A-Z0-9_-]{0,63}$/).test(input);
+  if(kind==='barcode'?!barcode:!article)throw new BadRequestException('Проверьте артикул или штрихкод товара.');
+  const code=input.toUpperCase();
+  // A numeric article on one SKU may equal a supplier barcode on another.
+  // A single statement reads a consistent snapshot; OR deduplicates a match on the same row.
+  const where:Prisma.MarketSkuWhereInput=kind==='barcode'?{barcode:input}
+   :kind==='manual'&&barcode?{OR:[{code},{barcode:input}]}:{code};
+  const rows=await this.db.marketSku.findMany({where,take:2,select:{
+   id:true,code:true,barcode:true,color:true,size:true,variant:true,isActive:true,priceMinor:true,currency:true,
+   product:{select:{id:true,title:true,isActive:true}},
+  }});
+  if(!rows.length)throw new NotFoundException('Вариант с таким кодом не найден.');
+  if(rows.length!==1)throw new ConflictException('Этот номер совпал с артикулом и штрихкодом разных вариантов. Уточните тип кода.');
+  const {product,...sku}=rows[0];return {product,sku};
+ }
+
  async manage(actor:Actor,page?:string,product?:string){
   await admin(actor,this.db);
   const position=marketPage(page);
@@ -232,13 +256,15 @@ export class MarketCatalogService{
   const id=marketKey(skuId),data=skuData(input),attributes=skuAttributeChange(input.color,input.size);
   try{
    return await this.db.$transaction(async tx=>{
-    const current=await tx.marketSku.findUnique({where:{id},select:{productId:true}});
+    const current=await tx.marketSku.findUnique({where:{id},select:{productId:true,code:true}});
     if(!current)throw new NotFoundException('Вариант недоступен');
     await this.lockSkuProduct(tx,current.productId);
+    // Printed internal labels refer to this permanent article, never to a replacement SKU.
+    if(data.code!==current.code)throw new ConflictException('Артикул сохранённого варианта менять нельзя: он используется на этикетках.');
     await assertUniqueSkuAttributes(tx,current.productId,attributes,id);
     // An older form or CSV row does not send the newer attributes.
-    const changed=await tx.marketSku.updateMany({where:{id,productId:current.productId},data:{...data,...attributes}});
-    if(!changed.count)throw new NotFoundException('Вариант недоступен');
+    const changed=await tx.marketSku.updateMany({where:{id,productId:current.productId,code:current.code},data:{...data,...attributes}});
+    if(!changed.count)throw new ConflictException('Вариант изменился. Обновите карточку.');
     return {id};
    });
   }catch(e){return uniqueConflict(e)}
