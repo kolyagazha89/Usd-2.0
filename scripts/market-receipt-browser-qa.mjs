@@ -46,9 +46,21 @@ try{
     if(p==='/auth/me')return route.fulfill({json:user});
     if(p==='/site-settings/public')return route.fulfill({json:{settings:{branding:{siteName:'USD'},features:{marketPilot:true,marketSandbox:true}}}});
     if(p==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true,offline:false,storefrontOpen:false}});
-    if(p==='/market/admin')return route.fulfill({json:{products:[item],points:[point],hasMore:false}});
+    if(p==='/market/admin')return route.fulfill({json:{products:[url.searchParams.get('product')===item.id?{...item,
+     variants:[mainSku,{...otherSku,isActive:true,inventory:[{id:'stock-other',warehouseId:point.id,onHand:8,reserved:2}]}]}:item],points:[point],hasMore:false}});
+    if(p==='/market/admin/adjust'&&req.method()==='POST')throw Error('Scanning must not post a stock adjustment');
+    if(p==='/market/admin/inventory/stock-other'&&req.method()==='GET')return route.fulfill({json:{items:[],hasMore:false}});
     if(p==='/market/admin/sandbox/receiving')return route.fulfill({json:{suppliers:[supplier],lots:[],hasMore:false,receiptDocuments:true}});
     if(p==='/market/admin/sandbox/receiving/skus')return route.fulfill({json:{items:[otherSku].filter(row=>row.code.toLowerCase().includes(url.searchParams.get('q').toLowerCase()))}});
+    if(p==='/market/admin/sandbox/counts/'+point.id+'/'+otherSku.id&&req.method()==='GET')return route.fulfill({json:{
+     stock:{id:'stock-other',onHand:8,reserved:2,version:'synthetic-v1'},counts:[],hasMore:false,
+    }});
+    if(p==='/market/admin/sandbox/counts'&&req.method()==='POST')throw Error('Scanning must not post a stock count');
+    if(p==='/market/admin/sku-lookup'){
+     const value=url.searchParams.get('value');
+     if(value!==otherSku.code&&value!=='0123456789012')return route.fulfill({status:404,json:{message:'Товар не найден.'}});
+     return route.fulfill({json:{product:{id:item.id,title:item.title,isActive:true},sku:{...otherSku,isActive:true}}});
+    }
     if(p==='/market/admin/sandbox/receiving/documents'){
      if(req.method()==='GET')return route.fulfill({json:{items:posted,hasMore:false}});
      const body=req.postDataJSON();calls.push(body);
@@ -97,6 +109,43 @@ try{
    await document.waitFor();assert.equal(await document.count(),1);
    await page.getByText('Состав накладной № USD-014',{exact:true}).click();
    await page.getByText('Белый · L · USD-TSHIRT-L',{exact:true}).waitFor();
+   const scanner=page.getByRole('region',{name:'Сканирование товара',exact:true});
+   const code=scanner.getByRole('textbox',{name:'Артикул или штрихкод',exact:true});
+   await code.fill('0123456789012');
+   await code.press('Enter');
+   await scanner.getByText('Выбран товар: Футболка USD · Белый · L · USD-TSHIRT-L',{exact:true}).waitFor();
+   await form.getByText('Артикул: USD-TSHIRT-L',{exact:true}).waitFor();
+   assert.equal(await form.getByRole('group',{name:/^Строка /}).count(),1);
+   await code.fill('USD-TSHIRT-L');
+   await code.press('Enter');
+   await scanner.getByText('Этот товар уже в накладной.',{exact:false}).waitFor();
+   assert.equal(await form.getByRole('group',{name:/^Строка /}).count(),1);
+   assert.equal(calls.length,2,'scan and duplicate scan must not post a stock document');
+   await page.getByRole('button',{name:'Инвентаризация',exact:true}).click();
+   const counts=page.getByRole('region',{name:'Инвентаризация USD Market'});
+   const countCode=counts.getByRole('textbox',{name:'Артикул или штрихкод',exact:true});
+   await countCode.fill('USD-SKU:USD-TSHIRT-L');
+   await countCode.press('Enter');
+   await counts.getByText('Выбран товар: Футболка USD · Белый · L · USD-TSHIRT-L',{exact:true}).waitFor();
+   const selection=counts.getByRole('form',{name:'Позиция для сверки'});
+   assert.equal(await selection.getByLabel('Товар',{exact:true}).inputValue(),'sku-l');
+   await selection.getByLabel('Точка',{exact:true}).selectOption(point.id);
+   await selection.getByRole('button',{name:'Открыть сверку'}).click();
+   const count=counts.getByRole('form',{name:'Сверка физического остатка'});
+   await count.waitFor();
+   assert.match(await count.locator('.usd-market-stock-summary dd').first().innerText(),/8/);
+   assert.equal(await count.getByRole('button',{name:'Подтвердить сверку'}).isDisabled(),true);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'stock scanner and result must fit the viewport');
+   await page.getByRole('button',{name:'Остатки',exact:true}).click();
+   const stockCode=page.getByRole('region',{name:'Сканирование товара',exact:true}).getByRole('textbox',{name:'Артикул или штрихкод',exact:true});
+   await stockCode.fill('USD:USD-TSHIRT-L');
+   await stockCode.press('Enter');
+   const stockForm=page.getByRole('form',{name:'Движение товара'});
+   await stockForm.getByLabel('Вариант товара',{exact:true}).locator('option[value="sku-l"]').waitFor({state:'attached'});
+   assert.equal(await stockForm.getByLabel('Вариант товара',{exact:true}).inputValue(),'sku-l');
+   assert.equal(await stockCode.evaluate(node=>document.activeElement===node),true,'catalog reload must keep the stock scanner focused');
+   await stockForm.getByLabel('Точка получения',{exact:true}).selectOption(point.id);
+   await stockForm.getByText('На складе: 8 · В резерве: 2 · Доступно: 6',{exact:true}).waitFor();
    assert.deepEqual(errors,[]);
    console.log(width,'multi-row receipt, remote SKU search and retry verified');
   }finally{await ctx.close()}

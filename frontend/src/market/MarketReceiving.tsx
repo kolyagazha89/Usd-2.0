@@ -3,6 +3,7 @@ import {apiPatch,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {price} from './market-model';
 import MarketReceiptDocument from './MarketReceiptDocument';
+import MarketStockProductScan,{type FoundStockProduct} from './MarketStockProductScan';
 
 type Point={id:string;name:string;isActive:boolean};
 type Choice={sku:{id:string;code:string;variant:string};title:string;productId:string};
@@ -21,10 +22,11 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
  const [sku,setSku]=useState(initialSku),[point,setPoint]=useState(''),[supplier,setSupplier]=useState(''),[supplierName,setSupplierName]=useState('');
  const [batch,setBatch]=useState(''),[date,setDate]=useState(''),[quantity,setQuantity]=useState('1'),[unitPrice,setUnitPrice]=useState('');
  const [page,setPage]=useState(0),[key,setKey]=useState<string|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [scanned,setScanned]=useState<FoundStockProduct|null>(null);
  const [lastReceipt,setLastReceipt]=useState<{batch:string;productId:string;sku:string}|null>(null);
  const data=usePublicResource<{suppliers:Supplier[];lots:Lot[];hasMore:boolean;receiptDocuments?:true}>(endpoint+'?page='+page);
  const suppliers=(data.data?.suppliers??[]).filter(row=>row.isActive),quantityNum=Number(quantity),minor=cost(unitPrice);
- const valid=Boolean(variants.some(row=>row.sku.id===sku)&&point&&supplier&&batch.trim()&&date&&Number.isInteger(quantityNum)&&quantityNum>0&&quantityNum<=1000000&&minor!==null);
+ const valid=Boolean((scanned?.id===sku||variants.some(row=>row.sku.id===sku))&&point&&supplier&&batch.trim()&&date&&Number.isInteger(quantityNum)&&quantityNum>0&&quantityNum<=1000000&&minor!==null);
  function changed(){setKey(null);setError('');setNotice('')}
  async function addSupplier(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!supplierName.trim()||busy)return;
@@ -52,7 +54,8 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
   try{
    await apiPost(endpoint,{skuId:sku,warehouseId:point,supplierId:supplier,batchCode:batch.trim(),receivedOn:date,quantity:quantityNum,unitCostMinor:minor,requestKey});
    const product=variants.find(row=>row.sku.id===sku);
-   setLastReceipt(product?{batch:batch.trim(),productId:product.productId,sku}:null);
+   const productId=product?.productId??(scanned?.id===sku?scanned.productId:null);
+   setLastReceipt(productId?{batch:batch.trim(),productId,sku}:null);
    setKey(null);setBatch('');setPage(0);setNotice('Тестовый приход записан. Остаток обновлён один раз.');data.retry();onChange();
   }catch(e){setError(e instanceof Error?e.message:'Не удалось записать приход.')}
   finally{setBusy(false)}
@@ -75,11 +78,13 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
     <button type="button" className="secondary-button" disabled={busy} onClick={()=>void toggle(item)}>{item.isActive?'Отключить':'Включить'}</button>
    </li>)}</ul>
   </details>
+  {data.data&&suppliers.length>0&&data.data.receiptDocuments!==true&&!busy&&!key&&<MarketStockProductScan onPicked={item=>{setScanned(item);setSku(item.id);changed();}}/>}
   {suppliers.length>0&&(data.data?.receiptDocuments===true?<MarketReceiptDocument points={points} suppliers={suppliers} variants={variants} initialSku={initialSku} onPosted={()=>{data.retry();onChange()}}/>:<form className="usd-market-admin-form" aria-label="Приход новой партии" onSubmit={event=>void record(event)}>
    <div className="form-grid-2">
     <label>Поставщик<select aria-label="Поставщик" value={supplier} disabled={busy} onChange={event=>{setSupplier(event.target.value);changed()}}><option value="">Выберите поставщика</option>
      {suppliers.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
     <label>Товар<select aria-label="Товар" value={sku} disabled={busy} onChange={event=>{setSku(event.target.value);changed()}}><option value="">Выберите товар</option>
+     {scanned&&!variants.some(row=>row.sku.id===scanned.id)&&<option value={scanned.id}>{scanned.label}</option>}
      {variants.map(row=><option key={row.sku.id} value={row.sku.id}>{row.title} · {row.sku.variant} · {row.sku.code}</option>)}</select></label>
     <label>Склад<select aria-label="Склад" value={point} disabled={busy} onChange={event=>{setPoint(event.target.value);changed()}}><option value="">Выберите склад</option>
      {activePoints.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>

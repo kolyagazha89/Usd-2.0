@@ -33,6 +33,7 @@ try{
   const item={id:'acdf0001',title:'Учебный мерч',description:'',category:'CLOTHING',isActive:false,variants:[]};
   const ops=[],previewCodes=['MANUAL-M','USD-ACDF0001-002'];let lost=false;
   const ctx=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
+  const a=await ctx.newPage();a.setDefaultTimeout(7500);
   await ctx.route('**/*',async r=>{
    const req=r.request(),url=new URL(req.url()),p=url.pathname;
    if(url.origin===base)return r.continue();
@@ -48,6 +49,7 @@ try{
     if(!lost){assert.equal(data.code,undefined);lost=true;return r.abort('failed')}
     assert.equal(data.requestKey,ops[0].requestKey);
     if(data.code){assert.equal(data.code,'FIXTURE-NEW');return r.fulfill({status:409,json:{message:'Вариант уже сохранён с другими данными.'}})}
+    item.variants=[{id:data.requestKey,code:'USD-ACDF0001-001',variant:data.variant,priceMinor:data.priceMinor,barcode:null,color:null,size:null,inventory:[],isActive:true}];
     return r.fulfill({json:{id:data.requestKey,code:'USD-ACDF0001-001'}});
    }
    if(p.endsWith('/size-run/preview')){
@@ -61,7 +63,6 @@ try{
    }
    return r.fulfill({json:[]});
   });
-  const a=await ctx.newPage();a.setDefaultTimeout(7500);
   await a.goto(base+'/admin/market?tab=catalog');
   await a.getByRole('button',{name:'Только необходимые',exact:true}).click({timeout:400}).catch(()=>{});
   await a.getByRole('button',{name:'Один вариант',exact:true}).click();
@@ -92,6 +93,14 @@ try{
   if([390,1440].includes(width))await bulk.screenshot({path:join(out,'PREVIEW-'+width+'.png')});
   await bulk.getByRole('button',{name:'Добавить варианты',exact:true}).click();
   await a.getByText('Вариантов добавлено: 1.',{exact:true}).waitFor();
+  // A server-assigned article must remain usable unchanged from editing through label selection.
+  await a.getByRole('button',{name:'Изменить вариант',exact:true}).click();
+  const issued=single.getByRole('textbox',{name:'Артикул SKU'});
+  assert.equal(await issued.inputValue(),'USD-ACDF0001-001');
+  assert.equal(await issued.isEditable(),false);
+  await single.getByRole('button',{name:'Отмена',exact:true}).click();
+  await a.getByRole('button',{name:'Этикетка: USD-ACDF0001-001',exact:true}).click();
+  await a.getByRole('form',{name:'Параметры этикетки'}).getByRole('img',{name:'Внутренний штрихкод USD:USD-ACDF0001-001',exact:true}).waitFor();
   await ctx.close();console.log(engine,width,'single+lost-response retry, manual override, structured auto forecast and commit');
  }
 }finally{await browser.close();await new Promise(r=>server.close(r))}

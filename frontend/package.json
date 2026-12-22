@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@types/three": "^0.186.0",
+    "@zxing/library": "0.21.3",
     "jsqr": "^1.4.0",
     "libphonenumber-js": "^1.11.20",
     "lucide-react": "^0.468.0",

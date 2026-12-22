@@ -1,5 +1,6 @@
 import {useState,type FormEvent} from 'react';
 import {apiPost} from '../api';
+import MarketStockProductScan,{type FoundStockProduct} from './MarketStockProductScan';
 import {usePublicResource} from '../public/use-public-resource';
 
 type Stock={id:string;onHand:number;reserved:number;version:string};
@@ -11,14 +12,14 @@ const endpoint='/market/admin/sandbox/counts';
 const format=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
 const variance=(value:number)=>value>0?'+'+value:String(value);
 
-function CountSheet({point,sku,onChange}:{point:string;sku:string;onChange:()=>void}){
+function CountSheet({point,sku,onChange,onNext}:{point:string;sku:string;onChange:()=>void;onNext:()=>void}){
  const [page,setPage]=useState(0),[stamp,setStamp]=useState(0);
  const route=endpoint+'/'+encodeURIComponent(point)+'/'+encodeURIComponent(sku)+'?page='+page;
  const data=usePublicResource<Sheet>(route);
  const [notice,setNotice]=useState('');
  const reset=()=>{setNotice('');setStamp(n=>n+1);data.retry()};
  return <>
-  {notice&&<p role="status">{notice}</p>}
+  {notice&&<><p role="status">{notice}</p><button type="button" className="secondary-button" onClick={onNext}>Выбрать другой товар</button></>}
   {data.loading&&<p role="status">Загружаем остаток…</p>}
   {data.failed&&<p role="alert">Остаток не загружен. Убедитесь, что для товара на этой точке был приход.{' '}
    <button className="secondary-button" onClick={reset}>Повторить</button></p>}
@@ -80,20 +81,23 @@ function CountForm({stock,onRecorded,onReload}:{stock:Stock;onRecorded:(row:Coun
 
 export default function MarketCounts({points,variants,onChange}:{points:Point[];variants:Choice[];onChange:()=>void}){
  const [sku,setSku]=useState(''),[point,setPoint]=useState(''),[selected,setSelected]=useState<{sku:string;point:string}|null>(null);
+ const [scanned,setScanned]=useState<FoundStockProduct|null>(null);
  return <section className="usd-market-returns" aria-label="Инвентаризация USD Market">
   <h2>Инвентаризация</h2>
   <p>Тестовая сверка. Считайте всё годное на полке, включая товар в резерве. Карантин и товар в пути не считайте.</p>
+  {!selected&&<MarketStockProductScan onPicked={item=>{setScanned(item);setSku(item.id);setSelected(null);}}/>}
   <form className="usd-market-admin-form" aria-label="Позиция для сверки" onSubmit={event=>{event.preventDefault();if(point&&sku)setSelected({sku,point})}}>
    <div className="form-grid-2">
-    <label>Точка<select value={point} onChange={event=>{setPoint(event.target.value);setSelected(null)}} required>
+    <label>Точка<select aria-label="Точка" value={point} onChange={event=>{setPoint(event.target.value);setSelected(null)}} required>
      <option value="">Выберите точку</option>{points.filter(item=>item.isActive).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label>
-    <label>Товар<select value={sku} onChange={event=>{setSku(event.target.value);setSelected(null)}} required>
-     <option value="">Выберите товар</option>{variants.map(item=><option key={item.sku.id} value={item.sku.id}>{item.title} · {item.sku.variant} · {item.sku.code}</option>)}
+    <label>Товар<select aria-label="Товар" value={sku} onChange={event=>{setSku(event.target.value);setSelected(null)}} required>
+     <option value="">Выберите товар</option>{scanned&&!variants.some(item=>item.sku.id===scanned.id)&&<option value={scanned.id}>{scanned.label}</option>}{variants.map(item=><option key={item.sku.id} value={item.sku.id}>{item.title} · {item.sku.variant} · {item.sku.code}</option>)}
     </select></label>
    </div>
    <button className="secondary-button" type="submit" disabled={!point||!sku}>Открыть сверку</button>
   </form>
-  {selected&&<CountSheet key={selected.point+':'+selected.sku} {...selected} onChange={onChange}/>}
+  {selected&&<CountSheet key={selected.point+':'+selected.sku} {...selected} onChange={onChange}
+   onNext={()=>{setSelected(null);setSku('');setScanned(null);}}/>}
  </section>;
 }

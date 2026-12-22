@@ -12,10 +12,13 @@ export function ean13Pattern(value:string|null):string|null{
  return '101'+left.join('')+'01010'+digits.slice(7).map(digit=>inverse(odd[digit])).join('')+'101';
 }
 
-export function marketLabelKind(code:string,barcode:string|null){
+export function marketStockQr(code:string){
  if(!/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(code))return null;
- if(barcode&&ean13Pattern(barcode))return {format:'EAN13',data:barcode} as const;
  return {format:'QR',data:'USD-MARKET-SKU:'+code} as const;
+}
+
+export function marketManufacturerLabel(barcode:string|null){
+ return barcode&&ean13Pattern(barcode)?{format:'EAN13',data:barcode} as const:null;
 }
 
 export function labelQuantity(raw:string){

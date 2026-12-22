@@ -2489,9 +2489,26 @@ try{
       await page.emulateMedia({media:'screen'});
       await labelPreview.screenshot({path:path.join(output,`MARKET-LABEL-${width}.png`)});
       await format.getByRole('combobox',{name:'Вариант для этикетки',exact:true}).selectOption('fixture-label-ean');
-      await labelPreview.getByRole('img',{name:'Штрихкод EAN-13 4006381333931',exact:true}).waitFor();
+      const stockSource=format.getByRole('radio',{name:'Складской USD',exact:true});
+      const manufacturerSource=format.getByRole('radio',{name:'EAN-13 производителя',exact:true});
+      const stockLabel='Внутренний штрихкод USD:USD-SHIRT-L';
+      const manufacturerLabel='Штрихкод EAN-13 4006381333931';
+      const printedLabels=page.locator('.usd-market-label-paper svg');
+      const assertPrinted=async expected=>assert.deepEqual(
+       await printedLabels.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),[expected,expected]);
+      // Having an EAN on file must never silently replace the permanent warehouse code.
+      assert.equal(await stockSource.isChecked(),true);
+      await labelPreview.getByRole('img',{name:stockLabel,exact:true}).waitFor();
       await labelPreview.getByText('USD-SHIRT-L',{exact:true}).waitFor();
+      await assertPrinted(stockLabel);
+      await manufacturerSource.check();
+      await labelPreview.getByRole('img',{name:manufacturerLabel,exact:true}).waitFor();
+      await labelPreview.getByText('EAN-13 производителя · USD-SHIRT-L',{exact:true}).waitFor();
+      await assertPrinted(manufacturerLabel);
       await labelPreview.screenshot({path:path.join(output,`MARKET-EAN-${width}.png`)});
+      await stockSource.check();
+      await labelPreview.getByRole('img',{name:stockLabel,exact:true}).waitFor();
+      await assertPrinted(stockLabel);
 
       await chooseArea('Получение');
       const accessTab=page.getByRole('button',{name:'Сотрудники выдачи',exact:true});

@@ -4,7 +4,7 @@ type Tab={id:MarketTab;label:string;sandbox?:true;offline?:true};
 type MarketArea={id:MarketAreaId;label:string;tabs:Tab[]};
 const areas:MarketArea[]=[
  {id:'catalog',label:'Каталог',tabs:[
-  {id:'catalog',label:'Товары'},{id:'labels',label:'Этикетки',sandbox:true},{id:'preorder',label:'Предзаказы',sandbox:true},
+  {id:'catalog',label:'Товары'},{id:'labels',label:'Этикетки'},{id:'preorder',label:'Предзаказы',sandbox:true},
  ]},
  {id:'stock',label:'Склад',tabs:[
   {id:'stock',label:'Остатки'},{id:'receiving',label:'Поставки',sandbox:true},{id:'transfers',label:'Перемещения',sandbox:true},
