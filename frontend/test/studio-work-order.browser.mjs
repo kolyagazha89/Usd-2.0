@@ -97,6 +97,23 @@ try{
     assert.match(await portfolio.getByRole('link',{name:'Редактировать: Монтаж усилителя'}).getAttribute('href'),new RegExp(`work=${fixtures[0].id}$`));
     const preview=portfolio.getByRole('link',{name:'Предпросмотр: Монтаж усилителя'});
     assert.equal(await preview.getAttribute('href'),previewPath(fixtures[0]));
+    // If someone tabs to a control as soon as the order list mounts, the
+    // mode transition must not steal it on the next animation frame.
+    const keptFirstControl=await opener.evaluate(button=>new Promise((resolve,reject)=>{
+     const region=button.closest('[role="region"]')??button.closest('section');
+     if(!region)throw new Error('Portfolio region was not mounted');
+     const mounted=new MutationObserver(()=>{
+      const control=region?.querySelector('button[aria-label="Опустить: Монтаж усилителя"]');
+      if(!control)return;
+      clearTimeout(deadline);mounted.disconnect();control.focus();
+      requestAnimationFrame(()=>resolve(document.activeElement===control));
+     });
+     const deadline=setTimeout(()=>{mounted.disconnect();reject(new Error('Order controls did not mount'));},7500);
+     mounted.observe(region,{childList:true,subtree:true});button.click();
+    }));
+    assert.equal(keptFirstControl,true,'opening the order editor must not steal focus on the next frame');
+    await order.getByRole('button',{name:'Отмена',exact:true}).click();
+    await opener.waitFor();
     await page.getByLabel('О студии').fill('Локальные правки профиля');
     await start();
     await order.getByRole('heading',{name:'Порядок работ',exact:true}).waitFor();

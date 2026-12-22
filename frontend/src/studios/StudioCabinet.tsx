@@ -65,7 +65,12 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const [profileNeedsReview,setProfileNeedsReview]=useState(false);
  const orderOpener=useRef<HTMLButtonElement>(null),orderHeading=useRef<HTMLHeadingElement>(null);
  const movedControl=useRef<HTMLButtonElement|null>(null);
+ const orderFocus=useRef<'heading'|'opener'|null>(null);
  useLayoutEffect(()=>{
+  // Focus the newly mounted control at commit time, so a later frame
+  // cannot steal focus from someone who already started moving a work.
+  if(orderFocus.current==='heading'&&order){orderFocus.current=null;orderHeading.current?.focus();}
+  if(orderFocus.current==='opener'&&!order){orderFocus.current=null;orderOpener.current?.focus();}
   const control=movedControl.current;
   movedControl.current=null;
   // WebKit can drop focus when React moves the keyed row in the DOM.
@@ -104,13 +109,13 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   if(submitting.current||unsaved&&!window.confirm('В кабинете есть несохранённые изменения. Открыть редактор без них?'))event.preventDefault();
  }
  function closeOrder(){
+  orderFocus.current='opener';
   setOrder(null);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');
-  requestAnimationFrame(()=>orderOpener.current?.focus());
  }
  function beginOrder(){
   if(!canOrder||submitting.current)return;
+  orderFocus.current='heading';
   setOrder(baseOrder);setOrderStale(false);setOrderUncertain(false);setOrderPosition('');setWorkFeedback({});
-  requestAnimationFrame(()=>orderHeading.current?.focus());
  }
  function moveInOrder(index:number,offset:-1|1,control:HTMLButtonElement){
   if(!order||submitting.current||orderStale||orderUncertain)return;
