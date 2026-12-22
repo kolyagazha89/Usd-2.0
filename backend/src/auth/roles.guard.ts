@@ -98,6 +98,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(path==='/studio-applications/me/cabinet'&&method==='GET')
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+$/.test(path)&&method==='PATCH')
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/[^/]+\/(?:document|visibility)$/.test(path))
+  ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/visibility$/.test(path))
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/order$/.test(path))
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos$/.test(path)&&method==='POST')
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos\/[^/]+$/.test(path)&&method==='GET');

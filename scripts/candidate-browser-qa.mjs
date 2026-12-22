@@ -46,9 +46,11 @@ const settings={features:{communityFollows:true,audioTools:true,marketPilot:true
 settings.news.push({id:'wiki-fixture',title:'Расчёт объёма короба',excerpt:'Практическая инструкция редакции.',body:'Проверьте внутренние размеры и полезный объём.',
  isPublished:true,publishedAt:'2026-11-18T10:00:00Z',wiki:{topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-17',
  sources:[{label:'Технический источник USD',href:'https://example.invalid/fixture-wiki'}]}});
-const studioFixture={id:'studio-fixture',name:'Тестовая студия USD',tier:'STUDIO',isActive:true,isPublished:true,
+const studioFixture={id:'studio-00000000-0000-4000-8000-000000000001',name:'Тестовая студия USD',tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,
  description:'Синтетическое портфолио, не реальная студия.',studioProfile:{city:'Тюмень',verifiedOn:'2026-12-11',
  services:['Установка','Настройка'],contactUrl:'https://example.invalid/studio/contact',portfolioUrl:'https://example.invalid/studio/portfolio'}};
+// Publication is server state, independent of the reading tab or route alias.
+settings.partners.push(studioFixture);
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
@@ -296,12 +298,6 @@ try{
        }
       }
       if(method==='GET'||method==='PATCH')return route.fulfill({json:{settings:{...settings,featureControls:featureFixture,market:storefrontFixture,_marketRevision:storefrontRevision}}});
-     }
-     if(method==='GET'&&routePath==='/site-settings/public'){
-      const active=new URL(context.pages()[0]?.url()??base,base);
-      if(active.pathname==='/partners'&&active.searchParams.get('view')==='studios'){
-       return route.fulfill({json:{settings:{...settings,partners:[...(settings.partners??[]),studioFixture]}}});
-      }
      }
      if(role==='ADMIN'&&method==='POST'&&routePath==='/media/prepare'){
       const input=request.postDataJSON();
@@ -1990,6 +1986,7 @@ try{
      if(route==='/partners'){
       for(const tier of ['general','premium','regular'])assert.equal(await page.locator('.usd-partner-tier--'+tier+' .usd-partner-card').count(),1,'partner tier '+tier);
       assert.equal(await page.getByText('Скрытый тестовый').count(),0,'hidden partner must not appear');
+      assert.equal(await page.locator('.usd-partner-showcase').getByText(studioFixture.name,{exact:true}).count(),0,'directory-only studio is not a sponsor');
       row.partnerHierarchy='all three CMS tiers rendered; hidden partner excluded';
      }
      if(route==='/'&&role===null){
@@ -2773,14 +2770,19 @@ try{
       const studios=page.getByRole('region',{name:'Каталог студий автозвука'});
       await studios.getByRole('combobox',{name:'Город',exact:true}).selectOption('Тюмень');
       await studios.getByRole('button',{name:'Найти студию'}).click();
-      await page.waitForURL(url=>url.searchParams.get('city')==='Тюмень');
-      await studios.getByRole('link',{name:'Открыть карточку'}).click();
+      const filtered=url=>url.pathname==='/usd-pro'&&url.searchParams.get('view')==='studios'&&url.searchParams.get('city')==='Тюмень';
+      await page.waitForURL(url=>filtered(url)&&!url.searchParams.has('studio'));
+      const openStudio=studios.getByRole('link',{name:'Открыть карточку: Тестовая студия USD',exact:true});
+      await openStudio.click();
+      await page.waitForURL(url=>filtered(url)&&url.searchParams.get('studio')===studioFixture.id);
       await page.getByRole('heading',{name:'Тестовая студия USD'}).waitFor();
       const studio=page.getByRole('article',{name:'Карточка студии'});
       assert.equal(await studio.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),'https://example.invalid/studio/contact');
       await studio.screenshot({path:path.join(output,`STUDIOS-${width}.png`)});
       await studio.getByRole('link',{name:'Все студии автозвука'}).click();
-      await studios.waitFor();
+      await page.waitForURL(url=>filtered(url)&&!url.searchParams.has('studio'));
+      await openStudio.waitFor();
+      assert.equal(await studios.getByRole('combobox',{name:'Город',exact:true}).inputValue(),'Тюмень');
      }
      if(role==='PARTICIPANT'&&['/participants/p1?community=1','/teams/USD%20Follow%20Team'].includes(route)){
       const team=route.startsWith('/teams');

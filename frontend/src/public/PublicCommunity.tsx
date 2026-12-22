@@ -56,7 +56,7 @@ function PublicCarPassport({car,accountId,showEquipment,journalFirst}:{car:any;a
  </>;
 }
 
-export default function PublicCommunity({path,go,settings,accountId,loadingSettings=false,settingsFailed=false}:{path:string;go:(path:string)=>void;settings:any;accountId?:string;loadingSettings?:boolean;settingsFailed?:boolean}){
+export default function PublicCommunity({path,go,settings,accountId,loadingSettings=false,settingsFailed=false,studioReaderPending=false}:{path:string;go:(path:string)=>void;settings:any;accountId?:string;loadingSettings?:boolean;settingsFailed?:boolean;studioReaderPending?:boolean}){
  const segments=path.split('?')[0].split('/').filter(Boolean),kind=segments[0];let id='';try{id=decodeURIComponent(segments[1]??'')}catch{/* invalid share link */}
  const [entity,E]=useState<any>(null),[loading,L]=useState(()=>['participants','cars'].includes(kind)&&Boolean(id)),[error,F]=useState(''),[retry,R]=useState(0);
  useEffect(()=>{E(null);F('');if(!['participants','cars'].includes(kind)||!id){L(false);return;}let active=true;L(true);const url=kind==='cars'&&id?'/cars/'+encodeURIComponent(id):kind==='participants'&&id?'/participants/'+encodeURIComponent(id):'/participants';apiGet<any>(url).then(r=>{if(!active)return;E(r?.data??r)}).catch(e=>{if(active&&!(id&&['participants','cars'].includes(kind)&&(e as {status?:number})?.status===404))F((kind==='participants'?'Не удалось загрузить профиль.':'Не удалось загрузить автомобиль.')+' Проверьте соединение и попробуйте ещё раз.')}).finally(()=>{if(active)L(false)});return()=>{active=false}},[kind,id,retry]);
@@ -102,7 +102,7 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
  if(kind==='partners'||kind==='usd-pro'){
   const studios=studioRoute,studioEnabled=settings?.features?.usdPro!==false;
   const partners=visiblePartners(settings.partners,studios?'USD_PRO':'PARTNERS');
-  return <>{!(kind==='usd-pro'&&segments[2]==='works')&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled?<EmptyState title="Каталог студий автозвука пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory key={accountId} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
+  return <>{!(kind==='usd-pro'&&segments[2]==='works')&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled?<EmptyState title="Каталог студий автозвука пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory readerPending={studioReaderPending} key={accountId} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
  if(kind==='documents'&&id)return <PublicDocumentReader documentKey={id} document={settings.legal?.documents?.[id]}/>;
  if(kind==='documents'){
   const {status,files}=publicDocumentListState(settings?.legal,settings?.registration,loadingSettings);

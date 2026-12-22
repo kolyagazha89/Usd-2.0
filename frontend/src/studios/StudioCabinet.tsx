@@ -3,6 +3,8 @@ import {ArrowDown,ArrowUp} from 'lucide-react';
 import {apiGet,apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl} from '../api';
 import {Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
+import StudioOwnerVisibility from './StudioOwnerVisibility';
+import {isStudioPubliclyVisible,studioVisibilityCaption,studioProfileDraftVisibilityRevision} from './studio-owner-visibility-model';
 import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSource,type StudioProfileDraft} from './studio-preview-navigation';
 import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile,type StudioWork} from './studio-model';
 
@@ -24,7 +26,7 @@ export function PhotoPreview({photo,studioId}:{photo:{id:string;caption:string};
  return src?<img src={src} alt={photo.caption||'Предпросмотр работы'}/>:<span role="status">Загружаем фото…</span>;
 }
 
-export type StudioCabinetCard={canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+export type StudioCabinetCard={canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
 type Card=StudioCabinetCard;
 export function useStudioCabinet(accountId?:string){
  const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
@@ -59,7 +61,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const headingId=useId(),portfolioId=useId(),profileId=useId(),servicesHelpId=useId();
  const [saved,setSaved]=useState(card),[archivedWorks,setArchivedWorks]=useState(card.archivedWorks??[]);
  const [description,setDescription]=useState(card.description),[services,setServices]=useState(card.profile.services.join('; '));
- const [operation,setOperation]=useState<'profile'|'restore'|'order-save'|'order-refresh'|null>(null);
+ const [operation,setOperation]=useState<'profile'|'restore'|'visibility'|'order-save'|'order-refresh'|null>(null);
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
  const [order,setOrder]=useState<string[]|null>(null),[orderStale,setOrderStale]=useState(false),[orderUncertain,setOrderUncertain]=useState(false),[orderPosition,setOrderPosition]=useState('');
  const [profileNeedsReview,setProfileNeedsReview]=useState(false);
@@ -104,6 +106,10 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   else drafts.delete(card.id);
  },[drafts,card.id,description,services,revision,unsaved]);
  const cabinetUrl=endpoint+'/'+encodeURIComponent(card.id);
+ function commitVisibility(next:Card){
+  acceptCabinetSnapshot(next);
+  if(Array.isArray(next.archivedWorks))setArchivedWorks(next.archivedWorks);
+ }
  const writerLink=(id:string)=>'/participant/studio/write?author='+encodeURIComponent(card.id)+'&work='+encodeURIComponent(id);
  function guardWriterLink(event:MouseEvent<HTMLAnchorElement>){
   if(submitting.current||unsaved&&!window.confirm('В кабинете есть несохранённые изменения. Открыть редактор без них?'))event.preventDefault();
@@ -128,13 +134,12 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  }
  // A portfolio refresh may observe independent profile edits. Never discard work
  // entered in this tab or silently overwrite someone else's edit to that field.
- function acceptPortfolioSnapshot(updated:Card){
+ function acceptCabinetSnapshot(updated:Card){
   const beforeServices=saved.profile.services.join('; '),afterServices=updated.profile.services.join('; ');
-  // The same profile can acquire a new revision after only works change.
-  // Rebase a pinned preview draft only when its original profile is known.
-  if(draftRevision.current&&draftRevision.current===saved.revision&&saved.description===updated.description&&
-   saved.profile.services.length===updated.profile.services.length&&saved.profile.services.every((service,index)=>service===updated.profile.services[index]))
-   draftRevision.current=updated.revision;
+  // A non-profile write can advance the shared revision. A preview draft
+  // may only rebase if its original profile and revision are still known.
+  if(draftRevision.current!==undefined)
+   draftRevision.current=studioProfileDraftVisibilityRevision(saved,updated,draftRevision.current);
   if(description===saved.description)setDescription(updated.description);
   if(services===beforeServices)setServices(afterServices);
   if(description!==saved.description&&updated.description!==saved.description&&description!==updated.description||
@@ -151,7 +156,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
    const updated=await apiPatch<Card>(cabinetUrl+'/works/order',{revision,workIds:order});
    if(updated?.id!==card.id||!updated.revision||!Array.isArray(updated.profile?.services)||!sameOrder(orderedIds(updated.profile.works??[]),order))
     throw new Error('Сервер не подтвердил новый порядок. Можно повторить.');
-   acceptPortfolioSnapshot(updated);closeOrder();setWorkFeedback({notice:'Порядок работ сохранён.'});
+   acceptCabinetSnapshot(updated);closeOrder();setWorkFeedback({notice:'Порядок работ сохранён.'});
   }catch(e){
    if((e as {status?:number}|null)?.status===409){
     setOrderStale(true);setWorkFeedback({error:'Портфолио изменилось. Сверьте свежий список перед сохранением.'});
@@ -169,7 +174,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
    const data=await apiGet<{items:Card[]}>(endpoint);
    const updated=data.items?.find(item=>item.id===card.id);
    if(!updated?.revision||!Array.isArray(updated.profile?.services))throw new Error();
-   acceptPortfolioSnapshot(updated);
+   acceptCabinetSnapshot(updated);
    if(Array.isArray(updated.archivedWorks))setArchivedWorks(updated.archivedWorks);
    const fresh=orderedIds(updated.profile.works??[]);
    if(updated.canOrderStudioWorks!==true||fresh.length<2){closeOrder();setWorkFeedback({notice:'Список обновлён. Менять порядок пока нельзя.'});return;}
@@ -193,7 +198,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
    const updated=await apiPatch<Card>(cabinetUrl+'/works/'+encodeURIComponent(id)+'/visibility',{revision,action:'restore'});
    if(updated.id!==card.id||!updated.revision||!updated.profile.works?.some(w=>w.id===id))
     throw new Error('Сервер не подтвердил возврат работы. Обновите кабинет.');
-   acceptPortfolioSnapshot(updated);setArchivedWorks(old=>old.filter(w=>w.id!==id));setWorkFeedback({notice:'Работа возвращена в портфолио.'});
+   acceptCabinetSnapshot(updated);setArchivedWorks(old=>old.filter(w=>w.id!==id));setWorkFeedback({notice:'Работа возвращена в портфолио.'});
   }catch(e){setWorkFeedback({error:e instanceof Error?e.message:'Не удалось вернуть работу.'});}
   finally{submitting.current=false;setOperation(null);}
  }
@@ -219,8 +224,11 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  }
  return <article className="usd-studio-cabinet-card" aria-labelledby={headingId}>
   <header className="usd-studio-cabinet-heading"><div><h3 id={headingId}>{saved.name}</h3>
-   <p>{saved.profile.city} · {saved.isPublished&&saved.isActive?'Карточка опубликована':'Карточка скрыта редакцией'}</p></div>
-   {saved.isPublished&&saved.isActive&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}</header>
+   <p>{saved.profile.city} · {studioVisibilityCaption(saved)}</p></div>
+   {isStudioPubliclyVisible(saved)&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}</header>
+  <StudioOwnerVisibility cabinetUrl={cabinetUrl} snapshot={saved} disabled={busy||!!order} onCommitted={commitVisibility} onBusyChange={pending=>{
+   submitting.current=pending;setOperation(pending?'visibility':null);
+  }}/>
   <section className="usd-studio-cabinet-portfolio" aria-labelledby={portfolioId}>
    <header className="usd-studio-cabinet-section-head"><h4 id={portfolioId}>Портфолио</h4>
     {!order&&<div className="usd-studio-cabinet-portfolio-actions">

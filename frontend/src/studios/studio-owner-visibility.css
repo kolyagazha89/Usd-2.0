@@ -1,0 +1,9 @@
+.usd-studio-visibility{min-width:0;padding-block-start:clamp(14px,3vw,24px);border-top:1px solid var(--u-border,#3a404b);display:grid;gap:8px;justify-items:start}
+.usd-studio-visibility-head,.usd-studio-visibility-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.usd-studio-visibility h4,.usd-studio-visibility p{margin:0}
+.usd-studio-visibility-state{color:#c3ccd4;font-size:.825rem}
+.usd-studio-visibility-state::before{content:'';display:inline-block;width:6px;height:6px;border-radius:100%;margin-inline-end:6px;vertical-align:2px;background:#a0a9b5}
+.usd-studio-visibility-state[data-state=visible]::before{background:#75c899}
+.usd-studio-visibility .u-btn{min-height:44px;max-width:100%;white-space:normal}
+.usd-studio-visibility-confirm{display:grid;gap:8px}
+.usd-studio-visibility .usd-studio-visibility-error{color:#ffb9c3}

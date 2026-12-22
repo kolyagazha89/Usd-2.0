@@ -3,7 +3,7 @@ import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,typ
 import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
-import {fromStudioApplication,isStudioPlacement,publicPartner,retainStudioOwnerVisibilityInPartnerPatch,studioPlacement} from './studio-placement';
+import {fromStudioApplication,isStudioPlacement,publicPartner,retainStudioOwnerVisibilityInPartnerPatch,studioOwnerVisibilityVersion,studioPlacement} from './studio-placement';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
@@ -454,10 +454,12 @@ export class SiteSettingsService{
           const placement=publicPartner(partner,s.featureControls?.usdPro===true);
           if(!placement)return [];
           const imageLayout=readPartnerImageLayout(partner.imageLayout);
+          const ownerVisibilityVersion=studioOwnerVisibilityVersion(partner);
           return [{...Object.fromEntries(Object.entries(partner).filter(([key]) =>
             ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
             ...(placement.studioPlacement?{studioPlacement:placement.studioPlacement}:{}),
-            ...(imageLayout?{imageLayout}:{}),...(placement.studioProfile?{studioProfile:placement.studioProfile}:{})}];
+            ...(imageLayout?{imageLayout}:{}),...(placement.studioProfile?{studioProfile:placement.studioProfile}:{}),
+            ...(placement.studioProfile&&fromStudioApplication(partner.id)&&ownerVisibilityVersion>0?{ownerVisibilityVersion}:{})}];
         }),
         news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
           (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
