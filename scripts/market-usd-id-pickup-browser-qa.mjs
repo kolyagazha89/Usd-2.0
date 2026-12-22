@@ -28,9 +28,10 @@ try{
   import {PremiumProvider} from '${join(root,'src/public/PremiumShell.tsx')}';
   import '${join(root,'src/participant/member-experience.css')}';
   import '${join(root,'src/market/market-event-pickup.css')}';
+  import '${join(root,'src/market/market-retail.css')}';
   const args=new URLSearchParams(location.search);
   createRoot(document.querySelector('#root')).render(args.has('desk')
-   ?<MarketPickupDesk eventProof operator onIssued={()=>{window.confirmed=(window.confirmed??0)+1}}/>
+   ?<div className="usd-market"><MarketPickupDesk eventProof operator onIssued={()=>{window.confirmed=(window.confirmed??0)+1}}/></div>
    :args.has('order')?<PremiumProvider go={()=>{}}><MarketPickupCode id={args.get('order')!} eventPilot/></PremiumProvider>
    :<UsdId participantId={args.has('athlete')?'synthetic-participant':undefined} defaultExpanded showWhenUnavailable/>);`);
  await build({root:temp,configFile:false,plugins:[],logLevel:'warn',esbuild:{jsx:'automatic'},define:{'import.meta.env.VITE_API_URL':JSON.stringify(api)},
@@ -156,6 +157,7 @@ try{
   await number.fill(outside);await desk.getByRole('button',{name:'Найти тестовый заказ'}).click();await desk.getByRole('textbox',{name:/PIN/i}).waitFor();
   await prepare.click();
   const scan=desk.getByRole('button',{name:'Сканировать USD ID'});
+  assert.ok(await scan.evaluate(el=>el.classList.contains('usd-retail-cta')&&el.getBoundingClientRect().height>=44&&getComputedStyle(el).backgroundColor!=='rgba(0, 0, 0, 0)'),'public scan uses the branded storefront CTA');
   await desk.evaluate(()=>{window.deny=true});await scan.click();
   await desk.getByRole('alert').filter({hasText:/Разрешите камеру/}).waitFor();
   await desk.evaluate(async svg=>{window.deny=false;await window.setQr(svg)},publicId);await scan.click();
@@ -164,6 +166,7 @@ try{
   await desk.getByRole('alert').filter({hasText:/QR устарел/}).waitFor();assert.equal(preview,1);assert.equal(issued,0);
   await desk.evaluate(svg=>window.setQr(svg),current);await scan.click();
   await desk.getByRole('button',{name:'Подтвердить выдачу'}).waitFor();
+  assert.equal(await scan.evaluate(el=>el.classList.contains('usd-retail-cta')),false,'after scan confirmation is the only primary action');
   assert.equal(await desk.getByRole('button',{name:'Подтвердить выдачу'}).isEnabled(),false);assert.equal(issued,0);
   await desk.getByRole('spinbutton',{name:/Футболка/}).fill('1');await desk.getByRole('button',{name:'Подтвердить выдачу · 1 шт.'}).click();
   await desk.getByRole('status').filter({hasText:/Позиции выданы/}).waitFor();assert.equal(issued,1);assert.equal(last.stageId,scope.stageId);assert.equal(last.warehouseId,scope.warehouseId);

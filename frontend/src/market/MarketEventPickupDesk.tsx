@@ -112,14 +112,13 @@ export default function MarketEventPickupDesk({context,onIssued,onScopeError,blo
  }
  if(denied)return null;
  return <section aria-label="Выдача по USD ID" className="usd-market-admin-card usd-market-pickup-workspace">
-  <h2>Выдача на этапе</h2>
-  <p>{context.stageName} · {context.warehouseName}</p>
-  <p>Попросите открыть «Мой USD ID» у покупателя. Само сканирование не выдаёт товар.</p>
-  {!readback&&<MarketPickupCamera onProof={key=>void preview(key)} disabled={busy||blocked}/>}
+  <header className="usd-pickup-heading"><p>{context.stageName} · {context.warehouseName}</p><h2>Выдача на этапе</h2></header>
+  <p className="usd-pickup-instruction">Попросите покупателя показать USD ID. Количество подтвердите после сканирования.</p>
+  {!readback&&<MarketPickupCamera secondary={Boolean(receipt)} onProof={key=>void preview(key)} disabled={busy||blocked}/>}
   {busy&&<p role="status">Проверяем данные…</p>}
   {error&&<p role="alert">{error}</p>}
   {note&&<p role="status">{note}</p>}
-  {readback&&<button type="button" className="secondary-button" disabled={busy} onClick={()=>void finishReadback()}>Сверить заказ</button>}
+  {readback&&<button type="button" className="secondary-button u-btn u-quiet" disabled={busy} onClick={()=>void finishReadback()}>Сверить заказ</button>}
   {receipt&&<div>
    {receipt.preview.orders.length>1&&<fieldset disabled={busy||blocked}>
     <legend>Выберите готовый заказ</legend>
@@ -132,8 +131,8 @@ export default function MarketEventPickupDesk({context,onIssued,onScopeError,blo
      type="number" inputMode="numeric" min={0} max={item.quantity-item.issuedQuantity} step={1} value={counts[item.id]??0}
      onChange={event=>{const n=Number(event.target.value);setCounts(prev=>({...prev,[item.id]:Number.isInteger(n)?Math.min(item.quantity-item.issuedQuantity,Math.max(0,n)):0}))}}/>
      <small>Доступно к выдаче: {item.quantity-item.issuedQuantity}</small></label>)}
-    <button type="button" className="secondary-button" onClick={()=>setCounts(Object.fromEntries(order.items.map(item=>[item.id,item.quantity-item.issuedQuantity])))}>Выбрать всё</button>
-    <button type="button" className="primary-button" disabled={!lines.length||busy||blocked} onClick={()=>void issue()}>Подтвердить выдачу{lines.length?' · '+lines.reduce((sum,line)=>sum+line.quantity,0)+' шт.':''}</button>
+    <button type="button" className="secondary-button u-btn u-quiet" onClick={()=>setCounts(Object.fromEntries(order.items.map(item=>[item.id,item.quantity-item.issuedQuantity])))}>Выбрать всё</button>
+    <button type="button" className="primary-button usd-retail-cta" disabled={!lines.length||busy||blocked} onClick={()=>void issue()}>Подтвердить выдачу{lines.length?' · '+lines.reduce((sum,line)=>sum+line.quantity,0)+' шт.':''}</button>
    </fieldset>}
   </div>}
  </section>;

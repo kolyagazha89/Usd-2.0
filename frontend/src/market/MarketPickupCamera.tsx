@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
+import {ScanLine} from 'lucide-react';
 import {readMarketPickupProof} from './market-pickup-proof-model';
 
-export default function MarketPickupCamera({onProof,disabled}:{onProof:(proof:string)=>void;disabled:boolean}){
+export default function MarketPickupCamera({onProof,disabled,secondary=false}:{onProof:(proof:string)=>void;disabled:boolean;secondary?:boolean}){
  const player=useRef<HTMLVideoElement>(null),stopRef=useRef<null|(()=>void)>(null);
  const [active,setActive]=useState(false),[error,setError]=useState('');
  const current=useRef(onProof);current.current=onProof;
@@ -58,7 +59,7 @@ export default function MarketPickupCamera({onProof,disabled}:{onProof:(proof:st
    :'Не удалось включить камеру. Проверьте подключение и повторите сканирование.')}}
  }
  return <div className="usd-market-pickup-camera">
-  <button type="button" className={active?'secondary-button':'primary-button'} onClick={()=>active?close():void start()} disabled={disabled}>{active?'Закрыть камеру':'Сканировать USD ID'}</button>
+  <button type="button" className={active||secondary?'secondary-button u-btn u-quiet':'primary-button usd-retail-cta'} onClick={()=>active?close():void start()} disabled={disabled}>{!active&&<ScanLine aria-hidden="true" size={19}/>} {active?'Закрыть камеру':'Сканировать USD ID'}</button>
   <div hidden={!active}>
    <video ref={player} muted playsInline autoPlay aria-label="Камера для QR выдачи" style={{width:'100%',maxWidth:480,maxHeight:'40vh',objectFit:'contain',background:'#111'}}/>
    <p role="status">Наведите камеру на открытый USD ID покупателя.</p>
