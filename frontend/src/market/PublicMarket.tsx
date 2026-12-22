@@ -451,7 +451,7 @@ function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{a
  if(id&&order)return <section className="p-section usd-market-order" aria-label="Тестовый заказ">
   <Link className="u-back" to={marketOrderListPath(query.get('fromPage'))}>К моим заказам</Link>
   <div className="u-panel usd-market-card"><h2>Тестовый заказ №{order.id.slice(0,8)}</h2>
-   <p role="status">{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p>
+   <p role="status">{order.paidCancellation?'Отменён до отгрузки':order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p>
    {!order.testPayment&&(!sandbox||paused||order.state!=='HELD')&&<p>
     {order.receivingMethod==='PICKUP'?'Самовывоз':'Склад'} · {order.warehouse.name}
    </p>}
@@ -469,7 +469,7 @@ function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{a
     </dl>
     <small>Подтверждено <time dateTime={order.testPayment.approvedAt}>{marketTime(order.testPayment.approvedAt)}</time>. Это не кассовый чек.</small>
    </section>:<p><span>Товары: </span><strong className="usd-market-price">{price(order.totalMinor)}</strong></p>}
-   <p>{order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
+   <p>{order.paidCancellation?'Тестовая оплата отменена полностью: '+price(order.paidCancellation.totalMinor)+'. Реальные деньги не списывались.':order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
    {detail.failed&&<PublicReadError retry={detail.retry} stale>Не удалось обновить заказ.</PublicReadError>}
   </div>
   {sandbox&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
@@ -495,7 +495,7 @@ function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{a
    {!paused&&<Button to="/market">К каталогу</Button>}
   </div>}
   <ul className="usd-market-lines">{history.data?.items.map(order=><li className="u-panel" key={order.id}>
-   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p>
+   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.paidCancellation?'Отменён до отгрузки':order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p>
     {order.testPayment&&<small>{marketMethod[order.testPayment.method]} · {order.testPayment.locationLabel}</small>}</div>
    <strong>{order.testPayment?'Итого в симуляции: ':'Товары: '}{price(order.testPayment?.totalMinor??order.totalMinor)}</strong><Link className="u-btn u-quiet" to={marketOrderDetailPath(order.id,page)}>Открыть заказ</Link>
   </li>)}</ul>

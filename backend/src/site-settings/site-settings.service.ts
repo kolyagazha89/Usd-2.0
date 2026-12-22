@@ -3,7 +3,7 @@ import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,typ
 import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
-import {fromStudioApplication,isStudioPlacement,publicPartner,retainStudioOwnerVisibilityInPartnerPatch,studioPlacement} from './studio-placement';
+import {fromStudioApplication,isStudioPlacement,publicPartner,retainStudioOwnerVisibilityInPartnerPatch,studioOwnerVisibilityVersion,studioPlacement} from './studio-placement';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
@@ -376,6 +376,9 @@ export class SiteSettingsService{
     return {...homepage,blocks};
   }
   private shape(row:any):SiteSettingsShape{
+    const registration={...this.merge(DEFAULTS.registration,row?.registration)};
+    // This LAN-only identity index is read by the inspection service, never CMS.
+    delete registration.venueUsdIdSnapshot;
     return {
       market:readMarketStorefront(row?.market),
       branding:this.merge(DEFAULTS.branding,row?.branding),homepage:this.homepageWithBlocks(row?.homepage),
@@ -383,7 +386,7 @@ export class SiteSettingsService{
       navigation:{items:this.merge(DEFAULTS.navigation,row?.navigation).items},
       featureControls:effectiveFeatures(featureControlsFromNavigation(row?.navigation)),
       contacts:row?.contacts??DEFAULTS.contacts,social:row?.social??DEFAULTS.social,seo:row?.seo??DEFAULTS.seo,
-      legal:row?.legal??DEFAULTS.legal,footer:row?.footer??DEFAULTS.footer,registration:this.merge(DEFAULTS.registration,row?.registration),
+      legal:row?.legal??DEFAULTS.legal,footer:row?.footer??DEFAULTS.footer,registration,
       catalogs:this.merge(DEFAULTS.catalogs,row?.catalogs),partners:Array.isArray(row?.partners)?row.partners:DEFAULTS.partners,news:Array.isArray(row?.news)?row.news:DEFAULTS.news,
       updatedAt:row?.updatedAt?.toISOString?.(),
     };
@@ -454,10 +457,12 @@ export class SiteSettingsService{
           const placement=publicPartner(partner,s.featureControls?.usdPro===true);
           if(!placement)return [];
           const imageLayout=readPartnerImageLayout(partner.imageLayout);
+          const ownerVisibilityVersion=studioOwnerVisibilityVersion(partner);
           return [{...Object.fromEntries(Object.entries(partner).filter(([key]) =>
             ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
             ...(placement.studioPlacement?{studioPlacement:placement.studioPlacement}:{}),
-            ...(imageLayout?{imageLayout}:{}),...(placement.studioProfile?{studioProfile:placement.studioProfile}:{})}];
+            ...(imageLayout?{imageLayout}:{}),...(placement.studioProfile?{studioProfile:placement.studioProfile}:{}),
+            ...(placement.studioProfile&&fromStudioApplication(partner.id)&&ownerVisibilityVersion>0?{ownerVisibilityVersion}:{})}];
         }),
         news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
           (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
@@ -565,6 +570,15 @@ export class SiteSettingsService{
       await lockSiteSettings(tx);
       const currentRow=await tx.siteSettings.findUnique({where:{id:'default'}});
       const current=this.shape(currentRow);
+      const incomingRegistration=input.registration;
+      if(incomingRegistration&&typeof incomingRegistration==='object'&&Object.hasOwn(incomingRegistration,'venueUsdIdSnapshot'))
+        throw new BadRequestException('Индекс USD ID устанавливается только из подписанного пакета этапа.');
+      // Read the private JSON member from the locked *current raw row*, not
+      // via the sanitized CMS shape or a possibly stale browser snapshot.
+      const currentRegistration=currentRow?.registration as Record<string,unknown>|null|undefined;
+      const editableRegistration=incomingRegistration?this.mergeRegistration(current.registration,incomingRegistration):current.registration;
+      const registration=currentRegistration&&Object.hasOwn(currentRegistration,'venueUsdIdSnapshot')
+        ?{...editableRegistration,venueUsdIdSnapshot:currentRegistration.venueUsdIdSnapshot}:editableRegistration;
       // Compare-and-swap under the same PostgreSQL advisory transaction lock.
       // A stale ADMIN page must not silently replace another ADMIN's news,
       // partner logo layout, publishing status or historical CMS content.
@@ -654,7 +668,7 @@ export class SiteSettingsService{
           :patchFeatureControls(featureControlsFromNavigation(currentRow?.navigation),input.featureControls)},
         contacts:input.contacts??current.contacts,
         social:input.social??current.social,seo:input.seo??current.seo,legal,
-        footer:input.footer??current.footer,registration:input.registration ? this.mergeRegistration(current.registration,input.registration) : current.registration,
+        footer:input.footer??current.footer,registration,
         catalogs:this.merge(current.catalogs,input.catalogs),partners:input.partners??current.partners,news:input.news??current.news,
       };
       phase = 'upsert';

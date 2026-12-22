@@ -548,8 +548,10 @@ test('Prisma PostgreSQL SELECT contract: signed import and directory recovery ne
    tx.car.findMany=async()=>[];
    await importer.applyVenueParticipantDirectory(plan,db,{stageId:uuid.stage});
   }
-  assert.equal(readQueries.filter(sql=>sql.includes('pg_advisory_xact_lock')).length,1,
-   scenario+' must acquire advisory lock within transaction');
+  assert.deepEqual(readQueries.filter(sql=>sql.includes('pg_advisory_xact_lock')),[
+   'SELECT 1::int AS acquired FROM pg_advisory_xact_lock(1827726187)',
+   "SELECT 1::int AS acquired FROM pg_advisory_xact_lock(hashtext('usd-site-settings'))",
+  ],scenario+' must acquire both the installer and CMS advisory locks, in that order');
   if(scenario!=='initial signed stage')
    assert.equal(readQueries.filter(sql=>sql.includes('set_config')).length,1,
     scenario+' must configure signed importing in transaction');
@@ -781,6 +783,115 @@ test('cancelled signed registration can retain incomplete historical car and nam
  assert.equal(plan.registrations[0].participant.firstName,'');
  const active=snapshot();active.registrations[0].car.registrationNumber='';
  assert.throws(()=>planVenueStageImport(signed(active),publicPem,env,now),/госномер/);
+});
+
+const sportsToken='e'.repeat(48);
+const sportsDigest=createHash('sha256').update('usd:venue-usd-id:v1\0'+uuid.stage+'\0'+sportsToken).digest('hex');
+test('the verified Windows import stores only the signed sports digest for the active stage and replays idempotently',async()=>{
+ const data=snapshot();data.venueUsdIds=[{participantId:uuid.person,digest:sportsDigest}];
+ const proof=signed(data),plan=planVenueStageImport(proof,publicPem,env,now);
+ const {db,tx,log}=mockDb();
+ let registration;
+ tx.siteSettings.findUnique=async()=>registration?{registration}:null;
+ tx.siteSettings.create=async({data})=>{registration=data.registration;log.push({model:'siteSettings',data});return data};
+ tx.siteSettings.update=async({data})=>{registration=data.registration;log.push({model:'siteSettings',update:data});return data};
+ await applyVenueStageImport(plan,db);
+ assert.deepEqual(registration.venueUsdIdSnapshot,{
+  stageId:uuid.stage,packageSha256:plan.packageHash,generatedAt:data.generatedAt,expiresAt:data.expiresAt,entries:{[sportsDigest]:uuid.person},
+ });
+ assert.ok(!JSON.stringify(log).includes(sportsToken));
+ const receipt=log.find(row=>row.model==='auditLog').data.metadata;
+ assert.equal(receipt.sha256,plan.packageHash);
+ assert.equal(receipt.venueUsdIdGeneratedAt,data.generatedAt);
+ assert.equal(receipt.venueUsdIdExpiresAt,data.expiresAt);
+ const person=log.find(row=>row.model==='participant').data;
+ assert.equal(Object.hasOwn(person,'usdIdToken'),false,'never write a private digest to the central token column');
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:plan.packageHash}});
+ const before=log.length;
+ assert.equal((await applyVenueStageImport(plan,db)).replayed,true);
+ assert.equal(log.length,before);
+});
+
+test('rejects duplicate, unknown, cancelled or raw USD ID entries before import',()=>{
+ const data=snapshot(),entry={participantId:uuid.person,digest:sportsDigest};
+ for(const value of [
+  [{...entry,usdIdToken:sportsToken}], [{...entry,digest:sportsToken}],
+  [{...entry,participantId:randomUUID()}], [entry,entry],
+ ]){
+  assert.throws(()=>planVenueStageImport(signed({...data,venueUsdIds:value}),publicPem,env,now),/USD ID/);
+ }
+ const row=data.registrations[0];
+ Object.assign(row,{status:'CANCELLED',participantNumber:-1,numbers:[],classes:[],results:[],inspection:null,stageInspection:null});
+ assert.throws(()=>planVenueStageImport(signed({...data,venueUsdIds:[entry]}),publicPem,env,now),/USD ID/);
+});
+
+test('directory refresh cannot replay an older signed USD ID index over a newer one',async()=>{
+ const data=snapshot();data.participantDirectory=[];data.venueUsdIds=[{participantId:uuid.person,digest:sportsDigest}];
+ const base=planVenueStageImport(signed(data),publicPem,env,now),{tx,db,log}=mockDb();
+ tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:[{stageId:uuid.stage}];
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'f'.repeat(64)}});
+ const existing={emailTemplates:['retained'],venueUsdIdSnapshot:{stageId:uuid.stage,generatedAt:new Date(now).toISOString(),entries:{}}};
+ tx.siteSettings.findUnique=async()=>({registration:existing});
+ await importer.applyVenueParticipantDirectory(base,db,{stageId:uuid.stage});
+ assert.ok(!log.some(row=>row.model==='siteSettings'));
+ const newer={...data,generatedAt:new Date(now+1000).toISOString()};
+ const renewed=planVenueStageImport(signed(newer),publicPem,env,now);
+ await importer.applyVenueParticipantDirectory(renewed,db,{stageId:uuid.stage});
+ assert.deepEqual(log.find(row=>row.model==='siteSettings').update.registration,{
+  ...existing,venueUsdIdSnapshot:{stageId:uuid.stage,packageSha256:renewed.packageHash,generatedAt:newer.generatedAt,expiresAt:newer.expiresAt,entries:{[sportsDigest]:uuid.person}},
+ });
+});
+
+test('confirmed signed index cannot be replaced at the same age or resurrected after the newer legacy format',async()=>{
+ const data=snapshot();data.participantDirectory=[];data.venueUsdIds=[{participantId:uuid.person,digest:sportsDigest}];
+ const planFor=(value)=>planVenueStageImport(signed(value),publicPem,env,now);
+ const active=planFor(data),at=new Date(now+1000).toISOString();
+ const conflicting=planFor({...data,venueUsdIds:[]});
+ const legacy=planFor({...data,generatedAt:at,venueUsdIds:undefined});
+ const {tx,db,log}=mockDb();
+ let registration={};
+ tx.$queryRawUnsafe=async sql=>{
+  log.push({sql});
+  if(sql.includes('current_user'))return [{name:'usd_venue_root',rolsuper:true}];
+  if(sql.includes('operation_journal'))return [{changed:false}];
+  return [{stageId:uuid.stage}];
+ };
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'f'.repeat(64),createdAt:new Date(now-90000).toISOString()}});
+ tx.siteSettings.findUnique=async()=>({registration});
+ tx.siteSettings.update=async({data})=>{registration=data.registration;log.push({model:'siteSettings',update:data});return data};
+ await importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage});
+ assert.equal(registration.venueUsdIdSnapshot.packageSha256,active.packageHash);
+ assert.ok(log.some(row=>row.sql?.includes("pg_advisory_xact_lock(hashtext('usd-site-settings'))")));
+ const before=log.filter(row=>row.model==='siteSettings').length;
+ await importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage});
+ assert.equal(log.filter(row=>row.model==='siteSettings').length,before);
+ await assert.rejects(()=>importer.applyVenueParticipantDirectory(conflicting,db,{stageId:uuid.stage}),/USD_ID_STAGE_PACKAGE_CONFLICT/);
+ assert.equal(registration.venueUsdIdSnapshot.packageSha256,active.packageHash);
+
+ await importer.applyVenueParticipantDirectory(legacy,db,{stageId:uuid.stage});
+ assert.deepEqual(registration.venueUsdIdSnapshot,{stageId:uuid.stage,packageSha256:legacy.packageHash,
+  generatedAt:at,expiresAt:data.expiresAt,entries:null});
+ await importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage});
+ assert.equal(registration.venueUsdIdSnapshot.entries,null);
+ tx.registration.findMany=async()=>{throw new Error('an outdated bundle must not attempt roster replacement')};
+ await assert.rejects(()=>importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage,refreshRoster:true}),error=>{
+  assert.match(error.message,/USD_ID_STAGE_PACKAGE_OLDER/);
+  assert.equal(importer.classifyVenueImportFailure(error),'INSTALLED_PACKAGE_MISMATCH');
+  return true;
+ });
+});
+
+test('older signed index cannot extend an installed, newer legacy baseline without a local index',async()=>{
+ const data=snapshot();data.participantDirectory=[];data.venueUsdIds=[{participantId:uuid.person,digest:sportsDigest}];
+ const active=planVenueStageImport(signed(data),publicPem,env,now),{tx,db,log}=mockDb();
+ tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:[{stageId:uuid.stage}];
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'f'.repeat(64),createdAt:new Date(now).toISOString()}});
+ await importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage});
+ assert.ok(!log.some(row=>row.model==='siteSettings'));
 });
 
 test('signed vehicle aliases are installed with the stage and preserve unrelated component catalogs',async()=>{

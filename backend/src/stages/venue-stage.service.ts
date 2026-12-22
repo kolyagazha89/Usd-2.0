@@ -9,6 +9,7 @@ import { MediaTargetType } from '../generated/prisma/enums';
 import { parseDocxRules } from '../site-settings/docx-rules-parser';
 import { hasApprovedProtocolConsentDocument } from '../auth/protocol-consent-document';
 import {projectVenueVehicleDirectory} from './venue-vehicle-directory';
+import {venueUsdIdDigest,type VenueUsdIdEntry} from './venue-usd-id-snapshot';
 
 @Injectable()
 export class VenueStageService {
@@ -32,10 +33,10 @@ export class VenueStageService {
     }
    }
   }catch{/* Report readiness only; never expose a key or crypto error. */}
-  return {signing,centralSyncReady:signing.ready,fieldAcceptanceComplete:false};
+  return {signing,centralSyncReady:signing.ready,fieldAcceptanceComplete:false,venueUsdIdIndex:true};
  }
 
- async exportStage(id:string,request:AuthenticatedRequest,withStaff=false,includeCancelled=false){
+ async exportStage(id:string,request:AuthenticatedRequest,withStaff=false,includeCancelled=false,includeVenueUsdIds=false){
   // Stage access granted to a custom judge role is not sufficient to
   // export private participant names, plate numbers and configurations.
   if(request.user.role!=='ADMIN')throw new ForbiddenException('Только ADMIN может подготовить пакет локального сервера');
@@ -61,7 +62,8 @@ export class VenueStageService {
      id:true,stageId:true,participantId:true,carId:true,configurationVersionId:true,
      configurationSnapshot:true,participantNumber:true,source:true,status:true,registeredAt:true,
      teamIdAtInspection:true,teamNameAtInspection:true,
-     participant:{select:{id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true}},
+     participant:{select:{id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true,
+      ...(includeVenueUsdIds?{usdIdToken:true,mergeAsSource:{select:{targetId:true}}}:{})}},
      car:{select:{id:true,participantId:true,brand:true,model:true,registrationCountry:true,
       registrationNumber:true,color:true,isPublic:true,isActive:true}},
      numbers:{orderBy:{number:'asc'},select:{id:true,number:true,isPrimary:true}},
@@ -81,10 +83,17 @@ export class VenueStageService {
    throw new ServiceUnavailableException('Этап слишком большой для переносимого пакета; нужен потоковый экспорт');
   const usedNumbers=new Set(data.registrations.map(row=>row.participantNumber));
   let nextArchivalNumber=-1;
+  const venueUsdIds=new Map<string,VenueUsdIdEntry>();
   const registrations=data.registrations
    .filter(row=>row.status==='ACTIVE'||(includeCancelled&&row.car.participantId===row.participantId))
-   .map(row=>{
-    if(row.status==='ACTIVE')return row;
+   .map(({participant:{usdIdToken,mergeAsSource,...person},...registration})=>{
+    const row={...registration,participant:person};
+    if(row.status==='ACTIVE'){
+     if(includeVenueUsdIds&&!mergeAsSource&&typeof usdIdToken==='string'&&/^[a-f0-9]{48}$/.test(usdIdToken)){
+      venueUsdIds.set(person.id,{participantId:person.id,digest:venueUsdIdDigest(id,usdIdToken)});
+     }
+     return row;
+    }
     // Cancelled rows keep their UUID so the LAN signup reuses it. They
     // carry no competition data and reserve no positive sticker number.
     let participantNumber=row.participantNumber;
@@ -245,6 +254,9 @@ export class VenueStageService {
    syncAuthorization:{token:syncToken,expiresAt:syncExpires.toISOString()},
    registrations,
    participantDirectory,disqualifications,configurations,
+   // Older Windows kits reject additional fields. Let ADMIN request the
+   // support explicitly only for the updated trusted installer.
+   ...(includeVenueUsdIds?{venueUsdIds:[...venueUsdIds.values()].sort((a,b)=>a.participantId.localeCompare(b.participantId))}:{}),
   };
   let signed;
   try{signed=signVenueStageSnapshot(snapshot,signingKey)}

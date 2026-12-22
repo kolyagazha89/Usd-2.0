@@ -3,7 +3,7 @@ import VenueReturnReviews from './VenueReturnReviews';
 import {Download,RefreshCw} from 'lucide-react';
 import {apiGet,apiPost,listData,venueCertificateDownloadUrl,venueCertificateInstallUrl,type User} from '../api';
 import {QRCodeSVG} from 'qrcode.react';
-import {saveVenueFile,trustedVenueKey,validateVenueStaffExport,type VenueSetup} from './venue-setup-model';
+import {saveVenueFile,trustedVenueKey,validateVenueStaffExport,venueExportOptions,type VenueSetup} from './venue-setup-model';
 import './venue-server.css';
 type Stage={id:string;name:string;date?:string;city?:string;status?:string;resultsPublishedAt?:string|null};
 type VenueCertificateInfo={available:boolean;sha256?:string;notAfter?:string;updatedAt?:string};
@@ -13,6 +13,7 @@ export default function VenueServerPage({user,go,path,PageFrame}:{user:User;go:(
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[attempt,setAttempt]=useState(0);
  const [staffKey,setStaffKey]=useState('');
+ const [includeVenueUsdIds,setIncludeVenueUsdIds]=useState(false);
  const localMode=(window as Window&{__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true;
  const [certificate,setCertificate]=useState<VenueCertificateInfo|null>(null);
  const [certificateError,setCertificateError]=useState(''),[certificateBusy,setCertificateBusy]=useState(false);
@@ -37,8 +38,9 @@ export default function VenueServerPage({user,go,path,PageFrame}:{user:User;go:(
   if(!setup||!stageId||busy)return;
   const selected=stageId;setBusy(true);setError('');setNotice('');setStaffKey('');
   try{
-   const data=await apiPost('/stages/venue/'+encodeURIComponent(selected)+'/staff-export',{includeCancelled:true});
-   const file=validateVenueStaffExport(data,selected,setup);
+   const options=venueExportOptions(setup,includeVenueUsdIds);
+   const data=await apiPost('/stages/venue/'+encodeURIComponent(selected)+'/staff-export',options);
+   const file=validateVenueStaffExport(data,selected,setup,Date.now(),options.includeVenueUsdIds===true);
    saveVenueFile('usd-venue-stage-'+selected+'.json',file.text,'application/json');
    setStaffKey(file.staffKey);
    // Browsers often block a second automatic download on the same click.
@@ -99,13 +101,19 @@ export default function VenueServerPage({user,go,path,PageFrame}:{user:User;go:(
     <h2 id="venue-stage-title">Пакет этапа</h2>
     {loading?<p role="status">Загружаем этапы…</p>:setup?.signing.ready?<>
      <label className="venue-server-stage">Этап
-      <select value={stageId} disabled={busy} onChange={e=>{setStageId(e.target.value);setStaffKey('');setNotice('')}}>
+      <select value={stageId} disabled={busy} onChange={e=>{setStageId(e.target.value);setIncludeVenueUsdIds(false);setStaffKey('');setNotice('')}}>
        <option value="">Выберите этап</option>
        {stages.map(s=><option key={s.id} value={s.id}>{s.name}{s.city?' · '+s.city:''}{s.date?' · '+new Date(s.date).toLocaleDateString('ru-RU'):''}</option>)}
       </select>
      </label>
      {!stages.length&&<p role="status">Доступных этапов пока нет.</p>}
      {selectedStage?.resultsPublishedAt&&<p role="status">Результаты этапа уже опубликованы.</p>}
+     {setup.venueUsdIdIndex===true&&<div className="venue-server-format">
+      <label><input type="checkbox" checked={includeVenueUsdIds} disabled={!stageId||busy}
+       aria-describedby="venue-usd-id-window" onChange={e=>{setIncludeVenueUsdIds(e.target.checked);setStaffKey('');setNotice('')}}/>
+       <span>USD ID без интернета</span></label>
+      <small id="venue-usd-id-window">Только для обновлённого комплекта Windows. Если не уверены, скачайте обычный пакет. Это не включает выдачу товаров.</small>
+     </div>}
      <div className="venue-server-actions">
       <button className="primary-button" type="button" disabled={!stageId||busy} onClick={()=>void downloadStage()}><Download size={18}/>{busy?'Готовим файл…':'Скачать файл этапа'}</button>
       <button className="secondary-button" type="button" disabled={busy} onClick={downloadKey}>Скачать открытый ключ</button>

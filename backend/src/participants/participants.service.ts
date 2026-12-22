@@ -616,12 +616,20 @@ export class ParticipantsService {
     return this.findOne(participant.id);
   }
 
+  private requireCentralPassportIssuer():void {
+    if(process.env.USD_VENUE_LAN_MODE==='true')throw new ConflictException({
+      code:'USD_ID_CENTRAL_ONLY',
+      message:'Локальная площадка не выпускает USD ID. Покажите сохранённый USD ID или спортивный офлайн-пропуск.',
+    });
+  }
+
   /** A USD ID is an opaque public locator, never a login credential.
    * Provision lazily for historical participants without rewriting their data.
    * updateMany's null predicate makes simultaneous first reads idempotent.
    */
   async getMyUsdId(request: AuthenticatedRequest) {
     const user = await this.getAuthenticatedUser(request);
+    this.requireCentralPassportIssuer();
     const id = this.requireParticipantId(user.participantId);
     const existing = await this.prisma.participant.findUnique({
       where: { id }, select: { usdIdToken: true },
@@ -643,6 +651,7 @@ export class ParticipantsService {
   /** Revocation immediately invalidates every previously printed USD ID QR. */
   async rotateMyUsdId(request: AuthenticatedRequest) {
     const user = await this.getAuthenticatedUser(request);
+    this.requireCentralPassportIssuer();
     const id = this.requireParticipantId(user.participantId);
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.participant.update({

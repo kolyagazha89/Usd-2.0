@@ -124,6 +124,15 @@ jobs:
         run: |
           export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
           node test/studio-work-order.browser.mjs
+      - name: Verify studio work discussion layout, replies and sign-in return
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,1440'
+        run: |
+          node scripts/qa-studio-work-discussion.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/qa-studio-work-discussion.mjs
+          node scripts/qa-studio-composer-reader.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/qa-studio-composer-reader.mjs
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs
@@ -263,10 +272,24 @@ jobs:
         env:
           USD_CANDIDATE_QA_WIDTHS: "320,390,1440"
         run: node scripts/market-receipt-browser-qa.mjs
+      - name: Verify warehouse label printing and camera lookup on both engines
+        env:
+          USD_QA_WIDTHS: "390,1440"
+          USD_ARTICLE_WIDTHS: "390,1440"
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" node scripts/market-auto-articles-browser-qa.mjs
+            USD_QA_BROWSER="$engine" node scripts/market-product-camera-browser-qa.mjs
+            USD_QA_ENGINE="$engine" USD_QA_OUTPUT="candidate-market-labels-$engine" node scripts/market-print-labels-browser-qa.mjs
+          done
       - name: Verify split transfer receipts, physical returns and safe retries
         run: node scripts/market-transfer-documents-browser-qa.mjs
       - name: Verify the Market operator order, delivery and return flow
         run: node scripts/market-order-flow-browser-qa.mjs
+      - name: Verify paid cancellation, read-only recovery, and customer receipt
+        env:
+          USD_PAID_CANCEL_WIDTHS: '320,390'
+        run: node scripts/market-paid-cancel-browser-qa.mjs
       - name: Verify the Market catalogue on mobile and desktop
         run: node scripts/market-shop-browser-qa.mjs
       - name: Verify the public CMS navigation and its feature gates
@@ -280,6 +303,7 @@ jobs:
             candidate-browser-a11y/
             candidate-market-operator/
             candidate-market-receipt/
+            candidate-market-labels-*/
             candidate-market-transfers/
             candidate-market-flow/
             candidate-market-shop/

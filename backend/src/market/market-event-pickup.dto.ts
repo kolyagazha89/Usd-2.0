@@ -1,5 +1,5 @@
 import {Type} from 'class-transformer';
-import {ArrayMaxSize,ArrayMinSize,Equals,IsArray,IsString,IsUUID,Matches,ValidateNested} from 'class-validator';
+import {ArrayMaxSize,ArrayMinSize,Equals,IsArray,IsString,IsUUID,Length,Matches,ValidateIf,ValidateNested} from 'class-validator';
 import {MarketIssueLineDto} from './market-issue.dto';
 import {eventPickupProofPattern} from './market-event-pickup.policy';
 
@@ -13,6 +13,9 @@ export class MarketEventPickupReadinessDto extends MarketEventPickupScopeDto{
 }
 export class MarketEventPickupLookupDto extends MarketEventPickupScopeDto{
  @IsString() @Matches(eventPickupProofPattern) proof!:string;
+ // Legacy Market and spectator USD ID carry only a private pickup proof.
+ @ValidateIf((_dto,value)=>value!==undefined)
+ @IsString() @Length(48,48) @Matches(/^[a-f0-9]{48}$/) sportsToken?:string;
 }
 export class MarketEventPickupIssueDto extends MarketEventPickupLookupDto{
  @IsUUID('4') orderId!:string;

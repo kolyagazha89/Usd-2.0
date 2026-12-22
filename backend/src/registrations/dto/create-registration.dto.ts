@@ -53,6 +53,15 @@ export class CreateRegistrationDto {
   source?: 'PRE_REGISTRATION' | 'ON_SITE' | 'IMPORT';
 }
 
+/** Read-only availability scoped to an existing stage visit. */
+export class AvailableOnSiteCarsDto {
+  @IsUUID()
+  stageId!: string;
+
+  @IsUUID()
+  participantId!: string;
+}
+
 /** Gate staff only; does not create an account or assert ownership of an old profile. */
 export class CreateOnSiteProfileDto {
   @IsBoolean()

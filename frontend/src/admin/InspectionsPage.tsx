@@ -1,3 +1,8 @@
+import {VenueEntryPanel,type AdditionalCarVisit,type VenueVisit} from './VenueEntryPanel';
+import type {VenueEntryCode} from './venue-entry-code';
+import {useMarketStatus} from '../market/market-status';
+import {useEventPickupContext} from '../market/MarketEventPickupDesk';
+import {isVenueLan} from '../venue-runtime';
 import {OperationDetailHeader,OperationFacts} from './OperationDetailCard';
 import {InspectionQrScanner} from './InspectionQrScanner';
 import QuickIntake from './QuickIntake';
@@ -232,7 +237,23 @@ export function InspectionsPage({user,go,PageFrame,Empty,LoadingPage,SearchableS
  const isPastStage=isPastStageCalendar;
  const selectedStage=stages.find(stage=>stage.id===stageId);
  const readOnly=!selectedStage||isPastStage(selectedStage);
+ const onlineEntry=!readOnly&&!isVenueLan()&&hasDayPermission(user,'inspections','view');
+ const market=useMarketStatus(onlineEntry);
+ const pickupOn=onlineEntry&&!market.loading&&!market.failed&&market.data?.enabled===true&&market.data.sandbox===true&&market.data.eventPickupProof===true;
+ const desk=useEventPickupContext(pickupOn);
+ const scope=pickupOn&&!desk.denied&&desk.data?.stageId===stageId?desk.data:undefined;
+ const canRegister=hasDayPermission(user,'registrations','create');
+ const seq=useRef(0),[visit,setVisit]=useState<VenueVisit|null>(null);
+ const [walkInIdentity,setWalkInIdentity]=useState('');
+ const clearVisit=()=>{seq.current++;setVisit(null);setWalkInIdentity('')};
+ const acceptCode=(code:VenueEntryCode)=>{if(!scope||desk.failed||desk.loading)return;setVisit({id:++seq.current,code});setScanOpen(false)};
+ useEffect(()=>{const clear=()=>{clearVisit();setScanOpen(false)};
+  window.addEventListener('usd:auth-context-changed',clear);return()=>window.removeEventListener('usd:auth-context-changed',clear);
+ },[]);
+ useEffect(()=>{if(!scope)setVisit(null)},[scope?.stageId,scope?.warehouseId]);
+
  const changeStage=(next:string)=>{
+  clearVisit();
   const params=new URLSearchParams(location.search);
   if(params.has('registrationId')){
    params.delete('registrationId');params.delete('judgingDirection');params.delete('judgingReturn');
@@ -254,15 +275,23 @@ export function InspectionsPage({user,go,PageFrame,Empty,LoadingPage,SearchableS
   {extra}</EventOperationsStagePicker>;
  return <PageFrame className="event-ops-page" title="Инспекция въезда" subtitle="Допуск участников этапа" showHelp={false}>
   {stageError&&<p className="form-error" role="alert">{stageError}</p>}
-  {scanOpen ? <InspectionQrScanner stageId={new URLSearchParams(location.search).has('usdId')?'':stageId} initialUsdId={new URLSearchParams(location.search).get('usdId')??''} onClose={closeScanner} onScan={(nextStageId,registrationId)=>{setScanOpen(false);go('/admin/inspections?stageId='+encodeURIComponent(nextStageId)+'&registrationId='+encodeURIComponent(registrationId))}}/> : <>
-
+  {scanOpen&&isVenueLan()&&loadingStages?<LoadingPage small/>:scanOpen ? <InspectionQrScanner onUnregistered={!readOnly&&canRegister?id=>{closeScanner();setWalkInIdentity(id)}:undefined} onVenueCode={scope&&!desk.loading&&!desk.failed?acceptCode:undefined} stageId={!isVenueLan()&&new URLSearchParams(location.search).has('usdId')?'':stageId} initialUsdId={new URLSearchParams(location.search).get('usdId')??''} onClose={closeScanner} onScan={(nextStageId,registrationId)=>{setScanOpen(false);go('/admin/inspections?stageId='+encodeURIComponent(nextStageId)+'&registrationId='+encodeURIComponent(registrationId))}}/> : visit&&scope?<VenueEntryPanel key={visit.id} visit={visit} scope={scope} scopeBlocked={desk.failed||desk.loading}
+   onConsume={id=>setVisit(prev=>prev?.id===id&&prev.code.proof?{...prev,code:{sportsToken:prev.code.sportsToken}}:prev)}
+   onClose={clearVisit} onScan={()=>{clearVisit();setScanOpen(true)}} onRecheck={desk.retry} canRegister={canRegister&&!readOnly} canReadGarage={hasDayPermission(user,'participants','view')}
+   renderRegistration={(participantId,done,back,additional)=><InspectionRegistrationModal additional={additional} stageId={stageId} actorId={user.id} initialParticipantId={participantId}
+    onClose={back} onSaved={async id=>{if(id)done(id)}} SearchableSelect={SearchableSelect} displayCarName={displayCarName} LoadingPage={LoadingPage} enumLabel={enumLabel}/>}
+   renderInspection={(id,back)=><EntryInspection key={stageId+':'+id} visitorRegistrationId={id} onVisitorBack={back} stageControls={stageControls} stageId={stageId} stageName={selectedStage?.name}
+    onScanQr={()=>setScanOpen(true)} go={go} user={user} readOnly={readOnly} Empty={Empty} LoadingPage={LoadingPage} SearchableSelect={SearchableSelect} displayCarName={displayCarName} enumLabel={enumLabel}/>}
+   />:walkInIdentity&&canRegister&&!readOnly?<InspectionRegistrationModal key={walkInIdentity} initialParticipantId={walkInIdentity} stageId={stageId} actorId={user.id}
+    onClose={clearVisit} onSaved={async id=>{if(id){clearVisit();go('/admin/inspections?stageId='+encodeURIComponent(stageId)+'&registrationId='+encodeURIComponent(id))}}}
+    SearchableSelect={SearchableSelect} displayCarName={displayCarName} LoadingPage={LoadingPage} enumLabel={enumLabel}/>:<>
   {!stageId&&stageControls()}
-  {loadingStages?<LoadingPage small/>:stageId?<EntryInspection stageControls={stageControls} key={stageId} stageId={stageId} stageName={selectedStage?.name} onScanQr={()=>setScanOpen(true)} go={go} user={user} readOnly={readOnly} Empty={Empty} LoadingPage={LoadingPage} SearchableSelect={SearchableSelect} displayCarName={displayCarName} enumLabel={enumLabel}/>:<div className="panel"><Empty text="Выберите этап"/><button type="button" className="secondary-button compact" onClick={()=>setScanOpen(true)}><ScanQrCode size={15}/>Сканировать QR</button></div>}
+  {loadingStages?<LoadingPage small/>:stageId?<EntryInspection stageControls={stageControls} key={stageId} stageId={stageId} stageName={selectedStage?.name} onScanQr={()=>setScanOpen(true)} onVenuePickup={scope&&!desk.failed&&!desk.loading?()=>setScanOpen(true):undefined} go={go} user={user} readOnly={readOnly} Empty={Empty} LoadingPage={LoadingPage} SearchableSelect={SearchableSelect} displayCarName={displayCarName} enumLabel={enumLabel}/>:<div className="panel"><Empty text="Выберите этап"/><button type="button" className="secondary-button compact" onClick={()=>setScanOpen(true)}><ScanQrCode size={15}/>Сканировать QR</button></div>}
   </>}
  </PageFrame>
 }
-function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readOnly,Empty,LoadingPage,SearchableSelect,displayCarName,enumLabel}:{stageControls:(extra?:React.ReactNode)=>React.ReactNode;stageId:string;stageName?:string;onScanQr:()=>void;go:(path:string)=>void;user:User;readOnly:boolean;Empty:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;enumLabel:(v:any)=>string}){
- const initialRegistrationId=(()=>{try{return new URLSearchParams(location.search).get('registrationId')??''}catch{return ''}})();
+function EntryInspection({visitorRegistrationId,onVisitorBack,onVenuePickup,stageControls,stageId,stageName,onScanQr,go,user,readOnly,Empty,LoadingPage,SearchableSelect,displayCarName,enumLabel}:{visitorRegistrationId?:string;onVisitorBack?:()=>void;onVenuePickup?:()=>void;stageControls:(extra?:React.ReactNode)=>React.ReactNode;stageId:string;stageName?:string;onScanQr:()=>void;go:(path:string)=>void;user:User;readOnly:boolean;Empty:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;enumLabel:(v:any)=>string}){
+ const initialRegistrationId=visitorRegistrationId??(()=>{try{return new URLSearchParams(location.search).get('registrationId')??''}catch{return ''}})();
  const[rows,setRows]=useState<any[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[search,setSearch]=useViewState('inspections:'+stageId+':search',''),[filter,setFilter]=useViewState<'ALL'|'PASSED'|'FAILED'|'PENDING'|'NOT_PASSED'>('inspections:'+stageId+':status','ALL'),[registerOpen,setRegisterOpen]=useState(()=>!initialRegistrationId&&canOpenWalkInRegistration(location.search,readOnly)),[selectedRegistrationId,setSelectedRegistrationId]=useState(initialRegistrationId),[initialSelectionHandled,setInitialSelectionHandled]=useState(false),[confirmPassAll,setConfirmPassAll]=useState(false),[confirmFailAll,setConfirmFailAll]=useState(false),[failAllReason,setFailAllReason]=useState('');
   const expandInspectionRows=(items:any[])=>items.map((registration:any)=>({
     ...registration,
@@ -320,16 +349,18 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
    }else setError(e instanceof Error?e.message:'Не удалось массово завершить инспекции');
   }finally{bulkGuard.current=false;setLoading(false)}
  };
- const selectedRegistration=rows.find(r=>r.id===selectedRegistrationId);const backToInspectionList=()=>{setSelectedRegistrationId('');const params=new URLSearchParams(location.search);params.delete('registrationId');params.delete('judgingDirection');params.delete('judgingReturn');history.replaceState({},'',location.pathname+(params.toString()?'?'+params.toString():''))};
+ const selectedRegistration=rows.find(r=>r.id===selectedRegistrationId);const backToInspectionList=()=>{if(onVisitorBack){onVisitorBack();return}setSelectedRegistrationId('');const params=new URLSearchParams(location.search);params.delete('registrationId');params.delete('judgingDirection');params.delete('judgingReturn');history.replaceState({},'',location.pathname+(params.toString()?'?'+params.toString():''))};
  const closeWalkInRegistration=()=>{setRegisterOpen(false);const params=new URLSearchParams(location.search);if(params.has('register')){params.delete('register');history.replaceState({},'',location.pathname+(params.toString()?'?'+params.toString():''))}};
  useEditorScroll('inspections:'+stageId,Boolean(registerOpen||selectedRegistration),!loading);
  const openInspection=(id:string)=>{setSelectedRegistrationId(id);const params=new URLSearchParams(location.search);params.delete('judgingDirection');params.delete('judgingReturn');params.set('registrationId',id);history.replaceState({},'',location.pathname+'?'+params.toString())};
- return registerOpen&&!readOnly ? <InspectionRegistrationModal stageId={stageId} actorId={user.id} onClose={closeWalkInRegistration} onSaved={async(registrationId:string)=>{closeWalkInRegistration();const updated=await load();if(registrationId&&updated.some((item:any)=>item.id===registrationId)){setSelectedRegistrationId(registrationId);const params=new URLSearchParams(location.search);params.set('registrationId',registrationId);history.replaceState({},'',location.pathname+'?'+params.toString())}}} SearchableSelect={SearchableSelect} displayCarName={displayCarName} LoadingPage={LoadingPage} enumLabel={enumLabel}/> : selectedRegistration ? <><EventOperationsNavigation current="inspections" stageId={stageId} stageName={stageName} registrationId={selectedRegistration.id} participantNumber={selectedRegistration.participantNumber} showListJump={false} compact go={go}/><InspectionDetailPage key={selectedRegistration.id} registration={selectedRegistration} stageName={stageName} user={user} readOnly={readOnly} onBack={backToInspectionList} onSaved={async()=>{await load()}} displayCarName={displayCarName} go={go}/></> : <>
+ if(visitorRegistrationId&&!selectedRegistration)return loading?<LoadingPage small/>:<div><p role="status">{error||'Регистрация больше не доступна на выбранном этапе.'}</p><button type="button" className="secondary-button" onClick={onVisitorBack}>К приёму на этапе</button></div>;
+ return registerOpen&&!readOnly&&hasDayPermission(user,'registrations','create') ? <InspectionRegistrationModal stageId={stageId} actorId={user.id} onClose={closeWalkInRegistration} onSaved={async(registrationId:string)=>{closeWalkInRegistration();const updated=await load();if(registrationId&&updated.some((item:any)=>item.id===registrationId)){setSelectedRegistrationId(registrationId);const params=new URLSearchParams(location.search);params.set('registrationId',registrationId);history.replaceState({},'',location.pathname+'?'+params.toString())}}} SearchableSelect={SearchableSelect} displayCarName={displayCarName} LoadingPage={LoadingPage} enumLabel={enumLabel}/> : selectedRegistration ? <><EventOperationsNavigation current="inspections" stageId={stageId} stageName={stageName} registrationId={selectedRegistration.id} participantNumber={selectedRegistration.participantNumber} showListJump={false} compact go={go}/><InspectionDetailPage key={selectedRegistration.id} registration={selectedRegistration} stageName={stageName} user={user} readOnly={readOnly} onBack={backToInspectionList} onSaved={async()=>{await load()}} displayCarName={displayCarName} go={go}/></> : <>
     <EventOperationsNavigation current="inspections" stageId={stageId} stageName={stageName} compact go={go}/>
     <div className="inspection-search-panel">
      <div className="event-ops-primary-row">
    <div className="search-box" role="search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} aria-label="Поиск участников инспекции" type="search" placeholder="Номер, ФИО или госномер" title="Номер целиком: 1, 001 или №001; также ФИО, автомобиль и класс"/>{search&&<button className="event-ops-clear" type="button" onClick={()=>setSearch("")} aria-label="Очистить поиск"><span className="event-ops-clear-label">Очистить</span><span className="event-ops-clear-mark" aria-hidden="true">×</span></button>}</div>
-     <EventOperationsPrimaryActions onCreate={()=>setRegisterOpen(true)} onScan={onScanQr} createDisabled={readOnly||loading} scanDisabled={loading}/>
+     <EventOperationsPrimaryActions onCreate={()=>setRegisterOpen(true)} onScan={onScanQr} createDisabled={readOnly||loading||!hasDayPermission(user,'registrations','create')} scanDisabled={loading}/>
+   {onVenuePickup&&<button type="button" className="secondary-button venue-entry-open" onClick={onVenuePickup}>Выдача на этапе</button>}
      </div>
      <p className="event-ops-filter-count" role="status">Найдено {filtered.length} из {rows.length}{selectedFilter!=='ALL'&&' · Фильтр: '+(selectedFilter==='PASSED'?'прошли':selectedFilter==='FAILED'?'не прошли':'ожидают')}</p>
      {search.trim()&&<InspectionSearchResults rows={incremental.rows} total={filtered.length} loading={loading} onOpen={openInspection} onReset={()=>{setSearch('');setFilter('ALL')}} displayCarName={displayCarName}/>}
@@ -368,7 +399,7 @@ function EntryInspection({stageControls,stageId,stageName,onScanQr,go,user,readO
  </>;
 }
 
-function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,SearchableSelect,displayCarName,LoadingPage,enumLabel}:{stageId:string;actorId:string;onClose:()=>void;onSaved:(registrationId:string)=>Promise<void>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;LoadingPage:React.ComponentType<any>;enumLabel:(v:any)=>string}){
+function InspectionRegistrationModal({initialParticipantId,additional,stageId,actorId,onClose,onSaved,SearchableSelect,displayCarName,LoadingPage,enumLabel}:{initialParticipantId?:string;additional?:AdditionalCarVisit;stageId:string;actorId:string;onClose:()=>void;onSaved:(registrationId:string)=>Promise<void>;SearchableSelect:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;LoadingPage:React.ComponentType<any>;enumLabel:(v:any)=>string}){
  const {makes,modelsFor,brandAliasesFor,modelAliasesFor,loaded:directoryLoaded,error:directoryError}=useVehicleDirectory();
  const[participants,setParticipants]=useState<any[]>([]),[cars,setCars]=useState<any[]>([]),[stageClasses,setStageClasses]=useState<any[]>([]);
  const[profileQuery,setProfileQuery]=useState('');
@@ -382,7 +413,7 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
  const mutationGuard=useRef(false),pendingRegistration=useRef<(OnSiteAttempt&{message?:string})|null>(null);
  const pendingCreatedCarId=useRef('');
  const pendingCreatedCar=useRef<{id:string;brand:string;model:string;registrationNumber:string;configurations:any[];advance:boolean}|null>(null);
- const[participantId,setParticipantId]=useState(''),[carId,setCarId]=useState(''),[configurationVersionId,setConfigurationVersionId]=useState(''),[classIds,setClassIds]=useState<string[]>([]);
+ const[participantId,setParticipantId]=useState(initialParticipantId??''),[carId,setCarId]=useState(''),[configurationVersionId,setConfigurationVersionId]=useState(''),[classIds,setClassIds]=useState<string[]>([]);
  const[deferredEquipment,setDeferredEquipment]=useState<string[]>([]);
  useEffect(()=>setDeferredEquipment([]),[participantId,carId,configurationVersionId]);
  const[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState('');
@@ -393,12 +424,13 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
  useEffect(()=>{if(!dirty)return;const protect=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',protect);return()=>window.removeEventListener('beforeunload',protect)},[dirty]);
  useEffect(()=>{if(!loading)walkInTitleRef.current?.focus()},[walkInStep]);const[legalReady,setLegalReady]=useState(false),[legalVersion,setLegalVersion]=useState<string|null>(null),[rulesAccepted,setRulesAccepted]=useState(false),[privacyConsent,setPrivacyConsent]=useState(false),[termsAccepted,setTermsAccepted]=useState(false),[protocolConsent,setProtocolConsent]=useState(false);
  useEffect(()=>{apiGet<any>('/site-settings/public').then(r=>{const legal=r?.settings?.legal??{};const ready=legal.legalApproved===true&&Boolean(String(legal.legalVersion??'').trim())&&Boolean(String(legal.ipName??'').trim())&&Boolean(String(legal.privacyText??'').trim())&&Boolean(String(legal.consentText??'').trim())&&Boolean(String(legal.termsText??'').trim());const protocol=legal.documents?.officialProtocolConsent;const protocolReady=typeof protocol?.targetId==='string'&&protocol.targetId.startsWith('legal-document-officialProtocolConsent-')&&Boolean(String(protocol.url??'').trim());setLegalReady(ready&&protocolReady);setLegalVersion(ready&&protocolReady?String(legal.legalVersion??''):null)}).catch(()=>setLegalReady(false))},[]);
- useEffect(()=>{let cancelled=false;(async()=>{setLoading(true);setError('');try{const[p,sc]=await Promise.all([apiGet<any>('/participants/lookup'),apiGet<any>('/stages/'+encodeURIComponent(stageId)+'/classes')]);if(cancelled)return;setParticipants(listData(p));setStageClasses(listData(sc))}catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Не удалось загрузить справочники')}finally{if(!cancelled)setLoading(false)}})();return()=>{cancelled=true}},[stageId]);
+ useEffect(()=>{let cancelled=false;(async()=>{setLoading(true);setError('');try{const[p,sc]=await Promise.all([additional?Promise.resolve([additional.identity]):apiGet<any>('/participants/lookup'),apiGet<any>('/stages/'+encodeURIComponent(stageId)+'/classes')]);if(cancelled)return;setParticipants(listData(p));setStageClasses(listData(sc))}catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Не удалось загрузить справочники')}finally{if(!cancelled)setLoading(false)}})();return()=>{cancelled=true}},[stageId,additional]);
  const normalizedProfileQuery=profileQuery.trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
  const matchingProfiles=useMemo(()=>searchWalkInProfiles(participants,normalizedProfileQuery),[participants,normalizedProfileQuery]);
  const selectedParticipant=participants.find(p=>p.id===participantId);
  const visibleProfiles=normalizedProfileQuery&&!selectedParticipant?matchingProfiles.slice(0,30):[];
  const selectParticipant=(id:string,createdFromDraft=false)=>{
+  if(initialParticipantId&&id!==initialParticipantId)return;
   if((creatingProfile||creatingCar||saving)&&!createdFromDraft)return;
   const consents=walkInConsentAfterSelection({privacyConsent,termsAccepted,rulesAccepted,protocolConsent},participantId,id,createdFromDraft);
   setPrivacyConsent(consents.privacyConsent);setTermsAccepted(consents.termsAccepted);setRulesAccepted(consents.rulesAccepted);setProtocolConsent(consents.protocolConsent);
@@ -458,7 +490,7 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
  };
  const createNewCar=async()=>{
 
-  if(creatingCar||!participantId||mutationGuard.current)return;
+  if(additional||creatingCar||!participantId||mutationGuard.current)return;
   if(!legalReady||!privacyConsent||!termsAccepted){setCarError('Подтвердите согласия участника перед добавлением автомобиля');return}
   if(!newBrand.trim()||!newModel.trim()||!newPlate.trim()){setCarError('Введите марку, модель и госномер');return}
   if(!carSelectionValid){setCarError('Выберите марку и модель из справочника автомобилей');return}
@@ -495,7 +527,8 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
   if(created?.advance)setWalkInStep(1);
   apiGet<any>('/participants/'+encodeURIComponent(participantId)+'/cars').then(r=>{
    if(cancelled)return;
-   const items=listData(r);
+   const items=listData(r).filter((car:any)=>!additional||additional.carIds.includes(car.id));
+   if(additional&&!items.length)setCarError('Доступного автомобиля больше нет. Вернитесь к приёму и обновите список.');
    setCars(created&&!items.some((car:any)=>car.id===created.id)?[...items,created]:items);
   }).catch(e=>{
    if(cancelled)return;
@@ -504,7 +537,7 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
    else setError(e instanceof Error?e.message:'Не удалось загрузить автомобили участника');
   });
   return()=>{cancelled=true};
- },[participantId]);
+ },[participantId,additional]);
  useEffect(()=>{const options=walkInConfigurationOptions(selectedCar?.configurations??[]);setConfigurationVersionId(current=>retainWalkInConfiguration(options,current))},[selectedCar]);
 
 
@@ -547,6 +580,7 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
    return;
   }
   if(!canSubmitWalkIn(walkInStep,walkInReady))return;
+  if(additional&&(!additional.carIds.includes(carId)||!selectedCar||participantId!==additional.identity.id)){setError('Автомобиль больше недоступен. Вернитесь к приёму и обновите список.');return}
   if(!participantId||!carId||!classIds.length){setError('Выберите участника, автомобиль и классы');return}
   if(classIds.length>MAX_REGISTRATION_CLASSES||primaryNumberClassCount(classIds,stageClasses)>MAX_PRIMARY_NUMBER_CLASSES){setError('На основном номере не более 5 классов. В BassRace дополнительные классы получают новые номера.');return}
   if(!legalReady){setError('Регистрация временно недоступна: юридические документы не утверждены организатором');return}
@@ -567,9 +601,9 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
 
  const consentPanel=<>{!legalReady&&<div className="form-error"><AlertTriangle size={16}/>Юридические документы не утверждены. Регистрация на месте временно недоступна.</div>}{legalReady&&<div className="consent-stack"><strong>Подтверждение участника</strong><label className="consent-option"><input type="checkbox" checked={privacyConsent} disabled={creatingProfile||creatingCar||saving} onChange={e=>setPrivacyConsent(e.target.checked)} required/><span>Подтверждаю, что участник дал согласие на обработку персональных данных и ознакомлен с <a href="/privacy" target="_blank" rel="noreferrer">политикой</a> и <a href="/consent" target="_blank" rel="noreferrer">текстом согласия</a>.</span></label><label className="consent-option"><input type="checkbox" checked={termsAccepted} disabled={creatingProfile||creatingCar||saving} onChange={e=>setTermsAccepted(e.target.checked)} required/><span>Подтверждаю, что участник принял <a href="/terms" target="_blank" rel="noreferrer">пользовательское соглашение</a>.</span></label><label className="consent-option"><input type="checkbox" checked={rulesAccepted} disabled={creatingProfile||creatingCar||saving} onChange={e=>setRulesAccepted(e.target.checked)} required/><span>Подтверждаю, что участник ознакомлен с <a href="/rules" target="_blank" rel="noreferrer">регламентом USD</a> и правилами выбранных классов.</span></label><label className="consent-option"><input type="checkbox" checked={protocolConsent} disabled={creatingProfile||creatingCar||saving} onChange={e=>setProtocolConsent(e.target.checked)} required/><span>Подтверждаю, что участник ознакомился с <a href="/documents/officialProtocolConsent" target="_blank" rel="noopener noreferrer">отдельным документом о публикации протоколов</a> и разрешил публикацию своих ФИО, класса, места и официального результата в протоколах USD. Это не является согласием на фото или рекламу. Согласие получено от участника либо его законного представителя; если документ оформлен на бумаге, подписанный оригинал передан организатору для хранения. При несовершеннолетии необходимо проверить полномочия представителя.</span></label><small className="muted">Версия юридических документов: {legalVersion}</small></div>}</>;
 
- return <section className="panel resource-editor-page"><div className="resource-editor-heading"><div><span className="eyebrow">ВЪЕЗДНАЯ ИНСПЕКЦИЯ · РЕГИСТРАЦИЯ</span><h2>Регистрация участника на этап</h2><p>Найдите участника или создайте профиль прямо на въезде. Конфигурацию оборудования можно дополнить позже.</p></div><button type="button" className="secondary-button" disabled={saving||creatingProfile||creatingCar} onClick={()=>{if(dirty)setLeaveConfirm(true);else onClose()}}><ChevronLeft size={16}/>Назад к инспекциям</button></div>
+ return <section className="panel resource-editor-page"><div className="resource-editor-heading"><div><span className="eyebrow">ВЪЕЗДНАЯ ИНСПЕКЦИЯ · РЕГИСТРАЦИЯ</span><h2>{additional?'Регистрация другого автомобиля':'Регистрация участника на этап'}</h2><p>{additional?'Выберите автомобиль участника для этого этапа.':'Найдите участника или создайте профиль прямо на въезде. Конфигурацию оборудования можно дополнить позже.'}</p></div><button type="button" className="secondary-button" disabled={saving||creatingProfile||creatingCar} onClick={()=>{if(dirty)setLeaveConfirm(true);else onClose()}}><ChevronLeft size={16}/>Назад к инспекциям</button></div>
   {leaveConfirm&&<div className="walk-in-leave-confirm" role="group" aria-label="Выход из регистрации"><strong>Выйти из незавершённой регистрации?</strong><p>Несохранённые поля будут потеряны. Уже созданный профиль и автомобиль останутся в базе.</p><div><button type="button" className="primary-button compact" onClick={()=>setLeaveConfirm(false)}>Продолжить регистрацию</button><button type="button" className="secondary-button compact" onClick={onClose}>Выйти</button></div></div>}
-  {loading?<LoadingPage small/>:<div className="form modal-form walk-in-journey">
+  {loading?<LoadingPage small/>:initialParticipantId&&!selectedParticipant?<p className="form-error" role="alert">Найденный профиль недоступен для регистрации. Вернитесь к приёму и проверьте USD ID.</p>:<div className="form modal-form walk-in-journey">
    <nav className="form-wizard-nav" aria-label="Шаги регистрации на месте">{walkInSteps.map((name,index)=><button key={name} type="button" className={walkInStep===index?'is-active':''} aria-current={walkInStep===index?'step':undefined} disabled={saving||creatingProfile||creatingCar||(index>0&&!walkInReady.slice(0,index).every(Boolean))} onClick={()=>goWalkInStep(index as 0|1|2)}><span>{index+1}</span><strong>{name}</strong><small>{index<2?(walkInReady[index]?'Заполнено':'Требует заполнения'):(walkInReady[2]?'Готово':'Проверьте согласия')}</small></button>)}</nav>
    <div className="form-wizard-progress" role="status" aria-live="polite">Шаг {walkInStep+1} из 3 · {walkInSteps[walkInStep]}</div>
    <h3 className="form-wizard-title" tabIndex={-1} ref={walkInTitleRef}>{walkInSteps[walkInStep]}</h3>
@@ -577,11 +611,11 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
    {directoryError&&<div className="form-error" role="alert">Справочник автомобилей недоступен: {directoryError}. Проверьте соединение и обновите страницу.</div>}
    <div id="walk-in-identity" className="form-wizard-panel" hidden={walkInStep!==0}>
    {walkInStep===0&&!selectedParticipant&&<QuickIntake catalog={{makes,modelsFor,brandAliasesFor,modelAliasesFor}} disabled={creatingProfile||creatingCar||saving} onApply={applyIntake} onCorrect={correctIntake} draft={showNewProfile?{lastName:newLastName,firstName:newFirstName,middleName:newMiddleName,brand:newBrand,model:newModel,plate:newPlate}:undefined}/>}
-   <section className="registration-profile-picker" aria-labelledby="registration-profile-title">
+   {additional?<div className="registration-profile-selected" role="status"><Check size={18}/><span>Участник: <strong>{[additional.identity.lastName,additional.identity.firstName,additional.identity.middleName].filter(Boolean).join(' ')}</strong></span></div>:<section className="registration-profile-picker" aria-labelledby="registration-profile-title">
     <div className="registration-profile-picker-heading"><div><h3 id="registration-profile-title">Найти участника</h3><p>Проверьте совпадения перед созданием профиля.</p></div><span>{participants.length} в базе</span></div>
     {!selectedParticipant&&intakeMatches.length>0&&<p className="quick-intake-match" role="status">Найдено совпадений по фамилии и имени: {intakeMatches.length}. Проверьте профиль и выберите нужного участника. Новый профиль автоматически не создаётся.</p>}
     <label className="registration-profile-search">Поиск по ФИО, команде или телефону<input type="search" autoComplete="off" value={profileQuery} onChange={e=>{setProfileQuery(e.target.value);setIntakeFields(null)}} placeholder="Начните вводить фамилию или имя…"/></label>
-    {selectedParticipant&&<div className="registration-profile-selected" role="status"><Check size={18}/><span>Выбран: <strong>{[selectedParticipant.lastName,selectedParticipant.firstName,selectedParticipant.middleName].filter(Boolean).join(' ')}</strong></span><button type="button" className="secondary-button compact" disabled={creatingProfile||creatingCar||saving} onClick={()=>selectParticipant('')}>Изменить</button></div>}
+    {selectedParticipant&&<div className="registration-profile-selected" role="status"><Check size={18}/><span>Выбран: <strong>{[selectedParticipant.lastName,selectedParticipant.firstName,selectedParticipant.middleName].filter(Boolean).join(' ')}</strong></span>{!initialParticipantId&&<button type="button" className="secondary-button compact" disabled={creatingProfile||creatingCar||saving} onClick={()=>selectParticipant('')}>Изменить</button>}</div>}
     <div className="registration-profile-results" role="group" aria-label="Найденные профили">
      {visibleProfiles.map(p=><button type="button" key={p.id} className={'registration-profile-choice'+(participantId===p.id?' is-selected':'')} aria-pressed={participantId===p.id} disabled={creatingProfile||creatingCar||saving} onClick={()=>selectParticipant(p.id)}><span className="registration-profile-avatar" aria-hidden="true">{String(p.lastName||p.firstName||'У').slice(0,1).toLocaleUpperCase('ru')}</span><span className="registration-profile-identity"><strong>{[p.lastName,p.firstName,p.middleName].filter(Boolean).join(' ')||'Участник USD'}</strong><small>{[p.city,p.team].filter(Boolean).join(' · ')||'Профиль участника'}</small></span><span className="registration-profile-choice-status">{participantId===p.id?'Выбран':'Выбрать'}</span></button>)}
      {!normalizedProfileQuery&&<p className="registration-profile-empty">Введите ФИО, команду или телефон, чтобы найти участника.</p>}
@@ -605,11 +639,12 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
      <button type="button" className="primary-button" disabled={creatingProfile||!legalReady||!privacyConsent||!termsAccepted||!newLastName.trim()||!newFirstName.trim()||!carSelectionValid||!newPlate.trim()} onClick={()=>void createNewProfile()}>{creatingProfile?'Сохраняем профиль…':'Создать профиль и автомобиль'}</button>
      <ActionError message={profileError}/>
     </section>}
-   </section>
-   {selectedParticipant&&<label>Автомобиль<SearchableSelect value={carId} options={cars.map(c=>({id:c.id,label:[c.brand,c.model,c.registrationNumber].filter(Boolean).join(' · ')}))} onChange={(v:string)=>setCarId(v)} required/></label>}
+   </section>}
+   {additional&&<ActionError message={carError}/>}
+   {selectedParticipant&&<label>Автомобиль<SearchableSelect value={carId} options={cars.map(c=>({id:c.id,label:[c.brand,c.model,c.registrationNumber].filter(Boolean).join(' · ')}))} onChange={(v:string)=>{if(!additional||additional.carIds.includes(v))setCarId(v)}} required/></label>}
    {selectedIntake&&intakeFields?.plate&&matchingIntakeCars.length>0&&<div className="quick-intake-car-suggestion"><span>Автомобиль с продиктованным номером:</span>{matchingIntakeCars.map(c=><button type="button" className="secondary-button compact" key={c.id} onClick={()=>{setCarId(c.id);setShowNewCar(false)}}>{[c.brand,c.model,c.registrationNumber].filter(Boolean).join(' · ')}</button>)}</div>}
-   {selectedParticipant&&<div className="event-ops-newcomer"><p>Автомобиля нет в списке? Можно добавить новую машину существующему участнику, не создавая второй профиль.</p><button type="button" className="secondary-button compact" onClick={()=>{setShowNewCar(v=>!v);setCarError('')}} aria-expanded={showNewCar}><Plus size={16}/>{showNewCar?'Скрыть добавление автомобиля':'Добавить автомобиль на въезде'}</button></div>}
-   {showNewCar&&selectedParticipant&&<section className="event-ops-newcomer-form" aria-label="Новый автомобиль существующего участника"><div className="event-ops-newcomer-fields">
+   {!additional&&selectedParticipant&&<div className="event-ops-newcomer"><p>Автомобиля нет в списке? Можно добавить новую машину существующему участнику, не создавая второй профиль.</p><button type="button" className="secondary-button compact" onClick={()=>{setShowNewCar(v=>!v);setCarError('')}} aria-expanded={showNewCar}><Plus size={16}/>{showNewCar?'Скрыть добавление автомобиля':'Добавить автомобиль на въезде'}</button></div>}
+   {!additional&&showNewCar&&selectedParticipant&&<section className="event-ops-newcomer-form" aria-label="Новый автомобиль существующего участника"><div className="event-ops-newcomer-fields">
     <label>Марка<SearchableSelect value={newBrand} options={brandOptions} onChange={(value:string)=>{setNewBrand(value);setNewModel('')}} placeholder={directoryLoaded?'Начните вводить марку…':'Загружаем справочник…'} ariaLabel="Марка автомобиля" required/></label>
     <label>Модель<SearchableSelect value={newModel} options={modelOptions} onChange={(value:string)=>setNewModel(value)} placeholder={newBrand?'Начните вводить модель…':'Сначала выберите марку'} ariaLabel="Модель автомобиля" required/></label>
     <label>Страна<select value={newCountry} onChange={e=>{setNewCountry(e.target.value);setNewPlate('')}}><option value="RU">Россия</option><option value="BY">Беларусь</option><option value="KZ">Казахстан</option><option value="UA">Украина</option><option value="GE">Грузия</option></select></label>
@@ -634,7 +669,7 @@ function InspectionRegistrationModal({stageId,actorId,onClose,onSaved,Searchable
     <div className="form-wizard-review" aria-label="Проверка регистрации"><h4>Проверьте регистрацию до выдачи номера</h4><dl>
      <div><dt>Участник</dt><dd>{selectedParticipant?[selectedParticipant.lastName,selectedParticipant.firstName,selectedParticipant.middleName].filter(Boolean).join(' '):'Не выбран'}</dd></div>
      <div><dt>Автомобиль</dt><dd>{selectedCar?[selectedCar.brand,selectedCar.model,selectedCar.registrationNumber].filter(Boolean).join(' · '):'Не выбран'}</dd></div>
-     <div><dt>Конфигурация</dt><dd>{configurationVersionId?(configurations.find(option=>option.id===configurationVersionId)?.label??'Выбрана версия'):'Черновик — заполнить после этапа'}</dd></div>
+     <div><dt>Конфигурация</dt><dd>{configurationVersionId?(configurations.find(option=>option.id===configurationVersionId)?.label??'Выбрана версия'):'Участник укажет в личном кабинете'}</dd></div>
      <div><dt>Классов</dt><dd>{classIds.length}. На основном номере: {primaryNumberClassCount(classIds,stageClasses)} из {MAX_PRIMARY_NUMBER_CLASSES}.</dd></div>
     </dl><div className="form-wizard-class-summary">{classGroups.map(group=><section key={group.name}><strong>{group.name}</strong><ul>{group.items.filter(item=>classIds.includes(item.classId??item.class?.id)).map(item=><li key={item.classId??item.class?.id}>{item.class?.name??item.name}{deferredEquipmentClassIds.includes(item.classId??item.class?.id)&&' · оборудование заполнит позже'}</li>)}</ul></section>).filter(Boolean)}</div>
     <p role="status">{walkInReady[2]?'Все обязательные согласия подтверждены. После сохранения участник получит регистрационный номер.':'Не подтверждены все обязательные согласия. Вернитесь к первому шагу.'}</p></div>

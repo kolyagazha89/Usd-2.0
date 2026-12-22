@@ -46,9 +46,11 @@ const settings={features:{communityFollows:true,audioTools:true,marketPilot:true
 settings.news.push({id:'wiki-fixture',title:'Расчёт объёма короба',excerpt:'Практическая инструкция редакции.',body:'Проверьте внутренние размеры и полезный объём.',
  isPublished:true,publishedAt:'2026-11-18T10:00:00Z',wiki:{topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-17',
  sources:[{label:'Технический источник USD',href:'https://example.invalid/fixture-wiki'}]}});
-const studioFixture={id:'studio-fixture',name:'Тестовая студия USD',tier:'STUDIO',isActive:true,isPublished:true,
+const studioFixture={id:'studio-00000000-0000-4000-8000-000000000001',name:'Тестовая студия USD',tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,
  description:'Синтетическое портфолио, не реальная студия.',studioProfile:{city:'Тюмень',verifiedOn:'2026-12-11',
  services:['Установка','Настройка'],contactUrl:'https://example.invalid/studio/contact',portfolioUrl:'https://example.invalid/studio/portfolio'}};
+// Publication is server state, independent of the reading tab or route alias.
+settings.partners.push(studioFixture);
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
@@ -296,12 +298,6 @@ try{
        }
       }
       if(method==='GET'||method==='PATCH')return route.fulfill({json:{settings:{...settings,featureControls:featureFixture,market:storefrontFixture,_marketRevision:storefrontRevision}}});
-     }
-     if(method==='GET'&&routePath==='/site-settings/public'){
-      const active=new URL(context.pages()[0]?.url()??base,base);
-      if(active.pathname==='/partners'&&active.searchParams.get('view')==='studios'){
-       return route.fulfill({json:{settings:{...settings,partners:[...(settings.partners??[]),studioFixture]}}});
-      }
      }
      if(role==='ADMIN'&&method==='POST'&&routePath==='/media/prepare'){
       const input=request.postDataJSON();
@@ -1990,6 +1986,7 @@ try{
      if(route==='/partners'){
       for(const tier of ['general','premium','regular'])assert.equal(await page.locator('.usd-partner-tier--'+tier+' .usd-partner-card').count(),1,'partner tier '+tier);
       assert.equal(await page.getByText('Скрытый тестовый').count(),0,'hidden partner must not appear');
+      assert.equal(await page.locator('.usd-partner-showcase').getByText(studioFixture.name,{exact:true}).count(),0,'directory-only studio is not a sponsor');
       row.partnerHierarchy='all three CMS tiers rendered; hidden partner excluded';
      }
      if(route==='/'&&role===null){
@@ -2492,9 +2489,26 @@ try{
       await page.emulateMedia({media:'screen'});
       await labelPreview.screenshot({path:path.join(output,`MARKET-LABEL-${width}.png`)});
       await format.getByRole('combobox',{name:'Вариант для этикетки',exact:true}).selectOption('fixture-label-ean');
-      await labelPreview.getByRole('img',{name:'Штрихкод EAN-13 4006381333931',exact:true}).waitFor();
+      const stockSource=format.getByRole('radio',{name:'Складской USD',exact:true});
+      const manufacturerSource=format.getByRole('radio',{name:'EAN-13 производителя',exact:true});
+      const stockLabel='Внутренний штрихкод USD:USD-SHIRT-L';
+      const manufacturerLabel='Штрихкод EAN-13 4006381333931';
+      const printedLabels=page.locator('.usd-market-label-paper svg');
+      const assertPrinted=async expected=>assert.deepEqual(
+       await printedLabels.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),[expected,expected]);
+      // Having an EAN on file must never silently replace the permanent warehouse code.
+      assert.equal(await stockSource.isChecked(),true);
+      await labelPreview.getByRole('img',{name:stockLabel,exact:true}).waitFor();
       await labelPreview.getByText('USD-SHIRT-L',{exact:true}).waitFor();
+      await assertPrinted(stockLabel);
+      await manufacturerSource.check();
+      await labelPreview.getByRole('img',{name:manufacturerLabel,exact:true}).waitFor();
+      await labelPreview.getByText('EAN-13 производителя · USD-SHIRT-L',{exact:true}).waitFor();
+      await assertPrinted(manufacturerLabel);
       await labelPreview.screenshot({path:path.join(output,`MARKET-EAN-${width}.png`)});
+      await stockSource.check();
+      await labelPreview.getByRole('img',{name:stockLabel,exact:true}).waitFor();
+      await assertPrinted(stockLabel);
 
       await chooseArea('Получение');
       const accessTab=page.getByRole('button',{name:'Сотрудники выдачи',exact:true});
@@ -2773,14 +2787,19 @@ try{
       const studios=page.getByRole('region',{name:'Каталог студий автозвука'});
       await studios.getByRole('combobox',{name:'Город',exact:true}).selectOption('Тюмень');
       await studios.getByRole('button',{name:'Найти студию'}).click();
-      await page.waitForURL(url=>url.searchParams.get('city')==='Тюмень');
-      await studios.getByRole('link',{name:'Открыть карточку'}).click();
+      const filtered=url=>url.pathname==='/usd-pro'&&url.searchParams.get('view')==='studios'&&url.searchParams.get('city')==='Тюмень';
+      await page.waitForURL(url=>filtered(url)&&!url.searchParams.has('studio'));
+      const openStudio=studios.getByRole('link',{name:'Открыть карточку: Тестовая студия USD',exact:true});
+      await openStudio.click();
+      await page.waitForURL(url=>filtered(url)&&url.searchParams.get('studio')===studioFixture.id);
       await page.getByRole('heading',{name:'Тестовая студия USD'}).waitFor();
       const studio=page.getByRole('article',{name:'Карточка студии'});
       assert.equal(await studio.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),'https://example.invalid/studio/contact');
       await studio.screenshot({path:path.join(output,`STUDIOS-${width}.png`)});
       await studio.getByRole('link',{name:'Все студии автозвука'}).click();
-      await studios.waitFor();
+      await page.waitForURL(url=>filtered(url)&&!url.searchParams.has('studio'));
+      await openStudio.waitFor();
+      assert.equal(await studios.getByRole('combobox',{name:'Город',exact:true}).inputValue(),'Тюмень');
      }
      if(role==='PARTICIPANT'&&['/participants/p1?community=1','/teams/USD%20Follow%20Team'].includes(route)){
       const team=route.startsWith('/teams');
@@ -3142,39 +3161,46 @@ try{
      }
      if(role==='PARTICIPANT'&&route==='/participant/registration-success?registrationId=reg1'){
       assert.equal(await page.locator('.usd-registration-success h1').innerText(),'Регистрация успешно сохранена');
-      assert.ok(await page.locator('.usd-pass-qr-frame svg').isVisible(),'inspection QR is visible');
-      assert.ok(await page.getByRole('button',{name:'Сохранить QR-код'}).isVisible());
-      assert.ok(await page.getByRole('button',{name:'Скопировать USD ID'}).isEnabled());
-      assert.equal(await page.locator('.usd-pass-id').innerText(),'b'.repeat(48));
+      const permanent=page.getByRole('img',{name:'Постоянный USD ID'});
+      await permanent.waitFor();
+      assert.equal(await page.locator('.usd-pass-qr-frame svg').count(),0,'the offline QR is not shown beside USD ID');
       assert.ok(await page.getByText(/№ 007/).isVisible(),'assigned participant number is preserved');
       await context.grantPermissions(['clipboard-read','clipboard-write']);
-      await page.getByRole('button',{name:'Скопировать USD ID'}).click();
-      await page.getByText('USD ID скопирован',{exact:true}).waitFor();
-      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'b'.repeat(48),'copy exports the permanent participant ID');
-      await page.getByRole('button',{name:'Скопировать QR-ссылку'}).click();
-      await page.getByText('QR-ссылка скопирована',{exact:true}).waitFor();
-      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),new URL(base).origin+'/admin/inspections?stageId=stage1&registrationId=reg1','copy exports the exact judge QR URL without granting write access');
-      // Observe the export anchor and fetch its real blob; isolated Chromium
-      // environments do not consistently emit a download event for SVG blobs.
+      await page.getByRole('button',{name:'Скопировать ссылку',exact:true}).click();
+      await page.getByText('Ссылка скопирована',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),new URL(base).origin+'/usd-id/'+'b'.repeat(48),'copy exports only the permanent USD ID locator');
       await page.evaluate(()=>{
        const original=HTMLAnchorElement.prototype.click;
        HTMLAnchorElement.prototype.click=function(){
-        if(this.download?.startsWith('USD-pass-')){
+        if(this.download==='USD-ID.svg'||this.download?.startsWith('USD-pass-')){
          window.__usdQrDownload={filename:this.download,href:this.href};return;
         }
         return original.call(this);
        };
       });
-      await page.getByRole('button',{name:'Сохранить QR-код'}).click();
-      const download=await page.evaluate(async()=>{
+      const readDownload=()=>page.evaluate(async()=>{
        const entry=window.__usdQrDownload;
        return entry?{filename:entry.filename,svg:await(await fetch(entry.href)).text()}:null;
       });
-      assert.ok(download,'export creates a downloadable QR blob');
-      assert.match(download.filename,/^USD-pass-.*\.svg$/);
-      assert.match(download.svg,/<svg\b/);
-      assert.match(download.svg,/<path\b/);
-      row.registrationPass='persisted registration, exact USD ID clipboard copy, inspection QR and SVG export';
+      await page.getByRole('button',{name:'Сохранить постоянный QR'}).click();
+      await page.waitForFunction(()=>window.__usdQrDownload?.filename==='USD-ID.svg');
+      const permanentDownload=await readDownload();
+      assert.match(permanentDownload.svg,/<svg\b/);assert.match(permanentDownload.svg,/<path\b/);
+      await page.getByRole('button',{name:'Офлайн-пропуск',exact:true}).click();
+      await page.getByRole('img',{name:'QR-код пропуска USD для инспекции'}).waitFor();
+      assert.equal(await permanent.count(),0,'offline fallback replaces rather than duplicates the primary QR');
+      assert.ok(await page.getByText(/№ 007/).isVisible(),'offline fallback preserves the participant number');
+      await page.getByRole('button',{name:'Скопировать QR-ссылку'}).click();
+      await page.getByText('QR-ссылка скопирована',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'/admin/inspections?stageId=stage1&registrationId=reg1','fallback copies a relative LAN route');
+      await page.getByRole('button',{name:'Сохранить QR-код'}).click();
+      await page.waitForFunction(()=>window.__usdQrDownload?.filename.startsWith('USD-pass-'));
+      const offlineDownload=await readDownload();
+      assert.match(offlineDownload.svg,/<svg\b/);assert.match(offlineDownload.svg,/<path\b/);
+      await page.getByRole('button',{name:'Вернуться к моему USD ID'}).click();
+      await permanent.waitFor();
+      assert.equal(await page.locator('.usd-pass-qr-frame svg').count(),0);
+      row.registrationPass='one permanent USD ID, saved numbers, a separate printable fallback relative to the LAN, and exact clipboard values';
      }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
      if(role==='PARTICIPANT'&&route.includes('&edit=')){
@@ -3747,7 +3773,7 @@ try{
       assert.ok(main.width>=card.width-50,'registration content uses the card width instead of squeezing beside cancel');
       assert.ok(await page.getByRole('button',{name:/Открыть карточку регистрации/}).isVisible());
      }
-     const dockAction=route==='/participant/configurations?carId=car1'?'Новая версия':route==='/participant?tab=registrations'?'Мой QR-пропуск USD':null;
+     const dockAction=route==='/participant/configurations?carId=car1'?'Новая версия':route==='/participant?tab=registrations'?'Мой USD ID':null;
      if(role==='PARTICIPANT'&&width<=390&&dockAction){
       await page.setViewportSize({width,height:844});
       await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();scrollTo(0,0)});

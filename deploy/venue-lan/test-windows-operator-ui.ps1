@@ -29,6 +29,7 @@ try{
  $script:Root=$temp
  $credentials=[pscustomobject]@{Email='operator@example.test';Password='test-only'}
  $script:Requests=New-Object System.Collections.ArrayList
+ $script:FixtureIndexCapability=$false
  function Send-UsdApi {
   param([string]$Method,[string]$Path,[object]$Body=$null,[string]$Token='',[switch]$Raw)
   [void]$script:Requests.Add($Path)
@@ -36,12 +37,17 @@ try{
    return [pscustomobject]@{user=[pscustomobject]@{role='ADMIN'};accessToken=('a'*90)}
   }
   if($Path -eq '/stages/venue/setup'){
-   return [pscustomobject]@{signing=[pscustomobject]@{ready=$true;fingerprint=$fingerprint;publicKeyPem=('-----BEGIN PUBLIC KEY-----'+[Environment]::NewLine+'synthetic-test-only'+[Environment]::NewLine+'-----END PUBLIC KEY-----')}}
+   $setup=[pscustomobject]@{signing=[pscustomobject]@{ready=$true;fingerprint=$fingerprint;publicKeyPem=('-----BEGIN PUBLIC KEY-----'+[Environment]::NewLine+'synthetic-test-only'+[Environment]::NewLine+'-----END PUBLIC KEY-----')}}
+   if($script:FixtureIndexCapability){$setup|Add-Member -NotePropertyName venueUsdIdIndex -NotePropertyValue $true}
+   return $setup
   }
   if($Path -eq '/stages'){
    return @([pscustomobject]@{id=$stage;status='PUBLISHED';name='Test';city='Test';date='2026-12-01'})
   }
-  if($Path -eq ('/stages/venue/'+$stage+'/staff-export')){return $script:FixtureJson}
+  if($Path -eq ('/stages/venue/'+$stage+'/staff-export')){
+   if($Body.ContainsKey('includeVenueUsdIds') -ne $script:FixtureIndexCapability){throw 'Wrong offline USD ID export option for server capability'}
+   return $script:FixtureJson
+  }
   throw 'Unexpected online request'
  }
  $fresh=[DateTime]::UtcNow.AddHours(5).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
@@ -64,6 +70,9 @@ try{
   }
  }
  if($script:Requests.Count -ne 4){throw 'Unexpected requests in online download'}
+ $script:FixtureIndexCapability=$true
+ $download=Get-OnlineStageBundle $stage $login.Token
+ if($script:Requests.Count -ne 6 -or $download.Id -cne $stage){throw 'Capability upgrade broke stage download'}
  function Send-UsdApi {
   param([string]$Method,[string]$Path,[object]$Body=$null,[string]$Token='',[switch]$Raw)
   if($Path -eq '/auth/login'){return [pscustomobject]@{user=[pscustomobject]@{role='JUDGE'};accessToken=('a'*90)}}

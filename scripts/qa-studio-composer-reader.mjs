@@ -41,7 +41,7 @@ try{
  for(const width of getCandidateQaOptions().widths){
   const context=await browser.newContext({viewport:{width,height:960},serviceWorkers:'block',reducedMotion:'reduce'});
   const reads=[];
-  let richProjection=false,failNextImage=false;
+  let richProjection=false,failNextImage=false,discussionAvailable=false;
   await context.route('**/*',route=>{
    const url=new URL(route.request().url());
    if(url.origin===base)return route.continue();
@@ -52,6 +52,7 @@ try{
     return route.fulfill({json:{settings:{partners:[{...studio,studioProfile:{...studio.studioProfile,
      works:[richProjection?main:gallery,...legacyWorks]}}],features:{usdPro:true},homepage:{blocks:[]}}}});
    }
+   if(url.pathname.includes('/studio-discussions/')&&url.pathname.endsWith('/discussion'))return route.fulfill({json:discussionAvailable?{enabled:true,items:[],likes:0,hasMore:false}:[]});
    if(url.pathname.includes('/photos/')){
     reads.push(url.pathname);
     if(failNextImage){failNextImage=false;return route.fulfill({status:503,headers:{'Cache-Control':'no-store'},body:''})}
@@ -67,6 +68,11 @@ try{
   const article=page.getByRole('article',{name:'Работа студии: Статья с фотографией внутри'});
   await article.getByText('Старое краткое описание').waitFor();
   assert.equal(await article.locator('.garage-article-body').count(),0);
+  const discussion=page.getByRole('region',{name:'Обсуждение'});
+  await discussion.getByRole('alert').filter({hasText:'Не удалось загрузить обсуждение.'}).waitFor();
+  discussionAvailable=true;await discussion.getByRole('button',{name:'Повторить',exact:true}).click();
+  await discussion.getByText('Комментариев пока нет. Можно начать обсуждение.').waitFor();
+  assert.ok(await article.getByText('Старое краткое описание').isVisible());
   const oldCanonical=page.url();
   richProjection=true;
   await page.reload();
@@ -105,7 +111,8 @@ try{
   assert.equal(reads.length,beforeRetry+1);
   assert.equal(await article.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),studio.studioProfile.contactUrl);
   // A real portfolio click retains the result set; a copied URL cannot borrow it.
-  await page.goto(base+'/partners?view=studios');
+  // This route immediately canonicalizes to /usd-pro. Verify the destination UI below, not the outgoing document's load event.
+  await page.goto(base+'/partners?view=studios',{waitUntil:'domcontentloaded'});
   const search=page.getByRole('search',{name:'Поиск студий автозвука'});
   await search.getByRole('searchbox').fill('настройка DSP');
   await search.getByRole('combobox').selectOption({label:'Тюмень'});

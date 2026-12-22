@@ -1,3 +1,4 @@
+import {MarketPaidCancellation} from './MarketPaidCancellation';
 import {MarketShipmentDesk} from './MarketShipment';
 import {MarketReturnDesk} from './MarketReturns';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
@@ -10,7 +11,7 @@ const methods={PICKUP:'Самовывоз',EVENT:'Выдача на этапе',
 const status={NOT_READY:'Недоступно до оплаты',AT_TERMINAL:'У локального терминала',DELIVERED:'Доставлен',SENT:'В пути',PACKED:'Собран',
  AWAITING_PACK:'Ожидает сборки',ISSUED:'Выдан',PARTIAL:'Выдан частично',AT_POINT:'Ожидает выдачи',NO_PLAN:'Нет способа получения'} as const;
 type Row={id:string;state:keyof typeof states;method:Exclude<keyof typeof methods,'NONE'>|null;grossMinor:number;createdAt:string;expiresAt:string|null;
- warehouse:string;pointLabel:string|null;eventId?:string|null;fulfillment:{status:keyof typeof status;handed:number;total:number};
+ paidCancellation?:{totalMinor:number;createdAt:string}|null;warehouse:string;pointLabel:string|null;eventId?:string|null;fulfillment:{status:keyof typeof status;handed:number;total:number};
  returns:{pending:number;posted:number;denied:number};
  items:{id:string;title:string;variant:string;quantity:number;issuedQuantity:number}[]};
 type Filter={q:string;state:string;method:string;warehouse:string;event:string;unissued:string};
@@ -23,7 +24,7 @@ const eventLabel=(item:BoardEvent)=>item.label+(item.date?' · '+eventDate.forma
 
 export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStockChange:()=>void;points:{id:string;name:string}[];onIssue:(id:string)=>void}){
  const [draft,setDraft]=useState<Filter>(empty),[filter,setFilter]=useState<Filter>(empty),[page,setPage]=useState(0);
- const [focus,setFocus]=useState<{id:string;desk:'shipment'|'returns'}|null>(null);
+ const [focus,setFocus]=useState<{id:string;desk:'shipment'|'returns'|'cancel'}|null>(null);
  const back=useRef<HTMLButtonElement>(null),heading=useRef<HTMLHeadingElement>(null);
  const previous=useRef('');
  const query=new URLSearchParams(Object.entries(filter).filter(([,value])=>value));
@@ -51,7 +52,7 @@ export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStock
    <button ref={back} type="button" className="secondary-button" onClick={()=>setFocus(null)}>К списку заказов</button>
    <strong>Заказ №{focus.id.slice(0,8)}</strong>
   </div>
-  {focus.desk==='shipment'?<MarketShipmentDesk orderId={focus.id} onChange={onStockChange}/>:<MarketReturnDesk orderId={focus.id} onStockChange={onStockChange}/>}
+  {focus.desk==='cancel'?<MarketPaidCancellation key={focus.id} orderId={focus.id} onChange={onStockChange}/>:focus.desk==='shipment'?<MarketShipmentDesk orderId={focus.id} onChange={onStockChange}/>:<MarketReturnDesk orderId={focus.id} onStockChange={onStockChange}/>}
  </section>;
  return <section className="usd-market-returns" aria-label="Тестовые заказы USD Market">
   <h2 ref={heading} tabIndex={-1}>Заказы</h2><p>Только песочница. Оплата, получение и возвраты показаны отдельно. Кодов выдачи и контактов покупателя здесь нет.</p>
@@ -100,8 +101,8 @@ export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStock
     <small>{row.warehouse} · {marketTime(row.createdAt)}</small>
     <h3 id={'market-order-'+row.id} tabIndex={-1}>Заказ №{row.id.slice(0,8)}</h3>
     <dl className="usd-market-order-board-info">
-     <div><dt>Оплата</dt><dd>{states[row.state]} · {price(row.grossMinor)}</dd>{row.expiresAt&&<small>Резерв до {marketTime(row.expiresAt)}</small>}</div>
-     <div><dt>Получение</dt><dd>{row.method?methods[row.method]:'Не выбран'} · {status[row.fulfillment.status]}</dd>
+     <div><dt>Оплата</dt><dd>{row.paidCancellation?'Отменён до отгрузки':states[row.state]} · {price(row.grossMinor)}</dd>{row.expiresAt&&<small>Резерв до {marketTime(row.expiresAt)}</small>}</div>
+     <div><dt>Получение</dt><dd>{row.method?methods[row.method]:'Не выбран'} · {row.paidCancellation?'Отгрузки не было':status[row.fulfillment.status]}</dd>
       {row.pointLabel&&<small>{row.pointLabel}</small>}
       {row.fulfillment.handed>0&&<small>{row.fulfillment.handed} из {row.fulfillment.total} шт.</small>}</div>
      <div><dt>Возвраты</dt><dd>В работе: {row.returns.pending} · Завершено: {row.returns.posted}</dd>
@@ -113,6 +114,8 @@ export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStock
     <div className="garage-journal-actions">
     {row.method==='COURIER'&&row.state==='TEST_PAID'&&<button type="button" className="secondary-button"
      onClick={()=>setFocus({id:row.id,desk:'shipment'})}>Открыть доставку</button>}
+    {(row.paidCancellation||row.state==='TEST_PAID'&&['AT_POINT','AWAITING_PACK','PACKED'].includes(row.fulfillment.status))&&<button type="button" className="secondary-button"
+     onClick={()=>setFocus({id:row.id,desk:'cancel'})}>{row.paidCancellation?'Квитанция отмены':'Отменить до отгрузки'}</button>}
     {row.returns.pending+row.returns.posted+row.returns.denied>0&&<button type="button" className="secondary-button"
      onClick={()=>setFocus({id:row.id,desk:'returns'})}>Открыть возвраты</button>}
     {['AT_POINT','PARTIAL'].includes(row.fulfillment.status)&&<button type="button" className="secondary-button"

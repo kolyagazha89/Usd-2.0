@@ -12,6 +12,11 @@ on:
       - "backend/test/market-event-pickup.e2e-spec.ts"
       - "frontend/src/api.ts"
       - "frontend/src/market/**"
+      - "frontend/src/admin/Inspection*.tsx"
+      - "frontend/src/admin/VenueEntryPanel.tsx"
+      - "frontend/src/admin/venue-entry*"
+      - "frontend/test/venue-entry-code.test.mjs"
+      - "scripts/venue-inspection-pickup-browser-qa.mjs"
       - "frontend/src/participant/**"
       - "frontend/src/StaffPortal.tsx"
       - "frontend/src/main.tsx"
@@ -102,3 +107,8 @@ jobs:
       - run: node --experimental-strip-types --test frontend/test/market-usd-id-pickup.test.mjs
       - name: Check single QR, staff approval and readback after interrupted handoff
         run: node scripts/market-usd-id-pickup-browser-qa.mjs
+      - name: Check integrated registration, inspection, and separately confirmed pickup
+        run: |
+          npm run build --prefix frontend
+          node --experimental-strip-types --test frontend/test/venue-entry-code.test.mjs
+          node scripts/venue-inspection-pickup-browser-qa.mjs

@@ -10,7 +10,9 @@ export default function MarketPickupCamera({onProof,disabled,secondary=false}:{o
  useEffect(()=>{
   const hide=()=>{if(document.hidden)close()};
   window.addEventListener('pagehide',close);document.addEventListener('visibilitychange',hide);
-  return()=>{stopRef.current?.();window.removeEventListener('pagehide',close);document.removeEventListener('visibilitychange',hide)};
+  window.addEventListener('usd:auth-context-changed',close);
+  return()=>{stopRef.current?.();window.removeEventListener('pagehide',close);document.removeEventListener('visibilitychange',hide);
+   window.removeEventListener('usd:auth-context-changed',close)};
  },[]);
  useEffect(()=>{if(disabled&&stopRef.current)close()},[disabled]);
  async function start(){

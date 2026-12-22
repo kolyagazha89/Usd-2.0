@@ -24,7 +24,13 @@ export async function runParticipantNavigation(){
   if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',lastName:'Тестовый',city:'Тюмень',phone:'+79001111008',team:'Synthetic Existing Team'}};
   if(path==='/stages/public')return [stage];
   if(path==='/participants/me/cars')return [car];
-  if(path==='/registrations/me')return [{id:'reg1',stageId:stage.id,stage,carId:car.id,car,status:'ACTIVE',classes:[],results:[]},{id:'cancelled1',stageId:stage.id,stage,carId:car.id,car,status:'CANCELLED',classes:[],results:[]}];
+  if(path==='/participants/me/usd-id')return {token:'a'.repeat(48),path:'/usd-id/'+'a'.repeat(48)};
+  if(path==='/registrations/me')return [
+   {id:'reg1',stageId:stage.id,stage,carId:car.id,car,status:'ACTIVE',classes:[],results:[]},
+   {id:'reg2',stageId:'other-stage',stage:{...stage,id:'other-stage',name:'Другой этап USD'},carId:car.id,car,status:'ACTIVE',classes:[],results:[]},
+   {id:'cancelled1',stageId:stage.id,stage,carId:car.id,car,status:'CANCELLED',classes:[],results:[]},
+   {id:'cancelled-stage',stageId:'off-stage',stage:{...stage,id:'off-stage',name:'Отменённый этап USD',status:'CANCELLED'},carId:car.id,car,status:'ACTIVE',classes:[],results:[]},
+  ];
   if(path==='/auth/legal-consent')return {legalReady:false};
   if(path==='/auth/newsletter-consent')return {consent:false};
   if(path==='/auth/protocol-consent')return {legalReady:true,version:'fixture',accepted:false};
@@ -60,9 +66,33 @@ export async function runParticipantNavigation(){
   await click(document.querySelector<HTMLInputElement>('.participant-public-toggle input')!);assert.equal(document.querySelector('[role="status"]'),null,'changing profile visibility clears the saved confirmation');
   assert.equal(link('Гараж').getAttribute('href'),'/participant?tab=cars');
   await click(link('Гараж'));assert.equal(location.search,'?tab=cars');active('Гараж');assert.equal(document.querySelector('main h1')?.textContent,'Гараж');
-  await click(link('Регистрации'));assert.equal(location.search,'?tab=registrations');active('Регистрации');assert.equal([...document.querySelectorAll('button')].filter(b=>b.textContent==='QR-код для инспекции').length,1,'cancelled applications do not offer an unusable QR action');
+  await click(link('Регистрации'));assert.equal(location.search,'?tab=registrations');active('Регистрации');
+  const buttons=(scope:ParentNode=document)=>[...scope.querySelectorAll<HTMLButtonElement>('button')];
+  const applications=[...document.querySelectorAll('.participant-registration-list>article')];
+  const activeEntry=applications.find(row=>row.getAttribute('data-registration-state')==='active')!;
+  const cancelledEntry=applications.find(row=>row.getAttribute('data-registration-state')==='cancelled')!;
+  const cancelledStage=applications.find(row=>row.textContent?.includes('Отменённый этап USD'))!;
+  assert.ok(cancelledStage);
+  assert.equal(buttons(cancelledStage).filter(b=>/Офлайн-пропуск|Мой USD ID|Отменить заявку/.test(b.textContent??'')).length,0,'a cancelled stage has no pass even with an active historical entry');
+
+  assert.ok(activeEntry&&cancelledEntry);
+  assert.equal(buttons().filter(b=>b.textContent==='Мой USD ID').length,1,'one account pass for active registrations, not a QR per row');
+  assert.equal(buttons(activeEntry).filter(b=>b.textContent==='Офлайн-пропуск').length,1);
+  assert.equal(buttons().filter(b=>b.textContent==='Офлайн-пропуск').length,2,'each active registration keeps a fallback; the primary account code is shared');
+  assert.equal(document.querySelectorAll('.member-usd-id-qr svg,.usd-pass-qr-frame svg').length,0,'registration rows never repeat inline codes');
+  assert.equal(buttons(cancelledEntry).filter(b=>/Офлайн-пропуск|Мой USD ID|Отменить заявку/.test(b.textContent??'')).length,0,'cancelled applications have no unusable pass or cancel button');
+  assert.ok(buttons(activeEntry).some(b=>b.textContent==='Отменить заявку'),'active applications can still be cancelled');
   await act(async()=>history.back());await flush();active('Гараж');
   await act(async()=>history.forward());await flush();active('Регистрации');
+  await click(buttons().find(b=>b.textContent==='Офлайн-пропуск')!);
+  assert.equal(new URLSearchParams(location.search).get('pass'),'offline');
+  assert.equal(document.querySelectorAll('.usd-pass-qr-frame svg').length,1);
+  assert.equal(document.querySelectorAll('.member-usd-id-qr svg').length,0,'an offline pass never sits beside an account QR');
+  assert.equal(document.activeElement?.textContent,'Офлайн-пропуск');
+  await act(async()=>history.back());await flush();active('Регистрации');
+  assert.equal(buttons().filter(b=>b.textContent==='Мой USD ID').length,1,'the list returns to one primary USD ID action');
+  assert.equal(buttons().filter(b=>b.textContent==='Офлайн-пропуск').length,2);
+
   await act(async()=>root.unmount());
   root=createRoot(document.getElementById('root')!);
   await act(async()=>root.render(<App/>));await flush();active('Регистрации');
@@ -95,7 +125,7 @@ export async function runRegistrationJourney(mode='saved'){
   if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',phone:'+79001111008'}};
   if(path==='/stages/public')return [stage];
   if(path==='/participants/me/cars')return [car,{...car,id:'other-car',model:'Granta'}];
-  if(path==='/participants/me/usd-id')return {token:'a'.repeat(48)};
+  if(path==='/participants/me/usd-id')return {token:'a'.repeat(48),path:'/usd-id/'+'a'.repeat(48)};
   if(path==='/registrations/me'){
    if(!submitted||mode==='unsaved'||mode==='invalid')return [];
    if(mode==='unavailable'||(mode==='lost-then-recovered'&&readbackFailures++===0))throw new Error('Не удалось проверить заявку');
@@ -156,8 +186,8 @@ export async function runRegistrationJourney(mode='saved'){
    assert.equal(location.pathname,'/participant/registration-success',mode);
    assert.equal(new URLSearchParams(location.search).get('registrationId'),'flow-registration');
    assert.match(document.querySelector('.usd-registration-success h1')?.textContent??'',/Регистрация успешно сохранена/);
-   assert.equal(document.querySelectorAll('.usd-pass-qr-frame svg').length,1);
-   assert.equal(document.querySelector('.usd-pass-id')?.textContent,'a'.repeat(48));
+   assert.equal(document.querySelectorAll('.member-usd-id-qr svg[aria-label="Постоянный USD ID"]').length,1);
+   assert.equal(document.querySelectorAll('.usd-pass-qr-frame svg').length,0,'a saved registration first shows the account USD ID, not a second sports code');
    assert.match(document.querySelector('.usd-pass-number-grid')?.textContent??'',/№ 007/);
    assert.match(document.querySelector('.usd-pass-number-grid')?.textContent??'',/№ 008/);
   }else{

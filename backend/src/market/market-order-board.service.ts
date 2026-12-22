@@ -43,7 +43,7 @@ export class MarketOrderBoardService{
     tx.marketOrder.findMany({where,skip:cursor*limit,take:limit+1,orderBy:[{createdAt:'desc'},{id:'desc'}],
      select:{id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,
       checkout:{select:{totalMinor:true,method:true,locationLabel:true,eventId:true}},warehouse:{select:{name:true}},
-      shipment:{select:{state:true}},sandboxIssue:{select:{issuedAt:true}},
+      paidCancellation:{select:{approval:{select:{totalMinor:true}},createdAt:true}},shipment:{select:{state:true}},sandboxIssue:{select:{issuedAt:true}},
       offlineLocks:{where:{state:'HELD'},select:{batchId:true},take:1},
       lines:{select:{id:true,title:true,variant:true,quantity:true,issuedQuantity:true}},
      }}),
@@ -73,7 +73,7 @@ export class MarketOrderBoardService{
    const ids=rows.slice(0,limit).map(row=>row.id);
    const statuses=ids.length?await tx.marketSandboxReturn.groupBy({by:['orderId','state'],where:{orderId:{in:ids}},_count:{_all:true}}):[];
    const items=rows.slice(0,limit).map(row=>({id:row.id,state:row.state,currency:row.currency,createdAt:row.createdAt,
-    expiresAt:row.state==='HELD'?row.expiresAt:null,grossMinor:row.checkout?.totalMinor??row.totalMinor,
+    paidCancellation:row.paidCancellation?{createdAt:row.paidCancellation.createdAt,totalMinor:row.paidCancellation.approval.totalMinor}:null,expiresAt:row.state==='HELD'?row.expiresAt:null,grossMinor:row.checkout?.totalMinor??row.totalMinor,
     warehouse:row.warehouse.name,pointLabel:row.checkout?.locationLabel??null,method:row.checkout?.method??null,eventId:row.checkout?.eventId??null,items:row.lines,
     fulfillment:orderBoardProgress({state:row.state,method:row.checkout?.method??null,shipment:row.shipment?.state??null,
      localHold:Boolean(row.offlineLocks.length),issued:Boolean(row.sandboxIssue?.issuedAt),lines:row.lines}),

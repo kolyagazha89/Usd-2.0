@@ -2,6 +2,8 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {apiGet,apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl,uploadStudioWorkPhoto} from '../api';
 import {Link} from '../public/PremiumUI';
 import ArticleBody from '../garage-journal/ArticleBody';
+import {StudioWorkArticle} from './StudioPortfolio';
+import './studio-preview.css';
 import {PhotoPreview} from './StudioCabinet';
 import {UnifiedArticleDocument} from '../garage-journal/UnifiedArticleDocument';
 import type {mountDocument} from '../garage-journal/document-engine/view';
@@ -16,7 +18,9 @@ type Engine=ReturnType<typeof mountDocument>;
 type Photo=Extract<DocumentBlock,{kind:'image'}>;
 type Pending={anchor:string;files:File[];sent:Photo[];error?:string};
 
-export default function StudioWorkWriter({account,card,work,requestedId}:{account:string;card:StudioCabinetCard;work?:StudioWork;requestedId?:string}){
+const publicPortfolio=(card:StudioCabinetCard)=>card.isActive&&card.isPublished&&!card.ownerHidden;
+const savedMessage=(card:StudioCabinetCard)=>publicPortfolio(card)?'Сохранено в портфолио студии.':card.ownerHidden?'Сохранено. Студия скрыта, работа не видна посетителям.':'Сохранено. Страница студии пока скрыта редакцией.';
+export default function StudioWorkWriter({account,card,work,requestedId,previewing,showPreview,resume}:{account:string;card:StudioCabinetCard;work?:StudioWork;requestedId?:string;previewing:boolean;showPreview:()=>void;resume:()=>void}){
  const draftKey=(id:string)=>studioDraftKey(account,card.id,id);
  const initialKey=draftKey(work?.id??requestedId??'new');
  const [recovery]=useState(()=>readWorkRecovery(initialKey,work?.id??requestedId));
@@ -28,11 +32,17 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
  useLayoutEffect(()=>{const el=titleField.current;if(el){el.style.height='auto';el.style.height=el.scrollHeight+'px'}},[draft.title]);
  const engine=useRef<Engine|null>(null),alive=useRef(true),header=useRef<HTMLElement>(null);
  const flashKey=initialKey+':confirmed';
- const [notice,setNotice]=useState(()=>{if(recovery)return 'Восстановлен черновик этой вкладки.';try{if(work&&sessionStorage.getItem(flashKey)===card.revision)return card.isActive&&card.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.'}catch{}return ''}),[error,setError]=useState('');
+ const [notice,setNotice]=useState(()=>{if(recovery)return 'Восстановлен черновик этой вкладки.';try{if(work&&sessionStorage.getItem(flashKey)===card.revision)return savedMessage(card)}catch{}return ''}),[error,setError]=useState('');
  const [conflict,setConflict]=useState(!!recovery&&(recovery.revision!==card.revision||!!requestedId&&!work&&!preparedCopy)),[comparison,compare]=useState<StudioCabinetCard|null>(null),[checking,setChecking]=useState(false),[archiveConfirm,askArchive]=useState(false);
  const [documentKey,remount]=useState(0);
  useEffect(()=>{try{sessionStorage.removeItem(flashKey)}catch{}},[flashKey]);
- const [previewing,setPreviewing]=useState(false),[replacing,setReplacing]=useState(false),replaceLock=useRef(false);
+ const previewTitle=useRef<HTMLHeadingElement>(null),returnTarget=useRef<HTMLElement|null>(null);
+ useLayoutEffect(()=>{
+  if(previewing){previewTitle.current?.focus({preventScroll:true});return}
+  const target=returnTarget.current;returnTarget.current=null;
+  if(target?.isConnected){if(target===engine.current?.view.dom)engine.current.view.focus();else target.focus({preventScroll:true});}
+ },[previewing]);
+ const [replacing,setReplacing]=useState(false),replaceLock=useRef(false);
  const [saving,setSaving]=useState(false),saveLock=useRef(false),[busy,setBusy]=useState(false),[pending,setPending]=useState<Pending>();
  const activeUpload=useRef<Pending|undefined>(undefined),dirty=useRef(!!recovery),[storageFailed,setStorageFailed]=useState(false);
  const draftRef=useRef(draft);draftRef.current=draft;
@@ -127,7 +137,7 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
    if(current.blocks!==initial.blocks)remount(n=>n+1);
    dirty.current=false;try{sessionStorage.removeItem(key)}catch{/* optional */}
    const needsCanonicalUrl=new URL(window.location.href).searchParams.get('work')!==current.workId;
-   if(!needsCanonicalUrl)setNotice(next.isActive&&next.isPublished?'Сохранено в портфолио студии.':'Сохранено. Страница студии пока скрыта редакцией.');
+   if(!needsCanonicalUrl)setNotice(savedMessage(next));
    if(needsCanonicalUrl){
     const url=new URL(window.location.href);url.searchParams.set('work',current.workId);
     try{sessionStorage.setItem(draftKey(current.workId)+':confirmed',next.revision!)}catch{}
@@ -137,15 +147,23 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
   finally{saveLock.current=false;if(alive.current)setSaving(false)}
  }
  const photos=draft.blocks.filter((b):b is Photo=>b.kind==='image');
- return <article className="usd-studio-manuscript">
+ const reading=previewing?writerPayload(syncStudioProjectLink(draft)):null;
+ return <>{reading&&<main className="usd usd-studio-private-preview">
+  <header><button type="button" className="u-text-link" onClick={resume}>← Вернуться к тексту</button>
+   <h1 tabIndex={-1} ref={previewTitle}>Предпросмотр работы</h1></header>
+  <StudioWorkArticle studioId={card.id} studioName={card.name} work={{title:reading.title||'Без названия',url:studioContact(draft.url),articleFormat:2,articleBlocks:reading.blocks}}
+   previewPhoto={({id,alt,caption,hero})=><figure className={'usd-studio-work-figure'+(hero?' usd-studio-work-hero':'')}>
+    <PhotoPreview studioId={card.id} photo={{id,caption:alt}}/>{caption&&<figcaption>{caption}</figcaption>}</figure>}/>
+ </main>}
+ <article className="usd-studio-manuscript" hidden={previewing}>
   <header ref={header}><Link className="u-back" to={studioCabinetPath} aria-label="Кабинет студии">Кабинет студии</Link>
-  <button type="button" className="u-btn u-primary" disabled={saving||!!pending||replacing||conflict} onClick={()=>void save()}>{saving?'Сохраняем…':card.isActive&&card.isPublished?(mode==='create'?'Опубликовать работу':'Сохранить на сайте'):'Сохранить работу'}</button></header>
+  <button type="button" className="u-btn u-primary" disabled={saving||!!pending||replacing||conflict} onClick={()=>void save()}>{saving?'Сохраняем…':publicPortfolio(card)?(mode==='create'?'Опубликовать работу':'Сохранить на сайте'):'Сохранить работу'}</button></header>
   <section className="usd-studio-writing-column"><p className="usd-studio-byline">{card.name} · Портфолио</p>
   <textarea ref={titleField} rows={1} className="usd-studio-title" aria-label="Название работы" placeholder="Название работы" maxLength={100} disabled={saving} value={draft.title} onChange={e=>change({title:e.target.value.replace(/\r?\n/g,' ')})}/>
-  <button className="usd-studio-preview-toggle" type="button" aria-pressed={previewing} onClick={()=>setPreviewing(v=>!v)}>{previewing?'Вернуться к тексту':'Предпросмотр'}</button>
+  <button className="usd-studio-preview-toggle" type="button" disabled={saving||!!pending||replacing}
+   onPointerDown={e=>{if(e.button===0)e.preventDefault()}} onClick={e=>{const focused=document.activeElement;returnTarget.current=focused instanceof HTMLElement&&focused!==document.body?focused:e.currentTarget;showPreview()}}>Предпросмотр</button>
   <div hidden={previewing}><UnifiedArticleDocument key={documentKey} theme="dark" blocks={draft.blocks} readOnly={saving} stickyHeader={()=>header.current} onMount={value=>{engine.current=value}}
     onChange={blocks=>change({blocks})} renderPhoto={preview} onFiles={files} suspended={previewing}/></div>
-  {previewing&&<ArticleBody blocks={writerPayload(syncStudioProjectLink(draft)).blocks} articleFormat={2} headingLevel={2} renderPhoto={p=><figure><PhotoPreview studioId={card.id} photo={{id:p.assetId,caption:p.alt}}/>{p.caption&&<figcaption>{p.caption}</figcaption>}</figure>}/>}
   {pending&&<div role={pending.error?'alert':'status'}>{pending.error??'Загружаем фотографии…'}{!busy&&<>
    <button type="button" onClick={()=>void upload(pending)}>Повторить загрузку</button>
    <button type="button" onClick={()=>{engine.current?.cancelPhotos(pending.anchor);activeUpload.current=undefined;setPending(undefined)}}>Отменить вставку</button></>}</div>}
@@ -172,5 +190,5 @@ export default function StudioWorkWriter({account,card,work,requestedId}:{accoun
    </section>}
   {storageFailed&&<p role="alert">Копия черновика недоступна на устройстве. Не закрывайте страницу до сохранения.</p>}
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
-  </section></article>;
+  </section></article></>;
 }

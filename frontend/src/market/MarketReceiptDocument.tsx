@@ -5,6 +5,7 @@ import {SearchableSelect} from '../admin/FormComponents';
 import {usePublicResource} from '../public/use-public-resource';
 import {maxReceiptLines,receiptLines,type ReceiptLine,type ReceiptLineInput} from './market-receipt-document';
 import {price} from './market-model';
+import MarketStockProductScan,{type FoundStockProduct} from './MarketStockProductScan';
 
 const endpoint='/market/admin/sandbox/receiving/documents';
 type Point={id:string;name:string;isActive:boolean};
@@ -51,6 +52,14 @@ export default function MarketReceiptDocument({points,suppliers,variants,initial
  const active=points.filter(row=>row.isActive);
  const lockedInputs=busy||uncertain;
  const update=(key:number,patch:Partial<Omit<Draft,'key'>>)=>{if(!lockedInputs)setLines(rows=>rows.map(row=>row.key===key?{...row,...patch}:row))};
+ const addScanned=({id,label,code}:FoundStockProduct)=>{
+  if(locked.current||lockedInputs)throw Error('Сначала завершите проверку накладной.');
+  if(used.has(id))throw Error('Этот товар уже в накладной. Измените количество в его строке.');
+  const free=lines.find(row=>!row.skuId);
+  if(!free&&lines.length>=maxReceiptLines)throw Error('В накладной больше нет места для новых строк.');
+  if(free)update(free.key,{skuId:id,label,code});
+  else setLines(rows=>[...rows,{...newLine(seq.current++,id),label,code}]);
+ };
  const confirmReceipt=async(event:FormEvent<HTMLFormElement>)=>{
   event.preventDefault();if(locked.current)return;
   setValidation(true);setError('');setPosted(undefined);
@@ -71,6 +80,7 @@ export default function MarketReceiptDocument({points,suppliers,variants,initial
   }finally{locked.current=false;setBusy(false)}
  };
  return <div className="usd-market-receipt">
+  {!lockedInputs&&<MarketStockProductScan onPicked={addScanned}/> }
   <form className="usd-market-admin-form usd-market-receipt-form" aria-label="Новая приходная накладная" onSubmit={confirmReceipt}>
    <header><span>Склад / Поставки</span><h3>Новая приходная накладная</h3><p>Один склад, один поставщик. Остатки изменятся сразу по всем строкам после проведения.</p></header>
    <fieldset disabled={lockedInputs}>

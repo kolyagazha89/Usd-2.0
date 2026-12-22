@@ -98,6 +98,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(path==='/studio-applications/me/cabinet'&&method==='GET')
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+$/.test(path)&&method==='PATCH')
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/[^/]+\/(?:document|visibility)$/.test(path))
+  ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/visibility$/.test(path))
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/order$/.test(path))
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos$/.test(path)&&method==='POST')
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos\/[^/]+$/.test(path)&&method==='GET');
@@ -110,6 +111,12 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+\/replies\/me$/.test(path)&&method==='GET')
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/(?:comments|reports)$/.test(path)&&method==='POST')
   ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+$/.test(path)&&method==='PATCH');
+ if(name==='StudioDiscussionController')return (/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/discussion\/me$/.test(path)&&method==='GET')
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/comments\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/comments\/[^/]+\/replies\/me$/.test(path)&&method==='GET')
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/(?:comments|reports)$/.test(path)&&method==='POST')
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/comments\/[^/]+$/.test(path)&&method==='PATCH');
  if(name==='GarageJournalController')return (/^\/garage-journal\/feed\/following(?:\/(?:cars|teams))?$/.test(path)&&method==='GET')
   ||(/^\/garage-journal\/community\/(?:athletes|teams)\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))
   ||(/^\/garage-journal\/cars\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))

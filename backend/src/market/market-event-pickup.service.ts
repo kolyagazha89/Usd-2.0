@@ -50,6 +50,19 @@ export class MarketEventPickupService{
    SELECT id FROM "User" WHERE id=${id} AND "isActive"=true AND "emailVerifiedAt" IS NOT NULL FOR SHARE`;
   if(!user)throw unavailablePickupProof();
  }
+ /** A public sports locator is only an identity assertion, never permission to
+  * collect stock. Check the buyer's current, canonical profile, not a redirect.
+  * The holder check already locks the linked User; this lock preserves the
+  * profile's active token through rotation until this transaction finishes. */
+ private async requireSportsIdentity(tx:Db,userId:string,sportsToken?:string){
+  if(sportsToken===undefined)return;
+  const [identity]=await tx.$queryRaw<{id:string}[]>`
+   SELECT p.id FROM "User" u JOIN "Participant" p ON p.id=u."participantId"
+   WHERE u.id=${userId} AND p."usdIdToken"=${sportsToken}
+    AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" m WHERE m."sourceId"=p.id)
+   FOR SHARE OF p`;
+  if(!identity)throw unavailablePickupProof();
+ }
  private async desk(tx:Db,actor:Actor,scope:Scope){
   if(actor.role==='ADMIN'){
    const [admin]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND role='ADMIN'
@@ -145,6 +158,7 @@ export class MarketEventPickupService{
    if(!proof)throw unavailablePickupProof();
    needSameScope(scope,proof);
    await this.holder(tx,proof.userId);
+   await this.requireSportsIdentity(tx,proof.userId,input.sportsToken);
    const orders=await this.eligible(tx,scope,proof.userId,proof.createdAt);
    if(!orders.length)throw unavailablePickupProof();
    return {orders:orders.map(order=>({id:order.id,location:order.checkout!.locationLabel,method:'EVENT' as const,
@@ -188,6 +202,7 @@ export class MarketEventPickupService{
    needSameScope(scope,proof);
    await this.lockOrder(tx,orderId,scope,proof.userId);
    await this.desk(tx,actor,scope); // recheck a shift deadline after waiting on the order
+   await this.requireSportsIdentity(tx,proof.userId,input.sportsToken);
    const order=await tx.marketOrder.findFirst({where:{...this.orderFilter(tx,scope,true,proof.createdAt),id:orderId,userId:proof.userId},select:stockSelection});
    if(!order||!verifiedPayment(order))throw unavailablePickupProof();
    // Check expiry again after acquiring the order/authorization locks.

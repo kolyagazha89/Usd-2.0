@@ -183,6 +183,10 @@ export async function me(){return request<User>('/auth/me');}
 export function getVerifiedSession(signal:AbortSignal){
  return request<{sub:string;participantId?:string}>('/auth/me',{cache:'no-store',signal});
 }
+// On a venue network keep the permanent sport locator out of HTTP request URLs.
+export function readVenueSportsPass<T>(stageId:string,token:string){
+ return request<T>('/inspections/venue-pass?stageId='+encodeURIComponent(stageId),{cache:'no-store',headers:{'X-USD-Sport-Locator':token}});
+}
 export async function getDashboard(){return request<Dashboard>('/statistics/dashboard');}
 export async function getStageStatistics(stageId:string){return request<any>('/statistics/stages/'+encodeURIComponent(stageId));}
 export async function getDataQuality(){return request<{success:boolean;generatedAt:string;counts:{total:number;error:number;warning:number;info:number};healthy:boolean;issues?:any[]}>('/statistics/data-quality/report');}
@@ -192,6 +196,8 @@ export async function getAudit(page=1,limit=50,entity='',action='',filters:{sear
  // Every write and normal protected read still use the original refresh protocol.
 export async function readMountedJournalCapabilities<T>(base:string){return request<T>(base+'/mine?page=0',{cache:'no-store'},false);}
 export async function apiGet<T=any>(path:string){return coalesciblePublicRead.test(path)?publicReads.run(authGeneration+':'+path,()=>request<T>(path)):request<T>(path);}
+// Starting a studio reader must not join an older in-flight settings request.
+export function apiGetFreshStudioSettings<T>(){return request<T>('/site-settings/public?view=site',{cache:'no-store'});}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}

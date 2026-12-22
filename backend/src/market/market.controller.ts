@@ -55,6 +55,11 @@ export class MarketController{
  @Public() @Header('Cache-Control','no-store') @Get('points')
  points(){return this.catalogService.points();}
 
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sku-lookup')
+ lookupSku(@Req() req:AuthenticatedRequest,@Query('kind') kind?:string,@Query('value') value?:string){
+  return this.catalogService.lookupSku(req.user,kind,value);
+ }
+
  @Public() @Header('Cache-Control','no-store') @Get('receiving-options')
  receivingOptions(@Query('basket') basket?:string){return this.reservation.receivingOptions(basket);}
 

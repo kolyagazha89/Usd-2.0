@@ -3,11 +3,13 @@ import StudioHub from './StudioHub';
 import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
 import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
-import {useEffect,useRef,useState,type MouseEvent} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState,type MouseEvent} from 'react';
 import {ArrowDown,ArrowUpRight,MapPin} from 'lucide-react';
 import {Button,EmptyState,Link,Photo} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
-import {studioBrowsePath,studioCardPath,studioContact,studioFilter,studioPath,studioWorkKey,studioWorkRoute} from './studio-model';
+import {studioBrowsePath,studioCardPath,studioContact,studioFilter,studioPath,studioWorkKey,studioWorkPath,studioWorkRoute} from './studio-model';
+
+const StudioWorkDiscussion=lazy(()=>import('../garage-journal/GarageDiscussion').then(({ArticleDiscussion})=>({default:ArticleDiscussion})));
 
 export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioEnabled:boolean}){
  return <nav className="u-actions public-equipment-pages" aria-label="Партнёры и студии">
@@ -16,7 +18,7 @@ export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioE
  </nav>;
 }
 
-type DirectoryProps={rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
+type DirectoryProps={readerPending?:boolean;rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
 type WorkVisit={work:string;card:string};
 
 // Only a same-tab portfolio click carries the filters. A copied work URL has
@@ -30,6 +32,9 @@ export function StudioDirectory(props:DirectoryProps){
  useEffect(()=>{
   if(visit&&props.path!==visit.work&&props.path!==visit.card)remember(undefined);
  },[props.path,visit]);
+ // Keep navigation intent across a refresh; do not mount focusable results
+ // (or consume their pending focus) before publication is authoritative.
+ if(props.readerPending)return null;
  return <StudioScreen key={props.path} {...props} remember={remember} pendingResultsFocus={pendingResultsFocus} backTo={visit?.work===props.path?visit.card:undefined}/>;
 }
 
@@ -45,7 +50,10 @@ function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocu
  if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(project){
   const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
-  return detail&&work?<StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия автозвука'} work={work}/>:
+  return detail&&work?<><StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия автозвука'} work={work}/>
+   <Suspense fallback={null}><StudioWorkDiscussion key={JSON.stringify([project.studioId,project.workId,accountId])} studio
+    base={'/studio-discussions/studios/'+encodeURIComponent(project.studioId)+'/works/'+encodeURIComponent(project.workId)}
+    returnPath={studioWorkPath(project.studioId,project.workId)} accountId={accountId}/></Suspense></>:
    <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям автозвука</Button>}/>;
  }
  if(detail&&detail.studioProfile){

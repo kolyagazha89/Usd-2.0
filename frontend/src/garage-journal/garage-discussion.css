@@ -43,3 +43,12 @@
 .garage-discussion-feedback{margin:.375rem 0}
 .garage-discussion-feedback[role=alert]{color:var(--usd-brand-bright,#ff999b)}
 .garage-discussion textarea{font-size:max(1rem,16px)}
+
+/* Match the portfolio reader column. Do not inherit the full-bleed page-section rules. */
+body .usd-live .studio-work-discussion {
+ box-sizing:border-box;width:min(100%,46rem);max-width:100%;min-width:0;margin-inline:auto;
+}
+body .usd-live .studio-work-discussion{margin-block:2.5rem;overflow-wrap:anywhere;scroll-margin-block-start:6rem}
+body .usd-live .studio-work-discussion h2{scroll-margin-block-start:6rem}
+
+.studio-work-like[aria-pressed="true"] svg{color:var(--usd-brand-bright,#ff556a)}

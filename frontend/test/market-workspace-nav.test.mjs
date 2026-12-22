@@ -5,7 +5,7 @@ import {marketWorkspace,resolveMarketTab,selectMarketArea} from '../src/market/m
 test('normal Market never links to sandbox-only operations',()=>{
  const groups=marketWorkspace(false,false);
  assert.deepEqual(groups.map(area=>area.id),['catalog','stock','fulfillment']);
- assert.deepEqual(groups.flatMap(area=>area.tabs.map(item=>item.id)),['catalog','stock','points']);
+ assert.deepEqual(groups.flatMap(area=>area.tabs.map(item=>item.id)),['catalog','labels','stock','points']);
  assert.equal(resolveMarketTab(groups,'custody').tab.id,'catalog');
 });
 test('sandbox groups provide predictable choices; offline remains separately disabled',()=>{

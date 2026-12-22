@@ -21,12 +21,13 @@ export function settlementRange(rawFrom:string|undefined,rawTo:string|undefined,
  return {from,to,days,start:new Date(begin.getTime()-moscowOffset),stop:new Date(end.getTime()+dayMs-moscowOffset)};
 }
 
-export type Amounts={approved:number;declined:number;grossMinor:number;refunds:number;refundMinor:number};
+export type Amounts={approved:number;declined:number;grossMinor:number;refunds:number;refundMinor:number;cancellations?:number;cancelMinor?:number};
 export function settlementTotals(rows:Amounts[]){
- const out=rows.reduce<Amounts>((sum,item)=>({
+ const out=rows.reduce<Required<Amounts>>((sum,item)=>({
   approved:sum.approved+item.approved,declined:sum.declined+item.declined,grossMinor:sum.grossMinor+item.grossMinor,
+  cancellations:sum.cancellations+(item.cancellations??0),cancelMinor:sum.cancelMinor+(item.cancelMinor??0),
   refunds:sum.refunds+item.refunds,refundMinor:sum.refundMinor+item.refundMinor,
- }),{approved:0,declined:0,grossMinor:0,refunds:0,refundMinor:0});
+ }),{approved:0,declined:0,grossMinor:0,refunds:0,refundMinor:0,cancellations:0,cancelMinor:0});
  if(!Object.values(out).every(Number.isSafeInteger))throw new ConflictException('Сузьте период сверки.');
- return {...out,netTestMinor:out.grossMinor-out.refundMinor,meanMinor:out.approved?Math.round(out.grossMinor/out.approved):null};
+ return {...out,netTestMinor:out.grossMinor-out.refundMinor-out.cancelMinor,meanMinor:out.approved?Math.round(out.grossMinor/out.approved):null};
 }

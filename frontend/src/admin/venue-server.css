@@ -62,3 +62,8 @@
 .venue-return-submit{margin-top:14px}
 @media(max-width:600px){.venue-return-comparison{grid-template-columns:1fr}
 .venue-return-review-item{align-items:flex-start;flex-direction:column}}
+
+.venue-server-format{margin:0 0 16px}
+.venue-server-format label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;font-weight:650}
+.venue-server-format input[type=checkbox]{width:19px;height:19px;flex:none;margin:0;accent-color:var(--venue-red)}
+.venue-server-format small{display:block;color:var(--venue-muted);line-height:1.55}
