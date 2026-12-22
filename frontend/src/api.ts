@@ -15,7 +15,9 @@ let loginInProgress = false;
 const pendingAuthRequests = new Set<Promise<AuthResponse>>();
 // Prevent an in-flight refresh response from restoring credentials after logout.
 let authGeneration = 0;
-function notifyAuthContextChange(){window.dispatchEvent(new Event('usd:auth-context-changed'))}
+function notifyAuthContextChange(){
+  if(typeof window!=='undefined')window.dispatchEvent(new (window.Event??Event)('usd:auth-context-changed'));
+}
 const publicReads=createInFlightReads();
 const coalesciblePublicRead=/^\/(?:stages\/public(?:\/[^/?]+)?|results\/stage\/[^/?]+|records\/current|site-settings\/public|participants\/directory)(?:\?.*)?$/;
 // Cleanup of the pre-cookie auth scheme; storage may be disabled.

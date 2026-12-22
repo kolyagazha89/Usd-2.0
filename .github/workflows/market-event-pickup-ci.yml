@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        clock: [utc, cet]
+        clock: [utc, non-utc]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     defaults:
@@ -72,9 +72,9 @@ jobs:
         run: npm run test:e2e -- --runInBand --runTestsByPath test/market-event-pickup.e2e-spec.ts
 
       - name: Verify an incompatible DB timezone cannot issue stock
-        if: matrix.clock == 'cet'
+        if: matrix.clock == 'non-utc'
         env:
-          PGOPTIONS: "-c timezone=CET"
+          PGOPTIONS: "-c timezone=Europe/Berlin"
           USD_PICKUP_EXPECT_NON_UTC: "1"
           USD_MARKET_EVENT_PICKUP_TEST: "1"
         run: npm run test:e2e -- --runInBand --runTestsByPath test/market-event-pickup.e2e-spec.ts -t "enforces the actual connection clock"

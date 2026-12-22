@@ -323,7 +323,7 @@ suite('online Market USD ID pickup on disposable PostgreSQL 18',()=>{
     await get(fromDesk+'/context',admin).expect(200);
     return;
    }
-   expect(clock.zone).toBe('CET');
+   expect(clock.zone).toBe('Europe/Berlin');
    const stockBefore=await db.marketStockMovement.count(),proofBefore=await db.marketEventPickupProof.count();
    for(const [path,who] of [[fromDesk+'/context',admin],[fromDesk+'/context',operator],[fromBuyer+'/status',buyer]]){
     const res=await get(path,who).expect(503);expect(res.body.code).toBe('MARKET_PICKUP_CLOCK_UNAVAILABLE');
@@ -339,7 +339,7 @@ suite('online Market USD ID pickup on disposable PostgreSQL 18',()=>{
   }
  });
  it('refuses non-UTC database sessions before issuing or consuming a pickup QR',async()=>{
-  for(const zone of ['UTC','CET','America/New_York']){
+  for(const zone of ['UTC','Europe/Berlin','America/New_York']){
    await db.$transaction(async tx=>{
     await tx.$queryRaw`SELECT set_config('TimeZone',${zone},true)`;
     if(zone==='UTC')await expect(requirePickupUtcConnection(tx)).resolves.toBeUndefined();
