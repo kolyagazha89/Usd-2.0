@@ -64,7 +64,8 @@ export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:Seo
  const project=studioWorkRoute(route);
  if(route==='/usd-pro'||project){
   const fallback={title:'Студии автозвука',description:'Каталог студий автозвука: услуги, контакты и примеры работ.',indexable:false};
-  if(!project||settings?.features?.usdPro===false||new URLSearchParams(path.split('?')[1]).get('apply')==='1')return fallback;
+  const query=new URLSearchParams(path.split('?')[1]);
+  if(!project||settings?.features?.usdPro===false||query.get('apply')==='1'||query.get('cabinet')==='1')return fallback;
   const studio=visiblePartners(settings?.partners,'USD_PRO').find(row=>row.id===project.studioId&&studioContact(row.studioProfile?.contactUrl));
   const work=studio?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
   if(!work?.title)return fallback;

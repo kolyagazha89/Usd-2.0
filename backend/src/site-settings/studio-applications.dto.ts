@@ -1,4 +1,4 @@
-import {ArrayMaxSize,ArrayMinSize,Equals,IsArray,IsIn,IsOptional,IsString,Matches,MaxLength,ValidateIf} from 'class-validator';
+import {ArrayMaxSize,ArrayMinSize,Equals,IsArray,IsBoolean,IsIn,IsOptional,IsString,Matches,MaxLength,ValidateIf} from 'class-validator';
 export class StudioApplyDto{
  @IsString() @MaxLength(120) name!:string;
  @IsString() @MaxLength(80) city!:string;
@@ -32,6 +32,11 @@ export class StudioWorkDocumentDto{
 
 export class StudioWorkVisibilityDto{
  @IsIn(['withdraw','restore']) action!:'withdraw'|'restore';
+ @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
+}
+
+export class StudioOwnerVisibilityDto{
+ @IsBoolean() hidden!:boolean;
  @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
 }
 

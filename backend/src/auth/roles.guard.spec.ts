@@ -112,7 +112,7 @@ describe('RolesGuard', () => {
     await expect(guard.canActivate(discussion('PATCH', '/garage-journal/admin/reports/reply-fixture'))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('allows custom staff to use only the explicit personal studio work PATCH routes', async () => {
+  it('allows custom staff to use only explicit personal studio and work PATCH routes', async () => {
     (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['PARTICIPANT']);
     const user = { sub: 'studio-owner', role: 'PARTICIPANT', customRoleId: 'role-1' };
     const studio = '/studio-applications/me/cabinet/studio-fixture/works/work-fixture';
@@ -120,12 +120,15 @@ describe('RolesGuard', () => {
       guard.canActivate(context({ method, path, user }, name));
     await expect(action('PATCH', studio + '/document')).resolves.toBe(true);
     await expect(action('PATCH', studio.toUpperCase() + '/VISIBILITY/')).resolves.toBe(true);
+    const ownerVisibility=studio.replace(/\/works\/work-fixture$/,'/visibility');
+    await expect(action('PATCH',ownerVisibility)).resolves.toBe(true);
     const order=studio.replace(/work-fixture$/,'order');
     await expect(action('PATCH',order)).resolves.toBe(true);
     expect(prisma.role.findUnique).not.toHaveBeenCalled();
 
     for (const [method, path] of [
       ['GET', order], ['POST', order], ['PATCH', order+'/extra'],
+      ['GET',ownerVisibility], ['POST',ownerVisibility], ['PATCH',ownerVisibility+'/extra'],
       ['GET', studio + '/document'], ['POST', studio + '/document'],
       ['PUT', studio + '/visibility'], ['DELETE', studio + '/visibility'],
       ['PATCH', studio + '/document/history'], ['PATCH', studio + '/moderation'],

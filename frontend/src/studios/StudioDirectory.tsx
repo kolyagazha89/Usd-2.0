@@ -16,7 +16,7 @@ export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioE
  </nav>;
 }
 
-type DirectoryProps={rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
+type DirectoryProps={readerPending?:boolean;rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
 type WorkVisit={work:string;card:string};
 
 // Only a same-tab portfolio click carries the filters. A copied work URL has
@@ -30,6 +30,9 @@ export function StudioDirectory(props:DirectoryProps){
  useEffect(()=>{
   if(visit&&props.path!==visit.work&&props.path!==visit.card)remember(undefined);
  },[props.path,visit]);
+ // Keep navigation intent across a refresh; do not mount focusable results
+ // (or consume their pending focus) before publication is authoritative.
+ if(props.readerPending)return null;
  return <StudioScreen key={props.path} {...props} remember={remember} pendingResultsFocus={pendingResultsFocus} backTo={visit?.work===props.path?visit.card:undefined}/>;
 }
 

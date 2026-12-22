@@ -96,4 +96,30 @@ suite('cabinet work order on isolated PostgreSQL 18',()=>{
    .toEqual([[publishedId,published.title],['project-1',legacy.title]]);
   expect((await db.studioApplication.findUniqueOrThrow({where:{id:appId}})).profile).toEqual(archives);
  });
+ it('serializes competing studio visibility and portfolio order writes on the same revision',async()=>{
+  const flag='USD_STUDIO_OWNER_VISIBILITY_ENABLED',prior=process.env[flag];
+  process.env[flag]='true';
+  try{
+   const http=request(app.getHttpServer()),ownerAuth=tokens[owner];
+   const read=async()=>(await http.get(cabinet).set('Authorization',ownerAuth).expect(200)).body.items[0];
+   const first=await read(),workIds=first.profile.works.map((work:{id:string})=>work.id).reverse();
+   const hide=(revision:string,hidden:boolean)=>http.patch(cabinet+'/'+studioId+'/visibility').set('Authorization',ownerAuth).send({revision,hidden});
+   const order=(revision:string)=>http.patch(endpoint).set('Authorization',ownerAuth).send({revision,workIds});
+   const [hidden,ordered]=await Promise.all([hide(first.revision,true),order(first.revision)]);
+   expect([hidden.status,ordered.status].sort()).toEqual([200,409]);
+   const intermediate=await read();
+   if(hidden.status===409)await hide(intermediate.revision,true).expect(200);
+   else await order(intermediate.revision).expect(200);
+   const privateSnapshot=await read();
+   expect(privateSnapshot).toMatchObject({ownerHidden:true,ownerVisibilityVersion:1,canOrderStudioWorks:true,canManageStudioVisibility:true});
+   expect(privateSnapshot.profile.works.map((work:{id:string})=>work.id)).toEqual(workIds);
+   const hiddenRow=((await db.siteSettings.findUniqueOrThrow({where:{id:'default'}})).partners as Record<string,unknown>[])[0];
+   expect(publicPartner(hiddenRow,true)).toBeNull();
+   await hide(privateSnapshot.revision,false).expect(200);
+   const visible=await read();
+   expect(visible).toMatchObject({ownerHidden:false,ownerVisibilityVersion:2});
+   expect(visible.profile.works.map((work:{id:string})=>work.id)).toEqual(workIds);
+   expect((await db.studioApplication.findUniqueOrThrow({where:{id:appId}})).profile).toEqual(archives);
+  }finally{if(prior===undefined)delete process.env[flag];else process.env[flag]=prior;}
+ });
 });

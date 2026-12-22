@@ -102,6 +102,7 @@ test('USD Pro work uses only the visible public studio and exact work on reload'
  const settings={features:{usdPro:true},partners:[studio]};
  assert.equal(publicSeoMetadata(path).title,'Студии автозвука');
  assert.equal(publicSeoMetadata(path+'?utm_source=share',null,settings).title,'Проект 2107 · Аудио — Студии автозвука');
+ for(const query of ['cabinet=1','apply=1'])assert.equal(publicSeoMetadata(path+'?'+query,null,settings).title,'Студии автозвука');
  for(const patch of [{isActive:false},{isPublished:false},{studioPlacement:'PARTNERS'},{id:'other'},{studioProfile:{...studio.studioProfile,contactUrl:''}}]){
   const meta=publicSeoMetadata(path,null,{...settings,partners:[{...studio,...patch}]});
   assert.equal(meta.title,'Студии автозвука');
