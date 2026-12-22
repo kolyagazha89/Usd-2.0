@@ -20,6 +20,11 @@ test('exact opt-in HTTPS pairs; production unaffected by default',()=>{
  assert.equal(marketSportsHref({market,sport},sport,'/'),'/');
  assert.equal(marketSportsHref({market,sport},market,'/'),sport+'/');
  assert.equal(marketSportsHref({market,sport},market,'/admin/market'),sport+'/admin/market');
+ assert.equal(marketSportsHref(null,sport,'/participant/usd-id'),'/participant/usd-id');
+ assert.equal(marketSportsHref({market,sport},market,'/participant/usd-id'),sport+'/participant/usd-id');
+ for(const path of ['/participant','/participant/usd-id#secret','/participant/usd-id?next=1','//external.test/participant/usd-id']){
+  assert.equal(marketSportsHref({market,sport},market,path),null);
+ }
 });
 test('shop route and login containment',()=>{
  assert.equal(shopHostPath('/'),'/market');

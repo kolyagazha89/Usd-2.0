@@ -42,6 +42,7 @@ import ParticipantNavigation, {participantTab, type ParticipantTab} from './part
 import ParticipantProfileNavigation, {participantProfileSection} from './participant/ParticipantProfileNavigation';
 import {hasAdminPanelAccess} from './navigation/accountAccess';
 import MemberDashboard from './participant/MemberDashboard';
+import UsdIdCard from './participant/UsdIdCard';
 import ParticipantGarage from './participant/ParticipantGarage';
 import ParticipantIntro from './participant/ParticipantIntro';
 import FirstLoginOnboarding from './participant/FirstLoginOnboarding';
@@ -304,9 +305,10 @@ function ParticipantPortal({user,path,go,onUserChange,onLogout,journalNotice}:{u
   const draft=readRegistrationDraft(user.id,registerStage.id);
   void chooseRegistrationCar(car,draft?.carId===car?draft:undefined);
  },[path,loading,saving,registerStage,stagesState,cars,user.participantId]);
+ if(routePath==='/participant/usd-id')return <div className="participant-portal usd-member"><ParticipantPortalHeader user={user} portalLogo={portalLogo} setPortalLogo={setPortalLogo} onGoSite={()=>go('/')} onGoAdmin={()=>go('/admin')} onLogout={onLogout}/><main className="participant-portal-main"><div className="participant-section-head"><div><h1>Мой USD ID</h1></div><button type="button" className="secondary-button" onClick={()=>go('/participant')}>В кабинет</button></div><UsdIdCard key={user.id} participantId={user.participantId??undefined} defaultExpanded showWhenUnavailable/></main></div>;
  if(tab==='team')return <div className="participant-portal usd-member"><ParticipantPortalHeader user={user} portalLogo={portalLogo} setPortalLogo={setPortalLogo} onGoSite={()=>go('/')} onGoAdmin={()=>go('/admin')} onLogout={onLogout}/><main className="participant-portal-main"><ParticipantIntro tab="team"/><ParticipantNavigation tab="team" go={go}/><MyTeamPage canJoin={!!user.participantId}/></main></div>;
  if(!user.participantId)return <FirstLoginOnboarding
-  email={user.email} portalLogo={portalLogo} canAccessAdmin={hasAdminPanelAccess(user)}
+  accountIdentity={<UsdIdCard key={user.id}/>} email={user.email} portalLogo={portalLogo} canAccessAdmin={hasAdminPanelAccess(user)}
   searchName={name} candidates={candidates} loading={loading}
   hasSearchedProfiles={hasSearchedProfiles} confirmNewProfile={confirmNewProfile}
   newLastName={newLastName} newFirstName={newFirstName} newMiddleName={newMiddleName} error={error}

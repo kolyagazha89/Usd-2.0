@@ -55,7 +55,7 @@ export default function MarketPage({path,go,account,login}:{path:string;go:(path
      </main>
      <MarketStorefrontFooter/>
     </>:<PublicMarket path={path} go={go} account={account} enabled={enabled}
-     sandbox={settings.features?.marketSandbox===true&&status.data?.sandbox!==false} copy={settings.market} paused={paused}/>}
+     sandbox={settings.features?.marketSandbox===true&&status.data?.sandbox!==false} copy={settings.market} paused={paused} eventPickupProof={status.data?.eventPickupProof===true}/>}
   </div>
  </PremiumProvider>;
 }

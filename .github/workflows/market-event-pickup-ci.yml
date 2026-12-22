@@ -1,0 +1,104 @@
+name: Market event pickup QR
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/prisma/**"
+      - "backend/src/auth/roles.guard.ts"
+      - "backend/src/market/**"
+      - "backend/test/market-event-pickup.e2e-spec.ts"
+      - "frontend/src/api.ts"
+      - "frontend/src/market/**"
+      - "frontend/src/participant/**"
+      - "frontend/src/StaffPortal.tsx"
+      - "frontend/src/main.tsx"
+      - "frontend/public/usd-legacy-redirect.js"
+      - "backend/src/site-settings/feature-controls.ts"
+      - "frontend/src/public/**"
+      - "frontend/test/market-usd-id-pickup.test.mjs"
+      - "scripts/market-usd-id-pickup-browser-qa.mjs"
+      - ".github/workflows/market-event-pickup-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-event-pickup-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fresh-postgres:
+    strategy:
+      fail-fast: false
+      matrix:
+        clock: [utc, cet]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_event_pickup_test
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: usd_market_event_pickup_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d usd_market_event_pickup_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx prisma migrate deploy
+      - name: Verify full receipt-to-return journey and single-use pickup
+        if: matrix.clock == 'utc'
+        env:
+          PGOPTIONS: "-c timezone=UTC"
+          USD_MARKET_EVENT_PICKUP_TEST: "1"
+        run: npm run test:e2e -- --runInBand --runTestsByPath test/market-event-pickup.e2e-spec.ts
+
+      - name: Verify an incompatible DB timezone cannot issue stock
+        if: matrix.clock == 'cet'
+        env:
+          PGOPTIONS: "-c timezone=CET"
+          USD_PICKUP_EXPECT_NON_UTC: "1"
+          USD_MARKET_EVENT_PICKUP_TEST: "1"
+        run: npm run test:e2e -- --runInBand --runTestsByPath test/market-event-pickup.e2e-spec.ts -t "enforces the actual connection clock"
+
+  customer-and-desk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_BROWSER: ${{ matrix.browser }}
+      USD_QA_WIDTHS: "320,390,1440"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+      - run: npm ci --ignore-scripts --prefix frontend
+      - run: node --experimental-strip-types --test frontend/test/market-usd-id-pickup.test.mjs
+      - name: Check single QR, staff approval and readback after interrupted handoff
+        run: node scripts/market-usd-id-pickup-browser-qa.mjs

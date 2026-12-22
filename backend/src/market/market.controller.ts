@@ -1,3 +1,6 @@
+import {MarketEventPickupService} from './market-event-pickup.service';
+import {MarketEventPickupIssueDto,MarketEventPickupLookupDto,MarketEventPickupReadinessDto} from './market-event-pickup.dto';
+import {eventPickupProofEnabled} from './market-event-pickup.policy';
 import {MarketTransferDocumentService} from './market-transfer-document.service';
 import {MarketTransferDocumentDto,MarketTransferOperationDto} from './market-transfer-document.dto';
 import {MarketOrderBoardService} from './market-order-board.service';
@@ -21,7 +24,7 @@ import {MarketTransferDto,MarketTransferDecisionDto} from './market-transfer.dto
 import {MarketTransferService} from './market-transfer.service';
 import {MarketReturnDto,MarketReturnDecisionDto} from './market-return.dto';
 import {MarketReturnService} from './market-return.service';
-import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req} from '@nestjs/common';
+import {Body,Controller,Get,Header,HttpCode,Param,Patch,Post,Query,Req} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
@@ -36,10 +39,11 @@ import {MarketReservationService} from './market-reservation.service';
 
 @Controller('market')
 export class MarketController{
- constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly transferDocuments:MarketTransferDocumentService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService){}
+ constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly transferDocuments:MarketTransferDocumentService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService,private readonly eventPickup:MarketEventPickupService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
- async status(){const sandbox=marketSandboxEnabled();return {enabled:await this.catalogService.enabled(),storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
+ async status(){const sandbox=marketSandboxEnabled(),enabled=await this.catalogService.enabled();return {enabled,storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
+  ...(enabled&&eventPickupProofEnabled()?{eventPickupProof:true}:{}),
   ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
  catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string,
@@ -219,6 +223,21 @@ export class MarketController{
  @Roles('ADMIN') @Patch('admin/sandbox/shipments/:id')
  shipmentState(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketShipmentDto){
   return this.shipments.change(req.user,id,dto);
+ }
+
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/pickup-proof/status')
+ buyerEventPickupAvailability(@Req() req:AuthenticatedRequest){return this.eventPickup.status(req.user);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/pickup-proof')
+ mintEventPickupProof(@Req() req:AuthenticatedRequest){return this.eventPickup.mint(req.user);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/desk/pickup-proof/context')
+ eventPickupContext(@Req() req:AuthenticatedRequest){return this.eventPickup.deskContext(req.user);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @HttpCode(200) @Post('sandbox/desk/pickup-proof/preview')
+ previewEventPickupProof(@Req() req:AuthenticatedRequest,@Body() dto:MarketEventPickupLookupDto){return this.eventPickup.preview(req.user,dto);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @HttpCode(200) @Post('sandbox/desk/pickup-proof/issue')
+ issueByEventPickupProof(@Req() req:AuthenticatedRequest,@Body() dto:MarketEventPickupIssueDto){return this.eventPickup.redeem(req.user,dto);}
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @HttpCode(200) @Post('sandbox/desk/pickup-proof/orders/:id/ready')
+ markEventPickupReady(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketEventPickupReadinessDto){
+  return this.eventPickup.markReady(req.user,id,dto);
  }
 
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/desk')

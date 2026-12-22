@@ -15,6 +15,11 @@ describe('Market issue scopes',()=>{
   expect(deskRoute('GET','/market/sandbox/desk')).toBe(true);
   expect(deskRoute('GET','/market/sandbox/desk/order-id')).toBe(true);
   expect(deskRoute('POST','/market/sandbox/desk/order-id')).toBe(true);
+  expect(deskRoute('GET','/market/sandbox/desk/pickup-proof/context')).toBe(true);
+  for(const endpoint of ['preview','issue','orders/order-01/ready']){
+   expect(deskRoute('POST','/market/sandbox/desk/pickup-proof/'+endpoint)).toBe(true);
+   expect(deskRoute('GET','/market/sandbox/desk/pickup-proof/'+endpoint)).toBe(false);
+  }
   for(const [method,path] of [['POST','/market/sandbox/desk'],['PATCH','/market/sandbox/desk/order-id'],['GET','/market/admin/sandbox/desk/operator'],['GET','/market/sandbox/desk/order-id/detail']]){
    expect(deskRoute(method,path)).toBe(false);
   }

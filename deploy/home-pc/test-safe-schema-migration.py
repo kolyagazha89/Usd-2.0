@@ -104,6 +104,15 @@ class SafeSqlTests(unittest.TestCase):
         self.assertNotIn('ALTER TABLE', sql.upper())
         self.assertNotIn('DROP TABLE', sql.upper())
 
+    def test_market_event_pickup_uses_the_installed_additive_gate(self):
+        migrations = Path(__file__).parents[2] / "backend/prisma/migrations"
+        sql = (migrations / "20261221110200_market_event_pickup_proof/migration.sql").read_text()
+        module.check_additive_sql(sql)
+        self.assertIn('CREATE UNIQUE INDEX "MarketEventPickupProof_digest_key"', sql)
+        self.assertIn('FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE', sql)
+        self.assertIn('FOREIGN KEY ("orderId") REFERENCES "MarketOrder"("id") ON DELETE CASCADE', sql)
+        self.assertIn('FOREIGN KEY ("preparedById") REFERENCES "User"("id") ON DELETE SET NULL', sql)
+
     def test_existing_push_migration_is_recognized(self):
         sql = (Path(__file__).parents[2] /
                "backend/prisma/migrations/20261030061000_push_subscriptions/migration.sql").read_text()

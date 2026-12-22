@@ -89,7 +89,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='MarketController')return (path==='/market/sandbox/preorders'&&method==='POST')
   ||(path==='/market/sandbox/preorders/me'&&method==='GET')
   ||(/^\/market\/sandbox\/preorders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
-  ||deskRoute(method,path)||(path==='/market/orders'&&method==='POST')
+  ||deskRoute(method,path)||(method==='POST'&&path==='/market/sandbox/pickup-proof')||(method==='GET'&&path==='/market/sandbox/pickup-proof/status')||(path==='/market/orders'&&method==='POST')
   ||(/^\/market\/orders\/me(?:\/[^/]+)?$/.test(path)&&method==='GET')
   ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
   ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns|shipment|offline-claim))?$/.test(path)&&method==='GET')

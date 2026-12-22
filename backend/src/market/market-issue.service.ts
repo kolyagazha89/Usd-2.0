@@ -4,7 +4,9 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import type {MarketIssueDto} from './market-issue.dto';
-import {chooseIssueQuantities,generateIssuePin,issueCodeDurationMs,issueEligibility,issueMaxAttempts,issuePinDigest,issuePinMatches} from './market-issue-policy';
+import {generateIssuePin,issueCodeDurationMs,issueEligibility,issueMaxAttempts,issuePinDigest,issuePinMatches} from './market-issue-policy';
+import {activeEventPickupScope,usesEventPickupProof} from './market-event-pickup.policy';
+import {postMarketIssueStock} from './market-issue-stock';
 import {marketKey} from './market-reservation.service';
 import {deskOrderScope} from './market-desk-policy';
 import {requireMarketSandbox} from './market-sandbox.service';
@@ -63,17 +65,21 @@ export class MarketIssueService{
   const {order,eligible}=await this.order(this.db,marketKey(id),mode?undefined:actor.sub);
   if(mode==='operator')await this.authorizeDesk(this.db,actor,order,false);
   const proof=order.sandboxIssue;
+  const qr=order.checkout?.method==='EVENT'&&usesEventPickupProof(await activeEventPickupScope(this.db),order);
   const partial=order.lines.some(line=>line.issuedQuantity>0)&&!proof?.issuedAt;
-  if(!mode)return {eligible,issuedAt:proof?.issuedAt??null,partial,...(order.offlineLocks?.length?{offlineCustody:true}:{})};
+  const ready=qr?await this.db.marketEventPickupReady.findUnique({where:{orderId:order.id},select:{preparedAt:true}}):null;
+  if(!mode)return {eligible,issuedAt:proof?.issuedAt??null,partial,eventPickupProof:qr,...(qr?{readyAt:ready?.preparedAt??null}:{}),...(order.offlineLocks?.length?{offlineCustody:true}:{})};
   if(!eligible&&!proof?.issuedAt)throw new NotFoundException('Заказ не доступен для тестовой выдачи');
-  return {eligible,issuedAt:proof?.issuedAt??null,partial,location:order.checkout?.locationLabel,
+  return {eligible,issuedAt:proof?.issuedAt??null,partial,eventPickupProof:qr,...(qr?{readyAt:ready?.preparedAt??null}:{}),location:order.checkout?.locationLabel,
    method:order.checkout?.method,items:order.lines.map(({id,title,variant,quantity,issuedQuantity})=>({id,title,variant,quantity,issuedQuantity}))};
  }
  async issueCode(actor:Actor,id:string){
   requireMarketSandbox();id=marketKey(id);
   return this.db.$transaction(async tx=>{
+   const eventScope=await activeEventPickupScope(tx,true);
    await this.lock(tx,id,actor.sub);
    const {order,eligible}=await this.order(tx,id,actor.sub);
+   if(usesEventPickupProof(eventScope,order))throw new ConflictException('Для выдачи на этапе откройте живой QR в USD ID.');
    if(!eligible||order.sandboxIssue?.issuedAt)throw new ConflictException('Тестовый заказ недоступен для выдачи');
    const old=order.sandboxIssue;
    const now=Date.now();
@@ -93,9 +99,11 @@ export class MarketIssueService{
   if(mode==='admin'&&actor.role!=='ADMIN')throw new ForbiddenException();
   if(input.confirmed!==true)throw new ConflictException('Подтвердите тестовую выдачу');
   const result=await this.db.$transaction(async tx=>{
+   const eventScope=await activeEventPickupScope(tx,true);
    await this.lock(tx,id);
    const {order,eligible}=await this.order(tx,id);
    if(mode==='operator')await this.authorizeDesk(tx,actor,order,true);
+   if(usesEventPickupProof(eventScope,order))throw new ConflictException('Для выдачи на этапе нужен живой QR из USD ID.');
    const code=order.sandboxIssue,now=new Date();
    if(code?.issuedAt)return {kind:'issued' as const};
    if(code?.consumedAt)return {kind:'consumed' as const};
@@ -104,23 +112,7 @@ export class MarketIssueService{
     await tx.marketSandboxIssue.update({where:{orderId:id},data:{attempts:{increment:1}}});
     return {kind:'invalid' as const};
    }
-   // Use the same SKU lock order as reserve and release.
-   const scope=chooseIssueQuantities(order.lines,input.items);
-   const operationKey=randomUUID();
-   const sorted=scope.selected.sort((a,b)=>a.inventory.skuId<b.inventory.skuId?-1:a.inventory.skuId>b.inventory.skuId?1:0);
-   for(const line of sorted){
-    const quantity=line.selectedQuantity;
-    const changed=await tx.marketInventory.updateMany({
-     where:{id:line.inventoryId,warehouseId:order.warehouseId,onHand:{gte:quantity},reserved:{gte:quantity}},
-     data:{onHand:{decrement:quantity},reserved:{decrement:quantity}},
-    });
-    if(changed.count!==1)throw new ConflictException('Остаток не совпадает. Выдача не проводилась.');
-    const after=await tx.marketInventory.findUniqueOrThrow({where:{id:line.inventoryId},select:{onHand:true,reserved:true}});
-    await tx.marketOrderLine.update({where:{id:line.id},data:{issuedQuantity:{increment:quantity}}});
-    await tx.marketStockMovement.create({data:{inventoryId:line.inventoryId,orderId:id,actorUserId:actor.sub,
-     kind:'ISSUE',operationKey,reason:scope.complete?'Тестовая выдача заказа':'Частичная тестовая выдача',onHandDelta:-quantity,reservedDelta:-quantity,
-     onHandAfter:after.onHand,reservedAfter:after.reserved}});
-   }
+   const scope=await postMarketIssueStock(tx,actor.sub,order,input.items);
    await tx.marketSandboxIssue.update({where:{orderId:id},data:{issuedAt:scope.complete?now:null,consumedAt:now,issuedById:actor.sub,pinDigest:'',salt:''}});
    return {kind:'success' as const,issuedAt:scope.complete?now:null,partial:!scope.complete};
   });

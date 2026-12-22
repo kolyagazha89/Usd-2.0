@@ -15,6 +15,7 @@ let loginInProgress = false;
 const pendingAuthRequests = new Set<Promise<AuthResponse>>();
 // Prevent an in-flight refresh response from restoring credentials after logout.
 let authGeneration = 0;
+function notifyAuthContextChange(){window.dispatchEvent(new Event('usd:auth-context-changed'))}
 const publicReads=createInFlightReads();
 const coalesciblePublicRead=/^\/(?:stages\/public(?:\/[^/?]+)?|results\/stage\/[^/?]+|records\/current|site-settings\/public|participants\/directory)(?:\?.*)?$/;
 // Cleanup of the pre-cookie auth scheme; storage may be disabled.
@@ -119,6 +120,7 @@ export async function login(email:string,password:string){
     const generation=++authGeneration;
     accessToken=null;
     clearPrivateMediaUrls();
+    notifyAuthContextChange();
     // Generation checks cannot undo an older response's Set-Cookie. Finish
     // refresh before login, and prevent new refreshes until login settles.
     if(refreshPromise)await refreshPromise;
@@ -155,6 +157,7 @@ export function clearAuthSession(){
   accessToken=null;
   clearPrivateMediaUrls();
   purgeLegacyRefreshToken();
+  notifyAuthContextChange();
 }
 export async function logout(){
   if(logoutPromise)return logoutPromise;
