@@ -70,6 +70,10 @@ model User {
   garageArticleComments       GarageArticleComment[]
   garageArticleReports        GarageArticleReport[]
   garageCommentReplyReports   GarageCommentReplyReport[]
+  studioWorkReactions         StudioWorkReaction[]
+  studioWorkComments          StudioWorkComment[]
+  studioCommentReactions      StudioCommentReaction[]
+  studioCommentReports        StudioCommentReport[]
   marketOrders                MarketOrder[]
   marketStockMovements        MarketStockMovement[]
   marketInventoryCounts       MarketInventoryCount[]
@@ -2354,4 +2358,67 @@ model MarketReceiptDocumentLine {
   lot        MarketReceivingLot    @relation(fields: [lotId], references: [id], onDelete: Restrict)
 
   @@id([documentId, position])
+}
+
+// Studio works live in the approved catalog JSON, not in GarageJournalEntry.
+// A topic uses the catalog studio id and immutable cabinet work UUID, never its position.
+model StudioWorkReaction {
+  topic String @db.VarChar(180)
+  userId String
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@id([topic,userId])
+  @@index([userId])
+}
+
+model StudioWorkComment {
+  id String @id @default(uuid())
+  topic String @db.VarChar(180)
+  userId String
+  requestKey String @db.VarChar(36)
+  body String @db.VarChar(1200)
+  state String @default("VISIBLE") @db.VarChar(8)
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  isReply Boolean @default(false)
+  rootId String?
+  targetId String?
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  root StudioWorkComment? @relation("StudioThreadRoot",fields:[rootId],references:[id],onDelete:SetNull)
+  replies StudioWorkComment[] @relation("StudioThreadRoot")
+  target StudioWorkComment? @relation("StudioThreadTarget",fields:[targetId],references:[id],onDelete:SetNull)
+  addressed StudioWorkComment[] @relation("StudioThreadTarget")
+  reactions StudioCommentReaction[]
+  reports StudioCommentReport[]
+  @@unique([topic,userId,requestKey])
+  @@index([topic,isReply,rootId,state,createdAt,id])
+  @@index([userId,createdAt])
+  @@index([rootId])
+  @@index([targetId])
+}
+
+model StudioCommentReaction {
+  commentId String
+  userId String
+  comment StudioWorkComment @relation(fields:[commentId],references:[id],onDelete:Cascade)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@id([commentId,userId])
+  @@index([userId])
+}
+
+model StudioCommentReport {
+  id String @id @default(uuid())
+  commentId String
+  userId String
+  reason String @db.VarChar(5)
+  note String @default("") @db.VarChar(600)
+  state String @default("OPEN") @db.VarChar(6)
+  decision String? @db.VarChar(7)
+  resolvedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  comment StudioWorkComment @relation(fields:[commentId],references:[id],onDelete:Cascade)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  @@unique([commentId,userId])
+  @@index([state,createdAt,id])
+  @@index([userId,createdAt])
 }

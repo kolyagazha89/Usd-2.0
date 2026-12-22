@@ -124,6 +124,13 @@ jobs:
         run: |
           export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
           node test/studio-work-order.browser.mjs
+      - name: Verify studio work discussion layout, replies and sign-in return
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,1440'
+        run: |
+          node scripts/qa-studio-work-discussion.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/qa-studio-work-discussion.mjs
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs
