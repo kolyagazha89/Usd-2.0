@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '../generated/prisma/client';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { currentProtocolConsentVersion } from '../auth/protocol-consent-document';
 import { EmailNotificationsService } from '../mail/email-notifications.service';
@@ -20,7 +21,7 @@ import { configurationStillPending, pendingEquipmentClassProjection } from './pe
 import {readSignedVenueDisqualifications} from '../stages/venue-disqualification-snapshot';
 import { redactArchivedRegistration } from '../participants/car-visibility';
 import { MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers } from './registration-class-numbering';
-import type { CreateOnSiteProfileDto, CreateOnSiteCarDto } from './dto/create-registration.dto';
+import type { AvailableOnSiteCarsDto, CreateOnSiteProfileDto, CreateOnSiteCarDto } from './dto/create-registration.dto';
 
 
 type RegistrationSource =
@@ -244,7 +245,7 @@ export class RegistrationsService {
     return redactArchivedRegistration(registration);
   }
 
-    private async requireGateCreationAccess(request: AuthenticatedRequest): Promise<void> {
+  private async requireGateCreationAccess(request: AuthenticatedRequest, insideInspection = false): Promise<void> {
     if (request.user.role !== 'ADMIN') {
       if (!request.user.customRoleId) {
         throw new BadRequestException('Только сотрудник соревнований может создать профиль на въезде');
@@ -261,13 +262,82 @@ export class RegistrationsService {
         select: { permissions: true },
       });
       const permissions = (role?.permissions ?? {}) as Record<string, unknown>;
-      const module = permissions.registrations;
-      const allowed = Array.isArray(module)
-        ? module.includes('create') || module.includes('*')
-        : Boolean(module && typeof module === 'object' && ((module as Record<string, unknown>).create === true || (module as Record<string, unknown>).create === '*'));
-      if (!allowed) {
+      const allows = (moduleName: string, action: string) => {
+        const permission = permissions[moduleName];
+        if (Array.isArray(permission)) return permission.includes(action) || permission.includes('*');
+        const value = permission && typeof permission === 'object'
+          ? (permission as Record<string, unknown>)[action]
+          : null;
+        return value === true || value === '*';
+      };
+      if (!allows('registrations', 'create')) {
         throw new BadRequestException('Недостаточно прав на регистрацию на месте');
       }
+      if (insideInspection && (!allows('inspections', 'view') || !allows('participants', 'view'))) {
+        throw new ForbiddenException('Для этого действия нужен доступ к инспекции и профилям участников');
+      }
+    }
+  }
+
+  /** Availability only for a continuation of an already active visit. Never
+   * reserves a number, creates equipment or returns any garage/profile details. */
+  async availableOnSiteCars(
+    request: AuthenticatedRequest,
+    { stageId, participantId }: AvailableOnSiteCarsDto,
+  ) {
+    await this.requireGateCreationAccess(request, true);
+    return this.prisma.$transaction(async tx => {
+      if (process.env.USD_VENUE_LAN_MODE === 'true') {
+        if (process.env.VENUE_STAGE_ID !== stageId) throw new NotFoundException('Активный этап не найден');
+        const active = await tx.$queryRaw<{ stageId: string }[]>`SELECT stage_id AS "stageId" FROM venue_private.active_stage WHERE singleton=true`;
+        if (active.length !== 1 || active[0].stageId !== stageId) throw new NotFoundException('Активный этап не найден');
+      }
+      const stage = await tx.stage.findUnique({
+        where: { id: stageId }, select: { status: true, isDeleted: true, season: { select: { status: true } } },
+      });
+      if (!stage || stage.isDeleted) throw new NotFoundException('Этап не найден или удалён');
+      if (stage.status !== 'PUBLISHED' || stage.season.status !== 'ACTIVE') {
+        throw new ConflictException('На этом этапе нельзя оформить регистрацию');
+      }
+      const visit = await tx.registration.findFirst({
+        where: { stageId, participantId, status: 'ACTIVE', participant: { mergeAsSource: { is: null } } },
+        select: { id: true },
+      });
+      if (!visit) throw new NotFoundException('Нет действующей регистрации участника на этом этапе');
+      const inspection = await tx.participantStageInspection.findUnique({
+        where: { participantId_stageId: { participantId, stageId } }, select: { status: true },
+      });
+      if (inspection?.status === 'FAILED') {
+        throw new ConflictException('Участник не допущен к этапу по результатам общей инспекции');
+      }
+      const blocked = await this.getActiveDisqualifications(tx, participantId, stageId);
+      if (blocked.length) throw new ConflictException('Регистрация участника на этом этапе недоступна');
+      await this.requirePastConfigurationComplete(tx, participantId, stageId, new Date(), false);
+      const rows = await tx.car.findMany({
+        where: { participantId, isActive: true, registrations: { none: { stageId, status: 'ACTIVE' } } },
+        select: { id: true }, orderBy: { id: 'asc' },
+      });
+      return { carIds: rows.map(row => row.id) };
+    }, { isolationLevel: 'RepeatableRead' });
+  }
+
+  private async requirePastConfigurationComplete(
+    tx: Prisma.TransactionClient, participantId: string, stageId: string, now: Date, includeRegistrationId = true,
+  ) {
+    const prior = await tx.registration.findMany({
+      where: {
+        participantId, status: 'ACTIVE', stageId: { not: stageId }, stage: { isDeleted: false, date: { lt: now } },
+        configurationSnapshot: { path: ['configurationPending'], equals: true },
+      },
+      select: { id: true, configurationSnapshot: true, classes: pendingEquipmentClassProjection },
+    });
+    const missing = prior.find(item => configurationStillPending(item.configurationSnapshot, item.classes));
+    if (missing) {
+      throw new ConflictException({
+        code: 'PREVIOUS_CONFIGURATION_REQUIRED',
+        message: 'Перед регистрацией на следующий этап заполните конфигурацию автомобиля с прошлого этапа',
+        ...(includeRegistrationId ? { registrationId: missing.id } : {}),
+      });
     }
   }
 
@@ -815,24 +885,7 @@ export class RegistrationsService {
         // place requires the participant to document that event's equipment.
         // Same-stage registrations (additional cars/classes) remain possible.
         if (source !== 'IMPORT') {
-          const prior = await tx.registration.findMany({
-            where: {
-              participantId,
-              status: 'ACTIVE',
-              stageId: { not: stageId },
-              stage: { isDeleted: false, date: { lt: now } },
-              configurationSnapshot: { path: ['configurationPending'], equals: true },
-            },
-            select: { id: true, configurationSnapshot: true, classes: pendingEquipmentClassProjection },
-          });
-          const missing = prior.find(item => configurationStillPending(item.configurationSnapshot,item.classes));
-          if (missing) {
-            throw new ConflictException({
-              code: 'PREVIOUS_CONFIGURATION_REQUIRED',
-              message: 'Перед регистрацией на следующий этап заполните конфигурацию автомобиля с прошлого этапа',
-              registrationId: missing.id,
-            });
-          }
+          await this.requirePastConfigurationComplete(tx, participantId, stageId, now);
         }
 
         // 3. Проверяем дисквалификацию.

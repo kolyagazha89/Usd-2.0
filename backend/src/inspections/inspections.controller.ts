@@ -6,6 +6,8 @@ import {
   Param,
   Query,
   Header,
+  Headers,
+  NotFoundException,
   Patch,
   Post,
   Req,
@@ -19,6 +21,15 @@ import { CreateInspectionDto, SyncOfflineInspectionDto, UpdateInspectionDto } fr
 @Roles('ADMIN')
 export class InspectionsController {
   constructor(private readonly inspectionsService: InspectionsService) {}
+
+  /** Read locally; ordinary proxy access logs must never contain a scanned permanent locator. */
+  @Get('venue-pass')
+  @Header('Cache-Control', 'no-store')
+  localSportsPass(@Headers('x-usd-sport-locator') token: string, @Query('stageId') stageId?: string) {
+    if (process.env.USD_VENUE_LAN_MODE !== 'true' || typeof token !== 'string')
+      throw new NotFoundException('Пропуск не найден на активном этапе');
+    return this.inspectionsService.resolveUsdId(token,stageId);
+  }
 
   @Get('usd-id/:token')
   @Header('Cache-Control', 'no-store')

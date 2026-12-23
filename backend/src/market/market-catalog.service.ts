@@ -324,8 +324,14 @@ export class MarketCatalogService{
    if(!account.length)throw new ForbiddenException('Администратор недоступен');
    const movementSelect={id:true,inventoryId:true,onHandAfter:true,reservedAfter:true} as const;
    const existing=await tx.marketStockMovement.findUnique({where:{actorUserId_requestKey:{actorUserId:actor.sub,requestKey:input.requestKey}},
-    select:movementSelect});
-   if(existing)return existing;
+    select:{...movementSelect,kind:true,onHandDelta:true,reason:true,inventory:{select:{skuId:true,warehouseId:true}}}});
+   if(existing){
+    const {inventory,kind,onHandDelta,reason:postedReason,...receipt}=existing;
+    if(kind!=='ADJUSTMENT'||inventory.skuId!==skuId||inventory.warehouseId!==warehouseId||onHandDelta!==input.delta||postedReason!==reason){
+     throw new ConflictException('Этот ключ уже использован для другого складского движения. Проверьте историю движений.');
+    }
+    return receipt;
+   }
    const [sku,point]=await Promise.all([
     tx.marketSku.findUnique({where:{id:skuId},select:{id:true}}),tx.marketWarehouse.findUnique({where:{id:warehouseId},select:{id:true}}),
    ]);

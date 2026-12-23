@@ -15,6 +15,9 @@ let loginInProgress = false;
 const pendingAuthRequests = new Set<Promise<AuthResponse>>();
 // Prevent an in-flight refresh response from restoring credentials after logout.
 let authGeneration = 0;
+function notifyAuthContextChange(){
+  if(typeof window!=='undefined')window.dispatchEvent(new (window.Event??Event)('usd:auth-context-changed'));
+}
 const publicReads=createInFlightReads();
 const coalesciblePublicRead=/^\/(?:stages\/public(?:\/[^/?]+)?|results\/stage\/[^/?]+|records\/current|site-settings\/public|participants\/directory)(?:\?.*)?$/;
 // Cleanup of the pre-cookie auth scheme; storage may be disabled.
@@ -119,6 +122,7 @@ export async function login(email:string,password:string){
     const generation=++authGeneration;
     accessToken=null;
     clearPrivateMediaUrls();
+    notifyAuthContextChange();
     // Generation checks cannot undo an older response's Set-Cookie. Finish
     // refresh before login, and prevent new refreshes until login settles.
     if(refreshPromise)await refreshPromise;
@@ -155,6 +159,7 @@ export function clearAuthSession(){
   accessToken=null;
   clearPrivateMediaUrls();
   purgeLegacyRefreshToken();
+  notifyAuthContextChange();
 }
 export async function logout(){
   if(logoutPromise)return logoutPromise;
@@ -177,6 +182,10 @@ export async function me(){return request<User>('/auth/me');}
 /** Read the guard's current authenticated identity, not cached cabinet state. */
 export function getVerifiedSession(signal:AbortSignal){
  return request<{sub:string;participantId?:string}>('/auth/me',{cache:'no-store',signal});
+}
+// On a venue network keep the permanent sport locator out of HTTP request URLs.
+export function readVenueSportsPass<T>(stageId:string,token:string){
+ return request<T>('/inspections/venue-pass?stageId='+encodeURIComponent(stageId),{cache:'no-store',headers:{'X-USD-Sport-Locator':token}});
 }
 export async function getDashboard(){return request<Dashboard>('/statistics/dashboard');}
 export async function getStageStatistics(stageId:string){return request<any>('/statistics/stages/'+encodeURIComponent(stageId));}

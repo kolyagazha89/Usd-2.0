@@ -428,7 +428,7 @@ function Basket({cart,onCart,account,go,foreignPending,commitDraft}:{cart:Cart;o
  </section>;
 }
 
-function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean}){
+function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{account?:User|null;id?:string;path:string;sandbox?:boolean;paused?:boolean;eventPickupProof?:boolean}){
  const query=new URLSearchParams(path.split('?')[1]??'');
  const page=marketOrderPage(query.get('page')),preorderView=!id&&sandbox&&query.get('view')==='preorders';
  const history=usePublicResource<Orders>(account&&!id&&!preorderView?shopUrl('/market/orders/me',{page:String(page)}):'');
@@ -451,7 +451,7 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
  if(id&&order)return <section className="p-section usd-market-order" aria-label="Тестовый заказ">
   <Link className="u-back" to={marketOrderListPath(query.get('fromPage'))}>К моим заказам</Link>
   <div className="u-panel usd-market-card"><h2>Тестовый заказ №{order.id.slice(0,8)}</h2>
-   <p role="status">{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p>
+   <p role="status">{order.paidCancellation?'Отменён до отгрузки':order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p>
    {!order.testPayment&&(!sandbox||paused||order.state!=='HELD')&&<p>
     {order.receivingMethod==='PICKUP'?'Самовывоз':'Склад'} · {order.warehouse.name}
    </p>}
@@ -469,7 +469,7 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
     </dl>
     <small>Подтверждено <time dateTime={order.testPayment.approvedAt}>{marketTime(order.testPayment.approvedAt)}</time>. Это не кассовый чек.</small>
    </section>:<p><span>Товары: </span><strong className="usd-market-price">{price(order.totalMinor)}</strong></p>}
-   <p>{order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
+   <p>{order.paidCancellation?'Тестовая оплата отменена полностью: '+price(order.paidCancellation.totalMinor)+'. Реальные деньги не списывались.':order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
    {detail.failed&&<PublicReadError retry={detail.retry} stale>Не удалось обновить заказ.</PublicReadError>}
   </div>
   {sandbox&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
@@ -482,7 +482,7 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
    </div>
   </div>}
   {sandbox&&order.state==='TEST_PAID'&&<MarketShipmentTrack key={'shipment-'+order.id} id={order.id} onRefresh={()=>{setUpdated(null);detail.retry()}}/>}
-  {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id}/>}
+  {sandbox&&order.state==='TEST_PAID'&&<MarketPickupCode key={order.id} id={order.id} eventPilot={eventPickupProof&&(order.receivingMethod??order.testPayment?.method)==='EVENT'}/>}
   {sandbox&&order.state==='TEST_PAID'&&(order.deliveredAt||order.issuedAt||order.lines.some(line=>(line.issuedQuantity??0)>0))&&<MarketReturnRequest key={'return-'+order.id} orderId={order.id}/>}
  </section>;
  return <section className="p-section" aria-label="Мои заказы">
@@ -495,7 +495,7 @@ function OrderHistory({account,id,path,sandbox,paused}:{account?:User|null;id?:s
    {!paused&&<Button to="/market">К каталогу</Button>}
   </div>}
   <ul className="usd-market-lines">{history.data?.items.map(order=><li className="u-panel" key={order.id}>
-   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p>
+   <div><strong>№{order.id.slice(0,8)}</strong><p>{order.paidCancellation?'Отменён до отгрузки':order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]} · {marketTime(order.createdAt)}</p>
     {order.testPayment&&<small>{marketMethod[order.testPayment.method]} · {order.testPayment.locationLabel}</small>}</div>
    <strong>{order.testPayment?'Итого в симуляции: ':'Товары: '}{price(order.testPayment?.totalMinor??order.totalMinor)}</strong><Link className="u-btn u-quiet" to={marketOrderDetailPath(order.id,page)}>Открыть заказ</Link>
   </li>)}</ul>
@@ -530,7 +530,7 @@ function StorefrontEntry({frame,children,onMode}:{frame:(body:ReactNode,mode?:St
  return children?frame(children,'open'):frame(<Loading/>);
 }
 
-export default function PublicMarket({path,go,account,enabled,sandbox,copy,paused}:{path:string;go:(path:string)=>void;account:User|null|undefined;enabled?:boolean;sandbox?:boolean;copy?:StorefrontCopy;paused?:boolean}){
+export default function PublicMarket({path,go,account,enabled,sandbox,copy,paused,eventPickupProof=false}:{path:string;go:(path:string)=>void;account:User|null|undefined;enabled?:boolean;sandbox?:boolean;copy?:StorefrontCopy;paused?:boolean;eventPickupProof?:boolean}){
  const catalogPosition=useRef<CatalogPosition|null>(null);
  useEffect(()=>{
   const saved=catalogPosition.current;
@@ -598,7 +598,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
   {parts[1]==='desk'?(!sandbox?<EmptyState title="Тестовая выдача не открыта"/>:
    !account?<EmptyState title="Войдите как сотрудник выдачи" action={<Button to="/login?next=%2Fmarket%2Fdesk">Войти в USD</Button>}/>:
    desk.loading&&!desk.data?<Loading/>:desk.failed?<PublicReadError retry={desk.retry}>Не удалось проверить доступ к выдаче.</PublicReadError>:
-   desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator/>:
+   desk.data?.enabled?<MarketPickupDesk key={account.id} onIssued={desk.retry} operator eventProof={eventPickupProof}/>:
    <EmptyState title="Доступ к выдаче не назначен">Попросите администратора назначить вашу точку.</EmptyState>):
    product?<ProductView key={JSON.stringify([path,visit])} id={product} path={path} cart={cart} onAdd={updateCart} account={account} sandbox={sandbox} foreignPending={foreignPending}/>:
    parts[1]==='cart'?(account===undefined&&tabCart.savedFor
@@ -606,7 +606,7 @@ export default function PublicMarket({path,go,account,enabled,sandbox,copy,pause
      <h1>Корзина</h1><p role="status">Восстанавливаем корзину…</p>
     </section>
     :<Basket key={buyer??'guest'} cart={cart} onCart={updateCart} account={account} go={go} foreignPending={foreignPending} commitDraft={commitDraft}/>):
-   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused}/>:
+   parts[1]==='orders'?<OrderHistory key={JSON.stringify([parts[2],account?.id])} id={parts[2]} path={path} account={account} sandbox={sandbox} paused={storefrontPaused} eventPickupProof={eventPickupProof}/>:
    <Products path={path} go={go} copy={copy} position={catalogPosition}/>}
  </div>;
  return section==='cart'&&!directCart?<StorefrontEntry key="cart" frame={frame} onMode={setLastMode}>{body}</StorefrontEntry>:frame(body);

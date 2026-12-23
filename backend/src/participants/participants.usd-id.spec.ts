@@ -22,6 +22,21 @@ describe('permanent USD ID security and stage resolution', () => {
     url:'https://example.org/qr-profile.docx'}}}});
  });
 
+ it('never mints or rotates a second permanent identity on an offline venue',async()=>{
+  const prior=process.env.USD_VENUE_LAN_MODE;
+  try {
+   process.env.USD_VENUE_LAN_MODE='true';
+   const service=new ParticipantsService(prisma);
+   for(const action of [()=>service.getMyUsdId(actor),()=>service.rotateMyUsdId(actor)]){
+    await expect(action()).rejects.toMatchObject({response:{code:'USD_ID_CENTRAL_ONLY'}});
+   }
+   expect(prisma.participant.findUnique).not.toHaveBeenCalled();
+   expect(prisma.participant.updateMany).not.toHaveBeenCalled();
+   expect(prisma.participant.update).not.toHaveBeenCalled();
+   expect(prisma.$transaction).not.toHaveBeenCalled();
+  } finally {if(prior===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=prior}
+ });
+
  it('issues a random opaque token once for an existing historical profile', async () => {
   prisma.participant.findUnique.mockResolvedValue({ usdIdToken: null });
   prisma.participant.updateMany.mockResolvedValue({ count: 1 });

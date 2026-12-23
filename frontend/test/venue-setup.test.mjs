@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {trustedVenueKey,validateVenueDownload,validateVenueStaffExport} from '../src/admin/venue-setup-model.ts';
+import {trustedVenueKey,validateVenueDownload,validateVenueStaffExport,venueExportOptions} from '../src/admin/venue-setup-model.ts';
 const now=Date.now();
 const setup={signing:{ready:true,publicKeyPem:'-----BEGIN PUBLIC KEY-----\nexample\n-----END PUBLIC KEY-----',fingerprint:'a'.repeat(64)},centralSyncReady:false,fieldAcceptanceComplete:false};
 const data={snapshot:{stageId:'selected',generatedAt:new Date(now).toISOString(),expiresAt:new Date(now+10000).toISOString(),syncAuthorization:{token:'A'.repeat(43),expiresAt:new Date(now+3600000).toISOString()}},integrity:{algorithm:'Ed25519',signature:'b'.repeat(86),sha256:'c'.repeat(64),publicKeyFingerprint:setup.signing.fingerprint}};
@@ -37,6 +37,19 @@ test('real event download includes signed ENCRYPTED roster and separate 256-bit 
   {...response,signed:data},
   {...response,signed:{...packageData,snapshot:{...data.snapshot,staffAccess:{...envelope,algorithm:'none'}}}},
  ])assert.throws(()=>validateVenueStaffExport(bad,'selected',setup,now),/суд|пакет|ключ/i);
+});
+
+test('offline USD ID export is an explicit opt-in on a capable server',()=>{
+ const capable={...setup,venueUsdIdIndex:true};
+ assert.deepEqual(venueExportOptions(setup,true),{includeCancelled:true});
+ assert.deepEqual(venueExportOptions(capable,false),{includeCancelled:true});
+ assert.deepEqual(venueExportOptions(capable,true),{includeCancelled:true,includeVenueUsdIds:true});
+ const base={...data.snapshot,staffAccess:{format:1,algorithm:'AES-256-GCM',nonce:'A'.repeat(16),
+   tag:'B'.repeat(22),ciphertext:'C'.repeat(130)}};
+ const candidate={signed:{...data,snapshot:{...base,venueUsdIds:[]}},staffKey:'D'.repeat(43),staffCount:1};
+ assert.throws(()=>validateVenueStaffExport(candidate,'selected',capable,now),/формата/);
+ assert.throws(()=>validateVenueStaffExport({...candidate,signed:{...data,snapshot:base}},'selected',capable,now,true),/формата/);
+ assert.deepEqual(JSON.parse(validateVenueStaffExport(candidate,'selected',capable,now,true).text).snapshot.venueUsdIds,[]);
 });
 
 test('online admin offers real laptop CA import and public phone downloads with trusted fingerprint',async()=>{

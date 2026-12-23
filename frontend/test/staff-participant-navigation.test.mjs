@@ -78,11 +78,30 @@ test('calculator sign-in restores only the known tool and optional car key',()=>
  assert.equal(accountLanding(user,'/tools?tool=port&next=/admin'),'/participant');
 });
 
-test('USD Pro login resumes only the exact studio cabinet, not other studio destinations',()=>{
+test('Studio cabinet sign-in accepts its exact path, not another catalog filter or form',()=>{
  const cabinet='/usd-pro?view=studios&cabinet=1';
  assert.equal(accountLanding(participant,cabinet),cabinet);
  for(const route of ['/usd-pro','/usd-pro?view=studios','/usd-pro?view=studios&apply=1',
   '/usd-pro?cabinet=1&view=studios',cabinet+'&city=Tyumen',cabinet+'#works',cabinet+'0']){
   assert.equal(accountLanding(participant,route),'/participant');
+ }
+});
+
+test('sign-in returns only to a canonical public studio work, without extra URL components',()=>{
+ const work='/usd-pro/studio-620a890e-da82-4c28-a7a2-306a05bacfba/works/02ac70f8-8846-4564-9ed0-9f737704d1a1';
+ const knownLegacy='/usd-pro/partner-catalog-id/works/project-1';
+ for(const route of [work,knownLegacy]){
+  assert.equal(accountLanding(participant,route),route);
+  assert.equal(accountLanding(judge,route),route);
+ }
+ for(const route of [
+  'https://other.invalid'+work,'//other.invalid'+work,'/'+work,
+  work+'?next=/admin',work+'#also',work+'/edit',work+'%2fother',work+'\n',
+  '/usd-pro/a%2Fb/works/project-1','/usd-pro/a.b/works/project-1','/usd-pro/a\\b/works/project-1',
+  '/usd-pro/../works/project-1','/usd-pro/a/works/project-9','/usd-pro/a/works/not-a-known-work-id',
+  '/usd-pro/a/works/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaag','/usd-pro/a/works/project-0',
+  '/usd-pro/'+('a'.repeat(129))+'/works/project-1','/partners/a/works/project-1',
+ ]){
+  assert.equal(accountLanding(participant,route),'/participant',route);
  }
 });

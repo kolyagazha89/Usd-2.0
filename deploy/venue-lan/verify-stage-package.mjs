@@ -138,7 +138,7 @@ export function verifyVenueStageHandoff(packageValue,publicPem,now=Date.now()){
  const {snapshot,integrity}=packageValue;
  fields(packageValue,['snapshot','integrity'],'контейнер');
  fields(integrity,['algorithm','sha256','signature','publicKeyFingerprint'],'подпись');
- fields(snapshot,['format','purpose','stageId','generatedAt','expiresAt','stage','registrations','venuePolicy','syncAuthorization','staffAccess','participantDirectory','disqualifications','configurations'],'снимок');
+ fields(snapshot,['format','purpose','stageId','generatedAt','expiresAt','stage','registrations','venuePolicy','syncAuthorization','staffAccess','participantDirectory','disqualifications','configurations','venueUsdIds'],'снимок');
  if(snapshot.format!==1||snapshot.purpose!=='USD_VENUE_STAGE_READONLY'
   ||!uuid(snapshot.stageId)||integrity.algorithm!=='Ed25519'
   ||typeof integrity.signature!=='string'||!/^[A-Za-z0-9_-]{64,180}$/.test(integrity.signature)
@@ -309,6 +309,19 @@ export function verifyVenueStageHandoff(packageValue,publicPem,now=Date.now()){
     'isBest','verificationStatus'],'результат');
    if(!r.classes.some(cl=>cl.id===result.registrationClassId))
     throw new Error('Результат относится к чужому классу');
+  }
+ }
+ if(snapshot.venueUsdIds!==undefined){
+  if(!Array.isArray(snapshot.venueUsdIds)||snapshot.venueUsdIds.length>2500)
+   throw new Error('Некорректный размер индекса USD ID этапа');
+  const registeredPeople=new Set(snapshot.registrations.filter(r=>r.status==='ACTIVE').map(r=>r.participantId));
+  const people=new Set(),digests=new Set();
+  for(const entry of snapshot.venueUsdIds){
+   fields(entry,['participantId','digest'],'USD ID участника этапа');
+   if(!uuid(entry.participantId)||!registeredPeople.has(entry.participantId)||people.has(entry.participantId)
+    ||typeof entry.digest!=='string'||!/^[a-f0-9]{64}$/.test(entry.digest)||digests.has(entry.digest))
+    throw new Error('Некорректная или повторная запись индекса USD ID этапа');
+   people.add(entry.participantId);digests.add(entry.digest);
   }
  }
  const allCarIds=new Set([

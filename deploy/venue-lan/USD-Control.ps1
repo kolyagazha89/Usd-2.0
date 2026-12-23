@@ -208,7 +208,14 @@ function Get-OnlineStageBundle([string]$Id,[string]$Token){
     [string]$setup.signing.fingerprint -cnotmatch '^[a-f0-9]{64}$'){
   throw 'На сайте USD не настроена подпись пакетов этапов.'
  }
- $rawBundle=Send-UsdApi 'POST' ('/stages/venue/'+$id+'/staff-export') @{includeCancelled=$true} $Token -Raw
+ $options=@{includeCancelled=$true}
+ # This kit contains a verifier/importer which understands the optional index.
+ # Older clients omit the field; older servers still return the legacy bundle.
+ $indexCapability=$setup.PSObject.Properties['venueUsdIdIndex']
+ if($null -ne $indexCapability -and $indexCapability.Value -is [bool] -and $indexCapability.Value){
+  $options.includeVenueUsdIds=$true
+ }
+ $rawBundle=Send-UsdApi 'POST' ('/stages/venue/'+$id+'/staff-export') $options $Token -Raw
  $signedRaw=Extract-SignedJson $rawBundle
  $bundle=$rawBundle|ConvertFrom-Json
  if([string]$bundle.signed.snapshot.stageId -cne $id -or

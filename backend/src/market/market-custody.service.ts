@@ -178,7 +178,10 @@ export class MarketCustodyService{
      data:{state:'ISSUED',issuedAt,receiptDigest:hash(row)}});
    }
    await tx.marketOfflineOrder.updateMany({where:{batchId:batch.id,orderId:{in:plan.release},state:'HELD'},data:{state:'RELEASED'}});
-   await tx.marketOfflineBatch.update({where:{id},data:{closedAt:now,closureDigest:proofDigest}});
+   // Authoritative return to online custody is stamped under the already-held
+   // order locks, not at the earlier signature check before waiting on them.
+   const [clock]=await tx.$queryRaw<{nowMs:bigint}[]>`SELECT (EXTRACT(EPOCH FROM clock_timestamp())*1000)::bigint AS "nowMs"`;
+   await tx.marketOfflineBatch.update({where:{id},data:{closedAt:new Date(Number(clock.nowMs)),closureDigest:proofDigest}});
    await tx.auditLog.create({data:{userId:actor.sub,action:'MARKET_OFFLINE_RECONCILE',entity:'MarketOfflineBatch',entityId:id,
     metadata:{issued:plan.issued.length,released:plan.release.length}}});
    return {issued:plan.issued.length,released:plan.release.length,simulation:true};

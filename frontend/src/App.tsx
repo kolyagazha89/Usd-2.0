@@ -158,7 +158,7 @@ export default function App(){
  if(path.split('?')[0]==='/venue/live' && (window as Window & {__USD_VENUE_MODE__?:unknown}).__USD_VENUE_MODE__===true)
   return bootRoute(path,<VenueLiveResults/>);
  if(user&&accountAction==='/participant/studio/preview')return bootRoute(path,<StudioPreviewRoute key={user.id+path} account={user.id} path={path} go={go}/>);
- if(user&&accountAction==='/participant/studio/write')return bootRoute(path,<StudioWriterRoute key={user.id+path} account={user.id} path={path} go={go}/>);
+ if(user&&(accountAction==='/participant/studio/write'||accountAction==='/participant/studio/draft-preview'))return bootRoute(path,<StudioWriterRoute key={user.id} account={user.id} path={path} go={go}/>);
  const writerIdentity=user??retainedAccount;
  if(writerTarget&&writerIdentity)return bootRoute(path,<JournalWriterPage target={writerTarget} user={writerIdentity}
   sessionExpired={!user} close={closeJournalWriter} seed={writerSeed?.path===path&&writerSeed.account===writerIdentity.id?writerSeed.input:undefined}/>);

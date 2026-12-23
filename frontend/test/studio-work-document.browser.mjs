@@ -10,8 +10,8 @@ const {chromium,webkit}=require('playwright');
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
 const image=await readFile(new URL('../../scripts/qa-fixtures/garage-speaker.png',import.meta.url));
 const cabinet='/usd-pro?view=studios&cabinet=1',stats=[];
-let saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled;
-const card=()=>({id,name:'Студия «Контур»',description,isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
+let saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled,ownerHidden;
+const card=()=>({id,ownerHidden,name:'Студия «Контур»',description,isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
  revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services,works:saved?[saved]:[]}});
 const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
 const server=createServer(async(req,res)=>{
@@ -61,13 +61,16 @@ try{
  import {StudioDirectory} from './src/studios/StudioDirectory';import StudioWriterRoute from './src/studios/StudioWriterRoute';
  import './src/styles.css';import './src/ui-consistency.css';import './src/premium-ui.css';import './src/public/premium-base.css';import './src/public/premium-public.css';import './src/approved-public-refresh.css';import './src/dark-velocity-sitewide.css';import './src/sitewide-finish.css';import './src/sitewide-premium-2026.css';import './src/studios/studios.css';
  function App(){const [rows,set]=useState([]);useEffect(()=>{fetch('/api/public-study-fixture').then(r=>r.json()).then(set)},[]);
- const go=p=>location.assign(p);if(location.pathname==='/participant/studio/write')return <StudioWriterRoute account="fixture" path={location.pathname+location.search} go={go}/>;return <PremiumNavigation.Provider value={go}><StudioDirectory rows={rows} path={location.pathname+location.search} go={go} accountId="fixture"/></PremiumNavigation.Provider>}
+ const [path,route]=useState(location.pathname+location.search);
+ useEffect(()=>{const read=()=>route(location.pathname+location.search);addEventListener('popstate',read);return()=>removeEventListener('popstate',read)},[]);
+ const go=p=>{if(location.pathname.startsWith('/participant/studio/')&&p.startsWith('/participant/studio/')){history.pushState({},'',p);route(p)}else location.assign(p)};
+ if(['/participant/studio/write','/participant/studio/draft-preview'].includes(path.split('?')[0]))return <StudioWriterRoute account="fixture" path={path} go={go}/>;return <PremiumNavigation.Provider value={go}><StudioDirectory rows={rows} path={location.pathname+location.search} go={go} accountId="fixture"/></PremiumNavigation.Provider>}
  createRoot(document.querySelector('#root')).render(<App/>);`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,external:['/usd/*'],loader:{'.woff2':'dataurl','.ttf':'dataurl','.svg':'dataurl'},jsx:'automatic',outfile:'studio-test.js',write:false,define:{'import.meta.env.VITE_API_URL':JSON.stringify(origin+'/api')}});
  pack=out.outputFiles.find(f=>f.path.endsWith('.js')).contents;css=out.outputFiles.find(f=>f.path.endsWith('.css')).contents;
  for(const [browserType,application] of [[chromium,process.env.USD_CHROMIUM_PATH],...(process.env.USD_WEBKIT_PATH?[[webkit,process.env.USD_WEBKIT_PATH]]:[])]){
  const browser=await browserType.launch({executablePath:application||undefined,...(browserType===chromium?{args:['--no-sandbox']}:{})});
  try{for(const width of (process.env.USD_TEST_WIDTHS??'375,390,430,768,1024,1440,1920').split(',').map(Number)){
-  saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;
+  saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;ownerHidden=false;
   const page=await browser.newPage({viewport:{width,height:width<500?812:920}});page.setDefaultTimeout(7500);
   try{
    await page.goto(origin+cabinet);await page.getByRole('heading',{name:'Студия «Контур»',exact:true}).waitFor();
@@ -96,10 +99,35 @@ try{
    await page.reload();await page.getByText('Восстановлен черновик этой вкладки.').waitFor();
    assert.match(await editor.textContent(),/После настройки/);
    await editor.click();await page.keyboard.press('Control+End');
-   await page.locator('input[type=file]').setInputFiles({name:'front.png',mimeType:'image/png',buffer:image});
-   await page.getByRole('button',{name:'Повторить загрузку'}).click();await editor.locator('figure img').waitFor();
+   const upload=()=>page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname.endsWith('/photos'),{timeout:7500});
+   const firstPhoto=await Promise.all([upload(),page.getByLabel('Выбрать фотографии',{exact:true}).setInputFiles({name:'front.png',mimeType:'image/png',buffer:image})]);
+   assert.equal(firstPhoto[0].status(),503,'the synthetic service really rejected the first upload');
+   const retry=page.getByRole('button',{name:'Повторить загрузку'});await retry.waitFor();
+   // A pending photo must not block writing or discard new text when finally inserted.
+   const later=' Дописано, пока фото ждало повтора.';
+   await editor.locator('p').first().click();await page.keyboard.press('End');await page.keyboard.insertText(later);
+   const recovered=await Promise.all([upload(),retry.click()]);assert.equal(recovered[0].status(),200);
+   await editor.locator('figure img').waitFor();assert.ok((await editor.textContent()).includes(later));
    await editor.locator('figcaption').click();await page.keyboard.insertText('Сабвуфер в тестовом корпусе');
-   await page.getByRole('button',{name:'Предпросмотр'}).click();await page.getByRole('button',{name:'Вернуться к тексту'}).click();
+   const caretMark=()=>editor.evaluate(el=>{const s=window.getSelection();return {inside:!!s?.anchorNode&&el.contains(s.anchorNode),text:s?.anchorNode?.textContent??'',offset:s?.anchorOffset,focus:s?.focusOffset,collapsed:s?.isCollapsed}});
+   const beforeCaret=await caretMark();assert.equal(beforeCaret.inside,true,'caption caret exists before preview');
+   await editor.evaluate(el=>el.dataset.previewRoundTrip='same-document');
+   await page.getByRole('button',{name:'Предпросмотр'}).click();const previewUrl=origin+'/participant/studio/draft-preview?author='+id+'&work=new';
+   await page.waitForURL(previewUrl);
+   const reading=page.getByRole('main');
+   await reading.getByRole('heading',{name:'Как мы настроили фронт'}).waitFor();
+   await reading.locator('strong').filter({hasText:'После настройки'}).waitFor();
+   await reading.locator('figcaption').filter({hasText:'Сабвуфер в тестовом корпусе'}).waitFor();
+   await reading.locator('img').evaluate(img=>img.decode());
+   assert.equal(await page.getByRole('textbox',{name:'Название работы'}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'Опубликовать работу'}).count(),0);
+   assert.equal(requests.length,0,'previewing new work does not publish or save it on the server');
+   if(process.env.USD_QA_SHOTS&&(width===390||width===1440)){await mkdir(process.env.USD_QA_SHOTS,{recursive:true});await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'studio-draft-preview-'+browserType.name()+'-'+width+'.png')})}
+   await page.getByRole('button',{name:/Вернуться к тексту/}).click();await page.waitForURL(origin+writerPath('new'));
+   assert.deepEqual(await caretMark(),beforeCaret,'return restores native selection at the same offset in the caption');
+   assert.equal(await editor.getAttribute('data-preview-round-trip'),'same-document','native editor stays mounted, even if storage is unavailable');
+   assert.equal(await editor.locator('figcaption').textContent(),'Сабвуфер в тестовом корпусе');
+   await page.goForward();await page.waitForURL(previewUrl);await page.goBack();await page.waitForURL(origin+writerPath('new'));
    await page.locator('summary').filter({hasText:'Фотографии и ссылка'}).click();
    await page.getByLabel('Описание фото 1 для незрячих').fill('Сабвуфер в корпусе со снятой защитной решёткой');
    await page.locator('summary').filter({hasText:'Фотографии и ссылка'}).click();
@@ -135,7 +163,7 @@ try{
    await page.locator('summary').filter({hasText:'Архив работ'}).click();assert.equal(saved,null);
    const profileDescription=page.getByRole('textbox',{name:'О студии'});
    await profileDescription.fill('Несохранённое описание кабинета');
-   await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await editWork(saved.title).waitFor();assert.equal(saved.id,publicId);
+   await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await editWork(name).waitFor();assert.equal(saved.title,name);assert.equal(saved.id,publicId);
    assert.equal(await profileDescription.inputValue(),'Несохранённое описание кабинета');
    assert.equal(profileWrites.length,1,'restoring an article must not save unsaved profile form fields');
    // The old description-only work opens in the same writer. Save only its title
@@ -189,11 +217,17 @@ try{
    await page.reload();assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),'Локальный рассказ');
    await page.getByRole('button',{name:'Опубликовать работу'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    assert.equal(saved.title,'Локальный рассказ');assert.notEqual(saved.id,publicId);assert.equal(archived.id,publicId);
+   ownerHidden=true;await page.reload();
+   assert.equal(await page.getByRole('button',{name:'Сохранить на сайте'}).count(),0);
+   await page.getByRole('textbox',{name:'Название работы'}).fill('Приватная версия проекта');
+   await page.getByRole('button',{name:'Сохранить работу',exact:true}).click();
+   await page.getByText('Сохранено. Студия скрыта, работа не видна посетителям.',{exact:true}).waitFor();
+   ownerHidden=false;
    // The live settings contract wraps its flags; disabling the catalog closes even an existing editor URL.
    catalogEnabled=false;await page.reload();await page.getByText('Работа недоступна для редактирования.').waitFor();
    assert.equal(await page.getByRole('textbox',{name:'Название работы'}).count(),0);
-   stats.push([browserType.name(),width]);
-  }finally{await page.close()}
+   stats.push([browserType.name(),width]);console.log('Authoring journey passed:',browserType.name(),width);
+  }catch(err){console.error('Studio author journey failed:',browserType.name(),width);throw err}finally{await page.close()}
  }}finally{await browser.close()}}
  console.log('Verified cabinet → writer → recover → upload retry → save → conflict → public reader:',stats);
 }finally{await new Promise(r=>server.close(r))}

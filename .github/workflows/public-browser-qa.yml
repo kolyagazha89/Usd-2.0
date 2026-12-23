@@ -124,6 +124,15 @@ jobs:
         run: |
           export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
           node test/studio-work-order.browser.mjs
+      - name: Verify studio work discussion layout, replies and sign-in return
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,1440'
+        run: |
+          node scripts/qa-studio-work-discussion.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/qa-studio-work-discussion.mjs
+          node scripts/qa-studio-composer-reader.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/qa-studio-composer-reader.mjs
       - name: Verify the home winner grid and empty stage banner
         if: matrix.suite == 'visuals'
         run: node scripts/qa-home-winners.mjs
@@ -277,6 +286,10 @@ jobs:
         run: node scripts/market-transfer-documents-browser-qa.mjs
       - name: Verify the Market operator order, delivery and return flow
         run: node scripts/market-order-flow-browser-qa.mjs
+      - name: Verify paid cancellation, read-only recovery, and customer receipt
+        env:
+          USD_PAID_CANCEL_WIDTHS: '320,390'
+        run: node scripts/market-paid-cancel-browser-qa.mjs
       - name: Verify the Market catalogue on mobile and desktop
         run: node scripts/market-shop-browser-qa.mjs
       - name: Verify the public CMS navigation and its feature gates

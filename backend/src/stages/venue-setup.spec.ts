@@ -21,7 +21,7 @@ describe('Venue administration setup',()=>{
    if(key===undefined)delete process.env.VENUE_STAGE_SIGNING_KEY_B64;
    else process.env.VENUE_STAGE_SIGNING_KEY_B64=key;
    expect(service.getSetup(admin)).toEqual({
-    signing:{ready:false,publicKeyPem:null,fingerprint:null},centralSyncReady:false,fieldAcceptanceComplete:false,
+    signing:{ready:false,publicKeyPem:null,fingerprint:null},centralSyncReady:false,fieldAcceptanceComplete:false,venueUsdIdIndex:true,
    });
   }
  });

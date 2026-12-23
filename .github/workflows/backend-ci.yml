@@ -105,6 +105,14 @@ jobs:
           DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
           TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-receipt-documents-db.mjs
 
+      - name: Verify full simulated cancellation before dispatch
+        env:
+          USD_MARKET_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_paid_cancel_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_paid_cancel_test
+          DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
+          TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-paid-cancel-db.mjs
+
       - name: Verify expiry progresses past holds requiring reconciliation
         env:
           USD_MARKET_EXPIRY_TEST: '1'

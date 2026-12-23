@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {PrismaClient} from '../backend/src/generated/prisma/client.ts';
+import {MarketCatalogService} from '../backend/src/market/market-catalog.service.ts';
 import {MarketReceivingService} from '../backend/src/market/market-receiving.service.ts';
 const require=createRequire(new URL('../backend/package.json',import.meta.url));
 const {PrismaPg}=require('@prisma/adapter-pg');
@@ -97,6 +98,29 @@ try{
  await db.marketSupplier.update({where:{id:supplierId},data:{isActive:false}});
  assert.equal((await svc.receiveDocument(admin,input)).id,first.id);
  await assert.rejects(svc.receiveDocument(admin,doc('new',[line(a,1,10)])),hasStatus(404));
+ // A manual write-off is one receipt for one intent, even across a lost response.
+ const ledger=new MarketCatalogService(db),writeoff={requestKey:key(),skuId:a,warehouseId,delta:-1,reason:'Брак на полке'};
+ const balance=()=>db.marketInventory.findUniqueOrThrow({where:{skuId_warehouseId:{skuId:a,warehouseId}},select:{onHand:true,reserved:true}});
+ const initial=await balance(),manualStart=await db.marketStockMovement.count({where:{kind:'ADJUSTMENT'}});
+ const [firstMove,sameMove]=await Promise.all([ledger.adjust(admin,writeoff),ledger.adjust(admin,{...writeoff,reason:'  Брак на полке  '})]);
+ assert.deepEqual(firstMove,sameMove);
+ assert.deepEqual(Object.keys(firstMove).sort(),['id','inventoryId','onHandAfter','reservedAfter']);
+ for(const collision of [{skuId:b},{warehouseId:'other-warehouse'},{delta:1},{delta:-2},{reason:'Другая причина'}]){
+  await assert.rejects(ledger.adjust(admin,{...writeoff,...collision}),hasStatus(409),'must reject reused key with '+JSON.stringify(collision));
+ }
+ assert.deepEqual(await balance(),{onHand:initial.onHand-1,reserved:initial.reserved});
+ assert.equal(await db.marketStockMovement.count({where:{kind:'ADJUSTMENT'}}),manualStart+1);
+ // Even after the shelf changed, replay returns the original receipt, not the current balance.
+ const distinct={...writeoff,requestKey:key(),delta:1,reason:'Корректировка сверки'};
+ await ledger.adjust(admin,distinct);
+ assert.deepEqual(await ledger.adjust(admin,writeoff),firstMove);
+ const raceKey=key(),requests=[{...distinct,requestKey:raceKey,delta:-1},{...distinct,requestKey:raceKey,delta:-2}];
+ const concurrent=await Promise.allSettled(requests.map(input=>ledger.adjust(admin,input)));
+ const winner=concurrent.findIndex(x=>x.status==='fulfilled');
+ assert.ok(winner>=0);assert.equal(concurrent[1-winner].status,'rejected');assert.equal(concurrent[1-winner].reason.getStatus(),409);
+ assert.deepEqual(await balance(),{onHand:initial.onHand+requests[winner].delta,reserved:initial.reserved});
+ assert.equal(await db.marketStockMovement.count({where:{kind:'ADJUSTMENT'}}),manualStart+3);
+ console.log('PASS: identical manual write-off replay; five changed-intent conflicts; concurrent conflict; original receipt shape and reserved stock preserved.');
  assert.equal(await db.marketOrder.count(),0);
  console.log('PASS: guards, SKU search, legacy receipt/replay, staged rollback and retry, concurrent request/business keys and opposite-order writes, exact costs, balances, ledger and journal. No orders or payments.');
 }finally{await db.$disconnect();}

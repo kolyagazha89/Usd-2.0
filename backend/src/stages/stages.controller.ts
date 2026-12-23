@@ -122,8 +122,8 @@ export class StagesController {
   @Header('Cache-Control', 'private, no-store, max-age=0')
   @Header('Pragma', 'no-cache')
   exportVenueStageWithStaff(@Param('id') id:string,@Req() request:AuthenticatedRequest,
-    @Body() options?:{includeCancelled?:boolean}){
-    return this.venueStageService.exportStage(id,request,true,options?.includeCancelled===true);
+    @Body() options?:{includeCancelled?:boolean;includeVenueUsdIds?:boolean}){
+    return this.venueStageService.exportStage(id,request,true,options?.includeCancelled===true,options?.includeVenueUsdIds===true);
   }
 
   @Roles('ADMIN')

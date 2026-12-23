@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   Header,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -17,7 +18,7 @@ import { Roles } from '../auth/roles.decorator';
 import { RegistrationsService } from './registrations.service';
 import { OnSiteVoiceDto } from './dto/on-site-voice.dto';
 import { prepareOnSiteVoice, transcribeOnSiteVoice } from './on-site-voice';
-import { CreateRegistrationDto, CreateOnSiteProfileDto, CreateOnSiteCarDto, ConfirmOnSiteConfigurationDto } from './dto/create-registration.dto';
+import { AvailableOnSiteCarsDto, CreateRegistrationDto, CreateOnSiteProfileDto, CreateOnSiteCarDto, ConfirmOnSiteConfigurationDto } from './dto/create-registration.dto';
 
 @Controller('registrations')
 export class RegistrationsController {
@@ -104,6 +105,16 @@ export class RegistrationsController {
   @Post('on-site/voice')
   recognizeVoice(@Body() body: OnSiteVoiceDto) {
     return transcribeOnSiteVoice(body.pcm, body.consent, body.mode);
+  }
+
+  // A read scoped to the existing staff intake capability, not a public
+  // garage lookup. POST passes the same registrations.create permission gate.
+  @Roles('ADMIN')
+  @Header('Cache-Control', 'private, no-store')
+  @HttpCode(200)
+  @Post('on-site/available-cars')
+  availableOnSiteCars(@Req() request: AuthenticatedRequest, @Body() body: AvailableOnSiteCarsDto) {
+    return this.registrationsService.availableOnSiteCars(request, body);
   }
 
   // Dedicated gate-only identity intake, authorized by registrations.create.

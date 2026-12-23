@@ -1,7 +1,10 @@
 export type VenueSetup={
  signing:{ready:boolean;publicKeyPem:string|null;fingerprint:string|null};
- centralSyncReady:boolean;fieldAcceptanceComplete:boolean;
+ centralSyncReady:boolean;fieldAcceptanceComplete:boolean;venueUsdIdIndex?:boolean;
 };
+export function venueExportOptions(setup:VenueSetup,includeVenueUsdIds:boolean){
+ return {includeCancelled:true,...(includeVenueUsdIds&&setup.venueUsdIdIndex===true?{includeVenueUsdIds:true}:{})};
+}
 /** Obtain the trust anchor from the authenticated server, never the stage file. */
 export function trustedVenueKey(setup:VenueSetup){
  const {ready,publicKeyPem,fingerprint}=setup.signing;
@@ -35,9 +38,9 @@ export function saveVenueFile(filename:string,content:string,type:string){
 /** The ADMIN-only export deliberately keeps the AES unlock key outside
  * the signed stage JSON; both are required to activate existing USD staff.
  */
-export function validateVenueStaffExport(value:unknown,stageId:string,setup:VenueSetup,now=Date.now()){
+export function validateVenueStaffExport(value:unknown,stageId:string,setup:VenueSetup,now=Date.now(),expectedUsdIds=false){
  const body=value as {signed?:unknown;staffKey?:unknown;staffCount?:unknown}|null;
- const signed=body?.signed as {snapshot?:{staffAccess?:{
+ const signed=body?.signed as {snapshot?:{venueUsdIds?:unknown;staffAccess?:{
   format?:unknown;algorithm?:unknown;nonce?:unknown;tag?:unknown;ciphertext?:unknown;
  }}}|undefined;
  const sealed=signed?.snapshot?.staffAccess;
@@ -50,6 +53,9 @@ export function validateVenueStaffExport(value:unknown,stageId:string,setup:Venu
   ||typeof sealed.ciphertext!=='string'||!/^[A-Za-z0-9_-]{10,130000}$/.test(sealed.ciphertext))
   throw new Error('Защищённый пакет судей или отдельный ключ не прошёл проверку');
  const file=validateVenueDownload(body.signed,stageId,setup,now);
+ const ids=signed?.snapshot?.venueUsdIds;
+ if(expectedUsdIds?(!Array.isArray(ids)||ids.length>2500):ids!==undefined)
+  throw new Error('Сервер вернул пакет другого формата. Обновите страницу и повторите скачивание.');
  if(file.text.includes(body.staffKey))
   throw new Error('Ключ судей не должен храниться внутри пакета этапа');
  return {...file,staffKey:body.staffKey,staffCount:body.staffCount};

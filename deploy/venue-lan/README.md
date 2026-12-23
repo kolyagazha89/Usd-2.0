@@ -85,6 +85,18 @@ Identical import retries are read-only. The new stage workspace retains its own
 signed baseline/access key/receipts. Historical export/online actions do not stop
 current judging. Keep all workspaces and volumes; this is not off-device backup.
 
+The updated kit requests the optional offline USD ID index from a supporting
+server. A browser export still downloads the old format by default; enable
+«USD ID без интернета» only for the updated kit. The index covers active
+registrants in that package, not all USD profiles. It expires with the signed
+package (up to 72 hours). Keep the registration QR or search by participant
+number/name if the index is missing, expired, or the athlete got a new USD ID
+after export. For an installed stage, use the existing signed directory refresh
+to update the index without replacing registrations or judging data. The
+central site does not know whether an exported package was installed and must
+keep its fallback. Neither the old nor the new sports QR authorizes offline
+Market handoff.
+
 The former trial generator and synthetic trial package tests are no longer
 distributed. Run the realistic signed import, Postgres 18 reconciliation, and
 two-phone disconnected-WAN acceptance suites instead.

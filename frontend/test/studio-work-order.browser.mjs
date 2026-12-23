@@ -198,7 +198,21 @@ try{
     await page.getByLabel('О студии').fill('Новый черновик без конфликта');
     await preview.click();await page.waitForURL(origin+previewPath(fixtures[0]));
     await page.getByRole('heading',{name:fixtures[0].title,exact:true}).waitFor();
+    // Observe the first mounted, interactive field on return. Reading after
+    // an arbitrary wait would hide a frame displaying the server's old text.
+    await page.evaluate(()=>{
+     window.firstReturnedProfile=new Promise((resolve,reject)=>{
+      const mounts=new MutationObserver(()=>{
+       const field=document.querySelector('.usd-studio-cabinet-profile textarea');
+       if(!field)return;
+       clearTimeout(timeout);mounts.disconnect();resolve(field.value);
+      });
+      const timeout=setTimeout(()=>{mounts.disconnect();reject(new Error('Returned profile not mounted'));},7500);
+      mounts.observe(document.getElementById('root'),{childList:true,subtree:true});
+     });
+    });
     await page.getByRole('button',{name:/В кабинет студии/}).click();await page.waitForURL(origin+cabinet);
+    assert.equal(await page.evaluate(()=>window.firstReturnedProfile),'Новый черновик без конфликта','the first mounted profile must already contain the draft');
     await opener.waitFor();assert.equal(await page.getByLabel('О студии').inputValue(),'Новый черновик без конфликта');
     const priorOrderRevision=card().revision;
     await start();await moveForFirst(page).click();await save();await pauseOnSaved(page);

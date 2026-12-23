@@ -18,6 +18,52 @@ async function updateContentSettings(service:SiteSettingsService,input:any,userI
 }
 
 
+describe('LAN-only signed USD ID snapshot is outside the CMS contract',()=>{
+ const snapshot={stageId:'local-only',packageSha256:'f'.repeat(64),entries:{digest:'local-only'}};
+ const dbFixture=(initial:any)=>{
+  let state=initial;
+  const upsert=jest.fn(async(args:{update:any})=>(state={...state,...args.update}));
+  const db=withSettingsTransaction({
+   siteSettings:{findUnique:jest.fn(async()=>state),upsert},
+   auditLog:{create:jest.fn(async()=>({}))},
+  });
+  return {db,getRow:()=>state,setRow:(row:any)=>{state=row}};
+ };
+ it('keeps the installed snapshot across unrelated and registration saves, without exposing it',async()=>{
+  const {db,getRow}=dbFixture({id:'default',registration:{price:2000,venueUsdIdSnapshot:snapshot}});
+  const service=new SiteSettingsService(db as any);
+  const contacts=await service.update({contacts:{email:'test@example.test'}},'fixture-admin');
+  expect(contacts.settings.registration).not.toHaveProperty('venueUsdIdSnapshot');
+  expect(getRow().registration.venueUsdIdSnapshot).toEqual(snapshot);
+  const registration=await service.update({registration:{price:2200}},'fixture-admin');
+  expect(registration.settings.registration).toHaveProperty('price',2200);
+  expect(registration.settings.registration).not.toHaveProperty('venueUsdIdSnapshot');
+  expect(getRow().registration).toMatchObject({price:2200,venueUsdIdSnapshot:snapshot});
+ });
+ it('rejects CMS attempts to forge or delete the signed snapshot, even with no local snapshot',async()=>{
+  for(const original of [{price:2000,venueUsdIdSnapshot:snapshot},{price:2000}]){
+   const {db,getRow}=dbFixture({id:'default',registration:original}),service=new SiteSettingsService(db as any);
+   for(const submitted of [null,undefined,{stageId:'forged',entries:{}}])
+    await expect(service.update({registration:{venueUsdIdSnapshot:submitted}},'fixture-admin')).rejects.toBeInstanceOf(BadRequestException);
+   expect(db.siteSettings.upsert).not.toHaveBeenCalled();
+   expect(getRow().registration).toEqual(original);
+  }
+ });
+ it('reads the new signed index after the common installation lock, never an old UI snapshot',async()=>{
+  const {db,getRow,setRow}=dbFixture({id:'default',registration:{price:2000}});
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve});
+  const lock=jest.fn(async(..._query:unknown[])=>{await gate;return 0});
+  (db as any).$executeRaw=lock;
+  const pending=new SiteSettingsService(db as any).update({registration:{price:2200}},'fixture-admin');
+  expect(db.siteSettings.findUnique).not.toHaveBeenCalled();
+  expect(String(lock.mock.calls[0][0])).toContain("pg_advisory_xact_lock(hashtext('usd-site-settings'))");
+  setRow({id:'default',registration:{price:2000,venueUsdIdSnapshot:snapshot}});release();
+  await pending;
+  expect(getRow().registration).toMatchObject({price:2200,venueUsdIdSnapshot:snapshot});
+ });
+});
+
 describe('SiteSettingsService.getPublic', () => {
   it('exposes only the allowlisted public legal fields', async () => {
     const prisma = {
@@ -33,6 +79,7 @@ describe('SiteSettingsService.getPublic', () => {
             rulesText: 'Официальные правила',
             price: 2000,
             venueDisqualificationSnapshot:{stageId:'private-stage',generatedAt:'2026-11-19',records:[{participantId:'private-person-id'}]},
+            venueUsdIdSnapshot:{stageId:'private-stage',generatedAt:'2026-11-19',entries:{privateDigest:'private-venue-person'}},
           },
           news: [
             { id: 'draft', title: 'Черновик', isPublished: false },
@@ -81,6 +128,10 @@ describe('SiteSettingsService.getPublic', () => {
       price: 2000,
     });
     expect(response.settings.registration).not.toHaveProperty('venueDisqualificationSnapshot');
+    expect(response.settings.registration).not.toHaveProperty('venueUsdIdSnapshot');
+    const admin=await new SiteSettingsService(withSettingsTransaction(prisma)).getAdmin();
+    expect(admin.settings.registration).not.toHaveProperty('venueUsdIdSnapshot');
+    expect(JSON.stringify(response.settings)).not.toContain('private-venue-person');
     expect(JSON.stringify(response.settings)).not.toContain('private-person-id');
   });
   it('exposes attached legal DOCX files only after organizer approval', async () => {

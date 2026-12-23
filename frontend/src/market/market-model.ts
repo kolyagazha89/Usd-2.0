@@ -40,7 +40,7 @@ export const receivingOptionId=(option:ReceivingOption)=>[option.method,option.w
 export const marketMethod={PICKUP:'Самовывоз',EVENT:'Получение на этапе',COURIER:'Тестовая доставка'} as const;
 export type MarketTestPayment={method:keyof typeof marketMethod;locationLabel:string;goodsMinor:number;feeMinor:number;totalMinor:number;currency:'RUB';approvedAt:string};
 export type Order={id:string;state:'HELD'|'CANCELLED'|'EXPIRED'|'TEST_PAID';totalMinor:number;currency:'RUB';payment:'TEST_DISABLED'|'SIMULATED';
- testPayment?:MarketTestPayment|null;receivingMethod?:ReceivingMethod|null;receivingStageId?:string|null;receivingNeedsReview?:true;warehouse:Point;createdAt:string;expiresAt:string;closedAt:string|null;issuedAt?:string|null;deliveredAt?:string|null;lines:{id:string;skuCode:string;title:string;variant:string;
+ paidCancellation?:{totalMinor:number;createdAt:string}|null;testPayment?:MarketTestPayment|null;receivingMethod?:ReceivingMethod|null;receivingStageId?:string|null;receivingNeedsReview?:true;warehouse:Point;createdAt:string;expiresAt:string;closedAt:string|null;issuedAt?:string|null;deliveredAt?:string|null;lines:{id:string;skuCode:string;title:string;variant:string;
  priceMinor:number;quantity:number;issuedQuantity?:number;subtotalMinor:number}[]};
 export type Orders={enabled:boolean;items:Order[];hasMore:boolean};
 const cartKey='usd:market:pilot-cart-v1';

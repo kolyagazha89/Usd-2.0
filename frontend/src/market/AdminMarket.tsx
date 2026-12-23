@@ -60,7 +60,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
  const [createSkuKey,setCreateSkuKey]=useState('');
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
- const status=usePublicResource<{enabled?:boolean;sandbox?:boolean;offline?:boolean;storefrontOpen?:boolean}>('/market/status');
+ const status=usePublicResource<{enabled?:boolean;sandbox?:boolean;offline?:boolean;storefrontOpen?:boolean;eventPickupProof?:boolean}>('/market/status');
  const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true);
  const {area,tab:activeTab}=resolveMarketTab(groups,requested),tab=activeTab.id;
  const changeTab=(next:MarketTab,orderId='')=>{
@@ -234,7 +234,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
      </article>)}</div>
     </>}
     {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
-    {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry}/>}
+    {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={operatorId+':'+requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry} eventProof={status.data?.eventPickupProof===true&&status.data.offline!==true}/>}
     {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
     {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers operatorId={operatorId} points={points} variants={variants} onChange={resource.retry}/>}
     {tab==='stockReport'&&status.data?.sandbox&&<MarketStockReport points={points}/>}

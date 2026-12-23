@@ -15,8 +15,9 @@ describe('Market synthetic reconciliation',()=>{
  });
  it('never counts declines as sales and keeps refunds separate from their original (possibly older) payment',()=>{
   expect(settlementTotals([{approved:2,declined:19,grossMinor:100000,refunds:1,refundMinor:23000}]))
-   .toEqual({approved:2,declined:19,grossMinor:100000,refunds:1,refundMinor:23000,netTestMinor:77000,meanMinor:50000});
+   .toEqual({approved:2,declined:19,grossMinor:100000,refunds:1,refundMinor:23000,cancellations:0,cancelMinor:0,netTestMinor:77000,meanMinor:50000});
   expect(settlementTotals([{approved:0,declined:1,grossMinor:0,refunds:1,refundMinor:900}]).netTestMinor).toBe(-900);
+  expect(settlementTotals([{approved:0,declined:0,grossMinor:0,refunds:0,refundMinor:0,cancellations:1,cancelMinor:29000}]).netTestMinor).toBe(-29000);
   expect(settlementTotals([]).meanMinor).toBe(null);
  });
 });

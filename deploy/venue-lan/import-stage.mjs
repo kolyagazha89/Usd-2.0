@@ -372,6 +372,64 @@ export async function assertVenueDatabaseRole(tx){
   throw new Error('Локальный API не имеет права работать с PostgreSQL superuser');
 }
 
+/** Acquire the same root-DB write fence as the SiteSettingsService.
+ * The serializable importer rolls back rather than replacing a newer CMS row
+ * if its snapshot was taken before the competing commit. */
+async function lockVenueSettings(tx){
+ await tx.$queryRawUnsafe("SELECT 1::int AS acquired FROM pg_advisory_xact_lock(hashtext('usd-site-settings'))");
+}
+
+/** Only a verified stage package supplies this private, time-limited index.
+ * Never rewrite Participant, the original package receipt or judge events. */
+async function installVenueUsdIdIndex(tx,plan,{baseline,refreshRoster=false}={}){
+ const {snapshot,packageHash}=plan;
+ const current=await tx.siteSettings.findUnique({where:{id:'default'},select:{registration:true}});
+ const prior=isObject(current?.registration)?current.registration:{};
+ const previous=prior.venueUsdIdSnapshot;
+ // The initial receipt predates the optional field and stays immutable.
+ // For an already installed stage its signed generation time also fences
+ // imports when the initial Windows kit could not create an index.
+ const persisted=previous?.stageId===snapshot.stageId?{
+  generatedAt:previous.generatedAt,packageSha256:previous.packageSha256,
+ }:undefined;
+ const original=baseline?{generatedAt:baseline.createdAt,packageSha256:baseline.sha256}:undefined;
+ const incomingTime=Date.parse(snapshot.generatedAt);
+ for(const fence of [persisted,original]){
+  const appliedTime=Date.parse(fence?.generatedAt);
+  if(!Number.isFinite(appliedTime))continue;
+  if(incomingTime<appliedTime){
+   if(refreshRoster)throw new Error('USD_ID_STAGE_PACKAGE_OLDER');
+   return false;
+  }
+  if(incomingTime===appliedTime){
+   if(fence.packageSha256===packageHash)return false;
+   // Old, non-index directory-only updates remain append-compatible.
+   if(persisted||snapshot.venueUsdIds!==undefined||refreshRoster)throw new Error('USD_ID_STAGE_PACKAGE_CONFLICT');
+  }
+ }
+ if(snapshot.venueUsdIds===undefined&&!persisted&&!refreshRoster)return false;
+ // Installing a newer baseline/roster without the optional index must not
+ // revive an older index on replay. A null entries value is a tombstone.
+ const venueUsdIdSnapshot={
+  stageId:snapshot.stageId,packageSha256:packageHash,generatedAt:snapshot.generatedAt,expiresAt:snapshot.expiresAt,
+  entries:snapshot.venueUsdIds===undefined?null:
+   Object.fromEntries(snapshot.venueUsdIds.map(({participantId,digest})=>[digest,participantId])),
+ };
+ const registration={...prior,venueUsdIdSnapshot};
+ if(current){await tx.siteSettings.update({where:{id:'default'},data:{registration}})}
+ else{
+  // Approval and regulation never come from the lookup index.
+  await tx.siteSettings.create({data:{
+   id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:{items:[]},
+   contacts:{},social:{},seo:{},legal:{},footer:{},registration,
+  }});
+ }
+ return snapshot.venueUsdIds!==undefined;
+}
+const indexReceipt=(plan,hasIndex)=>hasIndex?{
+ venueUsdIdGeneratedAt:plan.snapshot.generatedAt,venueUsdIdExpiresAt:plan.snapshot.expiresAt,
+}:{};
+
 /** One SQL transaction, one stage, empty local domain. Never upsert source
  * history and never replace an existing venue snapshot or local judge edits.
  */
@@ -393,6 +451,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
  return await prisma.$transaction(async tx=>{
   // Static SQL, no input interpolation. Serialize repeated apply attempts.
   await tx.$queryRawUnsafe('SELECT 1::int AS acquired FROM pg_advisory_xact_lock(1827726187)');
+  await lockVenueSettings(tx);
   if(shared){
    const roles=await tx.$queryRawUnsafe('SELECT current_user AS name, rolsuper FROM pg_roles WHERE rolname=current_user');
    if(roles.length!==1||roles[0].name!=='usd_venue_root'||roles[0].rolsuper!==true)
@@ -620,10 +679,11 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
      isBest:score.isBest===true,verificationStatus:score.verificationStatus,
     }});
   }
+  const wroteIndex=await installVenueUsdIdIndex(tx,plan);
   progress('RECEIPT');
   await tx.auditLog.create({data:{
    action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stage.id,
-   metadata:{sha256:plan.packageHash,registrationCount:regs.length,
+   metadata:{sha256:plan.packageHash,...indexReceipt(plan,wroteIndex),registrationCount:regs.length,
     resultCount:plan.summary.results,createdAt:plan.snapshot.generatedAt,verifiedAt:plan.verifiedAt},
   }});
   if(shared){
@@ -655,6 +715,7 @@ export async function applyVenueParticipantDirectory(plan,prisma,{stageId,refres
  let phase='DIRECTORY_PRECHECK';
  try{return await prisma.$transaction(async tx=>{
   await tx.$queryRawUnsafe('SELECT 1::int AS acquired FROM pg_advisory_xact_lock(1827726187)');
+  await lockVenueSettings(tx);
   const role=await tx.$queryRawUnsafe('SELECT current_user AS name,rolsuper FROM pg_roles WHERE rolname=current_user');
   if(role.length!==1||role[0].name!=='usd_venue_root'||role[0].rolsuper!==true)
    throw new Error('Пополнение справочника разрешено только локальному root-установщику');
@@ -758,12 +819,14 @@ export async function applyVenueParticipantDirectory(plan,prisma,{stageId,refres
   // central profiles. A locally modified version still blocks the transaction.
   phase='DIRECTORY_CONFIGURATIONS';
   const equipment=await restoreSignedVenueConfigurations(tx,plan.configurations,{shared:true});
+  phase='DIRECTORY_USD_ID';
+  const wroteIndex=await installVenueUsdIdIndex(tx,plan,{baseline:receipts.metadata,refreshRoster});
   phase='DIRECTORY_ROSTER';
   const roster=refreshRoster?await refreshVenueRegistrations(tx,plan,stageId):{};
   phase='DIRECTORY_RECEIPT';
   await tx.auditLog.create({data:{
    action:'VENUE_PARTICIPANT_DIRECTORY_IMPORTED',entity:'Stage',entityId:stageId,
-   metadata:{sha256:plan.packageHash,participantCount:plan.participantDirectory.length,
+   metadata:{sha256:plan.packageHash,...indexReceipt(plan,wroteIndex),participantCount:plan.participantDirectory.length,
     addedParticipants,addedCars,...equipment,...roster},
   }});
   return {addedParticipants,addedCars,...equipment,...roster,replayed:false};
@@ -832,6 +895,7 @@ async function refreshVenueRegistrations(tx,plan,stageId){
 export function classifyVenueImportFailure(error){
  const reason=typeof error?.message==='string'?error.message:'';
  if(/^ROSTER_(ALREADY_USED|STAGE_CLASSES_CHANGED|SIGNED_REGISTRATION_MISSING|REGISTRATION_OWNER_CHANGED|COMPETITION_DATA|RESULTS_PUBLISHED)$/.test(reason))return reason;
+ if(reason==='USD_ID_STAGE_PACKAGE_CONFLICT'||reason==='USD_ID_STAGE_PACKAGE_OLDER')return 'INSTALLED_PACKAGE_MISMATCH';
  if(Object.hasOwn(packageExitCodes,error?.venuePackageFailure))return error.venuePackageFailure;
  if(error?.venueConfigurationConflict===true)return 'CONFIGURATION_VERSION_CONFLICT';
  if(reason==='DIRECTORY_INSERT_COUNT_MISMATCH')return 'DIRECTORY_INSERT_COUNT_MISMATCH';
@@ -860,7 +924,7 @@ export function classifyVenueImportFailure(error){
  if(sqlstate==='3D000')return 'DATABASE_NOT_FOUND';
  if(/^08[0-9A-Z]{3}$/.test(sqlstate))return 'DATABASE_CONNECTION';
  if(/Этап уже импортирован из другого пакета|исходной подписанной установки|пакета не совпадает/.test(reason))return 'INSTALLED_PACKAGE_MISMATCH';
- const phase=['DB_PRECHECK','STAGE_CATALOG','SIGNED_POLICY','PARTICIPANTS','CARS','CONFIGURATIONS','REGISTRATIONS','INSPECTIONS_RESULTS','RECEIPT','DIRECTORY_PRECHECK','DIRECTORY_PLATES','DIRECTORY_IDENTITIES','DIRECTORY_CONFIGURATIONS','DIRECTORY_ROSTER','DIRECTORY_RECEIPT','DIRECTORY_PACKAGE_VALIDATION']
+ const phase=['DB_PRECHECK','STAGE_CATALOG','SIGNED_POLICY','PARTICIPANTS','CARS','CONFIGURATIONS','REGISTRATIONS','INSPECTIONS_RESULTS','RECEIPT','DIRECTORY_PRECHECK','DIRECTORY_PLATES','DIRECTORY_IDENTITIES','DIRECTORY_CONFIGURATIONS','DIRECTORY_ROSTER','DIRECTORY_USD_ID','DIRECTORY_RECEIPT','DIRECTORY_PACKAGE_VALIDATION']
   .includes(error?.venueImportPhase)?error.venueImportPhase:null;
  const prismaCode=typeof error?.code==='string'&&/^P(?:10(?:0[0-3]|17)|20(?:00|02|03|04|10|11|21|22|24|25|28|34))$/.test(error.code)
   ?error.code:null;

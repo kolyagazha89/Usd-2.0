@@ -1,4 +1,5 @@
 import { MarketModule } from './market/market.module';
+import {MarketPaidCancellationModule} from './market/market-paid-cancellation.controller';
 import { AudioToolsModule } from './audio-tools/audio-tools.module';
 import { PublicEquipmentModule } from './equipment/public-equipment.module';
 import { GarageJournalModule } from './garage-journal/garage-journal.module';
@@ -58,6 +59,7 @@ import { ExternalAchievementsModule } from './external-achievements/external-ach
     PublicEquipmentModule,
     AudioToolsModule,
     MarketModule,
+    MarketPaidCancellationModule,
     RegistrationsModule,
     InspectionsModule,
     ResultsModule,

@@ -18,3 +18,5 @@
 #root .usd-studio-manuscript .usd-unified-article{--article-paper:#121519}#root .usd-studio-manuscript .usd-unified-column{padding-inline:0;max-width:100%}#root .usd-studio-manuscript .usd-unified-toolbar{justify-content:flex-start}
 #root .usd-studio-manuscript .usd-studio-preview-toggle{font:inherit;font-size:.86rem;color:#c5cbd0}
 #root .usd-studio-writing-column>.garage-article-body{color:#f5f4f1}
+
+.usd-studio-manuscript[hidden]{display:none!important}

@@ -11,5 +11,7 @@ export function deskOrderScope(warehouseId:string,checkout:DeskCheckout,configur
 
 export function deskRoute(method:string,path:string){
  return (method==='GET'&&path==='/market/sandbox/desk')||
-  (['GET','POST'].includes(method)&&/^\/market\/sandbox\/desk\/[a-z0-9_-]+$/.test(path));
+  (['GET','POST'].includes(method)&&/^\/market\/sandbox\/desk\/[a-z0-9_-]+$/.test(path))||
+  (method==='GET'&&path==='/market/sandbox/desk/pickup-proof/context')||
+  (method==='POST'&&/^\/market\/sandbox\/desk\/pickup-proof\/(?:preview|issue|orders\/[a-z0-9_-]+\/ready)$/.test(path));
 }

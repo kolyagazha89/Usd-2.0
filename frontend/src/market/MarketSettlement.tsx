@@ -4,7 +4,7 @@ import {usePublicResource} from '../public/use-public-resource';
 import {price} from './market-model';
 import MarketDemand from './MarketDemand';
 
-type Amounts={approved:number;declined:number;grossMinor:number;refunds:number;refundMinor:number};
+type Amounts={approved:number;declined:number;grossMinor:number;refunds:number;refundMinor:number;cancellations?:number;cancelMinor?:number};
 type Report={from:string;to:string;days:number;simulation:true;daily:(Amounts&{date:string})[];
  totals:Amounts&{netTestMinor:number;meanMinor:number|null}};
 const endpoint='/market/admin/sandbox/settlement';
@@ -62,15 +62,16 @@ export default function MarketSettlement(){
     <div><dt>Отклонено</dt><dd>{report.totals.declined}</dd></div>
     <div><dt>Тестовые оплаты</dt><dd>{price(report.totals.grossMinor)}</dd></div>
     <div><dt>Тестовые возвраты</dt><dd>{price(report.totals.refundMinor)} · {report.totals.refunds}</dd></div>
+    <div><dt>Отмены до отгрузки</dt><dd>{price(report.totals.cancelMinor??0)} · {report.totals.cancellations??0}</dd></div>
     <div><dt>Разница за период</dt><dd>{price(report.totals.netTestMinor)}</dd></div>
     <div><dt>Средняя тестовая оплата</dt><dd>{report.totals.meanMinor===null?'Н/д':price(report.totals.meanMinor)}</dd></div>
    </dl>
    <MarketDemand from={report.from} to={report.to}/>
    <p>Возвраты считаются по дате возврата, даже если исходный заказ был оплачен раньше. Разница за период не означает прибыль.</p>
    {!report.daily.length?<p>За выбранный период тестовых операций нет.</p>:<div className="table-wrap usd-market-report-scroll" role="region" aria-label="Дни тестовой сверки" tabIndex={0}>
-    <table className="data-table"><thead><tr>{['Дата','Одобрено','Отклонено','Оплаты','Возвраты','Разница'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+    <table className="data-table"><thead><tr>{['Дата','Одобрено','Отклонено','Оплаты','Возвраты','Отмены','Разница'].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
      <tbody>{report.daily.map(row=><tr key={row.date}><th scope="row">{fmt(row.date)}</th><td>{row.approved}</td><td>{row.declined}</td>
-      <td>{price(row.grossMinor)}</td><td>{price(row.refundMinor)} · {row.refunds}</td><td>{price(row.grossMinor-row.refundMinor)}</td></tr>)}</tbody>
+      <td>{price(row.grossMinor)}</td><td>{price(row.refundMinor)} · {row.refunds}</td><td>{price(row.cancelMinor??0)} · {row.cancellations??0}</td><td>{price(row.grossMinor-row.refundMinor-(row.cancelMinor??0))}</td></tr>)}</tbody>
     </table>
    </div>}
   </>}

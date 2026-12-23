@@ -49,6 +49,15 @@ jobs:
           PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_studio_order_test
           npx prisma migrate deploy
           npm run test:e2e -- --runInBand --runTestsByPath test/studio-work-order.e2e-spec.ts
+      - name: Verify published studio work discussions and moderation on a separate PostgreSQL 18 database
+        env:
+          USD_STUDIO_DISCUSSION_TEST: '1'
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_studio_discussion_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_studio_discussion_test
+          python3 -B -c "from pathlib import Path; import runpy; runpy.run_path('../deploy/home-pc/safe-schema-migration.py')['check_additive_sql'](Path('prisma/migrations/20261221113000_studio_work_discussion/migration.sql').read_text())"
+          npx prisma migrate deploy
+          npm run test:e2e -- --runInBand --runTestsByPath test/studio-discussion.e2e-spec.ts
       - name: Replay all archive rows and repeat without duplicates
         env:
           USD_FULL_ARCHIVE_REPLAY: '1'

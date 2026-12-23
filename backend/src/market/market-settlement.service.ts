@@ -6,7 +6,7 @@ import {requireMarketSandbox} from './market-sandbox.service';
 import {settlementRange,settlementTotals} from './market-settlement-policy';
 
 type Actor=AuthenticatedRequest['user'];
-type Row={date:string;approved:number;declined:number;grossMinor:bigint;refunds:number;refundMinor:bigint};
+type Row={date:string;approved:number;declined:number;grossMinor:bigint;refunds:number;refundMinor:bigint;cancellations:number;cancelMinor:bigint};
 const zero=(value:bigint)=>Number(value);
 type Demand={reservations:number;converted:number;awaiting:number;paidOrders:number;knownBuyers:number;repeatBuyers:number};
 const proportion=(count:number,total:number)=>total?Math.round(count*1000/total)/10:null;
@@ -24,19 +24,23 @@ export class MarketSettlementService{
      CASE WHEN p.outcome='APPROVED' THEN 1 ELSE 0 END AS approved,
      CASE WHEN p.outcome='DECLINED' THEN 1 ELSE 0 END AS declined,
      CASE WHEN p.outcome='APPROVED' THEN p."totalMinor" ELSE 0 END AS gross,
-     0 AS refunds,0 AS credit
+     0 AS refunds,0 AS credit,0 AS cancellations,0 AS cancelled
     FROM "MarketSandboxPaymentEvent" p
     WHERE p."createdAt">=${scope.start} AND p."createdAt"<${scope.stop} AND p.currency='RUB'
     UNION ALL
-    SELECT (r."resolvedAt" AT TIME ZONE 'Europe/Moscow')::date,0,0,0,1,r."creditMinor"
+    SELECT (r."resolvedAt" AT TIME ZONE 'Europe/Moscow')::date,0,0,0,1,r."creditMinor",0,0
     FROM "MarketSandboxReturn" r JOIN "MarketOrder" o ON o.id=r."orderId"
     WHERE r."resolvedAt">=${scope.start} AND r."resolvedAt"<${scope.stop} AND r.state='TEST_REFUNDED' AND o.currency='RUB'
+    UNION ALL
+    SELECT (c."createdAt" AT TIME ZONE 'Europe/Moscow')::date,0,0,0,0,0,1,p."totalMinor"
+    FROM "MarketSandboxPaidCancellation" c JOIN "MarketSandboxPaymentEvent" p ON p.id=c."approvalId"
+    WHERE c."createdAt">=${scope.start} AND c."createdAt"<${scope.stop} AND p.currency='RUB' AND p.outcome='APPROVED'
    )
    SELECT to_char(d,'YYYY-MM-DD') AS date,sum(approved)::int AS approved,sum(declined)::int AS declined,
-    sum(gross)::bigint AS "grossMinor",sum(refunds)::int AS refunds,sum(credit)::bigint AS "refundMinor"
+    sum(gross)::bigint AS "grossMinor",sum(refunds)::int AS refunds,sum(credit)::bigint AS "refundMinor",sum(cancellations)::int AS cancellations,sum(cancelled)::bigint AS "cancelMinor"
    FROM events GROUP BY d ORDER BY d DESC
   `);
-  const daily=rows.map(({grossMinor,refundMinor,...day})=>({...day,grossMinor:zero(grossMinor),refundMinor:zero(refundMinor)}));
+  const daily=rows.map(({grossMinor,refundMinor,cancelMinor,...day})=>({...day,grossMinor:zero(grossMinor),refundMinor:zero(refundMinor),cancelMinor:zero(cancelMinor)}));
   return {from:scope.from,to:scope.to,days:scope.days,currency:'RUB',timeZone:'Europe/Moscow',simulation:true,daily,totals:settlementTotals(daily)};
  }
  async demand(actor:Actor,from?:string,to?:string){
@@ -74,8 +78,8 @@ export class MarketSettlementService{
  async export(actor:Actor,from?:string,to?:string){
   const report=await this.report(actor,from,to);
   const format=(minor:number)=> (minor/100).toFixed(2).replace('.',',');
-  const csv=['Дата (МСК);Одобрено (тест);Отклонено (тест);Оплаты (тест), руб.;Возвраты (тест);Возвраты (тест), руб.;Разница (тест), руб.',
-   ...report.daily.map(row=>[row.date,row.approved,row.declined,format(row.grossMinor),row.refunds,format(row.refundMinor),format(row.grossMinor-row.refundMinor)].join(';'))
+  const csv=['Дата (МСК);Одобрено (тест);Отклонено (тест);Оплаты (тест), руб.;Возвраты (тест);Возвраты (тест), руб.;Отмены до отгрузки;Отмены до отгрузки (тест), руб.;Разница (тест), руб.',
+   ...report.daily.map(row=>[row.date,row.approved,row.declined,format(row.grossMinor),row.refunds,format(row.refundMinor),row.cancellations,format(row.cancelMinor),format(row.grossMinor-row.refundMinor-row.cancelMinor)].join(';'))
   ].join('\r\n')+'\r\n';
   return {csv,from:report.from,to:report.to,rows:report.daily.length,simulation:true};
  }

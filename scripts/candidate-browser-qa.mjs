@@ -3161,39 +3161,46 @@ try{
      }
      if(role==='PARTICIPANT'&&route==='/participant/registration-success?registrationId=reg1'){
       assert.equal(await page.locator('.usd-registration-success h1').innerText(),'Регистрация успешно сохранена');
-      assert.ok(await page.locator('.usd-pass-qr-frame svg').isVisible(),'inspection QR is visible');
-      assert.ok(await page.getByRole('button',{name:'Сохранить QR-код'}).isVisible());
-      assert.ok(await page.getByRole('button',{name:'Скопировать USD ID'}).isEnabled());
-      assert.equal(await page.locator('.usd-pass-id').innerText(),'b'.repeat(48));
+      const permanent=page.getByRole('img',{name:'Постоянный USD ID'});
+      await permanent.waitFor();
+      assert.equal(await page.locator('.usd-pass-qr-frame svg').count(),0,'the offline QR is not shown beside USD ID');
       assert.ok(await page.getByText(/№ 007/).isVisible(),'assigned participant number is preserved');
       await context.grantPermissions(['clipboard-read','clipboard-write']);
-      await page.getByRole('button',{name:'Скопировать USD ID'}).click();
-      await page.getByText('USD ID скопирован',{exact:true}).waitFor();
-      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'b'.repeat(48),'copy exports the permanent participant ID');
-      await page.getByRole('button',{name:'Скопировать QR-ссылку'}).click();
-      await page.getByText('QR-ссылка скопирована',{exact:true}).waitFor();
-      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),new URL(base).origin+'/admin/inspections?stageId=stage1&registrationId=reg1','copy exports the exact judge QR URL without granting write access');
-      // Observe the export anchor and fetch its real blob; isolated Chromium
-      // environments do not consistently emit a download event for SVG blobs.
+      await page.getByRole('button',{name:'Скопировать ссылку',exact:true}).click();
+      await page.getByText('Ссылка скопирована',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),new URL(base).origin+'/usd-id/'+'b'.repeat(48),'copy exports only the permanent USD ID locator');
       await page.evaluate(()=>{
        const original=HTMLAnchorElement.prototype.click;
        HTMLAnchorElement.prototype.click=function(){
-        if(this.download?.startsWith('USD-pass-')){
+        if(this.download==='USD-ID.svg'||this.download?.startsWith('USD-pass-')){
          window.__usdQrDownload={filename:this.download,href:this.href};return;
         }
         return original.call(this);
        };
       });
-      await page.getByRole('button',{name:'Сохранить QR-код'}).click();
-      const download=await page.evaluate(async()=>{
+      const readDownload=()=>page.evaluate(async()=>{
        const entry=window.__usdQrDownload;
        return entry?{filename:entry.filename,svg:await(await fetch(entry.href)).text()}:null;
       });
-      assert.ok(download,'export creates a downloadable QR blob');
-      assert.match(download.filename,/^USD-pass-.*\.svg$/);
-      assert.match(download.svg,/<svg\b/);
-      assert.match(download.svg,/<path\b/);
-      row.registrationPass='persisted registration, exact USD ID clipboard copy, inspection QR and SVG export';
+      await page.getByRole('button',{name:'Сохранить постоянный QR'}).click();
+      await page.waitForFunction(()=>window.__usdQrDownload?.filename==='USD-ID.svg');
+      const permanentDownload=await readDownload();
+      assert.match(permanentDownload.svg,/<svg\b/);assert.match(permanentDownload.svg,/<path\b/);
+      await page.getByRole('button',{name:'Офлайн-пропуск',exact:true}).click();
+      await page.getByRole('img',{name:'QR-код пропуска USD для инспекции'}).waitFor();
+      assert.equal(await permanent.count(),0,'offline fallback replaces rather than duplicates the primary QR');
+      assert.ok(await page.getByText(/№ 007/).isVisible(),'offline fallback preserves the participant number');
+      await page.getByRole('button',{name:'Скопировать QR-ссылку'}).click();
+      await page.getByText('QR-ссылка скопирована',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'/admin/inspections?stageId=stage1&registrationId=reg1','fallback copies a relative LAN route');
+      await page.getByRole('button',{name:'Сохранить QR-код'}).click();
+      await page.waitForFunction(()=>window.__usdQrDownload?.filename.startsWith('USD-pass-'));
+      const offlineDownload=await readDownload();
+      assert.match(offlineDownload.svg,/<svg\b/);assert.match(offlineDownload.svg,/<path\b/);
+      await page.getByRole('button',{name:'Вернуться к моему USD ID'}).click();
+      await permanent.waitFor();
+      assert.equal(await page.locator('.usd-pass-qr-frame svg').count(),0);
+      row.registrationPass='one permanent USD ID, saved numbers, a separate printable fallback relative to the LAN, and exact clipboard values';
      }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
      if(role==='PARTICIPANT'&&route.includes('&edit=')){
@@ -3766,7 +3773,7 @@ try{
       assert.ok(main.width>=card.width-50,'registration content uses the card width instead of squeezing beside cancel');
       assert.ok(await page.getByRole('button',{name:/Открыть карточку регистрации/}).isVisible());
      }
-     const dockAction=route==='/participant/configurations?carId=car1'?'Новая версия':route==='/participant?tab=registrations'?'Мой QR-пропуск USD':null;
+     const dockAction=route==='/participant/configurations?carId=car1'?'Новая версия':route==='/participant?tab=registrations'?'Мой USD ID':null;
      if(role==='PARTICIPANT'&&width<=390&&dockAction){
       await page.setViewportSize({width,height:844});
       await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();scrollTo(0,0)});

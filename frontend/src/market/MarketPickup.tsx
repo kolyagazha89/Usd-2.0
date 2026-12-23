@@ -4,6 +4,10 @@ import {apiGet,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {marketTime} from './market-model';
 import {marketIssueNeedsReadback} from './market-issue-recovery';
+import MarketEventPickupDesk,{eventPickupDeskPath,pickupScope,useEventPickupContext} from './MarketEventPickupDesk';
+import {MarketSportLink} from './MarketSportLink';
+import type {PickupContext} from './market-pickup-proof-model';
+import './market-event-pickup.css';
 
 const pinPattern=/^\d{10}$/;
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -13,7 +17,7 @@ export function parseMarketPickup(value:string){
  if(prefix==='USD-MARKET'&&version==='1'&&uuidPattern.test(id)&&pinPattern.test(pin)&&!rest.length)return {id,pin};
  return null;
 }
-type Proof={eligible:boolean;issuedAt:string|null;partial?:boolean;offlineCustody?:boolean};
+type Proof={eligible:boolean;issuedAt:string|null;partial?:boolean;offlineCustody?:boolean;readyAt?:string|null;eventPickupProof?:boolean};
 type Preview=Proof&{location:string;method:'PICKUP'|'EVENT';items:{id:string;title:string;variant:string;quantity:number;issuedQuantity?:number}[]};
 type Code={pin:string;expiresAt:string;simulation:true};
 
@@ -39,7 +43,7 @@ function MarketLocalCode({id,refresh}:{id:string;refresh:()=>void}){
  </section>;
 }
 
-export function MarketPickupCode({id}:{id:string}){
+export function MarketPickupCode({id,eventPilot=false}:{id:string;eventPilot?:boolean}){
  const path='/market/sandbox/orders/'+encodeURIComponent(id)+'/issue';
  const status=usePublicResource<Proof>(path),[code,setCode]=useState<Code|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function show(){
@@ -54,6 +58,13 @@ export function MarketPickupCode({id}:{id:string}){
  if(status.data?.issuedAt)return <section className="u-panel usd-market-card"><h3>Тестовый заказ выдан</h3><p>{marketTime(status.data.issuedAt)} · Реальный товар не выдавался.</p></section>;
  if(status.data?.offlineCustody)return <MarketLocalCode id={id} refresh={status.retry}/>;
  if(!status.data?.eligible)return null;
+ if(status.data.eventPickupProof===true)return <section className="u-panel usd-market-card" aria-label="Получение заказа на этапе">
+  <h3>{status.data.readyAt?'Заказ готов к выдаче':'Готовим заказ на этапе'}</h3>
+  <p>{status.data.readyAt?'Откройте «Мой USD ID» у сотрудника выдачи.':'Когда товары соберут, код появится в «Мой USD ID».'}</p>
+  {status.data.readyAt?<MarketSportLink to="/participant/usd-id" className="u-btn u-quiet">Открыть мой USD ID</MarketSportLink>:
+   <button type="button" className="u-btn u-quiet" onClick={status.retry}>Обновить статус</button>}
+ </section>;
+ if(eventPilot&&typeof status.data.eventPickupProof!=='boolean')return <p role="status">Не удалось проверить способ выдачи. <button className="u-btn u-quiet" onClick={status.retry}>Повторить</button></p>;
  return <section className="u-panel usd-market-card" aria-label="Код тестовой выдачи">
   <h3>Код тестовой выдачи</h3>{status.data.partial&&<p role="status">Часть заказа выдана. Для оставшихся позиций нужен новый код.</p>}<p>Это код конкретного заказа, а не USD ID. Покажите его сотруднику магазина, не публикуйте.</p>
   {code&&<div className="usd-market-pickup-qr">
@@ -68,11 +79,14 @@ export function MarketPickupCode({id}:{id:string}){
  </section>;
 }
 
-export function MarketPickupDesk({onIssued,operator=false,initialOrder=''}:{onIssued:()=>void;operator?:boolean;initialOrder?:string}){
+type DeskProps={onIssued:()=>void;operator?:boolean;initialOrder?:string;eventProof?:boolean};
+function MarketLegacyPickupDesk({onIssued,operator=false,initialOrder='',eventProof=false,context,onReady}:{onIssued:()=>void;operator?:boolean;initialOrder?:string;eventProof?:boolean;context?:PickupContext;onReady?:()=>void}){
  const [id,setId]=useState(uuidPattern.test(initialOrder)?initialOrder:''),[pin,setPin]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selected,setSelected]=useState<Record<string,number>>({});
  const [needsReadback,setNeedsReadback]=useState(false);
+ const proofOnly=preview?.eventPickupProof===true;
+ const capabilityUnknown=eventProof&&preview?.method==='EVENT'&&!preview.offlineCustody&&typeof preview.eventPickupProof!=='boolean';
  const remaining=preview?.items.filter(row=>(row.issuedQuantity??0)<row.quantity)??[];
  const choosingPart=remaining.some(row=>selected[row.id]!==undefined&&selected[row.id]!==row.quantity-(row.issuedQuantity??0));
  const chosen=remaining.flatMap(row=>{const quantity=selected[row.id]??row.quantity-(row.issuedQuantity??0);return quantity>0?[{lineId:row.id,quantity}]:[]});
@@ -132,7 +146,7 @@ export function MarketPickupDesk({onIssued,operator=false,initialOrder=''}:{onIs
  }
  async function redeem(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(busy||needsReadback||!preview?.eligible||preview.issuedAt||!pinPattern.test(pin)||!chosen.length)return;
+  if(proofOnly||capabilityUnknown||busy||needsReadback||!preview?.eligible||preview.issuedAt||!pinPattern.test(pin)||!chosen.length)return;
   setBusy(true);setError('');
   try{
    const result=await apiPost<{issuedAt:string|null;partial?:boolean}>(endpoint(id.trim()),{pin,confirmed:true,...(choosingPart?{items:chosen}:{})});
@@ -154,18 +168,29 @@ export function MarketPickupDesk({onIssued,operator=false,initialOrder=''}:{onIs
    }
   }finally{setBusy(false)}
  }
+ async function ready(){
+  if(!proofOnly||!context||!preview?.eligible||busy||needsReadback||preview.issuedAt||preview.readyAt)return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   const next=await apiPost<{readyAt:string;simulation:true}>(eventPickupDeskPath+'/orders/'+encodeURIComponent(id.trim())+'/ready',{...pickupScope(context),confirmed:true});
+   setPreview({...preview,readyAt:next.readyAt});setNotice('Заказ готов. Теперь покупатель может показать «Мой USD ID».');onReady?.();
+  }catch{setError('Не удалось отметить готовность. Проверьте точку и состояние заказа.')}
+  finally{setBusy(false)}
+ }
  return <section aria-label="Тестовая выдача">
-  <h2>Тестовая выдача</h2><p>Магазин не меняет допуск и результаты этапа. USD ID не подтверждает выдачу.</p>
+  <h2>{eventProof?'Подготовка заказа и самовывоз':'Тестовая выдача'}</h2><p>{eventProof?'Введите номер заказа для подготовки на этапе или обычного самовывоза.':'Магазин не меняет допуск и результаты этапа. USD ID не подтверждает выдачу.'}</p>
   <form className={formStyle} onSubmit={event=>void find(event)}>
    <label>Номер или QR заказа<input value={id} disabled={busy||needsReadback} onChange={event=>change(event.target.value)} maxLength={70} autoComplete="off" autoCapitalize="none" spellCheck={false}/></label>
-   <label>Фото QR заказа<input type="file" accept="image/*" capture="environment" disabled={busy||needsReadback} onChange={event=>void scanPhoto(event)}/></label>
+   <label>{eventProof?'Фото прежнего QR заказа':'Фото QR заказа'}<input type="file" accept="image/*" capture="environment" disabled={busy||needsReadback} onChange={event=>void scanPhoto(event)}/></label>
    <button className={operator?"u-btn u-quiet":"secondary-button"} type="submit" disabled={busy||!uuidPattern.test(id.trim())}>{needsReadback?'Сверить заказ':'Найти тестовый заказ'}</button>
   </form>
   {error&&<p role="alert">{error}</p>}
   {notice&&<p role="status">{notice}</p>}
   {preview&&<div className="usd-market-admin-card"><h3>{preview.method==='EVENT'?'Выдача на этапе':'Самовывоз'} · {preview.location}</h3>
    <ul>{preview.items.map((item,i)=><li key={item.id??i}>{item.title} · {item.variant} · выдано {item.issuedQuantity??0} из {item.quantity}</li>)}</ul>
-   {preview.issuedAt?<p role="status">Тестовый заказ уже выдан · {marketTime(preview.issuedAt)}</p>:<form className={formStyle} onSubmit={event=>void redeem(event)}>
+   {preview.issuedAt?<p role="status">Тестовый заказ уже выдан · {marketTime(preview.issuedAt)}</p>:capabilityUnknown?<p role="status">Не удалось проверить способ выдачи. Повторите поиск заказа.</p>:proofOnly?<div>
+    {preview.readyAt?<p role="status">Заказ собран. Отсканируйте USD ID покупателя на этой точке.</p>:context&&preview.eligible?<button type="button" className="primary-button" disabled={busy||needsReadback} onClick={()=>void ready()}>Отметить: заказ собран</button>:<p>Готовность можно отметить только в своей активной точке выдачи.</p>}
+   </div>:<form className={formStyle} onSubmit={event=>void redeem(event)}>
     {remaining.map((row,index)=>row.id&&<label key={row.id}>К выдаче: {row.title} · {row.variant} ({index+1})<input type="number" min={0} step={1}
      max={row.quantity-(row.issuedQuantity??0)} value={selected[row.id]??row.quantity-(row.issuedQuantity??0)} disabled={busy}
      onChange={event=>setSelected(prev=>({...prev,[row.id]:Math.max(0,Math.min(row.quantity-(row.issuedQuantity??0),Math.floor(Number(event.target.value)||0)))}))}/>
@@ -175,4 +200,19 @@ export function MarketPickupDesk({onIssued,operator=false,initialOrder=''}:{onIs
    </form>}
   </div>}
  </section>;
+}
+
+export function MarketPickupDesk({onIssued,operator=false,initialOrder='',eventProof=false}:DeskProps){
+ const desk=useEventPickupContext(eventProof);
+ if(!eventProof)return <MarketLegacyPickupDesk onIssued={onIssued} operator={operator} initialOrder={initialOrder}/>;
+ // Hide write actions during a context recheck; permissions and settings may have changed.
+ const context=desk.data,blocked=desk.loading||desk.failed;
+ return <>
+  {desk.loading&&<p role="status">Проверяем точку выдачи…</p>}
+  {desk.failed&&<p role="status">{desk.denied?'Онлайн-выдача по USD ID недоступна на вашей точке.':'Не удалось проверить точку. Выдача приостановлена.'} <button type="button" className="secondary-button" onClick={desk.retry}>Проверить снова</button></p>}
+  {context&&<MarketEventPickupDesk key={context.stageId+':'+context.warehouseId} context={context} onIssued={onIssued} onScopeError={desk.retry} blocked={blocked} denied={desk.denied}/>}
+  <details open={initialOrder?true:undefined} className="usd-market-pickup-prepare"><summary>Подготовка заказа и обычный самовывоз</summary>
+   <MarketLegacyPickupDesk onIssued={onIssued} operator={operator} initialOrder={initialOrder} eventProof context={blocked||desk.denied?undefined:context}/>
+  </details>
+ </>;
 }
