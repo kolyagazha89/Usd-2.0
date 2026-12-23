@@ -81,7 +81,8 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const submitting=useRef(false),draftRevision=useRef<string|undefined>(undefined),rowLinks=useRef(new Map<string,HTMLAnchorElement>());
  const revision=saved.revision,busy=operation!==null;
  const restored=useRef<ReturnType<typeof finishStudioPreview>>(undefined);
- useEffect(()=>{
+ // Restore a returning draft before the browser exposes the editable fields.
+ useLayoutEffect(()=>{
   const previous=restored.current??finishStudioPreview(accountId,card.id,location.pathname+location.search);
   if(!previous)return;
   restored.current=previous;
@@ -101,7 +102,8 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const baseOrder=orderedIds(works),canOrder=saved.canOrderStudioWorks===true&&!!revision&&baseOrder.length>=2;
  const byId=new Map(works.map(work=>[work.id,work]));
  const unsaved=description!==saved.description||services!==saved.profile.services.join('; ');
- useEffect(()=>{
+ // A same-frame preview navigation must snapshot this committed edit.
+ useLayoutEffect(()=>{
   if(unsaved)drafts.set(card.id,{description,services,revision:draftRevision.current??revision});
   else drafts.delete(card.id);
  },[drafts,card.id,description,services,revision,unsaved]);
