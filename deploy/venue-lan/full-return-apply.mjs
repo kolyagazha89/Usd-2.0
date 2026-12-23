@@ -538,8 +538,15 @@ export async function applyCompleteVenueJournal(snapshot,adapter,options={}){
      ?await tx.getRow('CarConfigurationVersion',after.configurationVersionId):null;
     const configuration=version&&UUID.test(version.configurationId??'')
      ?await tx.getRow('CarConfiguration',version.configurationId):null;
-    if(!configuration||configuration.carId!==after.carId)
+    if(!configuration)
+     reject('registration equipment reference is missing','RETURN_REFERENCE_MISSING');
+    if(configuration.carId!==after.carId){
+     // Distinguish an absent FK from two existing, incompatible vehicles;
+     // both abort this transaction, but offline clients handle them differently.
+     if(!UUID.test(after.carId??'')||!await tx.getRow('Car',after.carId))
+      reject('registration car reference is missing','RETURN_REFERENCE_MISSING');
      reject('equipment version is not linked to the registration car','CONFIGURATION_CAR_MISMATCH');
+    }
    }
    if(p.table==='Registration'&&p.operation!=='DELETE'&&after.status==='ACTIVE'
     &&!await tx.participantEligible(after.participantId,stageId))

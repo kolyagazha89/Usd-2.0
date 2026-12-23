@@ -670,3 +670,15 @@ test('a registration cannot attach the version of the participant’s other car'
   assert.equal(db.rows.has('Registration'),false);assert.equal(db.receipt.size,0);
  }
 });
+test('missing equipment references are reported as missing, not as the other car',async()=>{
+ const absent='b610f672-79f7-44eb-8173-2a8ff94b1c0f';
+ for(const [changes,configurations,versions] of [[{carId:absent},[config],[version]],
+  [{configurationVersionId:absent},[config],[version]],[{},[],[version]]]){
+  const db=memoryDb({existing:{Participant:[participant],Car:[car],CarConfiguration:configurations,CarConfigurationVersion:versions}});
+  const packetWithMissing=packet([event(1,'Registration','INSERT',{...reg,...changes}),event(2,'RegistrationNumber','INSERT',number)]);
+  for(const apply of [false,true]){
+   await assert.rejects(applyCompleteVenueJournal(packetWithMissing,db,{...opts,apply}),{code:'RETURN_REFERENCE_MISSING'});
+   assert.equal(db.rows.has('Registration'),false);assert.equal(db.receipt.size,0);
+  }
+ }
+});
