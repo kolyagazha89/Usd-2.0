@@ -111,6 +111,67 @@ test('Market keeps the basket method in the held-order simulator, without assumi
    assert.deepEqual(posted,[{method:'PICKUP',expectedTotalMinor:210000}]);
   });
  }
+ await t.test('lost approve response: only a read is repeated, and confirmed order replaces the held screen',async t=>{
+  const root=createRoot(document.querySelector('#root'));
+  t.after(async()=>act(async()=>root.unmount()));
+  let writes=0,reads=0,refreshes=0,state='HELD',readsOffline=false,summaryBlocked=false;
+  const plan={...pickup,id:'saved',version:1};
+  globalThis.fetch=async (url,init)=>{
+   const api='https://api.usd.test/market/sandbox/orders/held';
+   if((init.method??'GET')==='GET'&&url===api){
+    reads++;if(readsOffline)return Response.json({message:'Нет связи'},{status:503});
+    return Response.json({state,enabled:true,options:state==='HELD'?[pickup]:[],plan});
+   }
+   assert.equal(init.method,'POST');assert.equal(url,api+'/simulate');writes++;
+   state='TEST_PAID';readsOffline=true;throw new TypeError('Failed to fetch');
+  };
+  const button=text=>[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===text);
+  const props={order:{id:'held',state:'HELD',receivingMethod:'PICKUP',warehouse:{id:'point'}},onApproved:()=>refreshes++,onCheckingChange:pending=>{summaryBlocked=pending}};
+  await act(async()=>root.render(createElement(MarketSandboxCheckout,props)));
+  await act(async()=>terms().click());
+  await act(async()=>button('Симулировать успех').click());
+  assert.equal(writes,1);assert.equal(summaryBlocked,true,'parent cannot cancel or claim no payment');
+  assert.ok(!terms(),'unknown outcome never offers another payment');
+  assert.ok(button('Проверить статус'),'read-only recovery action');
+  readsOffline=false;const checkedAt=reads;
+  await act(async()=>button('Проверить статус').click());
+  assert.ok(reads>checkedAt);assert.equal(writes,1);assert.equal(refreshes,1);
+  assert.match(document.body.textContent,/Симуляция завершена/);
+  assert.doesNotMatch(document.body.textContent,/Нет связи|Failed to fetch|нет доступных способов/i);
+  await act(async()=>root.render(createElement(MarketSandboxCheckout,{...props,onApproved:()=>refreshes++})));
+  assert.equal(refreshes,1,'no cascading refetch');
+  await act(async()=>root.render(createElement(MarketSandboxCheckout,{...props,order:{...props.order,state:'TEST_PAID'}})));
+  assert.equal(summaryBlocked,false,'parent confirmed the new order');
+ });
+ for(const locked of ['pause-with-owned-state','pilot-off-no-state']){
+  await t.test('CMS switches during lost POST: '+locked,async t=>{
+   const root=createRoot(document.querySelector('#root'));
+   t.after(async()=>act(async()=>root.unmount()));
+   let accepted=false,closed=true,writes=0,reads=0,refreshes=0,waiting=false;
+   const plan={...pickup,id:'saved',version:1};
+   globalThis.fetch=async (url,init)=>{
+    const api='https://api.usd.test/market/sandbox/orders/held';
+    if(url===api+'/simulate'&&init.method==='POST'){writes++;accepted=true;throw new TypeError('Offline');}
+    assert.equal(url,api);assert.equal(init.method??'GET','GET');reads++;
+    if(accepted&&closed)return Response.json({enabled:false,options:[],plan:null,...(locked==='pause-with-owned-state'?{state:'TEST_PAID'}:{})});
+    return Response.json({enabled:true,state:accepted?'TEST_PAID':'HELD',options:accepted?[]:[pickup],plan});
+   };
+   const button=text=>[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===text);
+   const props={order:{id:'held',state:'HELD',receivingMethod:'PICKUP',warehouse:{id:'point'}},
+    onApproved:()=>refreshes++,onCheckingChange:p=>{waiting=p}};
+   await act(async()=>root.render(createElement(MarketSandboxCheckout,props)));
+   await act(async()=>terms().click());await act(async()=>button('Симулировать успех').click());
+   assert.equal(writes,1);assert.ok(!terms());assert.ok(waiting,'retain uncertainty until parent order refreshes');
+   if(locked==='pilot-off-no-state'){
+    assert.equal(refreshes,0,'feature denial is not a payment verdict');
+    const before=reads;assert.ok(button('Проверить статус'));await act(async()=>button('Проверить статус').click());
+    assert.equal(writes,1);assert.ok(reads>before);assert.equal(refreshes,0);assert.ok(waiting);
+    await act(async()=>root.render(createElement(MarketSandboxCheckout,{...props,allowNewActions:false})));
+    closed=false;await act(async()=>button('Проверить статус').click());
+   }
+   assert.equal(refreshes,1);assert.equal(writes,1);assert.match(document.body.textContent,/Симуляция завершена/);
+  });
+ }
  await t.test('storefront pause: no controls or writes',async t=>{
   await fixture(t,{receivingMethod:'PICKUP'},{enabled:false});
   assert.ok(!form());assert.ok(!terms());

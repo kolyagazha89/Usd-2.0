@@ -32,8 +32,10 @@ try{
    const id='fixture-order-1', history='/market/orders', target=history+'/'+id;
    const user={id:'fixture-owner',role:'PARTICIPANT',email:'buyer@example.invalid'};
    const session={user,accessToken:'synthetic-only'};
-   const order={id,state:'HELD',createdAt:'2026-12-16T12:15:00Z',expiresAt:'2026-12-16T12:30:00Z',currency:'RUB',totalMinor:150000,warehouse:{id:'pickup',name:'Учебный склад'},lines:[]};
-   let loggedIn=false,orderReads=0;
+   const order={id,state:'HELD',receivingMethod:'PICKUP',createdAt:'2026-12-16T12:15:00Z',expiresAt:'2026-12-16T12:30:00Z',currency:'RUB',totalMinor:150000,warehouse:{id:'pickup',name:'Учебный склад'},lines:[]};
+   const checkout='/market/sandbox/orders/'+id;
+   const quote={method:'PICKUP',locationLabel:'Учебный склад',destination:null,goodsMinor:150000,feeMinor:0,totalMinor:150000,currency:'RUB'};
+   let loggedIn=false,orderReads=0,offline=false,approvals=0;
    await context.route('**/*',async route=>{
     const url=new URL(route.request().url()),path=url.pathname;
     if(url.origin===base)return route.continue();
@@ -41,8 +43,18 @@ try{
     if(path==='/auth/login'){loggedIn=true;return route.fulfill({status:201,json:session})}
     if(path==='/auth/refresh')return loggedIn?route.fulfill({json:session}):route.fulfill({status:401,json:{}});
     if(path==='/auth/me')return route.fulfill({json:user});
-    if(path==='/site-settings/public')return route.fulfill({json:{settings:{branding:{siteName:'USD'},features:{marketPilot:true},market:{storefrontPaused:paused}}}});
-    if(path==='/market/status')return route.fulfill({json:{enabled:true,storefrontOpen:!paused,sandbox:false}});
+    if(path==='/site-settings/public')return route.fulfill({json:{settings:{branding:{siteName:'USD'},features:{marketPilot:true,marketSandbox:!paused},market:{storefrontPaused:paused}}}});
+    if(path==='/market/status')return route.fulfill({json:{enabled:true,storefrontOpen:!paused,sandbox:!paused}});
+    if(path===checkout){
+     assert.ok(loggedIn);assert.ok(!paused);
+     return offline?route.fulfill({status:503,json:{message:'Offline'}}):route.fulfill({json:{
+      enabled:true,state:order.state,options:order.state==='HELD'?[quote]:[],plan:{...quote,id:'fixed',version:1},
+     }});
+    }
+    if(path===checkout+'/simulate'){
+     assert.equal(route.request().method(),'POST');assert.ok(loggedIn);assert.ok(!paused);
+     approvals++;order.state='TEST_PAID';offline=true;return route.abort('failed');
+    }
     if(path==='/market/orders/me/'+id){assert.ok(loggedIn);orderReads++;return route.fulfill({json:order})}
     if(path==='/market/orders/me')return route.fulfill({json:{enabled:true,items:[order],hasMore:false}});
     return route.fulfill({json:[]});
@@ -62,6 +74,19 @@ try{
    const closed=page.getByText('Витрина закрыта. Новые заказы и оплата недоступны.');
    if(paused)await closed.waitFor();else assert.equal(await closed.count(),0);
    await page.screenshot({path:join(out,'order-'+width+(paused?'-paused':'-open')+'.png'),fullPage:true});
+   if(!paused){
+    const cookies=page.getByRole('button',{name:'Только необходимые',exact:true});if(await cookies.count())await cookies.click();
+    await page.getByRole('checkbox',{name:/Подтверждаю тестовую операцию/}).check();
+    await page.getByRole('button',{name:'Симулировать успех'}).click();
+    const check=page.getByRole('button',{name:'Проверить статус',exact:true});
+    await check.waitFor();assert.equal(approvals,1);
+    assert.equal(await page.getByRole('button',{name:'Отменить резерв',exact:true}).count(),0);
+    assert.equal(await page.getByText('Оплата не принималась.',{exact:true}).count(),0);
+    const before=orderReads;offline=false;await check.click();
+    await page.getByText('Симуляция завершена. Реальные деньги не списаны.',{exact:true}).waitFor();
+    await page.getByText('Тестовая оплата прошла',{exact:true}).waitFor();
+    assert.equal(approvals,1);assert.ok(orderReads>before);
+   }
    await page.getByRole('link',{name:'К моим заказам',exact:true}).click();
    await page.waitForURL(base+history);
    await page.getByRole('link',{name:'Открыть заказ',exact:true}).click();

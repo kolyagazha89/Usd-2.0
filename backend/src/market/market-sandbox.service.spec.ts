@@ -147,3 +147,18 @@ test('admin options mark only published rows accepted by the test desk without e
  process.env.USD_VENUE_LAN_MODE='true';
  await expect(service.pickupSettingsOptions()).resolves.toEqual(expected(false));
 });
+
+test('turning off the Market module stops a stale buyer tab before any order lookup or payment attempt',async()=>{
+ const {tx,service}=fixture();
+ let open=true;
+ tx.$executeRaw.mockImplementation(async (parts:TemplateStringsArray)=>{
+  expect(parts.join('?')).toContain("pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))");
+  open=false;return 0;
+ });
+ tx.siteSettings.findUnique.mockImplementation(async()=>({navigation:{featureControls:{marketPilot:open}}}));
+ await expect(service.plan(actor,'order',{method:'PICKUP',expectedTotalMinor:170000})).rejects.toBeInstanceOf(NotFoundException);
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(NotFoundException);
+ await expect(service.choices(actor,'order')).resolves.toMatchObject({enabled:false,options:[],plan:null});
+ expect(tx.$queryRaw).not.toHaveBeenCalled();expect(tx.marketOrder.findFirst).not.toHaveBeenCalled();
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+});

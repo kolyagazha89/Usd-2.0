@@ -3,7 +3,7 @@ import {ConflictException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
-import {marketKey} from './market-reservation.service';
+import {marketKey,marketPilotEnabled,requireMarketPilot} from './market-reservation.service';
 import type {MarketSandboxPayDto,MarketSandboxPlanDto} from './market-sandbox.dto';
 import {makeSandboxQuote,marketSandboxEnabled,sandboxStageAvailable,sandboxPaymentDecision,type SandboxDestination} from './market-sandbox-policy';
 
@@ -59,6 +59,7 @@ export class MarketSandboxService{
   if(!marketSandboxEnabled())return {enabled:false,options:[],plan:null};
   const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
+   if(!await marketPilotEnabled(tx))return {enabled:false,options:[],plan:null};
    const order=await this.order(tx,actor,id);
    const storefront=await getMarketStorefront(tx);
    if(storefront.storefrontPaused)return {enabled:false,options:[],plan:null,state:order.state};
@@ -77,6 +78,7 @@ export class MarketSandboxService{
   requireMarketSandbox();const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
    const storefront=await lockMarketStorefront(tx);
+   await requireMarketPilot(tx);
    requireMarketStorefrontOpen(storefront);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
@@ -99,6 +101,7 @@ export class MarketSandboxService{
   requireMarketSandbox();const id=marketKey(orderId);
   return this.db.$transaction(async tx=>{
    const storefront=await lockMarketStorefront(tx);
+   await requireMarketPilot(tx);
    if(!(await this.lock(tx,actor,id)).length)throw new NotFoundException('Тестовый заказ не найден');
    const order=await this.order(tx,actor,id);
    const checkout=order.checkout;

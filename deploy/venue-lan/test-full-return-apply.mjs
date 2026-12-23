@@ -661,3 +661,12 @@ test('returning a venue registration preserves deferred equipment on its existin
  assert.equal(db.rows.get('Result').get(ids.result).value,'153.200');
  assert.equal((await applyCompleteVenueJournal(delta,db,opts)).alreadyApplied,true);
 });
+test('a registration cannot attach the version of the participant’s other car',async()=>{
+ const other={...car,id:'b610f672-79f7-44eb-8173-2a8ff94b1c0f',model:'Niva'};
+ const db=memoryDb({existing:{Participant:[participant],Car:[car,other],CarConfiguration:[config],CarConfigurationVersion:[version]}});
+ const delta=packet([event(1,'Registration','INSERT',{...reg,carId:other.id}),event(2,'RegistrationNumber','INSERT',number)]);
+ for(const apply of [false,true]){
+  await assert.rejects(applyCompleteVenueJournal(delta,db,{...opts,apply}),{code:'CONFIGURATION_CAR_MISMATCH'});
+  assert.equal(db.rows.has('Registration'),false);assert.equal(db.receipt.size,0);
+ }
+});

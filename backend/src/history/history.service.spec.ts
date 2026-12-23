@@ -26,4 +26,21 @@ describe('participant history excludes archived imported vehicles without losing
   expect(history.registrations[0].results).toEqual([{id:'result-2019',value:165.2,place:1}]);
   expect(history.records[0].id).toBe('record-2019');
  });
+ it('distinguishes entry-day placeholders from real partial equipment and preserves later evidence and results', async () => {
+  const later = { versionId:'documented', version:2, configurationName:'Городская' };
+  const common = { source:'ON_SITE', configurationVersionId:'technical-id', results:[{id:'measured'}] };
+  const snapshot = {configurationPending:true, configurationId:'internal', version:1,
+   additionalDescription:'USD_ON_SITE_DRAFT_PENDING',postStageCompletion:later};
+  const real = {...common, configurationVersionId:'selected', configurationSnapshot:{
+   configurationPending:true,configurationId:'selected',deferredEquipmentZones:['FRONT'],version:1,
+   audioComponents:[{type:'SUBWOOFER'}]}};
+  const prisma:any={participant:{findUnique:jest.fn<any>().mockResolvedValue({cars:[]})},
+   registration:{findMany:jest.fn<any>().mockResolvedValue([{...common,configurationSnapshot:snapshot},real])},
+   record:{findMany:jest.fn<any>().mockResolvedValue([])}};
+  const history=await new HistoryService(prisma).getParticipantHistory('person','ADMIN');
+  expect(history.registrations[0]).toMatchObject({configurationVersionId:null,results:common.results});
+  expect(history.registrations[0].configurationSnapshot).toEqual({configurationPending:true,entryEquipmentNotProvided:true,postStageCompletion:later});
+  expect(history.registrations[1]).toEqual(real);
+  expect(snapshot.configurationId).toBe('internal');
+ });
 });

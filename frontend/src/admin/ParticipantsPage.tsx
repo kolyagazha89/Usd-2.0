@@ -1,3 +1,4 @@
+import {ConfigurationSnapshot,entryEquipmentMissing} from './ParticipationEquipmentHistory';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {useEffect,useState} from 'react';
 import {UserRound} from 'lucide-react';
@@ -8,24 +9,6 @@ import type {User} from '../api';
 import {apiGet,apiPatch,apiPost,listData} from '../api';
 
 function textValue(value:any){return value===null||value===undefined||value===''?'—':String(value)}
-function equipmentLabel(item:any){return [item?.brand,item?.model].filter(Boolean).join(' ')||item?.name||'Оборудование не указано'}
-function ConfigurationSnapshot({snapshot}:{snapshot:any}){
-  if(!snapshot||typeof snapshot!=='object'||Object.keys(snapshot).length===0)return <div className="participant-history-missing">Конфигурация на момент выступления не сохранена в архивных данных. Текущая конфигурация вместо неё не подставляется.</div>;
-  const groups=[
-    {title:'Головные устройства',items:snapshot.headUnits,label:equipmentLabel},
-    {title:'Акустические компоненты',items:snapshot.audioComponents,label:(x:any)=>[equipmentLabel(x),x.type,x.direction?'· '+x.direction:'',x.quantity? '× '+x.quantity:''].filter(Boolean).join(' ')},
-    {title:'Усилители',items:snapshot.amplifiers,label:(x:any)=>[equipmentLabel(x),x.direction?'· '+x.direction:'',x.quantity?'× '+x.quantity:''].filter(Boolean).join(' ')},
-    {title:'Аккумуляторы',items:snapshot.batteries,label:(x:any)=>equipmentLabel(x)+(x.quantity?' × '+x.quantity:'')},
-    {title:'Генераторы',items:snapshot.generators,label:(x:any)=>equipmentLabel(x)+(x.quantity?' × '+x.quantity:'')},
-  ];
-  return <div className="participant-history-config">
-    <div className="participant-history-config-meta"><span>Конфигурация: <strong>{textValue(snapshot.configurationName)}</strong></span><span>Версия: <strong>{textValue(snapshot.version)}</strong></span></div>
-    {snapshot.vibrationIsolation&&<div className="participant-history-equipment-row"><span>Виброизоляция</span><strong>{snapshot.vibrationIsolation}</strong></div>}
-    {groups.map(group=>Array.isArray(group.items)&&group.items.length>0?<div className="participant-history-equipment-group" key={group.title}><h5>{group.title} <span>{group.items.length}</span></h5><ul>{group.items.map((item:any,index:number)=><li key={item.id??index}>{group.label(item)}</li>)}</ul></div>:null)}
-    {snapshot.additionalDescription&&<div className="participant-history-description"><span>Дополнительное описание</span><p>{snapshot.additionalDescription}</p></div>}
-    {!groups.some(group=>Array.isArray(group.items)&&group.items.length>0)&&!snapshot.vibrationIsolation&&!snapshot.additionalDescription&&<div className="muted">В сохранённом снимке нет подробного перечня оборудования.</div>}
-  </div>;
-}
 function ParticipantPerformanceHistory({history,participantId}:{history:any;participantId:string}){
   const [query,setQuery]=useState('');
   const registrations=Array.isArray(history?.registrations)?history.registrations:[];
@@ -40,11 +23,12 @@ function ParticipantPerformanceHistory({history,participantId}:{history:any;part
         const stage=registration.stage??{},car=registration.car??{},snapshot=registration.configurationSnapshot;
         const results=Array.isArray(registration.results)?registration.results:[];
         const classes=Array.isArray(registration.classes)?registration.classes:[];
-        const archived=Boolean(snapshot&&typeof snapshot==='object'&&Object.keys(snapshot).length>0);
+        const notProvided=entryEquipmentMissing(snapshot);
+        const archived=!notProvided&&Boolean(snapshot&&typeof snapshot==='object'&&Object.keys(snapshot).length>0);
         return <details className="participant-history-event" key={registration.id}>
           <summary className="participant-history-event-heading">
             <div><span className="eyebrow">{textValue(stage.season?.year)} · ЭТАП №{textValue(stage.stageNumber)}</span><h4><AdminEntityLink kind="stage" id={stage.id??registration.stageId}>{textValue(stage.name)}</AdminEntityLink></h4><p>{[stage.city,stage.date?new Date(stage.date).toLocaleDateString('ru-RU'):null].filter(Boolean).join(' · ')}</p></div>
-            <span className={'participant-history-snapshot-status '+(archived?'is-saved':'is-missing')}>{archived?'Снимок сохранён':'Нет снимка'}</span>
+            <span className={'participant-history-snapshot-status '+(archived?'is-saved':'is-missing')}>{notProvided?'Не указано при регистрации':archived?'Снимок сохранён':'Нет снимка'}</span>
           </summary>
           <div className="participant-history-event-meta">
             <div><span>Автомобиль</span><strong><AdminEntityLink kind="car" id={car.id??registration.carId}>{[car.brand,car.model].filter(Boolean).join(' ')||'Автомобиль не указан'}</AdminEntityLink></strong><small>{[car.registrationCountry,car.registrationNumber,car.color].filter(Boolean).join(' · ')||'Данные автомобиля не указаны'}</small></div>

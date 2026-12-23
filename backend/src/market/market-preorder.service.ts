@@ -5,7 +5,7 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import type {MarketPreorderDto,MarketPreorderOfferDto} from './market-preorder.dto';
 import {canListPreorder,preorderQuantity,preorderToday,validatePreorderOffer} from './market-preorder-policy';
-import {marketKey,marketPage} from './market-reservation.service';
+import {marketKey,marketPage,marketPilotEnabled,requireMarketPilot} from './market-reservation.service';
 import {requireMarketSandbox} from './market-sandbox.service';
 
 type Actor=AuthenticatedRequest['user'];
@@ -24,7 +24,7 @@ export class MarketPreorderService{
  constructor(private readonly db:PrismaService){}
  async publicOffers(productId:string){
   requireMarketSandbox();
-  if((await getMarketStorefront(this.db)).storefrontPaused)return {simulation:true,items:[]};
+  if(!await marketPilotEnabled(this.db)||(await getMarketStorefront(this.db)).storefrontPaused)return {simulation:true,items:[]};
   const id=marketKey(productId),inStockOffers=await this.db.marketPreorderOffer.findMany({where:{sku:{productId:id,isActive:true,product:{isActive:true}},
    closesOn:{gte:preorderToday(new Date())},isActive:true},select:offerSelect,orderBy:{skuId:'asc'},take:40});
   const now=new Date();
@@ -72,6 +72,7 @@ export class MarketPreorderService{
   try{
    return await this.db.$transaction(async tx=>{
     const storefront=await lockMarketStorefront(tx);
+    await requireMarketPilot(tx);
     await holdOffer(tx,offerId);
     const old=await tx.marketPreorderRequest.findUnique({where:{userId_requestKey:{userId:actor.sub,requestKey:input.requestKey}},select:receipt});
     if(old){
