@@ -14,7 +14,7 @@ FILES = (
     "venue-control.ps1", "venue-season.ps1", "venue-ca.ps1", "venue-update.ps1", "venue-dialogs.ps1", "venue-firewall.ps1", "venue-coverage.ps1", "venue-directory.ps1", "venue-sync-http.ps1", "ensure-return-keys.mjs",
     "compose.yaml", "Caddyfile", "config/venue-config.js",
     "initdb/010-venue-api-role.sh", "INSTRUCTION.html",
-    "import-stage.mjs", "verify-stage-package.mjs",
+    "import-stage.mjs", "verify-stage-package.mjs", "pending-equipment-interchange.mjs",
     "provision-rustfs.mjs", "venue-judge-permissions.mjs", "provision-existing-staff.mjs", "install-journal.sql", "upgrade-journal-links.sql", "repair-journal-coverage.sql",
     "export-venue-return.mjs", "venue-return-package.mjs", "verify-venue-return.mjs",
     "preview-venue-reconciliation.mjs", "preview-venue-reconciliation-cli.mjs",
