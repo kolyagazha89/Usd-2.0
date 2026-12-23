@@ -550,17 +550,34 @@ async function retainedSeason(){
    headUnits:[],batteries:[],generators:[],audioComponents:[],amplifiers:[]}];
   refreshedSnapshot.configurations.push(sourceConfig);
   // Keep the same stage signer and use the CLI's root-only import connection.
-  const fresh=syntheticSignedStage(undefined,s=>Object.assign(s,refreshedSnapshot),signed.keys);
+  const sameTime=syntheticSignedStage(undefined,s=>Object.assign(s,refreshedSnapshot),signed.keys);
+  const fresh=syntheticSignedStage(undefined,s=>Object.assign(s,refreshedSnapshot,{
+   generatedAt:new Date(Date.parse(signed.container.snapshot.generatedAt)+1).toISOString(),
+  }),signed.keys);
   const dir=await mkdtemp(join(tmpdir(),'usd-directory-refresh-'));
   try{
    const pkg=join(dir,'stage.json'),pem=join(dir,'public.pem');
-   await writeFile(pkg,JSON.stringify(fresh.container),{mode:0o600});
+   await writeFile(pkg,JSON.stringify(sameTime.container),{mode:0o600});
    await writeFile(pem,fresh.publicPem,{mode:0o600});
    const rootEnv={...env,DATABASE_URL:rootUrl.toString(),VENUE_DB_USER:'usd_venue_root',
     VENUE_DB_PASSWORD:process.env.VENUE_DB_ROOT_PASSWORD};
    const run=mode=>execFileSync(process.execPath,['/app/import-stage.mjs',pkg,pem,mode],
     {env:rootEnv,encoding:'utf8',stdio:['ignore','pipe','pipe']});
    const regCount=await normal.registration.count();
+   // The new signed generation fence rejects a different package with the
+   // installed generation time. The entire transaction must roll back.
+   const projection=async()=>Promise.all([
+    normal.participant.count(),normal.car.count(),normal.carConfiguration.count(),
+    normal.carConfigurationVersion.count(),normal.registration.count(),
+    normal.result.findMany({orderBy:{id:'asc'}}),
+    root.auditLog.findMany({where:{entity:'Stage',entityId:second},orderBy:{id:'asc'}}),
+    root.siteSettings.findUnique({where:{id:'default'}}),
+   ]);
+   const beforeConflict=await projection();
+   assert.throws(()=>run('--prepare-roster'),error=>String(error.stderr).includes('INSTALLED_PACKAGE_MISMATCH'));
+   assert.deepEqual(await projection(),beforeConflict,'Conflicting same-generation package must not change retained data');
+   assert.equal((await collectVenueJournal(normal,env)).eventCount,0);
+   await writeFile(pkg,JSON.stringify(fresh.container),{mode:0o600});
    assert.match(run('--apply-directory'),/"addedParticipants":300/);
    assert.equal(await normal.participant.count(),people+300);
    assert.equal(await normal.registration.count(),regCount);
