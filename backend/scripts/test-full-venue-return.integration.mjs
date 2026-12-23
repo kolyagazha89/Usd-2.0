@@ -125,6 +125,34 @@ test('PG18: a central car with the same plate but different owner forces manual 
  }
 });
 
+test('PG18: missing car and existing second car reject with distinct reasons before any return is committed',async()=>{
+ const otherId=uid(191),adapter=postgresFullVenueAdapter(client);
+ for(const otherExists of [false,true]){
+  const packet=structuredClone(changes);
+  packet.events.find(e=>e.payload.table==='Registration').payload.after.carId=otherId;
+  if(otherExists){
+   // Same participant and stage; ownership of the specific equipment version must still match.
+   const otherEvent=structuredClone(packet.events.find(e=>e.payload.table==='Car'));
+   otherEvent.payload.recordId=otherId;
+   Object.assign(otherEvent.payload.after,{id:otherId,model:'Niva',registrationNumber:'А124АА181'});
+   packet.events.splice(2,0,otherEvent);
+   for(const [i,e] of packet.events.entries()){
+    const n=i+1;e.sequence=n;e.payload.sequence=n;
+    e.previousHash=hash(i);e.hash=hash(n);
+   }
+   packet.eventCount=packet.events.length;packet.journalEndHash=packet.events.at(-1).hash;
+  }
+  for(const apply of [false,true]){
+   await assert.rejects(applyCompleteVenueJournal(packet,adapter,{...opts,apply}),
+    {code:otherExists?'CONFIGURATION_CAR_MISMATCH':'RETURN_REFERENCE_MISSING'});
+   assert.equal(await read('Car',car),null);
+   assert.equal(await read('Car',otherId),null);
+   assert.equal(await read('Registration',registration),null);
+   assert.equal((await query("SELECT count(*)::int AS n FROM \"AuditLog\" WHERE action='VENUE_FULL_EVENT_IMPORTED'")).rows[0].n,0);
+  }
+ }
+});
+
 test('PG18: approved LINK transfers same signed registration, number, inspection and score to existing central USD ID',async()=>{
  const centralId=uid(188),adminId=uid(189),reviewId=uid(190);
  await query('INSERT INTO "Participant"(id,"firstName","lastName",city) VALUES ($1,$2,$3,$4)',

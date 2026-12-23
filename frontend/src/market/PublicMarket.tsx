@@ -434,15 +434,16 @@ function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{a
  const history=usePublicResource<Orders>(account&&!id&&!preorderView?shopUrl('/market/orders/me',{page:String(page)}):'');
  const detail=usePublicResource<Order>(account&&id?'/market/orders/me/'+uid(id):'');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
- const [updated,setUpdated]=useState<Order|null>(null);
+ const [updated,setUpdated]=useState<Order|null>(null),[checkingCheckout,setCheckingCheckout]=useState(false);
  if(!account)return <EmptyState title="Мои заказы" action={<Button to={'/login?next='+encodeURIComponent(id?'/market/orders/'+uid(id):'/market/orders')}>Войти в USD</Button>}>Войдите в аккаунт, с которого оформляли заказ.</EmptyState>;
  const data=id?detail:history;
  if(data.loading&&!data.data)return <Loading/>;
  if(data.failed&&!data.data)return <PublicReadError retry={data.retry}>Не удалось загрузить тестовый заказ.</PublicReadError>;
  if(history.data?.enabled===false)return <MarketUnavailable/>;
  const order=updated??detail.data;
+ const waiting=checkingCheckout&&order?.state==='HELD';
  async function cancel(value:Order){
-  if(busy)return;
+  if(busy||waiting)return;
   setBusy(true);setError('');
   try{setUpdated(await apiPatch<Order>('/market/orders/me/'+uid(value.id)+'/cancel',{}));setConfirm(false)}
   catch(e){setError(message(e,'Не удалось отменить резерв.'))}
@@ -451,11 +452,11 @@ function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{a
  if(id&&order)return <section className="p-section usd-market-order" aria-label="Тестовый заказ">
   <Link className="u-back" to={marketOrderListPath(query.get('fromPage'))}>К моим заказам</Link>
   <div className="u-panel usd-market-card"><h2>Тестовый заказ №{order.id.slice(0,8)}</h2>
-   <p role="status">{order.paidCancellation?'Отменён до отгрузки':order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p>
+   <p role="status">{waiting?'Статус заказа уточняется':order.paidCancellation?'Отменён до отгрузки':order.deliveredAt?'Тестовый заказ доставлен':order.issuedAt?'Тестовый заказ выдан':order.lines.some(line=>(line.issuedQuantity??0)>0)?'Тестовый заказ выдан частично':orderState[order.state]}</p>
    {!order.testPayment&&(!sandbox||paused||order.state!=='HELD')&&<p>
     {order.receivingMethod==='PICKUP'?'Самовывоз':'Склад'} · {order.warehouse.name}
    </p>}
-   {order.state==='HELD'&&<p>Резерв до {marketTime(order.expiresAt)} по времени устройства.</p>}
+   {order.state==='HELD'&&!waiting&&<p>Резерв до {marketTime(order.expiresAt)} по времени устройства.</p>}
    <ul className="usd-market-order-items">{order.lines.map(line=><li key={line.id}>
     <span>{line.title} · {line.variant} · {line.quantity} шт.{line.issuedQuantity?' · тестово выдано: '+line.issuedQuantity:''}</span><strong>{price(line.subtotalMinor)}</strong>
    </li>)}</ul>
@@ -469,11 +470,11 @@ function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{a
     </dl>
     <small>Подтверждено <time dateTime={order.testPayment.approvedAt}>{marketTime(order.testPayment.approvedAt)}</time>. Это не кассовый чек.</small>
    </section>:<p><span>Товары: </span><strong className="usd-market-price">{price(order.totalMinor)}</strong></p>}
-   <p>{order.paidCancellation?'Тестовая оплата отменена полностью: '+price(order.paidCancellation.totalMinor)+'. Реальные деньги не списывались.':order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>
+   {!waiting&&<p>{order.paidCancellation?'Тестовая оплата отменена полностью: '+price(order.paidCancellation.totalMinor)+'. Реальные деньги не списывались.':order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>}
    {detail.failed&&<PublicReadError retry={detail.retry} stale>Не удалось обновить заказ.</PublicReadError>}
   </div>
-  {sandbox&&!paused&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout order={order} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
-  {order.state==='HELD'&&<div className="usd-market-cancel">
+  {((sandbox&&!paused)||waiting)&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout allowNewActions={!!sandbox&&!paused} key={order.id} order={order} onCheckingChange={setCheckingCheckout} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
+  {order.state==='HELD'&&!waiting&&<div className="usd-market-cancel">
    {error&&<p role="alert">{error}</p>}
    <div className="u-actions">{confirm?<><span>Отменить резерв?</span>
     <button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>void cancel(order)}>Подтвердить отмену</button>

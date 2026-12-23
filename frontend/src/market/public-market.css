@@ -89,3 +89,6 @@ body .usd-live .usd-market-order .u-btn:hover{transform:none}
  .usd-market-search{grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr)) auto}
  .usd-market-search .usd-market-filter-actions{grid-column:5}
 }
+
+.usd-market-checkout-recovery{display:grid;justify-items:start;gap:.65rem}
+.usd-market-checkout-recovery p{margin:0}

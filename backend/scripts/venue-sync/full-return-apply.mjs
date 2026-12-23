@@ -530,6 +530,24 @@ export async function applyCompleteVenueJournal(snapshot,adapter,options={}){
      await tx.removeStageSlot(table,displaced,stageId);
     }
    }
+   // An entrant may bring two cars; membership in the signed stage roster
+   // alone does not bind a version to this specific car. Resolve the pair
+   // after identity remapping and earlier inserts, inside the same transaction.
+   if(table==='Registration'&&effectiveKind==='INSERT'){
+    const version=UUID.test(after.configurationVersionId??'')
+     ?await tx.getRow('CarConfigurationVersion',after.configurationVersionId):null;
+    const configuration=version&&UUID.test(version.configurationId??'')
+     ?await tx.getRow('CarConfiguration',version.configurationId):null;
+    if(!configuration)
+     reject('registration equipment reference is missing','RETURN_REFERENCE_MISSING');
+    if(configuration.carId!==after.carId){
+     // Distinguish an absent FK from two existing, incompatible vehicles;
+     // both abort this transaction, but offline clients handle them differently.
+     if(!UUID.test(after.carId??'')||!await tx.getRow('Car',after.carId))
+      reject('registration car reference is missing','RETURN_REFERENCE_MISSING');
+     reject('equipment version is not linked to the registration car','CONFIGURATION_CAR_MISMATCH');
+    }
+   }
    if(p.table==='Registration'&&p.operation!=='DELETE'&&after.status==='ACTIVE'
     &&!await tx.participantEligible(after.participantId,stageId))
     reject('DISQUALIFIED central participant','PARTICIPANT_NOT_ELIGIBLE');
