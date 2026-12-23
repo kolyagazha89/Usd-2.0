@@ -17,7 +17,7 @@ function cost(value:string){
  const n=Math.round(Number(text)*100);
  return n>=0&&n<=10_000_000?n:null;
 }
-export default function MarketReceiving({points,variants,onChange,initialSku=''}:{points:Point[];variants:Choice[];onChange:()=>void;initialSku?:string}){
+export default function MarketReceiving({points,variants,onChange,operatorId,initialSku=''}:{operatorId:string;points:Point[];variants:Choice[];onChange:()=>void;initialSku?:string}){
  const activePoints=points.filter(row=>row.isActive);
  const [sku,setSku]=useState(initialSku),[point,setPoint]=useState(''),[supplier,setSupplier]=useState(''),[supplierName,setSupplierName]=useState('');
  const [batch,setBatch]=useState(''),[date,setDate]=useState(''),[quantity,setQuantity]=useState('1'),[unitPrice,setUnitPrice]=useState('');
@@ -79,7 +79,7 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
    </li>)}</ul>
   </details>
   {data.data&&suppliers.length>0&&data.data.receiptDocuments!==true&&!busy&&!key&&<MarketStockProductScan onPicked={item=>{setScanned(item);setSku(item.id);changed();}}/>}
-  {suppliers.length>0&&(data.data?.receiptDocuments===true?<MarketReceiptDocument points={points} suppliers={suppliers} variants={variants} initialSku={initialSku} onPosted={()=>{data.retry();onChange()}}/>:<form className="usd-market-admin-form" aria-label="Приход новой партии" onSubmit={event=>void record(event)}>
+  {data.data?.receiptDocuments===true?<MarketReceiptDocument operatorId={operatorId} points={points} suppliers={suppliers} variants={variants} initialSku={initialSku} onPosted={()=>{data.retry();onChange()}}/>:suppliers.length>0&&<form className="usd-market-admin-form" aria-label="Приход новой партии" onSubmit={event=>void record(event)}>
    <div className="form-grid-2">
     <label>Поставщик<select aria-label="Поставщик" value={supplier} disabled={busy} onChange={event=>{setSupplier(event.target.value);changed()}}><option value="">Выберите поставщика</option>
      {suppliers.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
@@ -95,7 +95,7 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
    </div>
    {minor!==null&&Number.isSafeInteger(quantityNum)&&quantityNum>0&&quantityNum<=1000000&&<p>Тестовая себестоимость партии: {price(minor*quantityNum)}</p>}
    <button className="primary-button" type="submit" disabled={!valid||busy}>Записать тестовый приход</button>
-  </form>)}
+  </form>}
   {data.data&&!suppliers.length&&<p>Сначала добавьте активного поставщика.</p>}
   {data.data?.receiptDocuments===true&&<h3>История партий по товарам</h3>}
   {data.data?.lots.length===0&&<p>Приходных партий ещё нет.</p>}

@@ -260,7 +260,7 @@ suite('online Market USD ID pickup on disposable PostgreSQL 18',()=>{
   const rollback=(await post('/market/sandbox/orders/'+another.id+'/issue-code',buyer).expect(201)).body;
   await post('/market/sandbox/desk/'+another.id,operator,{pin:rollback.pin,confirmed:true}).expect(201);
  });
- it('carries one auto-SKU through receipt, transfer, reservation, pickup and quarantine via HTTP',async()=>{
+ it('carries one auto-SKU through receipt, transfer, reservation, pickup, quarantine, refund and resale via HTTP',async()=>{
   const http=request(app.getHttpServer());
   const post=(path:string,who:string,body:object={})=>http.post('/market/'+path).set('Authorization',tokens[who]).send(body);
   const oldTransfer=process.env.USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED;
@@ -306,9 +306,33 @@ suite('online Market USD ID pickup on disposable PostgreSQL 18',()=>{
    const quarantine=await http.patch('/market/admin/sandbox/returns/'+claimed.id).set('Authorization',tokens[admin])
     .send({action:'RECEIVE',revision:claimed.revision}).expect(200);
    expect(quarantine.body.state).toBe('QUARANTINED');expect(await balance(point)).toMatchObject({onHand:3,reserved:0});
+   const orderAgain={requestKey:randomUUID(),warehouseId:point,receivingMethod:'EVENT',receivingStageId:stage,
+    quotedTotalMinor:3600,items:[{skuId:sku.id,quantity:4,expectedColor:'Чёрный',expectedSize:'M'}]};
+   // The quarantined return has not restored sellable stock. A second buyer cannot reserve it.
+   await post('orders',buyer,orderAgain).expect(409);
+   const settlement=async()=>(await http.get('/market/admin/sandbox/settlement').set('Authorization',tokens[admin]).expect(200)).body.totals;
+   const beforeRefund=await settlement();
+   const refundPath='/market/admin/sandbox/returns/'+claimed.id;
+   const restock=()=>http.patch(refundPath).set('Authorization',tokens[admin]).send({action:'RESTOCK',revision:quarantine.body.revision});
+   const decisions=await Promise.all([restock(),restock()]);
+   expect(decisions.map(r=>r.status).sort()).toEqual([200,409]);
+   expect(decisions.find(r=>r.status===200)?.body).toMatchObject({state:'TEST_REFUNDED',creditMinor:900});
+   expect(await balance(point)).toMatchObject({onHand:4,reserved:0});
+   const afterRefund=await settlement();
+   expect(afterRefund.refunds-beforeRefund.refunds).toBe(1);
+   expect(afterRefund.refundMinor-beforeRefund.refundMinor).toBe(900);
+   expect(afterRefund.grossMinor).toBe(beforeRefund.grossMinor);
+   // The now-available returned item can be sold, but not a fifth one.
+   const replay=(await post('orders',buyer,orderAgain).expect(201)).body;
+   expect(replay.state).toBe('HELD');expect(await balance(point)).toMatchObject({onHand:4,reserved:4});
+   await post('orders',buyer,{...orderAgain,requestKey:randomUUID(),quotedTotalMinor:900,items:[{...orderAgain.items[0],quantity:1}]}).expect(409);
+   const cancel=()=>http.patch('/market/orders/me/'+replay.id+'/cancel').set('Authorization',tokens[buyer]).send({});
+   await cancel().expect(200);await cancel().expect(200);
+   expect(await balance(point)).toMatchObject({onHand:4,reserved:0});
+   expect(await balance(alien)).toMatchObject({onHand:3,reserved:0});
    const ledger=await db.marketStockMovement.findMany({where:{inventory:{skuId:sku.id}},select:{kind:true,quarantineDelta:true}});
-   expect(ledger.map(l=>l.kind).sort()).toEqual(['LOT_RECEIVE','TRANSFER_OUT','TRANSFER_IN','RESERVE','ISSUE','QUARANTINE'].sort());
-   expect(ledger.reduce((sum,l)=>sum+l.quarantineDelta,0)).toBe(1);
+   expect(ledger.map(l=>l.kind).sort()).toEqual(['LOT_RECEIVE','TRANSFER_OUT','TRANSFER_IN','RESERVE','ISSUE','QUARANTINE','RETURN_RESTOCK','RESERVE','RELEASE'].sort());
+   expect(ledger.reduce((sum,l)=>sum+l.quarantineDelta,0)).toBe(0);
   } finally {
    if(oldTransfer===undefined)delete process.env.USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED;
    else process.env.USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED=oldTransfer;

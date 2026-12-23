@@ -245,7 +245,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
     {tab==='shipments'&&status.data?.sandbox&&<MarketShipmentDesk onChange={resource.retry}/>}
     {tab==='deskAccess'&&status.data?.sandbox&&<MarketDeskAccess points={points}/>}
     {tab==='counts'&&status.data?.sandbox&&<MarketCounts points={points} variants={variants} onChange={resource.retry}/>}
-    {tab==='receiving'&&status.data?.sandbox&&<MarketReceiving key={receivingSku} initialSku={receivingSku} points={points} variants={variants} onChange={resource.retry}/>}
+    {tab==='receiving'&&status.data?.sandbox&&<MarketReceiving key={operatorId+':'+receivingSku} operatorId={operatorId} initialSku={receivingSku} points={points} variants={variants} onChange={resource.retry}/>}
     {(tab==='stock'||tab==='catalog'||tab==='labels'||tab==='preorder')&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
      <button type="button" className="secondary-button" disabled={!page||busy} onClick={()=>setPage(n=>n-1)}>Назад</button>
      <button type="button" className="secondary-button" disabled={!resource.data.hasMore||busy} onClick={()=>setPage(n=>n+1)}>Дальше</button>

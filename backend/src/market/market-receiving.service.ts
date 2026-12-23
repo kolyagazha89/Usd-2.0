@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {isUUID} from 'class-validator';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -106,6 +107,13 @@ export class MarketReceivingService{
   return {items:items.map(({product,...sku})=>({...sku,title:product.title}))};
  }
 
+ async submittedDocument(actor:Actor,requestKey:string){
+  admin(actor);
+  if(!isUUID(requestKey,'4'))throw new BadRequestException('Некорректный номер операции.');
+  // Absence is an observation, not permission to generate a new key: the original POST may still be in flight.
+  const doc=await this.db.marketReceiptDocument.findUnique({where:{requestKey},select:documentSelect});
+  return {requestKey,document:doc?documentView(doc):null};
+ }
  async documents(actor:Actor,page?:string) {
   admin(actor);
   const at=marketPage(page),limit=12;
@@ -127,19 +135,22 @@ export class MarketReceivingService{
    }
    await this.lockReference(tx,identity);
    if(await tx.marketReceivingLot.findFirst({where:{supplierId,warehouseId,batchCode},select:{id:true}}))
-    throw new ConflictException('Такой номер уже проведён для поставщика на этом складе. Проверьте журнал.');
+    throw new ConflictException({code:'MARKET_RECEIPT_REJECTED',requestKey:input.requestKey,message:'Такой номер уже проведён для поставщика на этом складе. Проверьте журнал.'});
    // Keep the selected supplier, location and SKU active through commit; not the public storefront flag.
    const supplier=await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "MarketSupplier" WHERE "id"=${supplierId} AND "isActive" FOR SHARE`;
    const warehouse=await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "MarketWarehouse" WHERE "id"=${warehouseId} AND "isActive" FOR SHARE`;
    const skus=await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "MarketSku" WHERE "id" IN (${Prisma.join(lines.map(l=>l.skuId))})
       AND "isActive" AND "currency"='RUB' ORDER BY "id" FOR SHARE`;
-   if(!supplier.length||!warehouse.length||skus.length!==lines.length) throw new NotFoundException('Товар, склад или поставщик недоступен для этого прихода.');
+   if(!supplier.length||!warehouse.length||skus.length!==lines.length) throw new NotFoundException({code:'MARKET_RECEIPT_REJECTED',requestKey:input.requestKey,message:'Товар, склад или поставщик недоступен для этого прихода.'});
    const doc=await tx.marketReceiptDocument.create({data:{...identity,requestKey:input.requestKey},select:{id:true}});
    // Acquire balance rows in a deterministic order, while preserving the operator's display order.
    const sorted=[...lines].sort((a,b)=>a.skuId<b.skuId?-1:1);
    const links:{documentId:string;lotId:string;position:number}[]=[];
    for(const {skuId,quantity,unitCostMinor,position} of sorted) {
-    const lot=await this.postLot(tx,actor,{...identity,skuId},{quantity,unitCostMinor,requestKey:randomUUID()});
+    const lot=await this.postLot(tx,actor,{...identity,skuId},{quantity,unitCostMinor,requestKey:randomUUID()}).catch((error:unknown)=>{
+     if(error instanceof ConflictException)throw new ConflictException({code:'MARKET_RECEIPT_REJECTED',requestKey:input.requestKey,message:error.message});
+     throw error;
+    });
     links.push({documentId:doc.id,lotId:lot.id,position});
    }
    await tx.marketReceiptDocumentLine.createMany({data:links});

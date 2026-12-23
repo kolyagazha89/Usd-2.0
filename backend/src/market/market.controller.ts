@@ -100,6 +100,8 @@ export class MarketController{
  receiptSkus(@Req() req:AuthenticatedRequest,@Query('q') q?:string){return this.receiving.skus(req.user,q);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/receiving/documents')
  receiptDocuments(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.receiving.documents(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/receiving/documents/submitted/:key')
+ submittedReceiptDocument(@Req() req:AuthenticatedRequest,@Param('key') key:string){return this.receiving.submittedDocument(req.user,key);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Post('admin/sandbox/receiving/documents')
  postReceiptDocument(@Req() req:AuthenticatedRequest,@Body() dto:MarketReceiptDocumentDto){return this.receiving.receiveDocument(req.user,dto);}
  @Roles('ADMIN') @Post('admin/sandbox/receiving')

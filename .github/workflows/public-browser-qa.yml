@@ -268,10 +268,13 @@ jobs:
         run: node scripts/candidate-browser-qa.mjs
       - name: Check the Market operator journey and interrupted issue confirmation
         run: node scripts/market-operator-browser-qa.mjs
-      - name: Verify a multi-line receipt and an interrupted acknowledgement
+      - name: Verify multi-line receipt recovery after reload in Chromium and WebKit
         env:
-          USD_CANDIDATE_QA_WIDTHS: "320,390,1440"
-        run: node scripts/market-receipt-browser-qa.mjs
+          USD_CANDIDATE_QA_WIDTHS: "320,375,390,430,1440"
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" node scripts/market-receipt-browser-qa.mjs
+          done
       - name: Verify warehouse label printing and camera lookup on both engines
         env:
           USD_QA_WIDTHS: "390,1440"
