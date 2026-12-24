@@ -53,7 +53,7 @@ export async function providerRefundCapability(tx:Prisma.TransactionClient,actor
  if(!order||!a||!plan)return null;
  const shape={version:plan.version,totalMinor:plan.totalMinor};
  if(a.refund)return {...shape,available:false,existing:true};
- try{const proof=exact(order,plan.version,plan.totalMinor,true);config(proof.a);}
+ try{const proof=exact(order,plan.version,plan.totalMinor,true);testShop(config(proof.a));}
  catch{return {...shape,available:false,existing:false};}
  return {...shape,available:true,existing:false};
 }

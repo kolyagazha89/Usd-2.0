@@ -43,6 +43,9 @@ export async function testProviderRefund({http,db,sql,actor,staff,issue,items,ve
   await http.get(cap).set('x-fixture-user','qa-staff').expect(200).expect(rs=>assert.equal(rs.body.refund,null));
   process.env.USD_MARKET_PROVIDER_TEST_REFUNDS_ENABLED='true';
   await http.get(cap).set('x-fixture-user','qa-staff').expect('Cache-Control','private, no-store').expect(200).expect(rs=>assert.deepEqual(rs.body,{test:true,orderId:id,state:'TEST_PAID',providerOrder:true,cdekOrder:false,refund:{available:true,existing:false,version:1,totalMinor:10000},shipment:null}));
+  const savedKey=process.env.USD_YK_TEST_SECRET;delete process.env.USD_YK_TEST_SECRET;
+  await http.get(cap).set('x-fixture-user','qa-staff').expect(200).expect(rs=>assert.equal(rs.body.refund.available,false));
+  process.env.USD_YK_TEST_SECRET=savedKey;
   await request(id,i,'buyer').expect(403);await request(id,{...i,confirmed:false}).expect(400);
   await request(id,{...i,status:'succeeded'}).expect(400);await request(id,{...i,expectedTotalMinor:5}).expect(409);
   notRefundable.add(id);await request(id,i).expect(409);notRefundable.delete(id);

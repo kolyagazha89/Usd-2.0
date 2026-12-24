@@ -388,7 +388,7 @@ export async function cdekShipmentCapability(tx:Db,orderId:string,version:number
  if(!cdekShipmentEnabled(env)||!previewConfig(env)?.orderIds.includes(orderId))return null;
  const existing=await tx.marketCdekSandboxShipment.findUnique({where:{orderId},select:{id:true}});
  if(existing)return {version,available:false,existing:true};
- try{await source(tx,orderId,version,'USDT-'+randomUUID().replace(/-/g,''),env);}
+ try{dispatchFromEnv(env);await source(tx,orderId,version,'USDT-'+randomUUID().replace(/-/g,''),env);}
  catch(e){if(e instanceof PreviewError||e instanceof DeliveryError)return {version,available:false,existing:false};throw e;}
  return {version,available:true,existing:false};
 }
