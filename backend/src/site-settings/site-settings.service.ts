@@ -1,6 +1,6 @@
 import {newsPhotoReferences,readNewsBlocks} from './news-article';
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
-import {parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
+import {customerStorefrontPaused,parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
 import {fromStudioApplication,isStudioPlacement,publicPartner,retainStudioOwnerVisibilityInPartnerPatch,studioOwnerVisibilityVersion,studioPlacement} from './studio-placement';
@@ -446,7 +446,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro,storefrontPaused:s.market.storefrontPaused},
+        market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro,storefrontPaused:customerStorefrontPaused(s.market)},
         features:{...s.featureControls,marketSandbox:s.featureControls?.marketPilot===true&&marketSandboxEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {

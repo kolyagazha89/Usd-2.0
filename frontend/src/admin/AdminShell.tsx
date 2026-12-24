@@ -152,7 +152,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  useEffect(()=>{
   if(venueMode||user.role!=='ADMIN')return;
   let live=true;
-  apiGet<{enabled:boolean}>('/market/status').then(info=>{if(live)setMarketPilot(info.enabled===true)}).catch(()=>{});
+  apiGet<{enabled:boolean;stockOperations?:boolean}>('/market/status').then(info=>{if(live)setMarketPilot(info.enabled===true||info.stockOperations===true)}).catch(()=>{});
   return()=>{live=false};
  },[venueMode,user.role]);
  const visibleNav=nav.filter(x=>{if(x.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;

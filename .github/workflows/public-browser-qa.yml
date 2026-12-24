@@ -274,6 +274,7 @@ jobs:
         run: |
           for engine in chromium webkit; do
             USD_BROWSER_ENGINE="$engine" node scripts/market-receipt-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_QA_STOCK_PREPARATION=1 USD_CANDIDATE_QA_WIDTHS=375 node scripts/market-receipt-browser-qa.mjs
           done
       - name: Verify warehouse label printing and camera lookup on both engines
         env:

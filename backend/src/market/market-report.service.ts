@@ -1,10 +1,10 @@
-import {BadRequestException,ForbiddenException,Injectable} from '@nestjs/common';
+import {BadRequestException,Injectable} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import type {MarketMovementKind} from '../generated/prisma/enums';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
-import {requireMarketSandbox} from './market-sandbox.service';
+import {warehouseAdmin,type WarehouseMode} from './market-stock-access';
 import {csvCell,stockReportFilter} from './market-report-policy';
 import {settlementRange} from './market-settlement-policy';
 
@@ -14,7 +14,6 @@ type Row={skuId:string;warehouseId:string;code:string;title:string;variant:strin
 type Totals={rows:number;onHand:number;reserved:number;available:number;quarantine:number;incoming:number};
 const pageSize=30,exportLimit=2500;
 
-function admin(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw new ForbiddenException();}
 function base(warehouseId:string|null,low:number|null){
  return Prisma.sql`WITH transfer_remaining AS (
   SELECT "skuId","toId" AS "warehouseId",quantity::bigint AS incoming
@@ -88,8 +87,8 @@ function publicMovement({inventory,actor,kind,transferOperationLine,...row}:Move
 @Injectable()
 export class MarketReportService{
  constructor(private readonly db:PrismaService){}
- async report(actor:Actor,warehouse?:string,lowAt?:string,page?:string){
-  admin(actor);const where=warehouse?marketKey(warehouse):null,low=stockReportFilter(lowAt),current=marketPage(page),query=base(where,low);
+ async report(actor:Actor,warehouse?:string,lowAt?:string,page?:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);const where=warehouse?marketKey(warehouse):null,low=stockReportFilter(lowAt),current=marketPage(page),query=base(where,low);
   return this.db.$transaction(async tx=>{
    const [items,groups]=await Promise.all([
     tx.$queryRaw<Row[]>`${query} ${ordered} LIMIT ${pageSize+1} OFFSET ${current*pageSize}`,
@@ -98,32 +97,32 @@ export class MarketReportService{
      coalesce(sum(quarantine),0)::double precision AS quarantine,coalesce(sum(incoming),0)::double precision AS incoming
      FROM (${query}) report`,
    ]);
-   return {items:items.slice(0,pageSize),summary:groups[0],hasMore:items.length>pageSize&&current<99,simulation:true};
+   return {items:items.slice(0,pageSize),summary:groups[0],hasMore:items.length>pageSize&&current<99,simulation:mode==='sandbox'};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
- async export(actor:Actor,warehouse?:string,lowAt?:string){
-  admin(actor);const query=base(warehouse?marketKey(warehouse):null,stockReportFilter(lowAt));
+ async export(actor:Actor,warehouse?:string,lowAt?:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);const query=base(warehouse?marketKey(warehouse):null,stockReportFilter(lowAt));
   const items=await this.db.$queryRaw<Row[]>`${query} ${ordered} LIMIT ${exportLimit+1}`;
   const header=['Точка','Товар','Вариант','SKU','Статус','На полке','В резерве','Доступно','В карантине','В пути к точке'];
   const rows=items.slice(0,exportLimit).map(row=>[row.warehouse,row.title,row.variant,row.code,row.active?'Активен':'Скрыт',
    row.onHand,row.reserved,row.available,row.quarantine,row.incoming]);
-  return {csv:[header,...rows].map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n',rows:rows.length,truncated:items.length>exportLimit,simulation:true};
+  return {csv:[header,...rows].map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n',rows:rows.length,truncated:items.length>exportLimit,simulation:mode==='sandbox'};
  }
- async journal(actor:Actor,input:MovementFilter){
-  admin(actor);const {where,from,to}=journalFilter(input),page=marketPage(input.page);
+ async journal(actor:Actor,input:MovementFilter,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);const {where,from,to}=journalFilter(input),page=marketPage(input.page);
   const items=await this.db.marketStockMovement.findMany({where,select:movementSelect,orderBy:latest,take:pageSize+1,skip:page*pageSize});
   return {from,to,items:items.slice(0,pageSize).map(publicMovement),hasMore:items.length>pageSize&&page<99,
-   kinds:Object.entries(operationLabels).map(([id,label])=>({id,label})),timeZone:'Europe/Moscow',simulation:true};
+   kinds:Object.entries(operationLabels).map(([id,label])=>({id,label})),timeZone:'Europe/Moscow',simulation:mode==='sandbox'};
  }
- async journalExport(actor:Actor,input:MovementFilter){
-  admin(actor);const {where,from,to}=journalFilter(input);
+ async journalExport(actor:Actor,input:MovementFilter,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);const {where,from,to}=journalFilter(input);
   const items=await this.db.marketStockMovement.findMany({where,select:movementSelect,orderBy:latest,take:exportLimit+1});
   const header=['Дата и время (МСК)','Точка','Товар','Вариант','SKU','Операция','Причина','Сотрудник',
    'Изменение на полке','Изменение резерва','Изменение карантина','На полке после','Резерв после'];
   const rows=items.slice(0,exportLimit).map(publicMovement).map(row=>[moscowClock.format(row.createdAt),row.warehouse,row.title,
    row.variant,row.code,row.label,row.reason,row.operator??'',row.onHandDelta,row.reservedDelta,row.quarantineDelta,row.onHandAfter,row.reservedAfter]);
   return {csv:[header,...rows].map(row=>row.map(csvCell).join(';')).join('\r\n')+'\r\n',
-   rows:rows.length,truncated:items.length>exportLimit,simulation:true,from,to};
+   rows:rows.length,truncated:items.length>exportLimit,simulation:mode==='sandbox',from,to};
  }
 
 }

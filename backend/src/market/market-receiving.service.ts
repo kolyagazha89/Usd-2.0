@@ -1,17 +1,16 @@
 import {randomUUID} from 'node:crypto';
 import {isUUID} from 'class-validator';
-import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
+import {BadRequestException,ConflictException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
-import {requireMarketSandbox} from './market-sandbox.service';
+import {warehouseAdmin,type WarehouseMode} from './market-stock-access';
 import {batchReference,supplierLabel} from './market-receiving-policy';
 import {documentInput,documentSelect,documentView,sameDocument} from './market-receipt-document';
 import type {MarketLotDto,MarketReceiptDocumentDto,MarketSupplierDto} from './market-receiving.dto';
 
 type Actor=AuthenticatedRequest['user'];
-function admin(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw new ForbiddenException();}
 const supplierSelect={id:true,name:true,isActive:true} as const;
 const select={id:true,skuId:true,warehouseId:true,supplierId:true,batchCode:true,quantity:true,unitCostMinor:true,receivedOn:true,
  sku:{select:{code:true,variant:true,product:{select:{title:true}}}},warehouse:{select:{name:true}},supplier:{select:{name:true}}} as const;
@@ -19,16 +18,16 @@ const select={id:true,skuId:true,warehouseId:true,supplierId:true,batchCode:true
 @Injectable()
 export class MarketReceivingService{
  constructor(private readonly db:PrismaService){}
- async queue(actor:Actor,page?:string){
-  admin(actor);const at=marketPage(page),limit=12;
+ async queue(actor:Actor,page?:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);const at=marketPage(page),limit=12;
   const [lots,suppliers]=await Promise.all([
    this.db.marketReceivingLot.findMany({select,orderBy:[{receivedOn:'desc'},{createdAt:'desc'},{id:'desc'}],take:limit+1,skip:at*limit}),
    this.db.marketSupplier.findMany({select:supplierSelect,orderBy:[{isActive:'desc'},{name:'asc'}],take:100}),
   ]);
   return {receiptDocuments:true,lots:lots.slice(0,limit),suppliers,hasMore:lots.length>limit&&at<99};
  }
- async supplier(actor:Actor,input:MarketSupplierDto,id?:string){
-  admin(actor);const data={...supplierLabel(input.name),isActive:input.isActive};
+ async supplier(actor:Actor,input:MarketSupplierDto,id?:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);const data={...supplierLabel(input.name),isActive:input.isActive};
   try{
    if(!id)return await this.db.marketSupplier.create({data,select:supplierSelect});
    const item=await this.db.marketSupplier.updateMany({where:{id:marketKey(id)},data});
@@ -40,7 +39,7 @@ export class MarketReceivingService{
   }
  }
  async receive(actor:Actor,input:MarketLotDto){
-  admin(actor);
+  warehouseAdmin(actor);
   const scene={skuId:marketKey(input.skuId),warehouseId:marketKey(input.warehouseId),supplierId:marketKey(input.supplierId)};
   const identity={...scene,...batchReference(input.batchCode,input.receivedOn)};
   return this.db.$transaction(async tx=>{
@@ -69,7 +68,7 @@ export class MarketReceivingService{
 
  private async postLot(tx:Prisma.TransactionClient, actor:Actor,
    identity:{skuId:string;warehouseId:string;supplierId:string;batchCode:string;receivedOn:string},
-   input:{quantity:number;unitCostMinor:number;requestKey:string}){
+   input:{quantity:number;unitCostMinor:number;requestKey:string},mode:WarehouseMode='sandbox'){
    const {skuId,warehouseId}=identity;
    const stock = await tx.$queryRaw<{id:string;onHand:number;reserved:number}[]>`
      INSERT INTO "MarketInventory" ("id","skuId","warehouseId","onHand","reserved","updatedAt")
@@ -89,13 +88,13 @@ export class MarketReceivingService{
     throw error;
    }
    await tx.marketStockMovement.create({data:{inventoryId:after.id,actorUserId:actor.sub,receivingLotId:lot.id,
-    kind:'LOT_RECEIVE',reason:'Тестовый приход партии '+identity.batchCode,onHandDelta:input.quantity,
+    kind:'LOT_RECEIVE',reason:(mode==='stock'?'Приход партии ':'Тестовый приход партии ')+identity.batchCode,onHandDelta:input.quantity,
     onHandAfter:after.onHand,reservedAfter:after.reserved}});
    return lot;
  }
 
- async skus(actor:Actor,q?:string) {
-  admin(actor);
+ async skus(actor:Actor,q?:string,mode:WarehouseMode='sandbox') {
+  warehouseAdmin(actor,mode);
   if(q!==undefined && (typeof q!=='string'||q.length>100)) throw new BadRequestException('Сократите запрос до 100 символов.');
   const search=(q??'').trim();
   // LIKE metacharacters are literal SKU/name text in this operator search.
@@ -107,23 +106,23 @@ export class MarketReceivingService{
   return {items:items.map(({product,...sku})=>({...sku,title:product.title}))};
  }
 
- async submittedDocument(actor:Actor,requestKey:string){
-  admin(actor);
+ async submittedDocument(actor:Actor,requestKey:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);
   if(!isUUID(requestKey,'4'))throw new BadRequestException('Некорректный номер операции.');
   // Absence is an observation, not permission to generate a new key: the original POST may still be in flight.
   const doc=await this.db.marketReceiptDocument.findUnique({where:{requestKey},select:documentSelect});
   return {requestKey,document:doc?documentView(doc):null};
  }
- async documents(actor:Actor,page?:string) {
-  admin(actor);
+ async documents(actor:Actor,page?:string,mode:WarehouseMode='sandbox') {
+  warehouseAdmin(actor,mode);
   const at=marketPage(page),limit=12;
   const result=await this.db.marketReceiptDocument.findMany({select:documentSelect,
    orderBy:[{receivedOn:'desc'},{createdAt:'desc'},{id:'desc'}],skip:at*limit,take:limit+1});
   return {items:result.slice(0,limit).map(documentView),hasMore:result.length>limit&&at<99};
  }
 
- async receiveDocument(actor:Actor,input:MarketReceiptDocumentDto) {
-  admin(actor);
+ async receiveDocument(actor:Actor,input:MarketReceiptDocumentDto,mode:WarehouseMode='sandbox') {
+  warehouseAdmin(actor,mode);
   const normalized=documentInput(input),{identity,lines}=normalized;
   const {supplierId,warehouseId,batchCode}=identity;
   return this.db.$transaction(async tx=>{
@@ -147,7 +146,7 @@ export class MarketReceivingService{
    const sorted=[...lines].sort((a,b)=>a.skuId<b.skuId?-1:1);
    const links:{documentId:string;lotId:string;position:number}[]=[];
    for(const {skuId,quantity,unitCostMinor,position} of sorted) {
-    const lot=await this.postLot(tx,actor,{...identity,skuId},{quantity,unitCostMinor,requestKey:randomUUID()}).catch((error:unknown)=>{
+    const lot=await this.postLot(tx,actor,{...identity,skuId},{quantity,unitCostMinor,requestKey:randomUUID()},mode).catch((error:unknown)=>{
      if(error instanceof ConflictException)throw new ConflictException({code:'MARKET_RECEIPT_REJECTED',requestKey:input.requestKey,message:error.message});
      throw error;
     });

@@ -1,3 +1,4 @@
+import {realStockEnabled} from './market-stock-access';
 import {MarketEventPickupService} from './market-event-pickup.service';
 import {MarketEventPickupIssueDto,MarketEventPickupLookupDto,MarketEventPickupReadinessDto} from './market-event-pickup.dto';
 import {eventPickupProofEnabled} from './market-event-pickup.policy';
@@ -42,7 +43,7 @@ export class MarketController{
  constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly transferDocuments:MarketTransferDocumentService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService,private readonly eventPickup:MarketEventPickupService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
- async status(){const sandbox=marketSandboxEnabled(),enabled=await this.catalogService.enabled();return {enabled,storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
+ async status(){const sandbox=marketSandboxEnabled(),enabled=await this.catalogService.enabled();return {enabled,...(realStockEnabled()?{stockOperations:true}:{}),storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
   ...(enabled&&eventPickupProofEnabled()?{eventPickupProof:true}:{}),
   ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')

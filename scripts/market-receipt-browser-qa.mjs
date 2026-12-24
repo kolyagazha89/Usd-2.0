@@ -8,7 +8,7 @@ import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
 const load=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'));
-const browserEngine=process.env.USD_BROWSER_ENGINE||'chromium';
+const browserEngine=process.env.USD_BROWSER_ENGINE||'chromium',real=process.env.USD_QA_STOCK_PREPARATION==='1';
 const { [browserEngine]:chromium }=load('playwright');
 const root=resolve('frontend/dist'),out=resolve('candidate-market-receipt');
 await mkdir(out,{recursive:true});
@@ -40,13 +40,17 @@ try{
   const ctx=await browser.newContext({viewport:{width,height:920},locale:'ru-RU',reducedMotion:'reduce',serviceWorkers:'block'});
   try{
    await ctx.route('**/*',async route=>{
-    const req=route.request(),url=new URL(req.url()),p=url.pathname;
+    const req=route.request(),url=new URL(req.url()),requestPath=url.pathname;
+    const synthetic='/market/admin/sandbox/',working='/market/admin/stock/';
+    if(real&&requestPath.startsWith(synthetic)||!real&&requestPath.startsWith(working))throw Error('Incorrect stock namespace: '+requestPath);
+    // Keep a single fixture for equal business behaviour, but reject cross-mode requests first.
+    const p=real&&requestPath.startsWith(working)?synthetic+requestPath.slice(working.length):requestPath;
     if(url.origin===base)return route.continue();
     if(!isCandidateApiRequest(url))return route.abort();
     if(p==='/auth/refresh')return route.fulfill({json:{user,accessToken:'fixed-synthetic-token'}});
     if(p==='/auth/me')return route.fulfill({json:user});
-    if(p==='/site-settings/public')return route.fulfill({json:{settings:{branding:{siteName:'USD'},features:{marketPilot:true,marketSandbox:true}}}});
-    if(p==='/market/status')return route.fulfill({json:{enabled:true,sandbox:true,offline:false,storefrontOpen:false}});
+    if(p==='/site-settings/public')return route.fulfill({json:{settings:{branding:{siteName:'USD'},features:{marketPilot:!real,marketSandbox:!real}}}});
+    if(p==='/market/status')return route.fulfill({json:{enabled:!real,sandbox:!real,stockOperations:real,offline:false,storefrontOpen:false}});
     if(p==='/market/admin')return route.fulfill({json:{products:[url.searchParams.get('product')===item.id?{...item,
      variants:[mainSku,{...otherSku,isActive:true,inventory:[{id:'stock-other',warehouseId:point.id,onHand:8,reserved:2}]}]}:item],points:[point],hasMore:false}});
     if(p==='/market/admin/adjust'&&req.method()==='POST')throw Error('Scanning must not post a stock adjustment');
@@ -87,6 +91,11 @@ try{
    await page.goto(base+'/admin/market');
    await page.getByRole('button',{name:'Склад',exact:true}).waitFor();
    const cookies=page.getByRole('button',{name:'Только необходимые',exact:true});if(await cookies.isVisible())await cookies.click();
+   if(real){
+    await page.getByText('Рабочий склад: проведение документов меняет фактические остатки.',{exact:false}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Оплаты',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Настройки витрины и резерва',exact:true}).count(),0);
+   }
    await page.getByRole('button',{name:'Склад',exact:true}).click();
    await page.getByRole('button',{name:'Поставки',exact:true}).click();
    const form=page.getByRole('form',{name:'Новая приходная накладная'});
@@ -108,10 +117,11 @@ try{
    await row2.getByLabel('Закупка').fill('99,99');
    assert.match(await form.locator('footer').innerText(),/237,51|237[,.]51/);
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'receipt must fit the viewport');
-   await form.screenshot({path:join(out,'document-'+width+'.png')});
+   await form.screenshot({path:join(out,'document-'+(real?'stock-':'')+browserEngine+'-'+width+'.png')});
+   if(real){await form.locator('header').scrollIntoViewIfNeeded();await page.screenshot({path:join(out,'stock-desk-'+browserEngine+'-'+width+'.png')});}
    if(width===320){
     await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){
-     if(k.startsWith('usd:market:pending-receipt:')){Storage.prototype.setItem=original;throw new Error('test: storage unavailable')}
+     if(k.includes('receipt:v1:')){Storage.prototype.setItem=original;throw new Error('test: storage unavailable')}
      return original.call(this,k,v);
     }});
     await form.getByRole('button',{name:'Провести накладную'}).click();
@@ -139,7 +149,7 @@ try{
    await check.click();
    await page.getByText('Состав ответа не совпал с накладной.',{exact:false}).waitFor();
    assert.equal(await panel.getByRole('button',{name:'Повторить отправку'}).count(),0);
-   await panel.screenshot({path:join(out,'recover-'+browserEngine+'-'+width+'.png')});
+   await panel.screenshot({path:join(out,'recover-'+(real?'stock-':'')+browserEngine+'-'+width+'.png')});
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'recovery must fit the viewport');
    await check.click();
    if(missingOnFirstPost){
@@ -198,14 +208,15 @@ try{
    const stockCode=page.getByRole('region',{name:'Сканирование товара',exact:true}).getByRole('textbox',{name:'Артикул или штрихкод',exact:true});
    await stockCode.fill('USD:USD-TSHIRT-L');
    await stockCode.press('Enter');
-   const stockForm=page.getByRole('form',{name:'Движение товара'});
+   const stockForm=page.getByRole('form',{name:real?'Остатки товара':'Движение товара'});
    await stockForm.getByLabel('Вариант товара',{exact:true}).locator('option[value="sku-l"]').waitFor({state:'attached'});
    assert.equal(await stockForm.getByLabel('Вариант товара',{exact:true}).inputValue(),'sku-l');
    assert.equal(await stockCode.evaluate(node=>document.activeElement===node),true,'catalog reload must keep the stock scanner focused');
-   await stockForm.getByLabel('Точка получения',{exact:true}).selectOption(point.id);
+   await stockForm.getByLabel(real?'Склад':'Точка получения',{exact:true}).selectOption(point.id);
    await stockForm.getByText('На складе: 8 · В резерве: 2 · Доступно: 6',{exact:true}).waitFor();
+   if(real){assert.equal(await stockForm.getByRole('button',{name:'Записать движение'}).count(),0);await page.getByRole('button',{name:'Склады',exact:true}).click();await page.getByRole('button',{name:'Добавить склад'}).waitFor();}
    assert.deepEqual(errors,[]);
-   console.log(browserEngine,width,'one posted receipt; read-only status checks:',lookups.length,'writes:',calls.length,'scanning and inventory navigation passed');
+   console.log(real?'stock':'sandbox',browserEngine,width,'one posted receipt; read-only status checks:',lookups.length,'writes:',calls.length,'scanning and inventory navigation passed');
   }finally{await ctx.close()}
  }
 }finally{await browser.close();await new Promise(r=>server.close(r))}

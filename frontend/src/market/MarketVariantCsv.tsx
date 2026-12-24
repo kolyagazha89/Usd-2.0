@@ -1,3 +1,4 @@
+import {useStockBase,useRealStock} from './market-stock-context';
 import {useState} from 'react';
 import {apiGet,apiPost} from '../api';
 import {price} from './market-model';
@@ -14,7 +15,8 @@ function save(csv:string,filename:string){
  document.body.append(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(src),1000);
 }
 export default function MarketVariantCsv({id,onChange}:{id:string;onChange:()=>void}){
- const endpoint='/market/admin/sandbox/products/'+encodeURIComponent(id)+'/variants.csv';
+ const stockBase=useStockBase();const realStock=useRealStock();
+ const endpoint=stockBase+'/products/'+encodeURIComponent(id)+'/variants.csv';
  const [csv,setCsv]=useState(''),[name,setName]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  async function previewCsv(raw:string){
@@ -58,7 +60,7 @@ export default function MarketVariantCsv({id,onChange}:{id:string;onChange:()=>v
  }
  return <section className="usd-market-admin-form" aria-label="CSV вариантов товара">
   <h4>Варианты товара в CSV</h4>
-  <p>Меняются только варианты этого тестового товара. Цена в файле в копейках. Остатки и цены уже оформленных заказов не меняются.</p>
+  <p>Меняются только варианты {realStock?'этого товара':'этого тестового товара'}. Цена в файле в копейках. Остатки и цены уже оформленных заказов не меняются.</p>
   <div className="garage-journal-actions">
    <button type="button" className="secondary-button" disabled={busy} onClick={()=>save(template,'USD-Market-шаблон-CSV.csv')}>Скачать шаблон</button>
    <button type="button" className="secondary-button" disabled={busy} onClick={()=>void exportCsv()}>Скачать варианты</button>

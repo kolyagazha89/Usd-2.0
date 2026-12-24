@@ -53,9 +53,17 @@ export function parseMarketStorefront(raw: unknown, current:MarketStorefront = s
     ...(rawPickup===undefined?{}:{eventPickup}) };
 }
 
+// Inventory preparation is a hard pause, independent of the public CMS switch.
+// Keep raw CMS settings untouched, including when a conflicting synthetic flag
+// denies warehouse access. Existing owner receipts and expiry are not admissions.
+export function customerStorefrontPaused(settings: Pick<MarketStorefront,'storefrontPaused'>, env:Record<string,string|undefined>=process.env) {
+  return settings.storefrontPaused || env.USD_MARKET_STOCK_OPERATIONS_ENABLED==='true';
+}
+
 export async function getMarketStorefront(db: Pick<Prisma.TransactionClient,'siteSettings'>) {
   const row=await db.siteSettings.findUnique({where:{id:'default'},select:{market:true}});
-  return readMarketStorefront(row?.market);
+  const settings=readMarketStorefront(row?.market);
+  return {...settings,storefrontPaused:customerStorefrontPaused(settings)};
 }
 
 // Admission shares the existing CMS lock with other buyers, while settings

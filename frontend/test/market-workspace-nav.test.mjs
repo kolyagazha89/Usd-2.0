@@ -23,3 +23,10 @@ test('group switches remember their last valid tab but reject another area or a 
  assert.equal(selectMarketArea(groups,'stock',{stock:'returns'}),'stock');
  assert.equal(selectMarketArea(groups,'fulfillment',{fulfillment:'custody'}),'points');
 });
+test('working stock shows documents and labels but no sandbox orders, financial operations or legacy pickup',()=>{
+ const groups=marketWorkspace(false,false,true),views=groups.flatMap(g=>g.tabs.map(v=>v.id));
+ assert.deepEqual(groups.map(g=>g.id),['catalog','stock']);assert.equal(resolveMarketTab(groups,'points').area.id,'stock');
+ for(const n of ['catalog','stock','points','labels','receiving','counts','transfers','stockReport','stockJournal'])assert.ok(views.includes(n),n);
+ for(const n of ['orders','preorder','returns','deskAccess','shipments','custody','settlement','issue'])assert.ok(!views.includes(n),n);
+ assert.equal(resolveMarketTab(groups,'orders').tab.id,'catalog');
+});

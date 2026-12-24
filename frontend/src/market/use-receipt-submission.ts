@@ -1,12 +1,14 @@
+import {useStockBase,useRealStock} from './market-stock-context';
 import {useEffect,useRef,useState} from 'react';
 import {apiGet,apiPost} from '../api';
 import {decodePendingReceipt,lookupOutcome,matchesReceipt,verifiedReceiptRejection,validReceiptIntent,type ReceiptIntent} from './market-receipt-recovery';
 
-export const receiptEndpoint='/market/admin/sandbox/receiving/documents';
+
 const unavailable='Браузер не может сохранить номер операции. Накладная не отправлена.';
 const uncertain='Ответ склада не подтверждён. Проверьте, проведена ли накладная.';
 export function useReceiptSubmission(operatorId:string,onPosted:(p:ReceiptIntent)=>void,onEditable:(p:ReceiptIntent)=>void){
- const key='usd:market:pending-receipt:v1:'+operatorId;
+ const stock=useRealStock(),receiptEndpoint=useStockBase()+'/receiving/documents';
+ const key=(stock?'usd:market:stock-receipt:v1:':'usd:market:pending-receipt:v1:')+operatorId;
  const [pending,setPending]=useState<ReceiptIntent|null|'invalid'>(()=>{
   try{return decodePendingReceipt(sessionStorage.getItem(key))}catch{return 'invalid'}
  });

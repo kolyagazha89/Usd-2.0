@@ -1,17 +1,20 @@
+import {useStockBase,useRealStock} from './market-stock-context';
 import {useState,type FormEvent} from 'react';
 import {apiGet} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 
 type Count={onHand:number;reserved:number;available:number;quarantine:number;incoming:number};
 type Row=Count&{skuId:string;warehouseId:string;code:string;title:string;variant:string;warehouse:string;active:boolean};
-type Report={items:Row[];summary:Count&{rows:number};hasMore:boolean;simulation:true};
+type Report={items:Row[];summary:Count&{rows:number};hasMore:boolean;simulation:boolean};
 const headings={onHand:'На полке',reserved:'В резерве',available:'Доступно',quarantine:'В карантине',incoming:'В пути к точке'} as const;
 const cols=Object.keys(headings) as (keyof Count)[];
-const endpoint='/market/admin/sandbox/stock-report';
+
 const decimal=new Intl.NumberFormat('ru-RU');
 const n=(x:number)=>decimal.format(x);
 
 export default function MarketStockReport({points}:{points:{id:string;name:string}[]}){
+ const realStock=useRealStock();
+ const endpoint=useStockBase()+'/stock-report';
  const [warehouse,setWarehouse]=useState(''),[lowOnly,setLowOnly]=useState(false),[threshold,setThreshold]=useState('2');
  const [applied,setApplied]=useState({warehouse:'',lowAt:''}),[page,setPage]=useState(0);
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
@@ -31,14 +34,14 @@ export default function MarketStockReport({points}:{points:{id:string;name:strin
    const result=await apiGet<{csv:string;rows:number;truncated:boolean}>(endpoint+'/export?'+query.toString());
    const src=URL.createObjectURL(new Blob(['\ufeff',result.csv],{type:'text/csv;charset=utf-8'}));
    const link=document.createElement('a');
-   link.href=src;link.download='USD-Market-остатки-тест.csv';document.body.appendChild(link);
+   link.href=src;link.download=realStock?'USD-Market-остатки.csv':'USD-Market-остатки-тест.csv';document.body.appendChild(link);
    link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(src),1000);
    setNotice(result.truncated?'Скачано '+result.rows+' строк. Выберите отдельную точку для выгрузки остальных.':'Скачано строк: '+n(result.rows)+'.');
   }catch(e){setError(e instanceof Error?e.message:'Не удалось скачать отчёт.')}
   finally{setBusy(false)}
  }
  return <section className="usd-market-returns" aria-label="Складской отчёт">
-  <h2>Складской отчёт</h2><p>Только тестовые данные. Карантин и товар в пути не входят в доступный остаток.</p>
+  <h2>Складской отчёт</h2><p>{!realStock&&'Только тестовые данные.'} Карантин и товар в пути не входят в доступный остаток.</p>
   <form className="usd-market-admin-form" onSubmit={apply} aria-label="Фильтры складского отчёта">
    <label>Точка<select value={warehouse} onChange={event=>setWarehouse(event.target.value)}><option value="">Все точки</option>
     {points.map(point=><option key={point.id} value={point.id}>{point.name}</option>)}</select></label>

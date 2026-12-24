@@ -1,6 +1,7 @@
+import {useStockBase} from './market-stock-context';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Plus,Trash2} from 'lucide-react';
-import {receiptEndpoint as endpoint,useReceiptSubmission} from './use-receipt-submission';
+import {useReceiptSubmission} from './use-receipt-submission';
 import {SearchableSelect} from '../admin/FormComponents';
 import {usePublicResource} from '../public/use-public-resource';
 import {maxReceiptLines,receiptLines,type ReceiptLine,type ReceiptLineInput} from './market-receipt-document';
@@ -14,10 +15,11 @@ type Option={id:string;label:string;code?:string};
 type Draft={key:number;label?:string;code?:string}&ReceiptLineInput;
 const skuLabel=({title,variant,code}:{title:string;variant:string;code:string})=>[title,variant,code].filter(Boolean).join(' · ');
 function ReceiptSku({row,index,options,used,onPick}:{row:Draft;index:number;options:readonly Option[];used:ReadonlySet<string>;onPick:(option:Option)=>void}){
+ const skus=useStockBase()+'/receiving/skus?q=';
  const [query,setQuery]=useState(''),[search,setSearch]=useState('');
  useEffect(()=>{const handle=setTimeout(()=>setSearch(query.trim().slice(0,100)),160);return()=>clearTimeout(handle)},[query]);
  const products=usePublicResource<{items:{id:string;code:string;variant:string;title:string}[]}>(search.length>1?
-  '/market/admin/sandbox/receiving/skus?q='+encodeURIComponent(search):'');
+  skus+encodeURIComponent(search):'');
  const merged=new Map<string,Option>();
  for(const option of options)merged.set(option.id,option);
  for(const sku of products.data?.items??[])merged.set(sku.id,{id:sku.id,label:skuLabel(sku),code:sku.code});
@@ -38,6 +40,7 @@ const newLine=(key:number,skuId=''):Draft=>({key,skuId,quantity:'1',price:''});
 export default function MarketReceiptDocument({points,suppliers,variants,initialSku,operatorId,onPosted}:{operatorId:string;
  points:readonly Point[];suppliers:readonly Supplier[];variants:readonly Choice[];initialSku?:string;onPosted:()=>void;
 }){
+ const endpoint=useStockBase()+'/receiving/documents';
  const seq=useRef(1);
  const [warehouseId,setWarehouse]=useState(''),[supplierId,setSupplier]=useState(''),[batchCode,setBatch]=useState(''),[receivedOn,setDate]=useState('');
  const [lines,setLines]=useState<Draft[]>(()=>[newLine(0,initialSku)]);

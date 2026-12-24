@@ -1,3 +1,4 @@
+import {useStockBase,useRealStock} from './market-stock-context';
 import {useId,useState,type FormEvent} from 'react';
 import {apiGet} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
@@ -5,8 +6,8 @@ import {usePublicResource} from '../public/use-public-resource';
 type Filter={from:string;to:string;warehouse:string;sku:string;kind:string};
 type Movement={id:string;createdAt:string;label:string;warehouse:string;code:string;variant:string;title:string;
  reason:string;operator:string|null;onHandDelta:number;reservedDelta:number;quarantineDelta:number;onHandAfter:number;reservedAfter:number};
-type Report={from:string;to:string;items:Movement[];kinds:{id:string;label:string}[];hasMore:boolean;simulation:true};
-const endpoint='/market/admin/sandbox/stock-journal';
+type Report={from:string;to:string;items:Movement[];kinds:{id:string;label:string}[];hasMore:boolean;simulation:boolean};
+
 const blank:Filter={from:'',to:'',warehouse:'',sku:'',kind:''};
 const stamp=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'short',timeStyle:'short'});
 const signed=new Intl.NumberFormat('ru-RU',{signDisplay:'exceptZero'});
@@ -18,6 +19,8 @@ function search(filters:Filter,page?:number){
 }
 
 export default function MarketStockJournal({points}:{points:{id:string;name:string}[]}){
+ const realStock=useRealStock();
+ const endpoint=useStockBase()+'/stock-journal';
  const fieldId=useId();
  const [draft,setDraft]=useState<Partial<Filter>>({}),[applied,setApplied]=useState(blank),[page,setPage]=useState(0);
  const [notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -37,7 +40,7 @@ export default function MarketStockJournal({points}:{points:{id:string;name:stri
   try{
    const result=await apiGet<{csv:string;rows:number;truncated:boolean}>(endpoint+'/export'+search({...applied,from:report.from,to:report.to}));
    const url=URL.createObjectURL(new Blob(['\ufeff',result.csv],{type:'text/csv;charset=utf-8'}));
-   const link=document.createElement('a');link.href=url;link.download='USD-Market-движения-тест.csv';
+   const link=document.createElement('a');link.href=url;link.download=realStock?'USD-Market-движения.csv':'USD-Market-движения-тест.csv';
    document.body.append(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
    setNotice(result.truncated?'Скачано '+result.rows+' строк. Для остальных сузьте период или выберите точку.':'Скачано строк: '+result.rows+'.');
   }catch(e){setError(e instanceof Error?e.message:'Не удалось скачать CSV.');}
@@ -45,7 +48,7 @@ export default function MarketStockJournal({points}:{points:{id:string;name:stri
  }
  return <section className="usd-market-returns" aria-label="Журнал складских движений">
   <h2>Журнал складских движений</h2>
-  <p>Песочница. Приход, резервы, выдача и возвраты по точкам. Даты и время по Москве.</p>
+  <p>{!realStock&&'Песочница. '}Приход, резервы, выдача и возвраты по точкам. Даты и время по Москве.</p>
   <form className="usd-market-admin-form" onSubmit={filter} aria-label="Фильтры складских движений">
    <div className="form-grid-2">
     <label>С даты<input type="date" value={shown.from} max={shown.to||undefined} required onChange={e=>field('from',e.target.value)}/></label>

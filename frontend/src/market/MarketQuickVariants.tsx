@@ -1,3 +1,4 @@
+import {useStockBase} from './market-stock-context';
 import {useState,type FormEvent} from 'react';
 import {apiPost} from '../api';
 import {price} from './market-model';
@@ -7,7 +8,8 @@ type Preview={revision:string;items:Parameters<typeof quickVariantConfirmation>[
 const statusLabel:Record<string,string>={create:'Будет добавлен',same:'Уже сохранён',update:'Артикул уже занят',conflict:'Конфликт'};
 
 export default function MarketQuickVariants({id,structured,onSaved,onCancel}:{id:string;structured:boolean;onSaved:(count:number,color?:string)=>void;onCancel:()=>void}){
- const endpoint=structured?'/market/admin/products/'+encodeURIComponent(id)+'/size-run':'/market/admin/sandbox/products/'+encodeURIComponent(id)+'/variants.csv';
+ const stockBase=useStockBase();
+ const endpoint=structured?'/market/admin/products/'+encodeURIComponent(id)+'/size-run':stockBase+'/products/'+encodeURIComponent(id)+'/variants.csv';
  const [fields,setFields]=useState({prefix:'',choices:'',caption:'',price:''});
  const [receipt,setReceipt]=useState<{draft:Draft;preview:Preview}|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
