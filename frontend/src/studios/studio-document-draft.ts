@@ -1,7 +1,7 @@
 import {fromArticleBlocks,safeDocumentLink,type DocumentBlock} from '../garage-journal/document-engine/model.ts';
 import type {StudioWork} from './studio-model';
 
-export type StudioDraft={workId:string;sourceId?:string;revision:string;title:string;url:string;blocks:DocumentBlock[];projectLinkSeed?:string};
+export type StudioDraft={workId:string;sourceId?:string;revision:string;title:string;url:string;blocks:DocumentBlock[];projectLinkSeed?:string;pendingSave?:'create'|'edit'};
 const projectLinkLabel='Открыть проект';
 function generatedProjectLink(blocks:DocumentBlock[],previous:string){
  const matching=blocks.filter((block):block is Extract<DocumentBlock,{kind:'link'}>=>
@@ -40,6 +40,7 @@ export function readWorkRecovery(key:string,expected?:string):StudioDraft|null{
   const raw=sessionStorage.getItem(key);if(!raw||raw.length>524288)return null;
   const draft=JSON.parse(raw) as StudioDraft;
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(draft.workId)||expected&&draft.workId!==expected&&draft.sourceId!==expected||
+   draft.pendingSave!==undefined&&draft.pendingSave!=='edit'&&draft.pendingSave!=='create'||
    draft.sourceId!==undefined&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(draft.sourceId)||
    !/^[a-f0-9]{64}$/.test(draft.revision)||typeof draft.title!=='string'||typeof draft.url!=='string'||draft.projectLinkSeed!==undefined&&safeDocumentLink(draft.projectLinkSeed)!==draft.projectLinkSeed||!Array.isArray(draft.blocks)||draft.blocks.length>256)return null;
   fromArticleBlocks(draft.blocks);return draft;

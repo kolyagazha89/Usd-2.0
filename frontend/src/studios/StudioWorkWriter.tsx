@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {apiGet,apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl,uploadStudioWorkPhoto} from '../api';
+import {readFreshStudioCabinet,apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl,uploadStudioWorkPhoto} from '../api';
 import {Link} from '../public/PremiumUI';
 import ArticleBody from '../garage-journal/ArticleBody';
 import {StudioWorkArticle} from './StudioPortfolio';
@@ -13,6 +13,7 @@ import {studioCabinetPath,studioContact,type StudioWork} from './studio-model';
 import type {StudioCabinetCard} from './StudioCabinet';
 import {openWork,readWorkRecovery,studioDraftKey,syncStudioProjectLink,type StudioDraft} from './studio-document-draft';
 import {preparePhoto,validPhoto} from './studio-photo-preparation';
+import {studioSaveReceipt,verifiedStudioCabinet} from './studio-save-receipt';
 import './studio-work-writer.css';
 type Engine=ReturnType<typeof mountDocument>;
 type Photo=Extract<DocumentBlock,{kind:'image'}>;
@@ -26,14 +27,14 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
  const [recovery]=useState(()=>readWorkRecovery(initialKey,work?.id??requestedId));
  const [draft,setDraft]=useState<StudioDraft>(()=>recovery??openWork(work,card.revision!));
  const preparedCopy=!!requestedId&&recovery?.sourceId===requestedId&&recovery.workId!==requestedId;
- const [mode,setMode]=useState<'create'|'edit'>(preparedCopy?'create':work||requestedId?'edit':'create');
+ const [mode,setMode]=useState<'create'|'edit'>(recovery?.pendingSave??(preparedCopy?'create':work||requestedId?'edit':'create'));
  const key=initialKey; // use the actual URL as the recovery slot until a confirmed navigation
  const titleField=useRef<HTMLTextAreaElement>(null);
  useLayoutEffect(()=>{const el=titleField.current;if(el){el.style.height='auto';el.style.height=el.scrollHeight+'px'}},[draft.title]);
  const engine=useRef<Engine|null>(null),alive=useRef(true),header=useRef<HTMLElement>(null);
  const flashKey=initialKey+':confirmed';
- const [notice,setNotice]=useState(()=>{if(recovery)return 'Восстановлен черновик этой вкладки.';try{if(work&&sessionStorage.getItem(flashKey)===card.revision)return savedMessage(card)}catch{}return ''}),[error,setError]=useState('');
- const [conflict,setConflict]=useState(!!recovery&&(recovery.revision!==card.revision||!!requestedId&&!work&&!preparedCopy)),[comparison,compare]=useState<StudioCabinetCard|null>(null),[checking,setChecking]=useState(false),[archiveConfirm,askArchive]=useState(false);
+ const [notice,setNotice]=useState(()=>{if(recovery?.pendingSave)return 'Восстановлен черновик. Проверьте, сохранилась ли работа на сайте.';if(recovery)return 'Восстановлен черновик этой вкладки.';try{if(work&&sessionStorage.getItem(flashKey)===card.revision)return savedMessage(card)}catch{}return ''}),[error,setError]=useState('');
+ const [conflict,setConflict]=useState(!!recovery&&!recovery.pendingSave&&(recovery.revision!==card.revision||!!requestedId&&!work&&!preparedCopy)),[comparison,compare]=useState<StudioCabinetCard|null>(null),[checking,setChecking]=useState(false),[archiveConfirm,askArchive]=useState(false);
  const [documentKey,remount]=useState(0);
  useEffect(()=>{try{sessionStorage.removeItem(flashKey)}catch{}},[flashKey]);
  const previewTitle=useRef<HTMLHeadingElement>(null),returnTarget=useRef<HTMLElement|null>(null);
@@ -45,13 +46,19 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
  const [replacing,setReplacing]=useState(false),replaceLock=useRef(false);
  const [saving,setSaving]=useState(false),saveLock=useRef(false),[busy,setBusy]=useState(false),[pending,setPending]=useState<Pending>();
  const activeUpload=useRef<Pending|undefined>(undefined),dirty=useRef(!!recovery),[storageFailed,setStorageFailed]=useState(false);
+ const [uncertain,setUncertain]=useState(!!recovery?.pendingSave);
+ const locked=saving||uncertain;
  const draftRef=useRef(draft);draftRef.current=draft;
  const otherPhotos=(card.profile.works??[]).filter(w=>w.id!==work?.id).reduce((n,w)=>n+(w.photos?.length??0),0);
  useEffect(()=>{alive.current=true;const warn=(e:BeforeUnloadEvent)=>{if(dirty.current||activeUpload.current){e.preventDefault();e.returnValue=''}};
   window.addEventListener('beforeunload',warn);return()=>{alive.current=false;window.removeEventListener('beforeunload',warn)}},[]);
+ function storeCopy(next:StudioDraft){
+  try{const raw=JSON.stringify(next);if(raw.length>524288)throw Error();sessionStorage.setItem(key,raw);setStorageFailed(false)}catch{setStorageFailed(true)}
+ }
  function change(patch:Partial<StudioDraft>){
+  if(saveLock.current||draftRef.current.pendingSave)return;
   dirty.current=true;setNotice('');const next={...draftRef.current,...patch};draftRef.current=next;setDraft(next);
-  try{sessionStorage.setItem(key,JSON.stringify(next));setStorageFailed(false)}catch{setStorageFailed(true)}
+  storeCopy(next);
  }
  function preview(photo:Photo){
   const img=document.createElement('img');img.alt=photo.alt;let cancelled=false,url='';
@@ -73,6 +80,7 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
  }
  function files(files:File[],anchor:string){
   const photos=draftRef.current.blocks.filter(b=>b.kind==='image').length;
+  if(saveLock.current||draftRef.current.pendingSave){engine.current?.cancelPhotos(anchor);return}
   if(replaceLock.current||activeUpload.current||files.some(f=>!validPhoto(f))||photos+files.length>Math.min(6,24-otherPhotos)){
    engine.current?.cancelPhotos(anchor);setError((replaceLock.current||activeUpload.current)?'Дождитесь загрузки фотографий.':'Выберите JPG, PNG или WebP до 10 МБ: до 6 фото на работу и 24 на студию.');return;
   }
@@ -95,8 +103,8 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
  }
  async function readFresh(){
   setChecking(true);
-  try{const response=await apiGet<{items:StudioCabinetCard[]}>('/studio-applications/me/cabinet');
-   const fresh=response.items.find(c=>c.id===card.id&&c.revision&&c.canComposeStudioWork);
+  try{const response=await readFreshStudioCabinet<{items:StudioCabinetCard[]}>();
+   const fresh=Array.isArray(response.items)?response.items.find(c=>verifiedStudioCabinet(c,card.id,true)):undefined;
    if(alive.current){if(fresh)compare(fresh);else setError('Кабинет сейчас недоступен. Черновик остался в этой вкладке.')}
   }catch{if(alive.current)setError('Не удалось получить свежую версию. Можно повторить.')}
   finally{if(alive.current)setChecking(false)}
@@ -121,20 +129,10 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
   }catch(e){if(alive.current){setError(e instanceof Error?e.message:'Не удалось убрать работу.');if((e as {status?:number}).status===409)setConflict(true)}}
   finally{saveLock.current=false;if(alive.current)setSaving(false)}
  }
- async function save(){
-  if(conflict||saveLock.current||activeUpload.current||replaceLock.current)return;
-  const initial=draftRef.current,current=syncStudioProjectLink(initial),document=writerPayload(current),problem=writerLengthProblem(document);
-  setError('');setNotice('');
-  if(!document.title||!document.blocks.length||problem||current.url&&!studioContact(current.url)||!current.url&&!document.blocks.some(b=>b.kind==='image')){
-   setError(problem||(!document.title?'Напишите название работы.':!document.blocks.length?'Добавьте текст или фотографию.':current.url?'Проверьте ссылку на проект (HTTPS).':'Добавьте фотографию или ссылку на проект.'));return;
-  }
-  saveLock.current=true;setSaving(true);
-  try{
-   const next=await apiPatch<StudioCabinetCard>('/studio-applications/me/cabinet/'+encodeURIComponent(card.id)+'/works/'+encodeURIComponent(current.workId)+'/document',
-    {revision:current.revision,mode,title:document.title,url:current.url.trim()||undefined,blocks:document.blocks});
-   if(!alive.current)return;
-   setMode('edit');const clean={...current,revision:next.revision!};draftRef.current=clean;setDraft(clean);
-   if(current.blocks!==initial.blocks)remount(n=>n+1);
+ function confirmed(next:StudioCabinetCard,current:StudioDraft){
+   setUncertain(false);setConflict(false);compare(null);setError('');
+   setMode('edit');const clean={...current,pendingSave:undefined,revision:next.revision!};draftRef.current=clean;setDraft(clean);
+   if(current.blocks!==draft.blocks)remount(n=>n+1);
    dirty.current=false;try{sessionStorage.removeItem(key)}catch{/* optional */}
    const needsCanonicalUrl=new URL(window.location.href).searchParams.get('work')!==current.workId;
    if(!needsCanonicalUrl)setNotice(savedMessage(next));
@@ -143,8 +141,49 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
     try{sessionStorage.setItem(draftKey(current.workId)+':confirmed',next.revision!)}catch{}
     window.location.replace(url.href);
    }
-  }catch(e){if(alive.current){setError(e instanceof Error?e.message:'Не удалось сохранить. Черновик остался в этой вкладке.');if((e as {status?:number}).status===409)setConflict(true)}}
-  finally{saveLock.current=false;if(alive.current)setSaving(false)}
+ }
+ function releasePending(current:StudioDraft){
+  const retained={...current,pendingSave:undefined};draftRef.current=retained;setDraft(retained);storeCopy(retained);setUncertain(false);
+ }
+ async function reconcile(current:StudioDraft,conflictMessage?:string){
+  try{
+   const response=await readFreshStudioCabinet<{items:StudioCabinetCard[]}>();
+   if(!alive.current)return;
+   const fresh=Array.isArray(response.items)?response.items.find(c=>verifiedStudioCabinet(c,card.id,true)):undefined;
+   const state=studioSaveReceipt(fresh,card.id,current);
+   if(fresh&&state==='confirmed'){confirmed(fresh,current);return}
+   if(fresh&&state==='conflict'){releasePending(current);compare(fresh);setConflict(true);setError('Кабинет изменился. Сравните версии перед сохранением.');return}
+   if(state==='unchanged'){releasePending(current);if(conflictMessage)setError(conflictMessage);else setNotice('На сервере этой версии пока нет. Можно повторить сохранение.');return}
+  }catch{/* An unavailable read is not evidence that the write failed. */}
+  if(alive.current)setError('Не удалось проверить сохранение. Текст остаётся в редакторе. Повторите проверку, когда появится связь.');
+ }
+ async function save(){
+  if(conflict||saveLock.current||activeUpload.current||replaceLock.current)return;
+  const current=syncStudioProjectLink(draftRef.current);
+  setError('');setNotice('');
+  if(current.pendingSave){
+   saveLock.current=true;setSaving(true);
+   try{await reconcile(current)}finally{saveLock.current=false;if(alive.current)setSaving(false)}
+   return;
+  }
+  const document=writerPayload(current),problem=writerLengthProblem(document);
+  if(!document.title||!document.blocks.length||problem||current.url&&!studioContact(current.url)||!current.url&&!document.blocks.some(b=>b.kind==='image')){
+   setError(problem||(!document.title?'Напишите название работы.':!document.blocks.length?'Добавьте текст или фотографию.':current.url?'Проверьте ссылку на проект (HTTPS).':'Добавьте фотографию или ссылку на проект.'));return;
+  }
+  const attempt={...current,pendingSave:mode};
+  saveLock.current=true;setSaving(true);setUncertain(true);dirty.current=true;draftRef.current=attempt;setDraft(attempt);storeCopy(attempt);
+  try{
+   const next=await apiPatch<StudioCabinetCard>('/studio-applications/me/cabinet/'+encodeURIComponent(card.id)+'/works/'+encodeURIComponent(current.workId)+'/document',
+    {revision:current.revision,mode,title:document.title,url:current.url.trim()||undefined,blocks:document.blocks});
+   if(!alive.current)return;
+   if(studioSaveReceipt(next,card.id,current)==='confirmed')confirmed(next,current);
+   else await reconcile(attempt);
+  }catch(e){
+   if(!alive.current)return;
+   const status=(e as {status?:number}).status;
+   if(status!==undefined&&status>=400&&status<500&&status!==408&&status!==409){releasePending(attempt);setError(e instanceof Error?e.message:'Сохранение отклонено. Текст остаётся в редакторе.')}
+   else await reconcile(attempt,status===409&&e instanceof Error?e.message:undefined);
+  }finally{saveLock.current=false;if(alive.current)setSaving(false)}
  }
  const photos=draft.blocks.filter((b):b is Photo=>b.kind==='image');
  const reading=previewing?writerPayload(syncStudioProjectLink(draft)):null;
@@ -157,25 +196,28 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
  </main>}
  <article className="usd-studio-manuscript" hidden={previewing}>
   <header ref={header}><Link className="u-back" to={studioCabinetPath} aria-label="Кабинет студии">Кабинет студии</Link>
-  <button type="button" className="u-btn u-primary" disabled={saving||!!pending||replacing||conflict} onClick={()=>void save()}>{saving?'Сохраняем…':publicPortfolio(card)?(mode==='create'?'Опубликовать работу':'Сохранить на сайте'):'Сохранить работу'}</button></header>
+  <button type="button" className="u-btn u-primary" disabled={saving||!!pending||replacing||conflict} onClick={()=>void save()}>{saving?'Сохраняем…':uncertain?'Проверить сохранение':publicPortfolio(card)?(mode==='create'?'Опубликовать работу':'Сохранить на сайте'):'Сохранить работу'}</button></header>
   <section className="usd-studio-writing-column"><p className="usd-studio-byline">{card.name} · Портфолио</p>
-  <textarea ref={titleField} rows={1} className="usd-studio-title" aria-label="Название работы" placeholder="Название работы" maxLength={100} disabled={saving} value={draft.title} onChange={e=>change({title:e.target.value.replace(/\r?\n/g,' ')})}/>
+  {uncertain&&!saving&&<div className="usd-studio-save-recovery">
+   <p role={error?'alert':'status'}>{error||notice||'Проверьте, сохранилась ли работа на сайте.'}</p>
+   <button type="button" className="usd-studio-preview-toggle" onClick={()=>{releasePending(draftRef.current);setError('');setNotice('Можно продолжить писать. При сохранении проверим версию на сайте.')}}>Продолжить редактирование</button></div>}
+  <textarea ref={titleField} rows={1} className="usd-studio-title" aria-label="Название работы" placeholder="Название работы" maxLength={100} disabled={locked} value={draft.title} onChange={e=>change({title:e.target.value.replace(/\r?\n/g,' ')})}/>
   <button className="usd-studio-preview-toggle" type="button" disabled={saving||!!pending||replacing}
    onPointerDown={e=>{if(e.button===0)e.preventDefault()}} onClick={e=>{const focused=document.activeElement;returnTarget.current=focused instanceof HTMLElement&&focused!==document.body?focused:e.currentTarget;showPreview()}}>Предпросмотр</button>
-  <div hidden={previewing}><UnifiedArticleDocument key={documentKey} theme="dark" blocks={draft.blocks} readOnly={saving} stickyHeader={()=>header.current} onMount={value=>{engine.current=value}}
+  <div hidden={previewing}><UnifiedArticleDocument key={documentKey} theme="dark" blocks={draft.blocks} readOnly={locked} stickyHeader={()=>header.current} onMount={value=>{engine.current=value}}
     onChange={blocks=>change({blocks})} renderPhoto={preview} onFiles={files} suspended={previewing}/></div>
   {pending&&<div role={pending.error?'alert':'status'}>{pending.error??'Загружаем фотографии…'}{!busy&&<>
    <button type="button" onClick={()=>void upload(pending)}>Повторить загрузку</button>
    <button type="button" onClick={()=>{engine.current?.cancelPhotos(pending.anchor);activeUpload.current=undefined;setPending(undefined)}}>Отменить вставку</button></>}</div>}
   <details><summary>Фотографии и ссылка на проект</summary>
-   {photos.length>0&&<fieldset disabled={saving}><legend>Обложка работы</legend>
+   {photos.length>0&&<fieldset disabled={locked}><legend>Обложка работы</legend>
     {photos.map((p,i)=><div className="usd-studio-photo-settings" key={p.assetId}><label><input type="radio" name="studio-cover" checked={photos.some(x=>x.cover)?!!p.cover:i===0}
       onChange={()=>engine.current?.setCover(p.assetId)}/>{p.caption||'Фото '+(i+1)}</label>
      <label>Описание фото {i+1} для незрячих<input maxLength={180} value={p.alt} onChange={e=>modifyPhoto(p.assetId,{alt:e.target.value})}/></label>
      <label>Заменить фото {i+1}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={!!pending||replacing}
       onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void replacePhoto(p.assetId,file)}}/></label>
      <button type="button" disabled={replacing} className="u-text-link" onClick={()=>modifyPhoto(p.assetId,null)}>Убрать фото {i+1}</button></div>)}</fieldset>}
-   <label>Ссылка на проект<input type="url" disabled={saving} value={draft.url} maxLength={500} onChange={e=>change({url:e.target.value})}/></label>
+   <label>Ссылка на проект<input type="url" disabled={locked} value={draft.url} maxLength={500} onChange={e=>change({url:e.target.value})}/></label>
   </details>
   {mode==='edit'&&work?.articleFormat===2&&<details><summary>Публикация работы</summary>
    {!archiveConfirm?<button type="button" disabled={saving||dirty.current||!!pending||replacing||conflict} onClick={()=>askArchive(true)}>Убрать в архив</button>:
@@ -184,11 +226,11 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
     <button type="button" onClick={()=>askArchive(false)}>Оставить в портфолио</button></>}</details>}
   {conflict&&<section aria-label="Сверка версий"><h3>Кабинет изменился</h3>
    {!comparison?<button type="button" disabled={checking} onClick={()=>void readFresh()}>Сравнить с текущей версией</button>:<>
-    {freshWork?<><h4>Сейчас на сайте: {freshWork.title}</h4><ArticleBody articleFormat={freshWork.articleFormat} blocks={openWork(freshWork,comparison.revision!).blocks} renderPhoto={p=><PhotoPreview studioId={card.id} photo={{id:p.assetId,caption:p.alt}}/>}/></>:<p>Этой работы больше нет в портфолио.</p>}
+    {freshWork?<><h4>Сейчас на сайте: {freshWork.title}</h4><ArticleBody articleFormat={freshWork.articleFormat} blocks={openWork(freshWork,comparison.revision!).blocks} renderPhoto={p=><PhotoPreview studioId={card.id} photo={{id:p.assetId,caption:p.alt}}/>}/></>:<p>{comparison.archivedWorks?.some(w=>w.id===draft.workId)?'Работа теперь в архиве. Ваш текст остался в черновике.':'Этой работы больше нет в портфолио.'}</p>}
     <button type="button" onClick={()=>resolveConflict(true)}>{freshWork?'Оставить мою версию для сохранения':'Подготовить как новую работу'}</button>
     {freshWork&&<button type="button" onClick={()=>resolveConflict(false)}>Отказаться от моих правок и открыть текущую</button>}</>}
    </section>}
   {storageFailed&&<p role="alert">Копия черновика недоступна на устройстве. Не закрывайте страницу до сохранения.</p>}
-  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {!uncertain&&error&&<p role="alert">{error}</p>}{!uncertain&&notice&&<p role="status">{notice}</p>}
   </section></article></>;
 }

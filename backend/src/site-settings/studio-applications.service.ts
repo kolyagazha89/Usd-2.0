@@ -37,7 +37,7 @@ function cabinetRow(value:unknown){
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const row=value as Record<string,unknown>;
  if(row.tier!=='STUDIO'||typeof row.id!=='string'||typeof row.name!=='string')return null;
- const profile=readStudioProfile(row.studioProfile);
+ const profile=readStudioProfile(row.studioProfile,Date.now(),{includeEmptyWorks:true});
  if(!profile)return null;
  // A legacy cabinet can echo a stable UUID even before the first edit.
  profile.works?.forEach((work,index)=>{work.id??=cabinetWorkId(work,index);});
