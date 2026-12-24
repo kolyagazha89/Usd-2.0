@@ -1,3 +1,4 @@
+import {MarketShippingProfileForm} from './MarketShippingProfileForm';
 import {StockPreparation} from './market-stock-context';
 import MarketTransferDocuments from './MarketTransferDocuments';
 import MarketOrderBoard from './MarketOrderBoard';
@@ -58,6 +59,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const [newColor,setNewColor]=useState('');
  const [focusedProduct,setFocusedProduct]=useState<{id:string;title:string}|null>(null);
  const [receivingSku,setReceivingSku]=useState(''),[labelSku,setLabelSku]=useState('');
+ const [shippingMode,setShippingMode]=useState<'sku'|'warehouse'>('sku'),[shippingSku,setShippingSku]=useState(''),[shippingWarehouse,setShippingWarehouse]=useState(''),[shippingDirty,setShippingDirty]=useState(false);
  const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
  const [createSkuKey,setCreateSkuKey]=useState('');
@@ -67,16 +69,19 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true,realStock);
  const {area,tab:activeTab}=resolveMarketTab(groups,requested),tab=activeTab.id;
  const changeTab=(next:MarketTab,orderId='')=>{
+  if(shippingDirty&&tab==='shippingProfiles'&&next!==tab)return;
   if(tab===next&&!orderId)return;
   const destination=resolveMarketTab(groups,next);
   setRemembered(old=>({...old,[area.id]:tab,[destination.area.id]:next}));
   setRequested(next);setRequestedOrder(next==='issue'?orderId:'');setEditor(null);setCoverProduct('');setMediaProduct('');setCsvProduct('');setQuickProduct(null);setError('');setNotice('');
-  setReceivingSku(next==='receiving'?orderId:'');setLabelSku(next==='labels'?orderId:'');if(next!=='catalog'&&next!=='receiving'&&next!=='stock'&&!(next==='labels'&&orderId)){setFocusedProduct(null);setPage(0)}
+  setReceivingSku(next==='receiving'?orderId:'');setLabelSku(next==='labels'?orderId:'');if(next!=='shippingProfiles'){setShippingDirty(false);setShippingSku('');setShippingWarehouse('');}if(next!=='catalog'&&next!=='receiving'&&next!=='stock'&&next!=='shippingProfiles'&&!(next==='labels'&&orderId)){setFocusedProduct(null);setPage(0)}
  };
  const resource=usePublicResource<AdminCatalog>(endpoint+'?page='+page+(focusedProduct?'&product='+uid(focusedProduct.id):''));
  const products=resource.data?.products??[],points=resource.data?.points??[];
  const variants=products.flatMap(product=>orderedSkus(product.variants).map(sku=>({sku,title:product.title,productId:product.id})));
  const currentSku=variants.find(item=>item.sku.id===selectedSku)?.sku;
+ const shippingItem=variants.find(item=>item.sku.id===shippingSku),shippingPoint=points.find(p=>p.id===shippingWarehouse);
+ const shippingTarget=shippingMode==='sku'&&shippingItem?{kind:'sku' as const,id:shippingItem.sku.id,label:shippingItem.title+' · '+shippingItem.sku.variant+' · '+shippingItem.sku.code}:shippingMode==='warehouse'&&shippingPoint?{kind:'warehouse' as const,id:shippingPoint.id,label:shippingPoint.name}:null;
  const currentPoint=points.find(item=>item.id===selectedPoint);
  const inventory=currentSku?.inventory.find(stock=>stock.warehouseId===selectedPoint);
  const movements=usePublicResource<MovePage>(tab==='stock'&&inventory?.id?endpoint+'/inventory/'+uid(inventory.id)+'?page='+movementPage:'');
@@ -129,7 +134,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  }
  return <StockPreparation.Provider key={realStock?'real-stock':'pilot'} value={realStock}><PageFrame title="USD Market" subtitle={realStock?'Каталог, складские документы и остатки.':'Каталог и склад. Реальные платежи отключены.'}>
   <section className="panel usd-market-admin">
-   <div className="garage-journal-actions">{!realStock&&<button type="button" className="secondary-button" disabled={busy||Boolean(quickProduct)}
+   <div className="garage-journal-actions">{!realStock&&<button type="button" className="secondary-button" disabled={busy||Boolean(quickProduct)||shippingDirty}
     onClick={()=>go('/admin/market?tab=settings')}>Настройки витрины и резерва</button>}</div>
    {realStock&&<p role="status">Рабочий склад: проведение документов меняет фактические остатки. Покупки и оплаты здесь недоступны.</p>}
    {status.data?.enabled&&status.data.storefrontOpen===false&&<p role="status">Витрина закрыта. {status.data.sandbox?
@@ -140,12 +145,12 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
    {resource.data&&(!status.loading||requested==='catalog')&&<>
     <nav className="usd-market-areas" aria-label="Области управления USD Market">
      {groups.map(group=><button type="button" key={group.id} aria-pressed={group.id===area.id}
-      className={group.id===area.id?'primary-button':'secondary-button'} disabled={busy||Boolean(quickProduct)}
+      className={group.id===area.id?'primary-button':'secondary-button'} disabled={busy||Boolean(quickProduct)||shippingDirty}
       onClick={()=>changeTab(selectMarketArea(groups,group.id,remembered))}>{group.label}</button>)}
     </nav>
     {area.tabs.length>1&&<nav className="garage-journal-actions usd-market-area-tabs" aria-label="Разделы выбранной области">
      {area.tabs.map(item=><button type="button" key={item.id} aria-pressed={item.id===tab}
-      className={item.id===tab?'primary-button':'secondary-button'} disabled={busy||Boolean(quickProduct)} onClick={()=>changeTab(item.id)}>{item.label}</button>)}
+      className={item.id===tab?'primary-button':'secondary-button'} disabled={busy||Boolean(quickProduct)||shippingDirty} onClick={()=>changeTab(item.id)}>{item.label}</button>)}
     </nav>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert" className="form-error-inline">{error}</p>}
@@ -181,9 +186,9 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
        <button type="button" className="secondary-button" onClick={()=>setEditor(null)}>Отмена</button></div>
      </fieldset>
     </form>}
-    {focusedProduct&&['catalog','receiving','stock','labels'].includes(tab)&&<div className="garage-journal-actions" aria-label="Выбранный товар">
-     {tab!=='catalog'&&<strong>{focusedProduct.title}</strong>}<button className="secondary-button" type="button" disabled={busy||Boolean(quickProduct)}
-      onClick={()=>{setFocusedProduct(null);setReceivingSku('');setLabelSku('');setSelectedSku('');setPage(0)}}>Все товары</button>
+    {focusedProduct&&['catalog','receiving','stock','labels','shippingProfiles'].includes(tab)&&<div className="garage-journal-actions" aria-label="Выбранный товар">
+     {tab!=='catalog'&&<strong>{focusedProduct.title}</strong>}<button className="secondary-button" type="button"
+      onClick={()=>{if(shippingDirty)return;setFocusedProduct(null);setReceivingSku('');setLabelSku('');setSelectedSku('');setShippingSku('');setPage(0)}} disabled={shippingDirty||busy||Boolean(quickProduct)}>Все товары</button>
     </div>}
     {tab==='catalog'&&<>
      {!focusedProduct&&<button type="button" className="primary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'product'})}>Добавить товар</button>}
@@ -237,6 +242,17 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'point',item:point})}>{realStock?'Изменить склад':'Изменить точку'}</button>
      </article>)}</div>
     </>}
+    {tab==='shippingProfiles'&&realStock&&<section aria-label="Упаковка и отправка" className="usd-market-admin-form">
+     <h2>Подготовка к доставке</h2><p>Запишите реальные замеры одной упакованной позиции и данные места отправления. Тарифы и отправка пока не включены.</p>
+     <div className="garage-journal-actions" aria-label="Настройки доставки">
+      <button type="button" className={shippingMode==='sku'?'primary-button':'secondary-button'} aria-pressed={shippingMode==='sku'} disabled={shippingDirty} onClick={()=>setShippingMode('sku')}>Упаковка товара</button>
+      <button type="button" className={shippingMode==='warehouse'?'primary-button':'secondary-button'} aria-pressed={shippingMode==='warehouse'} disabled={shippingDirty} onClick={()=>setShippingMode('warehouse')}>Место отправки</button>
+     </div>
+     {shippingMode==='sku'?<>{!shippingDirty&&<MarketStockProductScan onPicked={item=>{setFocusedProduct({id:item.productId,title:item.productTitle});setPage(0);setShippingSku(item.id)}}/>}
+      <label>Вариант товара<select aria-label="Вариант товара для упаковки" value={shippingSku} disabled={shippingDirty} onChange={event=>setShippingSku(event.target.value)}><option value="">Выберите вариант</option>{variants.map(item=><option key={item.sku.id} value={item.sku.id}>{item.title} · {item.sku.variant} · {item.sku.code}</option>)}</select></label></>:<label>Склад<select aria-label="Склад отправления" value={shippingWarehouse} disabled={shippingDirty} onChange={event=>setShippingWarehouse(event.target.value)}><option value="">Выберите склад</option>{points.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+     {shippingTarget&&<MarketShippingProfileForm target={shippingTarget} onDirtyChange={setShippingDirty}/>}
+     {shippingDirty&&<p role="status">Сохраните или отмените изменения перед переходом к другой позиции.</p>}
+    </section>}
     {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
     {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={operatorId+':'+requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry} eventProof={status.data?.eventPickupProof===true&&status.data.offline!==true}/>}
     {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
@@ -251,9 +267,9 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
     {tab==='deskAccess'&&status.data?.sandbox&&<MarketDeskAccess points={points}/>}
     {tab==='counts'&&warehouse&&<MarketCounts points={points} variants={variants} onChange={resource.retry}/>}
     {tab==='receiving'&&warehouse&&<MarketReceiving key={operatorId+':'+receivingSku} operatorId={operatorId} initialSku={receivingSku} points={points} variants={variants} onChange={resource.retry}/>}
-    {(tab==='stock'||tab==='catalog'||tab==='labels'||tab==='preorder')&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
-     <button type="button" className="secondary-button" disabled={!page||busy} onClick={()=>setPage(n=>n-1)}>Назад</button>
-     <button type="button" className="secondary-button" disabled={!resource.data.hasMore||busy} onClick={()=>setPage(n=>n+1)}>Дальше</button>
+    {(tab==='stock'||tab==='catalog'||tab==='labels'||tab==='preorder'||tab==='shippingProfiles'&&shippingMode==='sku')&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
+     <button type="button" className="secondary-button" disabled={!page||busy||shippingDirty} onClick={()=>{setShippingSku('');setPage(n=>n-1)}}>Назад</button>
+     <button type="button" className="secondary-button" disabled={!resource.data.hasMore||busy||shippingDirty} onClick={()=>{setShippingSku('');setPage(n=>n+1)}}>Дальше</button>
     </nav>}
    </>}
     {tab==='stock'&&catalog&&<>

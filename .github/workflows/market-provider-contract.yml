@@ -1,0 +1,144 @@
+name: USD Market provider contract (offline)
+on:
+  pull_request:
+    paths:
+      - 'scripts/market-provider-rehearsal/**'
+      - 'scripts/qa-market-provider-test-db.mjs'
+      - 'backend/src/market/provider-sandbox/**'
+      - 'backend/src/market/delivery/**'
+      - 'backend/scripts/check-market-delivery-order-db.ts'
+      - 'backend/scripts/check-market-provider-onboarding*.ts'
+      - 'frontend/src/market/MarketProviderTestCheckout.tsx'
+      - 'frontend/src/market/MarketSandboxCheckout.tsx'
+      - 'frontend/src/market/market-provider-test-model.ts'
+      - 'frontend/test/market-provider-test-model.test.mjs'
+      - 'scripts/market-provider-test-browser-qa.mjs'
+      - 'backend/src/market/market-sandbox.service*'
+      - 'backend/src/market/market-reservation.service*'
+      - 'backend/prisma/schema.prisma'
+      - 'backend/prisma/migrations/20261223120000_market_provider_test_attempt/**'
+      - '.github/workflows/market-provider-contract.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/market-provider-rehearsal/**'
+      - 'scripts/qa-market-provider-test-db.mjs'
+      - 'backend/src/market/provider-sandbox/**'
+      - 'backend/src/market/delivery/**'
+      - 'backend/scripts/check-market-delivery-order-db.ts'
+      - 'backend/scripts/check-market-provider-onboarding*.ts'
+      - 'frontend/src/market/MarketProviderTestCheckout.tsx'
+      - 'frontend/src/market/MarketSandboxCheckout.tsx'
+      - 'frontend/src/market/market-provider-test-model.ts'
+      - 'frontend/test/market-provider-test-model.test.mjs'
+      - 'scripts/market-provider-test-browser-qa.mjs'
+      - 'backend/src/market/market-sandbox.service*'
+      - 'backend/src/market/market-reservation.service*'
+      - 'backend/prisma/schema.prisma'
+      - 'backend/prisma/migrations/20261223120000_market_provider_test_attempt/**'
+      - '.github/workflows/market-provider-contract.yml'
+permissions:
+  contents: read
+jobs:
+  offline-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Rehearse ambiguous payment and refund outcomes without credentials
+        run: node --test scripts/market-provider-rehearsal/*.test.mjs
+
+  postgres-projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: local-only
+          POSTGRES_DB: usd_provider_test
+          TZ: Europe/Berlin
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 4s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://qa:local-only@127.0.0.1:5432/usd_provider_test
+      USD_MARKET_PROVIDER_TEST_DB: postgresql://qa:local-only@127.0.0.1:5432/usd_provider_test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-fund --no-audit
+        working-directory: backend
+      - run: npm run build
+        working-directory: backend
+      - run: npx --no-install prisma migrate deploy
+        working-directory: backend
+      - name: Prove immutable test attempts against disposable PostgreSQL (no provider network)
+        run: node scripts/qa-market-provider-test-db.mjs
+      - run: npm test -- --runInBand src/market/market-sandbox.service.spec.ts src/market/market-reservation.service.spec.ts src/market/provider-sandbox/provider-test.policy.spec.ts
+        working-directory: backend
+
+  provider-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_BROWSER: ${{ matrix.browser }}
+      USD_QA_WIDTHS: '320,390,1440'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+      - run: npm ci --ignore-scripts --prefix frontend
+      - run: node --experimental-strip-types --test frontend/test/market-provider-test-model.test.mjs
+      - run: npm run build --prefix frontend
+      - name: Prove interrupted test checkout on both engines without provider network
+        run: node scripts/market-provider-test-browser-qa.mjs
+
+  delivery-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: local-only
+          POSTGRES_DB: usd_market_delivery_preview_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 4s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://qa:local-only@127.0.0.1:5432/usd_market_delivery_preview_test
+      USD_MARKET_DELIVERY_TEST_DATABASE_URL: postgresql://qa:local-only@127.0.0.1:5432/usd_market_delivery_preview_test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm run build
+      - run: npx --no-install prisma migrate deploy
+      - run: npm test -- --runInBand src/market/delivery src/market/market-shipment-policy.spec.ts
+      - run: node --import tsx --test scripts/check-market-provider-onboarding.test.ts
+      - name: Validate owned quotes and CMS pause against disposable PostgreSQL
+        run: node --import tsx scripts/check-market-delivery-order-db.ts

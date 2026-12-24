@@ -473,7 +473,7 @@ function OrderHistory({account,id,path,sandbox,paused,eventPickupProof=false}:{a
    {!waiting&&<p>{order.paidCancellation?'Тестовая оплата отменена полностью: '+price(order.paidCancellation.totalMinor)+'. Реальные деньги не списывались.':order.state==='TEST_PAID'?'Списаний не было. Только тестовые операции.':'Оплата не принималась.'}</p>}
    {detail.failed&&<PublicReadError retry={detail.retry} stale>Не удалось обновить заказ.</PublicReadError>}
   </div>
-  {((sandbox&&!paused)||waiting)&&['HELD','TEST_PAID'].includes(order.state)&&<MarketSandboxCheckout allowNewActions={!!sandbox&&!paused} key={order.id} order={order} onCheckingChange={setCheckingCheckout} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
+  {(sandbox||waiting)&&['HELD','TEST_PAID','EXPIRED','CANCELLED'].includes(order.state)&&<MarketSandboxCheckout allowNewActions={!!sandbox&&!paused} key={order.id} order={order} onCheckingChange={setCheckingCheckout} onApproved={()=>{setUpdated(null);detail.retry()}}/>}
   {order.state==='HELD'&&!waiting&&<div className="usd-market-cancel">
    {error&&<p role="alert">{error}</p>}
    <div className="u-actions">{confirm?<><span>Отменить резерв?</span>

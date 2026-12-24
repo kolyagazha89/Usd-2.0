@@ -1732,6 +1732,7 @@ model MarketProductColorMedia {
 }
 
 model MarketSku {
+  shippingProfile MarketSkuShippingProfile?
   id         String            @id @default(uuid())
   productId  String
   code       String            @unique @db.VarChar(64)
@@ -1756,6 +1757,7 @@ model MarketSku {
 }
 
 model MarketWarehouse {
+  shippingOrigin MarketWarehouseShippingOrigin?
   id         String            @id @default(uuid())
   name       String            @db.VarChar(120)
   pickupNote String            @default("") @db.VarChar(240)
@@ -1793,6 +1795,7 @@ model MarketInventory {
 }
 
 model MarketOrder {
+  providerTestAttempt MarketProviderTestAttempt?
   paidCancellation MarketSandboxPaidCancellation?
   receivingMethod String? @db.VarChar(16)
   receivingStageId String?
@@ -1904,9 +1907,11 @@ model MarketSandboxCheckout {
   updatedAt    DateTime                   @updatedAt @db.Timestamptz(3)
   order        MarketOrder                @relation(fields: [orderId], references: [id], onDelete: Cascade)
   events       MarketSandboxPaymentEvent[]
+  acceptedDeliveryQuotes MarketAcceptedDeliveryQuote[]
 }
 
 model MarketSandboxPaymentEvent {
+  providerTestFulfillment MarketProviderTestFulfillment?
   cancellation MarketSandboxPaidCancellation?
   id         String               @id @default(uuid())
   checkoutId String
@@ -2468,4 +2473,85 @@ model StudioCommentReport {
   @@unique([commentId,userId])
   @@index([state,createdAt,id])
   @@index([userId,createdAt])
+}
+
+// Isolated provider test projection: never a stock movement, paid order or fiscal ledger for production.
+model MarketProviderTestAttempt {
+  fulfillment MarketProviderTestFulfillment?
+  id            String @id
+  orderId       String @unique
+  ownerId       String
+  requestKey    String
+  checkoutId    String
+  quoteVersion  Int
+  shopId        String
+  quote         Json
+  fiscalPolicy  Json
+  state         String @default("SUBMITTED")
+  fiscalState   String @default("UNVERIFIED")
+  providerId    String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  order         MarketOrder @relation(fields: [orderId],references: [id],onDelete: Restrict)
+  @@unique([ownerId, requestKey])
+  @@unique([shopId, providerId])
+}
+
+// Optional, measured packaging of one sealed sales unit. No data are backfilled.
+model MarketSkuShippingProfile {
+  skuId String @id
+  packageMode String @db.VarChar(16)
+  grossWeightGrams Int?
+  lengthCm Int?
+  widthCm Int?
+  heightCm Int?
+  revision Int @default(1)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  sku MarketSku @relation(fields: [skuId], references: [id], onDelete: Cascade)
+}
+
+// Private dispatch location, not the public pickup note or a customer address.
+model MarketWarehouseShippingOrigin {
+  warehouseId String @id
+  carrier String @db.VarChar(12)
+  dispatchMode String @db.VarChar(16)
+  cityCode Int?
+  pointCode String? @db.VarChar(32)
+  originAddress String? @db.VarChar(300)
+  revision Int @default(1)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  warehouse MarketWarehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+}
+
+// Immutable carrier sandbox evidence for one checkout version. Not an order shipment or payment.
+model MarketAcceptedDeliveryQuote {
+  quoteId         String @id
+  checkoutId      String
+  checkoutVersion Int
+  orderId         String
+  carrier         String @db.VarChar(16)
+  environment     String @db.VarChar(16)
+  binding         Json
+  point           Json?
+  currency        String @db.VarChar(3)
+  goodsMinor      Int
+  feeMinor        Int
+  totalMinor      Int
+  minWorkingDays  Int
+  maxWorkingDays  Int
+  obtainedAt      DateTime @db.Timestamptz(3)
+  expiresAt       DateTime @db.Timestamptz(3)
+  acceptedAt      DateTime @default(now()) @db.Timestamptz(3)
+  checkout        MarketSandboxCheckout @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+
+  @@unique([checkoutId, checkoutVersion])
+  @@index([orderId])
+}
+
+// One-to-one evidence for synthetic fulfillment; pre-existing simulation rows are not rewritten.
+model MarketProviderTestFulfillment {
+  attemptId String @id
+  eventId   String @unique
+  attempt   MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  event     MarketSandboxPaymentEvent @relation(fields:[eventId],references:[id],onDelete:Restrict,onUpdate:Restrict)
 }

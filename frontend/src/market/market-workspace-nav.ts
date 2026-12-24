@@ -1,5 +1,5 @@
 export type MarketAreaId='catalog'|'stock'|'fulfillment'|'finance';
-export type MarketTab='catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'stockJournal'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'|'orders';
+export type MarketTab='catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'stockJournal'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'|'orders'|'shippingProfiles';
 type Tab={id:MarketTab;label:string;sandbox?:true;stock?:true;offline?:true};
 type MarketArea={id:MarketAreaId;label:string;tabs:Tab[]};
 const areas:MarketArea[]=[
@@ -22,7 +22,7 @@ export function marketWorkspace(sandbox:boolean,offline:boolean,realStock=false)
  return areas.map(area=>{
   const tabs=area.tabs.filter(tab=>(!tab.sandbox||sandbox)&&(!tab.stock||sandbox||realStock)&&(!tab.offline||offline));
   if(realStock&&!sandbox){
-   if(area.id==='stock')return {...area,tabs:[...tabs,{id:'points' as const,label:'Склады'}]};
+   if(area.id==='stock')return {...area,tabs:[...tabs,{id:'points' as const,label:'Склады'},{id:'shippingProfiles' as const,label:'Упаковка и отправка'}]};
    if(area.id==='fulfillment')return {...area,tabs:tabs.filter(tab=>tab.id!=='points')};
   }
   return {...area,tabs};

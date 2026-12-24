@@ -92,3 +92,10 @@ body .usd-live .usd-market-order .u-btn:hover{transform:none}
 
 .usd-market-checkout-recovery{display:grid;justify-items:start;gap:.65rem}
 .usd-market-checkout-recovery p{margin:0}
+
+/* A provider attempt is an open editorial section, not another nested card. */
+.usd-market-provider-test{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--u-border,#3b4758);gap:.65rem;overflow-wrap:anywhere}
+.usd-market-provider-test h4{margin:0;font-size:1.125rem;line-height:1.3}
+.usd-market-provider-test p{margin:0;line-height:1.5}
+.usd-market-provider-test [role=status]{display:grid;gap:.3rem}
+.usd-market-provider-test .u-btn{min-height:44px;text-align:center;white-space:normal}

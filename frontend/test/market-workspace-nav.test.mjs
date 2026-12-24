@@ -26,7 +26,9 @@ test('group switches remember their last valid tab but reject another area or a 
 test('working stock shows documents and labels but no sandbox orders, financial operations or legacy pickup',()=>{
  const groups=marketWorkspace(false,false,true),views=groups.flatMap(g=>g.tabs.map(v=>v.id));
  assert.deepEqual(groups.map(g=>g.id),['catalog','stock']);assert.equal(resolveMarketTab(groups,'points').area.id,'stock');
- for(const n of ['catalog','stock','points','labels','receiving','counts','transfers','stockReport','stockJournal'])assert.ok(views.includes(n),n);
+ for(const n of ['catalog','stock','points','labels','receiving','counts','transfers','stockReport','stockJournal','shippingProfiles'])assert.ok(views.includes(n),n);
  for(const n of ['orders','preorder','returns','deskAccess','shipments','custody','settlement','issue'])assert.ok(!views.includes(n),n);
  assert.equal(resolveMarketTab(groups,'orders').tab.id,'catalog');
 });
+
+test('measured package setup belongs only to private real-stock workspace',()=>{assert.equal(resolveMarketTab(marketWorkspace(false,false,true),'shippingProfiles').area.id,'stock');for(const mode of [marketWorkspace(false,false),marketWorkspace(true,false)])assert.equal(resolveMarketTab(mode,'shippingProfiles').tab.id,'catalog');});

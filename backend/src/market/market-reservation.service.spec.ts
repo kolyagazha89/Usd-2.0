@@ -13,6 +13,7 @@ const inventory=(id:string)=>({id:'inv-'+id,onHand:3,reserved:0,skuId:id,
 function fixture(){
  const tx={
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'buyer'}]),
+  $clockRows:jest.fn<any>().mockResolvedValue([{zone:'UTC'}]),
   $warehouseRows:jest.fn<any>().mockResolvedValue([{id:'point'}]),
   $stageRows:jest.fn<any>().mockResolvedValue([{id:'published-event'}]),
   $skuRows:jest.fn<any>().mockResolvedValue([]),
@@ -30,6 +31,7 @@ function fixture(){
   $queryRaw:(sql:TemplateStringsArray,...values:unknown[])=>{
    if(!Array.isArray(sql))return tx.$skuRows(sql);
    const statement=sql.join('?');
+   if(statement.includes("current_setting('TimeZone')"))return tx.$clockRows();
    if(statement.includes('FROM "MarketWarehouse"'))return tx.$warehouseRows(statement,...values);
    if(statement.includes('FROM "Stage"'))return tx.$stageRows(statement,...values);
    return tx.$queryRaw(sql,...values);
@@ -340,4 +342,20 @@ test('stale total, compensating unit price changes, or an incomplete quote never
   await expect(service.reserve(actor,input as any)).rejects.toMatchObject({status:400});
  }
  expect(tx.marketOrder.create).not.toHaveBeenCalled();expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
+});
+
+test('manual cancellation does not release a hold with unresolved provider payment, even without the provider UI flag',async()=>{
+ const {tx,service}=fixture();tx.marketOrder.findFirst.mockResolvedValueOnce({...order,providerTestAttempt:{state:'SUBMITTED'}});
+ await expect(service.cancel(actor,'order1')).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
+});
+
+test('non-UTC DB connection cannot create a hold or move stock, and an existing owner receipt is still readable',async()=>{
+ const {service,tx}=fixture();
+ tx.$clockRows.mockResolvedValue([{zone:'Asia/Yekaterinburg'}]);
+ await expect(service.reserve(actor,post)).rejects.toMatchObject({status:503,response:{code:'MARKET_RESERVATION_CLOCK_UNAVAILABLE'}});
+ expect(tx.marketOrder.create).not.toHaveBeenCalled();expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
+ tx.marketOrder.findUnique.mockResolvedValueOnce(order);
+ await expect(service.reserve(actor,post)).resolves.toMatchObject({id:order.id});
+ expect(tx.marketOrder.create).not.toHaveBeenCalled();expect(tx.$clockRows).toHaveBeenCalledTimes(1);
 });

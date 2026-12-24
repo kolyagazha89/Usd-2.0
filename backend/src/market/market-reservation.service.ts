@@ -1,6 +1,7 @@
 import {siteFeatureEnabled} from '../site-settings/feature-controls';
+import {marketConnectionUsesUtc} from './market-connection-clock';
 import {getMarketStorefront,lockMarketStorefront,pickupStageStatus,requireMarketStorefrontOpen} from './market-storefront-policy';
-import {BadRequestException,ConflictException,Injectable,Logger,NotFoundException,OnModuleDestroy,OnModuleInit} from '@nestjs/common';
+import {BadRequestException,ConflictException,Injectable,Logger,NotFoundException,ServiceUnavailableException,OnModuleDestroy,OnModuleInit} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
@@ -15,7 +16,7 @@ const pageSize=20;
 const expiryBatchSize=25;
 type DuePosition={expiresAt:Date;id:string};
 const linesSelect={id:true,skuCode:true,title:true,variant:true,priceMinor:true,quantity:true,issuedQuantity:true,subtotalMinor:true} as const;
-const orderSelect={paidCancellation:{select:{approval:{select:{totalMinor:true}},createdAt:true}},id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,receivingMethod:true,receivingStageId:true,
+const orderSelect={providerTestAttempt:{select:{id:true}},paidCancellation:{select:{approval:{select:{totalMinor:true}},createdAt:true}},id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,closedAt:true,receivingMethod:true,receivingStageId:true,
  sandboxIssue:{select:{issuedAt:true}},shipment:{select:{deliveredAt:true}},warehouse:{select:{id:true,name:true,pickupNote:true}},lines:{select:linesSelect,orderBy:{skuCode:'asc' as const}},
  checkout:{select:{method:true,locationLabel:true,goodsMinor:true,feeMinor:true,totalMinor:true,currency:true,
   events:{where:{outcome:'APPROVED'},orderBy:[{createdAt:'asc'},{id:'asc'}],take:1,select:{totalMinor:true,currency:true,createdAt:true}},
@@ -37,7 +38,7 @@ export function marketPage(raw?:string){
  if(raw!==undefined&&(typeof raw!=='string'||!/^(0|[1-9]\d?)$/.test(raw)))throw new BadRequestException('Некорректная страница магазина');
  return Number(raw??0);
 }
-function receipt({paidCancellation,sandboxIssue,shipment,checkout,receivingMethod,receivingStageId,...order}:Order){
+function receipt({providerTestAttempt,paidCancellation,sandboxIssue,shipment,checkout,receivingMethod,receivingStageId,...order}:Order){
  const intent=receivingIntent(receivingMethod,receivingStageId)??{
   receivingMethod:null,receivingStageId:null,receivingNeedsReview:true as const,
  };
@@ -49,7 +50,7 @@ function receipt({paidCancellation,sandboxIssue,shipment,checkout,receivingMetho
    method:checkout.method,locationLabel:checkout.locationLabel,goodsMinor:checkout.goodsMinor,feeMinor:checkout.feeMinor,
    totalMinor:event.totalMinor,currency:event.currency,approvedAt:event.createdAt,
   }:null;
- return {...order,...intent,issuedAt:sandboxIssue?.issuedAt??null,deliveredAt:shipment?.deliveredAt??null,
+ return {...order,...intent,providerAttemptExists:Boolean(providerTestAttempt),issuedAt:sandboxIssue?.issuedAt??null,deliveredAt:shipment?.deliveredAt??null,
   paidCancellation:paidCancellation?{createdAt:paidCancellation.createdAt,totalMinor:paidCancellation.approval.totalMinor}:null,payment:wasPaid?'SIMULATED' as const:'TEST_DISABLED' as const,testPayment};
 }
 type ReserveInput={warehouseId:string;requestKey:string;items:unknown;quotedTotalMinor:number;receivingMethod?:MarketReceivingMethod;receivingStageId?:string;
@@ -158,6 +159,11 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
    const existing=await tx.marketOrder.findUnique({where:{userId_requestKey:{userId:actor.sub,requestKey:input.requestKey}},select:orderSelect});
    if(existing)return receipt(existing);
    requireMarketStorefrontOpen(storefront);
+   // Some non-UTC pg sessions interpret the adapter's UTC-naive bind as local time.
+   // Do not store an already-expired (or overlong) hold. Keep prior idempotency receipts readable.
+   if(!await marketConnectionUsesUtc(tx))throw new ServiceUnavailableException({
+    code:'MARKET_RESERVATION_CLOCK_UNAVAILABLE',message:'Резерв временно недоступен: подключению склада требуется UTC.',
+   });
    const intent=receivingIntent(input.receivingMethod,input.receivingStageId);
    if(!intent)throw new BadRequestException('Проверьте выбранный способ получения. Укажите этап только для получения на соревновании.');
    const {receivingMethod,receivingStageId}=intent;
@@ -248,13 +254,17 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
 
  private async close(id:string,reason:'CANCEL'|'TIMEOUT',actor?:Actor){
   return this.db.$transaction(async tx=>{
+   // Explicit cancellation and test-provider dispatch share the order lock. A stale UI
+   // cannot release the hold between admission and the one authorized provider POST.
+   if(actor)await tx.$queryRaw`SELECT id FROM "MarketOrder" WHERE id=${id} AND "userId"=${actor.sub} FOR UPDATE`;
    const order=await tx.marketOrder.findFirst({where:{id,...(actor?{userId:actor.sub}:{})},
-    select:{state:true,expiresAt:true,lines:{select:{inventoryId:true,quantity:true,inventory:{select:{skuId:true}}},
+    select:{state:true,expiresAt:true,providerTestAttempt:{select:{state:true}},lines:{select:{inventoryId:true,quantity:true,inventory:{select:{skuId:true}}},
      orderBy:{inventory:{skuId:'asc'}}}}});
    if(!order){
     if(actor)throw new NotFoundException('Заказ не найден');
     return null;
    }
+   if(actor&&order.state==='HELD'&&order.providerTestAttempt&&order.providerTestAttempt.state!=='CANCELED')throw new ConflictException('Платёж уже начат. Сначала сверьте его статус.');
    const now=new Date(),state=reservationCloseState(order.state,order.expiresAt,now,reason);
    if(state){
     const closed=await tx.marketOrder.updateMany({where:{id,state:'HELD'},data:{state,closedAt:now}});
