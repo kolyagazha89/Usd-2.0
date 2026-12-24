@@ -45,3 +45,16 @@ test('already applied refund can be flagged for later manual review, without reo
  const c=providerOperations({test:true,orderId:'review-order',state:'CANCELLED',providerOrder:true,cdekOrder:false,refund:{available:false,existing:true,version:1,totalMinor:227010},shipment:null},'review-order');
  assert.ok(c);const s={capability:c,refund:parsed,shipment:null};assert.equal(coherentSnapshot(s),true);assert.equal(canOperatorAct(s,'refund-apply'),false);assert.equal(canOperatorAct(s,'refund-reconcile'),true);
 });
+
+test('confirmed CDEK cancellation permits one full refund, but contradictory or missing proof never releases stock',()=>{
+ const shp={...hRead,providerId:'eaa96c7c-de98-47da-9a7e-2ad5bd10842a',trackingNumber:'1234567890',carrierState:'UNKNOWN',observedAt:'2026-12-24T10:00:00Z',state:'TRACKING'};
+ const v={...read,shipment:{...read.shipment,available:false,existing:true},refund:{...read.refund,carrierCancellation:'CONFIRMED'}};
+ const cap=providerOperations(v,orderId), h=providerShipment(shp,orderId);
+ assert.ok(cap);assert.ok(canOperatorAct({capability:cap,refund:null,shipment:h},'refund-start'));
+ const existing={...v,refund:{...v.refund,available:false,existing:true}};
+ const snap={capability:providerOperations(existing,orderId),refund:providerRefund(rRead,180000),shipment:h};
+ assert.ok(coherentSnapshot(snap));assert.ok(canOperatorAct(snap,'refund-apply'));
+ const review={...snap,capability:providerOperations({...existing,refund:{...existing.refund,carrierCancellation:'BLOCKED'}},orderId),shipment:{...h,state:'REVIEW'}};
+ assert.ok(coherentSnapshot(review));assert.ok(canOperatorAct(review,'refund-reconcile'));assert.ok(!canOperatorAct(review,'refund-apply'));assert.ok(!canOperatorAct(review,'shipment-start'));
+ assert.equal(providerOperations({...v,refund:{...v.refund,carrierCancellation:'BLOCKED'}},orderId),null);
+});

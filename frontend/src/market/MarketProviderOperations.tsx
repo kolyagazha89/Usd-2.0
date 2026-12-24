@@ -15,6 +15,7 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
  const refundPath=orderPath+'/provider-refund',shipPath='/market/admin/sandbox/cdek/'+encodeURIComponent(orderId);
  const [carrierCancel,setCarrierCancel]=useState<{id:string;status:'NONE'|'PENDING'|'CONFIRMED'|'CONFLICT'}|null>(null);
  const cancelState=carrierCancel?.id===orderId?carrierCancel.status:'NONE';
+ const latestCarrier=useRef('NONE');
  const [snapshot,setSnapshot]=useState<OperatorSnapshot|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState('');
  const [unknown,setUnknown]=useState<OperatorAction|null>(null);
  const [reason,setReason]=useState(''),[refundConfirm,setRefundConfirm]=useState(false),[shipmentConfirm,setShipmentConfirm]=useState(false),[applyConfirm,setApplyConfirm]=useState(false),[candidate,setCandidate]=useState('');
@@ -83,6 +84,8 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
   {c&&<>
    <section aria-label="Полный тестовый возврат">
     <h4>Возврат ЮKassa</h4>
+    {h&&c.refund?.carrierCancellation==='BLOCKED'&&c.state==='TEST_PAID'&&<p role="status">Резерв заблокирован до подтверждённой СДЭК отмены без противоречий. Сверка платежа и чека не снимает резерв.</p>}
+    {h&&c.refund?.carrierCancellation==='CONFIRMED'&&c.state==='TEST_PAID'&&<p>СДЭК подтвердил отмену отправления. Перед возвратом и снятием резерва подтверждение будет проверено заново.</p>}
     {r?<><p role="status"><strong>{refundStates[r.state]}</strong> · {price(r.totalMinor)}</p>
      <p>{fiscalStates[r.fiscalState]}.{r.applied?' Заказ отменён, складской резерв освобождён.':' Складской резерв не освобождён этой операцией.'}</p>
      <div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting} onClick={()=>void act('refund-reconcile')}>Сверить возврат и чек</button></div>
@@ -102,7 +105,7 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
      <p>Номер тестового запроса: <code style={{overflowWrap:'anywhere'}}>{h.sellerReference}</code></p>
      {h.trackingNumber&&<p>Тестовый трек: <strong>{h.trackingNumber}</strong></p>}
      {h.observedAt&&<small>Сверено: {marketTime(h.observedAt)}</small>}
-     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} shipmentReview={review} shipmentRevision={h.observedAt} onCancellation={status=>setCarrierCancel({id:orderId,status})}/>}
+     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} shipmentReview={review} shipmentRevision={h.observedAt} onCancellation={status=>{setCarrierCancel({id:orderId,status});if(latestCarrier.current!==status){latestCarrier.current=status;void check();}}}/>}
      {!h.providerId&&<label>UUID отправления из тестового кабинета СДЭК<input value={candidate} maxLength={36} disabled={waiting} onChange={event=>setCandidate(event.target.value.trim())} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>}
      {(cancelState==='NONE'||cancelState==='CONFIRMED'||review)&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting||!h.providerId&&!shipmentCandidate(candidate.trim())} onClick={()=>void act('shipment-reconcile')}>{cancelState==='CONFIRMED'||review?'Сверить статус СДЭК':'Сверить отправление'}</button></div>}
     </>:canOperatorAct(snapshot!,'shipment-start')?<div className="usd-market-admin-form">

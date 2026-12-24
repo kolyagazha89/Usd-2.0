@@ -1,7 +1,7 @@
 /** Explicit isolated PostgreSQL integration test. No production settings, carrier account, live network, purchases or shipment. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import {assessCancellation,cancellationOrder} from '../src/market/market-paid-cancellation.service';
+import {MarketPaidCancellationService,assessCancellation,cancellationOrder} from '../src/market/market-paid-cancellation.service';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { acceptCdekPreview } from '../src/market/delivery/accepted-delivery';
@@ -18,7 +18,11 @@ import {
 import { createOrderPreview } from '../src/market/delivery/order-preview.module';
 import {readActions,startAction,downloadWaybill,bindWaybill,reconcileRemoval} from '../src/market/delivery/cdek-shipment-actions';
 import {CdekWaybillWire} from '../src/market/delivery/cdek-waybill-wire';
-async function run() {
+import {MarketProviderTestRefundService,providerRefundCapability} from '../src/market/provider-sandbox/provider-test-refund.service';
+import {fiscalLines} from '../src/market/provider-sandbox/sandbox-provider.mjs';
+import type {PrismaService} from '../src/prisma/prisma.service';
+import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
+async function run(mode:'tracking'|'refund'|'conflict'|'preconflict') {
   const value = process.env.USD_MARKET_CDEK_SHIPMENT_TEST_DATABASE_URL;
   if (!value) throw new Error('Temporary test DB required');
   const url = new URL(value);
@@ -120,7 +124,7 @@ async function run() {
       USD_MARKET_YOOKASSA_TEST_ENABLED: 'true',
       USD_MARKET_PROVIDER_TEST_FULFILLMENT_ENABLED: 'true',
       USD_CDEK_SANDBOX_SHIPMENT_ENABLED: 'true',
-      USD_YK_TEST_SHOP_ID: 'fixture-shop',
+      USD_YK_TEST_SHOP_ID: '93421',
       USD_CDEK_SANDBOX_SHIPMENT_FIXTURES: JSON.stringify({
         originPoints: { [wh.id]: { code: 'TEST-ORIGIN', city: 255 } },
         netGramsBySku: { [sku.id]: 600 },
@@ -202,9 +206,8 @@ async function run() {
       status = 'CREATED',
       time = new Date(Date.now() - 10000),
       lost = true;
-    const dispatch = new CdekSandboxDispatch(
-      async () => 'synthetic',
-      async (input, opts) => {
+    const tracking=String(Date.now())+String(mode==='tracking'?1:mode==='refund'?2:mode==='conflict'?3:4);
+    const carrierHttp:typeof fetch = async (input,opts) => {
         const url = new URL(String(input));
         assert.equal(url.origin, 'https://api.edu.cdek.ru');
         if (opts?.method === 'POST') {
@@ -225,7 +228,7 @@ async function run() {
           );
           assert(!JSON.stringify(body).includes(user.email));
           // Durable row must already exist when the provider sees the sole POST.
-          assert.equal(await db.marketCdekSandboxShipment.count(), 1);
+          assert.equal(await db.marketCdekSandboxShipment.count({where:{orderId:order.id}}), 1);
           if (lost) throw new Error('simulated lost response');
           return Response.json(
             {
@@ -244,13 +247,13 @@ async function run() {
             uuid: providerId,
             number: wrong ? 'WRONG' : body.number,
             is_return: false,
-            cdek_number: '1234567890',
+            cdek_number: tracking,
             statuses: [{ code: status, date_time: time.toISOString() }],
           },
           requests: [{ type: 'GET', state: 'SUCCESSFUL' }],
         });
-      },
-    );
+      };
+    const dispatch = new CdekSandboxDispatch(async () => 'synthetic',carrierHttp);
     const create = (settings = env) =>
       createCdekSandboxShipment(
         db,
@@ -277,7 +280,7 @@ async function run() {
       currency: 'RUB',
       locationLabel: accepted.plan.locationLabel,
     };
-    await db.$executeRaw`INSERT INTO "MarketProviderTestAttempt"(id,"orderId","ownerId","requestKey","checkoutId","quoteVersion","shopId",quote,"fiscalPolicy",state,"fiscalState","providerId","updatedAt") VALUES (${attemptId},${order.id},${user.id},${randomUUID()},${accepted.plan.id},${accepted.plan.version},'fixture-shop',${JSON.stringify(attemptQuote)}::jsonb,'{}'::jsonb,'SUCCEEDED','REGISTERED',${paidProviderId},clock_timestamp())`;
+    await db.$executeRaw`INSERT INTO "MarketProviderTestAttempt"(id,"orderId","ownerId","requestKey","checkoutId","quoteVersion","shopId",quote,"fiscalPolicy",state,"fiscalState","providerId","updatedAt") VALUES (${attemptId},${order.id},${user.id},${randomUUID()},${accepted.plan.id},${accepted.plan.version},'93421',${JSON.stringify(attemptQuote)}::jsonb,${JSON.stringify({wire:1,returnOrigin:'https://refund.example.invalid',tax:1,vat:1,email:'qa@example.invalid'})}::jsonb,'SUCCEEDED','REGISTERED',${paidProviderId},clock_timestamp())`;
     await db.marketOrder.update({
       where: { id: order.id },
       data: { state: 'TEST_PAID' },
@@ -295,7 +298,7 @@ async function run() {
     await db.$executeRaw`INSERT INTO "MarketProviderTestFulfillment"("attemptId","eventId") VALUES (${attemptId},${event.id})`;
     // A persisted refund intent blocks any carrier POST, even before refund evidence is known.
     const refundId=randomUUID();
-    await db.marketProviderTestRefund.create({data:{id:refundId,attemptId,actorId:admin.id,requestKey:randomUUID(),reason:'Test refund in progress',totalMinor:227010,shopId:'fixture-shop',paymentId:paidProviderId}});
+    await db.marketProviderTestRefund.create({data:{id:refundId,attemptId,actorId:admin.id,requestKey:randomUUID(),reason:'Test refund in progress',totalMinor:227010,shopId:'93421',paymentId:paidProviderId}});
     await assert.rejects(create(), /ORDER_CHANGED/);
     assert.equal(posts,0);
     // Reset only the synthetic pre-dispatch fixture to exercise the mutually exclusive carrier branch.
@@ -338,7 +341,7 @@ async function run() {
     );
     const [first, again] = await Promise.all([create(), create()]);
     assert.equal(posts, 1);
-    assert.equal(await db.marketCdekSandboxShipment.count(), 1);
+    assert.equal(await db.marketCdekSandboxShipment.count({where:{orderId:order.id}}), 1);
     assert([first.state, again.state].includes('UNKNOWN'));
     assert.equal((await create()).state, 'UNKNOWN');
     assert.equal(posts, 1);
@@ -369,7 +372,7 @@ async function run() {
       admin.id,
     );
     assert.equal(reconciled.providerId, providerId);
-    assert.equal(reconciled.trackingNumber, '1234567890');
+    assert.equal(reconciled.trackingNumber, tracking);
     assert.equal(reconciled.carrierState, 'REGISTERED');
     const docEnv={...env,USD_CDEK_SANDBOX_DOCUMENTS_ENABLED:'true'},docId=randomUUID(),badId=randomUUID();
     let printPosts=0,deletes=0,destMismatch=false,docGets=0;
@@ -378,36 +381,36 @@ async function run() {
       assert.equal(url.origin,'https://api.edu.cdek.ru');
       if(o?.method==='POST'){
         assert.equal(url.pathname,'/v2/print/orders');
-        assert.equal(await db.marketCdekSandboxAction.count({where:{kind:'WAYBILL'}}),1);
+        assert.equal(await db.marketCdekSandboxAction.count({where:{shipment:{orderId:order.id},kind:'WAYBILL'}}),1);
         assert.deepEqual(JSON.parse(String(o.body)),{orders:[{order_uuid:providerId}],copy_count:1});
         printPosts++;throw Error('response lost');
       }
       if(o?.method==='DELETE'){
         assert.equal(url.pathname,'/v2/orders/'+providerId);
-        assert.equal(await db.marketCdekSandboxAction.count({where:{kind:'CANCEL'}}),1);
+        assert.equal(await db.marketCdekSandboxAction.count({where:{shipment:{orderId:order.id},kind:'CANCEL'}}),1);
         deletes++;return new Response(null,{status:404});
       }
       if(url.pathname==='/v2/print/orders/'+docId+'.pdf'){
         docGets++;return new Response('%PDF-1.4 fixture %%EOF',{headers:{'Content-Type':'application/pdf'}});
       }
       assert.equal(url.pathname,'/v2/print/orders/'+docId);
-      return Response.json({entity:{uuid:docId,orders:[{order_uuid:destMismatch?badId:providerId,cdek_number:'1234567890'}]},requests:[{type:'GET',state:'SUCCESSFUL'}]});
+      return Response.json({entity:{uuid:docId,orders:[{order_uuid:destMismatch?badId:providerId,cdek_number:tracking}]},requests:[{type:'GET',state:'SUCCESSFUL'}]});
     });
     const transport={shipment:dispatch,paper:fakePrint};
     const start=(kind:'WAYBILL'|'CANCEL',e=docEnv,actor=admin.id)=>startAction(db,transport,actor,order.id,kind,true,e);
     await assert.rejects(start('WAYBILL',{...docEnv,NODE_ENV:'production'}),/HIDDEN/);
     await assert.rejects(start('WAYBILL',{...docEnv,USD_CDEK_SANDBOX_DOCUMENTS_ENABLED:'false'}),/HIDDEN/);
     await assert.rejects(start('WAYBILL',docEnv,user.id),/HIDDEN/);
-    assert.equal(await db.marketCdekSandboxAction.count(),0);
+    assert.equal(await db.marketCdekSandboxAction.count({where:{shipment:{orderId:order.id}}}),0);
     // A provider read failure or already removed shipment is a definite preflight refusal, not an ambiguous write.
     status='REMOVED';time=new Date(Date.now());
     await assert.rejects(start('WAYBILL'),/ORDER_CHANGED/);
     await assert.rejects(start('CANCEL'),/ORDER_CHANGED/);
-    assert.equal(await db.marketCdekSandboxAction.count(),0,'read-only preflight must not strand an action intent');
+    assert.equal(await db.marketCdekSandboxAction.count({where:{shipment:{orderId:order.id}}}),0,'read-only preflight must not strand an action intent');
     assert.equal(printPosts,0);assert.equal(deletes,0);
     const unavailable={...transport,shipment:{verify:async()=>{throw Error('offline preflight')}}};
     await assert.rejects(startAction(db,unavailable,admin.id,order.id,'CANCEL',true,docEnv),/offline preflight/);
-    assert.equal(await db.marketCdekSandboxAction.count(),0);
+    assert.equal(await db.marketCdekSandboxAction.count({where:{shipment:{orderId:order.id}}}),0);
     status='CREATED';time=new Date(Date.now());
     await Promise.all([start('WAYBILL'),start('WAYBILL')]);
     assert.equal(printPosts,1);assert.equal((await start('WAYBILL')).waybill?.state,'UNKNOWN');
@@ -441,6 +444,80 @@ async function run() {
     assert.equal((await readCdekSandboxShipment(db,order.id,env)).carrierStatus,'REMOVED');
     assert.equal((await readCdekSandboxShipment(db,order.id,env)).observedAt,removedAt.toISOString());
     await assert.rejects(db.$executeRaw`UPDATE "MarketCdekSandboxAction" SET state='UNKNOWN' WHERE kind='CANCEL'`,/immutable CDEK action identity/);
+    if(mode!=='tracking'){
+      const savedEnv={...process.env}, oldFetch=globalThis.fetch;
+      const fakeEnv={...docEnv,USD_MARKET_PROVIDER_TEST_REFUNDS_ENABLED:'true',USD_YK_TEST_SECRET:'test_refund_fixture',USD_YK_TEST_TAX_SYSTEM:'1',USD_YK_TEST_VAT:'1',USD_YK_TEST_RECEIPT_EMAIL:'qa@example.invalid',USD_YK_TEST_RETURN_ORIGIN:'https://refund.example.invalid',CORS_ORIGINS:'https://refund.example.invalid'};
+      Object.assign(process.env,fakeEnv);
+      const adminActor={sub:admin.id,role:'ADMIN'} as AuthenticatedRequest['user'];
+      const serviceDb=db as unknown as PrismaService,legacy=new MarketPaidCancellationService(serviceDb),service=new MarketProviderTestRefundService(serviceDb,legacy);
+      const quote=attemptQuote as Parameters<typeof fiscalLines>[0],amount={currency:'RUB',value:'2270.10'};
+      let refundPosts=0,carrierReads=0,receipt=false,refund:Record<string,unknown>|null=null;
+      const request={requestKey:randomUUID(),confirmed:true,reason:'СДЭК подтвердил отмену',expectedTotalMinor:227010,version:accepted.plan.version};
+      const capability=()=>db.$transaction(tx=>providerRefundCapability(tx,adminActor,order.id));
+      globalThis.fetch=async(href,opts)=>{
+        const u=new URL(String(href));if(u.origin==='https://api.edu.cdek.ru'){assert.notEqual(opts?.method,'POST');assert.notEqual(opts?.method,'DELETE');carrierReads++;if(mode==='preconflict'&&carrierReads===2){status='DELIVERED';time=new Date(Math.max(Date.now(),removedAt.getTime()+1));}return carrierHttp(href,opts);}
+        assert.equal(u.origin,'https://api.yookassa.ru');assert.equal(opts?.redirect,'error');
+        if(u.pathname==='/v3/me')return Response.json({test:true,account_id:'93421',status:'enabled',fiscalization_enabled:true});
+        if(u.pathname==='/v3/payments/'+paidProviderId)return Response.json({id:paidProviderId,amount,status:'succeeded',test:true,paid:true,refundable:true,recipient:{account_id:'93421'},metadata:{market_order_id:order.id,market_attempt_id:attemptId}});
+        if(u.pathname==='/v3/refunds'&&opts?.method==='POST'){
+          refundPosts++;assert.equal(refundPosts,1);const wire=JSON.parse(String(opts.body));assert.deepEqual(wire.amount,amount);assert.equal(wire.payment_id,paidProviderId);
+          assert.equal((await db.marketProviderTestRefund.count({where:{attemptId}})),1,'durable intent before POST');
+          refund={...wire,id:randomUUID(),status:'succeeded'};throw Error('lost refund response');
+        }
+        if(u.pathname==='/v3/refunds')return Response.json({type:'list',items:refund?[refund]:[]});
+        if(u.pathname.startsWith('/v3/refunds/'))return Response.json(refund);
+        if(u.pathname==='/v3/receipts'){
+          const isRefund=u.searchParams.has('refund_id');return Response.json({type:'list',items:!isRefund||receipt?[{
+            id:isRefund?'refund-receipt-'+attemptId:'payment-receipt-'+attemptId,type:isRefund?'refund':'payment',status:'succeeded',payment_id:paidProviderId,...(isRefund?{refund_id:refund?.id}:{}),tax_system_code:1,
+            items:fiscalLines(quote,{shopId:'93421',key:'test_refund_fixture',tax:1,vat:1,email:'qa@example.invalid'}),settlements:[{type:'cashless',amount}],
+          }]:[]});
+        }
+        throw Error('unexpected network request '+u.pathname);
+      };
+      try{
+        assert.equal((await capability())?.available,true,'confirmed carrier cancellation admits full provider refund');
+        const conflict=(e:unknown)=>typeof (e as any)?.getStatus==='function'&&(e as any).getStatus()===409;
+        await assert.rejects(legacy.cancel(adminActor,order.id,request),conflict);
+        await assert.rejects(service.start(adminActor,order.id,{...request,version:request.version+1}),conflict);
+        assert.equal(refundPosts,0);
+        const startRefund=()=>service.start(adminActor,order.id,request);
+        if(mode!=='preconflict'){
+          const before=carrierReads;
+          time=new Date(removedAt.getTime()-1);await assert.rejects(startRefund(),conflict);assert.ok(carrierReads>before);assert.equal(refundPosts,0);
+          assert.equal(await db.marketProviderTestRefund.count({where:{attemptId}}),0);
+          time=removedAt;
+        }
+        if(mode==='preconflict'){
+          const r=await startRefund();assert.equal(r.state,'SUBMITTED');assert.equal(refundPosts,0);
+          assert.equal((await readCdekSandboxShipment(db,order.id,env)).state,'REVIEW');
+          await startRefund();assert.equal(refundPosts,0);
+          assert.equal(await db.marketStockMovement.count({where:{orderId:order.id,kind:'RELEASE'}}),0);
+          console.log('PASS CDEK contradictory observation after durable refund intent, before sole POST: no money or stock touched');return;
+        }
+        await Promise.all([startRefund(),startRefund()]);assert.equal(refundPosts,1);
+        await startRefund();assert.equal(refundPosts,1);
+        const reconcile=()=>service.reconcile(adminActor,order.id),apply=()=>service.apply(adminActor,order.id,true);
+        assert.equal((await reconcile()).fiscalState,'AWAITING');await assert.rejects(apply(),conflict);
+        receipt=true;assert.equal((await reconcile()).fiscalState,'REGISTERED');
+        assert.equal((await db.marketInventory.findUniqueOrThrow({where:{id:stock.id}})).reserved,2);
+        // Any new contradictory observation must be preserved, not rolled back with a rejected stock operation.
+        if(mode==='conflict'){
+          status='DELIVERED';time=new Date(Math.max(Date.now(),removedAt.getTime()+1));
+          await assert.rejects(apply(),conflict);
+          assert.equal((await readCdekSandboxShipment(db,order.id,env)).state,'REVIEW');
+          status='REMOVED';time=new Date(time.getTime()+1);await assert.rejects(apply(),conflict);
+          assert.equal((await db.marketInventory.findUniqueOrThrow({where:{id:stock.id}})).reserved,2);assert.equal((await db.marketOrder.findUniqueOrThrow({where:{id:order.id}})).state,'TEST_PAID');
+          assert.equal(await db.marketStockMovement.count({where:{orderId:order.id,kind:'RELEASE'}}),0);
+        }else{
+          await Promise.all([apply(),apply()]);await apply();assert.equal(refundPosts,1);
+          assert.equal(await db.marketStockMovement.count({where:{orderId:order.id,kind:'RELEASE'}}),1);
+          assert.deepEqual(await db.marketInventory.findUnique({where:{id:stock.id},select:{onHand:true,reserved:true}}),{onHand:5,reserved:0});
+          assert.equal((await db.marketOrder.findUniqueOrThrow({where:{id:order.id}})).state,'CANCELLED');
+        }
+        console.log('PASS CDEK → verified full refund + independent receipt: '+mode);
+      }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(fakeEnv))if(savedEnv[k]===undefined)delete process.env[k];else process.env[k]=savedEnv[k];}
+      return;
+    }
     // Contradictory carrier evidence must not hide the durable cancellation from the operator.
     const flipReview=()=>db.marketCdekSandboxShipment.update({where:{orderId:order.id},data:{state:'REVIEW'}});
     await flipReview();
@@ -448,7 +525,7 @@ async function run() {
     assert.equal(readOnly.cancel?.state,'CONFIRMED');assert.equal(readOnly.reviewOnly,true);assert.equal(readOnly.canPrint,false);assert.equal(readOnly.canCancel,false);
     await assert.rejects(downloadWaybill(db,transport,admin.id,order.id,docEnv),/HIDDEN/);
     await db.marketCdekSandboxShipment.update({where:{orderId:order.id},data:{state:'TRACKING'}});
-    assert.equal(await db.marketCdekSandboxAction.count(),2);assert.equal(printPosts,1);assert.equal(deletes,1);
+    assert.equal(await db.marketCdekSandboxAction.count({where:{shipment:{orderId:order.id}}}),2);assert.equal(printPosts,1);assert.equal(deletes,1);
     status = 'DELIVERED';
     time = new Date(Math.max(Date.now(),removedAt.getTime()+1));
     const delivered = await reconcileCdekSandboxShipment(
@@ -501,7 +578,7 @@ async function run() {
       }),
       /immutable CDEK shipment intent/,
     );
-    assert.equal(await db.marketSandboxPaymentEvent.count(), 1);
+    assert.equal(await db.marketSandboxPaymentEvent.count({where:{checkoutId:accepted.plan.id}}), 1);
     assert.equal(
       await db.marketStockMovement.count({ where: { inventoryId: stock.id } }),
       1,
@@ -528,7 +605,7 @@ async function run() {
     await db.$disconnect();
   }
 }
-run().catch((e) => {
+(async()=>{for(const mode of ['tracking','refund','conflict','preconflict'] as const)await run(mode);})().catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });

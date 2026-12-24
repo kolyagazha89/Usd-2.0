@@ -1,5 +1,5 @@
 type Operation={available:boolean;existing:boolean;version:number};
-type RefundCapability=Operation&{totalMinor:number};
+type RefundCapability=Operation&{totalMinor:number;carrierCancellation?:'CONFIRMED'|'BLOCKED'};
 export type ProviderOperations={test:true;orderId:string;state:'HELD'|'TEST_PAID'|'CANCELLED'|'EXPIRED';providerOrder:boolean;cdekOrder:boolean;refund:RefundCapability|null;shipment:Operation|null};
 export type ProviderRefund={state:'SUBMITTED'|'PENDING'|'SUCCEEDED'|'CANCELED'|'REVIEW';fiscalState:'UNVERIFIED'|'AWAITING'|'REGISTERED'|'REVIEW';totalMinor:number;applied:boolean};
 export type ProviderShipment={documentsEnabled?:boolean;state:'SUBMITTED'|'UNKNOWN'|'ACKNOWLEDGED'|'TRACKING'|'REVIEW';sellerReference:string;providerId:string|null;trackingNumber:string|null;carrierState:'REGISTERED'|'AT_PICKUP'|'IN_TRANSIT'|'DELIVERED'|'NOT_DELIVERED'|'UNKNOWN'|null;observedAt:string|null};
@@ -13,12 +13,14 @@ function operation(x:unknown):Operation|null{
 export function providerOperations(raw:unknown,orderId:string):ProviderOperations|null{
  if(!object(raw)||raw.test!==true||raw.orderId!==orderId||typeof raw.providerOrder!=='boolean'||typeof raw.cdekOrder!=='boolean'||!['HELD','TEST_PAID','CANCELLED','EXPIRED'].includes(raw.state as string))return null;
  const r=operation(raw.refund),s=operation(raw.shipment);
+ const carrier=object(raw.refund)?raw.refund.carrierCancellation:undefined;
+ if(carrier!==undefined&&(carrier!=='CONFIRMED'&&carrier!=='BLOCKED'||!raw.cdekOrder||s?.available))return null;
  if(raw.refund!==null&&(!r||!object(raw.refund)||!integer(raw.refund.totalMinor,1,100100000))||raw.shipment!==null&&!s)return null;
  if(r&&!raw.providerOrder||s&&(!raw.providerOrder||!raw.cdekOrder)||raw.state!=='TEST_PAID'&&(r?.available||s?.available))return null;
  if(r&&s&&r.version!==s.version)return null;
  // Creation cannot be offered alongside the other operation's durable intent.
- if(r?.existing&&(s?.available||s?.existing)||s?.existing&&r?.available)return null;
- const refund=r&&object(raw.refund)?{...r,totalMinor:raw.refund.totalMinor as number}:null;
+ if(r?.existing&&s?.available||s?.existing&&(r?.existing&&carrier===undefined||r?.available&&carrier!=='CONFIRMED'))return null;
+ const refund:RefundCapability|null=r&&object(raw.refund)?{...r,totalMinor:raw.refund.totalMinor as number,...(carrier===undefined?{}:{carrierCancellation:carrier as 'CONFIRMED'|'BLOCKED'})}:null;
  return {test:true,orderId,state:raw.state as ProviderOperations['state'],providerOrder:raw.providerOrder,cdekOrder:raw.cdekOrder,refund,shipment:s};
 }
 export function providerRefund(raw:unknown,totalMinor:number):ProviderRefund|null{
@@ -35,9 +37,10 @@ export type OperatorSnapshot={capability:ProviderOperations;refund:ProviderRefun
 export type OperatorAction='refund-start'|'refund-apply'|'refund-reconcile'|'shipment-start'|'shipment-reconcile';
 export function canOperatorAct(s:OperatorSnapshot,action:OperatorAction){
  const {capability:c,refund:r,shipment:h}=s;
+ const carrierReady=!h?(c.refund?.carrierCancellation===undefined):c.refund?.carrierCancellation==='CONFIRMED'&&h.state==='TRACKING'&&h.carrierState==='UNKNOWN';
  switch(action){
-  case 'refund-start':return c.state==='TEST_PAID'&&c.refund?.available===true&&!r&&!h;
-  case 'refund-apply':return c.state==='TEST_PAID'&&c.refund?.existing===true&&r?.state==='SUCCEEDED'&&r.fiscalState==='REGISTERED'&&!r.applied&&!h;
+  case 'refund-start':return c.state==='TEST_PAID'&&c.refund?.available===true&&!r&&carrierReady;
+  case 'refund-apply':return c.state==='TEST_PAID'&&c.refund?.existing===true&&r?.state==='SUCCEEDED'&&r.fiscalState==='REGISTERED'&&!r.applied&&carrierReady;
   case 'refund-reconcile':return c.refund?.existing===true&&!!r;
   case 'shipment-start':return c.state==='TEST_PAID'&&c.shipment?.available===true&&!r&&!h;
   case 'shipment-reconcile':return c.shipment?.existing===true&&!!h;

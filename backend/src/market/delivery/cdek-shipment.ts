@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type {
+import {
   Prisma,
-  MarketCdekSandboxShipment,
+  type MarketCdekSandboxShipment,
 } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -146,8 +146,9 @@ export async function source(
   version: number,
   reference: string,
   env: Env,
+  mode: 'SHIPMENT' | 'REFUND_EVIDENCE' = 'SHIPMENT',
 ) {
-  await policy(tx, orderId, env, true);
+  await policy(tx, orderId, env, mode==='SHIPMENT');
   await lockOrder(tx, orderId);
   const order = await tx.marketOrder.findUnique({
     where: { id: orderId },
@@ -213,7 +214,7 @@ export async function source(
   )
     return changed();
   // A durable refund and a durable carrier intent are mutually exclusive under the same order lock.
-  if (await tx.marketProviderTestRefund.findUnique({where:{attemptId:a.id},select:{id:true}})) return changed();
+  if (mode==='SHIPMENT' && await tx.marketProviderTestRefund.findUnique({where:{attemptId:a.id},select:{id:true}})) return changed();
   const quote = await tx.marketAcceptedDeliveryQuote.findUnique({
     where: {
       checkoutId_checkoutVersion: {
@@ -244,7 +245,7 @@ export async function source(
       onHand: number;
       reserved: number;
     }[]
-  >`SELECT l."inventoryId",l.quantity,i."onHand",i.reserved FROM "MarketOrderLine" l JOIN "MarketInventory" i ON l."inventoryId"=i.id JOIN "MarketSku" s ON i."skuId"=s.id JOIN "MarketProduct" p ON s."productId"=p.id WHERE l."orderId"=${orderId} ORDER BY p.id,s.id,i.id,l.id FOR SHARE OF p,s,i,l`;
+  >`SELECT l."inventoryId",l.quantity,i."onHand",i.reserved FROM "MarketOrderLine" l JOIN "MarketInventory" i ON l."inventoryId"=i.id JOIN "MarketSku" s ON i."skuId"=s.id JOIN "MarketProduct" p ON s."productId"=p.id WHERE l."orderId"=${orderId} ORDER BY p.id,s.id,i.id,l.id ${mode==='REFUND_EVIDENCE'?Prisma.sql`FOR SHARE OF p,s,l FOR NO KEY UPDATE OF i`:Prisma.sql`FOR SHARE OF p,s,i,l`}`;
   const moves = await tx.marketStockMovement.findMany({
     where: { orderId },
     select: {

@@ -6,6 +6,7 @@ import {PrismaService} from '../../prisma/prisma.service';
 import type {MarketProviderTestAttempt,MarketProviderTestRefund,Prisma} from '../../generated/prisma/client';
 import {marketKey} from '../market-reservation.service';
 import {activeCancellationAdmin,assessCancellation,cancellationOrder,MarketPaidCancellationService} from '../market-paid-cancellation.service';
+import {carrierRefundAdmission,verifyCdekRefundCancellation} from '../delivery/cdek-refund-proof';
 import {providerTestEnabled,testReturnOrigin} from './provider-test.policy';
 import {providerId,requestFor,verifyRead,type Quote} from './contract.mjs';
 import {testShop,type TestConfig} from './sandbox-provider.mjs';
@@ -31,7 +32,7 @@ function config(a:Attempt):TestConfig{
  if(cfg.shopId!==a.shopId||!cfg.returnOrigin||!isDeepStrictEqual(a.fiscalPolicy,{wire:1,returnOrigin:cfg.returnOrigin,tax:cfg.tax,vat:cfg.vat,email:cfg.email}))throw changed();
  return cfg;
 }
-function exact(order:Order,version:number,total:number,admit:boolean){
+function exact(order:Order,version:number,total:number,admit:boolean,carrierConfirmed=false){
  const a=order.providerTestAttempt,plan=order.checkout,e=a?.fulfillment?.event;
  if(!a||!plan||!e||a.state!=='SUCCEEDED'||a.fiscalState!=='REGISTERED'||!a.providerId||a.ownerId!==order.userId||
   a.orderId!==order.id||!order.id||a.checkoutId!==plan.id||a.quoteVersion!==version||plan.version!==version||
@@ -41,7 +42,7 @@ function exact(order:Order,version:number,total:number,admit:boolean){
  if(quote.orderId!==order.id||quote.warehouseId!==order.warehouseId||quote.version!==version||quote.totalMinor!==total||
    quote.currency!==plan.currency||quote.feeMinor!==plan.feeMinor||
    !isDeepStrictEqual(quote.lines,order.lines.map(l=>({skuId:l.inventory.skuId,qty:l.quantity,unitMinor:l.priceMinor})).sort((x,y)=>x.skuId<y.skuId?-1:1)))throw changed();
- if(admit){const q=assessCancellation(order);if('blocked' in q||q.approvalId!==e.id||
+ if(admit){const q=assessCancellation(order,carrierConfirmed);if('blocked' in q||q.approvalId!==e.id||
    order.lines.some(l=>l.inventory.warehouseId!==order.warehouseId||l.inventory.reserved<l.quantity||l.inventory.reserved>l.inventory.onHand))throw changed();}
  return {a,quote,paymentId:a.providerId};
 }
@@ -51,9 +52,10 @@ export async function providerRefundCapability(tx:Prisma.TransactionClient,actor
  const order=await tx.marketOrder.findUnique({where:{id},select:selection});
  const a=order?.providerTestAttempt,plan=order?.checkout;
  if(!order||!a||!plan)return null;
- const shape={version:plan.version,totalMinor:plan.totalMinor};
+ const carrier=order.cdekSandboxShipment?await carrierRefundAdmission(tx,id,plan.version):null;
+ const shape={version:plan.version,totalMinor:plan.totalMinor,...(carrier===null?{}:{carrierCancellation:carrier?'CONFIRMED' as const:'BLOCKED' as const})};
  if(a.refund)return {...shape,available:false,existing:true};
- try{const proof=exact(order,plan.version,plan.totalMinor,true);testShop(config(proof.a));}
+ try{const proof=exact(order,plan.version,plan.totalMinor,true,carrier===true);testShop(config(proof.a));}
  catch{return {...shape,available:false,existing:false};}
  return {...shape,available:true,existing:false};
 }
@@ -84,20 +86,37 @@ export class MarketProviderTestRefundService {
  async start(actor:Actor,orderId:string,i:Input){
   scope(actor);const id=marketKey(orderId);i={...i,reason:i.reason.trim(),requestKey:i.requestKey.toLowerCase()};
   if(!i.confirmed||i.reason.length<3||i.reason.length>240||/[\u0000-\u001f]/.test(i.reason))throw new BadRequestException('Укажите причину и подтвердите полный тестовый возврат.');
-  const pre=await this.db.$transaction(tx=>this.order(tx,actor,id));
-  if(pre.providerTestAttempt!.refund){if(i.version!==pre.providerTestAttempt!.quoteVersion)throw changed();replay(pre.providerTestAttempt!.refund,actor,i);return view(pre.providerTestAttempt!.refund,!!pre.paidCancellation);}
-  const v=exact(pre,i.version,i.expectedTotalMinor,true),shop=await verifiedMerchant(v.a,v.quote,v.paymentId,true);
+  const pre=await this.db.$transaction(async tx=>{const o=await this.order(tx,actor,id);return {o,carrier:o.cdekSandboxShipment?await carrierRefundAdmission(tx,id,i.version):null};});
+  if(pre.o.providerTestAttempt!.refund){if(i.version!==pre.o.providerTestAttempt!.quoteVersion)throw changed();replay(pre.o.providerTestAttempt!.refund,actor,i);return view(pre.o.providerTestAttempt!.refund,!!pre.o.paidCancellation);}
+  const v=exact(pre.o,i.version,i.expectedTotalMinor,true,pre.carrier===true),shop=await verifiedMerchant(v.a,v.quote,v.paymentId,true);
   // Admission and fulfillment share the same order lock; only the writer of the new durable intent dispatches.
   const slot=await this.db.$transaction(async tx=>{
    scope(actor);const o=await this.order(tx,actor,id,true),old=o.providerTestAttempt!.refund;
    if(old){replay(old,actor,i);return {r:old,dispatch:false};}
-   const w=exact(o,i.version,i.expectedTotalMinor,true);if(w.a.id!==v.a.id||w.paymentId!==v.paymentId)throw changed();config(w.a);
+   const carrier=o.cdekSandboxShipment?await verifyCdekRefundCancellation(tx,id,i.version):null;
+   if(carrier===false)return null;
+   const w=exact(o,i.version,i.expectedTotalMinor,true,carrier===true);if(w.a.id!==v.a.id||w.paymentId!==v.paymentId)throw changed();config(w.a);
    const r=await tx.marketProviderTestRefund.create({data:{id:randomUUID(),attemptId:w.a.id,actorId:actor.sub,requestKey:i.requestKey,
-    reason:i.reason,totalMinor:i.expectedTotalMinor,shopId:w.a.shopId,paymentId:w.paymentId}});return {r,dispatch:true};
-  }).catch((e:unknown)=>{if((e as {code?:string})?.code==='P2002')throw new ConflictException('Ключ возврата уже используется.');throw e;});
+    reason:i.reason,totalMinor:i.expectedTotalMinor,shopId:w.a.shopId,paymentId:w.paymentId}});return {r,dispatch:true,carrier:carrier===true};
+  },{timeout:30000}).catch((e:unknown)=>{if((e as {code?:string})?.code==='P2002')throw new ConflictException('Ключ возврата уже используется.');throw e;});
+  if(!slot)throw changed();
   if(!slot.dispatch)return view(slot.r);
-  let hint:string;try{hint=providerId((await shop.forQuote(v.quote).exchange(requestFor({kind:'refund',key:slot.r.id},v.quote,v.paymentId))).id);}
-  catch{return view(slot.r);} // Response lost: no automatic repeat, recover via list+GET.
+  const post=async()=>providerId((await shop.forQuote(v.quote).exchange(requestFor({kind:'refund',key:slot.r.id},v.quote,v.paymentId))).id);
+  let hint:string|null;
+  try{
+   if(slot.carrier){
+    // A concurrent carrier read can persist contradictory evidence after refund intent commit.
+    // Recheck under the order lock before the sole POST; never resend an existing intent.
+    hint=await this.db.$transaction(async tx=>{
+     scope(actor);const o=await this.order(tx,actor,id,true),r=o.providerTestAttempt!.refund;
+     if(!r||r.id!==slot.r.id||r.state!=='SUBMITTED'||r.providerId)return null;
+     if(!await verifyCdekRefundCancellation(tx,id,i.version))return null;
+     const w=exact(o,i.version,i.expectedTotalMinor,true,true);if(w.a.id!==v.a.id||w.paymentId!==v.paymentId)throw changed();config(w.a);
+     try{return await post();}catch{return null;}
+    },{timeout:30000});
+   }else hint=await post();
+  }catch{return view(slot.r);}
+  if(!hint)return view(slot.r); // Response lost: no automatic repeat, recover via list+GET.
   return this.observe(actor,id,slot.r,v,shop,hint);
  }
  async reconcile(actor:Actor,orderId:string){
@@ -126,7 +145,7 @@ export class MarketProviderTestRefundService {
  async apply(actor:Actor,orderId:string,confirmed:boolean){
   scope(actor);if(confirmed!==true)throw new BadRequestException();const id=marketKey(orderId);
   const o=await this.db.$transaction(tx=>this.order(tx,actor,id)),a=o.providerTestAttempt!,r=a.refund;if(!r)throw hidden();
-  config(a);exact(o,a.quoteVersion,r.totalMinor,!o.paidCancellation);
+  config(a);exact(o,a.quoteVersion,r.totalMinor,!o.paidCancellation,!!o.cdekSandboxShipment);
   await this.cancellations.cancel(actor,id,{reason:r.reason,requestKey:r.id,confirmed:true,expectedTotalMinor:r.totalMinor},r.id);
   return view(r,true);
  }

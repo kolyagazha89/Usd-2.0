@@ -86,12 +86,13 @@ async function context(
     !s.trackingNumber ||
     !s.observedAt ||
     !s.order.checkout ||
-    s.order.state !== 'TEST_PAID'
+    (s.order.state !== 'TEST_PAID' && !(allowReview && !write && s.order.state==='CANCELLED'))
   )
     return hidden();
   const rows = await tx.$queryRaw<
     Action[]
   >`SELECT kind,state,"documentId"::text FROM "MarketCdekSandboxAction" WHERE "shipmentId"=${s.id}`;
+  if(s.order.state==='CANCELLED'&&!rows.some(a=>a.kind==='CANCEL'&&a.state==='CONFIRMED'))return hidden();
   return {
     s,
     id: s.providerId,

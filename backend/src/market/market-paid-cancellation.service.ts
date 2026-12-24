@@ -3,6 +3,7 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey} from './market-reservation.service';
+import {verifyCdekRefundCancellation} from './delivery/cdek-refund-proof';
 import {requireMarketSandbox} from './market-sandbox.service';
 
 type Actor=AuthenticatedRequest['user'];
@@ -13,7 +14,7 @@ type Stored=Prisma.MarketSandboxPaidCancellationGetPayload<{select:typeof stored
 export const cancellationOrder={
  providerTestAttempt:{select:{id:true,shopId:true,ownerId:true,providerId:true,state:true,fiscalState:true,fulfillment:{select:{eventId:true}},refund:true}},userId:true,
  id:true,state:true,currency:true,totalMinor:true,warehouseId:true,
- checkout:{select:{currency:true,goodsMinor:true,feeMinor:true,totalMinor:true,warehouseId:true,
+ checkout:{select:{version:true,currency:true,goodsMinor:true,feeMinor:true,totalMinor:true,warehouseId:true,
   events:{where:{outcome:'APPROVED'},take:2,select:{id:true,totalMinor:true,currency:true}}}},
  shipment:{select:{state:true}}, cdekSandboxShipment:{select:{id:true}}, sandboxIssue:{select:{issuedAt:true,consumedAt:true}},
  offlineLocks:{where:{state:{in:['HELD','ISSUED']}},take:1,select:{state:true}},
@@ -27,10 +28,10 @@ function scope(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw
 export async function activeCancellationAdmin(tx:Prisma.TransactionClient,actor:Actor){
  if(!(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND role='ADMIN' AND "isActive" FOR SHARE`).length)throw new ForbiddenException();
 }
-export function assessCancellation(order:Order){
+export function assessCancellation(order:Order,verifiedCarrierCancellation=false){
  const checkout=order.checkout,approval=checkout?.events[0];
  if(order.state!=='TEST_PAID')return {blocked:'Заказ не находится в статусе тестовой оплаты.'} as const;
- if(order.cdekSandboxShipment)return {blocked:'Тестовое отправление СДЭК уже зарегистрировано. Сначала нужна сверка и подтверждённая отмена отправления.'} as const;
+ if(order.cdekSandboxShipment&&!verifiedCarrierCancellation)return {blocked:'Тестовое отправление СДЭК уже зарегистрировано. Сначала нужна сверка и подтверждённая отмена отправления.'} as const;
  if(order.offlineLocks.length)return {blocked:'Заказ закреплён за локальной выдачей или уже выдан на этапе.'} as const;
  if(order.shipment&&order.shipment.state!=='PACKED'||order.sandboxIssue?.issuedAt||order.sandboxIssue?.consumedAt||order.movements.some(m=>['ISSUE','COURIER_SEND','OFFLINE_ISSUE'].includes(m.kind))||
   order.lines.some(l=>l.issuedQuantity!==0)||order.sandboxReturns.length)return {blocked:'Товар уже отгружен или получен. Для полученного товара оформите возврат.'} as const;
@@ -76,7 +77,7 @@ export class MarketPaidCancellationService{
    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.requestKey)||
    reason.length<3||reason.length>240)throw new BadRequestException('Укажите причину и подтвердите полную отмену.');
   const requestKey=input.requestKey.toLowerCase();
-  try{return await this.db.$transaction(async tx=>{
+  try{const result=await this.db.$transaction(async tx=>{
    await activeCancellationAdmin(tx,actor);
    if(!(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketOrder" WHERE id=${id} FOR UPDATE`).length)throw new NotFoundException('Заказ не найден.');
    const row=await tx.marketOrder.findUniqueOrThrow({where:{id},select:cancellationOrder});
@@ -94,7 +95,9 @@ export class MarketPaidCancellationService{
     if((providerRefundId||r.actorUserId===actor.sub)&&r.requestKey===requestKey&&r.reason===reason&&r.approval.totalMinor===input.expectedTotalMinor)return adminReceipt(r);
     throw new ConflictException('Заказ уже отменён. Обновите его состояние.');
    }
-   const q=assessCancellation(row);if('blocked' in q)throw new ConflictException(q.blocked);
+   const carrier=row.cdekSandboxShipment&&providerRefundId&&row.checkout?await verifyCdekRefundCancellation(tx,id,row.checkout.version):false;
+   if(row.cdekSandboxShipment&&!carrier)return null; // persist a contradictory carrier observation before refusing release
+   const q=assessCancellation(row,carrier);if('blocked' in q)throw new ConflictException(q.blocked);
    if(q.totalMinor!==input.expectedTotalMinor)throw new ConflictException('Сумма изменилась. Проверьте заказ повторно.');
    for(const line of row.lines){
     const n=line.quantity;
@@ -108,6 +111,6 @@ export class MarketPaidCancellationService{
    await tx.marketOrder.update({where:{id,state:'TEST_PAID'},data:{state:'CANCELLED',closedAt:now}});
    return adminReceipt(await tx.marketSandboxPaidCancellation.create({data:{orderId:id,approvalId:q.approvalId,feeMinor:q.feeMinor,additionalUnits:q.units-1,
     actorUserId:actor.sub,requestKey,reason,createdAt:now},select:stored}));
-  });}catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')throw new ConflictException('Операция уже зарегистрирована. Обновите заказ.');throw e;}
+  },{timeout:30000});if(!result)throw new ConflictException('СДЭК не подтвердил отмену отправления. Резерв не освобождён.');return result;}catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')throw new ConflictException('Операция уже зарегистрирована. Обновите заказ.');throw e;}
  }
 }
