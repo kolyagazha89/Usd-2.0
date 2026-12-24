@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {resolve,extname,sep} from 'node:path';
+import {createServer} from 'node:http';
+import {mkdir,readFile} from 'node:fs/promises';
+import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
+import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
+
+// Built site, local and synthetic only. A baseline can be supplied for before/after screenshots.
+const dist=resolve(process.env.USD_READING_BUILD??'frontend/dist');
+const baseline=process.env.USD_READING_BASELINE==='1';
+const out=process.env.USD_READING_SCREENSHOTS;
+const engine=process.env.USD_BROWSER_ENGINE??'chromium';
+const {[engine]:type}=createRequire(resolve(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2'};
+const server=createServer(async(req,res)=>{
+ try{
+  const path=resolve(dist,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname));
+  if(path!==dist&&!path.startsWith(dist+sep))return res.writeHead(403).end();
+  const file=extname(path)?path:resolve(dist,'index.html');
+  const bytes=await readFile(file);res.writeHead(200,{'Content-Type':mime[extname(file)]??'application/octet-stream'}).end(bytes);
+ }catch{res.writeHead(404).end()}
+});
+const athlete={id:'pilot',firstName:'Андрей',lastName:'Тестовый',city:'Тюмень',cars:[],registrations:[]};
+const car={id:'fixture-car',brand:'Lada',model:'Веста',participant:athlete,configurations:[]};
+const story={id:'fixture-story',title:'Как мы построили повседневную систему',publishedAt:'2026-12-11T12:00:00Z',description:'Сборка акустики: настройка, питание и установка.',car};
+const entry={...story,body:'Длинная тестовая запись о подготовке автомобиля к соревнованиям.'};
+const article={id:'fixture-wiki',title:'Выбор кабеля для питания усилителя',excerpt:'Как определить безопасное сечение.',body:'Тестовая инструкция.',wiki:{topic:'INSTALLATION',author:'Алексей Тестовый',reviewedOn:'2026-12-10',sources:[{href:'https://example.test/guide',label:'Руководство'}]}};
+const news={id:'fixture-news',title:'Подготовка к новому сезону USD',excerpt:'Официальные новости чемпионата.',body:'Тестовое сообщение редакции.'};
+const b=await type.launch(getBrowserLaunchOptions());
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const base='http://127.0.0.1:'+server.address().port;
+if(out)await mkdir(out,{recursive:true});
+try{
+ for(const width of (process.env.USD_READING_WIDTHS||'320,375,390,430,768,1024,1440,1920').split(',').map(Number)){
+  const c=await b.newContext({viewport:{width,height:width<600?844:920},reducedMotion:'reduce',serviceWorkers:'block'});
+  let signedIn=false,feedEnabled=true,wikiEnabled=true,feedFailure=false,feedEmpty=false;
+  const user={id:'fixture-account',email:'account@example.invalid',role:'PARTICIPANT',participantId:athlete.id};
+  await c.route('**/*',route=>{
+   const url=new URL(route.request().url());if(url.origin===base)return route.continue();
+   if(!isCandidateApiRequest(url))return route.abort();
+   const p=url.pathname;
+   if(p==='/auth/refresh')return signedIn?route.fulfill({json:{accessToken:'synthetic-fixture',user}}):route.fulfill({status:401,json:{}});
+   if(p==='/auth/me')return route.fulfill({json:user});
+   if(p.endsWith('/follow'))return route.fulfill({json:{following:route.request().method()==='PUT'}});
+   if(p==='/garage-journal/public/feed'&&feedFailure)return route.fulfill({status:503,json:{}});
+   if(route.request().method()!=='GET')return route.abort();
+   let data=[];
+   if(p==='/site-settings/public')data={settings:{features:{wiki:wikiEnabled,communityFollows:true},homepage:{blocks:[]},branding:{},news:[news,article,{...article,id:'hidden-article',title:'Скрытый материал',isPublished:false}],partners:[],legal:{}}};
+   else if(p==='/cars/fixture-car')data=car;
+   else if(p==='/participants/pilot')data=athlete;
+   else if(p==='/garage-journal/public/feed'||p==='/garage-journal/feed/following')data={enabled:feedEnabled,items:feedEnabled&&!feedEmpty?[story]:[],hasMore:!url.searchParams.get('page')||url.searchParams.get('page')==='0'};
+   else if(p==='/garage-journal/cars/fixture-car/public'||p==='/garage-journal/cars/fixture-car/public/fixture-story')data={enabled:feedEnabled,items:[entry],hasMore:false};
+   else if(p.endsWith('/discussion')||p.endsWith('/discussion/me'))data={enabled:true,items:[],likes:0};
+   else if(p.includes('/garage-journal/'))data={enabled:feedEnabled,items:[],hasMore:false};
+   return route.fulfill({json:data});
+  });
+  const page=await c.newPage();page.setDefaultTimeout(7500);
+  const errors=[];page.on('pageerror',err=>errors.push(err.message));
+  const inspect=async(loc,slug)=>{
+   const boxes=await loc.evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.height),Math.round(r.width),r.left,r.right]}));
+   assert.ok(boxes.length>0,slug+' missing controls');
+   if(!baseline){for(const [h,w,left,right] of boxes){assert.ok(h>=44&&w>=44,slug+' small target '+[h,w]);assert.ok(left>=0&&right<=width+1,slug+' clipped: '+[left,right,width]);}
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'page overflow '+slug);}
+   if(out&&[390,1440].includes(width)){await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:resolve(out,engine+'-'+width+'-'+slug+'.png')});}
+  };
+  const nav=page.getByRole('navigation',{name:'Ленты USD'}),topics=page.getByRole('navigation',{name:'Темы базы знаний'}),filters=page.getByRole('navigation',{name:'Показать бортжурналы'});
+  const selected=async(locator,name)=>{
+   await locator.getByRole('link',{name,exact:true}).waitFor();
+   assert.equal(await locator.locator('[aria-current=page]').count(),1);
+   assert.equal(await locator.getByRole('link',{name,exact:true}).getAttribute('aria-current'),'page');
+   if(!baseline){assert.equal(await locator.locator('.u-primary').count(),0);
+    assert.equal(await locator.locator('[aria-current=page]').evaluate(el=>getComputedStyle(el).backgroundImage),'none');}
+  };
+  await page.goto(base+'/news');
+  const accept=page.getByRole('button',{name:'Только необходимые',exact:true});if(await accept.isVisible())await accept.click();
+  await nav.getByRole('link',{name:'Бортжурналы'}).waitFor();
+  await selected(nav,'Новости USD');if(!baseline)await page.getByRole('heading',{name:'Новости USD',exact:true,level:1}).waitFor();await page.locator('.p-news-card').waitFor();
+  await inspect(nav.locator('a'),'official');
+  await nav.getByRole('link',{name:'Бортжурналы'}).click();await page.locator('.garage-news-card').waitFor();
+  await selected(nav,'Бортжурналы');await selected(filters,'Все статьи');if(!baseline)await page.getByRole('heading',{name:'Бортжурналы USD',exact:true,level:1}).waitFor();
+  await inspect(page.locator('.garage-news-tabs a,.garage-feed-filter a,.garage-news-card a'),'feed');
+  await filters.getByRole('link',{name:'Мои подписки'}).click();await selected(filters,'Мои подписки');
+  const signIn=page.locator('.garage-feed-empty a');
+  await signIn.waitFor();
+  assert.equal(new URL(await signIn.getAttribute('href'),base).searchParams.get('next'),'/news?feed=garage&view=following');
+  await inspect(page.locator('.garage-news-tabs a,.garage-feed-filter a,.garage-feed-empty a'),'guest-subscriptions');
+  await nav.getByRole('link',{name:'USD Wiki'}).click();
+  await selected(nav,'USD Wiki');await selected(topics,'Все темы');if(!baseline)await page.getByRole('heading',{name:'USD Wiki',exact:true,level:1}).waitFor();
+  await inspect(page.locator('.garage-news-tabs a,.usd-wiki-topics a'),'wiki');
+  await topics.getByRole('link',{name:'Установка'}).click();await selected(topics,'Установка');
+  const search=page.getByRole('searchbox',{name:'Поиск по базе знаний'});
+  await search.fill('Алексей');await page.getByText(article.title,{exact:true}).waitFor();
+  await search.fill('нет совпадений');await page.getByRole('heading',{name:'Не нашли материалов по этому запросу'}).waitFor();
+  if(baseline)await search.fill('');else {await page.getByRole('link',{name:'Сбросить фильтры',exact:true}).click();await selected(topics,'Все темы');assert.equal(await search.inputValue(),'');}
+  await page.getByText(article.title,{exact:true}).waitFor();
+  assert.equal(await page.getByText('Скрытый материал',{exact:true}).count(),0);
+  if(!baseline&&width===390){
+   await search.focus();await page.keyboard.press('Tab');
+   assert.ok(await topics.locator('a').first().evaluate(e=>e===document.activeElement&&getComputedStyle(e).outlineStyle==='solid'));
+   await page.evaluate(()=>document.activeElement.blur());
+  }
+  await page.goto(base+'/news?feed=garage&page=1');await page.locator('.garage-news-card').waitFor();
+  const link=page.locator('.garage-news-card h3 a');
+  assert.match(await link.getAttribute('href'),/journal=fixture-story&source=garage&feedPage=1/);
+  await link.click();await page.getByRole('heading',{name:story.title,exact:true}).waitFor();
+  const back=page.getByRole('link',{name:'В ленту бортжурналов',exact:true});
+  assert.equal(await back.getAttribute('href'),'/news?feed=garage&page=1');await back.click();await page.locator('.garage-news-card').waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('page'),'1');
+  if(width===390&&!baseline){
+   await page.goto(base+'/cars/fixture-car?view=journal');await page.locator('.public-garage-journal article').waitFor();
+   await inspect(page.locator('.public-garage-journal article a'),'car-journal');
+   await page.goto(base+'/news?feed=garage');await page.locator('.garage-news-card').waitFor();
+   let permit,seen,served;const delayed=new Promise(resolve=>{permit=resolve});
+   const requested=new Promise(resolve=>{seen=resolve}),fulfilled=new Promise(resolve=>{served=resolve});
+   await filters.getByRole('link',{name:'Мои подписки'}).click();await signIn.waitFor();
+   const delayedPattern='https://api.usd-russia.ru/garage-journal/public/feed?*';
+   const network=async route=>{seen();await delayed;await route.fulfill({json:{enabled:true,items:[story],hasMore:false}});served()};
+   await page.route(delayedPattern,network);
+   await nav.getByRole('link',{name:'USD Wiki'}).click();await topics.waitFor();await requested;
+   assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),1,'confirmed feed navigation does not jump away while changing editions');
+   permit();await fulfilled;await page.unroute(delayedPattern,network);
+   // Disabled feature and an empty / failed feed must not render stale published content.
+   feedEmpty=true;await page.goto(base+'/news?feed=garage');await page.getByText('Опубликованных статей пока нет.',{exact:true}).waitFor();
+   assert.equal(await page.locator('.garage-news-card').count(),0);
+   feedFailure=true;await page.reload();// wait for the real error, not timing
+   const retry=page.getByRole('button',{name:'Повторить',exact:true});await retry.waitFor();
+   feedFailure=false;feedEmpty=false;await retry.click();await page.locator('.garage-news-card').waitFor();
+   feedEnabled=false;wikiEnabled=false;await page.goto(base+'/news');await nav.waitFor();await page.locator('.p-news-card').waitFor();
+   await nav.getByRole('link',{name:'Бортжурналы'}).waitFor({state:'hidden'});assert.equal(await nav.getByRole('link',{name:'Бортжурналы'}).count(),0);assert.equal(await nav.getByRole('link',{name:'USD Wiki'}).count(),0);
+   await page.goto(base+'/news?feed=garage');await page.getByText('Бортжурналы пока недоступны.',{exact:true}).waitFor();
+   assert.equal(await page.locator('.garage-news-card').count(),0);
+   feedEnabled=true;wikiEnabled=true;signedIn=true;await page.goto(base+'/news?feed=garage&view=following');
+   await page.locator('.garage-news-card').waitFor();await selected(filters,'Мои подписки');assert.equal(await signIn.count(),0);
+   await page.getByRole('button',{name:'Машины в подписках'}).click();await page.getByText('Пока нет открытых машин в подписках.').waitFor();
+   await page.locator('.garage-news-card h3 a').first().click();await page.getByRole('heading',{name:story.title,exact:true}).waitFor();
+   await page.getByRole('link',{name:'К подпискам',exact:true}).click();
+   await page.waitForURL(base+'/news?feed=garage&view=following');
+  }
+  assert.deepEqual(errors,[]);
+  console.log(engine,width,'official news / garage feed / subscriptions / wiki / reader return: OK');
+  await c.close();
+ }
+}finally{await b.close();await new Promise(r=>server.close(r))}

@@ -64,6 +64,8 @@ try{
     if(mode==='unknown')return route.abort('failed');
     row={...row,ownerHidden:draft.hidden,ownerVisibilityVersion:row.ownerVisibilityVersion+1,revision:revision(writes.length)};
     if(mode==='lost')return route.abort('failed');
+    if(mode==='partial')return json({...row,profile:{services:row.profile.services},archivedWorks:undefined});
+    if(mode==='empty'||mode==='subset')return json({...row,profile:{...row.profile,works:mode==='empty'?[]:row.profile.works.filter(w=>w.id!==work)},archivedWorks:undefined});
     if(mode==='delay')await new Promise(r=>response=r);
     return json(row);
    }
@@ -251,12 +253,32 @@ try{
   mode='unknown';readMode='error';await hide.click();await confirm.click();
   await control.getByRole('alert').filter({hasText:/Не удалось подтвердить/}).waitFor();assert.equal(await hide.count(),0);
   readMode='ok';await control.getByRole('button',{name:'Проверить видимость'}).click();await hide.waitFor();
+  // A 200 receipt can still be incomplete. Never discard the cabinet's
+  // portfolio or advance its shared revision on that response alone.
+  await draft.fill('Черновик при неполной квитанции');
+  const workTitle=page.getByRole('link',{name:'Предпросмотр: Система для Toyota',exact:true});
+  await workTitle.waitFor();
+  for(const payload of ['partial','empty','subset']){
+   const count=writes.length;
+   mode=payload;readMode='error';await hide.click();await confirm.click();
+   const verify=control.getByRole('button',{name:'Проверить видимость'});
+   await verify.or(show).waitFor();
+   assert.equal(await workTitle.count(),1,payload+': 200 must not erase the existing portfolio');
+   assert.equal(await verify.count(),1,payload+': 200 is not a confirmed visibility snapshot');
+   assert.equal(await draft.inputValue(),'Черновик при неполной квитанции');
+   assert.equal(writes.length,count+1);
+   readMode='ok';await verify.click();await show.waitFor();
+   assert.equal(await workTitle.count(),1);
+   assert.equal(writes.length,count+1,'reconciling the incomplete receipt is only a fresh private read');
+   mode='ok';await show.click();await control.getByRole('button',{name:'Подтвердить показ'}).click();await hide.waitFor();
+   assert.equal(await workTitle.count(),1);
+  }
   await draft.fill('Мой локальный черновик');
   mode='conflict';row={...row,description:'Другой автор менял описание',ownerHidden:true,ownerVisibilityVersion:row.ownerVisibilityVersion+1,isActive:false,revision:revision(103)};
   await hide.click();await confirm.click();await control.getByRole('alert').filter({hasText:/Кабинет изменился/}).waitFor();
   await control.getByText('Публикация недоступна',{exact:true}).waitFor();
   await control.getByText(/Ваше скрытие тоже сохранено/).waitFor();
-  assert.equal(await hide.count()+await show.count(),0);assert.equal(writes.length,6);
+  assert.equal(await hide.count()+await show.count(),0);assert.equal(writes.length,12);
   assert.equal(await draft.inputValue(),'Мой локальный черновик');
   await page.getByText(/Профиль обновили в другой вкладке/).waitFor();
   assert.equal(profileWrites.length,1,'visibility conflict must not write or clear the profile');

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {studioSaveReceipt} from '../src/studios/studio-save-receipt.ts';
+import {studioSaveReceipt,verifiedStudioVisibilityReceipt} from '../src/studios/studio-save-receipt.ts';
 const id='studio-1',uuid='8bbd41f3-0676-46bc-95f1-acd4733838aa',revision='a'.repeat(64),next='b'.repeat(64);
 const blocks=[{kind:'paragraph',text:'Звук',runs:[{bold:true,text:'Звук'}]},{kind:'image',assetId:'uploaded',caption:' Фото ',alt:' Кабель ',cover:true}];
 const draft={workId:uuid,revision,title:' Проект ',url:'https://demo.test',blocks};
@@ -55,4 +55,16 @@ test('partial works, missing visibility and unknown media projections cannot ope
   assert.equal(studioSaveReceipt({...card,profile:{...profile,works:[bad]}},id,draft),'unknown');
  }
  assert.equal(studioSaveReceipt({...card,ownerHidden:undefined},id,draft),'unknown');
+});
+
+test('visibility acknowledgment cannot replace immutable portfolio, profile, moderation flags or archive',()=>{
+ const base={...card,revision,ownerVisibilityVersion:5,archivedWorks:[{id:'archived',title:'Архив'}]};
+ const good={...base,revision:next,ownerHidden:true,ownerVisibilityVersion:6};
+ assert.equal(verifiedStudioVisibilityReceipt(good,base,id,true),true);
+ assert.equal(verifiedStudioVisibilityReceipt({...good,archivedWorks:undefined},base,id,true),true,'server PATCH may omit the separate archive');
+ assert.equal(verifiedStudioVisibilityReceipt({...good,profile:{works:[work],...profile}},base,id,true),true,'JSON property ordering is not a content change');
+ for(const patch of [{profile:{...profile,works:[]}},{profile:{...profile,works:[{...work,title:'Другое'}]}},
+  {profile:{...profile,works:[work],city:'Другой город'}},{name:'Другое название'},{description:'Другое описание'},
+  {isPublished:false},{isActive:false},{archivedWorks:[]},{ownerVisibilityVersion:5},{ownerVisibilityVersion:7},
+  {ownerHidden:false},{revision}])assert.equal(verifiedStudioVisibilityReceipt({...good,...patch},base,id,true),false);
 });

@@ -1,9 +1,11 @@
 import FollowedTeamNews from './FollowedTeamNews';
-import {useState,type ReactNode} from 'react';
+import {ArrowUpRight} from 'lucide-react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {Link} from '../public/PremiumUI';
 import {garageFeedLink,garageFollowingLink,journalDate,journalFromFeed,type FeedEntry,useJournalPage} from './journal-api';
 import {JournalPhoto} from './ArticleBody';
 import './garage-journal.css';
+import './public-reading-navigation.css';
 
 function FollowedCars(){
  const [open,setOpen]=useState(false),[page,setPage]=useState(0);
@@ -30,18 +32,22 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
  const signedOut=following&&!accountId;
  const feedPath=following?'/garage-journal/feed/following':'/garage-journal/public/feed';
  const {data,error,refresh}=useJournalPage<FeedEntry>(signedOut?'':feedPath+'?page='+page);
+ // Preserve a confirmed tab during destination changes, not across failures or accounts.
+ const [knownGarage,setKnownGarage]=useState(false);
+ useEffect(()=>{if(data)setKnownGarage(data.enabled===true);else if(error)setKnownGarage(false)},[data,error]);
+ const garageVisible=showGarage||Boolean(data?.enabled??(!error&&knownGarage));
  return <>
   <nav className="garage-journal-actions garage-news-tabs" aria-label="Ленты USD">
-   <Link className={'u-btn '+(!showGarage&&!showWiki?'u-primary':'u-quiet')} aria-current={!showGarage&&!showWiki?'page':undefined} to="/news">Новости USD</Link>
-   {(data?.enabled||showGarage)&&<Link className={'u-btn '+(showGarage?'u-primary':'u-quiet')} aria-current={showGarage?'page':undefined} to="/news?feed=garage">Бортжурналы</Link>}
-   {wikiEnabled&&<Link className={'u-btn '+(showWiki?'u-primary':'u-quiet')} aria-current={showWiki?'page':undefined} to="/news?feed=wiki">USD Wiki</Link>}
+   <Link aria-current={!showGarage&&!showWiki?'page':undefined} to="/news">Новости USD</Link>
+   {garageVisible&&<Link aria-current={showGarage?'page':undefined} to="/news?feed=garage">Бортжурналы</Link>}
+   {wikiEnabled&&<Link aria-current={showWiki?'page':undefined} to="/news?feed=wiki">USD Wiki</Link>}
   </nav>
   {!showGarage?official:<section className="p-section garage-news" aria-label="Лента бортжурналов">
    <div className="garage-journal-heading garage-reader-heading">
     <div><h2>{following?'Мои подписки':'Истории из гаражей'}</h2><p>{following?'Статьи из гаражей, подписки на спортсменов и новости команд.':'Новые сборки и доработки от владельцев машин.'}</p></div>
     <nav className="garage-journal-actions garage-feed-filter" aria-label="Показать бортжурналы">
-     <Link className={'u-btn '+(!following?'u-primary':'u-quiet')} aria-current={!following?'page':undefined} to="/news?feed=garage">Все статьи</Link>
-     <Link className={'u-btn '+(following?'u-primary':'u-quiet')} aria-current={following?'page':undefined} to={garageFollowingLink}>Мои подписки</Link>
+     <Link aria-current={!following?'page':undefined} to="/news?feed=garage">Все статьи</Link>
+     <Link aria-current={following?'page':undefined} to={garageFollowingLink}>Мои подписки</Link>
     </nav>
    </div>
    {signedOut&&<div className="u-panel garage-feed-empty"><p>Войди, чтобы читать статьи машин, на которые ты подписан.</p><Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(garageFollowingLink)}>Войти в USD</Link></div>}
@@ -57,7 +63,7 @@ export default function GarageNewsFeed({showGarage,following,accountId,official,
     <div><small><Link className="u-text-link" to={'/cars/'+encodeURIComponent(story.car.id)}>{story.car.brand} {story.car.model}</Link> · {journalDate(story.publishedAt)}</small>
      <h3><Link to={journalFromFeed(story.car.id,story.id,following,page)}>{story.title}</Link></h3>
      {story.description&&<p>{story.description}</p>}
-     <Link className="u-text-link" to={journalFromFeed(story.car.id,story.id,following,page)}>Читать статью</Link></div>
+     <Link className="u-text-link" to={journalFromFeed(story.car.id,story.id,following,page)}>Читать статью <ArrowUpRight size={14} aria-hidden/></Link></div>
    </article>)}</div>
    {(page>0||data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы ленты">
     {page>0&&<Link className="u-btn u-quiet" to={garageFeedLink(following,page-1)}>Назад</Link>}
