@@ -39,6 +39,11 @@ test('real registration and format2 issuance: absent equipment stays absent, old
   t.after(() => raw.end());
   assert.equal((await raw.query('SELECT current_database() AS name')).rows[0].name, 'usd_return_ci');
   assert.equal(
+    (await raw.query('SELECT host(inet_server_addr()) AS address')).rows[0].address,
+    '127.0.0.1',
+    'the actual PostgreSQL server endpoint must be loopback, not a Docker bridge',
+  );
+  assert.equal(
     Math.floor((await raw.query('SHOW server_version_num')).rows[0].server_version_num / 10000),
     18,
   );

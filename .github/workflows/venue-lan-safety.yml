@@ -217,11 +217,43 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
         run: npm run build
-      - name: Exercise real gate registration and pending equipment issuance
+      # The ordinary service uses a published Docker bridge port: the backend
+      # connects to localhost but PostgreSQL sees its bridge IP. Do not relax
+      # the candidate's server-side loopback gate to accommodate CI topology.
+      # Linux hosted runners support host networking; use a second disposable
+      # PostgreSQL cluster bound only to loopback, leaving the legacy service
+      # and its real return regressions on their original port.
+      - name: Start dedicated loopback PostgreSQL 18 for the pending rehearsal
+        run: |
+          set -euo pipefail
+          docker run --detach --name usd-pending-equipment-ci --network host \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=venue-pending-ci-only-password \
+            -e POSTGRES_DB=usd_return_ci postgres:18-alpine \
+            -c listen_addresses=127.0.0.1 -c port=55432 -c timezone=Europe/Berlin
+          for attempt in $(seq 1 60); do
+            if docker exec usd-pending-equipment-ci pg_isready -h 127.0.0.1 -p 55432 -U postgres -d usd_return_ci; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs --tail 100 usd-pending-equipment-ci
+          exit 1
+      - name: Apply real schema to dedicated loopback rehearsal database
         working-directory: backend
         env:
-          VENUE_CENTRAL_TEST_DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
+          DATABASE_URL: postgresql://postgres:venue-pending-ci-only-password@127.0.0.1:55432/usd_return_ci
+        run: ./node_modules/.bin/prisma migrate deploy --config ./prisma7.config.ts
+      - name: Exercise real gate registration and pending equipment issuance on loopback
+        working-directory: backend
+        env:
+          VENUE_CENTRAL_TEST_DATABASE_URL: postgresql://postgres:venue-pending-ci-only-password@127.0.0.1:55432/usd_return_ci
         run: node --test scripts/test-pending-equipment-issuance.integration.mjs
+      - name: Remove disposable pending equipment rehearsal cluster
+        if: always()
+        run: |
+          if docker container inspect usd-pending-equipment-ci >/dev/null 2>&1; then
+            docker rm -f -v usd-pending-equipment-ci
+          fi
       - name: Verify signed returns, central HTTP failures and idempotent ACK
         working-directory: backend
         env:
