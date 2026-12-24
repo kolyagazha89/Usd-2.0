@@ -1,10 +1,12 @@
+import {useStockBase} from './market-stock-context';
 import {useState,type FormEvent} from 'react';
 import {usePublicResource} from '../public/use-public-resource';
 import {marketTime} from './market-model';
-import {endpoint,stateLabel,actionLabel,units,validReason,type Document,type Operation,type Intent} from './transfer-document';
+import {stateLabel,actionLabel,units,validReason,type Document,type Operation,type Intent} from './transfer-document';
 
 type Detail=Document&{operations:Operation[];hasMore:boolean};
 export default function TransferDetail({id,submit,back}:{id:string;submit:(v:Intent)=>void;back:()=>void}){
+ const endpoint=useStockBase()+'/transfer-documents';
  const [page,setPage]=useState(0),[kind,setKind]=useState<'RECEIVE'|'RETURN'|null>(null),[reason,setReason]=useState(''),[counts,setCounts]=useState<Record<string,string>>({});
  const res=usePublicResource<Detail>(endpoint+'/'+encodeURIComponent(id)+'?page='+page);
  const d=res.data;

@@ -1,3 +1,4 @@
+import {realStockEnabled} from './market-stock-access';
 import {articlePrefix,articleSequence,lockArticlePrefix} from './market-auto-article';
 import {planSizeRun} from './market-size-run';
 import {getMarketStorefront} from './market-storefront-policy';
@@ -43,6 +44,8 @@ function publicItem({variants,coverUpload,...product}:Product){
 }
 async function admin(actor:Actor,db:PrismaService){
  if(actor.role!=='ADMIN')throw new ForbiddenException('Управление магазином доступно только администратору');
+ if(realStockEnabled())return;
+ if(process.env.USD_MARKET_STOCK_OPERATIONS_ENABLED==='true')throw new NotFoundException('Складской режим недоступен.');
  await requireMarketPilot(db);
 }
 function plain(value:unknown,label:string,max:number,required=true){
@@ -315,6 +318,8 @@ export class MarketCatalogService{
 
  async adjust(actor:Actor,input:MarketAdjustDto){
   await admin(actor,this.db);
+  // Working stock changes only through audited documents, never the pilot's shortcut.
+  if(realStockEnabled())throw new NotFoundException('Используйте складские документы.');
   const warehouseId=marketKey(input.warehouseId),skuId=marketKey(input.skuId);
   const reason=plain(input.reason,'Укажите причину движения товара',240);
   if(!Number.isSafeInteger(input.delta)||!input.delta||Math.abs(input.delta)>1_000_000)throw new BadRequestException('Укажите ненулевое целое изменение остатка');

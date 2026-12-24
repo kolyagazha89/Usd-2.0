@@ -73,6 +73,13 @@ test('public settings cannot activate Market before the live storefront confirms
   assert.doesNotMatch(main(),/Витрина|Мои заказы/);
   assert.equal(document.querySelector('a[href="/market/cart"]'),null);
  });
+ await t.test('stock preparation closes even a bookmarked cart behind a stale CMS menu',async t=>{
+  const {calls,visit}=await fixture(t,{settingsPause:false,readStatus:()=>Response.json({...paused,stockOperations:true,sandbox:false})});
+  assert.deepEqual(calls,[site,status]);untouched();
+  assert.match(main(),/Витрина USD Market временно закрыта/);
+  await visit('/market/orders');assert.ok(calls.includes(orders));assert.ok(!calls.includes(receiving));
+  assert.match(main(),/Витрина закрыта/);
+ });
  await t.test('stale menu cannot expose a disabled shop login',async t=>{
   const {calls}=await fixture(t,{path:'/login',login:'Вход для покупателя',readStatus:()=>Response.json({enabled:false,storefrontOpen:false})});
   assert.deepEqual(calls,[site,status]);untouched();

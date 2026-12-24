@@ -38,10 +38,17 @@ try{
  const input=doc('inv-100',[line(b,2,50050),line(a,3,20000)]);
  const buyer={...admin,role:'PARTICIPANT'};
  await assert.rejects(svc.receiveDocument(buyer,input),hasStatus(403));
+ await assert.rejects(svc.submittedDocument(buyer,input.requestKey),hasStatus(403));
+ await assert.rejects(svc.submittedDocument(admin,'invalid'),hasStatus(400));
+ assert.deepEqual(await svc.submittedDocument(admin,input.requestKey),{requestKey:input.requestKey,document:null});
+ const disabledDraft={...input,requestKey:key(),supplierId:'inactive-or-missing'};
+ await assert.rejects(svc.receiveDocument(admin,disabledDraft),e=>e.getStatus()===404&&e.getResponse().code==='MARKET_RECEIPT_REJECTED'&&e.getResponse().requestKey===disabledDraft.requestKey);
+ assert.deepEqual(await svc.submittedDocument(admin,disabledDraft.requestKey),{requestKey:disabledDraft.requestKey,document:null});
  await assert.rejects(svc.documents(buyer),hasStatus(403));
  await assert.rejects(svc.skus(buyer,'L'),hasStatus(403));
  process.env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED='false';
  await assert.rejects(svc.receiveDocument(admin,input),hasStatus(404));
+ await assert.rejects(svc.submittedDocument(admin,input.requestKey),hasStatus(404));
  process.env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED='true';
  assert.equal((await svc.queue(admin)).receiptDocuments,true);
  assert.equal((await svc.skus(admin,'футболка')).items.length,5);
@@ -68,6 +75,8 @@ try{
  assert.equal(await db.marketStockMovement.count({where:{kind:'LOT_RECEIVE',actorUserId:admin.sub}}),2);
  assert.equal((await db.marketSku.findUnique({where:{id:a}})).priceMinor,150000);
  const posted=await stats();
+ for(let i=0;i<2;i++)assert.deepEqual(await svc.submittedDocument(admin,input.requestKey),{requestKey:input.requestKey,document:first});
+ assert.deepEqual(await stats(),posted,'recovery does not create lots, add stock or change the ledger');
  await assert.rejects(svc.receiveDocument(admin,{...input,lines:[line(b,2,1),line(a,3,20000)]}),hasStatus(409));
  await assert.rejects(svc.receiveDocument(admin,{...input,requestKey:key(),receivedOn:'2026-01-02'}),hasStatus(409));
  await assert.rejects(svc.receive(admin,{...input,...line(c,1,2),requestKey:key()}),hasStatus(409));

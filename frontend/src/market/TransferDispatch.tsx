@@ -1,3 +1,4 @@
+import {useStockBase} from './market-stock-context';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Plus,Trash2} from 'lucide-react';
 import {SearchableSelect} from '../admin/FormComponents';
@@ -8,9 +9,10 @@ type Sku={id:string;code:string;title:string;variant:string};
 type Draft={key:number;sku:Sku|null;units:string};
 const label=(s:Sku)=>[s.title,s.variant,s.code].filter(Boolean).join(' · ');
 function ProductField({row,index,local,used,pick}:{row:Draft;index:number;local:Sku[];used:Set<string>;pick:(sku:Sku|null)=>void}){
+ const stockBase=useStockBase();
  const [query,setQuery]=useState(''),[search,setSearch]=useState('');
  useEffect(()=>{const timer=setTimeout(()=>setSearch(query.trim().slice(0,100)),160);return()=>clearTimeout(timer)},[query]);
- const found=usePublicResource<{items:Sku[]}>(search.length>1?'/market/admin/sandbox/receiving/skus?q='+encodeURIComponent(search):'');
+ const found=usePublicResource<{items:Sku[]}>(search.length>1?stockBase+'/receiving/skus?q='+encodeURIComponent(search):'');
  const all=new Map([...local,...found.data?.items??[],...row.sku?[row.sku]:[]].map(s=>[s.id,s]));
  return <div><label>Товар<SearchableSelect ariaLabel={'Товар, позиция '+index} value={row.sku?.id??''} clearOnSearch required
  options={[...all.values()].filter(s=>!used.has(s.id)||s.id===row.sku?.id).map(s=>({id:s.id,label:label(s)}))}

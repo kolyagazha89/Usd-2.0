@@ -1,13 +1,13 @@
+import {useStockBase} from './market-stock-context';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Plus,Trash2} from 'lucide-react';
-import {apiPost} from '../api';
+import {useReceiptSubmission} from './use-receipt-submission';
 import {SearchableSelect} from '../admin/FormComponents';
 import {usePublicResource} from '../public/use-public-resource';
 import {maxReceiptLines,receiptLines,type ReceiptLine,type ReceiptLineInput} from './market-receipt-document';
 import {price} from './market-model';
 import MarketStockProductScan,{type FoundStockProduct} from './MarketStockProductScan';
 
-const endpoint='/market/admin/sandbox/receiving/documents';
 type Point={id:string;name:string;isActive:boolean};
 type Supplier={id:string;name:string;isActive:boolean};
 type Choice={sku:{id:string;code:string;variant:string};title:string};
@@ -15,10 +15,11 @@ type Option={id:string;label:string;code?:string};
 type Draft={key:number;label?:string;code?:string}&ReceiptLineInput;
 const skuLabel=({title,variant,code}:{title:string;variant:string;code:string})=>[title,variant,code].filter(Boolean).join(' · ');
 function ReceiptSku({row,index,options,used,onPick}:{row:Draft;index:number;options:readonly Option[];used:ReadonlySet<string>;onPick:(option:Option)=>void}){
+ const skus=useStockBase()+'/receiving/skus?q=';
  const [query,setQuery]=useState(''),[search,setSearch]=useState('');
  useEffect(()=>{const handle=setTimeout(()=>setSearch(query.trim().slice(0,100)),160);return()=>clearTimeout(handle)},[query]);
  const products=usePublicResource<{items:{id:string;code:string;variant:string;title:string}[]}>(search.length>1?
-  '/market/admin/sandbox/receiving/skus?q='+encodeURIComponent(search):'');
+  skus+encodeURIComponent(search):'');
  const merged=new Map<string,Option>();
  for(const option of options)merged.set(option.id,option);
  for(const sku of products.data?.items??[])merged.set(sku.id,{id:sku.id,label:skuLabel(sku),code:sku.code});
@@ -32,28 +33,37 @@ function ReceiptSku({row,index,options,used,onPick}:{row:Draft;index:number;opti
   {products.failed&&<button type="button" className="secondary-button" onClick={products.retry}>Повторить поиск товаров</button>}
  </div>;
 }
-type Payload={warehouseId:string;supplierId:string;batchCode:string;receivedOn:string;requestKey:string;lines:ReceiptLine[]};
 type ReceiptItem=ReceiptLine&{lotId:string;code:string;variant:string;title:string};
 type Receipt={id:string;batchCode:string;lineCount:number;totalQuantity:number;receivedOn:string;warehouse:{name:string};supplier:{name:string};lines:ReceiptItem[]};
 const newLine=(key:number,skuId=''):Draft=>({key,skuId,quantity:'1',price:''});
 
-export default function MarketReceiptDocument({points,suppliers,variants,initialSku,onPosted}:{
+export default function MarketReceiptDocument({points,suppliers,variants,initialSku,operatorId,onPosted}:{operatorId:string;
  points:readonly Point[];suppliers:readonly Supplier[];variants:readonly Choice[];initialSku?:string;onPosted:()=>void;
 }){
- const seq=useRef(1),locked=useRef(false),pending=useRef<Payload|null>(null);
+ const endpoint=useStockBase()+'/receiving/documents';
+ const seq=useRef(1);
  const [warehouseId,setWarehouse]=useState(''),[supplierId,setSupplier]=useState(''),[batchCode,setBatch]=useState(''),[receivedOn,setDate]=useState('');
  const [lines,setLines]=useState<Draft[]>(()=>[newLine(0,initialSku)]);
- const [page,setPage]=useState(0),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
- const [validation,setValidation]=useState(false),[error,setError]=useState(''),[posted,setPosted]=useState<{batchCode:string;lineCount:number;totalQuantity:number}>();
+ const [page,setPage]=useState(0);
+ const [validation,setValidation]=useState(false),[posted,setPosted]=useState<{batchCode:string;lineCount:number;totalQuantity:number}>();
  const listing=usePublicResource<{items:Receipt[];hasMore:boolean}>(endpoint+'?page='+page);
  const options=variants.map(entry=>({id:entry.sku.id,label:skuLabel({...entry.sku,title:entry.title}),code:entry.sku.code}));
  const prepared=receiptLines(lines,new Set([...options.map(row=>row.id),...lines.filter(row=>row.label).map(row=>row.skuId)]));
  const used=new Set(lines.map(row=>row.skuId));
  const active=points.filter(row=>row.isActive);
- const lockedInputs=busy||uncertain;
+ const {pending,absent,busy,error,editing,submit,check}=useReceiptSubmission(operatorId,p=>{
+  setPosted({batchCode:p.batchCode.toUpperCase(),lineCount:p.lines.length,totalQuantity:p.lines.reduce((a,l)=>a+l.quantity,0)});
+  setLines([newLine(seq.current++)]);setBatch('');setValidation(false);setPage(0);listing.retry();onPosted();
+ },p=>{
+  setWarehouse(p.warehouseId);setSupplier(p.supplierId);setBatch(p.batchCode);setDate(p.receivedOn);setValidation(false);
+  setLines(p.lines.map(l=>{const option=options.find(item=>item.id===l.skuId);
+   return {key:seq.current++,skuId:l.skuId,label:option?.label??l.skuId,code:option?.code,quantity:String(l.quantity),price:(l.unitCostMinor/100).toFixed(2).replace('.',',')};
+  }));
+ });
+ const lockedInputs=busy||Boolean(pending);
  const update=(key:number,patch:Partial<Omit<Draft,'key'>>)=>{if(!lockedInputs)setLines(rows=>rows.map(row=>row.key===key?{...row,...patch}:row))};
  const addScanned=({id,label,code}:FoundStockProduct)=>{
-  if(locked.current||lockedInputs)throw Error('Сначала завершите проверку накладной.');
+  if(lockedInputs)throw Error('Сначала завершите проверку накладной.');
   if(used.has(id))throw Error('Этот товар уже в накладной. Измените количество в его строке.');
   const free=lines.find(row=>!row.skuId);
   if(!free&&lines.length>=maxReceiptLines)throw Error('В накладной больше нет места для новых строк.');
@@ -61,27 +71,24 @@ export default function MarketReceiptDocument({points,suppliers,variants,initial
   else setLines(rows=>[...rows,{...newLine(seq.current++,id),label,code}]);
  };
  const confirmReceipt=async(event:FormEvent<HTMLFormElement>)=>{
-  event.preventDefault();if(locked.current)return;
-  setValidation(true);setError('');setPosted(undefined);
-  const retry=pending.current;
-  if(!retry&&(!active.some(row=>row.id===warehouseId)||!suppliers.some(row=>row.id===supplierId)||!batchCode.trim()||!receivedOn||prepared.error))return;
-  const payload=retry??{warehouseId,supplierId,batchCode:batchCode.trim(),receivedOn,requestKey:crypto.randomUUID(),lines:prepared.lines};
-  locked.current=true;pending.current=payload;setBusy(true);
-  try{
-   const result=await apiPost<Receipt>(endpoint,payload);
-   if(!result?.id||!Number.isSafeInteger(result.lineCount)||!Number.isSafeInteger(result.totalQuantity))throw Error('Не получено подтверждение склада.');
-   pending.current=null;setUncertain(false);setPosted(result);setLines([newLine(seq.current++)]);setBatch('');setValidation(false);setPage(0);listing.retry();onPosted();
-  }catch(e){
-   const code=(e as {status?:number}|null)?.status;
-   const known=[400,403,404,409,422].includes(code??0);
-   setUncertain(!known);
-   if(known)pending.current=null;
-   setError(known?(e instanceof Error?e.message:'Накладная не проведена.'): 'Ответ склада не получен. Повторите проверку той же накладной. Строки не будут добавлены дважды.');
-  }finally{locked.current=false;setBusy(false)}
+  event.preventDefault();if(lockedInputs)return;
+  setValidation(true);setPosted(undefined);
+  if(!active.some(row=>row.id===warehouseId)||!suppliers.some(row=>row.id===supplierId)||!batchCode.trim()||!receivedOn||prepared.error)return;
+  await submit({warehouseId,supplierId,batchCode:batchCode.trim(),receivedOn,requestKey:crypto.randomUUID(),lines:prepared.lines});
  };
  return <div className="usd-market-receipt">
-  {!lockedInputs&&<MarketStockProductScan onPicked={addScanned}/> }
-  <form className="usd-market-admin-form usd-market-receipt-form" aria-label="Новая приходная накладная" onSubmit={confirmReceipt}>
+  {pending&&<section aria-label="Сверка приходной накладной" className="usd-market-receipt-form">
+   {pending==='invalid'?<p role="alert">Не удалось прочитать операцию из хранилища вкладки. Сверьте журнал проведённых накладных до новой отправки.</p>:<>
+    <h3>Приходная накладная № {pending.batchCode}</h3>
+    <p>{pending.receivedOn} · Позиций: {pending.lines.length} · {pending.lines.reduce((a,l)=>a+l.quantity,0)} шт. · {price(pending.lines.reduce((a,l)=>a+l.quantity*l.unitCostMinor,0))}</p>
+    <p role="status">{busy?'Запрашиваем подтверждение склада…':absent?'Склад пока не нашёл эту операцию. Можно повторить с тем же номером.':'Проверьте статус перед следующей накладной. Проверка не меняет остатки.'}</p>
+    {absent?<button className="primary-button" type="button" disabled={busy} onClick={()=>void submit(pending,true)}>Повторить отправку</button>:
+     <button className="primary-button" type="button" disabled={busy} onClick={()=>void check()}>Проверить накладную</button>}
+   </>}
+   {error&&<p role="alert">{error}</p>}
+  </section>}
+  {!lockedInputs&&suppliers.length>0&&<MarketStockProductScan onPicked={addScanned}/> }
+  {!pending&&(editing||suppliers.length>0)&&<form className="usd-market-admin-form usd-market-receipt-form" aria-label="Новая приходная накладная" onSubmit={confirmReceipt}>
    <header><span>Склад / Поставки</span><h3>Новая приходная накладная</h3><p>Один склад, один поставщик. Остатки изменятся сразу по всем строкам после проведения.</p></header>
    <fieldset disabled={lockedInputs}>
     <div className="usd-market-receipt-header">
@@ -108,12 +115,12 @@ export default function MarketReceiptDocument({points,suppliers,variants,initial
      <strong>{prepared.error?'Итого появится после заполнения строк':price(prepared.totalMinor)}</strong>
      {!prepared.error&&<small>Позиций: {prepared.lines.length} · Всего: {prepared.totalQuantity} шт.</small>}
     </div>
-    <button type="submit" className="primary-button" disabled={busy}>{busy?'Проверяем…':uncertain?'Проверить накладную':'Провести накладную'}</button>
+    <button type="submit" className="primary-button" disabled={busy}>{busy?'Отправляем…':'Провести накладную'}</button>
    </footer>
-   {validation&&!uncertain&&prepared.error&&!posted&&<p role="alert">{prepared.error}</p>}
-   {error&&<p role="alert">{error}</p>}
-   {posted&&<p role="status">Накладная № {posted.batchCode} проведена. Позиций: {posted.lineCount}. Принято: {posted.totalQuantity} шт.</p>}
-  </form>
+   {validation&&prepared.error&&!posted&&<p role="alert">{prepared.error}</p>}
+  </form>}
+  {error&&!pending&&<p role="alert">{error}</p>}
+  {posted&&<p role="status">Накладная № {posted.batchCode} проведена. Позиций: {posted.lineCount}. Принято: {posted.totalQuantity} шт.</p>}
   <section className="usd-market-receipt-register" aria-label="Проведённые накладные">
    <h3>Проведённые накладные</h3>
    {listing.loading&&!listing.data&&<p role="status">Загружаем накладные…</p>}

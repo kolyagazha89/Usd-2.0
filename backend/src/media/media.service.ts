@@ -1,3 +1,4 @@
+import {realStockEnabled} from '../market/market-stock-access';
 import {normalizeStudioImage} from './studio-image-normalization';
 import {isEditorialPhoto,isManagedEditorialPhoto,newsPhotoIsPublic,validEditorialPhoto} from '../site-settings/news-article';
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
@@ -231,7 +232,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     }
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
-      if(!await marketPilotEnabled(this.prisma)||!id)throw new NotFoundException('Фото магазина недоступно');
+      if(!id||(!realStockEnabled()&&(process.env.USD_MARKET_STOCK_OPERATIONS_ENABLED==='true'||!await marketPilotEnabled(this.prisma))))throw new NotFoundException('Фото магазина недоступно');
       if(role!=='ADMIN')throw new ForbiddenException('Фотографии магазина управляет администратор');
       if(!await this.prisma.marketProduct.findUnique({where:{id},select:{id:true}}))throw new NotFoundException('Товар недоступен');
       if(!allowReviewPreview&&await this.prisma.mediaUpload.findFirst({where:{targetType,targetId,completedAt:{not:null}},select:{id:true}})){

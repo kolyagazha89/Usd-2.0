@@ -22,10 +22,10 @@ export function isPending(value:unknown):value is Pending{
  return p.lines.every(l=>{if(!l||typeof l!=='object')return false;const id='skuId' in l?l.skuId:'lineId' in l?l.lineId:'';
  if((p.kind==='DISPATCH')!==('skuId' in l)||(p.kind==='DISPATCH'?!marketKey(id):!uuid.test(id))||ids.has(id)||!Number.isSafeInteger(l.quantity)||l.quantity<1||l.quantity>maxUnits)return false;ids.add(id);return true});
 }
-export function writeRequest(p:Pending){
+export function writeRequest(p:Pending,base=endpoint){
  const {requestKey,reason,lines}=p;
- return p.kind==='DISPATCH'?{path:endpoint,body:{requestKey,fromId:p.fromId,toId:p.toId,reason,lines}}:
-  {path:endpoint+'/'+encodeURIComponent(p.documentId)+'/operations',body:{requestKey,kind:p.kind,reason,lines}};
+ return p.kind==='DISPATCH'?{path:base,body:{requestKey,fromId:p.fromId,toId:p.toId,reason,lines}}:
+  {path:base+'/'+encodeURIComponent(p.documentId)+'/operations',body:{requestKey,kind:p.kind,reason,lines}};
 }
 export function confirms(p:Pending,op:Operation){
  if(!op||!uuid.test(op.id)||!uuid.test(op.documentId)||op.kind!==p.kind||op.reason!==p.reason||!Number.isSafeInteger(op.sequence)||(p.kind==='DISPATCH'?op.sequence!==0:op.sequence<1)||!Array.isArray(op.lines)||op.lines.length!==p.lines.length)return false;
