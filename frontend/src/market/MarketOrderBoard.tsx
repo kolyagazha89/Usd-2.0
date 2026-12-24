@@ -114,11 +114,11 @@ export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStock
     </ul></details>
     <div className="garage-journal-actions">
     {(row.providerOrder===true||row.cdekOrder===true)&&['TEST_PAID','CANCELLED'].includes(row.state)&&<button type="button" className="secondary-button" onClick={()=>setFocus({id:row.id,desk:'provider'})}>Операции с заказом</button>}
-    {!row.providerOrder&&!row.cdekOrder&&row.method==='COURIER'&&row.state==='TEST_PAID'&&<button type="button" className="secondary-button"
+    {(row.providerOrder===false||row.providerOrder===true)&&row.cdekOrder===false&&row.method==='COURIER'&&row.state==='TEST_PAID'&&<button type="button" className="secondary-button"
      onClick={()=>setFocus({id:row.id,desk:'shipment'})}>Открыть доставку</button>}
-    {!row.providerOrder&&!row.cdekOrder&&(row.paidCancellation||row.state==='TEST_PAID'&&['AT_POINT','AWAITING_PACK','PACKED'].includes(row.fulfillment.status))&&<button type="button" className="secondary-button"
+    {row.providerOrder===false&&row.cdekOrder===false&&(row.paidCancellation||row.state==='TEST_PAID'&&['AT_POINT','AWAITING_PACK','PACKED'].includes(row.fulfillment.status))&&<button type="button" className="secondary-button"
      onClick={()=>setFocus({id:row.id,desk:'cancel'})}>{row.paidCancellation?'Квитанция отмены':'Отменить до отгрузки'}</button>}
-    {!row.providerOrder&&!row.cdekOrder&&row.returns.pending+row.returns.posted+row.returns.denied>0&&<button type="button" className="secondary-button"
+    {row.providerOrder===false&&row.cdekOrder===false&&row.returns.pending+row.returns.posted+row.returns.denied>0&&<button type="button" className="secondary-button"
      onClick={()=>setFocus({id:row.id,desk:'returns'})}>Открыть возвраты</button>}
     {['AT_POINT','PARTIAL'].includes(row.fulfillment.status)&&<button type="button" className="secondary-button"
      onClick={()=>onIssue(row.id)}>Открыть в выдаче</button>}

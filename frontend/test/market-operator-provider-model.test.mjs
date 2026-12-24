@@ -38,3 +38,10 @@ test('lost shipment acknowledgement has a recoverable durable reference, not a s
  assert.ok(shipmentCandidate(tracked.providerId));assert.ok(providerShipment(tracked,orderId));
  assert.ok(!coherentSnapshot({capability:providerOperations(read,orderId),refund:null,shipment:null},snap));
 });
+
+test('already applied refund can be flagged for later manual review, without reopening cancellation',()=>{
+ const raw={test:true,state:'REVIEW',fiscalState:'REVIEW',totalMinor:227010,currency:'RUB',applied:true};
+ const parsed=providerRefund(raw,227010);assert.ok(parsed?.applied);assert.equal(parsed.state,'REVIEW');
+ const c=providerOperations({test:true,orderId:'review-order',state:'CANCELLED',providerOrder:true,cdekOrder:false,refund:{available:false,existing:true,version:1,totalMinor:227010},shipment:null},'review-order');
+ assert.ok(c);const s={capability:c,refund:parsed,shipment:null};assert.equal(coherentSnapshot(s),true);assert.equal(canOperatorAct(s,'refund-apply'),false);assert.equal(canOperatorAct(s,'refund-reconcile'),true);
+});

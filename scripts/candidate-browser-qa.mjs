@@ -376,7 +376,7 @@ try{
        const q=url.searchParams.get('q'),event=url.searchParams.get('event');
        if(q)assert.deepEqual([q,url.searchParams.get('method'),url.searchParams.get('state')],['1234','EVENT','TEST_PAID']);
        if(event)assert.deepEqual([event,url.searchParams.get('unissued')],['stage1','1']);
-       const order={id:'12345678-9abc-4def-8abc-123456789abc',state:'TEST_PAID',method:'EVENT',grossMinor:170000,createdAt:stage.date,
+       const order={id:'12345678-9abc-4def-8abc-123456789abc',providerOrder:false,cdekOrder:false,state:'TEST_PAID',method:'EVENT',grossMinor:170000,createdAt:stage.date,
         warehouse:point.name,pointLabel:'Тестовый этап USD',eventId:'stage1',fulfillment:{status:'AT_POINT',handed:0,total:2},returns:{pending:1,posted:0,denied:0},
         items:[{id:'one',title:product.title,variant:variant.variant,quantity:2,issuedQuantity:0}]};
        const eventSummary=event?{paidOrders:1,unissuedOrders:1,orderedUnits:2,issuedUnits:0,remainingUnits:2}:null;

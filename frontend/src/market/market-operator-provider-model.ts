@@ -22,7 +22,7 @@ export function providerOperations(raw:unknown,orderId:string):ProviderOperation
  return {test:true,orderId,state:raw.state as ProviderOperations['state'],providerOrder:raw.providerOrder,cdekOrder:raw.cdekOrder,refund,shipment:s};
 }
 export function providerRefund(raw:unknown,totalMinor:number):ProviderRefund|null{
- if(!object(raw)||raw.test!==true||raw.currency!=='RUB'||raw.totalMinor!==totalMinor||!integer(totalMinor,1,100100000)||!['SUBMITTED','PENDING','SUCCEEDED','CANCELED','REVIEW'].includes(raw.state as string)||!['UNVERIFIED','AWAITING','REGISTERED','REVIEW'].includes(raw.fiscalState as string)||typeof raw.applied!=='boolean'||raw.applied&&(raw.state!=='SUCCEEDED'||raw.fiscalState!=='REGISTERED'))return null;
+ if(!object(raw)||raw.test!==true||raw.currency!=='RUB'||raw.totalMinor!==totalMinor||!integer(totalMinor,1,100100000)||!['SUBMITTED','PENDING','SUCCEEDED','CANCELED','REVIEW'].includes(raw.state as string)||!['UNVERIFIED','AWAITING','REGISTERED','REVIEW'].includes(raw.fiscalState as string)||typeof raw.applied!=='boolean'||raw.applied&&(!['SUCCEEDED','REVIEW'].includes(raw.state as string)||!['REGISTERED','REVIEW'].includes(raw.fiscalState as string)))return null;
  return {state:raw.state as ProviderRefund['state'],fiscalState:raw.fiscalState as ProviderRefund['fiscalState'],totalMinor,applied:raw.applied};
 }
 export function providerShipment(raw:unknown,orderId:string):ProviderShipment|null{
