@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import {lstat,readFile,open,unlink} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {assertVenueDatabaseRole,assertVenueImportEnvironment} from './import-stage.mjs';
+import {assertVenueDatabaseRole,assertVenueImportEnvironment,assertPendingVenueRehearsalEnvironment,assertPendingVenueRehearsalDatabase} from './import-stage.mjs';
 import {
  makeVenueReturnSnapshot,signVenueReturnSnapshot,encryptVenueReturn,FULL_RETURN_COVERAGE_TABLES,
 } from './venue-return-package.mjs';
@@ -21,9 +21,22 @@ const chainQuery=`SELECT sequence,previous_hash AS "previousHash",hash,payload,
  * Source table is root-owned and read-only to the venue API principal.
  */
 export async function collectVenueJournal(prisma,env,now=Date.now()){
+ return collectVerifiedVenueJournal(prisma,env,now);
+}
+/** Candidate format 3: never accepts a caller's event list. Read the actual
+ * installed stage, receipt and trigger journal in one repeatable-read view. */
+export async function collectPendingVenueJournal(prisma,env,signed,centralPem,baselineSha256){
+ assertPendingVenueRehearsalEnvironment(env);
+ const {verifyPendingEquipmentBaseline,preparePendingEquipmentReturn}=await import('./pending-equipment-interchange.mjs');
+ const base=verifyPendingEquipmentBaseline(signed,centralPem,{stageId:env.VENUE_STAGE_ID,baselineSha256});
+ if(signed.integrity.publicKeyFingerprint!==env.VENUE_SIGNING_KEY_FINGERPRINT)throw new Error('PENDING_VENUE_SIGNER_MISMATCH');
+ return collectVerifiedVenueJournal(prisma,env,undefined,{base,preparePendingEquipmentReturn});
+}
+async function collectVerifiedVenueJournal(prisma,env,now,candidate){
  const stageId=env.VENUE_STAGE_ID;
  assertVenueImportEnvironment(env,stageId);
  return prisma.$transaction(async tx=>{
+  if(candidate)await assertPendingVenueRehearsalDatabase(tx);
   await assertVenueDatabaseRole(tx);
   const stages=await tx.stage.findMany({where:{id:stageId},select:{id:true},take:1});
   if(!stages.some(stage=>stage.id===stageId))
@@ -32,6 +45,10 @@ export async function collectVenueJournal(prisma,env,now=Date.now()){
    where:{action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stageId},
    select:{metadata:true},
   });
+  if(candidate&&(baseline?.metadata?.packageFormat!==2||baseline.metadata.sha256!==candidate.base.sha256))
+   throw new Error('PENDING_VENUE_RECEIPT_MISMATCH');
+  if(!candidate&&baseline?.metadata?.packageFormat!==undefined&&baseline.metadata.packageFormat!==1)
+   throw new Error('PENDING_VENUE_RETURN_REQUIRES_FORMAT_3');
   const baselineSha256=baseline?.metadata?.sha256;
   if(typeof baselineSha256!=='string'||!SHA.test(baselineSha256))
    throw new Error('В базе нет подтверждённого импорта исходного этапа');
@@ -57,10 +74,11 @@ export async function collectVenueJournal(prisma,env,now=Date.now()){
    });
    previous=row.hash;lastSequence=sequence;
   }
-  return makeVenueReturnSnapshot({
-   stageId,baselineSha256,events,generatedAt:new Date(now).toISOString(),
+  const input={
+   stageId,baselineSha256,events,generatedAt:new Date(now??Date.now()).toISOString(),
    journalCoverage:{fromSequence:0,tables:FULL_RETURN_COVERAGE_TABLES},
-  });
+  };
+  return candidate?candidate.preparePendingEquipmentReturn(candidate.base,input):makeVenueReturnSnapshot(input);
  },{isolationLevel:'RepeatableRead',timeout:30000});
 }
 async function readPrivateKeySecure(file){

@@ -243,10 +243,24 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:venue-pending-ci-only-password@127.0.0.1:55432/usd_return_ci
         run: ./node_modules/.bin/prisma migrate deploy --config ./prisma7.config.ts
+      - name: Create isolated non-superuser rehearsal venue and migrate its schema
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://usd_venue_ci:pending-venue-ci-only@127.0.0.1:55432/usd_venue_ci
+        run: |
+          docker exec usd-pending-equipment-ci psql -X -p 55432 -U postgres -d usd_return_ci -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE usd_venue NOLOGIN' \
+            -c 'CREATE ROLE usd_venue_root NOLOGIN SUPERUSER' \
+            -c "CREATE ROLE usd_venue_ci LOGIN NOSUPERUSER PASSWORD 'pending-venue-ci-only'" \
+            -c 'GRANT usd_venue TO usd_venue_ci' \
+            -c 'CREATE DATABASE usd_venue_ci OWNER usd_venue_ci' \
+            -c "ALTER DATABASE usd_venue_ci SET usd.rehearsal='pending_install_823'"
+          ./node_modules/.bin/prisma migrate deploy --config ./prisma7.config.ts
       - name: Exercise real gate registration and pending equipment issuance on loopback
         working-directory: backend
         env:
           VENUE_CENTRAL_TEST_DATABASE_URL: postgresql://postgres:venue-pending-ci-only-password@127.0.0.1:55432/usd_return_ci
+          VENUE_PENDING_INSTALL_TEST_URL: postgresql://usd_venue_ci:pending-venue-ci-only@127.0.0.1:55432/usd_venue_ci
         run: node --test scripts/test-pending-equipment-issuance.integration.mjs
       - name: Remove disposable pending equipment rehearsal cluster
         if: always()

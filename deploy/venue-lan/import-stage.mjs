@@ -155,19 +155,39 @@ export function planVenueStageImport(signed,publicPem,env,now=Date.now()){
  return buildVenueImportPlan(signed,verifyVenueStageHandoff(signed,publicPem,now),env,now);
 }
 
-/** Candidate v2 installer compatibility check only. Verify the independently
- * pinned baseline, then reuse ALL actual installer domain checks. Never expose
- * an apply-compatible plan or a changed, artificially populated snapshot.
- * The current generated Prisma writer and database remain NOT NULL. */
-export async function inspectPendingVenueStageImport(signed,publicPem,env,baselineSha256,now=Date.now()){
- // Legacy installer containers mount only import-stage and verify-stage.
- // Load the additional verifier solely for the explicit candidate mode.
+/** Validate the same signed domain and independently pinned baseline for
+ * inspection and rehearsal. Neither entry point exports a writable plan. */
+async function verifiedPendingVenueImport(signed,publicPem,env,baselineSha256,now){
+ // Old kit containers mount only import-stage and verify-stage.
  const {verifyPendingEquipmentBaseline}=await import('./pending-equipment-interchange.mjs');
  const base=verifyPendingEquipmentBaseline(signed,publicPem,{stageId:env.VENUE_STAGE_ID,baselineSha256,now});
  const plan=buildVenueImportPlan(signed,{stageId:base.stageId,registrations:base.registrations,
   publicKeyFingerprint:signed.integrity.publicKeyFingerprint},env,now,{inspectPending:true});
+ return {base,plan};
+}
+export async function inspectPendingVenueStageImport(signed,publicPem,env,baselineSha256,now=Date.now()){
+ const {base,plan}=await verifiedPendingVenueImport(signed,publicPem,env,baselineSha256,now);
  return Object.freeze({mode:'READ_ONLY_PENDING_EQUIPMENT',applicable:false,baselineFormat:2,returnFormat:3,
   ...plan.summary,sha256:plan.packageHash,awaitingDocumentation:base.awaitingDocumentation,documentedLater:base.documentedLater});
+}
+export function assertPendingVenueRehearsalEnvironment(env){
+ if(env.NODE_ENV!=='test'||env.USD_PENDING_EQUIPMENT_REHEARSAL!=='true'
+  ||env.VENUE_DB_NAME!=='usd_venue_ci'||env.VENUE_DB_USER!=='usd_venue_ci')
+  throw new Error('PENDING_VENUE_REHEARSAL_ONLY');
+}
+export async function assertPendingVenueRehearsalDatabase(tx){
+ const rows=await tx.$queryRawUnsafe(`SELECT current_database()='usd_venue_ci' AND current_user='usd_venue_ci'
+    AND inet_server_addr() IN ('127.0.0.1'::inet,'::1'::inet) AND current_setting('server_version_num')::integer / 10000=18
+    AND current_setting('usd.rehearsal',true)='pending_install_823' AS allowed`);
+ if(rows.length!==1||rows[0].allowed!==true)throw new Error('PENDING_VENUE_REHEARSAL_ONLY');
+}
+/** Candidate standalone installation on the disposable PostgreSQL 18 venue
+ * only. No public/admin/kit CLI changes, shared-stage refresh or legacy FK
+ * fallback. Re-check the actual database inside the single write transaction. */
+export async function rehearsePendingVenueStageImport(signed,publicPem,env,baselineSha256,prisma){
+ assertPendingVenueRehearsalEnvironment(env);
+ const {plan}=await verifiedPendingVenueImport(structuredClone(signed),publicPem,env,baselineSha256,Date.now());
+ return applyVerifiedVenueStageImport(plan,prisma,{pendingRehearsal:true});
 }
 function buildVenueImportPlan(signed,verified,env,now,{inspectPending=false}={}){
  assertVenueImportEnvironment(env,verified.stageId);
@@ -455,6 +475,9 @@ const indexReceipt=(plan,hasIndex)=>hasIndex?{
  */
 export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress=()=>{}}={}){
  if(plan?.snapshot?.format===2||plan?.mode==='READ_ONLY_PENDING_EQUIPMENT')throw new Error('PENDING_EQUIPMENT_WRITER_NOT_AVAILABLE');
+ return applyVerifiedVenueStageImport(plan,prisma,{shared,onProgress});
+}
+async function applyVerifiedVenueStageImport(plan,prisma,{shared=false,onProgress=()=>{},pendingRehearsal=false}){
  if(!plan?.snapshot?.stage||!plan?.packageHash||!prisma?.$transaction)
   throw new Error('Некорректный проверенный план импорта');
  const stage=plan.snapshot.stage,regs=plan.registrations;
@@ -470,6 +493,9 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
  };
  try{
  return await prisma.$transaction(async tx=>{
+  if(pendingRehearsal){
+   await assertPendingVenueRehearsalDatabase(tx);
+  }
   // Static SQL, no input interpolation. Serialize repeated apply attempts.
   await tx.$queryRawUnsafe('SELECT 1::int AS acquired FROM pg_advisory_xact_lock(1827726187)');
   await lockVenueSettings(tx);
@@ -492,7 +518,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
    const existing=await tx.stage.findUnique({where:{id:stage.id}});
    if(existing){
     const receipt=await tx.auditLog.findFirst({where:{action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stage.id},select:{metadata:true}});
-    if(receipt?.metadata?.sha256===plan.packageHash)
+    if(receipt?.metadata?.sha256===plan.packageHash&&(!pendingRehearsal||receipt.metadata.packageFormat===2))
      return {...plan.summary,sha256:plan.packageHash,replayed:true};
     throw new Error('Этап уже импортирован из другого пакета. Судейские данные сохранены.');
    }
@@ -636,7 +662,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
   for(const r of regs){
    // New signed packages already installed the original version UUIDs and
    // equipment above. Old signed files retain their FK-only fallback.
-   if(plan.snapshot.configurations===undefined){
+   if(!pendingRehearsal&&plan.snapshot.configurations===undefined){
     const version=shared?await tx.carConfigurationVersion.findUnique({
      where:{id:r.configurationVersionId},include:{configuration:true},
     }):null;
@@ -704,7 +730,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
   progress('RECEIPT');
   await tx.auditLog.create({data:{
    action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stage.id,
-   metadata:{sha256:plan.packageHash,...indexReceipt(plan,wroteIndex),registrationCount:regs.length,
+   metadata:{sha256:plan.packageHash,...(pendingRehearsal?{packageFormat:2}:{}),...indexReceipt(plan,wroteIndex),registrationCount:regs.length,
     resultCount:plan.summary.results,createdAt:plan.snapshot.generatedAt,verifiedAt:plan.verifiedAt},
   }});
   if(shared){
@@ -747,6 +773,8 @@ export async function applyVenueParticipantDirectory(plan,prisma,{stageId,refres
    where:{action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stageId},
    select:{metadata:true},
   });
+  if(receipts?.metadata?.packageFormat!==undefined&&receipts.metadata.packageFormat!==1)
+   throw new Error('PENDING_VENUE_REFRESH_NOT_AVAILABLE');
   if(!/^[a-f0-9]{64}$/.test(receipts?.metadata?.sha256??''))
    throw new Error('Нет исходной подписанной установки этапа');
   const active=await tx.$queryRawUnsafe('SELECT stage_id AS "stageId" FROM venue_private.active_stage WHERE singleton=true');

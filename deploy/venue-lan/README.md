@@ -534,3 +534,23 @@ competition on the main website. The signed journal continues to reject
 changed local photo URLs rather than incorrectly marking broken references
 as synchronized. Therefore copying binary photos from the laptop is **not**
 a requirement for accepting a photo-free stage.
+
+
+### Pending registration round trip (isolated candidate, not an operator command)
+
+The legacy Windows/USB installer still accepts format 1 only. Its existing export
+likewise refuses a format-2 receipt, even with no events; a roster refresh from
+an older package cannot update a format-2 receipt.
+
+The gated rehearsal runs against two distinct migrated PostgreSQL 18 databases.
+It imports a real centrally signed format-2 baseline into an empty venue,
+retains the cancelled entry and its NULL equipment version, and writes the
+stage and receipt in one transaction. Repeating the same baseline preserves
+local changes; a different signed baseline for the same stage is rejected.
+After installing the actual venue journal triggers, the rehearsal reactivates
+the retained row, allocates a start number and class, and collects a format-3
+return from that journal. Central read-only verification checks the return
+against the issued grant; **no central replay, acknowledgement or grant
+consumption occurs**. There is no operator feature flag or production CLI for
+this path. Applying v3 centrally, shared-stage refresh, disconnected operator
+UI and Windows/LAN field acceptance remain separate release gates.

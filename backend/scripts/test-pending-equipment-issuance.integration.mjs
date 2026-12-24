@@ -15,6 +15,7 @@ import {
   signVenueReturnSnapshot,
   encryptVenueReturn,
 } from '../../deploy/venue-lan/venue-return-package.mjs';
+import { exercisePendingInstallation } from './rehearse-pending-equipment-install.mjs';
 import { inspectIssuedPendingReturn } from './check-issued-pending-return.mjs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -361,6 +362,9 @@ test('real registration and format2 issuance: absent equipment stays absent, old
     assert.equal(old.snapshot.format, 1);
     assert.equal(verifyVenueStageHandoff(old, pem).stageId, legacyStageId);
     await assertLegacyGrantFormat(raw, old.integrity.sha256);
+    await t.test('install real v2 on a separate venue, replay once, confirm 3 actual trigger events against the central grant without applying', () =>
+      exercisePendingInstallation({ active: signed, cancelled: cancelledPackage, legacy: old, central: db, centralUrl: url.href, pem, device, devicePem, deviceFingerprint }),
+    );
     // Failing compatibility checks do not silently create an audit grant or new registration.
     process.env.USD_PENDING_EQUIPMENT_REHEARSAL = 'true';
     process.env.USD_VENUE_LAN_MODE = 'true';
