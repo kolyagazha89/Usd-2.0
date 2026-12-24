@@ -77,7 +77,7 @@ function identifier(v: unknown): v is string {
 function own<V>(map: Readonly<Record<string, V>>, key: string): V | undefined {
   return map && Object.hasOwn(map, key) ? map[key] : undefined;
 }
-function frozenParcel(
+export function frozenParcel(
   p: (Parcel & { mode: 'SEALED_UNIT' }) | undefined,
 ): Parcel {
   if (

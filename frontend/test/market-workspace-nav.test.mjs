@@ -32,3 +32,9 @@ test('working stock shows documents and labels but no sandbox orders, financial 
 });
 
 test('measured package setup belongs only to private real-stock workspace',()=>{assert.equal(resolveMarketTab(marketWorkspace(false,false,true),'shippingProfiles').area.id,'stock');for(const mode of [marketWorkspace(false,false),marketWorkspace(true,false)])assert.equal(resolveMarketTab(mode,'shippingProfiles').tab.id,'catalog');});
+
+test('provider configuration is a read-only sandbox finance destination, never a real-stock tab',()=>{
+ assert.equal(resolveMarketTab(marketWorkspace(true,false,false,true),'providerSetup').area.id,'finance');
+ assert.equal(resolveMarketTab(marketWorkspace(true,false),'providerSetup').tab.id,'catalog');
+ for(const real of [true,false])assert.equal(resolveMarketTab(marketWorkspace(false,false,real),'providerSetup').tab.id,'catalog');
+});

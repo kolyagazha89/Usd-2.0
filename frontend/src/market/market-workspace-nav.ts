@@ -1,5 +1,5 @@
 export type MarketAreaId='catalog'|'stock'|'fulfillment'|'finance';
-export type MarketTab='catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'stockJournal'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'|'orders'|'shippingProfiles';
+export type MarketTab='catalog'|'stock'|'points'|'issue'|'returns'|'transfers'|'stockReport'|'stockJournal'|'receiving'|'counts'|'labels'|'deskAccess'|'shipments'|'settlement'|'custody'|'preorder'|'orders'|'shippingProfiles'|'providerSetup';
 type Tab={id:MarketTab;label:string;sandbox?:true;stock?:true;offline?:true};
 type MarketArea={id:MarketAreaId;label:string;tabs:Tab[]};
 const areas:MarketArea[]=[
@@ -16,11 +16,11 @@ const areas:MarketArea[]=[
   {id:'deskAccess',label:'Сотрудники выдачи',sandbox:true},{id:'custody',label:'Автономная выдача',sandbox:true,offline:true},
   {id:'shipments',label:'Доставка',sandbox:true},{id:'returns',label:'Тестовые возвраты',sandbox:true},
  ]},
- {id:'finance',label:'Оплаты',tabs:[{id:'settlement',label:'Сверка оплат',sandbox:true}]},
+ {id:'finance',label:'Оплаты',tabs:[{id:'settlement',label:'Сверка оплат',sandbox:true},{id:'providerSetup',label:'Подключение',sandbox:true}]},
 ];
-export function marketWorkspace(sandbox:boolean,offline:boolean,realStock=false):MarketArea[]{
+export function marketWorkspace(sandbox:boolean,offline:boolean,realStock=false,providerSetup=false):MarketArea[]{
  return areas.map(area=>{
-  const tabs=area.tabs.filter(tab=>(!tab.sandbox||sandbox)&&(!tab.stock||sandbox||realStock)&&(!tab.offline||offline));
+  const tabs=area.tabs.filter(tab=>(tab.id!=='providerSetup'||providerSetup)&&(!tab.sandbox||sandbox)&&(!tab.stock||sandbox||realStock)&&(!tab.offline||offline));
   if(realStock&&!sandbox){
    if(area.id==='stock')return {...area,tabs:[...tabs,{id:'points' as const,label:'Склады'},{id:'shippingProfiles' as const,label:'Упаковка и отправка'}]};
    if(area.id==='fulfillment')return {...area,tabs:tabs.filter(tab=>tab.id!=='points')};

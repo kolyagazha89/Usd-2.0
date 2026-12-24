@@ -10,6 +10,7 @@ import {marketRoubles} from './market-quick-variants';
 import {MarketPreorderAdmin} from './MarketPreorders';
 import MarketCustody from './MarketCustody';
 import MarketSettlement from './MarketSettlement';
+import MarketProviderOnboarding from './MarketProviderOnboarding';
 import {MarketShipmentDesk} from './MarketShipment';
 import MarketDeskAccess from './MarketDeskAccess';
 import MarketLabels from './MarketLabels';
@@ -64,9 +65,9 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
  const [createSkuKey,setCreateSkuKey]=useState('');
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
- const status=usePublicResource<{enabled?:boolean;sandbox?:boolean;stockOperations?:boolean;offline?:boolean;storefrontOpen?:boolean;eventPickupProof?:boolean}>('/market/status');
+ const status=usePublicResource<{enabled?:boolean;sandbox?:boolean;stockOperations?:boolean;offline?:boolean;storefrontOpen?:boolean;eventPickupProof?:boolean;providerSetup?:boolean}>('/market/status');
  const realStock=status.data?.stockOperations===true&&status.data?.sandbox!==true,warehouse=status.data?.sandbox===true||realStock,catalog=realStock||status.data?.enabled===true;
- const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true,realStock);
+ const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true,realStock,status.data?.providerSetup===true);
  const {area,tab:activeTab}=resolveMarketTab(groups,requested),tab=activeTab.id;
  const changeTab=(next:MarketTab,orderId='')=>{
   if(shippingDirty&&tab==='shippingProfiles'&&next!==tab)return;
@@ -263,6 +264,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
     {tab==='preorder'&&status.data?.sandbox&&<MarketPreorderAdmin variants={variants}/>}
     {tab==='custody'&&status.data?.offline&&<MarketCustody points={points}/>}
     {tab==='settlement'&&status.data?.sandbox&&<MarketSettlement/>}
+    {tab==='providerSetup'&&status.data?.sandbox&&<MarketProviderOnboarding/>}
     {tab==='shipments'&&status.data?.sandbox&&<MarketShipmentDesk onChange={resource.retry}/>}
     {tab==='deskAccess'&&status.data?.sandbox&&<MarketDeskAccess points={points}/>}
     {tab==='counts'&&warehouse&&<MarketCounts points={points} variants={variants} onChange={resource.retry}/>}

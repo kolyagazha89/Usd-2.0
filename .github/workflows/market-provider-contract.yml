@@ -6,6 +6,9 @@ on:
       - 'scripts/qa-market-provider-test-*.mjs'
       - 'scripts/market-cdek-checkout-browser-qa.mjs'
       - 'scripts/market-provider-operator-browser-qa.mjs'
+      - 'scripts/market-provider-onboarding-browser-qa.mjs'
+      - 'frontend/src/market/MarketProviderOnboarding.tsx'
+      - 'frontend/src/market/market-workspace-nav.ts'
       - 'frontend/src/market/MarketProviderOperations.tsx'
       - 'frontend/src/market/MarketCarrierActions.tsx'
       - 'frontend/src/market/market-carrier-actions.ts'
@@ -42,6 +45,9 @@ on:
       - 'scripts/qa-market-provider-test-*.mjs'
       - 'scripts/market-cdek-checkout-browser-qa.mjs'
       - 'scripts/market-provider-operator-browser-qa.mjs'
+      - 'scripts/market-provider-onboarding-browser-qa.mjs'
+      - 'frontend/src/market/MarketProviderOnboarding.tsx'
+      - 'frontend/src/market/market-workspace-nav.ts'
       - 'frontend/src/market/MarketProviderOperations.tsx'
       - 'frontend/src/market/MarketCarrierActions.tsx'
       - 'frontend/src/market/market-carrier-actions.ts'
@@ -150,6 +156,7 @@ jobs:
           node scripts/market-provider-test-browser-qa.mjs
           node scripts/market-cdek-checkout-browser-qa.mjs
           node scripts/market-provider-operator-browser-qa.mjs
+          node scripts/market-provider-onboarding-browser-qa.mjs
 
   delivery-contract:
     runs-on: ubuntu-latest

@@ -63,7 +63,10 @@ export function AthleteCatalog(){
  const cursor = current?.cursor ?? '';
  const resource = usePublicResource<{data:any[];nextCursor:string|null}>('/participants/directory?'+debounced+'&cursor='+encodeURIComponent(cursor));
  const rows = [...new Map([...(current?.rows??[]),...(resource.data?.data??[])].map(person=>[person.id,person])).values()];
- const badges=useProfileBadges(rows.map(row=>row.id));
+ // While a filter change is debounced, old directory rows cannot be used
+ // to start a new badge request or append another obsolete page.
+ const waitingForFilters=requested!==debounced;
+ const badges=useProfileBadges(waitingForFilters?[]:rows.map(row=>row.id));
  const directoryFilterCount=[city,team,sort!=='name',garage,saved,directionId,!directionId&&appearances,verified].filter(Boolean).length;
  const reset = ()=>{setQuery('');setCity('');setTeam('');setSort('name');setGarage('');setSaved('');setDirection('');setAppearances('');setVerified('');};
  return <div className="ath-shell">
@@ -94,7 +97,7 @@ export function AthleteCatalog(){
   {rows.length>0&&<div className="ath-grid">{rows.map(person=><AthleteCard p={person} badge={badges.get(person.id)} key={person.id}/>)}</div>}
   {(resource.loading||requested!==debounced)&&<PageSkeleton layout="athlete-catalog" label="Загружаем участников"/>}
   {!rows.length&&!resource.loading&&!resource.failed&&requested===debounced&&<EmptyState title="Участники не найдены">Измените параметры поиска.</EmptyState>}
-  {resource.data?.nextCursor&&!resource.loading&&<div className="p-show-more"><button className="u-btn u-quiet" type="button" onClick={()=>setPages({filter:debounced,cursor:resource.data!.nextCursor!,rows})}>Показать ещё участников</button><span role="status">Показано {rows.length}</span></div>}
+  {!waitingForFilters&&resource.data?.nextCursor&&!resource.loading&&<div className="p-show-more"><button className="u-btn u-quiet" type="button" onClick={()=>setPages({filter:debounced,cursor:resource.data!.nextCursor!,rows})}>Показать ещё участников</button><span role="status">Показано {rows.length}</span></div>}
   <div className="u-actions"><Link className="u-btn u-quiet" to="/teams">Команды USD</Link><Link className="u-btn u-quiet" to="/hall-of-fame">Зал славы</Link></div>
   <PublicSeasonBoard/>
   <PublicAthleteComparison/>

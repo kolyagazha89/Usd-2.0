@@ -35,7 +35,20 @@ try{
  const {Test}=require('@nestjs/testing'),{ValidationPipe}=require('@nestjs/common'),supertest=require('supertest');
  const {PrismaModule}=require('./dist/prisma/prisma.module.js'),{MarketProviderTestModule}=require('./dist/market/provider-sandbox/provider-test.module.js');
  const {MarketProviderOperationsModule}=require('./dist/market/provider-sandbox/provider-operations.module.js');
- const tm=await Test.createTestingModule({imports:[PrismaModule,MarketProviderTestModule,MarketProviderOperationsModule]}).overrideProvider(PrismaService).useValue(db).compile();app=tm.createNestApplication({logger:false});app.use((req,_res,next)=>{req.user={sub:req.headers['x-fixture-user'],role:['qa-staff','qa-refund-second'].includes(req.headers['x-fixture-user'])?'ADMIN':'PARTICIPANT'};next();});app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.listen(0,'127.0.0.1');const http=supertest(app.getHttpServer()),base='/market/sandbox/orders/one/provider-attempt';
+ const tm=await Test.createTestingModule({imports:[PrismaModule,MarketProviderTestModule,MarketProviderOperationsModule]}).overrideProvider(PrismaService).useValue(db).compile();app=tm.createNestApplication({logger:false});app.use((req,_res,next)=>{req.user={sub:req.headers['x-fixture-user'],role:['qa-staff','qa-refund-second','qa-onboarding'].includes(req.headers['x-fixture-user'])?'ADMIN':'PARTICIPANT'};next();});app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.listen(0,'127.0.0.1');const http=supertest(app.getHttpServer()),base='/market/sandbox/orders/one/provider-attempt';
+ // Isolated DB and real HTTP routing: no provider request, secret values or mutations through this screen.
+ const desk='/market/admin/sandbox/provider-onboarding', asAdmin=()=>http.get(desk).set('x-fixture-user','qa-onboarding'),beforeCalls=calls.length;
+ await sql.query(`INSERT INTO "User" (id,email,"passwordHash",role,"isActive","updatedAt") VALUES ('qa-onboarding','onboarding@example.test','fixture','ADMIN',false,now())`);
+ await http.get(desk).set('x-fixture-user','buyer').expect(403);
+ await asAdmin().expect(403);await sql.query(`UPDATE "User" SET "isActive"=true WHERE id='qa-onboarding'`);
+ await asAdmin().expect(200).expect('Cache-Control','private, no-store').expect(r=>{
+   assert.equal(r.body.checks.shop,'READY');assert.equal(r.body.checks.redirect,'READY');assert.equal(r.body.checks.carrier,'DISABLED');
+   assert.equal(r.body.externalVerified,false);assert.equal(r.body.commercialReady,false);assert.ok(!r.text.includes('USD_'));assert.ok(!r.text.includes(process.env.USD_YK_TEST_SECRET));
+ });
+ await http.post(desk).set('x-fixture-user','qa-onboarding').expect(404);
+ for(const [name,value] of [['NODE_ENV','production'],['USD_MARKET_STOCK_OPERATIONS_ENABLED','true'],['USD_VENUE_LAN_MODE','true']]){
+   const prior=process.env[name];try{process.env[name]=value;await asAdmin().expect(404);}finally{if(prior===undefined)delete process.env[name];else process.env[name]=prior;}
+ }assert.equal(calls.length,beforeCalls,'offline report must not contact a provider');
  await http.get(base+'/availability').set('x-fixture-user','other').expect(404);await http.get(base+'/availability').set('x-fixture-user','buyer').expect(200,{available:true,existing:false});await http.get(base).set('x-fixture-user','buyer').expect(404);await http.post(base).set('x-fixture-user','buyer').send({version:1,requestKey:'bad',amount:'1.00'}).expect(400);
 
  await assert.rejects(s.start('other','one',1,key),e=>e.getStatus()===404);assert.equal(calls.length,0);

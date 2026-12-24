@@ -153,3 +153,10 @@
 .usd-market-article-override[open] summary::before{transform:rotate(135deg)}
 @media(min-width:360px) and (max-width:767px){.usd-market-run-auto>label:last-child{grid-column:1/-1}}
 @media(min-width:768px){.usd-market-run-fields.usd-market-run-auto{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.usd-provider-setup{max-width:48rem;margin-block:1.5rem;overflow-wrap:anywhere}
+.usd-provider-setup>section{margin-block:1.25rem}
+.usd-provider-setup dl{margin:0}
+.usd-provider-setup dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:.5rem 1rem;border-bottom:1px solid currentColor;border-color:color-mix(in srgb,currentColor 16%,transparent);padding:.65rem 0}
+.usd-provider-setup dd{margin:0}.usd-provider-setup dd small{display:block;margin-top:.25rem}
+@media(max-width:520px){.usd-provider-setup dl>div{grid-template-columns:1fr;gap:.2rem}.usd-provider-setup dt{font-weight:600}}

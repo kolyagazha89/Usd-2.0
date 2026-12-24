@@ -8,6 +8,25 @@ import {activeCancellationAdmin} from '../market-paid-cancellation.service';
 import {providerRefundCapability} from './provider-test-refund.service';
 import {cdekShipmentCapability} from '../delivery/cdek-shipment';
 
+import {operatorOnboarding} from './provider-onboarding';
+import {isolatedOnboarding} from '../market-sandbox-policy';
+
+@Controller('market/admin/sandbox/provider-onboarding')
+@Roles('ADMIN')
+export class ProviderOnboardingController {
+ constructor(private readonly db:PrismaService){}
+ @Get() @Header('Cache-Control','private, no-store')
+ async read(@Req() req:AuthenticatedRequest){
+  if(!isolatedOnboarding(process.env))throw new NotFoundException();
+  if(req.user?.role!=='ADMIN')throw new ForbiddenException();
+  return this.db.$transaction(async tx=>{
+   await activeCancellationAdmin(tx,req.user);
+   await requireMarketPilot(tx);
+   return operatorOnboarding(process.env);
+  });
+ }
+}
+
 @Controller('market/admin/sandbox/orders/:id/provider-operations')
 @Roles('ADMIN')
 class ProviderOperationsController {
@@ -33,5 +52,5 @@ class ProviderOperationsController {
   },{timeout:15000});
  }
 }
-@Module({controllers:[ProviderOperationsController]})
+@Module({controllers:[ProviderOperationsController,ProviderOnboardingController]})
 export class MarketProviderOperationsModule{}

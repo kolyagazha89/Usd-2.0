@@ -34,7 +34,7 @@ import {MarketIssueDto} from './market-issue.dto';
 import {MarketCatalogService} from './market-catalog.service';
 import {MarketAdjustDto,MarketColorMediaDto,MarketCoverDto,MarketCreateSkuDto,MarketProductDto,MarketReserveDto,MarketSizeRunDto,MarketSizeRunCommitDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
 import {MarketSandboxPlanDto,MarketSandboxPayDto} from './market-sandbox.dto';
-import {marketSandboxEnabled} from './market-sandbox-policy';
+import {isolatedOnboarding,marketSandboxEnabled} from './market-sandbox-policy';
 import {MarketSandboxService} from './market-sandbox.service';
 import {MarketReservationService} from './market-reservation.service';
 
@@ -44,6 +44,7 @@ export class MarketController{
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
  async status(){const sandbox=marketSandboxEnabled(),enabled=await this.catalogService.enabled();return {enabled,...(realStockEnabled()?{stockOperations:true}:{}),storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
+  ...(enabled&&isolatedOnboarding()?{providerSetup:true}:{}),
   ...(enabled&&eventPickupProofEnabled()?{eventPickupProof:true}:{}),
   ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
