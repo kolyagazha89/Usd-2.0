@@ -34,6 +34,7 @@ test("admin workspaces preserve routes, custom role scopes, venue access and dra
     const module = await import(pathToFileURL(outfile).href);
     await module.runSidebarWorkflow();
     await module.runVenueSidebarWorkflow();
+    await module.runSingleHopFocusWorkflow();
     await module.runDrawerFocusWorkflow();
   } finally {
     dom.window.close();

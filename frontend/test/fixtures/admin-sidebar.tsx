@@ -60,7 +60,12 @@ export async function runSidebarWorkflow() {
   (globalThis as any).__usdTestMarketStatus={enabled:false,stockOperations:true};
   try{
    await renderAt('/admin');await click(switcher());await selectSpace('USD Market');
-   assert.deepEqual(labels(),['USD Market'],'stock staff access works with a closed storefront');
+   assert.equal(navigated,'/admin/market','closed storefront + open warehouse: enter Market in one action');
+   await renderAt('/admin/market?tab=orders');await click(switcher());await selectSpace('USD Market');
+   assert.equal(navigated,'/admin/market','reselecting current Market does not reset its internal route');
+   assert.deepEqual(labels(),['USD Market']);
+   navigated='';await click(menu().querySelector<HTMLButtonElement>('.nav-item')!);
+   assert.equal(navigated,'','its active contextual link must not reset order/warehouse state or duplicate history');
   }finally{delete (globalThis as any).__usdTestMarketStatus;}
 
   await act(async () => root.unmount());
@@ -98,6 +103,28 @@ export async function runVenueSidebarWorkflow() {
     await act(async()=>root.unmount());
     delete (window as Window & {__USD_VENUE_MODE__?:boolean}).__USD_VENUE_MODE__;
   }
+}
+
+export async function runSingleHopFocusWorkflow(){
+ const root=createRoot(document.getElementById('root')!);
+ (globalThis as any).__usdTestMarketStatus={enabled:true};
+ let allow=false;
+ function Host(){
+  const [path,setPath]=React.useState('/admin');
+  return <AdminShell user={{id:'staff',role:'ADMIN',email:'staff@example.invalid'} as any} path={path}
+   go={target=>{if(allow)setPath(target)}} mobileOpen={false} setMobileOpen={()=>{}} onLogout={async()=>{}}
+   PageContent={()=> <button>Рабочий экран</button>} roleName={{ADMIN:'Администратор'} as any}/>;
+ }
+ try{
+  await act(async()=>root.render(<Host/>));
+  const el=(selector:string)=>document.querySelector<HTMLButtonElement>(selector)!;
+  await act(async()=>el('.workspace-switch').click());
+  const market=el('.workspace-option[aria-label="USD Market"]');market.focus();
+  await act(async()=>market.click());
+  assert.equal(document.activeElement,market,'declining to leave a form does not steal focus');
+  allow=true;await act(async()=>market.click());
+  assert.equal(document.activeElement,el('.nav-item[aria-current="page"]'),'keyboard focus follows successful direct entry to Market');
+ }finally{await act(async()=>root.unmount());delete (globalThis as any).__usdTestMarketStatus;}
 }
 
 export async function runDrawerFocusWorkflow(){

@@ -125,21 +125,39 @@ function WorkspaceNav({items,spaces,current,activeItem,path,drawerOpen,onNavigat
  const selectedWorkspace=spaces.find(item=>item.id===view)??current??spaces[0];
  const navRef=useRef<HTMLElement>(null);
  const interacted=useRef(false);
+ const [focusAfterGo,setFocusAfterGo]=useState<string|null>(null);
  useLayoutEffect(()=>{
+  // The ordinary router is synchronous. Consume the single-hop intent in the
+  // same commit, even if its unsaved-change guard declined to leave the page.
+  const transfer=focusAfterGo!==null&&focusAfterGo===path&&!drawerOpen;
+  if(focusAfterGo!==null)setFocusAfterGo(null);
   const pane=navRef.current;if(!pane)return;
   const target=index?pane.querySelector<HTMLButtonElement>('[data-current-workspace="true"]')??pane.querySelector<HTMLButtonElement>('.workspace-option'):
    pane.querySelector<HTMLButtonElement>('.nav-item[aria-current="page"]')??pane.querySelector<HTMLButtonElement>('.nav-item');
   if(!target)return;
-  if(interacted.current){interacted.current=false;target.focus({preventScroll:true});}
+  if(interacted.current||transfer){interacted.current=false;target.focus({preventScroll:true});}
   // Keep the focused/current row visible on a short laptop or phone without
   // scrollIntoView moving the document and its unfinished form.
   const row=target.getBoundingClientRect(),box=pane.getBoundingClientRect();
   if(row.bottom>box.bottom)pane.scrollTop+=row.bottom-box.bottom+4;
   else if(row.top<box.top)pane.scrollTop-=box.top-row.top+4;
- },[view,index,scope,activeItem]);
+ },[view,index,scope,activeItem,focusAfterGo,path,drawerOpen]);
  if(!selectedWorkspace)return <nav aria-label="Основное меню"/>;
  const select=(view:NavView)=>{interacted.current=true;setChoice({scope,view});};
  const browse=()=>select('index');
+ const openWorkspace=(space:Workspace)=>{
+  // A one-destination workspace, notably Market with its own tabs, has no
+  // second choice to make. Go via the same router/leave guards as any link.
+  const entries=space.id==='venue'?items:items.filter(i=>i.workspace===space.id);
+  if(entries.length===1){
+   if(entries[0]!==activeItem){
+    if(!drawerOpen&&navRef.current?.contains(document.activeElement))setFocusAfterGo(entries[0].path);
+    onNavigate(entries[0].path);return;
+   }
+   if(drawerOpen){onNavigate(path);return;} // keep the current Market tab
+  }
+  select(space.id);
+ };
  const selectedItems=selectedWorkspace.id==='venue'?items:items.filter(i=>i.workspace===selectedWorkspace.id);
  return <nav ref={navRef} aria-label="Основное меню" onKeyDown={event=>{
   if(!drawerOpen&&index&&event.key==='Escape'){event.preventDefault();event.stopPropagation();select(current?.id??selectedWorkspace.id);}
@@ -148,7 +166,7 @@ function WorkspaceNav({items,spaces,current,activeItem,path,drawerOpen,onNavigat
    <h2 className="workspace-caption">Направления USD</h2>
    {spaces.map(space=>{
     const Icon=space.icon;
-    return <button type="button" className="workspace-option" key={space.id} aria-label={space.label} aria-description={space.id===current?.id?'Текущее направление':undefined} data-current-workspace={space.id===current?.id} onClick={()=>select(space.id)}>
+    return <button type="button" className="workspace-option" key={space.id} aria-label={space.label} aria-description={space.id===current?.id?'Текущее направление':undefined} data-current-workspace={space.id===current?.id} onClick={()=>openWorkspace(space)}>
      <Icon size={17} aria-hidden="true"/><span>{space.label}</span>{space.id===current?.id?<Check size={15} aria-hidden="true"/>:<ChevronRight size={14} aria-hidden="true"/>}
     </button>;
    })}
@@ -158,7 +176,7 @@ function WorkspaceNav({items,spaces,current,activeItem,path,drawerOpen,onNavigat
    </button>:<h2 className="workspace-title">{selectedWorkspace.label}</h2>}
    <div className="workspace-links">{selectedItems.map(item=>{
     const Icon=item.icon,active=item===activeItem;
-    return <button type="button" key={item.path} className={`nav-item ${active?'active':''}`} aria-current={active?'page':undefined} onClick={()=>onNavigate(item.path)}>
+    return <button type="button" key={item.path} className={`nav-item ${active?'active':''}`} aria-current={active?'page':undefined} onClick={()=>onNavigate(active&&item.path==='/admin/market'?path:item.path)}>
      <Icon size={17} aria-hidden="true"/><span>{item.label}</span>
     </button>;
    })}</div>
@@ -244,8 +262,8 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
  const crumb=activeItem?.label??(venueMode&&routePath.startsWith('/admin/stages/')?'Этап':'Администрирование');
  const navigate=(target:string)=>{
   // Let the ordinary router handle navigation, including its leave guards.
-  if(path===target&&expanded)setMobileOpen(false);
-  else go(target);
+  if(path===target){if(expanded)setMobileOpen(false);return;}
+  go(target);
  };
  return <div ref={shellRef} className="app-shell" hidden={bootHidden}>
   <aside id="usd-admin-sidebar" ref={sidebar} inert={narrow&&!expanded} className={`sidebar ${expanded?'open':''}`}>

@@ -369,6 +369,18 @@ body .app-shell .main .topbar-actions {
     padding: clamp(15px, 4vw, 20px) !important;
   }
 }
+/* Keep seven directions in reach on SE-sized screens. Preserve 44px
+ * hit areas; the account and exit share one row, not two stacked rows. */
+@media (max-width: 800px) and (max-height: 640px) {
+  body .app-shell > .sidebar {padding-top:calc(6px + env(safe-area-inset-top,0px))}
+  body .app-shell > .sidebar .sidebar-top {padding-block:3px 6px}
+  body .app-shell > .sidebar nav {padding-bottom:4px}
+  body .app-shell > .sidebar .workspace-caption {padding-block:5px 8px}
+  body .app-shell > .sidebar .workspace-option {min-height:44px;padding-block:6px}
+  body .app-shell > .sidebar .sidebar-bottom {display:flex;align-items:center;gap:4px;padding-block:4px 0}
+  body .app-shell > .sidebar .user-mini {flex:1 1 0;padding:4px 0;gap:6px}
+  body .app-shell > .sidebar .logout-button {flex:0 0 auto;width:auto;min-height:44px;padding-inline:8px}
+}
 @media (max-width: 360px) {
   body .app-shell .main > .content { padding-inline: 10px !important; }
   body .app-shell .main .topbar-actions { gap: 4px !important; }
