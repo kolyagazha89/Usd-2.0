@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {apiGet} from '../api';
 import {athletePoints,type Point,type SportEntry} from './athlete-model';
 import {headToHead} from './sport-next';
-import {comparisonCandidates,comparisonLimit,comparisonOverview,groupComparisons} from './athlete-group-comparison';
+import {comparisonCandidates,resolveComparisonSlots,comparisonLimit,comparisonOverview,groupComparisons} from './athlete-group-comparison';
 import {personName} from './premium-model';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
 import {usePublicResource} from './use-public-resource';
@@ -11,7 +11,7 @@ import {usePublicQuery} from './use-public-query';
 import './sport-insights.css';
 
 type Person={id:string;firstName?:string;lastName?:string;middleName?:string;city?:string|null;team?:string|null};
-type Profile=Person&{registrations?:SportEntry[]};
+type Profile=Person&{isPublic?:boolean;sportAwardsVisible?:boolean;registrations?:SportEntry[]};
 type Loaded={id:string;state:'loaded';name:string;points:Point[]}|{id:string;state:'unavailable'};
 const athletesPath=(id:string)=>'/participants/'+encodeURIComponent(id);
 const resultPath=(id:string)=>'/results?stageId='+encodeURIComponent(id);
@@ -21,6 +21,7 @@ export default function PublicAthleteComparison({initialOpen=false,shareable=fal
  const [preset,setPreset]=usePublicQuery('athletes');
  const [storedYear,storeYear]=usePublicQuery('compareYear');
  const edited=useRef<string|null>(null);
+ const resolvedSelection=useRef<string|null>(null);
  const [open,setOpen]=useState(initialOpen);
  const [query,setQuery]=useState(''),[search,setSearch]=useState('');
  const [localSelection,setLocalSelection]=useState<string[]>([]);
@@ -49,11 +50,16 @@ export default function PublicAthleteComparison({initialOpen=false,shareable=fal
  function resetLoaded(){request.current++;setBusy(false);setLoaded(null);setYear('');setLimit(12);setPair(['',''])}
  // Restore a shared URL or a history entry, but never submit an in-progress selection.
  useEffect(()=>{
+  // Replacing historical ids in this same selection must not discard the
+  // response, scroll/focus again, or make a second round of requests.
+  if(open&&resolvedSelection.current===selectionKey){resolvedSelection.current=null;return}
+  resolvedSelection.current=null;
   resetLoaded();
   if(open&&shareable&&selectionKey&&edited.current!==selectionKey)void compare(true);
   edited.current=null;
  },[selectionKey,open,shareable]);
  function apply(next:string[]){
+  resolvedSelection.current=null;
   resetLoaded();
   if(shareable){
    edited.current=next.join(',');
@@ -71,19 +77,25 @@ export default function PublicAthleteComparison({initialOpen=false,shareable=fal
   try{
    const records=await Promise.allSettled(ids.map(async id=>{
     const response=await apiGet<Profile|{data:Profile}>(athletesPath(id));
-    const profile='data' in response?response.data:response;
-    if(!profile||profile.id!==id)throw new Error('Public athlete unavailable');
-    return {id,state:'loaded',name:personName(profile),points:athletePoints(profile.registrations??[])} as const;
+    return response&&'data' in response?response.data:response;
    }));
    if(wave!==request.current)return;
-   const result:Loaded[]=records.map((record,index)=>record.status==='fulfilled'?record.value:{id:ids[index],state:'unavailable'});
+   const slots=resolveComparisonSlots(ids,records.map(record=>record.status==='fulfilled'?record.value:null));
+   const result:Loaded[]=slots.map(({id,profile})=>profile
+    ?{id,state:'loaded',name:personName(profile),points:profile.sportAwardsVisible===false?[]:athletePoints(profile.registrations??[])}
+    :{id,state:'unavailable'});
+   const normalizedIds=slots.map(slot=>slot.id),normalizedKey=normalizedIds.join(',');
+   if(normalizedKey!==selectionKey){
+    resolvedSelection.current=normalizedKey;
+    if(shareable)setPreset(normalizedKey);else setLocalSelection(normalizedIds);
+   }
    const profiles=result.filter(item=>item.state==='loaded');
    setChoices(prev=>({...prev,...Object.fromEntries(profiles.map(item=>[item.id,item.name]))}));
    // The comparison has its own season, separate from the standings filters.
    const wanted=shareable?storedYear:year;
    const available=profiles.some(item=>item.points.some(point=>Number.isInteger(point.year)&&String(point.year)===wanted));
    if(available)setYear(wanted);
-   else if(shareable&&wanted&&profiles.length===ids.length)storeYear('');
+   else if(shareable&&wanted&&profiles.length===result.length)storeYear('');
    setLoaded(result);setPair([profiles[0]?.id??'',profiles[1]?.id??'']);
   }finally{if(wave===request.current)setBusy(false)}
  }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {comparisonCandidates,groupComparisons,comparisonOverview} from '../src/public/athlete-group-comparison.ts';
+import {comparisonCandidates,resolveComparisonSlots,groupComparisons,comparisonOverview} from '../src/public/athlete-group-comparison.ts';
 
 const row=(value,changes={})=>({id:'m'+value,stageId:'stage',date:'2026-11-20',stage:'Кубок USD',year:2026,
  carId:'car',car:'Car',classId:'spl-a',className:'A',direction:'SPL',unit:'DB',value,place:1,rulesVersion:'2026:v1',...changes});
@@ -27,4 +27,25 @@ test('an undocumented edition never joins another year or unknown stage',()=>{
 test('season overview groups actual stages and excludes BassRace from comparisons',()=>{
  const overview=comparisonOverview([row(154),row(155,{place:3}),row(156,{direction:'BassRace'}),row(130,{year:2025,stageId:'past'})],2026);
  assert.deepEqual(overview,{stages:1,measurements:2,firsts:1,podiums:2});
+});
+
+test('shared historic ids resolve once to the canonical public identity in selection order',()=>{
+ const first={id:'canonical',isPublic:true}, other={id:'other',isPublic:true};
+ assert.deepEqual(resolveComparisonSlots(['old','other','canonical','old2'],[first,other,first,first]),
+  [{id:'canonical',profile:first},{id:'other',profile:other}]);
+});
+test('failed or private reads do not disclose profiles, including through a duplicate alias',()=>{
+ assert.deepEqual(resolveComparisonSlots(['old','canonical','denied','odd'],[
+  {id:'canonical',isPublic:true},null,{id:'hidden',isPublic:false},{id:'a/b',isPublic:true}
+ ]),[{id:'canonical',profile:null},{id:'denied',profile:null},{id:'odd',profile:null}]);
+ assert.deepEqual(resolveComparisonSlots(['old'],[{id:'new'}]),[{id:'old',profile:null}]);
+});
+
+test('a later or earlier sports-privacy denial wins over duplicate results but leaves the identity selectable',()=>{
+ const allowed={id:'canonical',isPublic:true,sportAwardsVisible:true,registrations:[{id:'sample'}]};
+ const redacted={id:'canonical',isPublic:true,sportAwardsVisible:false,registrations:[]};
+ for(const [ids,rows] of [[['old','canonical'],[allowed,redacted]],[['canonical','old'],[redacted,allowed]]]){
+  const slots=resolveComparisonSlots(ids,rows);
+  assert.deepEqual(slots,[{id:'canonical',profile:redacted}]);
+ }
 });
