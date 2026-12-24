@@ -3363,9 +3363,10 @@ try{
        await adminBackdrop.waitFor({state:'detached'});
        assert.notEqual(await page.evaluate(()=>document.body.style.overflow),'hidden','admin drawer restores page scroll after dismissal');
        await page.getByRole('button',{name:'Меню',exact:true}).click();
-       // Sidebar sections are collapsed by default; open the cars section as a real user would.
-       const carsSection=page.locator('.sidebar-section-toggle').filter({hasText:'Участники и автопарк'});
-       if(await carsSection.getAttribute('aria-expanded')==='false')await carsSection.click();
+       // On mobile choose a direction, then a destination. Other links aren't mounted.
+       const sidebar=page.getByRole('navigation',{name:'Основное меню'});
+       await sidebar.getByRole('button',{name:'Участники и автомобили',exact:true}).click();
+       assert.equal(await sidebar.getByRole('button',{name:'Инспекции',exact:true}).count(),0);
        await page.getByRole('button',{name:'Автомобили',exact:true}).click();
        await page.waitForURL(/\/admin\/cars$/);
        row.mobileAdminNavigation='passed';
