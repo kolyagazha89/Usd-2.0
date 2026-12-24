@@ -18,13 +18,14 @@ const server=createServer(async(req,res)=>{
  res.writeHead(200,{'Content-Type':type??'application/octet-stream'}).end(body)}catch{res.writeHead(500).end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){for(const action of ['refund','shipment','cdek-refund','cdek-refund-conflict']){
+try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){for(const action of ['refund','shipment','cdek-refund','cdek-refund-conflict','cdek-refund-conflict-blocked']){
  const ctx=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce',serviceWorkers:'block'});try{
  const id='fixture-admin-order',order='/market/admin/sandbox/orders/'+id,ship='/market/admin/sandbox/cdek/'+id,point={id:'wh',name:'Учебный склад',isActive:true};
  const providerId='39e94f35-0ba8-4efb-9254-abc2459f0859',sellerReference='USDT-123456789012345678901234567890ab',user={id:'fixture-admin',role:'ADMIN',email:'qa@example.invalid'};
  const combo=action.startsWith('cdek-refund');
  let refund=false,shipment=combo,applied=false,verified=combo,refundVerified=false,starts=0,applies=0,reconciles=0,waybill=false,cancel=combo,cancelVerified=combo,printPosts=0,deletes=0,preflightRefused=false,conflict=false;
  const docId='96596abb-8671-44ed-82cd-a3f0ae3ee11d';
+ let holdParent=false,releaseParent=null,staleShipment=null,queuedChecks=0,releaseFresh=null,holdChild=action.startsWith('cdek-refund-conflict'),releaseChild=null,forceBlocked=false;
  const docs=()=>({test:true,orderId:id,reviewOnly:conflict,canPrint:!cancel&&!conflict,canCancel:!cancel&&!conflict,waybill:waybill?{kind:'WAYBILL',state:'ACCEPTED',documentId:docId}:null,cancel:cancel?{kind:'CANCEL',state:cancelVerified?'CONFIRMED':'UNKNOWN',documentId:null}:null});
  const refunded=()=>({test:true,state:refundVerified?'SUCCEEDED':'PENDING',fiscalState:refundVerified?'REGISTERED':'AWAITING',currency:'RUB',totalMinor:227010,applied});
  const shipped=()=>({test:true,orderId:id,documentsEnabled:true,state:conflict?'REVIEW':verified?'TRACKING':'UNKNOWN',sellerReference,providerId:verified?providerId:null,trackingNumber:verified?'1234567890':null,carrierState:conflict?'DELIVERED':combo?'UNKNOWN':verified?'REGISTERED':null,carrierStatus:conflict?'DELIVERED':combo?'REMOVED':verified?'CREATED':null,observedAt:verified?'2026-12-24T11:00:00Z':null});
@@ -37,15 +38,22 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   if(p==='/market/status')return r.fulfill({json:{enabled:true,sandbox:true,offline:false,storefrontOpen:true}});
   if(p==='/market/admin')return r.fulfill({json:{products:[],points:[point],hasMore:false}});
   if(p==='/market/admin/sandbox/order-board')return r.fulfill({json:{total:1,hasMore:false,events:[],eventSummary:null,items:[{id,warehouse:point.name,createdAt:new Date().toISOString(),state:applied?'CANCELLED':'TEST_PAID',paidCancellation:null,grossMinor:227010,expiresAt:null,method:'COURIER',pointLabel:'Учебный пункт',providerOrder:true,cdekOrder:true,fulfillment:{status:'AWAITING_PACK',handed:0,total:1},returns:{pending:0,posted:0,denied:0},items:[{id:'one',title:'Футболка USD',variant:'Чёрная M',quantity:1,issuedQuantity:0}]}]}});
-  if(p===order+'/provider-operations')return r.fulfill({json:{test:true,orderId:id,state:applied?'CANCELLED':'TEST_PAID',providerOrder:true,cdekOrder:true,refund:{available:!refund&&(!shipment||combo&&!conflict),existing:refund,version:1,totalMinor:227010,...(combo?{carrierCancellation:conflict?'BLOCKED':'CONFIRMED'}:{})},shipment:{available:!refund&&!shipment,existing:shipment,version:1}}});
+  if(p===order+'/provider-operations'){const payload={test:true,orderId:id,state:applied?'CANCELLED':'TEST_PAID',providerOrder:true,cdekOrder:true,refund:{available:!refund&&(!shipment||combo&&!conflict),existing:refund,version:1,totalMinor:227010,...(combo?{carrierCancellation:conflict||forceBlocked?'BLOCKED':'CONFIRMED'}:{})},shipment:{available:!refund&&!shipment,existing:shipment,version:1}};
+   if(holdParent){holdParent=false;staleShipment=shipped();await new Promise(resolve=>{const timer=setTimeout(resolve,10000);releaseParent=()=>{clearTimeout(timer);resolve();};});}
+   else if(releaseParent&&conflict){queuedChecks++;await new Promise(resolve=>{const timer=setTimeout(resolve,10000);releaseFresh=()=>{clearTimeout(timer);resolve();};});releaseParent=null;}
+   return r.fulfill({json:payload});
+  }
   if(p===order+'/provider-refund'){
    if(req.method()==='POST'){starts++;assert.equal(req.postDataJSON().expectedTotalMinor,227010);assert.equal(req.postDataJSON().version,1);refund=true;return r.abort('failed')}
    return r.fulfill({json:refunded()});
   }
   if(p===order+'/provider-refund/reconcile'){reconciles++;refundVerified=true;return r.fulfill({json:refunded()})}
   if(p===order+'/provider-refund/confirm-cancellation'){applies++;assert.deepEqual(req.postDataJSON(),{confirmed:true});applied=true;return r.abort('failed')}
-  if(p===ship){if(req.method()==='POST'){starts++;assert.deepEqual(req.postDataJSON(),{version:1,confirmed:true});shipment=true;return r.abort('failed')}return r.fulfill({json:shipped()})}
-  if(p===ship+'/actions')return r.fulfill({json:docs()});
+  if(p===ship){if(req.method()==='POST'){starts++;assert.deepEqual(req.postDataJSON(),{version:1,confirmed:true});shipment=true;return r.abort('failed')}const result=staleShipment??shipped();staleShipment=null;return r.fulfill({json:result})}
+  if(p===ship+'/actions'){
+   if(holdChild){holdChild=false;await new Promise(resolve=>{const timer=setTimeout(resolve,20000);releaseChild=()=>{clearTimeout(timer);resolve();};});}
+   return r.fulfill({json:docs()});
+  }
   if(p===ship+'/waybill'){if(!preflightRefused){preflightRefused=true;return r.fulfill({status:409,json:{code:'CDEK_ACTION_NOT_SENT',message:'Запрос не отправлен.'}})}printPosts++;assert.deepEqual(req.postDataJSON(),{confirmed:true});waybill=true;return r.abort('failed');}
   if(p===ship+'/waybill/pdf'){assert.equal(req.method(),'GET');return r.fulfill({contentType:'application/pdf',body:'%PDF-1.4 fixture %%EOF'});}
   if(p===ship+'/cancel'){deletes++;assert.deepEqual(req.postDataJSON(),{confirmed:true});cancel=true;return r.abort('failed');}
@@ -64,9 +72,27 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   await button('Начать тестовый возврат').click();await button('Сверить возврат и чек').waitFor();
   assert.equal(starts,1);assert.equal(await button('Создать тестовое отправление').count(),0);
   await button('Сверить возврат и чек').click();await page.getByRole('checkbox',{name:'Подтверждаю отмену заказа и освобождение резерва'}).waitFor();
-  if(action==='cdek-refund-conflict'){
-   conflict=true;await button('Проверить состояние заказа').click();
+  if(action.startsWith('cdek-refund-conflict')){
+   if(action.endsWith('-blocked')){
+    forceBlocked=true;await button('Проверить состояние заказа').click();
+    await page.getByText('Резерв заблокирован до подтверждённой СДЭК отмены без противоречий.',{exact:false}).waitFor();
+    assert.equal(await button('Освободить складской резерв').count(),0);
+    // Previous state may already be BLOCKED; a delayed parent read may nevertheless be stale-confirmed.
+    forceBlocked=false;
+   }
+   // Parent reads CONFIRMED+old REMOVED, but its response is delayed. Child discovers REVIEW first.
+   // The parent must queue one read and never enable the old release control after the conflict.
+   holdParent=true;await button('Проверить состояние заказа').click();
+   const parentLimit=Date.now()+5000;while(!releaseParent&&Date.now()<parentLimit)await new Promise(r=>setTimeout(r,10));assert.ok(releaseParent);
+   conflict=true;assert.ok(releaseChild,'child read must already be in flight');releaseChild();
+   await page.getByText('Конфликт статусов СДЭК · Ручная сверка',{exact:true}).waitFor();
+   assert.equal(await button('Освободить складской резерв').count(),0);
+   const staleRead=page.waitForResponse(r=>new URL(r.url()).pathname===ship&&r.request().method()==='GET');releaseParent();await staleRead;
    await page.getByText('Резерв заблокирован до подтверждённой СДЭК отмены без противоречий.',{exact:false}).waitFor();
+   assert.equal(await button('Освободить складской резерв').count(),0);
+   const max=Date.now()+5000;while(!releaseFresh&&Date.now()<max)await new Promise(r=>setTimeout(r,10));
+   assert.ok(releaseFresh,'conflict must enqueue a fresh parent read');assert.equal(queuedChecks,1);releaseFresh();
+   await page.getByText('Последнее сохранённое наблюдение СДЭК: Доставлено.',{exact:true}).waitFor();
    assert.equal(await button('Освободить складской резерв').count(),0);assert.equal(applies,0);
   }else{
    await page.getByRole('checkbox',{name:'Подтверждаю отмену заказа и освобождение резерва'}).check();

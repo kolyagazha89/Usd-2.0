@@ -15,7 +15,7 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
  const refundPath=orderPath+'/provider-refund',shipPath='/market/admin/sandbox/cdek/'+encodeURIComponent(orderId);
  const [carrierCancel,setCarrierCancel]=useState<{id:string;status:'NONE'|'PENDING'|'CONFIRMED'|'CONFLICT'}|null>(null);
  const cancelState=carrierCancel?.id===orderId?carrierCancel.status:'NONE';
- const latestCarrier=useRef('NONE');
+ const latestCarrier=useRef({id:orderId,status:'NONE'}),carrierReadQueued=useRef(false);
  const [snapshot,setSnapshot]=useState<OperatorSnapshot|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState('');
  const [unknown,setUnknown]=useState<OperatorAction|null>(null);
  const [reason,setReason]=useState(''),[refundConfirm,setRefundConfirm]=useState(false),[shipmentConfirm,setShipmentConfirm]=useState(false),[applyConfirm,setApplyConfirm]=useState(false),[candidate,setCandidate]=useState('');
@@ -30,6 +30,18 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
   return next;
  }
  function accept(next:OperatorSnapshot){if(!active.current)return;last.current=next;setSnapshot(next)}
+ function permitted(s:OperatorSnapshot,action:OperatorAction){
+  return canOperatorAct(s,action)&&!((action==='refund-start'||action==='refund-apply')&&latestCarrier.current.id===orderId&&latestCarrier.current.status==='CONFLICT');
+ }
+ function rememberCarrier(status:'NONE'|'PENDING'|'CONFIRMED'|'CONFLICT'){
+  const previous=latestCarrier.current;
+  if(previous.id===orderId&&previous.status==='CONFLICT')return; // durable manual review is never cleared by an older local response
+  latestCarrier.current={id:orderId,status};setCarrierCancel({id:orderId,status});
+  if(previous.id===orderId&&previous.status===status)return;
+  if(status==='CONFIRMED'&&snapshot?.capability.refund?.carrierCancellation!=='CONFIRMED'||status==='CONFLICT'){
+   if(locked.current)carrierReadQueued.current=true;else void check();
+  }
+ }
  async function check(intent:OperatorAction|null=unknown){
   if(locked.current)return;locked.current=true;setBusy(true);setError('');
   try{
@@ -39,11 +51,11 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
    setUnknown(null);
    if(intent==='refund-apply'&&!next.refund?.applied)setError('Складская отмена пока не подтверждена. Проверьте чек и подтвердите отмену отдельно.');
   }catch{if(active.current){setSnapshot(null);setError('Тестовые операции не доступны или состояние не подтверждено. Повторите проверку.');}}
-  finally{locked.current=false;if(active.current)setBusy(false)}
+  finally{locked.current=false;if(active.current){setBusy(false);if(carrierReadQueued.current){carrierReadQueued.current=false;void check(intent);}}}
  }
  useEffect(()=>{active.current=true;void check(null);return()=>{active.current=false}},[orderId]);
  async function act(action:OperatorAction){
-  if(!snapshot||busy||unknown||locked.current||!canOperatorAct(snapshot,action))return;
+  if(!snapshot||busy||unknown||locked.current||!permitted(snapshot,action))return;
   const c=snapshot.capability;
   if(action==='refund-start'&&(!refundConfirm||reason.trim().length<3||reason.trim().length>240||/[\u0000-\u001f]/.test(reason)))return;
   if(action==='shipment-start'&&!shipmentConfirm||action==='refund-apply'&&!applyConfirm)return;
@@ -53,7 +65,7 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
   try{
    const fresh=await read();
    if(!active.current)return;
-   if(!canOperatorAct(fresh,action)||fresh.capability.refund?.version!==c.refund?.version||fresh.capability.refund?.totalMinor!==c.refund?.totalMinor||fresh.capability.shipment?.version!==c.shipment?.version){accept(fresh);throw Error('Состояние изменилось. Проверьте данные заново.');}
+   if(!permitted(fresh,action)||fresh.capability.refund?.version!==c.refund?.version||fresh.capability.refund?.totalMinor!==c.refund?.totalMinor||fresh.capability.shipment?.version!==c.shipment?.version){accept(fresh);throw Error('Состояние изменилось. Проверьте данные заново.');}
    setUnknown(action);sent=true;
    let response:unknown;
    if(action==='refund-start')response=await apiPost<unknown>(refundPath,{confirmed:true,version:c.refund!.version,expectedTotalMinor:c.refund!.totalMinor,reason:reason.trim(),requestKey:crypto.randomUUID()});
@@ -68,7 +80,7 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
    locked.current=false;
    if(active.current){
     setBusy(false);setRefundConfirm(false);setShipmentConfirm(false);setApplyConfirm(false);
-    if(sent){await check(action);if(definite||action==='refund-apply')onChange();}
+    if(sent){await check(action);if(definite||action==='refund-apply')onChange();}else if(carrierReadQueued.current){carrierReadQueued.current=false;void check();}
    }
   }
  }
@@ -84,14 +96,14 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
   {c&&<>
    <section aria-label="Полный тестовый возврат">
     <h4>Возврат ЮKassa</h4>
-    {h&&c.refund?.carrierCancellation==='BLOCKED'&&c.state==='TEST_PAID'&&<p role="status">Резерв заблокирован до подтверждённой СДЭК отмены без противоречий. Сверка платежа и чека не снимает резерв.</p>}
-    {h&&c.refund?.carrierCancellation==='CONFIRMED'&&c.state==='TEST_PAID'&&<p>СДЭК подтвердил отмену отправления. Перед возвратом и снятием резерва подтверждение будет проверено заново.</p>}
+    {h&&(review||c.refund?.carrierCancellation==='BLOCKED')&&c.state==='TEST_PAID'&&<p role="status">Резерв заблокирован до подтверждённой СДЭК отмены без противоречий. Сверка платежа и чека не снимает резерв.</p>}
+    {h&&!review&&c.refund?.carrierCancellation==='CONFIRMED'&&c.state==='TEST_PAID'&&<p>СДЭК подтвердил отмену отправления. Перед возвратом и снятием резерва подтверждение будет проверено заново.</p>}
     {r?<><p role="status"><strong>{refundStates[r.state]}</strong> · {price(r.totalMinor)}</p>
      <p>{fiscalStates[r.fiscalState]}.{r.applied?' Заказ отменён, складской резерв освобождён.':' Складской резерв не освобождён этой операцией.'}</p>
      <div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting} onClick={()=>void act('refund-reconcile')}>Сверить возврат и чек</button></div>
-     {canOperatorAct(snapshot!,'refund-apply')&&<><label className="usd-market-check"><input type="checkbox" checked={applyConfirm} disabled={waiting} onChange={event=>setApplyConfirm(event.target.checked)}/> Подтверждаю отмену заказа и освобождение резерва</label>
+     {permitted(snapshot!,'refund-apply')&&<><label className="usd-market-check"><input type="checkbox" checked={applyConfirm} disabled={waiting} onChange={event=>setApplyConfirm(event.target.checked)}/> Подтверждаю отмену заказа и освобождение резерва</label>
       <button type="button" className="primary-button" disabled={waiting||!applyConfirm} onClick={()=>void act('refund-apply')}>Освободить складской резерв</button></>}
-    </>:canOperatorAct(snapshot!,'refund-start')?<div className="usd-market-admin-form">
+    </>:permitted(snapshot!,'refund-start')?<div className="usd-market-admin-form">
      <p>Полный возврат до отгрузки: <strong>{price(c.refund!.totalMinor)}</strong>. Резерв освободится только после отдельного подтверждения отмены.</p>
      <label>Причина<input type="text" value={reason} minLength={3} maxLength={240} disabled={waiting} onChange={event=>{setReason(event.target.value);setRefundConfirm(false)}}/></label>
      <label className="usd-market-check"><input type="checkbox" checked={refundConfirm} disabled={waiting} onChange={event=>setRefundConfirm(event.target.checked)}/> Подтверждаю полный тестовый возврат</label>
@@ -105,7 +117,7 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
      <p>Номер тестового запроса: <code style={{overflowWrap:'anywhere'}}>{h.sellerReference}</code></p>
      {h.trackingNumber&&<p>Тестовый трек: <strong>{h.trackingNumber}</strong></p>}
      {h.observedAt&&<small>Сверено: {marketTime(h.observedAt)}</small>}
-     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} shipmentReview={review} shipmentRevision={h.observedAt} onCancellation={status=>{setCarrierCancel({id:orderId,status});if(latestCarrier.current!==status){latestCarrier.current=status;if(status==='CONFIRMED'&&c.refund?.carrierCancellation!=='CONFIRMED'||status==='CONFLICT'&&c.refund?.carrierCancellation!=='BLOCKED')void check();}}}/>}
+     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} shipmentReview={review} shipmentRevision={h.observedAt} onCancellation={rememberCarrier}/>}
      {!h.providerId&&<label>UUID отправления из тестового кабинета СДЭК<input value={candidate} maxLength={36} disabled={waiting} onChange={event=>setCandidate(event.target.value.trim())} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>}
      {(cancelState==='NONE'||cancelState==='CONFIRMED'||review)&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting||!h.providerId&&!shipmentCandidate(candidate.trim())} onClick={()=>void act('shipment-reconcile')}>{cancelState==='CONFIRMED'||review?'Сверить статус СДЭК':'Сверить отправление'}</button></div>}
     </>:canOperatorAct(snapshot!,'shipment-start')?<div className="usd-market-admin-form">
