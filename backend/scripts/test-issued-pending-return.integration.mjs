@@ -132,7 +132,10 @@ test('inspect issued format 2 + return 3 via central CLI: binds grant, audit, ke
     sha256: digest,
     exportedAt: iso(now),
     expiresAt: baseline.expiresAt,
-    automaticReturn: true,
+    automaticReturn: false,
+    packageFormat: 2,
+    returnFormat: 3,
+    compatibilityCheckOnly: true,
   };
   await q('INSERT INTO "Season" (id,name,year,"updatedAt") VALUES ($1,\'Fixture\',2099,now())', [season]);
   try {
@@ -141,7 +144,7 @@ test('inspect issued format 2 + return 3 via central CLI: binds grant, audit, ke
       [stage, season],
     );
     await q(
-      'INSERT INTO "VenueSyncAuthorization" (id,"stageId","baselineSha256","tokenHash","venueFingerprint","venuePublicKeyPem","createdAt","expiresAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+      'INSERT INTO "VenueSyncAuthorization" (id,"stageId","baselineSha256","tokenHash","venueFingerprint","venuePublicKeyPem","createdAt","expiresAt","packageFormat") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,2)',
       [grant, stage, digest, H(token), venue.fp, venue.pem, iso(now), syncEnd],
     );
     await q(

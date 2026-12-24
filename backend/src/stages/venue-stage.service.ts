@@ -6,10 +6,12 @@ import { createHash, createPrivateKey, createPublicKey, randomBytes } from 'node
 import {prepareVenueStaffExport} from './venue-staff-access';
 import { MediaService } from '../media/media.service';
 import { MediaTargetType } from '../generated/prisma/enums';
+import type {Prisma} from '../generated/prisma/client';
 import { parseDocxRules } from '../site-settings/docx-rules-parser';
 import { hasApprovedProtocolConsentDocument } from '../auth/protocol-consent-document';
 import {projectVenueVehicleDirectory} from './venue-vehicle-directory';
 import {venueUsdIdDigest,type VenueUsdIdEntry} from './venue-usd-id-snapshot';
+import {assertPendingEquipmentRehearsal} from './pending-equipment-rehearsal';
 
 @Injectable()
 export class VenueStageService {
@@ -36,16 +38,25 @@ export class VenueStageService {
   return {signing,centralSyncReady:signing.ready,fieldAcceptanceComplete:false,venueUsdIdIndex:true};
  }
 
- async exportStage(id:string,request:AuthenticatedRequest,withStaff=false,includeCancelled=false,includeVenueUsdIds=false){
+ async exportStage(id:string,request:AuthenticatedRequest,withStaff=false,includeCancelled=false,includeVenueUsdIds=false,packageFormat:1|2=1){
   // Stage access granted to a custom judge role is not sufficient to
   // export private participant names, plate numbers and configurations.
   if(request.user.role!=='ADMIN')throw new ForbiddenException('Только ADMIN может подготовить пакет локального сервера');
+  if(packageFormat!==1&&packageFormat!==2)throw new ServiceUnavailableException('Неподдерживаемый формат пакета площадки');
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
    throw new NotFoundException('Этап не найден');
   const signingKey=process.env.VENUE_STAGE_SIGNING_KEY_B64;
   if(!signingKey)throw new ServiceUnavailableException('Подпись пакетов площадки пока не настроена');
+  if(packageFormat===2)return this.prisma.$transaction(async tx=>{
+   await assertPendingEquipmentRehearsal(tx);
+   return this.collectAndIssue(tx,id,request,withStaff,true,true,packageFormat,signingKey);
+  },{isolationLevel:'RepeatableRead',timeout:30000});
+  return this.collectAndIssue(this.prisma,id,request,withStaff,includeCancelled,includeVenueUsdIds,packageFormat,signingKey);
+ }
+
+ private async collectAndIssue(db:Prisma.TransactionClient,id:string,request:AuthenticatedRequest,withStaff:boolean,includeCancelled:boolean,includeVenueUsdIds:boolean,packageFormat:1|2,signingKey:string){
   const generatedAt=new Date();
-  const data=await this.prisma.stage.findFirst({
+  const data=await db.stage.findFirst({
    where:{id,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
    select:{
     id:true,seasonId:true,stageNumber:true,name:true,city:true,date:true,venue:true,address:true,
@@ -58,7 +69,7 @@ export class VenueStageService {
      class:{select:{id:true,code:true,name:true,unit:true,sortOrder:true,isActive:true,
       direction:{select:{id:true,name:true,sortOrder:true,isActive:true}}}},
     }},
-    registrations:{where:includeCancelled?{}:{status:'ACTIVE'},orderBy:{participantNumber:'asc'},select:{
+    registrations:{where:includeCancelled?{}:{OR:[{status:'ACTIVE'},{configurationVersionId:null}]},orderBy:{participantNumber:'asc'},select:{
      id:true,stageId:true,participantId:true,carId:true,configurationVersionId:true,
      configurationSnapshot:true,participantNumber:true,source:true,status:true,registeredAt:true,
      teamIdAtInspection:true,teamNameAtInspection:true,
@@ -79,8 +90,14 @@ export class VenueStageService {
    },
   });
   if(!data)throw new NotFoundException('Этап не найден или недоступен для офлайн-экспорта');
+  if(packageFormat===2&&data.resultsPublishedAt)throw new ServiceUnavailableException('Опубликованные результаты требуют отдельной центральной сверки');
+  if(packageFormat===1&&data.registrations.some(row=>row.configurationVersionId===null))
+   throw new ServiceUnavailableException('Для этого этапа нужен новый формат пакета площадки');
   if(data.registrations.length>2500)
    throw new ServiceUnavailableException('Этап слишком большой для переносимого пакета; нужен потоковый экспорт');
+  if(packageFormat===2&&data.registrations.some(row=>row.status==='CANCELLED'&&(
+   row.car.participantId!==row.participantId||row.participantNumber>=0||row.numbers.length||row.classes.length||row.results.length||row.inspection
+  )))throw new ServiceUnavailableException('Отменённая регистрация требует центральной сверки; экспорт без её истории запрещён');
   const usedNumbers=new Set(data.registrations.map(row=>row.participantNumber));
   let nextArchivalNumber=-1;
   const venueUsdIds=new Map<string,VenueUsdIdEntry>();
@@ -107,7 +124,7 @@ export class VenueStageService {
   // This is a deliberately minimal roster: no email, phone, birthday, tokens,
   // archived aliases, credentials, user accounts or historical results.
   // Exclude redirected duplicate-source profiles. Never silently truncate.
-  const participantDirectory=await this.prisma.participant.findMany({
+  const participantDirectory=await db.participant.findMany({
    where:{mergeAsSource:{is:null}},orderBy:[{lastName:'asc'},{firstName:'asc'},{id:'asc'}],
    select:{
     id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true,
@@ -131,7 +148,7 @@ export class VenueStageService {
    throw new ServiceUnavailableException('Слишком много автомобилей для подписанного пакета');
   const configurations:NonNullable<VenueStageSnapshot['configurations']>=[];
   for(let index=0;index<venueCarIds.length;index+=250){
-   const batch=await this.prisma.carConfiguration.findMany({
+   const batch=await db.carConfiguration.findMany({
     where:{carId:{in:venueCarIds.slice(index,index+250)}},
     orderBy:{id:'asc'},
     select:{
@@ -164,6 +181,13 @@ export class VenueStageService {
   const signedVersions=new Map(configurations.flatMap(config=>
    config.versions.map(version=>[version.id,config.carId] as const)));
   for(const registration of registrations){
+   if(registration.configurationVersionId===null){
+    // Never hand a pending record to the old LAN writer. The exact marker,
+    // source, documented-later snapshot and row links are verified again on
+    // the complete signed payload before the issuance record is committed.
+    if(packageFormat===2)continue;
+    throw new ServiceUnavailableException('Для этого этапа нужен новый формат пакета площадки');
+   }
    if(signedVersions.get(registration.configurationVersionId)!==registration.carId)
     throw new ServiceUnavailableException('Не найдена конфигурация регистрации для офлайн-пакета');
   }
@@ -171,7 +195,7 @@ export class VenueStageService {
 
   // Ban data is signed for ALL affected profiles, including unregistered users.
   // Reasons and issuer identities never leave the central server.
-  const disqualifications=await this.prisma.disqualification.findMany({
+  const disqualifications=await db.disqualification.findMany({
    where:{status:'ACTIVE',OR:[
     {scope:'FORMAT'},{scope:'SEASON',seasonId:data.seasonId},
     {scope:'STAGE',stageId:id},
@@ -183,7 +207,7 @@ export class VenueStageService {
    throw new ServiceUnavailableException('Список запретов слишком большой для офлайн-пакета');
   // Copy ONLY published, centrally approved public legal terms and regulation.
   // Missing approval deliberately leaves on-site intake unavailable.
-  const settings=await this.prisma.siteSettings.findUnique({
+  const settings=await db.siteSettings.findUnique({
    where:{id:'default'},select:{legal:true,contacts:true,footer:true,registration:true,catalogs:true},
   });
   const legal=(settings?.legal??{}) as Record<string,any>;
@@ -232,14 +256,14 @@ export class VenueStageService {
   }:undefined;
   // Existing staff identities are sealed in a dedicated helper; do not
   // expose user verifiers in the signed stage roster or service response.
-  const prepared=withStaff?await prepareVenueStaffExport(this.prisma,id,request.user.sub):null;
+  const prepared=withStaff?await prepareVenueStaffExport(db,id,request.user.sub):null;
   const staffKey=prepared?.staffKey;
   const staffAccess=prepared?.staffAccess;
   const staffCount=prepared?.staffCount??0;
   const syncToken=randomBytes(32).toString('base64url');
   const syncExpires=new Date(generatedAt.getTime()+30*24*60*60*1000);
   const snapshot:VenueStageSnapshot={
-   format:1,purpose:'USD_VENUE_STAGE_READONLY',stageId:id,
+   format:packageFormat,purpose:'USD_VENUE_STAGE_READONLY',stageId:id,
    generatedAt:generatedAt.toISOString(),
    expiresAt:new Date(generatedAt.getTime()+VENUE_STAGE_TTL_MS).toISOString(),
    stage:{
@@ -259,13 +283,21 @@ export class VenueStageService {
    ...(includeVenueUsdIds?{venueUsdIds:[...venueUsdIds.values()].sort((a,b)=>a.participantId.localeCompare(b.participantId))}:{}),
   };
   let signed;
-  try{signed=signVenueStageSnapshot(snapshot,signingKey)}
+  try{
+   signed=signVenueStageSnapshot(snapshot,signingKey);
+   if(packageFormat===2){
+    const {verifyPendingEquipmentBaseline}=await import('../../scripts/venue-sync/pending-equipment-interchange.mjs');
+    const key=createPublicKey(createPrivateKey(Buffer.from(signingKey,'base64').toString('utf8')));
+    const pem=key.export({type:'spki',format:'pem'}).toString();
+    verifyPendingEquipmentBaseline(signed,pem,{stageId:id,baselineSha256:signed.integrity.sha256});
+   }
+  }
   catch{throw new ServiceUnavailableException('Не удалось подписать пакет этапа; обратитесь к администратору сервера')}
   // Export audit stores only metadata and digest, not the participant roster.
   // Export only after the audit transaction succeeds.
-  await this.prisma.$transaction(async tx=>{
+  const recordIssuance=async(tx:Prisma.TransactionClient)=>{
    await tx.venueSyncAuthorization.create({data:{
-    stageId:id,baselineSha256:signed.integrity.sha256,
+    stageId:id,baselineSha256:signed.integrity.sha256,packageFormat,
     tokenHash:createHash('sha256').update(syncToken).digest('hex'),expiresAt:syncExpires,createdAt:generatedAt,
    }});
    await tx.auditLog.create({data:{
@@ -273,9 +305,15 @@ export class VenueStageService {
     metadata:{sha256:signed.integrity.sha256,registrationCount:registrations.filter(row=>row.status==='ACTIVE').length,
      cancelledRegistrationCount:registrations.filter(row=>row.status==='CANCELLED').length,
      exportedAt:signed.snapshot.generatedAt,expiresAt:signed.snapshot.expiresAt,
-     automaticReturn:true,staffCount,directoryCount:participantDirectory.length,configurationCount:configurations.length,banCount:disqualifications.length}, 
+     automaticReturn:packageFormat===1,
+     ...(packageFormat===2?{packageFormat:2,returnFormat:3,compatibilityCheckOnly:true}:{}),
+     staffCount,directoryCount:participantDirectory.length,configurationCount:configurations.length,banCount:disqualifications.length},
    }});
-  });
+  };
+  // New format reads a single repeatable snapshot and atomically records its
+  // issuance. Legacy export keeps its existing query/transaction semantics.
+  if(packageFormat===2)await recordIssuance(db);
+  else await this.prisma.$transaction(recordIssuance);
   return withStaff?{signed,staffKey,staffCount}:signed;
  }
 }

@@ -39,12 +39,10 @@ try{
  await query('INSERT INTO "CarConfiguration" (id,"carId",name,"currentVersion","updatedAt") VALUES($1,$2,\'Оборудование\',2,now())',[configId,carId]);
  for(const [v,n] of [[versionA,1],[versionB,2]])await query('INSERT INTO "CarConfigurationVersion" (id,version,"configurationId") VALUES ($1,$2,$3)',[v,n,configId]);
  const insert=(id,car,version,snap,source,num)=>query('INSERT INTO "Registration" (id,"stageId","participantId","carId","configurationVersionId","configurationSnapshot","participantNumber",source) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,stageId,participantId,car,version,snap,num,source]);
- // The shipping schema and old API cannot store a null registration. Prove
- // the boundary before modeling a future expansion inside this transaction.
- await rejected('23502',()=>insert(regId,carId,null,mark,'ON_SITE',1));
- await query('ALTER TABLE "Registration" ALTER COLUMN "configurationVersionId" DROP NOT NULL');
- await query(`ALTER TABLE "Registration" ADD CONSTRAINT usd_rehearsal_pending_only CHECK (
-  "configurationVersionId" IS NOT NULL OR (source='ON_SITE' AND "configurationSnapshot" @> '{"configurationPending":true,"entryEquipmentNotProvided":true}'::jsonb))`);
+ // Candidate now contains the reader-first expansion. These transitions
+ // exercise its actual migrated constraints with no temporary substitute.
+ const column=(await query(`SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='Registration' AND column_name='configurationVersionId'`)).rows;
+ assert.equal(column[0]?.is_nullable,'YES');
  await rejected('23514',()=>insert(regId,carId,null,mark,'PRE_REGISTRATION',1));
  await rejected('23514',()=>insert(regId,carId,null,{},'ON_SITE',1));
  await rejected('23503',()=>insert(regId,carId,randomUUID(),{},'ON_SITE',1));
@@ -90,6 +88,6 @@ try{
  const phrase='Local-Rehearsal-'+randomUUID()+'!aA1',envelope=encryptVenueReturn(signVenueReturnSnapshot(returned,venue.priv),phrase);
  for(let i=0;i<2;i++)assert.equal(verifyPendingEquipmentReturn(base,envelope,phrase,venue.pub,{stageId,trustedFingerprint:venue.fingerprint,now:+now}).eventCount,6);
  assert.deepEqual(await state(),[1,1,2]);assert.equal((await read()).configurationVersionId,null);
- await query('ROLLBACK');assert.deepEqual(await state(),[0,0,0]);assert.equal(await scalar(`SELECT is_nullable AS n FROM information_schema.columns WHERE table_schema='public' AND table_name='Registration' AND column_name='configurationVersionId'`),'NO');
- console.log('PASS PG18: shipping NOT NULL, candidate constraints + FK/unique rejection, v2 installer read-only plan, 6 retained-ID transitions, two signed inspections, 0 fabricated equipment, baseline schema and rows restored. No central journal apply.');
+ await query('ROLLBACK');assert.deepEqual(await state(),[0,0,0]);assert.equal(await scalar(`SELECT is_nullable AS n FROM information_schema.columns WHERE table_schema='public' AND table_name='Registration' AND column_name='configurationVersionId'`),'YES');
+ console.log('PASS PG18: candidate migrated constraints + FK/unique rejection, v2 installer read-only plan, 6 retained-ID transitions, two signed inspections, 0 fabricated equipment, baseline schema and rows restored. No central journal apply.');
 }finally{try{await query('ROLLBACK')}finally{await db.end()}}

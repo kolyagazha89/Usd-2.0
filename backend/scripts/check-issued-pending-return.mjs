@@ -41,12 +41,12 @@ async function boundedFile(path, max) {
 // export log. Unknown/rebound grants and missing/duplicate receipts fail closed.
 const receiptQuery = `SELECT g."stageId",g."baselineSha256",g."tokenHash",g."venueFingerprint",
  g."venuePublicKeyPem", g."expiresAt",g."createdAt",g."revokedAt", statement_timestamp() AS "checkedAt",
- a.metadata->>'exportedAt' AS "exportedAt",a.metadata->>'expiresAt' AS "packageExpiresAt"
+ a.metadata->>'exportedAt' AS "exportedAt",a.metadata->>'expiresAt' AS "packageExpiresAt",
+ a.metadata @> '{"automaticReturn":false,"packageFormat":2,"returnFormat":3,"compatibilityCheckOnly":true}'::jsonb AS "compatibilityReceipt"
  FROM public."VenueSyncAuthorization" g JOIN public."Stage" s ON s.id=g."stageId"
  JOIN public."AuditLog" a ON a.entity='Stage' AND a."entityId"=g."stageId"
  AND a.action='VENUE_STAGE_PACKAGE_EXPORTED' AND a.metadata->>'sha256'=g."baselineSha256"
- AND a.metadata->'automaticReturn'='true'::jsonb
- WHERE g."stageId"=$1 AND g."baselineSha256"=$2 AND g."revokedAt" IS NULL
+ WHERE g."stageId"=$1 AND g."baselineSha256"=$2 AND g."packageFormat"=2 AND g."revokedAt" IS NULL
  AND g."expiresAt">statement_timestamp() AND g."venueFingerprint" IS NOT NULL AND g."venuePublicKeyPem" IS NOT NULL
  AND NOT s."isDeleted" AND s.status IN ('PUBLISHED','COMPLETED') AND s."resultsPublishedAt" IS NULL
  AND current_database() !~ '^usd_venue(_|$)' LIMIT 2`;
@@ -103,6 +103,7 @@ export async function inspectIssuedPendingReturn({ files, environment = process.
     issuedAt = receipt.createdAt.getTime();
   const sync = signed.snapshot.syncAuthorization;
   if (
+    receipt.compatibilityReceipt !== true ||
     !hex.test(receipt.venueFingerprint ?? '') ||
     !Number.isFinite(checkedAt) ||
     !Number.isFinite(issuedAt) ||
