@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign,randomUUID,createHash} from 'node:crypto';
 import pg from 'pg';
 import {verifyPendingEquipmentBaseline,preparePendingEquipmentReturn,verifyPendingEquipmentReturn} from '../../deploy/venue-lan/pending-equipment-interchange.mjs';
+import {inspectPendingVenueStageImport} from '../../deploy/venue-lan/import-stage.mjs';
 import {FULL_RETURN_COVERAGE_TABLES,signVenueReturnSnapshot,encryptVenueReturn} from '../../deploy/venue-lan/venue-return-package.mjs';
 
 const dburl=new URL(process.env.USD_REHEARSAL_DB_URL);
@@ -55,12 +56,21 @@ try{
  const baseRow=await read(),stageStatus=await scalar('SELECT status AS n FROM "Stage" WHERE id=$1',[stageId]);
  assert.equal(stageStatus,'PUBLISHED');
  const snap={format:2,purpose:'USD_VENUE_STAGE_READONLY',stageId,generatedAt:date,expiresAt:new Date(+now+3600000).toISOString(),
-  stage:{id:stageId,name:'Offline rehearsal',status:stageStatus,stageClasses:[]},registrations:[{id:regId,stageId,participantId,carId,configurationVersionId:null,
+  stage:{id:stageId,seasonId,stageNumber:1,name:'Offline rehearsal',date,status:stageStatus,season:{id:seasonId,year:2099,name:'Rehearsal'},stageClasses:[]},registrations:[{id:regId,stageId,participantId,carId,configurationVersionId:null,
    configurationSnapshot:baseRow.configurationSnapshot,participantNumber:baseRow.participantNumber,source:baseRow.source,status:baseRow.status,
    registeredAt:baseRow.registeredAt,participant:{id:participantId,firstName:'Тест',lastName:'Лаборатория'},car:{id:carId,participantId,brand:'Fixture',model:'Test',registrationNumber:'FIXTURE-1'},numbers:[],classes:[],results:[]}],configurations:[cfg]};
  const bytes=Buffer.from(JSON.stringify(snap)),sha=createHash('sha256').update(bytes).digest('hex');
  const signed={snapshot:snap,integrity:{algorithm:'Ed25519',sha256:sha,publicKeyFingerprint:center.fingerprint,signature:sign(null,bytes,center.priv).toString('base64url')}};
  const base=verifyPendingEquipmentBaseline(signed,center.pub,{stageId,baselineSha256:sha,now:+now});
+ // Synthetic installer environment has no network connection; the imported
+ // plan is inspected only and cannot reach current or candidate DB writers.
+ const compatibility=await inspectPendingVenueStageImport(signed,center.pub,{
+  USD_VENUE_LAN_MODE:'true',VENUE_STAGE_ID:stageId,VENUE_SIGNING_KEY_FINGERPRINT:center.fingerprint,
+  DATABASE_URL:'postgresql://usd_venue:fixture@db:5432/usd_venue',VENUE_DB_NAME:'usd_venue',
+  VENUE_DB_USER:'usd_venue',VENUE_DB_PASSWORD:'fixture',
+ },sha,+now);
+ assert.equal(compatibility.applicable,false);assert.equal(compatibility.awaitingDocumentation,1);
+ assert.deepEqual(await state(),[1,1,2]);
  // Real loopback PostgreSQL row images; the order, before/after fields,
  // participant, car, FK and uniqueness constraints are not simulated by stubs.
  const changes=[];
@@ -81,5 +91,5 @@ try{
  for(let i=0;i<2;i++)assert.equal(verifyPendingEquipmentReturn(base,envelope,phrase,venue.pub,{stageId,trustedFingerprint:venue.fingerprint,now:+now}).eventCount,6);
  assert.deepEqual(await state(),[1,1,2]);assert.equal((await read()).configurationVersionId,null);
  await query('ROLLBACK');assert.deepEqual(await state(),[0,0,0]);assert.equal(await scalar(`SELECT is_nullable AS n FROM information_schema.columns WHERE table_schema='public' AND table_name='Registration' AND column_name='configurationVersionId'`),'NO');
- console.log('PASS PG18: shipping NOT NULL, candidate constraints + FK/unique rejection, 6 retained-ID transitions, two signed inspections, 0 fabricated equipment, baseline schema and rows restored. No central journal apply.');
+ console.log('PASS PG18: shipping NOT NULL, candidate constraints + FK/unique rejection, v2 installer read-only plan, 6 retained-ID transitions, two signed inspections, 0 fabricated equipment, baseline schema and rows restored. No central journal apply.');
 }finally{try{await query('ROLLBACK')}finally{await db.end()}}
