@@ -88,6 +88,11 @@ jobs:
       - name: Verify live browser network boundary with local fixtures
         if: matrix.suite == 'core-desktop'
         run: node scripts/browser-qa-routing-regression.mjs
+      - name: Verify header size changes do not break ancestor ResizeObserver delivery
+        if: matrix.suite == 'core-mobile'
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/header-resize-observer-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/header-resize-observer-browser-qa.mjs
       - name: Verify the public audit fixes with delayed and failed reads, paging and mobile reflow
         if: matrix.suite == 'core-mobile'
         run: node scripts/public-ui-remediation-browser-qa.mjs
