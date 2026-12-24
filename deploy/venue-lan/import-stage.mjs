@@ -180,6 +180,9 @@ export async function assertPendingVenueRehearsalDatabase(tx){
     AND inet_server_addr() IN ('127.0.0.1'::inet,'::1'::inet) AND current_setting('server_version_num')::integer / 10000=18
     AND current_setting('usd.rehearsal',true)='pending_install_823' AS allowed`);
  if(rows.length!==1||rows[0].allowed!==true)throw new Error('PENDING_VENUE_REHEARSAL_ONLY');
+ // Prisma PG normalizes timestamps without carrying the database's timezone.
+ // Keep both SQL and persisted recorder dates in UTC, including CI Berlin.
+ await tx.$executeRawUnsafe("SET LOCAL TIME ZONE 'UTC'");
 }
 /** Candidate standalone installation on the disposable PostgreSQL 18 venue
  * only. No public/admin/kit CLI changes, shared-stage refresh or legacy FK
@@ -728,7 +731,16 @@ async function applyVerifiedVenueStageImport(plan,prisma,{shared=false,onProgres
   }
   const wroteIndex=await installVenueUsdIdIndex(tx,plan);
   progress('RECEIPT');
+  let admittedAt;
+  if(pendingRehearsal){
+   const rows=await tx.$queryRawUnsafe('SELECT floor(extract(epoch from clock_timestamp()) * 1000)::float8 AS ms');
+   const ms=rows[0]?.ms;
+   admittedAt=new Date(ms);
+   if(!Number.isFinite(ms)||ms<Date.parse(plan.verifiedAt)||ms>Date.parse(plan.snapshot.expiresAt))
+    throw new Error('PENDING_VENUE_ADMISSION_EXPIRED');
+  }
   await tx.auditLog.create({data:{
+   ...(admittedAt?{createdAt:admittedAt}:{}),
    action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stage.id,
    metadata:{sha256:plan.packageHash,...(pendingRehearsal?{packageFormat:2}:{}),...indexReceipt(plan,wroteIndex),registrationCount:regs.length,
     resultCount:plan.summary.results,createdAt:plan.snapshot.generatedAt,verifiedAt:plan.verifiedAt},

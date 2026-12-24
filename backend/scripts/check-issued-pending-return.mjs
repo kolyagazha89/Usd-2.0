@@ -41,7 +41,7 @@ async function boundedFile(path, max) {
 // export log. Unknown/rebound grants and missing/duplicate receipts fail closed.
 const receiptQuery = `SELECT g."stageId",g."baselineSha256",g."tokenHash",g."venueFingerprint",
  g."venuePublicKeyPem", g."expiresAt",g."createdAt",g."revokedAt", statement_timestamp() AS "checkedAt",
- a.metadata->>'exportedAt' AS "exportedAt",a.metadata->>'expiresAt' AS "packageExpiresAt",
+ a."createdAt" AS "auditCreatedAt",a.metadata->>'exportedAt' AS "exportedAt",a.metadata->>'expiresAt' AS "packageExpiresAt",
  a.metadata @> '{"automaticReturn":false,"packageFormat":2,"returnFormat":3,"compatibilityCheckOnly":true}'::jsonb AS "compatibilityReceipt"
  FROM public."VenueSyncAuthorization" g JOIN public."Stage" s ON s.id=g."stageId"
  JOIN public."AuditLog" a ON a.entity='Stage' AND a."entityId"=g."stageId"
@@ -100,7 +100,9 @@ export async function inspectIssuedPendingReturn({ files, environment = process.
     await client.end();
   } // A failure closes and discards the read-only transaction too.
   const checkedAt = receipt.checkedAt.getTime(),
-    issuedAt = receipt.createdAt.getTime();
+    issuedAt = receipt.createdAt.getTime(),
+    auditAt = receipt.auditCreatedAt.getTime(),
+    installationExpiry = Date.parse(signed.snapshot.expiresAt);
   const sync = signed.snapshot.syncAuthorization;
   if (
     receipt.compatibilityReceipt !== true ||
@@ -108,6 +110,11 @@ export async function inspectIssuedPendingReturn({ files, environment = process.
     !Number.isFinite(checkedAt) ||
     !Number.isFinite(issuedAt) ||
     issuedAt > checkedAt ||
+    !Number.isFinite(auditAt) ||
+    !Number.isFinite(installationExpiry) ||
+    auditAt > checkedAt ||
+    auditAt > installationExpiry ||
+    auditAt < issuedAt - 300000 ||
     receipt.exportedAt !== signed.snapshot.generatedAt ||
     receipt.packageExpiresAt !== signed.snapshot.expiresAt ||
     receipt.createdAt.toISOString() !== receipt.exportedAt ||
@@ -115,12 +122,14 @@ export async function inspectIssuedPendingReturn({ files, environment = process.
   )
     refuse();
   const authority = checkAuthority(receipt, sync.token, receipt.venuePublicKeyPem, stageId, checkedAt);
-  // Both files remain subject to normal lifetime checks at authoritative DB
-  // time, not an operator-supplied historical date. No proof of LAN installation.
+  // The actual central issuance audit (not a caller's timestamp) establishes
+  // a valid historical baseline. The installation-file TTL is independent of
+  // the longer transfer grant. The latter and the return envelope are still
+  // checked at current database time. This does not prove a LAN installation.
   const base = verifyPendingEquipmentBaseline(signed, centralPem, {
     stageId,
     baselineSha256: receipt.baselineSha256,
-    now: checkedAt,
+    now: issuedAt,
   });
   const packet = verifyPendingEquipmentReturn(
     base,
@@ -136,6 +145,7 @@ export async function inspectIssuedPendingReturn({ files, environment = process.
   const exportedAt = Date.parse(packet.generatedAt);
   if (
     exportedAt < issuedAt ||
+    exportedAt > receipt.expiresAt.getTime() ||
     packet.events.some((e) => {
       const recorded = Date.parse(e.payload.recordedAt);
       return recorded < issuedAt || recorded > exportedAt;

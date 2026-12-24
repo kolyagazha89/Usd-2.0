@@ -267,7 +267,7 @@ test('inspect issued format 2 + return 3 via central CLI: binds grant, audit, ke
     }
     await writeFile(f('return'), valid);
     assert.equal((await run()).code, 0);
-    // An exact issued original must still be in its normal validity window; no backdating to the issuance timestamp.
+    // A signed original past its installation TTL needs an authentic historical issuance audit; never accept an audit created later.
     const old = { ...baseline, generatedAt: iso(now - 3600000), expiresAt: iso(now - 1000) };
     const oldBytes = Buffer.from(JSON.stringify(old)),
       oldDigest = H(oldBytes);
@@ -309,7 +309,19 @@ test('inspect issued format 2 + return 3 via central CLI: binds grant, audit, ke
         ),
       ),
     );
-    await no();
+    await no(); // newly recorded audit is after the signed expiry
+    await q('UPDATE "AuditLog" SET "createdAt"=$1 WHERE id=$2', [iso(now - 3599900), audit]);
+    const delayed = await run();
+    assert.equal(delayed.code, 0, delayed.err);
+    assert.equal(JSON.parse(delayed.out).databaseSynchronized, false);
+    await q('UPDATE "VenueSyncAuthorization" SET "packageFormat"=1 WHERE id=$1', [grant]);
+    await no(); // a legacy grant cannot admit a v3 return
+    await q('UPDATE "VenueSyncAuthorization" SET "packageFormat"=2 WHERE id=$1', [grant]);
+    await q('UPDATE "VenueSyncAuthorization" SET "expiresAt"=$1 WHERE id=$2', [iso(now - 1000), grant]);
+    await no(); // historical baseline admission never revives a transfer grant
+    await q('UPDATE "VenueSyncAuthorization" SET "expiresAt"=$1 WHERE id=$2', [syncEnd, grant]);
+    await q('UPDATE "AuditLog" SET "createdAt"=$1 WHERE id=$2', [iso(now - 7200000), audit]);
+    await no(); // receipt cannot substantiate issuance before its signed time
     const states = (
       await q(
         'SELECT "venueFingerprint", "acceptedAt", "lastJournalHash" FROM "VenueSyncAuthorization" WHERE id=$1',

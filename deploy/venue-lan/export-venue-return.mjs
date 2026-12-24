@@ -28,9 +28,9 @@ export async function collectVenueJournal(prisma,env,now=Date.now()){
 export async function collectPendingVenueJournal(prisma,env,signed,centralPem,baselineSha256){
  assertPendingVenueRehearsalEnvironment(env);
  const {verifyPendingEquipmentBaseline,preparePendingEquipmentReturn}=await import('./pending-equipment-interchange.mjs');
- const base=verifyPendingEquipmentBaseline(signed,centralPem,{stageId:env.VENUE_STAGE_ID,baselineSha256});
- if(signed.integrity.publicKeyFingerprint!==env.VENUE_SIGNING_KEY_FINGERPRINT)throw new Error('PENDING_VENUE_SIGNER_MISMATCH');
- return collectVerifiedVenueJournal(prisma,env,undefined,{base,preparePendingEquipmentReturn});
+ const source=structuredClone(signed);
+ if(source?.integrity?.publicKeyFingerprint!==env.VENUE_SIGNING_KEY_FINGERPRINT)throw new Error('PENDING_VENUE_SIGNER_MISMATCH');
+ return collectVerifiedVenueJournal(prisma,env,undefined,{source,centralPem,baselineSha256,verifyPendingEquipmentBaseline,preparePendingEquipmentReturn});
 }
 async function collectVerifiedVenueJournal(prisma,env,now,candidate){
  const stageId=env.VENUE_STAGE_ID;
@@ -41,12 +41,28 @@ async function collectVerifiedVenueJournal(prisma,env,now,candidate){
   const stages=await tx.stage.findMany({where:{id:stageId},select:{id:true},take:1});
   if(!stages.some(stage=>stage.id===stageId))
    throw new Error('Выбранный этап отсутствует в локальной базе');
-  const baseline=await tx.auditLog.findFirst({
-   where:{action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stageId},
-   select:{metadata:true},
-  });
-  if(candidate&&(baseline?.metadata?.packageFormat!==2||baseline.metadata.sha256!==candidate.base.sha256))
-   throw new Error('PENDING_VENUE_RECEIPT_MISMATCH');
+  const query={where:{action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stageId},select:{metadata:true,createdAt:true}};
+  const receipts=candidate?await tx.auditLog.findMany({...query,take:2}):[await tx.auditLog.findFirst(query)];
+  const baseline=receipts[0];
+  let base;
+  if(candidate){
+   const {source,centralPem,baselineSha256}=candidate;
+   const md=baseline?.metadata;
+   const expires=Date.parse(source.snapshot.expiresAt);
+   const grantExpiry=Date.parse(source.snapshot.syncAuthorization?.expiresAt);
+   const installed=baseline?.createdAt?.getTime();
+   const verified=Date.parse(md?.verifiedAt);
+   const generated=Date.parse(source.snapshot.generatedAt);
+   const clock=await tx.$queryRawUnsafe('SELECT floor(extract(epoch from clock_timestamp()) * 1000)::float8 AS ms');
+   now=clock[0]?.ms;
+   if(receipts.length!==1||md?.packageFormat!==2||md.sha256!==baselineSha256
+    ||md.createdAt!==source.snapshot.generatedAt
+    ||![expires,grantExpiry,installed,verified,generated,now].every(Number.isFinite)
+    ||installed>expires||verified>installed||installed>now
+    ||verified<generated-300000||now>=grantExpiry)
+    throw new Error('PENDING_VENUE_RECEIPT_MISMATCH');
+   base=candidate.verifyPendingEquipmentBaseline(source,centralPem,{stageId,baselineSha256,now:verified});
+  }
   if(!candidate&&baseline?.metadata?.packageFormat!==undefined&&baseline.metadata.packageFormat!==1)
    throw new Error('PENDING_VENUE_RETURN_REQUIRES_FORMAT_3');
   const baselineSha256=baseline?.metadata?.sha256;
@@ -74,11 +90,15 @@ async function collectVerifiedVenueJournal(prisma,env,now,candidate){
    });
    previous=row.hash;lastSequence=sequence;
   }
+  if(candidate&&events.some(e=>{
+   const recorded=Date.parse(e.payload.recordedAt);
+   return !Number.isFinite(recorded)||recorded<Date.parse(candidate.source.snapshot.generatedAt)||recorded>now;
+  }))throw new Error('PENDING_VENUE_JOURNAL_TIME_INVALID');
   const input={
    stageId,baselineSha256,events,generatedAt:new Date(now??Date.now()).toISOString(),
    journalCoverage:{fromSequence:0,tables:FULL_RETURN_COVERAGE_TABLES},
   };
-  return candidate?candidate.preparePendingEquipmentReturn(candidate.base,input):makeVenueReturnSnapshot(input);
+  return candidate?candidate.preparePendingEquipmentReturn(base,input):makeVenueReturnSnapshot(input);
  },{isolationLevel:'RepeatableRead',timeout:30000});
 }
 async function readPrivateKeySecure(file){
