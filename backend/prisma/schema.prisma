@@ -777,6 +777,10 @@ model StageMetadata {
   // Valid kinds are enforced by the SQL check on this table.
   kind                     String    @default("REGULAR")
   publishedBassRaceClasses Json?
+  // V2 keeps V1 NULL so a rollback reader cannot award an unverified King.
+  publishedBassRaceClassesV2 Json?
+  // Cumulative membership: explicit withdrawal never permits ordinary reranking.
+  protectedBassRaceClassIdsV2 Json?
   programPublishedAt       DateTime? @db.Timestamptz(3)
   stage                    Stage     @relation(fields: [stageId], references: [id], onDelete: Cascade)
 }

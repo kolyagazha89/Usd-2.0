@@ -1,8 +1,12 @@
 import {ConflictException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
 import {Prisma} from '../src/generated/prisma/client';
+import {bassRaceClassSql,isBassRaceClass} from '../src/common/bassrace-class';
 import {PrismaService} from '../src/prisma/prisma.service';
 import {SeasonClassificationsService} from '../src/sport-achievements/season-classifications.service';
+import {RecordsService} from '../src/records/records.service';
+import {ResultsService} from '../src/results/results.service';
+import {ResultsRankingService} from '../src/results/results-ranking.service';
 import {StagesService} from '../src/stages/stages.service';
 
 const suite=process.env.USD_SPORT_ACHIEVEMENTS_TEST==='1'?describe:describe.skip;
@@ -11,6 +15,8 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
  const day=(n:number)=>new Date(Date.UTC(2088,5,n,12));
  const actor={sub:r,role:'ADMIN'} as const;
  let db:PrismaService, titles:SeasonClassificationsService, stages:StagesService, allowed=false;
+ const writerFlag='USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER';
+ const priorWriter=process.env[writerFlag];
  let settings:{legal:Prisma.JsonValue;navigation:Prisma.JsonValue}|null=null;
  const request={user:actor,ip:'127.0.0.1'} as AuthenticatedRequest;
  const consentTarget='legal-document-photoProfileConsent-final-fixture';
@@ -24,6 +30,7 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   const [version]=await db.$queryRaw<Array<{version:string}>>`SELECT current_setting('server_version_num') AS version`;
   if(!version.version.startsWith('18')||await db.season.count()||await db.participant.count())throw Error('Empty PostgreSQL 18 database required');
   allowed=true;
+  process.env[writerFlag]='true';
   titles=new SeasonClassificationsService(db);
   stages=new StagesService(db,{log:async()=>undefined} as never);
   settings=await db.siteSettings.findUnique({where:{id:'default'},select:{legal:true,navigation:true}});
@@ -85,13 +92,42 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
     legal:settings.legal===null?Prisma.JsonNull:settings.legal,navigation:settings.navigation===null?Prisma.JsonNull:settings.navigation,
    }});
    else await db.siteSettings.deleteMany({where:{id:'default'}});
-  }finally{await db.$disconnect()}
+  }finally{
+   if(priorWriter===undefined)delete process.env[writerFlag];else process.env[writerFlag]=priorWriter;
+   await db.$disconnect();
+  }
+ });
+
+ it('uses the same Unicode BassRace class boundaries in PostgreSQL and the writer',async()=>{
+  for(const label of [
+   'BassRace', 'Bass Race', 'SPL Bass-Race129.9', 'USD_BASS-RACE_129',
+   'Бас рейс 169.9','БАС РЕЙС 169.9','Басс-рейс149.9','SPL Bass Racer','Бас-рейсер','БАСС-РЕЙСЕР',
+   'НеБасс-рейс','СуперBassRace','BassRaceЭлит','BassRaceΔ','USD_BASS-RACER_129',
+   'NotBassRace','BassRaceElite','129.9','SPL_CUSTOM',
+  ]){
+   for(const cls of [{name:label,code:'SPL_CUSTOM',direction:{name:'SPL'}},
+    {name:'129.9',code:label,direction:{name:'SPL'}},
+    {name:'129.9',code:'SPL_CUSTOM',direction:{name:label}}]){
+    const [row]=await db.$queryRaw<Array<{race:boolean;fromC:boolean}>>`SELECT
+       ${bassRaceClassSql(Prisma.sql`${cls.name}::text`,Prisma.sql`${cls.code}::text`,Prisma.sql`${cls.direction.name}::text`)} AS race,
+       ${bassRaceClassSql(Prisma.sql`(${cls.name}::text COLLATE pg_catalog."C")`,Prisma.sql`(${cls.code}::text COLLATE pg_catalog."C")`,Prisma.sql`(${cls.direction.name}::text COLLATE pg_catalog."C")`)} AS "fromC"`;
+    expect([row.race,row.fromC]).toEqual([isBassRaceClass(cls),isBassRaceClass(cls)]);
+   }
+  }
  });
 
  it('uses the publication flag and saved places, separates seasons and supplies a stable protocol link',async()=>{
   expect((await titles.publicList({year:2088})).data).toEqual([]);
   expect((await titles.publicList({year:2089})).data).toMatchObject([{participantId:r+'-athlete-4',place:1}]);
-  await stages.setResultsPublication(r+'-final',true,true,request);
+  // Reader-first/default-off: ordinary final results still publish, no new
+  // King programme is frozen by a process that has not enabled the writer.
+  delete process.env[writerFlag];
+  try{
+   await stages.setResultsPublication(r+'-final',true,true,request);
+   expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId:r+'-final'}})).toMatchObject({
+    publishedBassRaceClasses:null,publishedBassRaceClassesV2:null,programPublishedAt:null,
+   });
+  }finally{process.env[writerFlag]='true'}
   const rows=(await titles.publicList({year:2088,classId:r,directionId:r})).data;
   expect(rows.map(row=>[row.participantId,row.place,row.protocolUrl])).toEqual([1,2,3].map(place=>[r+'-athlete-'+place,place,'/results?stageId='+r+'-final']));
   expect(rows[0].id).toBe('final-'+r+'-final-'+r+'-1');
@@ -135,7 +171,10 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   const classIds=['129','139','149','159'].map(mark=>bassId+'-'+mark);
   await db.direction.create({data:{id:bassId,name:'Bass Race'}});
   for(const id of classIds){
-   await db.class.create({data:{id,code:id,name:id,directionId:bassId}});
+   // Historical imports sometimes preserve specific BassRace class names under SPL.
+   // The final programme must still include the fourth, not hand out King for 3/4.
+   const legacy=id===classIds[2]||id===classIds[3];
+   await db.class.create({data:{id,code:id,name:legacy?(id===classIds[3]?'Bass Race 159.9':'Bass Race 149.9'):id,directionId:legacy?r:bassId}});
    await db.stageClass.create({data:{classId:id,stageId}});
   }
   async function bassPlace(classIndex:number,regNo:number,person:number,place:number,verified=true){
@@ -155,11 +194,28 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   // The earlier publication has an empty BassRace programme; a class edit alone cannot create a title.
   for(let i=0;i<3;i++)await bassPlace(i,11+i,1,1);
   expect(await king()).toBeUndefined();
+  // Simulate an existing V1 frozen programme from a previously deployed writer.
+  // Read behavior/IDs and the stored array must not be retroactively changed.
+  const legacyPublishedAt=(await db.stage.findUniqueOrThrow({where:{id:stageId}})).resultsPublishedAt!;
+  await db.stageMetadata.update({where:{stageId},data:{
+   publishedBassRaceClasses:classIds.slice(0,3),programPublishedAt:legacyPublishedAt,
+  }});
+  const oldKing=await king();
+  expect(oldKing).toMatchObject({participantId:r+'-athlete-1'});
+  const legacyMetadata=await db.stageMetadata.findUniqueOrThrow({where:{stageId}});
+  await stages.setResultsPublication(stageId,true,true,request);
+  expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId}})).toEqual(legacyMetadata);
+  expect(await king()).toEqual(oldKing);
   await stages.setResultsPublication(stageId,false,true,request);
+  // A recorded-but-not-enrolled BassRace class needs review before freezing a new programme.
+  await db.stageClass.updateMany({where:{stageId,classId:classIds[2]},data:{isActive:false}});
+  await expect(stages.setResultsPublication(stageId,true,true,request)).rejects.toThrow(ConflictException);
+  expect((await db.stage.findUniqueOrThrow({where:{id:stageId}})).resultsPublishedAt).toBeNull();
+  await db.stageClass.updateMany({where:{stageId,classId:classIds[2]},data:{isActive:true}});
   await stages.setResultsPublication(stageId,true,true,request);
   const publication=await db.stage.findUniqueOrThrow({where:{id:stageId}});
   expect(await db.stageMetadata.findUnique({where:{stageId}})).toMatchObject({
-   publishedBassRaceClasses:classIds,programPublishedAt:publication.resultsPublishedAt,
+   publishedBassRaceClasses:null,publishedBassRaceClassesV2:classIds,programPublishedAt:publication.resultsPublishedAt,
   });
   expect(await king()).toBeUndefined();
   // Removing the missing class from admin after publication cannot turn 3/4 into a win.
@@ -175,11 +231,99 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   await db.stage.update({where:{id:stageId},data:{resultsPublishedAt:newer}});
   expect(await king()).toBeUndefined();
   await db.stageClass.updateMany({where:{stageId,classId:classIds[3]},data:{isActive:true}});
+  const oldSnapshot=await db.stageMetadata.findUniqueOrThrow({where:{stageId}});
+  delete process.env[writerFlag];
+  try{
+   await stages.setResultsPublication(stageId,true,true,request);
+   expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId}})).toEqual(oldSnapshot);
+   expect(await king()).toBeUndefined();
+  }finally{process.env[writerFlag]='true'}
   await stages.setResultsPublication(stageId,true,true,request);
   expect((await db.stageMetadata.findUnique({where:{stageId}}))?.programPublishedAt?.toISOString()).toBe(newer.toISOString());
   const finalKing=await king();
   expect((await titles.publicList({year:2088,directionId:bassId})).data.every(row=>row.finalMeasure===null)).toBe(true);
   expect(finalKing?.seasonCar?.id).toMatch(new RegExp(r+'-bass-row-'));
+  // Exact older reader extraction: a V2 title must be hidden safely on rollback.
+  const previousReader=await db.$queryRaw<Array<{classId:string}>>`
+   SELECT program."classId" FROM "StageMetadata" meta JOIN "Stage" g ON g.id=meta."stageId"
+   CROSS JOIN LATERAL jsonb_array_elements_text(
+    CASE WHEN meta."programPublishedAt"=g."resultsPublishedAt" AND jsonb_typeof(meta."publishedBassRaceClasses")='array'
+    THEN meta."publishedBassRaceClasses" ELSE '[]'::jsonb END
+   ) program("classId") WHERE g.id=${stageId}
+  `;
+  expect(previousReader).toEqual([]);
+  const strictMetadata=await db.stageMetadata.findUniqueOrThrow({where:{stageId}});
+  // An old writer trying to reinsert a V1 array or reset the timestamp while
+  // preserving V2 must fail the database invariant instead of downgrading safety.
+  await expect(db.$executeRaw`UPDATE "StageMetadata" SET "publishedBassRaceClasses"='["old-writer"]'::jsonb,
+    "programPublishedAt"=CURRENT_TIMESTAMP WHERE "stageId"=${stageId}`).rejects.toThrow(/StageMetadata_bassrace_programme_v2_isolation_check/);
+  await expect(db.$executeRaw`UPDATE "StageMetadata" SET "programPublishedAt"=NULL
+    WHERE "stageId"=${stageId}`).rejects.toThrow(/StageMetadata_bassrace_programme_v2_isolation_check/);
+  expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId}})).toEqual(strictMetadata);
+  // No malformed or duplicated snapshot can award a V2 title.
+  await db.stageMetadata.update({where:{stageId},data:{publishedBassRaceClassesV2:[...classIds,classIds[0]]}});
+  expect(await king()).toBeUndefined();
+  await expect(db.stageMetadata.update({where:{stageId},data:{publishedBassRaceClassesV2:[...classIds,42]}})).rejects.toThrow();
+  expect(await king()).toBeUndefined();
+  await db.stageMetadata.update({where:{stageId},data:{publishedBassRaceClassesV2:classIds}});
+  expect(await king()).toMatchObject({participantId:r+'-athlete-1'});
+  const lateLegacy=r+'-late-programme-class';
+  classIds.push(lateLegacy);
+  await db.class.create({data:{id:lateLegacy,code:lateLegacy,name:'SPL Bass Racer',directionId:r}});
+  await db.stageClass.create({data:{stageId,classId:lateLegacy}});
+  expect(await king()).toMatchObject({participantId:r+'-athlete-1'});
+  // Class/direction metadata may be edited after freezing; the projection
+  // must fail closed even with no later result, not only check original names.
+  await db.class.update({where:{id:lateLegacy},data:{name:'Бас рейс 169.9'}});
+  expect(await king()).toBeUndefined();
+  await db.stageClass.updateMany({where:{stageId,classId:lateLegacy},data:{isActive:false}});
+  expect(await king()).toMatchObject({participantId:r+'-athlete-1'});
+  const late=await bassPlace(4,16,2,1);
+  // A non-assigned but recorded BassRace class must still prevent the title.
+  expect(await king()).toBeUndefined();
+  expect((await titles.publicList({year:2088,athleteId:r+'-athlete-1'})).data.every(row=>row.nomination!=='KING_OF_BASSRACE')).toBe(true);
+  await db.class.update({where:{id:lateLegacy},data:{name:'SPL Bass Racer',code:'USD_BASS-RACE_169'}});
+  expect(await king()).toBeUndefined();
+  await db.class.update({where:{id:lateLegacy},data:{code:'SPL_CUSTOM_BASS_RACER'}});
+  expect(await king()).toMatchObject({participantId:r+'-athlete-1'});
+  await db.registration.delete({where:{id:late}});
+  await db.car.delete({where:{id:late}});
+  await db.stageClass.deleteMany({where:{stageId,classId:lateLegacy}});
+  await db.class.delete({where:{id:lateLegacy}});
+  classIds.pop();
+  expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId}})).toEqual(strictMetadata);
+  // An enrolled class that changes its discipline after the freeze is no
+  // longer eligible for King, and its elimination place must not be reranked.
+  const enrolledId=classIds[2];
+  const enrolled=await db.class.findUniqueOrThrow({where:{id:enrolledId},select:{name:true,code:true,directionId:true}});
+  await db.class.update({where:{id:enrolledId},data:{name:'SPL Custom Racer',code:'SPL_CUSTOM_RENAMED',directionId:r}});
+  expect(await king()).toBeUndefined();
+  expect((await stages.findOne(stageId)).bassRaceProgrammeReviewRequired).toMatchObject({
+    frozen:true,invalidatedClasses:['SPL Custom Racer'],
+  });
+  const recordsService=new RecordsService(db), resultsService=new ResultsService(db,recordsService,new ResultsRankingService(db));
+  const protocol=await resultsService.findByStage(stageId);
+  const enrolledRow=protocol.find(row=>row.registrationClass.class.id===enrolledId)!;
+  expect(enrolledRow.registrationClass.class).toMatchObject({frozenBassRace:true});
+  expect(enrolledRow.registration.stage).not.toHaveProperty('metadata');
+  const publicStage=await stages.findPublishedOne(stageId);
+  expect(publicStage.stageClasses.find(row=>row.classId===enrolledId)?.class).toMatchObject({frozenBassRace:true});
+  expect(publicStage).not.toHaveProperty('metadata');
+  expect(await recordsService.findManualCandidates(enrolledId)).toEqual([]);
+  expect(await recordsService.recalculateCurrentRecord(enrolledId)).toEqual([]);
+  expect(await db.record.count({where:{classId:enrolledId}})).toBe(0);
+
+  const historicResult=await db.result.findUniqueOrThrow({where:{id:r+'-bass-row-13'}});
+  await db.result.update({where:{id:historicResult.id},data:{place:8}});
+  await new ResultsRankingService(db).recalculateByStageClass(stageId,enrolledId);
+  expect((await db.result.findUniqueOrThrow({where:{id:historicResult.id}})).place).toBe(8);
+  expect((await titles.publicList({year:2088,classId:enrolledId})).data).toEqual([]);
+  await db.result.update({where:{id:historicResult.id},data:{place:historicResult.place}});
+  await db.class.update({where:{id:enrolledId},data:enrolled});
+  expect(await king()).toMatchObject({participantId:r+'-athlete-1'});
+  expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId}})).toEqual(strictMetadata);
+
+
   expect((await titles.publicList({year:2088,directionId:bassId})).data.filter(row=>row.nomination==='KING_OF_BASSRACE')).toHaveLength(1);
 
   const tie=await bassPlace(3,15,2,1);
@@ -199,6 +343,34 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   await db.result.update({where:{id:last},data:{isHistorical:true,verificationStatus:'PENDING'}});
   expect(await king()).toBeUndefined();
   expect((await titles.publicList({year:2089})).data.every(row=>row.nomination!=='KING_OF_BASSRACE')).toBe(true);
+  const beforeWithdrawal=await db.stageMetadata.findUniqueOrThrow({where:{stageId}});
+  // Explicit withdrawal has no public title; protection against an old writer
+  // remains sticky. This is only this prospective synthetic final.
+  await stages.setResultsPublication(stageId,false,true,request);
+  expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId}})).toMatchObject({
+    publishedBassRaceClasses:null,publishedBassRaceClassesV2:[],protectedBassRaceClassIdsV2:classIds,programPublishedAt:null,
+  });
+  // Even explicitly unpublishing a V2 final and later renaming the class
+  // cannot erase the historical classification or let dB ranking rewrite it.
+  await db.class.update({where:{id:enrolledId},data:{name:'SPL Custom Racer',code:'SPL_CUSTOM_RENAMED',directionId:r}});
+  await db.result.update({where:{id:historicResult.id},data:{place:8}});
+  await new ResultsRankingService(db).recalculateByStageClass(stageId,enrolledId);
+  expect((await db.result.findUniqueOrThrow({where:{id:historicResult.id}})).place).toBe(8);
+  await expect(stages.setResultsPublication(stageId,true,true,request)).rejects.toThrow(ConflictException);
+  expect((await db.stage.findUniqueOrThrow({where:{id:stageId}})).resultsPublishedAt).toBeNull();
+  await db.class.update({where:{id:enrolledId},data:enrolled});
+  await db.result.update({where:{id:historicResult.id},data:{place:historicResult.place}});
+
+  await expect(db.$executeRaw`UPDATE "StageMetadata" SET "publishedBassRaceClasses"='["old-writer"]'::jsonb,
+    "programPublishedAt"=CURRENT_TIMESTAMP WHERE "stageId"=${stageId}`).rejects.toThrow(/StageMetadata_bassrace_programme_v2_isolation_check/);
+  expect(await king()).toBeUndefined();
+  // Restore the test fixture's current original publication for later tests.
+  // This is synthetic test data only (no real database is touched).
+  await db.stage.update({where:{id:stageId},data:{resultsPublishedAt:beforeWithdrawal.programPublishedAt}});
+  await db.stageMetadata.update({where:{stageId},data:{
+   publishedBassRaceClassesV2:classIds,programPublishedAt:beforeWithdrawal.programPublishedAt,
+  }});
+
  });
 
  it('lets ADMIN confirm a previously published final without touching the publication or sending mail',async()=>{
@@ -213,13 +385,40 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   await db.direction.create({data:{id:directionId,name:'Bass-Race'}});
   await db.class.create({data:{id:classId,code:classId,name:'BassRace 129.9',directionId}});
   await db.stageClass.create({data:{stageId:id,classId}});
+  const legacyId=r+'-archive-legacy',customId=r+'-archive-custom';
+  await db.class.createMany({data:[
+   {id:legacyId,code:legacyId,name:'Bass Race 149.9',directionId:r},
+   {id:customId,code:customId,name:'SPL Bass Racer',directionId:r},
+  ]});
+  await db.stageClass.createMany({data:[{stageId:id,classId:legacyId},{stageId:id,classId:customId}]});
+  delete process.env[writerFlag];
+  try {
+   const disabled=await service.findOne(id);
+   expect(disabled.pendingBassRaceProgramme).toBeUndefined();
+   expect(disabled.bassRaceProgrammeWriterDisabled).toBe(true);
+   await expect(confirm('a'.repeat(64))).rejects.toThrow(ConflictException);
+  }finally{process.env[writerFlag]='true'}
   const first=(await review())!;
-  expect(first).toMatchObject({classes:['BassRace 129.9'],revision:expect.stringMatching(/^[a-f0-9]{64}$/)});
+  expect(first).toMatchObject({classes:['BassRace 129.9','Bass Race 149.9'],revision:expect.stringMatching(/^[a-f0-9]{64}$/)});
   expect(await service.findPublishedOne(id)).not.toHaveProperty('pendingBassRaceProgramme');
-  await db.stageClass.updateMany({where:{stageId:id},data:{customName:'BassRace 139.9'}});
+  // An extra result may arrive after an operator opened the confirmation.
+  // The pending hash itself is unchanged: the writer must recheck the protocol.
+  const unassigned=r+'-archive-unassigned',reg=r+'-row-4';
+  await db.class.create({data:{id:unassigned,code:unassigned,name:'Бас рейс 169.9',directionId:r}});
+  await db.registrationClass.create({data:{id:unassigned,registrationId:reg,classId:unassigned,numberId:reg}});
+  await db.result.create({data:{id:unassigned,registrationId:reg,registrationClassId:unassigned,value:169,unit:'DB',place:1}});
+  expect(await review()).toBeUndefined();
+  expect((await service.findOne(id)).bassRaceProgrammeReviewRequired).toEqual({frozen:false,classes:['Бас рейс 169.9']});
+  await expect(confirm(first.revision)).rejects.toThrow(ConflictException);
+  expect((await db.stageMetadata.findUnique({where:{stageId:id}}))?.programPublishedAt).toBeNull();
+  expect((await db.stage.findUniqueOrThrow({where:{id}})).resultsPublishedAt).toEqual(original.resultsPublishedAt);
+  await db.result.delete({where:{id:unassigned}});
+  await db.registrationClass.delete({where:{id:unassigned}});
+  await db.class.delete({where:{id:unassigned}});
+  await db.stageClass.updateMany({where:{stageId:id,classId},data:{customName:'BassRace 139.9'}});
   await expect(confirm(first.revision)).rejects.toThrow(ConflictException);
   const current=(await review())!;
-  expect(current.classes).toEqual(['BassRace 139.9']);
+  expect(current.classes).toEqual(['BassRace 139.9','Bass Race 149.9']);
   await db.stage.update({where:{id},data:{resultsPublishedAt:null}});
   await expect(confirm(current.revision)).rejects.toThrow(ConflictException);
   expect((await db.stage.findUniqueOrThrow({where:{id}})).resultsPublishedAt).toBeNull();
@@ -232,10 +431,26 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   expect(await review()).toBeUndefined();
   expect(await db.stage.findUniqueOrThrow({where:{id}})).toEqual(before);
   expect(await db.stageMetadata.findUnique({where:{stageId:id}})).toMatchObject({
-   publishedBassRaceClasses:[classId],programPublishedAt:before.resultsPublishedAt,
+   publishedBassRaceClasses:null,publishedBassRaceClassesV2:[classId,legacyId],programPublishedAt:before.resultsPublishedAt,
   });
   expect(await db.auditLog.count({where:{entityId:id,action:'STAGE_BASSRACE_PROGRAMME_CONFIRMED'}})).toBe(1);
   expect(messages).toEqual([]);
+ });
+
+ it('flags a frozen BassRace programme mismatch privately without rewriting published history',async()=>{
+  const id=r+'-other-final',classId=r+'-late-legacy-bass';
+  const metadata=await db.stageMetadata.findUniqueOrThrow({where:{stageId:id}});
+  const stage=await db.stage.findUniqueOrThrow({where:{id}});
+  const publicBefore=await titles.publicList({year:2089});
+  await db.class.create({data:{id:classId,code:classId,name:'Бас-рейс 159.9',directionId:r}});
+  await db.stageClass.create({data:{stageId:id,classId}});
+  const detail=await stages.findOne(id);
+  expect(detail.pendingBassRaceProgramme).toBeUndefined();
+  expect(detail.bassRaceProgrammeReviewRequired).toEqual({frozen:true,classes:['Бас-рейс 159.9']});
+  expect(await stages.findPublishedOne(id)).not.toHaveProperty('bassRaceProgrammeReviewRequired');
+  expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId:id}})).toEqual(metadata);
+  expect(await db.stage.findUniqueOrThrow({where:{id}})).toEqual(stage);
+  expect(await titles.publicList({year:2089})).toEqual(publicBefore);
  });
 
  it('keeps historically approved and withdrawn manual editions and respects approval changes',async()=>{

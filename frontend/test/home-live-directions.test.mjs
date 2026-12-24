@@ -79,3 +79,13 @@ test('explicit BassRace labels retain separator and unseparated numeric suffix s
   assert.equal(liveSnapshot([row]).size,0);
  }
 });
+
+test('a protected renamed class remains BassRace in the official grouping and never enters LIVE',()=>{
+ const c={...cls('formerly-bass','SPL Custom Racer','SPL'),frozenBassRace:true};
+ const row=make('historic',c);
+ assert.equal(isPublicBassRaceClass(c),true);
+ assert.equal(isDbRecordEligible({class:c,value:149,unit:'DB'}),false);
+ assert.deepEqual(groupLiveDirections([row],[{class:c,isActive:true}]),[]);
+ assert.equal(scoreDirection(row),'BassRace');
+ assert.equal(liveSnapshot([row]).size,0);
+});

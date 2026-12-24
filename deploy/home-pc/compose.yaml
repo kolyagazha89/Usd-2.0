@@ -35,6 +35,8 @@ services:
       PORT: "3000"
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       AUTH_COOKIE_SECURE: "true"
+      # Reader-first King programme upgrade; enable only after supervised approval.
+      USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER: ${USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER:-false}
       # Release policy: never auto-send stage mail from the personal mailbox.
       # Fail closed if an old .env still contains Gmail/Resend settings.
       MAIL_PROVIDER: smtp

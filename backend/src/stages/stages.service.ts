@@ -10,7 +10,8 @@ import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, type CriticalStageSnapshot } from './stage-critical-notice';
 
 import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
-import {isBassRace,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
+import {isBassRaceClass,protectedBassRaceClassIds,isProtectedBassRaceClass} from '../common/bassrace-class';
+import {frozenBassRaceProgramme,resetBassRaceProgramme,strictBassRaceProgrammeSnapshot,strictBassRaceProgrammeWriterEnabled,assertBassRaceProgrammeCoversResults,declaredBassRaceProgramme,unexpectedBassRaceResultClasses,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
 
 @Injectable()
 export class StagesService {
@@ -111,7 +112,7 @@ export class StagesService {
       where: { id, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
       include: {
         season: true,
-        metadata:stageKindSelection,
+        metadata:{select:{kind:true,protectedBassRaceClassIdsV2:true}},
         stageClasses: {
           where: { isActive: true },
           orderBy: { sortOrder: 'asc' },
@@ -122,7 +123,9 @@ export class StagesService {
     if (!stage) throw new NotFoundException('Этап не найден или не опубликован');
     const { criticalNoticeBaseline: _noticeBaseline, criticalNoticeRevision: _noticeRevision,
       criticalNoticeState: _noticeState, criticalNoticeSentAt: _noticeSentAt, ...publicStage } = stage;
-    return {...publicStageKind(publicStage),calendarNumber:await this.calendarNumberFor(stage)};
+    return {...publicStageKind(publicStage),stageClasses:stage.stageClasses.map(row=>
+      isProtectedBassRaceClass(stage.metadata,row.classId)?{...row,class:{...row.class,frozenBassRace:true}}:row),
+      calendarNumber:await this.calendarNumberFor(stage)};
   }
 
   async setResultsPublication(
@@ -136,7 +139,7 @@ export class StagesService {
     }
 
     const select={id:true,seasonId:true,status:true,resultsPublishedAt:true,
-      metadata:{select:{kind:true,publishedBassRaceClasses:true,programPublishedAt:true}},
+      metadata:{select:{kind:true,publishedBassRaceClasses:true,publishedBassRaceClassesV2:true,protectedBassRaceClassIdsV2:true,programPublishedAt:true}},
       activeSeasonFinal:{select:{seasonId:true}},
     } satisfies Prisma.StageSelect;
     const where={id,isDeleted:false};
@@ -150,15 +153,20 @@ export class StagesService {
       const publishedAt=published?(current.resultsPublishedAt??new Date()):null;
       let programme:string[]|undefined;
       const isActiveFinal=stageKindOf(current)==='FINAL'&&current.activeSeasonFinal?.seasonId===current.seasonId;
-      if(publishedAt&&isActiveFinal&&(current.metadata?.publishedBassRaceClasses==null||
-        current.metadata.programPublishedAt?.getTime()!==publishedAt.getTime())){
+      const hasCurrentProgramme=!!current.resultsPublishedAt&&frozenBassRaceProgramme(current.metadata,current.resultsPublishedAt)!=null;
+      if(publishedAt&&isActiveFinal&&strictBassRaceProgrammeWriterEnabled()&&!hasCurrentProgramme){
         // Capture every class of the declared programme, including classes with no result.
         const assigned=await tx.stageClass.findMany({where:{stageId:id,isActive:true},
-          select:{classId:true,class:{select:{direction:{select:{name:true}}}}},orderBy:{classId:'asc'}});
-        programme=assigned.filter(row=>isBassRace(row.class.direction.name)).map(row=>row.classId);
-        await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:programme,programPublishedAt:publishedAt}});
-      }else if(!published&&current.metadata?.publishedBassRaceClasses!=null){
-        await tx.stageMetadata.update({where:{stageId:id},data:{publishedBassRaceClasses:Prisma.DbNull,programPublishedAt:null}});
+          select:{classId:true,class:{select:{name:true,code:true,direction:{select:{name:true}}}}},orderBy:{classId:'asc'}});
+        programme=assigned.filter(row=>isBassRaceClass(row.class)).map(row=>row.classId);
+        await assertBassRaceProgrammeCoversResults(tx,id,programme,protectedBassRaceClassIds(current.metadata));
+        await tx.stageMetadata.update({where:{stageId:id},data:strictBassRaceProgrammeSnapshot(programme,publishedAt,current.metadata)});
+      }else if((!published||(!current.resultsPublishedAt&&isActiveFinal&&!strictBassRaceProgrammeWriterEnabled()))&&
+        (current.metadata?.publishedBassRaceClasses!=null||current.metadata?.publishedBassRaceClassesV2!=null)){
+        // An older rollback writer may withdraw Stage.resultsPublishedAt
+        // without knowing V2. A new publication with the V2 writer disabled
+        // must never reuse that previous snapshot, even at the same clock tick.
+        await tx.stageMetadata.update({where:{stageId:id},data:resetBassRaceProgramme(current.metadata)});
       }
       const updated=await tx.stage.update({where:{id},data:{resultsPublishedAt:publishedAt},
         select:{id:true,status:true,resultsPublishedAt:true}});
@@ -184,7 +192,7 @@ export class StagesService {
       entityId: id,
       ipAddress: request.ip,
       metadata: { published, previousPublishedAt: stage.resultsPublishedAt?.toISOString() ?? null,
-        ...(programme?{bassRaceProgramme:programme}:{}), },
+        ...(programme?{bassRaceProgramme:programme,bassRaceProgrammeVersion:2}:{}), },
     });
 
     return { success: true, stage: updated };
@@ -194,15 +202,45 @@ export class StagesService {
     const stage = await this.prisma.stage.findFirst({where:{id,isDeleted:false},include:stageDetailRelations});
     if (!stage) throw new NotFoundException('Этап не найден');
     const pending=pendingBassRaceProgramme(stage);
+    let reviewRequired:{frozen:boolean;classes:string[];invalidatedClasses?:string[]}|undefined;
+    const metadata=stage.metadata;
+    if(stage.resultsPublishedAt&&metadata?.kind==='FINAL'&&stage.activeSeasonFinal?.seasonId===stage.seasonId&&
+      ['PUBLISHED','COMPLETED'].includes(stage.status)){
+      const snapshot=frozenBassRaceProgramme(metadata,stage.resultsPublishedAt);
+      const frozen=snapshot!=null;
+      const declared=declaredBassRaceProgramme(stage);
+      const included=frozen?(Array.isArray(snapshot)?snapshot.filter((id):id is string=>typeof id==='string'):[]):declared.map(row=>row.classId);
+      const missing=new Map(declared.filter(row=>!included.includes(row.classId)).map(row=>[row.classId,row.customName?.trim()||row.class.name]));
+      for(const row of await unexpectedBassRaceResultClasses(this.prisma,id,included,protectedBassRaceClassIds(metadata))){
+        if(!missing.has(row.id))missing.set(row.id,row.name);
+      }
+      // A frozen programme is historical evidence. Surface any missing class to
+      // the operator without replacing the snapshot, publishing mail or touching results.
+      const invalidatedClasses:string[]=[];
+      if(frozen&&metadata.publishedBassRaceClassesV2!=null&&included.length){
+        const enrolled=await this.prisma.class.findMany({where:{id:{in:included}},
+          select:{id:true,name:true,code:true,direction:{select:{name:true}}},orderBy:{id:'asc'}});
+        const recognized=new Map(enrolled.map(row=>[row.id,row]));
+        for(const classId of included){
+          const row=recognized.get(classId);
+          if(!row||!isBassRaceClass(row))invalidatedClasses.push(row?.name??classId);
+        }
+      }
+      if(missing.size||invalidatedClasses.length)reviewRequired={frozen,classes:[...missing.values()],
+        ...(invalidatedClasses.length?{invalidatedClasses}:{}),};
+    }
     const {activeSeasonFinal:_pointer,...detail}=stage;
     return {
       ...publicStageKind(detail),calendarNumber:await this.calendarNumberFor(stage),
-      ...(pending?{pendingBassRaceProgramme:{classes:pending.classes,revision:pending.revision}}:{}),
+      ...(pending&&!reviewRequired&&strictBassRaceProgrammeWriterEnabled()?{pendingBassRaceProgramme:{classes:pending.classes,revision:pending.revision}}:{}),
+      ...(pending&&!reviewRequired&&!strictBassRaceProgrammeWriterEnabled()?{bassRaceProgrammeWriterDisabled:true}:{}),
+      ...(reviewRequired?{bassRaceProgrammeReviewRequired:reviewRequired}:{}),
     };
   }
 
   /** For historical finals only: no Stage update, publication toggle or mail queue. */
   async confirmFinalProgramme(id:string,revision:string,request:AuthenticatedRequest){
+    if(!strictBassRaceProgrammeWriterEnabled())throw new ConflictException('Утверждение новой программы BassRace временно недоступно до завершения обновления.');
     const ref=await this.prisma.stage.findFirst({where:{id,isDeleted:false},select:{seasonId:true}});
     if(!ref)throw new NotFoundException('Этап не найден');
     return this.prisma.$transaction(async tx=>{
@@ -211,13 +249,13 @@ export class StagesService {
       const programme=stage&&pendingBassRaceProgramme(stage);
       if(!stage?.resultsPublishedAt||!programme||programme.revision!==revision)
         throw new ConflictException('Протокол или классы изменились. Обновите этап и проверьте состав ещё раз.');
-      await tx.stageMetadata.update({where:{stageId:id},data:{
-        publishedBassRaceClasses:programme.classIds,programPublishedAt:stage.resultsPublishedAt,
-      }});
+      await assertBassRaceProgrammeCoversResults(tx,id,programme.classIds,protectedBassRaceClassIds(stage.metadata));
+      await tx.stageMetadata.update({where:{stageId:id},data:
+        strictBassRaceProgrammeSnapshot(programme.classIds,stage.resultsPublishedAt,stage.metadata)});
       await tx.auditLog.create({data:{
         userId:request.user.sub,ipAddress:request.ip,entity:'Stage',entityId:id,
         action:'STAGE_BASSRACE_PROGRAMME_CONFIRMED',
-        metadata:{classes:programme.classes,resultsPublishedAt:stage.resultsPublishedAt.toISOString()},
+        metadata:{classes:programme.classes,resultsPublishedAt:stage.resultsPublishedAt.toISOString(),bassRaceProgrammeVersion:2},
       }});
       return {success:true};
     });

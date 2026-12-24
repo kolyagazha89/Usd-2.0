@@ -1,3 +1,4 @@
+import {VenueStageService} from '../src/stages/venue-stage.service';
 import { randomUUID } from 'node:crypto';
 import { ResultsRankingService } from '../src/results/results-ranking.service';
 import { ResultsService } from '../src/results/results.service';
@@ -133,4 +134,44 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
    if (priorStage === undefined) delete process.env.VENUE_STAGE_ID; else process.env.VENUE_STAGE_ID = priorStage;
   }
  });
+ it('retains the V2 discipline guard after withdrawal and a catalogue rename of a protected SPL-labelled class',async()=>{
+  const priorMode = process.env.USD_VENUE_LAN_MODE, priorStage = process.env.VENUE_STAGE_ID;
+  const results=new ResultsService(db,service,new ResultsRankingService(db));
+  // An explicit withdrawal invalidates the current title programme but leaves
+  // its cumulative discipline membership intact. The catalogue currently says SPL.
+  await db.stageMetadata.create({data:{stageId:ids.stage,kind:'FINAL',
+   publishedBassRaceClassesV2:[],protectedBassRaceClassIdsV2:[ids.class],
+  }});
+  const stageClass=await db.stageClass.create({data:{stageId:ids.stage,classId:ids.class}});
+  try{
+   process.env.USD_VENUE_LAN_MODE='true';process.env.VENUE_STAGE_ID=ids.stage;
+   const signing=process.env.VENUE_STAGE_SIGNING_KEY_B64;
+   process.env.VENUE_STAGE_SIGNING_KEY_B64='not-used-by-the-protection-guard';
+   try{
+    await expect(new VenueStageService(db).exportStage(ids.stage,{user:{role:'ADMIN'}} as never)).rejects.toMatchObject({status:409});
+    expect(await db.venueSyncAuthorization.count({where:{stageId:ids.stage}})).toBe(0);
+   }finally{if(signing===undefined)delete process.env.VENUE_STAGE_SIGNING_KEY_B64;else process.env.VENUE_STAGE_SIGNING_KEY_B64=signing}
+   const live=await results.findVenueLive();
+   expect(live.rows).toEqual([]);expect(live.stage).not.toHaveProperty('metadata');
+   const [protocol]=await results.findByStage(ids.stage);
+   expect(protocol.registrationClass.class).toMatchObject({frozenBassRace:true});
+   expect(protocol).toMatchObject({records:[],isBest:false});
+   expect(protocol.registration.stage).not.toHaveProperty('metadata');
+   expect(await service.findCurrent(ids.class)).toEqual([]);
+   expect(await service.findAll()).toEqual([]);
+   await expect(service.findOne(ids.record)).rejects.toMatchObject({status:404});
+   expect(await service.findManualCandidates(ids.class)).toEqual([]);
+   await expect(service.updateManualRecord(ids.record,ids.result,'ignored',{user:{role:'ADMIN'}} as never)).rejects.toMatchObject({status:409});
+   expect(await service.recalculateCurrentRecord(ids.class)).toEqual([]);
+   expect(await db.record.findUniqueOrThrow({where:{id:ids.record}})).toMatchObject({isCurrent:false});
+   await db.result.update({where:{id:ids.result},data:{place:8}});
+   await new ResultsRankingService(db).recalculateByStageClass(ids.stage,ids.class);
+   expect(await db.result.findUniqueOrThrow({where:{id:ids.result}})).toMatchObject({place:8,isBest:false});
+  }finally{
+   await db.stageClass.delete({where:{id:stageClass.id}});
+   if(priorMode===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=priorMode;
+   if(priorStage===undefined)delete process.env.VENUE_STAGE_ID;else process.env.VENUE_STAGE_ID=priorStage;
+  }
+ });
+
 });

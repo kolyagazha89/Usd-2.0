@@ -1,6 +1,6 @@
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { jest } from '@jest/globals';
-import { ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { VenueStageService } from './venue-stage.service';
 import { signVenueStageSnapshot, verifyVenueStagePackage, VENUE_STAGE_TTL_MS, type VenueStageSnapshot } from './venue-stage-package';
 
@@ -37,6 +37,18 @@ describe('Signed LAN stage export',()=>{
   try{await expect(service.exportStage('b3097399-97b2-4d4e-83a9-e953ab97bd16',admin as any)).rejects.toBeInstanceOf(ServiceUnavailableException)}
   finally{if(prior!==undefined)process.env.VENUE_STAGE_SIGNING_KEY_B64=prior}
   expect(prisma.stage.findFirst).not.toHaveBeenCalled();
+ });
+ it.each([{protectedIds:[]},{protectedIds:['frozen-bass-class']}])('refuses protected V2 and withdrawn V2 marker before reading private roster or creating a signed package',async ({protectedIds})=>{
+  const prisma:any={stage:{findFirst:jest.fn<() => Promise<any>>().mockResolvedValue({
+    metadata:{protectedBassRaceClassIdsV2:protectedIds},
+  })},participant:{findMany:jest.fn()},$transaction:jest.fn()};
+  const old=process.env.VENUE_STAGE_SIGNING_KEY_B64;
+  process.env.VENUE_STAGE_SIGNING_KEY_B64=secret;
+  try{
+   await expect(new VenueStageService(prisma).exportStage('b3097399-97b2-4d4e-83a9-e953ab97bd16',admin as any))
+    .rejects.toBeInstanceOf(ConflictException);
+   expect(prisma.participant.findMany).not.toHaveBeenCalled();expect(prisma.$transaction).not.toHaveBeenCalled();
+  }finally{if(old===undefined)delete process.env.VENUE_STAGE_SIGNING_KEY_B64;else process.env.VENUE_STAGE_SIGNING_KEY_B64=old}
  });
  it('projects the minimum stage roster without passwords, phone, DOB, tokens or login details',async()=>{
   const stageId='b3097399-97b2-4d4e-83a9-e953ab97bd16';
@@ -89,6 +101,7 @@ describe('Signed LAN stage export',()=>{
    }])},
    venueSyncAuthorization:{create:jest.fn<() => Promise<any>>().mockResolvedValue({id:'grant1'})},
    auditLog:{create:jest.fn<() => Promise<any>>().mockResolvedValue({id:'log1'})},
+   $executeRaw:jest.fn<() => Promise<any>>().mockResolvedValue(0),
    $transaction:async(fn:(tx:any)=>Promise<any>)=>fn(prisma),
   };
   const old=process.env.VENUE_STAGE_SIGNING_KEY_B64;
@@ -101,6 +114,12 @@ describe('Signed LAN stage export',()=>{
    const service=new VenueStageService(prisma,media as any);
    const legacy=await service.exportStage(stageId,admin as any);
    expect(legacy.snapshot.venueUsdIds).toBeUndefined(); // accepted by previous Windows kits
+   const ordinary=(await prisma.stage.findFirst())!;
+   const grants=prisma.venueSyncAuthorization.create.mock.calls.length;
+   prisma.stage.findFirst.mockResolvedValueOnce(ordinary).mockResolvedValueOnce({metadata:{protectedBassRaceClassIdsV2:['late-protected-class']}});
+   await expect(service.exportStage(stageId,admin as any)).rejects.toBeInstanceOf(ConflictException);
+   expect(prisma.venueSyncAuthorization.create.mock.calls.length).toBe(grants);
+
    const pkg=await service.exportStage(stageId,admin as any,false,false,true);
    expect(verifyVenueStagePackage(pkg,publicPem,Date.parse(pkg.snapshot.generatedAt)).stageId).toBe(stageId);
    expect((pkg.snapshot as any).venuePolicy).toMatchObject({

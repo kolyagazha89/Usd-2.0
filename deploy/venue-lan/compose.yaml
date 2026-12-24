@@ -61,6 +61,8 @@ services:
       DATABASE_URL: ${VENUE_DATABASE_URL:?set VENUE_DATABASE_URL}
       JWT_SECRET: ${VENUE_JWT_SECRET:?set VENUE_JWT_SECRET}
       AUTH_COOKIE_SECURE: "true"
+      # LAN never freezes or approves central season-title programmes.
+      USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER: "false"
       CORS_ORIGINS: https://${VENUE_BIND_IP:?set VENUE_BIND_IP}
       CSRF_TRUSTED_ORIGINS: https://${VENUE_BIND_IP}
       FRONTEND_URL: https://${VENUE_BIND_IP}

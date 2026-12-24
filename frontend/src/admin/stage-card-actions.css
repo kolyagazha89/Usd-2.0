@@ -52,3 +52,19 @@ body .app-shell .main .content .stage-card-actions .stage-programme-review butto
  padding-inline:10px;overflow-wrap:normal;
 }
 .stage-programme-review p {font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+
+/* Unlike a one-line field error, a programme review contains a heading,
+ * an explanatory message and multiple class names. Keep it vertical. */
+body .app-shell .main .content .stage-card-actions .stage-programme-review.form-error {
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ align-items:start;
+ gap:8px;
+ white-space:normal;
+ overflow-wrap:anywhere;
+}
+body .app-shell .main .content .stage-card-actions .stage-programme-review.form-error > :is(p,ul) {
+ margin:0;
+}
+
+body .app-shell .main .content .stage-card-actions .stage-programme-writer-note {margin:0 0 12px;line-height:1.55}

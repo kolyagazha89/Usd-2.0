@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, Optional } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { signVenueStageSnapshot, VENUE_STAGE_TTL_MS, type VenueStageSnapshot } from './venue-stage-package';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
@@ -10,6 +10,13 @@ import { parseDocxRules } from '../site-settings/docx-rules-parser';
 import { hasApprovedProtocolConsentDocument } from '../auth/protocol-consent-document';
 import {projectVenueVehicleDirectory} from './venue-vehicle-directory';
 import {venueUsdIdDigest,type VenueUsdIdEntry} from './venue-usd-id-snapshot';
+import {lockStageSeason} from './stage-final-state';
+
+function assertOfflineProgrammeCompatible(metadata:{protectedBassRaceClassIdsV2?:unknown}|null|undefined){
+ if(metadata?.protectedBassRaceClassIdsV2!=null)
+  throw new ConflictException('Этот этап содержит защищённую программу BassRace. Текущий офлайн-пакет не переносит её. Используйте центральный сервер до обновления формата пакета.');
+}
+
 
 @Injectable()
 export class VenueStageService {
@@ -51,6 +58,7 @@ export class VenueStageService {
     id:true,seasonId:true,stageNumber:true,name:true,city:true,date:true,venue:true,address:true,
     status:true,registrationOpen:true,registrationStartsAt:true,registrationEndsAt:true,
     resultsPublishedAt:true,rulesSnapshot:true,
+    metadata:{select:{protectedBassRaceClassIdsV2:true}},
     season:{select:{id:true,year:true,name:true,status:true}},
     stageClasses:{orderBy:{sortOrder:'asc'},select:{
      id:true,stageId:true,classId:true,sortOrder:true,isActive:true,participantLimit:true,
@@ -79,6 +87,7 @@ export class VenueStageService {
    },
   });
   if(!data)throw new NotFoundException('Этап не найден или недоступен для офлайн-экспорта');
+  assertOfflineProgrammeCompatible(data.metadata);
   if(data.registrations.length>2500)
    throw new ServiceUnavailableException('Этап слишком большой для переносимого пакета; нужен потоковый экспорт');
   const usedNumbers=new Set(data.registrations.map(row=>row.participantNumber));
@@ -264,6 +273,14 @@ export class VenueStageService {
   // Export audit stores only metadata and digest, not the participant roster.
   // Export only after the audit transaction succeeds.
   await this.prisma.$transaction(async tx=>{
+   // Preparation can take time. Recheck under the same season lock used to
+   // freeze V2 before recording/exporting the signed package; no incompatible
+   // package or sync authorization may leave this operation.
+   await lockStageSeason(tx,data.seasonId);
+   const current=await tx.stage.findFirst({where:{id,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
+    select:{metadata:{select:{protectedBassRaceClassIdsV2:true}}}});
+   if(!current)throw new NotFoundException('Этап не найден или недоступен для офлайн-экспорта');
+   assertOfflineProgrammeCompatible(current.metadata);
    await tx.venueSyncAuthorization.create({data:{
     stageId:id,baselineSha256:signed.integrity.sha256,
     tokenHash:createHash('sha256').update(syncToken).digest('hex'),expiresAt:syncExpires,createdAt:generatedAt,

@@ -1,3 +1,4 @@
+import {isProtectedBassRaceClass} from '../common/bassrace-class';
 import { publishSportLinks } from '../participants/public-sport-links';
 import { isRecordClassExcluded, recordClassVisibility } from './record-publication';
 import {
@@ -15,6 +16,7 @@ import type { AuthenticatedRequest } from '../auth/authenticated-request';
 const publicRecordStageSelect = {
   id: true, seasonId: true, stageNumber: true, name: true, city: true,
   date: true, status: true, resultsPublishedAt: true,
+  metadata:{select:{protectedBassRaceClassIdsV2:true}},
   season: { select: { id: true, name: true, year: true, status: true } },
 } satisfies Prisma.StageSelect;
 
@@ -25,7 +27,15 @@ export class RecordsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Keep official records visible while redacting private participant and car details. */
-  private sanitizePublicRecord<T extends { result?: { registration?: { car?: any; participant?: any } | null } | null }>(record: T): T {
+  private sanitizePublicRecord<T extends { stage?:any;result?: { registration?: { car?: any; participant?: any;stage?:any } | null } | null }>(record: T): T {
+    // Metadata is selected only to enforce eligibility; never expose protected IDs.
+    const top=record.stage,nested=record.result?.registration?.stage;
+    if(top&&Object.prototype.hasOwnProperty.call(top,'metadata')){
+      const {metadata:ignored,...stage}=top;record={...record,stage};
+    }
+    if(nested&&Object.prototype.hasOwnProperty.call(nested,'metadata')){
+      const {metadata:ignored,...stage}=nested;record={...record,result:{...record.result,registration:{...record.result?.registration,stage}}} as T;
+    }
     const car = record.result?.registration?.car;
     const participant = record.result?.registration?.participant;
     const hideCar = Boolean(car && (car.isPublic === false || car.isActive === false || participant?.isPublic === false));
@@ -55,7 +65,7 @@ export class RecordsService {
     } as T;
   }
 
-  private async filterPublicRecordVisibility<T extends { class?: any; result?: any }>(records: T[]): Promise<T[]> {
+  private async filterPublicRecordVisibility<T extends { class?: any; result?: any;stage?:any }>(records: T[]): Promise<T[]> {
     const row = await this.prisma.siteSettings.findUnique({
       where: { id: 'default' },
       select: { catalogs: true },
@@ -64,7 +74,7 @@ export class RecordsService {
     const published = records.filter((record) => {
       const classItem = record.class ?? record.result?.registrationClass?.class;
       if (!classItem?.id) return false;
-      if (isRecordClassExcluded(classItem)) return false;
+      if (isRecordClassExcluded(classItem)||isProtectedBassRaceClass(record.stage?.metadata,classItem.id)||isProtectedBassRaceClass(record.result?.registration?.stage?.metadata,classItem.id)) return false;
       const visible = visibility[classItem.id];
       return typeof visible === 'boolean' ? visible : true;
     });
@@ -274,7 +284,7 @@ export class RecordsService {
                 participantId: true,
                 stageId: true,
                 status: true,
-                stage: { select: { seasonId: true } },
+                stage: { select: { seasonId: true,metadata:{select:{protectedBassRaceClassIdsV2:true}} } },
               },
             },
             registrationClass: { select: { classId: true } },
@@ -288,6 +298,7 @@ export class RecordsService {
       const valid =
         result.registration.status === 'ACTIVE' &&
         result.registrationClass.classId === classId &&
+        !isProtectedBassRaceClass(result.registration.stage.metadata,classId) &&
         (!result.isHistorical || result.verificationStatus === 'VERIFIED') &&
         !(await this.isResultDisqualified(
           tx,
@@ -335,6 +346,7 @@ export class RecordsService {
                 id: true,
                 seasonId: true,
                 date: true,
+                metadata:{select:{protectedBassRaceClassIdsV2:true}},
               },
             },
           },
@@ -365,7 +377,7 @@ export class RecordsService {
     const eligible: any[] = [];
 
     for (const result of results) {
-      if (result.registration.status !== 'ACTIVE') {
+      if (result.registration.status !== 'ACTIVE'||isProtectedBassRaceClass(result.registration.stage.metadata,classId)) {
         continue;
       }
 
@@ -480,7 +492,7 @@ export class RecordsService {
           include: {
             participant: true,
             car: true,
-            stage: { include: { season: true } },
+            stage: { include: { season: true,metadata:{select:{protectedBassRaceClassIdsV2:true}} } },
           },
         },
         registrationClass: { include: { class: { include: { direction: true } } } },
@@ -494,6 +506,7 @@ export class RecordsService {
 
     const candidates = [];
     for (const result of results) {
+      if(isProtectedBassRaceClass(result.registration.stage.metadata,classId))continue;
       if (await this.isResultDisqualified(
         this.prisma,
         result.registration.participantId,
@@ -525,7 +538,7 @@ export class RecordsService {
           include: {
             participant: true,
             car: true,
-            stage: { include: { season: true } },
+            stage: { include: { season: true,metadata:{select:{protectedBassRaceClassIdsV2:true}} } },
           },
         },
         registrationClass: { include: { class: { include: { direction: true } } } },
@@ -535,7 +548,7 @@ export class RecordsService {
     if (result.registrationClass.classId !== record.classId) {
       throw new ConflictException('Нельзя назначить рекорд результату из другого класса');
     }
-    if (isRecordClassExcluded(result.registrationClass.class)) {
+    if (isRecordClassExcluded(result.registrationClass.class)||isProtectedBassRaceClass(result.registration.stage.metadata,record.classId)) {
       throw new ConflictException('Для BassRace официальные рекорды не ведутся');
     }
     if (result.registration.status !== 'ACTIVE') {

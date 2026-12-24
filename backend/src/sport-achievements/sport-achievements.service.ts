@@ -307,7 +307,9 @@ export class SportAchievementsService {
           r."achievedAt", m."participantId", NULL, r.value::text, r.unit::text, m.participant, m.stage, m.class, m.season, m.historical ${recordHistory ? Prisma.sql`, m."rulesVersion", CASE WHEN r."carId" IS NULL OR r."carId" = (m.car->>'id') THEN m.car END` : Prisma.empty}
         FROM "Record" r
         JOIN eligible m ON m.id = r."resultId" AND m."classId" = r."classId"
-        WHERE true ${recordFilter}` : Prisma.empty}
+        WHERE true ${recordFilter}
+          AND NOT EXISTS (SELECT 1 FROM "StageMetadata" meta WHERE meta."stageId"=m."stageId"
+            AND meta."protectedBassRaceClassIdsV2" ? m."classId")` : Prisma.empty}
       )
     `;
   }

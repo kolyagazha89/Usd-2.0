@@ -18,7 +18,9 @@ export async function sportPushEvents(db:PrismaService, now:Date,
   ]);
   const visibility=recordClassVisibility(settings?.catalogs);
   const excluded=classes.filter(row=>visibility[row.id]===false||isRecordClassExcluded(row)).map(row=>row.id);
-  const recordable=excluded.length ? Prisma.sql`c."classId" NOT IN (${Prisma.join(excluded)})` : Prisma.sql`TRUE`;
+  const visibleClass=excluded.length ? Prisma.sql`c."classId" NOT IN (${Prisma.join(excluded)})` : Prisma.sql`TRUE`;
+  const recordable=Prisma.sql`${visibleClass} AND NOT EXISTS (SELECT 1 FROM "StageMetadata" meta
+    WHERE meta."stageId"=c.stage AND meta."protectedBassRaceClassIdsV2" ? c."classId")`;
   return db.$queryRaw<SportEvent[]>`
     WITH subscribed AS (
       SELECT u.id,u."participantId" FROM "User" u
@@ -57,6 +59,7 @@ export async function sportPushEvents(db:PrismaService, now:Date,
         JOIN "Participant" p ON p.id=e."participantId"
         WHERE e."participantId"=c.person AND ${verifiedSportResult()}
           AND g.date<c.date AND m.unit=c.unit AND e."rulesVersion" IS NOT DISTINCT FROM c."rulesVersion"
+          AND NOT EXISTS (SELECT 1 FROM "StageMetadata" meta WHERE meta."stageId"=g.id AND meta."protectedBassRaceClassIdsV2" ? ec."classId")
       )
       UNION
       SELECT 'sport:season:'||sc."seasonId"||':'||sc."classId"||':'||p.id,u.id,'sportAward'

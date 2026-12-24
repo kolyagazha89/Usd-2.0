@@ -1,4 +1,4 @@
-import { isBassRaceClass } from '../common/bassrace-class';
+import { isBassRaceClass,isProtectedBassRaceClass } from '../common/bassrace-class';
 import { publishSportLinks } from '../participants/public-sport-links';
 import {
   ConflictException,
@@ -29,16 +29,28 @@ export class ResultsService {
   ) {}
 
   /** Keep confirmed results public while redacting private participant and car details. */
-  private sanitizePublicResult<T extends { registration?: { car?: any; participant?: any } | null }>(
+  private sanitizePublicResult<T extends { registration?: { car?: any; participant?: any; stage?:any } | null;registrationClass?:{class?:any}|null }>(
     result: T,
   ): T;
-  private sanitizePublicResult<T extends { registration?: { car?: any; participant?: any } | null }>(
+  private sanitizePublicResult<T extends { registration?: { car?: any; participant?: any; stage?:any } | null;registrationClass?:{class?:any}|null }>(
     result: T | null,
   ): T | null;
-  private sanitizePublicResult<T extends { registration?: { car?: any; participant?: any } | null }>(
+  private sanitizePublicResult<T extends { registration?: { car?: any; participant?: any; stage?:any } | null;registrationClass?:{class?:any}|null }>(
     result: T | null,
   ): T | null {
     if (!result) return result;
+    const stage=result.registration?.stage, classItem=result.registrationClass?.class;
+    if(stage&&Object.prototype.hasOwnProperty.call(stage,'metadata')){
+      const {metadata,...publicStage}=stage;
+      result={...result,registration:{...result.registration,stage:publicStage},
+        ...(classItem&&isProtectedBassRaceClass(metadata,classItem.id)?{
+          registrationClass:{...result.registrationClass,class:{...classItem,frozenBassRace:true}},
+          // A legacy/stale record may still be attached in storage. The public
+          // official protocol remains visible but must not advertise it as a record.
+          records:[],isBest:false,
+        }:{}),
+      } as T;
+    }
     const car = result.registration?.car;
     const participant = result.registration?.participant;
     const hideCar = Boolean(car && (car.isPublic === false || car.isActive === false || participant?.isPublic === false));
@@ -101,6 +113,7 @@ export class ResultsService {
             city: true,
             date: true,
             status: true,
+            metadata:{select:{protectedBassRaceClassIdsV2:true}},
             season: {
               select: {
                 id: true,
@@ -409,7 +422,7 @@ export class ResultsService {
     const version=publicationVersion(settings?.legal);
     if(!version)return {...empty,stages};
     const select={
-      id:true,value:true,unit:true,registration:{select:{participant:{select:{id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,publicationRestrictions:true}},stage:{select:{id:true,name:true,date:true}}}},
+      id:true,value:true,unit:true,registration:{select:{participant:{select:{id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,publicationRestrictions:true}},stage:{select:{id:true,name:true,date:true,metadata:{select:{protectedBassRaceClassIdsV2:true}}}}}},
       registrationClass:{select:{class:{select:{id:true,name:true,code:true,direction:{select:{name:true}}}}}},
     } as const;
     const board=createPublicSeasonBoard(version);
@@ -558,7 +571,7 @@ export class ResultsService {
     }
     const stage = await this.prisma.stage.findFirst({
       where: { id: stageId, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
-      select: { id: true, name: true, city: true, date: true },
+      select: { id: true, name: true, city: true, date: true,metadata:{select:{protectedBassRaceClassIdsV2:true}} },
     });
     if (!stage) throw new NotFoundException('Этап для локального табло не найден');
     const scores = await this.prisma.result.findMany({
@@ -591,9 +604,10 @@ export class ResultsService {
         { createdAt: 'asc' },
       ],
     });
+    const {metadata,...publicStage}=stage;
     return {
-      stage, updatedAt: new Date().toISOString(),
-      rows: scores.filter(score => !isBassRaceClass(score.registrationClass.class)).map((score) => {
+      stage:publicStage, updatedAt: new Date().toISOString(),
+      rows: scores.filter(score => !isBassRaceClass(score.registrationClass.class)&&!isProtectedBassRaceClass(metadata,score.registrationClass.class.id)).map((score) => {
         const participant = score.registration.participant, car = score.registration.car;
         const {id, name, unit, sortOrder, direction} = score.registrationClass.class;
         return {

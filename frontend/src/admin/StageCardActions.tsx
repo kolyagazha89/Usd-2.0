@@ -3,7 +3,9 @@ import {apiDelete,apiGet,apiPost} from '../api';
 import './stage-card-actions.css';
 
 type StageActionItem={id:string;status:string;updatedAt?:string;resultsPublishedAt?:string|null;
- pendingBassRaceProgramme?:{revision:string;classes:string[]}};
+ pendingBassRaceProgramme?:{revision:string;classes:string[]};
+ bassRaceProgrammeReviewRequired?:{frozen:boolean;classes:string[];invalidatedClasses?:string[]};
+ bassRaceProgrammeWriterDisabled?:boolean};
 type CriticalNotice={
  pending:boolean;revision:number;changedLabels:string[];recipients:number;
  canSend:boolean;mailReady:boolean;mailNote:string;sending:boolean;lastSentAt?:string|null;
@@ -13,7 +15,8 @@ export function StageCardActions({stage,reload,go}:{stage:StageActionItem;reload
  type Action='publication'|'cancel'|'notify'|'programme';
  const [confirmation,setConfirmation]=useState<Action|null>(null);
  const [review,setReview]=useState<'idle'|'saved'|'stale'>('idle');
- const programme=stage.pendingBassRaceProgramme;
+ const programmeReview=stage.bassRaceProgrammeReviewRequired;
+ const programme=programmeReview||stage.bassRaceProgrammeWriterDisabled?undefined:stage.pendingBassRaceProgramme;
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [notice,setNotice]=useState<CriticalNotice|null>(null),[noticeLoading,setNoticeLoading]=useState(true);
  const published=Boolean(stage.resultsPublishedAt);
@@ -56,6 +59,19 @@ export function StageCardActions({stage,reload,go}:{stage:StageActionItem;reload
  };
  return <section className="stage-card-actions" aria-label="Быстрые действия этапа">
   <h3>Быстрые действия</h3>
+  {stage.bassRaceProgrammeWriterDisabled&&<p className="muted stage-programme-writer-note" role="status">Результаты опубликованы. Утверждение программы BassRace временно недоступно до завершения обновления.</p>}
+  {programmeReview&&<div className="stage-programme-review form-error" role="status">
+   <strong>Проверьте программу финала BassRace</strong>
+   {programmeReview.classes.length>0&&<>
+    <p>{programmeReview.frozen?'Следующие классы отсутствуют в утверждённой программе. История не изменена.':'Следующие классы есть в протоколе, но отсутствуют в составе этапа. Подтверждение недоступно.'}</p>
+    <ul>{programmeReview.classes.map((name,i)=><li key={i}>{name}</li>)}</ul>
+   </>}
+   {!!programmeReview.invalidatedClasses?.length&&<>
+    <p>Классы утверждённой программы больше не распознаются как BassRace. Титул недоступен до сверки.</p>
+    <ul>{programmeReview.invalidatedClasses.map((name,i)=><li key={i}>{name}</li>)}</ul>
+   </>}
+   <p>Перед дальнейшим утверждением сверяйте состав классов с официальным протоколом.</p>
+  </div>}
   {programme&&review==='idle'&&<div className="stage-programme-review">
    <button type="button" className="secondary-button" disabled={busy} aria-expanded={confirmation==='programme'}
     onClick={()=>{setError('');setConfirmation(confirmation==='programme'?null:'programme')}}>Проверить классы BassRace</button>

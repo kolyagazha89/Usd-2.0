@@ -119,4 +119,33 @@ export async function runStageCardActions(){
  assert.ok(button('Скрыть результаты'));
  assert.equal(button('Проверить классы BassRace'),undefined);
  await act(async()=>finalRoot.unmount());
+ // Even stale UI state containing a revision must not let an operator
+ // reconfirm a frozen programme with missing classes.
+ const mismatchRoot=createRoot(document.getElementById('root')!);
+ state.__pendingProgramme={revision:'b'.repeat(64),classes:['BassRace 129.9']};
+ state.__programmeReviewRequired={frozen:true,classes:['Бас-рейс 159.9']};
+ const beforeMismatch=state.__stageCalls.length;
+ await act(async()=>mismatchRoot.render(<Harness/>));await flush();
+ await click(row());
+ assert.match(document.body.textContent!,/Проверьте программу финала BassRace/);
+ assert.match(document.body.textContent!,/Бас-рейс 159.9/);
+ assert.match(document.body.textContent!,/История не изменена/);
+ assert.equal(button('Проверить классы BassRace'),undefined);
+ assert.equal(button('Подтвердить классы'),undefined);
+ assert.equal(state.__stageCalls.length,beforeMismatch);
+ await act(async()=>mismatchRoot.unmount());
+
+ // Reader-first release: ordinary results stay public, but the operator cannot
+ // accidentally overwrite a pre-V2 programme or freeze one before writer enable.
+ const disabledRoot=createRoot(document.getElementById('root')!);
+ state.__programmeReviewRequired=null;
+ state.__programmeWriterDisabled=true;
+ const beforeDisabled=state.__stageCalls.length;
+ await act(async()=>disabledRoot.render(<Harness/>));await flush();
+ await click(row());
+ assert.match(document.body.textContent!,/Утверждение программы BassRace временно недоступно/);
+ assert.equal(button('Проверить классы BassRace'),undefined);
+ assert.ok(button('Скрыть результаты'));
+ assert.equal(state.__stageCalls.length,beforeDisabled);
+ await act(async()=>disabledRoot.unmount());
 }

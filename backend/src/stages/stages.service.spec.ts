@@ -36,7 +36,7 @@ describe('StagesService public visibility', () => {
     const stage={id:'stage-1',name:'USD',status:'PUBLISHED',isDeleted:false,
       criticalNoticeBaseline:{address:'Старый приватный адрес'},
       criticalNoticeRevision:4,criticalNoticeState:'PENDING',criticalNoticeSentAt:new Date(),
-      rulesSnapshot:{revisionId:'rules1'}};
+      rulesSnapshot:{revisionId:'rules1'},stageClasses:[]};
     prisma.stage.findMany.mockResolvedValue([stage]);
     prisma.stage.findFirst.mockResolvedValue(stage);
     const listed=await service.findPublished();

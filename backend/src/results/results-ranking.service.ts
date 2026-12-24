@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 
-import { isBassRaceClass } from '../common/bassrace-class';
+import { isBassRaceClass,isProtectedBassRaceClass } from '../common/bassrace-class';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -94,7 +94,15 @@ export class ResultsRankingService {
        * Если участник дисквалифицирован — его результат
        * просто не показываем в рейтинге.
        */
-      if (isBassRaceClass(stageClass.class)) {
+      // A prospective V2 final freezes the discipline membership as well as
+      // the list of required classes. Even if the catalogue label is later
+      // edited, do not overwrite official elimination places with dB ranking.
+      const currentBassRace=isBassRaceClass(stageClass.class);
+      const frozenProgramme=currentBassRace?null:await tx.stageMetadata.findUnique({
+        where:{stageId},select:{protectedBassRaceClassIdsV2:true},
+      });
+      const frozenBassRace=isProtectedBassRaceClass(frozenProgramme,classId);
+      if (currentBassRace||frozenBassRace) {
         return tx.result.findMany({
           where: {
             registration: {

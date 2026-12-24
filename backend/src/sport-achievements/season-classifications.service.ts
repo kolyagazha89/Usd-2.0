@@ -1,3 +1,4 @@
+import {bassRaceClassSql} from '../common/bassrace-class';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { Prisma } from '../generated/prisma/client';
@@ -114,7 +115,7 @@ export class SeasonClassificationsService {
         WHERE e."participantId"=profile.id AND car."isPublic" AND car."isActive" AND NULLIF(car."photoUrl",'') IS NOT NULL
           AND (page."sourceStageId" IS NULL OR (g.id=page."sourceStageId" AND m.place=page.place))
           AND (ec."classId"=page."classId" OR (page.nomination='KING_OF_BASSRACE'
-            AND meta."publishedBassRaceClasses" ? ec."classId" AND m.place=1))
+            AND COALESCE(meta."publishedBassRaceClassesV2",meta."publishedBassRaceClasses") ? ec."classId" AND m.place=1))
           AND ${verifiedSportResult()}
         ORDER BY g.date DESC,car.id LIMIT 1
       ) END AS "seasonCar"`:Prisma.empty;
@@ -144,7 +145,9 @@ export class SeasonClassificationsService {
             p.id,p."firstName",p."lastName",concat('/results?stageId=',f."sourceStageId") AS "protocolUrl",
             f.place,f."sourceStageId",f."sourceStageName",NULL::text AS nomination,f."seasonId",
             CASE WHEN f.unit IN ('DB','MPS') AND f.value>=0
-              AND concat_ws(' ',d.name,c.name,c.code) !~* 'bass[[:space:]_-]*race'
+              AND CASE WHEN f."strictBassRaceProgramme" THEN NOT ${bassRaceClassSql(Prisma.sql`c.name`,Prisma.sql`c.code`,Prisma.sql`d.name`)}
+               AND NOT COALESCE(f."protectedBassRaceClassIdsV2" ? f."classId",false)
+              ELSE concat_ws(' ',d.name,c.name,c.code) !~* 'bass[[:space:]_-]*race' END
               THEN jsonb_build_object('value',f.value,'unit',f.unit) END
           FROM final_placements f
           JOIN valid_final_classes v USING ("sourceStageId","classId")

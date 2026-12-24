@@ -31,8 +31,8 @@ export function resultNumericValue(row:any){
  return Number.isFinite(parsed)?parsed:Number.NEGATIVE_INFINITY;
 }
 /** Legacy imports may mark the discipline only on the class name or code. */
-export function isPublicBassRaceClass(cls:{name?:unknown;code?:unknown;direction?:{name?:unknown}|null}|null|undefined, fallbackDirection?:unknown):boolean {
- return [cls?.direction?.name,cls?.name,cls?.code,fallbackDirection].some(label=>
+export function isPublicBassRaceClass(cls:{name?:unknown;code?:unknown;direction?:{name?:unknown}|null;frozenBassRace?:unknown}|null|undefined, fallbackDirection?:unknown):boolean {
+ return cls?.frozenBassRace===true||[cls?.direction?.name,cls?.name,cls?.code,fallbackDirection].some(label=>
   typeof label==='string' && /(?:^|[^\p{L}\p{N}])(?:bass[^\p{L}\p{N}]*race|басс?[^\p{L}\p{N}]*рейс)(?!\p{L})/iu.test(label));
 }
 /** Records compare sound-pressure readings only. BassRace is a separate
@@ -79,7 +79,7 @@ export function selectHomepageResults(rows:any[]){
  const directionKind=(row:any)=>{
   const cls=classItem(row);
   const direction=String(cls.direction?.name??row.registrationClass?.direction?.name??row.direction?.name??row.result?.registrationClass?.class?.direction?.name??'').toLocaleUpperCase('ru-RU').replace(/\s/g,'').replace(/[_-]/g,'');
-  if(/BASSRACE|STORMWALL|HURRICAN/.test(direction))return 'OTHER';
+  if(isPublicBassRaceClass(cls,row.registrationClass?.direction?.name??row.direction?.name)||/STORMWALL|HURRICAN/.test(direction))return 'OTHER';
   if(direction.includes('BFSPL'))return 'BFSPL';
   if(direction.includes('BDW')||direction.includes('DBW'))return 'BDWSPL';
   if(direction.includes('SPL'))return 'SPL';

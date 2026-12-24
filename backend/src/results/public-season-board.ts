@@ -1,7 +1,7 @@
-import {isBassRaceClass} from '../common/bassrace-class';
+import {isBassRaceClass,isProtectedBassRaceClass} from '../common/bassrace-class';
 import {mayPublish} from '../participants/publication-consent';
 type Person=NonNullable<Parameters<typeof mayPublish>[0]>&{id:string;firstName:string;lastName:string;middleName?:string|null;city?:string|null;team?:string|null};
-type Measurement={id:string;value:unknown;unit:string;registration:{participant:Person;stage:{id:string;name:string;date:Date}};registrationClass:{class:{id:string;name:string;code?:string|null;direction:{name:string}}}};
+type Measurement={id:string;value:unknown;unit:string;registration:{participant:Person;stage:{id:string;name:string;date:Date;metadata?:{protectedBassRaceClassIdsV2?:unknown}|null}};registrationClass:{class:{id:string;name:string;code?:string|null;direction:{name:string}}}};
 type Entry={participantId:string;name:string;value:number;stageId:string;stageName:string;date:string;place:number};
 export function createPublicSeasonBoard(version:string|null){
  const athletes=new Set<string>(),cities=new Map<string,{name:string;ids:Set<string>}>(),teams=new Set<string>();
@@ -19,7 +19,7 @@ export function createPublicSeasonBoard(version:string|null){
   }
   if(p.team?.trim()&&mayPublish(p,'team',version))teams.add(p.team.trim().toLocaleLowerCase('ru'));
   const cls=row.registrationClass.class,direction=cls.direction.name;
-  if(!['DB','MPS'].includes(row.unit)||isBassRaceClass(cls))continue;
+  if(!['DB','MPS'].includes(row.unit)||isBassRaceClass(cls)||isProtectedBassRaceClass(row.registration.stage.metadata,cls.id))continue;
   const key=cls.id+'|'+row.unit;
   if(!groups.has(key))groups.set(key,{key,className:cls.name,direction,unit:row.unit,best:new Map()});
   const group=groups.get(key)!,stage=row.registration.stage,date=stage.date.toISOString(),old=group.best.get(p.id);

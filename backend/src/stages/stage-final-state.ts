@@ -1,6 +1,35 @@
 import {createHash} from 'node:crypto';
 import {ConflictException} from '@nestjs/common';
 import {Prisma} from '../generated/prisma/client';
+import {isBassRaceClass,protectedBassRaceClassIds} from '../common/bassrace-class';
+
+const strictWriterFlag='USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER';
+export const strictBassRaceProgrammeWriterEnabled=()=>process.env[strictWriterFlag]==='true';
+
+type FrozenProgrammeMetadata={
+ publishedBassRaceClasses:Prisma.JsonValue|null;
+ publishedBassRaceClassesV2:Prisma.JsonValue|null;
+ protectedBassRaceClassIdsV2:Prisma.JsonValue|null;
+ programPublishedAt:Date|null;
+};
+export function frozenBassRaceProgramme(metadata:FrozenProgrammeMetadata|null|undefined,publishedAt:Date){
+ if(metadata?.programPublishedAt?.getTime()!==publishedAt.getTime())return null;
+ return metadata.publishedBassRaceClassesV2??metadata.publishedBassRaceClasses??null;
+}
+
+/** Preserve a sticky V2 marker when an authorised operator invalidates a
+ * programme. A rollback writer must still be unable to recreate a V1 array. */
+export function resetBassRaceProgramme(metadata:Pick<FrozenProgrammeMetadata,'publishedBassRaceClassesV2'>|null|undefined){
+ return {publishedBassRaceClasses:Prisma.DbNull,
+  ...(metadata?.publishedBassRaceClassesV2!=null?{publishedBassRaceClassesV2:[]}:{}),
+  programPublishedAt:null,
+ };
+}
+
+export function strictBassRaceProgrammeSnapshot(classIds:string[],publishedAt:Date,metadata:FrozenProgrammeMetadata|null|undefined){
+ return {publishedBassRaceClasses:Prisma.DbNull,publishedBassRaceClassesV2:classIds,
+  protectedBassRaceClassIdsV2:[...new Set([...protectedBassRaceClassIds(metadata),...classIds])].sort(),programPublishedAt:publishedAt};
+}
 
 export type StageKind='OPENING'|'REGULAR'|'FINAL'|'WINTER_CUP';
 type WithKind={metadata?:{kind:string}|null};
@@ -25,11 +54,11 @@ const active=(row:{status:string;isDeleted:boolean})=>!row.isDeleted&&['PUBLISHE
  * Keep exactly one DB-enforced pointer and reclaim only an inactive/mismatched
  * pointer when an authorised replacement is saved. */
 export async function syncStageFinal(tx:Prisma.TransactionClient,stage:StageContext,explicit?:StageKind){
- const metadata=await tx.stageMetadata.findUnique({where:{stageId:stage.id},select:{kind:true}});
+ const metadata=await tx.stageMetadata.findUnique({where:{stageId:stage.id},select:{kind:true,publishedBassRaceClassesV2:true}});
  const previous=stageKindOf({metadata}),kind=explicit??previous;
  if(explicit&&((!metadata&&kind!=='REGULAR')||(metadata&&previous!==kind))){
   await tx.stageMetadata.upsert({where:{stageId:stage.id},create:{stageId:stage.id,kind},
-   update:{kind,publishedBassRaceClasses:Prisma.DbNull,programPublishedAt:null}});
+   update:{kind,...resetBassRaceProgramme(metadata)}});
  }
  if(kind!=='FINAL'||!active(stage)){
   if(metadata||kind==='FINAL')await tx.seasonActiveFinal.deleteMany({where:{stageId:stage.id,seasonId:stage.seasonId}});
@@ -51,21 +80,40 @@ export async function syncStageFinal(tx:Prisma.TransactionClient,stage:StageCont
 // Only used by the private stage detail and the explicit confirmation command.
 export const stageDetailRelations={
  season:true,
- metadata:{select:{kind:true,publishedBassRaceClasses:true,programPublishedAt:true}},
+ metadata:{select:{kind:true,publishedBassRaceClasses:true,publishedBassRaceClassesV2:true,protectedBassRaceClassIdsV2:true,programPublishedAt:true}},
  activeSeasonFinal:{select:{seasonId:true}},
  stageClasses:{where:{isActive:true},orderBy:[{sortOrder:'asc'},{classId:'asc'}],
   include:{class:{include:{direction:true}}}},
 } satisfies Prisma.StageInclude;
 
-export const isBassRace=(name:string)=>name.toLowerCase().replace(/[\s_-]/g,'')==='bassrace';
+/** Require the declared programme to account for every recorded BassRace class.
+ * Do not silently add an undeclared class or mutate the results to make it fit. */
+export async function unexpectedBassRaceResultClasses(db:Pick<Prisma.TransactionClient,'class'>,stageId:string,programme:readonly string[],protectedIds:readonly string[]=[]){
+ const rows=await db.class.findMany({
+  where:{id:{notIn:[...programme]},OR:[{registrations:{some:{registration:{stageId,status:'ACTIVE'},results:{some:{}}}}},{stageClasses:{some:{stageId,isActive:true}}}]},
+  orderBy:[{sortOrder:'asc'},{id:'asc'}],select:{id:true,name:true,code:true,direction:{select:{name:true}}},
+ });
+ return rows.filter(row=>isBassRaceClass(row)||protectedIds.includes(row.id)).map(({id,name})=>({id,name}));
+}
+
+export async function assertBassRaceProgrammeCoversResults(tx:Prisma.TransactionClient,stageId:string,programme:readonly string[],protectedIds:readonly string[]=[]){
+ if((await unexpectedBassRaceResultClasses(tx,stageId,programme,protectedIds)).length){
+  throw new ConflictException('В протоколе есть классы BassRace вне программы финала. Проверьте состав классов этапа и протокол перед утверждением.');
+ }
+}
+
+export function declaredBassRaceProgramme(stage:Prisma.StageGetPayload<{include:typeof stageDetailRelations}>){
+ return stage.stageClasses.filter(row=>isBassRaceClass(row.class));
+}
+
 
 export function pendingBassRaceProgramme(stage:Prisma.StageGetPayload<{include:typeof stageDetailRelations}>){
  const meta=stage.metadata;
  if(stage.status!=='COMPLETED'||!stage.resultsPublishedAt||meta?.kind!=='FINAL'||
     stage.activeSeasonFinal?.seasonId!==stage.seasonId)return;
  // An intentionally frozen empty programme is not a missing programme.
- if(meta.publishedBassRaceClasses!=null&&meta.programPublishedAt?.getTime()===stage.resultsPublishedAt.getTime())return;
- const rows=stage.stageClasses.filter(row=>isBassRace(row.class.direction.name));
+ if(frozenBassRaceProgramme(meta,stage.resultsPublishedAt)!=null)return;
+ const rows=declaredBassRaceProgramme(stage);
  if(!rows.length)return;
  const classes=rows.map(row=>row.customName?.trim()||row.class.name);
  const classIds=rows.map(row=>row.classId);

@@ -49,3 +49,15 @@ it('keeps similar-looking custom classes in SPL statistics and rejects explicit 
  ],version);
  expect(board.groups.map(g=>g.rows[0].participantId).sort()).toEqual(['code','en','ru']);
 });
+
+it('excludes a previously frozen renamed class only for its protected stage',()=>{
+ const first=row(participant('protected'),159,'DB','SPL Custom Racer');
+ const ordinary=row(participant('ordinary'),120,'DB','SPL Custom Racer');
+ const stored={...first,registration:{...first.registration,stage:{
+  ...first.registration.stage,metadata:{protectedBassRaceClassIdsV2:[first.registrationClass.class.id]},
+ }}};
+ const board=buildPublicSeasonBoard([stored,ordinary],version);
+ expect(board.groups[0].rows.map(r=>r.participantId)).toEqual(['ordinary']);
+ expect(board.statistics.measurements).toBe(2);
+ expect(JSON.stringify(board)).not.toContain('protectedBassRaceClassIdsV2');
+});
