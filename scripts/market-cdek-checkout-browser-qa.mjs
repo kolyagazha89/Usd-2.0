@@ -61,7 +61,7 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
  await page.getByRole('button',{name:'Только необходимые',exact:true}).click({timeout:3000}).catch(()=>{});
  const find=page.getByRole('button',{name:'Найти пункты выдачи'});
  await find.waitFor();assert.equal(points,0);assert.equal(quotes,0);assert.equal(starts,0);
- await find.click();await page.getByLabel('Пункт выдачи СДЭК').selectOption(point.code);
+ await find.click();await page.getByRole('radio',{name:point.address,exact:true}).check();
  await page.getByRole('button',{name:'Рассчитать доставку'}).click();await page.getByRole('button',{name:'Подтвердить доставку и сумму'}).waitFor();
  assert.equal(quotes,1);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:join(out,engine+'-quote-'+width+'.png')});
@@ -69,7 +69,7 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
  const start=page.getByRole('button',{name:'Открыть тестовую оплату'});await start.waitFor();
  assert.equal(accepts,1);assert.equal(starts,0);
  await page.getByRole('button',{name:'Изменить доставку'}).click();
- await find.click();await page.getByLabel('Пункт выдачи СДЭК').selectOption(point.code);
+ if(await find.count())await find.click();await page.getByRole('radio',{name:point.address,exact:true}).check();
  await page.getByRole('button',{name:'Рассчитать доставку'}).click();await page.getByRole('button',{name:'Подтвердить доставку и сумму'}).waitFor();
  assert.equal(await start.count(),0,'old payment must be hidden during new quote editing');
  await page.getByRole('button',{name:'Подтвердить доставку и сумму'}).click();

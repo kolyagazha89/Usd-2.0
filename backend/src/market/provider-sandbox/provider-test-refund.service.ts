@@ -45,6 +45,18 @@ function exact(order:Order,version:number,total:number,admit:boolean){
    order.lines.some(l=>l.inventory.warehouseId!==order.warehouseId||l.inventory.reserved<l.quantity||l.inventory.reserved>l.inventory.onHand))throw changed();}
  return {a,quote,paymentId:a.providerId};
 }
+/** Read-only operator hint; exact eligibility is checked again inside start under the order lock. */
+export async function providerRefundCapability(tx:Prisma.TransactionClient,actor:Actor,id:string){
+ try{scope(actor);}catch{return null;}
+ const order=await tx.marketOrder.findUnique({where:{id},select:selection});
+ const a=order?.providerTestAttempt,plan=order?.checkout;
+ if(!order||!a||!plan)return null;
+ const shape={version:plan.version,totalMinor:plan.totalMinor};
+ if(a.refund)return {...shape,available:false,existing:true};
+ try{const proof=exact(order,plan.version,plan.totalMinor,true);config(proof.a);}
+ catch{return {...shape,available:false,existing:false};}
+ return {...shape,available:true,existing:false};
+}
 function view(r:Refund,applied=false){return {test:true,state:r.state,fiscalState:r.fiscalState,totalMinor:r.totalMinor,currency:'RUB',applied};}
 function replay(r:Refund,actor:Actor,i:Input){if(r.actorId!==actor.sub||r.requestKey!==i.requestKey||r.reason!==i.reason||r.totalMinor!==i.expectedTotalMinor)throw new ConflictException('Для этого заказа уже зарегистрирован другой запрос возврата.');}
 async function verifiedMerchant(a:Attempt,quote:Quote,paymentId:string,newRefund:boolean){

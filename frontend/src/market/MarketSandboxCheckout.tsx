@@ -119,9 +119,9 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
    </div>}
    {outcomeUncertain&&!choices.loading&&!choices.failed&&observed==='HELD'&&<p role="status">Резерв действует. Тестовая оплата не подтверждена.</p>}
    {review&&!selected&&<p role="status">Не удалось восстановить сохранённый способ. Резерв сохранён. Выберите способ получения заново.</p>}
-   {unavailable&&!review&&<p role="status">Прежний способ недоступен. Резерв сохранён. Выберите другой способ получения.</p>}
+   {unavailable&&!review&&checkedChoices?.deliveryTest!==true&&<p role="status">Прежний способ недоступен. Резерв сохранён. Выберите другой способ получения.</p>}
    {choices.failed&&!outcomeUncertain&&<p role="alert">Не удалось обновить способы получения. <button className="u-btn u-quiet" onClick={choices.retry}>Повторить</button></p>}
-   {!choices.loading&&!choices.failed&&!options.length&&<p>Для этого резерва сейчас нет доступных способов получения.</p>}
+   {!choices.loading&&!choices.failed&&!options.length&&checkedChoices?.deliveryTest!==true&&<p>Для этого резерва сейчас нет доступных способов получения.</p>}
    {options.length>0&&<>
    <form className="usd-market-form" onSubmit={event=>void planSelected(event)} aria-label="Способ получения">
     {alternatives.length>0?<fieldset className="usd-retail-receiving" disabled={busy||providerBlocked||deliveryLock||deliveryEditing}>
@@ -138,7 +138,7 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
       <div><dt>Товары</dt><dd>{price(selected.goodsMinor)}</dd></div>
       <div><dt>Тестовая доставка</dt><dd>{price(selected.feeMinor)}</dd></div>
      </>}
-     <div><dt>Сумма симуляции</dt><dd>{price(selected.totalMinor)}</dd></div></dl>}
+     <div><dt>Итого</dt><dd>{price(selected.totalMinor)}</dd></div></dl>}
     {!matches&&<button className="u-btn u-quiet" type="submit" disabled={busy||providerBlocked||deliveryLock||deliveryEditing||!selected}>Подтвердить способ и сумму</button>}
     {canEditDestination&&<button type="button" className="usd-retail-text-action" disabled={busy||providerBlocked||deliveryLock||deliveryEditing} aria-expanded={editingDestination}
      onClick={()=>{setEditingDestination(!editingDestination);setSelection('');reset()}}>

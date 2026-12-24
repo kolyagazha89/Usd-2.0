@@ -99,3 +99,13 @@ body .usd-live .usd-market-order .u-btn:hover{transform:none}
 .usd-market-provider-test p{margin:0;line-height:1.5}
 .usd-market-provider-test [role=status]{display:grid;gap:.3rem}
 .usd-market-provider-test .u-btn{min-height:44px;text-align:center;white-space:normal}
+
+/* CDEK checkout: keep one primary action and a readable, native radio list. */
+.usd-cdek-mode[aria-pressed=true]{border-color:var(--retail-accent,#ee183e);box-shadow:none}
+.usd-cdek-points{min-width:0;margin:0;padding:0;border:0;display:grid;gap:.45rem}
+.usd-cdek-points legend{font-weight:650;margin-bottom:.3rem}
+.usd-cdek-point-list{display:grid;max-height:17rem;overflow:auto;overscroll-behavior:contain}
+.usd-cdek-point{display:flex!important;align-items:center;gap:.75rem;min-height:44px;padding:.55rem .1rem;border-bottom:1px solid var(--retail-line,#3b4758);cursor:pointer}
+.usd-cdek-point input{inline-size:1.05rem!important;block-size:1.05rem!important;min-height:0!important;flex:0 0 auto;accent-color:var(--retail-accent,#ee183e)}
+.usd-cdek-point span{min-width:0;overflow-wrap:anywhere}
+.usd-cdek-quote{padding:.35rem 0}

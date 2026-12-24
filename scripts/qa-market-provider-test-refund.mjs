@@ -37,8 +37,12 @@ export async function testProviderRefund({http,db,sql,actor,staff,issue,items,ve
   };
   await sql.query(`INSERT INTO "User" (id,email,"passwordHash",role,"updatedAt") VALUES ('qa-refund-second','refund-second@example.test','fixture','ADMIN',now())`);
   const id=await paidOrder(),i=input(),noReqs=calls.length,before=await stock();
+  const cap='/market/admin/sandbox/orders/'+id+'/provider-operations';
   delete process.env.USD_MARKET_PROVIDER_TEST_REFUNDS_ENABLED;await request(id,i).expect(404);
+  await http.get(cap).set('x-fixture-user','buyer').expect(403);
+  await http.get(cap).set('x-fixture-user','qa-staff').expect(200).expect(rs=>assert.equal(rs.body.refund,null));
   process.env.USD_MARKET_PROVIDER_TEST_REFUNDS_ENABLED='true';
+  await http.get(cap).set('x-fixture-user','qa-staff').expect('Cache-Control','private, no-store').expect(200).expect(rs=>assert.deepEqual(rs.body,{test:true,orderId:id,state:'TEST_PAID',providerOrder:true,cdekOrder:false,refund:{available:true,existing:false,version:1,totalMinor:10000},shipment:null}));
   await request(id,i,'buyer').expect(403);await request(id,{...i,confirmed:false}).expect(400);
   await request(id,{...i,status:'succeeded'}).expect(400);await request(id,{...i,expectedTotalMinor:5}).expect(409);
   notRefundable.add(id);await request(id,i).expect(409);notRefundable.delete(id);
@@ -56,6 +60,7 @@ export async function testProviderRefund({http,db,sql,actor,staff,issue,items,ve
   await Promise.all([apply().expect(200),request(id,{confirmed:true},'qa-refund-second','/confirm-cancellation').expect(200)]);
   assert.equal((await db.marketOrder.findUnique({where:{id}})).state,'CANCELLED');assert.deepEqual(await stock(),{...before,reserved:before.reserved-1});
   assert.equal(await db.marketStockMovement.count({where:{orderId:id,kind:'RELEASE'}}),1);
+  await http.get(cap).set('x-fixture-user','qa-staff').expect(200).expect(rs=>{assert.equal(rs.body.state,'CANCELLED');assert.equal(rs.body.refund.existing,true);assert.equal(rs.body.refund.available,false)});
   const r=await db.marketProviderTestRefund.findFirstOrThrow({where:{attempt:{orderId:id}}});assert.equal(r.providerId,refunds.get(id).id);assert.equal(r.receiptId,'rt_'+r.providerId);
   await http.post('/market/sandbox/orders/'+id+'/provider-attempt/reconcile').set('x-fixture-user','buyer').send({}).expect(201).expect(rs=>assert.equal(rs.body.state,'SUCCEEDED'));
   await rec().expect(200).expect(rs=>assert.equal(rs.body.applied,true));

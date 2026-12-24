@@ -19,7 +19,7 @@ import {
   shipmentRequest,
   type ShipmentRequest,
 } from './cdek-shipment-wire';
-import { clean, integer, snapshot, type QuoteInput } from './delivery-contract';
+import { DeliveryError, clean, integer, snapshot, type QuoteInput } from './delivery-contract';
 import {
   buildDeliveryRequest,
   PreviewError,
@@ -382,6 +382,15 @@ export function dispatchFromEnv(
   if (clean(id, 256) && clean(secret, 1024))
     return new CdekSandboxDispatch(sandboxTokenSource(id, secret, http), http);
   throw new PreviewError('HIDDEN');
+}
+/** Advisory local capability, no carrier client or network. Creation still validates under lock. */
+export async function cdekShipmentCapability(tx:Db,orderId:string,version:number,env:Env=process.env){
+ if(!cdekShipmentEnabled(env)||!previewConfig(env)?.orderIds.includes(orderId))return null;
+ const existing=await tx.marketCdekSandboxShipment.findUnique({where:{orderId},select:{id:true}});
+ if(existing)return {version,available:false,existing:true};
+ try{await source(tx,orderId,version,'USDT-'+randomUUID().replace(/-/g,''),env);}
+ catch(e){if(e instanceof PreviewError||e instanceof DeliveryError)return {version,available:false,existing:false};throw e;}
+ return {version,available:true,existing:false};
 }
 export async function createCdekSandboxShipment(
   db: Pick<PrismaService, '$transaction'>,
