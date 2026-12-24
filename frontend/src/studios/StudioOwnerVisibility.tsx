@@ -1,5 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {apiGet,apiPatch} from '../api';
+import {apiPatch,readFreshStudioCabinet} from '../api';
+import {verifiedStudioCabinet,verifiedStudioVisibilityReceipt} from './studio-save-receipt';
 import {
  asStudioVisibilitySnapshot,canChangeStudioVisibility,isStudioPubliclyVisible,studioVisibilityChanged,studioVisibilityState,visibilityErrorStatus,
  type StudioVisibilityChange,type StudioVisibilitySnapshot,
@@ -40,11 +41,14 @@ export default function StudioOwnerVisibility<T extends StudioVisibilitySnapshot
   }
  }
  async function readback():Promise<T>{
-  const path=cabinetUrl.slice(0,cabinetUrl.lastIndexOf('/'));
-  const current=await apiGet<{items:unknown[]}>(path);
+  const current=await readFreshStudioCabinet<{items:unknown[]}>();
+  // This response replaces the complete editor cabinet, not just its
+  // visibility badge. An authoritative GET must include both work lists.
   if(Array.isArray(current?.items))for(const item of current.items){
    const valid=asStudioVisibilitySnapshot<T>(item,snapshot.id);
-   if(valid)return valid;
+   if(valid&&verifiedStudioCabinet(item,snapshot.id,true)&&
+      typeof valid.ownerVisibilityVersion==='number'&&Number.isSafeInteger(valid.ownerVisibilityVersion)&&
+      valid.ownerVisibilityVersion>=(snapshot.ownerVisibilityVersion??0))return valid;
   }
   throw new Error('Visibility response unavailable');
  }
@@ -69,7 +73,10 @@ export default function StudioOwnerVisibility<T extends StudioVisibilitySnapshot
    const output=await apiPatch<unknown>(cabinetUrl+'/visibility',request);
    if(sequence.current!==id)return;
    const next=asStudioVisibilitySnapshot<T>(output,snapshot.id);
-   if(!next?.revision||next.ownerHidden!==request.hidden)throw new Error('Visibility not confirmed');
+   // A successful HTTP status or a plausible visibility bit alone is not
+   // evidence that the full private cabinet and shared revision are current.
+   // PATCH legitimately omits the archive; GET never may.
+   if(!next||!verifiedStudioVisibilityReceipt(output,snapshot,snapshot.id,request.hidden))throw new Error('Visibility not confirmed');
    accept(next);closeIntent();setFeedback({notice:request.hidden?'Студия скрыта.':
     isStudioPubliclyVisible(next)?'Студия снова в каталоге.':'Ваше скрытие снято. Публикация пока недоступна.'});
   }catch(error){

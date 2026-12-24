@@ -3,6 +3,7 @@ import {Link,PublicReadError} from '../public/PremiumUI';
 import {journalCarPath,journalDate,journalLink,type PublicEntry,useJournalPage} from './journal-api';
 import GarageFollow from './GarageFollow';
 import './garage-journal.css';
+import './public-reading-navigation.css';
 
 export default function PublicGarageJournal({carId,accountId}:{carId:string;accountId?:string}){
  const [page,setPage]=useState(0);

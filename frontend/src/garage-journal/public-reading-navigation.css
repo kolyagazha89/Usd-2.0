@@ -1,0 +1,54 @@
+/* Edition navigation selects a view. Reserve the filled CTA for acting on it. */
+.garage-journal-actions.garage-news-tabs,.garage-journal-actions.garage-feed-filter,.usd-wiki-topics{
+ display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;min-width:0;
+}
+.garage-journal-actions.garage-news-tabs{border-bottom:1px solid var(--u-line,#36363d);margin:0 0 clamp(16px,2.4vw,28px)}
+.garage-news-tabs a,.garage-feed-filter a,.usd-wiki-topics a{
+ display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
+ min-block-size:44px;min-inline-size:44px;max-inline-size:100%;
+ padding:6px 4px;font:inherit;font-weight:600;line-height:1.3;text-decoration:none;
+ color:var(--u-muted,#b7b7bf);overflow-wrap:anywhere;scroll-margin-block:96px;
+}
+.garage-news-tabs a{position:relative}
+.garage-news-tabs a[aria-current],.garage-feed-filter a[aria-current],.usd-wiki-topics a[aria-current]{
+ color:var(--u-text,#fafafa);
+}
+.garage-news-tabs a[aria-current]{text-decoration:none}
+.garage-news-tabs a[aria-current]::after{
+ content:"";position:absolute;inset:auto 4px 0;height:2px;background:var(--usd-velocity-accent,#e42238);
+}
+.garage-feed-filter,.usd-wiki-topics{gap:4px 8px}
+.garage-feed-filter a,.usd-wiki-topics a{padding-inline:10px;font-size:.9375rem;border-radius:6px}
+.garage-feed-filter a[aria-current],.usd-wiki-topics a[aria-current]{
+ background:var(--u-panel,#242428);text-decoration:underline;text-underline-offset:.25em;
+}
+:is(.garage-news-tabs,.garage-feed-filter,.usd-wiki-topics) a:focus-visible{
+ outline:2px solid currentColor;outline-offset:-2px;
+}
+@media(hover:hover){
+ :is(.garage-news-tabs,.garage-feed-filter,.usd-wiki-topics) a:hover{color:var(--u-text,#fafafa);text-decoration:underline;text-underline-offset:.25em}
+}
+
+/* Stacked title, metadata and reading links remain separate, usable hit areas. */
+.garage-news-card :is(h3,small)>a,.garage-news-card>div>.u-text-link,
+.public-garage-journal article :is(h3>a,.u-text-link){
+ display:inline-flex;align-items:center;min-height:44px;min-width:44px;max-width:100%;
+ line-height:1.35;overflow-wrap:anywhere;scroll-margin-block:96px;
+}
+
+/* Editorial cards are content, not forms. Leave breathing room for the story. */
+.garage-news .garage-news-card{padding:0}
+.garage-news .garage-news-card>div:not(.garage-news-cover){padding:clamp(16px,2.4vw,24px);display:grid;gap:6px;align-content:start}
+.garage-news .garage-news-card h3{margin:0;font-size:clamp(18px,2vw,22px);line-height:1.25;letter-spacing:-.02em}
+.garage-news .garage-news-card p{margin:0;line-height:1.5}
+.garage-news .garage-news-card small{display:flex;flex-wrap:wrap;align-items:center;gap:0 5px}
+.garage-news .garage-news-card h3>a{width:fit-content}
+.garage-news .garage-news-card>div>.u-text-link{width:fit-content}
+@media(max-width:430px){
+ .garage-journal-actions.garage-news-tabs{gap:0 6px}
+ .garage-news-tabs a{font-size:.875rem;padding-inline:3px}
+ .garage-journal-actions.garage-feed-filter{gap:4px 6px}
+}
+
+.garage-news .garage-news-card>div>.u-text-link{gap:6px}
+.garage-news .garage-news-card>div>.u-text-link svg{flex:none}

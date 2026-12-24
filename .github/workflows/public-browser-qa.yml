@@ -318,6 +318,11 @@ jobs:
         run: node scripts/market-shop-browser-qa.mjs
       - name: Verify the public CMS navigation and its feature gates
         run: node scripts/navigation-cms-browser-qa.mjs
+      - name: Verify public reader navigation, search and subscriptions
+        run: |
+          for engine in chromium webkit; do
+            USD_READING_WIDTHS=320,390,1440 USD_BROWSER_ENGINE="$engine" node scripts/public-reading-browser-qa.mjs
+          done
       - name: Save accessibility screenshots and findings
         if: always()
         uses: actions/upload-artifact@v4
