@@ -7,9 +7,9 @@ type State='REQUESTED'|'QUARANTINED'|'TEST_REFUNDED'|'REJECTED';
 type PendingReturn={title:string;variant:string;payload:{lineId:string;quantity:number;reason:string;requestKey:string}};
 type Action='RECEIVE'|'REJECT'|'RESTOCK'|'SCRAP';
 type Line={id:string;title:string;variant:string;priceMinor:number;issuedQuantity:number};
-type Case={id:string;orderId:string;lineId:string;quantity:number;creditMinor:number;state:State;revision:number;
+type Case={providerIntake?:boolean;intakeAvailable?:boolean;id:string;orderId:string;lineId:string;quantity:number;creditMinor:number;state:State;revision:number;
  reason:string;decisionReason:string|null;disposition:'RESTOCK'|'SCRAP'|null;createdAt:string;line:{title:string;variant:string}};
-type Receipt={lines:Line[];sandboxReturns:(Case&{requestKey?:string})[];simulation:true};
+type Receipt={mode?:'SIMULATION'|'PROVIDER_INTAKE'|'BLOCKED';lines:Line[];sandboxReturns:(Case&{requestKey?:string})[];simulation:true};
 const status={REQUESTED:'Заявка на возврат',QUARANTINED:'Принят в карантин',TEST_REFUNDED:'Тестовый возврат оформлен',REJECTED:'Отклонён'} as const;
 
 export function MarketReturnRequest({orderId}:{orderId:string}){
@@ -20,6 +20,8 @@ export function MarketReturnRequest({orderId}:{orderId:string}){
  const [pending,setPending]=useState<PendingReturn|null>(null);
  const posting=useRef(false);
  const cases=data.data?.sandboxReturns??[];
+ const physical=data.data?.mode==='PROVIDER_INTAKE';
+ const blocked=data.data?.mode==='BLOCKED';
  // A receipt in this account's order history is enough; never retransmit in an effect.
  useEffect(()=>{
   if(!pending)return;
@@ -51,28 +53,28 @@ export function MarketReturnRequest({orderId}:{orderId:string}){
  }
  async function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(pending||!line||busy||data.loading||data.failed||!reason.trim()||!Number.isInteger(quantity)||quantity<1||quantity>line.left)return;
+  if(blocked||pending||!line||busy||data.loading||data.failed||!reason.trim()||!Number.isInteger(quantity)||quantity<1||quantity>line.left)return;
   await post({title:line.title,variant:line.variant,payload:{lineId:line.id,quantity,reason:reason.trim(),requestKey:crypto.randomUUID()}});
  }
  return <section className="u-panel usd-market-card usd-market-returns" aria-label="Тестовые возвраты заказа">
-  <h3>Тестовые возвраты</h3><p>Возврат относится только к выданным товарам. Это симуляция: деньги не возвращаются.</p>
+  <h3>Возврат выданных товаров</h3>{data.data&&<p>{physical?'Выберите только те товары, которые возвращаете. Склад примет их на проверку. Эта заявка не возвращает деньги через ЮKassa.':blocked?'Для этого тестового заказа приём новой заявки недоступен. Деньги и остатки не менялись.':'Это тестовый возврат выданного товара без движения денег.'}</p>}
   {data.loading&&!data.data&&<p role="status">Загружаем возвраты…</p>}
   {data.failed&&<p role="alert">Возвраты недоступны. <button className="u-btn u-quiet" onClick={data.retry}>Повторить</button></p>}
   {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
   {cases.length>0&&<ul className="usd-market-return-list">{cases.map(row=><li key={row.id}><strong>{row.line.title} · {row.line.variant} · {row.quantity} шт.</strong>
-    <p>{status[row.state]} · {price(row.creditMinor)} за товары</p>{row.decisionReason&&<p>{row.decisionReason}</p>}</li>)}</ul>}
+    <p>{status[row.state]} · {price(row.creditMinor)} за товары</p>{row.providerIntake&&row.state==='QUARANTINED'&&<small>Товар принят на проверку. Статус возврата денег проверяется отдельно.</small>}{row.decisionReason&&<p>{row.decisionReason}</p>}</li>)}</ul>}
   {pending&&<div className="usd-market-form">
    <strong>{pending.title} · {pending.variant} · {pending.payload.quantity} шт.</strong>
    <button type="button" className="u-btn u-quiet" disabled={busy||data.loading} onClick={()=>void post(pending)}>Проверить отправленную заявку</button>
   </div>}
-  {line&&!pending&&<form className="usd-market-form" aria-label="Заявка на тестовый возврат" onSubmit={event=>void submit(event)}>
+  {line&&!blocked&&!pending&&<form className="usd-market-form" aria-label="Заявка на тестовый возврат" onSubmit={event=>void submit(event)}>
    <label>Товар<select value={line.id} disabled={busy} onChange={event=>{setSelected(event.target.value);setQuantity(1);change()}}>
     {available.map(row=><option value={row.id} key={row.id}>{row.title} · {row.variant} · до {row.left} шт.</option>)}
    </select></label>
    <label>Количество<input type="number" value={quantity} min={1} max={line.left} step={1} disabled={busy} onChange={event=>{setQuantity(Number(event.target.value));change()}}/></label>
    <label>Причина<input maxLength={300} value={reason} onChange={event=>{setReason(event.target.value);change()}} disabled={busy}/></label>
-   <p>Тестовая сумма за товары: {price(Math.max(0,quantity)*line.priceMinor)}</p>
-   <button className="u-btn u-quiet" type="submit" disabled={busy||data.loading||data.failed||!reason.trim()||!Number.isInteger(quantity)||quantity<1||quantity>line.left}>Запросить тестовый возврат</button>
+   <p>Стоимость возвращаемых товаров: {price(Math.max(0,quantity)*line.priceMinor)}</p>
+   <button className="u-btn u-quiet" type="submit" disabled={busy||data.loading||data.failed||!reason.trim()||!Number.isInteger(quantity)||quantity<1||quantity>line.left}>{physical?'Подать заявку на возврат':'Запросить тестовый возврат'}</button>
   </form>}
   {data.data&&!line&&!cases.length&&<p>Пока нет выданных позиций, доступных для возврата.</p>}
  </section>;
@@ -84,8 +86,8 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const resource=usePublicResource<{items:Case[];hasMore:boolean}>(endpoint+(orderId?'?orderId='+encodeURIComponent(orderId):'?state='+filter)+'&page='+page);
  const cases=resource.data?.items.filter(row=>!orderId||row.orderId===orderId);
- const options=(row:Case):[Action,string][]=>row.state==='REQUESTED'?[['RECEIVE','Принять в карантин'],['REJECT','Отклонить']]:
-  row.state==='QUARANTINED'?[['RESTOCK','Годен: вернуть на склад'],['SCRAP','Брак: списать']]:[];
+ const options=(row:Case):[Action,string][]=>row.providerIntake&&!row.intakeAvailable?[]:row.state==='REQUESTED'?[['RECEIVE','Принять в карантин'],['REJECT','Отклонить']]:
+  row.state==='QUARANTINED'&&!row.providerIntake?[['RESTOCK','Годен: вернуть на склад'],['SCRAP','Брак: списать']]:[];
  const needReason=choice?.action==='REJECT'||choice?.action==='SCRAP';
  async function apply(event:FormEvent<HTMLFormElement>,row:Case){
   event.preventDefault();
@@ -98,7 +100,7 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
   finally{setBusy(false)}
  }
  return <section aria-label="Возвраты магазина" className="usd-market-returns">
-  <h2>Тестовые возвраты</h2><p>До проверки товар в карантине. В доступный остаток возвращается только годный товар. Платёжный сервис не подключён.</p>
+  <h2>Тестовые возвраты</h2><p>Заявки по выданным товарам. Приём в карантин не увеличивает доступный остаток и не возвращает деньги.</p>
   {!orderId&&<label>Статус возврата<select value={filter} disabled={busy} onChange={event=>{setFilter(event.target.value as State);setPage(0);setChoice(null);setReason('');setNotice('');setError('')}}>
    {(Object.entries(status) as [State,string][]).map(([id,label])=><option key={id} value={id}>{label}</option>)}
   </select></label>}
@@ -111,6 +113,7 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
    <h3>{row.line.title} · {row.line.variant}</h3>
    <p>{row.quantity} шт. · {price(row.creditMinor)} за товары · заказ №{row.orderId.slice(0,8)}</p>
    <p>{marketTime(row.createdAt)} · {row.reason}</p>
+   {row.providerIntake&&row.state!=='REJECTED'&&<p>{row.state==='QUARANTINED'?'На карантине. Проверьте возврат денег отдельно. До финансовой сверки товар нельзя списать или выставить в продажу.':row.intakeAvailable?'Тестовая оплата ЮKassa. При приёме товар поступит только в карантин.':'Приём временно заблокирован: проверьте статус тестового платежа и доступность складского приёма.'}</p>}
    {row.decisionReason&&<p>Решение: {row.decisionReason}</p>}
    <div className="garage-journal-actions">{options(row).map(([action,label])=><button type="button" className="secondary-button" key={action}
      disabled={busy||resource.loading||resource.failed} onClick={()=>{setChoice({id:row.id,action});setReason('')}}>{label}</button>)}</div>

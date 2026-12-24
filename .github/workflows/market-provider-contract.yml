@@ -6,6 +6,13 @@ on:
       - 'scripts/qa-market-provider-test-*.mjs'
       - 'scripts/market-cdek-checkout-browser-qa.mjs'
       - 'scripts/market-provider-operator-browser-qa.mjs'
+      - 'scripts/market-provider-return-intake-browser-qa.mjs'
+      - 'scripts/market-buyer-return-scenario.mjs'
+      - 'scripts/qa-market-provider-return-intake.mjs'
+      - 'backend/src/market/market-return.service.ts'
+      - 'backend/prisma/migrations/20261224190000_market_provider_physical_returns/**'
+      - 'frontend/src/market/MarketReturns.tsx'
+      - 'frontend/src/market/MarketOrderBoard.tsx'
       - 'scripts/market-provider-onboarding-browser-qa.mjs'
       - 'frontend/src/market/MarketProviderOnboarding.tsx'
       - 'frontend/src/market/market-workspace-nav.ts'
@@ -45,6 +52,13 @@ on:
       - 'scripts/qa-market-provider-test-*.mjs'
       - 'scripts/market-cdek-checkout-browser-qa.mjs'
       - 'scripts/market-provider-operator-browser-qa.mjs'
+      - 'scripts/market-provider-return-intake-browser-qa.mjs'
+      - 'scripts/market-buyer-return-scenario.mjs'
+      - 'scripts/qa-market-provider-return-intake.mjs'
+      - 'backend/src/market/market-return.service.ts'
+      - 'backend/prisma/migrations/20261224190000_market_provider_physical_returns/**'
+      - 'frontend/src/market/MarketReturns.tsx'
+      - 'frontend/src/market/MarketOrderBoard.tsx'
       - 'scripts/market-provider-onboarding-browser-qa.mjs'
       - 'frontend/src/market/MarketProviderOnboarding.tsx'
       - 'frontend/src/market/market-workspace-nav.ts'
@@ -157,6 +171,7 @@ jobs:
           node scripts/market-cdek-checkout-browser-qa.mjs
           node scripts/market-provider-operator-browser-qa.mjs
           node scripts/market-provider-onboarding-browser-qa.mjs
+          node scripts/market-provider-return-intake-browser-qa.mjs
 
   delivery-contract:
     runs-on: ubuntu-latest

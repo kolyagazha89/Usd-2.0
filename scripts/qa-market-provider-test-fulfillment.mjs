@@ -14,10 +14,10 @@ export async function testProviderFulfillment({http,db,sql,reservation,actor,pai
  const as=(q,who='buyer')=>q.set('x-fixture-user',who);
  const base=id=>'/market/sandbox/orders/'+id+'/provider-attempt';
  const confirm=(id,body={version:1,confirmed:true},user='buyer')=>as(http.post(base(id)+'/confirm-fulfillment'),user).send(body);
- async function reserve(method='PICKUP'){
-  const made=await reservation.reserve(actor,{warehouseId:'wh',requestKey:randomUUID(),items:[{skuId:'sku',quantity:1}],
-   receivingMethod:method,receivingStageId:method==='EVENT'?'qa-stage':undefined,quotedTotalMinor:10000});
-  await sandbox.plan(actor,made.id,{method,expectedTotalMinor:method==='COURIER'?39000:10000,destination:method==='COURIER'?'DEMO_CITY':undefined,expectedEventId:method==='EVENT'?'qa-stage':undefined});
+ async function reserve(method='PICKUP',quantity=1){
+  const made=await reservation.reserve(actor,{warehouseId:'wh',requestKey:randomUUID(),items:[{skuId:'sku',quantity}],
+   receivingMethod:method,receivingStageId:method==='EVENT'?'qa-stage':undefined,quotedTotalMinor:quantity*10000});
+  await sandbox.plan(actor,made.id,{method,expectedTotalMinor:quantity*10000+(method==='COURIER'?29000:0),destination:method==='COURIER'?'DEMO_CITY':undefined,expectedEventId:method==='EVENT'?'qa-stage':undefined});
   return made;
  }
  async function start(id){const r=await as(http.post(base(id))).send({version:1,requestKey:randomUUID()});assert.equal(r.status,201,JSON.stringify(r.body));}
@@ -25,8 +25,8 @@ export async function testProviderFulfillment({http,db,sql,reservation,actor,pai
   paid.add(id);if(receipt)receipts.add(id);
   await as(http.post(base(id)+'/reconcile')).expect(201).expect(r=>assert.equal(r.body.fiscalState,receipt?'REGISTERED':'AWAITING'));
  }
- async function verified(method='PICKUP'){
-  const o=await reserve(method);await start(o.id);await observe(o.id);return o;
+ async function verified(method='PICKUP',quantity=1){
+  const o=await reserve(method,quantity);await start(o.id);await observe(o.id);return o;
  }
  async function noEvent(id){
   const [o,n]=await Promise.all([db.marketOrder.findUnique({where:{id},select:{state:true}}),
@@ -152,6 +152,7 @@ export async function testProviderFulfillment({http,db,sql,reservation,actor,pai
  const {MarketEventPickupService}=require('./dist/market/market-event-pickup.service.js');
  const desk=new MarketEventPickupService(db),scope={stageId:'qa-stage',warehouseId:'wh'};
  await (await import('./qa-market-provider-test-refund.mjs')).testProviderRefund({http,db,sql,reservation,actor,staff,issue,items,verified,confirm});
+ await (await import('./qa-market-provider-return-intake.mjs')).testProviderReturnIntake({http,db,sql,actor,staff,issue,verified,confirm});
  const eventForDesk=await verified('EVENT');await confirm(eventForDesk.id).expect(200);
  await desk.markReady(staff,eventForDesk.id,{...scope,confirmed:true});
  const live=await desk.mint(actor);

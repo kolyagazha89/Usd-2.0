@@ -4,12 +4,18 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
 import {requireMarketSandbox} from './market-sandbox.service';
+import {handoffEvidence,handoffPlan,providerHandoffAllowed} from './provider-sandbox/provider-test-handoff';
+import {activeCancellationAdmin} from './market-paid-cancellation.service';
 import {returnCredit,returnTransition} from './market-return-policy';
 import type {MarketReturnDecisionDto,MarketReturnDto} from './market-return.dto';
 
 type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
-const select={id:true,lineId:true,orderId:true,quantity:true,creditMinor:true,reason:true,state:true,disposition:true,
+const evidence={...handoffEvidence,checkout:{select:{...handoffPlan,method:true}},offlineLocks:{where:{state:'HELD' as const},take:1,select:{batchId:true}},state:true} as const;
+type Proof=Prisma.MarketOrderGetPayload<{select:typeof evidence}>;
+function intake(o:Proof){return process.env.USD_MARKET_PROVIDER_TEST_RETURN_INTAKE_ENABLED==='true' && o.state==='TEST_PAID' && !o.offlineLocks.length && (o.checkout?.method==='PICKUP'||o.checkout?.method==='EVENT') && providerHandoffAllowed(o);}
+function present<T extends {providerIntakeAttemptId:string|null}>(row:T){const {providerIntakeAttemptId,...rest}=row;return {...rest,providerIntake:!!providerIntakeAttemptId};}
+const select={providerIntakeAttemptId:true,id:true,lineId:true,orderId:true,quantity:true,creditMinor:true,reason:true,state:true,disposition:true,
  decisionReason:true,revision:true,createdAt:true,resolvedAt:true,line:{select:{title:true,variant:true}}} as const;
 function admin(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw new ForbiddenException();}
 function clean(value:string,max:number){
@@ -30,10 +36,10 @@ export class MarketReturnService{
  async list(actor:Actor,id:string){
   requireMarketSandbox();id=marketKey(id);
   const order=await this.db.marketOrder.findFirst({where:{id,userId:actor.sub},select:{
-   sandboxReturns:{select:{...select,requestKey:true},orderBy:{createdAt:'desc'}},lines:{select:{id:true,title:true,variant:true,priceMinor:true,issuedQuantity:true}},
+   ...evidence,sandboxReturns:{select:{...select,requestKey:true},orderBy:{createdAt:'desc'}},lines:{select:{id:true,title:true,variant:true,priceMinor:true,issuedQuantity:true}},
   }});
   if(!order)throw new NotFoundException('Тестовый заказ не найден');
-  return {...order,simulation:true};
+  return {lines:order.lines,sandboxReturns:order.sandboxReturns.map(present),mode:!order.providerTestAttempt?'SIMULATION':intake(order)?'PROVIDER_INTAKE':'BLOCKED',simulation:true};
  }
  async request(actor:Actor,id:string,input:MarketReturnDto){
   requireMarketSandbox();id=marketKey(id);
@@ -44,16 +50,27 @@ export class MarketReturnService{
    const request={orderId:id,requestKey:input.requestKey};
    const existing=await tx.marketSandboxReturn.findUnique({where:{orderId_requestKey:request},select});
    if(existing){
-    if(existing.lineId===input.lineId&&existing.quantity===input.quantity&&existing.reason===reason)return existing;
+    if(existing.lineId===input.lineId&&existing.quantity===input.quantity&&existing.reason===reason)return present(existing);
     throw new ConflictException('Ключ попытки уже использован для другого запроса возврата.');
    }
-   if(await tx.marketProviderTestAttempt.count({where:{orderId:id}})) throw new ConflictException('Для этого заказа нужен возврат через ЮKassa. Имитация возврата недоступна.');
+   const order=await tx.marketOrder.findUniqueOrThrow({where:{id},select:evidence});
+   const attempt=order.providerTestAttempt;
+   if(attempt&&!intake(order))throw new ConflictException('Для этого заказа приём возврата недоступен. Деньги и остатки не менялись.');
    const line=await tx.marketOrderLine.findFirst({where:{id:input.lineId,orderId:id,order:{state:'TEST_PAID'}},
-    select:{id:true,issuedQuantity:true,priceMinor:true}});
+    select:{id:true,issuedQuantity:true,priceMinor:true,quantity:true,inventory:{select:{skuId:true,warehouseId:true}}}});
    if(!line)throw new NotFoundException('Позиция тестового заказа не найдена.');
+   // Do not price a physical claim from a changed live catalogue or a modified order line.
+   if(attempt){
+    const proof=await tx.marketProviderTestAttempt.findUniqueOrThrow({where:{id:attempt.id},select:{quote:true}});
+    const quote=proof.quote as {orderId?:string;warehouseId?:string;lines?:{skuId?:string;qty?:number;unitMinor?:number}[]}|null;
+    const matches=Array.isArray(quote?.lines)?quote.lines.filter(x=>x?.skuId===line.inventory.skuId):[];
+    if(quote?.orderId!==id||quote.warehouseId!==line.inventory.warehouseId||matches.length!==1||
+     matches[0].qty!==line.quantity||matches[0].unitMinor!==line.priceMinor||line.issuedQuantity>line.quantity)
+     throw new ConflictException('Позиция не совпадает с подтверждённым составом заказа. Возврат не создан.');
+   }
    const claimed=await tx.marketSandboxReturn.aggregate({where:{lineId:line.id,state:{not:'REJECTED'}},_sum:{quantity:true}});
    const creditMinor=returnCredit(line.issuedQuantity,claimed._sum.quantity??0,input.quantity,line.priceMinor);
-   return tx.marketSandboxReturn.create({data:{...request,lineId:line.id,quantity:input.quantity,creditMinor,reason},select});
+   return present(await tx.marketSandboxReturn.create({data:{...request,lineId:line.id,quantity:input.quantity,creditMinor,reason,providerIntakeAttemptId:attempt?.id},select}));
   });
  }
  async queue(actor:Actor,state?:string,page?:string,orderId?:string){
@@ -64,9 +81,9 @@ export class MarketReturnService{
   const key=(state??'REQUESTED') as 'REQUESTED'|'QUARANTINED'|'TEST_REFUNDED'|'REJECTED';
   const rows=await this.db.marketSandboxReturn.findMany({where:{
    ...(orderId===undefined?{}:{orderId:marketKey(orderId)}),
-   ...(orderId!==undefined&&state===undefined?{}:{state:key})},select,
+   ...(orderId!==undefined&&state===undefined?{}:{state:key})},select:{...select,order:{select:evidence}},
    orderBy:[{updatedAt:'desc'},{id:'desc'}],take:limit+1,skip:at*limit});
-  return {items:rows.slice(0,limit),hasMore:rows.length>limit&&at<99};
+  return {items:rows.slice(0,limit).map(({order,...row})=>({...present(row),intakeAvailable:!!row.providerIntakeAttemptId&&row.providerIntakeAttemptId===order.providerTestAttempt?.id&&intake(order)})),hasMore:rows.length>limit&&at<99};
  }
  async decide(actor:Actor,id:string,input:MarketReturnDecisionDto){
   admin(actor);id=marketKey(id);
@@ -76,11 +93,19 @@ export class MarketReturnService{
    const linked=await tx.marketSandboxReturn.findUnique({where:{id},select:{orderId:true}});
    if(!linked)throw new NotFoundException('Тестовый возврат не найден');
    await this.lock(tx,linked.orderId);
-   const row=await tx.marketSandboxReturn.findUnique({where:{id},select:{state:true,quantity:true,revision:true,orderId:true,
-    line:{select:{inventoryId:true}},order:{select:{warehouseId:true}}}});
+   const row=await tx.marketSandboxReturn.findUnique({where:{id},select:{providerIntakeAttemptId:true,state:true,quantity:true,revision:true,orderId:true,
+    line:{select:{inventoryId:true}},order:{select:{...evidence,warehouseId:true}}}});
    if(!row||row.revision!==input.revision)throw new ConflictException('Статус изменился. Обновите список.');
-   if(await tx.marketProviderTestAttempt.count({where:{orderId:row.orderId}})) throw new ConflictException('Возврат по провайдеру нельзя провести как имитацию.');
+   if(row.providerIntakeAttemptId||row.order.providerTestAttempt){
+    await activeCancellationAdmin(tx,actor);
+    if(row.providerIntakeAttemptId!==row.order.providerTestAttempt?.id||!intake(row.order)||!['RECEIVE','REJECT'].includes(input.action))
+     throw new ConflictException('Для возврата ЮKassa доступен только приём в карантин или отказ до приёма. Деньги и доступный остаток не менялись.');
+   }
    const action=returnTransition(row.state,input.action);
+   if(row.providerIntakeAttemptId){
+    await tx.auditLog.create({data:{userId:actor.sub,action:'MARKET_PROVIDER_INTAKE_'+input.action,entity:'MarketSandboxReturn',entityId:id,
+     metadata:{quantity:row.quantity,revision:row.revision+1,transition:action.state}}});
+   }
    const inventoryId=row.line.inventoryId;
    if(action.onHandDelta>0){
     const changed=await tx.marketInventory.updateMany({where:{id:inventoryId,warehouseId:row.order.warehouseId,
@@ -92,13 +117,13 @@ export class MarketReturnService{
     const counts=await tx.$queryRaw<{onHand:number;reserved:number}[]>`SELECT "onHand",reserved FROM "MarketInventory" WHERE id=${inventoryId} FOR UPDATE`;
     const stock=counts[0];if(!stock)throw new ConflictException('Остаток не найден.');
     await tx.marketStockMovement.create({data:{inventoryId,actorUserId:actor.sub,orderId:row.orderId,kind:action.movement,
-     operationKey:id,reason:'Симуляция возврата · '+row.quantity+' шт.',onHandDelta:action.onHandDelta*row.quantity,
+     operationKey:id,reason:(row.providerIntakeAttemptId?'Тестовый приём возврата ЮKassa · ':'Симуляция возврата · ')+row.quantity+' шт.',onHandDelta:action.onHandDelta*row.quantity,
      quarantineDelta:action.state==='QUARANTINED'?row.quantity:-row.quantity,
      onHandAfter:stock.onHand,reservedAfter:stock.reserved}});
    }
-   return tx.marketSandboxReturn.update({where:{id},data:{state:action.state,disposition:action.disposition,
+   return present(await tx.marketSandboxReturn.update({where:{id},data:{state:action.state,disposition:action.disposition,
     decisionReason:note||null,revision:{increment:1},
-    resolvedAt:action.state==='TEST_REFUNDED'||action.state==='REJECTED'?new Date():null},select});
+    resolvedAt:action.state==='TEST_REFUNDED'||action.state==='REJECTED'?new Date():null},select}));
   });
  }
 }

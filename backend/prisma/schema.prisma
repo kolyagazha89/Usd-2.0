@@ -2035,6 +2035,8 @@ model MarketSandboxReturn {
   createdAt      DateTime                        @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime                        @updatedAt @db.Timestamptz(3)
   resolvedAt     DateTime?                       @db.Timestamptz(3)
+  providerIntakeAttemptId String?
+  providerIntakeAttempt MarketProviderTestAttempt? @relation(fields:[providerIntakeAttemptId],references:[id],onDelete:Restrict)
   order          MarketOrder                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   line           MarketOrderLine                 @relation(fields: [lineId], references: [id], onDelete: Cascade)
 
@@ -2478,6 +2480,7 @@ model StudioCommentReport {
 
 // Isolated provider test projection: never a stock movement, paid order or fiscal ledger for production.
 model MarketProviderTestAttempt {
+  physicalReturns MarketSandboxReturn[]
   refund MarketProviderTestRefund?
   fulfillment MarketProviderTestFulfillment?
   id            String @id

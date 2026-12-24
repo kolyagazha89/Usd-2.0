@@ -33,9 +33,9 @@ try{
  await make('one');await make('two');await make('three');const key=randomUUID();
  // Actual Nest routing and DTO validation; identities below are injected fixture identities, not a production JWT smoke.
  const {Test}=require('@nestjs/testing'),{ValidationPipe}=require('@nestjs/common'),supertest=require('supertest');
- const {PrismaModule}=require('./dist/prisma/prisma.module.js'),{MarketProviderTestModule}=require('./dist/market/provider-sandbox/provider-test.module.js');
- const {MarketProviderOperationsModule}=require('./dist/market/provider-sandbox/provider-operations.module.js');
- const tm=await Test.createTestingModule({imports:[PrismaModule,MarketProviderTestModule,MarketProviderOperationsModule]}).overrideProvider(PrismaService).useValue(db).compile();app=tm.createNestApplication({logger:false});app.use((req,_res,next)=>{req.user={sub:req.headers['x-fixture-user'],role:['qa-staff','qa-refund-second','qa-onboarding'].includes(req.headers['x-fixture-user'])?'ADMIN':'PARTICIPANT'};next();});app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.listen(0,'127.0.0.1');const http=supertest(app.getHttpServer()),base='/market/sandbox/orders/one/provider-attempt';
+ const {PrismaModule}=require('./dist/prisma/prisma.module.js');
+ const {MarketModule}=require('./dist/market/market.module.js');
+ const tm=await Test.createTestingModule({imports:[PrismaModule,MarketModule]}).overrideProvider(PrismaService).useValue(db).compile();app=tm.createNestApplication({logger:false});app.use((req,_res,next)=>{req.user={sub:req.headers['x-fixture-user'],role:['qa-staff','qa-refund-second','qa-onboarding'].includes(req.headers['x-fixture-user'])?'ADMIN':'PARTICIPANT'};next();});app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.listen(0,'127.0.0.1');const http=supertest(app.getHttpServer()),base='/market/sandbox/orders/one/provider-attempt';
  // Isolated DB and real HTTP routing: no provider request, secret values or mutations through this screen.
  const desk='/market/admin/sandbox/provider-onboarding', asAdmin=()=>http.get(desk).set('x-fixture-user','qa-onboarding'),beforeCalls=calls.length;
  await sql.query(`INSERT INTO "User" (id,email,"passwordHash",role,"isActive","updatedAt") VALUES ('qa-onboarding','onboarding@example.test','fixture','ADMIN',false,now())`);
