@@ -13,7 +13,7 @@ const carrierStates={REGISTERED:'Создано',AT_PICKUP:'В пункте пр
 export function MarketProviderOperations({orderId,onChange}:{orderId:string;onChange:()=>void}){
  const orderPath='/market/admin/sandbox/orders/'+encodeURIComponent(orderId);
  const refundPath=orderPath+'/provider-refund',shipPath='/market/admin/sandbox/cdek/'+encodeURIComponent(orderId);
- const [carrierCancel,setCarrierCancel]=useState<{id:string;status:'NONE'|'PENDING'|'CONFIRMED'}|null>(null);
+ const [carrierCancel,setCarrierCancel]=useState<{id:string;status:'NONE'|'PENDING'|'CONFIRMED'|'CONFLICT'}|null>(null);
  const cancelState=carrierCancel?.id===orderId?carrierCancel.status:'NONE';
  const [snapshot,setSnapshot]=useState<OperatorSnapshot|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState('');
  const [unknown,setUnknown]=useState<OperatorAction|null>(null);
@@ -73,6 +73,7 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
  }
  const c=snapshot?.capability,r=snapshot?.refund,h=snapshot?.shipment;
  const waiting=busy||!!unknown;
+ const review=h?.state==='REVIEW'||cancelState==='CONFLICT';
  return <section className="usd-market-returns usd-market-admin-form" aria-label="Тестовые операции с заказом">
   <h3>Операции с заказом</h3>
   {c&&<p>Песочница: возврат и доставка только в тестовых контурах ЮKassa и СДЭК.</p>}
@@ -96,13 +97,14 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
    </section>
    {c.cdekOrder&&<section aria-label="Тестовое отправление СДЭК">
     <h4>Отправление СДЭК</h4>
-    {h?<><p role="status">{cancelState==='CONFIRMED'?'Отправление отменено':cancelState==='PENDING'?'Отмена на сверке':shipmentStates[h.state]+(h.carrierState?' · '+carrierStates[h.carrierState]:'' )}</p>
+    {h?<><p role="status">{review?'Конфликт статусов СДЭК · Ручная сверка':cancelState==='CONFIRMED'?'Отправление отменено':cancelState==='PENDING'?'Отмена на сверке':shipmentStates[h.state]+(h.carrierState?' · '+carrierStates[h.carrierState]:'' )}</p>
+     {review&&h.carrierState&&<p>Последнее сохранённое наблюдение СДЭК: {carrierStates[h.carrierState]}.</p>}
      <p>Номер тестового запроса: <code style={{overflowWrap:'anywhere'}}>{h.sellerReference}</code></p>
      {h.trackingNumber&&<p>Тестовый трек: <strong>{h.trackingNumber}</strong></p>}
      {h.observedAt&&<small>Сверено: {marketTime(h.observedAt)}</small>}
-     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} onCancellation={status=>setCarrierCancel({id:orderId,status})}/>}
+     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} shipmentReview={review} shipmentRevision={h.observedAt} onCancellation={status=>setCarrierCancel({id:orderId,status})}/>}
      {!h.providerId&&<label>UUID отправления из тестового кабинета СДЭК<input value={candidate} maxLength={36} disabled={waiting} onChange={event=>setCandidate(event.target.value.trim())} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>}
-     {cancelState==='NONE'&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting||!h.providerId&&!shipmentCandidate(candidate.trim())} onClick={()=>void act('shipment-reconcile')}>Сверить отправление</button></div>}
+     {(cancelState==='NONE'||cancelState==='CONFIRMED'||review)&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting||!h.providerId&&!shipmentCandidate(candidate.trim())} onClick={()=>void act('shipment-reconcile')}>{cancelState==='CONFIRMED'||review?'Сверить статус СДЭК':'Сверить отправление'}</button></div>}
     </>:canOperatorAct(snapshot!,'shipment-start')?<div className="usd-market-admin-form">
      <p>Отправление создаётся только для сохранённого расчёта и подтверждённой оплаты. Остатки не меняются.</p>
      <label className="usd-market-check"><input type="checkbox" checked={shipmentConfirm} disabled={waiting} onChange={event=>setShipmentConfirm(event.target.checked)}/> Подтверждаю создание тестового отправления</label>

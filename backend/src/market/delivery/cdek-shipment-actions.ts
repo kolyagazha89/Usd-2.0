@@ -4,6 +4,7 @@ import { PreviewError } from './order-preview';
 import {
   lockActiveAdmin,
   lockOrder,
+  recordCarrierObservation,
   policy,
   source,
   cdekShipmentEnabled,
@@ -129,6 +130,7 @@ async function requireFreshCarrier(t: Transport, c: Context, kind: ActionKind) {
         ))
   )
     return changed();
+  return current;
 }
 // A type with this meaning is issued only before the durable action and before any carrier write.
 export class CdekActionNotSent extends Error {}
@@ -176,7 +178,16 @@ export async function startAction(
     try {
       if (!eligible(c, kind)) return changed();
       await requirePaidBinding(tx, order, c, env);
-      await requireFreshCarrier(t, c, kind);
+      const evidence = await requireFreshCarrier(t, c, kind);
+      if (evidence.observedAt > c.s.observedAt!) {
+        // Persist the preflight watermark before dispatch, so later stale evidence cannot confirm a cancellation.
+        await tx.marketCdekSandboxShipment.update({where:{id:c.s.id},data:{
+          carrierStatus:evidence.carrierStatus,carrierState:evidence.carrierState,observedAt:evidence.observedAt,
+        }});
+        c.s.carrierStatus=evidence.carrierStatus;
+        c.s.carrierState=evidence.carrierState;
+        c.s.observedAt=evidence.observedAt;
+      }
     } catch (e) {
       if (e instanceof PreviewError && e.reason === 'HIDDEN') throw e;
       throw new CdekActionNotSent(e instanceof Error ? e.message : 'PRECHECK');
@@ -201,7 +212,7 @@ export async function startAction(
         created.observedAt !== c.s.observedAt!.getTime() || performance.now() - created.checkedAt > 6000)
       return changed();
     let state: Action['state'] = 'UNKNOWN',
-      doc: string | null = null;
+      doc: string | null = null, removedAt:Date|null=null;
     try {
       if (kind === 'WAYBILL') {
         const id = await t.paper.create(c.id);
@@ -209,10 +220,21 @@ export async function startAction(
           doc = id;
           state = 'ACCEPTED';
         }
-      } else state = await t.paper.remove(c.id, c.track);
+      } else {
+        const removal = await t.paper.remove(c.id,c.track,c.s.observedAt!);
+        state='ACCEPTED';
+        if (removal.state==='CONFIRMED' && Number.isFinite(removal.removedAt.getTime()) &&
+            removal.removedAt > c.s.observedAt! && removal.removedAt.getTime() <= Date.now()+60000) {
+          state='CONFIRMED';
+          removedAt=removal.removedAt;
+        }
+      }
     } catch {
       /* Unknown outcome. Only read-only reconciliation may follow. */
     }
+    if (removedAt) await tx.marketCdekSandboxShipment.update({
+      where:{id:c.s.id},data:{carrierStatus:'REMOVED',carrierState:'UNKNOWN',observedAt:removedAt},
+    });
     await tx.$executeRaw`UPDATE "MarketCdekSandboxAction" SET state=${state},"documentId"=${doc}::uuid WHERE "shipmentId"=${c.s.id} AND kind=${kind}`;
     a.state = state;
     a.documentId = doc;
@@ -268,25 +290,15 @@ export async function reconcileRemoval(
   env: Env = process.env,
 ) {
   return db.$transaction(async (tx) => {
-    const c = await context(tx, admin, order, env, false),
+    const c = await context(tx, admin, order, env, false, true),
       a = c.rows.find((x) => x.kind === 'CANCEL');
     if (!a) return changed();
-    if (a.state === 'CONFIRMED') return view(c);
-    const proof = await t.shipment.verify(
-      c.s.requestBody as unknown as ShipmentRequest,
-      c.id,
-    );
-    if (
-      proof.providerId !== c.id ||
-      proof.trackingNumber !== c.track ||
-      proof.carrierStatus !== 'REMOVED' ||
-      proof.observedAt < c.s.observedAt! ||
-      (proof.observedAt.getTime() === c.s.observedAt!.getTime() &&
-        c.s.carrierStatus !== 'REMOVED')
-    )
-      return view(c);
-    await tx.$executeRaw`UPDATE "MarketCdekSandboxAction" SET state='CONFIRMED' WHERE "shipmentId"=${c.s.id} AND kind='CANCEL'`;
-    a.state = 'CONFIRMED';
+    // Share reconciliation policy with order tracking, including monotonic observation and conflict handling.
+    const proof = await t.shipment.verify(c.s.requestBody as unknown as ShipmentRequest,c.id);
+    Object.assign(c.s,await recordCarrierObservation(tx,c.s,c.id,proof));
+    a.state=(await tx.marketCdekSandboxAction.findUniqueOrThrow({
+      where:{shipmentId_kind:{shipmentId:c.s.id,kind:'CANCEL'}},select:{state:true},
+    })).state as Action['state'];
     return view(c);
   }, opts);
 }

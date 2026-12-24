@@ -22,11 +22,11 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
  const ctx=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce',serviceWorkers:'block'});try{
  const id='fixture-admin-order',order='/market/admin/sandbox/orders/'+id,ship='/market/admin/sandbox/cdek/'+id,point={id:'wh',name:'Учебный склад',isActive:true};
  const providerId='39e94f35-0ba8-4efb-9254-abc2459f0859',sellerReference='USDT-123456789012345678901234567890ab',user={id:'fixture-admin',role:'ADMIN',email:'qa@example.invalid'};
- let refund=false,shipment=false,applied=false,verified=false,starts=0,applies=0,reconciles=0,waybill=false,cancel=false,cancelVerified=false,printPosts=0,deletes=0,preflightRefused=false;
+ let refund=false,shipment=false,applied=false,verified=false,starts=0,applies=0,reconciles=0,waybill=false,cancel=false,cancelVerified=false,printPosts=0,deletes=0,preflightRefused=false,conflict=false;
  const docId='96596abb-8671-44ed-82cd-a3f0ae3ee11d';
- const docs=()=>({test:true,orderId:id,canPrint:!cancel,canCancel:!cancel,waybill:waybill?{kind:'WAYBILL',state:'ACCEPTED',documentId:docId}:null,cancel:cancel?{kind:'CANCEL',state:cancelVerified?'CONFIRMED':'UNKNOWN',documentId:null}:null});
+ const docs=()=>({test:true,orderId:id,reviewOnly:conflict,canPrint:!cancel&&!conflict,canCancel:!cancel&&!conflict,waybill:waybill?{kind:'WAYBILL',state:'ACCEPTED',documentId:docId}:null,cancel:cancel?{kind:'CANCEL',state:cancelVerified?'CONFIRMED':'UNKNOWN',documentId:null}:null});
  const refunded=()=>({test:true,state:verified?'SUCCEEDED':'PENDING',fiscalState:verified?'REGISTERED':'AWAITING',currency:'RUB',totalMinor:227010,applied});
- const shipped=()=>({test:true,orderId:id,documentsEnabled:true,state:verified?'TRACKING':'UNKNOWN',sellerReference,providerId:verified?providerId:null,trackingNumber:verified?'1234567890':null,carrierState:verified?'REGISTERED':null,observedAt:verified?new Date().toISOString():null});
+ const shipped=()=>({test:true,orderId:id,documentsEnabled:true,state:conflict?'REVIEW':verified?'TRACKING':'UNKNOWN',sellerReference,providerId:verified?providerId:null,trackingNumber:verified?'1234567890':null,carrierState:conflict?'DELIVERED':verified?'REGISTERED':null,observedAt:verified?new Date().toISOString():null});
  await ctx.route('**/*',async r=>{
   const req=r.request(),url=new URL(req.url()),p=url.pathname;
   if(url.origin===base)return r.continue();if(!isCandidateApiRequest(url))return r.abort();
@@ -49,7 +49,7 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   if(p===ship+'/waybill/pdf'){assert.equal(req.method(),'GET');return r.fulfill({contentType:'application/pdf',body:'%PDF-1.4 fixture %%EOF'});}
   if(p===ship+'/cancel'){deletes++;assert.deepEqual(req.postDataJSON(),{confirmed:true});cancel=true;return r.abort('failed');}
   if(p===ship+'/cancel/reconcile'){cancelVerified=true;return r.fulfill({json:docs()});}
-  if(p===ship+'/reconcile'){reconciles++;assert.deepEqual(req.postDataJSON(),{candidate:providerId});verified=true;return r.fulfill({json:shipped()})}
+  if(p===ship+'/reconcile'){reconciles++;assert.deepEqual(req.postDataJSON(),verified?{}:{candidate:providerId});if(verified&&cancelVerified)conflict=true;verified=true;return r.fulfill({json:shipped()})}
   if(req.method()!=='GET')throw Error('Unexpected mutation '+p);
   return r.fulfill({json:[]});
  });
@@ -79,8 +79,19 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   await page.getByRole('checkbox',{name:'Подтверждаю отмену отправления'}).check();await button('Отменить тестовую доставку').click();
   await button('Проверить документы').click();assert.equal(await button('Скачать накладную PDF').count(),0);
   await button('Сверить отмену').click();await page.getByText('Отмена отправления подтверждена СДЭК.',{exact:false}).waitFor();assert.equal(printPosts,1);assert.equal(deletes,1);assert.equal(await button('Сверить отправление').count(),0);
+  // Another operator records a fresh DELIVERED response contradicting the earlier REMOVED proof.
+  conflict=true;await button('Проверить состояние заказа').click();
+  await page.getByText('Конфликт статусов СДЭК · Ручная сверка',{exact:true}).waitFor();
+  await page.getByText('Ранее СДЭК подтвердил отмену. Новый статус противоречит этому подтверждению.',{exact:false}).waitFor();
+  assert.equal(await page.getByText('Отмена отправления подтверждена СДЭК.',{exact:false}).count(),0);
+  assert.equal(await button('Скачать накладную PDF').count(),0);assert.equal(await button('Отменить тестовую доставку').count(),0);
+  await page.screenshot({path:join(out,engine+'-cancellation-conflict-'+width+'.png')});
+  const checked=page.waitForResponse(r=>new URL(r.url()).pathname===ship+'/reconcile'&&r.request().method()==='POST');
+  await button('Сверить статус СДЭК').click();await checked;
+  await page.getByText('Конфликт статусов СДЭК · Ручная сверка',{exact:true}).waitFor();assert.equal(deletes,1);
+
  }
- assert.equal(starts,1);assert.equal(reconciles,1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ assert.equal(starts,1);assert.equal(reconciles,action==='shipment'?2:1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.screenshot({path:join(out,engine+'-'+action+'-'+width+'.png')});
  console.log(engine+' '+width+' '+action+': lost write readback, mutually exclusive operation, verified confirmation, no legacy writes');
  }finally{await ctx.close()}

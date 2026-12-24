@@ -96,14 +96,16 @@ describe('isolated CDEK removal', () => {
     ['WAITING', [], 'ACCEPTED'],
     ['SUCCESSFUL', [], 'ACCEPTED'],
     ['SUCCESSFUL', [{ code: 'CREATED' }], 'ACCEPTED'],
-    ['SUCCESSFUL', [{ code: 'REMOVED' }], 'CONFIRMED'],
+    ['SUCCESSFUL', [{ code: 'REMOVED' }], 'ACCEPTED'],
+    ['SUCCESSFUL', [{ code: 'REMOVED',date_time:'2040-01-02T00:00:00Z' }], 'ACCEPTED'],
+    ['SUCCESSFUL', [{ code: 'REMOVED',date_time:'2020-01-02T00:00:00Z' }], 'ACCEPTED'],
     [
       'SUCCESSFUL',
       [
         { code: 'REMOVED', date_time: '2020-01-02T00:00:00Z' },
         { code: 'CREATED', date_time: '2020-01-01T00:00:00Z' },
       ],
-      'CONFIRMED',
+      'ACCEPTED',
     ],
     [
       'SUCCESSFUL',
@@ -129,11 +131,25 @@ describe('isolated CDEK removal', () => {
         requests: [{ type: 'DELETE', state }],
       }),
     );
-    await expect(wire.remove(shipment, tracking)).resolves.toBe(expected);
+    await expect(wire.remove(shipment, tracking, new Date(Date.now()-10000))).resolves.toEqual({state:expected});
     expect(http.mock.calls[0][0]).toBe(
       'https://api.edu.cdek.ru/v2/orders/' + shipment,
     );
     expect(http.mock.calls[0][1]?.method).toBe('DELETE');
+  });
+  it('only confirms a dated REMOVED newer than a fresh preflight and stores the proof timestamp', async () => {
+    const {http,wire}=adapter();
+    const before=new Date(Date.now()-10000), removed=new Date(Date.now()-1000);
+    const payload=(at:Date)=>Response.json({entity:{uuid:shipment,cdek_number:tracking,statuses:[
+      {code:'CREATED',date_time:before.toISOString()},
+      {code:'REMOVED',date_time:at.toISOString()},
+    ]},requests:[{type:'DELETE',state:'SUCCESSFUL'}]});
+    http.mockResolvedValueOnce(payload(removed));
+    await expect(wire.remove(shipment,tracking,before)).resolves.toEqual({state:'CONFIRMED',removedAt:removed});
+    http.mockResolvedValueOnce(payload(new Date(before.getTime()-1000)));
+    await expect(wire.remove(shipment,tracking,before)).resolves.toEqual({state:'ACCEPTED'});
+    http.mockResolvedValueOnce(payload(before));
+    await expect(wire.remove(shipment,tracking,before)).resolves.toEqual({state:'ACCEPTED'});
   });
   it.each([
     ['wrong-uuid', 'SUCCESSFUL'],
@@ -146,12 +162,12 @@ describe('isolated CDEK removal', () => {
         requests: [{ type: 'DELETE', state }],
       }),
     );
-    await expect(wire.remove(shipment, tracking)).rejects.toThrow();
+    await expect(wire.remove(shipment, tracking, new Date(Date.now()-10000))).rejects.toThrow();
   });
   it('does not convert a missing order to confirmed cancellation', async () => {
     const { http, wire } = adapter();
     http.mockResolvedValueOnce(new Response(null, { status: 404 }));
-    await expect(wire.remove(shipment, tracking)).rejects.toThrow();
+    await expect(wire.remove(shipment, tracking, new Date(Date.now()-10000))).rejects.toThrow();
     expect(http).toHaveBeenCalledTimes(1);
   });
 });

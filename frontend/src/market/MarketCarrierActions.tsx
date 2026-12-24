@@ -13,10 +13,14 @@ import {
 } from "./market-carrier-actions";
 export function MarketCarrierActions({
   id,
+  shipmentReview,
+  shipmentRevision,
   onCancellation,
 }: {
   id: string;
-  onCancellation: (status: "NONE" | "PENDING" | "CONFIRMED") => void;
+  shipmentReview: boolean;
+  shipmentRevision: string | null;
+  onCancellation: (status: "NONE" | "PENDING" | "CONFIRMED" | "CONFLICT") => void;
 }) {
   const path = "/market/admin/sandbox/cdek/" + encodeURIComponent(id);
   const [data, setData] = useState<Actions | null>(null),
@@ -26,6 +30,7 @@ export function MarketCarrierActions({
     [confirm, setConfirm] = useState(false);
   const mounted = useRef(false),
     locked = useRef(false),
+    queuedRead = useRef(false),
     uncertain = useRef<ActionKind | null>(null);
   async function read() {
     const next = parseActions(await apiGet<unknown>(path + "/actions"), id);
@@ -35,7 +40,10 @@ export function MarketCarrierActions({
   async function run(
     op: "read" | "print" | "bind" | "cancel" | "check" | "pdf",
   ) {
-    if (locked.current) return;
+    if (locked.current) {
+      if (op === "read") queuedRead.current = true;
+      return;
+    }
     locked.current = true;
     setBusy(true);
     setError("");
@@ -82,7 +90,7 @@ export function MarketCarrierActions({
         !next.cancel
           ? "NONE"
           : next.cancel.state === "CONFIRMED"
-            ? "CONFIRMED"
+            ? (next.reviewOnly ? "CONFLICT" : "CONFIRMED")
             : "PENDING",
       );
       if (
@@ -112,6 +120,10 @@ export function MarketCarrierActions({
       if (mounted.current) {
         setBusy(false);
         setConfirm(false);
+        if (queuedRead.current) {
+          queuedRead.current = false;
+          void run("read");
+        }
       }
     }
   }
@@ -121,20 +133,19 @@ export function MarketCarrierActions({
     return () => {
       mounted.current = false;
     };
-  }, []);
+  }, [shipmentReview, shipmentRevision]);
   const invoice = data?.waybill,
-    cancel = data?.cancel;
+    cancel = data?.cancel, review=shipmentReview||data?.reviewOnly===true;
   return (
     <div className="usd-market-carrier-tools" aria-label="Документы доставки">
       {busy && <small role="status">Проверяем документы…</small>}
       {error && <p role="alert">{error}</p>}
-      {data?.reviewOnly && (
-        <p>
-          Статусы расходятся. Документы доступны только для сверки состояния;
-          печать и новые запросы заблокированы.
+      {review && (
+        <p role="alert">
+          Печать, отмена и новые отправления заблокированы до ручной проверки.
         </p>
       )}
-      {data && !data.reviewOnly && !cancel && (
+      {data && !review && !cancel && (
         <>
           {invoice ? (
             <>
@@ -213,11 +224,11 @@ export function MarketCarrierActions({
         <>
           <p role="status">
             {cancel.state === "CONFIRMED"
-              ? "Отмена отправления подтверждена СДЭК."
+              ? review ? "Ранее СДЭК подтвердил отмену. Новый статус противоречит этому подтверждению." : "Отмена отправления подтверждена СДЭК."
               : "Отмена отправления ожидает подтверждения СДЭК."}{" "}
             Резерв и оплата не менялись.
           </p>
-          {!data?.reviewOnly && cancel.state !== "CONFIRMED" && (
+          {!review && cancel.state !== "CONFIRMED" && (
             <button
               type="button"
               className="secondary-button"

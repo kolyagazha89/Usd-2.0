@@ -18,6 +18,7 @@ import {
   type CarrierDispatch,
   shipmentRequest,
   type ShipmentRequest,
+  type VerifiedShipment,
 } from './cdek-shipment-wire';
 import { DeliveryError, clean, integer, snapshot, type QuoteInput } from './delivery-contract';
 import {
@@ -479,6 +480,35 @@ export async function createCdekSandboxShipment(
     { timeout: 20000 },
   );
 }
+/** Called under the same order lock for tracking and action reconciliation. Cancellation evidence is durable, not reversible by a carrier status. */
+export async function recordCarrierObservation(tx:Db,row:MarketCdekSandboxShipment,id:string,evidence:VerifiedShipment) {
+  const at=evidence.observedAt.getTime(),prev=row.observedAt?.getTime();
+  if (evidence.providerId!==id || (row.trackingNumber && row.trackingNumber!==evidence.trackingNumber) ||
+      !Number.isFinite(at) || at<=0 || at>Date.now()+60000) return changed();
+  if (prev!==undefined && at<prev) return row;
+  const cancel=await tx.marketCdekSandboxAction.findUnique({where:{shipmentId_kind:{shipmentId:row.id,kind:'CANCEL'}},select:{state:true}});
+  const confirmed=cancel?.state==='CONFIRMED';
+  const contradictory=prev===at && row.carrierStatus!==evidence.carrierStatus;
+  if (contradictory || (row.carrierState==='DELIVERED' && evidence.carrierState!=='DELIVERED' && !confirmed)) {
+    return tx.marketCdekSandboxShipment.update({where:{id:row.id},data:{state:'REVIEW'}});
+  }
+  // Preserve the newest conflicting evidence and keep REVIEW until a separate manual resolution exists.
+  // Never downgrade the immutable confirmed deletion or expose it as a new available cancellation.
+  const review = Boolean(cancel && row.state==='REVIEW') ||
+    Boolean(confirmed && evidence.carrierStatus!=='REMOVED');
+  const saved=await tx.marketCdekSandboxShipment.update({
+    where:{id:row.id},
+    data:{providerId:id,trackingNumber:evidence.trackingNumber,carrierState:evidence.carrierState,
+      carrierStatus:evidence.carrierStatus,observedAt:evidence.observedAt,state:review?'REVIEW':'TRACKING'},
+  });
+  if (cancel && !confirmed && !review && evidence.carrierStatus==='REMOVED') {
+    // Includes both explicit cancellation reconciliation and generic carrier status checks.
+    await tx.marketCdekSandboxAction.update({
+      where:{shipmentId_kind:{shipmentId:row.id,kind:'CANCEL'}},data:{state:'CONFIRMED'},
+    });
+  }
+  return saved;
+}
 export async function reconcileCdekSandboxShipment(
   db: Pick<PrismaService, '$transaction'>,
   carrier: CarrierDispatch,
@@ -504,39 +534,7 @@ export async function reconcileCdekSandboxShipment(
       if (!id) throw new PreviewError('HIDDEN');
       const request = row.requestBody as unknown as ShipmentRequest;
       const evidence = await carrier.verify(request, id);
-      if (
-        evidence.providerId !== id ||
-        (row.trackingNumber && row.trackingNumber !== evidence.trackingNumber)
-      )
-        return changed();
-      if (row.observedAt && evidence.observedAt < row.observedAt)
-        return shipmentView(row);
-      if (
-        (row.observedAt &&
-          evidence.observedAt.getTime() === row.observedAt.getTime() &&
-          row.carrierStatus !== evidence.carrierStatus) ||
-        (row.carrierState === 'DELIVERED' &&
-          evidence.carrierState !== 'DELIVERED')
-      ) {
-        return shipmentView(
-          await tx.marketCdekSandboxShipment.update({
-            where: { id: row.id },
-            data: { state: 'REVIEW' },
-          }),
-        );
-      }
-      const saved = await tx.marketCdekSandboxShipment.update({
-        where: { id: row.id },
-        data: {
-          providerId: id,
-          trackingNumber: evidence.trackingNumber,
-          carrierState: evidence.carrierState,
-          carrierStatus: evidence.carrierStatus,
-          observedAt: evidence.observedAt,
-          state: 'TRACKING',
-        },
-      });
-      return shipmentView(saved);
+      return shipmentView(await recordCarrierObservation(tx,row,id,evidence));
     },
     { timeout: 20000 },
   );

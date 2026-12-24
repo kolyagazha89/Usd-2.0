@@ -49,6 +49,20 @@ const safeId=(value)=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27,40}$/i
 const asList=(value)=>Array.isArray(value)?value:null;
 const asRecord=(value)=>value&&typeof value==='object'&&!Array.isArray(value)?value:null;
 
+// Only read the immutable, actually published poster for a public stage.
+// Settings are data, not permission to fetch arbitrary URLs.
+function publishedPosterUrl(value,stageId){
+ if(typeof value!=='string'||value.trim()!==value||!value||value.length>2048)return null;
+ try{
+  const url=new URL(value,API);
+  if(url.origin!==API||url.username||url.password||url.hash)return null;
+  const prefix='/media/public-file/SITE_ASSET/stage-poster-'+stageId;
+  if(url.pathname!==prefix&&(!url.pathname.startsWith(prefix+'-')||!/^[-A-Za-z0-9]+$/.test(url.pathname.slice(prefix.length+1))))return null;
+  return url.origin+url.pathname+url.search;
+ }catch{return null;}
+}
+
+
 export async function inspectOnlineRelease({expectedSha,request=globalThis.fetch,timeoutMs=10000}={}){
  if(typeof expectedSha!=='string'||!shaPattern.test(expectedSha))
   throw new Error('Expected SHA must be exactly 40 lowercase hexadecimal characters');
@@ -91,19 +105,34 @@ export async function inspectOnlineRelease({expectedSha,request=globalThis.fetch
  await json('public-directions',API+'/directions',p=>Boolean(asList(p)),{allowEmpty:false});
  await json('public-records',API+'/records/current',p=>Boolean(asList(p)));
  await json('public-teams',API+'/teams/public',p=>Boolean(asList(p)));
- await json('public-settings',API+'/site-settings/public',p=>Boolean(asRecord(p)&&asRecord(p.settings)));
+ const settingsPayload=await json('public-settings',API+'/site-settings/public',p=>Boolean(asRecord(p)&&p.success===true&&asRecord(p.settings)&&asRecord(p.settings.homepage)));
  const seasonId=seasons?.[0]?.id;
  if(safeId(seasonId)){
   await json('team-standings',API+'/teams/public/standings?seasonId='+encodeURIComponent(seasonId),
    p=>Boolean(asRecord(p)&&asRecord(p.scope)&&Array.isArray(p.teams)));
  }else checks.push({name:'team-standings',ok:false,reason:'No valid season'});
- const stageId=stages?.[0]?.id;
- if(safeId(stageId)){
-  await check('stage-poster',API+'/media/public-file/SITE_ASSET/stage-poster-'+stageId,async response=>{
+ const settings=settingsPayload?.settings;
+ const publicPrerequisites=checks.some(c=>c.name==='public-stages'&&c.ok)&&checks.some(c=>c.name==='public-settings'&&c.ok);
+ const posterMap=settings?.homepage?.stagePosters;
+ if(!publicPrerequisites)checks.push({name:'stage-poster',ok:false,reason:'No valid public stages or settings'});
+ else if(settings.homepage!==undefined&&!asRecord(settings.homepage)||posterMap!==undefined&&!asRecord(posterMap)){
+  checks.push({name:'stage-poster',ok:false,reason:'Invalid published poster settings'});
+ }else{
+  const published=[];
+  let invalid=false;
+  for(const stage of stages){
+   if(!posterMap||!Object.hasOwn(posterMap,stage.id))continue;
+   const url=publishedPosterUrl(posterMap[stage.id],stage.id);
+   if(!url){invalid=true;break;}
+   published.push(url);
+  }
+  if(invalid)checks.push({name:'stage-poster',ok:false,reason:'Invalid published poster settings'});
+  else if(!published.length)checks.push({name:'stage-poster',ok:true,outcome:'not-applicable',reason:'No poster published for public stages'});
+  else await check('stage-poster',published[0],async response=>{
    if(response.status!==200)throw new Error('Media read failed');
    await hasBody(response);
   });
- }else checks.push({name:'stage-poster',ok:false,reason:'No valid stage'});
+ }
  await check('admin-access-control',API+'/statistics/overview',async response=>{
   if(response.status!==401&&response.status!==403)throw new Error('ADMIN data readable anonymously');
  });

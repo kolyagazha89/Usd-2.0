@@ -41,30 +41,24 @@ function validRequest(
 }
 // REMOVED is the carrier's documented deletion code. If there is a history,
 // require an unambiguous latest timestamp; order of the returned array is not a chronology.
-function removedLast(statuses: unknown): boolean {
-  if (!Array.isArray(statuses) || !statuses.length) return false;
-  if (statuses.length === 1) return statuses[0]?.code === 'REMOVED';
+function latestRemoval(statuses: unknown, min: number, max: number): Date | null {
+  if (!Array.isArray(statuses) || !statuses.length) return null;
   const parsed = statuses.map((s: unknown) =>
     object(s) &&
     typeof s.code === 'string' &&
+    /^[A-Z0-9_]+$/.test(s.code) &&
     typeof s.date_time === 'string' &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(
-      s.date_time,
-    )
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(s.date_time)
       ? { code: s.code, at: Date.parse(s.date_time) }
       : null,
   );
-  if (
-    parsed.some(
-      (s) => !s || !Number.isFinite(s.at) || s.at > Date.now() + 60000,
-    )
-  )
-    return false;
-  const latest = Math.max(...parsed.map((s) => s!.at));
-  return parsed
-    .filter((s) => s!.at === latest)
-    .every((s) => s!.code === 'REMOVED');
+  if (parsed.some(s => !s || !Number.isFinite(s.at) || s.at <= 0 || s.at > max))
+    return null;
+  const latest = Math.max(...parsed.map(s => s!.at));
+  return latest >= min && parsed.filter(s => s!.at === latest).every(s => s!.code === 'REMOVED')
+    ? new Date(latest) : null;
 }
+export type RemovalEvidence = {state:'ACCEPTED'} | {state:'CONFIRMED';removedAt:Date};
 export interface PrintedWaybill {
   create(shipmentId: string): Promise<string>;
   bind(doc: string, shipmentId: string, tracking: string): Promise<void>;
@@ -74,7 +68,8 @@ export interface CarrierRemoval {
   remove(
     shipmentId: string,
     tracking: string,
-  ): Promise<'CONFIRMED' | 'ACCEPTED'>;
+    preflightAt: Date,
+  ): Promise<RemovalEvidence>;
 }
 export class CdekWaybillWire implements PrintedWaybill, CarrierRemoval {
   constructor(
@@ -202,8 +197,10 @@ export class CdekWaybillWire implements PrintedWaybill, CarrierRemoval {
       return fail();
     return bytes;
   }
-  async remove(shipmentId: string, tracking: string) {
-    if (!validUuid(shipmentId) || !/^\d{5,24}$/.test(tracking))
+  async remove(shipmentId: string, tracking: string, preflightAt: Date): Promise<RemovalEvidence> {
+    const started = Date.now(), previous = preflightAt.getTime();
+    if (!validUuid(shipmentId) || !/^\d{5,24}$/.test(tracking) ||
+      !Number.isFinite(previous) || previous <= 0 || previous > started + 60000)
       return fail('INPUT');
     const d = await boundedJson(
       await this.send('/orders/' + shipmentId, 'DELETE'),
@@ -218,10 +215,10 @@ export class CdekWaybillWire implements PrintedWaybill, CarrierRemoval {
     )
       return fail('BINDING');
     // Acknowledgement is not completion. No later 404, missing entity or timeout authorizes a refund.
-    const final =
-      validRequest(d, 'DELETE', ['SUCCESSFUL']) &&
-      String(d.entity.cdek_number) === tracking &&
-      removedLast(d.entity.statuses);
-    return final ? ('CONFIRMED' as const) : ('ACCEPTED' as const);
+    const removedAt = validRequest(d, 'DELETE', ['SUCCESSFUL']) &&
+      String(d.entity.cdek_number) === tracking
+      ? latestRemoval(d.entity.statuses, Math.max(previous + 1, started - 60000), Date.now() + 60000)
+      : null;
+    return removedAt ? {state:'CONFIRMED',removedAt} : {state:'ACCEPTED'};
   }
 }

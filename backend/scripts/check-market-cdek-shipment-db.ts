@@ -431,9 +431,15 @@ async function run() {
     assert.equal((await reconcileRemoval(db,transport,admin.id,order.id,docEnv)).cancel?.state,'UNKNOWN');
     await assert.rejects(reconcileRemoval(db,{...transport,shipment:{verify:async()=>{throw Error('404')}}},admin.id,order.id,docEnv),/404/);
     assert.equal((await readActions(db,admin.id,order.id,docEnv)).cancel?.state,'UNKNOWN');
-    status='REMOVED';time=new Date(Date.now());
+    // Old REMOVED predating the fresh preflight is not a cancellation receipt.
+    status='REMOVED';time=new Date(Date.now()-5000);
+    assert.equal((await reconcileRemoval(db,transport,admin.id,order.id,docEnv)).cancel?.state,'UNKNOWN');
+    time=new Date(Date.now());
     assert.equal((await reconcileRemoval(db,transport,admin.id,order.id,docEnv)).cancel?.state,'CONFIRMED');
     assert.equal((await reconcileRemoval(db,transport,admin.id,order.id,docEnv)).cancel?.state,'CONFIRMED');
+    const removedAt=time;
+    assert.equal((await readCdekSandboxShipment(db,order.id,env)).carrierStatus,'REMOVED');
+    assert.equal((await readCdekSandboxShipment(db,order.id,env)).observedAt,removedAt.toISOString());
     await assert.rejects(db.$executeRaw`UPDATE "MarketCdekSandboxAction" SET state='UNKNOWN' WHERE kind='CANCEL'`,/immutable CDEK action identity/);
     // Contradictory carrier evidence must not hide the durable cancellation from the operator.
     const flipReview=()=>db.marketCdekSandboxShipment.update({where:{orderId:order.id},data:{state:'REVIEW'}});
@@ -444,7 +450,7 @@ async function run() {
     await db.marketCdekSandboxShipment.update({where:{orderId:order.id},data:{state:'TRACKING'}});
     assert.equal(await db.marketCdekSandboxAction.count(),2);assert.equal(printPosts,1);assert.equal(deletes,1);
     status = 'DELIVERED';
-    time = new Date(Date.now());
+    time = new Date(Math.max(Date.now(),removedAt.getTime()+1));
     const delivered = await reconcileCdekSandboxShipment(
       db,
       dispatch,
@@ -454,6 +460,7 @@ async function run() {
       admin.id,
     );
     assert.equal(delivered.carrierState, 'DELIVERED');
+    assert.equal(delivered.state, 'REVIEW', 'new delivered evidence contradicts an immutable confirmed carrier cancellation');
     status = 'CREATED';
     time = new Date(Date.now() - 5000);
     assert.equal(
@@ -469,6 +476,18 @@ async function run() {
       ).carrierState,
       'DELIVERED',
     );
+    // Replayed old deletion evidence must not hide a newer conflict. Even a new positive observation cannot self-clear REVIEW.
+    status='REMOVED';time=removedAt;
+    let checked=await reconcileCdekSandboxShipment(db,dispatch,order.id,undefined,env,admin.id);
+    assert.equal(checked.state,'REVIEW');assert.equal(checked.carrierState,'DELIVERED');
+    assert.equal((await readActions(db,admin.id,order.id,docEnv)).cancel?.state,'CONFIRMED');
+    status='CREATED';time=new Date(Date.now()+1);
+    checked=await reconcileCdekSandboxShipment(db,dispatch,order.id,undefined,env,admin.id);
+    assert.equal(checked.state,'REVIEW');
+    assert.equal((await readActions(db,admin.id,order.id,docEnv)).reviewOnly,true);
+    await assert.rejects(start('CANCEL'),/HIDDEN/);
+    await assert.rejects(downloadWaybill(db,transport,admin.id,order.id,docEnv),/HIDDEN/);
+    assert.equal(deletes,1);assert.equal(printPosts,1);
     await assert.rejects(
       db.$transaction((tx) => assertNoCdekDispatch(tx, order.id)),
       /ORDER_CHANGED/,
