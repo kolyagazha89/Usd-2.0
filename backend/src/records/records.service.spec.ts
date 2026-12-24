@@ -226,6 +226,22 @@ describe('RecordsService', () => {
     expect(tx.record.create).not.toHaveBeenCalled();
   });
 
+  it('does not reassign an official record to a historical Bass Race class listed under SPL', async () => {
+    const row = result('candidate', 149.9, '2026-05-01T10:00:00.000Z');
+    row.registrationClass.class.name = 'Bass Race 149.9';
+    const tx = jest.fn(async () => ({}));
+    const db = {
+      record: {findUnique: jest.fn(async () => ({id:'record', resultId:row.id, classId:'class-1'}))},
+      result: {findUnique: jest.fn(async () => row)},
+      disqualification: {findFirst: jest.fn(async () => null)},
+      $transaction: tx,
+    };
+    await expect(new RecordsService(db as never).updateManualRecord(
+      'record',row.id,null,{user:{role:'ADMIN'}} as never,
+    )).rejects.toMatchObject({status:409});
+    expect(tx).not.toHaveBeenCalled();
+  });
+
   it('allows record recalculation for Storm Wall classes', async () => {
     const tx = setupRecalc([result('storm', 18.4, '2026-05-01T10:00:00.000Z')]);
     tx.class.findUnique.mockResolvedValue({

@@ -1,3 +1,4 @@
+import {isBassRaceClass} from '../common/bassrace-class';
 import {mayPublish} from '../participants/publication-consent';
 type Person=NonNullable<Parameters<typeof mayPublish>[0]>&{id:string;firstName:string;lastName:string;middleName?:string|null;city?:string|null;team?:string|null};
 type Measurement={id:string;value:unknown;unit:string;registration:{participant:Person;stage:{id:string;name:string;date:Date}};registrationClass:{class:{id:string;name:string;code?:string|null;direction:{name:string}}}};
@@ -18,7 +19,7 @@ export function createPublicSeasonBoard(version:string|null){
   }
   if(p.team?.trim()&&mayPublish(p,'team',version))teams.add(p.team.trim().toLocaleLowerCase('ru'));
   const cls=row.registrationClass.class,direction=cls.direction.name;
-  if(!['DB','MPS'].includes(row.unit)||/bassrace|басс?рейс/i.test([cls.name,cls.code,direction].join(' ').replace(/[^\p{L}\p{N}]/gu,'')))continue;
+  if(!['DB','MPS'].includes(row.unit)||isBassRaceClass(cls))continue;
   const key=cls.id+'|'+row.unit;
   if(!groups.has(key))groups.set(key,{key,className:cls.name,direction,unit:row.unit,best:new Map()});
   const group=groups.get(key)!,stage=row.registration.stage,date=stage.date.toISOString(),old=group.best.get(p.id);

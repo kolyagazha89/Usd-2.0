@@ -39,3 +39,13 @@ it('keeps global positions, including a tie across page boundaries', () => {
  expect(group.offset).toBe(30);
  expect(group.rows.map(result=>result.place)).toEqual([1,1,1,1,1]);
 });
+
+it('keeps similar-looking custom classes in SPL statistics and rejects explicit BassRace', () => {
+ const board=buildPublicSeasonBoard([
+  row(participant('en'),141,'DB','SPL Bass Racer','SPL','SPL_CUSTOM'),
+  row(participant('ru'),140,'DB','Бас-рейсер','SPL','SPL_CUSTOM_RU'),
+  row(participant('code'),139,'DB','129.9','SPL','USD_BASS-RACER_129'),
+  row(participant('bass'),129,'DB','129.9','SPL','USD_BASS-RACE_129'),
+ ],version);
+ expect(board.groups.map(g=>g.rows[0].participantId).sort()).toEqual(['code','en','ru']);
+});

@@ -58,7 +58,10 @@ export async function runPublicNavigation(){
     assert.equal(location.pathname,'/stages','a nested action must not trigger the parent card keyboard navigation');
     await click([...beta.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.includes('Об этапе'))!);
     assert.equal(location.pathname,'/stages/beta');
-    await click([...document.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes('Результаты этапа'))!);
+    const protocolLink=document.querySelector<HTMLAnchorElement>('.passport-event-hero a[href="/results?stageId=beta"]');
+    assert.ok(protocolLink,'a published stage links directly to the official protocol');
+    assert.match(protocolLink.textContent??'',/Результаты этапа/);
+    await click(protocolLink);
     assert.equal(location.search,'?stageId=beta');
     assertStage('beta');
 

@@ -1,4 +1,4 @@
-import {isDbRecordEligible,resultNumericValue,sortRecordRows} from '../public-result-utils.ts';
+import {isPublicBassRaceClass,isDbRecordEligible,resultNumericValue,sortRecordRows} from '../public-result-utils.ts';
 
 export function resultClass(row:any){
  return row?.registrationClass?.class??row?.class??row?.result?.registrationClass?.class??{};
@@ -53,7 +53,7 @@ const directionIdentity=(value:unknown)=>String(value??'').toLowerCase().replace
 function liveDirection(cls:any){
  const direction=String(cls?.direction?.name??'').trim(),name=directionIdentity(direction);
  const identity=[name,directionIdentity(cls?.name),directionIdentity(cls?.code)].join(' ');
- const key=identity.includes('bassrace')?'bassrace':
+ const key=isPublicBassRaceClass(cls)?'bassrace':
   identity.includes('hurrican')||identity.includes('stormwall')?'hurrican':
   identity.includes('bfspl')?'bfspl':
   identity.includes('bdw')||identity.includes('dbwspl')?'bdwspl':
