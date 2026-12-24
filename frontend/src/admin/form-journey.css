@@ -83,3 +83,14 @@ body .app-shell .main .content .walk-in-journey :is(.walk-in-class-choice,.walk-
 body .app-shell .main .content .walk-in-journey :is(.walk-in-class-choice,.walk-in-equipment-deferral)>input[type=checkbox]{width:20px;height:20px;min-height:0;min-width:0;margin:1px 0 0;padding:0}
 body .app-shell .main .content .walk-in-journey .walk-in-equipment-deferral{align-items:center;color:#334155;cursor:pointer}
 body .app-shell .main .content .walk-in-journey .config-section-title>div{display:grid;gap:3px}
+
+/* Keep the deferral control mounted so changing a class never moves the next row. */
+body .app-shell .main .content .walk-in-journey .walk-in-equipment-deferral:has(input:disabled){cursor:default}
+body .app-shell .main .content .walk-in-journey #walk-in-classes .stage-class-modal-list{max-height:none;overflow:visible}
+.walk-in-equipment-summary{display:grid;min-width:0;gap:4px;padding-block:6px;color:#243244}
+.walk-in-equipment-summary dl{display:grid;margin:0}
+.walk-in-equipment-summary dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:10px;padding-block:6px;border-bottom:1px solid #d5dbe4}
+.walk-in-equipment-summary :is(dt,dd){margin:0;overflow-wrap:anywhere}
+.walk-in-equipment-summary dd{text-align:end;font-size:.85em}
+.walk-in-equipment-summary dd[data-status=ready]{color:#14563e}
+.walk-in-equipment-summary dd[data-status=missing]{color:#80520e}

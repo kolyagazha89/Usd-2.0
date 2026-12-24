@@ -16,7 +16,7 @@ import {loadOperationalStages} from './operational-stages';
 import {isPastStageCalendar} from './stage-calendar';
 import {AdminEntityLink} from './AdminEntityLink';
 import './form-journey.css';
-import {walkInEquipmentReadiness,walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,searchWalkInProfiles,retainWalkInConfiguration} from './walk-in-form-journey';
+import {summarizeWalkInEquipment,walkInEquipmentReadiness,walkInConfigurationOptions,walkInNextStep,walkInStepProgress,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,searchWalkInProfiles,retainWalkInConfiguration} from './walk-in-form-journey';
 import {readViewState,useViewState,useEditorScroll,seasonYears,matchesSeason,stageYear} from './view-state';
 import {canOpenWalkInRegistration,filterInspections,isPendingEquipment,isPendingInspection,summarizeInspections} from './event-ops-model';
 import {EventOperationsNavigation} from './EventOperationsNavigation';
@@ -544,6 +544,7 @@ function InspectionRegistrationModal({initialParticipantId,additional,stageId,ac
 
  const classGroups=Object.values(stageClasses.filter((x:any)=>x.isActive!==false).reduce((acc:Record<string,{name:string;items:any[]}>,item:any)=>{const name=item.class?.direction?.name||'Без направления';if(!acc[name])acc[name]={name,items:[]};acc[name].items.push(item);return acc},{}));
  const readinessByClass=new Map(stageClasses.map(option=>[String(option.classId??option.class?.id),walkInEquipmentReadiness(selectedCar?.configurations??[],configurationVersionId,option.registrationEquipmentZone)]));
+ const equipmentByDirection=classGroups.map(group=>({name:group.name,status:summarizeWalkInEquipment(group.items.map(item=>readinessByClass.get(String(item.classId??item.class?.id))?.state??'unknown'))}));
  const missingEquipment=classIds.filter(id=>readinessByClass.get(id)?.state==='missing');
  const deferredEquipmentClassIds=missingEquipment.filter(id=>deferredEquipment.includes(id));
  const equipmentConflict=missingEquipment.length!==deferredEquipmentClassIds.length;
@@ -650,7 +651,13 @@ function InspectionRegistrationModal({initialParticipantId,additional,stageId,ac
     <label>Страна<select value={newCountry} onChange={e=>{setNewCountry(e.target.value);setNewPlate('')}}><option value="RU">Россия</option><option value="BY">Беларусь</option><option value="KZ">Казахстан</option><option value="UA">Украина</option><option value="GE">Грузия</option></select></label>
     <label>Госномер<input value={newPlate} onChange={e=>setNewPlate(formatPlateInput(newCountry,e.target.value))} placeholder="А001УР01" maxLength={newCountry==='RU'?9:16} autoCapitalize="characters" inputMode="text" required/></label>
    </div><p className="field-help">Убедитесь, что выбрали правильный исторический или существующий профиль. Согласия участника подтверждаются ниже.</p><button type="button" className="primary-button" disabled={creatingCar||!legalReady||!privacyConsent||!termsAccepted||!carSelectionValid||!newPlate.trim()} onClick={()=>void createNewCar()}>{creatingCar?'Сохраняем автомобиль…':'Добавить автомобиль и продолжить'}</button><ActionError message={carError}/></section>}
-   {carId&&configurations.length>0&&<label>Конфигурация оборудования (можно заполнить позже)<select value={configurationVersionId} onChange={e=>setConfigurationVersionId(e.target.value)} disabled={!carId}><option value="">Пока не заполнена — создать черновик на этапе</option>{configurations.map((cfg:any)=><option key={cfg.id} value={cfg.id}>{cfg.label}</option>)}</select></label>}
+   {carId&&configurations.length>0&&<label>Конфигурация оборудования<select value={configurationVersionId} onChange={e=>setConfigurationVersionId(e.target.value)} disabled={!carId}>{configurations.map((cfg:any)=><option key={cfg.id} value={cfg.id}>{cfg.label}</option>)}</select></label>}
+   {configurationVersionId&&equipmentByDirection.length>0&&<section className="walk-in-equipment-summary" aria-label="Готовность по направлениям">
+    <strong>Оборудование по направлениям</strong>
+    <dl>{equipmentByDirection.map(({name,status})=><div key={name}><dt>{name}</dt><dd data-status={status}>{{
+     ready:'Готово по оборудованию',missing:'Нужно заполнить',partial:'Зависит от класса',unknown:'Не проверено',unrestricted:'Без требований',
+    }[status]}</dd></div>)}</dl>
+   </section>}
    {!configurationVersionId&&carId&&<div className="notice" role="status"><Info size={16}/><span>Участник получит номер и попадёт на инспекцию. Точные характеристики аудиосистемы пока не подтверждены, их нужно заполнить позже.</span></div>}
    {(!showNewProfile||selectedParticipant)&&consentPanel}
 
@@ -658,11 +665,11 @@ function InspectionRegistrationModal({initialParticipantId,additional,stageId,ac
    <div id="walk-in-classes" className="form-wizard-panel" hidden={walkInStep!==1}>
    <div className="walk-in-identity-summary"><strong>{selectedParticipant?[selectedParticipant.lastName,selectedParticipant.firstName,selectedParticipant.middleName].filter(Boolean).join(' '):'Участник'}</strong><span>{selectedCar?[selectedCar.brand,selectedCar.model,selectedCar.registrationNumber].filter(Boolean).join(' · '):''}</span><small>Номер назначится автоматически при сохранении.</small></div>
    {configurationVersionId&&<div className="field-help"><strong>{configurations.find(option=>option.id===configurationVersionId)?.label}</strong> · <button type="button" className="secondary-button compact" onClick={()=>goWalkInStep(0)}>Изменить конфигурацию</button></div>}
-   {equipmentConflict&&<p role="alert" className="form-error">Для выбранного направления не заполнено оборудование. Выберите другую версию или явно отметьте, что участник заполнит оборудование позже.</p>}
    <div className="config-section"><div className="config-section-head"><div className="config-section-title"><div><strong>Классы этапа</strong><small>Один класс в каждом направлении; в BassRace можно выбрать несколько</small></div></div></div><p className="field-help" role="status">Всего классов: {classIds.length}. На основном номере: {primaryNumberClassCount(classIds,stageClasses)} из {MAX_PRIMARY_NUMBER_CLASSES}. BassRace можно выбрать во всех доступных классах — для дополнительных выдаются отдельные номера.</p><div className="stage-class-modal-list">{classGroups.map((group:any)=><section key={group.name} className="registration-admin-class-group"><strong>{group.name}</strong>{group.items.map((x:any)=>{const id=x.classId??x.class?.id;const checked=classIds.includes(id);const readiness=readinessByClass.get(id);const disabled=!checked&&!chooseWalkInClass(classIds,id,stageClasses).includes(id);const name=x.class?.name||x.name;return <Fragment key={id}>
      <label className={'checkbox-row walk-in-class-choice'+(checked?' is-selected':'')}><input type="checkbox" checked={checked} disabled={disabled} onChange={()=>toggleClass(id)}/><span><b>{name}</b><small>{[enumLabel(x.class?.unit||x.unit||'DB'),readiness?.label].filter(Boolean).join(' · ')}</small></span></label>
-     {checked&&readiness?.state==='missing'&&<label className="checkbox-row walk-in-equipment-deferral"><input type="checkbox" aria-label={'Оборудование для '+name+' заполнить позже'} checked={deferredEquipment.includes(id)} onChange={event=>{const checked=event.currentTarget.checked;setDeferredEquipment(previous=>checked?[...previous,id]:previous.filter(value=>value!==id))}}/><span>Участник заполнит оборудование позже</span></label>}
+     {readiness?.state==='missing'&&<label className="checkbox-row walk-in-equipment-deferral"><input type="checkbox" disabled={!checked} aria-label={'Оборудование для '+name+' заполнить позже'} checked={deferredEquipment.includes(id)} onChange={event=>{const checked=event.currentTarget.checked;setDeferredEquipment(previous=>checked?[...previous,id]:previous.filter(value=>value!==id))}}/><span>Участник заполнит оборудование позже</span></label>}
     </Fragment>})}</section>)}</div></div>
+   {equipmentConflict&&<p role="alert" className="form-error">Для выбранного направления не заполнено оборудование. Выберите другую версию или явно отметьте, что участник заполнит оборудование позже.</p>}
 
    </div>
    <div id="walk-in-review" className="form-wizard-panel" hidden={walkInStep!==2}>

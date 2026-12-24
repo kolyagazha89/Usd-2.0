@@ -66,12 +66,30 @@ try{
     await identity.getByRole('combobox').click();await page.getByRole('option',{name:/Lada/}).click();
     const version=identity.locator('select').filter({has:page.locator('option[value="sub-v1"]')});
     await version.selectOption('sub-v1');
+    assert.equal(await version.locator('option[value=""]').count(),0,'a car with a saved version must not offer a new draft');
+    const summary=identity.getByRole('region',{name:'Готовность по направлениям'});
+    await summary.waitFor();
+    assert.match(await summary.innerText(),legacy?/SPL\s+Не проверено/:/SPL\s+Готово по оборудованию[\s\S]*BFSPL\s+Нужно заполнить/);
     for(const consent of await identity.locator('.consent-stack input[type=checkbox]').all())await consent.check();
     await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-    const classes=page.locator('#walk-in-classes'),sub=classes.getByRole('checkbox',{name:/Street/}),front=classes.getByRole('checkbox',{name:/BFSPL Light/});
+    const classes=page.locator('#walk-in-classes'),sub=classes.getByRole('checkbox',{name:/^Street/}),front=classes.getByRole('checkbox',{name:/^BFSPL Light/});
     await sub.waitFor();assert.equal(await sub.isEnabled(),true);
     if(legacy){assert.equal(await front.isEnabled(),true);assert.equal(await classes.getByText('Не указана фронтальная акустика',{exact:false}).count(),0);count++;continue;}
-    assert.equal(await front.isDisabled(),true);assert.match(await front.locator('..').innerText(),/Не указана фронтальная акустика/);
+    assert.equal(await front.isEnabled(),true);assert.match(await front.locator('..').innerText(),/Не указана фронтальная акустика/);
+    await front.scrollIntoViewIfNeeded();
+    const defer=classes.getByRole('checkbox',{name:'Оборудование для BFSPL Light заполнить позже'});
+    assert.equal(await defer.isDisabled(),true);
+    const geometry=()=>classes.locator('.stage-class-modal-list').evaluate(list=>({
+     height:list.getBoundingClientRect().height,scroll:list.scrollTop,page:window.scrollY
+    }));
+    const before=await geometry();
+    await front.check();
+    await classes.getByRole('alert').waitFor();
+    const after=await geometry();
+    assert.equal(after.height,before.height,'class selection must not resize the list');
+    assert.ok(Math.abs(after.scroll-before.scroll)<=1&&Math.abs(after.page-before.page)<=1,'class selection must not jump the list or page');
+    await defer.check();assert.equal(await defer.isChecked(),true);
+    await front.uncheck();assert.equal(await defer.isChecked(),false);
     await sub.check();const fast=page.getByRole('button',{name:'Зарегистрировать и к инспекции'});
     assert.equal(await fast.isEnabled(),true);
     await classes.getByRole('button',{name:'Изменить конфигурацию'}).click();await version.selectOption('front-v1');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {walkInEquipmentReadiness,walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,retainWalkInConfiguration} from '../src/admin/walk-in-form-journey.ts';
+import {summarizeWalkInEquipment,walkInEquipmentReadiness,walkInStepProgress,walkInNextStep,walkInConfigurationOptions,walkInConsentAfterSelection,canSubmitWalkIn,chooseWalkInClass,findConfirmedWalkInRegistration,searchWalkInProfiles,retainWalkInConfiguration} from '../src/admin/walk-in-form-journey.ts';
 const registration={participantId:'person',carId:'car',classIds:['c1'],primaryClassCount:1,legalReady:true,privacyConsent:true,termsAccepted:true,rulesAccepted:true,protocolConsent:true};
 test('on-site registration gates each stage without discarding data',()=>{
  assert.deepEqual(walkInStepProgress(registration),[true,true,true]);
@@ -109,4 +109,14 @@ test('gate uses only the chosen version, canonical stage requirement and an expl
  assert.equal(walkInEquipmentReadiness(configs,'one',null).state,'unrestricted');
  assert.equal(canSubmitWalkIn(1,walkInStepProgress({...registration,equipmentConflict:true})),false);
  assert.equal(walkInNextStep(1,walkInStepProgress({...registration,equipmentConflict:true})),1);
+});
+
+test('the first-step equipment summary distinguishes ready, missing, mixed and legacy directions',()=>{
+ assert.equal(summarizeWalkInEquipment(['ready','ready']),'ready');
+ assert.equal(summarizeWalkInEquipment(['missing','missing']),'missing');
+ assert.equal(summarizeWalkInEquipment(['ready','missing']),'partial');
+ assert.equal(summarizeWalkInEquipment(['unrestricted','missing']),'partial');
+ assert.equal(summarizeWalkInEquipment(['unrestricted']),'unrestricted');
+ assert.equal(summarizeWalkInEquipment(['unknown','missing']),'unknown');
+ assert.equal(summarizeWalkInEquipment([]),'unknown');
 });

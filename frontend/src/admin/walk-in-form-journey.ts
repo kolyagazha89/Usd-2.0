@@ -35,6 +35,15 @@ export function walkInEquipmentReadiness(configurations:readonly WalkInConfigura
  return {state:ready?'ready':'missing',label:labels[zone as keyof typeof labels][ready?0:1]};
 }
 
+/** Summarize equipment only, not entry eligibility. Never infer a missing
+ * zone if the server doesn't provide its projection (e.g. older LAN API). */
+export function summarizeWalkInEquipment(states:readonly EquipmentReadiness['state'][]):EquipmentReadiness['state']|'partial'{
+ const distinct=new Set(states);
+ if(!distinct.size||distinct.has('unknown'))return 'unknown';
+ if(distinct.size===1)return states[0];
+ return distinct.has('missing')?'partial':'ready';
+}
+
 export type WalkInConsents=Pick<WalkInFormState,'privacyConsent'|'termsAccepted'|'rulesAccepted'|'protocolConsent'>;
 /** A successful creation binds the current draft to its new ID; selecting
  * another person must never inherit that draft's personal confirmations. */
