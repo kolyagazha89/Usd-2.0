@@ -1,4 +1,5 @@
 import {useLayoutEffect,useRef,useState,type ReactNode,Fragment} from 'react';
+import {StudioWorkThumbnail} from './StudioWorkThumbnail';
 import ArticleBody from '../garage-journal/ArticleBody';
 import {ArrowUpRight,ArrowRight} from 'lucide-react';
 import {Link} from '../public/PremiumUI';
@@ -41,7 +42,7 @@ export function StudioPortfolio({studioId,works,onOpen}:{studioId:string;works:S
    const cover=work.photos?.[0],href=studioWorkPath(studioId,studioWorkKey(work,index));
    return <article className="usd-studio-work" key={studioWorkKey(work,index)}>
     <Link className="usd-studio-work-link" to={href} onNavigate={()=>onOpen(href)} aria-label={'Открыть работу: '+work.title}>
-     {cover&&<div className="usd-studio-work-cover"><img src={studioWorkPhotoUrl(studioId,cover.id)} alt="" loading="lazy"/></div>}
+     {cover&&<StudioWorkThumbnail className="usd-studio-work-cover" src={studioWorkPhotoUrl(studioId,cover.id)}/>}
      <div className="usd-studio-work-copy"><h4>{work.title}</h4>
       {work.description&&<p>{work.description}</p>}
       <span className="usd-studio-work-open">Читать о проекте <ArrowRight size={17} aria-hidden/></span>

@@ -125,3 +125,28 @@ test('gallery permission and metadata come from one database snapshot; object st
  expect(snapshot).toHaveBeenCalledTimes(2);
  expect(media.readStudioPhoto).toHaveBeenCalledTimes(2);
 });
+
+test('logo uploads use their own registry, never replace work files and remain private until selected',async()=>{
+ const {service,media,app,profile,settings}=fixture();
+ profile.works=[{title:'Публичная работа',photos:[photo]}];
+ const file={buffer:Buffer.from('bytes'),mimetype:'image/png'};
+ const first=await service.upload('owner',studioId,file,'logo');
+ const second=await service.upload('owner',studioId,file,'logo');
+ expect(app.profile.studioWorkUploads).toEqual([{id:photoId,contentType:'image/png'}]);
+ expect(app.profile.studioLogoUploads).toEqual([{id:first.id,contentType:'image/png'},{id:second.id,contentType:'image/png'}]);
+ expect(media.writeStudioPhoto).toHaveBeenNthCalledWith(1,'private/studio-logo/'+applicationId+'/'+first.id,file.buffer,file.mimetype);
+ await expect(service.publicPhoto(studioId,first.id)).rejects.toMatchObject({status:404});
+ profile.logoPhotoId=first.id;
+ await expect(service.publicPhoto(studioId,first.id)).resolves.toMatchObject({contentType:'image/png'});
+ expect(media.readStudioPhoto).toHaveBeenLastCalledWith('private/studio-logo/'+applicationId+'/'+first.id);
+ profile.logoPhotoId=second.id;
+ await expect(service.publicPhoto(studioId,first.id)).rejects.toMatchObject({status:404});
+ await expect(service.ownerPhoto('owner',studioId,first.id)).resolves.toMatchObject({contentType:'image/png'});
+ // Registry membership alone cannot make a rejected/cleared logo public.
+ profile.logoPhotoId=undefined;
+ await expect(service.publicPhoto(studioId,second.id)).rejects.toMatchObject({status:404});
+ await expect(service.publicPhoto(studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+ settings.navigation.featureControls.usdPro=false;
+ await expect(service.ownerPhoto('owner',studioId,second.id)).resolves.toMatchObject({contentType:'image/png'});
+ expect(media.readStudioPhoto).toHaveBeenLastCalledWith('private/studio-logo/'+applicationId+'/'+second.id);
+});

@@ -5,6 +5,10 @@ import {Test} from '@nestjs/testing';
 import request from 'supertest';
 import {JwtAuthGuard} from '../src/auth/jwt-auth.guard';
 import {RolesGuard} from '../src/auth/roles.guard';
+import {randomUUID} from 'node:crypto';
+import {normalizeStudioImage} from '../src/media/studio-image-normalization';
+import {StudioDiscussionController} from '../src/site-settings/studio-discussion.controller';
+import {StudioDiscussionService} from '../src/site-settings/studio-discussion.service';
 import {MediaService} from '../src/media/media.service';
 import {PrismaModule} from '../src/prisma/prisma.module';
 import {PrismaService} from '../src/prisma/prisma.service';
@@ -32,15 +36,19 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
  const flag='USD_STUDIO_OWNER_VISIBILITY_ENABLED',prior=process.env[flag];
  let pg:PrismaService,app:INestApplication;
  let byteRead=0;
+ const logoObjects=new Map<string,Buffer>();
+ const logoFixture=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64');
+ const logoReplacement=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC','base64');
  const tokens:Record<string,string>={};
  beforeAll(async()=>{
   const url=new URL(process.env.DATABASE_URL??'');
   if(!['postgres:','postgresql:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||
    url.pathname!=='/usd_studio_owner_visibility_test'||url.search||url.hash)throw new Error('Empty loopback usd_studio_owner_visibility_test database required');
   delete process.env[flag];
-  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[StudioApplicationsController,SiteSettingsController],providers:[
-   StudioApplicationsService,SiteSettingsService,StudioGalleryService,
-   {provide:MediaService,useValue:{readStudioPhoto:async()=>{byteRead++;return photoBytes;}}},
+  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[StudioApplicationsController,SiteSettingsController,StudioDiscussionController],providers:[
+   StudioApplicationsService,SiteSettingsService,StudioGalleryService,StudioDiscussionService,
+   {provide:MediaService,useValue:{readStudioPhoto:async(key:string)=>{byteRead++;return logoObjects.get(key)??photoBytes;},
+    writeStudioPhoto:async(key:string,bytes:Buffer,type:string)=>{logoObjects.set(key,normalizeStudioImage(bytes,type));}}},
   ]}).compile();
   pg=compiled.get(PrismaService);app=compiled.createNestApplication();
   await pg.$connect();
@@ -215,4 +223,109 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   expect((await pg.studioApplication.findUniqueOrThrow({where:{id:pending.id}})).state).toBe('ACCEPTED');
   expect(await pg.auditLog.count({where:{entityId:pending.id,action:'STUDIO_APPLICATION_ACCEPTED'}})).toBe(1);
  },40000);
+ it('owns and versions a dedicated logo without altering archived articles, discussions or work pictures',async()=>{
+  process.env[flag]='true';
+  // Keep the HTTP listener alive across the simultaneous multipart and CAS requests.
+  await app.listen(0,'127.0.0.1');
+  const http=request(app.getHttpServer()),base='/studio-applications',publicPath='/site-settings/public?view=site';
+  const read=(who:string,path:string)=>http.get(path).set('Authorization',tokens[who]).expect(200);
+  const own=async()=> (await read(owner,portPath)).body.items.find((r:{id:string})=>r.id===studioId);
+  const pub=async()=> (await http.get(publicPath).expect(200)).body.settings.partners.find((r:{id:string})=>r.id===studioId);
+  const revise=(body:unknown,actor=owner)=>http.patch(portPath+'/'+studioId+'/logo').set('Authorization',tokens[actor]).send(body);
+  const upload=(actor:string,bytes:Buffer,studio=studioId)=>http.post(portPath+'/'+studio+'/logo').set('Authorization',tokens[actor]).attach('file',bytes,{filename:'fixture.png',contentType:'image/png'});
+  const media=(id:string)=>base+'/public/'+studioId+'/photos/'+id,privateMedia=(id:string)=>portPath+'/'+studioId+'/photos/'+id;
+  const adminSettings=async()=> (await read(admin,'/site-settings')).body.settings;
+  const adminPatch=(fields:Record<string,unknown>)=>http.patch('/site-settings').set('Authorization',tokens[admin]).send(fields);
+  const editCard=async(fn:(row:Record<string,unknown>)=>unknown,status=200)=>{const s=await adminSettings();return adminPatch({_partnersRevision:s._partnersRevision,partners:s.partners.map(
+   (r:Record<string,unknown>)=>r.id===studioId?fn(r):r)}).expect(status);};
+  const articleId=randomUUID(),workPath=portPath+'/'+studioId+'/works/'+articleId;
+  const discussion='/studio-discussions/studios/'+studioId+'/works/'+articleId;
+  const archive=(action:'withdraw'|'restore',revision:string)=>http.patch(workPath+'/visibility').set('Authorization',tokens[owner]).send({action,revision});
+  const chosen=await own();
+  expect(chosen).toMatchObject({canManageStudioLogo:true});
+  await http.patch(workPath+'/document').set('Authorization',tokens[owner]).send({mode:'create',revision:chosen.revision,title:'Тестовая статья',
+   url:'https://example.test/other-work',blocks:[{kind:'paragraph',text:'Завершили настройку системы.'}]}).expect(200);
+  const comment=(await http.post(discussion+'/comments').set('Authorization',tokens[other]).send({body:'Хорошая настройка',requestKey:randomUUID()}).expect(201)).body;
+  await http.put(discussion+'/reaction').set('Authorization',tokens[other]).expect(200);
+  await archive('withdraw',(await own()).revision).expect(200);
+  await http.get(discussion+'/discussion').expect(404);
+  await editCard(row=>({...row,photoUrl:'/fixture-editorial-logo.png'}));
+  const official={id:'independent-official-logo-fixture',name:studio.name,tier:'STUDIO',studioPlacement:'PARTNERS',isPublished:true,isActive:true,photoUrl:'/fixture-official-image.png'};
+  const s=await adminSettings();await adminPatch({_partnersRevision:s._partnersRevision,partners:[...s.partners,official]}).expect(200);
+  const partner=async()=> (await http.get(publicPath).expect(200)).body.settings.partners.find((r:{id:string})=>r.id===official.id);
+  const originalPartner=await partner();expect(originalPartner).toMatchObject(official);
+  const before=await own(),privateBefore=(await pg.studioApplication.findUniqueOrThrow({where:{id:appId}})).profile as Record<string,unknown>;
+  expect(before.photoUrl).toBe('/fixture-editorial-logo.png');
+  await http.post(portPath+'/'+studioId+'/logo').set('Authorization',tokens[owner]).expect(400);
+  await http.post(portPath+'/'+studioId+'/logo').attach('file',logoFixture,{filename:'fixture.png',contentType:'image/png'}).expect(401);
+  await upload(admin,logoFixture).expect(404);await upload(other,logoFixture).expect(404);await upload(owner,Buffer.from('invalid image')).expect(400);
+  expect(logoObjects.size).toBe(0);
+  const first=(await upload(owner,logoFixture).expect(201)).body.id;
+  const second=(await upload(owner,logoReplacement).expect(201)).body.id;
+  const allOther=(await read(other,portPath)).body.items;
+  // Get a different applicant's real logo registry, not merely an unknown UUID.
+  let otherId=allOther[0]?.id;
+  if(!otherId){
+   const applied=(await http.post(base+'/me').set('Authorization',tokens[other]).send({name:'Другая студия',city:'Москва',services:['DSP'],
+    contactUrl:'https://example.test/studio-two',acknowledged:true}).expect(201)).body;
+   otherId=(await http.patch(base+'/admin/'+applied.id).set('Authorization',tokens[admin]).send({action:'ACCEPT',reason:'Тест'}).expect(200)).body.partnerId;
+  }
+  const foreign=(await upload(other,logoFixture,otherId).expect(201)).body.id;
+  await http.get(media(first)).expect(404);
+  await read(owner,privateMedia(first));await http.get(privateMedia(first)).set('Authorization',tokens[other]).expect(404);
+  expect((await own()).revision).toBe(before.revision);
+  await revise({revision:before.revision,logoPhotoId:pic}).expect(400);
+  await revise({revision:before.revision,logoPhotoId:foreign}).expect(400);
+  await revise({revision:before.revision,logoPhotoId:'https://example.test/logo.png'}).expect(400);
+  await revise({revision:before.revision}).expect(400);
+  await revise({revision:before.revision,logoPhotoId:first},other).expect(404);
+  await revise({revision:before.revision,logoPhotoId:first},admin).expect(404);
+  await http.patch(portPath+'/'+studioId+'/logo').send({revision:before.revision,logoPhotoId:first}).expect(401);
+  await revise({revision:'0'.repeat(64),logoPhotoId:first}).expect(409);
+  const select=async(logoPhotoId:string|null,revision?:string)=> (await revise({revision:revision??(await own()).revision,logoPhotoId}).expect(200).expect('Cache-Control','private, no-store')).body;
+  await http.patch(portPath+'/'+studioId+'/works/'+randomUUID()+'/document').set('Authorization',tokens[owner]).send({mode:'create',revision:before.revision,
+   title:'Работа с отдельным фото',blocks:[{kind:'image',assetId:first,alt:'Логотип вместо фото',caption:'',cover:true}]}).expect(400);
+  const once=await select(first,before.revision),empty=await select(null,once.revision);
+  expect(empty.profile).toEqual(before.profile);
+  expect(empty.revision).not.toBe(before.revision);
+  await revise({revision:before.revision,logoPhotoId:first}).expect(409);
+  const saved=await select(first,empty.revision);
+  expect(saved).toMatchObject({profile:{...before.profile,logoPhotoId:first},photoUrl:before.photoUrl});
+  expect(saved.revision).not.toBe(before.revision);
+  expect(await pub()).toMatchObject({studioProfile:{logoPhotoId:first},photoUrl:before.photoUrl});
+  expect(await pub()).not.toHaveProperty('logoRevision');
+  expect((await read(owner,base+'/me')).text).not.toContain('studioLogoUploads');
+  const bytes=(await http.get(media(first)).expect(200).expect('Content-Type','image/png').expect('Cache-Control','no-store').expect('X-Content-Type-Options','nosniff')).body;
+  expect(bytes.equals(logoFixture)).toBe(true);
+  await http.get(photoPath).expect(200);
+  await editCard(row=>({...row,studioProfile:{...(row.studioProfile as object),logoPhotoId:foreign}}),409);
+  await editCard(row=>{const {logoPhotoId:_,...profile}=row.studioProfile as Record<string,unknown>;return {...row,studioProfile:profile,description:'Описание редакции'};});
+  expect((await own()).profile.logoPhotoId).toBe(first);
+  const latest=await own();
+  const concurrent=await Promise.all([revise({revision:latest.revision,logoPhotoId:second}),revise({revision:latest.revision,logoPhotoId:null})]);
+  expect(concurrent.map(r=>r.status).sort()).toEqual([200,409]);
+  if((await own()).profile.logoPhotoId!==second)await select(second);
+  await http.get(media(first)).expect(404);await http.get(media(second)).expect(200);
+  const hidden=await http.patch(target).set('Authorization',tokens[owner]).send({revision:(await own()).revision,hidden:true}).expect(200);
+  expect(await pub()).toBeUndefined();expect(await partner()).toEqual(originalPartner);await http.get(media(second)).expect(404);await read(owner,privateMedia(second));
+  await http.patch(target).set('Authorization',tokens[owner]).send({revision:hidden.body.revision,hidden:false}).expect(200);
+  await adminPatch({featureControls:{usdPro:false}}).expect(200);
+  await http.get(media(second)).expect(404);await read(owner,privateMedia(second));expect(await pub()).toBeUndefined();expect(await partner()).toEqual(originalPartner);
+  await select(first);await select(null);
+  await revise({revision:before.revision,logoPhotoId:first}).expect(409);
+  await adminPatch({featureControls:{usdPro:true}}).expect(200);
+  const cleared=await own();
+  expect(cleared.profile).not.toHaveProperty('logoPhotoId');expect(await pub()).toMatchObject({photoUrl:before.photoUrl});
+  await http.get(media(first)).expect(404);await http.get(media(second)).expect(404);await read(owner,privateMedia(first));
+  const privateAfter=(await pg.studioApplication.findUniqueOrThrow({where:{id:appId}})).profile;
+  expect(privateAfter).toEqual({...privateBefore,studioLogoUploads:[{id:first,contentType:'image/png'},{id:second,contentType:'image/png'}]});
+  expect(cleared.profile.works).toEqual(before.profile.works);
+  expect(await partner()).toEqual(originalPartner);
+  expect(cleared.archivedWorks).toEqual(before.archivedWorks);
+  await archive('restore',cleared.revision).expect(200);
+  const thread=(await http.get(discussion+'/discussion').expect(200)).body;
+  expect(thread).toMatchObject({items:[{id:comment.id,body:'Хорошая настройка'}],likes:1});
+  await http.get(photoPath).expect(200);
+ },40000);
+
 });

@@ -23,6 +23,9 @@ const server=createServer(async(req,res)=>{
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1';
 const title='Шумоизоляция дверей и настройка фронта',workId='00b8a947-550c-4c78-a8b8-8ee780ff2ee2';
 const photo='fa999888-2222-4222-8222-000000000001',fixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
+const logoFixture=await readFile(new URL('./qa-fixtures/studio-mark.png',import.meta.url));
+const portraitFixture=await readFile(new URL('./qa-fixtures/studio-portrait.png',import.meta.url));
+const logoId='ba999888-2222-4222-8222-000000000001',replacementId='ba999888-2222-4222-8222-000000000002';
 const projectUrl='https://example.test/project',portfolioUrl='https://example.test/portfolio';
 const rareService='Калибровка тыла';
 const work={id:workId,title,description:'Обработали двери в два слоя и установили акустику в штатные места.',url:projectUrl,photos:[{id:photo,caption:'Фронт после настройки'}]};
@@ -34,6 +37,7 @@ const rows=[
  variant('studio-cba94023-dbe4-433f-82cb-40a02cb367a1','Точная настройка','Краснодар',['Настройка DSP','Измерение АЧХ']),
  variant('studio-dba94023-dbe4-433f-82cb-40a02cb367a1','Фронт Лаб','Тюмень',['Акустические подиумы','Диагностика']),
 ];
+rows[0].studioProfile.logoPhotoId=logoId;
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port,catalogue='/usd-pro?view=studios';
 const faults=[];
@@ -45,6 +49,10 @@ try{
   const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',serviceWorkers:'block'});
   const check=(name,ok,details)=>{if(!ok)faults.push(JSON.stringify({engine,width,name,details}));};
   let signedInOwner=false,activeRows=rows,failPhoto=false,failCatalogue=false,gate;
+  let revision=1,uploads=0,patches=0,activeLogo=logoId,mode='ok',portraitMode=false,ownerName=rows[0].name;
+  const rev=()=>revision.toString(16).padStart(64,'0');
+  const current=()=>({...rows[0],name:ownerName,profile:{...rows[0].studioProfile,logoPhotoId:activeLogo??undefined},revision:rev(),
+   canComposeStudioWork:true,canManageStudioLogo:true,canManageStudioVisibility:true,ownerHidden:false,ownerVisibilityVersion:0,archivedWorks:[]});
   const owner={id:'fixture-studio-owner',email:'studio-owner@example.test',role:'PARTICIPANT',participantId:'fixture-participant'};
   try{
    await context.route('**/*',async r=>{
@@ -53,18 +61,34 @@ try{
     if(!isCandidateApiRequest(url))return r.abort();
     if(path==='/auth/refresh')return signedInOwner?r.fulfill({json:{accessToken:'studio-keyboard-qa-only',user:owner}}):r.fulfill({status:401,json:{}});
     if(path==='/auth/me')return signedInOwner?r.fulfill({json:owner}):r.fulfill({status:401,json:{}});
-    if(path==='/studio-applications/me/cabinet')return r.fulfill({json:{items:signedInOwner?[{...rows[0],profile:rows[0].studioProfile,revision:'studio-qa-1',canComposeStudioWork:true,canManageStudioVisibility:true,ownerHidden:false,ownerVisibilityVersion:0}]:[]}});
+    if(path==='/studio-applications/me')return r.fulfill({json:width===390?{}:{items:[]}});
+    if(path==='/studio-applications/me/cabinet')return r.fulfill({json:{items:signedInOwner?[current()]:[]}});
+    if(path==='/studio-applications/me/cabinet/'+id+'/logo'){
+     if(!signedInOwner)return r.fulfill({status:403,json:{}});
+     if(r.request().method()==='POST'){uploads++;check('upload sends multipart',r.request().headers()['content-type'].startsWith('multipart/form-data;'));return r.fulfill({json:{id:replacementId}})}
+     if(r.request().method()==='PATCH'){
+      const input=r.request().postDataJSON();patches++;check('intent contains only identity and revision',Object.keys(input).sort().join(',')==='logoPhotoId,revision');
+      if(mode==='conflict'||input.revision!==rev()){mode='ok';revision++;return r.fulfill({status:409,json:{}})}
+      activeLogo=input.logoPhotoId;revision++;
+      if(mode==='lost'){mode='ok';return r.abort('failed')}
+      return r.fulfill({json:current()});
+     }
+    }
+    if(path.endsWith('/photos/'+logoId)||path.endsWith('/photos/'+replacementId)){
+     if(path.includes('/me/cabinet/')&&!signedInOwner)return r.fulfill({status:401,json:{}});
+     return r.fulfill({contentType:'image/png',body:logoFixture});
+    }
     if(path==='/site-settings/public'){
      if(gate)await gate;
      return failCatalogue?r.fulfill({status:503,json:{}}):r.fulfill({json:{settings:{features:{usdPro:true},homepage:{blocks:[]},branding:{},partners:activeRows,legal:{}}}});
     }
-    if(path.endsWith('/photos/'+photo))return failPhoto?r.fulfill({status:404,headers:{'Cache-Control':'no-store'}}):r.fulfill({contentType:'image/png',body:fixture});
+    if(path.endsWith('/photos/'+photo))return failPhoto?r.fulfill({status:404,headers:{'Cache-Control':'no-store'}}):r.fulfill({contentType:'image/png',body:portraitMode?portraitFixture:fixture});
     return r.fulfill({json:[]});
    });
    const page=await context.newPage();page.setDefaultTimeout(7500);
    page.on('pageerror',error=>faults.push(String(error)));
    const capture=async (label,screen=page)=>{
-    if(!shots||(![390,1440].includes(width)&&!['catalogue','one-studio'].includes(label)))return;
+    if(!shots||(![390,1440].includes(width)&&!['catalogue','one-studio'].includes(label)&&!(width===320&&label.startsWith('long-portrait'))))return;
     await screen.evaluate(()=>document.fonts.ready);
     await screen.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     await screen.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -169,7 +193,8 @@ try{
    const ownerArea=ownerPage.getByRole('region',{name:'Каталог студий автозвука'});
    const cabinet=ownerArea.getByRole('link',{name:'Кабинет студии',exact:true});
    await cabinet.waitFor();
-   await ownerArea.getByRole('link',{name:'Добавить студию',exact:true}).waitFor();
+   check('the owner has one directory action leading straight to the cabinet',await ownerArea.getByRole('link',{name:'Добавить студию',exact:true}).count()===0);
+   check('cabinet access needs no scroll even when more studios follow',await cabinet.evaluate(el=>el.getBoundingClientRect().bottom<innerHeight-60));
    const ownerStatus=await searchWithKeyboard(ownerPage,ownerArea,rareService,1);
    await cabinet.waitFor();
    check('owner matched-result status receives focus',await ownerStatus.evaluate(el=>document.activeElement===el));
@@ -180,23 +205,71 @@ try{
    await room.getByRole('heading',{name:'Контур',exact:true}).waitFor();
    check('the owner can start a portfolio work, not a separate article',await room.getByRole('link',{name:'Добавить работу',exact:true}).isVisible());
    await capture('cabinet',ownerPage);
+   const addAnother=room.getByRole('link',{name:'Добавить ещё студию'});
+   check('additional workshops have a real application route',/apply=1/.test(await addAnother.getAttribute('href')));
+   if(width===390||width===1440){
+    const panel=room.getByRole('region',{name:'Логотип студии'});
+    const upload=panel.getByLabel('Файл логотипа');
+    const save=panel.getByRole('button',{name:'Сохранить логотип',exact:true});
+    const beforeDraft='Несохранённое описание студии';
+    await room.locator('form.usd-studio-cabinet-profile textarea').fill(beforeDraft);
+    await upload.setInputFiles({name:'mark.png',mimeType:'image/png',buffer:logoFixture});
+    await panel.getByAltText('Новый логотип, ещё не сохранён').evaluate(img=>img.decode());
+    check('selecting a logo previews locally without publishing it',uploads===0&&patches===0);
+    mode='conflict';await save.click();await panel.getByRole('alert').filter({hasText:'На сервере другой логотип'}).waitFor();
+    check('conflict does not automatically overwrite the logo',uploads===1&&patches===1&&activeLogo===logoId);
+    mode='lost';await save.click();await panel.getByRole('status').filter({hasText:'Логотип сохранён.'}).waitFor();
+    check('fresh receipt confirms the saved logo without duplicate upload or write',uploads===1&&patches===2&&activeLogo===replacementId);
+    check('logo revision preserves unsaved owner text',await room.locator('form.usd-studio-cabinet-profile textarea').inputValue()===beforeDraft);
+    await panel.getByRole('button',{name:'Снять логотип'}).click();await panel.getByRole('button',{name:'Отмена',exact:true}).click();
+    check('cancel never removes the logo',patches===2&&activeLogo===replacementId);
+    await panel.getByRole('button',{name:'Снять логотип'}).click();await save.click();
+    await panel.getByRole('status').filter({hasText:'Логотип снят.'}).waitFor();
+    check('removing the logo affects no work or image',activeLogo===null&&patches===3&&await room.getByRole('link',{name:'Предпросмотр: '+title}).count()===1);
+    await room.locator('form.usd-studio-cabinet-profile textarea').fill(rows[0].description);
+    await addAnother.click();await ownerPage.getByRole('heading',{name:'Добавить студию в каталог'}).waitFor();
+    if(width===390)await ownerPage.getByRole('alert').filter({hasText:'Заявки не загрузились.'}).waitFor();
+    await capture('application',ownerPage);
+   }
    await ownerPage.close();
    activeRows=[rows[0]];await page.goto(base+catalogue);await countLocator(area,1).waitFor();
    await first.locator('.studio-identity-media img').evaluate(img=>img.decode());
    await capture('one-studio');
-   const add=area.getByRole('link',{name:'Добавить студию',exact:true});
-   const reachable=await add.evaluate(el=>{
-    el.scrollIntoView({block:'center',behavior:'instant'});const b=el.getBoundingClientRect();
-    return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
-   });
-   check('the add/cabinet footer is reachable above the fixed dock',reachable);
+   const action=area.getByRole('link',{name:'Кабинет студии',exact:true});
+   const reachable=await action.evaluate(el=>{const b=el.getBoundingClientRect();
+    return b.bottom<innerHeight-60&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));});
+   check('studio action is reachable above the fixed dock without scrolling',reachable);
+   check('logo and work coexist at separate URLs',await first.locator('.studio-public-logo').count()===1&&await first.locator('.studio-identity-media img').count()===1);
    failPhoto=true;await page.reload();await open.waitFor();
-   await page.waitForFunction(()=>!document.querySelector('.studio-hub-feature img'));
+   await page.waitForFunction(()=>!document.querySelector('.studio-identity-media img'));
    check('broken photo yields the same useful link without an empty rectangle',await open.isVisible()&&await first.locator('.studio-identity-media').count()===0);
-   activeRows=[{...rows[0],photoUrl:'https://api.usd-russia.ru/studio-applications/public/'+id+'/mark.png'}];
+   activeRows=[{...rows[0],studioProfile:{...rows[0].studioProfile,logoPhotoId:undefined},photoUrl:'https://api.usd-russia.ru/studio-applications/public/'+id+'/mark.png'}];
    await page.route('**/mark.png',route=>route.fulfill({contentType:'image/png',body:fixture}));
-   await page.reload();await first.locator('.studio-identity-mark img').evaluate(img=>img.decode());
-   check('published emblem is not cut off like a work photo',await first.locator('.studio-identity-mark img').evaluate(img=>getComputedStyle(img).objectFit==='contain'));
+   await page.reload();await first.locator('.studio-public-logo').evaluate(img=>img.decode());
+   check('published emblem is not cut off like a work photo',await first.locator('.studio-public-logo').evaluate(img=>getComputedStyle(img).objectFit==='contain'));
+   if([320,390,1440].includes(width)){
+    portraitMode=true;failPhoto=false;activeLogo=logoId;
+    ownerName='Студия установки и настройки автомобильного звука «Северная мастерская»';
+    activeRows=[{...rows[0],name:ownerName},rows[1]];
+    await page.goto(base+catalogue);await countLocator(area,2).waitFor();
+    const featured=area.getByRole('article').filter({has:page.getByRole('heading',{name:ownerName,exact:true})});
+    const portrait=featured.locator('.studio-identity-media[data-contain] img'),mark=featured.locator('.studio-public-logo');
+    await portrait.evaluate(img=>img.decode());await mark.evaluate(img=>img.decode());
+    const measured=await portrait.evaluate(img=>[img.naturalWidth,img.naturalHeight,getComputedStyle(img).objectFit]);
+    check('portrait work survives whole; the transparent logo stays separate',measured[0]<measured[1]&&measured[2]==='contain'&&
+     await mark.evaluate(img=>getComputedStyle(img).objectFit==='contain'&&img.naturalWidth>img.naturalHeight),measured);
+    check('long name and plain photo-less neighbour fit catalogue',await fit()&&await plain.locator('img').count()===0);
+    await capture('long-portrait-catalogue');
+    await featured.getByRole('link').click();await studio.getByRole('heading',{name:ownerName,exact:true}).waitFor();await studio.locator('.studio-public-logo').evaluate(img=>img.decode());
+    await studio.locator('.usd-studio-work-cover[data-contain] img').evaluate(img=>img.decode());
+    check('profile has one contained mark, no distortion, no overflow',await studio.locator('.studio-public-logo').count()===1&&await fit());
+    await capture('long-portrait-profile');
+    await studio.getByRole('link',{name:'Все студии автозвука'}).click();await area.getByRole('link',{name:'Кабинет студии',exact:true}).click();
+    const owners=page.getByRole('region',{name:'Кабинет студии'});
+    await owners.getByRole('heading',{name:ownerName,exact:true}).waitFor();await owners.getByAltText('Текущий логотип студии').evaluate(img=>img.decode());
+    check('long name and private logo fit owner cabinet',await fit());await capture('long-portrait-cabinet');
+    ownerName=rows[0].name;portraitMode=false;await page.goto(base+catalogue);
+   }
    activeRows=[];await page.reload();await area.getByRole('heading',{name:'Проверенные карточки ещё не опубликованы'}).waitFor();
    check('empty directory invents neither listings nor stock photos',await area.getByRole('article').count()===0&&await area.locator('img').count()===0);
    await capture('unpublished');

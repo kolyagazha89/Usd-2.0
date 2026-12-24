@@ -71,5 +71,6 @@ export function readStudioProfile(value:unknown,now=Date.now(),options:{includeE
  const portfolioUrl=url(row.portfolioUrl),contactUrl=url(row.contactUrl);
  if(portfolioUrl===undefined||contactUrl===undefined||!contactUrl)return null;
  const works=options.includeEmptyWorks&&row.works===undefined?[]:readStudioWorks(row.works);
- return {city,verifiedOn,services,portfolioUrl,contactUrl,...(works&&(options.includeEmptyWorks||works.length)?{works}:{})};
+ const logoPhotoId=typeof row.logoPhotoId==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.logoPhotoId)?row.logoPhotoId:undefined;
+ return {city,verifiedOn,services,portfolioUrl,contactUrl,...(logoPhotoId?{logoPhotoId}:{}),...(works&&(options.includeEmptyWorks||works.length)?{works}:{})};
 }

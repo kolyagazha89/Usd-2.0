@@ -45,3 +45,10 @@ export class StudioWorkOrderDto{
  @IsArray() @ArrayMaxSize(8) @IsString({each:true})
  @Matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/,{each:true}) workIds!:string[];
 }
+
+
+export class StudioLogoDto{
+ @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
+ @ValidateIf((value:StudioLogoDto)=>value.logoPhotoId!==null)
+ @IsString() @Matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/) logoPhotoId!:string|null;
+}

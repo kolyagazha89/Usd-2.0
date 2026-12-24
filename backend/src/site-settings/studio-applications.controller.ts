@@ -5,7 +5,7 @@ import {StudioGalleryService,studioPhotoMaxBytes} from './studio-gallery.service
 import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req,Res,UploadedFile,UseInterceptors} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Roles} from '../auth/roles.decorator';
-import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto} from './studio-applications.dto';
+import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioLogoDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto} from './studio-applications.dto';
 import {StudioApplicationsService} from './studio-applications.service';
 
 @Controller('studio-applications')
@@ -41,6 +41,15 @@ export class StudioApplicationsController{
  @UseInterceptors(FileInterceptor('file',{limits:{fileSize:studioPhotoMaxBytes,files:1,fields:0,parts:2}}))
  uploadPhoto(@Req() req:AuthenticatedRequest,@Param('id') id:string,@UploadedFile() file?:{buffer:Buffer;mimetype:string}){
   return this.gallery.upload(req.user.sub,id,file);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('me/cabinet/:id/logo')
+ @UseInterceptors(FileInterceptor('file',{limits:{fileSize:studioPhotoMaxBytes,files:1,fields:0,parts:2}}))
+ uploadLogo(@Req() req:AuthenticatedRequest,@Param('id') id:string,@UploadedFile() file?:{buffer:Buffer;mimetype:string}){
+  return this.gallery.upload(req.user.sub,id,file,'logo');
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/logo')
+ setLogo(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:StudioLogoDto){
+  return this.service.setLogo(req.user,id,dto);
  }
  @Roles('PARTICIPANT') @Get('me/cabinet/:id/photos/:photoId')
  async privatePhoto(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Param('photoId') photoId:string,@Res() response:Response){

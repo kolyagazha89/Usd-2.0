@@ -2,14 +2,14 @@ import {randomUUID} from 'node:crypto';
 import {fromStudioApplication,studioOwnerVisibilityVersion} from './studio-placement';
 import {reorderStudioWorks} from './studio-work-order';
 import {archivedStudioWorkId,writeStudioDocument,moveStudioDocument} from './studio-work-document';
-import {asStudioObject,readStudioWorkUploads} from './studio-photo-registry';
+import {asStudioObject,readStudioLogoUploads,readStudioWorkUploads} from './studio-photo-registry';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {lockSiteSettings,catalogRevision} from './catalog-concurrency';
 import {normalizeStudioApplication,studioApplicationIdentity} from './studio-applications-policy';
-import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto} from './studio-applications.dto';
+import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibilityDto,StudioLogoDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto} from './studio-applications.dto';
 import {readStudioProfile,readStudioWorks} from './studio-profile';
 import {cabinetWorkId,retainStoredStudioWorks} from './studio-owner-reader-floor';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from './feature-controls';
@@ -17,7 +17,7 @@ import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from '.
 type Actor=AuthenticatedRequest['user'];
 const select={id:true,name:true,profile:true,description:true,state:true,partnerId:true,decisionReason:true,createdAt:true,resolvedAt:true} as const;
 function stripPrivateUploads<T extends {profile:unknown}>(app:T){
- const {studioWorkUploads:_,studioWorkArchive:_archive,...profile}=asStudioObject(app.profile);
+ const {studioWorkUploads:_,studioLogoUploads:_logos,studioWorkArchive:_archive,...profile}=asStudioObject(app.profile);
  return {...app,profile};
 }
 const limit=12;
@@ -42,7 +42,8 @@ function cabinetRow(value:unknown){
  // A legacy cabinet can echo a stable UUID even before the first edit.
  profile.works?.forEach((work,index)=>{work.id??=cabinetWorkId(work,index);});
  return {id:row.id,name:row.name,description:typeof row.description==='string'?row.description:'',profile,
-  canComposeStudioWork:true,canOrderStudioWorks:true,ownerHidden:row.hiddenByOwner===true,canManageStudioVisibility:canManageStudioVisibility(),
+  canComposeStudioWork:true,canOrderStudioWorks:true,canManageStudioLogo:true,
+  ...(typeof row.photoUrl==='string'&&row.photoUrl?{photoUrl:row.photoUrl}:{}),ownerHidden:row.hiddenByOwner===true,canManageStudioVisibility:canManageStudioVisibility(),
   ownerVisibilityVersion:studioOwnerVisibilityVersion(row),
   revision:catalogRevision(value),isPublished:row.isPublished===true,isActive:row.isActive!==false};
 }
@@ -120,6 +121,33 @@ export class StudioApplicationsService{
    // The client must receive the revision of the actual JSONB snapshot, not JS insertion order.
    const saved=await tx.siteSettings.update({where:{id:'default'},select:{partners:true},
     data:{partners:rows.map((row,pos)=>pos===index?next:row) as Prisma.InputJsonArray}});
+   return cabinetRow(rowsOf(saved.partners)[index]);
+  });
+ }
+ async setLogo(actor:Actor,id:string,input:StudioLogoDto){
+  requireAvailable();
+  if(!fromStudioApplication(id))throw new NotFoundException('Студия не найдена.');
+  if(input.logoPhotoId!==null&&(typeof input.logoPhotoId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.logoPhotoId)))
+   throw new BadRequestException('Выберите логотип студии.');
+  return this.db.$transaction(async tx=>{
+   await lockSiteSettings(tx);
+   // The dedicated logo registry and work archive share the application JSON.
+   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-studio-gallery:'+id}))`;
+   const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true,profile:true}});
+   if(!app)throw new NotFoundException('Студия не найдена.');
+   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
+   const rows=rowsOf(settings?.partners),index=rows.findIndex(entry=>asStudioObject(entry).id===id);
+   const row=asStudioObject(rows[index]),current=cabinetRow(row);
+   if(!current)throw new NotFoundException('Студия не найдена.');
+   if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Обновите страницу и повторите действие.');
+   if(input.logoPhotoId!==null&&!readStudioLogoUploads(app.profile).some(logo=>logo.id===input.logoPhotoId))
+    throw new BadRequestException('Используйте загруженный логотип этой студии.');
+   const {logoPhotoId:previous,...stored}=asStudioObject(row.studioProfile);
+   if(input.logoPhotoId===previous||input.logoPhotoId===null&&previous===undefined)return current;
+   const updated={...row,logoRevision:randomUUID(),studioProfile:{...stored,...(input.logoPhotoId!==null?{logoPhotoId:input.logoPhotoId}:{})}};
+   const saved=await tx.siteSettings.update({where:{id:'default'},select:{partners:true},
+    data:{partners:rows.map((entry,i)=>i===index?updated:entry) as Prisma.InputJsonArray}});
+   await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_LOGO_CHANGED',entity:'StudioApplication',entityId:app.id,metadata:{hasLogo:input.logoPhotoId!==null}}});
    return cabinetRow(rowsOf(saved.partners)[index]);
   });
  }

@@ -41,9 +41,14 @@ export function retainStudioOwnerVisibilityInPartnerPatch(
  const seen=new Set<string>();
  const result=incoming.map(row=>{
   if(!row||typeof row!=='object'||Array.isArray(row))return row;
-  const {hiddenByOwner:_hidden,ownerVisibilityRevision:_ownerRevision,ownerVisibilityVersion:_ownerVersion,...next}=row;
+  const {hiddenByOwner:_hidden,ownerVisibilityRevision:_ownerRevision,ownerVisibilityVersion:_ownerVersion,logoRevision:_logoVersion,...next}=row;
   const old=typeof row.id==='string'?stored.get(row.id):undefined;
-  if(!old)return next;
+  if(!old){
+   // The generic CMS cannot bind private studio-logo objects to other cards.
+   const profile=asStudioObject(next.studioProfile);
+   if(Object.hasOwn(profile,'logoPhotoId'))throw new ConflictException('Логотип владельца выбирается в кабинете студии.');
+   return next;
+  }
   seen.add(old.id as string);
   // This public row also anchors the owner's cabinet and private archive.
   // Unpublishing is reversible; removing it or replacing its works is not.
@@ -53,6 +58,7 @@ export function retainStudioOwnerVisibilityInPartnerPatch(
    const invalid=()=>new ConflictException('Нельзя удалить профиль подтверждённой студии. Чтобы скрыть карточку, снимите её с публикации.');
    if(supplied===null||typeof supplied!=='object'||Array.isArray(supplied))throw invalid();
    const patch=asStudioObject(supplied);
+   if(Object.hasOwn(patch,'logoPhotoId')&&patch.logoPhotoId!==before.logoPhotoId)throw new ConflictException('Логотип владельца выбирается в кабинете студии.');
    if(patch.works!==undefined&&!isDeepStrictEqual(patch.works,before.works??[])){
     throw new ConflictException('Состав портфолио меняется в кабинете студии, а не в карточке партнёра.');
    }
@@ -62,6 +68,7 @@ export function retainStudioOwnerVisibilityInPartnerPatch(
   }
   return {...next,...(studioProfile!==undefined?{studioProfile}:{}),...(old.hiddenByOwner===true?{hiddenByOwner:true}:{}),
    ...(typeof old.ownerVisibilityRevision==='string'?{ownerVisibilityRevision:old.ownerVisibilityRevision}:{}),
+   ...(typeof old.logoRevision==='string'?{logoRevision:old.logoRevision}:{}),
    ...(studioOwnerVisibilityVersion(old)>0?{ownerVisibilityVersion:studioOwnerVisibilityVersion(old)}:{})};
  });
  if([...stored.keys()].some(id=>!seen.has(id))){
@@ -87,6 +94,7 @@ export function publicPartner(row:Record<string,unknown>,proEnabled:boolean){
    if(key)work.id=key;
   });
  }
+ if(profile&&!fromStudioApplication(row.id))delete profile.logoPhotoId;
  const inPro=Boolean(profile&&row.id);
  if(!inPartners&&!inPro)return null;
  // Off or invalid USD Pro cards are not in the public API. A deliberately

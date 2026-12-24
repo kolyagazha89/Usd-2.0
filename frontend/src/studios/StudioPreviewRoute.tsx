@@ -6,6 +6,7 @@ import {StudioWorkArticle} from './StudioPortfolio';
 import {studioCabinetPath} from './studio-model';
 import {readStudioPreview} from './studio-preview-navigation';
 import './studio-preview.css';
+import {StudioAuthorStatus} from './StudioRouteShell';
 
 export default function StudioPreviewRoute({account,path,go}:{account:string;path:string;go:(path:string)=>void}){
  const params=new URLSearchParams(path.split('?')[1]),author=params.get('author'),id=params.get('work');
@@ -22,7 +23,7 @@ export default function StudioPreviewRoute({account,path,go}:{account:string;pat
  return <PremiumNavigation.Provider value={go}><main className="usd usd-studio-private-preview">
   <header><button type="button" className="u-text-link" onClick={back}>← В кабинет студии</button>
    <h1 tabIndex={-1} ref={title}>Предпросмотр работы</h1></header>
-  {waiting?<p role="status">Загружаем работу…</p>:failed?<section><p role="alert">Не удалось загрузить работу.</p><button type="button" onClick={()=>{cabinet.retry();settings.retry();}}>Повторить</button></section>:
+  {waiting?<StudioAuthorStatus preview/>:failed?<StudioAuthorStatus preview retry={()=>{cabinet.retry();settings.retry();}}/>:
    settings.data?.settings?.features?.usdPro===true&&card&&work?
    <StudioWorkArticle studioId={card.id} studioName={card.name} work={work} previewPhoto={({id,alt,caption,hero})=>
     <figure className={'usd-studio-work-figure'+(hero?' usd-studio-work-hero':'')}>

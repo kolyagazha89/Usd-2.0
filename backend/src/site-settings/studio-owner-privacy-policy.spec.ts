@@ -41,3 +41,15 @@ test('generic partner edits preserve even a plain photo portfolio and cannot add
  expect(retainStudioOwnerVisibilityInPartnerPatch([{...row,studioProfile:{...metadata,city:'Москва'}}],[row])![0])
   .toEqual({...row,studioProfile:{...metadata,works,city:'Москва'}});
 });
+
+test('the legacy editorial form preserves a claimed logo, may not forge it and cannot impersonate a logo update revision',()=>{
+ const logo='b0000000-0000-4000-8000-000000000022';
+ const original={...row,logoRevision:'server-change-id',studioProfile:{...profile,logoPhotoId:logo}};
+ const {logoRevision:_,...legacyClient}=original;
+ const saved=retainStudioOwnerVisibilityInPartnerPatch([{...legacyClient,studioProfile:profile,isPublished:false,logoRevision:'bad'}],[original])![0];
+ expect(saved).toEqual({...original,isPublished:false});
+ expect(()=>retainStudioOwnerVisibilityInPartnerPatch([{...original,studioProfile:{...profile,logoPhotoId:'fake'}}],[original])).toThrow(ConflictException);
+ expect(()=>retainStudioOwnerVisibilityInPartnerPatch([{...original,id:'manual'}],[])).toThrow(ConflictException);
+ expect(publicPartner({...original,id:'manual'},true)!.studioProfile).not.toHaveProperty('logoPhotoId');
+ expect(publicPartner(original,true)?.studioProfile?.logoPhotoId).toBe(logo);
+});

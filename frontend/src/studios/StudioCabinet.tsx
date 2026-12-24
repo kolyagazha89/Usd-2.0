@@ -1,6 +1,7 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type MouseEvent} from 'react';
 import {ArrowDown,ArrowUp} from 'lucide-react';
-import {apiGet,apiPatch,getPrivateStudioWorkPhoto,releasePrivateMediaUrl} from '../api';
+import StudioLogoEditor from './StudioLogoEditor';
+import {apiGet,apiPatch} from '../api';
 import {Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import StudioOwnerVisibility from './StudioOwnerVisibility';
@@ -13,22 +14,9 @@ import {inspectStudioMove} from './studio-work-movement';
 const endpoint='/studio-applications/me/cabinet';
 const workLimit=8;
 
-export function PhotoPreview({photo,studioId}:{photo:{id:string;caption:string};studioId:string}){
- const [src,setSrc]=useState(''),[failed,setFailed]=useState(false),[reload,retry]=useState(0);
- useEffect(()=>{
-  let active=true;let url='';
-  setSrc('');setFailed(false);
-  void getPrivateStudioWorkPhoto(studioId,photo.id).then(result=>{
-   if(!active){releasePrivateMediaUrl(result);return;}
-   url=result;setSrc(url);
-  }).catch(()=>{if(active)setFailed(true);});
-  return ()=>{active=false;if(url)releasePrivateMediaUrl(url);};
- },[photo.id,studioId,reload]);
- if(failed)return <button type="button" className="u-btn u-quiet" onClick={()=>retry(n=>n+1)}>Повторить просмотр</button>;
- return src?<img src={src} alt={photo.caption||'Предпросмотр работы'}/>:<span role="status">Загружаем фото…</span>;
-}
+export {PhotoPreview} from './StudioPrivatePhoto';
 
-export type StudioCabinetCard={canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+export type StudioCabinetCard={canManageStudioLogo?:boolean;photoUrl?:string|null;canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
 type Card=StudioCabinetCard;
 export function useStudioCabinet(accountId?:string){
  const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
@@ -43,7 +31,8 @@ export function StudioCabinet({accountId,resource}:{accountId?:string;resource:R
  const drafts=useRef(new Map<string,StudioProfileDraft>()).current;
  return <section className="p-section usd-studio-cabinet" aria-label="Кабинет студии">
   <Link className="u-back" to={studioPath}>Каталог студий автозвука</Link>
-  <h2 data-studio-heading tabIndex={-1}>Кабинет студии</h2>
+  <div className="studio-cabinet-top"><h2 data-studio-heading tabIndex={-1}>Кабинет студии</h2>
+   {!!resource.data?.items.length&&<Link className="studio-owner-link" to={studioPath+'&apply=1'} onClick={(event:MouseEvent<HTMLAnchorElement>)=>{if(drafts.size&&!window.confirm('В кабинете есть несохранённые изменения. Открыть заявку без них?'))event.preventDefault();}}>Добавить ещё студию</Link>}</div>
   {!accountId?<><p>Кабинет доступен владельцу после подтверждения заявки.</p><Link className="u-btn u-primary" to={'/login?next='+encodeURIComponent(studioCabinetPath)}>Войти в USD</Link></>:
    resource.loading&&!resource.data?<p role="status">Загружаем ваши студии…</p>:
    resource.failed&&!resource.data?<p role="alert">Не удалось загрузить кабинет. <button className="u-btn u-quiet" onClick={resource.retry}>Повторить</button></p>:
@@ -63,7 +52,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const headingId=useId(),portfolioId=useId(),profileId=useId(),servicesHelpId=useId();
  const [saved,setSaved]=useState(card),[archivedWorks,setArchivedWorks]=useState(card.archivedWorks??[]);
  const [description,setDescription]=useState(card.description),[services,setServices]=useState(card.profile.services.join('; '));
- const [operation,setOperation]=useState<'profile'|'restore'|'visibility'|'order-save'|'order-refresh'|null>(null);
+ const [operation,setOperation]=useState<'profile'|'restore'|'visibility'|'logo'|'order-save'|'order-refresh'|null>(null);
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
  const [order,setOrder]=useState<string[]|null>(null),[orderStale,setOrderStale]=useState(false),[orderUncertain,setOrderUncertain]=useState(false),[orderPosition,setOrderPosition]=useState('');
  const [profileNeedsReview,setProfileNeedsReview]=useState(false);
@@ -239,6 +228,9 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   <header className="usd-studio-cabinet-heading"><div><h3 id={headingId}>{saved.name}</h3>
    <p>{saved.profile.city} · {studioVisibilityCaption(saved)}</p></div>
    {isStudioPubliclyVisible(saved)&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}</header>
+  {saved.canManageStudioLogo&&saved.revision&&<StudioLogoEditor key={saved.id} card={saved} disabled={busy||!!order}
+    onCommitted={updated=>{acceptCabinetSnapshot(updated);if(Array.isArray(updated.archivedWorks))setArchivedWorks(updated.archivedWorks);}}
+    onBusy={value=>{submitting.current=value;setOperation(value?'logo':null);}}/>}
   <StudioOwnerVisibility cabinetUrl={cabinetUrl} snapshot={saved} disabled={busy||!!order} onCommitted={commitVisibility} onBusyChange={pending=>{
    submitting.current=pending;setOperation(pending?'visibility':null);
   }}/>

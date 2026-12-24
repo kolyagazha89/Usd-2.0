@@ -50,7 +50,7 @@
 .usd-studio-work-link{display:grid;gap:16px;align-items:center;padding:clamp(14px,2.4vw,24px) 0;color:inherit;text-decoration:none}
 .usd-studio-work-link:has(.usd-studio-work-cover){grid-template-columns: minmax(0,1.3fr) minmax(0,1fr)}
 .usd-studio-work-cover{overflow:hidden;background:var(--panel2,#10181c);border-radius:8px}
-.usd-studio-work-cover img{width:100%;aspect-ratio:4/3;display:block;object-fit:cover}
+.usd-studio-work-cover img{width:100%;height:auto;aspect-ratio:4/3;display:block;object-fit:cover}
 .usd-studio-work-copy{min-width:0}
 .usd-studio-work-copy h4{font-size:clamp(1.05rem,2vw,1.35rem);margin:0}
 .usd-studio-work-copy p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:.6rem 0}
@@ -149,7 +149,6 @@ body .usd-live .usd-studio-cabinet-card{width:100%;margin:0}
  .usd-studio-cabinet-works .usd-studio-cabinet-edit{font-size:.875rem}
 }
 body .usd-live .p-inner-page>.p-article.usd-studio-detail{background:transparent!important;box-shadow:none!important;border:0!important;padding:0!important}
-body .usd-live .usd-studio-detail>.p-article-cover{width:auto;max-width:100%;height:auto;max-height:14rem;object-fit:contain;background:none}
 /* Navigating from filtered results moves focus to the reading heading.
    Indicate that landing without drawing a button-shaped outline around text.
    Interactive controls keep their full keyboard outlines. */
@@ -162,3 +161,16 @@ body .usd-live .usd-studio-detail>.p-article-cover{width:auto;max-width:100%;hei
 @media(forced-colors:active){
  .usd-studio-detail [data-studio-heading]:focus-visible,.usd-studio-work-header [data-studio-heading]:focus-visible{outline:2px solid Highlight}
 }
+.studio-logo-editor{display:grid;min-width:0;gap:10px;padding-block-start:18px;border-block-start:1px solid #ffffff26}
+.studio-logo-editor h4,.studio-logo-editor p{margin:0}
+.studio-logo-controls,.studio-logo-controls>div:not(.studio-logo-preview),.studio-logo-decision>div{display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;min-width:0}
+.studio-logo-controls{gap:12px 16px}
+.studio-logo-preview{display:grid;place-items:center;min-width:0}
+.studio-logo-preview img{width:68px;height:68px;object-fit:contain;background:#1a1a1e;border:1px solid #ffffff26;border-radius:6px;padding:4px;box-sizing:border-box}
+.studio-logo-decision{display:grid;gap:6px}
+.studio-logo-decision p,.studio-logo-editor p{max-width:62ch;line-height:1.5;overflow-wrap:anywhere}
+.studio-logo-decision p{color:var(--race-secondary,#c4cbd2)}
+.usd-studio-cabinet .studio-logo-clear{background:transparent;border:0;color:var(--race-secondary,#c4cbd2);padding:4px 0;cursor:pointer;font:inherit;font-size:.875rem}
+.studio-logo-editor [role=alert]{color:#ffb5c2}
+
+.studio-identity-media[data-contain] img,.usd-studio-work-cover[data-contain] img{object-fit:contain}
