@@ -5,6 +5,11 @@ on:
       - 'scripts/market-provider-rehearsal/**'
       - 'scripts/qa-market-provider-test-*.mjs'
       - 'scripts/market-cdek-checkout-browser-qa.mjs'
+      - 'scripts/market-provider-operator-browser-qa.mjs'
+      - 'frontend/src/market/MarketProviderOperations.tsx'
+      - 'frontend/src/market/market-operator-provider-model.ts'
+      - 'frontend/test/market-operator-provider-model.test.mjs'
+      - 'backend/src/market/market-order-board.service*'
       - 'frontend/src/market/*Cdek*'
       - 'frontend/src/market/market-cdek-checkout-model.ts'
       - 'frontend/test/market-cdek-checkout-model.test.mjs'
@@ -32,6 +37,11 @@ on:
       - 'scripts/market-provider-rehearsal/**'
       - 'scripts/qa-market-provider-test-*.mjs'
       - 'scripts/market-cdek-checkout-browser-qa.mjs'
+      - 'scripts/market-provider-operator-browser-qa.mjs'
+      - 'frontend/src/market/MarketProviderOperations.tsx'
+      - 'frontend/src/market/market-operator-provider-model.ts'
+      - 'frontend/test/market-operator-provider-model.test.mjs'
+      - 'backend/src/market/market-order-board.service*'
       - 'frontend/src/market/*Cdek*'
       - 'frontend/src/market/market-cdek-checkout-model.ts'
       - 'frontend/test/market-cdek-checkout-model.test.mjs'
@@ -125,12 +135,13 @@ jobs:
           node-version: 24.x
       - run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
       - run: npm ci --ignore-scripts --prefix frontend
-      - run: node --experimental-strip-types --test frontend/test/market-provider-test-model.test.mjs frontend/test/market-cdek-checkout-model.test.mjs
+      - run: node --experimental-strip-types --test frontend/test/market-provider-test-model.test.mjs frontend/test/market-cdek-checkout-model.test.mjs frontend/test/market-operator-provider-model.test.mjs
       - run: npm run build --prefix frontend
       - name: Prove interrupted test checkout on both engines without provider network
         run: |
           node scripts/market-provider-test-browser-qa.mjs
           node scripts/market-cdek-checkout-browser-qa.mjs
+          node scripts/market-provider-operator-browser-qa.mjs
 
   delivery-contract:
     runs-on: ubuntu-latest

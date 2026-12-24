@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {providerOperations,providerRefund,providerShipment,coherentSnapshot,canOperatorAct,shipmentCandidate} from '../src/market/market-operator-provider-model.ts';
+const orderId='order-fixture';
+const read={test:true,orderId,state:'TEST_PAID',providerOrder:true,cdekOrder:true,refund:{available:true,existing:false,version:2,totalMinor:180000},shipment:{available:true,existing:false,version:2}};
+const rRead={test:true,currency:'RUB',totalMinor:180000,state:'SUCCEEDED',fiscalState:'REGISTERED',applied:false};
+const hRead={test:true,orderId,sellerReference:'USDT-'+'a'.repeat(32),providerId:null,trackingNumber:null,carrierState:null,carrierStatus:null,observedAt:null,state:'UNKNOWN'};
+test('only exact test capability enables operations; missing/legacy/malformed/foreign replies fail closed',()=>{
+ const cap=providerOperations(read,orderId);
+ assert.ok(cap);assert.equal(canOperatorAct({capability:cap,refund:null,shipment:null},'refund-start'),true);
+ assert.equal(canOperatorAct({capability:cap,refund:null,shipment:null},'shipment-start'),true);
+ for(const a of [
+  {},{...read,test:false},{...read,orderId:'other'},{...read,state:'HELD'},{...read,providerOrder:false},
+  {...read,cdekOrder:false},{...read,refund:{...read.refund,available:'true'}},
+  {...read,refund:{...read.refund,available:true,existing:true}},
+  {...read,refund:{...read.refund,version:0}},{...read,refund:{...read.refund,totalMinor:0}},
+  {...read,refund:{...read.refund,existing:true,available:false}},
+  {...read,refund:{...read.refund,existing:true,available:false},shipment:{...read.shipment,existing:true,available:false}},
+ ])assert.equal(providerOperations(a,orderId),null);
+ assert.ok(providerOperations({...read,refund:null,shipment:null},orderId));
+});
+test('refund must match expected sum and registered receipt; applied only after confirmed cancellation',()=>{
+ assert.ok(providerRefund(rRead,180000));
+ for(const a of [{...rRead,currency:'USD'},{...rRead,totalMinor:179999},{...rRead,test:false},{...rRead,applied:true,fiscalState:'AWAITING'}])assert.equal(providerRefund(a,180000),null);
+ const cap=providerOperations({...read,refund:{...read.refund,available:false,existing:true},shipment:{...read.shipment,available:false}},orderId);
+ const snap={capability:cap,refund:providerRefund(rRead,180000),shipment:null};
+ assert.ok(coherentSnapshot(snap));assert.ok(canOperatorAct(snap,'refund-apply'));assert.ok(!canOperatorAct(snap,'shipment-start'));assert.ok(!canOperatorAct(snap,'refund-start'));
+ assert.ok(!canOperatorAct({...snap,refund:{...snap.refund,fiscalState:'AWAITING'}},'refund-apply'));
+ assert.ok(!coherentSnapshot({...snap,refund:{...snap.refund,applied:true}}));
+ assert.ok(!coherentSnapshot({capability:providerOperations(read,orderId),refund:null,shipment:null},snap));
+});
+test('lost shipment acknowledgement has a recoverable durable reference, not a second start; tracking requires proof fields',()=>{
+ const cap=providerOperations({...read,refund:{...read.refund,available:false},shipment:{...read.shipment,available:false,existing:true}},orderId);
+ const snap={capability:cap,refund:null,shipment:providerShipment(hRead,orderId)};
+ assert.ok(coherentSnapshot(snap));assert.ok(canOperatorAct(snap,'shipment-reconcile'));assert.ok(!canOperatorAct(snap,'shipment-start'));assert.ok(!canOperatorAct(snap,'refund-start'));
+ for(const a of [{...hRead,orderId:'other'},{...hRead,sellerReference:'other'},{...hRead,state:'TRACKING'},{...hRead,providerId:'invalid'}])assert.equal(providerShipment(a,orderId),null);
+ const tracked={...hRead,state:'TRACKING',providerId:'dd0e8058-f1a1-4ffe-bd27-3966e9a59625',trackingNumber:'123456789',carrierState:'IN_TRANSIT',observedAt:'2026-12-24T07:00:00.000Z'};
+ assert.ok(shipmentCandidate(tracked.providerId));assert.ok(providerShipment(tracked,orderId));
+ assert.ok(!coherentSnapshot({capability:providerOperations(read,orderId),refund:null,shipment:null},snap));
+});
