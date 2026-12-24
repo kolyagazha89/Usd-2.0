@@ -535,6 +535,9 @@ export class RecordsService {
     if (result.registrationClass.classId !== record.classId) {
       throw new ConflictException('Нельзя назначить рекорд результату из другого класса');
     }
+    if (isRecordClassExcluded(result.registrationClass.class)) {
+      throw new ConflictException('Для BassRace официальные рекорды не ведутся');
+    }
     if (result.registration.status !== 'ACTIVE') {
       throw new ConflictException('Нельзя назначить рекорд отменённой регистрации');
     }
@@ -555,15 +558,6 @@ export class RecordsService {
       Number(result.value) <= Number(record.value)
     ) {
       throw new ConflictException('Для подтверждения рекорда на финале нужно занять 1-е место в этом классе или превысить действующее значение рекорда');
-    }
-
-    const cls = result.registrationClass.class;
-    if (
-      cls.direction?.name?.trim().toLowerCase() === 'bassrace' ||
-      cls.code?.trim().toLowerCase().startsWith('bassrace') ||
-      cls.name?.trim().toLowerCase().startsWith('bassrace')
-    ) {
-      throw new ConflictException('Для Bass Race исторические рекорды не ведутся');
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {

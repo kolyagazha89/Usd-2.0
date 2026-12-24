@@ -4,25 +4,33 @@ import {usePublicFavorites} from './use-public-favorites';
 import StageCalendarDownload from './StageCalendarDownload';
 import {PageSkeleton} from '../ui/PageSkeleton';
 import {useCallback,useEffect,useState,type ReactNode} from 'react';
-import {CalendarDays,MapPin,Clock,Trophy,ArrowUpRight,Radio} from 'lucide-react';
+import {CalendarDays,MapPin,Clock,Trophy,ArrowUpRight,Radio,Bookmark,Check,ArrowLeft} from 'lucide-react';
 import {apiGet,listData} from '../api';
 import {Photo,Link,LiveFreshness} from './PremiumUI';
-import {stageDate,stageStartLabel,stageCountdownSeconds,stageRegistrationPath,personName,safeHref} from './premium-model';
-import {eventPhase,eventSummary} from './passport-model';
+import {stageActionLinks} from './stage-action-links';
+import {stageDate,stageStartLabel,stageStartTimestamp,stageCountdownSeconds,personName,safeHref} from './premium-model';
+import {eventPhase,eventSummary,LIVE_STAGE_WINDOW_MS} from './passport-model';
 import {scorePerson,scoreUnit,measurement} from './scoreboard-model';
 import {publicResultValue} from '../public-result-utils';
 import {LiveClassCarousel} from './HomeScoreboards';
 import './public-passports.css';
+import './event-actions.css';
 const phaseLabels={upcoming:'Предстоящий этап',live:'Соревнования идут',completed:'Этап завершён',published:'Результаты опубликованы',waiting:'Ожидаем обновления'};
-export default function PublicEventCenter({stage,settings,rules,go}:{stage:any;settings:any;rules:ReactNode;go:(path:string)=>void}){
+export default function PublicEventCenter({stage,settings,rules}:{stage:any;settings:any;rules:ReactNode;go:(path:string)=>void}){
  const favorites=usePublicFavorites('stages');
  const [now,setNow]=useState(Date.now());
  const live=settings.liveResults??{},phase=eventPhase(stage,live,now),published=Boolean(stage.resultsPublishedAt);
+ const liveStart=phase==='live'?stageStartTimestamp(stage):null;
  useEffect(()=>{
-  if(phase!=='upcoming')return;
-  const timer=window.setInterval(()=>setNow(Date.now()),1000);
-  return ()=>window.clearInterval(timer);
- },[phase]);
+  if(phase!=='upcoming'&&liveStart===null)return;
+  const refresh=()=>setNow(Date.now());
+  const onVisible=()=>{if(!document.hidden)refresh()};
+  // The spectator tab may remain open overnight, including while its timers are suspended.
+  const countdown=phase==='upcoming'?window.setInterval(refresh,1000):undefined;
+  const end=liveStart!==null?window.setTimeout(refresh,Math.max(0,liveStart+LIVE_STAGE_WINDOW_MS-Date.now())):undefined;
+  document.addEventListener('visibilitychange',onVisible);
+  return ()=>{window.clearInterval(countdown);window.clearTimeout(end);document.removeEventListener('visibilitychange',onVisible)};
+ },[phase,liveStart]);
  const read=useCallback(async()=>{
   try { return listData<any>(await apiGet('/results/stage/'+encodeURIComponent(stage.id))); }
   catch(cause){ if((cause as {status?:number})?.status===404)return []; throw cause; }
@@ -32,9 +40,25 @@ export default function PublicEventCenter({stage,settings,rules,go}:{stage:any;s
  const loading=snapshot.loading;
  const summary=eventSummary(rows),seconds=stageCountdownSeconds(stage,now),classes=Array.isArray(stage.stageClasses)?stage.stageClasses.filter((c:any)=>c.isActive!==false):[],directions=[...new Set<string>(classes.map((c:any)=>c.class?.direction?.name).filter(Boolean))];
  const poster=settings.homepage?.stagePosters?.[stage.id],stream=safeHref(settings.stream?.url)||safeHref(settings.stream?.embedUrl),canWatch=phase==='live'&&settings.stream?.enabled===true&&stream.startsWith('https:');
- return <section className="public-stage-detail passport-event"><div className="public-stage-detail-copy passport-shell"><button className="passport-back" onClick={()=>go('/stages')}>Все этапы</button><article className="passport-hero passport-event-hero"><div className="passport-hero-copy"><span className="passport-kicker">USD / Этап чемпионата</span><div className="passport-stage-status" data-phase={phase}>{phase==='live'&&<Radio size={16}/>} {phaseLabels[phase]}</div><p><CalendarDays size={17}/> {stageDate(stage.date)} · {stageStartLabel(stage)}</p><p><MapPin size={17}/> {[stage.city,stage.venue].filter(Boolean).join(' · ')||'Место проведения уточняется'}</p>{stage.address&&<p>{stage.address}</p>}
+ // The next useful action changes over the life of an event. Utilities never compete with it.
+ const canRegister=stage.status!=='COMPLETED'&&stage.registrationOpen;
+ const sportLinks=stageActionLinks({stageId:stage.id,phase,canRegister:Boolean(canRegister),stream:canWatch?stream:null,published});
+ const saved=favorites.ids.includes(stage.id);
+ return <section className="public-stage-detail passport-event"><div className="public-stage-detail-copy passport-shell"><Link className="event-back-link" to="/stages"><ArrowLeft size={16} aria-hidden/>Все этапы</Link><article className="passport-hero passport-event-hero"><div className="passport-hero-copy"><span className="passport-kicker">USD / Этап чемпионата</span><div className="passport-stage-status" data-phase={phase}>{phase==='live'&&<Radio size={16}/>} {phaseLabels[phase]}</div><p><CalendarDays size={17}/> {stageDate(stage.date)} · {stageStartLabel(stage)}</p><p><MapPin size={17}/> {[stage.city,stage.venue].filter(Boolean).join(' · ')||'Место проведения уточняется'}</p>{stage.address&&<p>{stage.address}</p>}
  {phase==='upcoming'&&seconds!==null&&<div className="passport-countdown" aria-label="До начала этапа"><span>До начала соревнований</span><div>{[[Math.floor(seconds/86400),'Дней'],[Math.floor(seconds/3600)%24,'Часов'],[Math.floor(seconds/60)%60,'Минут']].map(([n,label])=><div key={label}><strong>{String(n).padStart(2,'0')}</strong><small>{label}</small></div>)}</div></div>}
- <div className="public-stage-actions">{stage.status!=='COMPLETED'&&stage.registrationOpen?<button className="public-stage-primary" onClick={()=>go(stageRegistrationPath(stage.id))}>Зарегистрироваться на этап <ArrowUpRight size={16} aria-hidden/></button>:<span className="public-stage-status">{stage.status==='COMPLETED'?'Этап завершён':'Регистрация закрыта'}</span>}{published&&<button className="public-stage-secondary" onClick={()=>go('/results?stageId='+encodeURIComponent(stage.id))}>Результаты этапа <ArrowUpRight size={16} aria-hidden/></button>}{phase==='upcoming'&&<StageCalendarDownload stage={stage}/>}<button type="button" className="public-stage-secondary" title="Сохраняется на этом устройстве" aria-pressed={favorites.ids.includes(stage.id)} onClick={()=>favorites.toggle(stage.id)}>{favorites.ids.includes(stage.id)?'Этап сохранён':'Сохранить этап'}</button>{favorites.writeFailed&&<span className="public-favorite-error" role="status">Не удалось сохранить на этом устройстве.</span>} {canWatch&&<a href={stream} target="_blank" rel="noopener noreferrer" className="public-stage-secondary">Смотреть трансляцию <ArrowUpRight size={16} aria-hidden/></a>}</div></div></article>
+ <div className="public-stage-actions event-actions">
+  {sportLinks.length>0&&<div className="event-links">{sportLinks.map(({to,label,external},index)=>{
+   const cls='event-action '+(index===0?'event-action-main':'event-action-related');
+   return external?<a key={label} href={to} target="_blank" rel="noopener noreferrer" className={cls}>{label}<ArrowUpRight size={16} aria-hidden/></a>
+    :<Link key={label} to={to} className={cls}>{label}<ArrowUpRight size={16} aria-hidden/></Link>;
+  })}</div>}
+  {!canRegister&&stage.status!=='COMPLETED'&&<small className="event-registration-state">Регистрация закрыта</small>}
+  <div className="event-tools">
+   {phase==='upcoming'&&<StageCalendarDownload stage={stage}/>}
+   <button type="button" className="event-tool" title="Сохраняется на этом устройстве" aria-pressed={saved} onClick={()=>favorites.toggle(stage.id)}>{saved?<Check size={16} aria-hidden/>:<Bookmark size={16} aria-hidden/>}{saved?'Этап сохранён':'Сохранить этап'}</button>
+  </div>
+  {favorites.writeFailed&&<span className="public-favorite-error" role="status">Не удалось сохранить на этом устройстве.</span>}
+ </div></div></article>
 
  {published&&!loading&&snapshot.data&&<div className="passport-metrics">{[[summary.participants,'Участников с результатами'],[summary.results,'Результатов'],[summary.classes,'Классов с результатами']].map(([n,label])=><div key={label}><strong>{n}</strong><span>{label}</span></div>)}</div>}
  {published&&loading&&<PageSkeleton layout="event-results" label="Загружаем результаты этапа"/>}{published&&<LiveFreshness {...snapshot}/>}

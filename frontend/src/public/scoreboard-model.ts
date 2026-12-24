@@ -1,3 +1,4 @@
+import {isPublicBassRaceClass} from '../public-result-utils.ts';
 import {resultEntryNumber} from './home-results-model.ts';
 const norm=(v:unknown)=>String(v??'').trim().toLocaleLowerCase('ru').replace(/ё/g,'е');
 const compact=(v:unknown)=>norm(v).replace(/[^\p{L}\p{N}]/gu,'');
@@ -6,7 +7,7 @@ export const scorePerson=(r:any)=>r.participant??r.registration?.participant??r.
 export const scoreCar=(r:any)=>r.registration?.car??r.car??r.result?.registration?.car;
 export function scoreDirection(r:any):string{
  const c=scoreClass(r),name=String(c.direction?.name??c.direction?.code??r.direction?.name??r.direction??'').trim(),id=compact(name+' '+String(c.name??'')+' '+String(c.code??''));
- if(/bassrace|басс?рейс/.test(id))return 'BassRace';
+ if(isPublicBassRaceClass(c,name))return 'BassRace';
  if(/stormwall|hurrican|ураган/.test(id))return 'Hurrican';
  const d=compact(name);
  if(/bfspl/.test(d))return 'BFSPL';
