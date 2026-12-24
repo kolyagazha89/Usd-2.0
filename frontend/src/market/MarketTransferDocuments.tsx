@@ -1,16 +1,18 @@
+import {useStockBase,useRealStock} from './market-stock-context';
 import {useRef,useState} from 'react';
 import {apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {marketTime} from './market-model';
 import Dispatch from './TransferDispatch';
 import Detail from './TransferDetail';
-import {actionLabel,confirms,endpoint,isPending,stateLabel,writeRequest,type Point,type Variant,type Document,type Intent,type Pending,type Operation} from './transfer-document';
+import {actionLabel,confirms,isPending,stateLabel,writeRequest,type Point,type Variant,type Document,type Intent,type Pending,type Operation} from './transfer-document';
 import './transfer-documents.css';
 function loadPending(key:string):Pending|null|'invalid'{
  try{const item=sessionStorage.getItem(key);if(!item)return null;const p=JSON.parse(item);return isPending(p)?p:'invalid'}catch{return 'invalid'}
 }
 export default function MarketTransferDocuments({operatorId,dispatchEnabled,points,variants,onChange}:{operatorId:string;dispatchEnabled:boolean;points:Point[];variants:Variant[];onChange:()=>void}){
- const storage='usd:market:test-transfer:v1:'+operatorId;
+ const endpoint=useStockBase()+'/transfer-documents';const realStock=useRealStock();
+ const storage=(realStock?'usd:market:stock-transfer:v1:':'usd:market:test-transfer:v1:')+operatorId;
  const [pending,setPending]=useState<Pending|null|'invalid'>(()=>loadPending(storage)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [page,setPage]=useState(0),[open,setOpen]=useState(true),[draft,setDraft]=useState(false),[id,setId]=useState<string|null>(null),[revision,setRevision]=useState(0);
  const lock=useRef(false);
@@ -26,7 +28,7 @@ export default function MarketTransferDocuments({operatorId,dispatchEnabled,poin
   try{
    try{sessionStorage.setItem(storage,JSON.stringify(p))}catch{setError('Браузер не может сохранить номер операции. Товар не отправлен. Разрешите хранилище вкладки и повторите.');return}
    setPending(p);
-   const request=writeRequest(p);
+   const request=writeRequest(p,endpoint);
    const receipt=await apiPost<Operation>(request.path,request.body);
    if(!confirms(p,receipt))throw new Error('Без подтверждения');
    sessionStorage.removeItem(storage);setPending(null);setDraft(false);setId(receipt.documentId);setRevision(r=>r+1);

@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
-import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
+import {BadRequestException,ConflictException,Injectable,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import {isUUID} from 'class-validator';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
-import {requireMarketSandbox} from './market-sandbox.service';
+import {warehouseAdmin,type WarehouseMode,realStockEnabled} from './market-stock-access';
 import {type MarketTransferDocumentDto,type MarketTransferOperationDto,TRANSFER_DOCUMENT_MAX_LINES} from './market-transfer-document.dto';
 type Actor=AuthenticatedRequest['user'];
 type Tx=Prisma.TransactionClient;
@@ -21,8 +21,7 @@ const operationSelect={
 type Document=Prisma.MarketTransferDocumentGetPayload<{select:typeof documentSelect}>;
 type Operation=Prisma.MarketTransferOperationGetPayload<{select:typeof operationSelect}>;
 type Totals={lineId:string;received:number;returned:number};
-function admin(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw new ForbiddenException();}
-export const canDispatchDocument=()=>process.env.USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED==='true';
+export const canDispatchDocument=(mode:WarehouseMode='sandbox')=>mode==='stock'?realStockEnabled():process.env.USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED==='true';
 function meta(input:{requestKey:string;reason:string}){
  const reason=typeof input.reason==='string'?input.reason.trim():'';
  if(!reason||reason.length>240||[...reason].some(c=>{const code=c.codePointAt(0)??0;return code<32||code===127;}))
@@ -74,8 +73,8 @@ export class MarketTransferDocumentService {
   return new Map(rows.map(r=>[r.lineId,r]));
  }
 
- async queue(actor:Actor,page?:string,open?:string){
-  admin(actor);
+ async queue(actor:Actor,page?:string,open?:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);
   if(open!==undefined&&open!=='1')throw new BadRequestException('Некорректный фильтр накладных.');
   const at=marketPage(page),limit=12;
   return this.db.$transaction(async tx=>{
@@ -93,11 +92,11 @@ export class MarketTransferDocumentService {
    const ids=pageIds.slice(0,limit).map(r=>r.id);
    const docs=await tx.marketTransferDocument.findMany({where:{id:{in:ids}},select:documentSelect,orderBy:[{createdAt:'desc'},{id:'desc'}]});
    const sums=await this.totals(tx,ids);
-   return {items:docs.map(doc=>view(doc,sums)),hasMore:pageIds.length>limit&&at<99,dispatchEnabled:canDispatchDocument()};
+   return {items:docs.map(doc=>view(doc,sums)),hasMore:pageIds.length>limit&&at<99,dispatchEnabled:canDispatchDocument(mode)};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
- async detail(actor:Actor,id:string,page?:string){
-  admin(actor);id=marketKey(id);
+ async detail(actor:Actor,id:string,page?:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);id=marketKey(id);
   const at=marketPage(page),limit=20;
   return this.db.$transaction(async tx=>{
    const doc=await tx.marketTransferDocument.findUnique({where:{id},select:documentSelect});
@@ -139,8 +138,8 @@ export class MarketTransferDocumentService {
   return display(await tx.marketTransferOperation.findUniqueOrThrow({where:{id:operation.id},select:operationSelect}));
  }
 
- async dispatch(actor:Actor,input:MarketTransferDocumentDto){
-  admin(actor);
+ async dispatch(actor:Actor,input:MarketTransferDocumentDto,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);
   const route={fromId:marketKey(input.fromId),toId:marketKey(input.toId)},data=meta(input);
   if(route.fromId===route.toId)throw new BadRequestException('Укажите разные склады отправления и назначения.');
   const lines=requested(input.lines,l=>l.skuId,l=>l.quantity);
@@ -151,7 +150,7 @@ export class MarketTransferDocumentService {
       &&sameLines(lines,previous.lines.map(l=>({key:l.line.skuId,quantity:l.quantity}))))return display(previous);
     throw new ConflictException('Ключ уже использован для другой операции.');
    }
-   if(!canDispatchDocument())throw new NotFoundException('Новые тестовые накладные отключены.');
+   if(!canDispatchDocument(mode))throw new NotFoundException('Новые накладные отключены.');
    const points=await tx.$queryRaw<{id:string}[]>`
     SELECT "id" FROM "MarketWarehouse" WHERE "id" IN (${route.fromId},${route.toId}) AND "isActive" ORDER BY "id" FOR SHARE`;
    if(points.length!==2)throw new NotFoundException('Обе точки должны быть активны.');
@@ -175,8 +174,8 @@ export class MarketTransferDocumentService {
   });
  }
 
- async postOperation(actor:Actor,id:string,input:MarketTransferOperationDto){
-  admin(actor);id=marketKey(id);
+ async postOperation(actor:Actor,id:string,input:MarketTransferOperationDto,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);id=marketKey(id);
   const kind=input.kind,data=meta(input);
   if(kind!=='RECEIVE'&&kind!=='RETURN')throw new BadRequestException('Выберите приёмку или физический возврат.');
   const lines=requested(input.lines,l=>l.lineId,l=>l.quantity);

@@ -18,5 +18,5 @@
  .usd-stage-control>header p{grid-column:1/-1}
 }
 @media(prefers-reduced-motion:reduce){
- body .app-shell>.sidebar,body .app-shell>.sidebar .section-chevron{transition:none!important}
+ body .app-shell>.sidebar{transition:none!important}
 }

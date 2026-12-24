@@ -1,3 +1,4 @@
+import {useStockBase,useRealStock} from './market-stock-context';
 import {useState,type FormEvent} from 'react';
 import {apiPost} from '../api';
 import MarketStockProductScan,{type FoundStockProduct} from './MarketStockProductScan';
@@ -8,11 +9,12 @@ type Count={id:string;actorLabel:string;expectedOnHand:number;reserved:number;co
 type Sheet={stock:Stock;counts:Count[];hasMore:boolean};
 type Point={id:string;name:string;isActive:boolean};
 type Choice={sku:{id:string;code:string;variant:string};title:string};
-const endpoint='/market/admin/sandbox/counts';
+
 const format=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
 const variance=(value:number)=>value>0?'+'+value:String(value);
 
 function CountSheet({point,sku,onChange,onNext}:{point:string;sku:string;onChange:()=>void;onNext:()=>void}){
+ const endpoint=useStockBase()+'/counts';
  const [page,setPage]=useState(0),[stamp,setStamp]=useState(0);
  const route=endpoint+'/'+encodeURIComponent(point)+'/'+encodeURIComponent(sku)+'?page='+page;
  const data=usePublicResource<Sheet>(route);
@@ -44,6 +46,7 @@ function CountSheet({point,sku,onChange,onNext}:{point:string;sku:string;onChang
 }
 
 function CountForm({stock,onRecorded,onReload}:{stock:Stock;onRecorded:(row:Count)=>void;onReload:()=>void}){
+ const endpoint=useStockBase()+'/counts';
  const [quantity,setQuantity]=useState(''),[reason,setReason]=useState(''),[key,setKey]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const number=/^(0|[1-9]\d{0,6})$/.test(quantity)?Number(quantity):null;
  const valid=number!==null&&number>=stock.reserved&&number<=1000000&&reason.trim().length>=3;
@@ -80,11 +83,12 @@ function CountForm({stock,onRecorded,onReload}:{stock:Stock;onRecorded:(row:Coun
 }
 
 export default function MarketCounts({points,variants,onChange}:{points:Point[];variants:Choice[];onChange:()=>void}){
+ const realStock=useRealStock();
  const [sku,setSku]=useState(''),[point,setPoint]=useState(''),[selected,setSelected]=useState<{sku:string;point:string}|null>(null);
  const [scanned,setScanned]=useState<FoundStockProduct|null>(null);
  return <section className="usd-market-returns" aria-label="Инвентаризация USD Market">
   <h2>Инвентаризация</h2>
-  <p>Тестовая сверка. Считайте всё годное на полке, включая товар в резерве. Карантин и товар в пути не считайте.</p>
+  <p>{!realStock&&'Тестовая сверка. '}Считайте всё годное на полке, включая товар в резерве. Карантин и товар в пути не считайте.</p>
   {!selected&&<MarketStockProductScan onPicked={item=>{setScanned(item);setSku(item.id);setSelected(null);}}/>}
   <form className="usd-market-admin-form" aria-label="Позиция для сверки" onSubmit={event=>{event.preventDefault();if(point&&sku)setSelected({sku,point})}}>
    <div className="form-grid-2">

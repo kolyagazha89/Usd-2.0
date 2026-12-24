@@ -1,21 +1,20 @@
-import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
+import {ForbiddenException,BadRequestException,ConflictException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
-import {requireMarketSandbox} from './market-sandbox.service';
+import {warehouseAdmin,type WarehouseMode} from './market-stock-access';
 import {countVariance} from './market-count-policy';
 import type {MarketCountDto} from './market-count.dto';
 
 type Actor=AuthenticatedRequest['user'];
-function admin(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw new ForbiddenException();}
 const countSelect={id:true,actorLabel:true,expectedOnHand:true,reserved:true,countedOnHand:true,reason:true,createdAt:true} as const;
 const stale=()=>new ConflictException('Остаток изменился после загрузки. Обновите сверку и пересчитайте полку.');
 
 @Injectable()
 export class MarketCountService{
  constructor(private readonly db:PrismaService){}
- async load(actor:Actor,skuId:string,warehouseId:string,page?:string){
-  admin(actor);
+ async load(actor:Actor,skuId:string,warehouseId:string,page?:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);
   const position=marketPage(page),limit=12;
   const stock=await this.db.marketInventory.findFirst({
    where:{skuId:marketKey(skuId),warehouseId:marketKey(warehouseId),warehouse:{isActive:true}},
@@ -26,8 +25,8 @@ export class MarketCountService{
   const {counts,updatedAt,...line}=stock;
   return {stock:{...line,version:updatedAt.toISOString()},counts:counts.slice(0,limit),hasMore:counts.length>limit&&position<99};
  }
- async record(actor:Actor,input:MarketCountDto){
-  admin(actor);
+ async record(actor:Actor,input:MarketCountDto,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);
   const inventoryId=marketKey(input.inventoryId),version=new Date(input.version);
   if(!Number.isFinite(version.getTime())||version.toISOString()!==input.version)throw new BadRequestException('Обновите снимок остатка.');
   const {reason,delta}=countVariance(input.expectedOnHand,input.expectedReserved,input.countedOnHand,input.reason);

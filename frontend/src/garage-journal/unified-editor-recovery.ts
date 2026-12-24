@@ -65,7 +65,7 @@ function scopeKey(scope:RecoveryScope){
  return JSON.stringify([scope.accountId,scope.carId,scope.entryId]);
 }
 
-function validateDocument(doc:unknown,legacy=false):'ok'|'invalid'|'limit'{
+export function validateDocument(doc:unknown,legacy=false):'ok'|'invalid'|'limit'{
  if(!record(doc)||doc.format!==2||!keys(doc,['format','blocks'])||!Array.isArray(doc.blocks))return 'invalid';
  if(doc.blocks.length>LIMIT.blocks)return 'limit';
  let remaining=LIMIT.draftNodes,remainingChars=LIMIT.documentBytes;

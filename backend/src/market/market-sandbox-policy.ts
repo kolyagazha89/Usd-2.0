@@ -10,7 +10,7 @@ export type SandboxDestination=keyof typeof sandboxDestinations;
 type QuoteSource={goodsMinor:number;warehouse:{id:string;name:string};event:{id:string;name:string}|null};
 
 export function marketSandboxEnabled(env:Record<string,string|undefined>=process.env){
- return env.USD_MARKET_PILOT_ENABLED==='true'&&env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED==='true'&&
+ return env.USD_MARKET_STOCK_OPERATIONS_ENABLED!=='true'&&env.USD_MARKET_PILOT_ENABLED==='true'&&env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED==='true'&&
   env.USD_SYNTHETIC_CANDIDATE==='true'&&env.USD_VENUE_LAN_MODE!=='true';
 }
 

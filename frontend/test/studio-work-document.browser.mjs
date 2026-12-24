@@ -10,9 +10,9 @@ const {chromium,webkit}=require('playwright');
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
 const image=await readFile(new URL('../../scripts/qa-fixtures/garage-speaker.png',import.meta.url));
 const cabinet='/usd-pro?view=studios&cabinet=1',stats=[];
-let saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled,ownerHidden;
+let malformedRead,dropBeforeWrite,truncateFirstSave,failReadback,saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled,ownerHidden;
 const card=()=>({id,ownerHidden,name:'Студия «Контур»',description,isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
- revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services,works:saved?[saved]:[]}});
+ revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services,works:saved?[{description:'',...saved}]:[]}});
 const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
 const server=createServer(async(req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
@@ -20,7 +20,11 @@ const server=createServer(async(req,res)=>{
  if(path==='/test.css')return res.writeHead(200,{'content-type':'text/css'}).end(css);
  if(!path.startsWith('/api/'))return res.writeHead(200,{'content-type':'text/html;charset=utf-8'}).end('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/test.css"><div id=root></div><script src="/test.js"></script>');
  if(path==='/api/auth/refresh')return end(res,{accessToken:'fixture-token',user:{id:'fixture',role:'PARTICIPANT'}});
- if(path==='/api/studio-applications/me/cabinet')return end(res,{items:[card()]});
+ if(path==='/api/studio-applications/me/cabinet'){
+  if(failReadback){failReadback=false;return end(res,{message:'Соединение прервалось'},503)}
+  if(malformedRead){const damaged=malformedRead;malformedRead=null;return end(res,{items:[damaged]})}
+  return end(res,{items:[card()]});
+ }
  if(path==='/api/studio-applications/me/cabinet/'+id&&req.method==='PATCH'){
   let data='';for await(const b of req)data+=b;
   const input=JSON.parse(data);profileWrites.push(input);
@@ -46,10 +50,13 @@ const server=createServer(async(req,res)=>{
  if(path.endsWith('/document')&&req.method==='PATCH'){
   let data='';for await(const b of req)data+=b;
   const input=JSON.parse(data);requests.push(input);
+  if(dropBeforeWrite){dropBeforeWrite=false;return end(res,{message:'Сохранение не дошло'},503)}
   if(input.revision!==card().revision)return end(res,{message:'Кабинет изменился.'},409);
   const workId=path.split('/').at(-2);
   saved={title:input.title,id:workId,articleFormat:2,articleBlocks:input.blocks,url:input.url,photos:input.blocks.filter(b=>b.kind==='image').map(b=>({id:b.assetId,caption:b.caption}))};
-  revision++;return end(res,card());
+  revision++;
+  if(truncateFirstSave){truncateFirstSave=false;failReadback=true;return res.writeHead(200,{'content-type':'application/json'}).end('{')}
+  return end(res,card());
  }
  return end(res,{message:'Unknown test route '+path},404);
 });
@@ -70,7 +77,7 @@ try{
  for(const [browserType,application] of [[chromium,process.env.USD_CHROMIUM_PATH],...(process.env.USD_WEBKIT_PATH?[[webkit,process.env.USD_WEBKIT_PATH]]:[])]){
  const browser=await browserType.launch({executablePath:application||undefined,...(browserType===chromium?{args:['--no-sandbox']}:{})});
  try{for(const width of (process.env.USD_TEST_WIDTHS??'375,390,430,768,1024,1440,1920').split(',').map(Number)){
-  saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;ownerHidden=false;
+  malformedRead=null;dropBeforeWrite=false;truncateFirstSave=true;failReadback=false;saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;ownerHidden=false;
   const page=await browser.newPage({viewport:{width,height:width<500?812:920}});page.setDefaultTimeout(7500);
   try{
    await page.goto(origin+cabinet);await page.getByRole('heading',{name:'Студия «Контур»',exact:true}).waitFor();
@@ -133,7 +140,27 @@ try{
    await page.locator('summary').filter({hasText:'Фотографии и ссылка'}).click();
    if(process.env.USD_QA_SHOTS&&(width===390||width===1440)){await mkdir(process.env.USD_QA_SHOTS,{recursive:true});await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'studio-work-'+browserType.name()+'-'+width+'.png')})}
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
-   await page.getByRole('button',{name:'Опубликовать работу'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
+   await page.getByRole('button',{name:'Опубликовать работу'}).click();
+   await page.getByRole('alert').filter({hasText:'Не удалось проверить сохранение'}).waitFor();
+   const persistedId=saved.id;
+   await page.reload();
+   await page.getByRole('button',{name:'Проверить сохранение'}).waitFor();
+   assert.match(await editor.textContent(),/После настройки/);
+   assert.match(await editor.locator('figcaption').textContent(),/Сабвуфер в тестовом корпусе/);
+   if(process.env.USD_QA_SHOTS&&(width===390||width===1440)){await mkdir(process.env.USD_QA_SHOTS,{recursive:true});await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'studio-save-check-'+browserType.name()+'-'+width+'.png')})}
+   malformedRead={...card(),profile:{...card().profile,works:[{id:saved.id,title:saved.title}]}};
+   await page.getByRole('button',{name:'Проверить сохранение'}).click();
+   await page.getByRole('alert').filter({hasText:'Не удалось проверить сохранение'}).waitFor();
+   assert.equal(await page.getByRole('button',{name:/Отказаться от моих правок/}).count(),0);
+   assert.equal(await page.getByRole('button',{name:/Оставить мою версию/}).count(),0);
+   assert.equal(requests.length,1);
+   await page.reload();await page.getByRole('button',{name:'Проверить сохранение'}).waitFor();
+   assert.match(await editor.textContent(),/После настройки/);
+   await page.getByRole('button',{name:'Проверить сохранение'}).click();
+   await page.getByText('Сохранено в портфолио студии.').waitFor();
+   assert.equal(saved.id,persistedId);
+   assert.equal(new URL(page.url()).searchParams.get('work'),persistedId);
+
    assert.equal(requests.length,1);assert.equal(requests[0].mode,'create');
    assert.ok(requests[0].blocks.some(b=>b.runs?.some(r=>r.bold)));
    assert.ok(requests[0].blocks.some(b=>b.kind==='image'&&b.caption.includes('корпусе')));
@@ -150,10 +177,19 @@ try{
    assert.equal(requests.length,1,'profile edits must not call the document endpoint');
    await openWork(saved.title);
    assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),saved.title);
+   dropBeforeWrite=true;const originalTitle=saved.title,originalId=saved.id,countBefore=requests.length;
+   await page.getByRole('textbox',{name:'Название работы'}).fill('Проверка второго замера');
+   await page.getByRole('button',{name:'Сохранить на сайте'}).click();
+   await page.getByText('На сервере этой версии пока нет. Можно повторить сохранение.').waitFor();
+   assert.equal(saved.title,originalTitle);assert.equal(requests.length,countBefore+1,'readback never retries a write on its own');
+   await page.getByRole('button',{name:'Сохранить на сайте'}).click();
+   await page.getByText('Сохранено в портфолио студии.').waitFor();
+   assert.equal(saved.id,originalId);assert.equal(saved.title,'Проверка второго замера');
+   assert.equal(requests.length,countBefore+2);
    let name=saved.title;revision++;await page.getByRole('textbox',{name:'Название работы'}).fill('Конфликт версий');
    await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByRole('alert').filter({hasText:'Кабинет изменился'}).waitFor();
    assert.equal(saved.title,name);
-   await page.getByRole('button',{name:'Сравнить с текущей версией'}).click();await page.getByRole('button',{name:'Оставить мою версию для сохранения'}).click();
+   await page.getByRole('heading',{name:'Сейчас на сайте: '+name}).waitFor();await page.getByRole('button',{name:'Оставить мою версию для сохранения'}).click();
    await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    name='Конфликт версий';assert.equal(saved.title,name);
    await page.goto(origin+'/usd-pro/'+id+'/works/'+saved.id);await page.getByRole('heading',{name}).waitFor();await page.locator('strong').filter({hasText:'После настройки'}).waitFor();
@@ -212,8 +248,19 @@ try{
    await page.getByRole('textbox',{name:'Название работы'}).fill('Новый заголовок');await page.getByRole('button',{name:'Сохранить на сайте'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    assert.deepEqual(saved.articleBlocks.map(b=>b.assetId),[photo,img2]);assert.equal(saved.articleBlocks.find(b=>b.cover)?.assetId,img2);
    await page.getByRole('textbox',{name:'Название работы'}).fill('Локальный рассказ');
-   archived=saved;saved=null;revision++;await page.reload();
-   await page.getByRole('button',{name:'Сравнить с текущей версией'}).click();await page.getByRole('button',{name:'Подготовить как новую работу'}).click();
+   archived=saved;saved=null;revision++;
+   malformedRead={...card(),profile:undefined};await page.reload();
+   await page.getByRole('alert').filter({hasText:'Не удалось загрузить кабинет'}).waitFor();
+   await page.getByRole('button',{name:'Повторить',exact:true}).click();
+   await page.getByRole('button',{name:'Сравнить с текущей версией'}).waitFor();
+   malformedRead={...card(),profile:undefined};
+   await page.getByRole('button',{name:'Сравнить с текущей версией'}).click();
+   await page.getByRole('alert').filter({hasText:'Кабинет сейчас недоступен'}).waitFor();
+   assert.equal(await page.getByRole('button',{name:/Отказаться от моих правок/}).count(),0);
+   assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),'Локальный рассказ');
+   await page.getByRole('button',{name:'Сравнить с текущей версией'}).click();
+   await page.getByText('Работа теперь в архиве. Ваш текст остался в черновике.').waitFor();
+   await page.getByRole('button',{name:'Подготовить как новую работу'}).click();
    await page.reload();assert.equal(await page.getByRole('textbox',{name:'Название работы'}).inputValue(),'Локальный рассказ');
    await page.getByRole('button',{name:'Опубликовать работу'}).click();await page.getByText('Сохранено в портфолио студии.').waitFor();
    assert.equal(saved.title,'Локальный рассказ');assert.notEqual(saved.id,publicId);assert.equal(archived.id,publicId);

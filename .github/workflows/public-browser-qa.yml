@@ -61,6 +61,14 @@ jobs:
       - name: Verify connected admin cards, save return and public route scroll
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-navigation-browser-qa.mjs
+      - name: Verify admin workspaces, routes, role admission and responsive navigation
+        if: matrix.suite == 'core-desktop'
+        env:
+          USD_ADMIN_QA_OUT: candidate-admin-workspaces
+          USD_QA_WIDTHS: '320,375,390,430,768,1024,1440,1920'
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/admin-workspaces-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/admin-workspaces-browser-qa.mjs
       - name: Verify populated result cards, long values and protected actions
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-result-cards-browser-qa.mjs
@@ -240,6 +248,7 @@ jobs:
             admin-navigation-browser-qa/
             admin-result-cards-browser-qa/
             admin-drawer-swipe-browser-qa/
+            candidate-admin-workspaces/
           retention-days: 7
 
   candidate-accessibility:
@@ -268,10 +277,15 @@ jobs:
         run: node scripts/candidate-browser-qa.mjs
       - name: Check the Market operator journey and interrupted issue confirmation
         run: node scripts/market-operator-browser-qa.mjs
-      - name: Verify a multi-line receipt and an interrupted acknowledgement
+      - name: Verify multi-line receipt recovery after reload in Chromium and WebKit
         env:
-          USD_CANDIDATE_QA_WIDTHS: "320,390,1440"
-        run: node scripts/market-receipt-browser-qa.mjs
+          USD_CANDIDATE_QA_WIDTHS: "320,375,390,430,1440"
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" node scripts/market-receipt-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_QA_STOCK_PREPARATION=1 USD_CANDIDATE_QA_WIDTHS=375 node scripts/market-receipt-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_QA_ARTIFACTS="candidate-market-stock-$engine" node scripts/market-stock-preparation-browser-qa.mjs
+          done
       - name: Verify warehouse label printing and camera lookup on both engines
         env:
           USD_QA_WIDTHS: "390,1440"
@@ -303,6 +317,7 @@ jobs:
             candidate-browser-a11y/
             candidate-market-operator/
             candidate-market-receipt/
+            candidate-market-stock-*/
             candidate-market-labels-*/
             candidate-market-transfers/
             candidate-market-flow/

@@ -1,3 +1,4 @@
+import {useStockBase,useRealStock} from './market-stock-context';
 import {useState,type FormEvent} from 'react';
 import {apiPatch,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
@@ -10,14 +11,15 @@ type Choice={sku:{id:string;code:string;variant:string};title:string;productId:s
 type Supplier={id:string;name:string;isActive:boolean};
 type Lot={id:string;batchCode:string;quantity:number;unitCostMinor:number;receivedOn:string;
  sku:{code:string;variant:string;product:{title:string}};warehouse:{name:string};supplier:{name:string}};
-const endpoint='/market/admin/sandbox/receiving',supplierPath='/market/admin/sandbox/suppliers';
+
 function cost(value:string){
  const text=value.trim().replace(',','.');
  if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(text))return null;
  const n=Math.round(Number(text)*100);
  return n>=0&&n<=10_000_000?n:null;
 }
-export default function MarketReceiving({points,variants,onChange,initialSku=''}:{points:Point[];variants:Choice[];onChange:()=>void;initialSku?:string}){
+export default function MarketReceiving({points,variants,onChange,operatorId,initialSku=''}:{operatorId:string;points:Point[];variants:Choice[];onChange:()=>void;initialSku?:string}){
+ const base=useStockBase(),realStock=useRealStock(),endpoint=base+'/receiving',supplierPath=base+'/suppliers';
  const activePoints=points.filter(row=>row.isActive);
  const [sku,setSku]=useState(initialSku),[point,setPoint]=useState(''),[supplier,setSupplier]=useState(''),[supplierName,setSupplierName]=useState('');
  const [batch,setBatch]=useState(''),[date,setDate]=useState(''),[quantity,setQuantity]=useState('1'),[unitPrice,setUnitPrice]=useState('');
@@ -33,7 +35,7 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
   setBusy(true);setError('');setNotice('');
   try{
    const next=await apiPost<Supplier>(supplierPath,{name:supplierName.trim(),isActive:true});setSupplier(next.id);
-   setSupplierName('');setNotice('Тестовый поставщик добавлен.');data.retry();
+   setSupplierName('');setNotice(realStock?'Поставщик добавлен.':'Тестовый поставщик добавлен.');data.retry();
   }catch(e){setError(e instanceof Error?e.message:'Не удалось добавить поставщика.')}
   finally{setBusy(false)}
  }
@@ -61,7 +63,7 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
   finally{setBusy(false)}
  }
  return <section className="usd-market-returns" aria-label="Поставщики и приходные партии">
-  <h2>Поставки и партии</h2><p>Только тестовые сведения. Закупочная цена сохраняется в партии; это не расчёт остатка по партиям или маржи.</p>
+  <h2>Поставки и партии</h2><p>{!realStock&&'Только тестовые сведения. '}Закупочная цена сохраняется в партии; это не расчёт остатка по партиям или маржи.</p>
   {notice&&<p role="status">{notice}</p>}
   {notice&&lastReceipt&&variants.some(row=>row.productId===lastReceipt.productId&&row.sku.id!==lastReceipt.sku)&&
    <button type="button" className="secondary-button" disabled={busy} onClick={()=>{
@@ -78,8 +80,8 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
     <button type="button" className="secondary-button" disabled={busy} onClick={()=>void toggle(item)}>{item.isActive?'Отключить':'Включить'}</button>
    </li>)}</ul>
   </details>
-  {data.data&&suppliers.length>0&&data.data.receiptDocuments!==true&&!busy&&!key&&<MarketStockProductScan onPicked={item=>{setScanned(item);setSku(item.id);changed();}}/>}
-  {suppliers.length>0&&(data.data?.receiptDocuments===true?<MarketReceiptDocument points={points} suppliers={suppliers} variants={variants} initialSku={initialSku} onPosted={()=>{data.retry();onChange()}}/>:<form className="usd-market-admin-form" aria-label="Приход новой партии" onSubmit={event=>void record(event)}>
+  {data.data&&!realStock&&suppliers.length>0&&data.data.receiptDocuments!==true&&!busy&&!key&&<MarketStockProductScan onPicked={item=>{setScanned(item);setSku(item.id);changed();}}/>}
+  {data.data?.receiptDocuments===true?<MarketReceiptDocument operatorId={operatorId} points={points} suppliers={suppliers} variants={variants} initialSku={initialSku} onPosted={()=>{data.retry();onChange()}}/>:!realStock&&suppliers.length>0&&<form className="usd-market-admin-form" aria-label="Приход новой партии" onSubmit={event=>void record(event)}>
    <div className="form-grid-2">
     <label>Поставщик<select aria-label="Поставщик" value={supplier} disabled={busy} onChange={event=>{setSupplier(event.target.value);changed()}}><option value="">Выберите поставщика</option>
      {suppliers.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
@@ -95,7 +97,7 @@ export default function MarketReceiving({points,variants,onChange,initialSku=''}
    </div>
    {minor!==null&&Number.isSafeInteger(quantityNum)&&quantityNum>0&&quantityNum<=1000000&&<p>Тестовая себестоимость партии: {price(minor*quantityNum)}</p>}
    <button className="primary-button" type="submit" disabled={!valid||busy}>Записать тестовый приход</button>
-  </form>)}
+  </form>}
   {data.data&&!suppliers.length&&<p>Сначала добавьте активного поставщика.</p>}
   {data.data?.receiptDocuments===true&&<h3>История партий по товарам</h3>}
   {data.data?.lots.length===0&&<p>Приходных партий ещё нет.</p>}

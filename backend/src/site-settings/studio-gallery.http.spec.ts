@@ -75,8 +75,8 @@ test('a custom staff owner can publish, archive and restore through the real stu
   expect(archiveWrite).not.toHaveBeenCalled();
 
   const hidden=await http.patch(workPath+'/visibility').set('x-fixture-user',owner).send(withdraw).expect(200);
-  // readStudioProfile omits the works key from HTTP JSON when the stored list is empty.
-  expect(hidden.body.profile).not.toHaveProperty('works');
+  // Only the protected owner projection signals a verified empty portfolio explicitly.
+  expect(hidden.body.profile.works).toEqual([]);
   expect(partners).toEqual([expect.objectContaining({studioProfile:expect.objectContaining({works:[]})})]);
   expect(profile.studioWorkArchive).toEqual([expect.objectContaining({id:workId,title:article.title,articleFormat:2})]);
   const restored=await http.patch(workPath+'/visibility').set('x-fixture-user',owner)

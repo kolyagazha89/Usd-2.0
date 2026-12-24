@@ -9,3 +9,14 @@ test('studio directory requires reviewed city, unique services and safe publishe
   expect(readStudioProfile(row,now)).toBeNull();
  }
 });
+
+test('privately distinguishes a verified empty portfolio from an unreadable portfolio without changing public projections',()=>{
+ const profile={city:'Тюмень',verifiedOn:'2025-01-01',services:['Монтаж'],contactUrl:'https://studio.test/'};
+ for(const value of [profile,{...profile,works:[]}]){
+  expect(readStudioProfile(value)).not.toHaveProperty('works');
+  expect(readStudioProfile(value,Date.now(),{includeEmptyWorks:true})?.works).toEqual([]);
+ }
+ for(const works of [null,'malformed',[{title:''}]]){
+  expect(readStudioProfile({...profile,works},Date.now(),{includeEmptyWorks:true})).not.toHaveProperty('works');
+ }
+});
