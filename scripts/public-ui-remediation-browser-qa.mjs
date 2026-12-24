@@ -165,6 +165,9 @@ try {
    {id:'career-2026',car:carFixture,configurationVersion:{id:'version-2',configurationId:'sound-system',version:2},stage,results:[{...rows[0],id:'career-record-2026',value:155,place:2}]},
   ],sportAwardsVisible:true};
   else if(apiPath==='/participants/'+otherPerson.id) body=otherPerson;
+  else if(apiPath==='/participants/historical-alias') body={...publicPerson,registrations:[]};
+  else if(apiPath==='/participants/withdrawn-alias') {status=404;body={message:'Участник не найден'};}
+
   else if (apiPath==='/cars/'+carFixture.id) body={...carFixture,participant:publicPerson};
   else if(apiPath==='/media/public-file/PARTICIPANT_PHOTO/'+publicPerson.id){
    if(portraitWithdrawn)return route.fulfill({status:404,headers:{'access-control-allow-origin':'*'}});
@@ -650,6 +653,21 @@ try {
  assert.equal(new URL(page.url()).searchParams.get('athletes'),'athlete-1,athlete-2,athlete-3,athlete-4');
  assert.ok(await comparison.evaluate(node=>node.getBoundingClientRect().right<=innerWidth),'four athletes fit at 390px');
  if(screenshots)await comparison.locator('.usd-compare-selected').screenshot({path:screenshots+'/'+engine+'-compare-slots.png'});
+ const comparisonCalls=calls.length;
+ await page.goto(base+'/hall-of-fame?view=compare&athletes=historical-alias,other-participant,public-athlete');
+ await comparison.getByRole('heading',{name:'Результаты сравнения',exact:true}).waitFor();
+ await page.waitForURL(url=>url.searchParams.get('athletes')==='public-athlete,other-participant');
+ assert.equal(await comparison.locator('.usd-compare-picked').count(),2);
+ assert.equal(await comparison.locator('.usd-compare-overview a[href="/participants/public-athlete"]').count(),1);
+ assert.equal(calls.slice(comparisonCalls).filter(p=>p.startsWith('/participants/')).length,3,'normalization must not fetch the same profiles again');
+ await page.goto(base+'/hall-of-fame?view=compare&athletes=historical-alias,withdrawn-alias');
+ await comparison.getByText('Профиль недоступен',{exact:true}).waitFor();
+ assert.equal(await comparison.locator('.usd-compare-overview').count(),0);
+ await page.goto(base+'/hall-of-fame?view=compare&athletes=historical-alias,public-athlete');
+ await page.waitForURL(url=>url.searchParams.get('athletes')==='public-athlete');
+ await comparison.getByText('Добавьте ещё одного спортсмена.',{exact:true}).waitFor();
+ assert.equal(await compareButton.isDisabled(),true);
+
  await page.setViewportSize({width:2560,height:900});
  await page.goto(base+'/participants');
  const athleteCards=page.locator('a.ath-card[href]');

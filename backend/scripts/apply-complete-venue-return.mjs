@@ -22,6 +22,7 @@ async function file(file,max){
 }
 async function passwordFromStdin(){
  let result='';
+ process.stdin.setEncoding('utf8');
  for await(const data of process.stdin){
   result+=data.toString('utf8');
   if(result.length>4096)throw Error('Transfer passphrase too long');
@@ -92,8 +93,15 @@ export async function applyCompleteVenueReturn({
  }finally{await client.end()}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- applyCompleteVenueReturn({files:process.argv.slice(2)}).catch(()=>{
-  console.error('USD FULL RETURN REFUSED. Keep local journal, database and USB package.');
+ const files=process.argv.slice(2);
+ const result=files[0]==='--check-issued-pending'
+  ?import('./check-issued-pending-return.mjs').then(({inspectIssuedPendingReturn})=>
+    inspectIssuedPendingReturn({files,readPassphrase:passwordFromStdin})).then(report=>console.log(JSON.stringify(report)))
+  :applyCompleteVenueReturn({files});
+ result.catch(()=>{
+  console.error(files[0]==='--check-issued-pending'
+   ?'USD CENTRAL CHECK REFUSED (NO WRITES). Check retained original, issuance, pinned keys and validity.'
+   :'USD FULL RETURN REFUSED. Keep local journal, database and USB package.');
   process.exitCode=1;
  });
 }

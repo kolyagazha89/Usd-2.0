@@ -7,6 +7,7 @@ import {join,resolve,extname,sep} from 'node:path';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
+const revision=value=>String(value).padStart(64,'0');
 const tool=createRequire(join(process.env.USD_BROWSER_TOOLING,'package.json'));
 const {chromium,webkit}=tool('playwright');
 const dist=resolve('frontend/dist');
@@ -28,9 +29,9 @@ const browser=await ({chromium,webkit})[engine].launch(getBrowserLaunchOptions()
 try{
  for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){
   const context=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'}),writes=[],profileWrites=[];
-  const secondWork={id:"00000000-0000-4000-8000-000000000003",title:"Установка фронта",description:"Динамики"},archived={id:"00000000-0000-4000-8000-000000000004",title:"Работа из архива"};
-  const profile={city:'Тюмень',verifiedOn:'2026-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:work,title:'Система для Toyota',description:'Разбор настройки',photos:[]},secondWork]};
-  let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,ownerVisibilityVersion:0,revision:'r0',canComposeStudioWork:true,canOrderStudioWorks:true,canManageStudioVisibility:true,archivedWorks:[archived]};
+  const secondWork={id:"00000000-0000-4000-8000-000000000003",title:"Установка фронта",description:"Динамики",url:"https://example.test/second"},archived={id:"00000000-0000-4000-8000-000000000004",title:"Работа из архива"};
+  const profile={city:'Тюмень',verifiedOn:'2026-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:work,title:'Система для Toyota',description:'Разбор настройки',photos:[],url:'https://example.test/first'},secondWork]};
+  let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,ownerVisibilityVersion:0,revision:revision(0),canComposeStudioWork:true,canOrderStudioWorks:true,canManageStudioVisibility:true,archivedWorks:[archived]};
   const user={id:'fixture-account',email:'synthetic@example.test',role:'PARTICIPANT',participantId:'fixture-participant'};
   let mode='ok',readMode='ok',catalogMode='current',catalogReads=0,response,guestReads=0,guestMode='current',releaseGuest,holdOwner;
   const guest=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'});
@@ -61,7 +62,7 @@ try{
     const draft=route.request().postDataJSON();writes.push(draft);
     if(mode==='conflict'||draft.revision!==row.revision)return json({message:'Conflict'},409);
     if(mode==='unknown')return route.abort('failed');
-    row={...row,ownerHidden:draft.hidden,ownerVisibilityVersion:row.ownerVisibilityVersion+1,revision:'r'+writes.length};
+    row={...row,ownerHidden:draft.hidden,ownerVisibilityVersion:row.ownerVisibilityVersion+1,revision:revision(writes.length)};
     if(mode==='lost')return route.abort('failed');
     if(mode==='delay')await new Promise(r=>response=r);
     return json(row);
@@ -70,20 +71,20 @@ try{
     const draft=route.request().postDataJSON();
     if(draft.revision!==row.revision)return json({message:'Conflict'},409);
     assert.deepEqual(draft.workIds,[secondWork.id,work]);
-    row={...row,profile:{...row.profile,works:[...row.profile.works].reverse()},revision:'order-saved'};
+    row={...row,profile:{...row.profile,works:[...row.profile.works].reverse()},revision:revision(100)};
     return json(row);
    }
    if(url.pathname===endpoint+'/'+studio+'/works/'+archived.id+'/visibility'&&method==='PATCH'){
     const draft=route.request().postDataJSON();
     if(draft.revision!==row.revision)return json({message:'Conflict'},409);
     assert.equal(draft.action,'restore');
-    row={...row,profile:{...row.profile,works:[...row.profile.works,archived]},archivedWorks:[],revision:'archive-restored'};
+    row={...row,profile:{...row.profile,works:[...row.profile.works,{...archived,description:'',url:'https://example.test/archive'}]},archivedWorks:[],revision:revision(101)};
     return json(row);
    }
    if(url.pathname===endpoint+'/'+studio&&method==='PATCH'){
     const draft=route.request().postDataJSON();profileWrites.push(draft);
     if(draft.revision!==row.revision)return json({message:'Кабинет изменился'},409);
-    row={...row,description:draft.description,profile:{...row.profile,services:draft.services},revision:'profile-saved'};
+    row={...row,description:draft.description,profile:{...row.profile,services:draft.services},revision:revision(102)};
     return json(row);
    }
    return json([]);
@@ -132,7 +133,7 @@ try{
   assert.equal(catalogReads,readsBefore,'no global skeleton over the dirty editor');
   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
   assert.deepEqual(await page.evaluate(()=>window.visibilityCalls),[{id:studio,visible:false,ownerHidden:true,version:1}]);
-  assert.deepEqual(writes,[{hidden:true,revision:'r0'}]);
+  assert.deepEqual(writes,[{hidden:true,revision:revision(0)}]);
   const guestBefore=guestReads;
   guestMode='hold';
   const freshRequest=visitor.waitForRequest(result=>isCandidateApiRequest(result.url())&&new URL(result.url()).pathname==='/site-settings/public',{timeout:3500});
@@ -174,7 +175,7 @@ try{
   assert.equal(await draft.inputValue(),'Важно: сохранить мой несохранённый текст');
   await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
   await page.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
-  assert.equal(profileWrites[0].revision,'archive-restored','successive hide, order and archive safely advance the unchanged preview draft base');
+  assert.equal(profileWrites[0].revision,revision(101),'successive hide, order and archive safely advance the unchanged preview draft base');
   if(process.env.USD_VISIBILITY_PROOF_DIR){await mkdir(process.env.USD_VISIBILITY_PROOF_DIR,{recursive:true});await control.screenshot({path:join(process.env.USD_VISIBILITY_PROOF_DIR,engine+'-'+width+'.png')})}
   const elapsed=await page.evaluate(()=>performance.timeOrigin);
   catalogMode='stale';
@@ -251,7 +252,7 @@ try{
   await control.getByRole('alert').filter({hasText:/Не удалось подтвердить/}).waitFor();assert.equal(await hide.count(),0);
   readMode='ok';await control.getByRole('button',{name:'Проверить видимость'}).click();await hide.waitFor();
   await draft.fill('Мой локальный черновик');
-  mode='conflict';row={...row,description:'Другой автор менял описание',ownerHidden:true,ownerVisibilityVersion:row.ownerVisibilityVersion+1,isActive:false,revision:'admin-changed'};
+  mode='conflict';row={...row,description:'Другой автор менял описание',ownerHidden:true,ownerVisibilityVersion:row.ownerVisibilityVersion+1,isActive:false,revision:revision(103)};
   await hide.click();await confirm.click();await control.getByRole('alert').filter({hasText:/Кабинет изменился/}).waitFor();
   await control.getByText('Публикация недоступна',{exact:true}).waitFor();
   await control.getByText(/Ваше скрытие тоже сохранено/).waitFor();
@@ -261,10 +262,10 @@ try{
   assert.equal(profileWrites.length,1,'visibility conflict must not write or clear the profile');
   assert.equal(await page.getByRole('button',{name:'Сохранить профиль',exact:true}).count(),0);
   // A second external edit after the notice still cannot be overwritten.
-  row={...row,description:'Ещё одна правка в другой вкладке',revision:'admin-changed-again'};
+  row={...row,description:'Ещё одна правка в другой вкладке',revision:revision(104)};
   await page.getByRole('button',{name:'Сохранить мои правки профиля',exact:true}).click();
   await page.getByRole('alert').filter({hasText:/Кабинет изменился/}).last().waitFor();
-  assert.equal(profileWrites.at(-1).revision,'admin-changed','the explicit review only applies to the reported revision');
+  assert.equal(profileWrites.at(-1).revision,revision(103),'the explicit review only applies to the reported revision');
   assert.equal(await draft.inputValue(),'Мой локальный черновик');
   assert.equal(row.description,'Ещё одна правка в другой вкладке');
   row={...row,isActive:true,canManageStudioVisibility:false};await page.reload();

@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'deploy/venue-lan/**'
+      - 'backend/scripts/*issued-pending-return*.mjs'
+      - 'backend/scripts/apply-complete-venue-return.mjs'
+      - 'backend/scripts/venue-sync/authority.mjs'
       - 'frontend/src/venue-api-config.ts'
       - 'frontend/public/usd-venue-config.js'
       - 'frontend/index.html'
@@ -13,6 +16,9 @@ on:
     branches: [main]
     paths:
       - 'deploy/venue-lan/**'
+      - 'backend/scripts/*issued-pending-return*.mjs'
+      - 'backend/scripts/apply-complete-venue-return.mjs'
+      - 'backend/scripts/venue-sync/authority.mjs'
       - 'frontend/src/venue-api-config.ts'
       - 'frontend/public/usd-venue-config.js'
       - 'frontend/index.html'
@@ -187,6 +193,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
         run: ./node_modules/.bin/prisma migrate deploy --config ./prisma7.config.ts
+      - name: Exercise read-only verification against issued central records
+        working-directory: backend
+        env:
+          VENUE_CENTRAL_TEST_DATABASE_URL: postgresql://postgres:venue-ci-only-password@127.0.0.1:5432/usd_return_ci
+        run: node --test scripts/test-issued-pending-return.integration.mjs
       - name: Build the central API for an HTTP-level return regression
         working-directory: backend
         env:
