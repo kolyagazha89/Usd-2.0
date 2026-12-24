@@ -91,7 +91,9 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
    await page.getByText('Резерв заблокирован до подтверждённой СДЭК отмены без противоречий.',{exact:false}).waitFor();
    assert.equal(await button('Освободить складской резерв').count(),0);
    const max=Date.now()+5000;while(!releaseFresh&&Date.now()<max)await new Promise(r=>setTimeout(r,10));
-   assert.ok(releaseFresh,'conflict must enqueue a fresh parent read');assert.equal(queuedChecks,1);releaseFresh();
+   assert.ok(releaseFresh,'conflict must enqueue a fresh parent read');assert.equal(queuedChecks,1);
+   assert.equal(await button('Освободить складской резерв').count(),0,'stale parent snapshot must not re-enable release while queued GET is held');
+   assert.equal(await page.getByText('СДЭК подтвердил отмену отправления. Перед возвратом и снятием резерва подтверждение будет проверено заново.',{exact:false}).count(),0);releaseFresh();
    await page.getByText('Последнее сохранённое наблюдение СДЭК: Доставлено.',{exact:true}).waitFor();
    assert.equal(await button('Освободить складской резерв').count(),0);assert.equal(applies,0);
   }else{
