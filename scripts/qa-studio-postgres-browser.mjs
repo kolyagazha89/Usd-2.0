@@ -95,7 +95,21 @@ try{for(const [engine,binary] of [[chromium,process.env.USD_CHROMIUM_PATH],[webk
   await page.goto(origin+cabinet);await visibility.getByRole('button',{name:'Показать студию',exact:true}).click();await visibility.getByRole('button',{name:'Подтвердить показ',exact:true}).click();
   await visibility.getByRole('button',{name:'Скрыть студию',exact:true}).waitFor();await guest.reload();await guest.getByRole('heading',{name:workTitle+' · итог'}).waitFor();
   const [restored,res]=await real(discussion+'/discussion');assert.equal(restored,200);assert.deepEqual(res,stored);
-  const end=await getOwner();assert.equal(end.profile.works.length,count+1);assert.deepEqual(end.profile.works.filter(v=>v.id!==work.id),old.profile.works);
-  console.log(engine.name()+': owner create, separate unsaved preview+return+publish, signed reader, work/comment likes+threaded answers, guest reading, forbidden foreign preview, hide→private save→restore retain article and discussion; actual PG18.');
+  // Exercise an actual private archive round-trip. Neither a guessed public path nor an HTTP 2xx
+  // is a receipt: the exact work disappears from the portfolio and is present in the owner archive.
+  await page.getByRole('link',{name:'Редактировать: '+workTitle+' · итог',exact:true}).click();
+  await page.locator('summary').filter({hasText:'Публикация работы'}).click();
+  await page.getByRole('button',{name:'Убрать в архив',exact:true}).click();
+  await page.getByRole('button',{name:'Подтвердить перенос в архив',exact:true}).click();
+  await page.locator('summary').filter({hasText:'Архив работ'}).click();
+  const during=await getOwner();
+  assert.ok(during.archivedWorks.some(v=>v.id===work.id));assert.ok(!during.profile.works.some(v=>v.id===work.id));
+  assert.equal((await real(discussion+'/discussion'))[0],404);
+  await page.locator('.usd-studio-cabinet-archive li').filter({hasText:workTitle+' · итог'}).getByRole('button',{name:'Вернуть в портфолио'}).click();
+  await page.getByText('Работа возвращена в портфолио.',{exact:true}).waitFor();
+  await guest.reload();await guest.getByRole('heading',{name:workTitle+' · итог'}).waitFor();
+  const [unarchived,thread]=await real(discussion+'/discussion');assert.equal(unarchived,200);assert.deepEqual(thread,stored);
+  const end=await getOwner();assert.ok(!end.archivedWorks.some(v=>v.id===work.id));assert.equal(end.profile.works.length,count+1);assert.deepEqual(end.profile.works.filter(v=>v.id!==work.id),old.profile.works);
+  console.log(engine.name()+': owner create, separate unsaved preview+return+publish, signed reader, work/comment likes+threaded answers, guest reading, forbidden foreign preview, hide→private save→restore; archive→portfolio retain article ID and entire discussion; actual PG18.');
  }finally{await browser.close()}
 }}finally{await new Promise(r=>server.close(r))}

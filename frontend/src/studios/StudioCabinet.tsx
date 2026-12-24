@@ -8,6 +8,8 @@ import {isStudioPubliclyVisible,studioVisibilityCaption,studioProfileDraftVisibi
 import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSource,type StudioProfileDraft} from './studio-preview-navigation';
 import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile,type StudioWork} from './studio-model';
 
+import {inspectStudioMove} from './studio-work-movement';
+
 const endpoint='/studio-applications/me/cabinet';
 const workLimit=8;
 
@@ -65,6 +67,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
  const [order,setOrder]=useState<string[]|null>(null),[orderStale,setOrderStale]=useState(false),[orderUncertain,setOrderUncertain]=useState(false),[orderPosition,setOrderPosition]=useState('');
  const [profileNeedsReview,setProfileNeedsReview]=useState(false);
+ const [unconfirmedRestore,setUnconfirmedRestore]=useState<string|null>(null);
  const orderOpener=useRef<HTMLButtonElement>(null),orderHeading=useRef<HTMLHeadingElement>(null);
  const movedControl=useRef<HTMLButtonElement|null>(null);
  const orderFocus=useRef<'heading'|'opener'|null>(null);
@@ -79,7 +82,13 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   if(control?.isConnected&&document.activeElement===document.body)control.focus({preventScroll:true});
  },[order]);
  const submitting=useRef(false),draftRevision=useRef<string|undefined>(undefined),rowLinks=useRef(new Map<string,HTMLAnchorElement>());
- const revision=saved.revision,busy=operation!==null;
+ const revision=saved.revision,busy=operation!==null||unconfirmedRestore!==null;
+ const restoredFocus=useRef<{id:string;button:HTMLButtonElement}|null>(null);
+ useLayoutEffect(()=>{
+  const pending=restoredFocus.current;restoredFocus.current=null;
+  if(pending&&(document.activeElement===document.body||document.activeElement===pending.button))
+   rowLinks.current.get(pending.id)?.focus({preventScroll:true});
+ },[archivedWorks]);
  const restored=useRef<ReturnType<typeof finishStudioPreview>>(undefined);
  // Restore a returning draft before the browser exposes the editable fields.
  useLayoutEffect(()=>{
@@ -114,7 +123,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  }
  const writerLink=(id:string)=>'/participant/studio/write?author='+encodeURIComponent(card.id)+'&work='+encodeURIComponent(id);
  function guardWriterLink(event:MouseEvent<HTMLAnchorElement>){
-  if(submitting.current||unsaved&&!window.confirm('В кабинете есть несохранённые изменения. Открыть редактор без них?'))event.preventDefault();
+  if(busy||submitting.current||unsaved&&!window.confirm('В кабинете есть несохранённые изменения. Открыть редактор без них?'))event.preventDefault();
  }
  function closeOrder(){
   orderFocus.current='opener';
@@ -192,15 +201,17 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   if(orderStale||orderUncertain){void refreshOrder('cancel');return;}
   closeOrder();setWorkFeedback({});
  }
- async function restoreArticle(id:string){
-  if(order||submitting.current||!canCompose||!revision)return;
-  if(works.length>=workLimit){setWorkFeedback({error:'В портфолио уже восемь работ.'});return;}
+ async function restoreArticle(id:string,button:HTMLButtonElement){
+  if(order||submitting.current||!canCompose||!revision||unconfirmedRestore&&unconfirmedRestore!==id)return;
+  if(!unconfirmedRestore&&works.length>=workLimit){setWorkFeedback({error:'В портфолио уже восемь работ.'});return;}
+  const restoreFocus=document.activeElement===button;
   submitting.current=true;setOperation('restore');setWorkFeedback({});
   try{
-   const updated=await apiPatch<Card>(cabinetUrl+'/works/'+encodeURIComponent(id)+'/visibility',{revision,action:'restore'});
-   if(updated.id!==card.id||!updated.revision||!updated.profile.works?.some(w=>w.id===id))
-    throw new Error('Сервер не подтвердил возврат работы. Обновите кабинет.');
-   acceptCabinetSnapshot(updated);setArchivedWorks(old=>old.filter(w=>w.id!==id));setWorkFeedback({notice:'Работа возвращена в портфолио.'});
+   const receipt=await inspectStudioMove(card.id,id,'restore',revision,unconfirmedRestore===id);
+   if(!receipt){setUnconfirmedRestore(id);setWorkFeedback({error:'Не удалось проверить возврат работы. Можно сверить её без повторной отправки.'});return}
+   if(receipt.location==='portfolio'&&restoreFocus)restoredFocus.current={id,button};
+   setUnconfirmedRestore(null);acceptCabinetSnapshot(receipt.card);setArchivedWorks(receipt.card.archivedWorks!);
+   setWorkFeedback({notice:receipt.location==='portfolio'?'Работа возвращена в портфолио.':'Работа осталась в архиве.'});
   }catch(e){setWorkFeedback({error:e instanceof Error?e.message:'Не удалось вернуть работу.'});}
   finally{submitting.current=false;setOperation(null);}
  }
@@ -209,7 +220,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   setDescription(nextDescription);setServices(nextServices);
  }
  async function saveProfile(event:FormEvent<HTMLFormElement>){
-  event.preventDefault();if(order||!canCompose||!revision||submitting.current)return;
+  event.preventDefault();if(busy||order||!canCompose||!revision||submitting.current)return;
   setProfileFeedback({});
   const list=services.split(';').map(value=>value.trim()).filter(Boolean);
   if(!list.length||list.length>8||list.some(value=>value.length>64)||new Set(list.map(value=>value.toLocaleLowerCase('ru'))).size!==list.length){
@@ -268,8 +279,8 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
      aria-disabled={busy||undefined} onClick={guardWriterLink} to={writerLink(work.id)}>Редактировать</Link>}
    </li>)}</ol>}
    {!!archivedWorks.length&&<details className="usd-studio-cabinet-archive"><summary>Архив работ</summary><ul>
-    {archivedWorks.map(w=><li key={w.id}><span>{w.title}</span><button type="button" className="u-btn u-quiet" disabled={busy||!canCompose||!!order}
-     onClick={()=>void restoreArticle(w.id)}>Вернуть в портфолио</button></li>)}</ul></details>}
+    {archivedWorks.map(w=><li key={w.id}><span>{w.title}</span><button type="button" className="u-btn u-quiet" disabled={operation!==null||!canCompose||!!order||!!unconfirmedRestore&&unconfirmedRestore!==w.id}
+     onClick={event=>void restoreArticle(w.id,event.currentTarget)}>{unconfirmedRestore===w.id?'Проверить, где работа':'Вернуть в портфолио'}</button></li>)}</ul></details>}
    {workFeedback.error&&<p role="alert">{workFeedback.error}</p>}{workFeedback.notice&&<p role="status">{workFeedback.notice}</p>}
   </section>
   <form className="usd-studio-fields usd-studio-cabinet-profile" onSubmit={saveProfile} aria-labelledby={profileId}>
