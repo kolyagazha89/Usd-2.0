@@ -8,6 +8,7 @@ import {stageDate} from './premium-model';
 import {toolLink} from '../audio-tools/audio-tool-model';
 import {equipmentCalculation} from '../audio-tools/equipment-calculation';
 import './public-equipment.css';
+import './equipment-toolkit-actions.css';
 
 const categories={HEAD_UNIT:'Головные устройства',AMPLIFIER:'Усилители',SUBWOOFER:'Сабвуферы',AUDIO_COMPONENT:'Акустика',DSP:'Процессоры / DSP',BATTERY:'Аккумуляторы',GENERATOR:'Генераторы',WIRING:'Проводка',ACCESSORY:'Аксессуары'};
 type Category=keyof typeof categories;
@@ -32,6 +33,8 @@ function withParams(base:string,current:URLSearchParams,changes:Record<string,st
 }
 function page(value:string|null){return value&&/^(0|[1-9]\d?)$/.test(value)?Number(value):0;}
 function queryOf(path:string){return new URLSearchParams(path.split('?')[1]??'');}
+// A nonempty match set can still have an empty slice after deletion or a stale deep link.
+const missingPage=(current:number,data:{enabled:boolean;total:number;items:unknown[]})=>data.enabled&&current>0&&data.total>0&&!data.items.length;
 function pages(base:string,params:URLSearchParams,key:string,hasMore:boolean,label:string){
  const current=page(params.get(key));
  if(!current&&!hasMore)return null;
@@ -43,10 +46,10 @@ function pages(base:string,params:URLSearchParams,key:string,hasMore:boolean,lab
 
 type Brand={name:string;models:number;categories:(keyof typeof categories)[]};
 function EquipmentDirectoryTabs({brands}:{brands:boolean}){
- return <nav className="u-actions public-equipment-pages" aria-label="Разделы оборудования">
-  <Link className={'u-btn '+(!brands?'u-primary':'u-quiet')} aria-current={!brands?'page':undefined} to="/equipment">Модели</Link>
-  <Link className={'u-btn '+(brands?'u-primary':'u-quiet')} aria-current={brands?'page':undefined} to="/equipment?view=brands">Производители</Link>
-  <Link className="u-btn u-quiet" to="/usd-pro?view=studios">Студии автозвука</Link>
+ return <nav className="equipment-toolkit-switcher" aria-label="Разделы оборудования">
+  <Link aria-current={!brands?'page':undefined} to="/equipment">Модели</Link>
+  <Link aria-current={brands?'page':undefined} to="/equipment?view=brands">Производители</Link>
+  <Link to="/usd-pro?view=studios">Студии автозвука</Link>
  </nav>;
 }
 
@@ -55,26 +58,27 @@ function Brands({path,go}:{path:string;go:(path:string)=>void}){
  const query=new URLSearchParams();if(q)query.set('q',q);if(current)query.set('page',String(current));
  const resource=usePublicResource<{enabled:boolean;items:Brand[];total:number;hasMore:boolean}>('/equipment/brands?'+query.toString());
  const [search,setSearch]=useState(q);
+ const pageMissing=!!resource.data&&missingPage(current,resource.data);
  useEffect(()=>setSearch(q),[q]);
  function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();go(withParams('/equipment',new URLSearchParams(),{view:'brands',q:search.trim()||null}));}
- return <section className="p-section public-equipment" aria-label="Производители оборудования">
+ return <section className="p-section public-equipment public-equipment-directory" aria-label="Производители оборудования">
   <EquipmentDirectoryTabs brands/>
   <p className="p-lead">Производители из общего справочника USD. Откройте модели, чтобы увидеть проверенные характеристики и публичные установки.</p>
-  <form role="search" className="u-panel public-equipment-search" onSubmit={submit} aria-label="Поиск производителей">
+  <form role="search" className="public-equipment-search" onSubmit={submit} aria-label="Поиск производителей">
    <label>Название производителя<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Например, Alphard"/></label>
    <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/>Найти производителя</button>
-   {q&&<Link className="u-btn u-quiet" to="/equipment?view=brands">Сбросить</Link>}
+   {q&&<Link className="equipment-reset" to="/equipment?view=brands">Сбросить</Link>}
   </form>
   {resource.loading&&!resource.data&&<PageSkeleton layout="cards" compact label="Загружаем производителей"/>}
   {resource.failed&&<PublicReadError retry={resource.retry} stale={Boolean(resource.data)}>Не удалось загрузить производителей.</PublicReadError>}
-  {resource.data&&<><p role="status">Найдено производителей: {resource.data.total}</p>
-   {!resource.data.items.length&&<EmptyState title={resource.data.enabled?'По запросу ничего не нашли':'Справочник пока недоступен'}/>}
+  {resource.data&&<><p role="status" className="equipment-result-count">Найдено производителей: {resource.data.total}</p>
+   {!resource.data.items.length&&(pageMissing?<EmptyState title="На этой странице производителей нет" action={<Button quiet to={withParams('/equipment',params,{page:null})}>К первой странице</Button>}>Результаты есть на предыдущих страницах. Вернитесь к началу списка.</EmptyState>:<EmptyState title={resource.data.enabled?'По запросу ничего не нашли':'Справочник пока недоступен'}/>)}
    <div className="public-equipment-grid">{resource.data.items.map(brand=><article className="u-panel public-equipment-card" key={brand.name}>
     <small>Моделей: {brand.models}</small><h2><Link to={'/equipment?brand='+uid(brand.name)}>{brand.name}</Link></h2>
     <p>{brand.categories.map(key=>categories[key]).join(' · ')}</p>
     <Link className="u-text-link" to={'/equipment?brand='+uid(brand.name)}>Смотреть модели <ArrowUpRight size={16} aria-hidden/></Link>
    </article>)}</div>
-   {pages('/equipment',params,'page',resource.data.hasMore,'Страницы производителей')}
+   {!pageMissing&&pages('/equipment',params,'page',resource.data.hasMore,'Страницы производителей')}
   </>}
  </section>;
 }
@@ -97,30 +101,30 @@ function Catalog({path,go}:{path:string;go:(path:string)=>void}){
  if(resource.loading&&!resource.data)return <PageSkeleton layout="cards" label="Загружаем каталог оборудования"/>;
  if(resource.failed&&!resource.data)return <PublicReadError retry={resource.retry}>Не удалось загрузить каталог оборудования.</PublicReadError>;
  if(!resource.data?.enabled)return <EmptyState title="Каталог пока недоступен" action={<Button to="/participants?garage=1" quiet>Смотреть гаражи</Button>}/>;
- const data=resource.data;
+ const data=resource.data,pageMissing=missingPage(current,data);
  const detailPath=(id:string)=>'/equipment/'+uid(id)+(filter.size?'?'+filter:'');
- return <section className="p-section public-equipment" aria-label="Каталог оборудования">
+ return <section className="p-section public-equipment public-equipment-directory" aria-label="Каталог оборудования">
   <EquipmentDirectoryTabs brands={false}/>
   {brand&&<div className="u-actions"><span>Производитель: <strong>{brand}</strong></span><Link className="u-btn u-quiet" to="/equipment?view=brands">Все производители</Link></div>}
   <p className="p-lead">Справочник USD с моделями, которые можно встретить в сборках участников.</p>
-  <form role="search" className="u-panel public-equipment-search" onSubmit={submit} aria-label="Поиск оборудования">
+  <form role="search" className="public-equipment-search" onSubmit={submit} aria-label="Поиск оборудования">
    <label>Модель или марка<input type="search" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Например, сабвуфер"/></label>
    <label>Категория<select value={selected} onChange={event=>setSelected(event.target.value)}>
     <option value="">Все категории</option>{Object.entries(categories).map(([id,title])=><option key={id} value={id}>{title}</option>)}
    </select></label>
    <button type="submit" className="u-btn u-primary"><Search size={16} aria-hidden/>Найти</button>
-   {(q||safeCategory||brand)&&<Link className="u-btn u-quiet" to={brand?'/equipment?brand='+uid(brand):'/equipment'}>Сбросить</Link>}
+   {(q||safeCategory)&&<Link className="equipment-reset" to={brand?'/equipment?brand='+uid(brand):'/equipment'}>Сбросить</Link>}
   </form>
   {resource.failed&&<PublicReadError retry={resource.retry} stale>Не удалось обновить каталог.</PublicReadError>}
-  <p role="status">Найдено моделей: {data.total}</p>
-  {!data.items.length&&<EmptyState title="Моделей по запросу нет" action={<Button to="/equipment" quiet>Сбросить фильтры</Button>}>
-   Попробуйте другую часть названия или оставьте все категории.
-  </EmptyState>}
+  <p role="status" className="equipment-result-count">Найдено моделей: {data.total}</p>
+  {!data.items.length&&(pageMissing?<EmptyState title="На этой странице моделей нет" action={<Button quiet to={withParams('/equipment',filter,{page:null})}>К первой странице</Button>}>Результаты есть на предыдущих страницах. Вернитесь к началу списка.</EmptyState>:<EmptyState title={q||safeCategory?'Моделей по запросу нет':brand?'У производителя пока нет моделей':'В каталоге пока нет моделей'}>
+   {q||safeCategory?'Попробуйте другую часть названия или оставьте все категории.':brand?'Другого производителя можно выбрать выше.':'Здесь появятся опубликованные модели оборудования.'}
+  </EmptyState>)}
   <div className="public-equipment-grid">{data.items.map(model=><article className="u-panel public-equipment-card" key={model.id}>
    <small>{categories[model.category]}</small><h2><Link to={detailPath(model.id)}>{model.brand} {model.model}</Link></h2>
    <Link className="u-text-link" to={detailPath(model.id)}>Карточка модели <ArrowUpRight size={16} aria-hidden/></Link>
   </article>)}</div>
-  {pages('/equipment',filter,'page',data.hasMore,'Страницы каталога')}
+  {!pageMissing&&pages('/equipment',filter,'page',data.hasMore,'Страницы каталога')}
  </section>;
 }
 
@@ -149,11 +153,11 @@ function ModelDetail({id,path,accountId,toolsEnabled}:{id:string;path:string;acc
   <section className="u-panel public-equipment-hero"><small>{categories[model.category]}</small>
    <h1>{model.brand} {model.model}</h1>
    <Link className="u-text-link" to={'/equipment?brand='+uid(model.brand)}>Другие модели {model.brand}</Link>
-   <div className="u-actions">
-    {evidenceScope!=='CATALOG_ONLY'&&<><a className="u-btn u-primary" href="#equipment-installs">Установки</a>
-     <a className="u-btn u-quiet" href="#equipment-results">Замеры</a></>}
-    <a className="u-btn u-quiet" href="#equipment-reviews">Отзывы</a>
-    {calculation&&<Link className="u-btn u-quiet" to={toolLink(calculation.kind)}><Calculator size={16} aria-hidden/>{calculation.action}</Link>}</div>
+   <div className="equipment-detail-actions">
+    {evidenceScope!=='CATALOG_ONLY'&&<><a className="equipment-local-link" href="#equipment-installs">Установки</a>
+     <a className="equipment-local-link" href="#equipment-results">Замеры</a></>}
+    <a className="equipment-local-link" href="#equipment-reviews">Отзывы</a>
+    {calculation&&<Link className="u-btn u-primary" to={toolLink(calculation.kind)}><Calculator size={16} aria-hidden/>{calculation.action}</Link>}</div>
   </section>
   {resource.failed&&<PublicReadError retry={resource.retry} stale>Не удалось обновить карточку.</PublicReadError>}
   <section className="u-panel public-equipment-card" aria-label="Характеристики">

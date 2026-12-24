@@ -18,7 +18,6 @@
 .usd-tool-values dt small{display:block;color:var(--muted);font-size:.875rem;line-height:1.55}
 .usd-tool-save{margin-block:1.25rem}
 .usd-tool-page :is(button,input,select,a):focus-visible,.usd-tool-saved :is(button,a,summary):focus-visible{outline:2px solid currentColor;outline-offset:3px}
-.usd-tool-tabs{display:flex;flex-wrap:wrap;gap:.55rem;margin:1rem 0}
 .usd-tool-form,.usd-tool-result{min-width:0}
 .usd-tool-form-grid>label{text-wrap:balance;align-content:space-between;align-items:end;grid-template-rows:1fr auto}
 .usd-tool-form>fieldset{margin:0;padding:0;border:0;min-width:0;display:grid;gap:.8rem}
@@ -61,8 +60,6 @@
 }
 @media (max-width:500px){
  .usd-tool-group .usd-tool-form-grid{grid-template-columns:minmax(0,1fr)}
- .usd-tool-page .usd-tool-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
- .usd-tool-tabs .u-btn{white-space:normal;overflow-wrap:anywhere;padding-inline:.35rem}
  .usd-tool-context{justify-content:flex-start}
 }
 
