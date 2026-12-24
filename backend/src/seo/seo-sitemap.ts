@@ -1,6 +1,6 @@
 /** XML builder has no DB dependencies and never serializes private registrations. */
 export type SitemapStage={id:string;status:string;isDeleted:boolean;updatedAt:Date};
-const PUBLIC_PATHS=['/','/stages','/results','/records','/rules','/participants','/teams','/cars','/news','/partners','/documents','/contacts','/about','/privacy','/terms','/consent'];
+const PUBLIC_PATHS=['/','/stages','/results','/records','/hall-of-fame','/rules','/participants','/teams','/cars','/news','/partners','/documents','/contacts','/about','/privacy','/terms','/consent'];
 function sitemapOrigin(input:string):string{
  const parsed=new URL(input);
  if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)throw new Error('Invalid frontend origin for sitemap');

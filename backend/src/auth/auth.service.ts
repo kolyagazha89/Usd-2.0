@@ -5,6 +5,8 @@ import {
   NotFoundException,
   ForbiddenException,
   UnauthorizedException,
+  HttpException,
+  Inject,
 } from '@nestjs/common';
 
 import * as bcrypt from 'bcrypt';
@@ -19,12 +21,17 @@ import type { AuthenticatedRequest } from './authenticated-request';
 import { normalizeHistoricalLinkEmail } from './profile-link-diagnostics';
 import { currentProtocolConsentVersion, requiresProtocolRepresentative } from './protocol-consent-document';
 
+import { LOGIN_ATTEMPT_STORE, LoginAttemptLimiter } from './login-attempt-limiter';
+import type { LoginAttemptStore } from './login-attempt-limiter';
+import { passwordPolicyError } from './password-policy';
+
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly mailService: MailService,
+    @Inject(LOGIN_ATTEMPT_STORE) private readonly loginAttempts: LoginAttemptStore = new LoginAttemptLimiter(),
   ) {}
 
   private hashToken(
@@ -238,11 +245,8 @@ export class AuthService {
 
     const legalVersion = await this.getApprovedLegalVersion();
 
-    if (normalizedPasswordInvalid(password)) {
-      throw new BadRequestException(
-        'Пароль должен содержать минимум 8 символов',
-      );
-    }
+    const policyError = passwordPolicyError(password);
+    if (policyError) throw new BadRequestException(policyError);
 
     const existingUser =
       await this.prisma.user.findUnique({
@@ -493,6 +497,9 @@ export class AuthService {
     const normalizedEmail =
       email.trim().toLowerCase();
 
+    const ticket = await this.loginAttempts.reserve(normalizedEmail);
+    if (!ticket) throw new HttpException('Слишком много попыток входа. Повторите позже или восстановите пароль.', 429);
+
     const user =
       await this.prisma.user.findUnique({
         where: { email: normalizedEmail },
@@ -519,6 +526,8 @@ export class AuthService {
         'Неверный email или пароль',
       );
     }
+
+    await this.loginAttempts.succeeded(ticket);
 
     // Only a caller who knows the password may learn that email verification is pending.
     if (!user.emailVerifiedAt) {
@@ -906,9 +915,8 @@ export class AuthService {
     currentPassword: string,
     newPassword: string,
   ) {
-    if (normalizedPasswordInvalid(newPassword)) {
-      throw new BadRequestException('Пароль должен содержать минимум 8 символов');
-    }
+    const policyError = passwordPolicyError(newPassword);
+    if (policyError) throw new BadRequestException(policyError);
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -948,7 +956,7 @@ export class AuthService {
       'stages', 'seasons', 'registrations', 'inspections', 'results',
       'records', 'participants', 'teams', 'cars', 'classes', 'imports',
       'disqualifications', 'configurations', 'media', 'siteSettings',
-      'historicalResults', 'history', 'statistics', 'integrations', 'assistant', 'notifications',
+      'historicalResults', 'history', 'statistics', 'integrations', 'notifications',
     ]);
     const actions = new Set(['view', 'create', 'update', 'delete']);
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
@@ -1141,7 +1149,8 @@ export class AuthService {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) throw new BadRequestException('Email обязателен');
     if (normalizedEmail.length > 254) throw new BadRequestException('Некорректный email');
-    if (password.length < 12) throw new BadRequestException('Административный пароль должен содержать минимум 12 символов');
+    const policyError = passwordPolicyError(password);
+    if (policyError) throw new BadRequestException(policyError);
 
     const existing = await this.prisma.user.findUnique({
       where: { email: normalizedEmail },
@@ -1320,17 +1329,41 @@ export class AuthService {
     return sessions.map((session) => current?.id === session.id ? { ...session, isCurrent: true } : session);
   }
 
-  async revokeMySession(userId: string, sessionId: string) {
-    const result = await this.prisma.refreshSession.updateMany({
-      where: { id: sessionId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-
-    if (result.count !== 1) {
-      throw new BadRequestException('Сессия не найдена или уже завершена');
+  // The Devices UI identifies the row it displayed, not a credential. Rotation
+  // can replace that row while the owner is reading the confirmation dialog.
+  // Never resolve a row outside the requested account or accept a family ID
+  // supplied by the browser. The legacy route and response remain unchanged.
+  private async revokeListedDevice(userId: string, sessionId: string) {
+    const data = { revokedAt: new Date() };
+    let count: number;
+    if (process.env.USD_MARKET_SHOPPER_SESSIONS === 'true' && process.env.USD_VENUE_LAN_MODE !== 'true') {
+      count = await this.prisma.$transaction(async tx => {
+        const listed = await tx.refreshSession.findFirst({
+          where: { userId, id: sessionId },
+          select: { familyId: true },
+        });
+        if (!listed) return 0;
+        // Same protocol as sports refresh/logout and Market logout: after
+        // acquiring this lock READ COMMITTED also sees a rotated successor.
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('USD_AUTH_SESSION_FAMILY'), hashtext(${listed.familyId}))::text AS locked`;
+        const result = await tx.refreshSession.updateMany({
+          where: { userId, familyId: listed.familyId, revokedAt: null },
+          data,
+        });
+        return result.count;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    } else {
+      const result = await this.prisma.refreshSession.updateMany({
+        where: { id: sessionId, userId, revokedAt: null }, data,
+      });
+      count = result.count;
     }
-
+    if (!count) throw new BadRequestException('Сессия не найдена или уже завершена');
     return { success: true };
+  }
+
+  async revokeMySession(userId: string, sessionId: string) {
+    return this.revokeListedDevice(userId, sessionId);
   }
 
   async revokeAllMySessions(userId: string) {
@@ -1372,16 +1405,7 @@ export class AuthService {
   }
 
   async revokeUserSession(userId: string, sessionId: string) {
-    const result = await this.prisma.refreshSession.updateMany({
-      where: { id: sessionId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-
-    if (result.count !== 1) {
-      throw new BadRequestException('Сессия не найдена или уже завершена');
-    }
-
-    return { success: true };
+    return this.revokeListedDevice(userId, sessionId);
   }
 
   async revokeAllUserSessions(userId: string) {
@@ -1569,15 +1593,8 @@ export class AuthService {
       );
     }
 
-    if (
-      normalizedPasswordInvalid(
-        newPassword,
-      )
-    ) {
-      throw new BadRequestException(
-        'Пароль должен содержать минимум 8 символов',
-      );
-    }
+    const policyError = passwordPolicyError(newPassword);
+    if (policyError) throw new BadRequestException(policyError);
 
     const tokenHash =
       this.hashToken(token.trim());
@@ -1649,11 +1666,3 @@ export class AuthService {
   }
 }
 
-function normalizedPasswordInvalid(
-  password: string,
-): boolean {
-  return (
-    typeof password !== 'string' ||
-    password.length < 8
-  );
-}

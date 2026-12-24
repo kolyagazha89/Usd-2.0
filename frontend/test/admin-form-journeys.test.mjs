@@ -10,7 +10,8 @@ const source=rel=>readFile(path.resolve(here,rel),'utf8');
 test('site settings progress reports filled values without mislabeling legal approval',async()=>{
  const bundle=await build({entryPoints:[path.resolve(here,'../src/admin/site-settings-progress.ts')],bundle:true,platform:'node',format:'esm',write:false,logLevel:'silent'});
  const logic=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
- assert.equal(logic.SITE_SETTING_SECTIONS.length,11);
+ assert.deepEqual(logic.SITE_SETTING_SECTIONS.map(x=>x.id),['branding','placeholders','homepage','featureControls','navigation','stream','live','contacts','seo','legal','registration','market','footer']);
+ assert.equal(logic.normalizeSiteSection('market'),'market');
  assert.equal(logic.HOME_EDITOR_STEPS.length,3);
  assert.equal(logic.normalizeSiteSection('legal'),'legal');
  assert.equal(logic.normalizeSiteSection('unknown'),'branding');
@@ -32,7 +33,7 @@ test('site settings progress reports filled values without mislabeling legal app
  assert.ok(copy.total>=24,'homepage has many copy fields and must show honest denominator');
 });
 
-test('site settings form is split into eleven deep-linkable pages and three home steps',async()=>{
+test('site settings form is split into deep-linkable pages and three home steps',async()=>{
  const [page,routes,nav,css]=await Promise.all([
   source('../src/admin/SiteSettingsPage.tsx'),source('../src/admin/AdminRoutes.tsx'),
   source('../src/admin/SiteSettingsJourney.tsx'),source('../src/admin/site-settings-journey.css')]);

@@ -6,6 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
 
 test('participant navigation and three-step registration preserve choices and submit the selected configuration',async(t)=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-11-20T12:00:00Z')});
   const base=path.dirname(fileURLToPath(import.meta.url));
   const scratch=await mkdtemp(path.join(base,'.participant-navigation-'));
   const dom=new JSDOM('<div id="root"></div>',{url:'https://usd.test/participant'});
@@ -41,8 +42,9 @@ test('participant navigation and three-step registration preserve choices and su
     });
     const workflow=await import(pathToFileURL(outfile).href);
     await workflow.runParticipantNavigation();
-    for(const mode of ['saved','lost','unsaved','other-stage','other-car','other-configuration','other-classes','rejected','cancelled','unavailable','invalid'])await t.test('registration response: '+mode,()=>workflow.runRegistrationJourney(mode));
+    for(const mode of ['saved','lost','lost-then-recovered','unsaved','other-stage','other-car','other-configuration','other-classes','rejected','cancelled','unavailable','invalid'])await t.test('registration response: '+mode,()=>workflow.runRegistrationJourney(mode));
     await workflow.runDashboardAvailability();
+    await t.test('dashboard opens the selected car and stage without submitting, including after reload',()=>workflow.runDashboardToRegistration());
     await workflow.runFullyRegisteredStage();
     await workflow.runUnavailableStageRegistration();
   }finally{

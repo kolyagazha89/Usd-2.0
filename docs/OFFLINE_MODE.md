@@ -201,3 +201,9 @@ Each relevant record shows local-save status and central-sync status. Pending/co
 - Optional signed export/import recovery package for devices unable to connect to the local hub.
 
 Do not claim offline readiness until acceptance tests run on target phones/laptops and local network hardware at a simulated disconnected venue.
+
+### BassRace final protocol and weak connections (Race Control)
+
+The central ADMIN import remains available only after stage completion. The shared LAN server cannot mutate global stage status: its pinned PUBLISHED stage can accept the final protocol after the races via the same ADMIN preview/explicit confirmation screen. Archive and other stage IDs are denied before querying registrations. The service validates the signed admission snapshot at preview and commit, including expiry; it never falls back to an empty local ban table. Class/sticker changes and results are journaled and returned with the stage; printed places are preserved. BassRace is not spectator LIVE. Central completion/publication remains a separate online action. The PostgreSQL LAN and central return integration tests cover the swap and replay; physical disconnected-WAN and Ubuntu acceptance are still required.
+
+After an uncertain registration POST, the existing form checks the active registration by exact stage/participant/car IDs; if no server response can be confirmed it does not automatically send another POST. This is not a new local write queue or a separate LAN registration path.

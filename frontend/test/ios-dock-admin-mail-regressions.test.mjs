@@ -4,31 +4,26 @@ import {readFile} from 'node:fs/promises';
 const source=p=>readFile(new URL(p,import.meta.url),'utf8');
 
 test('iPhone public dock is fixed to the bottom without JS scroll offsets',async()=>{
- const [shell,base,css]=await Promise.all([
+ const [shell,css]=await Promise.all([
   source('../src/public/PremiumShell.tsx'),
-  source('../src/public/premium-base.css'),
   source('../src/public/premium-public.css'),
  ]);
  assert.match(shell,/import \{createPortal\} from 'react-dom'/);
  assert.match(shell,/createPortal\(<nav className="u-mobile-dock"/);
  assert.match(shell,/<\/nav>,document\.body\)/);
- assert.match(base,/\.u-mobile-dock\{position:fixed/);
- assert.match(css,/body>\.u-mobile-dock\{/);
- assert.match(css,/bottom:0!important/);
- assert.doesNotMatch(css,/top:calc\(100dvh - 66px/);
- assert.doesNotMatch(shell,/visualViewport/);
- assert.doesNotMatch(shell,/usd-dock-visual-top/);
- assert.match(css,/env\(safe-area-inset-bottom/);
- assert.match(css,/--usd-dock-height:calc\(66px/);
- const premium=await source('../src/premium-ui.css');
- assert.match(premium,/body:has\(\.usd-live\):has\(> \.u-mobile-dock\) \{ --usd-dock-height:calc\(66px/,'body must expose the dock height to the cookie notice');
+ const rule=css.match(/body>\.u-mobile-dock\{([^}]*)}/)?.[1]??'';
+ assert.match(rule,/position:fixed;inset:auto[^;]+env\(safe-area-inset-bottom,0px\)/);
+ assert.doesNotMatch(rule,/\bdvh\b|translate|will-change/);
+ assert.doesNotMatch(shell,/visualViewport|usd-dock-visual-top/);
+ assert.match(css,/--usd-public-dock-clearance:calc\(52px \+ max\(5px,calc\(env\(safe-area-inset-bottom/);
+ assert.match(css,/body:has\(>\.u-mobile-dock\)\{--usd-dock-height:var\(--usd-public-dock-clearance\)/,'the cookie notice uses the same clearance as the dock');
  const notice=await source('../src/CookieNotice.tsx');
  assert.match(notice,/body:has\(> \.u-mobile-dock\) \.cookie-notice/);
  assert.match(notice,/body:has\(> \.participant-dock-viewport\) \.cookie-notice/);
  assert.match(notice,/bottom: calc\(var\(--usd-dock-height, 79px\) \+ 12px\) !important/);
 });
 test('admin forms use flat search input and accessible mobile selector layout',async()=>{
- const styles=await source('../src/styles.css');
+ const styles=(await Promise.all([source('../src/styles.css'),source('../src/admin/workspace-legacy.css')])).join('\n');
  assert.match(styles,/\.app-shell \.main \.search-box input:focus/);
  assert.match(styles,/border:0!important;border-radius:0!important/);
  assert.match(styles,/\.app-shell \.main \.data-table:not\(\.disqualification-table\) tbody td/);
@@ -65,7 +60,7 @@ test('installed USD app opens home rather than profile-pinned iOS shortcut on co
 });
 
 test('USD finishing layer is last and preserves dark public/member with light admin',async()=>{
- const [entry,styles,admin]=await Promise.all([source('../src/main.tsx'),source('../src/sitewide-finish.css'),source('../src/admin/admin-shell-layout.css')]);
+ const [entry,styles,admin]=await Promise.all([Promise.all([source('../src/main.tsx'),source('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),source('../src/sitewide-finish.css'),source('../src/admin/admin-shell-layout.css')]);
  assert.ok(entry.indexOf("import './sitewide-finish.css'") > entry.indexOf("import './dark-velocity-sitewide.css'") && entry.lastIndexOf("import './admin/admin-shell-layout.css'") > entry.indexOf("import './sitewide-finish.css'"));
  assert.match(styles,/body \.usd-live :is\(/);
  assert.match(styles,/body \.usd-member :is\(/);

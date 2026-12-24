@@ -1,9 +1,12 @@
+import {PageSkeleton} from '../ui/PageSkeleton';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {AdminEntityLink,AdminRouteLink} from '../admin/AdminEntityLink';
 import {useEffect,useState} from 'react';
 import {apiGet} from '../api';
 import {Link} from '../public/PremiumUI';
 import {filterTeamStages,summarizeTeamStages,teamStageSeasons} from './team-stage-filters';
+import {medalCounts} from '../public/passport-model';
+import {Medal} from 'lucide-react';
 
 export type TeamStagePerformance = {
   id: string;
@@ -35,6 +38,7 @@ export default function TeamStageAchievements({teamId,mode='current',admin=false
  const visibleStages=filterTeamStages(data?.stages??[],{direction,season,stageId});
  const visibleSummary=summarizeTeamStages(visibleStages);
  const visibleCount=visibleSummary.performances;
+ const medals=medalCounts(visibleStages.flatMap(stage=>stage.performances));
  const selectedFilters=Boolean(direction||season||stageId);
  const seasons=teamStageSeasons(data?.stages??[]);
  return <section className="p-section team-stage-achievements" aria-label={heading}>
@@ -48,6 +52,7 @@ export default function TeamStageAchievements({teamId,mode='current',admin=false
     <p><strong>{selectedFilters?visibleSummary.podiums:data.summary.podiums}</strong><span>личных призовых мест</span></p>
     <p><strong>{selectedFilters?visibleSummary.firstPlaces:data.summary.firstPlaces}</strong><span>личных первых мест</span></p>
    </div>
+   {!admin&&!data.truncated&&<div className="passport-team-medals" aria-label="Личные призовые места"><div><Medal size={22}/><strong>{medals.gold}</strong><small>Первые места</small></div><div><Medal size={22}/><strong>{medals.silver}</strong><small>Вторые места</small></div><div><Medal size={22}/><strong>{medals.bronze}</strong><small>Третьи места</small></div></div>}
    <CollapsibleFilters theme={admin?'admin':'public'} activeCount={Number(Boolean(direction))+Number(Boolean(season))+Number(Boolean(stageId))}><div className="team-achievement-filters"><label className="team-achievement-filter">Направление
     <select aria-label="Фильтр выступлений по направлению" value={direction} onChange={e=>setDirection(e.target.value)}>
      <option value="">Все направления</option>
@@ -68,10 +73,10 @@ export default function TeamStageAchievements({teamId,mode='current',admin=false
    </label>
    {selectedFilters&&<button type="button" className="u-btn u-quiet team-filter-reset" onClick={()=>{setDirection('');setSeason('');setStageId('')}}>Сбросить все фильтры</button>}</div></CollapsibleFilters>
   </div>:null}
-  {loading?<p role="status">Загружаем результаты…</p>:error?<div role="alert"><p>{error}</p><button className="u-btn u-quiet" onClick={()=>setRetry(v=>v+1)}>Повторить загрузку</button></div>:data?.stages.length?
+  {loading?<PageSkeleton layout="event-results" tone={admin?'light':'dark'} label="Загружаем результаты команды"/>:error?<div role="alert"><p>{error}</p><button className="u-btn u-quiet" onClick={()=>setRetry(v=>v+1)}>Повторить загрузку</button></div>:data?.stages.length?
    <><p className="team-achievements-total">{visibleStages.length} этапов · {visibleCount} выступлений{direction?' в направлении '+direction:''}{season?' · сезон '+season:''}{selectedFilters?' · показатели только по выбранным результатам':''}</p>{selectedFilters&&visibleStages.length===0&&<div role="status" className="team-achievement-empty"><p>Нет выступлений с выбранными фильтрами.</p><button type="button" className="u-btn u-quiet" onClick={()=>{setDirection('');setSeason('');setStageId('')}}>Сбросить фильтр</button></div>}
     <div className="team-stage-grid">{visibleStages.map(stage=><article className="team-stage-card" key={stage.id}>
-     <header><h4>{admin?<AdminEntityLink kind="stage" id={stage.id}>{stage.name}</AdminEntityLink>:stage.name}</h4><p>{[stage.city,new Date(stage.date).toLocaleDateString('ru-RU')].filter(Boolean).join(' · ')}</p>{admin?<AdminRouteLink to={'/admin/results?stageId='+encodeURIComponent(stage.id)}>Все результаты этапа</AdminRouteLink>:<Link className="team-stage-protocol" to={'/results?stageId='+encodeURIComponent(stage.id)} aria-label={'Результаты этапа '+stage.name}>Все результаты этапа</Link>}</header>
+     <header><h4>{admin?<AdminEntityLink kind="stage" id={stage.id}>{stage.name}</AdminEntityLink>:stage.name}</h4><p>{[stage.city,new Date(stage.date).toLocaleDateString('ru-RU')].filter(Boolean).join(' · ')}</p>{admin?<AdminRouteLink to={'/admin/results?stageId='+encodeURIComponent(stage.id)}>Все результаты этапа</AdminRouteLink>:<Link className="team-stage-protocol" to={'/results?stageId='+encodeURIComponent(stage.id)} aria-label={'Все результаты этапа '+stage.name}>Все результаты этапа</Link>}</header>
      <ul>{stage.performances.map(result=><li key={result.id}>
       <div><>{admin?<AdminEntityLink kind="participant" id={result.participant.id}>{result.participant.lastName} {result.participant.firstName}</AdminEntityLink>:<Link className="team-stage-athlete" to={'/participants/'+encodeURIComponent(result.participant.id)}>{result.participant.lastName} {result.participant.firstName}</Link>}</><span>{result.direction} · {result.className}</span></div>
       <div className="team-achievement-measure"><strong>{result.value} {result.unit==='DB'?'дБ':result.unit==='MPS'?'м/с':result.unit}</strong>{result.place&&result.place>0?<span>{result.place}-е место</span>:<span>Результат опубликован</span>}</div>

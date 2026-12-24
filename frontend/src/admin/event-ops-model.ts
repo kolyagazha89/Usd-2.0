@@ -1,3 +1,5 @@
+import {isUndocumentedEquipment} from '../participant/pending-equipment-policy.ts';
+
 /**
  * Shared operations model for the registration desk and entrance inspection.
  * The backend is the source of truth; client-side filtering only changes what
@@ -36,7 +38,7 @@ type OperationsRow = {
   } | null;
   classes?: Array<{
     number?: {number?: number | string | null} | null;
-    class?: {name?: string | null;direction?: {name?: string | null} | null} | null;
+    class?: {name?: string | null;code?: string | null;direction?: {name?: string | null} | null} | null;
   }> | null;
   inspection?: {status?: string | null} | null;
   stageInspection?: {status?: string | null} | null;
@@ -52,9 +54,7 @@ const compactPlate=(value:string)=>normalize(value).replace(/[\s\-–—]/g,'');
 const inspectionStatus=(row:OperationsRow)=>row.inspection?.status??row.stageInspection?.status??'';
 /** An active entry-day draft still awaiting documentation; cancellation never blocks another stage. */
 export function isPendingEquipment(row:OperationsRow):boolean {
-  const completedVersion=row.configurationSnapshot?.postStageCompletion?.versionId;
-  return row.status==='ACTIVE'&&row.configurationSnapshot?.configurationPending===true
-    &&!(typeof completedVersion==='string'&&completedVersion.trim().length>0);
+  return row.status==='ACTIVE'&&isUndocumentedEquipment(row.configurationSnapshot,row.classes);
 }
 
 export const isPendingInspection=(row:OperationsRow):boolean=>row.status==='ACTIVE'&&!['PASSED','FAILED'].includes(inspectionStatus(row));
@@ -73,7 +73,21 @@ export function operationsSearchText(row:OperationsRow):string {
 }
 
 export function matchesOperationsSearch(row:OperationsRow,query:string):boolean {
-  const terms=normalize(query).split(/\s+/).filter(Boolean);
+  let text=normalize(query);
+  // A number entered at the gate identifies an assigned participant number,
+  // not digits inside a plate, car model or class name. Compare strings to
+  // avoid numeric precision loss and accept the padded numbers shown in UI.
+  const assigned=[row.participantNumber,...(row.numbers??[]).map(n=>n.number),...(row.classes??[]).map(c=>c.number?.number)]
+    .filter(n=>n!==null&&n!==undefined).map(n=>String(n).replace(/^0+(?=\d)/,''));
+  const number=text.match(/^(?:[№#]\s*)?(\d+)$/);
+  if(number)return assigned.includes(number[1].replace(/^0+(?=\d)/,''));
+  let matchesNumbers=true;
+  text=text.replace(/(^|\s)[№#]\s*(\d+)(?=\s|$)/g,(_match,_space,digits:string)=>{
+    if(!assigned.includes(digits.replace(/^0+(?=\d)/,'')))matchesNumbers=false;
+    return ' ';
+  });
+  if(!matchesNumbers)return false;
+  const terms=text.split(/\s+/).filter(Boolean);
   if(!terms.length)return true;
   const source=operationsSearchText(row);
   const compactSource=compactPlate(source);

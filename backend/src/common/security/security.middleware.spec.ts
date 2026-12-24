@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { withApprovedUsdApexOrigin } from './public-origin-policy';
 import { SecurityMiddleware } from './security.middleware';
 
 describe('SecurityMiddleware', () => {
@@ -8,6 +9,7 @@ describe('SecurityMiddleware', () => {
       setHeader: jest.fn((name: string, value: string | number) => {
         headers.set(name, value);
       }),
+      vary: jest.fn().mockReturnThis(),
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
       headers,
@@ -21,6 +23,56 @@ describe('SecurityMiddleware', () => {
       path,
       originalUrl: path,
     }) as any;
+
+  it('prevents caching private requests, including mixed-case routes', () => {
+    const middleware = new SecurityMiddleware();
+    for (const path of ['/AUTH/me/', '/Admin/users', '/participants/me']) {
+      const response = createResponse();
+      const request = createRequest('192.0.2.1', path);
+      if (path === '/participants/me') request.headers = { authorization: 'Bearer synthetic' };
+      middleware.use(request, response, jest.fn());
+      expect(response.headers.get('Cache-Control')).toContain('no-store');
+    }
+  });
+
+  it('only exposes public settings wait time to the exact approved site, without changing budgets', () => {
+    const site = 'https://app.usd-russia.ru';
+    const apex = 'https://usd-russia.ru';
+    const middleware = new SecurityMiddleware(withApprovedUsdApexOrigin([site], true));
+    const seen = jest.fn();
+    const request = (origin?:string, method='GET', path='/site-settings/public') => ({
+      ...createRequest('203.0.113.15', path),
+      method, headers: { origin },
+    });
+
+    for (let i=0; i<180; ++i) middleware.use(request(site), createResponse(), seen);
+    expect(seen).toHaveBeenCalledTimes(180);
+    for (const origin of [site, apex]) {
+      const response = createResponse();
+      middleware.use(request(origin), response, seen);
+      expect(response.status).toHaveBeenCalledWith(429);
+      expect(response.headers.get('Retry-After')).toBeGreaterThan(0);
+      expect(response.headers.get('Retry-After')).toBeLessThanOrEqual(60);
+      expect(response.vary).toHaveBeenCalledWith('Origin');
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+      expect(response.headers.get('Access-Control-Allow-Credentials')).toBe('true');
+      expect(response.headers.get('Access-Control-Expose-Headers')).toBe('Retry-After');
+    }
+    for (const input of [
+      request(undefined), request('null'), request('*'), request('https://market.usd-russia.ru'),
+      request('https://example.invalid'), request(site, 'OPTIONS'), request(site, 'POST'),
+      request(site, 'GET', '/records/current'), request(site, 'GET', '/market/orders/me'),
+    ]) {
+      const response = createResponse();
+      middleware.use(input, response, seen);
+      expect(response.status).toHaveBeenCalledWith(429);
+      expect(response.headers.get('Retry-After')).toBeGreaterThan(0);
+      expect(response.headers.has('Access-Control-Allow-Origin')).toBe(false);
+      expect(response.headers.has('Access-Control-Allow-Credentials')).toBe(false);
+      expect(response.headers.has('Access-Control-Expose-Headers')).toBe(false);
+    }
+    expect(seen).toHaveBeenCalledTimes(180);
+  });
 
   it('limits repeated requests from one client', () => {
     const middleware = new SecurityMiddleware();

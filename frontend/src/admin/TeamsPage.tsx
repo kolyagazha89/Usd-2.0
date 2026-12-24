@@ -3,7 +3,7 @@ import {apiGet,apiPost,apiPatch,listData} from '../api';
 import TeamStageAchievements from '../teams/TeamStageAchievements';
 import TeamWorkspace,{TeamPhotoPreview} from '../teams/TeamWorkspace';
 import type {PublicTeam,Team,TeamUser} from '../teams/types';
-function TeamsPage({PageFrame,ErrorPanel,LoadingPage,Empty}:{PageFrame:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>}){
+function TeamsPage({PageFrame,ErrorPanel,LoadingPage,Empty,routePath=''}:{routePath?:string;PageFrame:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>}){
  const [teams,setTeams]=useState<Team[]>([]),[users,setUsers]=useState<TeamUser[]>([]),[legacy,setLegacy]=useState<PublicTeam[]>([]),[selected,setSelected]=useState(''),[name,setName]=useState(''),[query,setQuery]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [full,setFull]=useState(false),[modeDraft,setModeDraft]=useState<boolean|null>(null);
  const [teamFilter,setTeamFilter]=useState('ALL');
@@ -15,6 +15,7 @@ function TeamsPage({PageFrame,ErrorPanel,LoadingPage,Empty}:{PageFrame:React.Com
  };
  const refresh=async()=>{setLoading(true);setError('');try{await load()}catch(e){setError(e instanceof Error?e.message:'Не удалось загрузить команды')}finally{setLoading(false)}};
  useEffect(()=>{void refresh()},[]);
+ useEffect(()=>{const id=new URLSearchParams(routePath.split('?')[1]??'').get('teamId');if(id){setSelected(id);setQuery('');setTeamFilter('ALL')}},[routePath]);
  const toggleMode=async(enabled:boolean)=>{setModeDraft(enabled);setBusy(true);setError('');try{await apiPatch('/teams/mode',{fullManagement:enabled});setTeamFilter('ALL');await load()}catch(e){setError(e instanceof Error?e.message:'Не удалось изменить режим команд')}finally{setModeDraft(null);setBusy(false)}};
  const create=async()=>{setBusy(true);setError('');try{const team=await apiPost<Team>('/teams',{name:name.trim()});setName('');await load();setSelected(team.id)}catch(e){setError(e instanceof Error?e.message:'Не удалось создать команду')}finally{setBusy(false)}};
  const filtered=teams.filter(t=>t.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))).filter(t=>teamFilter==='ALL'||(teamFilter==='ACTIVE'?t.isActive:teamFilter==='ARCHIVED'?!t.isActive:t.memberships?.some(m=>m.status==='PENDING'))).sort((a,b)=>a.name.localeCompare(b.name,'ru')),current=teams.find(t=>t.id===selected);

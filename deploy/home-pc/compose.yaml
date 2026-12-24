@@ -65,6 +65,27 @@ services:
       options: {max-size: "10m", max-file: "3"}
     networks: [usd-internal]
 
+  market-edge:
+    # Not started by ordinary USD deployment. CloudPub must run on this Ubuntu host.
+    profiles: [market-edge]
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18081:8080/tcp"
+    volumes:
+      - type: bind
+        source: /etc/usd-deployer/compose/market-edge.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      - frontend
+    mem_limit: 64m
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+    networks: [usd-internal]
+
   caddy:
     # Explicit opt-in: a plain `docker compose up -d` must never expose WAN ports
     # until public ingress is approved. Start with `--profile direct-edge` or name

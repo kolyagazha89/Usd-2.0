@@ -4,23 +4,11 @@ import {readFile} from 'node:fs/promises';
 
 const source=path=>readFile(new URL(path,import.meta.url),'utf8');
 
-test('initial USD splash persists until all home data matches the current site snapshot',async()=>{
- const app=await source('../src/App.tsx');
- assert.match(app,/winnersReady\?\.stages!==stages/);
- assert.match(app,/winnersReady\?\.settings!==settings/);
- assert.match(app,/liveReady\?\.stages!==stages/);
- assert.match(app,/liveReady\?\.settings!==settings/);
- assert.match(app,/peopleReady!==settings/);
- assert.match(app,/!brandReady\|\|!homeVisualReady\|\|loading/);
- assert.match(app,/setHomeMinDelayPassed\(true\),650/);
- assert.match(app,/className="usd-home-boot-overlay"/);
- assert.match(app,/<Splash fixedLogo\/>/);
- assert.match(app,/className=\{"p-home-main"\+/);
- assert.doesNotMatch(app,/if\(page==='home'&&\(!homeReady/);
- // Do not use a stale completion flag from the empty initial stage list.
- assert.match(app,/const completed=\(\)=>setWinnersReady\(\{stages,settings\}\)/);
- assert.match(app,/const completed=\(\)=>setLiveReady\(\{stages,settings\}\)/);
- assert.match(app,/const completed=\(\)=>setPeopleReady\(settings\)/);
+test('home stays navigable while individual data reads settle',async()=>{
+ const page=await source('../src/PublicSite.tsx');
+ assert.match(page, /<main id="public-content"[^>]+p-home-main/);
+ assert.doesNotMatch(page, /showHomeSplash|home-boot-overlay|visibility:"hidden"/);
+ assert.match(page, /usePublicResource<any>\('\/site-settings\/public\?view=site'\)/);
 });
 
 test('mobile dropdown remains compact and scrim stays above content below header',async()=>{
@@ -33,7 +21,6 @@ test('mobile dropdown remains compact and scrim stays above content below header
  assert.match(css,/max-height:min\(70dvh,650px\)!important/);
  assert.match(css,/overflow-y:auto!important/);
  assert.match(css,/justify-content:flex-start!important/);
- assert.match(css,/\.usd-home-boot-overlay\{/);
- assert.match(css,/position:fixed;inset:0;z-index:1000/);
+ assert.match(nav,/element.inert = true/);
  assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
 });

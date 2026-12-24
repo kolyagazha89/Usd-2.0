@@ -59,6 +59,24 @@ describe('season reporting uniqueness and actual-result semantics',()=>{
    teamIdAtInspection:'team-two',teamNameAtInspection:'Team Sound'};
   expect(summarizeSeason(input([first,second])).totals.teams).toBe(2);
  });
+ it('uses completed stage results, counts people rather than extra numbers, and never compares different units',()=>{
+  const scored=(id:string,dir:string,num:string,place:number|null,value:number,unit='DB',verificationStatus='NOT_REQUIRED')=>({
+   ...choice(id,dir,id,num,place),results:[{id:num,place,value,unit,verificationStatus}],
+  });
+  const dataset=input([
+   registration('r1','p1','st1',[scored('spl','SPL','a',1,149),scored('spl','SPL','b',1,150),scored('race','BassRace','x',1,129.8),scored('race','BassRace','y',2,130.1)]),
+   registration('r2','p2','st1',[scored('spl','SPL','c',2,36.3,'MPS')]),
+   registration('r3','p1','st2',[scored('spl','SPL','d',2,151),scored('spl','SPL','no-place',null,189),scored('spl','SPL','e',1,170,'DB','PENDING'),choice('empty','SPL','NoLim','g',null)]),
+   registration('r4','p3','st3',[scored('spl','SPL','f',1,199)]),
+   registration('r5','p4','st2',[scored('spl','SPL','h',1,198)],'CANCELLED'),
+  ]);
+  dataset.stages.push({...stage('st3',3),status:'ONGOING'});
+  const report=summarizeSeason(dataset);
+  const byClass=(id:string)=>report.directions.flatMap(direction=>direction.classes).find(item=>item.id===id);
+  expect(byClass('spl')).toMatchObject({detail:{stagesWithResults:2,averageAthletesPerStage:1.5,winningAppearances:1,best:[{unit:'DB',value:151},{unit:'MPS',value:36.3}],bassRace:false}});
+  expect(byClass('race')).toMatchObject({detail:{stagesWithResults:1,averageAthletesPerStage:1,winningAppearances:1,best:[],bassRace:true}});
+  expect(byClass('empty')).toMatchObject({detail:{stagesWithResults:0,averageAthletesPerStage:null,winningAppearances:null,best:[]}});
+ });
  it('never divides by zero on empty baseline',()=>{
   const baseline=summarizeSeason(input([]));
   const current=summarizeSeason(input([registration('r1','p1','st1',[choice('spl','SPL','Limited 2.0','num2',1)])]));

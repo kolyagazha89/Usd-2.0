@@ -25,7 +25,7 @@ test('legal pages never expose draft, revoked, wrong-key or missing attachments'
 });
 
 test('privacy, terms and consent screens never render upload filenames or the full Word inventory',async()=>{
- const source=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const source=await readFile(new URL('../src/PublicSite.tsx',import.meta.url),'utf8');
  const start=source.indexOf("{(page==='privacy'||page==='terms'||page==='consent')");
  const end=source.indexOf("{page==='stages'",start);
  assert.ok(start>0&&end>start,'public legal screens must exist');

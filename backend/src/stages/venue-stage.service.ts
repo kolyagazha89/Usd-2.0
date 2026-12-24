@@ -8,6 +8,8 @@ import { MediaService } from '../media/media.service';
 import { MediaTargetType } from '../generated/prisma/enums';
 import { parseDocxRules } from '../site-settings/docx-rules-parser';
 import { hasApprovedProtocolConsentDocument } from '../auth/protocol-consent-document';
+import {projectVenueVehicleDirectory} from './venue-vehicle-directory';
+import {venueUsdIdDigest,type VenueUsdIdEntry} from './venue-usd-id-snapshot';
 
 @Injectable()
 export class VenueStageService {
@@ -31,10 +33,10 @@ export class VenueStageService {
     }
    }
   }catch{/* Report readiness only; never expose a key or crypto error. */}
-  return {signing,centralSyncReady:signing.ready,fieldAcceptanceComplete:false};
+  return {signing,centralSyncReady:signing.ready,fieldAcceptanceComplete:false,venueUsdIdIndex:true};
  }
 
- async exportStage(id:string,request:AuthenticatedRequest,withStaff=false){
+ async exportStage(id:string,request:AuthenticatedRequest,withStaff=false,includeCancelled=false,includeVenueUsdIds=false){
   // Stage access granted to a custom judge role is not sufficient to
   // export private participant names, plate numbers and configurations.
   if(request.user.role!=='ADMIN')throw new ForbiddenException('Только ADMIN может подготовить пакет локального сервера');
@@ -42,6 +44,7 @@ export class VenueStageService {
    throw new NotFoundException('Этап не найден');
   const signingKey=process.env.VENUE_STAGE_SIGNING_KEY_B64;
   if(!signingKey)throw new ServiceUnavailableException('Подпись пакетов площадки пока не настроена');
+  const generatedAt=new Date();
   const data=await this.prisma.stage.findFirst({
    where:{id,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
    select:{
@@ -55,11 +58,12 @@ export class VenueStageService {
      class:{select:{id:true,code:true,name:true,unit:true,sortOrder:true,isActive:true,
       direction:{select:{id:true,name:true,sortOrder:true,isActive:true}}}},
     }},
-    registrations:{where:{status:'ACTIVE'},orderBy:{participantNumber:'asc'},select:{
+    registrations:{where:includeCancelled?{}:{status:'ACTIVE'},orderBy:{participantNumber:'asc'},select:{
      id:true,stageId:true,participantId:true,carId:true,configurationVersionId:true,
      configurationSnapshot:true,participantNumber:true,source:true,status:true,registeredAt:true,
      teamIdAtInspection:true,teamNameAtInspection:true,
-     participant:{select:{id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true}},
+     participant:{select:{id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true,
+      ...(includeVenueUsdIds?{usdIdToken:true,mergeAsSource:{select:{targetId:true}}}:{})}},
      car:{select:{id:true,participantId:true,brand:true,model:true,registrationCountry:true,
       registrationNumber:true,color:true,isPublic:true,isActive:true}},
      numbers:{orderBy:{number:'asc'},select:{id:true,number:true,isPrimary:true}},
@@ -77,6 +81,28 @@ export class VenueStageService {
   if(!data)throw new NotFoundException('Этап не найден или недоступен для офлайн-экспорта');
   if(data.registrations.length>2500)
    throw new ServiceUnavailableException('Этап слишком большой для переносимого пакета; нужен потоковый экспорт');
+  const usedNumbers=new Set(data.registrations.map(row=>row.participantNumber));
+  let nextArchivalNumber=-1;
+  const venueUsdIds=new Map<string,VenueUsdIdEntry>();
+  const registrations=data.registrations
+   .filter(row=>row.status==='ACTIVE'||(includeCancelled&&row.car.participantId===row.participantId))
+   .map(({participant:{usdIdToken,mergeAsSource,...person},...registration})=>{
+    const row={...registration,participant:person};
+    if(row.status==='ACTIVE'){
+     if(includeVenueUsdIds&&!mergeAsSource&&typeof usdIdToken==='string'&&/^[a-f0-9]{48}$/.test(usdIdToken)){
+      venueUsdIds.set(person.id,{participantId:person.id,digest:venueUsdIdDigest(id,usdIdToken)});
+     }
+     return row;
+    }
+    // Cancelled rows keep their UUID so the LAN signup reuses it. They
+    // carry no competition data and reserve no positive sticker number.
+    let participantNumber=row.participantNumber;
+    if(participantNumber>=0){
+     while(usedNumbers.has(nextArchivalNumber))nextArchivalNumber--;
+     participantNumber=nextArchivalNumber--;
+    }
+    return {...row,participantNumber,numbers:[],classes:[],results:[],inspection:null,stageInspection:null};
+   });
   // Offline intake must search the SAME existing person/car UUIDs as Ubuntu.
   // This is a deliberately minimal roster: no email, phone, birthday, tokens,
   // archived aliases, credentials, user accounts or historical results.
@@ -94,6 +120,55 @@ export class VenueStageService {
   if(participantDirectory.length>25000)
    throw new ServiceUnavailableException('Справочник участников превышает лимит офлайн-пакета; нужен пакетный экспорт');
 
+  // Include REAL car configurations for returning entrants AND for directory-only
+  // profiles who may register at the gate. Do not export credentials, catalog
+  // administration records, or confirmation links to other competitions.
+  const venueCarIds=[...new Set([
+   ...participantDirectory.flatMap(person=>person.cars.map(car=>car.id)),
+   ...registrations.map(registration=>registration.carId),
+  ])].sort();
+  if(venueCarIds.length>50000)
+   throw new ServiceUnavailableException('Слишком много автомобилей для подписанного пакета');
+  const configurations:NonNullable<VenueStageSnapshot['configurations']>=[];
+  for(let index=0;index<venueCarIds.length;index+=250){
+   const batch=await this.prisma.carConfiguration.findMany({
+    where:{carId:{in:venueCarIds.slice(index,index+250)}},
+    orderBy:{id:'asc'},
+    select:{
+     id:true,carId:true,name:true,isActive:true,currentVersion:true,createdAt:true,updatedAt:true,
+     versions:{orderBy:{version:'asc'},select:{
+      id:true,configurationId:true,version:true,vibrationIsolation:true,
+      additionalDescription:true,createdAt:true,
+      headUnits:{orderBy:{id:'asc'},select:{
+       id:true,versionId:true,brand:true,catalogEntryId:true,model:true,direction:true}},
+      batteries:{orderBy:{id:'asc'},select:{
+       id:true,versionId:true,brand:true,model:true,quantity:true}},
+      generators:{orderBy:{id:'asc'},select:{
+       id:true,versionId:true,brand:true,model:true,quantity:true}},
+      audioComponents:{orderBy:{id:'asc'},select:{
+       id:true,versionId:true,brand:true,catalogEntryId:true,model:true,
+       quantity:true,type:true,direction:true}},
+      amplifiers:{orderBy:{id:'asc'},select:{
+       id:true,versionId:true,brand:true,catalogEntryId:true,model:true,
+       quantity:true,direction:true,
+       componentLinks:{orderBy:{componentId:'asc'},select:{
+        amplifierId:true,componentId:true,quantity:true}},
+      }},
+     }},
+    },
+   });
+   configurations.push(...batch);
+   if(configurations.length>25000)
+    throw new ServiceUnavailableException('Слишком много конфигураций для офлайн-пакета');
+  }
+  const signedVersions=new Map(configurations.flatMap(config=>
+   config.versions.map(version=>[version.id,config.carId] as const)));
+  for(const registration of registrations){
+   if(signedVersions.get(registration.configurationVersionId)!==registration.carId)
+    throw new ServiceUnavailableException('Не найдена конфигурация регистрации для офлайн-пакета');
+  }
+
+
   // Ban data is signed for ALL affected profiles, including unregistered users.
   // Reasons and issuer identities never leave the central server.
   const disqualifications=await this.prisma.disqualification.findMany({
@@ -109,7 +184,7 @@ export class VenueStageService {
   // Copy ONLY published, centrally approved public legal terms and regulation.
   // Missing approval deliberately leaves on-site intake unavailable.
   const settings=await this.prisma.siteSettings.findUnique({
-   where:{id:'default'},select:{legal:true,contacts:true,footer:true,registration:true},
+   where:{id:'default'},select:{legal:true,contacts:true,footer:true,registration:true,catalogs:true},
   });
   const legal=(settings?.legal??{}) as Record<string,any>;
   const contactEmail=String((settings?.contacts as Record<string,any>|null)?.email??
@@ -140,6 +215,7 @@ export class VenueStageService {
    }
   }
   const venuePolicy=approved?{
+   vehicleDirectory:projectVenueVehicleDirectory(settings?.catalogs),
    legal:{
     legalApproved:true,legalVersion:String(legal.legalVersion),
     ipName:String(legal.ipName),privacyText:String(legal.privacyText),
@@ -160,7 +236,6 @@ export class VenueStageService {
   const staffKey=prepared?.staffKey;
   const staffAccess=prepared?.staffAccess;
   const staffCount=prepared?.staffCount??0;
-  const generatedAt=new Date();
   const syncToken=randomBytes(32).toString('base64url');
   const syncExpires=new Date(generatedAt.getTime()+30*24*60*60*1000);
   const snapshot:VenueStageSnapshot={
@@ -177,8 +252,11 @@ export class VenueStageService {
    ...(venuePolicy?{venuePolicy}:{}),
    ...(staffAccess?{staffAccess}:{}),
    syncAuthorization:{token:syncToken,expiresAt:syncExpires.toISOString()},
-   registrations:data.registrations,
-   participantDirectory,disqualifications,
+   registrations,
+   participantDirectory,disqualifications,configurations,
+   // Older Windows kits reject additional fields. Let ADMIN request the
+   // support explicitly only for the updated trusted installer.
+   ...(includeVenueUsdIds?{venueUsdIds:[...venueUsdIds.values()].sort((a,b)=>a.participantId.localeCompare(b.participantId))}:{}),
   };
   let signed;
   try{signed=signVenueStageSnapshot(snapshot,signingKey)}
@@ -188,13 +266,14 @@ export class VenueStageService {
   await this.prisma.$transaction(async tx=>{
    await tx.venueSyncAuthorization.create({data:{
     stageId:id,baselineSha256:signed.integrity.sha256,
-    tokenHash:createHash('sha256').update(syncToken).digest('hex'),expiresAt:syncExpires,
+    tokenHash:createHash('sha256').update(syncToken).digest('hex'),expiresAt:syncExpires,createdAt:generatedAt,
    }});
    await tx.auditLog.create({data:{
     userId:request.user.sub,action:'VENUE_STAGE_PACKAGE_EXPORTED',entity:'Stage',entityId:id,
-    metadata:{sha256:signed.integrity.sha256,registrationCount:data.registrations.length,
+    metadata:{sha256:signed.integrity.sha256,registrationCount:registrations.filter(row=>row.status==='ACTIVE').length,
+     cancelledRegistrationCount:registrations.filter(row=>row.status==='CANCELLED').length,
      exportedAt:signed.snapshot.generatedAt,expiresAt:signed.snapshot.expiresAt,
-     automaticReturn:true,staffCount,directoryCount:participantDirectory.length,banCount:disqualifications.length}, 
+     automaticReturn:true,staffCount,directoryCount:participantDirectory.length,configurationCount:configurations.length,banCount:disqualifications.length}, 
    }});
   });
   return withStaff?{signed,staffKey,staffCount}:signed;

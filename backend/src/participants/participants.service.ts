@@ -1,3 +1,4 @@
+import {filledEquipmentZones} from '../registrations/equipment-admission';
 import {
   BadRequestException,
   ConflictException,
@@ -11,11 +12,52 @@ import { randomBytes } from 'node:crypto';
 import { consentMatchesPublicationDocument, mayPublish, publicationVersion, readPublicationConsent, validatePublicationConsent } from './publication-consent';
 import { Prisma } from '../generated/prisma/client';
 import { normalizePlateNumber,canonicalPlateIdentity,plateAdvisoryKey } from './plate-identity';
+import { normalizeHistoricalLinkEmail } from '../auth/profile-link-diagnostics';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegistrationCountry } from '../generated/prisma/enums';
 import { isValidInternationalPhone, isValidRegistrationPlate } from './profile-validation';
+import {queryPublicDirectory,type DirectoryQuery} from './public-directory';
 import { assertVehicleCatalogSelection } from './vehicle-catalog-validation';
+
+const publicDirectorySelect = {
+        id: true,
+        lastName: true,
+        firstName: true,
+        middleName: true,
+        team: true,
+        city: true,
+        photoUrl: true,
+        isPublic: true,
+        publicationConsent: true,
+        publicationConsentAt: true,
+        publicationConsentVersion: true,
+          publicationRestrictions: true,
+
+        cars: {
+          where: {
+            isActive: true,
+            isPublic: true,
+          },
+          orderBy: [
+            {
+              brand: 'asc',
+            },
+            {
+              model: 'asc',
+            },
+          ],
+          select: {
+            id: true,
+            brand: true,
+            model: true,
+            registrationCountry: true,
+
+            color: true,
+            photoUrl: true,
+          },
+        },
+      } satisfies Prisma.ParticipantSelect;
 
 @Injectable()
 export class ParticipantsService {
@@ -215,62 +257,7 @@ export class ParticipantsService {
     return publicationVersion(settings?.legal);
   }
 
-  async findAll() {
-    const [rows, version] = await Promise.all([
-      this.prisma.participant.findMany({
-      where: {
-        isPublic: true,
-        mergeAsSource: { is: null },
-      },
-      orderBy: [
-        {
-          lastName: 'asc',
-        },
-        {
-          firstName: 'asc',
-        },
-      ],
-      select: {
-        id: true,
-        lastName: true,
-        firstName: true,
-        middleName: true,
-        team: true,
-        city: true,
-        photoUrl: true,
-        isPublic: true,
-        publicationConsent: true,
-        publicationConsentAt: true,
-        publicationConsentVersion: true,
-          publicationRestrictions: true,
-
-        cars: {
-          where: {
-            isActive: true,
-            isPublic: true,
-          },
-          orderBy: [
-            {
-              brand: 'asc',
-            },
-            {
-              model: 'asc',
-            },
-          ],
-          select: {
-            id: true,
-            brand: true,
-            model: true,
-            registrationCountry: true,
-            
-            color: true,
-            photoUrl: true,
-          },
-        },
-      },
-    }),
-      this.activePublicationVersion(),
-    ]);
+  private directoryRows(rows: Array<Prisma.ParticipantGetPayload<{select: typeof publicDirectorySelect}>>, version: string | null) {
     return rows.filter(row => mayPublish(row, 'identity', version)).map(row => {
       const { publicationConsent: _c, publicationConsentAt: _at,
         publicationConsentVersion: _v, publicationRestrictions: _restrictions,
@@ -285,6 +272,36 @@ export class ParticipantsService {
         })) : [],
       };
     });
+  }
+
+  async findAll() {
+    const [rows, version] = await Promise.all([
+      this.prisma.participant.findMany({
+        where: {isPublic: true, mergeAsSource: {is: null}},
+        orderBy: [{lastName: 'asc'}, {firstName: 'asc'}, {id: 'asc'}],
+        select: publicDirectorySelect,
+      }),
+      this.activePublicationVersion(),
+    ]);
+    return this.directoryRows(rows, version);
+  }
+
+  async findPublicDirectory(query: DirectoryQuery) {
+    const version = await this.activePublicationVersion();
+    if (!version) return {data: [], nextCursor: null};
+    const limit=24;
+    return this.prisma.$transaction(async tx=>{
+      const matches=await queryPublicDirectory(tx,version,query,limit+1);
+      const page=matches.slice(0,limit);
+      if(!page.length)return {data:[],nextCursor:null};
+      const people=await tx.participant.findMany({where:{id:{in:page.map(row=>row.id)}},select:publicDirectorySelect});
+      const visible=new Map(this.directoryRows(people,version).map(person=>[person.id,person]));
+      const data=page.flatMap(row=>{
+        const person=visible.get(row.id);
+        return person?[{...person,hasUsdAppearances:row.hasUsdAppearances}]:[];
+      });
+      return {data,nextCursor:matches.length>limit?page.at(-1)!.id:null};
+    },{isolationLevel:'RepeatableRead'});
   }
 
   // =========================================================
@@ -316,6 +333,7 @@ export class ParticipantsService {
           publicationConsentVersion: true,
           publicationRestrictions: true,
           mergeAsSource: { select: { targetId: true } },
+          disqualifications: {where: {status: 'ACTIVE'}, select: {scope: true, stageId: true, seasonId: true}},
 
           cars: {
             where: {
@@ -478,6 +496,10 @@ export class ParticipantsService {
               id: true,
               participantNumber: true,
               registeredAt: true,
+              source: true,
+              rulesVersion: true,
+              configurationConfirmation: {select: {versionId: true}},
+              configurationVersion: {select: {id: true, version: true, configurationId: true}},
 
               stage: {
                 select: {
@@ -510,6 +532,19 @@ export class ParticipantsService {
                 },
               },
 
+              // Only official published measurements; never expose notes, judge IDs or snapshots.
+              results: {
+                where: {
+                  registration: { stage: { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] }, resultsPublishedAt: { not: null } } },
+                  OR: [{verificationStatus:'VERIFIED'}, {isHistorical:false, verificationStatus:'NOT_REQUIRED'}],
+                },
+                select: {
+                  id: true, value: true, unit: true, place: true,
+                  registrationClass: { select: { class: { select: {
+                    id: true, name: true, unit: true, direction: { select: { name: true } },
+                  } } } },
+                },
+              },
               classes: {
                 select: {
                   class: {
@@ -540,24 +575,32 @@ export class ParticipantsService {
 
     const { mergeAsSource: _mergedAlias, publicationConsent: _c,
       publicationConsentAt: _at, publicationConsentVersion: _v,
-      publicationRestrictions: _restrictions, ...publicParticipant } = participant!;
+      publicationRestrictions: _restrictions, disqualifications, ...publicParticipant } = participant!;
     const showCars = mayPublish(participant, 'car', version);
     const showCarPhotos = mayPublish(participant, 'carPhoto', version);
+    const sportAwardsVisible = mayPublish(participant, 'results', version);
     return {
       ...publicParticipant,
+      sportAwardsVisible,
       team: mayPublish(participant, 'team', version) ? participant!.team : null,
       city: mayPublish(participant, 'city', version) ? participant!.city : null,
       photoUrl: mayPublish(participant, 'profilePhoto', version) ? participant!.photoUrl : null,
       cars: showCars ? participant!.cars.map(car => ({
         ...car, photoUrl: showCarPhotos ? car.photoUrl : null,
       })) : [],
-      registrations: mayPublish(participant, 'results', version)
-        ? (participant!.registrations?.map(registration => ({
-          ...registration,
-          car: showCars && registration.car?.isPublic && registration.car?.isActive
-            ? { ...registration.car, photoUrl: showCarPhotos ? registration.car.photoUrl : null }
-            : null,
-        })) ?? []) : [],
+      registrations: sportAwardsVisible
+        ? (participant!.registrations?.map(({source, configurationVersion, configurationConfirmation, ...registration}) => {
+          const carVisible = showCars && registration.car?.isPublic && registration.car?.isActive;
+          const blocked = (disqualifications ?? []).some(item => item.scope === 'FORMAT' ||
+            (item.scope === 'STAGE' && item.stageId === registration.stage.id) ||
+            (item.scope === 'SEASON' && item.seasonId === registration.stage.season.id));
+          const knownVersion = source !== 'IMPORT' || configurationConfirmation?.versionId === configurationVersion?.id;
+          return {
+            ...registration, results: blocked ? [] : registration.results,
+            configurationVersion: carVisible && knownVersion ? configurationVersion : null,
+            car: carVisible ? {...registration.car, photoUrl: showCarPhotos ? registration.car.photoUrl : null} : null,
+          };
+        }) ?? []) : [],
     };
   }
 
@@ -573,12 +616,20 @@ export class ParticipantsService {
     return this.findOne(participant.id);
   }
 
+  private requireCentralPassportIssuer():void {
+    if(process.env.USD_VENUE_LAN_MODE==='true')throw new ConflictException({
+      code:'USD_ID_CENTRAL_ONLY',
+      message:'Локальная площадка не выпускает USD ID. Покажите сохранённый USD ID или спортивный офлайн-пропуск.',
+    });
+  }
+
   /** A USD ID is an opaque public locator, never a login credential.
    * Provision lazily for historical participants without rewriting their data.
    * updateMany's null predicate makes simultaneous first reads idempotent.
    */
   async getMyUsdId(request: AuthenticatedRequest) {
     const user = await this.getAuthenticatedUser(request);
+    this.requireCentralPassportIssuer();
     const id = this.requireParticipantId(user.participantId);
     const existing = await this.prisma.participant.findUnique({
       where: { id }, select: { usdIdToken: true },
@@ -600,6 +651,7 @@ export class ParticipantsService {
   /** Revocation immediately invalidates every previously printed USD ID QR. */
   async rotateMyUsdId(request: AuthenticatedRequest) {
     const user = await this.getAuthenticatedUser(request);
+    this.requireCentralPassportIssuer();
     const id = this.requireParticipantId(user.participantId);
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.participant.update({
@@ -776,6 +828,35 @@ export class ParticipantsService {
 
     return this.prisma.$transaction(
       async (tx) => {
+        // The signed session has a verified address. Confirm it still belongs to
+        // this account in the transaction before checking archive ownership.
+        const email = user.email;
+        if (email) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'claimant-user:'+user.id}))`;
+          const account = await tx.user.findUnique({
+            where: {id: user.id}, select: {email: true, emailVerifiedAt: true, isActive: true, participantId: true},
+          });
+          if (!account?.isActive || !account.emailVerifiedAt || account.participantId ||
+              normalizeHistoricalLinkEmail(account.email) !== normalizeHistoricalLinkEmail(email)) {
+            throw new ConflictException('Профиль или данные аккаунта уже изменились. Войдите повторно.');
+          }
+          const existing = await tx.$queryRaw<Array<{found: boolean}>>`
+            SELECT EXISTS (
+              SELECT 1 FROM "_ParticipantLegacyEmail" archived
+              JOIN "Participant" athlete ON athlete.id = archived."participantId"
+              WHERE lower(btrim(archived.email)) = ${normalizeHistoricalLinkEmail(email)}
+                AND NOT EXISTS (SELECT 1 FROM "ParticipantMergeRedirect" x WHERE x."sourceId" = athlete.id)
+            ) AS found
+          `;
+          if (existing[0]?.found) {
+            throw new ConflictException({
+              code: 'ARCHIVE_PROFILE_EXISTS',
+              message: 'У этого аккаунта есть спортивная история. Найдите свою карточку по имени и привяжите её или отправьте заявку администратору.',
+            });
+          }
+          const claim = await tx.profileLinkRequest.findFirst({where: {claimantUserId: user.id, status: 'PENDING'}, select: {id: true}});
+          if (claim) throw new ConflictException('Дождитесь решения по заявке на привязку архивного профиля.');
+        }
         const participant =
           await tx.participant.create({
             data: {
@@ -795,6 +876,7 @@ export class ParticipantsService {
         const linked = await tx.user.updateMany({
           where: {
             id: user.id,
+            ...(email ? {email, emailVerifiedAt: {not: null}} : {}),
             participantId: null,
             isActive: true,
           },
@@ -1364,7 +1446,7 @@ export class ParticipantsService {
       participantId,
     );
 
-    return this.prisma.car.findMany({
+    const cars=await this.prisma.car.findMany({
       where: {
         participantId,
         isActive,
@@ -1436,6 +1518,11 @@ export class ParticipantsService {
         },
       },
     });
+    return cars.map(car=>({...car,configurations:car.configurations.map(configuration=>({
+      ...configuration,versions:configuration.versions.map(version=>({
+        ...version,registrationEquipmentZones:filledEquipmentZones(version.audioComponents),
+      })),
+    }))}));
   }
 
   // =========================================================
@@ -2085,6 +2172,7 @@ export class ParticipantsService {
         },
         select: {
           id: true,
+          email: true,
           role: true,
           isActive: true,
           participantId: true,

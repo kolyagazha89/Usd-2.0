@@ -18,6 +18,52 @@ async function updateContentSettings(service:SiteSettingsService,input:any,userI
 }
 
 
+describe('LAN-only signed USD ID snapshot is outside the CMS contract',()=>{
+ const snapshot={stageId:'local-only',packageSha256:'f'.repeat(64),entries:{digest:'local-only'}};
+ const dbFixture=(initial:any)=>{
+  let state=initial;
+  const upsert=jest.fn(async(args:{update:any})=>(state={...state,...args.update}));
+  const db=withSettingsTransaction({
+   siteSettings:{findUnique:jest.fn(async()=>state),upsert},
+   auditLog:{create:jest.fn(async()=>({}))},
+  });
+  return {db,getRow:()=>state,setRow:(row:any)=>{state=row}};
+ };
+ it('keeps the installed snapshot across unrelated and registration saves, without exposing it',async()=>{
+  const {db,getRow}=dbFixture({id:'default',registration:{price:2000,venueUsdIdSnapshot:snapshot}});
+  const service=new SiteSettingsService(db as any);
+  const contacts=await service.update({contacts:{email:'test@example.test'}},'fixture-admin');
+  expect(contacts.settings.registration).not.toHaveProperty('venueUsdIdSnapshot');
+  expect(getRow().registration.venueUsdIdSnapshot).toEqual(snapshot);
+  const registration=await service.update({registration:{price:2200}},'fixture-admin');
+  expect(registration.settings.registration).toHaveProperty('price',2200);
+  expect(registration.settings.registration).not.toHaveProperty('venueUsdIdSnapshot');
+  expect(getRow().registration).toMatchObject({price:2200,venueUsdIdSnapshot:snapshot});
+ });
+ it('rejects CMS attempts to forge or delete the signed snapshot, even with no local snapshot',async()=>{
+  for(const original of [{price:2000,venueUsdIdSnapshot:snapshot},{price:2000}]){
+   const {db,getRow}=dbFixture({id:'default',registration:original}),service=new SiteSettingsService(db as any);
+   for(const submitted of [null,undefined,{stageId:'forged',entries:{}}])
+    await expect(service.update({registration:{venueUsdIdSnapshot:submitted}},'fixture-admin')).rejects.toBeInstanceOf(BadRequestException);
+   expect(db.siteSettings.upsert).not.toHaveBeenCalled();
+   expect(getRow().registration).toEqual(original);
+  }
+ });
+ it('reads the new signed index after the common installation lock, never an old UI snapshot',async()=>{
+  const {db,getRow,setRow}=dbFixture({id:'default',registration:{price:2000}});
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve});
+  const lock=jest.fn(async(..._query:unknown[])=>{await gate;return 0});
+  (db as any).$executeRaw=lock;
+  const pending=new SiteSettingsService(db as any).update({registration:{price:2200}},'fixture-admin');
+  expect(db.siteSettings.findUnique).not.toHaveBeenCalled();
+  expect(String(lock.mock.calls[0][0])).toContain("pg_advisory_xact_lock(hashtext('usd-site-settings'))");
+  setRow({id:'default',registration:{price:2000,venueUsdIdSnapshot:snapshot}});release();
+  await pending;
+  expect(getRow().registration).toMatchObject({price:2200,venueUsdIdSnapshot:snapshot});
+ });
+});
+
 describe('SiteSettingsService.getPublic', () => {
   it('exposes only the allowlisted public legal fields', async () => {
     const prisma = {
@@ -33,6 +79,7 @@ describe('SiteSettingsService.getPublic', () => {
             rulesText: 'Официальные правила',
             price: 2000,
             venueDisqualificationSnapshot:{stageId:'private-stage',generatedAt:'2026-11-19',records:[{participantId:'private-person-id'}]},
+            venueUsdIdSnapshot:{stageId:'private-stage',generatedAt:'2026-11-19',entries:{privateDigest:'private-venue-person'}},
           },
           news: [
             { id: 'draft', title: 'Черновик', isPublished: false },
@@ -81,6 +128,10 @@ describe('SiteSettingsService.getPublic', () => {
       price: 2000,
     });
     expect(response.settings.registration).not.toHaveProperty('venueDisqualificationSnapshot');
+    expect(response.settings.registration).not.toHaveProperty('venueUsdIdSnapshot');
+    const admin=await new SiteSettingsService(withSettingsTransaction(prisma)).getAdmin();
+    expect(admin.settings.registration).not.toHaveProperty('venueUsdIdSnapshot');
+    expect(JSON.stringify(response.settings)).not.toContain('private-venue-person');
     expect(JSON.stringify(response.settings)).not.toContain('private-person-id');
   });
   it('exposes attached legal DOCX files only after organizer approval', async () => {
@@ -402,6 +453,30 @@ describe('SiteSettingsService partner CMS safety', () => {
     return { service: new SiteSettingsService(withSettingsTransaction(prisma)), prisma };
   };
 
+  it('only exposes verified studio profiles after publication and projects known public fields', async () => {
+    const {service}=makeService();
+    const meta={city:'Тюмень',verifiedOn:'2026-11-10',services:['Установка'],contactUrl:'https://example.invalid/contact',
+      portfolioUrl:'https://example.invalid/portfolio',editorEmail:'private@example.invalid'};
+    const draft={id:'studio-1',name:'Тестовая студия',tier:'STUDIO',isActive:true,isPublished:false,studioProfile:meta};
+    await updateContentSettings(service,{partners:[draft]},'admin');
+    expect((await service.getPublic()).settings.partners).toHaveLength(0);
+    await expect(updateContentSettings(service,{partners:[{...draft,isPublished:true,studioProfile:{...meta,city:''}}]},'admin')).rejects.toThrow(BadRequestException);
+    await updateContentSettings(service,{partners:[{...draft,isPublished:true}]},'admin');
+    expect((await service.getPublic()).settings.partners[0].studioProfile).toEqual({
+      city:meta.city,verifiedOn:meta.verifiedOn,services:meta.services,contactUrl:meta.contactUrl,portfolioUrl:meta.portfolioUrl,
+    });
+  });
+  it('keeps owner-hidden studio out of every public settings view after an older CMS full save',async()=>{
+    const draft={id:'studio-a0000000-0000-4000-8000-000000000001',name:'Студия владельца',tier:'STUDIO',isActive:true,isPublished:true,
+      hiddenByOwner:true,ownerVisibilityRevision:'a0000000-0000-4000-8000-000000000002',studioProfile:{
+        city:'Тюмень',verifiedOn:'2026-01-10',services:['Установка'],contactUrl:'https://example.invalid/contact',
+      }};
+    const {service}=makeService({id:'default',partners:[draft]});
+    const {hiddenByOwner:_hidden,ownerVisibilityRevision:_revision,...oldForm}=draft;
+    await updateContentSettings(service,{partners:[{...oldForm,name:'Новое название'}]},'admin');
+    expect((await service.getAdmin()).settings.partners).toEqual([{...draft,name:'Новое название'}]);
+    for(const view of [undefined,'site','documents'])expect((await service.getPublic(view)).settings.partners).toEqual([]);
+  });
   it('publishes all three tiers but never leaks internal CMS metadata', async () => {
     const { service } = makeService();
     const partners = (['GENERAL', 'PREMIUM', 'REGULAR'] as const).map((tier, index) => ({
@@ -551,6 +626,19 @@ describe('SiteSettingsService public navigation CMS', () => {
     expect((await service.getPublic()).settings.navigation.items).toEqual(items);
     await service.update({ navigation: { items: items.map(item => ({ ...item, enabled: false })) } }, 'admin-1');
     expect((await service.getPublic()).settings.navigation.items.every(item => !item.enabled)).toBe(true);
+  });
+
+  it('supports all public menu routes together but rejects an extra undeclared path', async () => {
+    const {service}=makeService();
+    const routes=['/','/stages','/results','/records','/participants','/teams','/news','/rules','/documents',
+      '/partners','/cars','/about','/contacts','/hall-of-fame','/equipment','/tools','/market'];
+    const items=routes.map((path,sortOrder)=>({id:path.slice(1)||'home',label:'Пункт '+sortOrder,path,sortOrder,enabled:true}));
+    await service.update({navigation:{items}},'admin-1');
+    expect((await service.getPublic()).settings.navigation.items).toEqual(items);
+    const extra={...items[0],id:'admin',path:'/admin'};
+    await expect(service.update({navigation:{items:[...items,extra]}},'admin-1')).rejects.toThrow(BadRequestException);
+    await expect(service.update({navigation:{items:[extra]}},'admin-1')).rejects.toThrow(BadRequestException);
+    expect((await service.getPublic()).settings.navigation.items).toEqual(items);
   });
 
   it('rejects unsafe, duplicated or malformed navigation before database writes', async () => {
@@ -736,5 +824,18 @@ describe('vehicle directory concurrent admin saves',()=>{
   const combined={brands:[{id:'first',name:'USD First',isActive:true},{id:'second',name:'USD Second',isActive:true}],models:[]};
   await service.update({catalogs:{_revision:newRev,vehicleDirectory:combined}} as any,'admin-b');
   expect(row.catalogs.vehicleDirectory).toEqual(combined);
+ });
+});
+
+describe('speech alias CMS roundtrip',()=>{
+ it('persists custom alias lists and returns them through the public directory without changing car names',async()=>{
+  let row:any=null;
+  const prisma={siteSettings:{findUnique:jest.fn().mockImplementation(async()=>row),upsert:jest.fn().mockImplementation(async(args:any)=>{row={id:'default',...args.create};return row})},auditLog:{create:jest.fn().mockResolvedValue({})}} as unknown as PrismaService;
+  const service=new SiteSettingsService(withSettingsTransaction(prisma));
+  const revision=(await service.getAdmin()).settings.catalogs._revision;
+  const vehicleDirectory={brands:[{id:'seed-brand:bmw',name:'BMW',isActive:true,aliases:['бэха','бумер']}],models:[]};
+  await service.update({catalogs:{_revision:revision,vehicleDirectory}} as any,'admin-1');
+  expect((await service.getPublic()).settings.catalogs.vehicleDirectory).toEqual(vehicleDirectory);
+  expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
  });
 });

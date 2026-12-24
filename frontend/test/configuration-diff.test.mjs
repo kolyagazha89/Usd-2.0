@@ -52,7 +52,7 @@ test('identical and empty legacy versions produce no invented changes',()=>{
 
 test('version comparison is available to members and admins with mobile and light theme rules',async()=>{
  const editor=await readFile(new URL('../src/admin/ConfigurationsPage.tsx',import.meta.url),'utf8');
- const css=await readFile(new URL('../src/dark-velocity-sitewide.css',import.meta.url),'utf8');
+ const css=await readFile(new URL('../src/admin/staff-components.css',import.meta.url),'utf8');
  assert.match(editor,/diffConfigurationVersions\(comparedVersion,version\)/);
  assert.match(editor,/aria-label="Версия для сравнения"/);
  assert.match(editor,/configuration-compare-sections/);

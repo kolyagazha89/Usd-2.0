@@ -20,7 +20,7 @@ test('client dedupe is thirty minutes without a tracking user ID',()=>{
 test('non-essential pageview is strictly opted in, anonymous, revocable, and excluded from admin/offline routes',async()=>{
  const [cookie,app,tracking,api,footer,stats,controller]=await Promise.all([
   readFile(new URL('../src/CookieNotice.tsx',import.meta.url),'utf8'),
-  readFile(new URL('../src/App.tsx',import.meta.url),'utf8'),
+  readFile(new URL('../src/PublicSite.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/public/traffic-tracking.ts',import.meta.url),'utf8'),
   readFile(new URL('../src/api.ts',import.meta.url),'utf8'),
   readFile(new URL('../src/public/PremiumShell.tsx',import.meta.url),'utf8'),

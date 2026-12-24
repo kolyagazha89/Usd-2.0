@@ -1,0 +1,17 @@
+.usd-action-confirmation{
+ box-sizing:border-box;display:grid;grid-column:1/-1;flex:0 0 100%;gap:8px;
+ inline-size:100%;min-inline-size:0;padding:12px;
+ border:1px solid #e6d5d8;border-radius:12px;background:#fcf7f8;color:#251f25;
+ overflow-wrap:anywhere;text-align:start;scroll-margin-block:110px;
+}
+.usd-action-confirmation.is-dark{background:#1b1e25;color:#f5f6f8;border-color:#554047}
+.usd-action-confirmation strong{font-size:14px;line-height:1.35}
+.usd-action-confirmation p{color:inherit;margin:0;font-size:13px;line-height:1.45}
+.usd-action-confirmation label{display:grid;gap:6px;min-width:0}
+.usd-action-confirmation textarea{box-sizing:border-box;width:100%;font-size:16px;resize:vertical}
+.usd-action-confirmation-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.usd-action-confirmation-buttons button{min-height:44px;max-width:100%;white-space:normal}
+.usd-action-confirmation.is-dark .secondary-button{color:#f5f6f8;background:#292d36;border:1px solid #565c68}
+.usd-action-confirmation.is-dark .danger-button{color:#fff;background:#a8242d;border:1px solid #e36870}
+.usd-action-confirmation .action-error{scroll-margin-block:110px}
+.usd-action-confirmation.is-dark .action-error{color:#ffd2d4;background:#3b1b20;border-color:#91424b}

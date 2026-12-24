@@ -1,0 +1,130 @@
+.garage-journal{min-width:0;margin-block:1.25rem}
+.garage-journal-heading,.garage-journal-actions{display:flex;flex-wrap:wrap;gap:.625rem;align-items:center}
+.garage-journal-heading{justify-content:space-between}
+.garage-journal-heading h2,.garage-journal-list h3{margin:.35rem 0}
+.garage-journal-actions button{min-height:44px}
+.garage-journal-list{display:grid;gap:.875rem;list-style:none;padding:0}
+.garage-journal-list>li,.garage-journal-form{padding:1rem;border:1px solid #dfe5ec;border-radius:12px;min-width:0}
+.garage-journal-form{display:grid;gap:.75rem;margin:.75rem 0}
+.garage-journal-form label{display:grid;gap:.4rem;font-weight:650}
+.garage-journal-form input:not([type=checkbox]),.garage-journal-form textarea{width:100%;min-height:44px;padding:.65rem;border:1px solid #cad4e0;border-radius:8px;background:#fff;color:#182538;font:inherit}
+.garage-journal-form textarea{resize:vertical}
+.garage-journal-form .garage-journal-consent{display:flex;align-items:flex-start;gap:.625rem}
+.garage-journal-consent input{margin-top:.25rem;flex-shrink:0}
+.garage-journal-warning{border-inline-start:3px solid #aa1936;padding:.6rem .8rem;background:#fff4f6;color:#633047;overflow-wrap:anywhere}
+.garage-journal-recovery{margin-block:1rem;overflow-wrap:anywhere;max-width:65ch}
+.garage-journal-recovery h3{margin:.35rem 0;font-size:clamp(1.15rem,4vw,1.45rem);line-height:1.2}
+.garage-journal-recovery p{margin:.5rem 0 1rem}
+/* A single member workspace, not a document inside two more cards. */
+.usd-member .garage-journal .garage-editor,
+.usd-member .garage-journal .garage-editor-document,
+.usd-member .garage-journal .garage-editor-preview{padding:0;border:0;border-radius:0;min-width:0}
+body .participant-portal.usd-member .participant-section.garage-journal{max-width:min(100%,844px)!important;margin-inline:auto!important}
+.usd-member .garage-journal .garage-editor{margin-top:0;grid-template-columns:minmax(0,1fr)}
+.usd-member .garage-journal .garage-editor-preview{overflow-wrap:anywhere}
+.usd-member .garage-journal .garage-editor-preview>h3{margin:.5rem 0;font-size:clamp(1.35rem,4vw,2rem);line-height:1.13}
+.usd-member .garage-journal .garage-editor-preview>.garage-article-body img{aspect-ratio:auto}
+.usd-member .garage-journal .garage-editor-preview>.garage-article-body .garage-journal-text{font-size:1.05rem;line-height:1.65;margin:0}
+.usd-member .garage-journal-list>li{padding:1rem 0 0;border:0;border-top:1px solid #404650;border-radius:0;overflow-wrap:anywhere}
+.usd-member .garage-journal-consent{display:flex;align-items:center;gap:.6rem;min-height:44px}
+.usd-member .garage-journal .garage-journal-warning{color:inherit;background:transparent}
+.usd-member .garage-journal .garage-journal-actions button{white-space:normal;max-width:100%;overflow-wrap:anywhere;scroll-margin-block:96px}
+.garage-journal-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.public-garage-journal .garage-journal-list>li{border-color:var(--u-line,#3e4047)}
+
+.garage-editor-blocks,.garage-article-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+.garage-editor-tools{display:flex;gap:4px;flex-wrap:wrap}
+.garage-editor-tools button{width:44px;height:44px;display:grid;place-items:center;background:transparent;color:inherit;border:1px solid #536173;border-radius:8px}
+.garage-editor-tools button:disabled{opacity:.55}
+.garage-editor-file{display:inline-flex!important;align-items:center;gap:.45rem;min-height:44px;position:relative;cursor:pointer}
+.garage-editor-file:focus-within{outline:2px solid currentColor}
+.garage-editor-file input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;padding:0!important}
+.garage-article-photo{margin:0;min-width:0;max-inline-size:100%}
+.garage-article-photo img{display:block;width:100%;max-height:520px;object-fit:contain;background:#121923;border-radius:10px}
+.garage-article-photo figcaption,.garage-photo-error{display:block;margin:.5rem 0;font-size:.875rem}
+.garage-article-excerpt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.garage-editor-preview,.garage-news-card>div{padding:1rem}
+.garage-news-tabs{margin-bottom:1.6rem}
+.garage-news-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:1rem;margin:1rem 0}
+.garage-news-card{overflow:hidden;min-width:0}
+.garage-news-card .garage-news-cover{padding:0;min-width:0}
+.garage-news-card .garage-news-cover img{display:block;width:100%;height:auto;max-height:none;aspect-ratio:16/9;object-fit:contain;object-position:center;border-radius:0}
+.garage-news-card figcaption{display:none}
+.garage-news-card h3{margin:.5rem 0;overflow-wrap:anywhere}
+.garage-news-card p{overflow-wrap:anywhere}
+.public-garage-journal article.u-panel{padding:clamp(16px,3vw,34px)}
+
+.garage-editor .garage-article-photo img,.garage-editor .garage-photo-placeholder{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;background:#121923}
+
+@media (max-width:760px){.garage-editor :is(input,textarea,button){scroll-margin-block:96px}}
+
+.garage-reader-heading{gap:.9rem 1.5rem;margin-bottom:1rem}
+.garage-reader-heading p{margin:.25rem 0 0}
+.garage-follow .u-btn,.garage-feed-filter .u-btn,.garage-follow-link{min-height:44px}
+.garage-follow-link{display:inline-flex;align-items:center}
+.garage-follow .u-btn[aria-disabled=true]{opacity:.75}
+.garage-follow [role=alert]{margin:.6rem 0 0}
+.garage-feed-filter [aria-current=page]{font-weight:700}
+.garage-feed-empty{padding:clamp(1rem,3vw,1.5rem);margin-block:1rem}
+.garage-feed-empty p{margin:0 0 .75rem}
+.garage-feed-empty p:last-child{margin:0}
+.garage-news-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
+.garage-followed-cars{padding:.75rem;min-width:0;margin-block:1rem}
+.garage-followed-cars .u-btn{min-height:44px}
+.garage-followed-list{display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0;margin:.65rem 0 0}
+.garage-followed-cars p{margin:.65rem 0 0}
+.garage-editor-list-row{display:flex;align-items:end;gap:8px;min-width:0}
+.garage-editor-list-row label{flex:1;min-width:0}
+.garage-editor-list-row button{min-width:44px;min-height:44px}
+.garage-article-quote{margin:0;padding:12px 16px;border-inline-start:3px solid #e52e51;white-space:pre-wrap;overflow-wrap:anywhere}
+.garage-article-points li{overflow-wrap:anywhere}
+.garage-article-link{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+
+/* An article is a single writing surface; only specialised fields have chrome. */
+.garage-editor-document{padding:clamp(12px,3vw,26px);border:1px solid var(--u-line,#536173);border-radius:12px;min-width:0}
+/* The site's generic input skin is intentionally bypassed on prose only. */
+body :is(.participant-portal.usd-member,.app-shell .main) .garage-editor .garage-editor-composer .garage-editor-document .garage-editor-prose:not([type=file]){
+ background:transparent!important;color:inherit!important;border:0!important;border-radius:4px!important;
+ padding:.35rem 0!important;box-shadow:none!important;font-size:var(--journal-prose-size,16px)!important;
+}
+.garage-editor .garage-editor-prose--title{--journal-prose-size:clamp(23px,4vw,34px);font-weight:750;margin-bottom:.75rem}
+.usd-member .garage-editor .garage-editor-title textarea{resize:none;overflow:hidden;overflow-wrap:anywhere;line-height:1.2}
+.usd-member .garage-editor .garage-editor-title textarea:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.garage-editor .garage-editor-prose--heading{--journal-prose-size:clamp(19px,3vw,25px);font-weight:700}
+.garage-editor .garage-editor-row>textarea{line-height:1.55;resize:none;field-sizing:content;min-height:44px;max-height:min(24rem,34dvh);overflow-y:auto}
+@supports not (field-sizing:content){.garage-editor .garage-editor-row>textarea{min-height:6rem;resize:vertical}}
+.garage-editor .garage-editor-row :is(input,textarea):focus-visible,.garage-editor .garage-editor-title input:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.garage-editor .garage-editor-blocks{gap:.7rem}
+.garage-editor-row{min-width:0}
+.garage-editor-row--quote{padding-inline-start:1rem;border-inline-start:3px solid #e52e51}
+.garage-editor-row--image{display:grid;gap:.45rem}
+.garage-editor-row--link{display:grid;gap:.5rem}
+.garage-editor .garage-editor-bullet{display:flex;align-items:center;min-width:0}
+.garage-editor-composer-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem;padding-block:.3rem}
+.garage-editor-composer-tools button{min-width:44px;min-height:44px;display:grid;place-items:center;padding:.3rem}
+.garage-editor-extra summary{cursor:pointer;min-height:44px;align-content:center;font-size:.85rem}
+.garage-editor-composer{display:grid;gap:.55rem;min-width:0}
+@media(max-width:480px){
+ .garage-editor .garage-editor-composer-tools{gap:4px}
+ .garage-editor .garage-editor-composer-tools>:is(button,label){min-height:44px!important}
+ .garage-editor .garage-editor-composer-tools>button{flex:0 0 44px;width:44px;min-width:44px;padding-inline:0!important}
+ .garage-editor .garage-editor-composer-tools>.garage-editor-file{flex:0 0 76px;width:76px;min-width:76px;padding-inline:0!important;justify-content:center;gap:4px;font-size:.8rem!important}
+}
+
+@media(max-width:350px){
+ .usd-member .garage-journal .garage-editor-composer-tools>.garage-editor-file{flex-basis:60px;width:60px;min-width:60px}
+ .usd-member .garage-journal .garage-editor-composer-tools>.garage-editor-file svg{display:none}
+}
+
+/* Author preview and public reader opt into the same editorial typography. */
+.garage-article-body--editorial{line-height:1.55;gap:clamp(.85rem,2vw,1.3rem)}
+.garage-article-body--editorial :is(p,li,blockquote){white-space:pre-wrap;overflow-wrap:anywhere}
+.garage-article-body--editorial :is(h2,h3,h4,h5){line-height:1.2;overflow-wrap:anywhere}
+.garage-article-body--editorial a:not(.garage-article-link){text-underline-offset:.18em;text-decoration:underline}
+.garage-article-body--editorial hr{width:100%;margin:.4em 0;border:0;border-top:1px solid currentColor;opacity:.24}
+.garage-article-body--editorial .garage-article-photo img{
+ width:100%;max-width:100%;height:auto;max-height:70vh;aspect-ratio:auto;object-fit:contain;object-position:center;margin-inline:auto;border-radius:4px;background:none
+}
+.garage-article-body--editorial .garage-article-photo figcaption{line-height:1.45;margin:.45rem 0 0}
+.garage-article-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(.5rem,2vw,1rem);align-items:start}
+@media(max-width:480px){.garage-article-gallery{grid-template-columns:minmax(0,1fr)}}

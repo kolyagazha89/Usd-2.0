@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canonicalForRoute,openGraphImageUrl,publicImageAssetUrl,socialTitleForRoute} from '../src/public/metadata-model.ts';
+import {canonicalForRoute,openGraphImageUrl,publicImageAssetUrl,publicBrandingAssetUrl,socialTitleForRoute} from '../src/public/metadata-model.ts';
 
 const origin='https://app.usd-russia.ru';
 
@@ -21,7 +21,7 @@ test('Open Graph images accept web URLs but reject non-image schemes',()=>{
  assert.equal(openGraphImageUrl('/uploads/hero.webp',origin),origin+'/uploads/hero.webp');
  assert.equal(openGraphImageUrl('https://cdn.example.com/hero.webp',origin),'https://cdn.example.com/hero.webp');
  for(const bad of ['mailto:person@example.com','tel:+70000000000','javascript:alert(1)','//evil.example/a.png','\\\\evil.example\\a.png']){
-  assert.equal(openGraphImageUrl(bad,origin),origin+'/usd/usd-show-hero.webp');
+  assert.equal(openGraphImageUrl(bad,origin),origin+'/usd/usd-social-preview-v1.png');
  }
 });
 
@@ -33,7 +33,7 @@ test('CMS homepage social title does not override individual stage and participa
 });
 
 test('HTTPS pages never embed mixed-content images or credentials from CMS',()=>{
- const fallback=origin+'/usd/usd-show-hero.webp';
+ const fallback=origin+'/usd/usd-social-preview-v1.png';
  for(const value of [
   'http://cdn.example.com/hero.webp',
   'https://user:password@cdn.example.com/hero.webp',
@@ -60,6 +60,35 @@ test('public metadata clears stale CMS keywords and uses per-route social titles
  const shell=await readFile(new URL('../src/public/PremiumShell.tsx',import.meta.url),'utf8');
  assert.match(shell,/socialTitleForRoute\(path,text,settings\.seo\?\.ogTitle\)/);
  assert.match(shell,/set\('keywords',home\?\(settings\.seo\?\.keywords\|\|''\):''\)/);
- assert.match(shell,/set\('robots',meta.indexable\?'index, follow':'noindex, nofollow'\)/);
- assert.match(shell,/publicImageAssetUrl\(settings\.branding\?\.faviconUrl/);
+ assert.match(shell,/set\('robots',robotsDirective\(meta.indexable,location.origin\)\)/);
+ assert.match(shell,/publicBrandingAssetUrl\(settings\.branding\?\.faviconUrl/);
+});
+
+test('default share image is the branded social banner; custom CMS images still work',()=>{
+ assert.equal(openGraphImageUrl(undefined,origin),origin+'/usd/usd-social-preview-v1.png');
+ assert.equal(openGraphImageUrl('/usd/usd-show-hero.webp',origin),origin+'/usd/usd-social-preview-v1.png');
+ assert.equal(openGraphImageUrl('/uploads/custom-banner.png',origin),origin+'/uploads/custom-banner.png');
+});
+
+test('branding resolves CMS media metadata to image bytes on the configured API',()=>{
+ const fallback='/usd/usd-emblem-192.webp';
+ const stored='/media/public/SITE_ASSET/branding-logoUrl';
+ assert.equal(publicBrandingAssetUrl(stored,origin,fallback,'https://api.usd-russia.ru'),
+  'https://api.usd-russia.ru/media/public-file/SITE_ASSET/branding-logoUrl');
+ assert.equal(publicBrandingAssetUrl(origin+stored,origin,fallback,'/venue-api'),
+  origin+'/venue-api/media/public-file/SITE_ASSET/branding-logoUrl');
+ assert.equal(publicBrandingAssetUrl('https://cdn.example.com/logo.webp',origin,fallback,'/venue-api'),
+  'https://cdn.example.com/logo.webp');
+ assert.equal(publicBrandingAssetUrl('',origin,fallback,'/venue-api'),origin+fallback);
+ assert.equal(publicBrandingAssetUrl('http://cdn.example.com/logo.webp',origin,fallback,'/venue-api'),origin+fallback);
+ assert.equal(publicBrandingAssetUrl('https://cdn.example.com'+stored,origin,fallback,'/venue-api'),
+  'https://cdn.example.com'+stored);
+});
+
+test('hydrated staging metadata stays noindex for otherwise indexable routes', async () => {
+ const {robotsDirective} = await import('../src/public/metadata-model.ts');
+ assert.equal(robotsDirective(true, 'https://usd-staging.invalid'), 'noindex, nofollow, noarchive');
+ assert.equal(robotsDirective(false, 'https://usd-staging.invalid'), 'noindex, nofollow, noarchive');
+ assert.equal(robotsDirective(true, 'https://usd-russia.ru'), 'index, follow');
+ assert.equal(robotsDirective(false, 'https://usd-russia.ru'), 'noindex, nofollow');
 });

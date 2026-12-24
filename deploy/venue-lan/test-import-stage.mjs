@@ -85,6 +85,19 @@ test('dry-run validates signed scoped package without touching any database',()=
  assert.equal(plan.packageHash.length,64);
  assert.equal(plan.registrations[0].car.registrationNumber,'А123ВС55');
 });
+test('signed cancelled registration keeps its ID without an active place or number',()=>{
+ const data=snapshot();
+ const cancelled=data.registrations[0];
+ Object.assign(cancelled,{status:'CANCELLED',participantNumber:-1,numbers:[],classes:[],
+  inspection:null,stageInspection:null,results:[]});
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ assert.equal(plan.summary.registrations,0);
+ assert.equal(plan.registrations[0].id,uuid.reg);
+ assert.equal(plan.registrations[0].status,'CANCELLED');
+ assert.throws(()=>planVenueStageImport(signed({...data,registrations:[{...cancelled,participantNumber:6}]}),publicPem,env,now),/Отменённая/);
+ const leakedHistory={...cancelled,results:snapshot().registrations[0].results};
+ assert.throws(()=>planVenueStageImport(signed({...data,registrations:[leakedHistory]}),publicPem,env,now),/Отменённая/);
+});
 test('reject invalid origin, wrong key, expired package, wrong stage and external database',()=>{
  const p=signed();
  assert.throws(()=>planVenueStageImport(p,generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'pem'}).toString(),env,now),/подпись/);
@@ -107,11 +120,12 @@ test('reject signed but structurally dangerous package BEFORE any write',()=>{
 function mockDb(){
  const log=[];
  const tx={};
- for(const name of ['stage','season','direction','class','stageClass','siteSettings','participant','car','carConfiguration','carConfigurationVersion',
+ for(const name of ['stage','season','direction','class','stageClass','siteSettings','participant','car','carConfiguration','carConfigurationVersion','carAmplifier','carAudioComponent','carHeadUnit','carBattery','carGenerator','carAmplifierComponent',
   'registration','registrationNumber','registrationClass','inspection','participantStageInspection','registrationClassInspection','result','auditLog']){
   tx[name]={
    count:async()=>0,
    findUnique:async()=>null,
+   findMany:async()=>[],
    create:async value=>{log.push({model:name,data:value.data});return {id:value.data?.id??uuid.version}},
    createMany:async value=>{for(const item of value.data)log.push({model:name,data:item});return {count:value.data.length}},
    update:async value=>{log.push({model:name,update:value.data});return {}},
@@ -365,6 +379,42 @@ test('append-only directory refresh requires local root, matching stage and pres
  await assert.rejects(()=>importer.applyVenueParticipantDirectory(plan,untrusted,{stageId:uuid.stage}),/root|установ|роль/i);
 });
 
+test('preflight synchronizes a late or reactivated signed registration only before local edits',async()=>{
+ const data=snapshot();
+ const active=data.registrations[0];
+ Object.assign(active,{results:[],inspection:null,stageInspection:null});
+ active.classes[0].inspection=null;
+ data.participantDirectory=[{...active.participant,cars:[active.car]}];
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const run=({changed=false,current=[],expected}={})=>{
+  const {tx,db,log}=mockDb();
+  tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:
+   sql.includes('operation_journal')?[{changed}]:sql.includes('set_config')?[{}]:[{stageId:uuid.stage}];
+  tx.stage.findUnique=async()=>({id:uuid.stage});
+  tx.auditLog.findFirst=async()=>({metadata:{sha256:'a'.repeat(64)}});
+  tx.car.findMany=async()=>[];
+  tx.registration.findMany=async()=>current;
+  tx.stageClass.findMany=async()=>[{classId:uuid.cls,isActive:true}];
+  tx.registrationClass.deleteMany=async()=>{log.push({model:'registrationClass',removed:true})};
+  tx.registrationNumber.deleteMany=async()=>{log.push({model:'registrationNumber',removed:true})};
+  return {log,run:()=>importer.applyVenueParticipantDirectory(plan,db,{stageId:uuid.stage,refreshRoster:true}),expected};
+ };
+ const late=run();
+ assert.equal((await late.run()).refreshedRegistrations,1);
+ assert.ok(late.log.some(x=>x.model==='registration'&&x.data.id===uuid.reg));
+ assert.ok(late.log.some(x=>x.model==='registrationNumber'&&x.data.number===6));
+ const cancelled={...active,status:'CANCELLED',participantNumber:-1,numbers:[],classes:[]};
+ const reopened=run({current:[cancelled]});
+ await reopened.run();
+ assert.ok(reopened.log.some(x=>x.model==='registration'&&x.update?.status==='ACTIVE'&&x.update.participantNumber===6));
+ const alreadyRunning=run({changed:true});
+ await assert.rejects(alreadyRunning.run(),/ROSTER_ALREADY_USED/);
+ assert.deepEqual(alreadyRunning.log,[]);
+ const inspected=run({current:[{...cancelled,inspection:{id:uuid.inspection}}]});
+ await assert.rejects(inspected.run(),/ROSTER_COMPETITION_DATA/);
+ assert.ok(inspected.log.every(x=>!x.removed&&!['registration','result'].includes(x.model)));
+});
+
 test('RED: signed full historical directory accepts imported car without plate without creating a new ID',async()=>{
  const p=snapshot();
  const personId='ab84e950-8f7e-447b-87ab-18d92c36cad5';
@@ -445,7 +495,8 @@ test('database failure reports a fixed import phase and safe Prisma code without
  assert.equal(importer.classifyVenueImportFailure(unsafe),'DATABASE_P2002');
 });
 test('RED: startup refusal produces safe, PII-free reason codes for clock, historical roster, trust and database',()=>{
- assert.equal(importer.classifyVenueImportFailure(new Error('Пакет просрочен или время ноутбука неверно')),'PACKAGE_EXPIRED_OR_CLOCK');
+ assert.equal(importer.classifyVenueImportFailure({venuePackageFailure:'PACKAGE_EXPIRED'}),'PACKAGE_EXPIRED');
+ assert.equal(importer.classifyVenueImportFailure({venuePackageFailure:'PACKAGE_NOT_YET_VALID'}),'PACKAGE_NOT_YET_VALID');
  assert.equal(importer.classifyVenueImportFailure(new Error('Повтор или повреждение участника справочника')),'SIGNED_DIRECTORY_INVALID');
  assert.equal(importer.classifyVenueImportFailure(new Error('Доверенный отпечаток ключа подписи не совпадает с пакетом')),'SIGNATURE_OR_TRUST');
  assert.equal(importer.classifyVenueImportFailure(new Error('Адрес локальной базы данных недопустим')),'LOCAL_DATABASE_CONFIG');
@@ -497,10 +548,373 @@ test('Prisma PostgreSQL SELECT contract: signed import and directory recovery ne
    tx.car.findMany=async()=>[];
    await importer.applyVenueParticipantDirectory(plan,db,{stageId:uuid.stage});
   }
-  assert.equal(readQueries.filter(sql=>sql.includes('pg_advisory_xact_lock')).length,1,
-   scenario+' must acquire advisory lock within transaction');
+  assert.deepEqual(readQueries.filter(sql=>sql.includes('pg_advisory_xact_lock')),[
+   'SELECT 1::int AS acquired FROM pg_advisory_xact_lock(1827726187)',
+   "SELECT 1::int AS acquired FROM pg_advisory_xact_lock(hashtext('usd-site-settings'))",
+  ],scenario+' must acquire both the installer and CMS advisory locks, in that order');
   if(scenario!=='initial signed stage')
    assert.equal(readQueries.filter(sql=>sql.includes('set_config')).length,1,
     scenario+' must configure signed importing in transaction');
+ }
+});
+
+test('signed participant configurations import real equipment instead of local registration stubs',async()=>{
+ const data=snapshot();
+ const configurationId='a1111111-1111-4111-8111-111111111111';
+ const amplifierId='a2222222-2222-4222-8222-222222222222';
+ const speakerId='a3333333-3333-4333-8333-333333333333';
+ data.configurations=[{
+  id:configurationId,carId:uuid.car,name:'Основная SPL',isActive:true,currentVersion:1,
+  createdAt:'2026-11-01T10:00:00.000Z',updatedAt:'2026-11-02T10:00:00.000Z',
+  versions:[{id:uuid.version,configurationId,version:1,vibrationIsolation:null,
+   additionalDescription:null,createdAt:'2026-11-01T10:00:00.000Z',
+   amplifiers:[{id:amplifierId,versionId:uuid.version,brand:'Pride',catalogEntryId:null,
+    model:'10k',quantity:1,direction:'SUB',
+    componentLinks:[{amplifierId,componentId:speakerId,quantity:1}]}],
+   audioComponents:[{id:speakerId,versionId:uuid.version,brand:'Deaf Bonce',
+    catalogEntryId:null,model:'Apocalypse',quantity:1,type:'SUBWOOFER',direction:'SUB'}],
+   batteries:[],generators:[],headUnits:[],
+  }],
+ }];
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const {db,log}=mockDb();
+ await applyVenueStageImport(plan,db);
+ assert.equal(log.filter(x=>x.model==='carConfiguration').length,1,'no placeholder configuration');
+ assert.equal(log.find(x=>x.model==='carConfiguration').data.id,configurationId);
+ assert.equal(log.find(x=>x.model==='carConfigurationVersion').data.id,uuid.version);
+ assert.equal(log.find(x=>x.model==='carAudioComponent').data.brand,'Deaf Bonce');
+ assert.equal(log.find(x=>x.model==='carAmplifier').data.brand,'Pride');
+ assert.equal(log.find(x=>x.model==='carAmplifierComponent').data.componentId,speakerId);
+ assert.equal(log.find(x=>x.model==='registration').data.configurationVersionId,uuid.version);
+});
+test('configurations for directory-only existing cars are imported for venue intake',async()=>{
+ const data=snapshot();
+ const person='a1111111-1111-4111-8111-111111111111';
+ const carId='a2222222-2222-4222-8222-222222222222';
+ const configId='a3333333-3333-4333-8333-333333333333';
+ const versionId='a4444444-4444-4444-8444-444444444444';
+ data.participantDirectory=[{id:person,firstName:'Мария',lastName:'Петрова',middleName:null,
+  city:null,team:null,isPublic:false,cars:[{id:carId,participantId:person,brand:'Lada',
+   model:'Granta',registrationCountry:'RU',registrationNumber:'А222АА72',color:null,
+   isPublic:false,isActive:true}]}];
+ data.registrations=[]; // Directory-only pre-registration profile, no signed stage results yet.
+ data.configurations=[{id:configId,carId,name:'Система',isActive:true,currentVersion:1,
+  createdAt:'2026-11-01T10:00:00.000Z',updatedAt:'2026-11-01T10:00:00.000Z',
+  versions:[{id:versionId,configurationId:configId,version:1,vibrationIsolation:null,
+   additionalDescription:null,createdAt:'2026-11-01T10:00:00.000Z',
+   amplifiers:[],audioComponents:[],batteries:[],generators:[],headUnits:[]}]}];
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const {db,log}=mockDb();
+ await applyVenueStageImport(plan,db);
+ assert.equal(log.find(x=>x.model==='carConfiguration').data.carId,carId);
+ assert.equal(log.find(x=>x.model==='carConfigurationVersion').data.id,versionId);
+});
+test('a signed configuration may never reference another car or invented equipment links',()=>{
+ const data=snapshot(),configId='a1111111-1111-4111-8111-111111111111';
+ data.configurations=[{id:configId,carId:uuid.season,name:'Подмена',isActive:true,currentVersion:1,
+  createdAt:'2026-11-01T10:00:00.000Z',updatedAt:'2026-11-01T10:00:00.000Z',
+  versions:[{id:uuid.version,configurationId:configId,version:1,vibrationIsolation:null,
+   additionalDescription:null,createdAt:'2026-11-01T10:00:00.000Z',
+   amplifiers:[],audioComponents:[],batteries:[],generators:[],headUnits:[]}]}];
+ assert.throws(()=>planVenueStageImport(signed(data),publicPem,env,now),/конфигурац|автомобил/i);
+ data.configurations[0].carId=uuid.car;
+ data.configurations[0].versions[0].amplifiers=[{
+  id:'a2222222-2222-4222-8222-222222222222',versionId:uuid.version,
+  brand:'Pride',catalogEntryId:null,model:'10k',quantity:1,direction:'SUB',
+  componentLinks:[{amplifierId:'a2222222-2222-4222-8222-222222222222',
+   componentId:'a3333333-3333-4333-8333-333333333333',quantity:1}],
+ }];
+ assert.throws(()=>planVenueStageImport(signed(data),publicPem,env,now),/связ|компонент|конфигурац/i);
+});
+
+test('retained season imports newer signed equipment versions but never downgrades local currentVersion',async()=>{
+ const data=snapshot();
+ const configId='a1111111-1111-4111-8111-111111111111';
+ const nextVersion='a2222222-2222-4222-8222-222222222222';
+ const version=(id,number)=>({id,configurationId:configId,version:number,
+  vibrationIsolation:null,additionalDescription:null,createdAt:'2026-11-01T10:00:00.000Z',
+  amplifiers:[],audioComponents:[],batteries:[],generators:[],headUnits:[]});
+ data.configurations=[{id:configId,carId:uuid.car,name:'SPL',isActive:true,currentVersion:2,
+  createdAt:'2026-11-01T10:00:00.000Z',updatedAt:'2026-11-02T10:00:00.000Z',
+  versions:[version(uuid.version,1),version(nextVersion,2)]}];
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const run=async localVersion=>{
+  const {tx,db,log}=mockDb();
+  tx.$queryRawUnsafe=async sql=>sql.includes('pg_roles')?[{rolsuper:true,name:'usd_venue_root'}]:[];
+  tx.$executeRawUnsafe=async()=>1;tx.auditLog.findFirst=async()=>null;
+  tx.season.findUnique=async()=>({id:uuid.season});
+  tx.direction.findUnique=async()=>({id:uuid.direction});
+  tx.class.findUnique=async()=>({id:uuid.cls,directionId:uuid.direction});
+  tx.participant.findUnique=async()=>({id:uuid.person});
+  tx.car.findUnique=async()=>({id:uuid.car,participantId:uuid.person});
+  tx.carConfiguration.findUnique=async()=>({id:configId,carId:uuid.car,currentVersion:localVersion});
+  tx.carConfigurationVersion.findUnique=async args=>
+   args.where.id===uuid.version?{id:uuid.version,configurationId:configId}:null;
+  await applyVenueStageImport(plan,db,{shared:true});
+  assert.equal(log.filter(x=>x.model==='carConfigurationVersion').length,1);
+  assert.equal(log.find(x=>x.model==='carConfigurationVersion').data.id,nextVersion);
+  assert.equal(log.some(x=>x.model==='carConfiguration'&&x.data),false,'reuse existing configuration ID');
+  return log.filter(x=>x.model==='carConfiguration'&&x.update).map(x=>x.update.currentVersion);
+ };
+ assert.deepEqual(await run(1),[2],'advance when a newer signed version arrives');
+ assert.deepEqual(await run(3),[],'never downgrade a newer local version');
+});
+
+test('retained stage fills an untouched legacy configuration with the original signed UUID and equipment',async()=>{
+ const data=snapshot();
+ const configId='a1111111-1111-4111-8111-111111111111';
+ const placeholderId='b1111111-1111-4111-8111-111111111111';
+ const headUnitId='c1111111-1111-4111-8111-111111111111';
+ const timestamp='2026-11-01T10:00:00.000Z';
+ data.configurations=[{id:configId,carId:uuid.car,name:'SPL',isActive:true,currentVersion:2,
+  createdAt:timestamp,updatedAt:timestamp,
+  versions:[{id:uuid.version,configurationId:configId,version:2,
+   vibrationIsolation:null,additionalDescription:'Signed version',createdAt:timestamp,
+   amplifiers:[],audioComponents:[],batteries:[],generators:[],
+   headUnits:[{id:headUnitId,versionId:uuid.version,brand:'USD',catalogEntryId:null,model:'CI',direction:'SUB'}],
+  }]}];
+ const packageObject=signed(data);
+ const original=JSON.stringify(packageObject);
+ const plan=planVenueStageImport(packageObject,publicPem,env,now);
+ const placeholder={
+  id:uuid.version,configurationId:placeholderId,version:1,vibrationIsolation:null,
+  additionalDescription:'Только локальный FK. Источник оборудования: Registration.configurationSnapshot.',
+  configuration:{id:placeholderId,carId:uuid.car,name:'USD VENUE: снимок регистрации',isActive:false,currentVersion:1},
+  _count:{amplifiers:0,audioComponents:0,batteries:0,generators:0,headUnits:0},
+ };
+ const mockRetained=row=>{
+  const {tx,db,log}=mockDb();
+  tx.$queryRawUnsafe=async sql=>sql.includes('pg_roles')?[{rolsuper:true,name:'usd_venue_root'}]:[];
+  tx.carConfigurationVersion.findUnique=async()=>row;
+  return {db,log};
+ };
+ const untouched=mockRetained(placeholder);
+ await applyVenueStageImport(plan,untouched.db,{shared:true});
+ assert.equal(JSON.stringify(packageObject),original,'signed package bytes remain valid');
+ assert.deepEqual(untouched.log.find(x=>x.model==='carConfigurationVersion').update,{
+  configurationId:configId,version:2,vibrationIsolation:null,
+  additionalDescription:'Signed version',createdAt:new Date(timestamp),
+ });
+ assert.equal(untouched.log.find(x=>x.model==='carHeadUnit').data.id,headUnitId);
+ assert.equal(untouched.log.find(x=>x.model==='registration').data.configurationVersionId,uuid.version);
+
+ for(const changed of [
+  {...placeholder,configuration:{...placeholder.configuration,carId:uuid.season}},
+  {...placeholder,_count:{...placeholder._count,headUnits:1}},
+  {...placeholder,additionalDescription:'Local edit'},
+ ]){
+  const unsafe=mockRetained(changed);
+  await assert.rejects(()=>applyVenueStageImport(plan,unsafe.db,{shared:true}),error=>{
+   assert.equal(importer.classifyVenueImportFailure(error),'CONFIGURATION_VERSION_CONFLICT');
+   return true;
+  });
+  assert.ok(!unsafe.log.some(x=>x.model==='carConfigurationVersion'));
+ }
+});
+
+test('directory refresh classifies local plate collisions without exposing identity data',async()=>{
+ const data=snapshot(),person=data.registrations[0].participant,car=data.registrations[0].car;
+ data.participantDirectory=[{...person,cars:[car]}];
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const {tx,db,log}=mockDb();
+ tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:[{stageId:uuid.stage}];
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'a'.repeat(64)}});
+ tx.car.findMany=async()=>[{...car,id:'d1a29ae7-73ea-42e6-b12c-594c687f8564'}];
+ await assert.rejects(()=>importer.applyVenueParticipantDirectory(plan,db,{stageId:uuid.stage}),error=>{
+  assert.equal(importer.classifyVenueImportFailure(error),'DIRECTORY_PLATE_CONFLICT');
+  return true;
+ });
+ assert.deepEqual(log,[]);
+});
+
+test('directory failures report a safe phase and do not print private database errors',async()=>{
+ const data=snapshot(),person=data.registrations[0].participant,car=data.registrations[0].car;
+ data.participantDirectory=[{...person,cars:[car]}];
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const {tx,db}=mockDb();
+ tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:[{stageId:uuid.stage}];
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'a'.repeat(64)}});
+ tx.car.findMany=async()=>[];
+ tx.participant.findMany=async()=>{throw new Error('private SQL, token and participant data')};
+ await assert.rejects(()=>importer.applyVenueParticipantDirectory(plan,db,{stageId:uuid.stage}),error=>{
+  assert.equal(importer.classifyVenueImportFailure(error),'DATABASE_DIRECTORY_IDENTITIES');
+  return true;
+ });
+});
+
+test('directory update preserves existing rows and imports 750 new profiles in bounded batches',async()=>{
+ const data=snapshot(),person=data.registrations[0].participant,car=data.registrations[0].car;
+ data.participantDirectory=[{...person,cars:[car]},...Array.from({length:750},(_,index)=>{
+  const id=randomUUID();
+  return {id,firstName:'Исторический',lastName:'Профиль '+index,middleName:null,
+   city:null,team:null,isPublic:false,
+   cars:[{id:randomUUID(),participantId:id,brand:'Lada',model:'',registrationCountry:'RU',
+    registrationNumber:'',color:null,isPublic:false,isActive:false}]};
+ })];
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const {tx,db,log}=mockDb(),batches=[];
+ tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:[{stageId:uuid.stage}];
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'a'.repeat(64)}});
+ tx.car.findMany=async()=>[car];
+ tx.participant.findMany=async()=>[{id:person.id}];
+ for(const model of ['participant','car']){
+  tx[model].findUnique=async()=>{throw new Error('unbounded per-row lookup')};
+  tx[model].create=async()=>{throw new Error('unbounded per-row insert')};
+  const createMany=tx[model].createMany;
+  tx[model].createMany=async args=>{batches.push([model,args.data.length]);return createMany(args)};
+ }
+ const result=await importer.applyVenueParticipantDirectory(plan,db,{stageId:uuid.stage});
+ assert.equal(result.addedParticipants,750);
+ assert.equal(result.addedCars,750);
+ assert.deepEqual(batches,[['participant',250],['participant',250],['participant',250],['car',250],['car',250],['car',250]]);
+ assert.ok(!log.some(x=>x.data?.id===person.id||x.data?.id===car.id));
+ assert.ok(!log.some(x=>['registration','result','inspection'].includes(x.model)));
+});
+
+test('cancelled signed registration can retain incomplete historical car and name without inventing values',()=>{
+ const data=snapshot(),row=data.registrations[0];
+ Object.assign(row,{status:'CANCELLED',participantNumber:-1,numbers:[],classes:[],results:[],inspection:null,stageInspection:null});
+ row.car.registrationNumber='';row.car.model='';row.participant.firstName='';
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ assert.equal(plan.registrations[0].car.registrationNumber,'');
+ assert.equal(plan.registrations[0].participant.firstName,'');
+ const active=snapshot();active.registrations[0].car.registrationNumber='';
+ assert.throws(()=>planVenueStageImport(signed(active),publicPem,env,now),/госномер/);
+});
+
+const sportsToken='e'.repeat(48);
+const sportsDigest=createHash('sha256').update('usd:venue-usd-id:v1\0'+uuid.stage+'\0'+sportsToken).digest('hex');
+test('the verified Windows import stores only the signed sports digest for the active stage and replays idempotently',async()=>{
+ const data=snapshot();data.venueUsdIds=[{participantId:uuid.person,digest:sportsDigest}];
+ const proof=signed(data),plan=planVenueStageImport(proof,publicPem,env,now);
+ const {db,tx,log}=mockDb();
+ let registration;
+ tx.siteSettings.findUnique=async()=>registration?{registration}:null;
+ tx.siteSettings.create=async({data})=>{registration=data.registration;log.push({model:'siteSettings',data});return data};
+ tx.siteSettings.update=async({data})=>{registration=data.registration;log.push({model:'siteSettings',update:data});return data};
+ await applyVenueStageImport(plan,db);
+ assert.deepEqual(registration.venueUsdIdSnapshot,{
+  stageId:uuid.stage,packageSha256:plan.packageHash,generatedAt:data.generatedAt,expiresAt:data.expiresAt,entries:{[sportsDigest]:uuid.person},
+ });
+ assert.ok(!JSON.stringify(log).includes(sportsToken));
+ const receipt=log.find(row=>row.model==='auditLog').data.metadata;
+ assert.equal(receipt.sha256,plan.packageHash);
+ assert.equal(receipt.venueUsdIdGeneratedAt,data.generatedAt);
+ assert.equal(receipt.venueUsdIdExpiresAt,data.expiresAt);
+ const person=log.find(row=>row.model==='participant').data;
+ assert.equal(Object.hasOwn(person,'usdIdToken'),false,'never write a private digest to the central token column');
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:plan.packageHash}});
+ const before=log.length;
+ assert.equal((await applyVenueStageImport(plan,db)).replayed,true);
+ assert.equal(log.length,before);
+});
+
+test('rejects duplicate, unknown, cancelled or raw USD ID entries before import',()=>{
+ const data=snapshot(),entry={participantId:uuid.person,digest:sportsDigest};
+ for(const value of [
+  [{...entry,usdIdToken:sportsToken}], [{...entry,digest:sportsToken}],
+  [{...entry,participantId:randomUUID()}], [entry,entry],
+ ]){
+  assert.throws(()=>planVenueStageImport(signed({...data,venueUsdIds:value}),publicPem,env,now),/USD ID/);
+ }
+ const row=data.registrations[0];
+ Object.assign(row,{status:'CANCELLED',participantNumber:-1,numbers:[],classes:[],results:[],inspection:null,stageInspection:null});
+ assert.throws(()=>planVenueStageImport(signed({...data,venueUsdIds:[entry]}),publicPem,env,now),/USD ID/);
+});
+
+test('directory refresh cannot replay an older signed USD ID index over a newer one',async()=>{
+ const data=snapshot();data.participantDirectory=[];data.venueUsdIds=[{participantId:uuid.person,digest:sportsDigest}];
+ const base=planVenueStageImport(signed(data),publicPem,env,now),{tx,db,log}=mockDb();
+ tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:[{stageId:uuid.stage}];
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'f'.repeat(64)}});
+ const existing={emailTemplates:['retained'],venueUsdIdSnapshot:{stageId:uuid.stage,generatedAt:new Date(now).toISOString(),entries:{}}};
+ tx.siteSettings.findUnique=async()=>({registration:existing});
+ await importer.applyVenueParticipantDirectory(base,db,{stageId:uuid.stage});
+ assert.ok(!log.some(row=>row.model==='siteSettings'));
+ const newer={...data,generatedAt:new Date(now+1000).toISOString()};
+ const renewed=planVenueStageImport(signed(newer),publicPem,env,now);
+ await importer.applyVenueParticipantDirectory(renewed,db,{stageId:uuid.stage});
+ assert.deepEqual(log.find(row=>row.model==='siteSettings').update.registration,{
+  ...existing,venueUsdIdSnapshot:{stageId:uuid.stage,packageSha256:renewed.packageHash,generatedAt:newer.generatedAt,expiresAt:newer.expiresAt,entries:{[sportsDigest]:uuid.person}},
+ });
+});
+
+test('confirmed signed index cannot be replaced at the same age or resurrected after the newer legacy format',async()=>{
+ const data=snapshot();data.participantDirectory=[];data.venueUsdIds=[{participantId:uuid.person,digest:sportsDigest}];
+ const planFor=(value)=>planVenueStageImport(signed(value),publicPem,env,now);
+ const active=planFor(data),at=new Date(now+1000).toISOString();
+ const conflicting=planFor({...data,venueUsdIds:[]});
+ const legacy=planFor({...data,generatedAt:at,venueUsdIds:undefined});
+ const {tx,db,log}=mockDb();
+ let registration={};
+ tx.$queryRawUnsafe=async sql=>{
+  log.push({sql});
+  if(sql.includes('current_user'))return [{name:'usd_venue_root',rolsuper:true}];
+  if(sql.includes('operation_journal'))return [{changed:false}];
+  return [{stageId:uuid.stage}];
+ };
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'f'.repeat(64),createdAt:new Date(now-90000).toISOString()}});
+ tx.siteSettings.findUnique=async()=>({registration});
+ tx.siteSettings.update=async({data})=>{registration=data.registration;log.push({model:'siteSettings',update:data});return data};
+ await importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage});
+ assert.equal(registration.venueUsdIdSnapshot.packageSha256,active.packageHash);
+ assert.ok(log.some(row=>row.sql?.includes("pg_advisory_xact_lock(hashtext('usd-site-settings'))")));
+ const before=log.filter(row=>row.model==='siteSettings').length;
+ await importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage});
+ assert.equal(log.filter(row=>row.model==='siteSettings').length,before);
+ await assert.rejects(()=>importer.applyVenueParticipantDirectory(conflicting,db,{stageId:uuid.stage}),/USD_ID_STAGE_PACKAGE_CONFLICT/);
+ assert.equal(registration.venueUsdIdSnapshot.packageSha256,active.packageHash);
+
+ await importer.applyVenueParticipantDirectory(legacy,db,{stageId:uuid.stage});
+ assert.deepEqual(registration.venueUsdIdSnapshot,{stageId:uuid.stage,packageSha256:legacy.packageHash,
+  generatedAt:at,expiresAt:data.expiresAt,entries:null});
+ await importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage});
+ assert.equal(registration.venueUsdIdSnapshot.entries,null);
+ tx.registration.findMany=async()=>{throw new Error('an outdated bundle must not attempt roster replacement')};
+ await assert.rejects(()=>importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage,refreshRoster:true}),error=>{
+  assert.match(error.message,/USD_ID_STAGE_PACKAGE_OLDER/);
+  assert.equal(importer.classifyVenueImportFailure(error),'INSTALLED_PACKAGE_MISMATCH');
+  return true;
+ });
+});
+
+test('older signed index cannot extend an installed, newer legacy baseline without a local index',async()=>{
+ const data=snapshot();data.participantDirectory=[];data.venueUsdIds=[{participantId:uuid.person,digest:sportsDigest}];
+ const active=planVenueStageImport(signed(data),publicPem,env,now),{tx,db,log}=mockDb();
+ tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:[{stageId:uuid.stage}];
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:'f'.repeat(64),createdAt:new Date(now).toISOString()}});
+ await importer.applyVenueParticipantDirectory(active,db,{stageId:uuid.stage});
+ assert.ok(!log.some(row=>row.model==='siteSettings'));
+});
+
+test('signed vehicle aliases are installed with the stage and preserve unrelated component catalogs',async()=>{
+ const data=snapshot();
+ const vehicleDirectory={brands:[{id:'seed-brand:bmw',name:'BMW',isActive:true,aliases:['бэха','бумер']}],models:[]};
+ data.venuePolicy.vehicleDirectory=vehicleDirectory;
+ const plan=planVenueStageImport(signed(data),publicPem,env,now);
+ const {db,tx,log}=mockDb();
+ tx.siteSettings.count=async()=>1;
+ tx.siteSettings.findUnique=async()=>({legal:{},contacts:{},registration:{},catalogs:{componentModels:[{id:'existing'}]}});
+ await applyVenueStageImport(plan,db);
+ const saved=log.find(x=>x.model==='siteSettings').update.catalogs;
+ assert.deepEqual(saved,{componentModels:[{id:'existing'}],vehicleDirectory});
+});
+test('signed vehicle directory rejects extraneous settings, private fields and malformed aliases',()=>{
+ const data=snapshot();
+ for(const directory of [
+  {brands:[],models:[],legal:{legalApproved:true}},
+  {brands:[{id:'b',name:'BMW',isActive:true,aliases:['бэха'],phone:'private'}],models:[]},
+  {brands:[{id:'b',name:'BMW',isActive:true,aliases:['бэха','БЭХА']}],models:[]},
+  {brands:[],models:[{id:'m',name:'3-Series',isActive:true,aliases:[null]}]},
+ ]){
+  data.venuePolicy.vehicleDirectory=directory;
+  assert.throws(()=>planVenueStageImport(signed(data),publicPem,env,now),/справочник.*автомобил/i);
  }
 });

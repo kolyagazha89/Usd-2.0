@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { jest } from '@jest/globals';
 import { ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { VenueStageService } from './venue-stage.service';
@@ -40,12 +40,14 @@ describe('Signed LAN stage export',()=>{
  });
  it('projects the minimum stage roster without passwords, phone, DOB, tokens or login details',async()=>{
   const stageId='b3097399-97b2-4d4e-83a9-e953ab97bd16';
+  const sportsId='a'.repeat(48);
   const prisma:any={siteSettings:{findUnique:jest.fn<() => Promise<any>>().mockResolvedValue({
    legal:{legalApproved:true,legalVersion:'2',ipName:'Организатор USD',
     privacyText:'Published privacy',consentText:'Published consent',termsText:'Published terms',
     operatorAddress:'Published address',personalDataEmail:'data@example.org',
     documents:{officialProtocolConsent:{targetId:'legal-document-officialProtocolConsent-export-test',url:'https://example.org/official-protocol.docx'}}},
    contacts:{email:'organizer@example.org'},footer:{},
+   catalogs:{vehicleDirectory:{brands:[{id:'seed-brand:bmw',name:'BMW',isActive:true,aliases:['бэха','бумер'],privateNote:'DO_NOT_EXPORT'}],models:[]},unrelated:'DO_NOT_EXPORT'},
    registration:{rulesDocument:{
     published:{id:'rules-v2',blocks:[{type:'paragraph',text:'Public rules'}]},
     draft:{id:'private-draft',blocks:[{type:'paragraph',text:'DO_NOT_EXPORT'}]},
@@ -59,7 +61,7 @@ describe('Signed LAN stage export',()=>{
     id:'reg1',participantId:'person1',carId:'car1',configurationVersionId:'version1',
     configurationSnapshot:{bass:true},participantNumber:8,source:'ON_SITE',status:'ACTIVE',
     registeredAt:new Date('2026-11-04T04:00:00Z'),
-    participant:{id:'person1',firstName:'Иван',lastName:'Иванов',middleName:null,city:'Омск',team:null},
+    participant:{id:'person1',firstName:'Иван',lastName:'Иванов',middleName:null,city:'Омск',team:null,usdIdToken:sportsId,mergeAsSource:null},
     car:{id:'car1',participantId:'person1',brand:'Lada',model:'Vesta',registrationCountry:'RU',
      registrationNumber:'А001УР55',color:null},
     numbers:[],classes:[],inspection:null,stageInspection:null,results:[],
@@ -75,6 +77,16 @@ describe('Signed LAN stage export',()=>{
     {id:'person2',firstName:'Пётр',lastName:'Петров',middleName:null,city:null,team:null,isPublic:false,
      cars:[{id:'car2',participantId:'person2',brand:'Toyota',model:'Camry',registrationCountry:'RU',registrationNumber:'А222УР55',color:null,isPublic:false,isActive:true}]},
    ])},
+   carConfiguration:{findMany:jest.fn<() => Promise<any>>().mockResolvedValue([{
+    id:'config1',carId:'car1',name:'SPL',isActive:true,currentVersion:1,
+    createdAt:new Date('2026-11-01T00:00:00Z'),updatedAt:new Date('2026-11-02T00:00:00Z'),
+    versions:[{id:'version1',configurationId:'config1',version:1,vibrationIsolation:null,
+     additionalDescription:null,createdAt:new Date('2026-11-01T00:00:00Z'),
+     amplifiers:[{id:'amplifier1',versionId:'version1',brand:'Pride',catalogEntryId:null,
+      model:'Bass',quantity:1,direction:'SUB',componentLinks:[]}],
+     audioComponents:[],batteries:[],generators:[],headUnits:[],
+    }],
+   }])},
    venueSyncAuthorization:{create:jest.fn<() => Promise<any>>().mockResolvedValue({id:'grant1'})},
    auditLog:{create:jest.fn<() => Promise<any>>().mockResolvedValue({id:'log1'})},
    $transaction:async(fn:(tx:any)=>Promise<any>)=>fn(prisma),
@@ -87,16 +99,27 @@ describe('Signed LAN stage export',()=>{
     contentType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
    })};
    const service=new VenueStageService(prisma,media as any);
-   const pkg=await service.exportStage(stageId,admin as any);
+   const legacy=await service.exportStage(stageId,admin as any);
+   expect(legacy.snapshot.venueUsdIds).toBeUndefined(); // accepted by previous Windows kits
+   const pkg=await service.exportStage(stageId,admin as any,false,false,true);
    expect(verifyVenueStagePackage(pkg,publicPem,Date.parse(pkg.snapshot.generatedAt)).stageId).toBe(stageId);
    expect((pkg.snapshot as any).venuePolicy).toMatchObject({
     contactEmail:'organizer@example.org',
     legal:{legalApproved:true,legalVersion:'2',documents:{officialProtocolConsent:{targetId:'legal-document-officialProtocolConsent-export-test',blocks:[{type:'paragraph',text:'Согласие на публикацию протокола USD'}]}}},
     rulesPublished:{id:'rules-v2'},
+    vehicleDirectory:{brands:[{id:'seed-brand:bmw',name:'BMW',isActive:true,aliases:['бэха','бумер']}],models:[]},
    });
    expect(pkg.snapshot.syncAuthorization?.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
    expect(pkg.snapshot.participantDirectory).toHaveLength(2);
+   expect(pkg.snapshot.venueUsdIds).toEqual([{participantId:'person1',digest:
+    createHash('sha256').update('usd:venue-usd-id:v1\0'+stageId+'\0'+sportsId).digest('hex')}]);
+   expect(JSON.stringify(pkg)).not.toContain(sportsId);
    expect(pkg.snapshot.disqualifications).toHaveLength(1);
+   expect(pkg.snapshot.configurations).toHaveLength(1);
+   expect(pkg.snapshot.configurations?.[0].versions[0].amplifiers[0].brand).toBe('Pride');
+   expect(prisma.carConfiguration.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where:expect.objectContaining({carId:{in:expect.arrayContaining(['car1','car2'])}}),
+   }));
    expect(pkg.snapshot.disqualifications?.[0]).toMatchObject({scope:'FORMAT',stageId:null,seasonId:null});
    expect(prisma.disqualification.findMany).toHaveBeenCalledWith(expect.objectContaining({
     where:expect.objectContaining({status:'ACTIVE'}),select:expect.objectContaining({id:true,participantId:true}),
@@ -117,6 +140,17 @@ describe('Signed LAN stage export',()=>{
    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
     data:expect.objectContaining({action:'VENUE_STAGE_PACKAGE_EXPORTED',entityId:stageId}),
    }));
+   const storedStage=await prisma.stage.findFirst();
+   const cancelled={...storedStage.registrations[0],status:'CANCELLED',participantNumber:8,
+    numbers:[{number:8}],results:[{id:'not-exported'}],inspection:{notes:'not-exported'}};
+   prisma.stage.findFirst.mockResolvedValueOnce({...storedStage,registrations:[cancelled]});
+   const capable=await service.exportStage(stageId,admin as any,false,true,true);
+   expect(capable.snapshot.venueUsdIds).toEqual([]);
+   expect(capable.snapshot.registrations).toEqual([expect.objectContaining({
+    id:cancelled.id,status:'CANCELLED',participantNumber:-1,numbers:[],classes:[],results:[],inspection:null,
+   })]);
+   prisma.stage.findFirst.mockResolvedValueOnce({...storedStage,registrations:[cancelled]});
+   expect((await service.exportStage(stageId,admin as any)).snapshot.registrations).toEqual([]);
   }finally{if(old===undefined)delete process.env.VENUE_STAGE_SIGNING_KEY_B64;else process.env.VENUE_STAGE_SIGNING_KEY_B64=old}
  });
 });

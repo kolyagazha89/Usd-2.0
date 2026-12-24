@@ -9,7 +9,7 @@ let mutation:(path:string,body:any)=>Promise<any>;
 let listSessions:()=>Promise<any>;
 let failLogout=false;
 let logoutRequest:()=>Promise<any>;
-const sessions=[{id:'session/one',familyId:'family-one',userAgent:'Chrome on Android',ipAddress:'192.0.2.1',createdAt:'2026-10-01T10:00:00Z',updatedAt:'2026-10-29T10:00:00Z',expiresAt:'2026-11-01T10:00:00Z'},
+const sessions=[{id:'session/one',familyId:'family-one',userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.6099.119 Mobile/15E148 Safari/604.1',ipAddress:'192.0.2.1',createdAt:'2026-10-01T10:00:00Z',updatedAt:'2026-10-29T10:00:00Z',expiresAt:'2026-11-01T10:00:00Z'},
   {id:'session-two',familyId:'family-two',userAgent:null,ipAddress:null,createdAt:'2026-10-02T10:00:00Z',updatedAt:'2026-10-28T10:00:00Z',expiresAt:'2026-11-02T10:00:00Z'}];
 const flush=async()=>{await act(async()=>{await new Promise(resolve=>setTimeout(resolve,0))})};
 const section=()=>{const node=document.querySelector<HTMLElement>('.participant-account-security');assert.ok(node,'account settings must be available inside the cabinet');return node};
@@ -67,7 +67,10 @@ export async function runAccountSecurity(){
     await fill('account-current-password','Current-password');
     await fill('account-new-password','short');await fill('account-password-confirmation','short');
     await submit('account-password-form');
-    assert.match(section().querySelector('[role="alert"]')?.textContent??'',/8.*128/);assert.equal(writes().length,0);
+    assert.match(section().querySelector('[role="alert"]')?.textContent??'',/минимум 8 символов.*72 байт/);assert.equal(writes().length,0);
+    await fill('account-new-password','я'.repeat(37));await fill('account-password-confirmation','я'.repeat(37));
+    await submit('account-password-form');
+    assert.match(section().querySelector('[role="alert"]')?.textContent??'',/72 байт/);assert.equal(writes().length,0);
     await fill('account-new-password','New-password');await fill('account-password-confirmation','Different-password');await submit('account-password-form');
     assert.match(section().querySelector('[role="alert"]')?.textContent??'',/не совпадают/);assert.equal(writes().length,0);
     await fill('account-password-confirmation','New-password');button('Сменить пароль').focus();await submit('account-password-form');
@@ -131,24 +134,31 @@ export async function runAccountSecurity(){
     assert.match(section().querySelector('[role="status"]')?.textContent??'',/available@example.test/);
 
     await mount('PARTICIPANT',true,false,'sessions');
-    assert.match(section().textContent??'',/Chrome on Android/);assert.match(section().textContent??'',/Неизвестное устройство/);
+    assert.match(section().textContent??'',/Chrome на iPhone/);assert.match(section().textContent??'',/Неизвестное устройство/);
     assert.equal(section().querySelectorAll('.account-security-current-label').length,0,'a client without server proof must not label a current device');
-    const revoke=section().querySelector<HTMLButtonElement>('[aria-label="Завершить сеанс: Chrome on Android"]')!;
+    const revoke=section().querySelector<HTMLButtonElement>('[aria-label="Завершить сеанс: Chrome на iPhone"]')!;
     await act(async()=>revoke.click());await flush();assert.equal(writes().length,0);
-    await click('Отмена');assert.equal(writes().length,0);
+    const confirmation=revoke.closest('li')?.querySelector('.usd-action-confirmation[role="group"]');
+    assert.ok(confirmation,'confirmation is part of the selected session card');
+    assert.equal(section().querySelector('dialog'),null);
+    assert.doesNotMatch(section().textContent??'',/Mozilla|CriOS|AppleWebKit/);
+    assert.equal(document.activeElement,button('Отмена',confirmation),'the safe action receives focus');
+    await act(async()=>confirmation.querySelector('button')!.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));await flush();
+    assert.equal(writes().length,0);assert.equal(document.activeElement,revoke);
     await act(async()=>revoke.click());await flush();
     mutation=async()=>{throw Error('Сеанс уже завершён')};
-    await click('Да, завершить сеанс');assert.match(section().querySelector('[role="alert"]')?.textContent??'',/Сеанс уже завершён/);
+    await click('Завершить');assert.match(section().querySelector('[role="alert"]')?.textContent??'',/Сеанс уже завершён/);
     mutation=async()=>({success:true});
-    await act(async()=>revoke.click());await flush();await click('Да, завершить сеанс');
-    assert.equal(section().querySelector('[aria-label="Завершить сеанс: Chrome on Android"]'),null);
+    await click('Завершить');
+    assert.equal(section().querySelector('[aria-label="Завершить сеанс: Chrome на iPhone"]'),null);
     assert.equal(writes().at(-1)?.path,'/auth/sessions/session%2Fone');
     assert.equal(localStorage.getItem('usd_refresh_token'),null,'single revocation cannot identify whether it was this device');
+    assert.match(document.activeElement?.textContent??'',/Сеанс завершён/);
+    assert.ok(document.activeElement?.closest('.account-security-session-list'));
     await click('Завершить все сеансы');assert.equal(writes().filter(c=>c.path==='/auth/sessions').length,0);
     mutation=async()=>{throw Error('Не удалось завершить все сеансы')};await click('Да, завершить все и выйти');
     assert.match(section().querySelector('[role="alert"]')?.textContent??'',/Не удалось завершить все сеансы/);
     assert.equal(localStorage.getItem('usd_refresh_token'),null,'failed bulk revoke must not sign out locally');
-    await click('Завершить все сеансы');
     let finishRevoke:()=>void=()=>{};
     mutation=()=>new Promise(resolve=>{finishRevoke=()=>resolve({success:true})});
     const previousWrites=writes().length;
@@ -169,29 +179,29 @@ export async function runAccountSecurity(){
     assert.match(document.querySelector('h1')?.textContent??'',/С возвращением/);
 
     await mount('PARTICIPANT',true,false,'sessions');
-    const racingRevoke=section().querySelector<HTMLButtonElement>('[aria-label="Завершить сеанс: Chrome on Android"]')!;
-    await act(async()=>racingRevoke.click());await flush();
+    const racingRevoke=section().querySelector<HTMLButtonElement>('[aria-label="Завершить сеанс: Chrome на iPhone"]')!;
     let finishStaleList:(value:any)=>void=()=>{};
-    listSessions=()=>new Promise(resolve=>{finishStaleList=resolve});await click('Обновить сеансы');
-    await click('Да, завершить сеанс');
-    assert.equal(section().querySelector('[aria-label="Завершить сеанс: Chrome on Android"]'),null);
+    listSessions=()=>new Promise(resolve=>{finishStaleList=resolve});
+    await act(async()=>{racingRevoke.click();button('Обновить сеансы').click()});await flush();
+    await click('Завершить');
+    assert.equal(section().querySelector('[aria-label="Завершить сеанс: Chrome на iPhone"]'),null);
     await act(async()=>finishStaleList(sessions));await flush();
-    assert.equal(Boolean(section().querySelector('[aria-label="Завершить сеанс: Chrome on Android"]')),false,'a GET started before successful revocation must not restore the revoked session');
+    assert.equal(Boolean(section().querySelector('[aria-label="Завершить сеанс: Chrome на iPhone"]')),false,'a GET started before successful revocation must not restore the revoked session');
     assert.match(section().textContent??'',/Неизвестное устройство/,'remaining sessions must be visible after revocation');
 
     await mount('PARTICIPANT',true,false,'sessions');
     listSessions=async()=>[{...sessions[0],isCurrent:true},sessions[1]];await click('Обновить сеансы');
     assert.equal(section().querySelectorAll('.account-security-current-label').length,1);
     assert.equal(section().querySelector('.account-security-current-label')?.textContent,'Это устройство');
-    const currentRevoke=section().querySelector<HTMLButtonElement>('[aria-label="Завершить сеанс: Chrome on Android"]')!;
+    const currentRevoke=section().querySelector<HTMLButtonElement>('[aria-label="Завершить сеанс: Chrome на iPhone"]')!;
     await act(async()=>currentRevoke.click());await flush();
-    assert.match(section().querySelector('[aria-label="Подтверждение завершения сеансов"]')?.textContent??'',/сразу выйдете/);
+    assert.match(section().querySelector('.usd-action-confirmation')?.textContent??'',/сразу выйдете/);
     mutation=async()=>{throw Error('Не удалось завершить сеанс')};await click('Да, завершить и выйти');
     assert.equal(localStorage.getItem('usd_refresh_token'),null,'failed current-device revocation must keep local auth');
     mutation=async()=>({success:true});
     let finishLogout:()=>void=()=>{};
     logoutRequest=()=>new Promise(resolve=>{finishLogout=()=>resolve({success:true})});
-    await act(async()=>currentRevoke.click());await flush();await click('Да, завершить и выйти');
+    await click('Да, завершить и выйти');
     assert.equal(localStorage.getItem('usd_refresh_token'),null,'proven current-device revocation must clear local auth before remote logout cleanup finishes');
     assert.match(document.querySelector('h1')?.textContent??'',/С возвращением/);
     assert.equal(writes().filter(call=>call.method==='DELETE').at(-1)?.path,'/auth/sessions/session%2Fone');
@@ -222,7 +232,7 @@ export async function runAccountSecurity(){
     assert.match(section().querySelector('[role="alert"]')?.textContent??'',/Failed to fetch/);
     assert.equal(localStorage.getItem('usd_refresh_token'),null,'network rejection keeps local auth');
     listSessions=async()=>sessions;await click('Обновить сеансы');
-    assert.match(section().textContent??'',/Chrome on Android/);
+    assert.match(section().textContent??'',/Chrome на iPhone/);
   }finally{
     if(root)await act(async()=>root!.unmount());root=undefined;
   }

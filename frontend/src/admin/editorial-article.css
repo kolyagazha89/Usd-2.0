@@ -1,0 +1,18 @@
+.editorial-composer{min-width:0;color:var(--text,#182131)}
+.editorial-cover-preview{display:block;width:100%;max-height:320px;object-fit:contain;border-radius:12px}
+.news-editor .settings-form-grid .editorial-cover-preview{max-height:120px;max-width:200px;object-position:left;margin-bottom:.5rem}
+.editorial-composer :is(input,textarea):focus-visible{outline:2px solid #b52e47;outline-offset:3px}
+.editorial-photo-queue{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.news-editor .settings-form-grid .editorial-composer .garage-editor-row>textarea.garage-editor-prose{height:auto;min-height:44px!important;resize:none}
+@supports not (field-sizing:content){.news-editor .settings-form-grid .editorial-composer .garage-editor-row>textarea.garage-editor-prose{min-height:72px!important;resize:vertical}}
+.editorial-unified{--editorial-sheet:#fbfaf8;max-width:54rem;width:100%;margin-inline:auto;background:var(--editorial-sheet)}
+#root .app-shell .main .news-editor .editorial-unified textarea.editorial-unified-title{display:block;width:min(100%,74ch);max-width:100%;box-sizing:border-box;resize:none;overflow:hidden;border:0!important;border-radius:0!important;background:transparent!important;color:#202124;box-shadow:none!important;padding:1rem clamp(1rem,3vw,2rem);min-height:0!important;margin:0 auto;font-family:inherit;font-weight:650!important;font-size:clamp(1.45rem,4vw,2.4rem)!important;line-height:1.2!important}
+.editorial-document-photo img{display:block;max-width:100%;max-height:70vh;margin-inline:auto;object-fit:contain}
+.editorial-document-photo img[hidden]{display:none}
+.editorial-document-photo details{font-size:.875rem;line-height:1.6}
+.editorial-document-photo details>button,.editorial-document-photo>button{margin:.25rem;padding:.4rem .7rem}
+.editorial-photo-status{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:.6rem}
+
+#root .news-editor .editorial-unified .usd-document-surface{font-size:clamp(1.05rem,2vw,1.18rem);line-height:1.55}
+#root .news-editor .editorial-unified .usd-document-surface p{font-size:inherit;line-height:inherit}
+#root .news-editor .editorial-unified textarea:focus-visible{outline:2px solid #9a2035;outline-offset:-2px}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renameComponentBrand,editComponentModel,archiveCatalogBrand,archiveCatalogModel,toggleCatalogBrand,toggleCatalogModel,activationCounts,enableAllCatalogItems} from '../src/admin/component-catalog-management.ts';
+import {renameComponentBrand,editComponentModel,editCatalogEvidence,archiveCatalogBrand,archiveCatalogModel,toggleCatalogBrand,toggleCatalogModel,activationCounts,enableAllCatalogItems} from '../src/admin/component-catalog-management.ts';
 const base=()=>({
  componentBrands:[
   {id:'b1',category:'AMPLIFIER',name:'Kicx',isActive:false},
@@ -86,4 +86,19 @@ test('merged historical brand and model aliases cannot be renamed after archival
  assert.throws(()=>renameComponentBrand(source,'b1','Rename merged source'),/объединённую|архивн/i);
  assert.throws(()=>editComponentModel(source,'m1','Rename merged model','Aura'),/объединённую|архивн/i);
  assert.equal(JSON.stringify(source),before,'rejected operations leave archived provenance untouched');
+});
+
+test('a same-catalog public card carries evidence, never guessed specifications, and preserves IDs',()=>{
+ const source=base();
+ const revised=editCatalogEvidence(source,'m1','https://maker.example/model','2026-12-13','Размер: 12 дюймов\nРежим: stereo:1');
+ assert.equal(revised.componentModels[0].id,'m1');
+ assert.deepEqual(revised.componentModels[0].evidence,{url:'https://maker.example/model',checkedOn:'2026-12-13'});
+ assert.deepEqual(revised.componentModels[0].specs,[{name:'Размер',value:'12 дюймов'},{name:'Режим',value:'stereo:1'}]);
+ assert.equal(revised.componentModels[1],source.componentModels[1]);
+ assert.throws(()=>editCatalogEvidence(source,'m1','','','Размер: 12 дюймов'),/источник/i);
+ assert.throws(()=>editCatalogEvidence(source,'m1','https://maker.example/model','2026-02-31',''),/дату/i);
+ assert.throws(()=>editCatalogEvidence(source,'m1','http://maker.example/model','2026-12-13',''),/HTTPS/);
+ const removed=editCatalogEvidence(revised,'m1','','','');
+ assert.equal(removed.componentModels[0].evidence,null);
+ assert.deepEqual(removed.componentModels[0].specs,[]);
 });

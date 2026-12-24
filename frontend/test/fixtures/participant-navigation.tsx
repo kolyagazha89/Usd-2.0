@@ -24,7 +24,13 @@ export async function runParticipantNavigation(){
   if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',lastName:'Тестовый',city:'Тюмень',phone:'+79001111008',team:'Synthetic Existing Team'}};
   if(path==='/stages/public')return [stage];
   if(path==='/participants/me/cars')return [car];
-  if(path==='/registrations/me')return [{id:'reg1',stageId:stage.id,stage,carId:car.id,car,status:'ACTIVE',classes:[],results:[]},{id:'cancelled1',stageId:stage.id,stage,carId:car.id,car,status:'CANCELLED',classes:[],results:[]}];
+  if(path==='/participants/me/usd-id')return {token:'a'.repeat(48),path:'/usd-id/'+'a'.repeat(48)};
+  if(path==='/registrations/me')return [
+   {id:'reg1',stageId:stage.id,stage,carId:car.id,car,status:'ACTIVE',classes:[],results:[]},
+   {id:'reg2',stageId:'other-stage',stage:{...stage,id:'other-stage',name:'Другой этап USD'},carId:car.id,car,status:'ACTIVE',classes:[],results:[]},
+   {id:'cancelled1',stageId:stage.id,stage,carId:car.id,car,status:'CANCELLED',classes:[],results:[]},
+   {id:'cancelled-stage',stageId:'off-stage',stage:{...stage,id:'off-stage',name:'Отменённый этап USD',status:'CANCELLED'},carId:car.id,car,status:'ACTIVE',classes:[],results:[]},
+  ];
   if(path==='/auth/legal-consent')return {legalReady:false};
   if(path==='/auth/newsletter-consent')return {consent:false};
   if(path==='/auth/protocol-consent')return {legalReady:true,version:'fixture',accepted:false};
@@ -58,11 +64,35 @@ export async function runParticipantNavigation(){
   await click(profileLink('Личные данные'));
 
   await click(document.querySelector<HTMLInputElement>('.participant-public-toggle input')!);assert.equal(document.querySelector('[role="status"]'),null,'changing profile visibility clears the saved confirmation');
-  assert.equal(link('Мои автомобили').getAttribute('href'),'/participant?tab=cars');
-  await click(link('Мои автомобили'));assert.equal(location.search,'?tab=cars');active('Мои автомобили');assert.equal(document.querySelector('main h1')?.textContent,'Мои автомобили');
-  await click(link('Регистрации'));assert.equal(location.search,'?tab=registrations');active('Регистрации');assert.equal([...document.querySelectorAll('button')].filter(b=>b.textContent==='QR-код для инспекции').length,1,'cancelled applications do not offer an unusable QR action');
-  await act(async()=>history.back());await flush();active('Мои автомобили');
+  assert.equal(link('Гараж').getAttribute('href'),'/participant?tab=cars');
+  await click(link('Гараж'));assert.equal(location.search,'?tab=cars');active('Гараж');assert.equal(document.querySelector('main h1')?.textContent,'Гараж');
+  await click(link('Регистрации'));assert.equal(location.search,'?tab=registrations');active('Регистрации');
+  const buttons=(scope:ParentNode=document)=>[...scope.querySelectorAll<HTMLButtonElement>('button')];
+  const applications=[...document.querySelectorAll('.participant-registration-list>article')];
+  const activeEntry=applications.find(row=>row.getAttribute('data-registration-state')==='active')!;
+  const cancelledEntry=applications.find(row=>row.getAttribute('data-registration-state')==='cancelled')!;
+  const cancelledStage=applications.find(row=>row.textContent?.includes('Отменённый этап USD'))!;
+  assert.ok(cancelledStage);
+  assert.equal(buttons(cancelledStage).filter(b=>/Офлайн-пропуск|Мой USD ID|Отменить заявку/.test(b.textContent??'')).length,0,'a cancelled stage has no pass even with an active historical entry');
+
+  assert.ok(activeEntry&&cancelledEntry);
+  assert.equal(buttons().filter(b=>b.textContent==='Мой USD ID').length,1,'one account pass for active registrations, not a QR per row');
+  assert.equal(buttons(activeEntry).filter(b=>b.textContent==='Офлайн-пропуск').length,1);
+  assert.equal(buttons().filter(b=>b.textContent==='Офлайн-пропуск').length,2,'each active registration keeps a fallback; the primary account code is shared');
+  assert.equal(document.querySelectorAll('.member-usd-id-qr svg,.usd-pass-qr-frame svg').length,0,'registration rows never repeat inline codes');
+  assert.equal(buttons(cancelledEntry).filter(b=>/Офлайн-пропуск|Мой USD ID|Отменить заявку/.test(b.textContent??'')).length,0,'cancelled applications have no unusable pass or cancel button');
+  assert.ok(buttons(activeEntry).some(b=>b.textContent==='Отменить заявку'),'active applications can still be cancelled');
+  await act(async()=>history.back());await flush();active('Гараж');
   await act(async()=>history.forward());await flush();active('Регистрации');
+  await click(buttons().find(b=>b.textContent==='Офлайн-пропуск')!);
+  assert.equal(new URLSearchParams(location.search).get('pass'),'offline');
+  assert.equal(document.querySelectorAll('.usd-pass-qr-frame svg').length,1);
+  assert.equal(document.querySelectorAll('.member-usd-id-qr svg').length,0,'an offline pass never sits beside an account QR');
+  assert.equal(document.activeElement?.textContent,'Офлайн-пропуск');
+  await act(async()=>history.back());await flush();active('Регистрации');
+  assert.equal(buttons().filter(b=>b.textContent==='Мой USD ID').length,1,'the list returns to one primary USD ID action');
+  assert.equal(buttons().filter(b=>b.textContent==='Офлайн-пропуск').length,2);
+
   await act(async()=>root.unmount());
   root=createRoot(document.getElementById('root')!);
   await act(async()=>root.render(<App/>));await flush();active('Регистрации');
@@ -74,7 +104,7 @@ export async function runParticipantNavigation(){
   assert.match(document.body.textContent??'',/Все ваши автомобили уже заявлены на этот этап/);
   for(const url of ['/participant/car?carId=car1','/participant/configurations?carId=car1']){
    await act(async()=>{history.pushState({},'',url);window.dispatchEvent(new window.PopStateEvent('popstate'))});await flush();
-   assert.equal(document.querySelectorAll('.participant-tabs').length,1,'each subpage has one section navigation');active('Мои автомобили');
+   assert.equal(document.querySelectorAll('.participant-tabs').length,1,'each subpage has one section navigation');active('Гараж');
   }
   await click(link('Профиль'));active('Профиль');
   const previous=location.href;
@@ -90,16 +120,16 @@ export async function runRegistrationJourney(mode='saved'){
  const car={id:'flow-car',brand:'Lada',model:'Vesta',isActive:true};
  const cls={id:'flow-class',name:'Limited 2.0',code:'LIMITED_2_0',direction:{name:'SPL'}};
  const version={id:'flow-version',version:1,audioComponents:[{direction:'SUB',type:'SUBWOOFER',brand:'Test',model:'12',quantity:1}]};
- let submissions=0;let submitted:any=null;let releaseOld:((value:any)=>void)|null=null;let firstConfigurationRequest=true;
+ let submissions=0;let readbackFailures=0;let submitted:any=null;let releaseOld:((value:any)=>void)|null=null;let firstConfigurationRequest=true;
  state.__getPublic=async(path:string)=>{
   if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван',phone:'+79001111008'}};
   if(path==='/stages/public')return [stage];
   if(path==='/participants/me/cars')return [car,{...car,id:'other-car',model:'Granta'}];
-  if(path==='/participants/me/usd-id')return {token:'a'.repeat(48)};
+  if(path==='/participants/me/usd-id')return {token:'a'.repeat(48),path:'/usd-id/'+'a'.repeat(48)};
   if(path==='/registrations/me'){
    if(!submitted||mode==='unsaved'||mode==='invalid')return [];
-   if(mode==='unavailable')throw new Error('Не удалось проверить заявку');
-   return [{id:'flow-registration',stage,stageId:mode==='other-stage'?'other-stage':stage.id,car,carId:mode==='other-car'?'other-car':car.id,configurationVersionId:mode==='other-configuration'?'stale-version':version.id,status:mode==='cancelled'?'CANCELLED':'ACTIVE',participant:{lastName:'Тестовый',firstName:'Иван'},participantNumber:7,numbers:[{id:'n7',number:7},{id:'n8',number:8}],classes:[{id:'c7',classId:mode==='other-classes'?'stale-class':cls.id,numberId:'n7',class:cls}]}];
+   if(mode==='unavailable'||(mode==='lost-then-recovered'&&readbackFailures++===0))throw new Error('Не удалось проверить заявку');
+   return [{id:'flow-registration',participantId:'p1',source:'PRE_REGISTRATION',stage,stageId:mode==='other-stage'?'other-stage':stage.id,car,carId:mode==='other-car'?'other-car':car.id,configurationVersionId:mode==='other-configuration'?'stale-version':version.id,status:mode==='cancelled'?'CANCELLED':'ACTIVE',participant:{lastName:'Тестовый',firstName:'Иван'},participantNumber:7,numbers:[{id:'n7',number:7},{id:'n8',number:8}],classes:[{id:'c7',classId:mode==='other-classes'?'stale-class':cls.id,numberId:'n7',class:cls}]}];
   }
   if(path==='/stages/flow-stage/classes')return [{classId:cls.id,class:cls}];
   if(path==='/cars/flow-car/configurations'){if(firstConfigurationRequest){firstConfigurationRequest=false;return new Promise(resolve=>{releaseOld=resolve})}return [{id:'flow-configuration',name:'На сезон',versions:[version]}]}
@@ -147,12 +177,17 @@ export async function runRegistrationJourney(mode='saved'){
   assert.equal(button('Подтвердить регистрацию').disabled,false);await click(button('Подтвердить регистрацию'));
   assert.deepEqual(submitted,{stageId:stage.id,participantId:'p1',carId:car.id,configurationVersionId:version.id,classIds:[cls.id],source:'PRE_REGISTRATION',rulesAccepted:true});
   assert.equal(submissions,1,'a lost response never automatically repeats the POST');
-  if(mode==='saved'||mode==='lost'){
+  if(mode==='lost-then-recovered'){
+   assert.equal(location.pathname,'/participant/register');
+   await click(button('Проверить сохранение заявки'));
+   assert.equal(submissions,1,'manual read-back is not a second POST');
+  }
+  if(mode==='saved'||mode==='lost'||mode==='lost-then-recovered'){
    assert.equal(location.pathname,'/participant/registration-success',mode);
    assert.equal(new URLSearchParams(location.search).get('registrationId'),'flow-registration');
    assert.match(document.querySelector('.usd-registration-success h1')?.textContent??'',/Регистрация успешно сохранена/);
-   assert.equal(document.querySelectorAll('.usd-pass-qr-frame svg').length,1);
-   assert.equal(document.querySelector('.usd-pass-id')?.textContent,'a'.repeat(48));
+   assert.equal(document.querySelectorAll('.member-usd-id-qr svg[aria-label="Постоянный USD ID"]').length,1);
+   assert.equal(document.querySelectorAll('.usd-pass-qr-frame svg').length,0,'a saved registration first shows the account USD ID, not a second sports code');
    assert.match(document.querySelector('.usd-pass-number-grid')?.textContent??'',/№ 007/);
    assert.match(document.querySelector('.usd-pass-number-grid')?.textContent??'',/№ 008/);
   }else{
@@ -169,7 +204,7 @@ export async function runDashboardAvailability(){
  const cars=[{id:'one',brand:'Lada',model:'Vesta',configurations:[validConfig]}];
  const registrations=stages.map(stage=>({id:'entry-'+stage.id,stageId:stage.id,stage,car:{id:'one'},status:'ACTIVE',stageInspection:stage.id==='first'?{status:'PASSED'}:undefined}));
  const actions:string[]=[];
- const props={participant:{firstName:'Иван'},cars,stages,registrations,onGo:(path:string)=>actions.push(path),onAddCar:()=>{},onRegistration:()=>{},onStageRegistration:(stage:any)=>actions.push(stage.id)};
+ const props={participant:{firstName:'Иван'},cars,stages,registrations,onGo:(path:string)=>actions.push(path),onAddCar:()=>{},onRegistration:()=>{},onStageRegistration:(stage:any,carId?:string)=>actions.push(stage.id+(carId?':'+carId:''))};
  const root=createRoot(document.getElementById('root')!);
  try{
   await act(async()=>root.render(<MemberDashboard {...props}/>));
@@ -189,7 +224,13 @@ export async function runDashboardAvailability(){
   assert.equal(document.querySelector('.member-readiness-count')?.textContent?.replace(/\s/g,''),'2/4','unregistered second car must not inherit first car admission');
   assert.match(document.querySelector('.member-race-card .primary-button')?.textContent??'',/Подать заявку/);
   assert.equal(document.querySelector('.member-more-stages article button')?.textContent,'Подать заявку');
-  await click(document.querySelector<HTMLButtonElement>('.member-race-card .primary-button')!);assert.equal(actions.at(-1),'first');
+  await click(document.querySelector<HTMLButtonElement>('.member-race-card .primary-button')!);assert.equal(actions.at(-1),'first:two');
+  await click(document.querySelector<HTMLButtonElement>('.member-readiness li[data-complete="false"] button')!);assert.equal(actions.at(-1),'first:two');
+  await click(document.querySelector<HTMLButtonElement>('.member-more-stages article button')!);assert.equal(actions.at(-1),'second:two');
+  await click(document.querySelector<HTMLButtonElement>('.member-panel-actions button')!);assert.equal(actions.at(-1),'/participant/configurations?carId=two&stageId=first');
+  await act(async()=>root.render(<MemberDashboard {...props} cars={[...cars,{id:'two',brand:'Lada',model:'Granta',isActive:false,configurations:[validConfig]}]}/>));
+  assert.equal(document.querySelector('.member-vehicle-selector'),null,'archived selected car is not an eligible vehicle');
+  await click(document.querySelector<HTMLButtonElement>('.member-race-card .primary-button')!);assert.equal(actions.at(-1),'/participant/registration?registrationId=entry-first');
   const emptyConfig={currentVersion:1,versions:[{version:1,audioComponents:[]}]};
   await act(async()=>root.render(<MemberDashboard {...props} cars={[{...cars[0],configurations:[emptyConfig]}]}/>));
   assert.equal(document.querySelector('.member-readiness-count')?.textContent?.replace(/\s/g,''),'3/4','an empty saved version must not be marked as configured');
@@ -198,6 +239,50 @@ export async function runDashboardAvailability(){
   const zeroQuantity={currentVersion:1,versions:[{version:1,audioComponents:[{direction:'SUB',type:'SUBWOOFER',brand:'Test',model:'Test',quantity:0}]}]};
   await act(async()=>root.render(<MemberDashboard {...props} cars={[{...cars[0],configurations:[zeroQuantity]}]}/>));
   assert.equal(document.querySelector('.member-readiness-count')?.textContent?.replace(/\s/g,''),'3/4','zero-quantity equipment cannot complete the checklist');
+ }finally{await act(async()=>root.unmount())}
+}
+
+export async function runDashboardToRegistration(){
+ const stage={id:'dashboard-stage',name:'Открытый этап',date:'2027-01-15',registrationOpen:true,status:'PUBLISHED'};
+ const vesta={id:'dashboard-vesta',brand:'Lada',model:'Vesta',isActive:true};
+ const granta={id:'dashboard-granta',brand:'Lada',model:'Granta',isActive:true};
+ const configurationRequests:string[]=[];
+ let writes=0, disqualificationReads=0;
+ state.__getPublic=async(path:string)=>{
+  if(path==='/participants/me')return {participant:{id:'p1',firstName:'Иван'}};
+  if(path==='/participants/me/cars')return [vesta,granta];
+  if(path==='/stages/public')return [stage];
+  if(path==='/disqualifications/me'){disqualificationReads++;return [];}
+  if(path==='/registrations/me')return [{id:'already-entered',stageId:stage.id,stage,carId:vesta.id,car:vesta,status:'ACTIVE',classes:[],results:[]}];
+  if(path.startsWith('/cars/')&&path.endsWith('/configurations')){
+   configurationRequests.push(path);
+   return [{id:'granta-config',name:'Система Granta',versions:[{id:'granta-version',version:1}]}];
+  }
+  return [];
+ };
+ state.__postAction=async()=>{writes++;return {}};
+ history.replaceState({},'','/participant');
+ let root=createRoot(document.getElementById('root')!);
+ const render=async()=>{await act(async()=>root.render(<App/>));await flush();await flush()};
+ const selected=()=>document.querySelector<HTMLSelectElement>('.registration-field select')?.value;
+ try{
+  await render();
+  await click([...document.querySelectorAll<HTMLButtonElement>('.member-vehicle-selector button')].find(button=>button.textContent==='Lada Granta')!);
+  const oldChecks=disqualificationReads;
+  await click(document.querySelector<HTMLButtonElement>('.member-race-card .primary-button')!);
+  assert.equal(location.pathname,'/participant/register');
+  assert.equal(new URLSearchParams(location.search).get('stageId'),stage.id);
+  assert.equal(new URLSearchParams(location.search).get('resumeCar'),granta.id);
+  for(let i=0;i<8&&selected()!==granta.id;i++)await flush();
+  assert.ok(disqualificationReads>oldChecks,'dashboard handoff still rechecks admission');
+  assert.equal(selected(),granta.id);
+  assert.deepEqual(configurationRequests,['/cars/dashboard-granta/configurations']);
+  await act(async()=>root.unmount());
+  root=createRoot(document.getElementById('root')!);await render();
+  for(let i=0;i<8&&selected()!==granta.id;i++)await flush();
+  assert.equal(selected(),granta.id,'reopening the same step does not lose the car');
+  assert.equal(writes,0,'opening or reloading a draft must not submit an application');
+  assert.ok(configurationRequests.every(path=>path==='/cars/dashboard-granta/configurations'));
  }finally{await act(async()=>root.unmount())}
 }
 

@@ -22,13 +22,15 @@ export function matchesSeason(stage:any,season:string):boolean {return season===
 
 // Keep the requested position while asynchronous lists regain their height.
 // Stop restoring as soon as the user takes control of scrolling.
+// Mobile IMEs and paste can write without a pointer event or keydown.
+export const scrollIntentEvents=['wheel','touchstart','pointerdown','keydown','beforeinput','input','compositionstart'] as const;
 export function restoreScroll(top:number) {
- let frame=0;
- const apply=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>window.scrollTo({top,behavior:'instant'}))};
+ let frame=0,stopped=false;
+ const apply=()=>{if(stopped)return;cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>window.scrollTo({top,behavior:'instant'}))};
  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(apply);
- const stop=()=>{observer?.disconnect();cancelAnimationFrame(frame);for(const event of ['wheel','touchstart','pointerdown','keydown'])window.removeEventListener(event,stop)};
+ const stop=()=>{stopped=true;observer?.disconnect();cancelAnimationFrame(frame);for(const event of scrollIntentEvents)window.removeEventListener(event,stop)};
  observer?.observe(document.body);apply();
- for(const event of ['wheel','touchstart','pointerdown','keydown'])window.addEventListener(event,stop,{once:true});
+ for(const event of scrollIntentEvents)window.addEventListener(event,stop,{once:true});
  return stop;
 }
 export function useListScroll(key:string,active:boolean,ready:boolean) {

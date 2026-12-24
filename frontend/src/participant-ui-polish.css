@@ -352,8 +352,9 @@
 }
 .usd-member .configurations-page .config-count strong { color: #fff !important; }
 .usd-member .configurations-page .config-version span {
-  color: #ff7882 !important;
+  color: #ff8994 !important;
   background: #29161a !important;
+  opacity: 1;
   border: 1px solid #5a3037 !important;
 }
 .usd-member .configurations-page .config-version b {
@@ -624,13 +625,6 @@
 .participant-portal:not(.configurations-page-shell) .participant-registration-qr small {
   color: #a5a5af;
 }
-.participant-portal:not(.configurations-page-shell) .registration-cancel-confirm {
-  color: #f4f4f6;
-  background: #20171a;
-  border: 1px solid #563039;
-  border-radius: 10px;
-  padding: 10px;
-}
 .participant-portal:not(.configurations-page-shell) .secondary-button {
   color: #e7e7eb;
   background: #222227;
@@ -774,7 +768,7 @@
 }
 .admin-configurations-shell .config-row,
 .admin-configurations-shell .config-editor-actions { border-color: #d9dcdf !important; }
-.admin-configurations-shell .config-row-number { color: #858a90 !important; }
+.admin-configurations-shell .config-row-number { color: #626a73 !important; }
 .admin-configurations-shell .config-section-empty {
   color: #62676e !important;
   background: #f7f8f9 !important;

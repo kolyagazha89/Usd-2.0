@@ -26,7 +26,7 @@ test('inventory covers all real TSX form surfaces, not just sample fixtures',()=
  const src=resolve(dirname(fileURLToPath(import.meta.url)),'../src');
  const rows=auditFormTree(src);
  assert.ok(rows.length>=30,'must scan public, participant and admin modules');
- for(const path of ['App.tsx','admin/InspectionsPage.tsx','admin/FormComponents.tsx','admin/ConfigurationsPage.tsx','admin/ResultsPage.tsx','participant/FirstLoginOnboarding.tsx','teams/TeamWorkspace.tsx'])
+ for(const path of ['PublicAccount.tsx','StaffPortal.tsx','PublicSite.tsx','admin/InspectionsPage.tsx','admin/FormComponents.tsx','admin/ConfigurationsPage.tsx','admin/ResultsPage.tsx','participant/FirstLoginOnboarding.tsx','teams/TeamWorkspace.tsx'])
   assert.ok(rows.some(row=>row.fileName===path),path);
  const total=rows.reduce((n,row)=>n+row.controls,0);
  assert.ok(total>=130,'native controls must not silently disappear from the audit');

@@ -3,6 +3,7 @@ import {createServer} from 'node:http';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import {verifyAdminSearch,verifySelectTextSpace} from './admin-search-browser-qa.mjs';
 import {isCandidateApiRequest,getCandidateQaOptions} from './candidate-browser-qa-config.mjs';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 
@@ -30,7 +31,7 @@ const klass={id:'class1',name:'Limited 2.0',unit:'DB',isActive:true,directionId:
 const version={id:'v1',version:1,name:'Соревновательная сборка',createdAt:'2026-10-01T10:00:00Z',vibrationIsolation:'STP',headUnits:[{id:'hu1',brand:'Pioneer',model:'MVH-S520BT',quantity:1}],audioComponents:[{id:'ac1',type:'SUBWOOFER',direction:'SUB',brand:'Alphard',model:'Machete',size:12,quantity:2}],amplifiers:[{id:'amp1',brand:'Deaf Bonce',model:'AAB-2900.1D',quantity:1,power:2900,componentLinks:[{componentId:'ac1',quantity:2}]}],batteries:[{id:'battery1',brand:'LTO',model:'100',quantity:2}],generators:[{id:'generator1',model:'200',quantity:1}]};
 const configuration={id:'config1',name:'Соревновательная сборка',carId:'car1',currentVersionId:'v1',currentVersion:1,versions:[version]};
 const car={id:'car1',brand:'Lada',model:'Vesta',registrationCountry:'RU',registrationNumber:'A123AA72',color:'Графит',isPublic:true,isActive:true,participantId:'p1',participant,configurations:[configuration]};
-const registration={id:'reg1',participantId:'p1',participant,carId:'car1',car,stageId:'stage1',stage,participantNumber:7,status:'ACTIVE',registeredAt:'2026-10-01T12:00:00Z',numbers:[{id:'n1',number:7}],classes:[{id:'rc1',classId:'class1',class:klass}],results:[],configurationVersion:version};
+const registration={id:'reg1',participantId:'p1',participant,carId:'car1',car,stageId:'stage1',stage,participantNumber:7,source:'PRE_REGISTRATION',status:'ACTIVE',registeredAt:'2026-10-01T12:00:00Z',numbers:[{id:'n1',number:7}],classes:[{id:'rc1',classId:'class1',class:klass}],results:[],configurationVersion:version};
 const result={id:'r1',value:150.25,unit:'DB',place:1,classId:'class1',class:klass,participant,registrationClassId:'rc1',registration:{...registration}};
 const rulesBlocks=[
  {type:'heading',level:2,text:'Раздел А'},
@@ -41,10 +42,24 @@ const rulesBlocks=[
  {type:'heading',level:2,text:'Раздел Б'},
  {type:'list-item',ordered:true,level:0,text:'Новый список'},
 ];
-const settings={news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
+const settings={features:{communityFollows:true,audioTools:true,marketPilot:true,marketSandbox:true},news:[{id:'news-image-fixture',title:'Проверка полного отображения постера USD',excerpt:'Фотография должна быть видна целиком',body:'Текст новости',photoUrl:'/__qa_news_portrait.svg',publishedAt:'2026-11-01T12:00:00Z',isPublished:true}],branding:{siteName:'USD'},homepage:{blocks:[]},legal:{},registration:{rulesDocument:{published:{id:'rules-fixture',fileName:'regulation-fixture.docx',createdAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks}}},catalogs:{componentBrands:[{id:'fixture-brand-alphard',category:'SUBWOOFER',name:'Alphard',isActive:true},{id:'fixture-brand-pride',category:'SUBWOOFER',name:'Pride',isActive:false}],componentModels:[{id:'00000000-0000-4000-8000-000000000001',category:'SUBWOOFER',brand:'Alphard',model:'Machete',isActive:true},{id:'fixture-model-pride',category:'SUBWOOFER',brand:'Pride',model:'Black 15',isActive:false}],vehicleDirectory:{brands:[],models:[{id:'seed-model:toyota|camry',brandId:'seed-brand:toyota',name:'Camry',isActive:false}]},batteryTypes:[{code:'AGM',name:'AGM (свинцово-кислотный)',isActive:true}],vibrationBrands:[]},contacts:{},partners:[{id:'pg',name:'Генеральный тестовый',tier:'GENERAL',isActive:true,sortOrder:1},{id:'pp',name:'Премиальный тестовый',tier:'PREMIUM',isActive:true,sortOrder:1},{id:'pr',name:'Обычный тестовый',tier:'REGULAR',isActive:true,sortOrder:1},{id:'ph',name:'Скрытый тестовый',tier:'GENERAL',isActive:false,sortOrder:0}]};
+settings.news.push({id:'wiki-fixture',title:'Расчёт объёма короба',excerpt:'Практическая инструкция редакции.',body:'Проверьте внутренние размеры и полезный объём.',
+ isPublished:true,publishedAt:'2026-11-18T10:00:00Z',wiki:{topic:'INSTALLATION',author:'Редакция USD',reviewedOn:'2026-11-17',
+ sources:[{label:'Технический источник USD',href:'https://example.invalid/fixture-wiki'}]}});
+const studioFixture={id:'studio-00000000-0000-4000-8000-000000000001',name:'Тестовая студия USD',tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,
+ description:'Синтетическое портфолио, не реальная студия.',studioProfile:{city:'Тюмень',verifiedOn:'2026-12-11',
+ services:['Установка','Настройка'],contactUrl:'https://example.invalid/studio/contact',portfolioUrl:'https://example.invalid/studio/portfolio'}};
+// Publication is server state, independent of the reading tab or route alias.
+settings.partners.push(studioFixture);
 stage.rulesSnapshot={revisionId:'rules-fixture',publishedAt:'2026-10-01T00:00:00Z',blocks:rulesBlocks};
 const dashboard={success:true,generatedAt:new Date().toISOString(),overview:{participants:1,cars:1,stages:1,registrations:1,results:1,records:0,currentRecords:0},currentStage:stage,attention:{openStages:1,pendingInspections:1,failedInspections:0,resultsToday:0,activeDisqualifications:0,unresolvedImports:0},activeRegistrationStats:{registrations:1,participants:1,cars:1},upcomingStages:[stage],recentStages:[]};
 const user=role=>({id:'fixture-user',email:'fixture@example.test',role:role==='ONBOARDING'?'PARTICIPANT':role,participantId:role==='PARTICIPANT'?'p1':null});
+const externalFixture={id:'external-fixture',format:'Синтетический формат',event:'Тестовый чемпионат',
+ year:2020,eventDate:'2020-06-17T00:00:00Z',direction:'SPL',className:'Long class name '+ 'А'.repeat(32),
+ result:'155 дБ',place:1,title:'Победитель',evidenceUrl:'https://example.invalid/synthetic-proof.pdf',
+ status:'PENDING',publish:true,rejectionReason:null,revision:1,user:{participant}};
+const seasonEdition={id:'season-edition',season:{year:2026},class:klass,protocolUrl:'https://example.invalid/synthetic-final.pdf',
+ currentId:null,publishedAt:null,closedAt:null,entries:[{place:1,participant}]};
 const requests=new Set(),blocked=[];
 function dataFor(url,role){
  const p=url.pathname;
@@ -52,6 +67,14 @@ function dataFor(url,role){
  if(p==='/auth/refresh')return role?{accessToken:'browser-fixture-only',user:user(role)}:null;
  if(p==='/auth/me')return user(role);
  if(p==='/auth/profile/historical-candidates'&&role==='ONBOARDING')return {candidates:[{...participant,id:'p1',lastName:'Иванов',firstName:'Иван',canSelfLink:true,cars:[car],_count:{registrations:3}},{...participant,id:'p2',lastName:'Иванов',firstName:'Иван',canSelfLink:false,cars:[car],_count:{registrations:2}}]};
+ if(p==='/sport-achievements/me')return {data:[],nextCursor:null,summary:{wins:0,podiums:0,records:0}};
+ if(p==='/sport-achievements/filters')return {years:[2026],classes:[{id:klass.id,name:klass.name,direction:klass.direction}]};
+ if(p==='/sport-achievements')return {data:[{
+  source:'result',sourceId:'r1',kind:'STAGE_WINNER',occurredAt:stage.date,place:1,value:'150.25',unit:'DB',season:2026,
+  participant,stage,class:{id:klass.id,name:klass.name,directionId:klass.direction.id,direction:klass.direction.name},historical:false,
+ }],nextCursor:null};
+ if(p==='/external-achievements/me')return {data:[],nextCursor:null};
+ if(p==='/admin/external-achievements')return {data:[externalFixture],nextCursor:null};
  if(p==='/participants/me')return {participant};
  if(p==='/participants/me/usd-id')return {token:'b'.repeat(48),path:'/usd-id/'+'b'.repeat(48)};
  if(p==='/participants/me/historical-final-configuration')return {required:false};
@@ -76,21 +99,63 @@ function dataFor(url,role){
  }));
  if(p==='/statistics/dashboard')return dashboard;
  if(p==='/statistics/data-quality/report')return {issues:[],counts:{total:0,error:0,warning:0,info:0},healthy:true};
- if(p==='/statistics/stages/stage1')return {stage:{...stage,resultsPublishedAt:null},stats:{registrations:1,participants:1,cars:1,appearances:1,inspections:{total:0,pending:1,passed:0,failed:0},registrationClasses:[{class:klass,registrations:1,participants:1,cars:1}],pendingConfigurations:[],inspectionDetails:[],pendingRegistrations:[{registrationId:'reg1',participantNumber:1,participant}],classResults:[{class:klass,results:[{id:'result1',place:1,value:'151.2',unit:'DB',participant,participantNumber:1,car,teamAtInspection:'USD Team'}]}]}};
- if(p==='/statistics/season-report/s1')return {success:true,report:{
-  season:{id:'s1',name:'Сезон 2026',year:2026},generatedAt:'2026-11-09T10:00:00.000Z',
-  totals:{stages:1,registered:2,registrations:2,classEntries:2,actualParticipants:1,results:1,teams:1,podiums:1,records:0},
-  stages:[{id:'stage1',name:'Кубок USD',stageNumber:1,registered:2,actual:1}],
-  directions:[{id:'dir1',name:'SPL',athletes:2,classEntries:2,actualAthletes:1,results:1,classes:[{id:'class1',name:'Limited 2.0',athletes:2,classEntries:2,actualAthletes:1,results:1}]}],
-  notes:['Только опубликованные исходные данные USD. Не отображать фиктивные платежи.']
- }};
+ if(p==='/statistics/stages/stage1')return {stage:{...stage,resultsPublishedAt:null},stats:{teamParticipation:{totalParticipants:1,preliminaryParticipants:1,teams:[{key:'id:team-fixture',name:'USD Team',participants:1,preliminaryParticipants:1}]},registrations:1,participants:1,cars:1,appearances:1,inspections:{total:0,pending:1,passed:0,failed:0},registrationClasses:[{class:klass,registrations:1,participants:1,cars:1}],pendingConfigurations:[],inspectionDetails:[],pendingRegistrations:[{registrationId:'reg1',participantNumber:1,participant}],classResults:[{class:klass,results:[{id:'result1',place:1,value:'151.2',unit:'DB',participant,participantNumber:1,car,teamAtInspection:'USD Team'}]}]}};
+ if(p==='/statistics/season-report/s1'){
+  const allStages=[{id:'stage1',name:'Кубок USD',stageNumber:1,registered:2,actual:2},{id:'stage2',name:'Финал USD',stageNumber:2,registered:1,actual:1}];
+  const selection=url.searchParams.get('stages'),direction=url.searchParams.get('direction'),klass=url.searchParams.get('class'),team=url.searchParams.get('team');
+  assert.ok(selection===null||selection==='2','admin selects only the requested stage for analytics and print');
+  const spl={id:'dir1',name:'SPL'},bfspl={id:'dir2',name:'BFSPL'},limited={id:'class1',name:'Limited 2.0',directionId:spl.id},gate={id:'class2',name:'Gate 1',directionId:bfspl.id},club={id:'team1',name:'USD Team'};
+  if(direction||klass||team)assert.deepEqual([selection,direction,klass,team],['2',spl.id,limited.id,club.id],'all selected filters reach the same server request');
+  const stages=(selection?allStages.slice(1):allStages).map(stage=>team?{...stage,actual:0}:stage);
+  const registered=selection?1:2,actual=team?0:stages.length,unique=selection?actual:2;
+  const appearances=stages.reduce((sum,stage)=>sum+stage.actual,0);
+  const stageTrends={
+   completedStages:stages.length,stagesWithResults:actual,appearances,averagePerStage:actual?appearances/actual:null,
+   frequency:{one:team?0:1,two:selection?0:1,threePlus:0},
+   stages:stages.map(row=>({name:row.name,stageNumber:row.stageNumber,athletes:row.actual||null})),
+   transitions:selection?[]:[{fromStageNumber:1,toStageNumber:2,base:2,returned:1,percent:50}],
+  };
+  const report={
+   season:{id:'s1',name:'Сезон 2026',year:2026},generatedAt:'2026-11-09T10:00:00.000Z',
+   totals:{stages:stages.length,registered,registrations:selection?1:3,classEntries:selection?1:3,actualParticipants:unique,results:appearances,teams:1,podiums:Math.min(1,actual),records:0},
+   stages,stageTrends,retention:{measuredAthletes:unique,withPriorResult:team?null:1,withoutPriorResult:team?null:unique-1,priorStageCount:4,priorStagesWithResults:2},directions:[
+    {...spl,athletes:1,classEntries:stages.length,actualAthletes:actual?1:0,results:actual,
+     classes:[{...limited,athletes:1,classEntries:stages.length,actualAthletes:actual?1:0,results:actual,
+      detail:{stagesWithResults:actual,averageAthletesPerStage:actual?1:null,winningAppearances:actual?1:null,best:actual?[{unit:'DB',value:selection?151.2:152.8}]:[],bassRace:false}}]},
+    ...(!selection?[{...bfspl,athletes:1,classEntries:1,actualAthletes:1,results:1,
+     classes:[{...gate,athletes:1,classEntries:1,actualAthletes:1,results:1,
+      detail:{stagesWithResults:1,averageAthletesPerStage:1,winningAppearances:1,best:[{unit:'DB',value:145.4}],bassRace:false}}]}]:[]),
+   ],
+   notes:['Только опубликованные исходные данные USD. Не отображать фиктивные платежи.'],
+  };
+  const result={success:true,availableStages:allStages,facets:{directions:[spl,bfspl],classes:[limited,gate],teams:[club]},
+   appliedFilters:{direction:direction?spl:undefined,class:klass?limited:undefined,team:team?club:undefined},report};
+  if(url.searchParams.get('compare')!=='s0')return result;
+  assert.equal(selection,null);
+  const oldStages=[{stageNumber:1,name:'Открытие 2025',athletes:2},{stageNumber:2,name:'Финал 2025',athletes:null}];
+  const baseline={...report,season:{id:'s0',name:'Сезон 2025',year:2025},
+   totals:{...report.totals,actualParticipants:2},
+   retention:{measuredAthletes:2,withPriorResult:null,withoutPriorResult:null,priorStageCount:1,priorStagesWithResults:0},
+   directions:[{...report.directions[0],athletes:2,classEntries:2,actualAthletes:2,classes:report.directions[0].classes.map(row=>({...row,athletes:2,actualAthletes:2}))}],
+   stageTrends:{
+   completedStages:2,stagesWithResults:1,appearances:2,averagePerStage:2,frequency:{one:2,two:0,threePlus:0},
+   stages:oldStages,transitions:[{fromStageNumber:1,toStageNumber:2,base:2,returned:null,percent:null}],
+  }};
+  return {...result,comparison:{baseline,current:report,changes:Object.fromEntries(Object.keys(report.totals).map(key=>{
+   const difference=report.totals[key]-baseline.totals[key];
+   return [key,{difference,percent:baseline.totals[key]?Math.round(10000*difference/baseline.totals[key])/100:null}];
+  }))}};
+ }
+ if(p==='/statistics/participants')return [participant];
+ if(p==='/statistics/participants/p1')return {participant,stats:{registrations:1}};
  if(p==='/statistics/overview')return {stats:dashboard.overview};
  if(p.startsWith('/statistics/seasons/'))return {registrations:{total:1,withTeam:1,withoutTeam:0,withoutTeamPercent:0},teams:[{name:'USD Team',registrations:1,percent:100,participants:1}],vibrationIsolation:[],configurationBrands:[]};
  if(p.startsWith('/statistics/audit'))return {items:[],total:0,page:1,totalPages:1};
+ if(p==='/stages/public'&&url.searchParams.get('view')==='calendar')return {data:[stage],nextCursor:null,seasons:[2026]};
  if(p==='/stages'||p==='/stages/public')return [stage];
  if(p.endsWith('/classes'))return p.startsWith('/stages/')?[{id:'sc1',classId:'class1',class:klass}]:[klass];
  if(p==='/stages/stage1'||p==='/stages/public/stage1')return stage;
- if(p==='/seasons')return [season];
+ if(p==='/seasons')return [season,{id:'s0',name:'Сезон 2025',year:2025,status:'ARCHIVED'}];
  if(p==='/directions')return [klass.direction];
  if(p==='/admin/participants')return [participant,{...participant,id:'p2',firstName:'Пётр',lastName:'Петров'}];
  if(p==='/admin/profile-links')return [];
@@ -107,7 +172,7 @@ function dataFor(url,role){
   conflicts:[{code:'STAGE_OVERLAP',description:'Заявки обоих профилей относятся к одному этапу.'}],
  };
  if(p==='/participants'||p==='/participants/lookup'||p==='/participants/public')return [{...participant,cars:[car]}];
- if(p==='/participants/p1')return {...participant,photoUrl:'https://private-object-store.invalid/usd/participants/p1/opaque-photo',cars:[car],registrations:[registration]};
+ if(p==='/participants/p1')return {...participant,photoUrl:'https://private-object-store.invalid/usd/participants/p1/opaque-photo',cars:[car],registrations:[{...registration,results:[{id:'r1',value:150.25,unit:'DB',place:1,registrationClass:{class:klass}}]}]};
  if(p==='/cars/car1')return {...car,photoUrl:'https://private-object-store.invalid/usd/cars/car1/opaque-photo'};
  if(p==='/results/registration/reg1')return [result];
  if(p==='/participants/teams')return [{name:'USD Team'}];
@@ -128,28 +193,60 @@ function dataFor(url,role){
  if(p==='/teams/public')return [{id:null,name:'USD Team',description:'',isActive:false,members:[],historicalMembers:[{id:participant.id,firstName:participant.firstName,lastName:participant.lastName,city:participant.city}],posts:[]}];
  if(p==='/results/admin/stage/stage1'||p.startsWith('/results/stage/')||p==='/results/public')return [result];
  if(p==='/results/public/latest')return [result];
- if(p==='/auth/admin/users')return [user('PARTICIPANT')];
+ if(p==='/auth/admin/users')return Array.from({length:12},(_,index)=>({...user('PARTICIPANT'),id:'fixture-user-'+index,email:index?'other-'+index+'@example.test':'fixture@example.test',participantId:index?null:'p1',participant:index?null:participant}));
  if(p==='/mail/journal')return {entries:[{id:'mail-1',type:'AUTH_EMAIL_VERIFICATION',recipient:'fixture@example.test',status:'PROVIDER_ACCEPTED',attempts:1,createdAt:'2026-11-18T09:00:00Z',providerAcceptedAt:'2026-11-18T09:00:03Z'}],nextCursor:null};
  if(p==='/push/admin/messages')return {enabled:true,subscribers:1,messages:[]};
  if(p==='/push/admin/templates')return {revision:'a'.repeat(64),templates:[{key:'profileLinkRequest',label:'Заявка на привязку',description:'Администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}]};
  return [];
 }
-const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/news','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
-const participantRoutes=[...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
-const adminRoutes=['/admin','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
+const publicRoutes=['/','/offline-event','/stages','/stages/stage1','/results?stageId=stage1','/records','/hall-of-fame','/hall-of-fame?view=compare','/rules','/privacy','/terms','/consent','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participants/missing','/cars/missing','/stages/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A','/unknown-page','/reset-password','/confirm-email-change','/participants','/participants/p1','/teams','/teams/USD%20Team','/cars','/cars/car1','/equipment','/equipment?category=GENERATOR','/equipment?view=brands','/partners?view=studios','/tools?tool=energy','/market','/market?category=CLOTHING','/market/desk','/news','/news?feed=garage','/news?feed=garage&view=following','/news?feed=wiki','/news/news-image-fixture','/partners','/contacts','/documents','/about'];
+const participantRoutes=['/participant?tab=profile&section=achievements',...publicRoutes.filter(route=>!['/login','/reset-password','/confirm-email-change'].includes(route.split('?')[0])),'/participant','/participant?tab=profile','/participant?tab=profile&section=consents','/participant?tab=profile&section=security','/participant?tab=profile&section=sessions','/participant?tab=profile&section=notifications','/participant?tab=cars','/participant?tab=registrations','/participant/car?carId=car1','/participant/car/new','/participant/configurations?carId=car1','/participant/configurations?carId=car1&view=config1','/participant/configurations?carId=car1&edit=config1','/participant/registration?registrationId=reg1','/participant/registration-success?registrationId=reg1','/participant/register?stageId=stage1','/participant/register?stageId=missing','/participant/register','/participant/register?stageId=outage'];
+participantRoutes.push('/equipment/candidate-equipment-model');
+participantRoutes.push('/participants/p1?community=1','/teams/USD%20Follow%20Team');
+participantRoutes.push('/market/orders/fixture-return-order');
+participantRoutes.push('/market/orders/fixture-courier-order','/market/orders/fixture-offline-order');
+participantRoutes.push('/market/product/fixture-shirt','/market/orders?view=preorders');
+participantRoutes.push('/partners?view=studios&apply=1','/partners?view=studios&cabinet=1');
+const adminRoutes=['/admin','/admin/external-achievements','/admin/event-day?stageId=stage1','/admin/stages','/admin/stages/new','/admin/registrations','/admin/inspections','/admin/inspections?stageId=stage1','/admin/inspections?stageId=stage1&registrationId=reg1','/admin/results','/admin/results?stageId=stage1','/admin/results?stageId=stage1&registrationId=reg1&entry=1','/admin/participants','/admin/profile-links','/admin/teams','/admin/cars','/admin/cars/new','/admin/garage-journal','/admin/market','/admin/cars/configurations?carId=car1','/admin/records','/admin/statistics','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/disqualifications','/admin/news','/admin/partners','/admin/rules','/admin/legal-documents','/admin/seasons','/admin/classes','/admin/vibration','/admin/components','/admin/vehicle-catalog','/admin/historical-results','/admin/data-quality','/admin/users','/admin/roles','/admin/media','/admin/audit','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/site-settings?section=homepage&step=copy','/admin/site-settings?section=homepage&step=blocks','/admin/site-settings?section=legal','/admin/email-testing','/admin/email-templates','/admin/notifications','/admin/assistant'];
+adminRoutes.push('/admin/components?tab=reviews');
 const report={scope:'Built candidate JavaScript and CSS; all remote requests mocked; synthetic records only; no production access',motion:'Reduced-motion responsive layout; normal-motion WebGL graphics require separate browser acceptance',startedAt:new Date().toISOString(),pages:[],failures:[],blocked};
 const browser=await chromium.launch(getBrowserLaunchOptions());
 try{
  for(const width of qaOptions.widths){
   for(const [role,routeSet]of [[null,publicRoutes],['PARTICIPANT',participantRoutes],['ONBOARDING',['/participant']],['ADMIN',adminRoutes]]){
-   const routes=[1440,390].includes(width)?(role===null?[...routeSet,'/participant/register?stageId=stage1']:routeSet):(role===null?['/','/stages','/results?stageId=stage1','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participant/register?stageId=stage1','/consent','/participants/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A']:role==='PARTICIPANT'?['/participants','/participants/p1','/participants/missing','/participants/offline','/stages/offline','/teams/USD%20Team','/cars','/cars/car1','/stages','/results?stageId=stage1','/participant','/participant?tab=profile','/participant/registration-success?registrationId=reg1','/participant/configurations?carId=car1&edit=config1','/participant/register?stageId=stage1']:role==='ONBOARDING'?['/participant']:['/admin','/admin/event-day?stageId=stage1','/admin/registrations','/admin/inspections','/admin/results?stageId=stage1','/admin/notifications','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/data-quality','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/cars/new','/admin/components','/admin/vehicle-catalog']);
+   const routes=[1440,390].includes(width)?(role===null?[...routeSet,'/participant/register?stageId=stage1']:routeSet):(role===null?['/','/stages','/results?stageId=stage1','/login','/login?next=%2Fparticipant%2Fregister%3FstageId%3Dstage1','/participant/register?stageId=stage1','/consent','/participants/missing','/participants/offline','/stages/offline','/stages/%E0%A4%A']:role==='PARTICIPANT'?['/participants','/participants/p1','/participants/missing','/participants/offline','/stages/offline','/teams/USD%20Team','/cars','/cars/car1','/stages','/results?stageId=stage1','/participant','/participant?tab=profile','/participant/registration-success?registrationId=reg1','/participant/configurations?carId=car1&edit=config1','/participant/register?stageId=stage1']:role==='ONBOARDING'?['/participant']:['/admin','/admin/event-day?stageId=stage1','/admin/registrations','/admin/inspections','/admin/results?stageId=stage1','/admin/notifications','/admin/stage-report?stageId=stage1','/admin/season-report','/admin/garage-journal','/admin/data-quality','/admin/site-settings','/admin/site-settings?section=homepage&step=hero','/admin/cars/new','/admin/components','/admin/vehicle-catalog']);
    // Layout checks exercise the supported accessible experience. Software WebGL
    // can starve the CI renderer; graphics acceptance needs a separate browser.
+   if(![390,1440].includes(width)){
+    if(role===null)routes.push('/hall-of-fame?view=compare','/market?category=CLOTHING');
+    if(role==='PARTICIPANT')routes.push('/hall-of-fame?view=compare','/market/orders/fixture-courier-order');
+    if(role==='ADMIN')routes.push('/admin/market');
+   }
+   if(role==='PARTICIPANT'&&[390,1440].includes(width))routes.push('/participant/configurations?carId=car1&stageId=stage1');
+   if(role==='PARTICIPANT'&&width===320)routes.push('/participant/configurations?carId=car1','/participant?tab=registrations');
+   if(role==='ADMIN')routes.push('/admin/site-settings?section=featureControls','/admin/site-settings?section=market','/admin/market?tab=settings');
    const reducedMotion='reduce';
    const context=await browser.newContext({viewport:{width,height:960},reducedMotion,serviceWorkers:'block'});
    const failuresSeen=new Set();
+   let storefrontFixture={catalogTitle:'Собственный мерч USD',catalogIntro:'',reserveMinutes:15,storefrontPaused:false,paymentProvider:'NONE'};
+   let storefrontRevision='market-fixture-v1', buyerReturnReceipt=null;
+   let featureFixture={communityFollows:true,publicEquipment:false,audioTools:false,marketPilot:true};
    let registrationCalendarFailures=0;
+   let classificationEdition;
+   let proofAttempts=0,submissionAttempts=0;
+   let failJournalPhoto=false;
    const registrationWrites=[];
+   let journalOwner=null,garageUpload='',following=false,athleteFollowing=false,teamFollowing=false,projectStep=null,labPending=null,liked=false,ownComment=null,reportOpen=true,savedTool=null,marketOrder=null,marketAvailable=2,marketPlan=null,marketCount=null,marketGrant=null,marketShipment=null,marketCustody=null,marketPreorder=null,preorderListing=null;
+   let calculationCreates=0,calculationPatches=0,secondCarVisible=false;
+   const calculationCar={...car,id:'calc-second-car',brand:'Toyota',model:'Crown'};
+   const firstRevision='a'.repeat(64),nextRevision='b'.repeat(64);
+   const articleId='ed1882ca-fc8e-41eb-960a-2db582917f88';
+   const imageId='garage-journal-'+articleId+'-5f5797cc-9b5b-44dd-9b0a-3cedee5496a0';
+   const pngFixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
+   const article={id:articleId,title:'Первый этап сборки',body:'Проверили крепление и питание.',
+    blocks:[{kind:'heading',text:'После установки'},{kind:'image',assetId:imageId,alt:'Тестовый сабвуфер',caption:'Новый корпус'},
+     {kind:'paragraph',text:'Проверили крепление и питание. <em>Только текст</em>'}],publishedAt:stage.date};
+   let journalReview={...article,status:'PUBLISHED',version:2,updatedAt:stage.date,reviewReason:null,car:{id:'car1',brand:'Lada',model:'Vesta'}};
    const dashboardCarWrites=[];
    let profileLinkRows=[
     {id:'link-1',status:'PENDING',createdAt:stage.date,note:'Документы первого участника',claimant:{id:'u1',email:'first@example.test'},participant},
@@ -160,8 +257,662 @@ try{
     // Tall synthetic artwork intentionally exposes portrait cropping on mobile.
     if(url.pathname==='/__qa_news_portrait.svg')return route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200"><rect width="800" height="1200" fill="#1b2934"/><rect y="1050" width="800" height="150" fill="#ec2949"/><text x="50" y="1140" font-size="65" fill="white">END OF PHOTO</text></svg>'});
     if(url.origin===base)return route.continue();
+    if(url.pathname.startsWith('/media/public-file/SITE_ASSET/market-product-'))return route.fulfill({contentType:'image/png',body:pngFixture});
+    if(url.pathname.startsWith('/media/public-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
     if(request.resourceType()==='image')return route.fulfill({contentType:'image/svg+xml',body:url.pathname.includes('SITE_ASSET')?'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80"><text x="0" y="64" fill="#fff" font-family="Arial,sans-serif" font-weight="800" font-size="76">USD</text></svg>':'<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500"><rect width="800" height="500" fill="#171d28"/><text x="60" y="130" fill="#fff" font-size="70">USD</text></svg>'});
     if(isCandidateApiRequest(url)){
+     const method=request.method(),routePath=url.pathname;
+     const comparisonScreen=new URL(context.pages()[0]?.url()??base,base);
+     if(method==='GET'&&comparisonScreen.pathname==='/hall-of-fame'&&comparisonScreen.searchParams.get('view')==='compare'){
+      const comparisonProfiles=[
+       {id:'p1',firstName:'Иван',lastName:'Тестовый',city:'Тюмень',value:150.25,year:2026,rulesVersion:'2026-A'},
+       {id:'p2compare',firstName:'Пётр',lastName:'Тестовый',city:'Казань',value:152.1,year:2026,rulesVersion:'2026-A'},
+       {id:'p3compare',firstName:'Антон',lastName:'Тестовый',city:'Тюмень',value:0,year:2026,rulesVersion:'2026-A'},
+       {id:'p4compare',firstName:'Олег',lastName:'Тестовый',city:'Омск',value:160,year:2025,rulesVersion:'2025-B'},
+      ];
+      if(routePath==='/participants/directory')return route.fulfill({json:{data:comparisonProfiles.map(({id,firstName,lastName,city})=>({id,firstName,lastName,city}))}});
+      const match=comparisonProfiles.find(row=>routePath==='/participants/'+row.id);
+      if(match){
+       const {id,firstName,lastName,city,value,year,rulesVersion}=match;
+       return route.fulfill({json:{id,firstName,lastName,city,registrations:[{...registration,rulesVersion,
+        stage:{...stage,season:{...season,year}},
+        results:[{id:'comparison-'+id,value,unit:'DB',place:1,registrationClass:{class:klass}}]}]}});
+      }
+     }
+     if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/event-pickup-options'){
+      return route.fulfill({json:{stages:[{id:stage.id,name:stage.name,city:stage.city,date:stage.date}],warehouses:[{id:'pickup-fixture',name:'Точка выдачи USD'}]}});
+     }
+     if(role==='ADMIN'&&routePath==='/site-settings'){
+      if(method==='PATCH'){
+       const input=request.postDataJSON();
+       if(Object.hasOwn(input,'featureControls')){
+        assert.deepEqual(Object.keys(input),['featureControls']);
+        assert.deepEqual(Object.keys(input.featureControls),['audioTools']);
+        assert.equal(typeof input.featureControls.audioTools,'boolean');
+        featureFixture={...featureFixture,...input.featureControls};
+       }else{
+        assert.deepEqual(Object.keys(input).sort(),['_marketRevision','market']);
+        assert.equal(input._marketRevision,storefrontRevision);
+        storefrontFixture=input.market;
+        storefrontRevision='market-fixture-v2';
+       }
+      }
+      if(method==='GET'||method==='PATCH')return route.fulfill({json:{settings:{...settings,featureControls:featureFixture,market:storefrontFixture,_marketRevision:storefrontRevision}}});
+     }
+     if(role==='ADMIN'&&method==='POST'&&routePath==='/media/prepare'){
+      const input=request.postDataJSON();
+      if(input.targetId?.startsWith('market-product-'))return route.fulfill({json:{uploadToken:'demo-market-cover'}});
+     }
+     if(role==='ADMIN'&&method==='PUT'&&routePath==='/media/upload'&&request.headers()['x-upload-token']==='demo-market-cover'){
+      return route.fulfill({json:{success:true}});
+     }
+     if(role==='ADMIN'&&routePath.startsWith('/media/private-file/SITE_ASSET/market-product-')){
+      return route.fulfill({contentType:'image/png',body:pngFixture});
+     }
+     if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/media/prepare'){
+      const input=JSON.parse(request.postData()||'{}');
+      if(input.targetType==='SITE_ASSET'&&input.targetId.startsWith('garage-journal-')){
+       garageUpload=input.targetId;
+       return route.fulfill({json:{uploadToken:'demo-garage-upload'}});
+      }
+     }
+     if(role==='PARTICIPANT'&&method==='PUT'&&routePath==='/media/upload'&&request.headers()['x-upload-token']==='demo-garage-upload'){
+      if(failJournalPhoto){failJournalPhoto=false;return route.fulfill({status:503,json:{message:'Загрузка временно недоступна'}})}
+      return route.fulfill({json:{success:true,targetId:garageUpload}});
+     }
+     if(routePath.startsWith('/media/private-file/SITE_ASSET/garage-journal-'))return route.fulfill({contentType:'image/png',body:pngFixture});
+     if(routePath.startsWith('/market/')){
+      const point={id:'fixture-point',name:'Тестовая точка USD',pickupNote:'Выдача отключена'};
+      const variant={id:'fixture-sku',code:'USD-SHIRT-M',variant:'Чёрная · M',priceMinor:170000,points:[{id:point.id,available:marketAvailable}]};
+      const product={id:'fixture-shirt',title:'Футболка USD',description:'Демонстрационная карточка собственного мерча',category:'CLOTHING',variants:[variant],coverAssetId:'market-product-12345678-9abc-4def-8abc-123456789abc-12345678-9abc-4def-8abc-123456789ab1'};
+      if(role==='PARTICIPANT'&&routePath==='/market/orders/me/fixture-return-order'){
+       return route.fulfill({json:{id:'fixture-return-order',state:'TEST_PAID',issuedAt:stage.date,payment:'SIMULATED',currency:'RUB',
+        totalMinor:170000,warehouse:point,createdAt:stage.date,expiresAt:stage.date,
+        lines:[{id:'return-buyer-line',title:product.title,variant:variant.variant,skuCode:variant.code,
+         quantity:1,issuedQuantity:1,priceMinor:170000,subtotalMinor:170000}]}});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/sandbox/orders/fixture-return-order'){
+       return route.fulfill({json:{enabled:true,options:[],state:'TEST_PAID',plan:null}});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/sandbox/orders/fixture-return-order/issue'){
+       return route.fulfill({json:{eligible:true,issuedAt:stage.date}});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/sandbox/orders/fixture-return-order/returns'){
+       const line={id:'return-buyer-line',title:product.title,variant:variant.variant,priceMinor:170000,issuedQuantity:1};
+       if(method==='POST'){
+        const requestBody=request.postDataJSON();
+        assert.equal(requestBody.lineId,line.id);
+        assert.equal(requestBody.quantity,1);assert.equal(requestBody.reason,'Тестовый возврат покупателя');
+        assert.match(requestBody.requestKey,/^[a-f0-9-]{36}$/i);
+        buyerReturnReceipt={id:'buyer-return',orderId:'fixture-return-order',lineId:line.id,quantity:1,reason:requestBody.reason,
+         requestKey:requestBody.requestKey,creditMinor:line.priceMinor,state:'REQUESTED',revision:1,decisionReason:null,disposition:null,
+         createdAt:stage.date,line:{title:line.title,variant:line.variant}};
+        return route.fulfill({status:201,json:buyerReturnReceipt});
+       }
+       return route.fulfill({json:{simulation:true,sandboxReturns:buyerReturnReceipt?[buyerReturnReceipt]:[],lines:[line]}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order/returns'){
+       return route.fulfill({json:{simulation:true,sandboxReturns:[],
+        lines:[{id:'one',title:product.title,variant:variant.variant,priceMinor:170000,issuedQuantity:1}]}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order'){
+       return route.fulfill({json:{enabled:true,options:[],state:'TEST_PAID',
+        plan:{method:'COURIER',locationLabel:'Демо-город',feeMinor:29000,goodsMinor:170000,totalMinor:199000,currency:'RUB',version:1,destination:'DEMO_CITY'}}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order/issue'){
+       return route.fulfill({json:{eligible:false,issuedAt:null,partial:false}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-courier-order/shipment'){
+       return route.fulfill({json:{courier:true,location:'Демо-город',simulation:true,shipment:{state:'DELIVERED',revision:3,
+        trackingCode:'USD-TST-ABBABBABBABB',packedAt:stage.date,sentAt:stage.date,deliveredAt:stage.date}}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-courier-order'){
+       return route.fulfill({json:{id:'fixture-courier-order',state:'TEST_PAID',payment:'SIMULATED',currency:'RUB',totalMinor:170000,
+        warehouse:point,createdAt:stage.date,expiresAt:stage.date,deliveredAt:stage.date,
+        testPayment:{method:'COURIER',locationLabel:'Тестовый город',goodsMinor:170000,feeMinor:29000,totalMinor:199000,currency:'RUB',approvedAt:stage.date},
+        lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:1,subtotalMinor:170000}]}});
+      }
+      if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/sandbox/order-board'){
+       const q=url.searchParams.get('q'),event=url.searchParams.get('event');
+       if(q)assert.deepEqual([q,url.searchParams.get('method'),url.searchParams.get('state')],['1234','EVENT','TEST_PAID']);
+       if(event)assert.deepEqual([event,url.searchParams.get('unissued')],['stage1','1']);
+       const order={id:'12345678-9abc-4def-8abc-123456789abc',state:'TEST_PAID',method:'EVENT',grossMinor:170000,createdAt:stage.date,
+        warehouse:point.name,pointLabel:'Тестовый этап USD',eventId:'stage1',fulfillment:{status:'AT_POINT',handed:0,total:2},returns:{pending:1,posted:0,denied:0},
+        items:[{id:'one',title:product.title,variant:variant.variant,quantity:2,issuedQuantity:0}]};
+       const eventSummary=event?{paidOrders:1,unissuedOrders:1,orderedUnits:2,issuedUnits:0,remainingUnits:2}:null;
+       return route.fulfill({json:{items:[order],total:1,hasMore:false,simulation:true,eventSummary,
+        events:[{id:'stage1',label:'Тестовый этап USD',date:stage.date}]}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/settlement')){
+       const day={date:'2026-11-20',approved:3,declined:2,grossMinor:469000,refunds:1,refundMinor:50000};
+       if(routePath.endsWith('/export'))return route.fulfill({json:{csv:'Дата (МСК);Оплаты (тест)\r\n2026-11-20;4690,00\r\n',rows:1,from:'2026-11-01',to:'2026-11-21',simulation:true}});
+       const from=url.searchParams.get('from')??'2026-11-01',to=url.searchParams.get('to')??'2026-11-21';
+       const preceding=to<'2026-11-20';
+       if(routePath.endsWith('/demand')){
+        const counts=preceding?{reservations:0,converted:0,awaiting:0,paidOrders:0,knownBuyers:0,repeatBuyers:0,conversionPct:null,repeatPct:null}
+         :{reservations:5,converted:3,awaiting:1,paidOrders:4,knownBuyers:3,repeatBuyers:2,conversionPct:60,repeatPct:66.7};
+        return route.fulfill({json:{from,to,timeZone:'Europe/Moscow',simulation:true,...counts}});
+       }
+       return route.fulfill({json:{from,to,days:21,daily:preceding?[]:[day],simulation:true,
+        totals:preceding?{approved:0,declined:0,grossMinor:0,refunds:0,refundMinor:0,netTestMinor:0,meanMinor:null}:
+         {...day,netTestMinor:419000,meanMinor:156333}}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/shipments')){
+       if(method==='GET'){
+        const state=url.searchParams.get('state');
+        const parcel={id:'fixture-courier-order',warehouse:point.name,location:'Демо-город',createdAt:stage.date,shipment:marketShipment,
+         items:[{id:'fixture-courier-line',title:product.title,variant:variant.variant,quantity:1}]};
+        return route.fulfill({json:{items:state===(marketShipment?.state??'AWAITING')?[parcel]:[],hasMore:false,simulation:true}});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/shipments/fixture-courier-order');
+       const {action,revision,requestKey}=request.postDataJSON();
+       assert.match(requestKey,/^[a-f0-9-]{36}$/);
+       assert.equal(revision,marketShipment?.revision??0);
+       assert.equal(action,['PACK','SEND','DELIVER'][revision]);
+       marketShipment={trackingCode:'USD-TST-ABBABBABBABB',state:['PACKED','SENT','DELIVERED'][revision],revision:revision+1,
+        packedAt:stage.date,sentAt:revision>=1?stage.date:null,deliveredAt:revision>=2?stage.date:null};
+       return route.fulfill({json:{shipment:marketShipment,simulation:true}});
+      }
+      if(method==='GET'&&routePath==='/market/sandbox/desk'){
+       return route.fulfill({json:{enabled:role==='PARTICIPANT'&&new URL(context.pages()[0]?.url()??base,base).pathname==='/market/desk'}});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/sandbox/desk/12345678-9abc-4def-8abc-123456789abc'){
+       const lineId='12345678-9abc-4def-8abc-123456789ab1';
+       if(method==='GET')return route.fulfill({json:{eligible:true,issuedAt:null,partial:false,method:'EVENT',location:'Тестовый этап USD',
+        items:[{id:lineId,title:product.title,variant:variant.variant,quantity:1,issuedQuantity:0}]}});
+       assert.deepEqual(request.postDataJSON(),{pin:'0123456789',confirmed:true});
+       return route.fulfill({status:201,json:{issuedAt:stage.date,partial:false,simulation:true}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/issue-grants')){
+       if(method==='GET')return route.fulfill({json:{items:marketGrant?[marketGrant]:[],eventAvailable:true,hasMore:false}});
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.deepEqual(data,{email:'staff@example.invalid',warehouseId:point.id,method:'EVENT'});
+        marketGrant={id:'fixture-grant',user:{name:'Тестовый сотрудник',email:data.email},warehouse:{name:point.name},
+         method:'EVENT',expiresAt:new Date(Date.parse(stage.date)+86400000).toISOString(),revokedAt:null};
+        return route.fulfill({status:201,json:marketGrant});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/issue-grants/fixture-grant/revoke');
+       marketGrant={...marketGrant,revokedAt:stage.date};
+       return route.fulfill({json:marketGrant});
+      }
+      if(role==='PARTICIPANT'&&routePath==='/market/orders/me/fixture-offline-order'){
+       return route.fulfill({json:{id:'fixture-offline-order',state:'TEST_PAID',payment:'SIMULATED',currency:'RUB',totalMinor:170000,
+        warehouse:point,createdAt:stage.date,expiresAt:stage.date,
+        lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,priceMinor:170000,quantity:1,issuedQuantity:0,subtotalMinor:170000}]}});
+      }
+      if(method==='GET'&&routePath==='/market/sandbox/products/fixture-shirt/preorders'){
+       return route.fulfill({json:{simulation:true,items:[{id:'test-interest',skuId:variant.id,variant:variant.variant,available:4,
+        closesOn:'2026-11-26',plannedOn:'2026-12-02'}]}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/preorders'){
+       const body=request.postDataJSON();
+       assert.equal(body.offerId,'test-interest');assert.equal(body.quantity,1);assert.match(body.requestKey,/^[a-f0-9-]{36}$/);
+       marketPreorder={id:'fixture-request',quantity:1,plannedOn:'2026-12-02',state:'REQUESTED',
+        offer:{closesOn:'2026-11-26',isActive:true,sku:{variant:variant.variant,product:{title:product.title}}}};
+       return route.fulfill({status:201,json:marketPreorder});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/preorders/me'){
+       return route.fulfill({json:{simulation:true,items:marketPreorder?[marketPreorder]:[],hasMore:false}});
+      }
+      if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/sandbox/preorders/me/fixture-request/cancel'){
+       assert.ok(marketPreorder);
+       marketPreorder={...marketPreorder,state:'CANCELLED'};
+       return route.fulfill({json:marketPreorder});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/preorders')){
+       if(method==='GET')return route.fulfill({json:{items:preorderListing?[preorderListing]:[],hasMore:false,simulation:true}});
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.deepEqual(data,{skuId:variant.id,limit:10,closesOn:'2026-11-26',plannedOn:'2026-12-02',isActive:true});
+        preorderListing={id:'test-interest',...data,claimed:0,sku:{code:variant.code,variant:variant.variant,product:{title:product.title}}};
+        return route.fulfill({status:201,json:preorderListing});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/preorders/test-interest/stop');
+       preorderListing={...preorderListing,isActive:false};
+       return route.fulfill({json:preorderListing});
+      }
+      if(role==='PARTICIPANT'&&routePath.startsWith('/market/sandbox/orders/fixture-offline-order')){
+       if(routePath.endsWith('/offline-claim'))return route.fulfill({json:{simulation:true,expiresAt:'2026-11-21T18:00:00.000Z',
+        qr:'USD-MARKET-OFFLINE/1/fixture-batch/fixture-offline-order/'+'o'.repeat(43)}});
+       if(routePath.endsWith('/issue'))return route.fulfill({json:{eligible:false,issuedAt:null,partial:false,offlineCustody:true}});
+       if(routePath.endsWith('/shipment'))return route.fulfill({json:{courier:false,shipment:null,simulation:true}});
+       return route.fulfill({json:{enabled:false,options:[],state:'TEST_PAID'}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/offline-custody')){
+       const stageCard={id:'stage1',name:'Тестовый этап USD'};
+       if(routePath.endsWith('/options'))return route.fulfill({json:{stage:stageCard,
+        items:url.searchParams.get('warehouse')&&!marketCustody?[{id:'fixture-batch-order',lines:[{title:product.title,variant:variant.variant,quantity:1}]}]:[]}});
+       if(method==='GET')return route.fulfill({json:{items:marketCustody?[marketCustody]:[],hasMore:false,simulation:true}});
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.equal(data.stageId,stageCard.id);assert.equal(data.warehouseId,point.id);assert.equal(data.terminalId,'stage-terminal-1');
+        assert.equal(data.stationPem,'SYNTHETIC PUBLIC KEY');assert.deepEqual(data.orderIds,['fixture-batch-order']);
+        marketCustody={id:'fixture-batch',expiresAt:data.expiresAt,closedAt:null,warehouse:{name:point.name},
+         orders:[{orderId:'fixture-batch-order',state:'HELD'}]};
+        return route.fulfill({status:201,json:{id:marketCustody.id,manifest:{fixture:true},publicKey:'DEMO ONLY',simulation:true}});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/offline-custody/fixture-batch/close');
+       assert.deepEqual(request.postDataJSON(),{journal:[],seal:{fixture:true}});
+       marketCustody={...marketCustody,closedAt:stage.date,orders:[{orderId:'fixture-batch-order',state:'RELEASED'}]};
+       return route.fulfill({json:{issued:0,released:1,simulation:true}});
+      }
+      if(method==='GET'&&routePath==='/market/status')return route.fulfill({json:{enabled:true,storefrontOpen:true,sandbox:true,offline:role==='ADMIN'}});
+
+      const filteredMerch=comparisonScreen.searchParams.get('category')==='CLOTHING';
+      const stagePoint={id:'fixture-stage-point',name:'Тестовая точка этапа',pickupNote:'Выдача отключена'};
+      const xl={id:'fixture-sku-xl',code:'USD-SHIRT-XL',variant:'Чёрная · XL',priceMinor:210000,points:[{id:stagePoint.id,available:4}]};
+      if(method==='GET'&&routePath==='/market/catalog'){
+       const filterPoint=url.searchParams.get('point');
+       if(filterPoint){
+        assert.equal(filterPoint,stagePoint.id);assert.equal(url.searchParams.get('q'),'XL');
+        assert.equal(url.searchParams.get('category'),'CLOTHING');
+        return route.fulfill({json:{enabled:true,items:[{...product,variants:[xl]}],hasMore:false}});
+       }
+       return route.fulfill({json:{enabled:true,items:[filteredMerch?{...product,variants:[variant,xl]}:product],hasMore:false}});
+      }
+      if(method==='GET'&&routePath==='/market/catalog/fixture-shirt')return route.fulfill({json:filteredMerch?{...product,variants:[variant,xl]}:product});
+      if(method==='GET'&&routePath==='/market/points')return route.fulfill({json:filteredMerch?[point,stagePoint]:[point]});
+      if(method==='GET'&&routePath==='/market/receiving-options')return route.fulfill({json:{options:[
+       {method:'PICKUP',warehouseId:point.id,label:point.name},
+       {method:'EVENT',warehouseId:point.id,stageId:'stage1',label:'Тестовый этап USD'},
+      ]}});
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/orders'){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.deepEqual(body.items,[{skuId:variant.id,quantity:1}]);assert.equal(body.quotedTotalMinor,170000);assert.equal(body.warehouseId,point.id);
+       assert.equal(body.receivingMethod,'EVENT');assert.equal(body.receivingStageId,'stage1');
+       marketOrder={id:'fixture-order',state:'HELD',receivingMethod:'EVENT',receivingStageId:'stage1',payment:'TEST_DISABLED',currency:'RUB',totalMinor:170000,warehouse:point,
+        createdAt:stage.date,expiresAt:'2026-11-21T12:15:00Z',lines:[{id:'one',skuCode:variant.code,title:product.title,variant:variant.variant,
+         priceMinor:170000,quantity:1,subtotalMinor:170000}]};
+       return route.fulfill({status:201,json:marketOrder});
+      }
+      const quote=(delivery,locationLabel,feeMinor,destination=null)=>({
+       method:delivery,locationLabel,feeMinor,goodsMinor:170000,totalMinor:170000+feeMinor,currency:'RUB',destination,
+       warehouseId:'fixture-point',eventId:delivery==='EVENT'?'stage1':null,
+      });
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-order'&&marketOrder){
+       return route.fulfill({json:{enabled:true,options:marketOrder.state==='HELD'?[
+        quote('PICKUP','Тестовая точка USD',0),quote('EVENT','Тестовый этап USD',0),quote('COURIER','Тестовый город',29000,'DEMO_CITY'),
+       ]:[],plan:marketPlan,state:marketOrder.state}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/orders/fixture-order/plan'){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.deepEqual(body,{method:'EVENT',expectedTotalMinor:170000,expectedEventId:'stage1'});
+       marketPlan={...quote('EVENT','Тестовый этап USD',0),id:'market-plan',version:1};
+       return route.fulfill({status:201,json:marketPlan});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/orders/fixture-order/simulate'&&marketPlan){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.equal(body.confirmed,true);assert.equal(body.totalMinor,170000);assert.equal(body.version,1);
+       const outcome=body.status==='APPROVE'?'APPROVED':'DECLINED';
+       if(outcome==='APPROVED')marketOrder={...marketOrder,state:'TEST_PAID',payment:'SIMULATED',testPayment:{method:marketPlan.method,
+        locationLabel:marketPlan.locationLabel,goodsMinor:marketPlan.goodsMinor,feeMinor:marketPlan.feeMinor,totalMinor:marketPlan.totalMinor,
+        currency:marketPlan.currency,approvedAt:stage.date}};
+       return route.fulfill({status:201,json:{id:'event-fixture',outcome,totalMinor:170000,currency:'RUB',simulation:true}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/sandbox/orders/fixture-order/issue'){
+       return route.fulfill({json:{eligible:marketOrder?.state==='TEST_PAID',issuedAt:null}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/orders/fixture-order/issue-code'){
+       return route.fulfill({status:201,json:{pin:'0123456789',expiresAt:'2026-11-21T12:15:00Z',simulation:true}});
+      }
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me')return route.fulfill({json:{enabled:true,items:marketOrder?[marketOrder]:[],hasMore:false}});
+      if(role==='PARTICIPANT'&&method==='GET'&&routePath==='/market/orders/me/fixture-order'&&marketOrder)return route.fulfill({json:marketOrder});
+      if(role==='PARTICIPANT'&&method==='PATCH'&&routePath==='/market/orders/me/fixture-order/cancel'&&marketOrder){
+       marketOrder={...marketOrder,state:'CANCELLED'};return route.fulfill({json:marketOrder});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/products/fixture-shirt/variants.csv')){
+       const uploaded=request.postDataJSON?.();
+       const header='SKU;Вариант;Штрихкод;Цена_коп;Активен\r\n';
+       const row={code:'USD-SHIRT-NEW',variant:'Чёрная · S',priceMinor:145000,isActive:true};
+       const summary={create:1,update:0,unchanged:0,conflicts:0};
+       if(method==='GET')return route.fulfill({json:{csv:header+'USD-SHIRT-M;Чёрная M;;170000;1\r\n',rows:1,truncated:false,simulation:true}});
+       assert.equal(uploaded.csv,header+'USD-SHIRT-NEW;Чёрная · S;;145000;1\r\n');
+       if(routePath.endsWith('/preview'))return route.fulfill({status:201,json:{title:product.title,items:[{action:'create',row,before:null}],
+        summary,revision:'b'.repeat(64),simulation:true}});
+       assert.equal(uploaded.revision,'b'.repeat(64));
+       return route.fulfill({status:201,json:{summary,simulation:true}});
+      }
+      if(role==='ADMIN'&&method==='PATCH'&&routePath==='/market/admin/products/fixture-shirt/cover'){
+       const {assetKey}=request.postDataJSON();
+       if(assetKey!==null)assert.match(assetKey,/^market-product-fixture-shirt-[0-9a-f-]{36}$/);
+       return route.fulfill({json:{id:'fixture-shirt',coverAssetId:assetKey}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/counts')){
+       const version='2026-12-13T10:00:00.000Z',next='2026-12-13T10:03:00.000Z';
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.equal(data.inventoryId,'fixture-inventory');assert.equal(data.version,version);
+        assert.equal(data.expectedOnHand,4);assert.equal(data.expectedReserved,2);assert.equal(data.countedOnHand,3);
+        assert.equal(data.reason,'Сверка тестовой полки');assert.match(data.requestKey,/^[0-9a-f-]{36}$/);
+        marketCount={id:'fixture-count',actorLabel:'Тестовый сотрудник',expectedOnHand:4,reserved:2,countedOnHand:3,
+         reason:data.reason,createdAt:next};
+        return route.fulfill({status:201,json:marketCount});
+       }
+       assert.equal(routePath,'/market/admin/sandbox/counts/'+point.id+'/'+variant.id);
+       return route.fulfill({json:{stock:{id:'fixture-inventory',onHand:marketCount?3:4,reserved:2,version:marketCount?next:version},
+        counts:marketCount?[marketCount]:[],hasMore:false}});
+      }
+      if(role==='ADMIN'&&routePath==='/market/admin/sandbox/receiving'){
+       const supplier={id:'fixture-supplier',name:'Тестовый поставщик USD',isActive:true};
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.equal(data.skuId,variant.id);assert.equal(data.warehouseId,point.id);assert.equal(data.supplierId,supplier.id);
+        assert.equal(data.batchCode,'LOT-23');assert.equal(data.receivedOn,'2026-12-13');assert.equal(data.quantity,2);
+        assert.equal(data.unitCostMinor,60000);
+        return route.fulfill({status:201,json:{id:'fixture-lot'}});
+       }
+       return route.fulfill({json:{suppliers:[supplier],lots:[],hasMore:false}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/stock-journal')){
+       const from=url.searchParams.get('from')??'2026-12-01',to=url.searchParams.get('to')??'2026-12-13';
+       const matches=url.searchParams.get('sku')===variant.code&&url.searchParams.get('kind')==='CYCLE_COUNT'
+        &&url.searchParams.get('warehouse')===point.id;
+       if(routePath.endsWith('/export')){
+        assert.equal(matches,true,'CSV must use the applied filters, not an unsaved search field');
+        assert.equal(url.searchParams.has('page'),false);
+        return route.fulfill({json:{csv:'Точка;Операция\r\nСклад;Сверка инвентаризации\r\n',rows:1,truncated:false,simulation:true}});
+       }
+       const kinds=[{id:'CYCLE_COUNT',label:'Сверка инвентаризации'}];
+       const items=!url.searchParams.has('sku')||matches?[{id:'journal-fixture',createdAt:'2026-12-13T10:00:00Z',
+        label:kinds[0].label,warehouse:point.name,code:variant.code,title:product.title,variant:variant.variant,
+        reason:'Фактически на полке три единицы',operator:'Тестовый сотрудник',
+        onHandDelta:-1,reservedDelta:0,quarantineDelta:0,onHandAfter:3,reservedAfter:2}]:[];
+       return route.fulfill({json:{items,kinds,from,to,hasMore:false,simulation:true}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/stock-report')){
+       const counts={onHand:3,reserved:2,available:1,quarantine:1,incoming:4};
+       if(routePath.endsWith('/export'))return route.fulfill({json:{csv:'Точка;Доступно\r\nSynthetic;1\r\n',rows:1,truncated:false,simulation:true}});
+       const items=url.searchParams.get('lowAt')==='0'?[]:[{...counts,skuId:variant.id,warehouseId:point.id,
+        code:variant.code,title:product.title,variant:variant.variant,warehouse:point.name,active:true}];
+       return route.fulfill({json:{items,summary:{rows:items.length,...counts},hasMore:false,simulation:true}});
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/transfers')){
+       const syntheticTransfer={id:'transfer-fixture',state:'IN_TRANSIT',quantity:1,sku:{code:variant.code,variant:variant.variant,product:{title:product.title}},
+        from:{name:point.name},to:{name:'Тестовая вторая точка'},reason:'Тестовая отправка',createdAt:stage.date,closedAt:null,closedReason:null};
+       if(method==='GET')return route.fulfill({json:{items:[syntheticTransfer],hasMore:false}});
+       if(method==='PATCH'){
+        assert.deepEqual(request.postDataJSON(),{action:'RECEIVE',reason:'Сверено тестовое количество'});
+        return route.fulfill({json:{...syntheticTransfer,state:'RECEIVED',closedAt:stage.date}});
+       }
+      }
+      if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/returns')){
+       const syntheticReturn={id:'return-fixture',orderId:'12345678-fixture',lineId:'line-fixture',quantity:1,creditMinor:170000,
+        reason:'Тестовый возврат',state:'REQUESTED',revision:1,decisionReason:null,disposition:null,createdAt:stage.date,
+        line:{title:product.title,variant:variant.variant}};
+       if(method==='GET')return route.fulfill({json:{items:[syntheticReturn],hasMore:false}});
+       assert.deepEqual(request.postDataJSON(),{action:'RECEIVE',revision:1});
+       return route.fulfill({json:{...syntheticReturn,state:'QUARANTINED',revision:2}});
+      }
+      if(role==='ADMIN'&&routePath==='/market/admin/sandbox/issue/12345678-9abc-4def-8abc-123456789abc'){
+       const lineId='12345678-9abc-4def-8abc-123456789ab1';
+       if(method==='GET')return route.fulfill({json:{method:'EVENT',location:'Тестовый этап USD',eligible:true,issuedAt:null,
+        items:[{id:lineId,title:product.title,variant:variant.variant,quantity:2,issuedQuantity:0}]}});
+       if(method==='POST'){
+        const data=request.postDataJSON();
+        assert.deepEqual(data,{pin:'0123456789',confirmed:true,items:[{lineId,quantity:1}]});
+        return route.fulfill({status:201,json:{issuedAt:null,partial:true,simulation:true}});
+       }
+      }
+      if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin')return route.fulfill({json:{points:[{...point,isActive:true}],hasMore:false,
+       products:[{...product,isActive:true,variants:[{...variant,isActive:true,inventory:[{id:'fixture-inventory',warehouseId:point.id,onHand:marketAvailable,reserved:0}]},{...variant,id:'fixture-label-ean',code:'USD-SHIRT-L',variant:'Чёрная · L',barcode:'4006381333931',isActive:true,inventory:[]}]}],
+      }});
+      if(role==='ADMIN'&&method==='GET'&&routePath==='/market/admin/inventory/fixture-inventory')return route.fulfill({json:{hasMore:false,items:marketAvailable>2?[{
+       id:'fixture-move',kind:'ADJUSTMENT',reason:'Тестовый приход',onHandAfter:marketAvailable,reservedAfter:0,createdAt:stage.date}]:[],
+      }});
+      if(role==='ADMIN'&&method==='POST'&&routePath==='/market/admin/adjust'){
+       const body=JSON.parse(request.postData()||'{}');
+       assert.equal(body.skuId,variant.id);assert.equal(body.warehouseId,point.id);assert.equal(body.delta,1);assert.equal(body.reason,'Тестовый приход');
+       marketAvailable++;return route.fulfill({status:201,json:{id:'fixture-move',onHandAfter:marketAvailable,reservedAfter:0}});
+      }
+     }
+     if(method==='POST'&&routePath==='/audio-tools/calculate'){
+      const input=JSON.parse(request.postData()||'{}');
+      const samples={
+       energy:{inputs:{outputWatts:1000,voltage:12.5,efficiencyPct:80,runHours:0.5},
+        values:{inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50},assumption:'continuous-output'},
+       impedance:{inputs:{wiring:'series',groups:[{wiring:'parallel',coils:[4,4]}]},
+        values:{ohms:2,groupOhms:[2]},assumption:'nominal-load'},
+       'box-volume':{inputs:{widthCm:50,heightCm:40,depthCm:30,panelMm:18,driverLitres:0,portLitres:0,bracingLitres:0},
+        values:{netLitres:44.589,grossLitres:44.589,displacedLitres:0},assumption:'rectangular-net-volume'},
+       port:{inputs:{netLitres:70,diameterCm:10,frequencyHz:35},values:{physicalLengthCm:19.995,endCorrectionCm:7.3},assumption:'one-flanged-round-port'},
+      };
+      const sample=input.kind==='energy'&&input.inputs.voltage===10?{...samples.energy,
+       inputs:{...samples.energy.inputs,voltage:10},values:{inputWatts:1250,currentAmps:125,energyWh:625,chargeAh:62.5}}:samples[input.kind];
+      assert.deepEqual(input.inputs,sample.inputs);
+      return route.fulfill({json:{...input,formulaVersion:'usd-audio-v1',values:sample.values,assumption:sample.assumption}});
+     }
+     const legacyTool=savedTool?{...savedTool,id:'legacy-tool',title:'Прежний расчёт без параметров',input:{},revision:firstRevision,editable:false}:null;
+     if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/car1/saved'){
+      if(method==='GET')return route.fulfill({json:{enabled:true,items:savedTool?[savedTool,legacyTool]:[],hasMore:false}});
+      if(method==='POST'){
+       calculationCreates++;
+       const body=JSON.parse(request.postData()||'{}');
+       assert.equal(body.kind,'energy');assert.equal(body.title,'Расчёт тока');
+       assert.deepEqual(body.inputs,{outputWatts:1000,voltage:12.5,efficiencyPct:80,runHours:0.5});
+       savedTool={id:'saved-tool',title:body.title,kind:body.kind,input:body.inputs,createdAt:stage.date,formulaVersion:'usd-audio-v1',
+        output:{inputWatts:1250,currentAmps:100,energyWh:625,chargeAh:50},assumption:'continuous-output',revision:firstRevision,editable:true};
+       return route.fulfill({status:201,json:savedTool});
+      }
+     }
+     if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/car1/saved/saved-tool'&&savedTool){
+      if(method==='GET')return route.fulfill({json:savedTool});
+      if(method==='PATCH'){
+       calculationPatches++;
+       const body=request.postDataJSON();
+       assert.deepEqual(body,{kind:'energy',title:'Уточнённый расчёт тока',inputs:{outputWatts:1000,voltage:10,efficiencyPct:80,runHours:0.5},revision:firstRevision});
+       savedTool={...savedTool,title:body.title,input:body.inputs,revision:nextRevision,output:{inputWatts:1250,currentAmps:125,energyWh:625,chargeAh:62.5}};
+       if(calculationPatches===1)return route.fulfill({status:503,json:{message:'Ответ не получен. Повторите сохранение.'}});
+       return route.fulfill({json:savedTool});
+      }
+     }
+     if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/car1/saved/legacy-tool'&&legacyTool&&method==='GET')return route.fulfill({json:legacyTool});
+     if(role==='PARTICIPANT'&&routePath==='/audio-tools/cars/calc-second-car/saved'&&method==='GET')return route.fulfill({json:{enabled:true,items:[],hasMore:false}});
+     if(role==='PARTICIPANT'&&routePath==='/cars/calc-second-car'&&method==='GET')return route.fulfill({json:calculationCar});
+     if(role==='PARTICIPANT'&&routePath==='/participants/me/cars'&&method==='GET'&&secondCarVisible)return route.fulfill({json:[car,calculationCar]});
+     if(routePath.startsWith('/equipment/candidate-equipment-model/reviews')||routePath==='/equipment/admin/reviews'||routePath==='/equipment/admin/reviews/review-draft'){
+      const published={id:'review-live',rating:5,body:'Тестовый опыт использования модели в автомобиле.',publishedAt:stage.date};
+      const draft={id:'review-draft',rating:4,body:'Тестовый опыт установки в двери автомобиля.',modelName:'Alphard Reference 12',state:'PENDING',revision:1,decisionReason:null,publishedAt:null};
+      if(routePath==='/equipment/candidate-equipment-model/reviews/me'){
+       if(method==='PUT'){
+        const data=request.postDataJSON();
+        assert.deepEqual(data,{rating:4,body:draft.body,consent:true});
+        return route.fulfill({json:draft});
+       }
+       return route.fulfill({json:{review:null}});
+      }
+      if(routePath==='/equipment/admin/reviews/review-draft'&&method==='PATCH'){
+       assert.deepEqual(request.postDataJSON(),{action:'PUBLISH',revision:1});
+       return route.fulfill({json:{id:draft.id,state:'PUBLISHED'}});
+      }
+      if(routePath==='/equipment/admin/reviews')return route.fulfill({json:{items:[draft],hasMore:false}});
+      return route.fulfill({json:{items:[published],count:1,average:5,hasMore:false}});
+     }
+     if(role==='PARTICIPANT'&&routePath==='/studio-applications/me/cabinet'&&method==='GET'){
+      // Incompatible payloads must not blank the directory or imply no approved studios.
+      const key='cabinet-retry';
+      if(new URL(request.frame().url()).searchParams.get('cabinet')==='1'){
+       if(failuresSeen.has(key))return route.fulfill({json:{items:[]}});
+       failuresSeen.add(key);
+      }
+      return route.fulfill({json:[]});
+     }
+     if(routePath.startsWith('/studio-applications/')){
+      const profile={city:'Тюмень',services:['Установка'],contactUrl:'https://example.invalid/pro-applicant'};
+      const draft={id:'studio-application-fixture',name:'Заявка студии USD',profile,state:'PENDING',partnerId:null,
+       description:'Синтетическое портфолио.',decisionReason:null};
+      if(role==='PARTICIPANT'&&routePath==='/studio-applications/me'){
+       if(method==='GET')return route.fulfill({json:{items:[]}});
+       assert.deepEqual(request.postDataJSON(),{name:draft.name,city:profile.city,services:profile.services,
+        contactUrl:profile.contactUrl,portfolioUrl:'',description:'',acknowledged:true});
+       return route.fulfill({status:201,json:draft});
+      }
+      if(role==='ADMIN'&&routePath==='/studio-applications/admin')return route.fulfill({json:{items:[draft],hasMore:false}});
+      if(role==='ADMIN'&&routePath==='/studio-applications/admin/studio-application-fixture'){
+       assert.deepEqual(request.postDataJSON(),{action:'ACCEPT',reason:'Тестовая проверка контакта.'});
+       return route.fulfill({json:{...draft,state:'ACCEPTED',partnerId:'studio-partner-fixture'}});
+      }
+     }
+     if(routePath==='/equipment/brands'){
+      const items=url.searchParams.get('q')&&!('alphard'.includes(url.searchParams.get('q').toLowerCase()))?[]:[{name:'Alphard',models:1,categories:['SUBWOOFER']}];
+      return route.fulfill({json:{enabled:true,items,total:items.length,hasMore:false}});
+     }
+     if(routePath==='/equipment/candidate-power-device'||(routePath==='/equipment'&&url.searchParams.get('category')==='GENERATOR')){
+      const model={id:'candidate-power-device',brand:'Synthetic power',model:'Тестовый генератор',category:'GENERATOR',evidence:null,specs:[]};
+      if(routePath==='/equipment')return route.fulfill({json:{enabled:true,items:[model],total:1,hasMore:false}});
+      return route.fulfill({json:{model,evidenceScope:'CATALOG_ONLY',installations:[],results:[],moreInstallations:false,moreResults:false}});
+     }
+     if(routePath==='/equipment/candidate-power-device/reviews')return route.fulfill({json:{items:[],count:0,average:null,hasMore:false}});
+     if(routePath==='/equipment'||routePath==='/equipment/candidate-equipment-model'){
+      const model={id:'candidate-equipment-model',brand:'Alphard',model:'Reference 12',category:'SUBWOOFER',
+       evidence:{url:'https://manufacturer.example/reference',checkedOn:'2026-12-13'},specs:[{name:'Размер',value:'12 дюймов'}]};
+      const params=url.searchParams;
+      if(routePath==='/equipment'){
+       const items=!params.get('q')||'alphard reference 12'.includes(params.get('q').toLowerCase())?[model]:[];
+       return route.fulfill({json:{enabled:true,items,total:items.length,hasMore:false}});
+      }
+      const resultRows=params.get('unit')==='MPS'?[]:[{
+       id:'fixture-equipment-score',stageId:'stage1',stageName:stage.name,date:stage.date,classId:'class1',className:'Limited 2.0',
+       direction:'SPL',unit:'DB',value:'154.120',carId:'car1',brand:'Lada',model:'Vesta',
+      }];
+      return route.fulfill({json:{model,installations:[{id:'car1',brand:'Lada',model:'Vesta'}],results:resultRows,moreInstallations:false,moreResults:false}});
+     }
+     if(role==='PARTICIPANT'&&context.pages()[0]?.url().includes('/teams/USD%20Follow%20Team')){
+      if(routePath==='/teams/mode')return route.fulfill({json:{fullManagement:true}});
+      if(routePath==='/teams/public')return route.fulfill({json:[{id:'team-follow',name:'USD Follow Team',isActive:true,
+       description:'Синтетическая команда',members:[],historicalMembers:[],posts:[]}]});
+     }
+     if(routePath.startsWith('/garage-journal/')){
+      const journalPath='/garage-journal/cars/car1';
+      const payload=['POST','PATCH'].includes(method)?JSON.parse(request.postData()||'{}'):null;
+      const response=(items,extra={})=>route.fulfill({json:{enabled:true,items,hasMore:false,...extra}});
+      const discussionPath=journalPath+'/articles/'+articleId;
+      const sampleComment={id:'comment-fixture',author:'Участник USD',body:'Как закрепили корпус?',createdAt:stage.date,updatedAt:stage.date};
+      if(method==='GET'&&(routePath===discussionPath+'/discussion'||routePath===discussionPath+'/discussion/me')){
+       return response([...(ownComment?[ownComment]:[]),sampleComment],{likes:liked?1:0,...(role?{liked}:{})});
+      }
+      if(role==='PARTICIPANT'&&routePath===discussionPath+'/reaction'&&['PUT','DELETE'].includes(method)){
+       liked=method==='PUT';return route.fulfill({json:{liked,likes:liked?1:0}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath===discussionPath+'/comments'){
+       assert.equal(payload.body,'Подскажите объём короба.');
+       ownComment={...sampleComment,id:'my-comment',mine:true,version:1,body:payload.body};
+       return route.fulfill({status:201,json:{id:ownComment.id,version:1}});
+      }
+      if(role==='PARTICIPANT'&&method==='PATCH'&&routePath===discussionPath+'/comments/my-comment'){
+       assert.deepEqual(payload,{action:'EDIT',version:1,body:'Какой итоговый объём короба?'});
+       ownComment={...ownComment,body:payload.body,version:2};
+       return route.fulfill({json:{id:ownComment.id,version:2}});
+      }
+      if(role==='PARTICIPANT'&&method==='POST'&&routePath===discussionPath+'/reports'){
+       assert.deepEqual(payload,{commentId:'comment-fixture',reason:'OTHER',note:'Тестовая жалоба'});
+       return route.fulfill({status:201,json:{received:true}});
+      }
+      if(role==='ADMIN'&&method==='GET'&&routePath==='/garage-journal/admin/reports')return response(reportOpen?[{
+       id:'discussion-report',reason:'SPAM',note:'Проверка очереди модератора',createdAt:stage.date,commentId:sampleComment.id,
+       entry:{id:articleId,title:article.title,version:2,status:'PUBLISHED',car:{id:'car1',brand:'Lada',model:'Vesta'}},
+       comment:{body:sampleComment.body,state:'VISIBLE'},
+      }]:[]);
+      if(role==='ADMIN'&&method==='PATCH'&&routePath==='/garage-journal/admin/reports/discussion-report'){
+       assert.deepEqual(payload,{action:'HIDE',note:'Тестовое решение'});reportOpen=false;
+       return route.fulfill({json:{resolved:true}});
+      }
+      if(method==='GET'&&(routePath===journalPath+'/public'||routePath===journalPath+'/public/'+articleId))return response([article]);
+      const card={id:articleId,title:article.title,description:article.body,cover:article.blocks[1],publishedAt:article.publishedAt,car:{id:'car1',brand:'Lada',model:'Vesta'}};
+      if(method==='GET'&&routePath==='/garage-journal/public/feed')return response([card]);
+      if(role==='PARTICIPANT'){
+       if(method==='GET'&&routePath==='/garage-journal/feed/following/cars')return response(following?[card.car]:[]);
+       if(method==='GET'&&routePath==='/garage-journal/feed/following')return response(following||athleteFollowing?[card]:[]);
+       if(method==='GET'&&routePath==='/garage-journal/feed/following/teams')return response(teamFollowing?[{
+        id:'team-post-follow',kind:'NEWS',title:'Тестовая новость команды',excerpt:'Открытая публикация USD.',publishedAt:stage.date,
+        team:{id:'team-follow',name:'USD Follow Team'},
+       }]:[]);
+       if(routePath==='/garage-journal/community/athletes/p1/follow'){
+        if(method==='PUT')athleteFollowing=true;
+        if(method==='DELETE')athleteFollowing=false;
+        return route.fulfill({json:{following:athleteFollowing}});
+       }
+       if(routePath==='/garage-journal/community/teams/team-follow/follow'){
+        if(method==='PUT')teamFollowing=true;
+        if(method==='DELETE')teamFollowing=false;
+        return route.fulfill({json:{following:teamFollowing}});
+       }
+       if(routePath===journalPath+'/follow'){
+        if(method==='PUT')following=true;
+        if(method==='DELETE')following=false;
+        return route.fulfill({json:{following}});
+       }
+       if(routePath===journalPath+'/project/step-fixture/lab'){
+        if(method==='POST'){
+         assert.deepEqual(payload,{version:2,side:'AFTER',evidenceUrl:'https://example.invalid/synthetic-proof',note:'',acknowledged:true});
+         labPending={id:'lab-fixture',side:'AFTER',state:'PENDING',reading:projectStep.after,systemLabel:projectStep.afterVersionLabel};
+         return route.fulfill({status:201,json:labPending});
+        }
+        return route.fulfill({json:{items:labPending?[labPending]:[]}});
+       }
+       if(method==='GET'&&routePath===journalPath+'/project/versions')return response([
+        {id:'version-before',label:'SPL · версия 1'},{id:'version-after',label:'SPL · версия 2'},
+       ]);
+       if(method==='GET'&&routePath===journalPath+'/project')return response(projectStep?[projectStep]:[]);
+       if(method==='POST'&&routePath===journalPath+'/project'){
+        assert.equal(payload.title,'Новый короб');
+        assert.equal(payload.beforeVersionId,'version-before');
+        assert.equal(payload.afterVersionId,'version-after');
+        assert.deepEqual(payload.before,{value:150.1,unit:'DB',frequency:41,device:'Term-LAB',conditions:'Двери закрыты'});
+        assert.deepEqual(payload.after,{...payload.before,value:152.38});
+        projectStep={...payload,id:'step-fixture',version:1,beforeVersionLabel:'SPL · версия 1',
+         afterVersionLabel:'SPL · версия 2',delta:{value:2.28,unit:'DB'}};
+        return route.fulfill({status:201,json:projectStep});
+       }
+       if(method==='PATCH'&&routePath===journalPath+'/project/step-fixture'){
+        assert.equal(payload.version,1);
+        assert.equal(payload.after.conditions,'Открыта дверь');
+        projectStep={...projectStep,...payload,version:2,delta:null};
+        return route.fulfill({json:projectStep});
+       }
+       if(method==='GET'&&routePath===journalPath+'/mine')return response(journalOwner?[journalOwner]:[],{canSubmit:true});
+       if(method==='GET'&&routePath===journalPath+'/mine/'+articleId)return journalOwner?route.fulfill({json:journalOwner}):route.fulfill({status:404,json:{message:'Статья недоступна'}});
+       if(method==='POST'&&routePath===journalPath+'/entries'){
+        assert.match(payload.requestKey,/^[a-f0-9-]{36}$/);
+        assert.equal(payload.title,'Тестовая статья');
+        journalOwner={id:articleId,title:payload.title,body:'Черновик статьи',version:1,status:'DRAFT',updatedAt:stage.date};
+        return route.fulfill({status:201,json:journalOwner});
+       }
+       if(method==='PATCH'&&routePath===journalPath+'/entries/'+articleId){
+        if(payload.action==='EDIT'){
+         assert.equal(payload.version,1);
+         assert.deepEqual(payload.blocks.map(block=>block.kind),['paragraph','image','paragraph','heading','quote','list','link','paragraph','paragraph']);
+         assert.deepEqual(payload.blocks[5].items,['Короб','Усилитель']);
+         assert.equal(payload.blocks[6].href,'https://example.invalid/fixture-build');
+         assert.equal(payload.blocks[1].caption,'Фото корпуса');
+         journalOwner={...journalOwner,body:payload.blocks[0].text,blocks:payload.blocks,version:2};
+        }else{
+         assert.deepEqual(payload,{action:'PUBLISH',version:2});
+         journalOwner={...journalOwner,version:3,status:'PUBLISHED',publishedAt:stage.date};
+        }
+        return route.fulfill({json:journalOwner});
+       }
+      }
+      if(role==='ADMIN'){
+       if(method==='GET'&&routePath==='/garage-journal/admin/lab')return route.fulfill({json:{items:[{
+        id:'lab-fixture',side:'AFTER',state:'PENDING',stepVersion:2,evidenceUrl:'https://example.invalid/synthetic-proof',
+        step:{title:'Новый короб',version:2,car:{brand:'Lada',model:'Vesta'},happenedOn:'2026-12-13'},
+        reading:{value:152.38,unit:'DB',frequency:41,device:'Term-LAB',conditions:'Открыта дверь'},
+        systemLabel:'SPL · версия 2',contextNote:'',
+       }],hasMore:false}});
+       if(method==='PATCH'&&routePath==='/garage-journal/admin/lab/lab-fixture'){
+        assert.deepEqual(payload,{state:'CONFIRMED',note:'Сверен тестовый замер.'});
+        return route.fulfill({json:{id:'lab-fixture',state:'CONFIRMED'}});
+       }
+       if(method==='GET'&&routePath==='/garage-journal/admin')return response(journalReview.status==='PUBLISHED'?[journalReview]:[]);
+       if(method==='PATCH'&&routePath==='/garage-journal/admin/'+articleId){
+        assert.deepEqual(payload,{action:'HIDE',version:2,reason:'Тестовое снятие'});
+        journalReview={...journalReview,version:3,status:'DRAFT'};
+        return route.fulfill({json:journalReview});
+       }
+      }
+      return route.fulfill({status:404,json:{message:'Не найдено'}});
+     }
      // Registration writes in this QA are synthetic, not forwarded to production.
      const isStageRegistration=role==='PARTICIPANT'&&request.frame().url().includes('/participant/register?stageId=stage1');
      if(isStageRegistration&&((request.method()==='PATCH'&&url.pathname==='/auth/protocol-consent')||(request.method()==='POST'&&url.pathname==='/registrations/me'))){
@@ -169,6 +920,61 @@ try{
       registrationWrites.push({method:request.method(),path:url.pathname,body});
       const response=url.pathname==='/auth/protocol-consent'?{accepted:true,legalReady:true,version:'fixture'}:{id:'reg1'};
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(response)});
+     }
+     if(role==='PARTICIPANT'&&request.method()==='POST'&&url.pathname==='/media/prepare'&&JSON.parse(request.postData()||'{}').targetType==='EXTERNAL_ACHIEVEMENT_PROOF'){
+      return route.fulfill({json:{uploadToken:'synthetic-proof-upload'}});
+     }
+     if(role==='PARTICIPANT'&&request.method()==='PUT'&&url.pathname==='/media/upload'&&request.headers()['x-upload-token']==='synthetic-proof-upload'){
+      proofAttempts++;
+      return proofAttempts===1?route.fulfill({status:503,json:{message:'Загрузка прервалась. Повторите отправку.'}})
+       :route.fulfill({json:{proofUploadId:'00000000-0000-4000-8000-000000000001'}});
+     }
+     if(role==='PARTICIPANT'&&request.method()==='POST'&&url.pathname==='/external-achievements/me'){
+      const submitted=JSON.parse(request.postData());
+      assert.equal(submitted.year,2020);
+      assert.equal(submitted.publish,true);
+      assert.equal(submitted.evidenceUrl,externalFixture.evidenceUrl);
+      assert.equal(submitted.proofUploadId,'00000000-0000-4000-8000-000000000001');
+      submissionAttempts++;
+      if(submissionAttempts===1)return route.fulfill({status:409,json:{code:'ACHIEVEMENT_SIMILAR',achievementId:'older-application',message:'Есть похожая заявка.',
+       existing:{id:'older-application',event:'Похожий этап за пределами списка',eventDate:'2020-06-18T00:00:00Z',className:externalFixture.className}}});
+      assert.equal(submitted.confirmSeparateEvent,true);
+      assert.equal(submitted.eventDate,'2020-06-17');
+      assert.equal(proofAttempts,2,'already uploaded proof is not uploaded again after a business conflict');
+      return route.fulfill({status:201,json:{...externalFixture,...submitted}});
+     }
+     const seasonPath='/sport-achievements/classifications';
+     if(role==='ADMIN'&&url.pathname.startsWith(seasonPath)){
+      if(url.pathname===seasonPath+'/editions')return route.fulfill({json:classificationEdition?[classificationEdition]:[]});
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/preview'){
+       const body=JSON.parse(request.postData());
+       assert.deepEqual(body,{year:'2026',classId:klass.id,protocolUrl:seasonEdition.protocolUrl,
+        entries:[{participantId:participant.id,place:1}]});
+       classificationEdition={...seasonEdition};
+       return route.fulfill({json:classificationEdition});
+      }
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/season-edition/publish'){
+       assert.deepEqual(JSON.parse(request.postData()),{confirmed:true,currentId:null});
+       classificationEdition={...seasonEdition,publishedAt:stage.date};
+       return route.fulfill({json:classificationEdition});
+      }
+      if(request.method()==='POST'&&url.pathname===seasonPath+'/season-edition/withdraw'){
+       assert.deepEqual(JSON.parse(request.postData()),{reason:'Тестовая замена протокола'});
+       classificationEdition={...classificationEdition,closedAt:stage.date};
+       return route.fulfill({json:classificationEdition});
+      }
+     }
+     if(role==='ADMIN'&&request.method()==='GET'&&url.pathname==='/admin/search'){
+      return route.fulfill({json:{participants:[participant],cars:[],teams:[],stages:[],registrations:[]}});
+     }
+     if(role==='ADMIN'&&request.method()==='POST'&&url.pathname==='/sport-achievements/admin/recheck'){
+      assert.deepEqual(JSON.parse(request.postData()),{});
+      return route.fulfill({status:201,json:{wins:1,podiums:2,records:3,checkedAt:stage.date}});
+     }
+     if(role==='ADMIN'&&request.method()==='PATCH'&&url.pathname==='/admin/external-achievements/external-fixture/review'){
+      const decision=JSON.parse(request.postData());
+      assert.deepEqual(decision,{decision:'REJECTED',reason:'Уточнить протокол',revision:1});
+      return route.fulfill({json:{...externalFixture,status:'REJECTED',rejectionReason:decision.reason,revision:2}});
      }
      if(role==='ADMIN'&&request.method()==='POST'&&url.pathname==='/participants/p1/cars'){
       dashboardCarWrites.push(JSON.parse(request.postData()||'{}'));
@@ -196,7 +1002,9 @@ try{
       if(++registrationCalendarFailures<=2)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'Synthetic calendar outage'})});
       return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify([{...stage,id:'outage'}])});
      }
-     const registrationFlow=role==='PARTICIPANT'&&request.frame().url().includes('/participant/register');
+     const frameUrl=new URL(request.frame().url()||base);
+     const resumeFromEquipment=frameUrl.pathname==='/participant/configurations'&&frameUrl.searchParams.has('stageId');
+     const registrationFlow=role==='PARTICIPANT'&&(frameUrl.pathname==='/participant/register'||resumeFromEquipment);
      const judgingFlow=role==='ADMIN'&&request.frame().url().includes('/admin/results');
      const data=judgingFlow&&url.pathname==='/registrations'?[{...registration,stageInspection:{status:'PASSED'}}]:judgingFlow&&url.pathname==='/results/admin/stage/stage1'?[]:registrationFlow&&url.pathname==='/registrations/me'?[]:registrationFlow&&url.pathname==='/auth/legal-consent'?{legalReady:true,version:'fixture',privacyAccepted:true,termsAccepted:true}:registrationFlow&&url.pathname==='/auth/protocol-consent'?{legalReady:true,version:'fixture',accepted:false}:dataFor(url,role);
      return route.fulfill({status:data===null?401:200,contentType:'application/json',body:JSON.stringify(data??{message:'Anonymous fixture'})});
@@ -206,6 +1014,8 @@ try{
     return route.abort('blockedbyclient');
    });
    const page=await context.newPage();page.setDefaultTimeout(10000);
+   // The competition-day fixtures must stay active when CI runs after the event.
+   await page.clock.setFixedTime(new Date(stage.date));
    for(const route of routes){
     const errors=[],onError=error=>errors.push(error.message);page.on('pageerror',onError);
     const row={role:role??'PUBLIC',width,route,reducedMotion};
@@ -215,7 +1025,7 @@ try{
      await page.goto(base+route,{waitUntil:'networkidle'});
      await page.locator('.usd-live,.public-site,.login-page,.participant-portal,.profile-match-page,.app-shell,.usd-offline-page').first().waitFor();
      await page.waitForTimeout(100);
-     if(route.includes('/configurations')&&route.includes('&view=')){await page.getByRole('button',{name:'Подробнее',exact:true}).click();await page.locator('.configuration-details-page').waitFor();row.configurationView='opened through UI'}
+     if(route.includes('/configurations')&&route.includes('&view=')){await page.getByRole('button',{name:route.startsWith('/participant')?'Состав и история':'Подробнее',exact:true}).click();await page.locator('.configuration-details-page .configuration-subpage-header').getByRole('heading',{level:1,name:/Соревновательная сборка/}).waitFor();row.configurationView='opened through UI'}
      if(route.includes('/configurations')&&route.includes('&edit=')){await page.getByRole('button',{name:'Редактировать',exact:true}).click();await page.locator('.configuration-editor-page').waitFor();row.configurationEditor='opened through UI; no saving'}
      Object.assign(row,await page.evaluate(()=>{
       const controls=[...document.querySelectorAll('input,select,textarea')].filter(e=>!['hidden','checkbox','radio','file'].includes(e.type)&&e.getBoundingClientRect().width>0);
@@ -223,10 +1033,10 @@ try{
       return {heading:heading?.textContent??'',documentWidth:document.documentElement.scrollWidth,viewportWidth:innerWidth,smallControls:controls.filter(e=>parseFloat(getComputedStyle(e).fontSize)<16).map(e=>({tag:e.tagName,type:e.type,font:getComputedStyle(e).fontSize})),overflowing:[...document.body.querySelectorAll('*')].map(e=>({e,r:e.getBoundingClientRect()})).filter(({e,r})=>r.width>0&&(r.right>innerWidth+1||r.left< -1)&&!e.closest('.sidebar')&&getComputedStyle(e).position!=='fixed').slice(0,10).map(({e,r})=>({class:e.className,left:Math.round(r.left),right:Math.round(r.right),text:e.textContent?.slice(0,60)}))};
      }));
      if(role===null&&route==='/'){
-      await page.locator('.p-home-main.is-ready').waitFor({state:'visible'});
-      assert.equal(await page.locator('.usd-home-boot-overlay').count(),0,'USD splash must be removed after fonts and hero readiness');
-      assert.equal(await page.locator('.p-home-main').getAttribute('aria-busy'),'false','interactive homepage becomes ready atomically');
-      row.sitewideHome='no late content replacement after boot';
+      await page.locator('.p-home-main h1').waitFor({state:'visible'});
+      assert.equal(await page.locator('.usd-home-boot-overlay').count(),0,'USD homepage must not be blocked by a global splash');
+      assert.notEqual(await page.locator('.p-home-main').getAttribute('aria-busy'),'true','the main surface stays interactive while independent blocks load');
+      row.sitewideHome='first screen visible without a global loading overlay';
       const podium=page.locator('[data-home-block="records"] .usd-record-podium');
       await podium.waitFor({state:'visible'});
       const expectedColumns=width<=680?2:3;
@@ -241,22 +1051,30 @@ try{
        'champion must display public participant full name');
       assert.match(await currentSlide.locator('.usd-record-podium__holder').first().innerText(),/Тестовый Иван/,
        'smaller records must display public participant full name');
-      assert.equal(await podium.locator('.usd-record-podium__controls button').count(),0,'record carousel has no arrow controls');
+      const carouselControls=podium.getByRole('group',{name:'Листать рекорды'});
+      const nextSlide=carouselControls.getByRole('button',{name:'Следующий слайд'});
+      const previousSlide=carouselControls.getByRole('button',{name:'Предыдущий слайд'});
+      await nextSlide.click();
+      assert.match(await carouselControls.locator('span').innerText(),/^2 \/ /,'button advances records');
+      await previousSlide.click();
+      assert.match(await carouselControls.locator('span').innerText(),/^1 \/ /,'button returns to first records');
       const swipeViewport=podium.locator('.usd-record-viewport');
       await swipeViewport.dispatchEvent('pointerdown',{pointerId:11,pointerType:'touch',clientX:300,clientY:100,button:0});
       await swipeViewport.dispatchEvent('pointerup',{pointerId:11,pointerType:'touch',clientX:100,clientY:105,button:0});
-      assert.match(await podium.locator('.usd-record-position').innerText(),/^2 \/ /,'swipe advances the record carousel');
+      assert.match(await carouselControls.locator('span').innerText(),/^2 \/ /,'swipe advances the record carousel');
       assert.equal(await page.locator('.usd-record-podium__grid[aria-hidden="false"] .usd-record-podium__card').count(),expectedColumns,
        'swiped carousel page must preserve responsive grid');
       await swipeViewport.focus();
       await page.keyboard.press('ArrowLeft');
-      assert.match(await podium.locator('.usd-record-position').innerText(),/^1 \/ /,'keyboard goes to previous records');
+      assert.match(await carouselControls.locator('span').innerText(),/^1 \/ /,'keyboard goes to previous records');
       row.recordPodium='hero + '+expectedColumns+' visible cards; participant name, swipe and keyboard navigation';
 
      }
      if(role===null&&['/','/news','/news/news-image-fixture'].includes(route)){
       const article=route==='/news/news-image-fixture';
       const selector=article?'.p-article > img.p-article-cover':route==='/'?'.u-home-news .p-news-card .p-news-media > img.p-news-cover':'.p-news-card .p-news-media > img.p-news-cover';
+      // Below-the-fold cards request their images when the reader scrolls to them.
+      await page.locator(selector).first().scrollIntoViewIfNeeded();
       await page.waitForFunction(query=>{
        const image=document.querySelector(query);
        return image instanceof HTMLImageElement&&image.complete&&image.naturalWidth>0;
@@ -326,7 +1144,7 @@ try{
      }
      if(role===null&&(route==='/cars/car1'||route==='/participants/p1')){
       const carPhoto=route==='/cars/car1';
-      const photo=page.locator(carPhoto?'.p-car-hero':'.p-profile-photo');
+      const photo=page.locator(carPhoto?'.passport-car-photo':'.ath-profile-avatar');
       await photo.waitFor({state:'visible'});
       const src=await photo.getAttribute('src');
       assert.ok(src,'fixture with photo must render an image, not the placeholder');
@@ -349,7 +1167,10 @@ try{
      if(role==='PARTICIPANT'&&route.startsWith('/participant?tab=profile')){
       const selector=page.locator('.participant-profile-nav');
       await selector.waitFor({state:'visible'});
-      assert.equal(await selector.locator('a').count(),5,'five separate account settings destinations including consents');
+      const profileSections=await selector.locator('a').evaluateAll(elements=>elements.map(link=>
+       new URL(link.href).searchParams.get('section')).sort());
+      assert.deepEqual(profileSections,['achievements','consents','notifications','personal','security','sessions'],
+       'existing profile sections and sporting achievements each have a separate destination');
       const currentSection=new URL('https://usd.test'+route).searchParams.get('section')||'personal';
       assert.equal(await selector.locator('[aria-current="page"]').count(),1);
       assert.ok((await selector.locator('[aria-current="page"]').getAttribute('href')).endsWith('section='+currentSection));
@@ -369,18 +1190,75 @@ try{
       }
       if(currentSection==='personal')assert.equal(await page.locator('section[aria-label="Отдельное согласие на публикацию официального протокола"]').count(),0);
       if(currentSection==='notifications')assert.equal(await page.locator('.newsletter-settings').count(),0,'PUSH settings must not duplicate marketing consent');
-      row.profileSections='separate personal, consents, credentials, devices and notification screens';
+      row.profileSections='separate personal, consents, credentials, devices, achievements and notification screens';
      }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile'){
       const surface=await page.locator('.participant-portal.usd-member').evaluate(el=>getComputedStyle(el).backgroundColor);
       assert.equal(surface,'rgb(13, 19, 27)','member account must not fall back to the legacy near-black canvas');
       row.sitewideMember='graphite account and consistent form design';
      }
+     if(role==='ADMIN'&&route==='/admin/assistant'){
+      await page.getByRole('heading',{name:'Страница не найдена',exact:true}).waitFor();
+      assert.equal(await page.locator('.assistant-chat').count(),0,'retired assistant must not render');
+      assert.equal(await page.getByText('Ассистент USD',{exact:true}).count(),0,'retired assistant must not be in navigation');
+      row.retiredAssistant='old URL has no assistant or navigation entry';
+     }
+     if(role==='ADMIN'&&route==='/admin/market?tab=settings'){
+      await page.getByRole('button',{name:'К управлению магазином'}).waitFor();
+      const pause=page.getByRole('checkbox',{name:/Принудительно закрыть витрину/});
+      const provider=page.getByRole('combobox',{name:/Провайдер онлайн-оплаты/});
+      await provider.selectOption('YOOKASSA');
+      await pause.check();
+      await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+      await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+      await page.reload({waitUntil:'domcontentloaded'});
+      await pause.waitFor();
+      assert.equal(await pause.isChecked(),true);
+      assert.equal(await provider.inputValue(),'YOOKASSA');
+      const eventPickup=page.getByRole('group',{name:'Получение мерча на этапе'});
+      const switchPickup=eventPickup.getByRole('checkbox',{name:/Предлагать выдачу на этапе/});
+      const stagePicker=eventPickup.getByRole('combobox',{name:'Этап выдачи',exact:true});
+      const warehousePicker=eventPickup.getByRole('combobox',{name:'Точка выдачи',exact:true});
+      const save=page.getByRole('button',{name:'Сохранить изменения',exact:true});
+      await switchPickup.check();
+      await stagePicker.selectOption(stage.id);
+      await warehousePicker.selectOption('pickup-fixture');
+      await save.click();
+      await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+      assert.deepEqual(storefrontFixture.eventPickup,{stageId:stage.id,warehouseId:'pickup-fixture'});
+      await page.reload({waitUntil:'domcontentloaded'});
+      await warehousePicker.getByRole('option',{name:'Точка выдачи USD',exact:true}).waitFor({state:'attached'});
+      assert.equal(await stagePicker.inputValue(),stage.id);
+      assert.equal(await warehousePicker.inputValue(),'pickup-fixture');
+      await switchPickup.uncheck();
+      await save.click();
+      await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+      assert.equal(storefrontFixture.eventPickup,null);
+      row.marketPause='dedicated settings, pause and provider persisted; event pickup stage and warehouse saved, reopened and switched off';
+     }
      if(role==='ADMIN'&&route.startsWith('/admin/site-settings')){
       const journey=page.locator('.usd-editor-section-nav');
       await journey.waitFor({state:'visible'});
-      assert.equal(await journey.locator('button').count(),11,'site CMS editor must split eleven independent screens');
+      assert.deepEqual(await journey.locator('button strong').allTextContents(),
+       ['Бренд','Заглушки','Главная','Функции сайта','Меню','Трансляция','LIVE','Контакты','SEO','Документы','Регистрация','USD Market','Подвал'],
+       'existing independent CMS screens and Market are discoverable');
       const expected=new URL('https://usd.test'+route).searchParams.get('section')||'branding';
+      if(expected==='featureControls'){
+       const card=page.locator('.usd-feature-publishing-card').filter({has:page.getByRole('checkbox',{name:/Калькуляторы/})});
+       const opener=card.getByRole('link',{name:/Открыть на сайте/});
+       assert.equal(await opener.count(),0,'preview is not advertised before saving');
+       await card.getByRole('checkbox',{name:/Калькуляторы/}).check();
+       await card.getByText('Будет открыт после сохранения',{exact:true}).waitFor();
+       assert.equal(await opener.count(),0);
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await opener.waitFor();
+       assert.equal(await opener.getAttribute('href'),'/tools');
+       await card.getByText('Доступен по ссылке, не в шапке',{exact:true}).waitFor();
+       await card.getByRole('checkbox',{name:/Калькуляторы/}).uncheck();
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await card.getByText('Посетители не видят раздел',{exact:true}).waitFor();
+      }
+
       const selected=journey.locator('[aria-current="step"]');
       assert.equal(await selected.count(),1,'only current CMS screen is selected');
       if(expected==='homepage'){
@@ -398,6 +1276,38 @@ try{
        }
        if(step==='blocks')assert.equal(await page.locator('.block-sort-list').count(),1);
       }
+      if(expected==='featureControls'){
+       assert.equal(await selected.locator('strong').innerText(),'Функции сайта');
+       const tools=page.getByRole('checkbox',{name:/Калькуляторы/});
+       const market=page.getByRole('checkbox',{name:/USD Market/});
+       assert.equal(await tools.isChecked(),false);
+       assert.equal(await market.isChecked(),true);
+       await tools.check();
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await page.getByText('Сохранено',{exact:true}).waitFor();
+       await page.reload({waitUntil:'domcontentloaded'});
+       await tools.waitFor();
+       assert.equal(await tools.isChecked(),true);
+       assert.equal(await market.isChecked(),true);
+       await tools.uncheck();
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await page.getByText('Сохранено',{exact:true}).waitFor();
+       row.featureControls='calculator switch stays set after reopening and can be restored independently of Market';
+      }
+      if(expected==='market'){
+       assert.equal(await selected.locator('strong').innerText(),'USD Market');
+       const title=page.getByRole('textbox',{name:'Заголовок витрины'});
+       const reserve=page.getByRole('spinbutton',{name:'Срок резерва, минут'});
+       await title.fill('Тестовая коллекция USD');
+       await reserve.fill('25');
+       await page.getByRole('button',{name:'Сохранить изменения',exact:true}).click();
+       await page.getByRole('status').filter({hasText:'Сохранено'}).waitFor();
+       await page.reload({waitUntil:'domcontentloaded'});
+       await title.waitFor();
+       assert.equal(await title.inputValue(),'Тестовая коллекция USD');
+       assert.equal(await reserve.inputValue(),'25');
+       row.marketCms='scoped save carries the loaded revision and survives reopening';
+      }
       if(route==='/admin/site-settings'){
        await journey.getByRole('button',{name:/Главная/}).click();
        await page.locator('.usd-home-step-nav').waitFor({state:'visible'});
@@ -411,7 +1321,7 @@ try{
        assert.equal(await page.getByRole('button',{name:/Сохранить изменения/}).isEnabled(),true,'user can explicitly publish edits');
        row.cmsDraft='three-step CMS navigation keeps unsaved work and surfaces save action';
       }
-      row.cmsJourney='eleven sections, home editor 3 pages and saved-state overview';
+      row.cmsJourney='independent settings including Market, 3 homepage steps and saved-state overview';
      }
      if(role==='ADMIN'&&route==='/admin/vehicle-catalog'){
       const summary=page.locator('.vehicle-catalog-summary');
@@ -472,6 +1382,14 @@ try{
       await page.getByRole('button',{name:'Сбросить фильтры новостей'}).click();
       assert.equal(await search.inputValue(),'');
       row.newsFilters='draft/published filter, search, reset; no publication changes';
+      const create=page.getByRole('button',{name:'Создать новость',exact:true});
+      await create.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await create.click();
+      await page.getByRole('combobox',{name:'Раздел публикации'}).selectOption('wiki');
+      await page.getByRole('textbox',{name:'Имя автора для сайта'}).fill('Редакция USD');
+      await page.getByRole('button',{name:'Добавить источник'}).click();
+      await page.getByRole('textbox',{name:'HTTPS-ссылка 2'}).waitFor();
+      assert.equal(await page.getByRole('checkbox',{name:'Опубликована на сайте'}).isChecked(),false);
+      row.wikiEditor='existing editor, Wiki topic, byline, source fields and private draft by default';
      }
      if(role==='ADMIN'&&route==='/admin/partners'){
       const drawer=page.locator('.partner-workbench-toolbar .usd-filter-drawer');
@@ -484,6 +1402,12 @@ try{
       await page.getByRole('button',{name:'Сбросить фильтры партнёров'}).click();
       assert.equal(await visibility.inputValue(),'all');
       row.partnerFilters='hidden/published partner filtering without write';
+      await page.getByRole('link',{name:'Студии автозвука',exact:true}).click();
+      const reviews=page.getByRole('region',{name:'Заявки студий автозвука',exact:true});
+      await reviews.getByRole('button',{name:'Подтвердить и опубликовать',exact:true}).click();
+      await reviews.getByRole('textbox',{name:'Комментарий для студии'}).fill('Тестовая проверка контакта.');
+      await reviews.getByRole('button',{name:'Сохранить решение'}).click();
+      await reviews.getByText('Заявка подтверждена. Кабинет доступен владельцу, карточка опубликована в каталоге студий автозвука, если каталог включён.',{exact:true}).waitFor();
      }
      if(role==='ADMIN'&&['/admin/stages','/admin/participants','/admin/cars'].includes(route)){
       const table=page.locator('.usd-universal-table').first();
@@ -511,16 +1435,19 @@ try{
        row.universalTable='shared responsive cards, keyboard-sortable resource list';
       }else row.universalTable='resource sort columns and direction available on desktop';
      }
-     if(role==='ADMIN'&&width<=760&&['/admin/registrations','/admin/inspections','/admin/results'].includes(route.split('?')[0])){
+     if(role==='ADMIN'&&width<=760&&['/admin/registrations','/admin/inspections','/admin/results'].includes(route.split('?')[0])&&await page.locator('.stage-picker').count()){
+      const stageDrawer=page.locator('.event-ops-stage-drawer');const wasClosed=await stageDrawer.count()&&await stageDrawer.getAttribute('open')===null;
+      if(wasClosed)await stageDrawer.locator('summary').first().click();
       const stageLayout=await page.locator('.stage-picker').evaluate(element=>{
        const stage=element.querySelector(':scope > label')?.getBoundingClientRect();
-       const filters=element.querySelector(':scope > .usd-filter-drawer')?.getBoundingClientRect();
+       const filters=element.querySelector(':scope > label:nth-of-type(2),:scope > .usd-filter-drawer')?.getBoundingClientRect();
        const outer=element.getBoundingClientRect();
        return {stageWidth:stage?.width,stageTop:stage?.top,filtersTop:filters?.top,outerWidth:outer.width};
       });
       assert.ok(stageLayout.stageWidth>=stageLayout.outerWidth-32&&stageLayout.stageTop<=stageLayout.filtersTop,
        'stage selection must be full width and above optional filters on phones '+JSON.stringify(stageLayout));
-      row.stagePicker='primary stage selector is full width and visually first';
+      row.stagePicker='full-width selector inside optional collapsed stage controls';
+      row.stageSelects=await verifySelectTextSpace(page);if(wasClosed)await stageDrawer.locator('summary').first().click();
      }
      if(role==='ADMIN'&&route==='/admin/components'){
       const categoryPicker=page.getByRole('combobox',{name:'Категория оборудования'});
@@ -534,6 +1461,18 @@ try{
       await first.getByLabel('Название марки').fill('Fixture edit — unsaved');
       await first.getByRole('button',{name:'Отмена'}).click();
       assert.equal(await first.getByLabel('Название марки').count(),0);
+      const consentCatalog=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentCatalog.isVisible())await consentCatalog.click();
+      const modelPane=page.getByRole('navigation',{name:'Разделы справочника'}).getByRole('button',{name:'Модели',exact:true});
+      if(await modelPane.isVisible())await modelPane.click();
+      const modelLine=page.locator('.catalog-models-pane .catalog-manage-row').first();
+      await modelLine.getByRole('button',{name:'Редактировать',exact:true}).click();
+      await modelLine.getByText('Публичные характеристики и источник',{exact:true}).click();
+      await modelLine.getByRole('textbox',{name:'Ссылка на источник',exact:true}).fill('https://manufacturer.example/fixture');
+      await modelLine.getByRole('textbox',{name:'Характеристики',exact:true}).fill('Размер: 12 дюймов');
+      await modelLine.getByRole('button',{name:'Отмена',exact:true}).click();
+      assert.equal(await page.locator('.public-equipment-evidence-editor').count(),0,'evidence editor closes without committing changes');
+
       const workspace=page.getByRole('group',{name:'Рабочие вкладки каталога'});
       assert.equal(await workspace.getByRole('button',{name:'Каталог',exact:true}).getAttribute('aria-pressed'),'true');
       assert.equal(await page.locator('.catalog-import-panel').count(),0,'CSV import is not mixed into the catalog list');
@@ -569,6 +1508,23 @@ try{
       if(width<=760){
        assert.equal(await desk.locator('.event-day-overview').isVisible(),false,'duplicate mobile status cards are hidden');
        assert.equal(await desk.locator('.event-day-filter-count:visible').count(),6,'six mobile roster filters show live counts');
+       const labels=await desk.locator('.event-day-filter-tabs button').evaluateAll(nodes=>nodes.map(el=>({
+        text:el.innerText.replace(/\s+/g,' ').trim(),content:el.textContent.replace(/\s+/g,' ').trim(),name:el.getAttribute('aria-label'),
+       })));
+       for(const filter of labels){
+        assert.equal(filter.name,filter.text,'mobile status name matches visible count');
+        assert.equal(filter.name,filter.content,'count is separated from label in DOM text');
+       }
+       const bounds=await desk.locator('.usd-stage-control header>strong').evaluate(el=>{
+        const original=el.textContent;
+        try{
+         el.textContent='12 / 248';
+         const range=document.createRange();range.selectNodeContents(el);
+         const text=range.getBoundingClientRect(),cell=el.getBoundingClientRect(),panel=el.closest('section').getBoundingClientRect();
+         return [cell,panel].every(box=>text.left>=box.left-1&&text.right<=box.right+1);
+        }finally{el.textContent=original}
+       });
+       assert.ok(bounds,'stage counter must fit its cell and stay inside the progress panel');
        const jump=desk.getByRole('button',{name:/К списку участников/});
        await jump.waitFor({state:'visible'});
        await jump.click();
@@ -602,7 +1558,7 @@ try{
       await failed.getByLabel('Причина отказа в допуске').fill('Проверка не пройдена');
       assert.equal(await failed.getByRole('button',{name:'Подтвердить отказ'}).isEnabled(),true);
       await failed.getByRole('button',{name:'Отмена'}).click();
-      const admittedFilter=desk.getByRole('group',{name:'Статус допуска'}).getByRole('button',{name:/^Допущены · \d+$/});
+      const admittedFilter=desk.getByRole('group',{name:'Статус допуска'}).getByRole('button',{name:/^Допущены \d+$/});
       await admittedFilter.click();
       assert.equal(await admittedFilter.getAttribute('aria-pressed'),'true','admission filter is selected, not a duplicate metric card');
       await desk.getByText('По текущему фильтру участники не найдены').waitFor({state:'visible'});
@@ -634,15 +1590,17 @@ try{
       assert.equal(await form.locator('.entity-form-step').count(),3,'stage editor has two data pages and a separate review screen');
       assert.match(await form.locator('.entity-form-step').last().innerText(),/Проверка/,'final confirmation is a distinct screen');
       await form.getByRole('button',{name:/Продолжить/}).click();
-      await form.getByRole('alert').filter({hasText:'Номер этапа'}).waitFor();
-      await form.getByLabel('Номер этапа',{exact:true}).fill('2');
-      await form.getByLabel('Название этапа',{exact:true}).fill('Тестовый этап USD');
+      await form.getByRole('alert').filter({hasText:'Название этапа'}).waitFor();
+      const stageName=form.getByLabel('Название этапа',{exact:true});
+      assert.equal(await stageName.evaluate(el=>document.activeElement===el),true,'required stage name receives focus');
+      assert.equal(await form.getByLabel('Номер этапа',{exact:true}).count(),0,'calendar number is assigned automatically');
+      await stageName.fill('Тестовый этап USD');
       await form.getByLabel('Дата проведения',{exact:true}).fill('2026-11-22');
       assert.equal(await form.getByLabel('Время начала (МСК)',{exact:true}).inputValue(),'10:00','new stages start at 10 MSK by default');
       await form.getByRole('button',{name:/Продолжить/}).click();
       assert.equal(await form.getByLabel('Сезон',{exact:true}).count(),1,'stage editor exposes season only on second screen');
       assert.match(await form.locator('.entity-form-journey-progress').innerText(),/Шаг 2 из 3/,'progress includes the review step');
-      assert.equal(await form.locator('[role="progressbar"]').getAttribute('aria-valuenow'),'4','stage time and other required fields count in progress');
+      assert.equal(await form.locator('[role="progressbar"]').getAttribute('aria-valuenow'),'3','stage time and other required fields count in progress');
       await form.getByRole('button',{name:/Назад/}).click();
       assert.equal(await form.getByLabel('Название этапа',{exact:true}).inputValue(),'Тестовый этап USD');
       row.dynamicFormJourney='two data screens and final review; retains values, validates before advancement';
@@ -702,6 +1660,7 @@ try{
       if(width<=800&&['/admin/notifications','/admin/registrations','/admin/inspections'].includes(route)){
        await page.getByRole('button',{name:'Меню',exact:true}).click();
        await page.locator('.sidebar.open').waitFor();
+       assert.ok(await page.locator('.sidebar.open .mobile-close').evaluate(el=>document.activeElement===el),'drawer receives keyboard focus');
        const drawer=await page.locator('.sidebar.open').evaluate(element=>{
         const rect=element.getBoundingClientRect();
         const active=element.querySelector('.nav-item[aria-current="page"]');
@@ -716,13 +1675,19 @@ try{
        await page.screenshot({path:path.join(output,'ADMIN-'+width+'-'+route.replaceAll('/','_')+'-drawer.png')});
        await page.locator('.sidebar.open .mobile-close').click();
        await page.locator('.sidebar.open').waitFor({state:'detached'});
+       assert.ok(await page.locator('#usd-admin-sidebar').evaluate(el=>el.inert),'closed mobile drawer skipped by Tab');
+       assert.ok(await page.locator('.menu-button').evaluate(el=>document.activeElement===el),'return focus to Menu');
        row.adminDrawer='open/close, graphite, no shell shrink';
       }
      }
      if(role==='ADMIN'&&route==='/admin/season-report'){
       const doc=page.locator('.season-report-document');
       await doc.waitFor({state:'visible'});
-      assert.equal(await page.locator('.season-report-metric').count(),9,'season report retains all real KPI slots');
+      const sections=doc.getByRole('navigation',{name:'Разделы отчёта',exact:true});
+      await sections.getByRole('link',{name:'Этапы',exact:true}).click();
+      assert.equal(new URL(page.url()).hash,'#season-stages','report links jump to actual sections');
+
+      assert.equal(await doc.getByRole('region',{name:'Итоги выбранного сезона',exact:true}).locator('.season-report-metric').count(),9,'season report retains all real KPI slots');
       if(width<=390){
        const card=doc.locator('.season-report-table-wrap table').first();
        const mobileMetrics=await card.evaluate(table=>({
@@ -735,6 +1700,27 @@ try{
        assert.equal(mobileMetrics.firstCellLabel,'С заявками');
        assert.ok(mobileMetrics.fullWidth<=mobileMetrics.viewport,'report card stays within iPhone viewport');
       }
+      const directionTable=doc.getByRole('table',{name:'Участие по направлениям'});
+      const splDirection=directionTable.getByRole('row',{name:/^SPL/});
+      await splDirection.getByText('50%',{exact:true}).waitFor();
+      assert.equal(await splDirection.locator('svg rect').last().getAttribute('width'),'50');
+      const retention=doc.getByRole('region',{name:'Возвращаемость между сезонами'});
+      const retentionTable=retention.getByRole('table',{name:'Спортсмены по истории результатов'});
+      const past=retentionTable.getByRole('row',{name:/С результатом в более раннем сезоне/});
+      const noPast=retentionTable.getByRole('row',{name:/Без более ранней записи в архиве/});
+      assert.equal(await past.locator('td').first().innerText(),'1');
+      assert.equal(await noPast.locator('td').first().innerText(),'1');
+      const classTable=doc.getByRole('table',{name:'Классы SPL'});
+      await classTable.getByText('152,8 дБ',{exact:true}).waitFor();
+      assert.equal(await classTable.locator('tbody td[data-label="Этапов с результатами"]').innerText(),'2');
+      for(const scrollRegion of [directionTable.locator('..'),classTable.locator('..')]){
+       assert.equal(await scrollRegion.getAttribute('tabindex'),'0','wide table overflow is keyboard-accessible');
+      }
+      if(width<=390){
+       const dimensions=await classTable.evaluate(table=>[getComputedStyle(table).display,table.getBoundingClientRect().right,document.documentElement.clientWidth]);
+       assert.equal(dimensions[0],'block');
+       assert.ok(dimensions[1]<=dimensions[2],'expanded class detail fits a phone without sideways scrolling');
+      }
       const printButton=page.getByRole('button',{name:/Печать \/ PDF/});
       assert.equal(await printButton.isDisabled(),false,'print action only enabled after report is ready');
       await page.emulateMedia({media:'print'});
@@ -746,15 +1732,112 @@ try{
       assert.equal(printed.sidebar,'none','ADMIN sidebar must disappear from PDF');
       assert.equal(printed.heading,'none','interactive heading must not print');
       assert.equal(printed.overflow,'visible','season tables must not clip in PDF');
+      assert.equal(await directionTable.locator('thead th').first().evaluate(el=>getComputedStyle(el).position),'static',
+       'sticky headers must not move or cover data rows when a scrolled page prints');
       assert.equal(await doc.locator('.season-report-table-wrap table').first().evaluate(el=>getComputedStyle(el).display),
        'table','print stylesheet must restore real table layout after mobile card CSS');
       await page.emulateMedia({media:'screen'});
-      row.seasonReport='read-only season snapshot, guarded action, A4 PDF print geometry';
+      const stageFilter=page.locator('.season-stage-filter');
+      await stageFilter.locator('summary').click();
+      await stageFilter.getByRole('checkbox',{name:'2. Финал USD'}).check();
+      assert.equal(await printButton.isDisabled(),true,'pending stage changes cannot print a stale snapshot');
+      const request=page.waitForRequest(req=>new URL(req.url()).searchParams.get('stages')==='2');
+      await stageFilter.getByRole('button',{name:'Применить фильтры'}).click();
+      await request;
+      await doc.getByText('Этапы: 2. Финал USD',{exact:true}).waitFor();
+      assert.equal(await doc.getByText('1. Кубок USD',{exact:true}).count(),0);
+      assert.equal(await doc.locator('.season-report-metric').filter({hasText:'Уникальных спортсменов с заявкой'}).locator('strong').innerText(),'1');
+      assert.equal(await printButton.isDisabled(),false,'the matching report can be printed');
+      assert.equal(await classTable.getByText('151,2 дБ',{exact:true}).isVisible(),true,'stage scope applies to the class maximum');
+      await page.emulateMedia({media:'print'});
+      assert.equal(await doc.getByText('Этапы: 2. Финал USD',{exact:true}).isVisible(),true,'PDF includes the applied stage scope');
+      assert.equal(await stageFilter.isVisible(),false,'PDF omits interactive filters');
+      await page.emulateMedia({media:'screen'});
+      const direction=stageFilter.getByRole('combobox',{name:'Направление',exact:true});
+      const reportClass=stageFilter.getByRole('combobox',{name:'Класс',exact:true});
+      await direction.selectOption('dir2');
+      await reportClass.selectOption('class2');
+      await direction.selectOption('dir1');
+      assert.equal(await reportClass.inputValue(),'','class from a different direction is cleared');
+      await reportClass.selectOption('class1');
+      await stageFilter.getByRole('combobox',{name:'Команда',exact:true}).selectOption('team1');
+      assert.equal(await printButton.isDisabled(),true);
+      await stageFilter.getByRole('button',{name:'Применить фильтры'}).click();
+      await doc.getByText('Команда: USD Team',{exact:true}).waitFor();
+      assert.equal(await doc.locator('.season-report-metric').filter({hasText:'Спортсменов с результатами'}).locator('strong').innerText(),'0');
+      assert.equal(await directionTable.locator('tbody td[data-label="Доля с результатами"]').innerText(),'н/д','without measured athletes there is no denominator');
+      assert.equal(await classTable.locator('tbody td[data-label="Лучший замер"]').innerText(),'н/д','empty team scope hides the unfiltered class maximum');
+      assert.equal(await past.locator('td').first().innerText(),'н/д','no measured athletes cannot be classified');
+      await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-filtered.png`),fullPage:true});
+      await page.emulateMedia({media:'print'});
+      assert.equal(await doc.getByText('Направление: SPL',{exact:true}).isVisible(),true);
+      assert.equal(await doc.getByText('Класс: Limited 2.0',{exact:true}).isVisible(),true);
+      assert.equal(await doc.getByText('Команда: USD Team',{exact:true}).isVisible(),true);
+      if(width===1440){
+       const pdf=await page.pdf({path:path.join(output,'USD-season-report-synthetic.pdf'),preferCSSPageSize:true,printBackground:true});
+       assert.equal(pdf.subarray(0,5).toString(),'%PDF-','Chromium exports the filtered, synthetic report as PDF');
+      }
+      await page.emulateMedia({media:'screen'});
+      await stageFilter.getByRole('button',{name:'Сбросить фильтры',exact:true}).click();
+      await doc.getByText('Этапы: весь сезон',{exact:true}).waitFor();
+      assert.equal(await doc.getByText('1. Кубок USD',{exact:true}).isVisible(),true);
+      const trends=doc.getByRole('region',{name:'Динамика и возвращаемость'});
+      await trends.getByRole('table',{name:'Переходы между этапами'}).getByText('50%',{exact:true}).waitFor();
+      await page.getByRole('combobox',{name:'Сравнить с',exact:true}).selectOption('s0');
+      const ordinal=trends.getByRole('table',{name:'Сравнение посещаемости по номерам этапов'});
+      await ordinal.waitFor();
+      const last=ordinal.getByRole('row',{name:/Этап № 2/});
+      assert.match(await last.innerText(),/н\/д/,'archive without results must not look like zero attendance');
+      await directionTable.getByText('-1 · -50%',{exact:true}).waitFor();
+      assert.deepEqual(await past.locator('td').allInnerTexts(),['1','н/д','н/д'],'missing prior protocols never show fabricated changes');
+      assert.match(await retention.innerText(),/2025: результаты есть у 0 из 1/);
+      await retention.screenshot({path:path.join(output,`ADMIN-${width}-season-report-retention.png`)});
+
+      const returning=trends.getByRole('table',{name:'Переходы между этапами'});
+      assert.match(await returning.innerText(),/н\/д[\s\S]*50%/,'return rates render side by side for the same adjacent stages');
+      await doc.getByRole('region',{name:'Сводка по направлениям'}).screenshot({path:path.join(output,`ADMIN-${width}-season-report-directions.png`)});
+      await classTable.screenshot({path:path.join(output,`ADMIN-${width}-season-report-classes.png`)});
+      await page.screenshot({path:path.join(output,`ADMIN-${width}-season-report-trends.png`),fullPage:true});
+      await page.emulateMedia({media:'print'});
+      assert.equal(await directionTable.getByText('-1 · -50%',{exact:true}).isVisible(),true,'direction comparison remains in PDF');
+      assert.equal(await retentionTable.isVisible(),true,'archived participation cohorts and coverage stay in print');
+      assert.equal(await classTable.getByText('152,8 дБ',{exact:true}).isVisible(),true,'class maximum remains visible in PDF');
+      assert.equal(await returning.isVisible(),true,'the comparison is preserved in the printable document');
+      if(width===1440){
+       await page.pdf({path:path.join(output,'USD-season-trends-synthetic.pdf'),preferCSSPageSize:true,printBackground:true});
+      }
+      await page.emulateMedia({media:'screen'});
+      row.seasonReport='filters scope KPIs and PDF; ordinal comparison distinguishes no data from observed returns';
      }
      if(role==='ADMIN'&&route.startsWith('/admin/stage-report')){
       await page.locator('.usd-report-document').waitFor({state:'visible'});
-      assert.equal(await page.locator('.usd-report-metric').count(),4,'report summary has four reliable KPIs');
-      assert.equal(await page.locator('.usd-report-table').count(),2,'class and podium details remain independent');
+      const summary=page.getByRole('region',{name:'Сводные показатели'});
+      assert.equal(await summary.locator('.usd-report-summary-block').count(),3,'three concise summaries instead of duplicate KPI cards');
+      assert.match(await summary.innerText(),/Не приехали/);
+      assert.equal(await page.locator('.usd-report-fold[open]').count(),0,'all detailed lists start collapsed');
+      const roster=page.locator('details.usd-report-fold').filter({has:page.locator('summary').filter({hasText:'Полный реестр этапа'})});
+      await roster.locator('summary').click();
+      assert.match(await roster.getByRole('table',{name:'Полный реестр этапа'}).innerText(),/Тестовый/);
+      await roster.locator('summary').click();
+      await page.locator('summary').filter({hasText:'Спортивная статистика и команды'}).click();
+      assert.equal(await page.locator('.usd-report-table:not(.usd-report-detail-table)').count(),3,'class, podium and registered team people remain independent');
+      const headingOverflow=await page.locator('.usd-report-heading>span').evaluateAll(nodes=>nodes.some(el=>el.getBoundingClientRect().right>document.documentElement.clientWidth+1));
+      assert.equal(headingOverflow,false,'detail headings stay within the viewport');
+      const teamPeople=page.getByRole('table',{name:'Количество зарегистрированных людей по командам'});
+      assert.match(await teamPeople.innerText(),/USD Team/);
+      assert.equal(await teamPeople.locator('tbody tr').count(),1);
+      assert.equal(await teamPeople.locator('tbody td').last().innerText(),'1','team counts people independently of medals');
+      await page.emulateMedia({media:'print'});
+      assert.equal(await teamPeople.evaluate(el=>getComputedStyle(el).display),'table','team enrolment remains a real table in PDF');
+      await page.emulateMedia({media:'screen'});
+      await page.locator('summary').filter({hasText:'Спортивная статистика и команды'}).click();
+      assert.equal(await page.locator('.usd-report-fold[open]').count(),0);
+      await page.emulateMedia({media:'print'});
+      assert.equal(await page.locator('.usd-report-lists').isVisible(),false,'collapsed participant lists are excluded entirely from the short printout');
+      const pdf=await page.pdf({format:'A4',preferCSSPageSize:true,printBackground:true});
+      const printedPages=(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length;
+      assert.equal(printedPages,1,'compact fixture stage report fits one A4 page');
+      await page.emulateMedia({media:'screen'});
       assert.match(await page.locator('.usd-report-hero').innerText(),/Этап №1/);
       assert.match(await page.locator('.usd-report-warnings').innerText(),/Результаты не опубликованы/);
       const bg=await page.locator('.usd-report-document').evaluate(el=>getComputedStyle(el).backgroundColor);
@@ -799,7 +1882,7 @@ try{
       ];
       const surfaces=surfaceSelectors.flatMap(sel=>[...document.querySelectorAll(sel)].filter(el=>el.getBoundingClientRect().width>0).slice(0,10).map(el=>({selector:sel,bg:getComputedStyle(el).backgroundColor})));
       const darkSelectors=[
-       '.usd-live .p-profile-banner','.usd-live .p-car-banner','.usd-live .p-system',
+       '.usd-live .ath-profile','.usd-live .p-car-banner','.usd-live .p-system',
        '.usd-live .p-history-row','.usd-live .p-document-intro','.usd-live .p-contact-story',
        '.usd-live .p-about-hero','.usd-live .p-partner-card','.usd-live .p-news-card',
        '.usd-live .p-team-card','.usd-live .public-stage-card','.usd-live .public-record-card',
@@ -895,14 +1978,15 @@ try{
      if(route.endsWith('/offline')){
       assert.match(await page.locator('main .p-error[role="alert"]').innerText(),/Не удалось/);
       await page.screenshot({path:path.join(output,`${role??'PUBLIC'}-${width}-${route.replaceAll('/','_')}-error.png`)});
-      await page.getByRole('button',{name:'Попробовать ещё раз',exact:true}).click();
-      await page.locator(route.startsWith('/participants/')?'.p-profile-banner':'.public-stage-detail').waitFor();
+      await page.getByRole('button',{name:route.startsWith('/participants/')?'Повторить загрузку':'Попробовать ещё раз',exact:true}).click();
+      await page.locator(route.startsWith('/participants/')?'.ath-profile':'.public-stage-detail').waitFor();
       assert.equal(await page.locator('main .p-error[role="alert"]').count(),0);row.errorRecovery='503 shown as failure, retry loaded entity';
      }
      if(route==='/stages/%E0%A4%A'||route==='/unknown-page')assert.match(await page.locator('main').innerText(),/не найдена/i);
      if(route==='/partners'){
       for(const tier of ['general','premium','regular'])assert.equal(await page.locator('.usd-partner-tier--'+tier+' .usd-partner-card').count(),1,'partner tier '+tier);
       assert.equal(await page.getByText('Скрытый тестовый').count(),0,'hidden partner must not appear');
+      assert.equal(await page.locator('.usd-partner-showcase').getByText(studioFixture.name,{exact:true}).count(),0,'directory-only studio is not a sponsor');
       row.partnerHierarchy='all three CMS tiers rendered; hidden partner excluded';
      }
      if(route==='/'&&role===null){
@@ -920,8 +2004,79 @@ try{
       await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();
       await page.getByRole('button',{name:'Перейти к классам',exact:true}).waitFor();row.registrationRecovery='503 calendar retry restores registration';
      }
+     if(role===null&&route==='/hall-of-fame?view=compare'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const sections=page.getByRole('navigation',{name:'Разделы Зала славы'});
+      for(const name of ['Победы','Сравнение']){
+       const tab=sections.getByRole('button',{name,exact:true});
+       await tab.press('Enter');
+       await sections.getByRole('button',{name,exact:true,pressed:true}).waitFor();
+       assert.equal(await sections.locator('[aria-pressed=true]').count(),1);
+       const colors=await sections.locator('button').evaluateAll(nodes=>nodes.map(el=>{
+        const s=getComputedStyle(el);
+        return {active:el.getAttribute('aria-pressed')==='true',paint:[s.backgroundImage,s.backgroundColor,s.borderColor,s.color].join('|')};
+       }));
+       assert.ok(colors.every(row=>row.active||row.paint!==colors.find(item=>item.active).paint),'active section must differ without relying on focus');
+      }
+      const compare=page.getByRole('region',{name:'Сравнение спортсменов USD',exact:true});
+      await compare.getByRole('searchbox',{name:'Найти спортсмена для сравнения',exact:true}).fill('Тестовый');
+      for(const name of ['Иван','Пётр','Антон','Олег']){
+       const options=compare.getByRole('group',{name:'Найденные спортсмены',exact:true});
+       await options.getByRole('button',{name:new RegExp(name)}).click();
+      }
+      await compare.getByText('Выбрано 4 из 4',{exact:true}).waitFor();
+      const selection=compare.getByRole('group',{name:'Выбрано спортсменов',exact:true});
+      assert.equal(await selection.getByRole('button',{name:/Убрать спортсмена/}).count(),4);
+      assert.equal(new URL(page.url()).searchParams.get('athletes'),'p1,p2compare,p3compare,p4compare');
+      await compare.getByRole('button',{name:'Сравнить результаты',exact:true}).press('Enter');
+      const heading=compare.getByRole('heading',{name:'Результаты сравнения',exact:true});
+      await heading.waitFor();
+      await page.waitForFunction(()=>document.activeElement?.textContent==='Результаты сравнения');
+      assert.ok(await heading.evaluate(node=>{
+       const r=node.getBoundingClientRect();
+       return r.top>=0&&r.bottom<=innerHeight&&node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      }),'keyboard focus must land above the dock, clear of the header');
+
+      const results=compare.getByRole('region',{name:'Лучшие сопоставимые замеры',exact:true});
+      await results.getByText('Н/д',{exact:true}).waitFor();
+      await results.getByText('0',{exact:true}).waitFor();
+      assert.equal(await results.getByText('160',{exact:true}).count(),0);
+      assert.equal(await results.getByRole('link',{name:'Кубок USD',exact:true}).count(),3);
+      await compare.getByRole('combobox',{name:'Сезон сравнения',exact:true}).selectOption('2025');
+      await results.getByText('Нет сопоставимых опубликованных результатов.',{exact:true}).waitFor();
+      await compare.getByRole('combobox',{name:'Сезон сравнения',exact:true}).selectOption('2026');
+      await results.getByText('0',{exact:true}).waitFor();
+      await compare.screenshot({path:path.join(output,`USD-COMPARE-${width}.png`)});
+      await results.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      if(width<=600){
+       const visible=await results.evaluate(node=>{
+        const dock=document.querySelector('.u-mobile-dock');
+        return !dock||node.getBoundingClientRect().bottom<=dock.getBoundingClientRect().top;
+       });
+       assert.ok(visible,'comparison card is fully readable above the mobile navigation');
+      }
+      await results.screenshot({path:path.join(output,`USD-COMPARE-RESULTS-${width}.png`)});
+      const names=await selection.locator('strong').allTextContents();
+      for(const link of [compare.locator('.usd-compare-overview a').first(),results.getByRole('link',{name:'Кубок USD',exact:true}).first()]){
+       const destination=await link.getAttribute('href');
+       await link.click();
+       await page.waitForURL(url=>url.pathname+url.search===destination);
+       await page.goBack();
+       await results.getByText('0',{exact:true}).waitFor();
+       assert.equal(await compare.getByRole('combobox',{name:'Сезон сравнения',exact:true}).inputValue(),'2026');
+       assert.deepEqual(await selection.locator('strong').allTextContents(),names);
+       assert.equal(new URL(page.url()).searchParams.get('view'),'compare');
+      }
+      await compare.getByRole('button',{name:'Убрать спортсмена 4',exact:true}).click();
+      await compare.getByText('Выбрано 3 из 4',{exact:true}).waitFor();
+     }
      if(route==='/participants/p1'){
-      assert.match(await page.locator('.p-profile-banner').innerText(),/Тестовый Иван/);
+      assert.match(await page.locator('.ath-profile').innerText(),/Тестовый Иван/);
+      assert.match(await page.locator('.ath-best').innerText(),/150,25/);
+      await page.getByRole('button',{name:'Награды',exact:true}).click();
+      assert.match(await page.locator('.ath-awards').innerText(),/Победитель/);
+      await page.getByRole('button',{name:'Результаты',exact:true}).click();
       await page.getByRole('button',{name:'Показать результаты',exact:true}).click();
       await page.locator('.p-entry-results strong').waitFor();
       assert.match(await page.locator('.p-entry-results').innerText(),/150,25/);
@@ -962,8 +2117,939 @@ try{
        row.rulesAdminPreview='numbered DOCX preview passed';
       }
       if(route==='/records')assert.equal(await page.locator('.public-record-card').count(),7,'all seven published synthetic record fixtures are rendered');
-     if(route==='/cars')assert.equal(await page.locator('.p-car-card').count(),1,'public directory renders public cars');
-     if(route==='/cars/car1')assert.match(await page.locator('.p-car-banner').innerText(),/Lada Vesta/);
+     if(route==='/cars'){
+      assert.equal(await page.locator('.p-car-card').count(),0,'separate public vehicle catalog is retired');
+      assert.ok(await page.locator('main a[href="/participants?garage=1"]').count(),'legacy URL offers the participant directory filtered to public garages');
+     }
+     if(route==='/participants/p1'&&role===null){
+      await page.getByRole('button',{name:'Гараж',exact:true}).click();
+      await page.locator('.passport-car-card').first().click();
+      assert.match(await page.locator('.passport-car-hero').innerText(),/Lada Vesta/);
+      assert.match(await page.locator('.passport-panel').first().innerText(),/Pioneer/);
+      assert.match(await page.locator('.passport-car-best').innerText(),/150,25/);
+      assert.equal(new URL(page.url()).pathname,'/participants/p1');
+      await page.getByRole('button',{name:'Все автомобили участника'}).click();
+      assert.equal(await page.locator('.passport-car-card').count(),1);
+      row.publicGarage='inline vehicle passport, equipment, measured results, return to garage';
+     }
+     if(route==='/cars/car1'){
+      assert.match(await page.locator('.p-car-banner').innerText(),/Lada Vesta/);
+      const journal=page.getByRole('region',{name:'Бортжурнал автомобиля'});
+      await journal.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+     }
+     if(role==='PARTICIPANT'&&route==='/cars/car1'){
+      const journal=page.getByRole('region',{name:'Бортжурнал автомобиля'});
+      const follow=journal.getByRole('button',{name:'Подписка на машину',exact:true});
+      const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await keepEssential.isVisible())await keepEssential.click();
+      await follow.evaluate(node=>node.scrollIntoView({block:'center'}));
+      await follow.click();
+      await follow.and(page.locator('[aria-pressed="true"]')).waitFor();
+      await journal.getByRole('link',{name:'Мои подписки',exact:true}).click();
+      const feed=page.getByRole('region',{name:'Лента бортжурналов'});
+      await feed.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      await feed.getByRole('button',{name:'Машины в подписках'}).click();
+      await feed.getByRole('region',{name:'Машины в подписках'}).getByRole('link',{name:'Lada Vesta'}).waitFor();
+      await feed.screenshot({path:path.join(output,`GARAGE-${width}-following.png`)});
+      await feed.getByRole('link',{name:'Читать статью',exact:true}).click();
+      await follow.and(page.locator('[aria-pressed="true"]')).waitFor();
+      const discussion=page.getByRole('region',{name:'Обсуждение',exact:true});
+      const discuss=async el=>{await el.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await el.click()};
+      await discuss(discussion.getByRole('button',{name:'Отметка «Нравится», 0'}));
+      await discussion.getByRole('button',{name:'Отметка «Нравится», 1'}).and(page.locator('[aria-pressed="true"]')).waitFor();
+      await discussion.getByLabel('Комментарий',{exact:true}).fill('Подскажите объём короба.');
+      await discuss(discussion.getByRole('button',{name:'Отправить комментарий'}));
+      await discussion.getByText('Подскажите объём короба.',{exact:true}).waitFor();
+      await discuss(discussion.getByRole('button',{name:'Изменить комментарий'}));
+      await discussion.getByRole('textbox',{name:'Текст комментария',exact:true}).fill('Какой итоговый объём короба?');
+      await discuss(discussion.getByRole('button',{name:'Сохранить',exact:true}));
+      await discussion.getByText('Какой итоговый объём короба?',{exact:true}).waitFor();
+      await discussion.screenshot({path:path.join(output,`GARAGE-${width}-discussion.png`)});
+      await discuss(discussion.getByRole('button',{name:'Пожаловаться на комментарий'}));
+      await discussion.getByRole('combobox',{name:'Причина жалобы',exact:true}).selectOption('OTHER');
+      await discussion.getByLabel('Дополнение',{exact:true}).fill('Тестовая жалоба');
+      await discuss(discussion.getByRole('button',{name:'Отправить жалобу',exact:true}));
+      await discussion.getByText('Жалоба отправлена модератору.',{exact:true}).waitFor();
+      await follow.evaluate(node=>node.scrollIntoView({block:'center'}));
+      await follow.click();
+      await follow.and(page.locator('[aria-pressed="false"]')).waitFor();
+      await journal.getByRole('link',{name:'Мои подписки',exact:true}).click();
+      await feed.getByText('В подписках пока нет опубликованных статей.').waitFor();
+     }
+     if(role===null&&route==='/market?category=CLOTHING'){
+      const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentMarket.isVisible())await consentMarket.click();
+      const catalog=page.getByRole('region',{name:'Каталог USD Market'});
+      const click=async locator=>{await locator.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await locator.click()};
+      const search=catalog.getByRole('searchbox',{name:'Товар, вариант или артикул',exact:true});
+      const point=catalog.getByRole('combobox',{name:'Точка получения',exact:true});
+      await search.fill('XL');
+      const filters=catalog.getByRole('button',{name:/^Фильтры/});
+      if(await filters.isVisible())await click(filters);
+      await point.selectOption('fixture-stage-point');
+      assert.equal(await catalog.getByRole('combobox',{name:'Наличие',exact:true}).isDisabled(),true);
+      await click(catalog.getByRole('button',{name:'Найти',exact:true}));
+      await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
+      await catalog.getByText(/2.100.*₽/).waitFor();
+      await catalog.screenshot({path:path.join(output,`USD-MARKET-FILTERED-${width}.png`)});
+      await click(catalog.getByRole('link',{name:'Футболка USD',exact:true}));
+      const detail=page.getByRole('region',{name:'Карточка товара'});
+      await detail.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
+      const xlChoice=detail.getByRole('radio',{name:'Чёрная · XL',exact:true});
+      assert.equal(await xlChoice.inputValue(),'fixture-sku-xl');
+      assert.equal(await xlChoice.isChecked(),true);
+      await detail.getByText(/2.100.*₽/).waitFor();
+      assert.equal(await detail.getByRole('combobox').count(),0);
+      assert.equal(await detail.getByRole('group',{name:'Способ получения',exact:true}).count(),0);
+      assert.equal(await detail.getByRole('button',{name:'В корзину',exact:true}).isEnabled(),true);
+      await click(detail.getByRole('link',{name:'К каталогу',exact:true}));
+      await catalog.getByText('В наличии в точке «Тестовая точка этапа»',{exact:true}).waitFor();
+      assert.equal(await search.inputValue(),'XL');
+      await click(catalog.getByRole('link',{name:'Сбросить',exact:true}));
+      await page.waitForURL(url=>url.pathname==='/market'&&!url.search);
+      await page.waitForFunction(()=>document.querySelector('.usd-market-search input[type="search"]')?.value==='');
+     }
+     if((role===null||role==='PARTICIPANT')&&route==='/market'){
+      const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentMarket.isVisible())await consentMarket.click();
+      const clickMarket=async button=>{await button.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await button.click()};
+      const catalog=page.getByRole('region',{name:'Каталог USD Market'});
+      await clickMarket(catalog.getByRole('link',{name:'Футболка USD',exact:true}));
+      const product=page.getByRole('region',{name:'Карточка товара'});
+      await product.getByRole('img',{name:'Футболка USD',exact:true}).evaluate(node=>node.decode());
+      await product.getByRole('heading',{name:'Футболка USD',level:1}).waitFor();
+      await clickMarket(product.getByRole('button',{name:'В корзину',exact:true}));
+      await clickMarket(product.getByRole('link',{name:'Открыть корзину',exact:true}));
+      const cart=page.getByRole('region',{name:'Корзина',exact:true});
+      await cart.getByRole('heading',{name:'Футболка USD'}).waitFor();
+      await cart.getByRole('group',{name:'Способ получения',exact:true}).waitFor();
+      if(role===null){
+       await cart.getByRole('link',{name:'Войти для оформления'}).waitFor();
+      }else{
+       await cart.getByRole('radio',{name:'Получение на этапе · Тестовый этап USD'}).check();
+       await clickMarket(cart.getByRole('button',{name:'Оформить тестовый резерв',exact:true}));
+       const order=page.getByRole('region',{name:'Тестовый заказ'});
+       await order.getByText('В тестовом резерве',{exact:true}).waitFor();
+       await order.getByText('Оплата не принималась.',{exact:true}).waitFor();
+       await order.screenshot({path:path.join(output,`GARAGE-${width}-market.png`)});
+       if(width===390||width===1440){
+        const sandbox=order.getByRole('region',{name:'Тестовая оплата и получение'});
+        await sandbox.getByText('Получение на этапе',{exact:true}).waitFor();
+        assert.equal(await sandbox.locator('select,input[type="radio"]').count(),0);
+        await clickMarket(sandbox.getByRole('button',{name:'Подтвердить способ и сумму',exact:true}));
+        const confirm=sandbox.getByRole('checkbox',{name:/Подтверждаю тестовую операцию/});
+        await confirm.check();
+        await clickMarket(sandbox.getByRole('button',{name:'Симулировать отказ',exact:true}));
+        await sandbox.getByText(/Симуляция отклонена/).waitFor();
+        await confirm.check();
+        await clickMarket(sandbox.getByRole('button',{name:'Симулировать успех',exact:true}));
+        await sandbox.getByText('Симуляция завершена. Реальные деньги не списаны.',{exact:true}).waitFor();
+        await order.getByRole('region',{name:'Сумма тестового заказа',exact:true}).getByText('Без доплаты',{exact:true}).waitFor();
+        await sandbox.screenshot({path:path.join(output,`GARAGE-${width}-market-sandbox.png`)});
+        await clickMarket(order.getByRole('button',{name:'Показать QR и PIN',exact:true}));
+        await order.getByRole('img',{name:'Одноразовый QR-код тестового заказа'}).waitFor();
+        await order.getByText('0123456789',{exact:true}).waitFor();
+        await order.getByRole('region',{name:'Код тестовой выдачи',exact:true}).screenshot({path:path.join(output,`GARAGE-${width}-market-pickup.png`)});
+       }else{
+        await clickMarket(order.getByRole('button',{name:'Отменить резерв',exact:true}));
+        await clickMarket(order.getByRole('button',{name:'Подтвердить отмену',exact:true}));
+        await order.getByText('Отменён',{exact:true}).waitFor();
+       }
+      }
+     }
+     if(role==='PARTICIPANT'&&route==='/market/orders/fixture-return-order'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const returns=page.getByRole('region',{name:'Тестовые возвраты заказа',exact:true});
+      const form=returns.getByRole('form',{name:'Заявка на тестовый возврат',exact:true});
+      await form.getByRole('textbox',{name:'Причина',exact:true}).fill('Тестовый возврат покупателя');
+      const send=form.getByRole('button',{name:'Запросить тестовый возврат',exact:true});
+      await send.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await send.click();
+      await returns.getByText('Заявка на тестовый возврат отправлена.',{exact:true}).waitFor();
+      await returns.getByRole('listitem').getByText(/Заявка на возврат/).waitFor();
+      assert.equal(await returns.getByRole('listitem').count(),1);
+      assert.equal(await form.count(),0,'issued SKU is no longer available once the request is in history');
+      await returns.screenshot({path:path.join(output,`MARKET-${width}-returns.png`)});
+      row.marketReturn='issued-item-only return request, no real refund';
+     }
+     if(role==='PARTICIPANT'&&route==='/market/orders/fixture-courier-order'){
+      const summary=page.getByRole('region',{name:'Сумма тестового заказа',exact:true});
+      await summary.getByText(/1.700.*₽/).waitFor();
+      await summary.getByText(/290.*₽/).waitFor();
+      await summary.getByText(/1.990.*₽/).waitFor();
+      await summary.getByText(/Это не кассовый чек/).waitFor();
+      await summary.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await summary.screenshot({path:path.join(output,`USD-MARKET-BUYER-PAYMENT-${width}.png`)});
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const tracked=page.getByRole('region',{name:'Тестовая доставка заказа',exact:true});
+      await tracked.getByRole('status').getByText('Доставлено',{exact:true}).waitFor();
+      await tracked.getByText('USD-TST-ABBABBABBABB',{exact:true}).waitFor();
+      await tracked.getByRole('button',{name:'Обновить статус доставки',exact:true}).click();
+      await tracked.getByRole('status').getByText('Доставлено',{exact:true}).waitFor();
+      await tracked.screenshot({path:path.join(output,`MARKET-COURIER-${width}.png`)});
+     }
+     if(role==='PARTICIPANT'&&route==='/market/orders/fixture-offline-order'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const offline=page.getByRole('region',{name:'Локальный тестовый QR',exact:true});
+      await offline.getByRole('button',{name:'Показать локальный QR',exact:true}).click();
+      await offline.getByRole('img',{name:'Локальный QR-код тестового заказа',exact:true}).waitFor();
+      assert.equal(await offline.getByRole('button',{name:'Показать QR и PIN',exact:true}).count(),0);
+      await offline.screenshot({path:path.join(output,`MARKET-OFFLINE-QR-${width}.png`)});
+     }
+     if(role==='PARTICIPANT'&&route==='/market/product/fixture-shirt'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const offered=page.getByRole('region',{name:'Тестовый предзаказ',exact:true});
+      await offered.getByRole('button',{name:'Записать тестовую заявку',exact:true}).click();
+      await offered.getByText('Заявка записана.',{exact:false}).waitFor();
+      await offered.screenshot({path:path.join(output,`MARKET-PREORDER-${width}.png`)});
+     }
+     if(role==='PARTICIPANT'&&route==='/market/orders?view=preorders'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const own=page.getByRole('region',{name:'Мои тестовые предзаказы',exact:true});
+      await own.getByRole('button',{name:'Отозвать заявку',exact:true}).click();
+      await own.getByText('Заявка отменена.',{exact:true}).waitFor();
+     }
+     if((role===null||role==='PARTICIPANT')&&route==='/market/desk'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      if(role===null){
+       await page.getByRole('link',{name:'Войти в USD',exact:true}).waitFor();
+       assert.equal(await page.getByRole('textbox',{name:'Номер или QR заказа',exact:true}).count(),0);
+      }else{
+       const desk=page.getByRole('region',{name:'Тестовая выдача',exact:true});
+       await desk.getByRole('textbox',{name:'Номер или QR заказа',exact:true}).fill('USD-MARKET/1/12345678-9abc-4def-8abc-123456789abc/0123456789');
+       await desk.getByRole('button',{name:'Найти тестовый заказ',exact:true}).click();
+       await desk.getByText('Выдача на этапе · Тестовый этап USD',{exact:true}).waitFor();
+       assert.equal(await page.getByRole('link',{name:'Управление',exact:true}).count(),0);
+       await desk.getByRole('button',{name:'Подтвердить тестовую выдачу',exact:true}).click();
+       await desk.getByText(/Тестовый заказ уже выдан/).waitFor();
+       await desk.screenshot({path:path.join(output,`MARKET-DESK-${width}.png`)});
+      }
+     }
+     if(role==='ADMIN'&&route==='/admin/market'){
+      const consentMarket=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentMarket.isVisible())await consentMarket.click();
+      const areas=page.getByRole('navigation',{name:'Области управления USD Market',exact:true});
+      const chooseArea=async label=>{
+       const item=areas.getByRole('button',{name:label,exact:true});
+       await item.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+       await item.click();
+      };
+      assert.equal(await page.getByRole('button',{name:'Автономная выдача',exact:true}).count(),0,'catalog does not render unrelated market actions');
+      await chooseArea('Склад');
+      await page.getByRole('button',{name:'Остатки',exact:true}).click();
+      const stock=page.getByRole('form',{name:'Движение товара',exact:true});
+      await stock.getByRole('combobox',{name:'Точка получения',exact:true}).selectOption('fixture-point');
+      await stock.getByRole('combobox',{name:'Вариант товара',exact:true}).selectOption('fixture-sku');
+      await stock.getByRole('spinbutton',{name:'Количество',exact:true}).fill('1');
+      await stock.getByRole('textbox',{name:'Причина',exact:true}).fill('Тестовый приход');
+      await stock.getByRole('button',{name:'Записать движение',exact:true}).click();
+      await page.getByRole('region',{name:'История движений',exact:true}).getByText(/Тестовый приход/).waitFor();
+      await chooseArea('Получение');
+      await page.getByRole('button',{name:'Заказы',exact:true}).click();
+      const board=page.getByRole('region',{name:'Тестовые заказы USD Market',exact:true});
+      const filters=board.getByRole('form',{name:'Фильтры тестовых заказов',exact:true});
+      await filters.getByRole('searchbox',{name:'Номер заказа',exact:true}).fill('1234');
+      await filters.getByRole('combobox',{name:'Оплата и резерв',exact:true}).selectOption('TEST_PAID');
+      await filters.getByRole('combobox',{name:'Способ получения',exact:true}).selectOption('EVENT');
+      await filters.getByRole('button',{name:'Найти заказы',exact:true}).click();
+      await board.getByRole('heading',{name:'Заказ №12345678',exact:true}).waitFor();
+      await board.getByText('В работе: 1 · Завершено: 0',{exact:true}).waitFor();
+      await filters.getByRole('combobox',{name:'Этап',exact:true}).selectOption('stage1');
+      assert.equal(await filters.getByRole('combobox',{name:'Способ получения',exact:true}).isDisabled(),true);
+      await filters.getByRole('combobox',{name:'Выдача на этапе',exact:true}).selectOption('1');
+      assert.equal(await filters.getByRole('combobox',{name:'Оплата и резерв',exact:true}).isDisabled(),true);
+      await filters.getByRole('button',{name:'Найти заказы',exact:true}).click();
+      const summary=board.getByRole('region',{name:'Сводка выдачи по этапу',exact:true});
+      await summary.getByText('1 заказ · остаток 2 шт.',{exact:true}).waitFor();
+      await summary.getByText(/до загрузки журнала/).waitFor();
+      await summary.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await summary.screenshot({path:path.join(output,`MARKET-STAGE-HANDOFF-${width}.png`)});
+      await board.screenshot({path:path.join(output,`MARKET-ORDER-BOARD-${width}.png`)});
+      await board.getByRole('button',{name:'Открыть в выдаче',exact:true}).click();
+      assert.equal(new URL(page.url()).searchParams.get('tab'),'issue');
+      const desk=page.getByRole('region',{name:'Тестовая выдача',exact:true});
+      assert.equal(await desk.getByRole('textbox',{name:'Номер или QR заказа'}).inputValue(),'12345678-9abc-4def-8abc-123456789abc');
+      await desk.getByRole('textbox',{name:'Номер или QR заказа'}).fill('USD-MARKET/1/12345678-9abc-4def-8abc-123456789abc/0123456789');
+      await desk.getByRole('button',{name:'Найти тестовый заказ'}).click();
+      await desk.getByRole('spinbutton',{name:/К выдаче:/}).fill('1');
+      await desk.getByRole('button',{name:'Подтвердить тестовую выдачу'}).click();
+      await desk.getByText(/Часть тестового заказа выдана/).waitFor();
+      await desk.getByText(/выдано 1 из 2/).waitFor();
+      const returnsTab=page.getByRole('button',{name:'Тестовые возвраты',exact:true});
+      await returnsTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await returnsTab.click();
+      const returns=page.getByRole('region',{name:'Возвраты магазина',exact:true});
+      await returns.getByRole('button',{name:'Принять в карантин',exact:true}).click();
+      await returns.getByRole('button',{name:'Подтвердить: Принять в карантин',exact:true}).click();
+      await returns.getByRole('status').getByText('Принят в карантин.',{exact:true}).waitFor();
+      await chooseArea('Склад');
+      const transferTab=page.getByRole('button',{name:'Перемещения',exact:true});
+      await transferTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await transferTab.click();
+      const transit=page.getByRole('region',{name:'Перемещения товара',exact:true});
+      await transit.getByText('В пути',{exact:false}).first().waitFor();
+      await transit.getByRole('button',{name:'Принять на точке',exact:true}).click();
+      await transit.getByRole('textbox',{name:'Причина завершения',exact:true}).fill('Сверено тестовое количество');
+      await transit.getByRole('button',{name:'Подтвердить приёмку',exact:true}).click();
+      await transit.getByText('Принято на точке.',{exact:true}).waitFor();
+      await transit.screenshot({path:path.join(output,`MARKET-TRANSFER-${width}.png`)});
+      const reports=page.getByRole('button',{name:'Отчёт по складу',exact:true});
+      await reports.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await reports.click();
+      const stockReport=page.getByRole('region',{name:'Складской отчёт',exact:true});
+      await stockReport.getByRole('region',{name:'Таблица складских остатков'}).getByText(/Футболка USD/).waitFor();
+      const downloadIntent=page.waitForEvent('download');
+      await stockReport.getByRole('button',{name:'Скачать CSV по фильтрам'}).click();
+      assert.equal((await downloadIntent).suggestedFilename(),'USD-Market-остатки-тест.csv');
+      await stockReport.getByRole('checkbox',{name:'Только низкий остаток',exact:true}).check();
+      await stockReport.getByRole('spinbutton',{name:'Доступно не больше, шт.',exact:true}).fill('0');
+      await stockReport.getByRole('button',{name:'Показать остатки',exact:true}).click();
+      await stockReport.getByText('Для выбранных условий остатков нет.',{exact:true}).waitFor();
+      const journalTab=page.getByRole('button',{name:'Журнал движений',exact:true});
+      await journalTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await journalTab.click();
+      const journal=page.getByRole('region',{name:'Журнал складских движений'});
+      const journalEntries=journal.getByRole('region',{name:'Записи складских движений'});
+      await journalEntries.getByText('Фактически на полке три единицы',{exact:true}).waitFor();
+      await journal.getByLabel('С даты',{exact:true}).fill('2026-12-11');
+      await journal.getByLabel('Точка',{exact:true}).selectOption('fixture-point');
+      const skuFilter=journal.getByLabel('Артикул варианта',{exact:true});
+      await skuFilter.fill(await journalEntries.getByText(/^USD-SHIRT-/).innerText());
+      await journal.getByLabel('Тип движения',{exact:true}).selectOption('CYCLE_COUNT');
+      await journal.getByRole('button',{name:'Показать движения',exact:true}).click();
+      await journalEntries.getByText('Сотрудник: Тестовый сотрудник',{exact:true}).waitFor();
+      if(AxeBuilder){
+       const axe=await new AxeBuilder({page}).include('section[aria-label="Журнал складских движений"]')
+        .withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+       assert.deepEqual(axe.violations.map(item=>item.id),[],'stock journal has no scoped WCAG A/AA violations');
+      }
+      await journalEntries.screenshot({path:path.join(output,`USD-MARKET-JOURNAL-${width}.png`)});
+      await skuFilter.fill('NO-MATCH');
+      const journalDownload=page.waitForEvent('download');
+      await journal.getByRole('button',{name:'Скачать CSV журнала',exact:true}).click();
+      assert.equal((await journalDownload).suggestedFilename(),'USD-Market-движения-тест.csv');
+      await journal.getByRole('button',{name:'Показать движения',exact:true}).click();
+      await journal.getByText('За выбранный период таких движений нет.',{exact:true}).waitFor();
+      const receivingTab=page.getByRole('button',{name:'Поставки',exact:true});
+      await receivingTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await receivingTab.click();
+      const receiving=page.getByRole('region',{name:'Поставщики и приходные партии',exact:true});
+      const lotForm=receiving.getByRole('form',{name:'Приход новой партии'});
+      await lotForm.getByRole('combobox',{name:'Поставщик',exact:true}).selectOption('fixture-supplier');
+      await lotForm.getByRole('combobox',{name:'Товар',exact:true}).selectOption('fixture-sku');
+      await lotForm.getByRole('combobox',{name:'Склад',exact:true}).selectOption('fixture-point');
+      await lotForm.getByRole('textbox',{name:'Код партии'}).fill('LOT-23');
+      await lotForm.getByLabel('Дата прихода',{exact:true}).fill('2026-12-13');
+      await lotForm.getByRole('spinbutton',{name:'Количество'}).fill('2');
+      await lotForm.getByRole('textbox',{name:'Закупка за штуку, ₽'}).fill('600');
+      const saveLot=lotForm.getByRole('button',{name:'Записать тестовый приход',exact:true});
+      await saveLot.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await saveLot.click();
+      await receiving.getByText('Тестовый приход записан. Остаток обновлён один раз.',{exact:true}).waitFor();
+
+      const countTab=page.getByRole('button',{name:'Инвентаризация',exact:true});
+      await countTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await countTab.click();
+      const countPanel=page.getByRole('region',{name:'Инвентаризация USD Market',exact:true});
+      const picker=countPanel.getByRole('form',{name:'Позиция для сверки',exact:true});
+      await picker.getByRole('combobox',{name:'Точка',exact:true}).selectOption('fixture-point');
+      await picker.getByRole('combobox',{name:'Товар',exact:true}).selectOption('fixture-sku');
+      await picker.getByRole('button',{name:'Открыть сверку',exact:true}).click();
+      const countForm=countPanel.getByRole('form',{name:'Сверка физического остатка',exact:true});
+      const shelf=countForm.getByRole('spinbutton',{name:'Фактически на полке, шт.',exact:true});
+      await shelf.fill('1');
+      await countForm.getByRole('textbox',{name:'Причина сверки',exact:true}).fill('Сверка тестовой полки');
+      await countForm.getByText('Насчитано меньше резерва. Проверьте полку и заказы.',{exact:true}).waitFor();
+      const submitCount=countForm.getByRole('button',{name:'Подтвердить сверку',exact:true});
+      assert.equal(await submitCount.isDisabled(),true);
+      await shelf.fill('3');
+      await countForm.getByText('Изменение на полке: -1 шт. Резерв не изменится.',{exact:true}).waitFor();
+      await submitCount.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await submitCount.click();
+      await countPanel.getByText('Сверка записана. Изменение на полке: -1 шт.',{exact:true}).waitFor();
+      await countPanel.getByText('Сверка тестовой полки',{exact:true}).waitFor();
+      await countPanel.screenshot({path:path.join(output,`MARKET-COUNT-${width}.png`)});
+
+      await chooseArea('Каталог');
+      const labelTab=page.getByRole('button',{name:'Этикетки',exact:true});
+      await labelTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await labelTab.click();
+      const labels=page.getByRole('region',{name:'Этикетки USD Market',exact:true});
+      const format=labels.getByRole('form',{name:'Параметры этикетки',exact:true});
+      await format.getByRole('combobox',{name:'Вариант для этикетки',exact:true}).selectOption('fixture-sku');
+      await format.getByRole('spinbutton',{name:'Число копий',exact:true}).fill('2');
+      const labelPreview=labels.getByRole('region',{name:'Предпросмотр этикетки',exact:true});
+      await labelPreview.getByText('USD-SHIRT-M',{exact:true}).waitFor();
+      assert.equal(await page.locator('.usd-market-label-paper svg').count(),2);
+      assert.equal(await page.locator('.usd-market-label-paper').isVisible(),false);
+      await page.evaluate(()=>{window.print=()=>document.body.dataset.marketPrint='called'});
+      await format.getByRole('button',{name:'Печать этикеток',exact:true}).click();
+      assert.equal(await page.locator('body').getAttribute('data-market-print'),'called');
+      await page.emulateMedia({media:'print'});
+      assert.equal(await page.locator('.usd-market-label-paper').isVisible(),true);
+      assert.equal(await labels.isVisible(),false,'the admin interface must not appear on the print sheet');
+      const pdf=await page.pdf({path:path.join(output,`MARKET-LABEL-${width}.pdf`),format:'A4',printBackground:true});
+      assert.ok(pdf.length>3000);
+      await page.emulateMedia({media:'screen'});
+      await labelPreview.screenshot({path:path.join(output,`MARKET-LABEL-${width}.png`)});
+      await format.getByRole('combobox',{name:'Вариант для этикетки',exact:true}).selectOption('fixture-label-ean');
+      const stockSource=format.getByRole('radio',{name:'Складской USD',exact:true});
+      const manufacturerSource=format.getByRole('radio',{name:'EAN-13 производителя',exact:true});
+      const stockLabel='Внутренний штрихкод USD:USD-SHIRT-L';
+      const manufacturerLabel='Штрихкод EAN-13 4006381333931';
+      const printedLabels=page.locator('.usd-market-label-paper svg');
+      const assertPrinted=async expected=>assert.deepEqual(
+       await printedLabels.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),[expected,expected]);
+      // Having an EAN on file must never silently replace the permanent warehouse code.
+      assert.equal(await stockSource.isChecked(),true);
+      await labelPreview.getByRole('img',{name:stockLabel,exact:true}).waitFor();
+      await labelPreview.getByText('USD-SHIRT-L',{exact:true}).waitFor();
+      await assertPrinted(stockLabel);
+      await manufacturerSource.check();
+      await labelPreview.getByRole('img',{name:manufacturerLabel,exact:true}).waitFor();
+      await labelPreview.getByText('EAN-13 производителя · USD-SHIRT-L',{exact:true}).waitFor();
+      await assertPrinted(manufacturerLabel);
+      await labelPreview.screenshot({path:path.join(output,`MARKET-EAN-${width}.png`)});
+      await stockSource.check();
+      await labelPreview.getByRole('img',{name:stockLabel,exact:true}).waitFor();
+      await assertPrinted(stockLabel);
+
+      await chooseArea('Получение');
+      const accessTab=page.getByRole('button',{name:'Сотрудники выдачи',exact:true});
+      await accessTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await accessTab.click();
+      const access=page.getByRole('region',{name:'Сотрудники тестовой выдачи',exact:true});
+      const grant=access.getByRole('form',{name:'Выдать доступ сотруднику',exact:true});
+      await grant.getByRole('textbox',{name:'Почта аккаунта USD',exact:true}).fill('staff@example.invalid');
+      await grant.getByRole('combobox',{name:'Точка выдачи',exact:true}).selectOption('fixture-point');
+      await grant.getByRole('combobox',{name:'Способ получения',exact:true}).selectOption('EVENT');
+      await grant.getByRole('button',{name:'Открыть доступ на 24 часа',exact:true}).click();
+      await access.getByText('Доступ к тестовой выдаче открыт на 24 часа.',{exact:true}).waitFor();
+      await access.getByRole('button',{name:'Отозвать доступ',exact:true}).click();
+      await access.getByText('Доступ к тестовой выдаче отозван.',{exact:true}).waitFor();
+
+      const shippingTab=page.getByRole('button',{name:'Доставка',exact:true});
+      await shippingTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await shippingTab.click();
+      const courier=page.getByRole('region',{name:'Тестовые отправления',exact:true});
+      for(const [label,result] of [
+       ['Отметить сборку','Тестовый заказ: собрано.'],
+       ['Отметить отправку','Тестовый заказ: в пути.'],
+       ['Отметить получение','Тестовый заказ: доставлено.'],
+      ]){
+       await courier.getByRole('button',{name:label,exact:true}).click();
+       await courier.getByRole('button',{name:'Подтвердить: '+label.toLowerCase(),exact:true}).click();
+       await courier.getByText(result,{exact:true}).waitFor();
+      }
+      await courier.getByText('USD-TST-ABBABBABBABB',{exact:true}).waitFor();
+
+      await chooseArea('Оплаты');
+      assert.equal(new URL(page.url()).searchParams.get('tab'),'settlement');
+      await page.reload();
+      const settle=page.getByRole('region',{name:'Сверка тестовых оплат',exact:true});
+      await settle.getByRole('region',{name:'Дни тестовой сверки',exact:true}).getByRole('table').waitFor();
+      const demand=settle.getByRole('region',{name:'Резервы и повторные покупки',exact:true});
+      await demand.getByText('3 · 60%',{exact:true}).waitFor();
+      await demand.getByText('2 · 66,7%',{exact:true}).waitFor();
+      if(AxeBuilder){
+       const axe=await new AxeBuilder({page}).include('section[aria-label="Резервы и повторные покупки"]')
+        .withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
+       assert.deepEqual(axe.violations.map(item=>item.id),[],'Market demand has no scoped WCAG violations');
+      }
+      await demand.screenshot({path:path.join(output,`USD-MARKET-DEMAND-${width}.png`)});
+      const exportIntent=page.waitForEvent('download');
+      await settle.getByRole('button',{name:'Скачать CSV сверки',exact:true}).click();
+      assert.equal((await exportIntent).suggestedFilename(),'USD-Market-тестовые-оплаты.csv');
+      await settle.screenshot({path:path.join(output,`MARKET-SETTLEMENT-${width}.png`)});
+      await settle.getByLabel('По дату',{exact:true}).fill('2026-11-19');
+      await settle.getByRole('button',{name:'Показать сверку',exact:true}).click();
+      await settle.getByText('За выбранный период тестовых операций нет.',{exact:true}).waitFor();
+      await demand.getByText('0 · Н/д',{exact:true}).last().waitFor();
+
+      await chooseArea('Получение');
+      const offlineTab=page.getByRole('button',{name:'Автономная выдача',exact:true});
+      await offlineTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await offlineTab.click();
+      const offlineAdmin=page.getByRole('region',{name:'Репетиция автономной выдачи',exact:true});
+      const pack=offlineAdmin.getByRole('form',{name:'Пакет тестового терминала',exact:true});
+      await pack.getByRole('combobox',{name:'Точка этапа',exact:true}).selectOption('fixture-point');
+      await pack.getByRole('textbox',{name:'Имя терминала',exact:true}).fill('stage-terminal-1');
+      await pack.getByRole('textbox',{name:'Открытый ключ тестового терминала',exact:true}).fill('SYNTHETIC PUBLIC KEY');
+      await pack.getByRole('checkbox',{name:/Футболка USD/}).check();
+      const batchDownload=page.waitForEvent('download');
+      const packButton=pack.getByRole('button',{name:'Скачать пакет и закрепить заказы',exact:true});
+      await packButton.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await packButton.click();
+      assert.match((await batchDownload).suggestedFilename(),/^USD-Market-репетиция-.*\.json$/);
+      await offlineAdmin.getByText('Пакет скачан. Выбранные заказы остались в резерве у терминала.',{exact:true}).waitFor();
+      await offlineAdmin.getByRole('button',{name:'Принять журнал',exact:true}).click();
+      const receipt=offlineAdmin.getByRole('form',{name:'Импорт подписанного журнала',exact:true});
+      await receipt.getByLabel('Журнал с подписью закрытия',{exact:true}).setInputFiles({name:'fixture-journal.json',mimeType:'application/json',
+       buffer:Buffer.from(JSON.stringify({journal:[],seal:{fixture:true}}))});
+      await receipt.getByRole('button',{name:'Подтвердить сверку журнала',exact:true}).click();
+      await offlineAdmin.getByText('Журнал принят. Выдано: 0. Возвращено в онлайн-выдачу: 1.',{exact:true}).waitFor();
+
+      await chooseArea('Каталог');
+      await areas.screenshot({path:path.join(output,`MARKET-AREAS-${width}.png`)});
+      const preorderTab=page.getByRole('button',{name:'Предзаказы',exact:true});
+      await preorderTab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await preorderTab.click();
+      const preorders=page.getByRole('region',{name:'Тестовые предзаказы магазина',exact:true});
+      const terms=preorders.getByRole('form',{name:'Настроить сбор предзаказов',exact:true});
+      await terms.getByRole('combobox',{name:'Вариант для предзаказа',exact:true}).selectOption('fixture-sku');
+      await terms.getByRole('spinbutton',{name:'Лимит единиц под заявки, шт.',exact:true}).fill('10');
+      await terms.getByLabel('Принимать заявки до',{exact:true}).fill('2026-11-26');
+      await terms.getByLabel('Ориентир поступления',{exact:true}).fill('2026-12-02');
+      await terms.getByRole('button',{name:'Открыть сбор заявок',exact:true}).click();
+      await preorders.getByText('Сбор тестовых заявок открыт. Остатки не изменились.',{exact:true}).waitFor();
+      await preorders.getByRole('button',{name:'Закрыть сбор заявок',exact:true}).click();
+      await preorders.getByText('Сбор закрыт. Принятые заявки остались в истории.',{exact:true}).waitFor();
+
+      const items=page.getByRole('button',{name:'Товары',exact:true});
+      await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
+      const variantsCsv=page.getByRole('button',{name:'Варианты CSV',exact:true});
+      await variantsCsv.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await variantsCsv.click();
+      const batchCsv=page.getByRole('region',{name:'CSV вариантов товара',exact:true});
+      const templateLink=page.waitForEvent('download');
+      await batchCsv.getByRole('button',{name:'Скачать шаблон',exact:true}).click();
+      assert.equal((await templateLink).suggestedFilename(),'USD-Market-шаблон-CSV.csv');
+      await batchCsv.getByLabel('Файл вариантов CSV',{exact:true}).setInputFiles({name:'fixture-variants.csv',mimeType:'text/csv',
+       buffer:Buffer.from('SKU;Вариант;Штрихкод;Цена_коп;Активен\r\nUSD-SHIRT-NEW;Чёрная · S;;145000;1\r\n')});
+      await batchCsv.getByText('Добавим: 1. Обновим: 0. Без изменений: 0. Конфликты: 0.',{exact:true}).waitFor();
+      await batchCsv.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await batchCsv.screenshot({path:path.join(output,`MARKET-CSV-${width}.png`)});
+      await batchCsv.getByRole('button',{name:'Применить изменения',exact:true}).click();
+      await batchCsv.getByText('Импорт готов. Добавлено: 1. Обновлено: 0. Остатки не менялись.',{exact:true}).waitFor();
+      const adminProduct=page.getByRole('article').filter({has:page.getByRole('heading',{name:'Футболка USD',exact:true})});
+      await adminProduct.getByRole('button',{name:'Обложка',exact:true}).click();
+      const cover=adminProduct.getByRole('form',{name:'Обложка товара',exact:true});
+      await cover.getByLabel('Выбрать фото товара',{exact:true}).setInputFiles({name:'fixture-merch.png',mimeType:'image/png',buffer:pngFixture});
+      await cover.getByRole('img',{name:'Предпросмотр фото товара',exact:true}).evaluate(node=>node.decode());
+      await cover.getByRole('button',{name:'Сохранить фото',exact:true}).click();
+      await cover.getByText('Фото товара сохранено.',{exact:true}).waitFor();
+      await cover.getByRole('button',{name:'Убрать фото',exact:true}).click();
+      await cover.getByText('Фото убрано из карточки.',{exact:true}).waitFor();
+     }
+     if((role===null||role==='PARTICIPANT')&&route==='/tools?tool=energy'){
+      const panel=page.getByRole('region',{name:'Калькуляторы USD'});
+      const consentTool=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentTool.isVisible())await consentTool.click();
+      if(role==='PARTICIPANT'){
+       await page.goto(base+'/equipment?category=GENERATOR');
+       const model=page.getByRole('link',{name:'Карточка модели',exact:true});
+       await model.click();
+       await page.getByRole('heading',{name:'Synthetic power Тестовый генератор',level:1}).waitFor();
+       await page.getByRole('link',{name:'Оценить потребление системы',exact:true}).click();
+       await page.waitForURL(address=>address.pathname==='/tools'&&address.searchParams.get('tool')==='energy');
+       const guide=panel.getByRole('link',{name:'USD Wiki: Установка',exact:true});
+       await guide.click();
+       await page.getByRole('navigation',{name:'Темы базы знаний'}).getByRole('link',{name:'Установка',exact:true}).waitFor();
+       assert.equal(await page.getByRole('navigation',{name:'Темы базы знаний'}).getByRole('link',{name:'Установка',exact:true}).getAttribute('aria-current'),'page');
+       await page.goBack();
+      }
+      const calculator=panel.getByRole('form',{name:'Энергопотребление',exact:true});
+      await calculator.getByRole('textbox',{name:'Напряжение источника, В',exact:true}).fill('12,5');
+      const calculate=calculator.getByRole('button',{name:'Рассчитать',exact:true});
+      await calculate.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+      await calculate.click();
+      const resultRegion=panel.getByRole('region',{name:'Результат расчёта',exact:true});
+      await resultRegion.getByText('100 А',{exact:true}).waitFor();
+      await resultRegion.getByText('625 Вт·ч',{exact:true}).waitFor();
+      if(role==='PARTICIPANT'){
+       const store=resultRegion.getByRole('form',{name:'Сохранение расчёта',exact:true});
+       await store.getByRole('combobox',{name:'Автомобиль',exact:true}).selectOption('car1');
+       await store.getByRole('textbox',{name:'Название расчёта',exact:true}).fill('Расчёт тока');
+       const submit=store.getByRole('button',{name:'Сохранить в гараже',exact:true});
+       await submit.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));
+       await submit.click();
+       const openSaved=store.getByRole('link',{name:'Открыть расчёты в гараже',exact:true});
+       await openSaved.waitFor();
+       await panel.screenshot({path:path.join(output,`GARAGE-${width}-tools.png`)});
+       await openSaved.click();
+       await page.waitForURL(address=>address.pathname==='/participant/car'&&address.searchParams.get('carId')==='car1'&&address.searchParams.get('section')==='calculations');
+       const saved=page.getByRole('region',{name:'Расчёты в гараже',exact:true});
+       await saved.getByRole('heading',{name:'Расчёт тока',exact:true}).waitFor();
+       const entry=saved.getByRole('listitem').filter({has:page.getByRole('heading',{name:'Расчёт тока',exact:true})});
+       await entry.getByText('100 А',{exact:true}).waitFor();
+       const editLink=entry.getByRole('link',{name:'Открыть и пересчитать',exact:true});
+       await entry.getByText('Исходные параметры',{exact:true}).click();
+       await entry.getByText('12,5',{exact:true}).waitFor();
+       await editLink.click();
+       const savedEditor=page.getByRole('region',{name:'Сохранённый расчёт',exact:true});
+       const savedVoltage=savedEditor.getByRole('textbox',{name:'Напряжение источника, В',exact:true});
+       assert.equal(await savedVoltage.inputValue(),'12,5');
+       assert.equal(await savedEditor.getByRole('combobox',{name:'Автомобиль',exact:true}).count(),0);
+       await savedVoltage.fill('10');
+       await savedEditor.getByRole('button',{name:'Рассчитать',exact:true}).click();
+       await savedEditor.getByText('125 А',{exact:true}).waitFor();
+       await savedEditor.getByRole('textbox',{name:'Название расчёта',exact:true}).fill('Уточнённый расчёт тока');
+       const update=savedEditor.getByRole('button',{name:'Сохранить изменения',exact:true});
+       await update.click();
+       await savedEditor.getByText('Ответ не получен. Повторите сохранение.',{exact:true}).waitFor();
+       await update.click();
+       await savedEditor.getByText('Изменения расчёта сохранены.',{exact:false}).waitFor();
+       await savedEditor.getByRole('heading',{name:'Уточнённый расчёт тока',exact:true}).waitFor();
+       assert.equal(calculationCreates,1);
+       assert.equal(calculationPatches,2);
+       await page.reload({waitUntil:'networkidle'});
+       assert.equal(await savedVoltage.inputValue(),'10');
+       await savedEditor.getByText('125 А',{exact:true}).waitFor();
+       await savedEditor.screenshot({path:path.join(output,`GARAGE-${width}-reopened-calculation.png`)});
+       await savedEditor.getByRole('link',{name:'К расчётам в гараже',exact:true}).click();
+       await saved.getByRole('listitem').filter({hasText:'Уточнённый расчёт тока'}).getByText('125 А',{exact:true}).waitFor();
+       const old=saved.getByRole('listitem').filter({hasText:'Прежний расчёт без параметров'});
+       await old.getByRole('link',{name:'Открыть сохранённый результат',exact:true}).click();
+       await page.getByText('Исходные параметры этой записи недоступны. Сохранённый результат не изменён.',{exact:true}).waitFor();
+       assert.equal(await page.getByRole('button',{name:'Сохранить изменения',exact:true}).count(),0);
+       secondCarVisible=true;
+       await page.goto(base+'/participant/car?carId=calc-second-car&section=calculations');
+       await page.getByRole('heading',{name:'Toyota Crown',exact:true}).waitFor();
+       await saved.getByText('Сохранённых расчётов пока нет.',{exact:true}).waitFor();
+       assert.equal(await saved.getByRole('heading',{name:'Расчёт тока',exact:true}).count(),0);
+       assert.equal(calculationCreates,1);
+       secondCarVisible=false;
+       row.savedCalculation='reopen inputs, edit same id with lost-response retry, refresh, preserved legacy, second vehicle isolated';
+      }else{
+       await resultRegion.getByRole('link',{name:'Войти, чтобы сохранить',exact:true}).waitFor();
+       assert.equal(await resultRegion.getByRole('form',{name:'Сохранение расчёта',exact:true}).count(),0);
+       for(const [kind,label,value] of [
+        ['impedance','Сопротивление','2 Ом'],['box-volume','Объём короба','44,589 л'],['port','Фазоинвертор','19,995 см'],
+       ]){
+        const tab=panel.getByRole('navigation',{name:'Выбор калькулятора'}).getByRole('link',{name:label,exact:true});
+        await tab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await tab.click();
+        await page.waitForURL(address=>address.searchParams.get('tool')===kind);
+        const button=panel.getByRole('form',{name:label,exact:true}).getByRole('button',{name:'Рассчитать',exact:true});
+        await button.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await button.click();
+        await resultRegion.getByText(value,{exact:true}).first().waitFor();
+       }
+
+      }
+     }
+     if(role===null&&route==='/equipment'){
+      const catalog=page.getByRole('region',{name:'Каталог оборудования',exact:true});
+      const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await keepEssential.isVisible())await keepEssential.click();
+      await catalog.getByRole('searchbox',{name:'Модель или марка',exact:true}).fill('Reference');
+      await catalog.getByRole('combobox',{name:'Категория',exact:true}).selectOption('SUBWOOFER');
+      await catalog.getByRole('button',{name:'Найти',exact:true}).click();
+      await page.waitForURL(address=>address.searchParams.get('q')==='Reference'&&address.searchParams.get('category')==='SUBWOOFER');
+      await catalog.getByRole('link',{name:'Карточка модели',exact:true}).click();
+      await page.getByRole('heading',{name:'Alphard Reference 12',level:1}).waitFor();
+      await page.getByRole('region',{name:'Характеристики',exact:true}).getByText('12 дюймов',{exact:true}).waitFor();
+      await page.getByRole('region',{name:'Установки',exact:true}).getByRole('link',{name:'Lada Vesta'}).waitFor();
+      const scores=page.getByRole('region',{name:'Официальные замеры',exact:true});
+      await scores.getByText('154,12 дБ',{exact:true}).waitFor();
+      await page.locator('.public-equipment-detail').screenshot({path:path.join(output,`GARAGE-${width}-equipment.png`)});
+      await scores.getByRole('link',{name:'м/с',exact:true}).click();
+      await scores.getByText('Для выбранных условий опубликованных замеров нет.',{exact:true}).waitFor();
+      assert.equal(await scores.getByText('154,12 дБ',{exact:true}).count(),0);
+      await page.getByRole('link',{name:'Рассчитать сопротивление',exact:true}).waitFor();
+      await page.getByRole('link',{name:'К каталогу оборудования',exact:true}).click();
+      await page.waitForURL(address=>address.pathname==='/equipment'&&address.searchParams.get('q')==='Reference'&&address.searchParams.get('category')==='SUBWOOFER');
+      assert.equal(await catalog.getByRole('searchbox',{name:'Модель или марка',exact:true}).inputValue(),'Reference');
+     }
+     if(role===null&&route==='/equipment?category=GENERATOR'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
+      const catalog=page.getByRole('region',{name:'Каталог оборудования',exact:true});
+      await catalog.getByRole('heading',{name:'Synthetic power Тестовый генератор'}).getByRole('link').click();
+      await page.getByRole('region',{name:'Данные об установках',exact:true}).getByRole('heading',{name:'Пока только характеристики'}).waitFor();
+      assert.equal(await page.getByRole('region',{name:'Официальные замеры',exact:true}).count(),0);
+      row.powerCatalog='catalog-only no derived sports evidence';
+     }
+     if(role===null&&route==='/equipment?view=brands'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
+      const brands=page.getByRole('region',{name:'Производители оборудования',exact:true});
+      await brands.getByRole('searchbox',{name:'Название производителя'}).fill('Alphard');
+      await brands.getByRole('button',{name:'Найти производителя'}).click();
+      await page.waitForURL(/q=Alphard/);
+      await brands.getByRole('heading',{name:'Alphard',exact:true}).waitFor();
+      await brands.screenshot({path:path.join(output,`BRANDS-${width}.png`)});
+      await brands.getByRole('link',{name:'Смотреть модели',exact:true}).click();
+      await page.waitForURL(/brand=Alphard/);
+      await page.getByRole('region',{name:'Каталог оборудования',exact:true}).getByText('Производитель:',{exact:false}).first().waitFor();
+     }
+     if(role==='PARTICIPANT'&&route==='/partners?view=studios'){
+      await page.getByRole('region',{name:'Каталог студий автозвука'}).waitFor();
+      assert.equal(await page.getByRole('link',{name:'Кабинет студии',exact:true}).count(),0);
+     }
+     if(role==='PARTICIPANT'&&route==='/partners?view=studios&cabinet=1'){
+      const cabinet=page.getByRole('region',{name:'Кабинет студии'});
+      await cabinet.getByRole('alert').getByRole('button',{name:'Повторить'}).click();
+      await cabinet.getByText('Подтверждённых студий пока нет.',{exact:false}).waitFor();
+      assert.equal(await cabinet.getByRole('alert').count(),0);
+     }
+     if(role==='PARTICIPANT'&&route==='/partners?view=studios&apply=1'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
+      const form=page.getByRole('region',{name:'Заявка на добавление студии',exact:true});
+      await form.getByRole('textbox',{name:'Название студии',exact:true}).fill('Заявка студии USD');
+      await form.getByRole('textbox',{name:'Город',exact:true}).fill('Тюмень');
+      await form.getByRole('textbox',{name:'Услуги студии',exact:true}).fill('Установка');
+      await form.getByRole('textbox',{name:'Ссылка для связи со студией',exact:true}).fill('https://example.invalid/pro-applicant');
+      await form.getByRole('checkbox',{name:/Разрешаю редакции/}).check();
+      const submit=form.getByRole('button',{name:'Отправить заявку',exact:true});
+      await submit.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await submit.click();
+      await form.getByText('Заявка передана редакции. Карточка пока не опубликована.',{exact:true}).waitFor();
+      await form.screenshot({path:path.join(output,`STUDIO-APPLICATION-${width}.png`)});
+     }
+     if(role===null&&route==='/partners?view=studios'){
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});if(await essential.isVisible())await essential.click();
+      const studios=page.getByRole('region',{name:'Каталог студий автозвука'});
+      await studios.getByRole('combobox',{name:'Город',exact:true}).selectOption('Тюмень');
+      await studios.getByRole('button',{name:'Найти студию'}).click();
+      const filtered=url=>url.pathname==='/usd-pro'&&url.searchParams.get('view')==='studios'&&url.searchParams.get('city')==='Тюмень';
+      await page.waitForURL(url=>filtered(url)&&!url.searchParams.has('studio'));
+      const openStudio=studios.getByRole('link',{name:'Открыть карточку: Тестовая студия USD',exact:true});
+      await openStudio.click();
+      await page.waitForURL(url=>filtered(url)&&url.searchParams.get('studio')===studioFixture.id);
+      await page.getByRole('heading',{name:'Тестовая студия USD'}).waitFor();
+      const studio=page.getByRole('article',{name:'Карточка студии'});
+      assert.equal(await studio.getByRole('link',{name:'Связаться со студией'}).getAttribute('href'),'https://example.invalid/studio/contact');
+      await studio.screenshot({path:path.join(output,`STUDIOS-${width}.png`)});
+      await studio.getByRole('link',{name:'Все студии автозвука'}).click();
+      await page.waitForURL(url=>filtered(url)&&!url.searchParams.has('studio'));
+      await openStudio.waitFor();
+      assert.equal(await studios.getByRole('combobox',{name:'Город',exact:true}).inputValue(),'Тюмень');
+     }
+     if(role==='PARTICIPANT'&&['/participants/p1?community=1','/teams/USD%20Follow%20Team'].includes(route)){
+      const team=route.startsWith('/teams');
+      const section=page.getByRole('region',{name:team?'Обновления команды':'Обновления спортсмена',exact:true});
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      const f=section.getByRole('button',{name:team?'Подписка на команду':'Подписка на спортсмена',exact:true});
+      await f.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await f.click();
+      await section.getByText('Вы подписаны',{exact:true}).waitFor();
+      const subscribed=section.getByRole('link',{name:'Мои подписки',exact:true});
+      await subscribed.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await subscribed.click();
+      if(team)await page.getByRole('region',{name:'Новости команд в подписках'}).getByRole('heading',{name:'Тестовая новость команды'}).waitFor();
+      else await page.getByRole('region',{name:'Лента бортжурналов'}).getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      row.communityFollow=team?'published team news in private account feed':'individual athlete updates in private account feed';
+      await page.getByRole('region',{name:team?'Новости команд в подписках':'Лента бортжурналов'}).screenshot({path:path.join(output,`COMMUNITY-${width}-${team?'team':'athlete'}.png`)});
+     }
+     if(role==='PARTICIPANT'&&route==='/equipment/candidate-equipment-model'){
+      const reviews=page.getByRole('region',{name:'Отзывы об оборудовании',exact:true});
+      const essential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await essential.isVisible())await essential.click();
+      await reviews.getByText('Тестовый опыт использования модели в автомобиле.',{exact:true}).waitFor();
+      const open=reviews.getByRole('button',{name:'Мой отзыв',exact:true});
+      await open.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await open.click();
+      const form=reviews.getByRole('form',{name:'Ваш отзыв об оборудовании'});
+      await form.getByRole('combobox',{name:'Оценка'}).selectOption('4');
+      await form.getByRole('textbox',{name:'Опыт использования'}).fill('Тестовый опыт установки в двери автомобиля.');
+      await form.getByRole('checkbox',{name:/После проверки отзыв/}).check();
+      const submit=form.getByRole('button',{name:'Отправить редакции',exact:true});
+      await submit.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await submit.click();
+      await reviews.getByText('Отзыв отправлен редакции.',{exact:true}).waitFor();
+      await reviews.screenshot({path:path.join(output,`EQUIPMENT-${width}-reviews.png`)});
+      row.equipmentReview='review is separate from results and publication is explicit';
+     }
+     if(role==='ADMIN'&&route==='/admin/components?tab=reviews'){
+      const desk=page.getByRole('region',{name:'Модерация отзывов',exact:true});
+      await desk.getByRole('heading',{name:'Alphard Reference 12',exact:true}).waitFor();
+      const publish=desk.getByRole('button',{name:'Опубликовать отзыв',exact:true});
+      await publish.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await publish.click();
+      await desk.getByText('Отзыв опубликован.',{exact:true}).waitFor();
+      row.equipmentReviewModeration='existing catalog moderation and explicit publication';
+     }
+     if(role===null&&route==='/news?feed=wiki'){
+      const wiki=page.getByRole('region',{name:'База знаний USD',exact:true});
+      const search=wiki.getByRole('searchbox',{name:'Поиск по базе знаний'});
+      await search.fill('объема');
+      const story=wiki.getByRole('link',{name:'Расчёт объёма короба'});
+      await story.waitFor();
+      await search.fill('нет такого запроса');
+      await wiki.getByText('Не нашли материалов по этому запросу').waitFor();
+      await search.clear();
+      await wiki.getByRole('link',{name:'Установка',exact:true}).click();
+      await page.waitForURL(/topic=INSTALLATION/);
+      await wiki.screenshot({path:path.join(output,`WIKI-${width}-catalog.png`)});
+      await story.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await story.click();
+      await page.getByRole('heading',{name:'Расчёт объёма короба',exact:true}).waitFor();
+      await page.getByText('Редакция USD',{exact:false}).first().waitFor();
+      const sources=page.getByRole('region',{name:'Источники статьи',exact:true});
+      assert.equal(await sources.getByRole('link',{name:'Технический источник USD'}).getAttribute('href'),'https://example.invalid/fixture-wiki');
+      await page.locator('.p-article').screenshot({path:path.join(output,`WIKI-${width}-article.png`)});
+      await page.getByRole('link',{name:'К базе знаний',exact:true}).click();
+      await wiki.waitFor();
+      row.wiki='shareable topic, Russian search, authored article with verified date and source';
+     }
+     if(role===null&&route==='/news?feed=garage&view=following'){
+      const feed=page.getByRole('region',{name:'Лента бортжурналов'});
+      await feed.getByRole('link',{name:'Войти в USD',exact:true}).waitFor();
+      assert.equal(await feed.getByRole('heading',{name:'Первый этап сборки'}).count(),0);
+     }
+     if(role===null&&route==='/news?feed=garage'){
+      const feed=page.getByRole('region',{name:'Лента бортжурналов'});
+      await feed.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      await feed.getByRole('img',{name:'Тестовый сабвуфер'}).waitFor();
+      const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await keepEssential.isVisible())await keepEssential.click();
+      await feed.screenshot({path:path.join(output,`GARAGE-${width}-feed.png`)});
+      await feed.getByRole('link',{name:'Читать статью',exact:true}).click();
+      const article=page.getByRole('region',{name:'Бортжурнал автомобиля'});
+      await article.getByRole('heading',{name:'После установки'}).waitFor();
+      assert.equal(await article.locator('em').count(),0,'authored article blocks render as plain text');
+      assert.match(await article.innerText(),/Только текст/);
+      await article.getByRole('img',{name:'Тестовый сабвуфер'}).waitFor();
+      await article.screenshot({path:path.join(output,`GARAGE-${width}-public.png`)});
+      const discussion=article.getByRole('region',{name:'Обсуждение',exact:true});
+      await discussion.getByText('Как закрепили корпус?',{exact:true}).waitFor();
+      await discussion.getByRole('link',{name:/Войти и оценить/}).waitFor();
+      assert.equal(await discussion.getByRole('textbox').count(),0,'guest thread is read-only');
+     }
+     if(role==='PARTICIPANT'&&route==='/participant/car?carId=car1'){
+      const keepEssential=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await keepEssential.isVisible())await keepEssential.click();
+      const workspace=page.getByRole('navigation',{name:'Разделы автомобиля',exact:true});
+      await workspace.getByRole('button',{name:/Бортжурнал/}).click();
+      assert.match(page.url(),/section=journal/);
+      const journal=page.getByRole('region',{name:'Бортжурнал',exact:true});
+      const activate=async control=>{
+       await control.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+       await control.click();
+      };
+      await activate(journal.getByRole('button',{name:'Новая статья'}));
+      await journal.getByLabel('Заголовок статьи',{exact:true}).fill('Тестовая статья');
+      await journal.getByLabel('Абзац 1',{exact:true}).fill('Поставил новый корпус и проверил крепление.');
+      assert.equal(new URL(page.url()).pathname,'/participant/journal/write');
+      assert.equal(await workspace.count(),0,'the separate writer never mounts Garage tabs');
+      assert.equal(await page.locator('[data-usd-island]').count(),0,'the writer never mounts the mobile dock');
+      await activate(journal.getByRole('button',{name:'К списку статей',exact:true}));
+      await workspace.getByRole('button',{name:/Данные авто/}).click();
+      await page.getByLabel('Государственный номер',{exact:true}).waitFor();
+      await workspace.getByRole('button',{name:/Бортжурнал/}).click();
+      await activate(journal.getByRole('button',{name:'Восстановить черновик',exact:true}));
+      assert.equal(await journal.getByLabel('Заголовок статьи',{exact:true}).inputValue(),'Тестовая статья','leaving the writer and changing Garage tabs preserves the article draft');
+
+      await page.reload();
+      await activate(journal.getByRole('button',{name:'Восстановить черновик',exact:true}));
+      assert.equal(await journal.getByLabel('Абзац 1',{exact:true}).inputValue(),'Поставил новый корпус и проверил крепление.');
+      const paragraph=journal.getByLabel('Абзац 1',{exact:true});
+      assert.equal(await paragraph.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
+      assert.equal(await paragraph.evaluate(el=>getComputedStyle(el).borderTopWidth),'0px');
+      assert.ok(await journal.getByLabel('Заголовок статьи',{exact:true}).evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>20));
+
+      await paragraph.evaluate(el=>{el.focus();el.setSelectionRange(el.value.length,el.value.length)});
+      await paragraph.press('Enter');
+      const continuation=journal.getByLabel('Абзац 2',{exact:true});
+      assert.equal(await continuation.evaluate(el=>document.activeElement===el),true);
+      await continuation.evaluate(el=>{
+       const data=new DataTransfer();
+       data.setData('text/plain','Вторая часть истории.\n\nТретья часть истории.');
+       data.setData('text/html','<img src=x onerror=alert(1)>');
+       el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+      });
+      assert.equal(await journal.getByLabel('Абзац 3',{exact:true}).inputValue(),'Третья часть истории.');
+
+      await paragraph.focus();
+      await activate(journal.getByRole('button',{name:'Добавить подзаголовок'}));
+      const heading=journal.getByLabel('Подзаголовок 2',{exact:true});
+      await heading.fill('Что изменилось');
+      failJournalPhoto=true;
+      await paragraph.evaluate((el,png)=>{
+       const pos=el.value.indexOf('и проверил');
+       el.focus();el.setSelectionRange(pos,pos);
+       const data=new DataTransfer();
+       data.items.add(new File([Uint8Array.from(png)],'fixture.png',{type:'image/png'}));
+       el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+      },Array.from(pngFixture));
+      const failedPhoto=journal.getByRole('group',{name:'Незагруженное фото',exact:true});
+      await failedPhoto.getByRole('status').getByText(/Не загружено фото: 1\.\s*fixture\.png/).waitFor();
+      await journal.getByRole('alert').getByText(/Перед публикацией загрузите или пропустите/).waitFor();
+      assert.equal(await journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}).isDisabled(),true);
+      assert.equal(await journal.getByLabel('Абзац 1',{exact:true}).inputValue(),'Поставил новый корпус ');
+      const afterFailedPhoto=journal.getByLabel('Абзац 2',{exact:true});
+      const originalContinuation='и проверил крепление.';
+      assert.equal(await afterFailedPhoto.inputValue(),originalContinuation);
+      await afterFailedPhoto.fill(originalContinuation+' Продолжил писать после сбоя.');
+      await failedPhoto.getByRole('status').getByText(/fixture\.png/).waitFor();
+      assert.equal(await afterFailedPhoto.inputValue(),originalContinuation+' Продолжил писать после сбоя.');
+      await afterFailedPhoto.fill(originalContinuation);
+      await activate(failedPhoto.getByRole('button',{name:'Повторить загрузку',exact:true}));
+      await failedPhoto.waitFor({state:'hidden'});
+      await journal.getByLabel('Подпись к фото',{exact:true}).fill('Фото корпуса');
+      await journal.getByRole('img',{name:/Фото к статье/}).evaluate(img=>img.decode());
+      assert.equal(await journal.getByLabel('Абзац 3',{exact:true}).inputValue(),'и проверил крепление.');
+      assert.equal(await journal.getByLabel('Абзац 5',{exact:true}).inputValue(),'Вторая часть истории.');
+      await journal.getByLabel('Подзаголовок 4',{exact:true}).focus();
+      await activate(journal.getByRole('button',{name:'Добавить цитату',exact:true}));
+      await journal.getByLabel('Цитата 5',{exact:true}).fill('Сборка стала тише на ходу.');
+      await activate(journal.getByRole('button',{name:'Добавить список',exact:true}));
+      await journal.getByLabel('Пункт 1 блока 6',{exact:true}).fill('Короб');
+      await activate(journal.getByRole('button',{name:'Добавить пункт',exact:true}));
+      await journal.getByLabel('Пункт 2 блока 6',{exact:true}).fill('Усилитель');
+      await activate(journal.getByRole('button',{name:'Добавить ссылку',exact:true}));
+      await journal.getByLabel('Текст ссылки 7',{exact:true}).fill('Документы сборки');
+      await journal.getByLabel('Адрес ссылки 7',{exact:true}).fill('https://example.invalid/fixture-build');
+      await page.reload();
+      await activate(journal.getByRole('button',{name:'Восстановить черновик',exact:true}));
+      assert.equal(await journal.getByLabel('Подпись к фото',{exact:true}).inputValue(),'Фото корпуса');
+      assert.equal(await journal.getByLabel('Абзац 9',{exact:true}).inputValue(),'Третья часть истории.');
+      const editor=journal.getByRole('region',{name:'Редактор статьи'});
+      await editor.getByRole('img',{name:/Фото к статье/}).waitFor();
+      await editor.evaluate(node=>window.scrollTo(0,node.getBoundingClientRect().top+scrollY-85));
+      await page.screenshot({path:path.join(output,`GARAGE-${width}-editor.png`)});
+      await activate(journal.getByRole('button',{name:'Предпросмотр'}));
+      await journal.getByRole('heading',{name:'Что изменилось',exact:true}).waitFor();
+      await journal.locator('blockquote').getByText('Сборка стала тише на ходу.').waitFor();
+      await journal.locator('.garage-article-points').getByText('Усилитель',{exact:true}).waitFor();
+      assert.equal(await journal.getByRole('link',{name:'Документы сборки',exact:true}).getAttribute('href'),'https://example.invalid/fixture-build');
+      await editor.screenshot({path:path.join(output,`GARAGE-${width}-rich-preview.png`)});
+
+      await activate(journal.getByRole('region',{name:'Редактор статьи'}).getByRole('button',{name:'Опубликовать',exact:true}));
+      await journal.getByText('Статья опубликована.',{exact:true}).waitFor();
+      await journal.getByText(/Опубликована ·/).waitFor();
+      await workspace.getByRole('button',{name:/^Проект /}).click();
+      assert.match(page.url(),/section=project/);
+      const project=page.getByRole('region',{name:'Проект машины',exact:true});
+      await activate(project.getByRole('button',{name:'Новый этап',exact:true}));
+      await project.getByLabel('Название этапа',{exact:true}).fill('Новый короб');
+      await project.getByLabel('Дата этапа',{exact:true}).fill('2026-12-13');
+      await project.getByLabel('Что изменили',{exact:true}).fill('Заменили корпус. Сравнили на одной частоте.');
+      const before=project.getByRole('group',{name:'До',exact:true});
+      const after=project.getByRole('group',{name:'После',exact:true});
+      await before.getByLabel('Версия системы до',{exact:true}).selectOption('version-before');
+      await after.getByLabel('Версия системы после',{exact:true}).selectOption('version-after');
+      await activate(before.getByRole('button',{name:'Добавить замер до',exact:true}));
+      await before.getByLabel('Значение до',{exact:true}).fill('150,1');
+      await before.getByLabel('Прибор до',{exact:true}).fill('Term-LAB');
+      await before.getByLabel('Частота до',{exact:true}).fill('41');
+      await before.getByLabel('Условия до',{exact:true}).fill('Двери закрыты');
+      await activate(after.getByRole('button',{name:'Добавить замер после',exact:true}));
+      await activate(after.getByRole('button',{name:'Повторить условия «до»',exact:true}));
+      await after.getByLabel('Значение после',{exact:true}).fill('152,38');
+      await activate(project.getByRole('button',{name:'Сохранить этап',exact:true}));
+      await project.getByText('+2,28 дБ',{exact:true}).waitFor();
+      await project.screenshot({path:path.join(output,`GARAGE-${width}-project.png`)});
+      await activate(project.getByRole('button',{name:'Изменить этап: Новый короб',exact:true}));
+      await after.getByLabel('Условия после',{exact:true}).fill('Открыта дверь');
+      await activate(project.getByRole('button',{name:'Сохранить этап',exact:true}));
+      await project.getByText(/Без сравнения/).waitFor();
+      assert.equal(await project.getByText('+2,28 дБ',{exact:true}).count(),0);
+      await activate(project.getByRole('button',{name:'Подтверждение замеров',exact:true}));
+      const lab=project.getByRole('region',{name:'Подтверждение замеров USD Lab',exact:true});
+      const labForm=lab.getByRole('form',{name:'Передать личный замер'});
+      await labForm.getByRole('combobox',{name:'Какой замер'}).selectOption('AFTER');
+      await labForm.getByRole('textbox',{name:'HTTPS-ссылка на подтверждение'}).fill('https://example.invalid/synthetic-proof');
+      await labForm.getByRole('checkbox',{name:/Передаю организатору/}).check();
+      await activate(labForm.getByRole('button',{name:'Передать организатору',exact:true}));
+      await lab.getByText('Замер передан организатору. В зачёт USD он не пойдёт.',{exact:true}).waitFor();
+      await lab.screenshot({path:path.join(output,`LAB-${width}-owner.png`)});
+
+     }
+     if(role==='ADMIN'&&route==='/admin/garage-journal'){
+      await page.getByRole('heading',{name:'Первый этап сборки'}).waitFor();
+      await page.getByRole('button',{name:'Снять с публикации',exact:true}).click();
+      await page.getByLabel('Причина для владельца').fill('Тестовое снятие');
+      await page.getByRole('button',{name:'Снять статью',exact:true}).click();
+      await page.getByText('Статья снята с публикации.',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Жалобы',exact:true}).click();
+      await page.getByText('Проверка очереди модератора',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Скрыть комментарий',exact:true}).click();
+      await page.getByLabel('Причина решения',{exact:true}).fill('Тестовое решение');
+      await page.screenshot({path:path.join(output,`GARAGE-${width}-report.png`)});
+      await page.getByRole('button',{name:'Подтвердить скрытие',exact:true}).click();
+      await page.getByText('Открытых жалоб нет.',{exact:true}).waitFor();
+      const tab=page.getByRole('button',{name:'Замеры Lab',exact:true});
+      await tab.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await tab.click();
+      const lab=page.getByRole('region',{name:'Проверка замеров USD Lab',exact:true});
+      await lab.getByRole('heading',{name:'Lada Vesta · Новый короб',exact:true}).waitFor();
+      await lab.getByRole('button',{name:'Подтвердить вне зачёта',exact:true}).click();
+      await lab.getByRole('textbox',{name:'Основание решения',exact:true}).fill('Сверен тестовый замер.');
+      await lab.getByRole('button',{name:'Сохранить решение',exact:true}).click();
+      await lab.getByText('Замер подтверждён вне зачёта.',{exact:true}).waitFor();
+      await lab.screenshot({path:path.join(output,`LAB-${width}-admin.png`)});
+     }
      if(route==='/stages/stage1'){
       const labels=await page.locator('.public-stage-poster-placeholder').evaluateAll(posters=>posters.flatMap(poster=>[...poster.children].map(child=>{const r=child.getBoundingClientRect();return {top:r.top,bottom:r.bottom}})));
       assert.equal(labels.length,5,'stage fixture must render all five fallback poster labels');
@@ -989,7 +3075,7 @@ try{
      }
      if(width<=760&&role==='PARTICIPANT'&&route.includes('/participant/configurations')){
       const nav=page.locator('.participant-tabs');
-      assert.equal(await nav.locator('[aria-current="page"]').innerText(),'Мои автомобили','configuration pages keep garage navigation');
+      assert.equal(await nav.locator('[aria-current="page"]').innerText(),'Гараж','configuration pages keep garage navigation');
       const header=await page.locator('.participant-portal-header').boundingBox();
       assert.ok(header.height<=80,'mobile account header stays one row');
       const actions=await page.locator('.participant-header-actions').boundingBox();assert.ok(actions.x+actions.width<=width,'account actions fit the mobile viewport');
@@ -1032,6 +3118,7 @@ try{
      if(width<=740&&role===null&&route==='/stages'){
       const card=page.locator('.public-stage-grid .usd-stage-card-approved').first();
       await card.waitFor();
+      assert.equal(await page.locator('.usd-stage-geography, .usd-geography-list').count(),0,'calendar must not render the duplicate geography panel');
       const geometry=await card.evaluate(element=>{
        const box=selector=>element.querySelector(selector)?.getBoundingClientRect().toJSON();
        return {card:element.getBoundingClientRect().toJSON(),poster:box('.usd-stage-poster'),
@@ -1050,8 +3137,10 @@ try{
        await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
        await page.waitForFunction(()=>{
         const notice=document.querySelector('.cookie-notice')?.getBoundingClientRect();
-        const dock=document.querySelector('body>.u-mobile-dock')?.getBoundingClientRect();
-        return notice&&dock&&notice.top>=0&&notice.bottom<=dock.top+1&&Math.abs(dock.bottom-innerHeight)<=1;
+        const dockElement=document.querySelector('body>.u-mobile-dock');
+        const dock=dockElement?.getBoundingClientRect();
+        const inset=dockElement?parseFloat(getComputedStyle(dockElement).bottom):0;
+        return notice&&dock&&notice.top>=0&&notice.bottom<=dock.top+1&&inset>=5&&Math.abs(dock.bottom-(innerHeight-inset))<=1;
        });
        row.mobileChrome.push({height,...await page.evaluate(()=>({noticeBottom:document.querySelector('.cookie-notice').getBoundingClientRect().bottom,dockTop:document.querySelector('body>.u-mobile-dock').getBoundingClientRect().top}))});
       }
@@ -1072,39 +3161,46 @@ try{
      }
      if(role==='PARTICIPANT'&&route==='/participant/registration-success?registrationId=reg1'){
       assert.equal(await page.locator('.usd-registration-success h1').innerText(),'Регистрация успешно сохранена');
-      assert.ok(await page.locator('.usd-pass-qr-frame svg').isVisible(),'inspection QR is visible');
-      assert.ok(await page.getByRole('button',{name:'Сохранить QR-код'}).isVisible());
-      assert.ok(await page.getByRole('button',{name:'Скопировать USD ID'}).isEnabled());
-      assert.equal(await page.locator('.usd-pass-id').innerText(),'b'.repeat(48));
+      const permanent=page.getByRole('img',{name:'Постоянный USD ID'});
+      await permanent.waitFor();
+      assert.equal(await page.locator('.usd-pass-qr-frame svg').count(),0,'the offline QR is not shown beside USD ID');
       assert.ok(await page.getByText(/№ 007/).isVisible(),'assigned participant number is preserved');
       await context.grantPermissions(['clipboard-read','clipboard-write']);
-      await page.getByRole('button',{name:'Скопировать USD ID'}).click();
-      await page.getByText('USD ID скопирован',{exact:true}).waitFor();
-      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'b'.repeat(48),'copy exports the permanent participant ID');
-      await page.getByRole('button',{name:'Скопировать QR-ссылку'}).click();
-      await page.getByText('QR-ссылка скопирована',{exact:true}).waitFor();
-      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),new URL(base).origin+'/admin/inspections?stageId=stage1&registrationId=reg1','copy exports the exact judge QR URL without granting write access');
-      // Observe the export anchor and fetch its real blob; isolated Chromium
-      // environments do not consistently emit a download event for SVG blobs.
+      await page.getByRole('button',{name:'Скопировать ссылку',exact:true}).click();
+      await page.getByText('Ссылка скопирована',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),new URL(base).origin+'/usd-id/'+'b'.repeat(48),'copy exports only the permanent USD ID locator');
       await page.evaluate(()=>{
        const original=HTMLAnchorElement.prototype.click;
        HTMLAnchorElement.prototype.click=function(){
-        if(this.download?.startsWith('USD-pass-')){
+        if(this.download==='USD-ID.svg'||this.download?.startsWith('USD-pass-')){
          window.__usdQrDownload={filename:this.download,href:this.href};return;
         }
         return original.call(this);
        };
       });
-      await page.getByRole('button',{name:'Сохранить QR-код'}).click();
-      const download=await page.evaluate(async()=>{
+      const readDownload=()=>page.evaluate(async()=>{
        const entry=window.__usdQrDownload;
        return entry?{filename:entry.filename,svg:await(await fetch(entry.href)).text()}:null;
       });
-      assert.ok(download,'export creates a downloadable QR blob');
-      assert.match(download.filename,/^USD-pass-.*\.svg$/);
-      assert.match(download.svg,/<svg\b/);
-      assert.match(download.svg,/<path\b/);
-      row.registrationPass='persisted registration, exact USD ID clipboard copy, inspection QR and SVG export';
+      await page.getByRole('button',{name:'Сохранить постоянный QR'}).click();
+      await page.waitForFunction(()=>window.__usdQrDownload?.filename==='USD-ID.svg');
+      const permanentDownload=await readDownload();
+      assert.match(permanentDownload.svg,/<svg\b/);assert.match(permanentDownload.svg,/<path\b/);
+      await page.getByRole('button',{name:'Офлайн-пропуск',exact:true}).click();
+      await page.getByRole('img',{name:'QR-код пропуска USD для инспекции'}).waitFor();
+      assert.equal(await permanent.count(),0,'offline fallback replaces rather than duplicates the primary QR');
+      assert.ok(await page.getByText(/№ 007/).isVisible(),'offline fallback preserves the participant number');
+      await page.getByRole('button',{name:'Скопировать QR-ссылку'}).click();
+      await page.getByText('QR-ссылка скопирована',{exact:true}).waitFor();
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'/admin/inspections?stageId=stage1&registrationId=reg1','fallback copies a relative LAN route');
+      await page.getByRole('button',{name:'Сохранить QR-код'}).click();
+      await page.waitForFunction(()=>window.__usdQrDownload?.filename.startsWith('USD-pass-'));
+      const offlineDownload=await readDownload();
+      assert.match(offlineDownload.svg,/<svg\b/);assert.match(offlineDownload.svg,/<path\b/);
+      await page.getByRole('button',{name:'Вернуться к моему USD ID'}).click();
+      await permanent.waitFor();
+      assert.equal(await page.locator('.usd-pass-qr-frame svg').count(),0);
+      row.registrationPass='one permanent USD ID, saved numbers, a separate printable fallback relative to the LAN, and exact clipboard values';
      }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
      if(role==='PARTICIPANT'&&route.includes('&edit=')){
@@ -1112,6 +3208,87 @@ try{
        assert.ok(save.y+save.height<=cookie.y,'save button remains above the cookie notice');
       }
       await page.evaluate(()=>scrollTo(0,0));
+     }
+     if(role==='PARTICIPANT'&&route==='/participant?tab=profile&section=achievements'){
+      const consentChoice=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentChoice.isVisible())await consentChoice.click();
+      const title=page.getByRole('heading',{name:'Достижения в других форматах',exact:true});
+      await title.waitFor();
+      await page.getByRole('button',{name:'Добавить достижение',exact:true}).click();
+      const form=page.locator('.external-achievements .usd-sport-form');
+      await form.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await form.screenshot({path:path.join(output,`PARTICIPANT-${width}-1-event.png`)});
+      for(const [label,value] of [['Название формата',externalFixture.format],['Соревнование',externalFixture.event],['Год','2020']])await form.getByLabel(label,{exact:true}).fill(value);
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      await form.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await form.screenshot({path:path.join(output,`PARTICIPANT-${width}-2-result.png`)});
+      for(const [label,value] of [['Направление',externalFixture.direction],['Класс',externalFixture.className],['Результат',externalFixture.result]])await form.getByLabel(label,{exact:true}).fill(value);
+      await form.getByRole('button',{name:'Назад',exact:true}).click();
+      assert.equal(await form.getByLabel('Соревнование',{exact:true}).inputValue(),externalFixture.event);
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      assert.equal(await form.getByLabel('Результат',{exact:true}).inputValue(),externalFixture.result);
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      await form.getByLabel('HTTPS-ссылка на протокол или документ',{exact:true}).fill(externalFixture.evidenceUrl);
+      await form.getByLabel('Файл подтверждения',{exact:true}).setInputFiles({name:'Протокол.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF synthetic browser fixture')});
+      await page.getByRole('checkbox',{name:'Показывать подтверждённое достижение в публичном паспорте'}).check();
+      await form.evaluate(el=>el.scrollIntoView({block:'center'}));
+      await form.screenshot({path:path.join(output,`PARTICIPANT-${width}-3-proof.png`)});
+      const submit=page.getByRole('button',{name:'Отправить на проверку',exact:true});
+      await submit.click();
+      await form.getByRole('alert').getByText('Загрузка прервалась. Повторите отправку.').waitFor();
+      await submit.click();
+      await form.getByText('Похожий этап за пределами списка',{exact:false}).waitFor();
+      assert.equal(await submit.isEnabled(),false);
+      await form.getByRole('button',{name:'Указать дату соревнования',exact:true}).click();
+      await form.getByLabel('Дата (необязательно)',{exact:true}).fill('2020-06-17');
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      await form.getByRole('button',{name:'Далее',exact:true}).click();
+      await form.getByRole('checkbox',{name:'Это другое соревнование',exact:true}).check();
+      await submit.click();
+      await page.getByText('Достижение отправлено на проверку.',{exact:false}).waitFor();
+      await page.locator('.external-achievements').screenshot({path:path.join(output,`PARTICIPANT-${width}-4-submitted.png`)});
+     }
+     if(role==='ADMIN'&&route==='/admin/external-achievements'){
+      const consentChoice=page.getByRole('button',{name:'Только необходимые',exact:true});
+      if(await consentChoice.isVisible())await consentChoice.click();
+      await page.getByRole('button',{name:'Сезонные титулы',exact:true}).click();
+      const classification=page.getByRole('region',{name:'Итоговые классификации'});
+      await classification.getByLabel('Сезон',{exact:true}).selectOption('2026');
+      await classification.getByLabel('Класс',{exact:true}).selectOption(klass.id);
+      await classification.getByLabel('Ссылка на утверждённый итоговый протокол').fill(seasonEdition.protocolUrl);
+      await classification.screenshot({path:path.join(output,`ADMIN-${width}-1-season-source.png`)});
+      await classification.getByRole('button',{name:'Далее',exact:true}).click();
+      await classification.getByLabel('1-е место · спортсмен').fill(participant.lastName);
+      await classification.getByRole('button',{name:/Тестовый Иван/}).click();
+      const titlePalette=await classification.locator('.usd-sport-form').evaluate(form=>({background:getComputedStyle(form).backgroundColor,color:getComputedStyle(form).color}));
+      assert.deepEqual(titlePalette,{background:'rgb(246, 248, 252)',color:'rgb(24, 35, 56)'},'season editor must remain light with dark text');
+      await classification.screenshot({path:path.join(output,`ADMIN-${width}-2-podium.png`)});
+      await classification.getByRole('button',{name:'Сохранить черновик и проверить'}).click();
+      await classification.getByRole('heading',{name:/Предпросмотр/}).waitFor();
+      await classification.screenshot({path:path.join(output,`ADMIN-${width}-season-classification-preview.png`)});
+      const publish=classification.getByRole('button',{name:'Опубликовать титулы'});
+      assert.equal(await publish.isEnabled(),false);
+      await classification.getByRole('checkbox',{name:'Подтверждаю места по утверждённому протоколу USD'}).check();
+      await publish.click();
+      await classification.getByText('Классификация опубликована.',{exact:true}).waitFor();
+      await classification.getByRole('button',{name:'Снять публикацию'}).click();
+      await classification.getByLabel('Причина снятия публикации').fill('Тестовая замена протокола');
+      await classification.getByRole('button',{name:'Подтвердить снятие'}).click();
+      await classification.getByText('Публикация снята.',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Сверка USD',exact:true}).click();
+      await page.getByRole('button',{name:'Сверить достижения',exact:true}).click();
+      await page.getByText(/Победы — 1 · Подиумы — 2 · Рекорды — 3/).waitFor();
+      await page.getByRole('button',{name:'Заявки спортсменов',exact:true}).click();
+      await page.getByRole('heading',{name:'Тестовый чемпионат'}).waitFor();
+      assert.equal(await page.getByRole('button',{name:'Отклонить',exact:true}).count(),0);
+      await page.locator('[aria-label="Проверка достижений"]').screenshot({path:path.join(output,`ADMIN-${width}-3-queue.png`)});
+      await page.getByRole('button',{name:'Открыть заявку на проверку',exact:true}).click();
+      await page.getByRole('button',{name:'Отклонить',exact:true}).click();
+      assert.equal(await page.getByRole('button',{name:'Отправить решение'}).isEnabled(),false);
+      await page.getByLabel('Причина отклонения').fill('Уточнить протокол');
+      await page.getByRole('region',{name:'Карточка проверки'}).screenshot({path:path.join(output,`ADMIN-${width}-4-decision.png`)});
+      await page.getByRole('button',{name:'Отправить решение'}).click();
+      await page.getByText('Решение сохранено.',{exact:true}).waitFor();
      }
      if(role==='ADMIN'&&route==='/admin'&&[1440,390].includes(width)){
       await page.getByRole('button',{name:/Добавить автомобиль/}).click();
@@ -1167,8 +3344,13 @@ try{
       });
       assert.ok(menuTheme.scrollbarColor.includes('rgb(86, 86, 94)'),'sidebar uses neutral graphite scrollbar, not blue: '+menuTheme.scrollbarColor);
       assert.equal(menuTheme.scrollbarGutter,'auto','sidebar does not reserve a permanent right-hand scrollbar stripe');
-      assert.equal(menuTheme.activeBackground,'rgb(50, 24, 30)','active menu link is dark graphite/red, not bright blue/white');
-      assert.equal(menuTheme.activeImage,'none','active menu link has no blue-gray gradient');
+      if(route==='/admin/assistant'){
+       assert.equal(await page.locator('.sidebar > nav .nav-item.active').count(),0,'removed route has no active navigation item');
+       assert.equal(menuTheme.activeBackground,undefined,'removed route cannot have an active menu background');
+      }else{
+       assert.equal(menuTheme.activeBackground,'rgb(50, 24, 30)','active menu link is dark graphite/red, not bright blue/white');
+       assert.equal(menuTheme.activeImage,'none','active menu link has no blue-gray gradient');
+      }
       if(route==='/admin'&&width===390){
        await page.getByRole('button',{name:'Меню',exact:true}).click();
        await page.locator('.sidebar.open').waitFor({state:'visible'});
@@ -1181,9 +3363,10 @@ try{
        await adminBackdrop.waitFor({state:'detached'});
        assert.notEqual(await page.evaluate(()=>document.body.style.overflow),'hidden','admin drawer restores page scroll after dismissal');
        await page.getByRole('button',{name:'Меню',exact:true}).click();
-       // Sidebar sections are collapsed by default; open the cars section as a real user would.
-       const carsSection=page.locator('.sidebar-section-toggle').filter({hasText:'Участники и автопарк'});
-       if(await carsSection.getAttribute('aria-expanded')==='false')await carsSection.click();
+       // On mobile choose a direction, then a destination. Other links aren't mounted.
+       const sidebar=page.getByRole('navigation',{name:'Основное меню'});
+       await sidebar.getByRole('button',{name:'Участники и автомобили',exact:true}).click();
+       assert.equal(await sidebar.getByRole('button',{name:'Инспекции',exact:true}).count(),0);
        await page.getByRole('button',{name:'Автомобили',exact:true}).click();
        await page.waitForURL(/\/admin\/cars$/);
        row.mobileAdminNavigation='passed';
@@ -1197,18 +3380,23 @@ try{
       await detail.waitFor({state:'visible'});
       assert.match(await detail.locator('.resource-editor-heading').innerText(),/Тестовый Иван/,'registration QR selects the actual participant');
       assert.match(await detail.locator('.resource-editor-heading').innerText(),/007/,'QR retains the correct primary number');
+      assert.equal(await detail.locator('.admin-related-entities').count(),0,'the inspection does not duplicate the linked identity in another panel');
+      assert.equal(await detail.locator('.operation-detail-identity a[href^="/admin/participants"]').count(),1,'participant remains available in the compact card heading');
+      assert.equal(await detail.locator('.operation-detail-car a[href^="/admin/cars"]').count(),1,'car remains available in the card heading');
+      assert.equal(await detail.locator('.resource-editor-heading a.admin-entity-link').count(),2,'heading contains only one participant and one car link');
       assert.equal(new URL(page.url()).searchParams.get('registrationId'),'reg1','QR deep link preserves registration ID');
       row.registrationQrInspection='same-origin QR -> stage-specific inspection detail; read-only';
       const desk=page.getByRole('navigation',{name:'Рабочие разделы этапа'});
       await desk.getByRole('button',{name:'Регистрации'}).click();
       await page.waitForURL(url=>url.pathname==='/admin/registrations'&&url.searchParams.get('view')==='reg1');
-      await desk.getByText('Участник № 7').waitFor();
-      await desk.getByRole('button',{name:'Судейство'}).click();
+      assert.match(await page.locator('.operation-detail-numbers').innerText(),/007/,'registration keeps the selected participant number');
+      await desk.getByRole('button',{name:'Результаты'}).click();
       await page.waitForURL(url=>url.pathname==='/admin/results'&&url.searchParams.get('registrationId')==='reg1');
-      await page.locator('.judging-entry-wizard').waitFor();
+      await page.locator('.spl-pair-editor').waitFor();
       await desk.getByRole('button',{name:'Инспекция въезда'}).click();
       await page.waitForURL(url=>url.pathname==='/admin/inspections'&&url.searchParams.get('stageId')==='stage1'&&url.searchParams.get('registrationId')==='reg1');
-      await detail.getByRole('heading',{name:'Тестовый Иван',exact:true}).waitFor();
+      await detail.getByRole('heading',{name:'Инспекция',exact:true}).waitFor();
+      assert.match(await detail.locator('.operation-detail-identity').innerText(),/Тестовый Иван/,'returning through desks keeps the same participant');
       row.registrationDeskContext='same registration from inspection to registration to judging and back';
       await page.getByRole('button',{name:/Назад/}).first().click();
       assert.equal(new URL(page.url()).searchParams.has('registrationId'),false,'returning to queue clears deep-link selection');
@@ -1219,20 +3407,22 @@ try{
       const nav=page.getByRole('navigation',{name:'Рабочие разделы этапа'});
       await nav.waitFor({state:'visible'});
       assert.equal(await nav.locator('.event-ops-workflow-step').count(),3,'three stage-scoped desks');
-       assert.equal(await nav.getByRole('button',{name:'Все участники и допуски'}).count(),1,'stage desk offers return to unified roster');
-      assert.equal(await nav.locator('[aria-current="page"]').getAttribute('aria-label'),'Судейство');
-      // The judging KPIs are intentionally collapsed until an operator requests them.
+      if(route.includes('entry=1'))assert.equal(await nav.getByRole('button',{name:'Все участники и допуски'}).count(),1,'entry retains its stage context');
+      else assert.equal(await page.locator('.event-ops-actions-drawer button').filter({hasText:'Участники и допуски'}).count(),1,'secondary roster action is retained');
+      assert.equal(await nav.locator('[aria-current="page"]').getAttribute('aria-label'),'Результаты');
       const judgingMetrics=page.locator('details.event-ops-metrics-drawer');
-      assert.equal(await judgingMetrics.getAttribute('open'),null,'judging metrics stay compact by default');
-      assert.equal(await page.locator('.judging-summary-card').count(),4,'four judge KPIs');
-      await judgingMetrics.locator('summary').click();
-      await page.locator('.judging-summary-card').first().waitFor({state:'visible'});
-      assert.match(await page.locator('.judging-context').innerText(),/1 допущены/);
+      if(!route.includes('entry=1')){
+       assert.equal(await page.locator('.judging-summary-card').count(),4,'four judge KPIs retained inside summary');
+       if(await judgingMetrics.getAttribute('open')===null)await judgingMetrics.locator('summary').first().click();
+       await page.locator('.judging-summary-card').first().waitFor({state:'visible'});
+       assert.match(await page.locator('.judging-context').innerText(),/1 допущены/);
+      }
       if(route.includes('?stageId=stage1')&&!route.includes('entry=1')){
        const searchBox=board.getByRole('searchbox',{name:'Поиск результата'});
        await searchBox.fill('нет такого участника');
        const reset=board.getByRole('button',{name:'Сбросить фильтры результатов'});
-       assert.equal(await reset.isVisible(),true,'judge can reset an unsuccessful protocol search');
+       const secondary=page.locator('.event-ops-actions-drawer');if(await secondary.getAttribute('open')===null)await secondary.locator('summary').first().click();
+       assert.equal(await reset.isVisible(),true,'judge can reset search through secondary actions');
        await reset.click();
        assert.equal(await searchBox.inputValue(),'','one tap resets search and all filters');
        await searchBox.fill('№7');
@@ -1244,45 +3434,52 @@ try{
        row.judgeSearch='search clear 44px and one-tap reset with no backend writes';
       }
       if(route.includes('entry=1')){
-       const wizard=page.locator('.judging-entry-wizard');
-       await wizard.waitFor({state:'visible'});
-       assert.match(await wizard.locator('.judging-selected').innerText(),/Тестовый Иван/);
-       assert.equal(await wizard.locator('.judging-entry-step').count(),3,'inspection deep link starts three-step entry');
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       await wizard.getByRole('combobox',{name:'Доступный класс'}).selectOption('rc1');
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('152.34');
-       assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
-       await wizard.getByRole('button',{name:'Назад'}).click();
-       assert.equal(await wizard.getByRole('combobox',{name:'Доступный класс'}).inputValue(),'rc1','class persists after going back');
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       assert.equal(await wizard.getByRole('spinbutton',{name:'Значение результата'}).inputValue(),'152.34','value persists across steps');
-       row.judgeDeeplink='approved athlete preselected; class/value review and backwards persistence';
-      }else if(route.includes('?stageId=stage1')){
-       await page.getByRole('button',{name:'Внести результат'}).click();
-       const wizard=page.locator('.judging-entry-wizard');
-       await wizard.waitFor({state:'visible'});
-       await wizard.getByRole('searchbox',{name:'Поиск участника по номеру или ФИО'}).fill('7');
-       assert.equal(await wizard.locator('.judging-roster-item').count(),1,'exact stage participant number lookup');
-       await wizard.locator('.judging-roster-item').first().click();
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       await wizard.getByRole('combobox',{name:'Доступный класс'}).selectOption('rc1');
-       await wizard.getByRole('button',{name:'Продолжить'}).click();
-       await wizard.getByRole('spinbutton',{name:'Значение результата'}).fill('151.1');
-       assert.equal(await wizard.getByRole('button',{name:'Подтвердить и сохранить измерение'}).isDisabled(),false);
-       assert.match(await wizard.locator('.judging-entry-review').innerText(),/151.1/);
-       await wizard.getByRole('button',{name:'К протоколу'}).click();
-       row.judgeNewEntry='search; three-step wizard; final review; safe cancellation';
-      }
-      const surface=await board.evaluate(el=>({
+        const pair=page.locator('.spl-pair-editor');
+        await pair.waitFor({state:'visible'});
+        const lane=pair.locator('.spl-pair-lane').first(),other=pair.locator('.spl-pair-lane').last();
+        assert.match(await lane.locator('.spl-selected-participant').innerText(),/№7 · Тестовый Иван/,'QR preselects the admitted SPL participant');
+        assert.match(await lane.locator('.spl-auto-class').innerText(),/Limited 2.0/,'only available SPL class is preselected');
+        assert.equal(await lane.getByRole('combobox',{name:'Класс SPL'}).count(),0,'no manual class selection');
+        await other.getByRole('searchbox',{name:'Поиск по номеру или ФИО'}).fill('7');
+         assert.equal(await other.locator('.spl-search-option').count(),0,'same participant cannot occupy both lanes');
+         assert.match(await other.locator('.spl-search-results').innerText(),/Участники не найдены/);
+        await lane.getByRole('textbox',{name:'Результат, дБ'}).fill('152,34');
+        assert.equal(await pair.getByRole('button',{name:'Сохранить результат',exact:true}).isDisabled(),false,'one lane is allowed');
+        row.judgeDeeplink='approved SPL athlete and class preselected; no implicit save';
+       }else if(route.includes('?stageId=stage1')){
+        assert.equal(await page.getByRole('button',{name:'SPL · два участника',exact:true}).count(),0,'no duplicate protocol action');
+         assert.equal(await page.getByRole('button',{name:'Другие направления · один участник',exact:true}).count(),0,'no duplicate single entry action');
+         await page.getByRole('button',{name:'Внести результат',exact:true}).click();
+         await page.getByRole('region',{name:'Выбор направления'}).getByRole('button',{name:/^SPL/}).click();
+        const pair=page.locator('.spl-pair-editor');
+        await pair.waitFor({state:'visible'});
+        const lane=pair.locator('.spl-pair-lane').first();
+        const query=lane.getByRole('searchbox',{name:'Поиск по номеру или ФИО'});
+         await query.fill('9999');
+         assert.match(await lane.locator('.spl-search-results').innerText(),/Участники не найдены/);
+         await query.fill('007');
+         assert.equal(await lane.locator('.spl-search-option').count(),1,'exact stage participant number lookup with leading zeros');
+         assert.match(await lane.locator('.spl-search-option').innerText(),/№7/);
+         await query.fill('Тестовый Иван');
+         assert.equal(await lane.locator('.spl-search-option').count(),1,'visible full name search result');
+         await lane.locator('.spl-search-option').click();
+         assert.match(await lane.locator('.spl-selected-participant').innerText(),/Тестовый Иван/);
+         await lane.getByRole('textbox',{name:'Результат, дБ'}).fill('151.1');
+        assert.equal(await pair.getByRole('button',{name:'Сохранить результат',exact:true}).isDisabled(),false);
+        await pair.getByRole('button',{name:'К протоколу'}).click();
+        row.judgeNewEntry='SPL search; two lanes; explicit save; safe cancellation';
+       }
+       const surface=await board.evaluate(el=>({
        documentWidth:document.documentElement.scrollWidth,viewport:innerWidth,
-       background:getComputedStyle(el.querySelector('.judging-summary-card')).backgroundColor,
+       background:getComputedStyle(el.querySelector('.judging-summary-card,.judging-entry-wizard,.spl-pair-editor')).backgroundColor,
       }));
       assert.equal(surface.background,'rgb(255, 255, 255)','admin judging cards stay white');
       assert.ok(surface.documentWidth<=surface.viewport+1,'judging does not overflow '+JSON.stringify(surface));
       row.judgeLayout='three connected desks, white admin and responsive controls';
      }
      if(role==='ADMIN'&&['/admin/registrations','/admin/inspections'].includes(route)){
+      const actions=page.locator('.event-ops-actions-drawer');
+      if(await actions.getAttribute('open')===null)await actions.locator('summary').first().click();
       const root=page.locator('.event-ops-page');
       await root.waitFor();
       const geometry=await root.evaluate(el=>{
@@ -1298,7 +3495,7 @@ try{
       await page.locator('.event-ops-results .data-table tbody tr').first().waitFor();
       if(width<=760){
        const display=await page.locator('.event-ops-results .data-table tbody tr').first().evaluate(el=>getComputedStyle(el).display);
-       assert.equal(display,'block','event registrations/inspections must render mobile cards, not wide desktop tables');
+       assert.equal(display,'grid','event registrations/inspections render compact mobile cards');
       }else if(width<1200){
        const tablet=await page.locator('.event-ops-results .data-table').evaluate(el=>{
         const row=el.querySelector('tbody tr');
@@ -1312,12 +3509,12 @@ try{
        row.eventDeskTablet='no sideways table scroll at '+width+'px';
       }
       const metricsDrawer=page.locator('details.event-ops-metrics-drawer');
-      assert.equal(await metricsDrawer.getAttribute('open'),null,'staff metrics stay compact by default');
+      // Explicit expansion is restored on return; fresh desks start collapsed (runtime unit coverage).
       assert.ok(await page.locator('#event-ops-records').count(),'records have a stable jump target');
-      await metricsDrawer.locator('summary').click();
+      if(await metricsDrawer.getAttribute('open')===null)await metricsDrawer.locator('summary').first().click();
       if(route==='/admin/registrations'){
        assert.match(await page.locator('.event-ops-metrics').innerText(),/всего записей/);
-       assert.equal(await page.locator('.event-ops-search [role="status"]').innerText(),'1 из 1');
+       assert.equal(await page.locator('.event-ops-filter-count').innerText(),'Найдено 1 из 1');
       }else{
        assert.equal(await page.locator('.event-ops-inspection-metrics button[aria-pressed="true"]').count(),1);
        assert.equal(await page.getByRole('button',{name:/Итоговый список допущенных/}).isDisabled(),true,'cannot finalize roster with pending entrants');
@@ -1326,7 +3523,7 @@ try{
       }
       if(route==='/admin/inspections'){
        assert.equal(await page.locator('.page-heading-actions').getByRole('button',{name:'Сканировать QR'}).count(),0,'QR no longer takes over page heading');
-       assert.equal(await page.locator('.inspection-toolbar').getByRole('button',{name:'Сканировать QR'}).count(),1,'QR is next to on-site registration');
+       assert.equal(await page.locator('.event-ops-primary-actions').getByRole('button',{name:'Сканировать QR'}).count(),1,'QR remains visible beside primary registration');
        const search=page.getByRole('searchbox',{name:'Поиск участников инспекции'});
        await search.fill('Тест');
        const clear=page.getByRole('button',{name:'Очистить поиск'});
@@ -1338,14 +3535,14 @@ try{
       }
       const workflow=page.getByRole('navigation',{name:'Рабочие разделы этапа'});
       await workflow.waitFor({state:'visible'});
-      assert.equal(await workflow.getByRole('button',{name:/К списку/}).count(),1,'staff can jump straight to the records list');
-      assert.match(await workflow.innerText(),/Кубок USD/,'both desks show the selected stage');
+      assert.equal(await workflow.locator('.event-ops-workflow-context').count(),0,'list navigation consists of the three work sections');
+      assert.match(await page.locator('.event-ops-stage-drawer>summary').innerText(),/Кубок USD/,'selected stage stays visible in the collapsed controls');
       const activeLabel=route==='/admin/registrations'?'Регистрации':'Инспекция въезда';
       const nextLabel=route==='/admin/registrations'?'Инспекция въезда':'Регистрации';
       const nextPath=route==='/admin/registrations'?'/admin/inspections':'/admin/registrations';
       assert.equal(await workflow.locator('[aria-current="page"]').getAttribute('aria-label'),activeLabel);
       assert.equal(await workflow.locator('.event-ops-workflow-step').count(),3,'three connected event-day steps');
-       assert.equal(await workflow.getByRole('button',{name:'Все участники и допуски'}).count(),1,'unified event-day roster is reachable from inspections and registration');
+       assert.equal(await actions.getByRole('button',{name:'Участники и допуски',exact:true}).count(),1,'unified roster remains inside actions');
       await workflow.getByRole('button',{name:nextLabel,exact:true}).click();
       await page.waitForURL(url=>url.pathname===nextPath&&url.searchParams.get('stageId')==='stage1');
       await page.locator('.event-ops-workflow-step.is-active').waitFor();
@@ -1355,7 +3552,8 @@ try{
       await page.goto(base+route,{waitUntil:'networkidle'});
       row.adminEventOperations='full-width responsive roster and status controls';
       if(route==='/admin/inspections'){
-       await page.getByRole('button',{name:'Зарегистрировать участника'}).click();
+       if(await page.locator('.event-ops-actions-drawer').getAttribute('open')===null)await page.locator('.event-ops-actions-drawer>summary').click();
+       await page.getByRole('button',{name:'Регистрация на месте',exact:true}).click();
        await page.getByRole('button',{name:'Новый участник на въезде'}).click();
        const brandInput=page.getByRole('combobox',{name:'Марка автомобиля'});
        await brandInput.fill('Toy');
@@ -1373,8 +3571,11 @@ try{
       await header.waitFor({state:'visible'});
       const headerStyle=await header.evaluate(element=>({image:getComputedStyle(element).backgroundImage,color:getComputedStyle(element).color}));
       assert.match(headerStyle.image,/rgb\(255, 255, 255\)/,'report header must be white, not charcoal');
-      assert.equal(await page.locator('.usd-report-group-row').count(),2,'class and podium directions get separate group headings');
-      assert.equal(await page.locator('.usd-report-group-row').first().innerText(),'SPL');
+      const sportsSummary=page.locator('summary').filter({hasText:'Спортивная статистика и команды'});
+      await sportsSummary.click();
+      assert.equal(await page.locator('.usd-report-group-row:visible').count(),2,'class and podium directions get separate group headings when expanded');
+      assert.equal(await page.locator('.usd-report-group-row:visible').first().innerText(),'SPL');
+      await sportsSummary.click();
       row.stageReport='white heading; grouped class and podium rows';
      }
      if(role==='ONBOARDING'&&route==='/participant'){
@@ -1471,7 +3672,7 @@ try{
       for(const [label,value] of [['loading',initial],['loaded',loaded]]){
        assert.equal(value.parent,true,'member dock must be portaled before paint: '+label);
        assert.equal(value.position,'fixed','member dock must be fixed: '+label);
-       assert.ok(Math.abs(value.bottom-value.viewport)<=1,'member dock does not touch viewport bottom: '+label+' '+JSON.stringify(value));
+       assert.ok(Math.abs(value.bottom-(value.viewport-5))<=1,'member island does not retain its bottom inset: '+label+' '+JSON.stringify(value));
       }
       assert.ok(Math.abs(initial.height-loaded.height)<=1,'bottom navigation jumps during data load: '+JSON.stringify({initial,loaded}));
       await page.unroute('**/participants/me');
@@ -1492,10 +3693,9 @@ try{
      }
      if(route==='/admin/cars'&&role==='ADMIN'){
       assert.equal(await page.locator('.data-table tbody tr').count(),10);
-      await page.getByRole('button',{name:'Следующая страница автомобилей',exact:true}).click();
-      assert.equal(await page.locator('.data-table tbody tr').count(),10);
-      assert.match(await page.locator('.data-table tbody tr').first().innerText(),/Vesta 11/);
-      await page.getByRole('button',{name:'Предыдущая страница автомобилей',exact:true}).click();
+      await page.getByRole('button',{name:'Загрузить ещё: автомобилей',exact:true}).click();
+      assert.equal(await page.locator('.data-table tbody tr').count(),20);
+      assert.match(await page.locator('.data-table tbody tr').nth(10).innerText(),/Vesta 11/);
       const carSearch=page.getByRole('searchbox',{name:'Поиск автомобилей'});
       await carSearch.fill('Случайная несуществующая модель USD 999');
       await page.getByText('По запросу ничего не найдено').waitFor({state:'visible'});
@@ -1508,9 +3708,42 @@ try{
       row.carPagination='10 rows per page; next and previous passed';
      }
      if(route==='/participant'&&role==='PARTICIPANT'){
-      await page.getByRole('link',{name:'Мои автомобили',exact:true}).click();await page.waitForURL(/tab=cars/);
+      await page.locator('.participant-tabs').getByRole('link',{name:'Гараж',exact:true}).click();await page.waitForURL(/tab=cars/);
       await page.goBack();assert.equal(await page.locator('.participant-tabs [aria-current="page"]').innerText(),'Обзор');
-      if(width<=760){const box=await page.locator('.participant-tabs').boundingBox();assert.ok(box.y+box.height>=958,'bottom navigation must stay at the viewport edge')}
+      if(width<=760){
+       const box=await page.locator('.participant-tabs').boundingBox();
+       const height=await page.evaluate(()=>innerHeight);
+       assert.ok(Math.abs(box.y+box.height-(height-5))<=1,'member island must keep its bottom inset after Back');
+      }
+      if([390,1440].includes(width)){
+       const secondCar={...car,id:'qa-granta',model:'Granta',configurations:[]};
+       const carFixture=async intercepted=>intercepted.request().method()==='GET'?intercepted.fulfill({json:[car,secondCar]}):intercepted.fallback();
+       const carList='**/participants/me/cars';
+       await page.route(carList,carFixture);
+       const newWrites=[];
+       const watch=request=>{if(isCandidateApiRequest(request.url())&&request.method()==='POST'&&new URL(request.url()).pathname==='/registrations/me')newWrites.push(request.url());};
+       page.on('request',watch);
+       try{
+        await page.reload({waitUntil:'domcontentloaded'});
+        const mainAction=page.locator('.member-race-card .primary-button');
+        await page.getByRole('button',{name:'Lada Granta',exact:true}).click();
+        await mainAction.filter({hasText:'Подать заявку'}).click();
+        await page.waitForURL(url=>url.pathname==='/participant/register'&&url.searchParams.get('stageId')==='stage1'&&url.searchParams.get('resumeCar')===secondCar.id);
+        const selectedCar=page.getByRole('combobox',{name:'Ваш автомобиль',exact:true});
+        const waitForCar=()=>page.waitForFunction(value=>[...document.querySelectorAll('select')].some(node=>node.value===value),secondCar.id);
+        await waitForCar();assert.equal(await selectedCar.inputValue(),secondCar.id);
+        assert.equal(await page.getByRole('button',{name:'Перейти к классам',exact:true}).isEnabled(),false,'the second car must use its own equipment');
+        await page.screenshot({path:path.join(output,'dashboard-selected-car-'+width+'.png')});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await waitForCar();assert.equal(await selectedCar.inputValue(),secondCar.id);
+        assert.deepEqual(newWrites,[],'selecting or reloading a car must not submit an application');
+        row.dashboardSelectedCar='the dashboard vehicle, admission gate and chosen stage survive refresh';
+       }finally{
+        page.off('request',watch);
+        await page.unroute(carList,carFixture);
+        await page.goto(base+route,{waitUntil:'networkidle'});
+       }
+      }
       row.participantHistory='passed';
      }
      if(role===null&&route==='/'&&width<=1100){
@@ -1541,7 +3774,39 @@ try{
       assert.ok(main.width>=card.width-50,'registration content uses the card width instead of squeezing beside cancel');
       assert.ok(await page.getByRole('button',{name:/Открыть карточку регистрации/}).isVisible());
      }
+     const dockAction=route==='/participant/configurations?carId=car1'?'Новая версия':route==='/participant?tab=registrations'?'Мой USD ID':null;
+     if(role==='PARTICIPANT'&&width<=390&&dockAction){
+      await page.setViewportSize({width,height:844});
+      await page.evaluate(()=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();scrollTo(0,0)});
+      const keyboardFocus=page.locator('button:focus-visible').filter({hasText:dockAction});
+      for(let step=0;step<24&&!(await keyboardFocus.count());step++)await page.keyboard.press('Tab');
+      assert.equal(await keyboardFocus.count(),1,'Tab must reach '+dockAction);
+      const isUnobscured=()=>page.waitForFunction(()=>{
+       const control=document.activeElement,dock=document.querySelector('body > .participant-dock-viewport > .participant-tabs');
+       if(!control||!dock)return false;
+       const rect=control.getBoundingClientRect();
+       return rect.top>=0&&rect.bottom<=dock.getBoundingClientRect().top-2&&[rect.top+4,rect.bottom-4].every(y=>control.contains(document.elementFromPoint(rect.left+rect.width/2,y)));
+      });
+      await isUnobscured();
+      await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');
+      assert.equal(await keyboardFocus.count(),1,'Shift+Tab returns to the same action');
+      await isUnobscured();
+      row.memberDockKeyboard='Tab and Shift+Tab reveal the whole action above the dock';
+      await page.setViewportSize({width,height:960});
+     }
      if(role==='PARTICIPANT'&&route==='/participant?tab=profile')assert.equal(await page.locator('main h1').innerText(),'Мой профиль');
+     if(role==='PARTICIPANT'&&route==='/participant/configurations?carId=car1&stageId=stage1'){
+      await page.getByRole('button',{name:'Вернуться к заявке на этап',exact:true}).click();
+      await page.waitForURL(/participant\/register\?stageId=stage1&resumeCar=car1/);
+      const car=page.getByRole('combobox',{name:'Ваш автомобиль',exact:true});
+      await car.waitFor();
+      await page.waitForFunction(()=>Array.from(document.querySelectorAll('select')).some(node=>node.value==='car1'));
+      assert.equal(await car.inputValue(),'car1');
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.waitForFunction(()=>Array.from(document.querySelectorAll('select')).some(node=>node.value==='car1'));
+      assert.equal(await car.inputValue(),'car1');
+      row.returnFromEquipment='same stage and owned vehicle survive refresh without a second write';
+     }
      if(role==='PARTICIPANT'&&route==='/participant/register?stageId=stage1'){
       const next=page.getByRole('button',{name:'Перейти к классам',exact:true});
       assert.equal(await next.isEnabled(),false,'cannot skip vehicle selection');
@@ -1638,9 +3903,33 @@ try{
       assert.ok(footBox.y+footBox.height<=pickerBox.y+pickerBox.height+1,'catalog actions stay inside the dialog');
       await picker.getByRole('button',{name:'Добавить в бас',exact:true}).click();
       assert.equal(await workspace.locator('.config-row').count(),before+2,'catalog and manual equipment appear in the chosen direction');
-      const equipment=workspace.locator('.member-equipment-item').last();await equipment.locator('summary').click();
-      await equipment.getByLabel('Общее количество сабвуферов в системе',{exact:true}).fill('3');assert.equal(await equipment.locator('.member-equipment-quantity').innerText(),'3 шт.');await equipment.locator('summary').click();
-      assert.equal(await equipment.locator('input').first().isVisible(),false,'equipment parameters collapse into a readable card');
+      const equipment=workspace.locator('.member-equipment-item').last();
+      const summary=equipment.locator('summary');
+      const opened=equipment.and(page.locator('details[open]'));
+      const closed=equipment.and(page.locator('details:not([open])'));
+      const quantity=equipment.getByLabel('Общее количество сабвуферов в системе',{exact:true});
+      // Put the header in the usable viewport before the real pointer click.
+      // Scrolling only into view can leave it at the fixed mobile dock.
+      const clickEquipmentSummary=async()=>{
+       await summary.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+       await summary.click();
+      };
+      await closed.waitFor({state:'attached',timeout:3000});
+      await clickEquipmentSummary();
+      await opened.waitFor({state:'attached',timeout:3000});
+      await quantity.fill('3');
+      assert.equal(await equipment.locator('.member-equipment-quantity').innerText(),'3 шт.');
+      await clickEquipmentSummary();
+      await closed.waitFor({state:'attached',timeout:3000});
+      await equipment.locator('input').first().waitFor({state:'hidden',timeout:3000});
+      await quantity.waitFor({state:'hidden',timeout:3000});
+      await clickEquipmentSummary();
+      await opened.waitFor({state:'attached',timeout:3000});
+      await quantity.waitFor({state:'visible',timeout:3000});
+      assert.equal(await quantity.inputValue(),'3','equipment count survives collapsing and reopening the card');
+      await clickEquipmentSummary();
+      await closed.waitFor({state:'attached',timeout:3000});
+      await quantity.waitFor({state:'hidden',timeout:3000});
       if(width<=390){
        await page.setViewportSize({width,height:568});
        await workspace.getByRole('button',{name:'Добавить',exact:true}).first().click();
@@ -1681,7 +3970,14 @@ try{
       row.configuratorInteraction='brand first, model second; manual names and catalog models added to SUB without saving';
       await page.evaluate(()=>scrollTo(0,0));
      }
+     if(role==='ADMIN')await verifyAdminSearch(page,route,width,output);
+     row.selectTextSpace=await verifySelectTextSpace(page);
      if(AxeBuilder){
+      const brandedControls=page.locator('.profile-match-logo, .participant-portal-header .public-brand');
+      if(await brandedControls.count()){
+       const name=await brandedControls.locator('strong').isVisible()?/личный кабинет/i:/USD/;
+       await brandedControls.and(page.getByRole('button',{name})).waitFor();
+      }
       const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
       row.axe={violations:axe.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))})),incomplete:axe.incomplete.length,passes:axe.passes.length};
       assert.equal(row.axe.violations.length,0,'WCAG A/AA violations: '+JSON.stringify(row.axe.violations));

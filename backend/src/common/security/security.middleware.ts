@@ -4,6 +4,8 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
+import { exposeSettingsWait } from './public-origin-policy';
+
 type Bucket = {
   count: number;
   resetAt: number;
@@ -11,6 +13,8 @@ type Bucket = {
 
 @Injectable()
 export class SecurityMiddleware implements NestMiddleware {
+  constructor(private readonly corsOrigins: readonly string[] = []) {}
+
   private readonly buckets = new Map<string, Bucket>();
   private lastCleanupAt = 0;
   private readonly maxBuckets = 50_000;
@@ -26,12 +30,18 @@ export class SecurityMiddleware implements NestMiddleware {
       .toLowerCase().replace(/\/+$/, '') || '/';
 
     const isAuthRoute = path.startsWith('/auth/');
+    if (isAuthRoute || path === '/admin' || path.startsWith('/admin/') || request.headers?.authorization) {
+      response.setHeader('Cache-Control', 'private, no-store');
+      response.setHeader('Pragma', 'no-cache');
+    }
     // Shared venue Wi-Fi must not make background refreshes exhaust the
     // login or password-recovery quota for other competitors behind one NAT.
     const group = path === '/auth/login' ? 'auth-login'
       : path === '/auth/register' ? 'auth-register'
       : path === '/auth/refresh' || path === '/auth/logout' ? 'auth-session'
       : /^\/auth\/(verify-email|resend-verification|forgot-password|reset-password)$/.test(path) ? 'auth-recovery'
+      : path === '/registrations/on-site/voice/prepare' ? 'voice-prepare'
+      : path === '/registrations/on-site/voice' ? 'voice-intake'
       : isAuthRoute ? 'auth-other' : 'global';
     const isSensitiveAuthRoute = group.startsWith('auth-') && group !== 'auth-other';
     const windowMs = isSensitiveAuthRoute ? 15 * 60 * 1000 : 60 * 1000;
@@ -39,6 +49,8 @@ export class SecurityMiddleware implements NestMiddleware {
       : group === 'auth-login' ? 60
       : group === 'auth-register' ? 30
       : group === 'auth-recovery' ? 60
+      : group === 'voice-prepare' ? 40
+      : group === 'voice-intake' ? 20
       : isAuthRoute ? 60 : 180;
 
     const key = `${ip}:${group}`;
@@ -64,6 +76,7 @@ export class SecurityMiddleware implements NestMiddleware {
         Math.ceil((bucket.resetAt - now) / 1000),
       );
 
+      exposeSettingsWait(request, response, this.corsOrigins);
       response.setHeader('Retry-After', retryAfterSeconds);
       response.status(429).json({
         statusCode: 429,

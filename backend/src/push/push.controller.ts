@@ -26,6 +26,9 @@ import {
 @UseInterceptors(NoStoreInterceptor)
 export class PushController {
   constructor(private readonly service: PushService) {}
+  @Get('history') history(@Req() req: AuthenticatedRequest) {
+    return this.service.history(req.user.sub,req.user.role==='ADMIN');
+  }
   @Get('subscriptions') list(@Req() req: AuthenticatedRequest) {
     return this.service.list(req.user.sub);
   }

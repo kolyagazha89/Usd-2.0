@@ -1,3 +1,5 @@
+import {operationalMetrics} from './system-health/operational-metrics';
+import type {AuthenticatedRequest} from './auth/authenticated-request';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
@@ -13,8 +15,12 @@ import {
 } from './common/security/security.constants';
 import { SecurityMiddleware } from './common/security/security.middleware';
 import { withApprovedUsdApexOrigin } from './common/security/public-origin-policy';
+import { validAuthInput } from './common/security/auth-input';
+import { permitsAuthOrigin } from './common/security/auth-origin';
+import { assertSyntheticCandidate } from './common/staging-candidate';
 
 async function bootstrap() {
+  assertSyntheticCandidate(process.env);
   const isProduction = process.env.NODE_ENV === 'production';
 
   const jwtSecret = process.env.JWT_SECRET;
@@ -71,7 +77,15 @@ async function bootstrap() {
   expressApp.disable('x-powered-by');
   expressApp.set('trust proxy', trustProxyHops);
 
-  const securityMiddleware = new SecurityMiddleware();
+  // Aggregate completed HTTP responses only; no URLs, IPs, tokens or user identifiers are persisted.
+  expressApp.use((request:Request,response:Response,next:NextFunction)=>{
+    if(process.env.USD_VENUE_LAN_MODE!=='true'&&request.method!=='OPTIONS'&&!/^\/admin\/system-health(?:\/|$)/i.test(request.path)){
+      const start=performance.now();
+      response.once('finish',()=>operationalMetrics.record(response.statusCode,performance.now()-start,(request as AuthenticatedRequest).user?.sub));
+    }
+    next();
+  });
+  const securityMiddleware = new SecurityMiddleware(corsOrigins);
   expressApp.use((request: Request, response: Response, next: NextFunction) =>
     securityMiddleware.use(request, response, next),
   );
@@ -102,7 +116,7 @@ async function bootstrap() {
 
   expressApp.use(
     express.raw({
-      type: ['image/jpeg', 'image/png', 'image/webp', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+      type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
       limit: '10mb',
     }),
   );
@@ -127,11 +141,6 @@ async function bootstrap() {
         'Strict-Transport-Security',
         'max-age=31536000; includeSubDomains',
       );
-    }
-
-    if (request.path.startsWith('/auth/')) {
-      response.setHeader('Cache-Control', 'no-store');
-      response.setHeader('Pragma', 'no-cache');
     }
 
     next();
@@ -179,26 +188,22 @@ async function bootstrap() {
     isProduction,
   );
 
-  if (trustedOrigins.length > 0) {
-    const csrfApp = app as typeof app & {
-      enableCsrfProtection?: (options: {
-        trustedOrigins: string[];
-      }) => void;
-    };
-
-    if (
-      typeof csrfApp.enableCsrfProtection ===
-      'function'
-    ) {
-      csrfApp.enableCsrfProtection({
-        trustedOrigins,
-      });
-    }
-  } else if (isProduction) {
-    throw new Error(
-      'CSRF_TRUSTED_ORIGINS должен быть задан в production',
-    );
+  if (isProduction && trustedOrigins.length === 0) {
+    throw new Error('CSRF_TRUSTED_ORIGINS должен быть задан в production');
   }
+
+  const authOrigins = trustedOrigins.length ? trustedOrigins : corsOrigins;
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (!validAuthInput(request.path, request.body, request.headers.cookie, process.env.AUTH_COOKIE_NAME ?? 'usd_refresh_token')) {
+      response.status(400).json({ statusCode: 400, message: 'Некорректный запрос авторизации' });
+      return;
+    }
+    if (!permitsAuthOrigin(request.method, request.path, request.get('Origin'), request.get('Sec-Fetch-Site'), authOrigins)) {
+      response.status(403).json({ statusCode: 403, message: 'Недопустимый источник запроса' });
+      return;
+    }
+    next();
+  });
 
   const server = await app.listen(process.env.PORT ?? 3000);
   server.requestTimeout = 30000;

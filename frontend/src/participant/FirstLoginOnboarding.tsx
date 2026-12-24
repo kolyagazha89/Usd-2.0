@@ -1,5 +1,5 @@
 import '../admin/profile-links.css';
-import {useState} from 'react';
+import {useState,type ReactNode} from 'react';
 import {ArrowRight,CarFront,CheckCircle2,ChevronRight,Clock3,History,LogOut,Search,ShieldCheck,Sparkles,UserRound,UserRoundPlus,Users,X} from 'lucide-react';
 import './first-login-onboarding.css';
 
@@ -12,6 +12,7 @@ type Candidate={
 };
 
 type FirstLoginOnboardingProps={
+ accountIdentity?:ReactNode;
  email:string;
  portalLogo:string;
  canAccessAdmin:boolean;
@@ -44,7 +45,7 @@ const readableCar=(car:NonNullable<Candidate['cars']>[number])=>
  [car.brand,car.model].filter(Boolean).join(' ')+(car.registrationNumber?' · '+car.registrationNumber:'');
 
 export default function FirstLoginOnboarding({
- email,portalLogo,canAccessAdmin,searchName,candidates,loading,hasSearchedProfiles,
+ accountIdentity,email,portalLogo,canAccessAdmin,searchName,candidates,loading,hasSearchedProfiles,
  confirmNewProfile,newLastName,newFirstName,newMiddleName,error,
  onGoSite,onGoAdmin,onLogout,onSearchNameChange,onSearch,onLink,onRequestLink,linkRequests,onCreate,onCancelCreate,
  onNewLastNameChange,onNewFirstNameChange,onNewMiddleNameChange,
@@ -59,9 +60,9 @@ export default function FirstLoginOnboarding({
  return <div className="profile-match-page usd-member">
   <div className="profile-match-shell">
    <header className="profile-match-brand">
-    <button type="button" className="profile-match-logo" onClick={onGoSite} aria-label="Перейти на официальный сайт USD">
-     <img src={portalLogo||'/usd/usd-original.png'} alt="USD" onError={e=>{if(!e.currentTarget.src.endsWith('/usd/usd-original.png'))e.currentTarget.src='/usd/usd-original.png'}}/>
-     <span><strong>USD</strong><small>ЛИЧНЫЙ КАБИНЕТ</small></span>
+    <button type="button" className="profile-match-logo" onClick={onGoSite} title="Перейти на официальный сайт USD">
+     <img src={portalLogo||'/usd/usd-original.png'} alt="" onError={e=>{if(!e.currentTarget.src.endsWith('/usd/usd-original.png'))e.currentTarget.src='/usd/usd-original.png'}}/>
+     <span><strong>USD</strong>{' '}<small>ЛИЧНЫЙ КАБИНЕТ</small></span>
     </button>
     <div className="profile-match-header-actions">
      <span className="profile-match-email" title={email}>{email}</span>
@@ -92,6 +93,7 @@ export default function FirstLoginOnboarding({
      </aside>
     </section>
 
+    {accountIdentity}
     <section className="profile-match-search" aria-labelledby="profile-match-search-title">
      <div className="profile-match-search-heading">
       <span className="profile-match-section-icon"><Search size={22} aria-hidden="true"/></span>
@@ -154,7 +156,7 @@ export default function FirstLoginOnboarding({
     </section>}
 
     {canCreate&&<section className="profile-match-new" aria-labelledby="profile-match-new-title">
-     <div className="profile-match-new-heading"><span className="profile-match-new-icon"><UserRoundPlus size={23} aria-hidden="true"/></span><div><span className="profile-match-section-kicker">НОВЫЙ УЧАСТНИК</span><h2 id="profile-match-new-title">Впервые в USD?</h2><p>Если вы никогда не участвовали в USD, создайте новый профиль. Если выступали раньше, сначала найдите свою историю через поиск выше.</p></div></div>
+     <div className="profile-match-new-heading"><span className="profile-match-new-icon"><UserRoundPlus size={23} aria-hidden="true"/></span><div><span className="profile-match-section-kicker">НОВЫЙ УЧАСТНИК</span><h2 id="profile-match-new-title">Впервые в USD?</h2><p>Создайте спортивный профиль, даже если у вас ещё нет выступлений в USD. В профиле доступны USD ID, гараж, команда и достижения из других форматов. Если выступали раньше, сначала найдите свою историю через поиск выше.</p></div></div>
      {confirmNewProfile&&<div className="profile-match-new-fields">
       <label>Фамилия<input value={newLastName} onChange={e=>onNewLastNameChange(e.target.value)} autoComplete="family-name" placeholder="Иванов" required/></label>
       <label>Имя<input value={newFirstName} onChange={e=>onNewFirstNameChange(e.target.value)} autoComplete="given-name" placeholder="Иван" required/></label>

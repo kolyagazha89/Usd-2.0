@@ -5,7 +5,7 @@ const read=p=>readFile(new URL(p,import.meta.url),'utf8');
 
 test('account profile has five independent deep-linkable settings pages',async()=>{
  const [app,nav,styles,intro]=await Promise.all([
-  read('../src/App.tsx'),read('../src/participant/ParticipantProfileNavigation.tsx'),
+  read('../src/StaffPortal.tsx'),read('../src/participant/ParticipantProfileNavigation.tsx'),
   read('../src/participant/profile-navigation.css'),read('../src/participant/ParticipantIntro.tsx')]);
  for(const key of ['personal','consents','security','sessions','notifications']){
   assert.match(nav,new RegExp("id:'"+key+"' as const"));
@@ -42,7 +42,7 @@ test('security and sessions are independent without changing existing access pro
  assert.match(sec,/await apiPost\('\/auth\/change-password'/);
  assert.match(sec,/await apiPost\('\/auth\/request-email-change'/);
  assert.match(sec,/await apiDelete\(target.kind==='all'\?'\/auth\/sessions'/);
- assert.match(sec,/confirmationButton/);
+ assert.match(sec,/<ActionConfirmation dark trigger=/);
  assert.match(sec,/sessionRequest.current\+\+/);
 });
 

@@ -606,8 +606,11 @@ export class MailService {
   }
 
   async sendVerificationEmail(email: string, token: string): Promise<void> {
-    const apiUrl = (process.env.API_PUBLIC_URL ?? process.env.PUBLIC_API_URL ?? 'https://api.usd-russia.ru').replace(/\/+$/, '');
-    const verificationUrl = `${apiUrl}/auth/verify-email?token=${encodeURIComponent(token)}`;
+    // Open the canonical site directly: a mail client need not reach the API
+    // host or follow a cross-origin redirect before the confirmation UI loads.
+    // Keep the secret in the fragment (not sent in HTTP requests). The page
+    // still requires an explicit POST; the legacy GET redirect remains supported.
+    const verificationUrl = `${this.frontendUrl}/verify-email#token=${encodeURIComponent(token)}`;
     const template = await this.getEmailTemplate('AUTH_EMAIL_VERIFICATION');
     const message = renderBrandedEmail({
       subject: 'Подтверждение email — USD',

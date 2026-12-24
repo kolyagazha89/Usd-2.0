@@ -6,8 +6,8 @@ const read=path=>readFile(new URL(path,import.meta.url),'utf8');
 
 test('iPhone search clear buttons cannot collapse into a vertical stack of letters',async()=>{
  const css=await read('../src/admin/admin-shell-layout.css');
- const baseCss=await read('../src/styles.css');
- const main=await read('../src/main.tsx');
+ const baseCss=await read('../src/admin/workspace-legacy.css');
+ const main=await Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n'));
  const generic=baseCss.indexOf('.app-shell .main .search-box>button,');
  const targeted=css.match(/body\s+\.app-shell\s+\.main\s+\.content\s+\.search-box>\.usd-admin-search-clear\s*\{([^}]+)\}/);
  assert.ok(generic>=0,'the shared search style currently caps toolbar buttons at 24px');

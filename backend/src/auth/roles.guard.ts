@@ -10,6 +10,7 @@ import type { Request } from 'express';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { PrismaService } from '../prisma/prisma.service';
 import {isVenueApiAllowed} from './venue-route-policy';
+import {deskRoute} from '../market/market-desk-policy';
 
 type PermissionAction = 'view' | 'create' | 'update' | 'delete';
 type PermissionMap = Record<string, unknown>;
@@ -41,7 +42,6 @@ const CONTROLLER_MODULES: Record<string, string> = {
   HistoricalResultsController: 'historicalResults',
   StatisticsController: 'statistics',
   GoogleController: 'integrations',
-  AssistantController: 'assistant',
   AuthController: 'users',
   ComponentCatalogRequestsController: 'componentCatalogRequests',
 };
@@ -82,7 +82,51 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  const path=permissionPath(request);
  const method=request.method.toUpperCase();
  const name=context.getClass().name;
- if(name==='PushController')return (path==='/push/subscriptions'&&['GET','PUT'].includes(method))||(/^\/push\/subscriptions\/[^/]+$/.test(path)&&['PATCH','DELETE'].includes(method));
+ if(name==='PushController')return (path==='/push/history'&&method==='GET')||(path==='/push/subscriptions'&&['GET','PUT'].includes(method))||(/^\/push\/subscriptions\/[^/]+$/.test(path)&&['PATCH','DELETE'].includes(method));
+ if(name==='SportAchievementsController')return path==='/sport-achievements/me'&&method==='GET';
+ if(name==='SeasonClassificationsController')return path==='/sport-achievements/classifications/me'&&method==='GET';
+ if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+(?:\/visibility)?$/.test(path)&&method==='PATCH');
+ if(name==='MarketController')return (path==='/market/sandbox/preorders'&&method==='POST')
+  ||(path==='/market/sandbox/preorders/me'&&method==='GET')
+  ||(/^\/market\/sandbox\/preorders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
+  ||deskRoute(method,path)||(method==='POST'&&path==='/market/sandbox/pickup-proof')||(method==='GET'&&path==='/market/sandbox/pickup-proof/status')||(path==='/market/orders'&&method==='POST')
+  ||(/^\/market\/orders\/me(?:\/[^/]+)?$/.test(path)&&method==='GET')
+  ||(/^\/market\/orders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
+  ||(/^\/market\/sandbox\/orders\/[^/]+(?:\/(?:issue|returns|shipment|offline-claim))?$/.test(path)&&method==='GET')
+  ||(/^\/market\/sandbox\/orders\/[^/]+\/(?:plan|simulate|issue-code|returns)$/.test(path)&&method==='POST');
+ if(name==='StudioApplicationsController')return (path==='/studio-applications/me'&&['GET','POST'].includes(method))
+  ||(path==='/studio-applications/me/cabinet'&&method==='GET')
+  ||(/^\/studio-applications\/me\/cabinet\/[^/]+$/.test(path)&&method==='PATCH')
+  ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/[^/]+\/(?:document|visibility)$/.test(path))
+  ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/visibility$/.test(path))
+  ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/order$/.test(path))
+  ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos$/.test(path)&&method==='POST')
+  ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos\/[^/]+$/.test(path)&&method==='GET');
+ if(name==='PublicEquipmentController')return (/^\/equipment\/[^/]+\/reviews\/me$/.test(path)&&['GET','PUT','DELETE'].includes(method));
+ if(name==='AudioToolsController')return (/^\/audio-tools\/cars\/[^/]+\/saved$/.test(path)&&['GET','POST'].includes(method))
+  ||(/^\/audio-tools\/cars\/[^/]+\/saved\/[^/]+$/.test(path)&&method==='DELETE');
+ if(name==='GarageDiscussionController')return (/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/discussion\/me$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+\/replies\/me$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/(?:comments|reports)$/.test(path)&&method==='POST')
+  ||(/^\/garage-journal\/cars\/[^/]+\/articles\/[^/]+\/comments\/[^/]+$/.test(path)&&method==='PATCH');
+ if(name==='StudioDiscussionController')return (/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/discussion\/me$/.test(path)&&method==='GET')
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/comments\/[^/]+\/reaction$/.test(path)&&['PUT','DELETE'].includes(method))
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/comments\/[^/]+\/replies\/me$/.test(path)&&method==='GET')
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/(?:comments|reports)$/.test(path)&&method==='POST')
+  ||(/^\/studio-discussions\/studios\/[^/]+\/works\/[^/]+\/comments\/[^/]+$/.test(path)&&method==='PATCH');
+ if(name==='GarageJournalController')return (/^\/garage-journal\/feed\/following(?:\/(?:cars|teams))?$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/community\/(?:athletes|teams)\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/follow$/.test(path)&&['GET','PUT','DELETE'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/mine$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/project$/.test(path)&&['GET','POST'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/versions$/.test(path)&&method==='GET')
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/[^/]+\/lab$/.test(path)&&['GET','POST'].includes(method))
+  ||(/^\/garage-journal\/cars\/[^/]+\/project\/[^/]+$/.test(path)&&method==='PATCH')
+  ||(/^\/garage-journal\/cars\/[^/]+\/entries$/.test(path)&&method==='POST')
+  ||(/^\/garage-journal\/cars\/[^/]+\/entries\/[^/]+$/.test(path)&&method==='PATCH');
  if(name==='AuthController')return !path.startsWith('/auth/admin/');
  if(name==='DisqualificationsController')return path==='/disqualifications/me'&&method==='GET';
  if(name==='TeamsController') {
@@ -95,6 +139,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   if(/^\/teams\/[^/]+\/posts\/[^/]+$/.test(path))return method==='PATCH';
   return false;
  }
+ if(name==='CarMergeController')return path==='/participants/me/car-merge-requests'&&['GET','POST'].includes(method);
  if(name==='ParticipantsController') {
   if(path==='/participants/teams')return method==='GET';
   if(path==='/participants/me')return ['GET','POST','PATCH'].includes(method);
@@ -114,13 +159,14 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   return false;
  }
  if(name==='MediaController') {
-  if(path==='/media/prepare'&&method==='POST')return ['PARTICIPANT_PHOTO','CAR_PHOTO'].includes(String(request.body?.targetType??'')) ||
-    (request.body?.targetType==='SITE_ASSET'&&String(request.body?.targetId??'').startsWith('team-post-'));
+  if(path==='/media/prepare'&&method==='POST')return ['PARTICIPANT_PHOTO','CAR_PHOTO','EXTERNAL_ACHIEVEMENT_PROOF'].includes(String(request.body?.targetType??'')) ||
+    (request.body?.targetType==='SITE_ASSET'&&/^(?:team-post-|garage-journal-)/.test(String(request.body?.targetId??'')));
 
   if(path==='/media/complete'&&method==='POST')return true;
   if(path==='/media/upload'&&method==='PUT')return true;
   if(/^\/media\/view\/(participant_photo|car_photo)\/[^/]+$/.test(path)&&method==='GET')return true;
-  if(/^\/media\/private-file\/site_asset\/team-post-[^/]+$/.test(path)&&method==='GET')return true;
+  if(/^\/media\/private-file\/external_achievement_proof\/[^/]+$/.test(path)&&method==='GET')return true;
+  if(/^\/media\/private-file\/site_asset\/(?:team-post-|garage-journal-)[^/]+$/.test(path)&&method==='GET')return true;
   return false;
  }
  return false;
@@ -162,6 +208,11 @@ export class RolesGuard implements CanActivate {
         throw new ForbiddenException('Управление пользователями и ролями доступно только ADMIN');
       }
       if(isSelfServiceAction(request,context))return true;
+      if (context.getClass().name === 'ResultsController' &&
+          (/^\/results\/admin\/bassrace(?:\/|$)/.test(permissionPath(request)) ||
+           /^\/results\/[^/]+\/delete$/.test(permissionPath(request)))) {
+        throw new ForbiddenException('Импорт BassRace и удаление результатов доступны только ADMIN');
+      }
       const module = controllerModule(context);
       const action = actionFor(request);
       // Result entry is delegated work; corrections and deletion remain ADMIN-only

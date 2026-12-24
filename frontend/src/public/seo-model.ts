@@ -1,3 +1,6 @@
+import {visiblePartners} from './partner-model.ts';
+import {studioContact,studioWorkKey,studioWorkRoute} from '../studios/studio-model.ts';
+
 /**
  * Public SEO policy: never advertise private IDs, unpublished stages or arbitrary
  * SPA fallback paths to search engines. CMS overrides are homepage-only.
@@ -17,6 +20,7 @@ const sections:Record<string,{title:string;description:string}>={
  '/stages':{title:'Этапы соревнований по автозвуку — календарь USD',description:'Календарь этапов USD по автозвуку: даты, города, площадки, регистрация и информация о соревнованиях.'},
  '/results':{title:'Результаты соревнований по автозвуку — USD',description:'Официальные результаты этапов USD: измерения, классы участников и протоколы соревнований по автозвуку.'},
  '/records':{title:'Рекорды по автозвуку — USD',description:'Рекорды USD по SPL, BFSPL и BDW SPL: лучшие опубликованные результаты участников соревнований по автозвуку.'},
+ '/hall-of-fame':{title:'Зал славы USD',description:'Победители этапов, призёры и рекордсмены соревнований USD по автозвуку.'},
  '/rules':{title:'Регламент и правила соревнований USD',description:'Актуальные правила соревнований USD по автозвуку: направления, классы, инспекция и допуск к участию.'},
  '/participants':{title:'Участники соревнований по автозвуку — USD',description:'Публичные профили участников чемпионата USD: автомобили, достижения и история выступлений.'},
  '/teams':{title:'Команды чемпионата по автозвуку — USD',description:'Команды USD, их опубликованные результаты и выступления на этапах чемпионата по автозвуку.'},
@@ -54,8 +58,24 @@ export function isIndexablePublicRoute(path:string):boolean{
   return value.length>0&&value.length<=150&&!value.includes('/')&&!value.includes('\\')&&!/[?#]/.test(value);
  }catch{return false}
 }
-export function publicSeoMetadata(path:string,stage?:SeoStage|null):SeoMetadata{
+type SeoStudioSettings={partners?:unknown;features?:{usdPro?:boolean}};
+export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:SeoStudioSettings):SeoMetadata{
  const route=path.split(/[?#]/,1)[0]||'/';
+ const project=studioWorkRoute(route);
+ if(route==='/usd-pro'||project){
+  const fallback={title:'Студии автозвука',description:'Каталог студий автозвука: услуги, контакты и примеры работ.',indexable:false};
+  const query=new URLSearchParams(path.split('?')[1]);
+  if(!project||settings?.features?.usdPro===false||query.get('apply')==='1'||query.get('cabinet')==='1')return fallback;
+  const studio=visiblePartners(settings?.partners,'USD_PRO').find(row=>row.id===project.studioId&&studioContact(row.studioProfile?.contactUrl));
+  const work=studio?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
+  if(!work?.title)return fallback;
+  return {...fallback,title:[work.title,studio?.name].filter(Boolean).join(' · ')+' — Студии автозвука'};
+ }
+ if(route==='/market/desk')return {title:'Тестовая выдача — USD Market',description:'Рабочее место сотрудника выдачи.',indexable:false};
+ if(route==='/login')return {title:'Вход — USD Market',description:'Вход для оформления и просмотра заказов.',indexable:false};
+ if(route==='/market/cart')return {title:'Корзина — USD Market',description:'Корзина магазина USD Market.',indexable:false};
+ if(/^\/market\/orders(?:\/[^/]+)?$/.test(route))return {title:'Мои заказы — USD Market',description:'История заказов магазина USD Market.',indexable:false};
+ if(route==='/market'||route.startsWith('/market/product/'))return {title:'USD Market',description:'Официальный магазин мерча USD.',indexable:false};
  if(route.startsWith('/stages/')&&!isIndexablePublicRoute(route)){
   return {title:'Страница не найдена — USD',description:'Указанная страница недоступна.',indexable:false};
  }

@@ -9,7 +9,7 @@ test('release hero removes distracting English kicker and pause control',async()
  assert.match(css,/word-spacing:\.09em/);
 });
 test('inspection and registration fill available viewport width',async()=>{
- const styles=await source('../src/styles.css');
+ const styles=(await Promise.all([source('../src/styles.css'),source('../src/admin/workspace-legacy.css')])).join('\n');
  assert.match(styles,/body \.app-shell \.main \.content>\.page/);
  assert.match(styles,/body \.field-mode \.content>\.page/);
  assert.match(styles,/max-width:none!important;width:100%!important/);

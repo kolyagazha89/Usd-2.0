@@ -32,3 +32,16 @@ test('site settings form saves only a changed-section payload',()=>{
  assert.match(code,/siteSettingsChangedSections\(JSON\.parse\(savedSnapshot\),settings\)/);
  assert.match(code,/updateSiteSettings\(changedSections\)/);
 });
+
+test('storefront changes send only the edited settings and the revision the admin opened',()=>{
+ const old={market:{catalogTitle:'USD',catalogIntro:'',reserveMinutes:15},_marketRevision:'read-v1',branding:{siteName:'USD'}};
+ const next={...old,market:{...old.market,reserveMinutes:25},_marketRevision:'ignore-local-metadata'};
+ assert.deepEqual(siteSettingsChangedSections(old,next),{market:next.market,_marketRevision:'read-v1'});
+ assert.deepEqual(siteSettingsChangedSections(old,{...old,_marketRevision:'ignore-me'}),{});
+});
+
+test('saves only changed feature switches, including explicit off', () => {
+ const previous={featureControls:{audioTools:true,publicEquipment:false,marketPilot:false}};
+ const current={featureControls:{audioTools:false,publicEquipment:true,marketPilot:false}};
+ assert.deepEqual(siteSettingsChangedSections(previous,current),{featureControls:{audioTools:false,publicEquipment:true}});
+});

@@ -233,7 +233,19 @@ export class HistoryService {
     return {
       participant,
       cars: participant.cars,
-      registrations: registrations.map(redactArchivedRegistration),
+      registrations: registrations.map(entry => {
+        const row = redactArchivedRegistration(entry);
+        const snapshot = row.configurationSnapshot;
+        if (row.source !== 'ON_SITE' || !snapshot || typeof snapshot !== 'object' ||
+            Array.isArray(snapshot) || snapshot.configurationPending !== true ||
+            snapshot.additionalDescription !== 'USD_ON_SITE_DRAFT_PENDING') return row;
+        // The legacy technical FK is not proof of equipment on the day. Keep
+        // the stored record intact and return later documentation separately.
+        return { ...row, configurationVersionId: null, configurationSnapshot: {
+          configurationPending: true, entryEquipmentNotProvided: true,
+          ...(snapshot.postStageCompletion ? {postStageCompletion: snapshot.postStageCompletion} : {}),
+        }};
+      }),
       records,
       currentRecords,
       statistics: {

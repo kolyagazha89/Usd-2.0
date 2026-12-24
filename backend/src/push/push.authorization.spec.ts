@@ -62,6 +62,7 @@ describe('push server authorization', () => {
     const user = { sub: 'actor', role: 'PARTICIPANT', customRoleId: 'role' };
     for (const [method, path] of [
       ['GET', '/push/subscriptions'],
+      ['GET', '/push/history'],
       ['PUT', '/push/subscriptions'],
       ['PATCH', '/push/subscriptions/device'],
       ['DELETE', '/push/subscriptions/device'],

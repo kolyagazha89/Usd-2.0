@@ -23,7 +23,7 @@
  padding:12px;font-size:clamp(14px,2vw,23px);line-height:1.3;
 }
 body .usd-live .usd-partner-card .usd-partner-visual.usd-partner-visual--managed{
- display:block;min-height:0;padding:0;overflow:hidden;
+ display:flex;align-items:center;justify-content:center;min-height:0;padding:0;overflow:hidden;
 }
 body .usd-live .usd-partner-card .usd-partner-visual.usd-partner-visual--managed:has(.partner-image-legacy){background:transparent}
 body .usd-live .usd-partner-card:has(.usd-partner-visual--configured){align-self:start}
@@ -87,3 +87,9 @@ body .usd-live .usd-partner-showcase .usd-partner-visual .partner-image-legacy-c
 body .usd-live .usd-partner-showcase .usd-partner-visual .p-photo-fallback{
  background:rgba(255,255,255,.045)!important;
 }
+
+
+/* The horizontal rail clips vertically. Keep the hover border on the actual
+   card, rather than lifting the card out of the track. */
+body .usd-live .usd-partner-carousel>.usd-partner-card:hover{transform:none}
+body .usd-live .usd-partnership-cta{margin-block-start:clamp(20px,3vw,32px)}

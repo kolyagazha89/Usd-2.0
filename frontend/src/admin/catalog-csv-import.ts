@@ -2,12 +2,12 @@
  * No network requests or database writes occur in this module.
  * Stable IDs and inactive/historical catalog entries are never overwritten.
  */
-export type AudioCatalogCategory='AUDIO_COMPONENT'|'AMPLIFIER'|'SUBWOOFER'|'HEAD_UNIT'|'DSP';
+export type AudioCatalogCategory='AUDIO_COMPONENT'|'AMPLIFIER'|'SUBWOOFER'|'HEAD_UNIT'|'DSP'|'BATTERY'|'GENERATOR'|'WIRING'|'ACCESSORY';
 export type AudioCsvRow={brand:string;model:string;category:AudioCatalogCategory};
 type ExistingCatalog={componentBrands?:unknown;componentModels?:unknown;[key:string]:unknown};
 type CatalogItem={id?:unknown;category?:unknown;name?:unknown;brand?:unknown;model?:unknown;isActive?:unknown;[key:string]:unknown};
 
-const CATEGORIES=new Set<AudioCatalogCategory>(['AUDIO_COMPONENT','AMPLIFIER','SUBWOOFER','HEAD_UNIT','DSP']);
+const CATEGORIES=new Set<AudioCatalogCategory>(['AUDIO_COMPONENT','AMPLIFIER','SUBWOOFER','HEAD_UNIT','DSP','BATTERY','GENERATOR','WIRING','ACCESSORY']);
 const key=(value:unknown)=>String(value??'').trim().replace(/\s+/g,' ').toLocaleLowerCase('ru');
 const toObjects=(input:unknown):CatalogItem[]=>Array.isArray(input)?input.filter((item):item is CatalogItem=>!!item&&typeof item==='object'&&!Array.isArray(item)):[];
 export const MAX_AUDIO_CSV_BYTES=1024*1024;

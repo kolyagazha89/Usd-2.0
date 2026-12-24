@@ -77,6 +77,9 @@ describe('venue-only live results', () => {
         registrationClass:{number:null,class:{id:'cls',name:'Limited 2.0',unit:'DB',sortOrder:1,direction:{name:'SPL',sortOrder:2}}},
       },
     ]);
+    const existing=prisma.result.findMany.getMockImplementation();
+    const fixtures=await existing();
+    prisma.result.findMany.mockResolvedValue([...fixtures,{...fixtures[0],id:'bass',registrationClass:{...fixtures[0].registrationClass,class:{...fixtures[0].registrationClass.class,name:'BassRace 129.9',direction:{name:'BassRace',sortOrder:4}}}}]);
     const payload=await service.findVenueLive();
     expect(payload.stage.name).toBe('Этап USD');
     expect(payload.rows).toHaveLength(2);

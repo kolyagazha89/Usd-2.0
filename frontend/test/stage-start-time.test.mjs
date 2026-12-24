@@ -49,7 +49,8 @@ test('stage editor exposes an editable start time defaulting to 10:00 MSK',async
  assert.match(competition,/name:'startTimeMsk'/);
  assert.match(competition,/Время начала \(МСК\)/);
  assert.match(form,/startTimeMsk/);
- assert.match(quick,/startTimeMsk/);
+ assert.ok(quick.includes("go('/admin/stages/new')"),'dashboard opens the same start time and stage kind fields');
+ assert.doesNotMatch(quick,/v\.stageNumber|setQuick\('STAGE'\)/);
  assert.match(service,/startTimeMsk/);
  assert.match(schema,/startTimeMsk\s+String\?/);
 });

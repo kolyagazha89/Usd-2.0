@@ -16,8 +16,8 @@ export class RecordsController {
 
   @Public()
   @Get('current')
-  findCurrent() {
-    return this.recordsService.findCurrent();
+  findCurrent(@Query('classId') classId?: string) {
+    return this.recordsService.findCurrent(typeof classId === 'string' ? classId : undefined);
   }
 
   @Public()

@@ -82,6 +82,26 @@ suite('historical profile ownership races on disposable PostgreSQL18',()=>{
   expect(await db.participant.count()).toBe(before);
   expect(await finalAudits([user.id])).toBe(1);
  });
+ it('blocks new-profile creation when the verified address already owns archive history',async()=>{
+  const user=await createUser(),profile=await createHistory(' '+user.email.toUpperCase()+' ');
+  const before=await db.participant.count();
+  const verified={user:{sub:user.id,email:user.email,role:'PARTICIPANT'}} as AuthenticatedRequest;
+  const service=new ParticipantsService(db);
+  await expect(service.createMe(verified,{firstName:'Synthetic',lastName:'Different Spelling'})).rejects.toMatchObject({
+   response:{code:'ARCHIVE_PROFILE_EXISTS'},
+  });
+  expect(await db.participant.count()).toBe(before);
+  await expect(auth.linkHistoricalProfile(user.id,profile)).resolves.toMatchObject({participantId:profile});
+ });
+ it('allows a verified first-time athlete with no registrations to create a profile and receive USD ID',async()=>{
+  const user=await createUser();
+  const verified={user:{sub:user.id,email:user.email,role:'PARTICIPANT'}} as AuthenticatedRequest;
+  const service=new ParticipantsService(db);
+  const created=await service.createMe(verified,{firstName:'Synthetic',lastName:'Debut'});
+  participantIds.push(created.id);
+  expect(await db.registration.count({where:{participantId:created.id}})).toBe(0);
+  expect(await service.getMyUsdId(verified)).toMatchObject({token:expect.stringMatching(/^[a-f0-9]{48}$/)});
+ });
  it('two concurrent new-profile creations attach one profile with no orphan',async()=>{
   const user=await createUser(),before=await db.participant.count(),service=new ParticipantsService(db);
   const results=await Promise.allSettled([service.createMe(actor(user.id),{firstName:'Synthetic',lastName:'First'}),service.createMe(actor(user.id),{firstName:'Synthetic',lastName:'Second'})]);

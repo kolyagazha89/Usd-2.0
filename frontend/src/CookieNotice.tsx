@@ -1,3 +1,4 @@
+import {sportsHref} from './market/MarketSportLink';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const COOKIE_NOTICE_VERSION = '2026-11-analytics-v2';
@@ -11,14 +12,26 @@ export default function CookieNotice() {
   useLayoutEffect(() => {
     if (!visible || !noticeRef.current) return;
     const notice = noticeRef.current;
-    const measure = () => document.documentElement.style.setProperty('--usd-cookie-height', `${Math.ceil(notice.getBoundingClientRect().height)}px`);
+    let frame = 0;
+    const measure = () => {
+      const value = `${Math.ceil(notice.getBoundingClientRect().height)}px`;
+      if (document.documentElement.style.getPropertyValue('--usd-cookie-height') !== value) {
+        document.documentElement.style.setProperty('--usd-cookie-height', value);
+      }
+    };
+    // WebKit reports a ResizeObserver loop if layout is changed during delivery.
+    const scheduleMeasure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
     measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(scheduleMeasure);
     observer?.observe(notice);
-    window.addEventListener('resize', measure);
+    window.addEventListener('resize', scheduleMeasure);
     return () => {
       observer?.disconnect();
-      window.removeEventListener('resize', measure);
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', scheduleMeasure);
       document.documentElement.style.removeProperty('--usd-cookie-height');
     };
   }, [visible]);
@@ -48,13 +61,11 @@ export default function CookieNotice() {
   if (!visible) return null;
 
   return (
-    <aside ref={noticeRef} className="cookie-notice" role="dialog" aria-label="Уведомление об использовании cookie">
+    <aside ref={noticeRef} className="cookie-notice" role="region" aria-label="Настройки cookie">
       <div className="cookie-notice__copy">
         <strong>Мы используем cookie</strong>
         <p>
-          Технические cookie нужны для авторизации, защиты и корректной работы USD.
-          Анонимную статистику разделов и типов устройств собираем только с вашего разрешения — без IP, ФИО и идентификаторов.
-          Подробнее — в <a href="/privacy">политике конфиденциальности</a>.
+          Необходимые cookie обеспечивают вход и работу сайта. Анонимная аналитика включается только с вашего согласия. <a href={sportsHref("/documents/cookiePolicy")??"/documents/cookiePolicy"}>Подробнее о cookie</a>.
         </p>
       </div>
       <div className="cookie-notice__actions">

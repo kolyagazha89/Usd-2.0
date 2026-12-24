@@ -38,7 +38,7 @@ test('invalid CSV and oversized inputs fail closed without creating suggestions'
 test('vehicle editors use selectable catalog suggestions with no arbitrary values',async()=>{
  const [admin,member,gate,hook,picker]=await Promise.all([
   readFile(new URL('../src/admin/CarsPage.tsx',import.meta.url),'utf8'),
-  readFile(new URL('../src/App.tsx',import.meta.url),'utf8'),
+  readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/admin/InspectionsPage.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/use-vehicle-directory.ts',import.meta.url),'utf8'),
   readFile(new URL('../src/participant/VehicleCatalogPicker.tsx',import.meta.url),'utf8'),

@@ -14,7 +14,7 @@ test('season sponsor analytics shows separate speaker/amplifier rankings, not a 
 });
 
 test('sponsor brand rankings adapt to mobile without horizontal overflow',async()=>{
- const css=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
+ const css=await readFile(new URL('../src/admin/staff-components.css',import.meta.url),'utf8');
  assert.match(css,/\.statistics-audio-groups\s*\{/);
  assert.match(css,/@media\(max-width:800px\)[\s\S]*?\.statistics-audio-groups\s*\{grid-template-columns:1fr\}/);
 });

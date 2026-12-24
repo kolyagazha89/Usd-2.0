@@ -5,13 +5,24 @@
 #>
 [CmdletBinding()]
 param(
- [Parameter(Mandatory=$true)][ValidateSet('install','offline','online','export','next','certificate','directory')][string]$Action,
+ [Parameter(Mandatory=$true)][ValidateSet('install','offline','online','export','next','certificate','directory','prepare','status','images')][string]$Action,
  [string]$StageFile='',
+ [string]$PublicKeyFile='',
+ [string]$StaffKeyFile='',
+ [string]$TrustedFingerprint='',
+ [string]$Workspace='',
+ [switch]$Operator,
  [switch]$Silent
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $Root=$PSScriptRoot
+if($Workspace){
+ if(($Action -notin @('export','online') -and !($Operator -and $Action -in @('install','prepare','images'))) -or ![IO.Path]::IsPathRooted($Workspace) -or !(Test-Path -LiteralPath (Join-Path $Workspace 'local-private/setup-state.json') -PathType Leaf)){
+  throw 'Рабочая папка этапа недоступна.'
+ }
+ $Root=$Workspace
+}
 $PrivateDir=Join-Path $Root 'local-private'
 $StateFile=Join-Path $PrivateDir 'setup-state.json'
 $EnvFile=Join-Path $Root '.env'
@@ -31,18 +42,35 @@ function Get-RandomSecret([int]$Size=32){
  return (-join ($buffer | ForEach-Object {$_.ToString('x2')}))
 }
 function Assert-Exit([string]$Purpose){
- if($LASTEXITCODE -ne 0){throw ('USD VENUE '+$Purpose+' step='+$script:VenueStep+' failed with exit '+$LASTEXITCODE)}
+ if($LASTEXITCODE -ne 0){
+  $failure=[InvalidOperationException]::new('USD VENUE '+$Purpose+' step='+$script:VenueStep+' failed with exit '+$LASTEXITCODE)
+  $failure.Data['VenueExitCode']=$LASTEXITCODE
+  throw $failure
+ }
 }
 function Invoke-Docker([string[]]$Arguments,[string]$Purpose){
+ $prior=$ErrorActionPreference
  try{
-  & docker @Arguments | Out-Host
+  # Compose reports successful pull/create/start progress on native stderr.
+  $ErrorActionPreference='Continue'
+  & docker @Arguments 2>&1 | ForEach-Object {Write-Host ([string]$_)}
  }catch{
   throw ('USD VENUE '+$Purpose+' step='+$script:VenueStep+': '+$_.Exception.Message)
- }
+ }finally{$ErrorActionPreference=$prior}
  Assert-Exit $Purpose
 }
 function Invoke-Compose([string[]]$Arguments,[string]$Purpose){
  Invoke-Docker ((Get-VenueComposeArguments)+$Arguments) $Purpose
+}
+function Invoke-VenueJournalSql([string]$File,[string]$Purpose){
+ $sql=Get-Content -LiteralPath $File -Raw -Encoding UTF8
+ $prior=$ErrorActionPreference
+ try{
+  $ErrorActionPreference='Continue'
+  $sql | & docker @(Get-VenueComposeArguments) exec -T db psql -X -v 'ON_ERROR_STOP=1' -U usd_venue_root -d usd_venue 2>&1 |
+   ForEach-Object {Write-Host ([string]$_)}
+ }finally{$ErrorActionPreference=$prior}
+ Assert-Exit $Purpose
 }
 function Assert-VenueCompose {
  $compose=[IO.File]::ReadAllText((Join-Path $Root 'compose.yaml'))
@@ -108,7 +136,7 @@ function Read-State {
  if(!(Test-Path -LiteralPath $StateFile)){return $null}
  $s=Get-Content -LiteralPath $StateFile -Raw -Encoding UTF8|ConvertFrom-Json
  if($s -and $s.PSObject.Properties.Name -contains 'demo' -and $s.demo -eq $true -and $Action -ne 'install'){
-  throw 'Старая пробная база больше не поддерживается. Запустите USD-Install.cmd для замены на реальный этап.'
+  throw 'Старая пробная база больше не поддерживается. Обратитесь к администратору USD, чтобы сохранить данные и подготовить рабочую установку.'
  }
  if(!$s -or $s.phase -notin $Phases -or
   $s.stageId -notmatch '^[0-9a-f-]{36}$' -or $s.fingerprint -notmatch '^[0-9a-f]{64}$'){
@@ -151,17 +179,6 @@ function Ensure-DockerReady {
  }
  throw 'Docker Desktop не готов. Проверьте WSL2, лицензию и режим Linux containers.'
 }
-function Get-PrivateLanIp {
- $addresses=@(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
-  $_.AddressState -eq 'Preferred' -and
-  $_.InterfaceAlias -notmatch '(?i)vEthernet|WSL|Docker|Loopback' -and
-  ($_.IPAddress -match '^192\.168\.' -or $_.IPAddress -match '^10\.' -or
-   $_.IPAddress -match '^172\.(1[6-9]|2[0-9]|3[01])\.')
- })
- if($addresses.Count -eq 0){throw 'Подключите ноутбук к выделенному Wi-Fi-роутеру. Нужен частный IP-адрес.'}
- $options=@($addresses|ForEach-Object {[pscustomobject]@{Label=($_.InterfaceAlias+' — '+$_.IPAddress);Value=$_.IPAddress}})
- return Select-VenueOption 'USD — Сеть площадки' 'Выберите подключение к роутеру соревнований. Телефоны судей должны быть в этой же сети.' $options
-}
 function Test-VenueFirewallRule([string]$Ip){
  # Verify the actual firewall rule.
  $name='USD Venue HTTPS '+$Ip
@@ -189,25 +206,30 @@ function Test-VenueElevated {
  $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
  return ([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
-function Ensure-Firewall([string]$Ip){
+function Get-VenueLanProfile([string]$Ip){
  $interface=Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
   Where-Object {$_.IPAddress -eq $Ip -and $_.AddressState -eq 'Preferred'} |
   Select-Object -First 1
- if(!$interface){throw 'Выбранный IP уже отсутствует на ноутбуке. Подключитесь к Wi-Fi роутера и повторите установку.'}
- $profile=Get-NetConnectionProfile -InterfaceIndex $interface.InterfaceIndex -ErrorAction Stop
- if(!$profile){throw 'Windows не определила профиль выбранного Wi-Fi. Подключитесь к роутеру повторно.'}
+ if(!$interface){throw ('У ноутбука больше нет адреса площадки '+$Ip+'. Подключитесь к роутеру соревнований и восстановите этот IP.')}
+ $profile=Get-NetConnectionProfile -InterfaceIndex $interface.InterfaceIndex -ErrorAction SilentlyContinue
+ if(!$profile){throw 'Windows не определила профиль сети площадки. Переподключитесь к роутеру соревнований.'}
+ return $profile
+}
+function Ensure-Firewall([string]$Ip){
+ $profile=Get-VenueLanProfile $Ip
  $approvePrivate=$false
  if([string]$profile.NetworkCategory -ne 'Private'){
   if([string]$profile.NetworkCategory -ne 'Public'){
    throw 'Сеть Windows управляется организацией или имеет неподдерживаемый профиль. Выберите отдельный Wi-Fi роутер судей.'
   }
   $message='Windows считает выбранный Wi-Fi общедоступным. Для доступа телефонов нужен частный профиль сети. Изменить ТОЛЬКО эту сеть на «Частная» и разрешить HTTPS (TCP 443) только своей подсети (вход HTTPS 443 и табло HTTP 80)?'
+  Set-VenueStep 'confirm-private-network'
   if(-not(Confirm-VenueAction $message)){
    throw 'Wi-Fi сейчас «Общедоступная». Откройте Параметры Windows -> Сеть и Интернет -> свойства подключённого Wi-Fi -> профиль «Частная» и запустите установку снова.'
   }
   $approvePrivate=$true
  }
- if(Test-VenueFirewallRule $Ip){return}
+ if(!$approvePrivate -and (Test-VenueFirewallRule $Ip)){return}
  $script=Join-Path $Root 'venue-firewall.ps1'
  $arguments='-NoProfile -ExecutionPolicy Bypass -File "'+$script+'" -Ip "'+$Ip+'"'
  if($approvePrivate){$arguments+=' -AllowPrivateProfile'}
@@ -219,6 +241,7 @@ function Ensure-Firewall([string]$Ip){
    & powershell.exe @helperArgs | Out-Host
    $exitCode=$LASTEXITCODE
   }else{
+   Set-VenueStep 'confirm-firewall-uac'
    Write-Host 'Подтвердите запрос администратора Windows (UAC).'
    $task=Start-Process powershell.exe -Verb RunAs -ArgumentList $arguments -Wait -PassThru
    $exitCode=$task.ExitCode
@@ -235,7 +258,7 @@ function Ensure-Firewall([string]$Ip){
   24 {throw 'Windows не разрешила безопасно восстановить существующее правило USD. Не удаляйте другие правила брандмауэра.'}
   default {throw 'Административная настройка брандмауэра завершилась ошибкой. Проверьте профиль сети, UAC и защиту Windows.'}
  }
- $check=Get-NetConnectionProfile -InterfaceIndex $interface.InterfaceIndex -ErrorAction Stop
+ $check=Get-VenueLanProfile $Ip
  if([string]$check.NetworkCategory -ne 'Private' -or -not(Test-VenueFirewallRule $Ip)){
   throw 'Правило было запрошено, но Windows не подтвердила безопасный доступ. Проверьте профиль «Частная» и системный брандмауэр.'
  }
@@ -255,16 +278,22 @@ function Remove-Autostart {
 }
 function Save-DesktopShortcuts {
  $desktop=[Environment]::GetFolderPath('Desktop')
- $shell=New-Object -ComObject WScript.Shell
- foreach($item in @(@('USD — Офлайн','offline'),@('USD — Онлайн','online'),@('USD — Экспорт','export'),@('USD — Профили','directory'),@('USD — Следующий этап','next'),@('USD — Сертификат','certificate'))){
-  $shortcut=$shell.CreateShortcut((Join-Path $desktop ($item[0]+'.lnk')))
-  $shortcut.TargetPath=(Join-Path $PSHOME 'powershell.exe')
-  $shortcut.Arguments='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $Root 'venue-control.ps1')+'" -Action '+$item[1]
-  $shortcut.WorkingDirectory=$Root;$shortcut.Save()
+ # Remove only superseded USD shortcuts created by older releases; never other links.
+ foreach($old in @('USD — Офлайн.lnk','USD — Онлайн.lnk','USD — Экспорт.lnk',
+                  'USD — Профили.lnk','USD — Следующий этап.lnk',
+                  'USD — Сертификат.lnk','USD — Инструкция.lnk')){
+  $path=Join-Path $desktop $old
+  if(Test-Path -LiteralPath $path -PathType Leaf){Remove-Item -LiteralPath $path -Force}
  }
- $help=$shell.CreateShortcut((Join-Path $desktop 'USD — Инструкция.lnk'))
- $help.TargetPath=(Join-Path $Root 'INSTRUCTION.html');$help.Save()
+ $shell=New-Object -ComObject WScript.Shell
+ $shortcut=$shell.CreateShortcut((Join-Path $desktop 'USD — Офлайн-сервер.lnk'))
+ $shortcut.TargetPath=(Join-Path $PSHOME 'powershell.exe')
+ $shortcut.Arguments='-NoProfile -STA -ExecutionPolicy Bypass -File "'+(Join-Path $Root 'USD-Control.ps1')+'"'+' -HideLauncherConsole'
+ $shortcut.WorkingDirectory=$Root
+ $shortcut.Description='USD — единое окно управления офлайн-сервером'
+ $shortcut.Save()
 }
+
 # PS5.1 native Go templates.
 function Read-VenueDockerLabels([ValidateSet('container','image')][string]$Kind,[string]$Identity){
  if([string]::IsNullOrWhiteSpace($Identity)){throw 'Docker object ID is missing'}
@@ -315,55 +344,6 @@ console.log("USD VENUE API RELEASE CHECK PASSED");
  }
 }
 # Keep venue installations isolated.
-function Replace-LegacyDemo([object]$State){
- if($State.demo -ne $true -or $State.phase -ne 'READY' -or $State.accessKey){
-  throw 'Автоматически очистить можно только завершённую старую пробную установку. Данные сохранены.'
- }
- $cfg=Read-Env
- if($cfg['VENUE_STAGE_ID'] -ne $State.stageId -or
-  $cfg['VENUE_IMAGE_TAG'] -ne $State.image -or
-  $cfg['VENUE_SIGNING_KEY_FINGERPRINT'] -ne $State.fingerprint -or
-  $cfg['VENUE_BIND_IP'] -ne $State.ip){
-  throw 'Идентификаторы старой пробной установки не совпадают; очистка запрещена.'
- }
- if(Test-Path -LiteralPath (Join-Path $PrivateDir 'return-output')){
-  throw 'Найдены возвратные файлы. Установка не удалена: сохраните их и проверьте данные вручную.'
- }
- $containers=@(& docker ps -a --filter 'label=com.docker.compose.project=usd-venue' --format '{{.ID}}')
- Assert-Exit 'check venue containers before cleanup'
- foreach($id in $containers){
-  if([string]$id -cnotmatch '^[a-f0-9]{12,64}$'){throw 'Docker вернул неверный ID контейнера'}
-  $labels=Read-VenueDockerLabels 'container' ([string]$id)
-  if([string]$labels.'com.docker.compose.project' -cne 'usd-venue' -or
-   [string]$labels.'com.docker.compose.service' -cnotin @('db','api','frontend','rustfs','gateway')){
-   throw 'В проекте есть неизвестный контейнер. Очистка отменена.'
-  }
- }
- $volumes=@(& docker volume ls --filter 'label=com.docker.compose.project=usd-venue' --format '{{.Name}}')
- Assert-Exit 'check venue volumes before cleanup'
- foreach($volume in $volumes){
-  if($volume -notin @('usd-venue_venue_db','usd-venue_venue_media','usd-venue_venue_ca',
-    'usd-venue_venue_caddy_config','usd-venue_venue_return_keys')){
-   throw 'В проекте есть неизвестный Docker-том. Очистка отменена.'
-  }
- }
- if(-not(Confirm-VenueAction ('Старая пробная база USD будет удалена БЕЗ ВОССТАНОВЛЕНИЯ.'+
-  [Environment]::NewLine+'Этап: '+$State.stageId+
-  [Environment]::NewLine+'Удаляем только проект usd-venue и его тестовые данные. Основной сервер Ubuntu не затрагивается.'+
-  [Environment]::NewLine+'Продолжить и установить настоящий этап?'))){
-  throw 'Очистка отменена, старая база сохранена.'
- }
- Remove-Autostart
- Invoke-Compose @('down','--volumes') 'remove confirmed retired test volumes'
- Remove-Item -LiteralPath $EnvFile -Force
- Remove-Item -LiteralPath $PrivateDir -Recurse -Force
- foreach($legacy in @('make-demo-stage.mjs','provision-staff.mjs')){
-  $obsolete=Join-Path $Root $legacy
-  if(Test-Path -LiteralPath $obsolete -PathType Leaf){Remove-Item -LiteralPath $obsolete -Force}
- }
- New-Item -ItemType Directory -Path $PrivateDir|Out-Null
- Write-Host 'Старая пробная база удалена. Продолжаем установку подписанного этапа.'
-}
 # Store the phase marker before promoting the config. A retry may promote
 # only the exact file recorded by CONFIGURED, never regenerate DB credentials.
 function Complete-VenueInitialConfig([object]$State) {
@@ -386,6 +366,7 @@ function Complete-VenueInitialConfig([object]$State) {
  [IO.File]::Move($pending,$EnvFile)
 }
 function New-InitialState {
+ if($Operator -and (!$StageFile -or !$PublicKeyFile -or !$StaffKeyFile -or !$TrustedFingerprint)){throw 'Подписанный пакет или ключи отсутствуют. Повторите загрузку этапа из окна USD.'}
  if(Test-Path -LiteralPath $EnvFile){throw '.env существует без маркера установки. Нельзя затирать чужую конфигурацию.'}
  $source=$null;$sharedConfig=$null
  $sharedFile=Join-Path $Root 'shared-source.json'
@@ -395,19 +376,26 @@ function New-InitialState {
  }
  $ip=$(if($sharedConfig){$sharedConfig['VENUE_BIND_IP']}else{Get-PrivateLanIp})
  $sha=Get-VenueReleaseSha $sharedConfig
+ Set-VenueStep 'read-signed-stage'
  $file='';$key='';$stageId='';$fingerprint=''
  $file=$(if($StageFile){$StageFile}else{Select-VenueFile 'Выберите файл этапа, скачанный из админки USD' 'Файл этапа (*.json)|*.json'})
  if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw 'Файл этапа отсутствует'}
   $payload=Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
   $trustedSource=$(if($source){Get-Content -LiteralPath (Join-Path ([string]$source.workspace) 'local-private/setup-state.json') -Raw -Encoding UTF8|ConvertFrom-Json}else{$null})
   $reuseTrust=$trustedSource -and (Test-Path -LiteralPath ([string]$trustedSource.publicKey)) -and ([string]$payload.integrity.publicKeyFingerprint -ceq [string]$trustedSource.fingerprint)
-  $key=$(if($reuseTrust){[string]$trustedSource.publicKey}else{Select-VenueFile 'Выберите открытый ключ из админки USD' 'Открытый ключ (*.pem)|*.pem'})
+  $key=$(if($PublicKeyFile){$PublicKeyFile}elseif($reuseTrust){[string]$trustedSource.publicKey}else{Select-VenueFile 'Выберите открытый ключ из админки USD' 'Открытый ключ (*.pem)|*.pem'})
   $payload=Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
   $stageId=[string]$payload.snapshot.stageId
   $project=Get-VenueProjectForStage $stageId
-  if($source){$project=[string]$source.project}else{Assert-NoOrphanedVenueStack $project}
+  if($source){
+   $project=[string]$source.project
+   if([string]$source.projectStageId -and $project -cne (Get-VenueProjectForStage $source.projectStageId)){
+    throw 'Прежняя база не подтверждена. Подключение нового этапа остановлено.'
+   }
+   Assert-VenueDatabaseVolumeForProject $project
+  }else{Assert-NoOrphanedVenueStack $project}
   # trusted fingerprint verified by admin.
-  $fingerprint=$(if($reuseTrust){[string]$trustedSource.fingerprint}else{(Read-VenueFingerprint).Trim()})
+  $fingerprint=$(if($TrustedFingerprint){$TrustedFingerprint}elseif($reuseTrust){[string]$trustedSource.fingerprint}else{(Read-VenueFingerprint).Trim()})
   if($fingerprint -cnotmatch '^[a-f0-9]{64}$'){throw 'Нет независимого доверенного отпечатка Ed25519'}
   if([string]$payload.snapshot.syncAuthorization.token -cnotmatch '^[A-Za-z0-9_-]{43}$'){
    throw 'Скачайте новый подписанный пакет этапа для автоматической синхронизации'
@@ -415,19 +403,28 @@ function New-InitialState {
   if([string]$payload.snapshot.staffAccess.algorithm -cne 'AES-256-GCM'){
    throw 'Скачайте новый пакет этапа с существующими аккаунтами судей'
   }
-  $keyFile=Select-VenueFile 'Выберите отдельный ключ входа судей из админки USD' 'Ключ доступа (*.key)|*.key'
+  $keyFile=$(if($StaffKeyFile){$StaffKeyFile}else{Select-VenueFile 'Выберите отдельный ключ входа судей из админки USD' 'Ключ доступа (*.key)|*.key'})
   $keyValue=[IO.File]::ReadAllText($keyFile).Trim()
   if($keyValue -cnotmatch '^[A-Za-z0-9_-]{43}$'){throw 'Неверный файл ключа судей'}
   $privateAccess=Join-Path $PrivateDir 'venue-staff-access.key'
-  Write-VenueImmutableBootstrapFile $privateAccess $keyValue
-  $fileKey=$privateAccess
   $privateStage=Join-Path $PrivateDir 'signed-real-stage.json'
-  Write-VenueImmutableBootstrapFile $privateStage ([IO.File]::ReadAllText($file))
-  $file=$privateStage
-  # Do not depend on Downloads/USB after setup: pin the independently
-  # verified trust material to the same ACL-protected durable workspace.
   $privatePublicKey=Join-Path $PrivateDir 'venue-signing-public.pem'
-  Write-VenueImmutableBootstrapFile $privatePublicKey ([IO.File]::ReadAllText($key))
+  $rawStage=[IO.File]::ReadAllText($file)
+  $keyPem=[IO.File]::ReadAllText($key)
+  if($Operator -and (Test-Path -LiteralPath $privateStage -PathType Leaf) -and [IO.File]::ReadAllText($privateStage) -cne $rawStage){
+   $retained=[IO.File]::ReadAllText($privateStage)|ConvertFrom-Json
+   if($retained.snapshot.stageId -cne $stageId -or $retained.integrity.publicKeyFingerprint -cne $fingerprint){
+    throw 'Прерванная установка относится к другому этапу или ключу. Данные сохранены.'
+   }
+   $suffix=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+   $privateStage=Join-Path $PrivateDir ('signed-stage-'+$suffix+'.json')
+   $privateAccess=Join-Path $PrivateDir ('staff-access-'+$suffix+'.key')
+  }
+  Write-VenueImmutableBootstrapFile $privateStage $rawStage
+  Write-VenueImmutableBootstrapFile $privateAccess $keyValue
+  Write-VenueImmutableBootstrapFile $privatePublicKey $keyPem
+  $file=$privateStage
+  $fileKey=$privateAccess
   $key=$privatePublicKey
  if($stageId -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'){
   throw 'Неверный UUID этапа'
@@ -470,6 +467,26 @@ function New-InitialState {
  Complete-VenueInitialConfig $state
  return $state
 }
+function Get-VenueStageMounts([object]$State){
+ return @('--volume',($State.package+':/app/venue-stage.json:ro'),
+  '--volume',($State.publicKey+':/app/venue-signing-public.pem:ro'),
+  '--volume',((Join-Path $Root 'verify-stage-package.mjs')+':/app/verify-stage-package.mjs:ro'),
+  '--volume',((Join-Path $Root 'import-stage.mjs')+':/app/import-stage.mjs:ro'))
+}
+function Invoke-VenueStageCheck([array]$Mounts,[string]$Mode){
+ try{
+  Invoke-Compose (@('run','--rm','--no-deps')+$Mounts+
+   @('--entrypoint','node','api','/app/import-stage.mjs',
+   '/app/venue-stage.json','/app/venue-signing-public.pem',$Mode)) 'verify stage signature or exact installed receipt'
+ }catch{
+  switch($_.Exception.Data['VenueExitCode']){
+   20 {Write-Host 'Срок пакета по часам Docker истёк. Проверьте время Windows и Docker Desktop.'}
+   21 {throw 'По часам Docker пакет ещё не действует. Проверьте дату и время Windows, затем перезапустите Docker Desktop.'}
+   22 {throw 'У подписанного пакета неверный срок действия. Скачайте новый пакет этапа из админки USD.'}
+  }
+  throw
+ }
+}
 function Confirm-SignedStage([object]$State) {
  $config=Read-Env
  if($config['VENUE_STAGE_ID'] -ne $State.stageId -or
@@ -478,15 +495,28 @@ function Confirm-SignedStage([object]$State) {
  if(!(Test-Path -LiteralPath $State.package) -or !(Test-Path -LiteralPath $State.publicKey)){
   throw 'Пакет этапа или доверенный открытый ключ больше не доступны'
  }
- $mounts=@('--volume',($State.package+':/app/venue-stage.json:ro'),
-  '--volume',($State.publicKey+':/app/venue-signing-public.pem:ro'),
-  '--volume',((Join-Path $Root 'verify-stage-package.mjs')+':/app/verify-stage-package.mjs:ro'),
-  '--volume',((Join-Path $Root 'import-stage.mjs')+':/app/import-stage.mjs:ro'))
+ $mounts=Get-VenueStageMounts $State
  $preImport=[array]::IndexOf($Phases,[string]$State.phase) -lt [array]::IndexOf($Phases,'IMPORTED')
  $verificationMode=$(if($preImport){'--dry-run'}else{'--check-installed'})
- Invoke-Compose (@('run','--rm','--no-deps')+$mounts+
-  @('--entrypoint','node','api','/app/import-stage.mjs',
-  '/app/venue-stage.json','/app/venue-signing-public.pem',$verificationMode)) 'verify stage signature or exact installed receipt'
+ try{
+  Invoke-VenueStageCheck $mounts $verificationMode
+ }catch{
+  if(!$preImport -or $_.Exception.Data['VenueExitCode'] -ne 20){throw}
+  if($State.phase -eq 'SCHEMA_READY'){
+   try{
+    Invoke-VenueStageCheck $mounts '--check-uninstalled'
+   }catch{
+    if($_.Exception.Data['VenueExitCode'] -ne 23){throw}
+    # Import can commit immediately before Windows persists IMPORTED.
+    # Recover only the exact package already recorded by the database.
+    Invoke-VenueStageCheck $mounts '--check-installed'
+    Create-ExistingStaff $State $mounts -CheckOnly
+    Set-SetupPhase $State 'IMPORTED'
+    return $mounts
+   }
+  }
+  return (Update-ExpiredVenueSetupPackage $State)
+ }
  Confirm-VenueStaffKey $State $mounts
  return $mounts
 }
@@ -499,9 +529,7 @@ function Install-Local {
  }
  $state=Read-State
  if($state -and $state.PSObject.Properties.Name -contains 'demo' -and $state.demo -eq $true){
-  Set-VenueStep 'remove-confirmed-old-demo'
-  Replace-LegacyDemo $state
-  $state=$null
+  throw 'Найдена старая пробная база USD. Обратитесь к администратору USD для переноса на рабочий сервер. Данные сохранены.'
  }
  if(!$state){
   Set-VenueStep 'select-signed-stage-and-verify-release'
@@ -517,7 +545,15 @@ function Install-Local {
  Ensure-Firewall $state.ip
  Set-VenueStep 'validate-compose'
  Invoke-Compose @('config','--quiet') 'Docker Compose validation'
- if($state.phase -eq 'READY'){Update-ReadyVenueFrontend $state;Start-Local;return}
+ if($state.phase -eq 'READY'){
+  if($Operator){
+   Set-VenueStep 'start-local-database'
+   Start-VenueDatabase
+   if(-not(Test-IsActiveVenueStage $state.stageId)){throw 'Этот этап находится в архиве. Откройте ярлык с текущим этапом.'}
+  }
+  Start-Local -ActivateCachedFrontend
+  return
+ }
  Set-VenueStep 'check-other-stage-ports'
  Assert-NoOtherVenueGatewayRunning
  if($state.phase -ne 'CONFIGURED'){Start-VenueDatabase}
@@ -533,6 +569,10 @@ function Install-Local {
   if(!($state.PSObject.Properties.Name -contains 'shared' -and $state.shared)){
    Set-VenueStep 'prepare-media-volume'
    Initialize-VenueMediaVolume
+  }
+  if($state.PSObject.Properties.Name -contains 'shared' -and $state.shared){
+   Assert-VenueDatabaseVolume
+   Assert-VenueVolumeRetained @('venue_media','venue_ca','venue_caddy_config')
   }
   Set-VenueStep 'start-storage'
   Invoke-Compose @('up','-d','--no-build','--no-recreate','--pull','never','db','rustfs') 'start storage'
@@ -581,9 +621,7 @@ function Install-Local {
   Assert-Exit 'inspect journal after resumed import'
   $journalFile=$(if($installed -contains 'venue_private.operation_journal'){'upgrade-journal-links.sql'}else{'install-journal.sql'})
   if($journalFile -eq 'upgrade-journal-links.sql'){Repair-VenueCoverageIfNeeded}
-  Get-Content -LiteralPath (Join-Path $Root $journalFile) -Raw -Encoding UTF8 |
-   & docker @(Get-VenueComposeArguments) exec -T db psql -v 'ON_ERROR_STOP=1' -U usd_venue_root -d usd_venue
-  Assert-Exit 'append-only journal'
+  Invoke-VenueJournalSql (Join-Path $Root $journalFile) 'append-only journal'
   Set-SetupPhase $state 'JOURNAL_READY'
  }
  if($state.phase -eq 'JOURNAL_READY'){
@@ -597,8 +635,12 @@ function Install-Local {
  if($state.phase -eq 'STAFF_READY'){
   Set-VenueStep 'start-lan-services'
   Assert-NoOtherVenueGatewayRunning
-  Assert-VenueVolumeRetained @('venue_media')
-  Invoke-Compose @('up','-d','--no-build','--no-recreate','--pull','never') 'start HTTPS API and LIVE'
+  if($state.PSObject.Properties.Name -contains 'shared' -and $state.shared){
+   Start-VenueStageServices $state
+  }else{
+   Assert-VenueVolumeRetained @('venue_media')
+   Invoke-Compose @('up','-d','--no-build','--no-recreate','--pull','never') 'start HTTPS API and LIVE'
+  }
   Set-VenueStep 'verify-first-lan-readiness'
   Wait-VenueLanReady $state
   Set-SetupPhase $state 'READY'
@@ -607,6 +649,7 @@ function Install-Local {
  Start-Local
 }
 function Start-Local {
+ param([switch]$ActivateCachedFrontend)
  Assert-VenueCompose
  $state=Read-State
  if(!$state -or $state.phase -ne 'READY'){throw 'Сначала завершите установку USD-Install.cmd'}
@@ -617,22 +660,22 @@ function Start-Local {
  Ensure-DockerReady
  Ensure-Firewall $state.ip
  Assert-NoOtherVenueGatewayRunning
+ Set-VenueStep 'start-local-database'
  Start-VenueDatabase
  if(-not(Test-IsActiveVenueStage $state.stageId)){throw 'Этот этап сохранён в истории. Для выгрузки используйте Экспорт в этой папке.'}
+ $startupTarget=if($ActivateCachedFrontend){Get-VenueStartupTargetForStoppedStage $state}
  Repair-VenueCoverageIfNeeded
- Get-Content -LiteralPath (Join-Path $Root 'upgrade-journal-links.sql') -Raw -Encoding UTF8 |
-  & docker @(Get-VenueComposeArguments) exec -T db psql -v 'ON_ERROR_STOP=1' -U usd_venue_root -d usd_venue
- Assert-Exit 'upgrade durable amplifier link journal'
+ Invoke-VenueJournalSql (Join-Path $Root 'upgrade-journal-links.sql') 'upgrade durable amplifier link journal'
  if(-not(Test-IsActiveVenueStage $state.stageId)){throw 'Этот этап сохранён в истории. Для запуска используйте текущий ярлык USD. Для его выгрузки нажмите Экспорт в этой папке.'}
  Assert-VenueVolumeRetained @('venue_media','venue_ca','venue_caddy_config')
+ Set-VenueStep 'start-local-services'
  Invoke-Compose @('up','-d','--no-build','--no-recreate','--pull','never') 'start offline without Internet'
+ Set-VenueStep 'verify-lan-readiness'
  Wait-VenueLanReady $state
+ Invoke-VenueStartupActivation $state $startupTarget
  Save-Autostart
  Save-DesktopShortcuts
- try{Export-VenueCA}catch{
-  Write-Warning ('Локальный сервер запущен, но сертификат пока не выгружен: '+$_.Exception.Message+'. Нажмите «USD — Сертификат».')
- }
- if(-not $Silent){
+ if(-not $Silent -and -not $Operator){
   $url='https://'+$state.ip+'/login'
   Write-Host ('ОФЛАЙН USD: '+$url)
   Write-Host ('LIVE без сертификата: http://'+$state.ip+'/venue/live')
@@ -652,21 +695,30 @@ Promise.all([
 ]).then(async ([release,live])=>{
  if(!release.ok||!live.ok)process.exit(2);
  const [releaseInfo,liveInfo]=await Promise.all([release.json(),live.json()]);
- process.exit(releaseInfo.revision===sha && liveInfo.stage?.id===stageId?0:3);
+ const releaseMatches=releaseInfo.revision===sha;
+ if(!releaseMatches)process.exit(5);
+ process.exit(liveInfo.stage?.id===stageId?0:3);
 }).catch(()=>process.exit(4));
 '@
  try{
   # JS via stdin for PS5.1.
   $program | & docker @(Get-VenueComposeArguments) exec -T api node - $ExpectedSha $ExpectedStage 2>$null | Out-Null
-  return ($LASTEXITCODE -eq 0)
+  $result=$LASTEXITCODE
+  $script:VenueApiProbeReason=switch($result){
+   2 {'Локальный API запустился, но endpoint этапа вернул ошибку.'}
+   3 {'Локальный API сообщает другой ID активного этапа.'}
+   5 {'Локальный API сообщает другую версию программы.'}
+   default {'Локальный API не отвечает.'}
+  }
+  return ($result -eq 0)
  }catch{return $false}
  finally{$ErrorActionPreference=$prior}
 }
 function Export-VenueReturn {
  param([switch]$LeaveApiStopped,[switch]$Automatic,[switch]$LocalArchive)
- # Export is encrypted; no automatic Ubuntu sync.
  # Never use central secrets or delete local durable records.
- if($Silent){throw 'Экспорт требует присутствия администратора и пароль'}
+ Set-VenueStep 'prepare-return-backup'
+ if($Silent){throw 'Экспорт требует присутствия администратора'}
  Assert-VenueCompose
  $state=Read-State
  if(!$state -or $state.phase -ne 'READY'){throw 'Сначала завершите установку сервера USD'}
@@ -680,7 +732,7 @@ function Export-VenueReturn {
  $directory=Join-Path $PrivateDir 'return-output'
  New-Item -ItemType Directory -Path $directory -Force|Out-Null
  $volume=(Get-VenueProject)+'_venue_return_keys'
- $keyTool=Join-Path $Root 'ensure-return-keys.mjs'
+ $keyTool=Join-Path $PSScriptRoot 'ensure-return-keys.mjs'
  $keyMounts=@('--volume',($volume+':/app/venue-return-keys:rw'),
   '--volume',($directory+':/app/venue-return-output:rw'),
   '--volume',($keyTool+':/app/ensure-return-keys.mjs:ro'))
@@ -700,18 +752,24 @@ function Export-VenueReturn {
  Start-VenueDatabase
  $date=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
  $filename=('usd-venue-return-'+$state.stageId+'-'+$date+'-'+[guid]::NewGuid().ToString('N').Substring(0,8)+'.json')
- $secret=$null
- if($Automatic){
-  if(!(Test-Path -LiteralPath $state.package -PathType Leaf)){throw 'Нет исходного подписанного этапа'}
-  $originalStage=Get-Content -LiteralPath $state.package -Raw -Encoding UTF8|ConvertFrom-Json
-  $syncToken=[string]$originalStage.snapshot.syncAuthorization.token
-  if($originalStage.snapshot.stageId -ne $state.stageId -or
-   $syncToken -cnotmatch '^[A-Za-z0-9_-]{43}$' -or
-   (-not $LocalArchive -and ([DateTime]$originalStage.snapshot.syncAuthorization.expiresAt).ToUniversalTime() -le [DateTime]::UtcNow)){
-   throw 'Пакет не разрешает автоматическую синхронизацию. Загрузите новый подписанный этап.'
-  }
-  $secret='UsdSync!1-'+$syncToken
- }else{$secret=Read-VenuePassword 'шифрования возвратного файла'}
+ # One stage-scoped high-entropy encryption secret, provided by the signed stage.
+ # No human-generated password is required for manual backups or online sync.
+ # The key is never printed or passed via Docker arguments; only via stdin.
+ if(!(Test-Path -LiteralPath $state.package -PathType Leaf)){throw 'Нет исходного подписанного этапа'}
+ $originalStage=Get-Content -LiteralPath $state.package -Raw -Encoding UTF8|ConvertFrom-Json
+ $syncToken=[string]$originalStage.snapshot.syncAuthorization.token
+ if($originalStage.snapshot.stageId -ne $state.stageId -or
+  $syncToken -cnotmatch '^[A-Za-z0-9_-]{43}$'){
+  throw 'Не найден действительный исходный ключ шифрования этапа. Данные ноутбука сохранены.'
+ }
+ $syncExpires=([DateTime]$originalStage.snapshot.syncAuthorization.expiresAt).ToUniversalTime()
+ if($Automatic -and -not $LocalArchive -and $syncExpires -le [DateTime]::UtcNow){
+  throw 'Право автоматической синхронизации истекло. Данные сохранены. Обновите подписанный пакет этапа.'
+ }
+ if(-not $Automatic -and $syncExpires -le [DateTime]::UtcNow){
+  Write-Warning 'Срок автоматической отправки истёк, но защищённый локальный экспорт создаётся.'
+ }
+ $secret='UsdSync!1-'+$syncToken
  $apiRunning=@(& docker @(Get-VenueComposeArguments) ps --status running -q api)
  Assert-Exit 'inspect currently running judge API'
  $apiWasRunning=(@($apiRunning|Where-Object { -not [string]::IsNullOrWhiteSpace($_) }).Count -gt 0) -and (Test-IsActiveVenueStage $state.stageId)
@@ -726,15 +784,22 @@ function Export-VenueReturn {
   $args=@(Get-VenueComposeArguments)+@('run','--rm','--no-deps','-T',
    '--volume',($volume+':/app/venue-return-keys:ro'),
    '--volume',($directory+':/app/venue-return-output:rw'),
-   '--volume',((Join-Path $Root 'import-stage.mjs')+':/app/import-stage.mjs:ro'),
-   '--volume',((Join-Path $Root 'verify-stage-package.mjs')+':/app/verify-stage-package.mjs:ro'),
-   '--volume',((Join-Path $Root 'venue-return-package.mjs')+':/app/venue-return-package.mjs:ro'),
-   '--volume',((Join-Path $Root 'export-venue-return.mjs')+':/app/export-venue-return.mjs:ro'),
+   '--volume',((Join-Path $PSScriptRoot 'import-stage.mjs')+':/app/import-stage.mjs:ro'),
+   '--volume',((Join-Path $PSScriptRoot 'verify-stage-package.mjs')+':/app/verify-stage-package.mjs:ro'),
+   '--volume',((Join-Path $PSScriptRoot 'venue-return-package.mjs')+':/app/venue-return-package.mjs:ro'),
+   '--volume',((Join-Path $PSScriptRoot 'export-venue-return.mjs')+':/app/export-venue-return.mjs:ro'),
    '--entrypoint','node','api','/app/export-venue-return.mjs',
    '/app/venue-return-keys/venue-return-private.pem',
    ('/app/venue-return-output/'+$filename))
   # Password is sent over stdin ONLY, never exposed in arguments or logs.
-  $output=@($secret | & docker @args)
+  Set-VenueStep 'write-return-backup'
+  $prior=$ErrorActionPreference
+  try{
+   $ErrorActionPreference='Continue'
+   $output=@($secret | & docker @args 2>&1 | ForEach-Object {
+    if($_ -is [Management.Automation.ErrorRecord]){Write-Host ([string]$_)}else{$_}
+   })
+  }finally{$ErrorActionPreference=$prior}
   Assert-Exit 'signed encrypted USB return export'
   foreach($line in $output){Write-Host $line}
   $summaryLine=$output|Where-Object {$_ -match '^\{.*\}$'}|Select-Object -Last 1
@@ -752,24 +817,25 @@ function Export-VenueReturn {
  }finally{
   $secret=$null
   if($apiStopped -and ((-not $LeaveApiStopped) -or (-not $exportSucceeded))){
-   Invoke-Compose @('up','-d','--no-build','--pull','never','api') 'restore judging after return export'
+   Restore-VenueApi
   }
  }
  if($Automatic){
   return [pscustomobject]@{
    path=$returnFile;publicKey=$publicKey;stageId=$state.stageId
-   journalEndHash=[string]$summary.journalEndHash
+   journalEndHash=[string]$summary.journalEndHash;apiPaused=$apiStopped
   }
  }
  Write-Host ('ЗАШИФРОВАННЫЙ ФАЙЛ: '+$returnFile)
  Write-Host ('ОТКРЫТЫЙ КЛЮЧ: '+$publicKey)
  Write-Host ('ОТПЕЧАТОК КЛЮЧА: '+$fingerprint)
  Write-Host 'ЭТО НЕ СИНХРОНИЗАЦИЯ. Данные останутся на ноутбуке до подтверждения Ubuntu.'
+ if($Operator){return}
  Show-VenueMessage ('Возвратный файл создан.'+[Environment]::NewLine+
   'Папка: '+$directory+[Environment]::NewLine+
   'Передайте шифрованный файл ответственному администратору USD.'+[Environment]::NewLine+
   'Открытый ключ и его отпечаток сверяются отдельно.'+[Environment]::NewLine+
-  'Пароль сообщайте отдельно. Синхронизация НЕ завершена.'+[Environment]::NewLine+
+  'Пароль создавать не нужно: шифрование выполнено автоматически. Синхронизация НЕ завершена.'+[Environment]::NewLine+
   'НЕ УДАЛЯЙТЕ ДАННЫЕ НОУТБУКА.')
 }
 function Sync-VenueReturn([object]$Bundle){
@@ -786,14 +852,8 @@ function Sync-VenueReturn([object]$Bundle){
  $body='{"stageId":'+(ConvertTo-Json -InputObject $Bundle.stageId -Compress)+
   ',"publicKeyPem":'+(ConvertTo-Json -InputObject $pem -Compress)+
   ',"envelope":'+$encrypted+'}'
- $SyncResult=Invoke-RestMethod -Uri 'https://api.usd-russia.ru/stages/venue/sync' -Method POST -Headers @{Authorization=('Venue '+$token)} -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 180
- if($SyncResult.accepted -ne $true -or
-  $SyncResult.databaseSynchronized -ne $true -or
-  $SyncResult.derivedRankingsRebuilt -ne $true -or
-  [string]$SyncResult.stageId -ne $Bundle.stageId -or
-  [string]$SyncResult.journalEndHash -ne $Bundle.journalEndHash){
-  throw 'Центральная Ubuntu не подтвердила все записи и пересчёт. Попробуйте ещё раз.'
- }
+ $SyncResult=Send-VenueSyncPackage $body $token
+ Assert-VenueSyncAck $SyncResult $Bundle
  $ack=Join-Path $PrivateDir ('sync-ack-'+$Bundle.journalEndHash+'.json')
  if(!(Test-Path -LiteralPath $ack)){
   Write-PrivateFile $ack ((@{accepted=$true;stageId=$Bundle.stageId;journalEndHash=$Bundle.journalEndHash;at=[DateTime]::UtcNow.ToString('o')}|ConvertTo-Json -Compress)+[Environment]::NewLine)
@@ -801,16 +861,18 @@ function Sync-VenueReturn([object]$Bundle){
  return $SyncResult
 }
 function Restore-VenueApi {
- Invoke-Compose @('up','-d','--no-build','--pull','never','api') 'restore local judging after failed sync'
+ Invoke-Compose @('up','-d','--no-deps','--no-build','--pull','never','api') 'restore local judging without touching storage'
 }
 function Return-Online {
  $state=Read-State
+ if(!($state -and $state.phase -eq 'READY')){throw 'Сначала завершите установку этапа. Отправка не выполнялась.'}
  if($state -and $state.phase -eq 'READY'){
   if($Silent){throw 'Синхронизация реального этапа требует нажатия администратора'}
   $frozen=$false
   try{
    $bundle=Export-VenueReturn -LeaveApiStopped -Automatic
-   $frozen=$true
+   $frozen=$bundle.apiPaused
+   Set-VenueStep 'send-return-to-usd'
    $SyncResult=Sync-VenueReturn -Bundle $bundle
    if($SyncResult.accepted -ne $true){throw 'Нет подтверждения ACKNOWLEDGED центрального сервера'}
   }catch{
@@ -825,33 +887,56 @@ function Return-Online {
  Remove-Autostart
  if(Get-Command docker -ErrorAction SilentlyContinue){
   if((Test-DockerReady) -and (Test-Path -LiteralPath $EnvFile)){
-   Invoke-Compose @('stop') 'stop after central ACK without deleting local DB'
+   Set-VenueStep 'stop-after-ack'
+   Invoke-Compose @('stop','api','frontend','gateway','rustfs') 'stop after central ACK without deleting local DB'
   }
  }
  Write-Host 'USD ONLINE. Synchronization ACKNOWLEDGED. Local backup preserved.'
- if(-not $Silent){Start-Process $OnlineUrl}
+ if(-not $Silent -and -not $Operator){Start-Process $OnlineUrl}
 }
-. (Join-Path $Root 'venue-season.ps1')
-. (Join-Path $Root 'venue-coverage.ps1')
-. (Join-Path $Root 'venue-directory.ps1')
-. (Join-Path $Root 'venue-ca.ps1')
-. (Join-Path $Root 'venue-update.ps1')
+. (Join-Path $PSScriptRoot 'venue-season.ps1')
+. (Join-Path $PSScriptRoot 'venue-coverage.ps1')
+. (Join-Path $PSScriptRoot 'venue-directory.ps1')
+. (Join-Path $PSScriptRoot 'venue-ca.ps1')
+. (Join-Path $PSScriptRoot 'venue-update.ps1')
+. (Join-Path $PSScriptRoot 'venue-operator-status.ps1')
+. (Join-Path $PSScriptRoot 'venue-sync-http.ps1')
 if($MyInvocation.InvocationName -eq '.'){return}
+if($Operator){
+ [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+ [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+}
+$mutex=$null
+$ownsMutex=$false
 try{
- if(-not $Silent){. (Join-Path $Root 'venue-dialogs.ps1')}
- if($Action -eq 'install'){Install-Local}
- elseif($Action -eq 'offline'){Start-Local}
+ if($Action -eq 'status'){
+  Write-Output ('USD STATUS: '+((Get-VenueOperatorStatus)|ConvertTo-Json -Compress))
+  return
+ }
+ if($Action -eq 'images'){Invoke-VenueStartupImageCache;return}
+ $mutex=[Threading.Mutex]::new($false,'Local\USD-Venue-Operation')
+ try{$ownsMutex=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$ownsMutex=$true}
+ if(!$ownsMutex){throw 'Другая операция USD уже выполняется. Дождитесь её завершения.'}
+ if(-not $Silent){. (Join-Path $PSScriptRoot 'venue-dialogs.ps1')}
+ if($Action -eq 'install'){
+  if($Workspace){Copy-VenueProgramFiles $PSScriptRoot $Root}
+  Install-Local
+ }
+ elseif($Action -eq 'offline'){Start-Local -ActivateCachedFrontend}
  elseif($Action -eq 'export'){Export-VenueReturn}
  elseif($Action -eq 'certificate'){Download-VenueCertificate}
  elseif($Action -eq 'next'){Switch-ToNextStage}
  elseif($Action -eq 'directory'){Import-VenueParticipantDirectory}
+ elseif($Action -eq 'prepare'){Import-VenueParticipantDirectory -PrepareRoster;Start-Local -ActivateCachedFrontend}
  else{Return-Online}
 }catch{
  Write-Host ('USD VENUE: не удалось выполнить '+$Action+'; step='+$script:VenueStep) -ForegroundColor Red
- if(!$Silent){Write-Host ('Причина: '+$_.Exception.Message)}
- if(!$Silent -and (Get-Command Show-VenueMessage -ErrorAction SilentlyContinue)){
+ if(!$Silent){Write-Host ('USD VENUE ERROR: '+$_.Exception.Message)}
+ if(!$Silent -and !$Operator -and (Get-Command Show-VenueMessage -ErrorAction SilentlyContinue)){
   Show-VenueMessage ('Действие не завершено. Шаг: '+$script:VenueStep+[Environment]::NewLine+$_.Exception.Message+[Environment]::NewLine+'Ничего не удаляйте. Устраните причину и нажмите ту же кнопку снова.')
  }
- Write-Host 'Ничего не удаляйте. После устранения причины повторите тот же запуск.'
  exit 1
+}finally{
+ if($ownsMutex){$mutex.ReleaseMutex()}
+ if($null -ne $mutex){$mutex.Dispose()}
 }

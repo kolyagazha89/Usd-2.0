@@ -12,7 +12,7 @@ const url=new URL(process.env.DATABASE_URL??'');assert.ok(['localhost','127.0.0.
 const module=await Test.createTestingModule({imports:[TeamsModule]}).compile(),db=module.get(PrismaService);
 assert.match((await db.$queryRaw`SHOW server_version`)[0].server_version,/^18\./);
 const tag=randomUUID().slice(0,8),actors={};
-const jwt=new JwtService({secret:'synthetic-browser-secret-minimum-32-characters',signOptions:{issuer:'usd-2.0-api',audience:'usd-2.0-client'}});
+const jwt=new JwtService({secret:'synthetic-browser-secret-minimum-32-characters',signOptions:{expiresIn:'15m',issuer:'usd-2.0-api',audience:'usd-2.0-client'}});
 for(const key of ['admin','commander','member']){
  const participant=await db.participant.create({data:{firstName:key==='member'?'Иван':'Проверка',lastName:'Синтетический',city:'Тестовый город',team:'Архив браузера '+tag}});
  const user=await db.user.create({data:{email:key+'-'+tag+'@teams.invalid',passwordHash:'unused-synthetic-browser',role:key==='admin'?'ADMIN':'PARTICIPANT',participantId:participant.id,emailVerifiedAt:new Date()}});

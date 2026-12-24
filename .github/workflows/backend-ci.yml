@@ -57,9 +57,14 @@ jobs:
       - name: Generate CI JWT secret
         run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
 
+      - name: Verify bounded transport retries and permanent failure propagation
+        run: |
+          bash ../scripts/test-ci-backend-install.sh
+          node --test ../scripts/test-backend-npm-network.mjs
+
       - name: Install dependencies
         id: install
-        run: npm ci
+        run: bash ../scripts/ci-backend-install.sh
 
       - name: Check historical XLSX snapshot matches GitHub workbooks
         run: |
@@ -75,6 +80,14 @@ jobs:
       - name: Apply database migrations
         run: npx prisma migrate deploy
 
+      - name: Verify warehouse transfer documents on a disposable database
+        env:
+          USD_MARKET_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_transfer_documents_test
+        run: |
+          node -e 'const {Client}=require("pg");(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();try{await c.query("CREATE DATABASE usd_market_transfer_documents_test")}finally{await c.end()}})().catch(e=>{console.error(e);process.exit(1)})'
+          DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
+          TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-transfer-documents-db.mjs
+
       - name: Build
         run: npm run build
 
@@ -83,6 +96,39 @@ jobs:
 
       - name: Unit tests
         run: npm test -- --runInBand
+
+      - name: Verify real stock preparation with the customer storefront closed
+        env:
+          USD_MARKET_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_stock_preparation_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_stock_preparation_test
+          DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
+          TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-stock-preparation-db.mjs
+
+      - name: Verify warehouse receipt atomicity and retries on a fresh isolated database
+        env:
+          USD_MARKET_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_receipt_documents_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_receipt_documents_test
+          DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
+          TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-receipt-documents-db.mjs
+
+      - name: Verify full simulated cancellation before dispatch
+        env:
+          USD_MARKET_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_paid_cancel_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_paid_cancel_test
+          DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
+          TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-paid-cancel-db.mjs
+
+      - name: Verify expiry progresses past holds requiring reconciliation
+        env:
+          USD_MARKET_EXPIRY_TEST: '1'
+          USD_MARKET_EXPIRY_DB: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_expiry_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_expiry_test
+          DATABASE_URL="$USD_MARKET_EXPIRY_DB" npx --no-install prisma migrate deploy --config prisma7.config.ts
+          DATABASE_URL="$USD_MARKET_EXPIRY_DB" npm run test:e2e -- --runInBand --runTestsByPath test/market-reservation-expiry.e2e-spec.ts
 
       - name: E2E tests
         run: npm run test:e2e -- --runInBand
@@ -101,8 +147,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Verify bounded voice asset downloads and rejection of invalid bytes
+        run: python3 -B backend/voice/test-install-assets.py
+
       - name: Build the exact runtime Dockerfile
         run: docker build -f backend/Dockerfile --build-arg USD_RELEASE_SHA=${{ github.sha }} -t usd-api-runtime-audit:pr backend
+
+      - name: Verify BuildKit npm cache offline against the committed lockfile
+        run: bash scripts/test-backend-build-cache.sh
 
       - name: Confirm effective UID and migration CLI without dev toolchain
         run: |
@@ -116,4 +168,18 @@ jobs:
             # banned runtime tooling rather than every transitive binary.
             test ! -x node_modules/.bin/nest
             test ! -x node_modules/.bin/eslint
+            test ! -e usd-research-corpus.json
+            test ! -d dist/assistant
+            test ! -e /tmp/npm-retry.sh
+            test ! -e /app/docker/npm-retry.sh
+            test -z "${npm_config_maxsockets:-}"
           '
+
+      - name: Verify native resource guard (wall time and RSS)
+        run: python3 backend/voice/test-resource-guard.py
+
+      - name: Verify and unpack bundled synthetic speech fixtures (no package downloads)
+        run: python3 backend/voice/fixtures/unpack.py /tmp
+
+      - name: Cold-load and reuse the real Russian model with network disabled
+        run: python3 backend/voice/smoke-test.py /tmp/usd-voice-fixture.pcm /tmp/usd-plate-fixture.pcm

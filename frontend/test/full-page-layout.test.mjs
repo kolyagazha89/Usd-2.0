@@ -5,17 +5,17 @@ import { readFileSync } from 'node:fs';
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('public stage poster images inherit their natural aspect ratio and height', () => {
-  const css = read('../src/styles.css');
-  assert.match(css, /\.public-site \.public-stage-detail img\.public-stage-poster/);
-  assert.match(css, /\.public-site \.public-stage-card img\.public-stage-list-poster/);
-  const block = css.slice(css.lastIndexOf('/* USD stage artwork keeps'));
+  const css = read('../src/public/premium-public.css');
+  assert.match(css, /\.usd-live \.public-stage-detail img\.public-stage-poster/);
+  assert.match(css, /\.usd-live \.public-stage-card img\.public-stage-list-poster/);
+  const block = css.slice(css.indexOf('/* Release: a 9:16 event poster'));
   assert.match(block, /height:\s*auto\s*!important/);
   assert.match(block, /aspect-ratio:\s*auto\s*!important/);
   assert.match(block, /max-height:\s*none\s*!important/);
 });
 
 test('admin forms do not own their viewport height or vertical scrolling', () => {
-  const css = read('../src/ui-consistency.css');
+  const css = read('../src/admin/legacy-feature-styles.css');
   const block = css.slice(css.lastIndexOf('/* Admin detail/edit routes are ordinary'));
   assert.match(block, /\.main \.content \.modal-form/);
   assert.match(block, /height:\s*auto\s*!important/);

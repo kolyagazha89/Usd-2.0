@@ -1,3 +1,4 @@
+import type {DirectoryQuery} from './public-directory';
 import {
   Body,
   Controller,
@@ -57,6 +58,14 @@ export class ParticipantsController {
   // =========================================================
   // PUBLIC PARTICIPANTS
   // =========================================================
+
+  @Public()
+  @Get('participants/directory')
+  @Header('Cache-Control', 'no-store')
+  findPublicDirectory(@Query() query: DirectoryQuery) {
+    const safeQuery = Object.fromEntries(Object.entries(query).filter(([, value]) => typeof value === 'string'));
+    return this.participantsService.findPublicDirectory(safeQuery);
+  }
 
   @Public()
   @Get('participants')

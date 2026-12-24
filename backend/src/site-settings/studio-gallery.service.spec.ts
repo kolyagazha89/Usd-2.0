@@ -1,0 +1,105 @@
+import {jest} from '@jest/globals';
+import {StudioGalleryService} from './studio-gallery.service';
+import {readStudioWorks} from './studio-profile';
+
+const applicationId='a0000000-0000-0000-0000-000000000001';
+const studioId='studio-'+applicationId;
+const photoId='b0000000-0000-0000-0000-000000000002';
+const photo={id:photoId,caption:'Установка'};
+function fixture(){
+ const profile:any={city:'Тюмень',verifiedOn:'2025-01-01',services:['Настройка'],contactUrl:'https://example.test/contact'};
+ const app:any={id:applicationId,profile:{studioWorkUploads:[{id:photoId,contentType:'image/png'}]}};
+ const card={id:studioId,name:'Студия',tier:'STUDIO',isActive:true,isPublished:true,studioProfile:profile};
+ const settings:any={navigation:{featureControls:{usdPro:true}},partners:[card]};
+ const db:any={
+  siteSettings:{findUnique:async()=>settings},
+  studioApplication:{
+   findFirst:async({where}:any)=>where.id===applicationId&&where.partnerId===studioId&&
+    where.state==='ACCEPTED'&&(where.userId===undefined||where.userId==='owner')?app:null,
+   update:async({data}:any)=>{app.profile=data.profile;},
+  },
+  $transaction:async(fn:any)=>fn(db),$executeRaw:jest.fn<any>().mockResolvedValue(0),
+ };
+ const media:any={writeStudioPhoto:jest.fn<any>().mockResolvedValue(undefined),readStudioPhoto:jest.fn<any>().mockResolvedValue(Buffer.from('picture'))};
+ return {profile,app,card,settings,db,media,service:new StudioGalleryService(db,media)};
+}
+
+test('private upload is registered only to accepted applicant; other studio or owner cannot read it',async()=>{
+ const {service,media,app}=fixture();
+ const file={buffer:Buffer.from('bytes'),mimetype:'image/png'};
+ await expect(service.upload('stranger',studioId,file)).rejects.toThrow('не найдена');
+ expect(media.writeStudioPhoto).not.toHaveBeenCalled();
+ const {id}=await service.upload('owner',studioId,file);
+ expect(app.profile.studioWorkUploads).toContainEqual({id,contentType:'image/png'});
+ await expect(service.ownerPhoto('owner',studioId,id)).resolves.toMatchObject({contentType:'image/png'});
+ await expect(service.ownerPhoto('stranger',studioId,id)).rejects.toThrow('не найдена');
+ await expect(service.ownerPhoto('owner',studioId.replace('0001','0012'),id)).rejects.toThrow('не найдена');
+});
+
+test('public photo must be referenced in a published enabled studio and belong to its own server registry',async()=>{
+ const {service,settings,card,profile,media,app}=fixture();
+ await expect(service.publicPhoto(studioId,photoId)).rejects.toThrow('не найдена');
+ profile.works=[{title:'Работа',photos:[photo]}];
+ await expect(service.publicPhoto(studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+ expect(media.readStudioPhoto).toHaveBeenCalledTimes(1);
+ settings.navigation.featureControls.usdPro=false;
+ await expect(service.publicPhoto(studioId,photoId)).rejects.toThrow('не найдена');
+ settings.navigation.featureControls.usdPro=true;
+ card.isPublished=false;
+ await expect(service.publicPhoto(studioId,photoId)).rejects.toThrow('не найдена');
+ card.isPublished=true;card.isActive=false;
+ await expect(service.publicPhoto(studioId,photoId)).rejects.toThrow('не найдена');
+ card.isActive=true;app.profile.studioWorkUploads=[];
+ await expect(service.publicPhoto(studioId,photoId)).rejects.toThrow('не найдена');
+ expect(media.readStudioPhoto).toHaveBeenCalledTimes(1);
+});
+
+test('works keep old links, accept photo-only entries, and reject foreign shapes and re-use',()=>{
+ expect(readStudioWorks([{title:'Работа',url:'https://example.test/work'}])).toMatchObject([{url:'https://example.test/work'}]);
+ expect(readStudioWorks([{title:'Работа',photos:[photo]}])).toMatchObject([{photos:[photo]}]);
+ expect(readStudioWorks([{title:'Работа',photos:[{id:'https://example.test/photo'}]}])).toBeNull();
+ expect(readStudioWorks([{title:'Работа',photos:[photo,photo]}])).toBeNull();
+ expect(readStudioWorks([{title:'Работа',photos:[photo]},{title:'Вторая',photos:[photo]}])).toBeNull();
+});
+
+test('gallery append preserves prior private descriptors verbatim without exposing new metadata',async()=>{
+ const {service,app,profile}=fixture();
+ const stored={id:photoId,contentType:'image/png',requestDigest:'a'.repeat(64),extra:{version:1}};
+ app.profile={city:'Тюмень',studioWorkUploads:[structuredClone(stored)]};
+ const file={buffer:Buffer.from('bytes'),mimetype:'image/png'};
+ const first=await service.upload('owner',studioId,file);
+ const second=await service.upload('owner',studioId,file);
+ expect(Object.keys(first)).toEqual(['id']);
+ expect(Object.keys(second)).toEqual(['id']);
+ expect(first.id).not.toBe(second.id);
+ expect(app.profile).toEqual({city:'Тюмень',studioWorkUploads:[
+  stored,{id:first.id,contentType:'image/png'},{id:second.id,contentType:'image/png'},
+ ]});
+ profile.works=[{title:'Работа',photos:[photo]}];
+ const read={body:Buffer.from('picture'),contentType:'image/png'};
+ await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toEqual(read);
+ await expect(service.publicPhoto(studioId,photoId)).resolves.toEqual(read);
+});
+
+test('unsupported private registry is not truncated and no object is written before a conflict',async()=>{
+ const {service,app,media}=fixture();
+ const valid=app.profile.studioWorkUploads[0];
+ for(const registry of [{version:2},[valid,{id:'future',contentType:'new'}],Array(80).fill(valid)]){
+  app.profile={studioWorkUploads:structuredClone(registry)};
+  await expect(service.upload('owner',studioId,{buffer:Buffer.from('bytes'),mimetype:'image/png'}))
+   .rejects.toMatchObject({status:409});
+  expect(app.profile.studioWorkUploads).toEqual(registry);
+ }
+ expect(media.writeStudioPhoto).not.toHaveBeenCalled();
+});
+
+test('owner pause blocks direct public image bytes before storage access, without blocking the owner',async()=>{
+ const {service,card,profile,media}=fixture();
+ profile.works=[{title:'Работа',photos:[photo]}];
+ await expect(service.publicPhoto(studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+ Object.assign(card,{hiddenByOwner:true});
+ await expect(service.publicPhoto(studioId,photoId)).rejects.toMatchObject({status:404});
+ expect(media.readStudioPhoto).toHaveBeenCalledTimes(1);
+ await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+ expect(media.readStudioPhoto).toHaveBeenCalledTimes(2);
+});

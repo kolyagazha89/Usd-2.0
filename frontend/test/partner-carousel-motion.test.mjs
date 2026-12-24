@@ -17,12 +17,11 @@ test('a deliberate manual swipe permanently stops auto-advance without disabling
   assert.equal(shouldAutoAdvancePartnerCarousel({...ready,...updates}),false);
  }
 });
-test('homepage carousel binds focus and hover exit instead of permanently pausing when just visited',async()=>{
- const source=await readFile(new URL('../src/public/PartnerShowcase.tsx',import.meta.url),'utf8');
- assert.match(source,/onMouseLeave=\{\(\)=>\{hovered\.current=false\}\}/);
- assert.match(source,/onBlurCapture=\{event=>/);
- assert.match(source,/shouldAutoAdvancePartnerCarousel\(/);
- assert.doesNotMatch(source,/onMouseEnter=\{\(\)=>\{manuallyPaused\.current=true\}\}/);
+test('homepage carousel uses manual controls without automatic movement',async()=>{
+ const code=await readFile(new URL('../src/public/PartnerShowcase.tsx',import.meta.url),'utf8');
+ assert.doesNotMatch(code,/setInterval/);
+ assert.match(code,/aria-label="Предыдущий партнёр"/);
+ assert.match(code,/aria-label="Следующий партнёр"/);
 });
 
 test('a simple tap on a partner card does not permanently pause automatic scrolling',()=>{
@@ -37,11 +36,8 @@ test('vertical scrolling past partner carousel cannot stop its automatic advance
  assert.equal(isHorizontalWheelGesture(80,15),true);
  assert.equal(isHorizontalWheelGesture(0,0),false);
 });
-test('partner carousel waits for deliberate horizontal motion before persistent pause',async()=>{
- const source=await readFile(new URL('../src/public/PartnerShowcase.tsx',import.meta.url),'utf8');
- assert.match(source,/onPointerUp=\{event=>/);
- assert.match(source,/isIntentionalHorizontalSwipe\(/);
- assert.match(source,/onWheel=\{event=>/);
- assert.match(source,/isHorizontalWheelGesture\(/);
- assert.doesNotMatch(source,/onPointerDown=\{\(\)=>\{manuallyPaused\.current=true\}\}/);
+test('partner rail preserves native scrolling and offers pointer controls',async()=>{
+ const code=await readFile(new URL('../src/public/PartnerShowcase.tsx',import.meta.url),'utf8');
+ assert.match(code,/onScroll=\{onScroll\}/);
+ assert.doesNotMatch(code,/onPointerDown=|onWheel=/);
 });

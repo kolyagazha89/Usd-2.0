@@ -24,7 +24,9 @@ const server=createServer(async(req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='http://127.0.0.1:'+server.address().port;
 const participant={id:'fixture-participant',firstName:'Тест',lastName:'Участник',phone:'+79000000000',isPublic:true};
-const sessionFixtures=[{id:'session/one',familyId:'family-one',userAgent:'Chrome on Android · Synthetic device with a deliberately long label to verify wrapping on narrow screens',ipAddress:'192.0.2.1',createdAt:'2026-10-01T10:00:00Z',updatedAt:'2026-10-29T10:00:00Z',expiresAt:'2026-11-01T10:00:00Z'},
+const registrationFixture={id:'qa-registration',status:'ACTIVE',stageId:'qa-stage',participantNumber:12,
+  participant,car:{brand:'Lada',model:'Vesta'},stage:{id:'qa-stage',name:'Проверочный этап USD',registrationOpen:true,date:'2027-01-15T10:00:00Z'}};
+const sessionFixtures=[{id:'session/one',familyId:'family-one',userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120.0.6099.119 Mobile/15E148 Safari/604.1',ipAddress:'192.0.2.1',createdAt:'2026-10-01T10:00:00Z',updatedAt:'2026-10-29T10:00:00Z',expiresAt:'2026-11-01T10:00:00Z'},
   {id:'session-two',familyId:'family-two',userAgent:null,ipAddress:null,createdAt:'2026-10-02T10:00:00Z',updatedAt:'2026-10-28T10:00:00Z',expiresAt:'2026-11-02T10:00:00Z'}];
 const report={scope:'Local built frontend, every remote request intercepted, synthetic API and credentials only; no live acceptance.',pages:[],actions:[],viewportChecks:[],blocked:[],failures:[]};
 const browser=await chromium.launch({headless:true,...(process.env.USD_BROWSER_EXECUTABLE?{executablePath:process.env.USD_BROWSER_EXECUTABLE}:{})});
@@ -62,7 +64,7 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
   const user={id:'fixture-user',email:'fixture@example.test',role:kind==='ADMIN'?'ADMIN':'PARTICIPANT',participantId:linked?participant.id:null,
     ...(kind==='JUDGE'?{customRoleId:'judge',customRole:{id:'judge',key:'judge',name:'Судья',permissions:{results:['view']}}}:{})};
   const context=await browser.newContext({viewport:{width,height:1000}});
-  const state={sessions:structuredClone(sessionFixtures),calls:[],listError:false,emailError:false,passwordError:false,logoutError:false,revokeError:false,holdLogout:false,releaseLogout:()=>{}};
+  const state={sessions:structuredClone(sessionFixtures),registrations:[],registrationError:false,calls:[],listError:false,emailError:false,passwordError:false,logoutError:false,revokeError:false,holdLogout:false,releaseLogout:()=>{}};
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
     if(url.origin===base)return route.continue();
@@ -90,10 +92,15 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
       }else if(p==='/auth/logout'&&method==='POST'){
         if(state.holdLogout)await new Promise(resolve=>{state.releaseLogout=resolve});
         if(state.logoutError){status=503;data={message:'Сервис выхода недоступен'}}else data={success:true};}
+      else if(p==='/registrations/me/'+registrationFixture.id&&method==='DELETE'){
+        if(state.registrationError){status=409;data={message:'Регистрацию больше нельзя отменить'}}
+        else{state.registrations=state.registrations.map(item=>({...item,status:'CANCELLED'}));data={success:true}}
+      }
+      else if(p==='/registrations/me')data=state.registrations;
       else if(method!=='GET'){report.blocked.push({method,path:p});return route.abort('blockedbyclient')}
       else if(p==='/participants/me')data={participant};
       else if(p==='/site-settings/public')data={settings:{branding:{siteName:'USD'},homepage:{blocks:[]},catalogs:{},legal:{}}};
-      else if(['/participants/me/cars','/registrations/me','/stages/public','/participants/teams'].includes(p))data=[];
+      else if(['/participants/me/cars','/stages/public','/participants/teams'].includes(p))data=[];
       else if(p==='/auth/legal-consent')data={legalReady:false};
       return route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
     }
@@ -105,7 +112,7 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
   const page=await context.newPage();
   page.on('pageerror',error=>report.failures.push(error.message));
   await page.goto(base+'/participant?tab=profile&section='+section);
-  const cookieNotice=page.getByRole('button',{name:'Понятно',exact:true});
+  const cookieNotice=page.getByRole('button',{name:/^(Только необходимые|Понятно)$/});
   if(await cookieNotice.isVisible())await cookieNotice.click();
   const security=page.locator('.participant-account-security');
   if(!linked){
@@ -148,6 +155,28 @@ async function scenario(width,kind,linked=true,checkFocused=false,markCurrent=fa
       await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));await settleViewport(page);
       const field=page.locator('#'+id);await field.focus();
       await captureFocused(page,field,prefix+'-focus-'+id);
+      assert.equal(await page.locator('.participant-tabs').evaluate(node=>getComputedStyle(node).visibility),'visible',
+       'a programmatic text focus does not hide keyboard navigation without software occlusion');
+
+    }
+    if(width<=760){
+      // A compact viewport also models the reduced space available while typing.
+      // Keep focus on the same field across a resize, then verify every field.
+      await page.setViewportSize({width,height:640});
+      await captureFocused(page,page.locator('#account-email-password'),prefix+'-compact-resize-focused');
+      for(const id of ['account-current-password','account-new-password','account-password-confirmation','account-new-email','account-email-password']){
+        await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));await settleViewport(page);
+        const field=page.locator('#'+id);await field.focus();
+        await captureFocused(page,field,prefix+'-compact-focus-'+id);
+      }
+      await page.setViewportSize({width,height:1000});
+      const firstPassword=page.locator('#account-current-password');
+      await firstPassword.focus();
+      await page.keyboard.press('Tab');
+      await captureFocused(page,security.locator(':focus'),prefix+'-hardware-tab');
+      assert.equal(await page.locator('.participant-tabs').evaluate(node=>getComputedStyle(node).visibility),'visible',
+       'hardware Tab keeps the whole dock visible on a narrow viewport');
+
     }
   }
   report.pages.push({width,role:kind,linked,markCurrent,screenshots:{profileTop:prefix+'-profile-top.png',securityHeading:prefix+'-security-heading.png'},...layout});
@@ -174,6 +203,8 @@ try{
     await security.getByRole('status').filter({hasText:'new.address@example.test'}).waitFor();
     assert.deepEqual(writes().at(-1).body,{email:'new.address@example.test',currentPassword:'Synthetic-current-password'});
     assert.equal(await page.locator('#account-email-password').inputValue(),'');
+    state.sessions.push(...Array.from({length:24},(_,index)=>({...sessionFixtures[1],id:'extra-'+index,userAgent:'Mozilla/5.0 (Linux; Android 13) Chrome/120.0.0.0'})));
+    await page.setViewportSize({width,height:640});
     await page.goto(base+'/participant?tab=profile&section=sessions');
     await security.getByText('Неизвестное устройство',{exact:true}).waitFor();
     state.listError=true;
@@ -181,22 +212,60 @@ try{
     await security.getByRole('alert').filter({hasText:'Список временно недоступен'}).waitFor();
     state.listError=false;
     await security.getByRole('button',{name:'Обновить сеансы'}).click();
-    const revoke=security.getByRole('button',{name:'Завершить сеанс: '+sessionFixtures[0].userAgent,exact:true});
-    await revoke.click();
-    await captureFocused(page,security.getByRole('button',{name:'Да, завершить сеанс',exact:true}),`participant-${width}-confirm-selected`);
+    const revoke=security.getByRole('button',{name:'Завершить сеанс: Chrome на iPhone',exact:true});
+    await revoke.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+    await settleViewport(page);
+    const target=await revoke.boundingBox();
+    assert.ok(target,'session action is visible before clicking');
+    // Use the pointer position directly so Playwright does not scroll on behalf of the click.
+    await page.mouse.click(target.x+target.width/2,target.y+target.height/2);
+    const confirmation=revoke.locator('..').getByRole('group',{name:'Завершить сеанс?'});
+    await captureFocused(page,confirmation.getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-selected`);
+    assert.equal(await security.locator('dialog').count(),0);
+    assert.doesNotMatch(await security.innerText(),/Mozilla|CriOS|AppleWebKit/);
+    const panel=await confirmation.boundingBox();
+    assert.ok(panel&&panel.height<220&&panel.width<=width,'the confirmation stays compact');
+    assert.ok(panel.y>=72&&panel.y+panel.height<=640-(width<760?80:0),'the whole confirmation fits between the fixed bars');
     assert.equal(writes().filter(call=>call.method==='DELETE').length,0);
-    await security.getByRole('button',{name:'Отмена',exact:true}).click();
+    await page.keyboard.press('Escape');
+    await confirmation.waitFor({state:'detached'});
+    assert.equal(await revoke.evaluate(element=>document.activeElement===element),true);
     await revoke.click();
-    await security.getByRole('button',{name:'Да, завершить сеанс',exact:true}).click();
+    state.revokeError=true;
+    await confirmation.getByRole('button',{name:'Завершить',exact:true}).click();
+    await confirmation.getByRole('alert').filter({hasText:'Не удалось завершить сеанс'}).waitFor();
+    state.revokeError=false;
+    await confirmation.getByRole('button',{name:'Завершить',exact:true}).click();
     await revoke.waitFor({state:'detached'});
+    await security.getByRole('status').filter({hasText:'Сеанс завершён.'}).waitFor();
     assert.equal(writes().at(-1).path,'/auth/sessions/session%2Fone');
     await security.getByRole('button',{name:'Завершить все сеансы',exact:true}).click();
-    await captureFocused(page,security.getByRole('button',{name:'Да, завершить все и выйти',exact:true}),`participant-${width}-confirm-all`);
+    await captureFocused(page,security.locator('.usd-action-confirmation').getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-all`);
     await security.getByRole('button',{name:'Да, завершить все и выйти',exact:true}).click();
     await page.getByRole('heading',{name:'С возвращением'}).waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('usd_refresh_token')),null);
     report.actions.push({width,scenario:'email conflict/retry, session list error/retry, selected cancel/revoke, bulk revoke/sign-out',mutations:writes().map(({method,path})=>({method,path}))});
     await context.close();
+
+    const registration=await scenario(width,'PARTICIPANT');
+    registration.state.registrations=[registrationFixture];
+    await registration.page.goto(base+'/participant?tab=registrations');
+    await registration.page.getByRole('button',{name:'Отменить заявку',exact:true}).click();
+    const cancellation=registration.page.getByRole('group',{name:'Отменить регистрацию?'});
+    await cancellation.getByRole('button',{name:'Отмена',exact:true}).click();
+    assert.equal(registration.state.calls.some(call=>call.method==='DELETE'),false);
+    await registration.page.goto(base+'/participant/registration?registrationId='+registrationFixture.id);
+    await registration.page.getByRole('button',{name:'Отменить регистрацию',exact:true}).click();
+    await captureFocused(registration.page,cancellation.getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-registration`);
+    registration.state.registrationError=true;
+    await cancellation.getByRole('button',{name:'Да, отменить',exact:true}).click();
+    await cancellation.getByRole('alert').filter({hasText:'Регистрацию больше нельзя отменить'}).waitFor();
+    registration.state.registrationError=false;
+    await cancellation.getByRole('button',{name:'Да, отменить',exact:true}).click();
+    await cancellation.waitFor({state:'detached'});
+    await registration.page.getByText('Отменена',{exact:true}).waitFor();
+    report.actions.push({width,scenario:'registration cancellation from list and details, visible error and retry'});
+    await registration.context.close();
 
     const password=await scenario(width,'JUDGE');
     await password.page.locator('#account-current-password').fill('Synthetic-current-password');
@@ -207,12 +276,11 @@ try{
     await password.page.locator('#account-password-confirmation').fill('Synthetic-new-password');
     await password.security.getByRole('button',{name:'Сменить пароль',exact:true}).click();
     assert.equal(password.state.calls.some(call=>call.path==='/auth/change-password'),false);
-    await captureFocused(password.page,password.security.getByRole('button',{name:'Сменить пароль и выйти',exact:true}),`judge-${width}-confirm-password`);
+    await captureFocused(password.page,password.security.locator('.usd-action-confirmation').getByRole('button',{name:'Отмена',exact:true}),`judge-${width}-confirm-password`);
     password.state.passwordError=true;
     await password.security.getByRole('button',{name:'Сменить пароль и выйти',exact:true}).click();
     await password.security.getByRole('alert').filter({hasText:'Неверный текущий пароль'}).waitFor();
     password.state.passwordError=false;
-    await password.security.getByRole('button',{name:'Сменить пароль',exact:true}).click();
     await password.security.getByRole('button',{name:'Сменить пароль и выйти',exact:true}).click();
     await password.page.getByRole('heading',{name:'С возвращением'}).waitFor();
     assert.equal(await password.page.evaluate(()=>localStorage.getItem('usd_refresh_token')),null);
@@ -224,15 +292,14 @@ try{
     const badge=current.security.getByText('Это устройство',{exact:true});
     await badge.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));await settleViewport(current.page);
     await current.page.screenshot({path:path.join(output,`participant-${width}-proven-current.png`)});
-    const currentRevoke=current.security.getByRole('button',{name:'Завершить сеанс: '+sessionFixtures[0].userAgent,exact:true});
+    const currentRevoke=current.security.getByRole('button',{name:'Завершить сеанс: Chrome на iPhone',exact:true});
     await currentRevoke.click();
     const currentConfirm=current.security.getByRole('button',{name:'Да, завершить и выйти',exact:true});
-    await captureFocused(current.page,currentConfirm,`participant-${width}-confirm-current`);
+    await captureFocused(current.page,current.security.locator('.usd-action-confirmation').getByRole('button',{name:'Отмена',exact:true}),`participant-${width}-confirm-current`);
     current.state.revokeError=true;await currentConfirm.click();
     await current.security.getByRole('alert').filter({hasText:'Не удалось завершить сеанс'}).waitFor();
     assert.equal(await current.page.evaluate(()=>localStorage.getItem('usd_refresh_token')),null,'failed current revoke keeps access in memory, not a browser-readable refresh token');
     current.state.revokeError=false;current.state.holdLogout=true;
-    await currentRevoke.click();
     const cleanupStarted=current.page.waitForRequest(request=>new URL(request.url()).pathname==='/auth/logout');
     await currentConfirm.click();await cleanupStarted;
     await current.page.getByRole('heading',{name:'С возвращением'}).waitFor();
@@ -250,7 +317,7 @@ try{
 
     const currentFailure=await scenario(width,'PARTICIPANT',true,false,true,'sessions');
     currentFailure.state.logoutError=true;
-    await currentFailure.security.getByRole('button',{name:'Завершить сеанс: '+sessionFixtures[0].userAgent,exact:true}).click();
+    await currentFailure.security.getByRole('button',{name:'Завершить сеанс: Chrome на iPhone',exact:true}).click();
     await currentFailure.security.getByRole('button',{name:'Да, завершить и выйти',exact:true}).click();
     await currentFailure.page.getByRole('heading',{name:'С возвращением'}).waitFor();
     assert.equal(await currentFailure.page.evaluate(()=>localStorage.getItem('usd_refresh_token')),null);

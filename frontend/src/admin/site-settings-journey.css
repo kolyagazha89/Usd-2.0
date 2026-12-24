@@ -95,3 +95,6 @@ body .app-shell .main .content .settings-layout:has(.usd-editor-section-nav) .bl
 @media(prefers-reduced-motion:reduce){
  body .app-shell .main .content .usd-editor-section-link{transition:none}
 }
+
+body .app-shell .main .content .settings-layout-market{display:block}
+body .app-shell .main .content .settings-layout-market>.settings-save-actions{margin-bottom:16px}

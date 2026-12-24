@@ -13,11 +13,24 @@ import {
   Min,
 } from 'class-validator';
 
+const stageKinds = ['OPENING','REGULAR','FINAL','WINTER_CUP'] as const;
+type StageKind = (typeof stageKinds)[number];
+
 export class CreateStageDto {
+  @IsOptional()
+  @IsUUID()
+  templateStageId?: string;
+
+  /** Compatibility input for older clients. New forms leave it unset. */
+  @IsOptional()
   @IsInt()
   @Min(1)
   @Max(999)
-  stageNumber!: number;
+  stageNumber?: number;
+
+  @IsOptional()
+  @IsIn(stageKinds)
+  stageKind?: StageKind;
 
   @IsString()
   @MaxLength(160)
@@ -92,6 +105,10 @@ export class CreateStageDto {
 }
 
 export class UpdateStageDto {
+  @IsOptional()
+  @IsIn(stageKinds)
+  stageKind?: StageKind;
+
   @IsOptional()
   @IsInt()
   @Min(1)

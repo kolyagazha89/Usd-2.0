@@ -45,8 +45,60 @@ const NO_USER_LINKS=new Set(['checkedByUserId','createdByUserId','verifiedByUser
 const CASCADE_PROTECTED=new Set(['Participant','Car','CarConfiguration','CarConfigurationVersion']);
 const same=(left,right)=>JSON.stringify(left)===JSON.stringify(right);
 
+// The LAN journal wins only for scoped competition operations. Identity,
+// equipment and legal/consent data remain central-owned and never take the
+// venue's stale baseline as an update.
+const STAGE_WINNERS=new Set([
+ 'Registration','RegistrationNumber','RegistrationClass','Inspection',
+ 'ParticipantStageInspection','RegistrationClassInspection','Result',
+]);
+const PRESERVE_CENTRAL_REGISTRATION=[
+ 'configurationVersionId','configurationSnapshot',
+ 'privacyConsentAt','privacyConsentVersion','termsAcceptedAt','termsVersion',
+ 'rulesAcceptedAt','rulesVersion','protocolConsentAt','protocolConsentVersion',
+ 'consentCapturedByUserId','source','registeredAt','legacyId',
+];
+const STAGE_KEYS={
+ Registration:['stageId','participantId','carId'],
+ RegistrationNumber:['stageId','registrationId'],
+ RegistrationClass:['registrationId'],
+ Inspection:['registrationId'],
+ ParticipantStageInspection:['stageId','participantId'],
+ RegistrationClassInspection:['registrationClassId'],
+ Result:['registrationId','registrationClassId'],
+};
+const UNIQUE_STAGE_SLOTS=new Set(['Result','Inspection','ParticipantStageInspection','RegistrationClassInspection']);
+function stageWinnerRow(table,actual,after,stageId){
+ if(actual&&table==='Registration'&&actual.stageId!==stageId)
+  reject('MANUAL_REVIEW: registration belongs to another stage');
+ if(actual&&STAGE_KEYS[table].some(key=>!same(actual[key],after?.[key])))
+  reject('MANUAL_REVIEW: central stage identity differs for '+table);
+ if(table!=='Registration'||!actual||!after)return after;
+ // Preserve online legal confirmations and full equipment history even when
+ // the LAN imported a snapshot-only FK placeholder before the competition.
+ return {...after,...Object.fromEntries(PRESERVE_CENTRAL_REGISTRATION
+  .map(key=>[key,actual[key]]))};
+}
+function sameSignedStageState(table,signed,actual){
+ if(table==='Registration'){
+  for(const key of PRESERVE_CENTRAL_REGISTRATION){
+   delete signed[key];delete actual[key];
+  }
+ }
+ if(table==='Result'){
+  for(const key of ['place','isBest','updatedAt']){
+   delete signed[key];delete actual[key];
+  }
+ }
+ return same(signed,actual);
+}
+
 const plain=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
-const reject=reason=>{throw new Error('USD VENUE FULL RETURN CONFLICT: '+reason)};
+const reject=(reason,code)=>{
+ const error=new Error('USD VENUE FULL RETURN CONFLICT: '+reason);
+ if(code)error.code=code;
+ throw error;
+};
 function normalize(table,row){
  if(!plain(row)||!UUID.test(row.id??''))reject('invalid row id');
  const permitted=RETURN_COLUMNS[table],seen=new Set(permitted);
@@ -204,13 +256,15 @@ function validateSnapshot(snapshot,options){
   &&snapshot.eventCount!==undefined)reject('incomplete journal');
 }
 
-function remapRow(table,row,people,cars){
+function remapRow(table,row,people,cars,registrations){
  if(!row)return row;
  const result={...row};
  if(['Car','Registration','ParticipantStageInspection'].includes(table)&&result.participantId)
   result.participantId=people.get(result.participantId)??result.participantId;
  if(['Registration','CarConfiguration'].includes(table)&&result.carId)
   result.carId=cars.get(result.carId)??result.carId;
+ if(table==='Registration')result.id=registrations.get(result.id)??result.id;
+ if(result.registrationId)result.registrationId=registrations.get(result.registrationId)??result.registrationId;
  return result;
 }
 function reviewApproval(resolutions,table,sourceId,candidates,apply,reviewId,approvedBy,reasonCode){
@@ -257,29 +311,42 @@ export async function applyCompleteVenueJournal(snapshot,adapter,options={}){
  return adapter.transaction(async tx=>{
   const stage=await tx.stage(stageId);
   if(!stage||stage.isDeleted||!['PUBLISHED','COMPLETED'].includes(stage.status))
-   reject('central stage missing or inactive');
+   reject('central stage missing or inactive','STAGE_UNAVAILABLE');
   const previous=await tx.listReceipts(stageId);
-  const list=previous.filter(r=>r.action==='VENUE_FULL_EVENT_IMPORTED');
+  const returns=previous.filter(r=>r.action==='VENUE_FULL_EVENT_IMPORTED');
+  const list=returns.filter(r=>r.baselineSha256===baselineSha256);
   if(list.length){
+   const byHash=new Map(list.map(receipt=>[receipt.eventHash,receipt]));
    if(list.length!==snapshot.events.length
+     ||byHash.size!==list.length
      ||resolutionHash&&list.some(r=>r.resolutionHash!==resolutionHash)
      ||!resolutionHash&&list.some(r=>r.resolutionHash)
-     ||snapshot.events.some(e=>!list.some(r=>r.eventHash===e.hash
-       &&r.sequence===e.sequence&&r.baselineSha256===baselineSha256
-       &&r.journalEndHash===snapshot.journalEndHash)))
-    reject('partial, unknown or different journal receipts');
+     ||snapshot.events.some(e=>{
+      const receipt=byHash.get(e.hash);
+      return !receipt||receipt.sequence!==e.sequence||receipt.baselineSha256!==baselineSha256
+       ||receipt.journalEndHash!==snapshot.journalEndHash;
+     }))
+    reject('partial, unknown or different journal receipts','JOURNAL_MISMATCH');
    // Audit receipts alone do not prove the current DB still matches the
    // signed event. Admins may have changed or deleted rows after import.
    // Inspect FINAL states (not intermediate UPDATEs), with one exception:
    // rank and best flags are derived centrally and may legitimately change.
    const finalStates=new Map();
-   const replayPeople=new Map(),replayCars=new Map();
+   const replayPeople=new Map(),replayCars=new Map(),replayRegistrations=new Map();
    for(const decision of Object.values(resolutions)){
     if(decision.action==='LINK')
      (decision.table==='Participant'?replayPeople:replayCars).set(decision.sourceId,decision.targetId);
    }
    for(const event of snapshot.events){
     const p=event.payload;
+    const receipt=byHash.get(event.hash);
+    if(receipt.venueRegistrationId){
+     if(p.table!=='Registration'||receipt.venueRegistrationId!==p.recordId
+       ||!UUID.test(receipt.entityId??'')||receipt.entityId===p.recordId
+       ||(replayRegistrations.has(p.recordId)&&replayRegistrations.get(p.recordId)!==receipt.entityId))
+      reject('invalid registration reconciliation receipt','JOURNAL_MISMATCH');
+     replayRegistrations.set(p.recordId,receipt.entityId);
+    }
     finalStates.set(p.table+':'+p.recordId,{table:p.table,id:p.recordId,after:p.after});
    }
    for(const {table,id,after} of finalStates.values()){
@@ -292,26 +359,34 @@ export async function applyCompleteVenueJournal(snapshot,adapter,options={}){
       reject('CENTRAL_CHANGED: approved car ownership changed');
      continue;
     }
-    const actual=await tx.getRow(table,id);
+    const actual=await tx.getRow(table,table==='Registration'?(replayRegistrations.get(id)??id):id);
     if(after===null){
      if(actual!==null)reject('CENTRAL_CHANGED: deleted signed row restored '+table);
      continue;
     }
     if(actual===null)reject('CENTRAL_CHANGED: signed row disappeared '+table);
-    const signed=await tx.canonical(table,remapRow(table,normalize(table,after),replayPeople,replayCars));
+    const signed=await tx.canonical(table,remapRow(table,normalize(table,after),replayPeople,replayCars,replayRegistrations));
     const current=await tx.canonical(table,actual);
-    if(table==='Result'){
-     for(const k of ['place','isBest','updatedAt']){
-      delete signed[k];delete current[k];
-     }
-    }
-    if(!same(signed,current))reject('CENTRAL_CHANGED: signed row modified '+table);
+    if(!sameSignedStageState(table,signed,current))
+     reject('CENTRAL_CHANGED: signed row modified '+table);
    }
    return {stageId,databaseSynchronized:true,alreadyApplied:true,
     appliedEvents:0,readyEvents:0,totalEvents:snapshot.events.length,
     journalEndHash:snapshot.journalEndHash,mediaSynchronized:false,mediaTransferRequired:false};
   }
-  if(stage.resultsPublishedAt)reject('central results are published');
+  if(returns.length){
+   // A later centrally issued snapshot can start a new journal for the same
+   // stage only after completed acknowledgements for all earlier journals.
+   const issuedAt=options.baselineIssuedAt;
+   if(!(issuedAt instanceof Date)||!Number.isFinite(issuedAt.getTime())
+     ||typeof tx.completedReturnsBefore!=='function')
+    reject('a new baseline requires a previously acknowledged return','JOURNAL_MISMATCH');
+   const acknowledged=await tx.completedReturnsBefore(stageId,issuedAt);
+   const known=new Set(acknowledged.map(r=>r.baselineSha256+':'+r.lastJournalHash));
+   if(returns.some(r=>!known.has(r.baselineSha256+':'+r.journalEndHash)))
+    reject('a historical journal is unfinished or newer than this baseline','JOURNAL_MISMATCH');
+  }
+  if(stage.resultsPublishedAt)reject('central results are published','RESULTS_ALREADY_PUBLISHED');
   const original=await tx.linkedIds(stageId);
   const scope=buildScope(snapshot,original);
   // A new car for an unregistered competitor must have an existing central
@@ -327,7 +402,7 @@ export async function applyCompleteVenueJournal(snapshot,adapter,options={}){
   for(const e of snapshot.events)stageRefs(e,scope);
   let readyEvents=0;
   const newOfflinePeople=[],newOfflineCars=[];
-  const linkedPeople=new Map(),linkedCars=new Map(),approvedKeys=new Set();
+  const linkedPeople=new Map(),linkedCars=new Map(),linkedRegistrations=new Map(),approvedKeys=new Set();
   const signedCarsByOwner=new Map();
   for(const signedEvent of snapshot.events){
    if(signedEvent.payload.table==='Car'&&signedEvent.payload.operation==='INSERT'){
@@ -342,11 +417,31 @@ export async function applyCompleteVenueJournal(snapshot,adapter,options={}){
     &&((table==='Participant'&&linkedPeople.has(p.recordId))
       ||(table==='Car'&&linkedCars.has(p.recordId))))
     reject('MANUAL_REVIEW: cannot overwrite linked central identity');
-   const before=remapRow(table,p.before&&normalize(table,p.before),linkedPeople,linkedCars);
-   const after=remapRow(table,p.after&&normalize(table,p.after),linkedPeople,linkedCars);
-   const actual=await tx.getRow(table,p.recordId);
+   const before=remapRow(table,p.before&&normalize(table,p.before),linkedPeople,linkedCars,linkedRegistrations);
+   let after=remapRow(table,p.after&&normalize(table,p.after),linkedPeople,linkedCars,linkedRegistrations);
+   let actual=await tx.getRow(table,(after??before).id);
+   let effectiveKind=p.operation;
    let skipLinkedInsert=false;
-   if(p.operation==='INSERT'){
+   let reopened=false;
+   if(table==='Registration'&&p.operation==='DELETE'&&linkedRegistrations.has(p.recordId))
+    reject('cannot delete the retained central registration','CAR_REGISTRATION_EXISTS');
+   if(table==='Registration'&&p.operation==='INSERT'&&actual===null&&typeof tx.findRegistrationForCar==='function'){
+    const retained=await tx.findRegistrationForCar(stageId,after.carId);
+    if(retained){
+     if(retained.row.status!=='CANCELLED'||after.status!=='ACTIVE'||retained.hasCompetitionData
+       ||retained.row.participantId!==after.participantId||retained.carOwner!==after.participantId)
+      reject('competing central registration for this car cannot be reopened safely','CAR_REGISTRATION_EXISTS');
+     if(typeof tx.auditOverride!=='function')reject('registration reopening requires audit','CAR_REGISTRATION_EXISTS');
+     linkedRegistrations.set(p.recordId,retained.row.id);
+     actual=retained.row;
+     after=stageWinnerRow(table,actual,{...after,id:actual.id},stageId);
+     if(apply)await tx.auditOverride({stageId,eventHash:event.hash,operator,table,recordId:actual.id,
+      reason:'OFFLINE_CANCELLED_REGISTRATION_REOPENED',before:actual,after});
+     effectiveKind='UPDATE';
+     reopened=true;
+    }
+   }
+   if(p.operation==='INSERT'&&!reopened){
     if(actual!==null)reject('duplicate central ID '+table+' '+p.recordId);
     if(table==='Participant'){
      if(typeof tx.participantIdentityCandidates!=='function')
@@ -394,28 +489,86 @@ export async function applyCompleteVenueJournal(snapshot,adapter,options={}){
      }
      newOfflineCars.push(after);
     }
-   }else{
-    if(actual===null)reject('missing central row '+table+' '+p.recordId);
-    const left=await tx.canonical(table,actual);
-    const right=await tx.canonical(table,before);
-    if(!same(left,right))reject('central changed '+table+' '+p.recordId);
+   }else if(!reopened){
+    if(actual===null){
+     if(!STAGE_WINNERS.has(table))
+      reject('missing central row '+table+' '+p.recordId);
+     // The signed local edit restores an online-deleted stage row. A locally
+     // deleted row already absent centrally needs only its signed receipt.
+     effectiveKind=p.operation==='UPDATE'?'INSERT':'NOOP';
+    }else{
+     const left=await tx.canonical(table,actual);
+     const right=await tx.canonical(table,before);
+     if(!same(left,right)){
+      if(!STAGE_WINNERS.has(table))
+       reject('central changed '+table+' '+p.recordId);
+      if(typeof tx.auditOverride!=='function')
+       reject('MANUAL_REVIEW: stage conflict cannot be imported without audit');
+      if(apply)await tx.auditOverride({
+       stageId,eventHash:event.hash,operator,table,recordId:p.recordId,
+       reason:'OFFLINE_STAGE_PREVAILS',before:left,after,
+      });
+     }
+     if(STAGE_WINNERS.has(table)){
+      const protectedRow=stageWinnerRow(table,actual,after??before,stageId);
+      if(p.operation!=='DELETE')after=protectedRow;
+     }
+    }
+   }
+   // A stage-scoped UPDATE can also restore a row deleted centrally. If
+   // another online provisional row now occupies its unique slot, replace
+   // that row under the same audited, SERIALIZABLE transaction.
+   if(effectiveKind==='INSERT'&&UNIQUE_STAGE_SLOTS.has(table)){
+    const displaced=await tx.findStageSlot(table,after,stageId);
+    if(displaced){
+     if(typeof tx.auditOverride!=='function'||typeof tx.removeStageSlot!=='function')
+      reject('MANUAL_REVIEW: central slot replacement requires audited adapter');
+     if(apply)await tx.auditOverride({
+      stageId,eventHash:event.hash,operator,table,recordId:p.recordId,
+      reason:'OFFLINE_STAGE_SLOT_REPLACED',before:displaced,after,
+     });
+     await tx.removeStageSlot(table,displaced,stageId);
+    }
+   }
+   // An entrant may bring two cars; membership in the signed stage roster
+   // alone does not bind a version to this specific car. Resolve the pair
+   // after identity remapping and earlier inserts, inside the same transaction.
+   if(table==='Registration'&&effectiveKind==='INSERT'){
+    const version=UUID.test(after.configurationVersionId??'')
+     ?await tx.getRow('CarConfigurationVersion',after.configurationVersionId):null;
+    const configuration=version&&UUID.test(version.configurationId??'')
+     ?await tx.getRow('CarConfiguration',version.configurationId):null;
+    if(!configuration)
+     reject('registration equipment reference is missing','RETURN_REFERENCE_MISSING');
+    if(configuration.carId!==after.carId){
+     // Distinguish an absent FK from two existing, incompatible vehicles;
+     // both abort this transaction, but offline clients handle them differently.
+     if(!UUID.test(after.carId??'')||!await tx.getRow('Car',after.carId))
+      reject('registration car reference is missing','RETURN_REFERENCE_MISSING');
+     reject('equipment version is not linked to the registration car','CONFIGURATION_CAR_MISMATCH');
+    }
    }
    if(p.table==='Registration'&&p.operation!=='DELETE'&&after.status==='ACTIVE'
     &&!await tx.participantEligible(after.participantId,stageId))
-    reject('DISQUALIFIED central participant');
+    reject('DISQUALIFIED central participant','PARTICIPANT_NOT_ELIGIBLE');
    if(p.table==='RegistrationClass'&&p.operation!=='DELETE'
     &&!await tx.stageClassAllowed(stageId,after.classId))
-    reject('class not active on this stage');
+    reject('class not active on this stage','CLASS_UNAVAILABLE');
    if(p.table==='Result'&&p.operation!=='DELETE'
     &&!await tx.resultAdmission(after,stageId))
-    reject('result without central inspection and class admission');
+    reject('result without central inspection and class admission','RESULT_ADMISSION_MISSING');
    if(p.table==='RegistrationNumber'&&p.operation!=='DELETE'){
     const number=await tx.numberOwner(stageId,after.number);
-    if(number&&number.id!==p.recordId)reject('номер занят: '+after.number);
+    if(number&&number.id!==p.recordId)reject('номер занят: '+after.number,'START_NUMBER_TAKEN');
    }
    // Dry-run exercises actual FK/UNIQUE checks before rolling back atomically.
-   if(!skipLinkedInsert)
-    await tx.write(table,{kind:p.operation,eventSequence:event.sequence},after,before);
+   if(!skipLinkedInsert&&effectiveKind!=='NOOP'){
+    try{await tx.write(table,{kind:effectiveKind,eventSequence:event.sequence},after,actual??before)}
+    catch(error){
+     if(error instanceof Error)error.venueSequence=event.sequence;
+     throw error;
+    }
+   }
    const choice=resolutions[conflictKey(table,p.recordId)];
    if(choice&&apply){
     if(typeof tx.auditResolution!=='function')
@@ -427,8 +580,9 @@ export async function applyCompleteVenueJournal(snapshot,adapter,options={}){
    if(apply){
     await tx.receipt({
      action:'VENUE_FULL_EVENT_IMPORTED',stageId,eventHash:event.hash,
-     sequence:event.sequence,journalEndHash:snapshot.journalEndHash,
-     baselineSha256,entity:table,entityId:p.recordId,operator,resolutionHash,
+     sequence:event.sequence,operation:p.operation,journalEndHash:snapshot.journalEndHash,
+     baselineSha256,entity:table,entityId:(after??before).id,operator,resolutionHash,
+     venueRegistrationId:table==='Registration'&&linkedRegistrations.has(p.recordId)?p.recordId:undefined,
     });
    }
    readyEvents++;

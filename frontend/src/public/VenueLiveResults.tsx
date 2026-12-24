@@ -91,7 +91,7 @@ export default function VenueLiveResults(){
   return()=>window.removeEventListener('keydown',onKey);
  },[slides.length]);
  const fresh=!failed&&isVenueLiveSnapshotCurrent(lastSuccess,clock);
- const rowStyle={'--venue-board-rows':Math.max(slide.rows.length,1)} as CSSProperties;
+ const rowStyle={'--venue-board-rows':capacity} as CSSProperties;
  return <main className="usd-venue-live-board" aria-label="USD LIVE — экран соревнований">
   <header className="venue-tv-top">
    <div className="venue-tv-identity">
@@ -121,11 +121,11 @@ export default function VenueLiveResults(){
      onClick={event=>{event.preventDefault();changeMode('bfspl-bdw')}}>BFSPL + BDW SPL</a>
    </div>
    <div className="venue-tv-remote">
-    <button type="button" onClick={previousSlide} aria-label="Предыдущий класс">‹</button>
+    <button type="button" onClick={previousSlide} aria-label="Предыдущий экран" disabled={slides.length<2}>‹</button>
     <button type="button" onClick={()=>setPaused(value=>!value)} aria-pressed={paused}>
      {paused?'▶ Продолжить':'Ⅱ Пауза'}
     </button>
-    <button type="button" onClick={nextSlide} aria-label="Следующий класс">›</button>
+    <button type="button" onClick={nextSlide} aria-label="Следующий экран" disabled={slides.length<2}>›</button>
    </div>
   </nav>
   <section className="venue-tv-content" aria-label="Текущая таблица результатов">
@@ -137,7 +137,7 @@ export default function VenueLiveResults(){
     <div className="venue-tv-counters">
      <strong>{slide.group?slide.group.rows.length:0} результатов</strong>
      {slide.pages>1&&<span>Страница {slide.page}/{slide.pages}</span>}
-     <span>Класс {currentPosition+1} из {slides.length}</span>
+     {slide.classNumber!==null&&<span>Класс {slide.classNumber} из {slide.classCount}</span>}
     </div>
    </div>
    {slide.group?<div className="venue-tv-table" role="table"

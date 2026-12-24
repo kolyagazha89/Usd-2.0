@@ -1,3 +1,5 @@
+import {ConfigurationSnapshot,entryEquipmentMissing} from './ParticipationEquipmentHistory';
+import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {useEffect,useState} from 'react';
 import {UserRound} from 'lucide-react';
 import {getPrivateMediaObjectUrl,releasePrivateMediaUrl} from '../api';
@@ -7,43 +9,26 @@ import type {User} from '../api';
 import {apiGet,apiPatch,apiPost,listData} from '../api';
 
 function textValue(value:any){return value===null||value===undefined||value===''?'—':String(value)}
-function equipmentLabel(item:any){return [item?.brand,item?.model].filter(Boolean).join(' ')||item?.name||'Оборудование не указано'}
-function ConfigurationSnapshot({snapshot}:{snapshot:any}){
-  if(!snapshot||typeof snapshot!=='object'||Object.keys(snapshot).length===0)return <div className="participant-history-missing">Конфигурация на момент выступления не сохранена в архивных данных. Текущая конфигурация вместо неё не подставляется.</div>;
-  const groups=[
-    {title:'Головные устройства',items:snapshot.headUnits,label:equipmentLabel},
-    {title:'Акустические компоненты',items:snapshot.audioComponents,label:(x:any)=>[equipmentLabel(x),x.type,x.direction?'· '+x.direction:'',x.quantity? '× '+x.quantity:''].filter(Boolean).join(' ')},
-    {title:'Усилители',items:snapshot.amplifiers,label:(x:any)=>[equipmentLabel(x),x.direction?'· '+x.direction:'',x.quantity?'× '+x.quantity:''].filter(Boolean).join(' ')},
-    {title:'Аккумуляторы',items:snapshot.batteries,label:(x:any)=>equipmentLabel(x)+(x.quantity?' × '+x.quantity:'')},
-    {title:'Генераторы',items:snapshot.generators,label:(x:any)=>equipmentLabel(x)+(x.quantity?' × '+x.quantity:'')},
-  ];
-  return <div className="participant-history-config">
-    <div className="participant-history-config-meta"><span>Конфигурация: <strong>{textValue(snapshot.configurationName)}</strong></span><span>Версия: <strong>{textValue(snapshot.version)}</strong></span></div>
-    {snapshot.vibrationIsolation&&<div className="participant-history-equipment-row"><span>Виброизоляция</span><strong>{snapshot.vibrationIsolation}</strong></div>}
-    {groups.map(group=>Array.isArray(group.items)&&group.items.length>0?<div className="participant-history-equipment-group" key={group.title}><h5>{group.title} <span>{group.items.length}</span></h5><ul>{group.items.map((item:any,index:number)=><li key={item.id??index}>{group.label(item)}</li>)}</ul></div>:null)}
-    {snapshot.additionalDescription&&<div className="participant-history-description"><span>Дополнительное описание</span><p>{snapshot.additionalDescription}</p></div>}
-    {!groups.some(group=>Array.isArray(group.items)&&group.items.length>0)&&!snapshot.vibrationIsolation&&!snapshot.additionalDescription&&<div className="muted">В сохранённом снимке нет подробного перечня оборудования.</div>}
-  </div>;
-}
-function ParticipantPerformanceHistory({history}:{history:any}){
-  const [query,setQuery]=useState(''),[page,setPage]=useState(1);
+function ParticipantPerformanceHistory({history,participantId}:{history:any;participantId:string}){
+  const [query,setQuery]=useState('');
   const registrations=Array.isArray(history?.registrations)?history.registrations:[];
   const filtered=registrations.filter((r:any)=>[r.stage?.name,r.stage?.city,r.stage?.season?.year,r.car?.brand,r.car?.model,r.participantNumber].join(' ').toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru')));
-  const pages=Math.max(1,Math.ceil(filtered.length/5)),currentPage=Math.min(page,pages);
+  const historyList=useIncrementalRows('participant-history:'+participantId,filtered,query,5);
   return <section className="participant-detail-cars participant-performance-history">
     <div className="eyebrow">ИСТОРИЯ ВЫСТУПЛЕНИЙ УЧАСТНИКА</div>
     <div className="participant-history-summary"><span><strong>{registrations.length}</strong> регистраций</span><span><strong>{history?.statistics?.recordsCount??0}</strong> записей рекордов</span></div>
-    <label className="participant-history-search">Найти выступление<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="Этап, сезон, автомобиль или номер"/></label>
+    <label className="participant-history-search">Найти выступление<input type="search" value={query} onChange={e=>{setQuery(e.target.value);}} placeholder="Этап, сезон, автомобиль или номер"/></label>
     {!filtered.length?<div className="muted">{query?'Выступления по запросу не найдены.':'История выступлений пока отсутствует.'}</div>:<div className="participant-history-list">
-      {filtered.slice((currentPage-1)*5,currentPage*5).map((registration:any)=>{
+      {historyList.rows.map((registration:any)=>{
         const stage=registration.stage??{},car=registration.car??{},snapshot=registration.configurationSnapshot;
         const results=Array.isArray(registration.results)?registration.results:[];
         const classes=Array.isArray(registration.classes)?registration.classes:[];
-        const archived=Boolean(snapshot&&typeof snapshot==='object'&&Object.keys(snapshot).length>0);
+        const notProvided=entryEquipmentMissing(snapshot);
+        const archived=!notProvided&&Boolean(snapshot&&typeof snapshot==='object'&&Object.keys(snapshot).length>0);
         return <details className="participant-history-event" key={registration.id}>
           <summary className="participant-history-event-heading">
             <div><span className="eyebrow">{textValue(stage.season?.year)} · ЭТАП №{textValue(stage.stageNumber)}</span><h4><AdminEntityLink kind="stage" id={stage.id??registration.stageId}>{textValue(stage.name)}</AdminEntityLink></h4><p>{[stage.city,stage.date?new Date(stage.date).toLocaleDateString('ru-RU'):null].filter(Boolean).join(' · ')}</p></div>
-            <span className={'participant-history-snapshot-status '+(archived?'is-saved':'is-missing')}>{archived?'Снимок сохранён':'Нет снимка'}</span>
+            <span className={'participant-history-snapshot-status '+(archived?'is-saved':'is-missing')}>{notProvided?'Не указано при регистрации':archived?'Снимок сохранён':'Нет снимка'}</span>
           </summary>
           <div className="participant-history-event-meta">
             <div><span>Автомобиль</span><strong><AdminEntityLink kind="car" id={car.id??registration.carId}>{[car.brand,car.model].filter(Boolean).join(' ')||'Автомобиль не указан'}</AdminEntityLink></strong><small>{[car.registrationCountry,car.registrationNumber,car.color].filter(Boolean).join(' · ')||'Данные автомобиля не указаны'}</small></div>
@@ -56,7 +41,7 @@ function ParticipantPerformanceHistory({history}:{history:any}){
         </details>;
       })}
     </div>}
-    {pages>1&&<nav className="list-pagination" aria-label="Страницы выступлений"><span>Страница {currentPage} из {pages} · {filtered.length} регистраций</span><button type="button" className="secondary-button compact" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>Назад</button><button type="button" className="secondary-button compact" disabled={currentPage===pages} onClick={()=>setPage(currentPage+1)}>Дальше</button></nav>}
+    <AdminLoadMore label="выступлений" total={filtered.length} shown={historyList.rows.length} onMore={historyList.showMore}/>
   </section>;
 }
 
@@ -95,7 +80,7 @@ export function ParticipantWorkspace({item,displayCarName,go}:{item:any;displayC
   <div id={'participant-section-'+item.id}>
    {tab==='profile'&&<><div className="detail-grid">{fields.map(([label,value])=><div key={label}><span>{label}</span><strong>{textValue(value)}</strong></div>)}</div>{item.emailSource&&<p className="muted">{item.emailSource==='ACCOUNT'?'Email привязанного аккаунта':'Архивный email: не подтверждён новым аккаунтом'}</p>}</>}
    {tab==='cars'&&<section><h3>Автомобили участника</h3>{item.carsError?<p role="alert">{item.carsError}</p>:!Array.isArray(item.cars)?<p role="status">Загрузка автомобилей…</p>:cars.length?<div className="participant-car-list">{cars.map((car:any)=><article className="participant-car-item" key={car.id}><AdminProfilePhoto item={car} car/><div><AdminEntityLink kind="car" id={car.id}>{displayCarName(car)}</AdminEntityLink><span>{[car.registrationCountry,car.registrationNumber,car.color].filter(Boolean).join(' · ')}</span>{car.isActive===false&&<span>Скрытый автомобиль</span>}</div><button type="button" className="secondary-button compact" onClick={()=>go('/admin/cars/configurations?carId='+encodeURIComponent(car.id))}>Конфигурации · {car.configurations?.length??0}</button></article>)}</div>:<p className="muted">Автомобилей нет</p>}</section>}
-   {tab==='history'&&(item.performanceHistoryError?<p role="alert">Не удалось загрузить историю: {item.performanceHistoryError}</p>:!item.performanceHistory?<p role="status">Загрузка истории…</p>:<ParticipantPerformanceHistory history={item.performanceHistory}/>)}
+   {tab==='history'&&(item.performanceHistoryError?<p role="alert">Не удалось загрузить историю: {item.performanceHistoryError}</p>:!item.performanceHistory?<p role="status">Загрузка истории…</p>:<ParticipantPerformanceHistory history={item.performanceHistory} participantId={String(item.id??'')}/>)}
   </div>
  </div>;
 }

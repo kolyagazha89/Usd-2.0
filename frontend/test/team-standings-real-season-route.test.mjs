@@ -18,6 +18,6 @@ test('team standings requests the existing public seasons endpoint, not a nonexi
 
 test('browser fixtures must emulate the real public seasons endpoint instead of masking the bug',async()=>{
  const qa=await read('../../scripts/candidate-browser-qa.mjs');
- assert.match(qa,/if\(p==='\/seasons'\)return \[season\]/);
+ assert.match(qa,/if\(p==='\/seasons'\)return \[season,\{[^}]*year:2025,status:'ARCHIVED'\}\]/);
  assert.doesNotMatch(qa,/if\(p==='\/seasons'\|\|p==='\/seasons\/public'\)/);
 });

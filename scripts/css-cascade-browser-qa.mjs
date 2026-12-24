@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
-import {readFile,readdir,mkdir,writeFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
+import {readBuiltRouteCss} from './built-route-css.mjs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
@@ -7,15 +8,15 @@ import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
 const output=path.resolve('css-cascade-browser-qa');
 await mkdir(output,{recursive:true});
-const assets=await readdir('frontend/dist/assets');
-const cssName=assets.find(name=>/^index-.*\.css$/.test(name));
-assert.ok(cssName,'Build the production frontend before checking its CSS cascade');
-const css=await readFile(path.join('frontend/dist/assets',cssName),'utf8');
+const css=await readBuiltRouteCss(['index.html']);
+const partnerCss=await readBuiltRouteCss(['index.html','src/public/SectionContent.tsx']);
+const memberCss=await readBuiltRouteCss(['index.html','src/StaffPortal.tsx']);
+const adminCss=await readBuiltRouteCss(['index.html','src/StaffPortal.tsx','src/admin/AdminRoutes.tsx']);
 const browser=await chromium.launch(getBrowserLaunchOptions());
 const report={scope:'Built CSS, synthetic markup, no external requests; not physical iOS acceptance',cases:[],failures:[]};
 try{
  for(const width of [320,390,740,1024,1440]){
-  for(const surface of ['public','member','admin']){
+  for(const surface of ['public','member','admin','public-after-staff']){
    const context=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce'});
    await context.route('**/*',route=>route.request().resourceType()==='stylesheet'?route.fulfill({contentType:'text/css',body:''}):route.abort());
    const page=await context.newPage();
@@ -23,7 +24,7 @@ try{
    const shell=surface==='admin'?'<div class="app-shell"><aside class="sidebar"></aside><main class="main"><div class="content">'+fixture+'</div></main></div>':
     '<main class="'+(surface==='member'?'participant-portal usd-member':'usd usd-live')+'">'+fixture+'</main>';
    await page.setContent(shell);
-   await page.addStyleTag({content:css});
+   await page.addStyleTag({content:surface==='public'?css:surface==='member'?memberCss:adminCss});
    const row={surface,width};
    try{
     await page.keyboard.press('Tab');
@@ -54,7 +55,7 @@ try{
   const page=await context.newPage();
   const cards=Array.from({length:6},(_,i)=>'<article class="usd-partner-card">Партнёр '+i+'</article>').join('');
   await page.setContent('<div class="usd usd-live"><div class="usd-partner-showcase--home"><section class="usd-partner-tier--regular"><div class="usd-partner-carousel" tabindex="0">'+cards+'</div></section></div><div class="usd-partner-showcase--full"><section class="usd-partner-tier--regular"><div class="usd-partner-grid">'+cards+'</div></section></div></div>');
-  await page.addStyleTag({content:css});
+  await page.addStyleTag({content:partnerCss});
   const row={surface:'partners',width};
   try{
    row.geometry=await page.evaluate(()=>{

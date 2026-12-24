@@ -193,3 +193,49 @@ body .app-shell .main .content .catalog-filter-bar>.usd-filter-drawer{
  .news-workbench-toolbar>.usd-filter-drawer,
  .partner-workbench-toolbar>.usd-filter-drawer{width:100%;grid-column:1/-1}
 }
+
+/* Large filter groups: shallow closed state, responsive grid once opened. */
+.usd-filter-layout{display:grid;gap:10px;min-width:0}
+.usd-calendar-filters{margin-bottom:16px}
+.usd-filter-layout>.usd-filter-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.usd-filter-layout>.usd-filter-status>span{font-size:.875rem}
+.usd-filter-clear,.usd-filter-layout>.u-btn{justify-self:start}
+.usd-filter-compact-grid{width:100%}
+.usd-filter-compact-grid>.usd-filter-content{
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));
+ gap:8px 12px;
+ padding:10px 0 0;
+}
+.usd-filter-compact-grid>.usd-filter-content>label,
+.usd-filter-field{
+ display:grid;
+ gap:4px;
+ min-width:0;
+ font-size:.875rem;
+ line-height:1.35;
+}
+.usd-filter-compact-grid>.usd-filter-content :is(input,select),
+.usd-filter-field input{
+ width:100%;
+ min-width:0;
+ min-height:44px;
+ font-size:1rem;
+}
+.usd-filter-theme-public.usd-filter-compact-grid :is(input,select),
+body .usd-live .usd-filter-layout .usd-filter-field>input{
+ box-sizing:border-box;
+ border:1px solid var(--usd-border,#40525f);
+ border-radius:8px;
+ padding:6px 9px;
+ background:var(--usd-control-bg,#19232e);
+ color:inherit;
+ color-scheme:dark;
+}
+.usd-filter-compact-grid .usd-filter-options{
+ grid-column:1/-1;
+ display:flex;
+ flex-wrap:wrap;
+ justify-content:flex-start;
+ gap:8px;
+}

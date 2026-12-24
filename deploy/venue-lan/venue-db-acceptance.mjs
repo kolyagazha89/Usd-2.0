@@ -59,7 +59,7 @@ function stableFixtureUuid(kind,index=0){
  const hex=createHash('sha256').update('usd-venue-e2e:'+kind+':'+index).digest('hex');
  return hex.slice(0,8)+'-'+hex.slice(8,12)+'-4'+hex.slice(13,16)+'-8'+hex.slice(17,20)+'-'+hex.slice(20,32);
 }
-function syntheticSignedStage(staffAccess,mutate=()=>{}){
+function syntheticSignedStage(staffAccess,mutate=()=>{},keys=generateKeyPairSync('ed25519')){
  const now=Date.now();
  const snapshot={
   format:1,purpose:'USD_VENUE_STAGE_READONLY',stageId:ID.stage,
@@ -119,13 +119,23 @@ function syntheticSignedStage(staffAccess,mutate=()=>{}){
    cars:[{id:stableFixtureUuid('historical-car',index),participantId,brand:'Lada',model:'',
     registrationCountry:'RU',registrationNumber:'',color:null,isPublic:false,isActive:false}]};
  }));
+ // Exercise five independent primary directions and extra BassRace classes.
+ // The numbered BassRace classes have their own stickers when the primary
+ // number is full; this uses the same 19-class stage package as Windows.
+ const regularDirections=['SPL','BFSPL','Storm Wall','BDW SPL','Hurrican'];
+ const bassNames=['BassRace 129.9','BassRace 139.9','BassRace 149.9'];
  for(let i=1;i<19;i++){
   const classId=stableFixtureUuid('extra-class',i);
+  const directionName=i<5?regularDirections[i]:i>=16?'BassRace':'SPL';
+  const directionId=i<5||i>=16
+   ?stableFixtureUuid('stress-direction-'+directionName):ID.direction;
+  const name=i<5?'CI '+directionName+' '+i:
+   i>=16?bassNames[i-16]:'CI class '+i;
   snapshot.stage.stageClasses.push({
    id:stableFixtureUuid('extra-stage-class',i),stageId:ID.stage,classId,sortOrder:i,
    isActive:true,participantLimit:null,customName:null,description:null,settings:null,
-   class:{id:classId,code:'CI_EXTRA_'+i,name:'CI class '+i,unit:'DB',
-    sortOrder:i,isActive:true,direction:{id:ID.direction,name:'SPL',sortOrder:0,isActive:true}},
+   class:{id:classId,code:'CI_EXTRA_'+i,name,unit:'DB',
+    sortOrder:i,isActive:true,direction:{id:directionId,name:directionName,sortOrder:0,isActive:true}},
   });
  }
  const second=structuredClone(snapshot.registrations[0]);
@@ -138,8 +148,32 @@ function syntheticSignedStage(staffAccess,mutate=()=>{}){
  second.classes[0].id=stableFixtureUuid('second-registration-class');second.classes[0].numberId=second.numbers[0].id;
  second.inspection=null;second.stageInspection=null;
  snapshot.registrations.push(second);
+ // A real PostgreSQL integration fixture: existing participants bring their
+ // original version IDs and all equipment, including a non-registered car.
+ const when=new Date(now-10000).toISOString();
+ const makeConfig=(carId,versionId,name,withEquipment=false)=>{
+  const configurationId=stableFixtureUuid('signed-config-'+carId);
+  const amplifierId=stableFixtureUuid('signed-amplifier-'+carId);
+  const speakerId=stableFixtureUuid('signed-speaker-'+carId);
+  return {id:configurationId,carId,name,isActive:true,currentVersion:1,
+   createdAt:when,updatedAt:when,
+   versions:[{id:versionId,configurationId,version:1,
+    vibrationIsolation:null,additionalDescription:null,createdAt:when,
+    headUnits:[],batteries:[],generators:[],
+    audioComponents:withEquipment?[{id:speakerId,versionId,brand:'Deaf Bonce',
+     catalogEntryId:null,model:'Apocalypse',quantity:1,type:'SUBWOOFER',direction:'SUB'}]:[],
+    amplifiers:withEquipment?[{id:amplifierId,versionId,brand:'Pride',
+     catalogEntryId:null,model:'Bass',quantity:1,direction:'SUB',
+     componentLinks:[{amplifierId,componentId:speakerId,quantity:1}]}]:[],
+   }]};
+ };
+ snapshot.configurations=[
+  makeConfig(ID.car,ID.config,'SPL Main',true),
+  makeConfig(second.carId,second.configurationVersionId,'SPL Second'),
+  makeConfig(ID.bannedCar,stableFixtureUuid('signed-directory-version'),'Directory-only system'),
+ ];
  mutate(snapshot);
- const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const {privateKey,publicKey}=keys;
  const bytes=Buffer.from(JSON.stringify(snapshot));
  const digest=b=>createHash('sha256').update(b).digest('hex');
  const pub=publicKey.export({type:'spki',format:'der'});
@@ -149,7 +183,7 @@ function syntheticSignedStage(staffAccess,mutate=()=>{}){
   publicKeyFingerprint:digest(pub),
  };
  return {container:{snapshot,integrity},
-  publicPem:publicKey.export({type:'spki',format:'pem'}).toString()};
+  publicPem:publicKey.export({type:'spki',format:'pem'}).toString(),keys};
 }
 async function seed(){
  assert.equal(process.env.USD_VENUE_LAN_MODE,'true');
@@ -194,6 +228,16 @@ async function seed(){
   assert.equal(imported.replayed,true,'CLI committed the signed stage; module replay must be read-only');
   assert.equal(imported.registrations,2);
   assert.equal(imported.classes,19);
+  const realVersion=await client.carConfigurationVersion.findUnique({
+   where:{id:ID.config},include:{configuration:true,amplifiers:{include:{componentLinks:true}},audioComponents:true},
+  });
+  assert.equal(realVersion.configuration.name,'SPL Main');
+  assert.equal(realVersion.configuration.carId,ID.car);
+  assert.equal(realVersion.amplifiers[0]?.brand,'Pride');
+  assert.equal(realVersion.audioComponents[0]?.brand,'Deaf Bonce');
+  assert.equal(realVersion.amplifiers[0]?.componentLinks[0]?.componentId,realVersion.audioComponents[0]?.id);
+  assert.equal(await client.carConfiguration.count(),3,'real versions and directory configs, no placeholders');
+  assert.equal(await client.carConfiguration.count({where:{name:'USD VENUE: снимок регистрации'}}),0);
   assert.equal(await client.participant.count(),753,'all signed historical identities must import');
   const season=await client.season.findUnique({where:{id:ID.season}});
   assert.equal(season.status,'ACTIVE','The venue must permit on-site registration into active season');
@@ -321,7 +365,7 @@ async function probe(){
  const onsite=await request('/registrations',{method:'POST',headers:authAdmin,
   body:JSON.stringify({
    stageId:ID.stage,participantId:newProfile.body.participantId,carId:newProfile.body.carId,
-   classIds:[ID.klass],source:'ON_SITE',rulesAccepted:true,privacyConsent:true,termsAccepted:true,protocolConsent:true,
+   classIds:[ID.klass,stableFixtureUuid('extra-class',16),stableFixtureUuid('extra-class',17)],source:'ON_SITE',rulesAccepted:true,privacyConsent:true,termsAccepted:true,protocolConsent:true,
   })});
  assert.equal(onsite.status,201,'Real on-site registration must work: '+JSON.stringify(onsite.body));
  assert.ok(onsite.body.id);
@@ -355,6 +399,25 @@ async function probe(){
  // account (and so a compromised judge session) cannot delete its history.
  const verifyClient=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
  try{
+  const bassLow=stableFixtureUuid('extra-class',16),bassHigh=stableFixtureUuid('extra-class',17);
+  const localClasses=await verifyClient.registrationClass.findMany({where:{registrationId:onsite.body.id},include:{number:true}});
+  const low=localClasses.find(x=>x.classId===bassLow),high=localClasses.find(x=>x.classId===bassHigh);
+  assert.ok(low&&high);assert.notEqual(low.number.number,high.number.number);
+  const protocol='BassRace\n120.0 To 129.9\n7 129,66 '+high.number.number+' Driver Test\n130.0 To 139.9\n8 130,83 '+low.number.number+' Driver Test';
+  const previewBody=JSON.stringify({stageId:ID.stage,text:protocol});
+  assert.equal((await request('/results/admin/bassrace/preview',{method:'POST',headers:authJudge,body:previewBody})).status,403);
+  const preview=await request('/results/admin/bassrace/preview',{method:'POST',headers:authAdmin,body:previewBody});
+  assert.equal(preview.status,201,JSON.stringify(preview.body));assert.equal(preview.body.classChangeCount,2);assert.equal(preview.body.canCommit,true);
+  const imported=await request('/results/admin/bassrace/commit',{method:'POST',headers:authAdmin,body:JSON.stringify({stageId:ID.stage,text:protocol,previewHash:preview.body.previewHash,confirmed:true})});
+  assert.equal(imported.status,201,JSON.stringify(imported.body));assert.equal(imported.body.importedCount,2);
+  const bassRows=await verifyClient.registrationClass.findMany({where:{id:{in:[low.id,high.id]}},include:{number:true,results:true}});
+  assert.equal(bassRows.find(x=>x.id===low.id).number.number,high.number.number);
+  assert.equal(bassRows.find(x=>x.id===low.id).results[0].place,7);
+  assert.equal(bassRows.find(x=>x.id===high.id).number.number,low.number.number);
+  assert.equal(bassRows.find(x=>x.id===high.id).results[0].place,8);
+  const repeated=await request('/results/admin/bassrace/preview',{method:'POST',headers:authAdmin,body:previewBody});
+  assert.equal(repeated.body.alreadyCount,2);assert.equal(repeated.body.readyCount,0);
+  assert.equal((await request('/results/venue-live')).body.rows.length,1,'BassRace is never shown on spectator LIVE');
   const chain=await verifyClient.$queryRawUnsafe(
    "SELECT sequence,table_name,operation,previous_hash,hash,payload,"+
    "encode(digest(previous_hash || payload::text,'sha256'),'hex') AS calculated "+
@@ -363,6 +426,8 @@ async function probe(){
   assert.ok(chain.length>=6,'New entrant, inspection, score and ADMIN correction must be journaled');
   assert.ok(chain.some(x=>x.table_name==='Result'&&x.operation==='INSERT'));
   assert.ok(chain.some(x=>x.table_name==='Result'&&x.operation==='UPDATE'));
+  assert.ok(chain.some(x=>x.table_name==='RegistrationClass'&&x.operation==='UPDATE'&&x.payload.recordId===low.id),'BassRace sticker exchange is signed');
+  for(const entry of bassRows)assert.ok(chain.some(x=>x.table_name==='Result'&&x.operation==='INSERT'&&x.payload.recordId===entry.results[0].id),'BassRace result is signed');
   let previous='0'.repeat(64);
   for(const event of chain){
    assert.equal(event.previous_hash,previous);
@@ -399,13 +464,34 @@ async function retainedSeason(){
  const mappedIds=new Map();
  const newId=id=>{if(!mappedIds.has(id))mappedIds.set(id,randomUUID());return mappedIds.get(id)};
  try{
+  const legacyVersionId=stableFixtureUuid('second-version');
+  const legacyCarId=stableFixtureUuid('second-car');
+  const legacyParentId=stableFixtureUuid('legacy-placeholder');
+  const signedParentId=stableFixtureUuid('signed-config-'+legacyCarId);
+  const restoredHeadUnitId=stableFixtureUuid('restored-head-unit');
+  // Recreate the row layout produced by a pre-equipment signed stage while
+  // keeping its original version UUID and registration reference.
+  await root.$transaction(async tx=>{
+   await tx.$queryRawUnsafe("SELECT set_config('usd_venue.importing','true',true)");
+   await tx.carConfiguration.create({data:{
+    id:legacyParentId,carId:legacyCarId,name:'USD VENUE: снимок регистрации',isActive:false,
+   }});
+   await tx.carConfigurationVersion.update({where:{id:legacyVersionId},data:{
+    configurationId:legacyParentId,additionalDescription:'Только локальный FK. Источник оборудования: Registration.configurationSnapshot.',
+   }});
+  });
   const oldResults=await normal.result.findMany({orderBy:{id:'asc'}});
+  const oldRegistrations=await normal.registration.findMany({where:{stageId:ID.stage},orderBy:{id:'asc'}});
+  assert.ok(oldRegistrations.some(r=>r.configurationVersionId===legacyVersionId));
   const before=await collectVenueJournal(normal,process.env);
   const people=await normal.participant.count();
   const versions=await normal.carConfigurationVersion.count();
   const signed=syntheticSignedStage(undefined,s=>{
    s.stageId=second;s.stage.id=second;s.stage.stageNumber=8;
    delete s.venuePolicy;
+   const restored=s.configurations.find(c=>c.id===signedParentId).versions[0];
+   restored.headUnits.push({id:restoredHeadUnitId,versionId:legacyVersionId,brand:'USD',
+    catalogEntryId:null,model:'Legacy upgrade fixture',direction:'SUB'});
    s.stage.stageClasses.forEach(c=>{c.id=newId(c.id);c.stageId=second});
    for(const r of s.registrations){
     r.id=newId(r.id);r.stageId=second;
@@ -427,10 +513,83 @@ async function retainedSeason(){
   assert.equal(await normal.participant.count(),people);
   assert.equal(await normal.carConfigurationVersion.count(),versions);
   assert.deepEqual(await normal.result.findMany({orderBy:{id:'asc'}}),oldResults);
+  assert.deepEqual(await normal.registration.findMany({where:{stageId:ID.stage},orderBy:{id:'asc'}}),oldRegistrations);
+  const restoredVersion=await normal.carConfigurationVersion.findUnique({
+   where:{id:legacyVersionId},include:{headUnits:true},
+  });
+  assert.equal(restoredVersion.configurationId,signedParentId);
+  assert.deepEqual(restoredVersion.headUnits.map(row=>row.id),[restoredHeadUnitId]);
+  assert.ok(await normal.registration.findFirst({where:{stageId:second,configurationVersionId:legacyVersionId}}));
   const secondBefore=await collectVenueJournal(normal,env);
   assert.equal(secondBefore.eventCount,0,'Imported baseline must not become local mutations');
   const active=await root.$queryRawUnsafe('SELECT stage_id AS id FROM venue_private.active_stage');
   assert.equal(active[0].id,second);
+  // Reproduce the actual Windows directory updater against an already
+  // installed stage with retained history, new profiles, and a late signup.
+  const refreshedSnapshot=structuredClone(signed.container.snapshot);
+  const added=Array.from({length:300},(_,index)=>{
+   const id=stableFixtureUuid('directory-refresh-person',index);
+   return {id,firstName:'Новый',lastName:'Профиль '+index,middleName:null,city:null,team:null,isPublic:false,
+    cars:[{id:stableFixtureUuid('directory-refresh-car',index),participantId:id,brand:'Lada',model:'Vesta',
+     registrationCountry:'RU',registrationNumber:'',color:null,isPublic:false,isActive:true}]};
+  });
+  refreshedSnapshot.participantDirectory.push(...added);
+  const late=structuredClone(refreshedSnapshot.registrations[1]);
+  const latePerson=added[0],lateCar=latePerson.cars[0];
+  lateCar.registrationNumber='А555ВС55';
+  const {cars:unusedCars,...lateIdentity}=latePerson;
+  Object.assign(late,{id:stableFixtureUuid('directory-refresh-registration'),participantId:latePerson.id,
+   carId:lateCar.id,participant:lateIdentity,car:lateCar,participantNumber:99,
+   configurationVersionId:stableFixtureUuid('directory-refresh-version'),inspection:null,stageInspection:null,results:[]});
+  late.numbers=[{id:stableFixtureUuid('directory-refresh-number'),number:99,isPrimary:true}];
+  late.classes=[{...late.classes[0],id:stableFixtureUuid('directory-refresh-class'),numberId:late.numbers[0].id,inspection:null}];
+  refreshedSnapshot.registrations.push(late);
+  const sourceConfig=structuredClone(refreshedSnapshot.configurations.find(c=>c.carId===refreshedSnapshot.registrations[1].carId));
+  Object.assign(sourceConfig,{id:stableFixtureUuid('directory-refresh-config'),carId:lateCar.id});
+  sourceConfig.versions=[{...sourceConfig.versions[0],id:late.configurationVersionId,configurationId:sourceConfig.id,
+   headUnits:[],batteries:[],generators:[],audioComponents:[],amplifiers:[]}];
+  refreshedSnapshot.configurations.push(sourceConfig);
+  // Keep the same stage signer and use the CLI's root-only import connection.
+  const sameTime=syntheticSignedStage(undefined,s=>Object.assign(s,refreshedSnapshot),signed.keys);
+  const fresh=syntheticSignedStage(undefined,s=>Object.assign(s,refreshedSnapshot,{
+   generatedAt:new Date(Date.parse(signed.container.snapshot.generatedAt)+1).toISOString(),
+  }),signed.keys);
+  const dir=await mkdtemp(join(tmpdir(),'usd-directory-refresh-'));
+  try{
+   const pkg=join(dir,'stage.json'),pem=join(dir,'public.pem');
+   await writeFile(pkg,JSON.stringify(sameTime.container),{mode:0o600});
+   await writeFile(pem,fresh.publicPem,{mode:0o600});
+   const rootEnv={...env,DATABASE_URL:rootUrl.toString(),VENUE_DB_USER:'usd_venue_root',
+    VENUE_DB_PASSWORD:process.env.VENUE_DB_ROOT_PASSWORD};
+   const run=mode=>execFileSync(process.execPath,['/app/import-stage.mjs',pkg,pem,mode],
+    {env:rootEnv,encoding:'utf8',stdio:['ignore','pipe','pipe']});
+   const regCount=await normal.registration.count();
+   // The new signed generation fence rejects a different package with the
+   // installed generation time. The entire transaction must roll back.
+   const projection=async()=>Promise.all([
+    normal.participant.count(),normal.car.count(),normal.carConfiguration.count(),
+    normal.carConfigurationVersion.count(),normal.registration.count(),
+    normal.result.findMany({orderBy:{id:'asc'}}),
+    root.auditLog.findMany({where:{entity:'Stage',entityId:second},orderBy:{id:'asc'}}),
+    root.siteSettings.findUnique({where:{id:'default'}}),
+   ]);
+   const beforeConflict=await projection();
+   assert.throws(()=>run('--prepare-roster'),error=>String(error.stderr).includes('INSTALLED_PACKAGE_MISMATCH'));
+   assert.deepEqual(await projection(),beforeConflict,'Conflicting same-generation package must not change retained data');
+   assert.equal((await collectVenueJournal(normal,env)).eventCount,0);
+   await writeFile(pkg,JSON.stringify(fresh.container),{mode:0o600});
+   assert.match(run('--apply-directory'),/"addedParticipants":300/);
+   assert.equal(await normal.participant.count(),people+300);
+   assert.equal(await normal.registration.count(),regCount);
+   assert.match(run('--apply-directory'),/"replayed":true/);
+   assert.match(run('--prepare-roster'),/"refreshedRegistrations":1/);
+   assert.equal(await normal.registration.count(),regCount+1);
+   assert.equal((await normal.registration.findUnique({where:{id:late.id}})).participantNumber,99);
+   assert.deepEqual(await normal.result.findMany({orderBy:{id:'asc'}}),oldResults);
+   assert.deepEqual(await normal.registration.findMany({where:{stageId:ID.stage},orderBy:{id:'asc'}}),oldRegistrations);
+   assert.equal((await collectVenueJournal(normal,env)).eventCount,0);
+   assert.match(run('--prepare-roster'),/"refreshedRegistrations":0/);
+  }finally{await rm(dir,{recursive:true,force:true})}
   const reg=plan.registrations[0];
   await normal.result.create({data:{registrationId:reg.id,registrationClassId:reg.classes[0].id,value:'148.200',unit:'DB',verificationStatus:'NOT_REQUIRED'}});
   const after=await collectVenueJournal(normal,env);
@@ -445,7 +604,7 @@ async function retainedSeason(){
   if(oldResults[0])await assert.rejects(()=>normal.result.update({where:{id:oldResults[0].id},data:{value:'1'}}),/historical|P2004|P2010|database/i);
   const replacement={...plan,packageHash:'0'.repeat(64)};
   await assert.rejects(()=>applyVenueStageImport(replacement,root,{shared:true}),/другого пакета/);
-  console.log('USD RETAINED SEASON PASS: one database, two stages, reused identities/configurations, independent exports, crash replay, historical results unchanged');
+  console.log('USD RETAINED SEASON PASS: one database, two stages, reused identities/configurations, independent exports, migrated legacy equipment, crash replay, historical registrations and results unchanged');
  }finally{await normal.$disconnect();await root.$disconnect()}
 }
 const mode=process.argv[2];

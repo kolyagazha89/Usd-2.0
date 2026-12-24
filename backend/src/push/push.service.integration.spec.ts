@@ -363,4 +363,53 @@ suite('push PostgreSQL 18 consent, ownership and durable delivery', () => {
       await db.season.delete({ where: { id: season.id } });
     }
   });
+  it('coalesces older achievements once, isolates admins, and skips obsolete retries on PostgreSQL', async () => {
+    const category = 'externalAchievements';
+    const submittedAt = new Date(Date.now() - 150 * 86400000);
+    const example = () => ({
+      userId: other, fingerprint: randomUUID(), format: 'Test', event: 'Fixture', year: 2026,
+      direction: 'SPL', className: 'Open', result: '140', evidenceUrl: 'https://fixture.invalid/proof', submittedAt,
+    });
+    try {
+      await db.user.update({ where: { id: owner }, data: { role: 'ADMIN' } });
+      await service.subscribe(other, subscription());
+      const request = await db.externalAchievement.create({ data: example() });
+      await db.externalAchievement.create({ data: example() });
+      await service.scheduleExternalAchievements();
+      expect(await db.pushMessage.count({ where: { category } })).toBe(0);
+      const admin = await service.subscribe(owner, subscription());
+      await Promise.all([service.scheduleExternalAchievements(), service.scheduleExternalAchievements()]);
+      const digest = await db.pushMessage.findFirstOrThrow({ where: { category }, include: { deliveries: true } });
+      expect(digest.path).toBe('/admin/external-achievements');
+      expect(digest.deliveries.map(row => row.subscriptionId)).toEqual([admin.id]);
+      await service.processQueue();
+      expect(deliveries).toBe(1);
+
+      // The digest key outlives receipt cleanup, including through subsequent worker ticks.
+      await db.pushMessage.update({
+        where: { id: digest.id }, data: { createdAt: new Date(Date.now() - 100 * 86400000) },
+      });
+      await service['tick']();
+      expect(await db.pushMessage.count({ where: { category } })).toBe(1);
+      expect(await db.pushDelivery.count({ where: { messageId: digest.id } })).toBe(0);
+      await db.externalAchievement.update({
+        where: { id: request.id }, data: { revision: { increment: 1 }, submittedAt: new Date() },
+      });
+      await Promise.all([service.scheduleExternalAchievements(), service.scheduleExternalAchievements()]);
+      expect(await db.pushMessage.count({ where: { category } })).toBe(2);
+      outcome = 503;
+      await service.processQueue();
+      expect(deliveries).toBe(2);
+      const retry = await db.pushDelivery.findFirstOrThrow({ where: { message: { category }, status: 'RETRY' } });
+      await db.externalAchievement.update({ where: { id: request.id }, data: { status: 'APPROVED' } });
+      await db.pushDelivery.update({ where: { id: retry.id }, data: { nextAttemptAt: new Date(0) } });
+      await service.processQueue();
+      expect(deliveries).toBe(2);
+      expect((await db.pushDelivery.findUniqueOrThrow({ where: { id: retry.id } })).status).toBe('SKIPPED');
+    } finally {
+      await db.pushMessage.deleteMany({ where: { category } });
+      await db.externalAchievement.deleteMany({ where: { userId: other } });
+      await db.user.update({ where: { id: owner }, data: { role: 'PARTICIPANT' } });
+    }
+  });
 });

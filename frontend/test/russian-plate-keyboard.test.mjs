@@ -31,7 +31,7 @@ test('keys and input mask reject Cyrillic not allowed in a Russian plate',()=>{
 
 test('all car entrypoints use the native OS keyboard and shared plate input mask',async()=>{
  const [member,admin,gate]=await Promise.all([
-  '../src/App.tsx','../src/admin/CarsPage.tsx','../src/admin/InspectionsPage.tsx',
+  '../src/StaffPortal.tsx','../src/admin/CarsPage.tsx','../src/admin/InspectionsPage.tsx',
  ].map(path=>readFile(new URL(path,import.meta.url),'utf8')));
  for(const source of [member,admin,gate]){
   assert.doesNotMatch(source,/<RussianPlateKeypad/);

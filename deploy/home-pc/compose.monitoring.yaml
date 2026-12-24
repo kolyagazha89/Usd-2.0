@@ -1,0 +1,11 @@
+# Optional host diagnostics overlay. Enable only after reviewing MONITORING.md.
+# No Docker socket, host procfs, private receipts, or host credentials exposed.
+services:
+  api:
+    volumes:
+      - type: bind
+        source: /var/lib/usd-monitoring
+        target: /run/usd-monitoring
+        read_only: true
+        bind:
+          create_host_path: false

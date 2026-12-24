@@ -57,7 +57,10 @@ async function scenario(width, mode = "participant", ios = false) {
   let subscriptions = [],
     calls = [],
     announcements = [],
-    templates = [{key:'profileLinkRequest',label:'Заявка на привязку',description:'Уведомление администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'}],
+    templates = [
+      {key:'profileLinkRequest',label:'Заявка на привязку',description:'Уведомление администраторам',enabled:true,title:'Новая заявка',body:'Проверьте заявку'},
+      {key:'externalAchievementRequest',label:'Проверка сторонних достижений',description:'Администраторам с включёнными объявлениями.',enabled:true,title:'USD · Сторонние достижения',body:'Проверьте заявки: Админка → Спортивные достижения → Заявки спортсменов.'},
+    ],
     revision = 'a'.repeat(64);
   await context.addInitScript(
     ({ ios }) => {
@@ -147,6 +150,14 @@ async function scenario(width, mode = "participant", ios = false) {
     const payload = request.postDataJSON();
     let data = [];
     if (p === "/auth/refresh") data = { accessToken: "browser-fixture", user };
+    else if (p === "/admin/external-achievements" && method === "GET" && mode === "admin") {
+      assert.equal(url.searchParams.get("status"), "PENDING");
+      data = { data: [{
+        id: "fixture-achievement", event: "Кубок тестового стенда", format: "Тест", year: 2026,
+        direction: "SPL", className: "Open", result: "140", status: "PENDING",
+        submittedAt: "2026-01-01T10:00:00Z", user: { participant: null },
+      }], nextCursor: null };
+    }
     else if (p === "/participants/me")
       data = {
         participant: {
@@ -304,12 +315,15 @@ async function scenario(width, mode = "participant", ios = false) {
     } else {
       const editor=page.getByRole("region",{name:"Редактор автоматических PUSH"});
       await editor.getByRole("heading",{name:"Шаблоны автоматических PUSH"}).waitFor();
-      await editor.locator(".push-template-card input:not([type=checkbox])").fill("Заявка из USD");
+      const achievement = editor.locator(".push-template-card").filter({hasText:"Проверка сторонних достижений"});
+      assert.equal(await achievement.getByRole("checkbox").isChecked(), true);
+      await achievement.locator("input:not([type=checkbox])").fill("Заявка из USD");
       await editor.getByText("Заявка из USD",{exact:true}).waitFor();
       await editor.getByRole("button",{name:"Сохранить шаблоны"}).click();
       await page.getByText(/Шаблоны сохранены/).waitFor();
       assert.equal(calls.length,1);
       assert.equal(calls[0].p,"/push/admin/templates");
+      assert.equal(calls[0].payload.templates.find(t => t.key === "externalAchievementRequest").title, "Заявка из USD");
       await page.getByLabel("Заголовок", { exact: true }).fill("Тест USD");
       await page
         .locator("form.notification-composer textarea")
@@ -339,6 +353,22 @@ async function scenario(width, mode = "participant", ios = false) {
       ),
       fullPage: true,
     });
+    if (mode === "admin") {
+      // The worker allowlist is checked separately. Its exact landing page must open
+      // the pending list, not the season tab or the completed review archive.
+      await page.goto(base + "/admin/external-achievements");
+      const openReview = page.getByRole("button", {name: "Открыть заявку на проверку"});
+      await openReview.waitFor();
+      const necessary = page.getByRole("button", {name: "Только необходимые", exact: true});
+      if (await necessary.isVisible()) await necessary.click();
+      assert.equal(await page.getByLabel("Статус проверки").inputValue(), "PENDING");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+      assert.deepEqual(errors, []);
+      await page.screenshot({path: path.join(output, "achievement-pending-" + width + ".png"), fullPage: true});
+      await openReview.click();
+      await page.getByRole("region", {name: "Карточка проверки"}).waitFor();
+      assert.deepEqual(errors, []);
+    }
     results.push({ width, mode, ios, passed: true });
   } finally {
     await context.close();

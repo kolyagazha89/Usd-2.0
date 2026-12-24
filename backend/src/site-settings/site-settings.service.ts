@@ -1,3 +1,11 @@
+import {newsPhotoReferences,readNewsBlocks} from './news-article';
+import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
+import {customerStorefrontPaused,parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
+import {readStudioProfile} from './studio-profile';
+import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
+import {fromStudioApplication,isStudioPlacement,publicPartner,retainStudioOwnerVisibilityInPartnerPatch,studioOwnerVisibilityVersion,studioPlacement} from './studio-placement';
+import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
+import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
 import {catalogRevision, lockSiteSettings} from './catalog-concurrency';
 import {siteContentRevision} from './site-content-concurrency';
@@ -14,10 +22,13 @@ export type SiteSettingsShape = {
   stream:{enabled:boolean;provider:'YOUTUBE'|'VK'|'RUTUBE'|'CUSTOM';url:string;embedUrl:string;title:string;autoShowOnStageDay:boolean;showChat:boolean};
   liveResults:{enabled:boolean;stageId:string|null;refreshSeconds:number;showOnlyPublished:boolean};
   navigation:{items:Array<{id:string;label:string;path:string;enabled:boolean;sortOrder:number}>};
+  market:MarketStorefront;
+  featureControls?:FeatureControls;
   contacts:Record<string,string>;social:Record<string,string>;seo:Record<string,string>;legal:Record<string,any>;footer:Record<string,string>;registration:Record<string,unknown>;catalogs:Record<string,unknown>;partners:Array<Record<string,unknown>>;news:Array<Record<string,unknown>>;updatedAt?:string;
 };
 
 const DEFAULTS:SiteSettingsShape={
+  market:storefrontDefaults,
   branding:{siteName:'USD',logoUrl:null,splashLogoUrl:null,mobileLogoUrl:null,faviconUrl:null,organizationName:'USD Russia',placeholders:{participant:null,car:null,stage:null}},
   homepage:{blocks:[
     {id:'hero',enabled:true,title:null},{id:'next-stage',enabled:true,title:'Ближайший этап'},{id:'values',enabled:true,title:'Почему USD'},
@@ -90,9 +101,9 @@ export class SiteSettingsService{
       throw new BadRequestException('Некорректные настройки меню.');
     const navigation=value as Record<string,unknown>;
     if(navigation.items===undefined)return;
-    if(!Array.isArray(navigation.items)||navigation.items.length>13)
+    const allowed=new Set(['/','/stages','/results','/records','/participants','/teams','/news','/rules','/documents','/partners','/cars','/about','/contacts','/hall-of-fame','/equipment','/tools','/market']);
+    if(!Array.isArray(navigation.items)||navigation.items.length>allowed.size)
       throw new BadRequestException('Меню содержит недопустимое количество пунктов.');
-    const allowed=new Set(['/','/stages','/results','/records','/participants','/teams','/news','/rules','/documents','/partners','/cars','/about','/contacts']);
     const paths=new Set<string>();
     const ids=new Set<string>();
     for(const value of navigation.items){
@@ -150,6 +161,14 @@ export class SiteSettingsService{
         throw new BadRequestException('Укажите статус публикации и видимости партнёра.');
       if(item.sortOrder!==undefined&&(!Number.isSafeInteger(item.sortOrder)||Number(item.sortOrder)<0||Number(item.sortOrder)>100000))
         throw new BadRequestException('Некорректный порядок партнёра.');
+      if(item.studioPlacement!==undefined&&(item.tier!=='STUDIO'||!isStudioPlacement(item.studioPlacement))
+        ||item.tier!=='STUDIO'&&(item.studioProfile!=null||fromStudioApplication(id))){
+        throw new BadRequestException('Выберите, где показывать студию: в партнёрах, в каталоге студий автозвука или в обоих разделах.');
+      }
+      const placement=item.tier==='STUDIO'?studioPlacement(item):null;
+      if(placement&&placement!=='PARTNERS'&&item.isPublished!==false&&!readStudioProfile(item.studioProfile)){
+        throw new BadRequestException('Для публикации в каталоге студий автозвука заполните город, услуги, дату проверки и HTTPS-контакт студии.');
+      }
       if(item.imageLayout!==undefined&&!readPartnerImageLayout(item.imageLayout))
         throw new BadRequestException('Проверьте оформление изображения партнёра: пропорции, масштаб и положение.');
       if(!text('website',2048))throw new BadRequestException('Некорректная ссылка партнёра.');
@@ -180,11 +199,12 @@ export class SiteSettingsService{
     }
   }
   /** News drafts never become public by omission; old unchanged imports remain editable. */
-  private validateNews(value:unknown,previous:Record<string,unknown>[]){
-    if(value===undefined)return;
+  private validateNews(value:unknown,previous:Record<string,unknown>[],writerVersion?:number){
+    const assets=new Set<string>();
+    if(value===undefined)return assets;
     if(!Array.isArray(value)||value.length>200)
       throw new BadRequestException('Некорректный список новостей (максимум 200).');
-    if(JSON.stringify(value)===JSON.stringify(previous))return;
+    if(JSON.stringify(value)===JSON.stringify(previous))return assets;
     const ids=new Set<string>();
     for(const [index,raw] of value.entries()){
       if(!raw||typeof raw!=='object'||Array.isArray(raw))
@@ -198,6 +218,11 @@ export class SiteSettingsService{
         throw new BadRequestException('У новости должен быть уникальный идентификатор.');
       ids.add(id);
       if(old&&JSON.stringify(old)===JSON.stringify(item))continue;
+      if(old?.articleFormat===2 && (item.articleFormat!==2 ||
+        (writerVersion!==2 && (item.body!==old.body || JSON.stringify(item.blocks)!==JSON.stringify(old.blocks)))))
+        throw new ConflictException('Обновите редактор: прежняя версия не сохраняет оформление этой статьи.');
+      if(item.articleFormat!==undefined && (item.articleFormat!==2 || !Array.isArray(item.blocks)))
+        throw new BadRequestException('Некорректная версия статьи.');
       const text=(field:string,max:number,required=false)=>{
         const v=item[field];
         return (!required&&(v===undefined||v===null))||(typeof v==='string'&&v.length<=max
@@ -214,6 +239,11 @@ export class SiteSettingsService{
         ||item.publishedAt!==undefined&&item.publishedAt!==null&&!validDate(item.publishedAt)
         ||item.isPublished===true&&!validDate(item.publishedAt))
         throw new BadRequestException('Неверная дата публикации новости.');
+      if(item.wiki!==null&&item.wiki!==undefined&&item.isPublished===true&&
+         (!readWikiEditorial(item.wiki)||typeof item.body!=='string'||!item.body.trim())){
+        throw new BadRequestException('Для публикации в USD Wiki заполните текст, автора, дату проверки и от 1 до 5 источников HTTPS.');
+      }
+      for(const asset of newsPhotoReferences(item,true))assets.add(asset);
       for(const field of ['url','photoUrl']){
         const value=item[field];
         if(value===undefined||value===null||value==='')continue;
@@ -227,6 +257,7 @@ export class SiteSettingsService{
         }catch{throw new BadRequestException('Ссылка новости должна быть безопасным HTTPS-адресом.');}
       }
     }
+    return assets;
   }
 
   private validateCatalogs(value:unknown){
@@ -345,12 +376,17 @@ export class SiteSettingsService{
     return {...homepage,blocks};
   }
   private shape(row:any):SiteSettingsShape{
+    const registration={...this.merge(DEFAULTS.registration,row?.registration)};
+    // This LAN-only identity index is read by the inspection service, never CMS.
+    delete registration.venueUsdIdSnapshot;
     return {
+      market:readMarketStorefront(row?.market),
       branding:this.merge(DEFAULTS.branding,row?.branding),homepage:this.homepageWithBlocks(row?.homepage),
       stream:this.merge(DEFAULTS.stream,row?.stream),liveResults:this.merge(DEFAULTS.liveResults,row?.liveResults),
-      navigation:this.merge(DEFAULTS.navigation,row?.navigation),
+      navigation:{items:this.merge(DEFAULTS.navigation,row?.navigation).items},
+      featureControls:effectiveFeatures(featureControlsFromNavigation(row?.navigation)),
       contacts:row?.contacts??DEFAULTS.contacts,social:row?.social??DEFAULTS.social,seo:row?.seo??DEFAULTS.seo,
-      legal:row?.legal??DEFAULTS.legal,footer:row?.footer??DEFAULTS.footer,registration:this.merge(DEFAULTS.registration,row?.registration),
+      legal:row?.legal??DEFAULTS.legal,footer:row?.footer??DEFAULTS.footer,registration,
       catalogs:this.merge(DEFAULTS.catalogs,row?.catalogs),partners:Array.isArray(row?.partners)?row.partners:DEFAULTS.partners,news:Array.isArray(row?.news)?row.news:DEFAULTS.news,
       updatedAt:row?.updatedAt?.toISOString?.(),
     };
@@ -369,8 +405,20 @@ export class SiteSettingsService{
       blocks: published.blocks,
     };
   }
-  async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners)}};}
-  async getPublic() {
+  async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
+  // Account pages need only the configured logo, not the public news, studio
+  // portfolios, legal documents or catalogs. An empty installation is valid.
+  async getPublicBranding() {
+    const row = await this.prisma.siteSettings.findUnique({
+      where: { id: 'default' }, select: { branding: true },
+    });
+    const branding = row?.branding;
+    const url = branding && typeof branding === 'object' && !Array.isArray(branding)
+      ? branding.logoUrl : null;
+    const logoUrl = typeof url === 'string' ? url.trim() || null : null;
+    return rewriteLegacyPublicMediaUrls({ logoUrl }, process.env.API_PUBLIC_URL ?? 'https://api.usd-russia.ru');
+  }
+  async getPublic(view?: string) {
     const s = this.shape(await this.prisma.siteSettings.findUnique({ where: { id: 'default' } }));
     const legal = s.legal as Record<string, any>;
     const publicLegalApproved = legal.legalApproved === true
@@ -398,23 +446,31 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        catalogs: s.catalogs,
-        registration: {
-          ...publicRegistration,
+        market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro,storefrontPaused:customerStorefrontPaused(s.market)},
+        features:{...s.featureControls,marketSandbox:s.featureControls?.marketPilot===true&&marketSandboxEnabled()},
+        ...(!view ? {catalogs: s.catalogs} : {}),
+        registration: view === 'site' ? {} : {
+          ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),
           ...(s.registration.rulesDocument ? { rulesDocument: { published: (s.registration.rulesDocument as any).published ?? null } } : {}),
         },
-        // A draft partner must never be exposed by the public settings API.
-        // Missing isPublished remains public for legacy CMS records.
-        partners: s.partners.filter((partner: any) => partner && typeof partner === 'object' && !Array.isArray(partner) && partner.isActive !== false && partner.isPublished !== false)
-          .map((partner: any) => {
-            const imageLayout = readPartnerImageLayout(partner.imageLayout);
-            return { ...Object.fromEntries(Object.entries(partner).filter(([key]) =>
-              ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
-              ...(imageLayout ? { imageLayout } : {}) };
-          }),
-        news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false)
-          .map((item: any) => Object.fromEntries(Object.entries(item).filter(([key])=>
-            ['id','title','excerpt','body','photoUrl','url','isPublished','publishedAt','createdAt'].includes(key)))),
+        partners: s.partners.flatMap(partner => {
+          const placement=publicPartner(partner,s.featureControls?.usdPro===true);
+          if(!placement)return [];
+          const imageLayout=readPartnerImageLayout(partner.imageLayout);
+          const ownerVisibilityVersion=studioOwnerVisibilityVersion(partner);
+          return [{...Object.fromEntries(Object.entries(partner).filter(([key]) =>
+            ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
+            ...(placement.studioPlacement?{studioPlacement:placement.studioPlacement}:{}),
+            ...(imageLayout?{imageLayout}:{}),...(placement.studioProfile?{studioProfile:placement.studioProfile}:{}),
+            ...(placement.studioProfile&&fromStudioApplication(partner.id)&&ownerVisibilityVersion>0?{ownerVisibilityVersion}:{})}];
+        }),
+        news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
+          (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
+            ...Object.fromEntries(Object.entries(item).filter(([key])=>
+              ['id','title','excerpt','body','photoUrl','url','isPublished','publishedAt','createdAt'].includes(key))),
+            ...(Array.isArray(item.blocks)?{blocks:readNewsBlocks(item),...(item.articleFormat===2?{articleFormat:2}:{})}:{}),
+            ...(item.wiki ? {wiki:readWikiEditorial(item.wiki)} : {}),
+          })),
         legal: {
           legalApproved: publicLegalApproved,
           legalVersion: publicLegalApproved ? (legal.legalVersion ?? null) : null,
@@ -429,9 +485,9 @@ export class SiteSettingsService{
           consentUrl: legal.consentUrl ?? '',
           termsUrl: legal.termsUrl ?? '',
           rulesUrl: legal.rulesUrl ?? '',
-          privacyText: publicLegalApproved ? (legal.privacyText ?? '') : '',
-          consentText: publicLegalApproved ? (legal.consentText ?? '') : '',
-          termsText: publicLegalApproved ? (legal.termsText ?? '') : '',
+          privacyText: publicLegalApproved && view !== 'site' ? (legal.privacyText ?? '') : '',
+          consentText: publicLegalApproved && view !== 'site' ? (legal.consentText ?? '') : '',
+          termsText: publicLegalApproved && view !== 'site' ? (legal.termsText ?? '') : '',
           documents: publicLegalApproved && legal.documents && typeof legal.documents === 'object' ? legal.documents : {},
         },
       }, process.env.API_PUBLIC_URL ?? 'https://api.usd-russia.ru'),
@@ -507,21 +563,32 @@ export class SiteSettingsService{
     });
   }
   async update(input:Partial<SiteSettingsShape>,userId:string){
-    const sections = Object.keys(input ?? {});
+    const sections = Object.keys(input ?? {}).filter(key=>key!=='_marketRevision');
     let phase: 'read' | 'merge' | 'upsert' | 'audit' = 'read';
     try {
       return await this.prisma.$transaction(async tx=>{
       await lockSiteSettings(tx);
       const currentRow=await tx.siteSettings.findUnique({where:{id:'default'}});
       const current=this.shape(currentRow);
+      const incomingRegistration=input.registration;
+      if(incomingRegistration&&typeof incomingRegistration==='object'&&Object.hasOwn(incomingRegistration,'venueUsdIdSnapshot'))
+        throw new BadRequestException('Индекс USD ID устанавливается только из подписанного пакета этапа.');
+      // Read the private JSON member from the locked *current raw row*, not
+      // via the sanitized CMS shape or a possibly stale browser snapshot.
+      const currentRegistration=currentRow?.registration as Record<string,unknown>|null|undefined;
+      const editableRegistration=incomingRegistration?this.mergeRegistration(current.registration,incomingRegistration):current.registration;
+      const registration=currentRegistration&&Object.hasOwn(currentRegistration,'venueUsdIdSnapshot')
+        ?{...editableRegistration,venueUsdIdSnapshot:currentRegistration.venueUsdIdSnapshot}:editableRegistration;
       // Compare-and-swap under the same PostgreSQL advisory transaction lock.
       // A stale ADMIN page must not silently replace another ADMIN's news,
       // partner logo layout, publishing status or historical CMS content.
-      const contentInput=input as Partial<SiteSettingsShape>&{_newsRevision?:string;_partnersRevision?:string};
+      const contentInput=input as Partial<SiteSettingsShape>&{_newsRevision?:string;_newsWriterVersion?:number;_partnersRevision?:string;_marketRevision?:string};
       if(input.news!==undefined&&contentInput._newsRevision!==siteContentRevision(current.news))
         throw new ConflictException('Новости изменились другим администратором. Обновите страницу и повторите действие.');
       if(input.partners!==undefined&&contentInput._partnersRevision!==siteContentRevision(current.partners))
         throw new ConflictException('Партнёры изменились другим администратором. Обновите страницу и повторите действие.');
+      if(input.market!==undefined&&contentInput._marketRevision!==siteContentRevision([current.market]))
+        throw new ConflictException('Настройки магазина изменились. Обновите страницу и повторите действие.');
       const incomingCatalogs=input.catalogs && typeof input.catalogs==='object' ? {...input.catalogs} : undefined;
       if(incomingCatalogs && ('componentBrands' in incomingCatalogs || 'componentModels' in incomingCatalogs || 'vehicleDirectory' in incomingCatalogs) && incomingCatalogs._revision!==catalogRevision(currentRow?.catalogs)) throw new ConflictException('Справочник изменился. Обновите страницу и повторите действие.');
       if(incomingCatalogs) delete incomingCatalogs._revision;
@@ -530,9 +597,19 @@ export class SiteSettingsService{
       phase = 'merge';
       this.validateHomepage(input.homepage);
       this.validateNavigation(input.navigation);
+      if(input.featureControls!==undefined&&process.env.USD_VENUE_LAN_MODE==='true')
+        throw new BadRequestException('Изменяйте эти функции в онлайн-админке USD.');
       this.validateCatalogs(input.catalogs);
+      input={...input,partners:retainStudioOwnerVisibilityInPartnerPatch(
+        retainStudioArticlesInPartnerPatch(input.partners,current.partners),current.partners)};
       this.validatePartners(input.partners,current.partners);
-      this.validateNews(input.news,current.news);
+      const newsAssetIds=this.validateNews(input.news,current.news,contentInput._newsWriterVersion);
+      if(newsAssetIds.size){
+        const existing=await tx.mediaUpload.findMany({where:{targetType:'SITE_ASSET',targetId:{in:[...newsAssetIds]},
+          completedAt:{not:null},contentType:{in:['image/jpeg','image/png','image/webp']}},select:{targetId:true}});
+        if(new Set(existing.map(row=>row.targetId)).size!==newsAssetIds.size)
+          throw new BadRequestException('Все фотографии статьи должны быть загружены перед сохранением.');
+      }
       const currentLegal = current.legal as Record<string, any>;
       const incomingLegal = input.legal && typeof input.legal === 'object' ? input.legal as Record<string, any> : null;
       const incomingContacts = input.contacts as Record<string, any> | undefined;
@@ -573,12 +650,25 @@ export class SiteSettingsService{
       } else if (contactChanged && currentLegal.legalApproved === true) {
         legal = { ...currentLegal, legalApproved: false, legalApprovedAt: null, legalApprovedBy: null };
       }
+      const market=input.market===undefined?current.market:parseMarketStorefront(input.market,current.market);
+      const eventPickup=market.eventPickup;
+      if(eventPickup&&(current.market.eventPickup?.stageId!==eventPickup.stageId||current.market.eventPickup?.warehouseId!==eventPickup.warehouseId)){
+        const [stage,warehouse]=await Promise.all([
+          tx.stage.findFirst({where:{id:eventPickup.stageId,isDeleted:false,status:{in:[...pickupStageStatus]}},select:{id:true}}),
+          tx.marketWarehouse.findFirst({where:{id:eventPickup.warehouseId,isActive:true},select:{id:true}}),
+        ]);
+        if(!stage||!warehouse)throw new BadRequestException('Выберите опубликованный этап и действующую точку выдачи.');
+      }
       const next={
+        market,
         branding:this.merge(current.branding,input.branding),homepage:this.merge(current.homepage,input.homepage),
         stream:this.merge(current.stream,input.stream),liveResults:this.merge(current.liveResults,input.liveResults),
-        navigation:this.merge(current.navigation,input.navigation),contacts:input.contacts??current.contacts,
+        navigation:{items:input.navigation?.items??current.navigation.items,featureControls:input.featureControls===undefined
+          ?featureControlsFromNavigation(currentRow?.navigation)
+          :patchFeatureControls(featureControlsFromNavigation(currentRow?.navigation),input.featureControls)},
+        contacts:input.contacts??current.contacts,
         social:input.social??current.social,seo:input.seo??current.seo,legal,
-        footer:input.footer??current.footer,registration:input.registration ? this.mergeRegistration(current.registration,input.registration) : current.registration,
+        footer:input.footer??current.footer,registration,
         catalogs:this.merge(current.catalogs,input.catalogs),partners:input.partners??current.partners,news:input.news??current.news,
       };
       phase = 'upsert';
@@ -595,7 +685,7 @@ export class SiteSettingsService{
       phase = 'audit';
       await tx.auditLog.create({data:{userId,action:'SITE_SETTINGS_UPDATED',entity:'SiteSettings',entityId:'default',metadata:{sections}}});
       const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row.catalogs)};
-      return {success:true,settings:{...settings,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners)}};
+      return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};
       });
     } catch (error) {
       // Expected validation errors remain 4xx and are not logged as server failures.

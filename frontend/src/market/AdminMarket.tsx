@@ -1,0 +1,297 @@
+import {StockPreparation} from './market-stock-context';
+import MarketTransferDocuments from './MarketTransferDocuments';
+import MarketOrderBoard from './MarketOrderBoard';
+import {marketWorkspace,resolveMarketTab,selectMarketArea,type MarketAreaId,type MarketTab} from './market-workspace-nav';
+import {usePublicQuery} from '../public/use-public-query';
+import MarketVariantCsv from './MarketVariantCsv';
+import MarketQuickVariants from './MarketQuickVariants';
+import {marketRoubles} from './market-quick-variants';
+import {MarketPreorderAdmin} from './MarketPreorders';
+import MarketCustody from './MarketCustody';
+import MarketSettlement from './MarketSettlement';
+import {MarketShipmentDesk} from './MarketShipment';
+import MarketDeskAccess from './MarketDeskAccess';
+import MarketLabels from './MarketLabels';
+import MarketStockProductScan from './MarketStockProductScan';
+import MarketCounts from './MarketCounts';
+import MarketReceiving from './MarketReceiving';
+import MarketStockReport from './MarketStockReport';
+import MarketStockJournal from './MarketStockJournal';
+import MarketProductCover from './MarketProductCover';
+import MarketProductColorMedia from './MarketProductColorMedia';
+import {compareMarketSizes,type MarketColorMedia} from './market-model';
+import MarketTransfers from './MarketTransfers';
+import {MarketReturnDesk} from './MarketReturns';
+import {useState,type ComponentType,type FormEvent} from 'react';
+import {apiPatch,apiPost} from '../api';
+import {usePublicResource} from '../public/use-public-resource';
+import {marketCategories,marketTime,price,type MarketCategory,type Point} from './market-model';
+import {MarketPickupDesk} from './MarketPickup';
+import './admin-market.css';
+
+type Stock={id?:string;warehouseId:string;onHand:number;reserved:number};
+type Sku={id:string;code:string;variant:string;color?:string|null;size?:string|null;barcode:string|null;priceMinor:number;isActive:boolean;inventory:Stock[]};
+type Product={id:string;title:string;description:string;category:MarketCategory;isActive:boolean;coverAssetId?:string|null;colorMedia?:MarketColorMedia[];variants:Sku[]};
+type Warehouse=Point&{isActive:boolean};
+type AdminCatalog={products:Product[];points:Warehouse[];hasMore:boolean};
+type Movement={id:string;kind:'ADJUSTMENT'|'RESERVE'|'RELEASE'|'ISSUE'|'QUARANTINE'|'RETURN_RESTOCK'|'RETURN_SCRAP'|'TRANSFER_OUT'|'TRANSFER_IN'|'TRANSFER_RETURN'|'LOT_RECEIVE'|'CYCLE_COUNT'|'COURIER_SEND'|'OFFLINE_ISSUE';reason:string;onHandDelta:number;reservedDelta:number;quarantineDelta?:number;onHandAfter:number;reservedAfter:number;createdAt:string};
+type MovePage={items:Movement[];hasMore:boolean};
+type Editor={type:'product';item?:Product}|{type:'point';item?:Warehouse}|{type:'sku';product:Product;item?:Sku};
+const endpoint='/market/admin',uid=(value:string)=>encodeURIComponent(value);
+const movementType={ADJUSTMENT:'Корректировка',RESERVE:'Резерв',RELEASE:'Снятие резерва',ISSUE:'Тестовая выдача',QUARANTINE:'Возврат в карантин',RETURN_RESTOCK:'Возвращён на склад',RETURN_SCRAP:'Возврат списан',TRANSFER_OUT:'Отправлено в пути',TRANSFER_IN:'Получено на точке',TRANSFER_RETURN:'Возврат отправителю',LOT_RECEIVE:'Приход партии',CYCLE_COUNT:'Сверка инвентаризации',COURIER_SEND:'Тестовая посылка отправлена',OFFLINE_ISSUE:'Сверка автономной выдачи'} as const;
+
+function hasSizeRun(product:Product){
+ return product.category==='CLOTHING'||product.variants.some(sku=>sku.color&&sku.size);
+}
+function orderedSkus(variants:Sku[]){
+ if(!variants.every(sku=>sku.color&&sku.size))return variants;
+ return [...variants].sort((a,b)=>a.color!.localeCompare(b.color!,'ru',{sensitivity:'base'})||compareMarketSizes(a.size!,b.size!));
+}
+function formValue(form:FormData,name:string){return String(form.get(name)??'').trim()}
+
+export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operatorId:string;PageFrame:ComponentType<any>;routePath:string;go:(path:string)=>void}){
+ const [requested,setRequested]=usePublicQuery('tab','catalog',routePath),[page,setPage]=useState(0);
+ const [remembered,setRemembered]=useState<Partial<Record<MarketAreaId,MarketTab>>>({});
+ const [requestedOrder,setRequestedOrder]=usePublicQuery('order','',routePath);
+ const [coverProduct,setCoverProduct]=useState(''),[mediaProduct,setMediaProduct]=useState(''),[csvProduct,setCsvProduct]=useState('');
+ const [quickProduct,setQuickProduct]=useState<Product|null>(null);
+ const [newColor,setNewColor]=useState('');
+ const [focusedProduct,setFocusedProduct]=useState<{id:string;title:string}|null>(null);
+ const [receivingSku,setReceivingSku]=useState(''),[labelSku,setLabelSku]=useState('');
+ const [editor,setEditor]=useState<Editor|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [selectedSku,setSelectedSku]=useState(''),[selectedPoint,setSelectedPoint]=useState(''),[movementPage,setMovementPage]=useState(0);
+ const [createSkuKey,setCreateSkuKey]=useState('');
+ const [adjustKey,setAdjustKey]=useState<string|null>(null);
+ const status=usePublicResource<{enabled?:boolean;sandbox?:boolean;stockOperations?:boolean;offline?:boolean;storefrontOpen?:boolean;eventPickupProof?:boolean}>('/market/status');
+ const realStock=status.data?.stockOperations===true&&status.data?.sandbox!==true,warehouse=status.data?.sandbox===true||realStock,catalog=realStock||status.data?.enabled===true;
+ const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true,realStock);
+ const {area,tab:activeTab}=resolveMarketTab(groups,requested),tab=activeTab.id;
+ const changeTab=(next:MarketTab,orderId='')=>{
+  if(tab===next&&!orderId)return;
+  const destination=resolveMarketTab(groups,next);
+  setRemembered(old=>({...old,[area.id]:tab,[destination.area.id]:next}));
+  setRequested(next);setRequestedOrder(next==='issue'?orderId:'');setEditor(null);setCoverProduct('');setMediaProduct('');setCsvProduct('');setQuickProduct(null);setError('');setNotice('');
+  setReceivingSku(next==='receiving'?orderId:'');setLabelSku(next==='labels'?orderId:'');if(next!=='catalog'&&next!=='receiving'&&next!=='stock'&&!(next==='labels'&&orderId)){setFocusedProduct(null);setPage(0)}
+ };
+ const resource=usePublicResource<AdminCatalog>(endpoint+'?page='+page+(focusedProduct?'&product='+uid(focusedProduct.id):''));
+ const products=resource.data?.products??[],points=resource.data?.points??[];
+ const variants=products.flatMap(product=>orderedSkus(product.variants).map(sku=>({sku,title:product.title,productId:product.id})));
+ const currentSku=variants.find(item=>item.sku.id===selectedSku)?.sku;
+ const currentPoint=points.find(item=>item.id===selectedPoint);
+ const inventory=currentSku?.inventory.find(stock=>stock.warehouseId===selectedPoint);
+ const movements=usePublicResource<MovePage>(tab==='stock'&&inventory?.id?endpoint+'/inventory/'+uid(inventory.id)+'?page='+movementPage:'');
+ const open=(edit:Editor)=>{if(edit.type==='sku'&&!edit.item)setCreateSkuKey(crypto.randomUUID());setError('');setNotice('');setEditor(edit)};
+ async function commit(fn:()=>Promise<unknown>,done:string){
+  if(busy)return false;
+  setBusy(true);setError('');setNotice('');
+  try{await fn();setNotice(done);resource.retry();if(inventory?.id)movements.retry();return true}
+  catch(e){setError(e instanceof Error?e.message:'Не удалось сохранить данные магазина');return false}
+  finally{setBusy(false)}
+ }
+ async function saveEditor(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(!editor)return;
+  const form=new FormData(event.currentTarget),isActive=form.has('active');
+  if(editor.type==='product'){
+   const data={title:formValue(form,'title'),description:formValue(form,'description'),category:formValue(form,'category'),isActive};
+   if(await commit(async()=>{
+    if(editor.item)return apiPatch(endpoint+'/products/'+uid(editor.item.id),data);
+    const created=await apiPost<{id:string}>(endpoint+'/products',data);
+    setPage(0);setFocusedProduct({id:created.id,title:data.title});
+   },editor.item?'Товар сохранён.':'Карточка готова. Теперь добавьте размеры и фото.'))setEditor(null);
+  }else if(editor.type==='point'){
+   const data={name:formValue(form,'name'),pickupNote:formValue(form,'note'),isActive};
+   if(await commit(()=>editor.item?apiPatch(endpoint+'/points/'+uid(editor.item.id),data):apiPost(endpoint+'/points',data),realStock?'Склад сохранён.':'Точка сохранена.'))setEditor(null);
+  }else{
+   if(await commit(()=>{
+    const color=formValue(form,'color')||null,size=formValue(form,'size')||null;
+    if(Boolean(color)!==Boolean(size))throw new Error('Укажите цвет и размер вместе или оставьте оба поля пустыми.');
+    const variant=formValue(form,'variant')||(color&&size?`${color} · ${size}`:'');
+    if(!variant)throw new Error('Укажите название варианта.');
+    const code=formValue(form,'code').toUpperCase();
+    const data={...(code?{code}:{}),...(!editor.item?{requestKey:createSkuKey}:{}),variant,color,size,barcode:formValue(form,'barcode')||null,
+     priceMinor:marketRoubles(formValue(form,'price')),isActive};
+    return editor.item?apiPatch(endpoint+'/variants/'+uid(editor.item.id),data):apiPost(endpoint+'/products/'+uid(editor.product.id)+'/variants',data);
+   },'Вариант сохранён.'))setEditor(null);
+  }
+ }
+ async function adjust(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  if(realStock||!currentSku||!currentPoint)return;
+  const target=event.currentTarget,form=new FormData(target),amount=Number(formValue(form,'amount')),reason=formValue(form,'reason');
+  if(!Number.isSafeInteger(amount)||amount<1||!reason){setError('Укажите целое количество и причину.');return}
+  const requestKey=adjustKey??crypto.randomUUID();
+  setAdjustKey(requestKey);
+  const delta=formValue(form,'direction')==='subtract'?-amount:amount;
+  if(await commit(()=>apiPost(endpoint+'/adjust',{skuId:selectedSku,warehouseId:selectedPoint,delta,reason,requestKey}),'Движение записано.')){
+   setAdjustKey(null);target.reset();setMovementPage(0);
+  }
+ }
+ return <StockPreparation.Provider key={realStock?'real-stock':'pilot'} value={realStock}><PageFrame title="USD Market" subtitle={realStock?'Каталог, складские документы и остатки.':'Каталог и склад. Реальные платежи отключены.'}>
+  <section className="panel usd-market-admin">
+   <div className="garage-journal-actions">{!realStock&&<button type="button" className="secondary-button" disabled={busy||Boolean(quickProduct)}
+    onClick={()=>go('/admin/market?tab=settings')}>Настройки витрины и резерва</button>}</div>
+   {realStock&&<p role="status">Рабочий склад: проведение документов меняет фактические остатки. Покупки и оплаты здесь недоступны.</p>}
+   {status.data?.enabled&&status.data.storefrontOpen===false&&<p role="status">Витрина закрыта. {status.data.sandbox?
+    'Доступны склад и обработка существующих тестовых заказов.':'Можно редактировать каталог и вести склад.'}</p>}
+   {resource.loading&&!resource.data&&<p role="status">Загружаем магазин…</p>}
+   {resource.failed&&!resource.data&&<p role="alert">Управление магазином недоступно. <button className="secondary-button" type="button" onClick={resource.retry}>Повторить</button></p>}
+   {resource.data&&status.loading&&requested!=='catalog'&&<p role="status">Загружаем раздел…</p>}
+   {resource.data&&(!status.loading||requested==='catalog')&&<>
+    <nav className="usd-market-areas" aria-label="Области управления USD Market">
+     {groups.map(group=><button type="button" key={group.id} aria-pressed={group.id===area.id}
+      className={group.id===area.id?'primary-button':'secondary-button'} disabled={busy||Boolean(quickProduct)}
+      onClick={()=>changeTab(selectMarketArea(groups,group.id,remembered))}>{group.label}</button>)}
+    </nav>
+    {area.tabs.length>1&&<nav className="garage-journal-actions usd-market-area-tabs" aria-label="Разделы выбранной области">
+     {area.tabs.map(item=><button type="button" key={item.id} aria-pressed={item.id===tab}
+      className={item.id===tab?'primary-button':'secondary-button'} disabled={busy||Boolean(quickProduct)} onClick={()=>changeTab(item.id)}>{item.label}</button>)}
+    </nav>}
+    {notice&&<p role="status">{notice}</p>}
+    {error&&<p role="alert" className="form-error-inline">{error}</p>}
+    {editor&&<form key={JSON.stringify(editor)} className="usd-market-admin-form" onSubmit={event=>void saveEditor(event)} aria-label="Редактор магазина">
+     <fieldset disabled={busy}>
+      {editor.type==='product'?<>
+       <h2>{editor.item?'Изменить товар':'Новый товар'}</h2>
+       <label>Название товара<input name="title" defaultValue={editor.item?.title??''} maxLength={120} required/></label>
+       <label>Категория<select name="category" defaultValue={editor.item?.category??'CLOTHING'}>
+        {Object.entries(marketCategories).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+       </select></label>
+       <label>Описание<textarea name="description" rows={3} maxLength={2400} defaultValue={editor.item?.description??''}/></label>
+       <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??false}/> Показывать в каталоге</label>
+      </>:editor.type==='point'?<>
+       <h2>{realStock?(editor.item?'Изменить склад':'Новый склад'):(editor.item?'Изменить точку':'Новая точка получения')}</h2>
+       <label>{realStock?'Название склада':'Название точки'}<input name="name" defaultValue={editor.item?.name??''} maxLength={120} required/></label>
+       <label>Примечание<textarea name="note" rows={3} maxLength={240} defaultValue={editor.item?.pickupNote??''}/></label>
+       <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??false}/> {realStock?'Склад активен':'Доступна для тестового резерва'}</label>
+      </>:<>
+       <h2>{editor.item?'Изменить вариант':'Новый вариант'}: {editor.product.title}</h2>
+       {editor.item&&<label>Артикул SKU<input name="code" value={editor.item.code} readOnly/></label>}
+       <label>Название варианта<input name="variant" defaultValue={editor.item?.variant??''} maxLength={100}/></label>
+       <label>Цвет<input name="color" defaultValue={editor.item?.color??''} maxLength={54}/></label>
+       <label>Размер<input name="size" defaultValue={editor.item?.size??''} maxLength={32}/></label>
+       <small>Для выбора цвета и размера заполните оба поля. Для обычного варианта оставьте их пустыми.</small>
+       <label>Штрихкод производителя <span>(если есть)</span><input name="barcode" inputMode="numeric" defaultValue={editor.item?.barcode??''} maxLength={40} aria-describedby="market-barcode-help"/></label>
+       <small id="market-barcode-help">Для собственного мерча оставьте поле пустым: складскую этикетку сформирует USD.</small>
+       <label>Цена, ₽<input name="price" inputMode="decimal" defaultValue={editor.item?String(editor.item.priceMinor/100):''} maxLength={10} required/></label>
+       <label className="usd-market-check"><input name="active" type="checkbox" defaultChecked={editor.item?.isActive??true}/> Вариант доступен</label>
+       {!editor.item&&<details className="usd-market-article-override"><summary>Указать свой артикул</summary><label>Артикул SKU<input name="code" autoCapitalize="characters" maxLength={64} placeholder="Автоматически"/></label></details>}
+      </>}
+      <div className="garage-journal-actions"><button type="submit" className="primary-button">Сохранить</button>
+       <button type="button" className="secondary-button" onClick={()=>setEditor(null)}>Отмена</button></div>
+     </fieldset>
+    </form>}
+    {focusedProduct&&['catalog','receiving','stock','labels'].includes(tab)&&<div className="garage-journal-actions" aria-label="Выбранный товар">
+     {tab!=='catalog'&&<strong>{focusedProduct.title}</strong>}<button className="secondary-button" type="button" disabled={busy||Boolean(quickProduct)}
+      onClick={()=>{setFocusedProduct(null);setReceivingSku('');setLabelSku('');setSelectedSku('');setPage(0)}}>Все товары</button>
+    </div>}
+    {tab==='catalog'&&<>
+     {!focusedProduct&&<button type="button" className="primary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'product'})}>Добавить товар</button>}
+     {!products.length&&<p>{status.data?.sandbox?'Тестовых товаров пока нет.':'Товаров пока нет.'}</p>}
+     <div className="usd-market-admin-list">{products.map(product=><article key={product.id}>
+      <h3>{product.title}</h3><small>{marketCategories[product.category]} · {product.isActive?'В каталоге':'Скрыт'}</small>
+      {quickProduct?.id!==product.id&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'product',item:product})}>Изменить товар</button>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'sku',product})}>{hasSizeRun(product)?'Один вариант':'Добавить вариант'}</button>
+       {(hasSizeRun(product)||warehouse)&&<button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)}
+        onClick={()=>{setCoverProduct('');setMediaProduct('');setCsvProduct('');setQuickProduct(product);setNotice('')}}>{hasSizeRun(product)?'Добавить размеры':'Несколько вариантов'}</button>}
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} aria-expanded={coverProduct===product.id}
+        onClick={()=>{setMediaProduct('');setCoverProduct(current=>current===product.id?'':product.id)}}>Обложка</button>
+       {(product.variants.some(sku=>sku.color&&sku.size)||product.colorMedia?.some(row=>row.dormant))&&<button type="button" className="secondary-button"
+        disabled={busy||Boolean(editor)||Boolean(quickProduct)} aria-expanded={mediaProduct===product.id}
+        onClick={()=>{setCoverProduct('');setNewColor('');setMediaProduct(current=>current===product.id?'':product.id)}}>Цвета и фото</button>}
+       {warehouse&&<button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} aria-expanded={csvProduct===product.id}
+        onClick={()=>setCsvProduct(current=>current===product.id?'':product.id)}>Варианты CSV</button>}
+      </div>}
+      {quickProduct?.id===product.id&&<MarketQuickVariants key={product.id} id={product.id} structured={hasSizeRun(quickProduct)}
+       onSaved={(count,color)=>{
+        setQuickProduct(null);
+        if(color){setMediaProduct(product.id);setNewColor(color)}
+        setNotice('Вариантов добавлено: '+count+(color?'.':'. Теперь можно принять поставку.'));
+        resource.retry();
+       }} onCancel={()=>setQuickProduct(null)}/>}
+      {warehouse&&csvProduct===product.id&&<MarketVariantCsv key={product.id} id={product.id} onChange={resource.retry}/>}
+      {coverProduct===product.id&&<MarketProductCover key={product.id} id={product.id} title={product.title}
+       initialAsset={product.coverAssetId??null} onChange={resource.retry}/>}
+      {mediaProduct===product.id&&<MarketProductColorMedia key={product.id} id={product.id} media={product.colorMedia??[]} cover={product.coverAssetId} startColor={newColor}
+       colors={product.variants.flatMap(sku=>sku.color&&sku.size?[sku.color]:[])} onChange={resource.retry}/>}
+      {product.variants.some(sku=>sku.isActive&&sku.color&&sku.size)&&product.variants.some(sku=>sku.isActive&&(!sku.color||!sku.size))&&
+       <p role="status">Для выбора по цвету заполните цвет и размер у всех активных вариантов через «Изменить вариант».</p>}
+      <ul className="usd-market-sku-list">{orderedSkus(product.variants).map(sku=><li key={sku.id}>
+       <div><strong>{sku.color&&sku.size?`${sku.color} · ${sku.size}`:sku.variant}</strong><small>{sku.code}{sku.isActive?'':' · отключён'}</small></div>
+       <span>{price(sku.priceMinor)}</span>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)}
+        aria-label={'Остатки: '+sku.code} onClick={()=>{
+         setFocusedProduct(product);setPage(0);setSelectedSku(sku.id);setSelectedPoint('');setMovementPage(0);setAdjustKey(null);changeTab('stock');
+        }}>Остатки</button>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'sku',product,item:sku})}>Изменить вариант</button>
+       <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)}
+        aria-label={'Этикетка: '+sku.code} onClick={()=>{setPage(0);setFocusedProduct(product);changeTab('labels',sku.id)}}>Этикетка</button>
+       {warehouse&&sku.isActive&&<button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)}
+        aria-label={'Принять поставку: '+sku.variant} onClick={()=>{setPage(0);setFocusedProduct(product);changeTab('receiving',sku.id)}}>Принять поставку</button>}</li>)}</ul>
+     </article>)}</div>
+    </>}
+    {tab==='points'&&<>
+     <button type="button" className="primary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'point'})}>{realStock?'Добавить склад':'Добавить точку'}</button>
+     <div className="usd-market-admin-list">{points.map(point=><article key={point.id}><h3>{point.name}</h3>
+      <p>{realStock?(point.isActive?'Активен':'Неактивен'):(point.isActive?'Доступна':'Закрыта')} · {point.pickupNote}</p>
+      <button type="button" className="secondary-button" disabled={busy||Boolean(editor)||Boolean(quickProduct)} onClick={()=>open({type:'point',item:point})}>{realStock?'Изменить склад':'Изменить точку'}</button>
+     </article>)}</div>
+    </>}
+    {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
+    {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={operatorId+':'+requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry} eventProof={status.data?.eventPickupProof===true&&status.data.offline!==true}/>}
+    {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
+    {tab==='transfers'&&realStock&&<section aria-label="Перемещения товара"><h2>Перемещения товара</h2><MarketTransferDocuments operatorId={operatorId} dispatchEnabled points={points} variants={variants} onChange={resource.retry}/></section>}
+    {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers operatorId={operatorId} points={points} variants={variants} onChange={resource.retry}/>}
+    {tab==='stockReport'&&warehouse&&<MarketStockReport points={points}/>}
+    {tab==='stockJournal'&&warehouse&&<MarketStockJournal points={points}/>}
+    {tab==='preorder'&&status.data?.sandbox&&<MarketPreorderAdmin variants={variants}/>}
+    {tab==='custody'&&status.data?.offline&&<MarketCustody points={points}/>}
+    {tab==='settlement'&&status.data?.sandbox&&<MarketSettlement/>}
+    {tab==='shipments'&&status.data?.sandbox&&<MarketShipmentDesk onChange={resource.retry}/>}
+    {tab==='deskAccess'&&status.data?.sandbox&&<MarketDeskAccess points={points}/>}
+    {tab==='counts'&&warehouse&&<MarketCounts points={points} variants={variants} onChange={resource.retry}/>}
+    {tab==='receiving'&&warehouse&&<MarketReceiving key={operatorId+':'+receivingSku} operatorId={operatorId} initialSku={receivingSku} points={points} variants={variants} onChange={resource.retry}/>}
+    {(tab==='stock'||tab==='catalog'||tab==='labels'||tab==='preorder')&&(page>0||resource.data.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы товаров">
+     <button type="button" className="secondary-button" disabled={!page||busy} onClick={()=>setPage(n=>n-1)}>Назад</button>
+     <button type="button" className="secondary-button" disabled={!resource.data.hasMore||busy} onClick={()=>setPage(n=>n+1)}>Дальше</button>
+    </nav>}
+   </>}
+    {tab==='stock'&&catalog&&<>
+     {!busy&&!adjustKey&&<MarketStockProductScan onPicked={item=>{
+      setFocusedProduct({id:item.productId,title:item.productTitle});setPage(0);
+      setSelectedSku(item.id);setMovementPage(0);setAdjustKey(null);
+     }}/>}
+     {resource.data&&<><form key={selectedSku} className="usd-market-admin-form" onSubmit={event=>void adjust(event)} aria-label={realStock?'Остатки товара':'Движение товара'} onChange={()=>setAdjustKey(null)}>
+      <fieldset disabled={busy}>
+       <h2>{realStock?'Остатки товара':'Движение товара'}</h2>
+       <label>{realStock?'Склад':'Точка получения'}<select aria-label={realStock?'Склад':'Точка получения'} value={currentPoint?.id??''} required onChange={event=>{setSelectedPoint(event.target.value);setMovementPage(0)}}>
+        <option value="">{realStock?'Выберите склад':'Выберите точку'}</option>{points.map(point=><option key={point.id} value={point.id}>{point.name}</option>)}
+       </select></label>
+       <label>Вариант товара<select aria-label="Вариант товара" value={currentSku?.id??''} required onChange={event=>{setSelectedSku(event.target.value);setMovementPage(0)}}>
+        <option value="">Выберите SKU</option>{variants.map(({sku,title})=><option key={sku.id} value={sku.id}>{sku.code} · {title} · {sku.variant}</option>)}
+       </select></label>
+       {currentSku&&currentPoint&&<p>На складе: {inventory?.onHand??0} · В резерве: {inventory?.reserved??0} · Доступно: {(inventory?.onHand??0)-(inventory?.reserved??0)}</p>}
+       {!realStock&&<><label>Операция<select name="direction"><option value="add">Приход</option><option value="subtract">Списание</option></select></label>
+       <label>Количество<input name="amount" type="number" inputMode="numeric" min={1} max={1000000} step={1} required/></label>
+       <label>Причина<input name="reason" maxLength={240} required/></label>
+       <button type="submit" className="primary-button" disabled={!currentSku||!currentPoint}>Записать движение</button></>}
+      </fieldset>
+     </form>
+     {inventory?.id&&<section aria-label="История движений"><h2>История движений</h2>
+      {movements.loading&&!movements.data&&<p role="status">Загружаем историю…</p>}
+      {movements.failed&&<p role="alert">Не удалось загрузить историю. <button type="button" className="secondary-button" onClick={movements.retry}>Повторить</button></p>}
+      <ul>{movements.data?.items.map(move=><li key={move.id}>
+       <strong>{movementType[move.kind]}</strong> · {marketTime(move.createdAt)} · {move.reason}
+       {' · остаток '+move.onHandAfter+', резерв '+move.reservedAfter+(move.quarantineDelta?' · карантин '+(move.quarantineDelta>0?'+':'')+move.quarantineDelta:'')}
+      </li>)}</ul>
+      {(movementPage>0||movements.data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы движений">
+       <button type="button" className="secondary-button" disabled={!movementPage} onClick={()=>setMovementPage(n=>n-1)}>Назад</button>
+       <button type="button" className="secondary-button" disabled={!movements.data?.hasMore} onClick={()=>setMovementPage(n=>n+1)}>Дальше</button>
+      </nav>}
+     </section>}
+     </>}
+    </>}
+   {tab==='labels'&&catalog&&<MarketLabels variants={variants} initialSku={labelSku} loading={resource.loading}/> }
+  </section>
+ </PageFrame></StockPreparation.Provider>;
+}

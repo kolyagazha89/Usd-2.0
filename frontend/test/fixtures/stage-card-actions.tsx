@@ -1,13 +1,14 @@
 import React,{act,useMemo,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import assert from 'node:assert/strict';
+import {enumLabel} from '../../src/admin/AdminPrimitives';
 import {StagesPage} from '../../src/admin/CompetitionPages';
 import ResourcePage from '../../src/admin/ResourcePage';
 import {EntityDetailWorkspace,EntityForm} from '../../src/admin/FormComponents';
 
 const Frame=({children,action,title}:any)=><main><h1>{title}</h1>{action}{children}</main>;
 const ErrorPanel=({message}:any)=><p role="alert">{message}</p>;
-const Detail=(props:any)=><EntityDetailWorkspace {...props} enumLabel={String} formatDate={String}/>;
+const Detail=(props:any)=><EntityDetailWorkspace {...props} enumLabel={enumLabel} formatDate={String}/>;
 const Form=(props:any)=><EntityForm {...props} enumLabel={String}/>;
 const state=globalThis as any;
 function Harness({role='ADMIN'}:{role?:string}){
@@ -93,4 +94,29 @@ export async function runStageCardActions(){
  assert.equal(button('Афиша'),undefined);assert.equal(button('Удалить навсегда'),undefined);
  assert.equal(button('Скрыть результаты'),undefined);assert.equal(button('Редактировать'),undefined);
  await act(async()=>readRoot.unmount());
+
+ // Previously published results must not be hidden, re-published or mailed again.
+ const finalRoot=createRoot(document.getElementById('root')!);
+ const publishedAt='2026-10-12T12:00:00.000Z';
+ Object.assign(state.__stageFixture,{stageKind:'FINAL',status:'COMPLETED',resultsPublishedAt:publishedAt});
+ state.__pendingProgramme={revision:'a'.repeat(64),classes:['BassRace 129.9','BassRace 139.9']};
+ await act(async()=>finalRoot.render(<Harness/>));await flush();
+ await click(row());
+ const summary=[...document.querySelectorAll('.detail-grid strong')].map(e=>e.textContent);
+ assert.ok(summary.includes('Финал')&&!summary.includes('FINAL'),'readable type in final review');
+ assert.ok(summary.includes('2026')&&!summary.includes('season'),'readable season instead of an opaque id');
+ const initialCalls=state.__stageCalls.length;
+ await click(button('Проверить классы BassRace'));
+ assert.match(document.body.textContent!,/BassRace 129.9.*BassRace 139.9/);
+ await click(button('Отмена'));
+ assert.equal(state.__stageCalls.length,initialCalls);
+ await click(button('Проверить классы BassRace'));
+ await click(button('Подтвердить классы'));
+ assert.deepEqual(state.__stageCalls.slice(initialCalls),[{
+  method:'POST',path:'/stages/stage-11/results-publication',body:{confirmed:true,programmeRevision:'a'.repeat(64)},
+ }]);
+ assert.equal(state.__stageFixture.resultsPublishedAt,publishedAt);
+ assert.ok(button('Скрыть результаты'));
+ assert.equal(button('Проверить классы BassRace'),undefined);
+ await act(async()=>finalRoot.unmount());
 }

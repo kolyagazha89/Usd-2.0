@@ -1,5 +1,7 @@
 import {AdminEntityLink} from './AdminEntityLink';
 import './stage-report.css';
+import StageAttendanceReport from './StageAttendanceReport';
+import {buildStageAttendanceReport} from './stage-attendance-report';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,CalendarDays,CheckCircle2,ClipboardCheck,FileText,Printer,RefreshCw,ShieldAlert,Trophy,Users,CarFront} from 'lucide-react';
 import {apiGet,listData} from '../api';
@@ -15,6 +17,7 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
  const stageId=currentStageId(path);
  const [stages,setStages]=useState<any[]>([]);
  const [source,setSource]=useState<StageReportSource|null>(null);
+ const [attendance,setAttendance]=useState<ReturnType<typeof buildStageAttendanceReport>|null>(null),[attendanceError,setAttendanceError]=useState('');
  const [loading,setLoading]=useState(false),[error,setError]=useState('');
  const [refresh,setRefresh]=useState(0),request=useRef(0);
  useEffect(()=>{
@@ -33,13 +36,25 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
  },[stageId]);
  useEffect(()=>{
   const seq=++request.current;
-  setSource(null);setError('');
+  setSource(null);setError('');setAttendance(null);setAttendanceError('');
   if(!stageId){setLoading(false);return}
   setLoading(true);
-  void apiGet<StageReportSource>('/statistics/stages/'+encodeURIComponent(stageId)).then(data=>{
-   if(seq===request.current)setSource(data);
-  }).catch(e=>{if(seq===request.current)setError(e instanceof Error?e.message:'Не удалось сформировать отчёт')})
-   .finally(()=>{if(seq===request.current)setLoading(false)});
+  void Promise.allSettled([
+   apiGet<StageReportSource>('/statistics/stages/'+encodeURIComponent(stageId)),
+   apiGet<any>('/registrations?stageId='+encodeURIComponent(stageId)),
+  ]).then(([summary,entries])=>{
+   if(seq!==request.current)return;
+   if(summary.status==='fulfilled')setSource(summary.value);
+   else setError(summary.reason instanceof Error?summary.reason.message:'Не удалось сформировать отчёт');
+   if(entries.status==='rejected'){setAttendanceError('Не удалось получить полный реестр регистраций.');return}
+   try{
+    const raw=entries.value;
+    if(!Array.isArray(raw)&&!Array.isArray(raw?.items)&&!Array.isArray(raw?.data)&&!Array.isArray(raw?.results))throw new Error('Реестр регистраций недоступен');
+    const report=buildStageAttendanceReport(listData(raw),stageId);
+    if(summary.status==='fulfilled'&&Number.isFinite(Number(summary.value.stats?.registrations))&&report.active!==Number(summary.value.stats.registrations))throw new Error('Данные изменились при загрузке или реестр неполный. Обновите отчёт.');
+    setAttendance(report);
+   }catch(e){setAttendanceError(e instanceof Error?e.message:'Не удалось сформировать подробную сводку')}
+  }).finally(()=>{if(seq===request.current)setLoading(false)});
   return()=>{request.current++};
  },[stageId,refresh]);
  const report=source?.stage&&source?.stats?buildStageReport(source):null;
@@ -56,7 +71,7 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
     {stages.map(stage=><option key={stage.id} value={stage.id}>№{stage.stageNumber} · {stage.name} · {statusText(stage.status)}</option>)}
     {stageId&&!stages.some(s=>s.id===stageId)&&<option value={stageId}>Этап {stageId.slice(0,8)}</option>}
    </select>
-   <small>Отчёт формируется из актуальных данных сервера. Печать не публикует результаты и ничего не изменяет в базе.</small>
+   <small>Печать включает сводку и раскрытые разделы. Данные не изменяются.</small>
   </section>
   {error&&<ErrorPanel message={error} retry={()=>setRefresh(v=>v+1)}/>}
   {loading?<LoadingPage/>:!stageId?<Empty text="Выберите этап, чтобы посмотреть отчёт"/>:!report&&!error?<Empty text="Данные отчёта пока недоступны"/>:report&&<article className="usd-report-document" aria-label="Сводка этапа USD">
@@ -68,17 +83,18 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
     <div className="usd-report-hero-status"><span className={'usd-report-status '+(report.status==='PUBLISHED'?'is-published':'is-internal')}>{stageReportStatusLabel(report.status)}</span><small>Сформировано {formatDate(report.generatedAt)}</small></div>
    </header>
    {report.warnings.length>0&&<section className="usd-report-warnings" aria-label="Ограничения отчёта"><strong><ShieldAlert size={17}/>Контроль готовности</strong>{report.warnings.map((warning,index)=><p key={index}>{warning}</p>)}</section>}
-   <section className="usd-report-metrics" aria-label="Сводные показатели">
+   {!attendance&&<section className="usd-report-metrics" aria-label="Сводные показатели">
     {[
      {label:'Регистрации',value:report.registrations,icon:ClipboardCheck},
      {label:'Участники',value:report.participants,icon:Users},
      {label:'Автомобили',value:report.cars,icon:CarFront},
      {label:'Выступления',value:report.appearances,icon:Trophy},
     ].map(metric=><div className="usd-report-metric" key={metric.label}><metric.icon size={20}/><strong>{number(metric.value)}</strong><span>{metric.label}</span></div>)}
-   </section>
-   <div className="usd-report-columns">
+   </section>}
+   {attendance?<StageAttendanceReport report={attendance}/>:<section className="usd-report-warnings" role="alert"><strong>Подробная статистика недоступна</strong><p>{attendanceError||'Реестр регистраций не загружен.'} Показана только базовая сводка. Обновите отчёт перед принятием решений.</p></section>}
+   {!attendance&&<div className="usd-report-columns">
     <section className="usd-report-section">
-     <div className="usd-report-heading"><h3>Инспекция и допуск</h3><span>{report.inspections.percent}% проверено</span></div>
+     <div className="usd-report-heading"><h3>Инспекция и допуск · базовая сводка</h3><span>{report.inspections.percent}% проверено</span></div>
      <progress value={report.inspections.completed} max={Math.max(1,report.registrations)} aria-label="Доля проведённых инспекций"/>
      <div className="usd-report-inspections">
       <div><CheckCircle2 size={18}/><strong>{number(report.inspections.passed)}</strong><span>прошли</span></div>
@@ -93,7 +109,8 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
       <div className="usd-report-bar"><i style={{width:(row.registrations/Math.max(1,...report.directions.map(r=>r.registrations))*100)+'%'}}/></div>
      </div>)}</div>:<p className="usd-report-empty">Классы ещё не назначены.</p>}
     </section>
-   </div>
+   </div>}
+   <details className="usd-report-fold"><summary><span>Спортивная статистика и команды</span></summary><div className="usd-report-fold-body usd-report-sports">
    <section className="usd-report-section">
     <div className="usd-report-heading"><h3>Классы и участие</h3><span>{report.classes.length} классов</span></div>
     {report.classGroups.length?<div className="usd-report-table-wrap"><table className="usd-report-table" aria-label="Классы по направлениям"><thead><tr><th>Класс</th><th>Регистрации</th><th>Люди</th><th>Автомобили</th></tr></thead>
@@ -109,17 +126,24 @@ export default function StageReportPage({path,go,PageFrame,LoadingPage,ErrorPane
       {group.rows.map(p=><tr key={p.id}><td data-label="Класс"><strong>{p.className}</strong></td><td data-label="Место"><span className={'usd-report-place p'+p.place}>{p.place}</span></td><td data-label="№">{p.number||'—'}</td><td data-label="Участник"><AdminEntityLink kind="participant" id={p.participantId}>{p.participant}</AdminEntityLink><small><AdminEntityLink kind="car" id={p.carId}>{p.car}</AdminEntityLink></small></td><td data-label="Результат"><strong>{p.value} {p.unit}</strong></td></tr>)}
      </tbody>)}</table></div>:<p className="usd-report-empty">Подиумы пока не сформированы.</p>}
    </section>
+   <section className="usd-report-section" aria-label="Зарегистрированные участники по командам">
+    <div className="usd-report-heading"><h3>Зарегистрированные участники по командам</h3>{report.teamParticipation&&<span>Всего участников: {number(report.teamParticipation.totalParticipants)}</span>}</div>
+    <p className="usd-report-help">Каждый человек учитывается один раз, независимо от количества автомобилей и классов. Отменённые регистрации исключены.</p>
+    {report.teamParticipation&&report.teamParticipation.preliminaryParticipants>0&&<p className="usd-report-help" role="note">До инспекции команда берётся из текущего профиля, после — из зафиксированных данных этапа. Предварительно учтено участников: {number(report.teamParticipation.preliminaryParticipants)}.</p>}
+    {report.teamParticipation===null?<p className="usd-report-empty">Данные о регистрации по командам пока недоступны.</p>:report.teamParticipation.teams.length?<div className="usd-report-table-wrap"><table className="usd-report-table" aria-label="Количество зарегистрированных людей по командам"><thead><tr><th scope="col">Команда</th><th scope="col">Участники</th></tr></thead><tbody>{report.teamParticipation.teams.map(team=><tr key={team.key}><td data-label="Команда"><strong>{team.name}</strong></td><td data-label="Участники">{number(team.participants)}</td></tr>)}</tbody></table></div>:<p className="usd-report-empty">На этап пока нет зарегистрированных участников.</p>}
+   </section>
    <section className="usd-report-section">
     <div className="usd-report-heading"><h3>Медали команд по зафиксированному составу</h3><span>Неофициальная сводка</span></div>
     <p className="usd-report-help">Учитываются только команды, сохранённые в момент инспекции. Это не командный зачёт: баллы и места команд не рассчитываются.</p>
     {report.teams.length?<div className="usd-report-team-list">{report.teams.map(team=><div className="usd-report-team" key={team.name}><strong>{team.name}</strong><span>🥇 {team.gold} · 🥈 {team.silver} · 🥉 {team.bronze}</span></div>)}</div>:<p className="usd-report-empty">Команды на подиуме не зафиксированы или исторические сведения отсутствуют.</p>}
    </section>
-   {(report.pendingRegistrations.length>0||report.inspectionProblems.length>0||report.pendingConfigurations.length>0)&&<section className="usd-report-section usd-report-followups">
+   </div></details>
+   {((!attendance&&(report.pendingRegistrations.length>0||report.inspectionProblems.length>0))||report.pendingConfigurations.length>0)&&<details className="usd-report-fold"><summary><span>Задачи после этапа</span><strong>{report.pendingConfigurations.length+(!attendance?report.pendingRegistrations.length+report.inspectionProblems.length:0)}</strong></summary><section className="usd-report-section usd-report-followups">
     <div className="usd-report-heading"><h3>Задачи после этапа</h3><span>Требуют внимания</span></div>
-    {report.pendingRegistrations.length>0&&<div className="usd-report-followup"><h4>Ожидают инспекции ({report.pendingRegistrations.length})</h4><p>{report.pendingRegistrations.map(p=>'№'+p.number+' · '+p.participant).join('; ')}</p></div>}
-    {report.inspectionProblems.length>0&&<div className="usd-report-followup"><h4>Не прошли инспекцию ({report.inspectionProblems.length})</h4><p>{report.inspectionProblems.map(p=>'№'+p.number+' · '+p.participant+' — '+p.reason).join('; ')}</p></div>}
+    {!attendance&&report.pendingRegistrations.length>0&&<div className="usd-report-followup"><h4>Ожидают инспекции ({report.pendingRegistrations.length})</h4><p>{report.pendingRegistrations.map(p=>'№'+p.number+' · '+p.participant).join('; ')}</p></div>}
+    {!attendance&&report.inspectionProblems.length>0&&<div className="usd-report-followup"><h4>Не прошли инспекцию ({report.inspectionProblems.length})</h4><p>{report.inspectionProblems.map(p=>'№'+p.number+' · '+p.participant+' — '+p.reason).join('; ')}</p></div>}
     {report.pendingConfigurations.length>0&&<div className="usd-report-followup"><h4>Оборудование ещё не оформлено ({report.pendingConfigurations.length})</h4><p>{report.pendingConfigurations.map(p=>'№'+p.number+' · '+p.participant+' · '+p.car).join('; ')}</p></div>}
-   </section>}
+   </section></details>}
    <footer className="usd-report-footer"><span>USD · ВНУТРЕННИЙ ОТЧЁТ АДМИНИСТРАТОРА</span><small>Данные актуальны на момент формирования. Публикация результатов осуществляется отдельно.</small></footer>
   </article>}
  </PageFrame>;

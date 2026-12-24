@@ -22,7 +22,7 @@ test('normal public images work and non-image schemes remain blocked',()=>{
 
 test('reloading a member gallery revokes stale authenticated object URLs without touching new photos',async()=>{
  const {readFile}=await import('node:fs/promises');
- const source=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const source=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  assert.match(source,/const portalPhotoUrls=useRef<Set<string>>/);
  assert.match(source,/!active\.has\(url\)\)releasePrivateMediaUrl\(url\)/);
  assert.match(source,/portalPhotoUrls\.current\.clear\(\)/);
@@ -46,7 +46,7 @@ test('public car and participant photos use the protected API route, never priva
 
 test('every public car and participant card uses the visibility-checked media API',async()=>{
  const {readFile}=await import('node:fs/promises');
- for(const name of ['PublicCommunity.tsx','HomeScoreboards.tsx','PremiumHome.tsx']){
+ for(const name of ['AthleteGarage.tsx','AthletePassport.tsx','PublicTeamsPage.tsx','PublicScoreboard.tsx','HomeScoreboards.tsx','PremiumHome.tsx']){
   const source=await readFile(new URL('../src/public/'+name,import.meta.url),'utf8');
   assert.ok(source.includes('publicEntityPhotoSource('),name);
   for(const raw of ['src={p.photoUrl}','src={c.photoUrl}','src={entity.photoUrl}','src={participant?.photoUrl}']){

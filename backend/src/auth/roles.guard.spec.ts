@@ -22,6 +22,20 @@ describe('RolesGuard', () => {
     prisma.role.findUnique.mockResolvedValue({ permissions: { stages: ['view'] } });
   });
 
+  it('voice intake requires registrations.create, including on the LAN',async()=>{
+    const actor={sub:'operator',role:'PARTICIPANT',customRoleId:'role-1'};
+    for(const path of ['/registrations/on-site/voice','/registrations/on-site/voice/prepare']){
+    const ctx=context({method:'POST',path,user:actor},'RegistrationsController');
+    prisma.role.findUnique.mockResolvedValue({permissions:{registrations:['view']}});
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+    prisma.role.findUnique.mockResolvedValue({permissions:{registrations:['create']}});
+    const old=process.env.USD_VENUE_LAN_MODE;
+    try{process.env.USD_VENUE_LAN_MODE='true';await expect(guard.canActivate(ctx)).resolves.toBe(true)}
+    finally{if(old===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=old}
+    await expect(guard.canActivate(context({method:'POST',path,user:{sub:'guest',role:'PARTICIPANT'}},'RegistrationsController'))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+  });
+
   it('always grants the permanent ADMIN role access', async () => {
     const ctx = context({ method: 'DELETE', path: '/results/1', user: { sub: 'admin', role: 'ADMIN' } }, 'ResultsController');
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
@@ -72,6 +86,57 @@ describe('RolesGuard', () => {
     const ctx = context({ method: 'PATCH', path: '/results/1', user: { sub: 'judge', role: 'PARTICIPANT', customRoleId: 'role-1' } }, 'ResultsController');
     await expect(guard.canActivate(ctx)).rejects.toThrow('Изменение и удаление результатов доступно только ADMIN');
     expect(prisma.role.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('allows only personal threaded discussion actions for a custom judge without discussion permissions', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['PARTICIPANT']);
+    const user = { sub: 'judge', role: 'PARTICIPANT', customRoleId: 'role-1' };
+    const comment = '/garage-journal/cars/car-1/articles/article-1/comments/comment-1';
+    const discussion = (method: string, path: string) => context({ method, path, user }, 'GarageDiscussionController');
+    for (const method of ['PUT', 'DELETE']) {
+      await expect(guard.canActivate(discussion(method, comment + '/reaction'))).resolves.toBe(true);
+    }
+    await expect(guard.canActivate(discussion('GET', comment + '/replies/me'))).resolves.toBe(true);
+    expect(prisma.role.findUnique).not.toHaveBeenCalled();
+
+    for (const [method, path] of [
+      ['GET', comment + '/reaction'],
+      ['POST', comment + '/reaction'],
+      ['PATCH', comment + '/replies/me'],
+      ['GET', comment + '/replies/me/other'],
+    ]) {
+      await expect(guard.canActivate(discussion(method, path))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['ADMIN']);
+    await expect(guard.canActivate(discussion('GET', '/garage-journal/admin/reports'))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(discussion('PATCH', '/garage-journal/admin/reports/reply-fixture'))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('allows custom staff to use only explicit personal studio and work PATCH routes', async () => {
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue(['PARTICIPANT']);
+    const user = { sub: 'studio-owner', role: 'PARTICIPANT', customRoleId: 'role-1' };
+    const studio = '/studio-applications/me/cabinet/studio-fixture/works/work-fixture';
+    const action = (method: string, path: string, name = 'StudioApplicationsController') =>
+      guard.canActivate(context({ method, path, user }, name));
+    await expect(action('PATCH', studio + '/document')).resolves.toBe(true);
+    await expect(action('PATCH', studio.toUpperCase() + '/VISIBILITY/')).resolves.toBe(true);
+    const ownerVisibility=studio.replace(/\/works\/work-fixture$/,'/visibility');
+    await expect(action('PATCH',ownerVisibility)).resolves.toBe(true);
+    const order=studio.replace(/work-fixture$/,'order');
+    await expect(action('PATCH',order)).resolves.toBe(true);
+    expect(prisma.role.findUnique).not.toHaveBeenCalled();
+
+    for (const [method, path] of [
+      ['GET', order], ['POST', order], ['PATCH', order+'/extra'],
+      ['GET',ownerVisibility], ['POST',ownerVisibility], ['PATCH',ownerVisibility+'/extra'],
+      ['GET', studio + '/document'], ['POST', studio + '/document'],
+      ['PUT', studio + '/visibility'], ['DELETE', studio + '/visibility'],
+      ['PATCH', studio + '/document/history'], ['PATCH', studio + '/moderation'],
+      ['PATCH', studio.replace('/me/', '/admin/') + '/document'],
+    ]) {
+      await expect(action(method, path)).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    await expect(action('PATCH', studio + '/document', 'StagesController')).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('keeps built-in role restrictions when no custom role is assigned', async () => {
@@ -202,5 +267,14 @@ describe('RolesGuard', () => {
     const byOtherProfile = context({ method: 'GET', path: '/disqualifications/participant/other/stage/one', user }, 'DisqualificationsController');
     await expect(guard.canActivate(byOtherProfile)).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it.each(['/results/admin/bassrace/preview', '/RESULTS/ADMIN/BASSRACE/PREVIEW/', '/results/admin/bassrace/commit', '/results/result-1/delete'])(
+    'reserves administrative result operations to ADMIN at %s',
+    async (path) => {
+      prisma.role.findUnique.mockResolvedValue({ permissions: { results: ['view', 'create', 'update', 'delete'] } });
+      const ctx = context({ method: 'POST', path, user: { sub: 'judge', role: 'PARTICIPANT', customRoleId: 'role-1' } }, 'ResultsController');
+      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+    },
+  );
 
 });

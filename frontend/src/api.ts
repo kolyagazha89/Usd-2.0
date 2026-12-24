@@ -1,11 +1,12 @@
 import {registerPrivateMediaUrl,releasePrivateMediaUrl as releaseTrustedMediaUrl,clearPrivateMediaUrls} from './private-media-urls';
 import {resolveUsdApiBase} from './venue-api-config';
-import {fetchWithPublicReadRetry} from './public-read-retry';
+import {createInFlightReads} from './public/in-flight-reads';
+import {fetchWithPublicReadRetry,publicSettingsRetryAt} from './public-read-retry';
 const venueRuntime = window as Window & {__USD_VENUE_MODE__?:unknown;__USD_VENUE_API_BASE__?:unknown};
 const API_BASE = resolveUsdApiBase(import.meta.env.VITE_API_URL as string|undefined,
   venueRuntime.__USD_VENUE_MODE__,venueRuntime.__USD_VENUE_API_BASE__);
 
-type ApiError = Error & { status?: number; debug?: string; responseBody?: unknown; requestPath?: string };
+type ApiError = Error & { status?: number; retryAt?: number; debug?: string; responseBody?: unknown; requestPath?: string };
 let accessToken: string | null = null;
 let refreshPromise: Promise<AuthResponse | null> | null = null;
 let logoutPromise: Promise<void> | null = null;
@@ -14,6 +15,11 @@ let loginInProgress = false;
 const pendingAuthRequests = new Set<Promise<AuthResponse>>();
 // Prevent an in-flight refresh response from restoring credentials after logout.
 let authGeneration = 0;
+function notifyAuthContextChange(){
+  if(typeof window!=='undefined')window.dispatchEvent(new (window.Event??Event)('usd:auth-context-changed'));
+}
+const publicReads=createInFlightReads();
+const coalesciblePublicRead=/^\/(?:stages\/public(?:\/[^/?]+)?|results\/stage\/[^/?]+|records\/current|site-settings\/public|participants\/directory)(?:\?.*)?$/;
 // Cleanup of the pre-cookie auth scheme; storage may be disabled.
 function purgeLegacyRefreshToken(){try{window.localStorage.removeItem('usd_refresh_token')}catch{/* blocked storage */}}
 
@@ -21,14 +27,18 @@ export type Role = 'ADMIN' | 'PARTICIPANT';
 export type CustomRoleInfo = { id:string; key:string; name:string; permissions:Record<string,string[]> };
 export type User = { id:string; email:string; name?:string|null; role:Role; emailVerifiedAt?:string|null; participantId?:string|null; customRoleId?:string|null; customRole?:CustomRoleInfo|null };
 export type AuthResponse = { success?:boolean; accessToken:string; user:User };
+export type DashboardStage = {
+  id:string;stageNumber:number;calendarNumber?:number|null;stageKind?:string;
+  name:string;city:string|null;date:string;status?:string;
+};
 export type Dashboard = {
   success:boolean; generatedAt:string;
   overview:{participants:number;cars:number;stages:number;registrations:number;results:number;records:number;appearances?:number;currentRecords?:number};
-  currentStage:{id:string;stageNumber:number;name:string;city:string|null;date:string;registrationOpen:boolean;status:string}|null;
+  currentStage:(DashboardStage & {registrationOpen:boolean;status:string})|null;
   attention:{openStages:number;pendingInspections:number;failedInspections:number;resultsToday:number;activeDisqualifications:number;unresolvedImports:number};
   activeRegistrationStats:{registrations:number;participants:number;cars:number};
-  upcomingStages:Array<{id:string;stageNumber:number;name:string;city:string|null;date:string;registrationOpen:boolean}>;
-  recentStages:Array<{id:string;stageNumber:number;name:string;city:string;date:string}>;
+  upcomingStages:Array<DashboardStage & {registrationOpen:boolean}>;
+  recentStages:DashboardStage[];
 };
 
 /** Public CA download: one mobile-friendly link from the online USD API. */
@@ -47,7 +57,7 @@ const PUBLIC_AUTH_ENDPOINT = /^\/auth\/(?:login|register|refresh|logout|forgot-p
 async function request<T>(path:string, init:RequestInit={}, retry=true):Promise<T>{
   const generation=authGeneration;
   const headers=new Headers(init.headers);
-  if(init.body && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
+  if(init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type','application/json');
   if(accessToken) headers.set('Authorization',`Bearer ${accessToken}`);
   const sessionBound=headers.has('Authorization');
 
@@ -74,6 +84,7 @@ async function request<T>(path:string, init:RequestInit={}, retry=true):Promise<
     if(!response.ok){
       const e=new Error(data?.message ?? 'Произошла ошибка запроса') as ApiError;
       e.status=response.status;
+      if(response.status===429&&(init.method??'GET')==='GET')e.retryAt=publicSettingsRetryAt(path,response);
       e.responseBody=data;
       e.requestPath=path;
       if(new URLSearchParams(window.location.search).get('debug')==='1'){
@@ -111,6 +122,7 @@ export async function login(email:string,password:string){
     const generation=++authGeneration;
     accessToken=null;
     clearPrivateMediaUrls();
+    notifyAuthContextChange();
     // Generation checks cannot undo an older response's Set-Cookie. Finish
     // refresh before login, and prevent new refreshes until login settles.
     if(refreshPromise)await refreshPromise;
@@ -142,10 +154,12 @@ export async function refresh(){
 }
 export function clearAuthSession(){
   authGeneration++;
+  publicReads.clear();
   refreshPromise=null;
   accessToken=null;
   clearPrivateMediaUrls();
   purgeLegacyRefreshToken();
+  notifyAuthContextChange();
 }
 export async function logout(){
   if(logoutPromise)return logoutPromise;
@@ -165,12 +179,27 @@ export async function logout(){
   return pending;
 }
 export async function me(){return request<User>('/auth/me');}
+/** Read the guard's current authenticated identity, not cached cabinet state. */
+export function getVerifiedSession(signal:AbortSignal){
+ return request<{sub:string;participantId?:string}>('/auth/me',{cache:'no-store',signal});
+}
+// On a venue network keep the permanent sport locator out of HTTP request URLs.
+export function readVenueSportsPass<T>(stageId:string,token:string){
+ return request<T>('/inspections/venue-pass?stageId='+encodeURIComponent(stageId),{cache:'no-store',headers:{'X-USD-Sport-Locator':token}});
+}
 export async function getDashboard(){return request<Dashboard>('/statistics/dashboard');}
 export async function getStageStatistics(stageId:string){return request<any>('/statistics/stages/'+encodeURIComponent(stageId));}
 export async function getDataQuality(){return request<{success:boolean;generatedAt:string;counts:{total:number;error:number;warning:number;info:number};healthy:boolean;issues?:any[]}>('/statistics/data-quality/report');}
 export async function prepareHistoricalImport(){return apiPost<any>('/imports/historical/prepare',{});}
-export async function getAudit(page=1,limit=50,entity='',action=''){const q=new URLSearchParams({page:String(page),limit:String(limit)});if(entity)q.set('entity',entity);if(action)q.set('action',action);return request<any>(`/statistics/audit?${q}`);}
-export async function apiGet<T=any>(path:string){return request<T>(path);}
+export async function getAudit(page=1,limit=50,entity='',action='',filters:{search?:string;from?:string;to?:string}={}){const q=new URLSearchParams({page:String(page),limit:String(limit)});if(entity)q.set('entity',entity);if(action)q.set('action',action);if(filters.search)q.set('search',filters.search);if(filters.from)q.set('from',filters.from);if(filters.to)q.set('to',filters.to);return request<any>(`/statistics/audit?${q}`);}
+// Probing a mounted writer must not replace its unsaved DOM with an auth screen.
+ // Every write and normal protected read still use the original refresh protocol.
+export async function readMountedJournalCapabilities<T>(base:string){return request<T>(base+'/mine?page=0',{cache:'no-store'},false);}
+export async function apiGet<T=any>(path:string){return coalesciblePublicRead.test(path)?publicReads.run(authGeneration+':'+path,()=>request<T>(path)):request<T>(path);}
+// Resolve an uncertain owner mutation from current private data, never a cached cabinet response.
+export function readFreshStudioCabinet<T>(){return request<T>('/studio-applications/me/cabinet',{cache:'no-store'});}
+// Starting a studio reader must not join an older in-flight settings request.
+export function apiGetFreshStudioSettings<T>(){return request<T>('/site-settings/public?view=site',{cache:'no-store'});}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}
@@ -178,7 +207,18 @@ export async function apiDelete<T=any>(path:string){return request<T>(path,{meth
 
 export function releasePrivateMediaUrl(url:string){releaseTrustedMediaUrl(url);}
 export async function getPrivateMediaObjectUrl(targetType:string,targetId:string):Promise<string>{
-  const path='/media/private-file/'+encodeURIComponent(targetType)+'/'+encodeURIComponent(targetId);
+  return getPrivateMediaAtPath('/media/private-file/'+encodeURIComponent(targetType)+'/'+encodeURIComponent(targetId));
+}
+const studioPhotoPath=(studioId:string)=>'/studio-applications/me/cabinet/'+encodeURIComponent(studioId)+'/photos';
+export function uploadStudioWorkPhoto(studioId:string,file:File){
+  const form=new FormData();
+  form.append('file',file);
+  return request<{id:string}>(studioPhotoPath(studioId),{method:'POST',body:form});
+}
+export function getPrivateStudioWorkPhoto(studioId:string,photoId:string){
+  return getPrivateMediaAtPath(studioPhotoPath(studioId)+'/'+encodeURIComponent(photoId));
+}
+async function getPrivateMediaAtPath(path:string):Promise<string>{
   const read=async(retry:boolean):Promise<string>=>{
     const generation=authGeneration;
     const headers=new Headers();
@@ -233,15 +273,6 @@ export async function linkHistoricalProfile(participantId:string){
 }
 
 
-export async function chatAssistant(message:string){return apiPost<any>('/assistant/chat',{message});}
-export async function getAssistantRequests(){return apiGet<any>('/assistant/requests');}
-export async function createAssistantRequest(body:any){return apiPost<any>('/assistant/requests',body);}
-export async function submitAssistantRequest(id:string){return apiPatch<any>('/assistant/requests/'+encodeURIComponent(id)+'/submit',{});}
-export async function approveAssistantRequest(id:string,confirmation:string){return apiPatch<any>('/assistant/requests/'+encodeURIComponent(id)+'/approve',{confirmation});}
-export async function rejectAssistantRequest(id:string){return apiPatch<any>('/assistant/requests/'+encodeURIComponent(id)+'/reject',{});}
-export async function applyAssistantRequest(id:string){return apiPatch<any>('/assistant/requests/'+encodeURIComponent(id)+'/apply',{});}
-export async function getAssistantFunctions(){return apiGet<any>('/assistant/functions');}
-export async function executeAssistantFunction(code:string,body:any={}){return apiPost<any>('/assistant/functions/'+encodeURIComponent(code)+'/execute',body);}
 
 export async function uploadSiteAsset(assetKey:string,file:File){
   if(!file.type) throw new Error('Не удалось определить тип изображения');
@@ -284,6 +315,16 @@ export async function uploadTeamPostPhoto(postId:string,file:File):Promise<strin
 }
 export function getTeamPostPhotoUrl(targetId:string):string{
   return `${API_BASE}/media/public-file/SITE_ASSET/${encodeURIComponent(targetId)}`;
+}
+
+export async function uploadExternalAchievementProof(file:File){
+  const prepared=await prepareMediaUpload('EXTERNAL_ACHIEVEMENT_PROOF','me',file.type);
+  if(!prepared?.uploadToken)throw new Error('Сервер не подготовил загрузку документа');
+  const completed=await request<{proofUploadId?:string}>('/media/upload',{
+    method:'PUT',headers:{'Content-Type':file.type,'X-Upload-Token':prepared.uploadToken},body:file,
+  },false);
+  if(!completed.proofUploadId)throw new Error('Не удалось сохранить подтверждение');
+  return completed.proofUploadId;
 }
 
 export async function uploadEntityPhoto(targetType:'PARTICIPANT_PHOTO'|'CAR_PHOTO',targetId:string,file:File){
@@ -336,3 +377,20 @@ export async function trackPublicTrafficView(path:string):Promise<void>{
 
 export async function previewComponentBrandMerge(body:{sourceId:string;targetId:string;scope:string}){return apiPost<any>('/site-settings/component-brands/preview',body);}
 export async function mergeComponentBrands(body:{sourceId:string;targetId:string;scope:string;revision:string}){return apiPost<any>('/site-settings/component-brands/merge',body);}
+
+export function getPublicGaragePhotoUrl(assetId:string){
+  return `${API_BASE}/media/public-file/SITE_ASSET/${encodeURIComponent(assetId)}`;
+}
+export async function uploadGarageJournalPhoto(entryId:string,file:File){
+  if(!/^[a-f0-9-]{36}$/i.test(entryId))throw new Error('Сначала сохраните черновик.');
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error('Подойдут фотографии JPG, PNG или WebP.');
+  if(file.size<=0||file.size>10*1024*1024)throw new Error('Размер фотографии: не более 10 МБ.');
+  const targetId='garage-journal-'+entryId+'-'+crypto.randomUUID();
+  const prepared=await prepareMediaUpload('SITE_ASSET',targetId,file.type);
+  if(!prepared?.uploadToken)throw new Error('Не удалось начать загрузку фотографии.');
+  const completed=await request<{success:boolean;targetId?:string}>('/media/upload',{
+    method:'PUT',headers:{'Content-Type':file.type,'X-Upload-Token':prepared.uploadToken},body:file,
+  },false);
+  if(!completed?.success||completed.targetId!==targetId)throw new Error('Загрузка фотографии не завершилась.');
+  return targetId;
+}

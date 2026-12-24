@@ -1,10 +1,12 @@
+import {AdminEquipmentReviews} from '../equipment/EquipmentReviews';
+import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {CatalogWorkspace} from './CatalogWorkspace';
 import {SearchableSelect} from './FormComponents';
 import CollapsibleFilters from '../CollapsibleFilters';
 import {useEffect,useState} from 'react';
 import {filterComponentRequests} from './component-request-filter';
 import {AlertTriangle,Check,CheckCircle2,Layers,Package,Plus,RefreshCw,Search,Trash2,Pencil,DownloadCloud} from 'lucide-react';
-import {activationCounts,archiveCatalogBrand,archiveCatalogModel,editComponentModel,enableAllCatalogItems,renameComponentBrand,toggleCatalogBrand,toggleCatalogModel,type ComponentCatalog} from './component-catalog-management';
+import {activationCounts,archiveCatalogBrand,archiveCatalogModel,editComponentModel,editCatalogEvidence,enableAllCatalogItems,renameComponentBrand,toggleCatalogBrand,toggleCatalogModel,type ComponentCatalog} from './component-catalog-management';
 import {getSiteSettings,updateSiteSettings,getComponentCatalogRequests,approveComponentCatalogRequest,rejectComponentCatalogRequest,retryComponentCatalogRequestEmail,previewComponentBrandMerge,mergeComponentBrands} from '../api';
 import {parseAudioCatalogCsv,planAudioCatalogImport,type AudioCsvRow,MAX_AUDIO_CSV_BYTES} from './catalog-csv-import';
 
@@ -29,20 +31,30 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  const [importRows,setImportRows]=useState<AudioCsvRow[]|null>(null),[importFilename,setImportFilename]=useState(''),[importConfirmed,setImportConfirmed]=useState(false);
  const [brand,setBrand]=useState(''),[category,setCategory]=useState<CatalogCategory>('HEAD_UNIT'),[modelBrand,setModelBrand]=useState(''),[model,setModel]=useState(''),[confirmRemoveKey,setConfirmRemoveKey]=useState(''),[requests,setRequests]=useState<any[]>([]),[requestBusy,setRequestBusy]=useState(''),[requestNote,setRequestNote]=useState<Record<string,string>>({}),[lifecycleFilter,setLifecycleFilter]=useState<'ALL'|'ACTIVE'|'DISCONTINUED'>('ALL');
  const [activityFilter,setActivityFilter]=useState<'ALL'|'ENABLED'|'DISABLED'|'ARCHIVED'>('ALL');
- const [modelPage,setModelPage]=useState(1),[requestPage,setRequestPage]=useState(1);
  const [mergeSource,setMergeSource]=useState(''),[mergeTarget,setMergeTarget]=useState(''),[mergeScope,setMergeScope]=useState('CATEGORY'),[mergePreview,setMergePreview]=useState<any>(null);
- const requestedTab=new URLSearchParams(routePath.split('?')[1]??'').get('tab')==='requests'?'requests':'catalog';
+ const desiredTab=new URLSearchParams(routePath.split('?')[1]??'').get('tab');
+ const requestedTab=desiredTab==='reviews'||desiredTab==='requests'?desiredTab:'catalog';
  const [workspace,setWorkspace]=useState<'browse'|'manage'|'import'>('browse');
- const [tab,setTab]=useState<'catalog'|'requests'>(requestedTab),[requestStatus,setRequestStatus]=useState('PENDING'),[requestCategory,setRequestCategory]=useState('ALL'),[requestQuery,setRequestQuery]=useState(''),[requestError,setRequestError]=useState('');
- const [editor,setEditor]=useState<{kind:'brand'|'model';id:string;value:string;brand:string}|null>(null);
+ const [tab,setTab]=useState<'catalog'|'requests'|'reviews'>(requestedTab),[requestStatus,setRequestStatus]=useState('PENDING'),[requestCategory,setRequestCategory]=useState('ALL'),[requestQuery,setRequestQuery]=useState(''),[requestError,setRequestError]=useState('');
+ const [editor,setEditor]=useState<{kind:'brand'|'model';id:string;value:string;brand:string;
+  evidence?:{url:string;checkedOn:string;specs:string;initial:string;dirty:boolean}}|null>(null);
+ const editModelEvidence=(item:any)=>{
+  const source=item.evidence?.url??'',checkedOn=item.evidence?.checkedOn??'';
+  const specs=Array.isArray(item.specs)?item.specs.map((row:any)=>row.name+': '+row.value).join('\n'):'';
+  setEditor({kind:'model',id:item.id,value:item.model,brand:item.brand,
+   evidence:{url:source,checkedOn,specs,initial:JSON.stringify([item.evidence??null,item.specs??[]]),dirty:false}});
+ };
+ const patchEvidence=(field:'url'|'checkedOn'|'specs',value:string)=>{
+  if(editor?.evidence)setEditor({...editor,evidence:{...editor.evidence,[field]:value,dirty:true}});
+ };
  const [confirmBulkScope,setConfirmBulkScope]=useState<'ALL'|CatalogCategory|null>(null);
- const selectCategory=(next:CatalogCategory)=>{setCategory(next);setMergeSource('');setMergeTarget('');setMergePreview(null);setModelBrand('');setModelPage(1);setEditor(null);setConfirmBulkScope(null);setConfirmRemoveKey('');setError('');setNotice('')};
+ const selectCategory=(next:CatalogCategory)=>{setCategory(next);setMergeSource('');setMergeTarget('');setMergePreview(null);setModelBrand('');setEditor(null);setConfirmBulkScope(null);setConfirmRemoveKey('');setError('');setNotice('')};
  const load=async()=>{setLoading(true);setError('');try{const r=await getSiteSettings();const raw=r?.settings??{};const catalogs=raw.catalogs??{};setSettings({...raw,catalogs:{...catalogs,vibrationBrands:Array.isArray(catalogs.vibrationBrands)?catalogs.vibrationBrands:DEFAULT_VIBRATION_BRANDS,componentBrands:Array.isArray(catalogs.componentBrands)?catalogs.componentBrands:[],componentModels:Array.isArray(catalogs.componentModels)?catalogs.componentModels:[],batteryTypes:Array.isArray(catalogs.batteryTypes)?catalogs.batteryTypes:[],teams:Array.isArray(catalogs.teams)?catalogs.teams:[]}})}catch(e){setError(e instanceof Error?e.message:'Не удалось загрузить справочник')}finally{setLoading(false)}};
  const loadRequests=async()=>{setRequestError('');try{const r=await getComponentCatalogRequests();setRequests(Array.isArray(r?.items)?r.items:[])}catch(e){setRequestError(e instanceof Error?e.message:'Не удалось загрузить запросы')}};
  useEffect(()=>{void load();if(!vibration)void loadRequests()},[]);
  useEffect(()=>setTab(requestedTab),[requestedTab]);
  const filteredRequests=filterComponentRequests(requests,requestStatus,requestCategory,requestQuery);
- const requestPages=Math.max(1,Math.ceil(filteredRequests.length/20)),actualRequestPage=Math.min(requestPage,requestPages);
+ const requestList=useIncrementalRows('component-requests',filteredRequests,JSON.stringify([requestStatus,requestCategory,requestQuery]),20);
  const catalogs=settings?.catalogs??{vibrationBrands:DEFAULT_VIBRATION_BRANDS,componentBrands:[],componentModels:[],teams:[]};
  const addBatteryType=async()=>{
   const code=batteryCode.trim().toUpperCase(),name=batteryName.trim();
@@ -74,8 +86,16 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  };
  const saveEditor=async()=>{
   if(!editor)return;
-  const ok=await applyCatalogAction(c=>editor.kind==='brand'?
-   renameComponentBrand(c,editor.id,editor.value):editComponentModel(c,editor.id,editor.value,editor.brand),'Изменения сохранены');
+  const ok=await applyCatalogAction(c=>{
+   if(editor.kind==='brand')return renameComponentBrand(c,editor.id,editor.value);
+   const next=editComponentModel(c,editor.id,editor.value,editor.brand),source=editor.evidence;
+   if(!source?.dirty)return next;
+   const current=c.componentModels.find(item=>item.id===editor.id);
+   if(JSON.stringify([current?.evidence??null,current?.specs??[]])!==source.initial){
+    throw new Error('Другой администратор изменил характеристики. Откройте свежую редакцию.');
+   }
+   return editCatalogEvidence(next,editor.id,source.url,source.checkedOn,source.specs);
+  },'Изменения сохранены');
   if(ok){if(editor.kind==='brand'&&modelBrand) setModelBrand('');setEditor(null)}
  };
  const deleteCatalogEntry=async(kind:'brand'|'model',id:string)=>{
@@ -95,9 +115,7 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  const selectBrands=(catalogs.componentBrands as any[]).filter((x:any)=>x.category===category&&!x.isArchived).sort((a:any,b:any)=>a.name.localeCompare(b.name,'ru'));
  const models=(catalogs.componentModels as any[]).filter((x:any)=>x.category===category&&(!modelBrand||x.brand===modelBrand)).filter(matchesActivity).filter((x:any)=>lifecycleFilter==='ALL'||(x.lifecycle??'UNKNOWN')===lifecycleFilter).filter((x:any)=>!query||[x.brand,x.model].join(' ').toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru'))).sort((a:any,b:any)=>a.brand.localeCompare(b.brand,'ru')||a.model.localeCompare(b.model,'ru'));
  const componentCatalog=catalogs as ComponentCatalog;
- const modelPages=Math.max(1,Math.ceil(models.length/20));
- const actualModelPage=Math.min(modelPage,modelPages);
- const visibleModels=models.slice((actualModelPage-1)*20,actualModelPage*20);
+ const modelList=useIncrementalRows('component-models',models,JSON.stringify([category,query,activityFilter,lifecycleFilter,modelBrand]),20);const visibleModels=modelList.rows;
  const categoryCounts=activationCounts(componentCatalog,category);
  const allCounts=activationCounts(componentCatalog,'ALL');
  const addComponentBrand=async()=>{
@@ -175,7 +193,8 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
  if(loading)return <PageFrame title={vibration?'Виброизоляция':'Комплектующие'} subtitle="Управляемый справочник для конфигураций автомобилей"><LoadingPage/></PageFrame>;
  return <PageFrame className={!vibration?'catalog-workspace-page':undefined} title={vibration?'Виброизоляция':'Комплектующие'} subtitle={vibration?'Марки виброизоляции, доступные при описании конфигурации автомобиля':'Каталог марок и моделей оборудования автозвука по категориям'} action={<button className="secondary-button compact" onClick={()=>void load()}><RefreshCw size={14}/>Обновить</button>}>
  {error&&<div className="form-error"><AlertTriangle size={16}/><span>{error}</span></div>}{notice&&<div className="notice"><CheckCircle2 size={16}/>{notice}</div>}
- {!vibration&&<nav className="catalog-category-tabs" aria-label="Разделы комплектующих"><button type="button" className={'secondary-button compact '+(tab==='catalog'?'active':'')} aria-pressed={tab==='catalog'} onClick={()=>setTab('catalog')}>Каталог</button><button type="button" className={'secondary-button compact '+(tab==='requests'?'active':'')} aria-pressed={tab==='requests'} onClick={()=>setTab('requests')}>Запросы · {requests.filter(x=>x.status==='PENDING').length}</button></nav>}
+ {!vibration&&<nav className="catalog-category-tabs" aria-label="Разделы комплектующих"><button type="button" className={'secondary-button compact '+(tab==='catalog'?'active':'')} aria-pressed={tab==='catalog'} onClick={()=>setTab('catalog')}>Каталог</button><button type="button" className={'secondary-button compact '+(tab==='requests'?'active':'')} aria-pressed={tab==='requests'} onClick={()=>setTab('requests')}>Запросы · {requests.filter(x=>x.status==='PENDING').length}</button><button type="button" className={'secondary-button compact '+(tab==='reviews'?'active':'')} aria-pressed={tab==='reviews'} onClick={()=>setTab('reviews')}>Отзывы</button></nav>}
+ {!vibration&&tab==='reviews'&&<AdminEquipmentReviews/>}
  {!vibration&&tab==='catalog'&&<nav className="catalog-workspace-tabs" role="group" aria-label="Рабочие вкладки каталога">
   <button type="button" aria-pressed={workspace==='browse'} className={workspace==='browse'?'active':''} onClick={()=>setWorkspace('browse')}>Каталог</button>
   <button type="button" aria-pressed={workspace==='manage'} className={workspace==='manage'?'active':''} onClick={()=>setWorkspace('manage')}>Управление</button>
@@ -199,7 +218,7 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
    <button type="button" className="secondary-button compact" disabled={saving} onClick={()=>{setImportRows(null);setImportFilename('');setImportConfirmed(false)}}>Отменить импорт</button>
   </div>}
  </section>}
- { !vibration && tab==='requests' && <div className="panel component-request-queue"><PanelTitle title={`Очередь запросов участников · ${requests.filter((x:any)=>x.status==='PENDING').length}`} icon={Package}/><p className="settings-help">Запросы доступны здесь и в центре уведомлений ADMIN; на подключённые устройства отправляются PUSH. После добавления модели участник получает сервисное письмо.</p><div className="catalog-add-row catalog-request-filters"><label>Статус<select value={requestStatus} onChange={e=>{setRequestStatus(e.target.value);setRequestPage(1)}}><option value="PENDING">Ожидают</option><option value="RESOLVED">Рассмотрены</option><option value="ALL">Все</option></select></label><label>Категория<select value={requestCategory} onChange={e=>{setRequestCategory(e.target.value);setRequestPage(1)}}><option value="ALL">Все категории</option>{CATALOG_CATEGORIES.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label><label>Поиск<input value={requestQuery} onChange={e=>{setRequestQuery(e.target.value);setRequestPage(1)}} placeholder="Марка, модель или участник"/></label></div>{requestError?<div role="alert" className="form-error">{requestError} <button type="button" className="secondary-button compact" onClick={()=>void loadRequests()}>Повторить</button></div>:filteredRequests.length===0?<Empty text="Запросов по фильтру нет"/>:<div className="catalog-list">{filteredRequests.slice((actualRequestPage-1)*20,actualRequestPage*20).map((item:any)=><article className="catalog-request-row" key={item.id}><div className="catalog-model-label"><strong>{item.brand} {item.model}</strong><small>{CATALOG_CATEGORIES.find(x=>x.value===item.category)?.label??item.category} · {item.userEmail}</small><small>{new Date(item.createdAt).toLocaleString('ru-RU')} · {item.status==='PENDING'?'Ожидает':item.status==='APPROVED'?'Добавлено':'Отклонено'}</small><small>Администраторам: центр уведомлений и PUSH{item.status==='APPROVED'?' · письмо участнику: '+(item.participantEmailStatus==='PROVIDER_ACCEPTED'?'провайдер принял':item.participantEmailStatus==='FAILED'?'ошибка отправки':'ожидает отправки'):''}</small>{item.details&&<p>{item.details}</p>}{item.adminNote&&<small>Комментарий: {item.adminNote}</small>}</div>{(item.status==='APPROVED'&&item.participantEmailStatus==='FAILED')&&<button className="secondary-button compact" disabled={!!requestBusy} onClick={async()=>{setRequestBusy(item.id);try{await retryComponentCatalogRequestEmail(item.id);const r=await getComponentCatalogRequests();setRequests(r.items??[])}catch(e){setError(e instanceof Error?e.message:'Не удалось повторить отправку письма')}finally{setRequestBusy('')}}}>Повторить отправку письма</button>}{item.status==='PENDING'&&<div className="catalog-request-actions"><input aria-label="Комментарий участнику по запросу оборудования" value={requestNote[item.id]??''} onChange={e=>setRequestNote(s=>({...s,[item.id]:e.target.value}))} placeholder="Комментарий участнику (необязательно)"/><div className="catalog-category-tabs"><button className="primary-button compact" disabled={!!requestBusy} onClick={async()=>{setRequestBusy(item.id);try{await approveComponentCatalogRequest(item.id,requestNote[item.id]);const r=await getComponentCatalogRequests();setRequests(r.items??[]);await load()}catch(e){setError(e instanceof Error?e.message:'Не удалось добавить комплектующее')}finally{setRequestBusy('')}}}>{requestBusy===item.id?'Обработка…':'Добавить и уведомить'}</button><button className="secondary-button compact" disabled={!!requestBusy} onClick={async()=>{setRequestBusy(item.id);try{await rejectComponentCatalogRequest(item.id,requestNote[item.id]);const r=await getComponentCatalogRequests();setRequests(r.items??[])}catch(e){setError(e instanceof Error?e.message:'Не удалось отклонить запрос')}finally{setRequestBusy('')}}}>Отклонить</button></div></div>}</article>)}</div>}{requestPages>1&&<div className="list-pagination" role="navigation" aria-label="Страницы запросов"><span>Страница {actualRequestPage} / {requestPages}</span><button className="secondary-button compact" disabled={actualRequestPage<=1} onClick={()=>setRequestPage(actualRequestPage-1)}>Назад</button><button className="secondary-button compact" disabled={actualRequestPage>=requestPages} onClick={()=>setRequestPage(actualRequestPage+1)}>Вперёд</button></div>}</div> }
+ { !vibration && tab==='requests' && <div className="panel component-request-queue"><PanelTitle title={`Очередь запросов участников · ${requests.filter((x:any)=>x.status==='PENDING').length}`} icon={Package}/><p className="settings-help">Запросы доступны здесь и в центре уведомлений ADMIN; на подключённые устройства отправляются PUSH. После добавления модели участник получает сервисное письмо.</p><div className="catalog-add-row catalog-request-filters"><label>Статус<select value={requestStatus} onChange={e=>{setRequestStatus(e.target.value);}}><option value="PENDING">Ожидают</option><option value="RESOLVED">Рассмотрены</option><option value="ALL">Все</option></select></label><label>Категория<select value={requestCategory} onChange={e=>{setRequestCategory(e.target.value);}}><option value="ALL">Все категории</option>{CATALOG_CATEGORIES.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label><label>Поиск<input value={requestQuery} onChange={e=>{setRequestQuery(e.target.value);}} placeholder="Марка, модель или участник"/></label></div>{requestError?<div role="alert" className="form-error">{requestError} <button type="button" className="secondary-button compact" onClick={()=>void loadRequests()}>Повторить</button></div>:filteredRequests.length===0?<Empty text="Запросов по фильтру нет"/>:<div className="catalog-list">{requestList.rows.map((item:any)=><article className="catalog-request-row" key={item.id}><div className="catalog-model-label"><strong>{item.brand} {item.model}</strong><small>{CATALOG_CATEGORIES.find(x=>x.value===item.category)?.label??item.category} · {item.userEmail}</small><small>{new Date(item.createdAt).toLocaleString('ru-RU')} · {item.status==='PENDING'?'Ожидает':item.status==='APPROVED'?'Добавлено':'Отклонено'}</small><small>Администраторам: центр уведомлений и PUSH{item.status==='APPROVED'?' · письмо участнику: '+(item.participantEmailStatus==='PROVIDER_ACCEPTED'?'провайдер принял':item.participantEmailStatus==='FAILED'?'ошибка отправки':'ожидает отправки'):''}</small>{item.details&&<p>{item.details}</p>}{item.adminNote&&<small>Комментарий: {item.adminNote}</small>}</div>{(item.status==='APPROVED'&&item.participantEmailStatus==='FAILED')&&<button className="secondary-button compact" disabled={!!requestBusy} onClick={async()=>{setRequestBusy(item.id);try{await retryComponentCatalogRequestEmail(item.id);const r=await getComponentCatalogRequests();setRequests(r.items??[])}catch(e){setError(e instanceof Error?e.message:'Не удалось повторить отправку письма')}finally{setRequestBusy('')}}}>Повторить отправку письма</button>}{item.status==='PENDING'&&<div className="catalog-request-actions"><input aria-label="Комментарий участнику по запросу оборудования" value={requestNote[item.id]??''} onChange={e=>setRequestNote(s=>({...s,[item.id]:e.target.value}))} placeholder="Комментарий участнику (необязательно)"/><div className="catalog-category-tabs"><button className="primary-button compact" disabled={!!requestBusy} onClick={async()=>{setRequestBusy(item.id);try{await approveComponentCatalogRequest(item.id,requestNote[item.id]);const r=await getComponentCatalogRequests();setRequests(r.items??[]);await load()}catch(e){setError(e instanceof Error?e.message:'Не удалось добавить комплектующее')}finally{setRequestBusy('')}}}>{requestBusy===item.id?'Обработка…':'Добавить и уведомить'}</button><button className="secondary-button compact" disabled={!!requestBusy} onClick={async()=>{setRequestBusy(item.id);try{await rejectComponentCatalogRequest(item.id,requestNote[item.id]);const r=await getComponentCatalogRequests();setRequests(r.items??[])}catch(e){setError(e instanceof Error?e.message:'Не удалось отклонить запрос')}finally{setRequestBusy('')}}}>Отклонить</button></div></div>}</article>)}</div>}<AdminLoadMore label="запросов комплектующих" total={filteredRequests.length} shown={requestList.rows.length} onMore={requestList.showMore} busy={Boolean(requestBusy)}/></div> }
 
  {(vibration||tab==='catalog')&&(vibration?<><div className="panel catalog-add-panel"><PanelTitle title="Добавить марку" icon={Layers}/><p className="settings-help">Здесь хранятся только бренды виброизоляции — без шумоизоляции и прочих материалов.</p><form className="catalog-add-row" onSubmit={e=>{e.preventDefault();void addVibrationBrand()}}><input aria-label="Марка виброизоляции" value={brand} onChange={e=>setBrand(e.target.value)} placeholder="Например, STP, ComfortMat, Audior" required/><button className="primary-button compact" disabled={saving||!brand.trim()}><Plus size={15}/>Добавить</button></form></div><div className="panel"><PanelTitle title={'Марки в справочнике · '+catalogs.vibrationBrands.length} icon={Layers}/><div className="catalog-chip-list">{catalogs.vibrationBrands.filter((x:string)=>x.toLocaleLowerCase('ru').includes(query.toLocaleLowerCase('ru'))).map((x:string)=><div className="catalog-chip" key={x}><strong>{x}</strong>{confirmRemoveKey==='vibration:'+x?<span className="inline-confirm-actions"><span>Удалить марку?</span><button className="danger-button compact" disabled={saving} onClick={()=>void removeVibrationBrand(x)}>Подтвердить</button><button className="secondary-button compact" onClick={()=>setConfirmRemoveKey("")}>Отмена</button></span>:<button className="icon-button danger" disabled={saving} title={'Удалить '+x} onClick={()=>setConfirmRemoveKey('vibration:'+x)}><Trash2 size={14}/></button>}</div>)}{!catalogs.vibrationBrands.length&&<Empty text="Добавьте первую марку виброизоляции"/>}</div></div></>:<>
 {workspace!=='import'&&<section className="panel catalog-category-panel">
@@ -232,15 +251,15 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
   </div>}
  </section>}
  {workspace==='browse'&&<div className="toolbar catalog-filter-bar">
-  <div className="search-box"><Search size={15}/><input value={query} aria-label="Поиск по брендам и моделям" onChange={e=>{setQuery(e.target.value);setModelBrand('');setModelPage(1)}} placeholder="Поиск марки или модели"/></div>
+  <div className="search-box"><Search size={15}/><input value={query} aria-label="Поиск по брендам и моделям" onChange={e=>{setQuery(e.target.value);setModelBrand('');}} placeholder="Поиск марки или модели"/></div>
   <CollapsibleFilters activeCount={Number(activityFilter!=='ALL')}><label className="catalog-filter-label">Статус
-   <select value={activityFilter} onChange={e=>{setActivityFilter(e.target.value as typeof activityFilter);setModelPage(1)}} aria-label="Статус записей справочника">
+   <select value={activityFilter} onChange={e=>{setActivityFilter(e.target.value as typeof activityFilter);}} aria-label="Статус записей справочника">
     <option value="ALL">Все записи</option><option value="ENABLED">Включены</option><option value="DISABLED">Отключены</option><option value="ARCHIVED">Удалённые (архив)</option>
    </select>
   </label></CollapsibleFilters>
-  {(query||activityFilter!=='ALL'||lifecycleFilter!=='ALL'||modelBrand)&&<button type="button" className="secondary-button compact catalog-filter-reset" aria-label="Сбросить фильтры комплектующих" onClick={()=>{setQuery('');setActivityFilter('ALL');setLifecycleFilter('ALL');setModelBrand('');setModelPage(1)}}>Сбросить фильтры</button>}
+  {(query||activityFilter!=='ALL'||lifecycleFilter!=='ALL'||modelBrand)&&<button type="button" className="secondary-button compact catalog-filter-reset" aria-label="Сбросить фильтры комплектующих" onClick={()=>{setQuery('');setActivityFilter('ALL');setLifecycleFilter('ALL');setModelBrand('');}}>Сбросить фильтры</button>}
  </div>}
- {workspace==='browse'&&<CatalogWorkspace selection={modelBrand} resetKey={category} pageKey={actualModelPage}>
+ {workspace==='browse'&&<CatalogWorkspace selection={modelBrand} resetKey={category}>
   <section className="panel">
    <PanelTitle title={'Марки · '+brands.length} icon={Layers}/>
    <form className="catalog-add-row" onSubmit={e=>{e.preventDefault();void addComponentBrand()}}>
@@ -255,7 +274,7 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
        <div className="catalog-row-actions"><button type="submit" className="primary-button compact" disabled={saving||!editor.value.trim()}>Сохранить</button><button type="button" className="secondary-button compact" disabled={saving} onClick={()=>setEditor(null)}>Отмена</button></div>
       </form>:
       <>
-       <button type="button" className="catalog-list-select" onClick={()=>{setModelBrand(x.name);setModelPage(1)}} aria-pressed={modelBrand===x.name}>
+       <button type="button" className="catalog-list-select" onClick={()=>{setModelBrand(x.name);}} aria-pressed={modelBrand===x.name}>
         <strong>{x.name}</strong>
         <small>{x.isArchived?'Удалена (архив)':x.isActive===false?'Отключена':'Включена'} · {catalogs.componentModels.filter((m:any)=>m.category===category&&m.brand===x.name&&m.isActive!==false&&!m.isArchived).length} активных моделей</small>
        </button>
@@ -275,7 +294,7 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
    <PanelTitle title={'Модели · '+models.length} icon={Package}/>
    <p className="settings-help">{modelBrand?'Выбрана марка: '+modelBrand:'Выберите марку слева для добавления модели или просматривайте все модели.'} Удаление сохраняет ID и историю конфигураций.</p>
    <form className="catalog-add-row" onSubmit={e=>{e.preventDefault();void addComponentModel()}}>
-    <SearchableSelect ariaLabel="Марка новой модели" value={modelBrand} onChange={(value:string)=>{setModelBrand(value);setModelPage(1)}} options={selectBrands.map((x:any)=>({id:x.name,label:x.name}))} required placeholder="Найти марку"/>
+    <SearchableSelect ariaLabel="Марка новой модели" value={modelBrand} onChange={(value:string)=>{setModelBrand(value);}} options={selectBrands.map((x:any)=>({id:x.name,label:x.name}))} required placeholder="Найти марку"/>
     <input aria-label="Название новой модели" value={model} onChange={e=>setModel(e.target.value)} placeholder="Модель / серия" maxLength={160} required/>
     <button type="submit" className="primary-button compact" disabled={saving||!modelBrand||!model.trim()}><Plus size={15}/>Добавить</button>
    </form>
@@ -291,15 +310,22 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
       <form className="catalog-inline-editor" onSubmit={e=>{e.preventDefault();void saveEditor()}}>
        <label>Модель<input autoFocus value={editor.value} onChange={e=>setEditor({...editor,value:e.target.value})} maxLength={160}/></label>
        <label>Марка<select value={editor.brand} onChange={e=>setEditor({...editor,brand:e.target.value})}>{selectBrands.map((b:any)=><option key={b.id} value={b.name}>{b.name}</option>)}</select></label>
+       {editor.evidence&&<details className="public-equipment-evidence-editor"><summary>Публичные характеристики и источник</summary>
+        <label>Ссылка на источник<input type="url" maxLength={600} value={editor.evidence.url} onChange={event=>patchEvidence('url',event.target.value)} placeholder="https://"/></label>
+        <label>Дата проверки<input type="date" value={editor.evidence.checkedOn} onChange={event=>patchEvidence('checkedOn',event.target.value)}/></label>
+        <label>Характеристики<textarea rows={4} maxLength={5500} value={editor.evidence.specs}
+         placeholder={'Диаметр: 12 дюймов'} onChange={event=>patchEvidence('specs',event.target.value)}/></label>
+        <small>Одна строка на параметр: «Название: значение». Без источника характеристики не показываются.</small>
+       </details>}
        <div className="catalog-row-actions"><button type="submit" className="primary-button compact" disabled={saving||!editor.value.trim()}>Сохранить</button><button type="button" className="secondary-button compact" disabled={saving} onClick={()=>setEditor(null)}>Отмена</button></div>
       </form>:
       <>
        <div className="catalog-model-label">
         <strong>{x.model}</strong>
-        <small>{x.brand} · {x.isArchived?'Удалена (архив)':x.isActive===false?'Отключена':'Включена'} · {(x.lifecycle??'UNKNOWN')==='DISCONTINUED'?'снята с производства':(x.lifecycle??'UNKNOWN')==='ACTIVE'?'актуальная':'статус не проверен'}</small>
+        <small>{x.brand} · {x.evidence?.url?'есть источник · ':''}{x.isArchived?'Удалена (архив)':x.isActive===false?'Отключена':'Включена'} · {(x.lifecycle??'UNKNOWN')==='DISCONTINUED'?'снята с производства':(x.lifecycle??'UNKNOWN')==='ACTIVE'?'актуальная':'статус не проверен'}</small>
        </div>
        <div className="catalog-row-actions">
-        <button type="button" className="secondary-button compact" disabled={saving||!!x.mergedIntoId} title={x.mergedIntoId?'Объединённая модель сохраняется для истории':'Изменить модель'} onClick={()=>setEditor({kind:'model',id:x.id,value:x.model,brand:x.brand})}><Pencil size={13}/>Редактировать</button>
+        <button type="button" className="secondary-button compact" disabled={saving||!!x.mergedIntoId} title={x.mergedIntoId?'Объединённая модель сохраняется для истории':'Изменить модель'} onClick={()=>editModelEvidence(x)}><Pencil size={13}/>Редактировать</button>
         <button type="button" className="secondary-button compact" disabled={saving||!!x.mergedIntoId} onClick={()=>void applyCatalogAction(c=>({...c,componentModels:c.componentModels.map(m=>m.id===x.id?{...m,lifecycle:m.lifecycle==='DISCONTINUED'?'ACTIVE':'DISCONTINUED'}:m)}),'Статус актуальности обновлён')}>{x.lifecycle==='DISCONTINUED'?'Вернуть в актуальные':'Снята с производства'}</button>
         <button type="button" className="secondary-button compact" disabled={saving||!!x.mergedIntoId} onClick={()=>void toggleComponentModel(x)}>{x.isArchived?'Восстановить':x.isActive===false?'Включить модель':'Отключить модель'}</button>
         {confirmRemoveKey==='model:'+x.id?
@@ -310,11 +336,7 @@ export function CatalogPage({mode,routePath='',PageFrame,PanelTitle,LoadingPage,
     </div>)}
     {!models.length&&<Empty text="Нет моделей по выбранному фильтру"/>}
    </div>
-   {modelPages>1&&<div className="list-pagination" role="navigation" aria-label="Страницы моделей комплектующих">
-    <span>Страница {actualModelPage} / {modelPages} · {models.length} моделей</span>
-    <button type="button" className="secondary-button compact" disabled={actualModelPage<=1} onClick={()=>setModelPage(n=>Math.max(1,Math.min(n,modelPages)-1))}>Назад</button>
-    <button type="button" className="secondary-button compact" disabled={actualModelPage>=modelPages} onClick={()=>setModelPage(n=>Math.min(modelPages,Math.min(n,modelPages)+1))}>Вперёд</button>
-   </div>}
+   <AdminLoadMore label="моделей комплектующих" total={models.length} shown={visibleModels.length} onMore={modelList.showMore}/>
   </section>
  </CatalogWorkspace>}
  </>)}

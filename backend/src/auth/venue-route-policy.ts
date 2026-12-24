@@ -8,9 +8,10 @@ const EVENTS=new Set([
  'ParticipantsController','CarsController','ConfigurationsController',
 ]);
 const NO_LAN=new Set([
- 'GoogleController','AssistantController','ImportsController',
+ 'SystemHealthController','CarMergeController',
+ 'GoogleController','ImportsController',
  'AdminDeletionController','HistoricalResultsController','NormalizationDryRunController',
- 'PushAdminController','AdminNotificationsController','MailController',
+ 'ExternalAchievementsController','PushAdminController','AdminNotificationsController','MailController',
 ]);
 const AUTH_WRITES=new Set(['/auth/login','/auth/refresh','/auth/logout']);
 export function isVenueApiAllowed(controller:string,method:string,pathname:string):boolean{
@@ -40,7 +41,8 @@ export function isVenueApiAllowed(controller:string,method:string,pathname:strin
   if(action==='DELETE')return false;
   if(action==='POST'&&path.startsWith('/configurations/me/final-2026/'))return false;
  }
- if(controller==='ResultsController'&&action==='POST'&&path==='/results/admin/bassrace/commit')return false;
+ // BassRace final import uses stage-scoped class/number/result journal rows.
+ // The service checks the pinned stage and signed bans; RolesGuard still requires ADMIN.
 
  if(controller==='AuthController'){
   if(path.startsWith('/auth/admin/'))return false;

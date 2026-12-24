@@ -1,0 +1,29 @@
+.usd-market-admin-form.usd-market-paid-cancel {
+  max-width: 42rem;
+  gap: 1rem;
+  margin-block-start: .75rem;
+}
+.usd-market-paid-cancel :is(h3,p) { margin: 0; }
+.usd-market-paid-cancel .usd-market-quote {
+  display: grid;
+  gap: .45rem;
+  margin: 0;
+  padding: .8rem 0;
+  border-block: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+.usd-market-paid-cancel .usd-market-quote div {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) max-content;
+  align-items: baseline;
+  gap: .75rem;
+}
+.usd-market-paid-cancel .usd-market-quote :is(dt,dd) {margin:0;}
+.usd-market-paid-cancel .usd-market-quote dd {text-align: end;font-variant-numeric: tabular-nums;}
+.usd-market-paid-cancel .usd-market-check {line-height:1.35;min-height:44px;}
+.usd-market-paid-cancel .usd-market-check input {flex:none;}
+
+.usd-market-paid-receipt .usd-market-quote {display:grid;gap:.5rem;margin-block:1rem;}
+.usd-market-paid-receipt .usd-market-quote div {display:grid;gap:.2rem;}
+.usd-market-paid-receipt .usd-market-quote dt {font-size:.875em;}
+.usd-market-paid-receipt .usd-market-quote dd {margin:0;overflow-wrap:anywhere;}

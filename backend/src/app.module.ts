@@ -1,3 +1,9 @@
+import { MarketModule } from './market/market.module';
+import {MarketPaidCancellationModule} from './market/market-paid-cancellation.controller';
+import { AudioToolsModule } from './audio-tools/audio-tools.module';
+import { PublicEquipmentModule } from './equipment/public-equipment.module';
+import { GarageJournalModule } from './garage-journal/garage-journal.module';
+import {SystemHealthModule} from './system-health/system-health.module';
 import { SeoModule } from './seo/seo.module';
 import {AdminNotificationsModule} from './admin-notifications/admin-notifications.module';
 import { PushModule } from './push/push.module';
@@ -31,14 +37,16 @@ import { StatisticsModule } from './statistics/statistics.module';
 import { TrafficModule } from './traffic/traffic.module';
 import { GoogleModule } from './google/google.module';
 import { SiteSettingsModule } from './site-settings/site-settings.module';
-import { AssistantModule } from './assistant/assistant.module';
 import { NormalizationDryRunModule } from './data-quality/normalization-dry-run.module';
 import { ComponentCatalogRequestsModule } from './component-catalog-requests/component-catalog-requests.module';
 import { TeamsModule } from './teams/teams.module';
+import { SportAchievementsModule } from './sport-achievements/sport-achievements.module';
+import { ExternalAchievementsModule } from './external-achievements/external-achievements.module';
 
 @Module({
   imports: [
     PrismaModule,
+    SystemHealthModule,
     SeoModule,
     AdminNotificationsModule,
     AdminDeletionModule,
@@ -47,6 +55,11 @@ import { TeamsModule } from './teams/teams.module';
     StagesModule,
     ClassesModule,
     ParticipantsModule,
+    GarageJournalModule,
+    PublicEquipmentModule,
+    AudioToolsModule,
+    MarketModule,
+    MarketPaidCancellationModule,
     RegistrationsModule,
     InspectionsModule,
     ResultsModule,
@@ -64,10 +77,11 @@ import { TeamsModule } from './teams/teams.module';
     TrafficModule,
     GoogleModule,
     SiteSettingsModule,
-    AssistantModule,
     NormalizationDryRunModule,
     ComponentCatalogRequestsModule,
     TeamsModule,
+    SportAchievementsModule,
+    ExternalAchievementsModule,
     PushModule,
   ],
   controllers: [AppController],

@@ -10,7 +10,7 @@ https://{$VENUE_BIND_IP} {
     X-Content-Type-Options "nosniff"
     X-Frame-Options "DENY"
     Referrer-Policy "no-referrer"
-    Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+    Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
     # Defense in depth: even a missing/blocked venue bootstrap cannot call
     # the public API from the laptop. LAN browser requests stay same-origin.
     Content-Security-Policy "connect-src 'self'; form-action 'self'; base-uri 'self'; object-src 'none'"
@@ -37,6 +37,10 @@ http://{$VENUE_BIND_IP} {
     Referrer-Policy "no-referrer"
     Cache-Control "no-store"
     Content-Security-Policy "default-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+  }
+  @venueTvEntry path / /venue/live/
+  handle @venueTvEntry {
+    redir * /venue/live?{http.request.uri.query} 307
   }
   handle /venue/live {
     reverse_proxy frontend:80

@@ -126,3 +126,84 @@ export function groupJudgingResults(rows:R[]):{id:string;name:string;sort:number
   ).map(entry=>entry.row),
  }));
 }
+
+/** Operational call-up list, one row per admitted class entry without a saved
+ * result. Use its own number (including BassRace), not the registration's
+ * primary number; never infer attendance from a missing measurement. */
+export function groupPendingMeasurements(registrations:R[],results:R[]){
+ const rows=registrations.filter(canJudgeRegistration).flatMap(registration=>
+  remainingJudgingClasses(registration,results).map(registrationClass=>({
+   id:registrationClass.id,registration,registrationClass,
+  })));
+ return groupJudgingResults(rows);
+}
+
+export type JudgingEntryMode='spl'|'single';
+export type SplEntry={registrationId:string;registrationClassId:string;value:string};
+export function judgingEntryClasses(registration:R|undefined,results:R[],mode:JudgingEntryMode):R[]{
+ if(!registration||!canJudgeRegistration(registration))return [];
+ return remainingJudgingClasses(registration,results).filter(c=>{
+  const direction=compact(c.class?.direction?.name);
+  if(mode==='spl')return direction==='spl';
+  return direction!=='spl'&&direction!=='bassrace'&&!compact(c.class?.name).startsWith('bassrace');
+ });
+}
+export const splParticipantKey=(registration:R|undefined)=>String(registration?.participantId??registration?.participant?.id??registration?.id??'');
+export function canSubmitSplPair(slots:SplEntry[],registrations:R[],results:R[]):boolean{
+ if(slots.length!==2)return false;
+ const active=slots.filter(s=>s.registrationId||s.registrationClassId||s.value.trim());
+ if(!active.length)return false;
+ const selected=active.map(s=>registrations.find(r=>r.id===s.registrationId));
+ if(new Set(selected.map(splParticipantKey)).size!==active.length)return false;
+ return active.every((s,i)=>/^(?:\d+(?:[.,]\d{1,3})?|[.,]\d{1,3})$/.test(s.value.trim())&&Number.isFinite(Number(s.value.replace(',','.')))&&Number(s.value.replace(',','.'))>=0&&
+  judgingEntryClasses(selected[i],results,'spl').some(c=>c.id===s.registrationClassId));
+}
+export type SplOutcome={index:number;ok:true}|{index:number;ok:false;error:string};
+/** Existing single-result API: preserve per-lane outcomes, never imply atomicity. */
+export async function submitSplPair(slots:SplEntry[],send:(slot:SplEntry)=>Promise<unknown>):Promise<SplOutcome[]>{
+ const outcomes:SplOutcome[]=[];
+ for(const [index,slot] of slots.entries()){
+  if(!slot.registrationId)continue;
+  try{await send(slot);outcomes.push({index,ok:true})}
+  catch(e){outcomes.push({index,ok:false,error:e instanceof Error?e.message:'Не удалось сохранить результат'})}
+ }
+ return outcomes;
+}
+
+/** Search only eligible SPL entries. Sticker searches must not match BassRace
+ * numbers assigned to a different class. Keep the current opposite lane excluded. */
+export function searchSplParticipants(registrations:R[],results:R[],term:string,other?:R):R[]{
+ return searchDirectionParticipants(registrations,results,term,'spl',other);
+}
+
+export const judgingDirectionKey=(classEntry:R)=>compact(classEntry?.class?.direction?.name);
+export function directionJudgingClasses(registration:R|undefined,results:R[],direction:string):R[]{
+ if(!direction||direction==='bassrace')return [];
+ return judgingEntryClasses(registration,results,direction==='spl'?'spl':'single').filter(c=>judgingDirectionKey(c)===direction);
+}
+export function automaticJudgingClass(classes:R[]):string{
+ return classes.length===1?String(classes[0].id):'';
+}
+export function judgingDirections(registrations:R[],results:R[]){
+ const directions=new Map<string,{key:string;name:string;sort:number;count:number}>();
+ for(const registration of registrations){
+  const entries=[...judgingEntryClasses(registration,results,'spl'),...judgingEntryClasses(registration,results,'single')];
+  for(const key of new Set(entries.map(judgingDirectionKey).filter(Boolean))){
+   const direction=entries.find(c=>judgingDirectionKey(c)===key)!.class.direction;
+   const existing=directions.get(key);
+   if(existing)existing.count++;
+   else directions.set(key,{key,name:String(direction.name),sort:direction.sortOrder??999,count:1});
+  }
+ }
+ return [...directions.values()].sort((a,b)=>(a.key==='spl'?-1:0)-(b.key==='spl'?-1:0)||a.sort-b.sort||a.name.localeCompare(b.name,'ru'));
+}
+export function searchDirectionParticipants(registrations:R[],results:R[],term:string,direction:string,other?:R):R[]{
+ const raw=term.trim();
+ const digits=raw.match(/^[№#]?\s*(\d+)$/);
+ return filterJudgeRegistrations(registrations,'',{passedOnly:true}).filter(r=>{
+  const classes=directionJudgingClasses(r,results,direction);
+  if(!classes.length||(other&&splParticipantKey(r)===splParticipantKey(other)))return false;
+  if(digits)return classes.some(c=>Number(c.number?.number??r.participantNumber)===Number(digits[1]))||Number(r.participantNumber)===Number(digits[1]);
+  return matchesJudgeSearch(r,raw);
+ });
+}

@@ -47,7 +47,7 @@ test('pending equipment tracks active uncompleted on-site drafts only',()=>{
 test('registrations admin can filter overdue equipment and open its specific inspection',async()=>{
  const [registration,css]=await Promise.all([
   readFile(new URL('../src/admin/RegistrationsPage.tsx',import.meta.url),'utf8'),
-  readFile(new URL('../src/ui-consistency.css',import.meta.url),'utf8'),
+  readFile(new URL('../src/admin/legacy-feature-styles.css',import.meta.url),'utf8'),
  ]);
  assert.match(registration,/rows\.filter\(isPendingEquipment\)\.length/);
  assert.match(registration,/filterRegistrations\(rows,status,query,pastStage\)\.filter\(r=>!pendingOnly\|\|isPendingEquipment\(r\)\)/);
@@ -105,9 +105,9 @@ test('the registration desk enters the correct live stage and never offers walk-
  const [registration,inspection,css]=await Promise.all([
   readFile(new URL('../src/admin/RegistrationsPage.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/admin/InspectionsPage.tsx',import.meta.url),'utf8'),
-  readFile(new URL('../src/ui-consistency.css',import.meta.url),'utf8'),
+  readFile(new URL('../src/admin/legacy-feature-styles.css',import.meta.url),'utf8'),
  ]);
- assert.match(registration,/!pastStage&&<button type="button" className="primary-button compact"/);
+ assert.match(registration,/createDisabled=\{!selectedStage\|\|pastStage\|\|loading\}/);
  assert.match(registration,/go\(walkInRegistrationPath\(stageId\)\)/);
  assert.match(registration,/disabled=\{!stageId\|\|loading\}/);
  assert.match(inspection,/loadingStages\?<LoadingPage small\/>/,'initial stage must be validated before rendering gate form');
@@ -121,12 +121,13 @@ test('the registration desk enters the correct live stage and never offers walk-
  assert.match(inspection,/params\.set\('registrationId',registrationId\)/,'QR and history links retain the newly saved selection');
  assert.match(inspection,/const created=await apiPost<\{id:string\}>\('\/registrations'/,'use the saved registration ID from backend');
  assert.match(inspection,/Итоговый список допущенных доступен ниже/,'the admitted roster is viewed inside USD, not downloaded as CSV');
- assert.match(inspection,/primaryNumberClassCount\(\[\.\.\.classIds,id\],stageClasses\)>MAX_PRIMARY_NUMBER_CLASSES/,'the sixth primary-sticker class is unavailable; extra BassRace remains selectable');
+ assert.match(inspection,/const disabled=!checked&&!chooseWalkInClass\(classIds,id,stageClasses\)\.includes\(id\)/,'the UI uses the tested gate class policy for disabled choices');
  assert.match(inspection,/apiPost<\{participantId:string;carId:string\}>\('\/registrations\/on-site\/profile'/);
  assert.match(inspection,/privacyConsent,termsAccepted,/,'consent is sent before any new identity record is stored');
  assert.match(inspection,/const updated=await load\(\)/,'new registration must be reloaded from the server');
  assert.match(inspection,/!configurationVersionId&&carId&&/,'missing hardware must be explicitly shown as pending');
- assert.match(inspection,/r\.configurationSnapshot\?\.configurationPending===true/,'the inspection list and detail must warn about the pending equipment draft');
+ assert.match(inspection,/isPendingEquipment\(r\)/,'the inspection list uses the shared pending equipment policy');
+ assert.match(inspection,/pendingEquipment&&<section/,'the inspection detail uses the same policy');
  assert.match(inspection,/apiPost<\{participantId:string;carId:string\}>\('\/registrations\/on-site\/car'/,'existing participants can add a new car without duplicate profiles');
  assert.match(inspection,/setCarId\(created\.carId\)/,'new car is selected for continued registration');
  assert.match(inspection,/apiPatch\('\/registrations\/'\+encodeURIComponent\(registrationId\)\+'\/configuration'/,'operator can confirm the actual equipment');
@@ -136,7 +137,8 @@ test('the registration desk enters the correct live stage and never offers walk-
  assert.match(inspection,/\{canDocumentEquipment&&<div className="event-ops-confirm-config">/);
  assert.match(inspection,/!confirmChoices\.length&&!confirmLoading/,'the operator sees a meaningful empty state');
  assert.match(inspection,/setConfirmChoices\(options\);setChosenConfiguration\(''\)/,'judge must explicitly select the actual saved equipment version');
- assert.match(inspection,/const configurations=\(selectedCar\?\.configurations\?\?\[\]\)\.flatMap\(\(cfg:any\)=>\(cfg\.versions\?\?\[\]\)\.filter\(\(v:any\)=>v\.additionalDescription!=='USD_ON_SITE_DRAFT_PENDING'\)/,'judge cannot accidentally select a previous event-day placeholder');
+ assert.match(inspection,/const configurations=walkInConfigurationOptions\(selectedCar\?\.configurations\?\?\[\]\)/,'the dropdown uses the verified options');
+ assert.match(inspection,/const options=walkInConfigurationOptions\(selectedCar\?\.configurations\?\?\[\]\);setConfigurationVersionId\(current=>retainWalkInConfiguration\(options,current\)\)/,'automatic selection uses verified options and preserves a valid selection');
 
  assert.match(inspection,/Конфигурация ожидает заполнения/);
  assert.match(inspection,/configurationVersionId\?\{configurationVersionId\}:\{\}/,'on-site draft is authorized only on the API, not forged by client');
@@ -145,7 +147,7 @@ test('the registration desk enters the correct live stage and never offers walk-
  assert.match(css,/@media\(max-width:620px\)/);
  assert.match(inspection,/primaryNumberClassCount\(classIds,stageClasses\)>MAX_PRIMARY_NUMBER_CLASSES/);
  assert.match(inspection,/На основном номере: \{primaryNumberClassCount\(classIds,stageClasses\)\}/,'judge sees the primary-sticker count separately from BassRace');
- assert.match(inspection,/!isBassRace\(x\)&&selectedDirections\.has\(directionId\)/,'non-BassRace direction exclusivity is preserved');
+ assert.match(inspection,/const next=chooseWalkInClass\(classIds,id,stageClasses\)/,'selection and disabled-state decisions share the same tested direction policy');
  assert.match(css,/\.event-ops-quick-actions/);
  assert.match(css,/@media\(max-width:375px\)/);
 });
@@ -155,7 +157,7 @@ test('operations UI preserves stage deep links and real mobile width',async()=>{
   readFile(new URL('../src/admin/RegistrationsPage.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/admin/InspectionsPage.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/admin/AdminPrimitives.tsx',import.meta.url),'utf8'),
-  readFile(new URL('../src/ui-consistency.css',import.meta.url),'utf8'),
+  readFile(new URL('../src/admin/legacy-feature-styles.css',import.meta.url),'utf8'),
  ]);
  assert.match(registration,/filterRegistrations\(/);
  assert.match(inspection,/filterInspections\(/);
@@ -180,7 +182,8 @@ test('event-day layouts fill their content pane and navigation stays graphite/re
  assert.match(layout,/scrollbar-gutter:auto/,'navigation does not reserve a permanent blank side stripe');
  assert.match(layout,/scrollbar-color:#56565e transparent/,'dark neutral scrollbar replaces blue-gray');
  assert.match(layout,/\.sidebar \.nav-item\[aria-current="page"\]/,'active navigation has a distinct dark red state');
- assert.match(layout,/\.sidebar :is\(\.nav-item,\.sidebar-section-toggle/,'keyboard focus is explicitly accessible');
+ assert.match(layout,/:is\(\.workspace-option,\.workspace-switch\):focus-visible/,'workspace picker has a keyboard focus ring');
+ assert.match(layout,/\.sidebar :is\(\.nav-item,\.brand-button,[^)]+\):focus-visible/,'keyboard focus is explicitly accessible');
  assert.match(shell,/aria-current=\{active\?'page':undefined\}/,'active route is announced');
  assert.match(inspection,/primaryNumberClassCount\(classIds,stageClasses\)>MAX_PRIMARY_NUMBER_CLASSES/,'inspection editor enforces the primary-number limit only');
  assert.match(inspection,/не более 5 классов/,'inspection editor explains the maximum');

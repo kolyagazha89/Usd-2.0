@@ -25,8 +25,8 @@ export class StagesController {
 
   @Public()
   @Get('public')
-  findPublished() {
-    return this.stagesService.findPublished();
+  findPublished(@Query() query: {view?: string; season?: string; status?: string; q?: string; cursor?: string; ids?: string; day?: string} = {}) {
+    return query.view === 'calendar' ? this.stagesService.findPublishedCalendar(query) : this.stagesService.findPublished();
   }
 
   @Public()
@@ -121,8 +121,9 @@ export class StagesController {
   @Post('venue/:id/staff-export')
   @Header('Cache-Control', 'private, no-store, max-age=0')
   @Header('Pragma', 'no-cache')
-  exportVenueStageWithStaff(@Param('id') id:string,@Req() request:AuthenticatedRequest){
-    return this.venueStageService.exportStage(id,request,true);
+  exportVenueStageWithStaff(@Param('id') id:string,@Req() request:AuthenticatedRequest,
+    @Body() options?:{includeCancelled?:boolean;includeVenueUsdIds?:boolean}){
+    return this.venueStageService.exportStage(id,request,true,options?.includeCancelled===true,options?.includeVenueUsdIds===true);
   }
 
   @Roles('ADMIN')
@@ -168,10 +169,18 @@ export class StagesController {
   @Post(':id/results-publication')
   setResultsPublication(
     @Param('id') id: string,
-    @Body() body: { published?: boolean; confirmed?: boolean },
+    @Body() body: { published?: boolean; confirmed?: boolean; programmeRevision?: string },
     @Req() request: AuthenticatedRequest,
   ) {
-    if (typeof body.published !== 'boolean') {
+    // A previous API rejects this command because it intentionally omits
+    // "published". A stale browser must never re-publish a withdrawn result.
+    if (body?.programmeRevision !== undefined) {
+      if (body.published !== undefined || body.confirmed !== true ||
+          typeof body.programmeRevision !== 'string' || !/^[a-f0-9]{64}$/.test(body.programmeRevision))
+        throw new BadRequestException('Подтвердите проверенный состав классов BassRace');
+      return this.stagesService.confirmFinalProgramme(id, body.programmeRevision, request);
+    }
+    if (typeof body?.published !== 'boolean') {
       throw new BadRequestException('Поле published должно быть true или false');
     }
     return this.stagesService.setResultsPublication(

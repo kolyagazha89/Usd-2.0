@@ -20,8 +20,8 @@ test('registration and inspection share one stage-aware command desk with preser
  assert.match(registrations,/EventOperationsNavigation current="registrations"/);
  assert.match(inspections,/EventOperationsNavigation current="inspections"/);
  assert.match(registrations,/stageName=\{selectedStage\?\.name\}/);
- assert.match(inspections,/stageName=\{stages\.find\(s=>s\.id===stageId\)\?\.name\}/);
- assert.match(inspections,/readOnly=\{period==='PAST'\}/);
+ assert.match(inspections,/stageName=\{selectedStage\?\.name\}/);
+ assert.match(inspections,/const readOnly=!selectedStage\|\|isPastStage\(selectedStage\)/);
 });
 
 test('switching desks retains the exact registration, even where participant numbers repeat',()=>{
@@ -42,7 +42,7 @@ test('both operational lists have independently reachable detail actions and loa
  ]);
  for(const s of [registrations,inspections]){
   assert.match(s,/className="panel table-wrap event-ops-results" aria-busy=\{loading\}/);
-  assert.match(s,/className="data-table" aria-label="/);
+  assert.match(s,/className="data-table event-ops-compact-table" aria-label="/);
   assert.match(s,/event-ops-open/);
  }
  assert.match(registrations,/aria-label=\{"Подробнее о регистрации: "/);
@@ -58,8 +58,8 @@ test('both operational lists have independently reachable detail actions and loa
 test('light premium event desk fills admin pane without changing global or public layout',async()=>{
  const [css,entry,layout]=await Promise.all([
   read('../src/admin/admin-shell-layout.css'),
-  read('../src/main.tsx'),
-  read('../src/ui-consistency.css'),
+  Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
+  read('../src/admin/legacy-feature-styles.css'),
  ]);
  assert.match(css,/USD event-day command desk/);
  for(const cls of ['event-ops-workflow','event-ops-workflow-context','event-ops-workflow-steps','event-ops-workflow-step','event-ops-results','event-ops-open','event-ops-inspection-metrics','resource-editor-page']){

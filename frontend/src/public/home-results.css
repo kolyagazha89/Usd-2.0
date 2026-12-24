@@ -79,8 +79,16 @@
  min-width:0;
  box-sizing:border-box;
 }
+/* LIVE classes have independent natural heights. Inactive slides keep their
+ * contents/scroll state for horizontal motion but do not size the flex track. */
+.usd-live .usd-carousel-track {
+ align-items:flex-start;
+}
+.usd-live .usd-carousel-slide[aria-hidden="true"] {
+ height:0;
+}
 .usd-live .usd-carousel-slide .usd-live-class-entries {
- height:100%;
+ align-content:start;
  min-width:0;
  animation:none;
 }
@@ -95,8 +103,27 @@
  }
  }
 
-/* Homepage winners: six result cards appear in coherent ROWS.
- * This scope never affects the vertical LIVE carousel or admin tables. */
+/* An unpublished calendar needs a compact call to action, not the three
+ * columns reserved for an actual stage, countdown and portrait poster. */
+.usd-live .p-home-main .u-next-event[data-awaiting-stage]{
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px 28px;
+}
+.usd-live .u-next-event[data-awaiting-stage] .u-next-info{flex:1 1 340px;min-width:0;overflow-wrap:anywhere}
+body .usd-live .u-next-event[data-awaiting-stage] .u-next-info h2{
+ font-size:clamp(26px,2.4vw,36px)!important;margin:8px 0;line-height:1.13;
+}
+.usd-live .u-next-event[data-awaiting-stage] .u-next-info p{margin:0;font-size:14px;line-height:1.5}
+.usd-live .usd-calendar-actions{
+ display:flex;align-items:center;flex-wrap:wrap;gap:8px 20px;max-width:100%;
+}
+.usd-live .usd-calendar-actions a,.usd-live .usd-latest-protocol-actions a{
+ display:inline-flex;align-items:center;gap:8px;min-height:44px;overflow-wrap:anywhere;max-width:100%;
+}
+.usd-live .p-home-main .u-values{padding-block:4px;margin-top:0}
+.usd-live .p-home-main .u-values details>summary{min-height:44px;font-weight:650}
+
+/* Homepage winners: keep track count and spans together. Never affect the
+ * vertical LIVE carousel, or assign a phantom slot to an absent winner. */
 .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results{
  display:grid;
  grid-template-columns:repeat(3,minmax(0,1fr));
@@ -104,48 +131,112 @@
  gap:14px;
  min-width:0;
 }
+.usd-live [data-home-block="latest-results"] .u-mini-results[data-count="1"]{grid-template-columns:minmax(0,1fr)}
+@media(min-width:901px){
+ .usd-live [data-home-block="latest-results"] .u-mini-results:is([data-count="2"],[data-count="4"]){
+  grid-template-columns:repeat(2,minmax(0,1fr));
+ }
+ .usd-live [data-home-block="latest-results"] .u-mini-results[data-count="5"]{
+  grid-template-columns:repeat(6,minmax(0,1fr));
+ }
+ .usd-live [data-home-block="latest-results"] .u-mini-results[data-count="5"]>.usd-score-row{grid-column:span 2}
+ .usd-live [data-home-block="latest-results"] .u-mini-results[data-count="5"]>.usd-score-row:nth-last-child(-n+2){grid-column:span 3}
+}
 .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results>.usd-score-row{
- width:100%;
- min-width:0;
- min-height:112px;
- grid-template-columns:36px 42px minmax(0,1fr);
- grid-template-rows:auto auto;
- align-content:center;
- gap:8px 10px;
+ display:grid;grid-template-columns:42px minmax(0,1fr) auto;
+ grid-template-areas:"place category value" "avatar identity identity";
+ align-content:start;align-items:center;
+ gap:14px 10px;padding:16px;min-height:0;
 }
-.usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results .usd-score-avatar{
- width:42px;height:42px;
+.usd-live .u-mini-results .usd-score-place{grid-area:place}
+.usd-live .u-mini-results .usd-score-place b{width:30px;height:30px;font-size:16px}
+.usd-live .u-mini-results .usd-winner-class{
+ grid-area:category;min-width:0;overflow-wrap:anywhere;
+ font:700 17px/1.2 'Roboto Condensed',sans-serif;
 }
-.usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results .usd-score-value{
- grid-column:2 / 4;
- justify-self:end;
- font-size:clamp(19px,2.2vw,25px);
+.usd-live .u-mini-results .usd-winner-class span{
+ display:block;color:#ff7089;font:800 11px/1.4 'Exo 2',sans-serif;letter-spacing:.08em;
 }
-.usd-live .u-home-dashboard[data-home-block="latest-results"] .usd-score-identity small{
- white-space:normal;overflow-wrap:anywhere;
+.usd-live .u-mini-results .usd-score-value{
+ grid-area:value;justify-self:end;font-variant-numeric:tabular-nums;font-size:clamp(21px,2.2vw,29px);
+}
+.usd-live .u-mini-results .usd-score-avatar{grid-area:avatar;width:42px;height:42px}
+.usd-live .u-mini-results .usd-score-identity{grid-area:identity}
+.usd-live .u-mini-results .usd-score-identity b,
+.usd-live .u-mini-results .usd-score-identity small{
+ white-space:normal;overflow-wrap:anywhere;max-width:none;overflow:visible;
+}
+.usd-live .u-mini-results .usd-score-identity b{font-size:17px}
+.usd-live .u-mini-results .usd-score-identity small{font-size:13px;color:#b5c3d0}
+.usd-live .u-home-dashboard[data-home-block="latest-results"] .u-panel-heading{flex-wrap:wrap;gap:10px}
+/* A short desktop entrance: cards are visible and interactive from frame one. */
+@media(min-width:901px) and (hover:hover) and (prefers-reduced-motion:no-preference){
+ .usd-live [data-home-block="latest-results"] .u-mini-results>.usd-score-row{
+  animation:usd-home-winner-enter .38s cubic-bezier(.22,1,.36,1) both;
+ }
+ .usd-live [data-home-block="latest-results"] .usd-score-place b{
+  transition:background-color .2s ease,border-color .2s ease;
+ }
+ .usd-live [data-home-block="latest-results"] .usd-score-row:is(:hover,:focus-visible) .usd-score-place b{
+  background-color:#592435;border-color:#ff7089;
+ }
+}
+@keyframes usd-home-winner-enter{
+ from{opacity:.82;transform:translateY(6px)}
+ to{opacity:1;transform:none}
 }
 @media(max-width:900px){
  .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results{
   grid-template-columns:repeat(2,minmax(0,1fr));
  }
+ .usd-live [data-home-block="latest-results"] .u-mini-results>.usd-score-row:last-child:nth-child(odd){grid-column:1/-1}
 }
 @media(max-width:630px){
  .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results{
   grid-template-columns:minmax(0,1fr);
  }
+ body .usd-live .u-home-dashboard[data-home-block="latest-results"]>.u-panel{padding:14px!important}
  .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results>.usd-score-row{
-  grid-template-columns:35px 44px minmax(0,1fr) auto;
-  grid-template-rows:auto;
+  grid-template-columns:36px minmax(0,1fr) auto;padding:12px;gap:10px 8px;
  }
- .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results .usd-score-value{
-  grid-column:auto;justify-self:end;font-size:19px;
+ .usd-live .u-mini-results .usd-score-avatar{display:grid;width:36px;height:36px}
+ .usd-live .u-mini-results .usd-score-identity b,.usd-live .u-mini-results .usd-winner-class{font-size:16px}
+ .usd-live .u-next-event[data-awaiting-stage] .usd-calendar-actions,.usd-live .u-home-dashboard .usd-latest-protocol-actions{
+  width:100%;justify-content:space-between;gap:4px 12px;
  }
-}
-@media(max-width:390px){
- .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results>.usd-score-row{
-  grid-template-columns:32px minmax(0,1fr) auto;
- }
- .usd-live .u-home-dashboard[data-home-block="latest-results"] .u-mini-results .usd-score-avatar{display:none}
 }
 
 .usd-live .usd-carousel-viewport:focus-visible,.usd-live .usd-record-viewport:focus-visible{outline:2px solid #ff4967;outline-offset:-2px;border-radius:8px}
+
+/* Direction selection is independent of the class carousel. One tab stays
+ * selected while live measurements refresh; no automatic direction switching. */
+.usd-live .usd-live-directions{min-width:0}
+.usd-live .usd-live-direction-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:8px;padding:14px 18px;border-bottom:1px solid #303e49}
+.usd-live .usd-live-direction-picker button{min-width:0;min-height:58px;display:grid;align-content:center;justify-items:start;gap:4px;padding:10px 13px;border:1px solid #34434e;border-radius:10px;background:#151e27;color:#c4cdd6;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.usd-live .usd-live-direction-picker button strong{font:800 16px/1.2 'Roboto Condensed',sans-serif;color:inherit}
+.usd-live .usd-live-direction-picker button small{font-size:11px;color:#aab7c2}
+.usd-live .usd-live-direction-picker button[aria-pressed=true]{border-color:#ff4967;background:#291d28;color:#fff;box-shadow:inset 0 -2px #ff4967}
+.usd-live .usd-live-direction-picker button:focus-visible{outline:2px solid #ff4967;outline-offset:2px}
+.usd-live .usd-live-direction-empty{display:grid;gap:8px;padding:24px 18px;color:#aab7c2;line-height:1.5}
+.usd-live .usd-live-direction-empty strong{color:#fff;font-size:20px}
+@media(max-width:740px){
+ .usd-live .usd-live-direction-picker{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px;gap:6px}
+ .usd-live .usd-live-direction-picker button{min-height:48px;padding:8px 10px}
+ .usd-live .usd-live-direction-picker button strong{font-size:15px}
+ .usd-live .usd-live-direction-empty{padding:18px 10px}
+}
+
+/* One card is pending, not the three-card calendar. This reservation only
+   applies while waiting; both the actual stage and empty season keep their layout. */
+.usd-live .p-home-main .u-next-event[data-loading-stage]{
+ display:flex;align-items:center;min-block-size:176px;
+}
+.usd-next-event-loading{width:100%;min-width:0}
+.usd-next-event-placeholder{display:grid;gap:12px;width:min(100%,340px)}
+.usd-next-event-placeholder i{display:block;width:75%;height:13px;border-radius:6px;background:#323944}
+.usd-next-event-placeholder i:first-child{width:42%;height:10px}
+.usd-next-event-placeholder i:nth-child(2){height:27px}
+.usd-next-event-placeholder i:last-child{width:91%}
+@media(max-width:740px){
+ .usd-live .p-home-main .u-next-event[data-loading-stage]{align-items:flex-start;min-block-size:264px}
+}

@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 const source=path=>readFile(new URL('../src/'+path,import.meta.url),'utf8');
 
 test('member garage keeps active vehicles prominent and archives collapsed below them',async()=>{
- const app=await source('App.tsx');
+ const app=await source('StaffPortal.tsx');
  const garage=await source('participant/ParticipantGarage.tsx');
  assert.match(app,/<ParticipantGarage /);
  assert.match(garage,/activeCars\.map\(/);
@@ -26,7 +26,7 @@ test('owner can hide and restore without deleting or republishing a vehicle',asy
 });
 
 test('owner only sees active cars in registration pickers and detail page',async()=>{
- const app=await source('App.tsx');
+ const app=await source('StaffPortal.tsx');
  assert.match(app,/apiGet<any>\('\/participants\/me\/cars'\)/);
  assert.doesNotMatch(app,/apiGet<any>\('\/participants\/me\/cars\?visibility=hidden'\)/);
 });

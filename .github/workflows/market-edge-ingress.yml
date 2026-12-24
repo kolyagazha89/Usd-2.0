@@ -1,0 +1,83 @@
+name: USD Market standalone ingress
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/market-edge-ingress.yml'
+      - '.github/workflows/publish-home-pc-images.yml'
+      - 'deploy/home-pc/compose.yaml'
+      - 'deploy/home-pc/market-edge.conf'
+      - 'deploy/home-pc/test-market-edge.sh'
+      - 'deploy/home-pc/compose.market-dev.yaml'
+      - 'deploy/home-pc/verify-market-profile.py'
+      - 'deploy/home-pc/test-market-profile.py'
+      - 'deploy/home-pc/prepare-market-snapshot.py'
+      - 'deploy/home-pc/test-prepare-market-snapshot.py'
+      - 'deploy/home-pc/install-local-deployer.sh'
+      - 'deploy/home-pc/MARKET-EDGE.md'
+      - 'frontend/Dockerfile'
+      - 'frontend/market-shell.html'
+      - 'frontend/package.json'
+      - 'frontend/scripts/generate-market-shell.mjs'
+      - 'frontend/test/market-document.test.mjs'
+      - 'frontend/nginx.conf'
+      - 'frontend/vite.config.ts'
+      - 'frontend/src/market/market-origin.ts'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/market-edge-ingress.yml'
+      - '.github/workflows/publish-home-pc-images.yml'
+      - 'deploy/home-pc/compose.yaml'
+      - 'deploy/home-pc/market-edge.conf'
+      - 'deploy/home-pc/test-market-edge.sh'
+      - 'deploy/home-pc/compose.market-dev.yaml'
+      - 'deploy/home-pc/verify-market-profile.py'
+      - 'deploy/home-pc/test-market-profile.py'
+      - 'deploy/home-pc/prepare-market-snapshot.py'
+      - 'deploy/home-pc/test-prepare-market-snapshot.py'
+      - 'deploy/home-pc/install-local-deployer.sh'
+      - 'deploy/home-pc/MARKET-EDGE.md'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          cp deploy/home-pc/.env.example deploy/home-pc/.env
+          cd deploy/home-pc
+          python3 test-market-profile.py
+          python3 test-prepare-market-snapshot.py
+          compose=(docker compose --project-name usd-home --project-directory "$PWD" --env-file .env -f compose.yaml -f compose.local.yaml)
+          "${compose[@]}" config --services > "$RUNNER_TEMP/usd-default-services"
+          if grep -Fxq market-edge "$RUNNER_TEMP/usd-default-services"; then exit 1; fi
+          "${compose[@]}" config --profiles | grep -Fx market-edge
+          "${compose[@]}" --profile market-edge config --format json market-edge | python3 verify-market-profile.py
+          # Developer override is opt-in; its binding must resolve to this checkout.
+          "${compose[@]}" -f compose.market-dev.yaml --profile market-edge config --format json market-edge |
+            python3 -c 'import json,pathlib,sys; v=json.load(sys.stdin)["services"]["market-edge"]["volumes"]; assert len(v)==1 and v[0]["source"]==str(pathlib.Path("market-edge.conf").resolve()) and v[0]["read_only"]'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+        env:
+          VITE_API_URL: https://api.usd-russia.ru
+          VITE_PUBLIC_SITE_ORIGIN: https://usd-russia.ru
+          VITE_USD_MARKET_ORIGIN: https://market.usd-russia.ru
+          VITE_USD_MARKET_SPORT_ORIGIN: https://usd-russia.ru
+      - run: node scripts/public-entry-budget.mjs
+      - run: node --test frontend/test/market-document.test.mjs
+      - run: bash deploy/home-pc/test-market-edge.sh
+        env:
+          USD_MARKET_EDGE_DIST: ${{ github.workspace }}/frontend/dist

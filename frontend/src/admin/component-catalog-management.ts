@@ -97,3 +97,34 @@ export function enableAllCatalogItems(c:ComponentCatalog,scope:CatalogScope):Com
     &&!archivedBrands.has(m.category+'|'+key(m.brand))?{...m,isActive:true}:m),
  };
 }
+
+export function editCatalogEvidence(c:ComponentCatalog,id:string,source:string,day:string,raw:string):ComponentCatalog{
+ const item=ensureModel(c,id);
+ if(item.mergedIntoId)throw new Error('Объединённая модель сохраняется для истории.');
+ const update=(evidence:{url:string;checkedOn:string}|null,specs:{name:string;value:string}[])=>({
+  ...c,componentModels:c.componentModels.map(model=>model.id===id?{...model,evidence,specs}:model),
+ });
+ const urlText=source.trim(),checkedOn=day.trim(),lines=raw.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+ if(!urlText&&!checkedOn&&!lines.length)return update(null,[]);
+ if(!urlText)throw new Error('Укажите источник для характеристик.');
+ let url:URL;
+ try{url=new URL(urlText)}catch{throw new Error('Укажите полную HTTPS-ссылку на источник.')}
+ if(url.protocol!=='https:'||url.href.length>600||url.username||url.password||!url.hostname.includes('.')||
+  /\.(?:local|localhost|internal)$/i.test(url.hostname))throw new Error('Укажите открытую HTTPS-ссылку на источник.');
+ const date=new Date(checkedOn+'T00:00:00Z');
+ if(!/^20\d{2}-\d{2}-\d{2}$/.test(checkedOn)||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==checkedOn){
+  throw new Error('Укажите корректную дату проверки источника.');
+ }
+ if(lines.length>25)throw new Error('Добавьте не более 25 характеристик.');
+ const names=new Set<string>();
+ const specs=lines.map((line,index)=>{
+  const splitter=line.indexOf(':'),name=splitter>0?line.slice(0,splitter).trim():'',value=splitter>0?line.slice(splitter+1).trim():'';
+  const normalized=name.toLocaleLowerCase('ru').replace(/\s+/g,' ');
+  if(!name||!value||name.length>75||value.length>150||/[\u0000-\u001f\u007f]/u.test(line)||names.has(normalized)){
+   throw new Error('Проверьте строку '+(index+1)+': нужны уникальный параметр и значение через двоеточие.');
+  }
+  names.add(normalized);
+  return {name,value};
+ });
+ return update({url:url.href,checkedOn},specs);
+}

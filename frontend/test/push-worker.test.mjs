@@ -60,7 +60,7 @@ test("push worker never intercepts private requests and constrains notification 
     notification: { data: { path: "/stages/123" }, close() {} },
   });
   assert.equal(opened.at(-1), "https://usd.test/stages/123");
-  for (const path of ['/admin/profile-links', '/admin/participants', '/admin/inbox']) {
+  for (const path of ['/admin/profile-links', '/admin/participants', '/admin/inbox', '/admin/external-achievements']) {
     await emit('push', {data: {json: () => ({path})}});
     assert.equal(shown.at(-1)[1].data.path, path);
     await emit('notificationclick', {notification: {data: {path}, close() {}}});
@@ -82,6 +82,8 @@ test("push worker never intercepts private requests and constrains notification 
     "/admin/profile-links?redirect=https://evil.test",
     "/admin/inbox?redirect=https://evil.test",
     "/admin/inbox/../users",
+    "/admin/external-achievements?redirect=https://evil.test",
+    "/admin/external-achievements/../users",
     "//evil.example",
     "/stages\\evil",
     "/news?x=1\n",

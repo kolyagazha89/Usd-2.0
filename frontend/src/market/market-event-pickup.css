@@ -1,0 +1,22 @@
+.usd-market-pickup-workspace,.usd-market-pickup-prepare{margin-block:1rem}
+.usd-market-pickup-prepare>summary{cursor:pointer;padding:.6rem 0;font-weight:650}
+.usd-market-pickup-workspace fieldset{display:grid;min-width:0;gap:.7rem;border:0;padding:0;margin:1rem 0}
+.usd-market-pickup-workspace legend{margin-block-end:.6rem;font-weight:700}
+.usd-market-pickup-workspace label{display:grid;gap:.25rem;overflow-wrap:anywhere}
+.usd-market-pickup-workspace label:has(input[type=radio]){display:flex;align-items:center;gap:.6rem}
+.usd-market-pickup-workspace input[type=number]{width:min(7rem,100%);min-height:44px}
+.usd-market-pickup-workspace button,.usd-market-pickup-prepare summary{min-height:44px;max-width:100%}
+.usd-market-pickup-workspace button{justify-self:start}
+.usd-market-pickup-camera video{display:block;margin-block:.6rem}
+
+/* The public counter sits outside the staff portal; use the storefront's hierarchy. */
+.usd-market .usd-market-pickup-workspace{display:grid;align-content:start;gap:1rem;max-width:38rem;margin-block:clamp(1.5rem,4vw,3rem) 1.25rem}
+.usd-market .usd-pickup-heading{display:grid;gap:.45rem}
+.usd-market .usd-pickup-heading p{margin:0;color:#bac6d3;font-size:.875rem;overflow-wrap:anywhere}
+.usd-market .usd-pickup-heading h2{margin:0;font-family:inherit;font-size:clamp(1.625rem,4vw,2.25rem);font-weight:750;line-height:1.1;letter-spacing:-.025em}
+.usd-market .usd-pickup-instruction{max-width:43ch;margin:0;color:#d9e1eb;line-height:1.5}
+.usd-market .usd-market-pickup-workspace .usd-retail-cta{width:fit-content;max-width:100%;gap:.6rem}
+.usd-market .usd-market-pickup-workspace .u-quiet{width:fit-content}
+.usd-market .usd-market-pickup-prepare{border-top:1px solid #354354;max-width:38rem}
+.usd-market .usd-market-pickup-prepare>summary{padding-block:.85rem}
+@media (max-width:500px){.usd-market .usd-market-pickup-workspace .usd-retail-cta{width:100%}}

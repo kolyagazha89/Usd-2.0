@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dayStatus,eventDayCounts,filterEventDayRows,stageIsReadOnly,hasDayPermission,canChangeDayInspection,dayPath} from '../src/admin/event-day-model.ts';
+import {dayStatus,eventDayCounts,filterEventDayRows,stageIsReadOnly,hasDayPermission,canChangeDayInspection,dayPath,eventDaySnapshotView} from '../src/admin/event-day-model.ts';
 
 const admin={id:'admin',role:'ADMIN'};
 const judge={id:'judge',role:'PARTICIPANT',customRoleId:'role',customRole:{permissions:{registrations:['view','create'],stages:['view'],inspections:['view','create','update'],results:['view','create']}}};
@@ -90,7 +90,7 @@ test('real LAN stage export is ADMIN-only, sealed and must use the single offici
   readFile(new URL('../../backend/src/stages/venue-staff-access.ts',import.meta.url),'utf8'),
  ]);
  assert.match(event,/user\.role==='ADMIN'&&canList/);
- assert.match(event,/Подготовить офлайн-сервер: пакет, доступ судей и инструкция/);
+ assert.match(event,/Подготовить офлайн-сервер/);
  assert.match(event,/\/admin\/venue-server\?stageId=/);
  assert.doesNotMatch(event,/downloadVenuePackage|\/stages\/venue\/.*\/export/);
  assert.match(controller,/@Post\('venue\/:id\/staff-export'\)/);
@@ -115,4 +115,22 @@ test('every status counter agrees with its filter, including cancelled configura
  for(const [filter,count]of Object.entries(expected)){
   assert.equal(filterEventDayRows(allRows,'',filter).length,count,filter+' count must match the corresponding roster');
  }
+});
+
+test('last successful roster is readable while refreshing or after a failure, but never writable',()=>{
+ assert.deepEqual(eventDaySnapshotView('s','s',false,false),{hasSnapshot:true,fresh:true});
+ assert.deepEqual(eventDaySnapshotView('s','s',true,false),{hasSnapshot:true,fresh:false});
+ assert.deepEqual(eventDaySnapshotView('s','s',false,true),{hasSnapshot:true,fresh:false});
+ assert.deepEqual(eventDaySnapshotView('other','s',false,false),{hasSnapshot:false,fresh:false});
+ assert.deepEqual(eventDaySnapshotView('s','',false,true),{hasSnapshot:false,fresh:false});
+ assert.deepEqual(eventDaySnapshotView('','',false,false),{hasSnapshot:false,fresh:false});
+});
+test('stage desk preserves last successful roster and never writes an inspection using a stale snapshot',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const source=await readFile(new URL('../src/admin/EventDayPage.tsx',import.meta.url),'utf8');
+ assert.match(source,/eventDaySnapshotView\(stageId,loadedStage,loading,snapshotFailed\)/);
+ assert.match(source,/hasSnapshot\?storedRows:\[\]/);
+ assert.match(source,/if\(!snapshotFresh\|\|!canChangeDayInspection/);
+ assert.match(source,/snapshotFailed&&hasSnapshot/);
+ assert.doesNotMatch(source,/catch\(e\)\{if\(token===requestId.current\)\{setRows\(\[\]\)/);
 });

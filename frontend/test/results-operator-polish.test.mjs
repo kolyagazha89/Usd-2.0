@@ -77,7 +77,7 @@ test('judging list has one-tap search reset, keyboard row access and mobile meas
  const source=await readFile(new URL('../src/admin/ResultsPage.tsx',import.meta.url),'utf8');
  const css=await readFile(new URL('../src/admin/admin-shell-layout.css',import.meta.url),'utf8');
  assert.match(source,/groupJudgingResults\(filteredResults\)/);
- assert.match(source,/pendingJudgeRegistrations\(registrations,results,term\)/);
+ assert.match(source,/searchDirectionParticipants\(registrations,results,term,value.direction\)/);
  assert.match(source,/aria-label="Очистить поиск результатов"/);
  assert.match(source,/aria-label="Сбросить фильтры результатов"/);
  assert.match(source,/aria-label=\{'Открыть результат/);

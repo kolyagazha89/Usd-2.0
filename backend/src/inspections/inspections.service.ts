@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import {MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers,isBassRaceStageClass} from '../registrations/registration-class-numbering';
 import {readSignedVenueDisqualifications} from '../stages/venue-disqualification-snapshot';
+import {readVenueUsdId} from '../stages/venue-usd-id-snapshot';
 import { EmailNotificationsService } from '../mail/email-notifications.service';
 import { redactArchivedRegistration, redactArchivedResult } from '../participants/car-visibility';
 
@@ -120,6 +121,14 @@ export class InspectionsService {
    */
   async resolveUsdId(token: string, stageId?: string) {
     if (!/^[a-f0-9]{48}$/.test(token)) throw new NotFoundException('USD ID не найден');
+    let venueParticipantId:string|null=null;
+    if(process.env.USD_VENUE_LAN_MODE==='true'){
+      const active=process.env.VENUE_STAGE_ID;
+      if(!active||(stageId&&stageId!==active))throw new NotFoundException('USD ID не найден на активном этапе');
+      stageId=active;
+      venueParticipantId=await readVenueUsdId(this.prisma,stageId,token);
+      if(!venueParticipantId)throw new NotFoundException('USD ID не найден в актуальном пакете. Найдите участника по номеру или фамилии.');
+    }
     const select={
       id: true, firstName: true, lastName: true, middleName: true,
       mergeAsSource: { select: { targetId: true } },
@@ -141,14 +150,18 @@ export class InspectionsService {
       },
     } as const;
     const original=await this.prisma.participant.findUnique({
-      where:{usdIdToken:token},select,
+      where:venueParticipantId?{id:venueParticipantId}:{usdIdToken:token},select,
     });
-    if (!original) throw new NotFoundException('USD ID не найден или перевыпущен');
+    if (!original||(venueParticipantId&&original.mergeAsSource)) throw new NotFoundException('USD ID не найден или перевыпущен');
     const resolved=original.mergeAsSource?.targetId
       ?await this.prisma.participant.findUnique({where:{id:original.mergeAsSource.targetId},select})
       :original;
     if(!resolved)throw new NotFoundException('Профиль USD ID не найден');
     const {mergeAsSource:_alias,...participant}=resolved;
+    // The centrally signed map covers only active registrants. If the
+    // registration was cancelled locally, don't offer a new one by this ID.
+    if(venueParticipantId&&!participant.registrations?.length)
+      throw new NotFoundException('Нет действующей регистрации на активном этапе');
     return { ...participant, registrations: (participant.registrations ?? []).map(redactArchivedRegistration) };
   }
 
@@ -468,7 +481,7 @@ export class InspectionsService {
           entity: 'RegistrationClassInspection',
           entityId: id,
           ipAddress: actor.ipAddress ?? null,
-          metadata: { before: { status: current.status, notes: current.notes }, after: { status: updated.status, notes: updated.notes } },
+          metadata: { registrationClassId: current.registrationClassId ?? null, before: { status: current.status, notes: current.notes }, after: { status: updated.status, notes: updated.notes } },
         },
       });
       return updated;
@@ -811,7 +824,7 @@ export class InspectionsService {
             entity: 'Inspection',
             entityId: id,
             ipAddress: actor.ipAddress ?? null,
-            metadata: { before: { status: vehicleInspection.status, notes: vehicleInspection.notes }, after: { status: updated.status, notes: updated.notes } },
+            metadata: { registrationId: vehicleInspection.registrationId ?? null, participantId: vehicleInspection.registration.participantId ?? null, carId: vehicleInspection.registration.carId ?? null, stageId: vehicleInspection.registration.stageId ?? null, before: { status: vehicleInspection.status, notes: vehicleInspection.notes }, after: { status: updated.status, notes: updated.notes } },
           },
         });
         return updated;
@@ -860,7 +873,7 @@ export class InspectionsService {
         include: participantStageInspectionInclude,
       });
       await tx.auditLog.create({
-        data: { userId: actor.userId, action: 'PARTICIPANT_STAGE_INSPECTION_UPDATED', entity: 'ParticipantStageInspection', entityId: id, ipAddress: actor.ipAddress ?? null, metadata: { before: { status: current.status, notes: current.notes }, after: { status: updated.status, notes: updated.notes } } },
+        data: { userId: actor.userId, action: 'PARTICIPANT_STAGE_INSPECTION_UPDATED', entity: 'ParticipantStageInspection', entityId: id, ipAddress: actor.ipAddress ?? null, metadata: { participantId: current.participantId ?? null, stageId: current.stageId ?? null, before: { status: current.status, notes: current.notes }, after: { status: updated.status, notes: updated.notes } } },
       });
       return updated;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

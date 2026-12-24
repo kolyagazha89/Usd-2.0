@@ -50,12 +50,32 @@ jobs:
       - name: Validate all browser QA shards and coverage are preserved
         if: matrix.suite == 'core-desktop'
         run: node --test scripts/public-browser-qa-matrix.test.mjs
+      - name: Verify built route boundaries and public entry budgets
+        if: matrix.suite == 'core-desktop'
+        run: |
+          node --test scripts/built-route-css.test.mjs
+          node scripts/public-entry-budget.mjs
       - name: Verify admin drawer touch gestures preserve routes and scrolling
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-drawer-swipe-browser-qa.mjs
       - name: Verify connected admin cards, save return and public route scroll
         if: matrix.suite == 'core-desktop'
         run: node scripts/admin-navigation-browser-qa.mjs
+      - name: Verify admin workspaces, routes, role admission and responsive navigation
+        if: matrix.suite == 'core-desktop'
+        env:
+          USD_ADMIN_QA_OUT: candidate-admin-workspaces
+          USD_QA_WIDTHS: '320,375,390,430,768,1024,1440,1920'
+        run: |
+          USD_BROWSER_ENGINE=chromium node scripts/admin-workspaces-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/admin-workspaces-browser-qa.mjs
+      - name: Verify populated result cards, long values and protected actions
+        if: matrix.suite == 'core-desktop'
+        run: node scripts/admin-result-cards-browser-qa.mjs
+      - name: Verify vehicle merge request layout and offline grant controls
+        if: matrix.suite == 'core-desktop'
+        run: node scripts/car-merge-browser-qa.mjs
+
       - name: Verify stage list controls and card actions across screen sizes
         if: matrix.suite == 'core-desktop'
         run: node scripts/stage-actions-browser-qa.mjs
@@ -68,6 +88,85 @@ jobs:
       - name: Verify live browser network boundary with local fixtures
         if: matrix.suite == 'core-desktop'
         run: node scripts/browser-qa-routing-regression.mjs
+      - name: Verify the public audit fixes with delayed and failed reads, paging and mobile reflow
+        if: matrix.suite == 'core-mobile'
+        run: node scripts/public-ui-remediation-browser-qa.mjs
+        env:
+          USD_HERO_QA_SCREENSHOTS: ${{ github.workspace }}/public-ui-remediation-frames
+      - name: Verify stable cabinet and admin loading through delayed auth, JavaScript and data
+        if: matrix.suite == 'core-mobile'
+        run: node scripts/route-bootstrap-browser-qa.mjs
+        env:
+          USD_BOOT_QA_OUTPUT: ${{ github.workspace }}/route-bootstrap-browser-qa
+      - name: Verify cold homepage and retained content on Back
+        if: matrix.suite == 'core-desktop'
+        run: |
+          node scripts/home-cold-load-browser-qa.mjs
+          node scripts/home-background-refresh-browser-qa.mjs
+      - name: Verify stable hero light, mobile island and podium motion
+        if: matrix.suite == 'visuals'
+        run: |
+          node scripts/public-dock-motion-browser-qa.mjs
+          ENGINE=webkit WIDTHS=390,1440 node scripts/public-dock-motion-browser-qa.mjs
+      - name: Verify studio authoring, archive and local recovery
+        if: matrix.suite == 'visuals'
+        working-directory: frontend
+        env:
+          USD_TEST_WIDTHS: '375,1440'
+        run: |
+          export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
+          node test/studio-work-document.browser.mjs
+      - name: Verify studio catalogue search, reader links and mobile fold
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,1440'
+          USD_QA_SHOTS: candidate-browser-qa/studio-hub
+        run: |
+          node scripts/studio-hub-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/studio-hub-browser-qa.mjs
+      - name: Verify studio work ordering, retries and preservation of unsaved profile changes
+        if: matrix.suite == 'visuals'
+        working-directory: frontend
+        env:
+          USD_TEST_WIDTHS: '320,390,1440'
+        run: |
+          export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
+          node test/studio-work-order.browser.mjs
+      - name: Verify studio work discussion layout, replies and sign-in return
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,1440'
+        run: |
+          node scripts/qa-studio-work-discussion.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/qa-studio-work-discussion.mjs
+          node scripts/qa-studio-composer-reader.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/qa-studio-composer-reader.mjs
+      - name: Verify the home winner grid and empty stage banner
+        if: matrix.suite == 'visuals'
+        run: node scripts/qa-home-winners.mjs
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,630,631,900,901,1440,1920'
+      - name: Verify the document editor, private drafts and author recovery
+        if: matrix.suite == 'visuals'
+        working-directory: frontend
+        env:
+          USD_TEST_WIDTHS: '320,375,1440'
+        run: |
+          export USD_WEBKIT_PATH="$(node -p "require(process.env.USD_BROWSER_TOOLING + '/node_modules/playwright').webkit.executablePath()")"
+          node src/garage-journal/document-engine/browser-test.mjs
+          node src/garage-journal/document-engine/editorial-shell.browser-test.mjs
+          node test/unified-editor-recovery.browser.mjs
+          node test/unified-journal-writer.browser.mjs
+      - name: Verify news and Wiki writing, rich rollback, and publication permissions
+        if: matrix.suite == 'visuals'
+        run: |
+          USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-chromium node scripts/news-editor-browser-qa.mjs
+          USD_NEWS_BROWSER=webkit USD_CANDIDATE_QA_WIDTHS=375 USD_EDITORIAL_QA_OUTPUT=candidate-browser-qa/news-webkit node scripts/news-editor-browser-qa.mjs
+      - name: Verify the stages editor, seasonal calendar and official finals
+        if: matrix.suite == 'visuals'
+        run: node scripts/qa-season-finals.mjs
+        env:
+          USD_SEASON_FINALS_SCREENSHOTS: ${{ github.workspace }}/season-finals-frames
       - name: Check candidate public, participant and admin interfaces
         if: matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile'
         run: node scripts/candidate-browser-qa.mjs
@@ -103,6 +202,29 @@ jobs:
       - name: Verify signup email recovery and resend cooldown across screen sizes
         if: matrix.suite == 'accounts'
         run: node scripts/verification-resend-browser-qa.mjs
+      - name: Save the synthetic season report preview
+        if: success() && (matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile')
+        uses: actions/upload-artifact@v4
+        with:
+          name: usd-season-report-preview-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: |
+            candidate-browser-qa/ADMIN-*-season-report-filtered.png
+            candidate-browser-qa/ADMIN-*-season-report-trends.png
+            candidate-browser-qa/ADMIN-*-season-report-directions.png
+            candidate-browser-qa/ADMIN-*-season-report-classes.png
+            candidate-browser-qa/ADMIN-*-season-report-retention.png
+            candidate-browser-qa/USD-season-report-synthetic.pdf
+            candidate-browser-qa/USD-season-trends-synthetic.pdf
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save Garage article editor and feed previews
+        if: success() && (matrix.suite == 'core-desktop' || matrix.suite == 'core-mobile')
+        uses: actions/upload-artifact@v4
+        with:
+          name: usd-garage-article-preview-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: candidate-browser-qa/GARAGE-*-*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Save candidate screenshots and structured report
         if: always()
         uses: actions/upload-artifact@v4
@@ -114,6 +236,9 @@ jobs:
             css-cascade-browser-qa/
             account-security-browser-qa/
             home-logo-browser-qa/
+            public-ui-remediation-frames/
+            route-bootstrap-browser-qa/
+            season-finals-frames/
             partner-image-browser-qa/
             rules-browser-qa/
             team-management-browser-qa/
@@ -121,7 +246,9 @@ jobs:
             verification-resend-browser-qa/
             stage-actions-browser-qa/
             admin-navigation-browser-qa/
+            admin-result-cards-browser-qa/
             admin-drawer-swipe-browser-qa/
+            candidate-admin-workspaces/
           retention-days: 7
 
   candidate-accessibility:
@@ -148,10 +275,52 @@ jobs:
           node --test scripts/candidate-browser-qa-config.test.mjs
       - name: Check tablet and wide layouts with WCAG A/AA
         run: node scripts/candidate-browser-qa.mjs
+      - name: Check the Market operator journey and interrupted issue confirmation
+        run: node scripts/market-operator-browser-qa.mjs
+      - name: Verify multi-line receipt recovery after reload in Chromium and WebKit
+        env:
+          USD_CANDIDATE_QA_WIDTHS: "320,375,390,430,1440"
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" node scripts/market-receipt-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_QA_STOCK_PREPARATION=1 USD_CANDIDATE_QA_WIDTHS=375 node scripts/market-receipt-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_QA_ARTIFACTS="candidate-market-stock-$engine" node scripts/market-stock-preparation-browser-qa.mjs
+          done
+      - name: Verify warehouse label printing and camera lookup on both engines
+        env:
+          USD_QA_WIDTHS: "390,1440"
+          USD_ARTICLE_WIDTHS: "390,1440"
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" node scripts/market-auto-articles-browser-qa.mjs
+            USD_QA_BROWSER="$engine" node scripts/market-product-camera-browser-qa.mjs
+            USD_QA_ENGINE="$engine" USD_QA_OUTPUT="candidate-market-labels-$engine" node scripts/market-print-labels-browser-qa.mjs
+          done
+      - name: Verify split transfer receipts, physical returns and safe retries
+        run: node scripts/market-transfer-documents-browser-qa.mjs
+      - name: Verify the Market operator order, delivery and return flow
+        run: node scripts/market-order-flow-browser-qa.mjs
+      - name: Verify paid cancellation, read-only recovery, and customer receipt
+        env:
+          USD_PAID_CANCEL_WIDTHS: '320,390'
+        run: node scripts/market-paid-cancel-browser-qa.mjs
+      - name: Verify the Market catalogue on mobile and desktop
+        run: node scripts/market-shop-browser-qa.mjs
+      - name: Verify the public CMS navigation and its feature gates
+        run: node scripts/navigation-cms-browser-qa.mjs
       - name: Save accessibility screenshots and findings
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: candidate-browser-a11y-${{ github.run_attempt }}
-          path: candidate-browser-a11y/
+          path: |
+            candidate-browser-a11y/
+            candidate-market-operator/
+            candidate-market-receipt/
+            candidate-market-stock-*/
+            candidate-market-labels-*/
+            candidate-market-transfers/
+            candidate-market-flow/
+            candidate-market-shop/
+            candidate-navigation-cms/
           retention-days: 7

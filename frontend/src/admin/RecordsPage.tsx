@@ -1,12 +1,11 @@
-import {AdminListPagination} from './AdminListPagination';
-import {paginateResourceRows} from './admin-table-model';
+import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {AdminEntityLink,useAdminDetail} from './AdminEntityLink';
 import {useEffect,useState} from 'react';
 import {AlertTriangle,Check,ChevronLeft,Info,Loader2,Pencil,RefreshCw} from 'lucide-react';
 import {apiGet,apiPatch,getSiteSettings,updateSiteSettings,listData,type User} from '../api';
 
 function RecordsPage({user,PageFrame,ErrorPanel,LoadingPage,Empty,EntityDetailModal,displayCarName,formatDate}: {user:User;PageFrame:React.ComponentType<any>;ErrorPanel:React.ComponentType<any>;LoadingPage:React.ComponentType<any>;Empty:React.ComponentType<any>;EntityDetailModal:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;formatDate:(value:string)=>string}){
- const [search,setSearch]=useState(''),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(10);
+ const [search,setSearch]=useState('');
  const[data,setData]=useState<any[]>([]);
  const[classes,setClasses]=useState<any[]>([]);
  const[settings,setSettings]=useState<any|null>(null);
@@ -40,7 +39,7 @@ function RecordsPage({user,PageFrame,ErrorPanel,LoadingPage,Empty,EntityDetailMo
  const isRecordVisible=(cls:any)=>!isExcludedRecordClass(cls)&&(typeof settings?.catalogs?.recordVisibility?.[cls.id]==='boolean'?settings.catalogs.recordVisibility[cls.id]:true);
  const toggleRecordVisibility=async(cls:any)=>{if(!settings||isExcludedRecordClass(cls))return;const nextVisibility={...(settings.catalogs?.recordVisibility??{}),[cls.id]:!isRecordVisible(cls)};setVisibilitySaving(cls.id);setVisibilityError('');try{const nextSettings=await updateSiteSettings({catalogs:{recordVisibility:nextVisibility}});setSettings(nextSettings?.settings??{...settings,catalogs:{...(settings.catalogs??{}),recordVisibility:nextVisibility}});}catch(e){setVisibilityError(e instanceof Error?e.message:'Не удалось сохранить настройки рекордов')}finally{setVisibilitySaving('')}};
  const filtered=data.filter(r=>{const p=r.result?.registration?.participant;return [r.class?.name,r.class?.direction?.name,p?.lastName,p?.firstName,p?.team,r.stage?.name,displayCarName(r.result?.registration?.car)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru'))});
- const pagination=paginateResourceRows(filtered,page,pageSize);
+ const pagination=useIncrementalRows('records',filtered,search);
  const candidateLabel=(x:any)=>{const p=x.registration?.participant;const stage=x.registration?.stage;const car=x.registration?.car;const carLabel=displayCarName(car);return `${[p?.lastName,p?.firstName,p?.middleName].filter(Boolean).join(' ')||'Участник без имени'} · ${stage?.name??'Этап без названия'} ${stage?.season?.year??''} · ${x.value??'—'} ${x.unit??''}${carLabel?' · '+carLabel:''}`};
  return <PageFrame title="Рекорды" subtitle="Текущие действующие рекорды чемпионата" action={editRecord===null&&!detail?<button className="secondary-button compact" onClick={()=>void load()}><RefreshCw size={14}/>Обновить</button>:undefined}>
   {editRecord ? <section className="panel resource-editor-page"><div className="resource-editor-heading"><div><span className="eyebrow">РЕКОРДЫ · РУЧНАЯ КОРРЕКТИРОВКА</span><h2>Изменить рекорд · {editRecord.class?.name??'Класс'}</h2><p>Назначение рекорда требует выбора фактического результата именно в этом классе. Все изменения сохраняются в журнале.</p></div><button type="button" className="secondary-button" onClick={()=>{if(!saving)setEditRecord(null)}} disabled={saving}><ChevronLeft size={16}/>К списку</button></div><form className="form" onSubmit={saveRecord}>
@@ -52,8 +51,8 @@ function RecordsPage({user,PageFrame,ErrorPanel,LoadingPage,Empty,EntityDetailMo
    </form></section> : detail ? <EntityDetailModal inline title="Рекорд" item={detail} columns={[{key:'class.name',label:'Класс'},{key:'class.direction.name',label:'Направление'},{key:'result.registration.participant.lastName',label:'Фамилия'},{key:'result.registration.participant.firstName',label:'Имя'},{key:'result.registration.car.brand',label:'Марка'},{key:'result.registration.car.model',label:'Модель'},{key:'value',label:'Результат'},{key:'unit',label:'Единица'},{key:'stage.name',label:'Этап'},{key:'achievedAt',label:'Дата'}]} onClose={()=>setDetail(null)} extra={user.role==='ADMIN'?<button className="secondary-button" onClick={()=>{setDetail(null);void beginEdit(detail)}}><Pencil size={15}/>Изменить официальный результат</button>:undefined}/> : <>
   {error&&<ErrorPanel message={error} retry={load}/>}
   {user.role==='ADMIN'&&<details className="panel record-visibility-panel"><summary>Настроить видимость рекордов по классам</summary><div className="resource-editor-heading"><div><span className="eyebrow">ПУБЛИЧНАЯ ЧАСТЬ</span><h2>Показывать рекорды по классам</h2><p>Отметь классы, рекорды которых доступны посетителям. Для BassRace официальные рекорды не ведутся.</p></div></div>{visibilityError&&<div className="form-error" role="alert">{visibilityError}</div>}<div className="record-visibility-grid">{classes.filter((cls:any)=>cls.isActive!==false).map((cls:any)=><label key={cls.id} className={'record-visibility-option'+(isExcludedRecordClass(cls)?' is-disabled':'')}><input type="checkbox" checked={isRecordVisible(cls)} disabled={isExcludedRecordClass(cls)||visibilitySaving===cls.id||!settings} onChange={()=>void toggleRecordVisibility(cls)}/><span><strong>{cls.name}</strong><small>{cls.direction?.name||'Направление не указано'}{isExcludedRecordClass(cls)?' · рекорды не ведутся':''}</small></span>{visibilitySaving===cls.id&&<span className="record-visibility-saving">Сохраняем…</span>}</label>)}</div></details>}
-  <div className="toolbar"><label>Найти рекорд<input type="search" aria-label="Поиск рекордов" value={search} onChange={e=>{setSearch(e.target.value);setPage(1)}} placeholder="Класс, участник, автомобиль или этап"/></label></div>
-  {filtered.length>10&&<AdminListPagination label="рекордов" total={filtered.length} page={pagination.page} pageCount={pagination.pageCount} pageSize={pagination.pageSize} onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size);setPage(1)}}/>}
+  <div className="toolbar"><label>Найти рекорд<input type="search" aria-label="Поиск рекордов" value={search} onChange={e=>{setSearch(e.target.value);}} placeholder="Класс, участник, автомобиль или этап"/></label></div>
+  
   <div className="panel table-wrap">
    {loading?<LoadingPage small/>:filtered.length?<table className="data-table"><thead><tr><th>Класс</th><th>Участник</th><th>Автомобиль</th><th>Результат</th><th>Ед.</th><th>Этап</th><th>Дата</th>{user.role==='ADMIN'&&<th>Действие</th>}</tr></thead><tbody>
     {pagination.rows.map((r:any)=>{const p=r.result?.registration?.participant;const car=r.result?.registration?.car;const st=r.stage;const cls=r.class;return <tr key={r.id} className="clickable-row" tabIndex={0} aria-label={'Открыть рекорд: '+(cls?.name??'Класс')} onClick={()=>setDetail(r)} onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();setDetail(r)}}}>
@@ -68,6 +67,7 @@ function RecordsPage({user,PageFrame,ErrorPanel,LoadingPage,Empty,EntityDetailMo
     </tr>})}
    </tbody></table>:<Empty text={data.length?"Рекорды по запросу не найдены":"Рекордов пока нет"}/>}
   </div>
+  {!loading&&<AdminLoadMore label="рекордов" total={filtered.length} shown={pagination.rows.length} onMore={pagination.showMore}/>}
   </>}
  </PageFrame>
 }

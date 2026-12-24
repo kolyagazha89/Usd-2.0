@@ -2,8 +2,9 @@ import {BadRequestException} from '@nestjs/common';
 import {createHash} from 'node:crypto';
 
 export const PUSH_TEMPLATE_KEYS = [
- 'profileLinkRequest','catalogRequest','registrationOpen',
+ 'profileLinkRequest','externalAchievementRequest','catalogRequest','registrationOpen',
  'stageReminder3d','stageReminder1d','configurationPending',
+ 'sportResults','sportAward','sportRecord','sportPersonalBest','sportExternalApproved','sportExternalRejected','sportExternalRevoked',
 ] as const;
 export type PushTemplateKey=typeof PUSH_TEMPLATE_KEYS[number];
 export type PushTemplate={
@@ -13,6 +14,8 @@ export type PushTemplate={
 const DEFAULTS:PushTemplate[]=[
  {key:'profileLinkRequest',label:'Новая заявка на привязку',description:'Только администраторы, пока заявка ожидает решения.',enabled:true,
   title:'USD · Заявка на привязку профиля',body:'Участник запросил привязку существующего профиля. Проверьте заявку в административной панели.'},
+ {key:'externalAchievementRequest',label:'Проверка сторонних достижений',description:'Администраторам с включёнными объявлениями. Сначала одно уведомление обо всей очереди, затем о каждой новой заявке.',enabled:true,
+  title:'USD · Сторонние достижения',body:'Проверьте заявки: Админка → Спортивные достижения → Заявки спортсменов.'},
  {key:'catalogRequest',label:'Запрос на добавление оборудования',description:'Только администраторы, пока запрос ожидает решения.',enabled:true,
   title:'USD · Запрос оборудования',body:'Поступил запрос на добавление комплектующего. Проверьте центр уведомлений администраторов.'},
  {key:'registrationOpen',label:'Открытие регистрации',description:'Подписчики темы «Открытие регистрации».',enabled:true,
@@ -23,6 +26,20 @@ const DEFAULTS:PushTemplate[]=[
   title:'Этап USD завтра',body:'{{stageName}}'},
  {key:'configurationPending',label:'Заполнение конфигурации',description:'Зарегистрированные на площадке участники через 1/7/14 дней после этапа.',enabled:true,
   title:'USD · заполните конфигурацию',body:'После этапа «{{stageName}}» необходимо заполнить аудиосистему автомобиля перед следующей регистрацией.'},
+ {key:'sportResults',label:'Результаты этапа',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
+  title:'USD · Результаты опубликованы',body:'Протокол этапа с вашим выступлением доступен в личном кабинете.'},
+ {key:'sportAward',label:'Официальное достижение',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
+  title:'USD · Новое достижение',body:'Основание и подробности доступны в разделе «Достижения».'},
+ {key:'sportRecord',label:'Рекорд USD',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
+  title:'USD · Новый рекорд',body:'Официальный рекорд появился в ваших спортивных достижениях.'},
+ {key:'sportPersonalBest',label:'Личный рекорд',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
+  title:'USD · Личный рекорд',body:'Вы улучшили лучший сопоставимый результат в своём классе.'},
+ {key:'sportExternalApproved',label:'Стороннее достижение подтверждено',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
+  title:'USD · Достижение подтверждено',body:'Решение доступно в разделе «Достижения».'},
+ {key:'sportExternalRejected',label:'Стороннее достижение отклонено',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
+  title:'USD · Заявка отклонена',body:'Причина решения доступна в разделе «Достижения».'},
+ {key:'sportExternalRevoked',label:'Подтверждение стороннего достижения отозвано',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
+  title:'USD · Подтверждение отозвано',body:'Причина решения доступна в разделе «Достижения».'},
 ];
 export const DEFAULT_PUSH_TEMPLATES:PushTemplate[]=DEFAULTS.map(t=>({...t}));
 const stageKeys=new Set<PushTemplateKey>(['registrationOpen','stageReminder3d','stageReminder1d','configurationPending']);

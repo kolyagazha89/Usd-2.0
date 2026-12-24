@@ -21,9 +21,9 @@ test('catalog workspace separates browsing, bulk management, import, and request
 test('registration keeps original actions but moves lists ahead of optional metrics',async()=>{
  const code=await source('admin/RegistrationsPage.tsx');
  assert.ok(code.indexOf('className="event-ops-search"') < code.indexOf('className="event-ops-main-actions"') || code.indexOf('className="event-ops-search"') < code.indexOf('event-ops-quick-actions event-ops-main-actions'));
- assert.match(code,/<details className="event-ops-metrics-drawer"/);
+ assert.match(code,/<EventOperationsSummary/);
  assert.doesNotMatch(code,/className="event-ops-overview"/);
- assert.match(code,/onClick=\{\(\)=>go\(walkInRegistrationPath\(stageId\)\)\}/);
+ assert.match(code,/onCreate=\{\(\)=>go\(walkInRegistrationPath\(stageId\)\)\}/);
  assert.match(code,/aria-label="Поиск регистраций"/);
  assert.match(code,/className="toolbar stage-picker"/);
 });
@@ -41,7 +41,7 @@ test('event day preserves QR and inspection actions, with mobile-only advanced a
 });
 
 test('existing admin stylesheet remains last and mobile participant/car cards are scoped',async()=>{
- const code=await source('main.tsx');
+ const code=await Promise.all([source('main.tsx'),source('StaffPortal.tsx')]).then(parts=>parts.join('\n'));
  const css=await source('admin/admin-shell-layout.css');
  assert.equal([...code.matchAll(/import '\.\/[^']+\.css';/g)].at(-1)?.[0],"import './admin/admin-shell-layout.css';");
  assert.match(css,/\[data-resource="\/admin\/participants"\]/);
@@ -102,11 +102,12 @@ test('mobile catalog category picker exposes all categories without a horizontal
 test('mobile competition operations put the selected stage above compact filters at full width',async()=>{
  const css=await source('admin/admin-shell-layout.css');
  assert.match(css,/\.event-ops-page \.stage-picker\s*\{[^}]*grid-template-columns:minmax\(0,1fr\)/);
- assert.match(css,/\.event-ops-page \.stage-picker>label\s*\{[^}]*grid-row:1/);
+ assert.match(css,/\.event-ops-page \.stage-picker>label:first-child\s*\{[^}]*grid-row:1/);
+ assert.doesNotMatch(css,/\.event-ops-page \.stage-picker>label\s*\{[^}]*grid-row:1/,'season and period must flow into separate rows instead of covering the stage');
  assert.match(css,/\.event-ops-page \.stage-picker>\.usd-filter-drawer\s*\{[^}]*grid-row:2/);
  for(const file of ['RegistrationsPage.tsx','InspectionsPage.tsx','ResultsPage.tsx']){
   const code=await source('admin/'+file);
   const picker=code.slice(code.indexOf('className="toolbar stage-picker'));
-  assert.ok(picker.indexOf('<label>Этап')>=0&&picker.indexOf('<label>Этап')<picker.indexOf('<CollapsibleFilters'),file+' must put the stage before optional filters in DOM order');
+  assert.ok(picker.indexOf('<label>Этап')>=0&&picker.indexOf('<label>Этап')<picker.indexOf('<label>Сезон'),file+' must put the stage before optional filters in DOM order');
  }
 });

@@ -19,3 +19,7 @@
  .participant-portal .member-photo-crop-actions{flex-wrap:nowrap}
  .participant-portal .member-photo-crop-actions button{min-width:0;flex:1}
 }
+
+.participant-portal .member-photo-crop--car .member-photo-crop-frame{width:min(100%,520px);aspect-ratio:4/3}
+.participant-portal .member-photo-crop--car .member-photo-crop-ring{display:none}
+.participant-portal .member-photo-crop--car .member-photo-crop-preview{width:min(100%,184px);height:auto;aspect-ratio:4/3;border-radius:4px}

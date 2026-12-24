@@ -1,8 +1,10 @@
 # USD venue LAN hub — same USD admin, event-only Wi-Fi workspace (field acceptance pending)
 
-> **Windows 10/11:** двойной щелчок по `USD-Install.cmd` (первый раз),
-> `USD-Offline.cmd` (включить LAN) и `USD-Online.cmd` (вернуться к
-> основному сайту). Автостарт после входа в Windows. Подробности:
+> **Windows 10/11:** одно окно `USD-Control.cmd`, в нём установка,
+> запуск и остановка LAN, импорт профилей, новый этап, экспорт, LIVE и сертификат.
+> Первичная загрузка этапа проходит через вход ADMIN по HTTPS без ручных ключей.
+> Старые CMD-команды сохранены для восстановления, но на рабочем столе один ярлык.
+> Автостарт после входа в Windows. Подробности:
 > **[START-WINDOWS.md](./START-WINDOWS.md)**. Для настоящего этапа «USD — Онлайн»
 > сначала синхронизирует подписанный журнал с Ubuntu и ждёт подтверждения;
 > без подтверждения переноса локальные данные сохраняются.
@@ -59,27 +61,19 @@ fails. Validate the exact router, phones and Ubuntu sync before official use.
 
 ## Windows real-stage installation and repeatable season lifecycle
 
-Download the current operator ZIP from the authenticated USD admin, and prepare three
-files: centrally signed stage JSON, independent one-time staff unlock `.key`,
-and the public Ed25519 verification `.pem`. Confirm the signing fingerprint on
-the authenticated admin page. The installer no longer generates synthetic
-participants or test accounts; it refuses untrusted stages and outdated images.
+Download the Windows ZIP from the USD admin, extract it and open
+`USD-Control.cmd`. Sign in as ADMIN, select a published stage, and choose
+«Загрузить этап». The app downloads the signed snapshot, the public
+verification key and the separate staff unlock key over HTTPS. Login
+credentials and the access token live only in memory.
 
-If an older **test-only** Windows installation is already present:
-copy all files from the new ZIP **into the existing operator folder**, replacing
-program files while **retaining** `.env` and `local-private`. Run `USD-Install.cmd`.
-The installer checks that the existing state explicitly identifies a completed
-retired trial, verifies that Compose project `usd-venue` contains only its known
-containers and volumes, then requires a separate Windows confirmation before it
-destroys **only that retired local project**. It will never silently remove
-results from a signed real stage. Starting from a second folder while existing
-`usd-venue` volumes exist is refused.
+To update the app, close the window and copy the files from the ZIP into the
+existing shortcut's working folder. Keep `.env`, `local-private`, stage
+workspaces and all Docker volumes. Opening the shortcut picks up the new UI.
+«Установить или обновить сервер» checks the server version. Installation stops
+if it finds an older trial or another retained venue DB in the Docker project.
 
-Once the old trial is removed, `USD-Install.cmd` requires the three live-stage
-files and installs the signed event with existing online staff credentials. If
-operator data is uncertain or a return export exists, it **refuses cleanup**.
-
-For subsequent events use `USD-Next-Stage.cmd`. The installer retains the
+For subsequent events choose a different published stage and select «Загрузить этап». The installer retains the
 **same Compose project, PostgreSQL database, RustFS and Caddy CA**, archives the
 previous journal locally, and imports the newly signed stage in one transaction.
 No central ACK or WAN is required for switching a prepared stage with cached
@@ -90,6 +84,18 @@ connection is present only in the short-lived importer, never in the API.
 Identical import retries are read-only. The new stage workspace retains its own
 signed baseline/access key/receipts. Historical export/online actions do not stop
 current judging. Keep all workspaces and volumes; this is not off-device backup.
+
+The updated kit requests the optional offline USD ID index from a supporting
+server. A browser export still downloads the old format by default; enable
+«USD ID без интернета» only for the updated kit. The index covers active
+registrants in that package, not all USD profiles. It expires with the signed
+package (up to 72 hours). Keep the registration QR or search by participant
+number/name if the index is missing, expired, or the athlete got a new USD ID
+after export. For an installed stage, use the existing signed directory refresh
+to update the index without replacing registrations or judging data. The
+central site does not know whether an exported package was installed and must
+keep its fallback. Neither the old nor the new sports QR authorizes offline
+Market handoff.
 
 The former trial generator and synthetic trial package tests are no longer
 distributed. Run the realistic signed import, Postgres 18 reconciliation, and
@@ -338,7 +344,7 @@ bash deploy/venue-lan/export-venue-return.sh \
   ~/usd-venue-private/venue-return-private.pem ~/usd-venue-private/return-output
 ```
 
-The interactive command takes a separate strong passphrase twice. It
+The Windows operator export derives the encryption secret from the signed stage's random sync capability, without asking for a password. The standalone Linux USB helper retains its own passphrase flow. It
 reads one transactionally consistent journal snapshot (REPEATABLE READ),
 checks the complete PostgreSQL SHA-256 chain and the original signed
 stage import's `sha256`, signs the snapshot using Ed25519 and encrypts
@@ -346,7 +352,7 @@ the entire payload with **scrypt + AES-256-GCM**. It writes a new
 `usd-venue-return-*.json` at mode `0600`, refusing overwrites. All
 participant names, vehicle details and measurements remain hidden
 inside the ciphertext. Only a short non-personal summary is printed.
-Use encrypted media; send the encryption passphrase separately.
+The Windows backup remains encrypted; do not send the signed stage capability token or private files to anyone. For transfer and recovery, use the authenticated online synchronization.
 
 The central administrator can check the file **without a database**.
 Use Node 22+ and the trusted public key, stage UUID, central signed

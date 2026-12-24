@@ -7,7 +7,8 @@ import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {fileURLToPath} from 'node:url';
 
-const {chromium}=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const playwright=createRequire(path.join(process.env.USD_BROWSER_TOOLING,'package.json'))('playwright');
+const engine=process.env.USD_PARTNER_QA_ENGINE||'chromium';
 const output=path.resolve(process.env.USD_PARTNER_QA_OUTPUT||'partner-image-browser-qa');
 await mkdir(output,{recursive:true});
 const dist=fileURLToPath(new URL('../frontend/dist',import.meta.url));
@@ -30,13 +31,14 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='http://127.0.0.1:'+server.address().port;
-const browser=await chromium.launch(getBrowserLaunchOptions());
+const browser=await playwright[engine].launch(getBrowserLaunchOptions());
 const report={checks:[],blocked:[],failures:[]};
 try{
- for(const width of [320,390,768,1440]){
+ for(const width of (process.env.USD_PARTNER_QA_WIDTHS||'320,390,768,1440').split(',').map(Number)){
   const settings={branding:{siteName:'USD'},homepage:{blocks:[]},contacts:{},catalogs:{},legal:{},partners:[
    {id:'aura',name:'Aura Sound Equipment',tier:'PREMIUM',isActive:true,isPublished:true,photoUrl:'/qa-partner-image',imageLayout:{mode:'LOGO',aspectWidth:16,aspectHeight:9,scale:100,positionX:50,positionY:50}},
    {id:'broken',name:'Изображение недоступно',tier:'PREMIUM',isActive:true,isPublished:true,photoUrl:'/qa-broken-image',imageLayout:{mode:'LOGO',aspectWidth:1,aspectHeight:1}},
+   {id:'general-visual',name:'Генеральный партнёр · тест',tier:'GENERAL',isActive:true,isPublished:true,photoUrl:'/qa-partner-image',imageLayout:{mode:'LOGO',aspectWidth:4,aspectHeight:3,positionX:62,positionY:48}},
    {id:'legacy',name:'Без настроек',tier:'REGULAR',isActive:true,isPublished:true,photoUrl:'/qa-partner-image',description:'Автомобильные технологии, звуковые системы и установка оборудования. '.repeat(10)},
    {id:'regular-b',name:'Второй партнёр',tier:'REGULAR',isActive:true,isPublished:true,photoUrl:'/qa-partner-image',imageLayout:{mode:'LOGO',aspectWidth:1,aspectHeight:1}},
    {id:'regular-c',name:'Третий партнёр',tier:'REGULAR',isActive:true,isPublished:true,photoUrl:'/qa-partner-image',imageLayout:{mode:'BANNER',aspectWidth:16,aspectHeight:9}},
@@ -126,6 +128,21 @@ try{
    assert.notEqual(unframed.imageRadius,'0px','round the actual logo rather than only its container');
    await page.locator('.usd-partner-card').filter({hasText:'Изображение недоступно'}).locator('.p-photo-fallback').waitFor();
    assert.equal(await page.locator('.usd-partner-card').filter({hasText:'Без настроек'}).locator('.p-partner-logo').count(),1);
+   const assertGeneralCentered=async()=>{
+    const visual=page.locator('.usd-partner-tier--general .usd-partner-visual').first();
+    const center=await visual.evaluate(el=>{
+     const frame=el.querySelector('.partner-image-frame'),a=el.getBoundingClientRect(),b=frame.getBoundingClientRect();
+     return {outer:a.left+a.width/2,inner:b.left+b.width/2,narrow:b.width<a.width-5,position:getComputedStyle(frame.querySelector('img')).objectPosition};
+    });
+    assert.ok(center.narrow&&Math.abs(center.inner-center.outer)<1,'general partner with a custom ratio is centered: '+JSON.stringify(center));
+    assert.equal(center.position,'62% 48%','keep the artwork position set in admin');
+   };
+   await assertGeneralCentered();
+   const gap=await page.locator('.usd-partnership-cta').evaluate(el=>{
+    const showcase=el.previousElementSibling;
+    return el.getBoundingClientRect().top-showcase.getBoundingClientRect().bottom;
+   });
+   assert.ok(gap>=20,'leave room between the directory cards and the partnership button: '+gap);
    // Directory: equal logo slots, one column at ALL viewports (not only phones),
    // accessible teaser expansion without sending the visitor away.
    const regular=page.locator('.usd-partner-tier--regular .usd-partner-card');
@@ -202,6 +219,18 @@ try{
    await page.goto(base+'/',{waitUntil:'networkidle'});
    const homeRail=page.locator('.u-home-partners .usd-partner-tier--regular .usd-partner-carousel');
    await homeRail.waitFor();
+   await assertGeneralCentered();
+   const railCard=homeRail.locator('.usd-partner-card').first();
+   await railCard.scrollIntoViewIfNeeded();
+   const hoverGeometry=()=>railCard.evaluate(card=>({
+    top:card.getBoundingClientRect().top-card.parentElement.getBoundingClientRect().top,
+    transform:getComputedStyle(card).transform,
+   }));
+   const priorHover=await hoverGeometry();
+   await railCard.hover({position:{x:8,y:8}});
+   const hover=await hoverGeometry();
+   assert.equal(hover.transform,'none','carousel cards must not lift out of a clipped rail');
+   assert.ok(hover.top>=1&&Math.abs(hover.top-priorHover.top)<.5,'hover must keep the top frame fully visible: '+JSON.stringify(hover));
    assert.equal(await page.locator('.u-home-partners .usd-partner-carousel').count(),2);
    assert.equal(await page.locator('.u-home-partners .usd-partner-tier--regular .usd-partner-carousel').count(),1);
    assert.equal(await page.locator('.u-home-partners .usd-partner-tier--studio .usd-partner-carousel').count(),1);
@@ -223,7 +252,7 @@ try{
    }
     if([390,1440].includes(width))await page.screenshot({path:path.join(output,`home-partners-${width}.png`),fullPage:true});
    await assertViewport();
-   assert.deepEqual(errors,[]);report.checks.push({width,saveReload:true,customRatio:'5:2',banner:'cover',logo:'contain',keyboardScale:true,uniformScale:true,legacy:true,brokenImage:true,expandableDescription:true,homeRegularCarousel:true,homeStudioCarousel:true,studioDescription:true,uniformSlots:true});
+   assert.deepEqual(errors,[]);report.checks.push({width,saveReload:true,customRatio:'5:2',banner:'cover',logo:'contain',keyboardScale:true,uniformScale:true,legacy:true,brokenImage:true,expandableDescription:true,homeRegularCarousel:true,homeStudioCarousel:true,studioDescription:true,uniformSlots:true,generalCentered:true,partnershipButtonGap:true,railsHoverWithinFrame:true});
   }catch(e){report.failures.push({width,message:String(e)});await page.screenshot({path:path.join(output,`failure-${width}.png`),fullPage:true})}
   finally{await context.close()}
  }

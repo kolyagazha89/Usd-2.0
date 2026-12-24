@@ -82,18 +82,12 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertNotIn("operator1",source)
         self.assertNotIn("judge-01",source)
 
-    def test_legacy_trial_install_is_destroyed_only_with_explicit_confirmation(self):
+    def test_legacy_trial_install_is_preserved(self):
         source=(ROOT/'venue-control.ps1').read_text(encoding='utf-8')
-        self.assertIn("function Replace-LegacyDemo",source)
-        replace=source[source.index("function Replace-LegacyDemo"):source.index("function New-InitialState")]
-        self.assertIn("Confirm-VenueAction",replace)
-        self.assertIn("Read-Env",replace)
-        self.assertIn("VENUE_STAGE_ID",replace)
-        self.assertIn("Invoke-Compose @('down','--volumes')",replace)
-        self.assertIn("Remove-Item -LiteralPath $EnvFile",replace)
-        self.assertNotIn("usd-home",replace)
+        self.assertNotIn("Replace-LegacyDemo", source)
+        self.assertNotIn("'down','--volumes'", source)
         installer=source[source.index('function Install-Local'):]
-        self.assertLess(installer.index('Replace-LegacyDemo $state'),installer.index('$state=New-InitialState'))
+        self.assertLess(installer.index('Найдена старая пробная база USD'),installer.index('$state=New-InitialState'))
 
     def test_operator_sees_exact_install_step_and_native_timeout_cause(self):
         source=(ROOT/"venue-control.ps1").read_text(encoding="utf-8-sig")
@@ -101,7 +95,6 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertIn("USD VENUE STEP:",source)
         self.assertIn("step='+$script:VenueStep",source)
         self.assertIn("Set-VenueStep 'check-docker'",source)
-        self.assertIn("Set-VenueStep 'remove-confirmed-old-demo'",source)
         self.assertIn("Set-VenueStep 'download-images'",source)
         self.assertIn("Set-VenueStep 'configure-firewall'",source)
         self.assertIn("Set-VenueStep 'start-lan-services'",source)
@@ -133,7 +126,6 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertIn("function Read-VenueDockerLabels",control)
         self.assertIn("{{json .Config.Labels}}",control)
         self.assertIn("Read-VenueDockerLabels 'image' $ref",control)
-        self.assertIn("Read-VenueDockerLabels 'container'",control)
         self.assertIn("Read-VenueDockerLabels 'container'",season)
 
     def test_operator_can_retry_local_ca_export_without_touching_docker_volumes(self):
@@ -142,7 +134,7 @@ class VenueLauncherContracts(unittest.TestCase):
         kit=(ROOT/"build-windows-kit.py").read_text(encoding="utf-8")
         cmd=(ROOT/"USD-Certificate.cmd").read_text(encoding="utf-8")
         self.assertIn("'certificate'",control)
-        self.assertIn("'USD — Сертификат'",control)
+        self.assertIn("'USD — Сертификат.lnk'",control)
         self.assertIn("-Action certificate",cmd)
         self.assertIn("venue-ca.ps1",control)
         self.assertIn("USD-Certificate.cmd",kit)
@@ -177,7 +169,8 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertIn("Wait-VenueLanReady $state",startlocal)
         season=(ROOT/"venue-season.ps1").read_text(encoding="utf-8-sig")
         health=season[season.index("function Wait-VenueLanReady"):season.index("function Start-VenueDatabase")]
-        self.assertIn("Test-VenueApiReady -ExpectedSha $State.image -ExpectedStage $State.stageId",health)
+        self.assertIn("$apiRevision=Get-VenueRuntimeApiSha (Read-Env)",health)
+        self.assertIn("Test-VenueApiReady -ExpectedSha $apiRevision -ExpectedStage $State.stageId",health)
         self.assertIn("Test-VenueGatewayReady $State.ip",health)
 
     def test_real_contest_requires_independently_verified_public_fingerprint(self):
@@ -203,7 +196,7 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertIn('Get-VenueComposeArguments',ctl[ctl.index('function Invoke-Compose'):ctl.index('function Assert-VenueCompose')])
         self.assertIn("'--project-directory',$Root,'--env-file',$EnvFile",lifecycle)
         self.assertIn('"USD-Next-Stage.cmd"',kit)
-        self.assertIn("'USD — Следующий этап'",ctl)
+        self.assertIn("'USD — Следующий этап.lnk'",ctl)
         self.assertIn('stage-workspaces',lifecycle)
         self.assertIn('function Assert-NoOtherVenueGatewayRunning',lifecycle)
         self.assertIn('Assert-NoOtherVenueGatewayRunning',ctl[ctl.index('function Start-Local'):ctl.index('function Test-VenueApiReady')])
@@ -226,7 +219,7 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertIn('Get-VenueProject',export)
         self.assertIn('venue_return_keys',export)
         self.assertNotIn("$volume='usd-venue_venue_return_keys'",export)
-        self.assertIn("SyncResult.journalEndHash -ne $Bundle.journalEndHash",ctl)
+        self.assertIn("Assert-VenueSyncAck $SyncResult $Bundle",ctl)
 
     def test_real_stage_online_button_exports_signed_journal_before_stopping_local(self):
         source=(ROOT/'venue-control.ps1').read_text(encoding='utf-8')
@@ -236,7 +229,7 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertIn('Export-VenueReturn',section)
         self.assertIn("$state.phase -eq 'READY'",section)
         self.assertLess(section.index('Export-VenueReturn'),section.index('Remove-Autostart'))
-        self.assertLess(section.index('Export-VenueReturn'),section.index("Invoke-Compose @('stop')"))
+        self.assertLess(section.index('Export-VenueReturn'),section.index("Invoke-Compose @('stop','api','frontend','gateway','rustfs')"))
         self.assertIn('if($Silent)',section)
         self.assertIn('ACKNOWLEDGED',section)
 
@@ -248,14 +241,14 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertIn('[switch]$LeaveApiStopped',export)
         self.assertIn('ps --status running -q api',export)
         self.assertIn("Invoke-Compose @('stop','api')",export)
-        self.assertIn("Invoke-Compose @('up','-d','--no-build','--pull','never','api')",export)
+        self.assertIn('Restore-VenueApi',export)
         self.assertLess(export.index("Invoke-Compose @('stop','api')"), export.index("'/app/export-venue-return.mjs'"))
         self.assertIn('finally{',export)
         self.assertIn('$apiWasRunning',export)
         online=source[end:source.index('if($MyInvocation.InvocationName',end)]
         self.assertIn('Export-VenueReturn -LeaveApiStopped',online)
         self.assertNotIn("Invoke-Compose @('stop','api')",online)
-        self.assertIn("Invoke-Compose @('stop')",online)
+        self.assertIn("Invoke-Compose @('stop','api','frontend','gateway','rustfs')",online)
 
     def test_back_online_never_automatically_imports_or_deletes_offline_data(self):
         source=(ROOT/"venue-control.ps1").read_text(encoding="utf-8")
@@ -280,12 +273,24 @@ class VenueLauncherContracts(unittest.TestCase):
         self.assertIn('venue-return-package.mjs',ctl)
         self.assertIn('USD-Export.cmd',kit)
         self.assertIn('ensure-return-keys.mjs',kit)
-        self.assertIn('Read-VenuePassword',ctl)
+        self.assertNotIn("Read-VenuePassword 'шифрования возвратного файла'",ctl)
+        self.assertIn("$secret='UsdSync!1-'+$syncToken",ctl)
         self.assertNotIn('if($state.demo)',ctl)
         section=ctl[ctl.index('function Export-VenueReturn'):]
         self.assertNotIn('down -v',section)
         self.assertNotIn('prune',section)
         self.assertIn('Sync-VenueReturn',section)
+
+    def test_windows_export_never_asks_for_a_new_sixteen_character_password(self):
+        control=(ROOT/'venue-control.ps1').read_text(encoding='utf-8-sig')
+        dialogs=(ROOT/'venue-dialogs.ps1').read_text(encoding='utf-8-sig')
+        exporter=control[control.index('function Export-VenueReturn'):control.index('function Sync-VenueReturn')]
+        self.assertNotIn('Read-VenuePassword',exporter)
+        self.assertNotIn("if($Automatic){",exporter[:exporter.index('$apiRunning=')], 'Encryption key must be identical for manual and automatic exports')
+        self.assertIn("$secret='UsdSync!1-'+$syncToken",exporter)
+        self.assertNotIn('Пароль сообщайте отдельно',exporter)
+        self.assertNotIn('function Read-VenuePassword',dialogs)
+        self.assertIn('if(-not $Automatic -and',exporter, 'Manual export must preserve backup even if sync authority expired')
 
     def test_signed_participant_directory_refresh_keeps_competition_history(self):
         source=(ROOT/"venue-directory.ps1").read_text(encoding="utf-8-sig")
@@ -331,7 +336,7 @@ class VenueLauncherContracts(unittest.TestCase):
             self.assertNotIn("down -v",source,name)
         coverage=(ROOT/"venue-coverage.ps1").read_text(encoding="utf-8-sig")
         directory=(ROOT/"venue-directory.ps1").read_text(encoding="utf-8-sig")
-        self.assertLess(coverage.index("backup checksum differs"),coverage.index("Get-Content -LiteralPath $sql"))
+        self.assertLess(coverage.index("backup checksum differs"),coverage.index("Invoke-VenueJournalSql $sql"))
         self.assertLess(directory.index("backup checksum differs"),directory.index("'--apply-directory'"))
 
     def test_resume_accepts_only_the_original_installed_signed_receipt(self):

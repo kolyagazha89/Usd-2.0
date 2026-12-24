@@ -1,11 +1,24 @@
+import type {StudioProfile} from '../studios/studio-model';
 /** Shared public partner visibility and ordering for the home and directory.
  * The API filters unpublished partners too; repeat the check in the client so
  * draft entries from cached or historical CMS payloads cannot render.
  */
+export type StudioPlacement='PARTNERS'|'USD_PRO'|'BOTH';
+export const fromStudioApplication=(id:unknown):boolean=>
+ typeof id==='string'&&/^studio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+
+/** API rows carry the effective placement; fallback supports cached/older data and the CMS editor. */
+export function studioPlacement(row:{id?:unknown;studioPlacement?:unknown;studioProfile?:unknown}):StudioPlacement{
+ if(fromStudioApplication(row.id))return 'USD_PRO';
+ const selected=row.studioPlacement;
+ if(selected==='PARTNERS'||selected==='USD_PRO'||selected==='BOTH')return selected;
+ return row.studioProfile!=null?'BOTH':'PARTNERS';
+}
+
 export type PublicPartner={
  id?:string;name?:string;description?:string;photoUrl?:string|null;
  website?:string;isActive?:boolean;isPublished?:boolean;sortOrder?:number;tier?:string;
- imageLayout?:unknown;
+ imageLayout?:unknown;studioProfile?:StudioProfile;studioPlacement?:StudioPlacement;
 };
 
 const order=(value:unknown):number=>{
@@ -13,11 +26,14 @@ const order=(value:unknown):number=>{
  return Number.isFinite(number)?number:0;
 };
 
-export function visiblePartners(value:unknown):PublicPartner[]{
+export function visiblePartners(value:unknown,catalog:'PARTNERS'|'USD_PRO'='PARTNERS'):PublicPartner[]{
  if(!Array.isArray(value))return [];
  return value.filter((partner):partner is PublicPartner=>
   partner!==null&&typeof partner==='object'&&!Array.isArray(partner)
   &&partner.isActive!==false&&partner.isPublished!==false
+  &&(catalog==='USD_PRO'
+    ?partner.tier==='STUDIO'&&partner.id&&partner.isPublished===true&&partner.studioProfile&&studioPlacement(partner)!=='PARTNERS'
+    :partner.tier==='STUDIO'?studioPlacement(partner)!=='USD_PRO':!fromStudioApplication(partner.id))
  ).slice().sort((a,b)=>order(a.sortOrder)-order(b.sortOrder)
   ||String(a.name??'').localeCompare(String(b.name??''),'ru'));
 }

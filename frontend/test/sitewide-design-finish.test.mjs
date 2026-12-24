@@ -5,11 +5,13 @@ import {readFile} from 'node:fs/promises';
 const read=path=>readFile(new URL(path,import.meta.url),'utf8');
 
 test('all public page families use one Dark Velocity finishing contract',async()=>{
-  const [css,community,home,main]=await Promise.all([
+  const [css,community,home,main,athlete,athleteCss]=await Promise.all([
     read('../src/dark-velocity-sitewide.css'),
     read('../src/public/PublicCommunity.tsx'),
     read('../src/public/PremiumHome.tsx'),
-    read('../src/main.tsx'),
+    Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
+    read('../src/public/AthletePassport.tsx'),
+    read('../src/public/athlete-passport.css'),
   ]);
   assert.match(css,/USD finish pass: route-wide Dark Velocity surfaces/);
   for(const cls of ['.p-person-card','.p-car-card','.p-profile-banner','.p-about-card','.p-news-card','.p-article','.p-history-entry','.p-search']) {
@@ -20,7 +22,11 @@ test('all public page families use one Dark Velocity finishing contract',async()
   assert.match(css,/@media\s*\(hover:hover\) and \(prefers-reduced-motion:no-preference\)/);
   assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
   assert.match(css,/font-size:16px/);
-  assert.ok(community.includes('p-person-card'));
+  assert.ok(community.includes('AthleteCatalog'));
+  assert.ok(athlete.includes('ath-card'));
+  assert.ok(athleteCss.includes('.ath-card'));
+  assert.ok(athleteCss.includes('.ath-profile'));
+  assert.match(athleteCss,/prefers-reduced-motion/);
   assert.ok(home.includes('u-home-dashboard'));
   assert.ok(main.indexOf("import './dark-velocity-sitewide.css'")<main.indexOf("import './admin/admin-shell-layout.css'"));
   const finish=css.split('USD finish pass: route-wide Dark Velocity surfaces')[1];
@@ -29,7 +35,7 @@ test('all public page families use one Dark Velocity finishing contract',async()
 });
 
 test('participant and account pages receive consistent graphite surface and focus treatment',async()=>{
-  const css=await read('../src/dark-velocity-sitewide.css');
+  const css=(await Promise.all([read('../src/dark-velocity-sitewide.css'),read('../src/admin/staff-components.css'),read('../src/public/account-forms.css')])).join('\n');
   for(const cls of ['.member-race-card','.member-pass-card','.member-garage-panel','.member-readiness','.usd-auth .login-card']){
     assert.ok(css.includes(cls),cls);
   }
@@ -39,7 +45,7 @@ test('participant and account pages receive consistent graphite surface and focu
 test('admin finish stays WHITE without touching sidebar and mobile pane geometry',async()=>{
   const [css,main]=await Promise.all([
     read('../src/admin/admin-shell-layout.css'),
-    read('../src/main.tsx'),
+    Promise.all([read('../src/main.tsx'),read('../src/StaffPortal.tsx')]).then(parts=>parts.join('\n')),
   ]);
   assert.match(css,/USD light-premium admin finish/);
   assert.match(css,/--usd-admin-paper:#ffffff/);

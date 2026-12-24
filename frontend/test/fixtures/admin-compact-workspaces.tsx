@@ -15,8 +15,8 @@ export async function run(){
  assert.equal(host.querySelectorAll('.participant-history-event').length,0,'history does not extend profile');
  await click('Выступления · 12');assert.equal(host.querySelectorAll('.participant-history-event').length,5);
  assert.equal(host.querySelectorAll('.participant-history-event[open]').length,0);
- await click('Дальше');assert.match(host.querySelector('.participant-history-event')!.textContent!,/Этап 5/);
- await click('Дальше');assert.equal(host.querySelectorAll('.participant-history-event').length,2);
+ await click('Загрузить ещё');assert.equal(host.querySelectorAll('.participant-history-event').length,10);assert.match(host.querySelectorAll('.participant-history-event')[5].textContent!,/Этап 5/);
+ await click('Загрузить ещё');assert.equal(host.querySelectorAll('.participant-history-event').length,12);assert.equal(host.querySelector('.admin-load-more'),null);
  await click('Автомобили · 0');assert.match(host.textContent!,/Автомобилей нет/);
  await act(async()=>root.render(<AdminProfilePhoto key="no-photo" item={{id:'empty'}}/>));await flush();
  assert.deepEqual((globalThis as any).__released,['blob:test-1'],'leaving profile releases private object URL');
@@ -33,17 +33,17 @@ export async function run(){
  const Frame=({children}:any)=><main>{children}</main>,Empty=({text}:any)=><p>{text}</p>,ErrorPanel=({message}:any)=><p role="alert">{message}</p>,Loading=()=> <p>Загрузка</p>;
  await act(async()=>root.render(<MediaLibraryPage user={{id:'admin',role:'ADMIN',email:'admin@example.test'}} PageFrame={Frame} ErrorPanel={ErrorPanel} LoadingPage={Loading} Empty={Empty}/>));await flush();
  assert.equal(host.querySelectorAll('.media-library-card').length,10,'media starts with ten files');
- const nextMedia=host.querySelector('[aria-label="Следующая страница медиафайлов"]') as HTMLButtonElement;
- await act(async()=>nextMedia.click());await flush();assert.match(host.querySelector('.media-library-card')!.textContent!,/asset-10/);
+ const nextMedia=host.querySelector('[aria-label="Загрузить ещё: медиафайлов"]') as HTMLButtonElement;
+ await act(async()=>nextMedia.click());await flush();assert.equal(host.querySelectorAll('.media-library-card').length,20);assert.match(host.querySelector('.media-library-card')!.textContent!,/asset-0/);assert.match(host.querySelectorAll('.media-library-card')[10].textContent!,/asset-10/);
  const replace=[...host.querySelectorAll('button')].find(b=>b.textContent==='Заменить')!;await act(async()=>replace.click());await flush();assert.equal((host.querySelector('.media-upload-panel') as HTMLDetailsElement).open,true,'replace opens upload section');
  const search=host.querySelector('[aria-label="Поиск медиафайлов"]') as HTMLInputElement;
  await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value')!.set!.call(search,'asset-22');search.dispatchEvent(new window.Event('input',{bubbles:true}))});await flush();assert.equal(host.querySelectorAll('.media-library-card').length,1);assert.match(host.querySelector('.media-library-card')!.textContent!,/asset-22/);
  await act(async()=>root.render(<AuditPage PageFrame={Frame} ErrorPanel={ErrorPanel} LoadingPage={Loading} Empty={Empty} enumLabel={String} formatDate={String} roleName={{ADMIN:'Администратор',PARTICIPANT:'Участник'}}/>));await flush();
- assert.equal(host.querySelectorAll('.audit-entry').length,25);
- assert.match(host.textContent!,/Страница 1 из 5/);
- const nextAudit=host.querySelector('[aria-label="Следующая страница событий аудита"]') as HTMLButtonElement;
- await act(async()=>nextAudit.click());await flush();assert.equal((globalThis as any).__auditCalls.at(-1)[0],2,'audit requests the next server page');
+ assert.equal(host.querySelectorAll('.audit-entry').length,10);
+ assert.doesNotMatch(host.textContent!,/Страница 1 из/);
+ const nextAudit=host.querySelector('[aria-label="Загрузить ещё: событий аудита"]') as HTMLButtonElement;
+ await act(async()=>nextAudit.click());await flush();assert.equal((globalThis as any).__auditCalls.at(-1)[0],2,'audit requests the next server page');assert.equal(host.querySelectorAll('.audit-entry').length,20);
  const filter=host.querySelector('.audit-toolbar select') as HTMLSelectElement;
- await act(async()=>{filter.value='Participant';filter.dispatchEvent(new window.Event('change',{bubbles:true}))});await flush();assert.deepEqual((globalThis as any).__auditCalls.at(-1).slice(0,3),[1,25,'Participant'],'filter resets server pagination');
+ await act(async()=>{filter.value='Participant';filter.dispatchEvent(new window.Event('change',{bubbles:true}))});await flush();assert.deepEqual((globalThis as any).__auditCalls.at(-1).slice(0,3),[1,10,'Participant'],'filter resets server pagination');
  await act(async()=>root.unmount());
 }

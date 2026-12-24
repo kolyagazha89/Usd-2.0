@@ -1,0 +1,2 @@
+ALTER TABLE "MarketSku" ADD COLUMN "color" VARCHAR(54);
+ALTER TABLE "MarketSku" ADD COLUMN "size" VARCHAR(32);

@@ -4,23 +4,32 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { parseBassRaceText, type BassRaceTextRow } from './bassrace-text-parser';
+import {readSignedVenueBanSnapshot} from '../stages/venue-disqualification-snapshot';
 
 type PreviewRow = BassRaceTextRow & {
   classId: string | null;
+  previousClassId: string | null;
+  previousClassName: string | null;
   registrationId: string | null;
   registrationClassId: string | null;
+  resultRegistrationClassId: string | null;
+  numberId: string | null;
   participant: string | null;
   status: 'READY' | 'ALREADY_IMPORTED' | 'BLOCKED';
   issue: string | null;
 };
 
+type ClassUpdate = { id: string; data: { classId: string } | { numberId: string } };
+
 type Preview = {
   stageId: string;
   previewHash: string;
   rows: PreviewRow[];
+  classUpdates: ClassUpdate[];
   errors: string[];
   readyCount: number;
   alreadyCount: number;
+  classChangeCount: number;
   canCommit: boolean;
 };
 
@@ -32,6 +41,10 @@ export class BassRaceTextImportService {
   constructor(private readonly prisma: PrismaService) {}
 
   private async snapshot(tx: Prisma.TransactionClient, stageId: string, text: string): Promise<Preview> {
+    const venue=process.env.USD_VENUE_LAN_MODE==='true';
+    // The local stage status remains PUBLISHED until the central return.
+    // Only the pinned active stage may accept a final protocol, never an archive.
+    if(venue&&(!process.env.VENUE_STAGE_ID||stageId!==process.env.VENUE_STAGE_ID))throw new ForbiddenException('Импорт BassRace разрешён только на активный этап офлайн-сервера');
     let parsed: BassRaceTextRow[];
     try {
       parsed = parseBassRaceText(text);
@@ -44,7 +57,7 @@ export class BassRaceTextImportService {
       select: { id: true, seasonId: true, status: true, isDeleted: true },
     });
     if (!stage || stage.isDeleted) throw new NotFoundException('Этап не найден');
-    if (stage.status !== 'COMPLETED') {
+    if (venue?stage.status!=='PUBLISHED':stage.status!=='COMPLETED') {
       throw new ConflictException('Импорт BassRace доступен после завершения этапа (статус «Завершён»).');
     }
 
@@ -62,7 +75,7 @@ export class BassRaceTextImportService {
           inspection: { select: { status: true } },
           classes: {
             select: {
-              id: true, classId: true,
+              id: true, classId: true, numberId: true,
               number: { select: { number: true } },
               inspection: { select: { status: true } },
               results: { select: { id: true, place: true, value: true, isHistorical: true } },
@@ -70,7 +83,7 @@ export class BassRaceTextImportService {
           },
         },
       }),
-      tx.disqualification.findMany({
+      venue?readSignedVenueBanSnapshot(tx,stageId,stage.seasonId):tx.disqualification.findMany({
         where: {
           status: 'ACTIVE',
           OR: [{ scope: 'FORMAT' }, { scope: 'SEASON', seasonId: stage.seasonId }, { scope: 'STAGE', stageId }],
@@ -81,29 +94,39 @@ export class BassRaceTextImportService {
 
     const blockedParticipants = new Set(disqualifications.map(item => item.participantId));
     const errors: string[] = [];
+    const bassClasses = new Map(stageClasses.filter(item => isBassRace(item.class.direction.name)).map(item => [item.classId, item]));
+    const numberCounts = new Map<number, number>();
+    for (const entry of parsed) numberCounts.set(entry.number, (numberCounts.get(entry.number) ?? 0) + 1);
     const rows: PreviewRow[] = parsed.map(entry => {
-      const stageClass = stageClasses.find(item =>
-        isBassRace(item.class.direction.name) &&
-        (markPattern(entry.classMark).test(item.class.name) || markPattern(entry.classMark).test(item.class.code)),
+      const targets = [...bassClasses.values()].filter(item =>
+        markPattern(entry.classMark).test(item.class.name) || markPattern(entry.classMark).test(item.class.code),
       );
+      const stageClass = targets.length === 1 ? targets[0] : null;
+      // The sticker is unique within the stage; a BassRace entry can share
+      // its primary sticker with other disciplines. Never move those rows.
       const matches = stageClass
         ? registrations.flatMap(registration => registration.classes
-          .filter(cls => cls.classId === stageClass.classId && cls.number.number === entry.number)
+          .filter(cls => bassClasses.has(cls.classId) && cls.number.number === entry.number)
           .map(cls => ({ registration, cls })))
         : [];
       const matching = matches.length === 1 ? matches[0] : null;
+      const previousClass = matching && stageClass && matching.cls.classId !== stageClass.classId
+        ? bassClasses.get(matching.cls.classId) : null;
       const participant = matching
         ? [matching.registration.participant.lastName, matching.registration.participant.firstName, matching.registration.participant.middleName].filter(Boolean).join(' ')
         : null;
       let issue: string | null = null;
       let status: PreviewRow['status'] = 'READY';
 
-      if (!stageClass) issue = 'Класс BassRace ' + entry.classMark + ' отсутствует на этапе';
+      if ((numberCounts.get(entry.number) ?? 0) > 1) issue = 'Один номер указан в нескольких классах протокола BassRace';
+      else if (targets.length > 1) issue = 'Неоднозначный класс BassRace ' + entry.classMark;
+      else if (!stageClass) issue = 'Класс BassRace ' + entry.classMark + ' отсутствует на этапе';
       else if (!stageClass.isActive) issue = 'Класс BassRace ' + entry.classMark + ' отключён';
-      else if (matches.length !== 1) issue = matches.length ? 'Неоднозначный номер в классе' : 'Номер не найден в классе BassRace ' + entry.classMark;
+      else if (matches.length !== 1) issue = matches.length ? 'Неоднозначный стартовый номер BassRace' : 'Номер не найден среди регистраций BassRace';
       else if (blockedParticipants.has(matching!.registration.participantId)) issue = 'Участник дисквалифицирован';
       else if ((matching!.registration.stageInspection ?? matching!.registration.inspection)?.status !== 'PASSED') issue = 'Нет успешной общей инспекции';
       else if (matching!.cls.inspection && matching!.cls.inspection.status !== 'PASSED') issue = 'Инспекция класса BassRace не пройдена';
+      else if (previousClass && matching!.cls.results.length) issue = 'В исходном классе уже существует результат. Исправьте его отдельно в админке';
       else if (matching!.cls.results.length > 1) issue = 'Несколько существующих результатов';
       else if (matching!.cls.results.length === 1) {
         const existing = matching!.cls.results[0];
@@ -120,19 +143,91 @@ export class BassRaceTextImportService {
       return {
         ...entry,
         classId: stageClass?.classId ?? null,
+        previousClassId: previousClass?.classId ?? null,
+        previousClassName: previousClass?.class.name ?? null,
         registrationId: matching?.registration.id ?? null,
         registrationClassId: matching?.cls.id ?? null,
+        resultRegistrationClassId: matching?.cls.id ?? null,
+        numberId: matching?.cls.numberId ?? null,
         participant,
         status,
         issue,
       };
     });
 
-    const previewHash = createHash('sha256').update(JSON.stringify({ stageId, text, rows })).digest('hex');
+    // Two different stickers of the same registration must not converge
+    // on one class (unique registrationId/classId in the database).
+    const targetCounts = new Map<string, number>();
+    for (const row of rows) {
+      if (row.registrationId && row.classId) {
+        const key = row.registrationId + ':' + row.classId;
+        targetCounts.set(key, (targetCounts.get(key) ?? 0) + 1);
+      }
+    }
+    for (const row of rows) {
+      if (row.status !== 'BLOCKED' && (targetCounts.get(row.registrationId + ':' + row.classId) ?? 0) > 1) {
+        row.issue = 'Несколько номеров одной регистрации претендуют на один итоговый класс';
+        row.status = 'BLOCKED';
+        errors.push('Строка ' + row.line + ': ' + row.issue);
+      }
+    }
+
+    // Validate the final assignment, not each intermediate assignment. An
+    // occupied target is legal only when its current sticker also moves
+    // in this same confirmed protocol. Propagate blocked dependencies.
+    const keyOf = (registrationId: string | null, classId: string | null) => registrationId + ':' + classId;
+    const occupied = new Map(registrations.flatMap(registration => registration.classes.map(cls =>
+      [keyOf(registration.id, cls.classId), cls.id] as const,
+    )));
+    const byEntry = new Map(rows.filter(row => row.registrationClassId !== null).map(row => [row.registrationClassId, row]));
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const row of rows) {
+        if (row.status !== 'READY' || !row.previousClassId) continue;
+        const occupantId = occupied.get(keyOf(row.registrationId, row.classId));
+        if (!occupantId) continue;
+        const occupant = byEntry.get(occupantId);
+        if (occupant?.status === 'READY' && occupant.previousClassId) continue;
+        row.issue = 'Итоговый класс уже занят другим номером этой регистрации, который не переносится по протоколу';
+        row.status = 'BLOCKED';
+        errors.push('Строка ' + row.line + ': ' + row.issue);
+        changed = true;
+      }
+    }
+
+    const classUpdates: ClassUpdate[] = [];
+    if (!errors.length) {
+      const pending = rows.filter(row => row.status === 'READY' && row.previousClassId !== null);
+      // A chain ending at a free class can be applied backwards, keeping
+      // the original entry and its inspection. The unique constraint is
+      // enforced at every individual UPDATE.
+      while (pending.length) {
+        const freeIndex = pending.findIndex(row => !occupied.has(keyOf(row.registrationId, row.classId)));
+        if (freeIndex < 0) break;
+        const [row] = pending.splice(freeIndex, 1);
+        classUpdates.push({ id: row.registrationClassId!, data: { classId: row.classId! } });
+        occupied.delete(keyOf(row.registrationId, row.previousClassId));
+        occupied.set(keyOf(row.registrationId, row.classId), row.registrationClassId!);
+      }
+      // With unique final targets, the remainder consists solely of cycles.
+      // Keep each class row (and its class-specific inspection) intact and
+      // rotate its existing sticker FK instead of violating class uniqueness.
+      // numberId is not unique: the same primary sticker can serve SPL too.
+      for (const row of pending) {
+        const targetId = occupied.get(keyOf(row.registrationId, row.classId));
+        if (!targetId || !row.numberId) throw new ConflictException('Невозможно безопасно обменять номера BassRace');
+        classUpdates.push({ id: targetId, data: { numberId: row.numberId } });
+        row.resultRegistrationClassId = targetId;
+      }
+    }
+
+    const previewHash = createHash('sha256').update(JSON.stringify({ stageId, text, rows, classUpdates })).digest('hex');
     return {
-      stageId, previewHash, rows, errors,
+      stageId, previewHash, rows, errors, classUpdates,
       readyCount: rows.filter(row => row.status === 'READY').length,
       alreadyCount: rows.filter(row => row.status === 'ALREADY_IMPORTED').length,
+      classChangeCount: rows.filter(row => row.status === 'READY' && row.previousClassId !== null).length,
       canCommit: errors.length === 0,
     };
   }
@@ -155,13 +250,17 @@ export class BassRaceTextImportService {
       }
       if (!preview.canCommit) throw new ConflictException('Протокол содержит ошибки. Ничего не импортировано.');
 
+      // Apply the complete assignment before writing any result.
+      for (const update of preview.classUpdates) {
+        await tx.registrationClass.update({ where: { id: update.id }, data: update.data });
+      }
       for (const row of preview.rows) {
         if (row.status !== 'READY') continue;
         // No place recalculation: this is the authoritative order printed by the measuring program.
         await tx.result.create({
           data: {
             registrationId: row.registrationId!,
-            registrationClassId: row.registrationClassId!,
+            registrationClassId: row.resultRegistrationClassId!,
             value: row.value,
             unit: 'DB',
             place: row.place,
@@ -181,11 +280,18 @@ export class BassRaceTextImportService {
             entity: 'Stage',
             entityId: stageId,
             ipAddress: request.ip,
-            metadata: { imported: preview.readyCount, unchanged: preview.alreadyCount, sourceSha256: createHash('sha256').update(text).digest('hex') },
+            metadata: {
+              imported: preview.readyCount, unchanged: preview.alreadyCount,
+              sourceSha256: createHash('sha256').update(text).digest('hex'),
+              classChanges: preview.rows.filter(row => row.status === 'READY' && row.previousClassId !== null).map(row => ({
+                registrationClassId: row.registrationClassId, number: row.number, fromClassId: row.previousClassId, toClassId: row.classId,
+                ...(row.resultRegistrationClassId !== row.registrationClassId ? { resultRegistrationClassId: row.resultRegistrationClassId } : {}),
+              })),
+            },
           },
         });
       }
-      return { success: true, importedCount: preview.readyCount, unchangedCount: preview.alreadyCount };
+      return { success: true, importedCount: preview.readyCount, unchangedCount: preview.alreadyCount, classChangeCount: preview.classChangeCount };
     }, { isolationLevel: 'Serializable', timeout: 30000 });
   }
 }

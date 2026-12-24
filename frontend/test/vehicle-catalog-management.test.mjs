@@ -103,7 +103,7 @@ test('multi-brand CSV preview never overwrites rows when preview ID generator re
 
 test('participant car editor uses native keyboard and masks plate input',async()=>{
  const {readFile}=await import('node:fs/promises');
- const app=await readFile(new URL('../src/App.tsx',import.meta.url),'utf8');
+ const app=await readFile(new URL('../src/StaffPortal.tsx',import.meta.url),'utf8');
  assert.doesNotMatch(app,/<RussianPlateKeypad/);
  assert.match(app,/registrationNumber:formatPlateInput/);
  assert.match(app,/inputMode="text"/);
@@ -132,7 +132,8 @@ test('car catalog admin uses model-aware shared search and clears stale selected
  const {readFile}=await import('node:fs/promises');
  const page=await readFile(new URL('../src/admin/VehicleCatalogPage.tsx',import.meta.url),'utf8');
  assert.match(page,/filterVehicleCatalog\(catalog,\{search,selectedBrand,status\}\)/);
- assert.match(page,/setSearch\(e\.target\.value\);setSelectedBrand\(''\);setPage\(1\)/);
+ assert.match(page,/setSearch\(e\.target\.value\);setSelectedBrand\(''\)/);
+ assert.match(page,/useIncrementalRows\('vehicle-models',models,JSON\.stringify\(\[search,status,selectedBrand\]\),PAGE_SIZE\)/);
 });
 
 test('car catalog admin sends fresh catalog revision so concurrent editors cannot clobber each other',async()=>{

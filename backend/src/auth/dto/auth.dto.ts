@@ -32,7 +32,7 @@ export class RegisterDto {
 
   @IsString()
   @MinLength(8)
-  @MaxLength(128)
+  @MaxLength(72)
   password!: string;
 
   @IsBoolean()
@@ -99,7 +99,7 @@ export class ResetPasswordDto {
 
   @IsString()
   @MinLength(8)
-  @MaxLength(128)
+  @MaxLength(72)
   password!: string;
 }
 
@@ -122,7 +122,7 @@ export class ChangePasswordDto {
 
   @IsString()
   @MinLength(8)
-  @MaxLength(128)
+  @MaxLength(72)
   newPassword!: string;
 }
 
@@ -132,8 +132,8 @@ export class AdminCreateUserDto {
   email!: string;
 
   @IsString()
-  @MinLength(12)
-  @MaxLength(128)
+  @MinLength(8)
+  @MaxLength(72)
   password!: string;
 
   @IsIn(['ADMIN', 'PARTICIPANT'])

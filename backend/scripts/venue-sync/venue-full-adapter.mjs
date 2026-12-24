@@ -24,7 +24,8 @@ export function postgresFullVenueAdapter(client){
    const actual=new Set(rows.map(r=>r.column_name));
    if((table!=='CarAmplifierComponent'&&!actual.has('id'))
     ||permitted.some(c=>c!=='id'&&!actual.has(c)))
-    throw Error('VENUE DB: schema incompatible with signed import: '+table);
+    throw Object.assign(Error('VENUE DB: schema incompatible with signed import: '+table),
+     {code:'RETURN_SCHEMA_MISMATCH'});
    schemaCache.set(table,actual);
   }
  }
@@ -64,8 +65,22 @@ export function postgresFullVenueAdapter(client){
      },
      async listReceipts(stageId){
       const {rows}=await client.query(
-       "SELECT action,metadata->>'eventHash' AS \"eventHash\",(metadata->>'sequence')::bigint AS sequence,metadata->>'baselineSha256' AS \"baselineSha256\",metadata->>'journalEndHash' AS \"journalEndHash\",metadata->>'resolutionHash' AS \"resolutionHash\" FROM \"AuditLog\" WHERE action='VENUE_FULL_EVENT_IMPORTED' AND metadata->>'stageId'=$1",[stageId]);
+       "SELECT action,\"entityId\",metadata->>'venueRegistrationId' AS \"venueRegistrationId\",metadata->>'eventHash' AS \"eventHash\",(metadata->>'sequence')::bigint AS sequence,metadata->>'baselineSha256' AS \"baselineSha256\",metadata->>'journalEndHash' AS \"journalEndHash\",metadata->>'resolutionHash' AS \"resolutionHash\" FROM \"AuditLog\" WHERE action='VENUE_FULL_EVENT_IMPORTED' AND metadata->>'stageId'=$1",[stageId]);
       return rows.map(r=>({...r,sequence:Number(r.sequence)}));
+     },
+     async completedReturnsBefore(stageId,issuedAt){
+      const {rows}=await client.query('SELECT "baselineSha256","lastJournalHash" FROM "VenueSyncAuthorization" WHERE "stageId"=$1 AND "acceptedAt" < $2 AND "lastJournalHash" IS NOT NULL',[stageId,issuedAt]);
+      return rows;
+     },
+     async findRegistrationForCar(stageId,carId){
+      const {rows}=await client.query(`SELECT to_jsonb(r) AS row,c."participantId" AS "carOwner",
+       (EXISTS(SELECT 1 FROM "RegistrationNumber" n WHERE n."registrationId"=r.id)
+        OR EXISTS(SELECT 1 FROM "RegistrationClass" rc WHERE rc."registrationId"=r.id)
+        OR EXISTS(SELECT 1 FROM "Inspection" i WHERE i."registrationId"=r.id)
+        OR EXISTS(SELECT 1 FROM "Result" res WHERE res."registrationId"=r.id)) AS "hasCompetitionData"
+       FROM "Registration" r JOIN "Car" c ON c.id=r."carId"
+       WHERE r."stageId"=$1 AND r."carId"=$2 FOR UPDATE OF r,c`,[stageId,carId]);
+      return rows[0]??null;
      },
      async getRow(table,id){
       if(table==='CarAmplifierComponent'){
@@ -84,6 +99,51 @@ export function postgresFullVenueAdapter(client){
        ' AS data FROM jsonb_populate_record(NULL::'+ident(table)+', $1::jsonb) t',
        table==='CarAmplifierComponent'?[JSON.stringify(row),row.id]:[JSON.stringify(row)]);
       return rows[0].data;
+     },
+
+     async findStageSlot(table,row,stageId){
+      // Only these four unique per-stage competition slots can supersede
+      // provisional online rows. Never search identity/equipment by name.
+      const sql={
+       Result:'SELECT to_jsonb(t) AS data FROM "Result" t JOIN "Registration" r ON r.id=t."registrationId" WHERE r."stageId"=$3 AND t."registrationId"=$2 AND t."registrationClassId"=$1 FOR UPDATE OF t',
+       Inspection:'SELECT to_jsonb(t) AS data FROM "Inspection" t JOIN "Registration" r ON r.id=t."registrationId" WHERE r."stageId"=$2 AND t."registrationId"=$1 FOR UPDATE OF t',
+       ParticipantStageInspection:'SELECT to_jsonb(t) AS data FROM "ParticipantStageInspection" t WHERE t."stageId"=$2 AND t."participantId"=$1 FOR UPDATE OF t',
+       RegistrationClassInspection:'SELECT to_jsonb(t) AS data FROM "RegistrationClassInspection" t JOIN "RegistrationClass" rc ON rc.id=t."registrationClassId" JOIN "Registration" r ON r.id=rc."registrationId" WHERE r."stageId"=$2 AND t."registrationClassId"=$1 FOR UPDATE OF t',
+      };
+      if(!Object.hasOwn(sql,table))throw Error('VENUE DB: unsafe stage-slot lookup');
+      const args=table==='Result'?[row.registrationClassId,row.registrationId,stageId]:
+       table==='Inspection'?[row.registrationId,stageId]:
+       table==='ParticipantStageInspection'?[row.participantId,stageId]:
+       [row.registrationClassId,stageId];
+      const {rows}=await client.query(sql[table],args);
+      return rows[0]?.data??null;
+     },
+     async removeStageSlot(table,displaced,stageId){
+      // Re-check ownership under the same SERIALIZABLE transaction before
+      // deleting a different-UUID provisional stage record.
+      const row=await this.findStageSlot(table,displaced,stageId);
+      if(!row||row.id!==displaced.id)throw Error('VENUE DB: stage slot changed before replacement');
+      if(table==='Result'){
+       // A previously computed central record must not keep pointing at an
+       // obsolete measurement. Final ranking/record rebuild follows import.
+       await client.query('UPDATE "Record" SET "resultId"=NULL,"isCurrent"=false WHERE "resultId"=$1',[displaced.id]);
+      }
+      const allowed=new Set(['Result','Inspection','ParticipantStageInspection','RegistrationClassInspection']);
+      if(!allowed.has(table))throw Error('VENUE DB: unsafe stage-slot replacement');
+      const {rowCount}=await client.query('DELETE FROM '+ident(table)+' WHERE id=$1',[displaced.id]);
+      if(rowCount!==1)throw Error('VENUE DB: displaced stage row disappeared');
+     },
+     async auditOverride(item){
+      const {stageId,eventHash,operator,table,recordId,reason,before,after}=item;
+      if(!/^[a-f0-9]{64}$/.test(eventHash??'')||!TABLES.has(table)
+       ||!['OFFLINE_STAGE_PREVAILS','OFFLINE_STAGE_SLOT_REPLACED','OFFLINE_CANCELLED_REGISTRATION_REOPENED'].includes(reason))
+       throw Error('VENUE DB: invalid stage override audit');
+      // Store before and after in protected AuditLog as evidence. This does
+      // not grant an ADMIN the ability to overwrite participant identity.
+      await client.query(
+       'INSERT INTO "AuditLog" (id,action,entity,"entityId",metadata,"createdAt") VALUES (gen_random_uuid(),$1,$2,$3,$4::jsonb,now())',
+       ['VENUE_OFFLINE_STAGE_OVERRIDE',table,recordId,
+        JSON.stringify({stageId,eventHash,operator,table,recordId,reason,before,after})]);
      },
      async stageClassAllowed(stageId,classId){
       const {rows}=await client.query(
@@ -168,6 +228,8 @@ export function postgresFullVenueAdapter(client){
         [JSON.stringify(row),row.id]);
        if(rowCount!==1)throw Error('VENUE DB: updated row disappeared');
       }else if(kind==='DELETE'){
+       if(table==='Result')await client.query(
+        'UPDATE "Record" SET "resultId"=NULL,"isCurrent"=false WHERE "resultId"=$1',[before.id]);
        const {rowCount}=await client.query('DELETE FROM '+name+' WHERE id=$1',[before.id]);
        if(rowCount!==1)throw Error('VENUE DB: deleted row disappeared');
       }else throw Error('VENUE DB: invalid operation');
@@ -182,9 +244,9 @@ export function postgresFullVenueAdapter(client){
      },
      async receipt(event){
       const {stageId,eventHash,sequence,journalEndHash,
-       baselineSha256,entity,entityId,operator,action,resolutionHash}=event;
+       baselineSha256,entity,entityId,operator,operation,action,resolutionHash,venueRegistrationId}=event;
       if(action!=='VENUE_FULL_EVENT_IMPORTED')throw Error('VENUE DB: unknown receipt');
-      const metadata={stageId,eventHash,sequence,journalEndHash,baselineSha256,operator,resolutionHash};
+      const metadata={stageId,eventHash,sequence,journalEndHash,baselineSha256,operator,operation,resolutionHash,venueRegistrationId};
       await client.query(
        'INSERT INTO "AuditLog" (id,action,entity,"entityId",metadata,"createdAt") VALUES (gen_random_uuid(),$1,$2,$3,$4::jsonb,now())',
        [action,entity,entityId,JSON.stringify(metadata)]);

@@ -17,6 +17,8 @@ import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {verifyVenueStageHandoff} from './verify-stage-package.mjs';
 
+const packageExitCodes={PACKAGE_EXPIRED:20,PACKAGE_NOT_YET_VALID:21,PACKAGE_INVALID_WINDOW:22,STAGE_ALREADY_INSTALLED:23};
+
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_FILE=12*1024*1024+256*1024;
 const isObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -44,6 +46,82 @@ function addUnique(target,id,label){
 function maybeDate(value,context){return value==null?undefined:parsedDate(value,context);}
 function maybeJSON(value){return value==null?undefined:value;}
 
+const legacyConfigurationName='USD VENUE: снимок регистрации';
+const legacyVersionDescription='Только локальный FK. Источник оборудования: Registration.configurationSnapshot.';
+const equipmentModels=[
+ ['carHeadUnit','headUnits'],['carBattery','batteries'],['carGenerator','generators'],
+ ['carAudioComponent','audioComponents'],['carAmplifier','amplifiers'],
+];
+
+async function canRestoreLegacyConfigurationVersion(tx,versionId,carId){
+ const row=await tx.carConfigurationVersion.findUnique({
+  where:{id:versionId},
+  include:{configuration:true,_count:{select:Object.fromEntries(equipmentModels.map(([,field])=>[field,true]))}},
+ });
+ const config=row?.configuration;
+ return config?.carId===carId&&config.name===legacyConfigurationName
+  &&config.isActive===false&&config.currentVersion===1&&row.version===1
+  &&row.vibrationIsolation===null&&row.additionalDescription===legacyVersionDescription
+  &&equipmentModels.every(([,field])=>row._count[field]===0);
+}
+
+/** Restore signed central versions inside the isolated-stage transaction.
+ * Legacy packages used a placeholder for the original registration version ID.
+ * Only an untouched placeholder from that same car can receive its signed data.
+ * Existing registration snapshots and locally edited versions stay immutable.
+ */
+async function restoreSignedVenueConfigurations(tx,configurations,{shared=false}={}){
+ let addedConfigurations=0,addedVersions=0;
+ for(const config of configurations??[]){
+  const existing=shared?await tx.carConfiguration.findUnique({where:{id:config.id}}):null;
+  if(existing&&existing.carId!==config.carId)
+   throw Object.assign(new Error('Конфигурация принадлежит другому автомобилю'),{venueConfigurationConflict:true});
+  if(!existing){
+   await tx.carConfiguration.create({data:{
+    id:config.id,carId:config.carId,name:config.name,isActive:config.isActive,
+    currentVersion:config.currentVersion,createdAt:parsedDate(config.createdAt,'конфигурация'),
+    updatedAt:parsedDate(config.updatedAt,'конфигурация'),
+   }});
+   addedConfigurations++;
+  }
+  for(const version of config.versions){
+   const prior=shared?await tx.carConfigurationVersion.findUnique({where:{id:version.id}}):null;
+   if(prior?.configurationId===config.id)continue;
+   const data={
+    configurationId:config.id,version:version.version,
+    vibrationIsolation:version.vibrationIsolation,
+    additionalDescription:version.additionalDescription,
+    createdAt:parsedDate(version.createdAt,'версия конфигурации'),
+   };
+   if(prior){
+    if(!await canRestoreLegacyConfigurationVersion(tx,version.id,config.carId)){
+     throw Object.assign(new Error('Версия конфигурации уже привязана к другой конфигурации'),{venueConfigurationConflict:true});
+    }
+    // Keep the version primary key used by registrations on past stages.
+    await tx.carConfigurationVersion.update({where:{id:version.id},data});
+   }else{
+    await tx.carConfigurationVersion.create({data:{id:version.id,...data}});
+   }
+   // Insert audio components before amplifier-component junction rows.
+   for(const [table,field] of equipmentModels){
+    const rows=field==='amplifiers'?version.amplifiers.map(({componentLinks,...amp})=>amp):version[field];
+    if(rows.length)await tx[table].createMany({data:rows});
+   }
+   const links=version.amplifiers.flatMap(amplifier=>amplifier.componentLinks);
+   if(links.length)await tx.carAmplifierComponent.createMany({data:links});
+   addedVersions++;
+  }
+  // Retained seasons may discover newer central versions. Only advance the
+  // pointer; never downgrade or replace a locally edited newer version.
+  if(existing&&config.currentVersion>existing.currentVersion){
+   await tx.carConfiguration.update({
+    where:{id:config.id},data:{currentVersion:config.currentVersion},
+   });
+  }
+ }
+ return {addedConfigurations,addedVersions};
+}
+
 /** Never allow a caller or environment variable to redirect writes to Ubuntu. */
 export function assertVenueImportEnvironment(env,stageId){
  if(env.USD_VENUE_LAN_MODE!=='true'||!UUID.test(env.VENUE_STAGE_ID??''))
@@ -70,6 +148,9 @@ export function assertVenueImportEnvironment(env,stageId){
 /** Return a fully validated immutable operation plan without opening DB.
  * The full, signed payload is NEVER emitted to stdout/logs.
  */
+
+// Validate only the centrally signed public overlay, not arbitrary CMS fields.
+
 export function planVenueStageImport(signed,publicPem,env,now=Date.now()){
  const verified=verifyVenueStageHandoff(signed,publicPem,now);
  assertVenueImportEnvironment(env,verified.stageId);
@@ -158,16 +239,22 @@ export function planVenueStageImport(signed,publicPem,env,now=Date.now()){
  let resultCount=0;
  for(const reg of snapshot.registrations){
   addUnique(registrations,assertUuid(reg.id,'регистрация'),'регистрации');
-  if(reg.stageId!==snapshot.stageId||reg.status!=='ACTIVE')throw new Error('Регистрация чужого этапа');
-  requiredCount(reg.participantNumber,'участник');
+  if(reg.stageId!==snapshot.stageId)throw new Error('Регистрация чужого этапа');
+  if(reg.status==='ACTIVE')requiredCount(reg.participantNumber,'участник');
   const person=reg.participant,car=reg.car;
   if(!isObject(person)||!isObject(car)||reg.participantId!==person.id||reg.carId!==car.id
     ||car.participantId!==person.id)
    throw new Error('Сломана связь участника и автомобиля');
   assertUuid(person.id,'участник');assertUuid(car.id,'автомобиль');
-  nonBlank(person.lastName,'фамилия');nonBlank(person.firstName,'имя');
-  nonBlank(car.brand,'марка автомобиля');nonBlank(car.model,'модель автомобиля');
-  nonBlank(car.registrationNumber,'госномер автомобиля');
+  // Cancelled central registrations retain their original identity and no
+  // competition numbers or results. Historical imported profiles/cars can
+  // legitimately have empty text; never manufacture a new identity for them.
+  for(const [value,field] of [[person.lastName,'фамилия'],[person.firstName,'имя'],
+   [car.brand,'марка автомобиля'],[car.model,'модель автомобиля'],[car.registrationNumber,'госномер автомобиля']]){
+   if(reg.status==='CANCELLED'){
+    if(typeof value!=='string')throw new Error('Отсутствует значение: '+field);
+   }else nonBlank(value,field);
+  }
   if(people.has(person.id)&&JSON.stringify(people.get(person.id))!==JSON.stringify(person))
    throw new Error('Конфликт данных одного участника');
   people.set(person.id,person);
@@ -223,7 +310,8 @@ export function planVenueStageImport(signed,publicPem,env,now=Date.now()){
   snapshot,
   registrations:snapshot.registrations,
   participantDirectory:snapshot.participantDirectory,
-  summary:{stageId:verified.stageId,registrations:registrations.size,
+  configurations:snapshot.configurations??[],
+  summary:{stageId:verified.stageId,registrations:verified.registrations,
    classes:classIds.size,results:resultCount},
  };
 }
@@ -233,8 +321,8 @@ export function planVenueStageImport(signed,publicPem,env,now=Date.now()){
  */
 export async function planInstalledVenueStageImport(signed,pem,env,prisma,now=Date.now()){
  try{return planVenueStageImport(signed,pem,env,now)}catch(error){
-  const expires=Date.parse(signed?.snapshot?.expiresAt);
-  if(!Number.isFinite(expires)||now<=expires)throw error;
+  if(error?.venuePackageFailure!=='PACKAGE_EXPIRED')throw error;
+  const expires=Date.parse(signed.snapshot.expiresAt);
   assertVenueImportEnvironment(env,signed?.snapshot?.stageId);
   const receipt=await prisma.auditLog.findFirst({
    where:{action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:signed.snapshot.stageId},
@@ -284,6 +372,64 @@ export async function assertVenueDatabaseRole(tx){
   throw new Error('Локальный API не имеет права работать с PostgreSQL superuser');
 }
 
+/** Acquire the same root-DB write fence as the SiteSettingsService.
+ * The serializable importer rolls back rather than replacing a newer CMS row
+ * if its snapshot was taken before the competing commit. */
+async function lockVenueSettings(tx){
+ await tx.$queryRawUnsafe("SELECT 1::int AS acquired FROM pg_advisory_xact_lock(hashtext('usd-site-settings'))");
+}
+
+/** Only a verified stage package supplies this private, time-limited index.
+ * Never rewrite Participant, the original package receipt or judge events. */
+async function installVenueUsdIdIndex(tx,plan,{baseline,refreshRoster=false}={}){
+ const {snapshot,packageHash}=plan;
+ const current=await tx.siteSettings.findUnique({where:{id:'default'},select:{registration:true}});
+ const prior=isObject(current?.registration)?current.registration:{};
+ const previous=prior.venueUsdIdSnapshot;
+ // The initial receipt predates the optional field and stays immutable.
+ // For an already installed stage its signed generation time also fences
+ // imports when the initial Windows kit could not create an index.
+ const persisted=previous?.stageId===snapshot.stageId?{
+  generatedAt:previous.generatedAt,packageSha256:previous.packageSha256,
+ }:undefined;
+ const original=baseline?{generatedAt:baseline.createdAt,packageSha256:baseline.sha256}:undefined;
+ const incomingTime=Date.parse(snapshot.generatedAt);
+ for(const fence of [persisted,original]){
+  const appliedTime=Date.parse(fence?.generatedAt);
+  if(!Number.isFinite(appliedTime))continue;
+  if(incomingTime<appliedTime){
+   if(refreshRoster)throw new Error('USD_ID_STAGE_PACKAGE_OLDER');
+   return false;
+  }
+  if(incomingTime===appliedTime){
+   if(fence.packageSha256===packageHash)return false;
+   // Old, non-index directory-only updates remain append-compatible.
+   if(persisted||snapshot.venueUsdIds!==undefined||refreshRoster)throw new Error('USD_ID_STAGE_PACKAGE_CONFLICT');
+  }
+ }
+ if(snapshot.venueUsdIds===undefined&&!persisted&&!refreshRoster)return false;
+ // Installing a newer baseline/roster without the optional index must not
+ // revive an older index on replay. A null entries value is a tombstone.
+ const venueUsdIdSnapshot={
+  stageId:snapshot.stageId,packageSha256:packageHash,generatedAt:snapshot.generatedAt,expiresAt:snapshot.expiresAt,
+  entries:snapshot.venueUsdIds===undefined?null:
+   Object.fromEntries(snapshot.venueUsdIds.map(({participantId,digest})=>[digest,participantId])),
+ };
+ const registration={...prior,venueUsdIdSnapshot};
+ if(current){await tx.siteSettings.update({where:{id:'default'},data:{registration}})}
+ else{
+  // Approval and regulation never come from the lookup index.
+  await tx.siteSettings.create({data:{
+   id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:{items:[]},
+   contacts:{},social:{},seo:{},legal:{},footer:{},registration,
+  }});
+ }
+ return snapshot.venueUsdIds!==undefined;
+}
+const indexReceipt=(plan,hasIndex)=>hasIndex?{
+ venueUsdIdGeneratedAt:plan.snapshot.generatedAt,venueUsdIdExpiresAt:plan.snapshot.expiresAt,
+}:{};
+
 /** One SQL transaction, one stage, empty local domain. Never upsert source
  * history and never replace an existing venue snapshot or local judge edits.
  */
@@ -305,6 +451,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
  return await prisma.$transaction(async tx=>{
   // Static SQL, no input interpolation. Serialize repeated apply attempts.
   await tx.$queryRawUnsafe('SELECT 1::int AS acquired FROM pg_advisory_xact_lock(1827726187)');
+  await lockVenueSettings(tx);
   if(shared){
    const roles=await tx.$queryRawUnsafe('SELECT current_user AS name, rolsuper FROM pg_roles WHERE rolname=current_user');
    if(roles.length!==1||roles[0].name!=='usd_venue_root'||roles[0].rolsuper!==true)
@@ -391,7 +538,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
    const settingsCount=await tx.siteSettings.count();
    if(settingsCount>1)throw new Error('Посторонние настройки в локальной базе');
    const current=await tx.siteSettings.findUnique({
-    where:{id:'default'},select:{legal:true,contacts:true,registration:true},
+    where:{id:'default'},select:{legal:true,contacts:true,registration:true,catalogs:true},
    });
    if(settingsCount===1&&!current)
     throw new Error('Посторонний ID настроек в локальной базе');
@@ -400,6 +547,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
     &&currentLegal.legalApproved===true&&!shared)
     throw new Error('Нельзя перезаписывать действующую юридическую политику');
    const update={
+    ...(policy.vehicleDirectory!==undefined?{catalogs:{...(current?.catalogs??{}),vehicleDirectory:policy.vehicleDirectory}}:{}),
     legal:policy.legal,
     contacts:{...(current?.contacts??{}),email:policy.contactEmail},
     registration:{...(current?.registration??{}),
@@ -461,29 +609,35 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
   if(shared){
    for(const data of carRows)await createShared('car',data);
   }else await insertBatches('car',carRows,tx);
+  progress('CONFIGURATIONS');
+  await restoreSignedVenueConfigurations(tx,plan.configurations,{shared});
   progress('REGISTRATIONS');
   for(const r of regs){
-   // A local FK placeholder, NOT a claim that the full historical equipment
-   // graph was exported. Registration.configurationSnapshot is authoritative.
-   const version=shared?await tx.carConfigurationVersion.findUnique({where:{id:r.configurationVersionId},include:{configuration:true}}):null;
-   if(version&&version.configuration.carId!==r.carId)
-    throw new Error('Версия конфигурации принадлежит другому автомобилю');
-   if(!version){
-   const configId=randomUUID();
-   await tx.carConfiguration.create({data:{
-    id:configId,carId:r.carId,name:'USD VENUE: снимок регистрации',
-    isActive:false,
-   }});
-   await tx.carConfigurationVersion.create({data:{
-    id:r.configurationVersionId,configurationId:configId,version:1,
-    additionalDescription:'Только локальный FK. Источник оборудования: Registration.configurationSnapshot.',
-   }});
+   // New signed packages already installed the original version UUIDs and
+   // equipment above. Old signed files retain their FK-only fallback.
+   if(plan.snapshot.configurations===undefined){
+    const version=shared?await tx.carConfigurationVersion.findUnique({
+     where:{id:r.configurationVersionId},include:{configuration:true},
+    }):null;
+    if(version&&version.configuration.carId!==r.carId)
+     throw new Error('Версия конфигурации принадлежит другому автомобилю');
+    if(!version){
+     const configId=randomUUID();
+     await tx.carConfiguration.create({data:{
+      id:configId,carId:r.carId,name:legacyConfigurationName,
+      isActive:false,
+     }});
+     await tx.carConfigurationVersion.create({data:{
+      id:r.configurationVersionId,configurationId:configId,version:1,
+      additionalDescription:legacyVersionDescription,
+     }});
+    }
    }
    await tx.registration.create({data:{
     id:r.id,stageId:r.stageId,participantId:r.participantId,carId:r.carId,
     configurationVersionId:r.configurationVersionId,
     configurationSnapshot:r.configurationSnapshot,participantNumber:r.participantNumber,
-    source:r.source,status:'ACTIVE',registeredAt:parsedDate(r.registeredAt,'регистрация'),
+    source:r.source,status:r.status,registeredAt:parsedDate(r.registeredAt,'регистрация'),
     teamIdAtInspection:r.teamIdAtInspection??null,
     teamNameAtInspection:r.teamNameAtInspection??null,
    }});
@@ -525,10 +679,11 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
      isBest:score.isBest===true,verificationStatus:score.verificationStatus,
     }});
   }
+  const wroteIndex=await installVenueUsdIdIndex(tx,plan);
   progress('RECEIPT');
   await tx.auditLog.create({data:{
    action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stage.id,
-   metadata:{sha256:plan.packageHash,registrationCount:regs.length,
+   metadata:{sha256:plan.packageHash,...indexReceipt(plan,wroteIndex),registrationCount:regs.length,
     resultCount:plan.summary.results,createdAt:plan.snapshot.generatedAt,verifiedAt:plan.verifiedAt},
   }});
   if(shared){
@@ -553,12 +708,14 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
  * Never touches Registration, Result, the original signed baseline or journal.
  * Every INSERT is into an existing central UUID, not a new local-generated ID.
  */
-export async function applyVenueParticipantDirectory(plan,prisma,{stageId}={}){
+export async function applyVenueParticipantDirectory(plan,prisma,{stageId,refreshRoster=false}={}){
  if(!plan?.packageHash||!prisma?.$transaction||!Array.isArray(plan.participantDirectory)
   ||plan.snapshot?.stageId!==stageId)
   throw new Error('Нет проверенного справочника для этого этапа');
- return prisma.$transaction(async tx=>{
+ let phase='DIRECTORY_PRECHECK';
+ try{return await prisma.$transaction(async tx=>{
   await tx.$queryRawUnsafe('SELECT 1::int AS acquired FROM pg_advisory_xact_lock(1827726187)');
+  await lockVenueSettings(tx);
   const role=await tx.$queryRawUnsafe('SELECT current_user AS name,rolsuper FROM pg_roles WHERE rolname=current_user');
   if(role.length!==1||role[0].name!=='usd_venue_root'||role[0].rolsuper!==true)
    throw new Error('Пополнение справочника разрешено только локальному root-установщику');
@@ -573,12 +730,18 @@ export async function applyVenueParticipantDirectory(plan,prisma,{stageId}={}){
   const active=await tx.$queryRawUnsafe('SELECT stage_id AS "stageId" FROM venue_private.active_stage WHERE singleton=true');
   if(active.length!==1||active[0].stageId!==stageId)
    throw new Error('Нельзя обновить исторический или неактивный этап');
+  if(refreshRoster){
+   if(plan.snapshot.stage.resultsPublishedAt)throw new Error('ROSTER_RESULTS_PUBLISHED');
+   const changes=await tx.$queryRawUnsafe('SELECT EXISTS(SELECT 1 FROM venue_private.operation_journal WHERE stage_id=$1) AS changed',stageId);
+   if(changes.length!==1||changes[0].changed)throw new Error('ROSTER_ALREADY_USED');
+  }
   const already=await tx.auditLog.findFirst({
    where:{action:'VENUE_PARTICIPANT_DIRECTORY_IMPORTED',entity:'Stage',entityId:stageId},
    orderBy:{createdAt:'desc'},select:{metadata:true},
   });
-  if(already?.metadata?.sha256===plan.packageHash)
+  if(!refreshRoster&&already?.metadata?.sha256===plan.packageHash)
    return {addedParticipants:0,addedCars:0,replayed:true};
+  phase='DIRECTORY_PLATES';
   const lookalike={A:'А',B:'В',E:'Е',K:'К',M:'М',H:'Н',O:'О',P:'Р',C:'С',T:'Т',Y:'У',X:'Х'};
   const normalizedPlate=car=>{
    // Old centrally signed cars may legitimately have no plate assigned yet.
@@ -615,45 +778,137 @@ export async function applyVenueParticipantDirectory(plan,prisma,{stageId}={}){
     plates.set(plate,owners);
    }
   }
-  await tx.$queryRawUnsafe("SELECT set_config('usd_venue.importing','true',true)");
+  phase='DIRECTORY_IDENTITIES';
+  const localPeople=new Set((await tx.participant.findMany({select:{id:true}})).map(person=>person.id));
+  const localCars=new Map(currentCars.map(car=>[car.id,car]));
+  const peopleToAdd=[],carsToAdd=[];
   for(const person of plan.participantDirectory){
-   const old=await tx.participant.findUnique({where:{id:person.id}});
-   if(!old){
-    await tx.participant.create({data:{
+   if(!localPeople.has(person.id)){
+    peopleToAdd.push({
      id:person.id,firstName:person.firstName,lastName:person.lastName,
      middleName:person.middleName??null,city:person.city??null,
      team:person.team??null,isPublic:person.isPublic===true,
-    }});
-    addedParticipants++;
+    });
    }
    for(const car of person.cars){
-    const prior=await tx.car.findUnique({where:{id:car.id}});
+    const prior=localCars.get(car.id);
     if(prior){
      if(prior.participantId!==person.id)throw new Error('Автомобиль привязан к другому участнику');
      continue;
     }
-    await tx.car.create({data:{
+    carsToAdd.push({
      id:car.id,participantId:person.id,brand:car.brand,model:car.model,
      registrationCountry:car.registrationCountry,registrationNumber:car.registrationNumber,
      color:car.color??null,isPublic:car.isPublic===true,isActive:car.isActive===true,
-    }});
-    addedCars++;
+    });
    }
   }
+  await tx.$queryRawUnsafe("SELECT set_config('usd_venue.importing','true',true)");
+  // Match the initial import's bounded batches, without skipDuplicates or
+  // updates: concurrent collisions must roll back rather than reassign IDs.
+  for(const [model,rows] of [['participant',peopleToAdd],['car',carsToAdd]]){
+   for(let offset=0;offset<rows.length;offset+=250){
+    const batch=rows.slice(offset,offset+250);
+    const inserted=await tx[model].createMany({data:batch});
+    if(inserted.count!==batch.length)throw new Error('DIRECTORY_INSERT_COUNT_MISMATCH');
+   }
+  }
+  addedParticipants=peopleToAdd.length;
+  addedCars=carsToAdd.length;
+  // An upgraded signed directory can add the real configurations of existing
+  // central profiles. A locally modified version still blocks the transaction.
+  phase='DIRECTORY_CONFIGURATIONS';
+  const equipment=await restoreSignedVenueConfigurations(tx,plan.configurations,{shared:true});
+  phase='DIRECTORY_USD_ID';
+  const wroteIndex=await installVenueUsdIdIndex(tx,plan,{baseline:receipts.metadata,refreshRoster});
+  phase='DIRECTORY_ROSTER';
+  const roster=refreshRoster?await refreshVenueRegistrations(tx,plan,stageId):{};
+  phase='DIRECTORY_RECEIPT';
   await tx.auditLog.create({data:{
    action:'VENUE_PARTICIPANT_DIRECTORY_IMPORTED',entity:'Stage',entityId:stageId,
-   metadata:{sha256:plan.packageHash,participantCount:plan.participantDirectory.length,
-    addedParticipants,addedCars},
+   metadata:{sha256:plan.packageHash,...indexReceipt(plan,wroteIndex),participantCount:plan.participantDirectory.length,
+    addedParticipants,addedCars,...equipment,...roster},
   }});
-  return {addedParticipants,addedCars,replayed:false};
+  return {addedParticipants,addedCars,...equipment,...roster,replayed:false};
  },{isolationLevel:'Serializable',timeout:120000});
+ }catch(error){
+  if(error&&typeof error==='object'){try{error.venueImportPhase=phase}catch{}}
+  throw error;
+ }
+}
+
+async function refreshVenueRegistrations(tx,plan,stageId){
+ const classes=await tx.stageClass.findMany({where:{stageId},select:{classId:true,isActive:true}});
+ const enabled=new Map(classes.map(row=>[row.classId,row.isActive]));
+ if(enabled.size!==plan.snapshot.stage.stageClasses.length||plan.snapshot.stage.stageClasses.some(row=>
+  enabled.get(row.classId)!==row.isActive))throw new Error('ROSTER_STAGE_CLASSES_CHANGED');
+
+ const current=await tx.registration.findMany({where:{stageId},include:{
+  numbers:true,classes:{include:{inspection:{select:{id:true}},results:{select:{id:true}}}},
+  inspection:{select:{id:true}},results:{select:{id:true}},
+ }});
+ const existing=new Map(current.map(row=>[row.id,row]));
+ const incoming=new Map(plan.registrations.map(row=>[row.id,row]));
+ if(current.some(row=>row.status==='ACTIVE'&&!incoming.has(row.id)))throw new Error('ROSTER_SIGNED_REGISTRATION_MISSING');
+ const competitionData=row=>Boolean(row.inspection||row.stageInspection||row.participantStageInspectionId||
+  row.results?.length||row.classes.some(value=>value.inspection||value.results?.length));
+ const orderById=rows=>[...rows].sort((a,b)=>a.id.localeCompare(b.id));
+ const layout=row=>JSON.stringify({status:row.status,participantNumber:row.participantNumber,
+  configurationVersionId:row.configurationVersionId,
+  numbers:orderById(row.numbers).map(n=>[n.id,n.number,n.isPrimary]),
+  classes:orderById(row.classes).map(c=>[c.id,c.classId,c.numberId]),
+ });
+ const changes=[];
+ for(const row of plan.registrations){
+  const old=existing.get(row.id);
+  if(old&&(old.participantId!==row.participantId||old.carId!==row.carId))throw new Error('ROSTER_REGISTRATION_OWNER_CHANGED');
+  if(old&&layout(old)===layout(row))continue;
+  if((old&&competitionData(old))||competitionData(row))throw new Error('ROSTER_COMPETITION_DATA');
+  changes.push({row,old});
+ }
+
+ // Release only the numbers of changed rows inside this transaction, so a
+ // pair of registrations can exchange numbers without transient collisions.
+ const assigned=new Set([...current,...plan.registrations].map(row=>row.participantNumber));
+ let temporaryNumber=-1;
+ for(const {old} of changes){
+  if(!old)continue;
+  while(assigned.has(temporaryNumber))temporaryNumber--;
+  await tx.registrationClass.deleteMany({where:{registrationId:old.id}});
+  await tx.registrationNumber.deleteMany({where:{registrationId:old.id}});
+  await tx.registration.update({where:{id:old.id},data:{participantNumber:temporaryNumber--}});
+ }
+ for(const {row,old} of changes){
+  const data={configurationVersionId:row.configurationVersionId,configurationSnapshot:row.configurationSnapshot,
+   participantNumber:row.participantNumber,status:row.status,source:row.source,
+   registeredAt:parsedDate(row.registeredAt,'регистрация')};
+  if(old)await tx.registration.update({where:{id:row.id},data});
+  else await tx.registration.create({data:{...data,id:row.id,stageId,participantId:row.participantId,carId:row.carId}});
+  for(const number of row.numbers)await tx.registrationNumber.create({data:{...number,stageId,registrationId:row.id}});
+  for(const {id,classId,numberId} of row.classes)await tx.registrationClass.create({data:{id,classId,numberId,registrationId:row.id}});
+ }
+ return {refreshedRegistrations:changes.length,activeRegistrations:plan.registrations.filter(r=>r.status==='ACTIVE').length};
 }
 
 /** Fixed allowlist only: no SQL text, file paths, names, tokens or private
  * package fields are ever copied into installer stdout. */
 export function classifyVenueImportFailure(error){
  const reason=typeof error?.message==='string'?error.message:'';
- if(/Пакет просрочен или время ноутбука неверно/.test(reason))return 'PACKAGE_EXPIRED_OR_CLOCK';
+ if(/^ROSTER_(ALREADY_USED|STAGE_CLASSES_CHANGED|SIGNED_REGISTRATION_MISSING|REGISTRATION_OWNER_CHANGED|COMPETITION_DATA|RESULTS_PUBLISHED)$/.test(reason))return reason;
+ if(reason==='USD_ID_STAGE_PACKAGE_CONFLICT'||reason==='USD_ID_STAGE_PACKAGE_OLDER')return 'INSTALLED_PACKAGE_MISMATCH';
+ if(Object.hasOwn(packageExitCodes,error?.venuePackageFailure))return error.venuePackageFailure;
+ if(error?.venueConfigurationConflict===true)return 'CONFIGURATION_VERSION_CONFLICT';
+ if(reason==='DIRECTORY_INSERT_COUNT_MISMATCH')return 'DIRECTORY_INSERT_COUNT_MISMATCH';
+ if(reason==='MANUAL_REVIEW: госномер уже занят локальным автомобилем под другим ID')return 'DIRECTORY_PLATE_CONFLICT';
+ if(reason==='Автомобиль привязан к другому участнику')return 'DIRECTORY_CAR_OWNER_CONFLICT';
+ if(reason==='Пополнение справочника разрешено только локальному root-установщику')return 'DIRECTORY_ROOT_REQUIRED';
+ if(reason==='Нельзя обновить исторический или неактивный этап')return 'DIRECTORY_INACTIVE_STAGE';
+ if(reason==='Этот этап ещё не установлен'||reason==='Нет исходной подписанной установки этапа')return 'DIRECTORY_NOT_INSTALLED';
+ if(reason==='Отсутствует значение: госномер автомобиля')return 'SIGNED_REGISTRATION_PLATE_MISSING';
+ if(reason==='Отсутствует значение: марка автомобиля'||reason==='Отсутствует значение: модель автомобиля')return 'SIGNED_REGISTRATION_CAR_INCOMPLETE';
+ if(reason==='Отсутствует значение: фамилия'||reason==='Отсутствует значение: имя')return 'SIGNED_REGISTRATION_NAME_INCOMPLETE';
+ if(reason==='Не утверждены юридические документы, контакт или регламент')return 'SIGNED_POLICY_INVALID';
+ if(reason==='Некорректный размер справочника участников')return 'SIGNED_DIRECTORY_INVALID';
  if(/Повтор или повреждение участника справочника|Лишние личные поля или повтор участника справочника|Автомобиль принадлежит другому участнику или содержит запрещённые поля|Повтор или повреждение автомобиля справочника/.test(reason))return 'SIGNED_DIRECTORY_INVALID';
  if(/Цифровая подпись не подтверждена|Доверенный отпечаток ключа подписи не совпадает|Контрольная сумма пакета не совпадает|Нужен открытый ключ Ed25519/.test(reason))return 'SIGNATURE_OR_TRUST';
  if(/Адрес локальной базы данных недопустим|Импорт в публичную или постороннюю базу запрещён/.test(reason))return 'LOCAL_DATABASE_CONFIG';
@@ -669,7 +924,7 @@ export function classifyVenueImportFailure(error){
  if(sqlstate==='3D000')return 'DATABASE_NOT_FOUND';
  if(/^08[0-9A-Z]{3}$/.test(sqlstate))return 'DATABASE_CONNECTION';
  if(/Этап уже импортирован из другого пакета|исходной подписанной установки|пакета не совпадает/.test(reason))return 'INSTALLED_PACKAGE_MISMATCH';
- const phase=['DB_PRECHECK','STAGE_CATALOG','SIGNED_POLICY','PARTICIPANTS','CARS','REGISTRATIONS','INSPECTIONS_RESULTS','RECEIPT']
+ const phase=['DB_PRECHECK','STAGE_CATALOG','SIGNED_POLICY','PARTICIPANTS','CARS','CONFIGURATIONS','REGISTRATIONS','INSPECTIONS_RESULTS','RECEIPT','DIRECTORY_PRECHECK','DIRECTORY_PLATES','DIRECTORY_IDENTITIES','DIRECTORY_CONFIGURATIONS','DIRECTORY_ROSTER','DIRECTORY_USD_ID','DIRECTORY_RECEIPT','DIRECTORY_PACKAGE_VALIDATION']
   .includes(error?.venueImportPhase)?error.venueImportPhase:null;
  const prismaCode=typeof error?.code==='string'&&/^P(?:10(?:0[0-3]|17)|20(?:00|02|03|04|10|11|21|22|24|25|28|34))$/.test(error.code)
   ?error.code:null;
@@ -679,7 +934,7 @@ export function classifyVenueImportFailure(error){
 }
 async function main(){
  const [file,keyFile,mode,confirmedId]=process.argv.slice(2);
- if(!file||!keyFile||!['--dry-run','--apply','--check-installed','--apply-directory'].includes(mode)
+ if(!file||!keyFile||!['--dry-run','--apply','--check-installed','--check-uninstalled','--apply-directory','--prepare-roster'].includes(mode)
   ||(mode==='--apply'&&!confirmedId))
   throw new Error('Usage: import-stage.mjs STAGE.json PUBLIC_KEY.pem --dry-run OR --apply STAGE_UUID');
  if((await stat(file)).size>MAX_FILE)throw new Error('Пакет слишком большой');
@@ -698,9 +953,25 @@ async function main(){
  const {PrismaClient}=require('/app/dist/generated/prisma/client.js');
  const prisma=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
  try{
-  const plan=await planInstalledVenueStageImport(signed,key,process.env,prisma);
-  if(mode==='--apply-directory'){
-   const imported=await applyVenueParticipantDirectory(plan,prisma,{stageId:plan.snapshot.stageId});
+  if(mode==='--check-uninstalled'){
+   const stageId=signed.snapshot.stageId;
+   if(await prisma.stage.findUnique({where:{id:stageId},select:{id:true}}))
+    throw Object.assign(new Error('Этап уже есть в локальной базе'),{venuePackageFailure:'STAGE_ALREADY_INSTALLED'});
+   const receipt=await prisma.auditLog.findFirst({
+    where:{action:'VENUE_STAGE_PACKAGE_IMPORTED',entity:'Stage',entityId:stageId},select:{id:true},
+   });
+   if(receipt)throw Object.assign(new Error('Найдена запись об импорте этапа'),{venuePackageFailure:'STAGE_ALREADY_INSTALLED'});
+   return;
+  }
+  let plan;
+  try{plan=await planInstalledVenueStageImport(signed,key,process.env,prisma)}catch(error){
+   if((mode==='--apply-directory'||mode==='--prepare-roster')&&error&&typeof error==='object'){
+    try{error.venueImportPhase='DIRECTORY_PACKAGE_VALIDATION'}catch{}
+   }
+   throw error;
+  }
+  if(mode==='--apply-directory'||mode==='--prepare-roster'){
+   const imported=await applyVenueParticipantDirectory(plan,prisma,{stageId:plan.snapshot.stageId,refreshRoster:mode==='--prepare-roster'});
    process.stdout.write('USD VENUE PARTICIPANT DIRECTORY IMPORTED — EXISTING IDS PRESERVED\n');
    process.stdout.write(JSON.stringify(imported)+'\n');
    return;
@@ -724,7 +995,8 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  main().catch(error=>{
   // Fixed diagnostic codes only. Never echo the underlying error string:
   // it could contain credentials, a file path, SQL or participant metadata.
-  console.error('USD VENUE IMPORT REFUSED: '+classifyVenueImportFailure(error));
-  process.exitCode=1;
+  const code=classifyVenueImportFailure(error);
+  console.error('USD VENUE IMPORT REFUSED: '+code);
+  process.exitCode=packageExitCodes[code]??1;
  });
 }

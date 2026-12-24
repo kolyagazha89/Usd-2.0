@@ -1,0 +1,147 @@
+import {createHash} from 'node:crypto';
+import {BadRequestException,ConflictException,ForbiddenException,HttpException,Injectable,NotFoundException} from '@nestjs/common';
+import type {AuthenticatedRequest} from '../auth/authenticated-request';
+import {Prisma} from '../generated/prisma/client';
+import type {EditGarageCommentDto,GarageCommentDto,GarageReportDto,ResolveGarageReportDto} from '../garage-journal/garage-discussion.dto';
+import {mayPublish} from '../participants/publication-consent';
+import {PrismaService} from '../prisma/prisma.service';
+import {publicWorkScope,moderationWork,discussionPage,discussionText} from './studio-discussion-policy';
+
+type Actor=AuthenticatedRequest['user'];
+type Db=Prisma.TransactionClient;
+const limit=20,hour=3_600_000;
+const visible={state:'VISIBLE',user:{isActive:true}} as const;
+const liveRoot={...visible,isReply:false,rootId:null} as const;
+const publicUser={select:{isActive:true,participant:{select:{firstName:true,isPublic:true,publicationConsent:true,publicationConsentAt:true,
+ publicationConsentVersion:true,publicationRestrictions:true,mergeAsSource:{select:{targetId:true}}}}}} as const;
+const unavailable=()=>new NotFoundException('Комментарий недоступен');
+const available=(topic:string,id:string):Prisma.StudioWorkCommentWhereInput=>({id,topic,...visible,OR:[{rootId:null,isReply:false},{isReply:true,root:{topic,...liveRoot}}]});
+function fields(actor?:Actor){
+ return {id:true,body:true,userId:true,createdAt:true,updatedAt:true,version:true,user:publicUser,target:{select:{state:true,user:publicUser}},
+  _count:{select:{replies:{where:visible},reactions:{where:{user:{isActive:true}}}}},
+  reactions:actor?{where:{userId:actor.sub},select:{commentId:true},take:1}:false} as const;
+}
+type Row=Prisma.StudioWorkCommentGetPayload<{select:ReturnType<typeof fields>}>;
+const author=(user:Row['user'],consent:string|null)=>user.participant&&!user.participant.mergeAsSource&&mayPublish(user.participant,'identity',consent)?user.participant.firstName:'Участник USD';
+function dto(row:Row,consent:string|null,actor?:Actor){
+ return {id:row.id,body:row.body,author:author(row.user,consent),createdAt:row.createdAt,updatedAt:row.updatedAt,
+  likes:row._count.reactions,replyCount:row._count.replies,
+  ...(row.target?.state==='VISIBLE'&&row.target.user.isActive?{replyToAuthor:author(row.target.user,consent)}:{}),
+  ...(actor?{liked:!!row.reactions?.length}:{}),...(actor?.sub===row.userId?{mine:true,version:row.version}:{})};
+}
+
+@Injectable()
+export class StudioDiscussionService{
+ constructor(private readonly db:PrismaService){}
+ private async scope(tx:Db,studioId:string,workId:string,write=false){
+  if(write)await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR SHARE`;
+  const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:true,legal:true}});
+  return publicWorkScope(settings,studioId,workId);
+ }
+ private async member(tx:Db,actor:Actor){
+  if(!(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND "isActive"=true FOR UPDATE`).length)throw new ForbiddenException();
+ }
+ private admin(actor:Actor){
+  if(actor.role!=='ADMIN'||process.env.USD_VENUE_LAN_MODE==='true')throw new ForbiddenException();
+ }
+ async read(studioId:string,workId:string,page?:string,actor?:Actor,rootId?:string){
+  const at=discussionPage(page);
+  return this.db.$transaction(async tx=>{
+   const {topic,consent}=await this.scope(tx,studioId,workId);
+   if(rootId&&!await tx.studioWorkComment.findFirst({where:{id:rootId,topic,...liveRoot},select:{id:true}}))throw unavailable();
+   const order=rootId?'asc':'desc';
+   const [rows,likes,vote]=await Promise.all([
+    tx.studioWorkComment.findMany({where:{topic,isReply:!!rootId,rootId:rootId??null,...visible},orderBy:[{createdAt:order},{id:order}],
+     skip:at*limit,take:limit+1,select:fields(actor)}),
+    !rootId?tx.studioWorkReaction.count({where:{topic,user:{isActive:true}}}):undefined,
+    !rootId&&actor?tx.studioWorkReaction.findUnique({where:{topic_userId:{topic,userId:actor.sub}},select:{topic:true}}):null]);
+   return {enabled:true,items:rows.slice(0,limit).map(row=>dto(row,consent,actor)),hasMore:at<99&&rows.length>limit,
+    ...(!rootId?{likes,...(actor?{liked:Boolean(vote)}:{})}:{})};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+ async reaction(actor:Actor,studioId:string,workId:string,liked:boolean,commentId?:string){
+  return this.db.$transaction(async tx=>{
+   const {topic}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   if(commentId){
+    if(!await tx.studioWorkComment.findFirst({where:available(topic,commentId),select:{id:true}}))throw unavailable();
+    const where={commentId,userId:actor.sub};
+    if(liked)await tx.studioCommentReaction.createMany({data:[where],skipDuplicates:true});
+    else await tx.studioCommentReaction.deleteMany({where});
+    return {liked,likes:await tx.studioCommentReaction.count({where:{commentId,user:{isActive:true}}})};
+   }
+   const where={topic,userId:actor.sub};
+   if(liked)await tx.studioWorkReaction.createMany({data:[where],skipDuplicates:true});
+   else await tx.studioWorkReaction.deleteMany({where});
+   return {liked,likes:await tx.studioWorkReaction.count({where:{topic,user:{isActive:true}}})};
+  });
+ }
+ async add(actor:Actor,studioId:string,workId:string,input:GarageCommentDto){
+  return this.db.$transaction(async tx=>{
+   const {topic}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   const targetId=input.replyToId??null,body=discussionText(input.body,1200);
+   // body is the validated, trimmed text used for the initial INSERT. Neither
+   // later author edits nor ON DELETE SET NULL may change the original intent.
+   const requestIntent=createHash('sha256').update(JSON.stringify([1,targetId,body])).digest('hex');
+   const identity={topic,userId:actor.sub,requestKey:input.requestKey};
+   const existing=await tx.studioWorkComment.findUnique({where:{topic_userId_requestKey:identity},select:{id:true,version:true,requestIntent:true}});
+   if(existing){
+    if(!await tx.studioWorkComment.findFirst({where:available(topic,existing.id),select:{id:true}}))throw unavailable();
+    if(existing.requestIntent!==requestIntent)throw new ConflictException('Этот ключ уже использован для другого комментария.');
+    return {id:existing.id,version:existing.version};
+   }
+   const target=targetId?await tx.studioWorkComment.findFirst({where:available(topic,targetId),select:{id:true,rootId:true}}):null;
+   if(targetId&&!target)throw unavailable();
+   if(await tx.studioWorkComment.count({where:{userId:actor.sub,createdAt:{gte:new Date(Date.now()-hour)}}})>=8)
+    throw new HttpException('За последний час уже отправлено 8 комментариев. Попробуйте позже.',429);
+   return tx.studioWorkComment.create({data:{...identity,body,requestIntent,isReply:!!target,rootId:target?.rootId??target?.id??null,targetId},select:{id:true,version:true}});
+  });
+ }
+ async edit(actor:Actor,studioId:string,workId:string,id:string,input:EditGarageCommentDto){
+  return this.db.$transaction(async tx=>{
+   const {topic}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   const where={...available(topic,id),userId:actor.sub};
+   if(!await tx.studioWorkComment.findFirst({where,select:{id:true}}))throw unavailable();
+   const res=await tx.studioWorkComment.updateMany({where:{...where,version:input.version},data:{
+    ...(input.action==='REMOVE'?{body:'',state:'REMOVED'}:{body:discussionText(input.body,1200)}),version:{increment:1}}});
+   if(!res.count)throw new ConflictException('Комментарий изменился. Обновите обсуждение.');
+   return {id,version:input.version+1};
+  });
+ }
+ async report(actor:Actor,studioId:string,workId:string,input:GarageReportDto){
+  const commentId=input.commentId;
+  if(!commentId)throw new BadRequestException('Выберите комментарий');
+  return this.db.$transaction(async tx=>{
+   const {topic}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   if(!await tx.studioWorkComment.findFirst({where:available(topic,commentId),select:{id:true}}))throw unavailable();
+   const where={commentId,userId:actor.sub};
+   if(await tx.studioCommentReport.findUnique({where:{commentId_userId:where},select:{id:true}}))return {received:true};
+   if(await tx.studioCommentReport.count({where:{userId:actor.sub,createdAt:{gte:new Date(Date.now()-24*hour)}}})>=10)
+    throw new HttpException('Лимит жалоб на сегодня исчерпан',429);
+   await tx.studioCommentReport.create({data:{...where,reason:input.reason,note:discussionText(input.note,600,true)}});
+   return {received:true};
+  });
+ }
+ async moderation(actor:Actor,page?:string){
+  this.admin(actor);const at=discussionPage(page);
+  return this.db.$transaction(async tx=>{
+   const [rows,settings]=await Promise.all([
+    tx.studioCommentReport.findMany({where:{state:'OPEN'},skip:at*limit,take:limit+1,orderBy:[{createdAt:'asc'},{id:'asc'}],
+     select:{id:true,reason:true,note:true,createdAt:true,comment:{select:{body:true,state:true,topic:true}}}}),
+    tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:true,legal:true}})]);
+   return {enabled:true,items:rows.slice(0,limit).map(({comment:{topic,...comment},...report})=>({...report,comment,work:moderationWork(settings,topic)})),
+    hasMore:at<99&&rows.length>limit};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
+ }
+ async resolve(actor:Actor,id:string,input:ResolveGarageReportDto){
+  this.admin(actor);const note=discussionText(input.note,600);
+  return this.db.$transaction(async tx=>{
+   const report=await tx.studioCommentReport.findUnique({where:{id},select:{commentId:true}});
+   if(!report)throw unavailable();
+   if(!(await tx.studioCommentReport.updateMany({where:{id,state:'OPEN'},data:{state:'CLOSED',decision:input.action,resolvedAt:new Date()}})).count)
+    throw new ConflictException('Жалоба уже обработана');
+   if(input.action==='HIDE')await tx.studioWorkComment.updateMany({where:{id:report.commentId,state:'VISIBLE'},data:{state:'HIDDEN',version:{increment:1}}});
+   await tx.auditLog.create({data:{userId:actor.sub,entity:'StudioCommentReport',entityId:id,action:'STUDIO_COMMENT_'+input.action,metadata:{commentId:report.commentId,note}}});
+   return {resolved:true};
+  });
+ }
+}

@@ -47,7 +47,7 @@ test('missing both versions does not invent a regulation', () => {
 });
 
 test('stage detail passes the same current published document as the public rules page', () => {
-  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../src/PublicSite.tsx', import.meta.url), 'utf8');
   const component = readFileSync(new URL('../src/PublicStageRulesSnapshot.tsx', import.meta.url), 'utf8');
   assert.match(app, /<PublicStageRulesSnapshot[^>]*currentPublished=\{settings\.registration\?\.rulesDocument\?\.published\}/);
   assert.match(component, /selectPublicStageRules\(currentPublished, snapshot, preferHistorical\)/);

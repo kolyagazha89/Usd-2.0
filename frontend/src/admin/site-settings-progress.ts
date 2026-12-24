@@ -7,6 +7,7 @@ export const SITE_SETTING_SECTIONS=[
  {id:'branding',title:'Бренд',fields:['siteName','organizationName','logoUrl','splashLogoUrl','mobileLogoUrl','faviconUrl']},
  {id:'placeholders',title:'Заглушки',fields:['participant','car','stage']},
  {id:'homepage',title:'Главная',fields:['heroTitle','heroSubtitle','heroKicker','heroImageUrl','valuesTitle','communityTitle','documentsDescription']},
+ {id:'featureControls',title:'Функции сайта',fields:[]},
  {id:'navigation',title:'Меню',fields:[]},
  {id:'stream',title:'Трансляция',fields:['title','url','embedUrl']},
  {id:'live',title:'LIVE',fields:['stageId','refreshSeconds']},
@@ -14,6 +15,7 @@ export const SITE_SETTING_SECTIONS=[
  {id:'seo',title:'SEO',fields:['title','description','keywords','ogTitle','ogDescription','ogImage','canonical']},
  {id:'legal',title:'Документы',fields:['ipName','inn','ogrnip','operatorAddress','personalDataEmail','privacyText','consentText','termsText']},
  {id:'registration',title:'Регистрация',fields:['price','additionalClassPrice','introText','successText','rulesText']},
+ {id:'market',title:'USD Market',fields:['catalogTitle','catalogIntro','reserveMinutes']},
  {id:'footer',title:'Подвал',fields:['copyright','text','description','phone','email']},
 ] as const;
 export type SiteSettingSection=(typeof SITE_SETTING_SECTIONS)[number]['id'];
@@ -43,11 +45,12 @@ export function siteSettingProgress(settings:any,id:SiteSettingSection){
  // Navigation is a configurable collection, not a set of arbitrary fixed inputs.
  const navigation=id==='navigation';
  const legal=id==='legal';
+ const featureControls=id==='featureControls';
  return {
   count: navigation?(Array.isArray(raw?.items)?raw.items.length:0):count,
   total: navigation?0:schema.fields.length,
   approved:legal&&settings?.legal?.legalApproved===true,
-  label:legal&&settings?.legal?.legalApproved!==true?'Не утверждено':navigation?'Настроить меню':count===schema.fields.length?'Поля заполнены':count+' из '+schema.fields.length+' полей',
+  label:featureControls?'Включить или отключить разделы':legal&&settings?.legal?.legalApproved!==true?'Не утверждено':navigation?'Настроить меню':count===schema.fields.length?'Поля заполнены':count+' из '+schema.fields.length+' полей',
  };
 }
 export function homeEditorProgress(home:any,step:HomeEditorStep){

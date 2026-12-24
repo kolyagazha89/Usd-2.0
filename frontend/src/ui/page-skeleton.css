@@ -1,0 +1,74 @@
+/* One loading language for public, participant and light admin surfaces. */
+.usd-skeleton,.usd-route-boot{--usd-sk-base:#e3e5e9;--usd-sk-highlight:#f1f2f4;--usd-sk-panel:#f8f9fa;--usd-sk-line:#dfe2e7}
+.usd-skeleton[data-tone="dark"],.usd-route-boot[data-tone="dark"],.usd-live .usd-skeleton,.usd-member .usd-skeleton,.usd-auth .usd-skeleton{--usd-sk-base:#32343c;--usd-sk-highlight:#434650;--usd-sk-panel:#1d2027;--usd-sk-line:#333640}
+.usd-skeleton[data-tone="light"]{--usd-sk-base:#e3e5e9;--usd-sk-highlight:#f1f2f4;--usd-sk-panel:#f8f9fa;--usd-sk-line:#dfe2e7}
+.usd-skeleton,.usd-skeleton.loading-page,.usd-skeleton.loading-small{display:block;width:100%;min-width:0;min-height:0;box-sizing:border-box;padding:12px 0}
+.usd-skeleton-content,.usd-skeleton-lines,.usd-skeleton-rows,.usd-skeleton-document,.usd-skeleton-form{display:grid;gap:12px;width:100%;min-width:0}
+.usd-skeleton-bar{display:block;min-width:0;background:linear-gradient(100deg,var(--usd-sk-base) 20%,var(--usd-sk-highlight) 48%,var(--usd-sk-base) 76%);background-size:230% 100%;border-radius:7px;animation:usd-skeleton-shimmer 1.65s ease-in-out infinite}
+@keyframes usd-skeleton-shimmer{0%{background-position:110% 0}100%{background-position:-110% 0}}
+.usd-skeleton-line{height:13px;width:100%;max-width:100%}.usd-skeleton-line.is-short{width:34%}.usd-skeleton-line.is-medium{width:65%}
+.usd-skeleton-toolbar{display:grid;grid-template-columns:1fr minmax(80px,26%);gap:16px;align-items:center;margin-bottom:8px}.usd-skeleton-toolbar .usd-skeleton-line{width:100%;height:38px}
+.usd-skeleton-row{display:grid;grid-template-columns:38px minmax(0,1fr) minmax(44px,20%);align-items:center;gap:14px;min-height:64px;padding:12px;border:1px solid var(--usd-sk-line);background:var(--usd-sk-panel);border-radius:10px;box-sizing:border-box}
+.usd-skeleton-row .usd-skeleton-lines{gap:7px}.usd-skeleton-avatar{width:38px;height:38px;border-radius:50%}.usd-skeleton-cell{height:19px;width:100%}
+.usd-skeleton-cards,.usd-skeleton-tiles,.usd-skeleton-dashboard-lead,.usd-skeleton-podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.usd-skeleton-card,.usd-skeleton-tile,.usd-skeleton-podium>div,.usd-skeleton-document,.usd-skeleton-form,.usd-skeleton-profile{padding:18px;border:1px solid var(--usd-sk-line);background:var(--usd-sk-panel);border-radius:14px;min-width:0;box-sizing:border-box}
+.usd-skeleton-card,.usd-skeleton-tile{display:grid;gap:14px;align-content:start}.usd-skeleton-image{width:100%;aspect-ratio:16/10}.usd-skeleton-tile .is-short{height:25px}
+.usd-skeleton-dashboard-lead{grid-template-columns:repeat(2,minmax(0,1fr))}
+.usd-skeleton-profile{display:flex;align-items:center;gap:16px}.usd-skeleton-profile-photo{width:78px;height:78px;flex:none;border-radius:50%}.usd-skeleton-profile .usd-skeleton-lines{flex:1}
+.usd-skeleton-podium{align-items:end}.usd-skeleton-podium>div{display:grid;align-content:end;justify-items:center;gap:12px;min-height:112px;padding:12px}.usd-skeleton-podium>div[data-place="1"]{min-height:155px}.usd-skeleton-podium .usd-skeleton-avatar{width:48px;height:48px}
+.usd-skeleton-document{gap:17px;padding:clamp(16px,4vw,36px)}.usd-skeleton-document>.usd-skeleton-line:first-child{height:24px;margin-bottom:12px}
+.usd-skeleton-form{max-width:820px}.usd-skeleton-form>div{display:grid;gap:8px}.usd-skeleton-field{height:44px;width:100%}.usd-skeleton-submit{max-width:240px;height:48px}
+.usd-skeleton.is-compact{padding:6px}.usd-skeleton.is-compact .usd-skeleton-row{min-height:48px;padding:8px}.usd-skeleton.is-compact .usd-skeleton-avatar{height:30px;width:30px}
+.usd-route-boot{min-height:100vh;background:#f5f6f8;color:#20242a;box-sizing:border-box;padding:0 20px 24px}
+.usd-route-boot[data-tone="dark"]{background:#101216;color:#fff}
+.usd-route-boot-header{display:flex;align-items:center;gap:16px;min-height:64px;max-width:1440px;margin:auto;border-bottom:1px solid var(--usd-sk-line)}
+.usd-route-boot-header>.usd-skeleton-avatar{flex:none}.usd-route-boot-header>.is-medium{width:min(190px,42%)}.usd-route-boot-header>.is-short{width:80px;margin-left:auto}
+.usd-route-boot-body{display:flex;gap:24px;max-width:1440px;margin:20px auto}.usd-route-boot.is-admin{display:grid;grid-template-columns:268px minmax(0,1fr);background:#f3f5f8;padding:0}.is-admin .usd-route-boot-header{min-height:74px;padding:0 24px;background:#fff}.is-admin .usd-route-boot-main{padding:26px clamp(16px,2.2vw,32px) 44px}.usd-route-boot-sidebar{background:#17181d;padding:0 12px;--usd-sk-base:#393b44;--usd-sk-highlight:#4c4e57;--usd-sk-panel:#202127;--usd-sk-line:#292b33}.usd-route-boot-sidebar .usd-route-boot-header{background:none;padding:0 9px;margin-bottom:12px}.usd-route-boot-sidebar .usd-skeleton-row{grid-template-columns:28px 1fr}.usd-route-boot-sidebar .usd-skeleton-cell{display:none}.usd-route-boot-main{flex:1;min-width:0}.usd-route-boot.is-login .usd-route-boot-main{max-width:480px;margin:8vh auto}
+@media(max-width:800px){.usd-route-boot.is-admin{grid-template-columns:minmax(0,1fr)}.usd-route-boot-sidebar{display:none}.is-admin .usd-route-boot-header{min-height:calc(74px + env(safe-area-inset-top,0px));padding-inline:clamp(10px,3.2vw,18px)}.is-admin .usd-route-boot-main{padding:18px clamp(10px,3.2vw,18px) 34px}}
+@media(max-width:900px){.usd-skeleton-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.usd-skeleton-cards,.usd-skeleton-dashboard-lead{grid-template-columns:1fr}.usd-skeleton-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-skeleton-podium{gap:7px}.usd-skeleton-podium>div{padding:8px;min-height:94px}.usd-skeleton-podium>div[data-place="1"]{min-height:125px}.usd-skeleton-podium .usd-skeleton-avatar{width:34px;height:34px}.usd-skeleton-row{gap:10px;padding:10px;grid-template-columns:32px minmax(0,1fr) minmax(35px,19%)}.usd-skeleton-avatar{width:32px;height:32px}.usd-route-boot{padding-inline:12px}.usd-skeleton-toolbar{gap:8px}}
+@media(prefers-reduced-motion:reduce){.usd-skeleton-bar{animation:none;background:var(--usd-sk-base)}}
+
+@supports (height:100dvh){.usd-route-boot{min-height:100dvh}}
+
+/* Skeletons use the real layout classes; only placeholder painting lives here. */
+.usd-skeleton[data-layout^="member-"],.usd-skeleton[data-layout="dashboard"],.usd-skeleton[data-layout="calendar"],.usd-skeleton[data-layout="scoreboard"],.usd-skeleton[data-layout="stage-detail"],.usd-skeleton[data-layout^="configuration-"]{padding:0}
+.usd-sk-stack,.usd-sk-field,.usd-sk-actions,.usd-sk-boot-intro{display:grid;gap:12px;min-width:0}
+.usd-sk-heading{height:28px;width:72%}.usd-sk-number{height:28px;width:55%}.usd-sk-para{height:64px;width:100%}.usd-sk-chart{height:180px;width:100%}
+.usd-sk-fill{width:100%;height:100%;border-radius:0}.usd-sk-poster{width:100%;aspect-ratio:3/4}.usd-sk-version{width:68px;height:68px;flex:none}
+.usd-sk-identity{display:flex;align-items:center;gap:16px;min-width:0}.usd-sk-identity>.usd-skeleton-avatar{width:54px;height:54px;flex:none}
+.usd-sk-panel{padding:18px;border:1px solid var(--usd-sk-line);background:var(--usd-sk-panel);border-radius:12px;min-width:0}
+.usd-sk-metrics,.usd-sk-filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;width:100%}
+.usd-sk-metrics[data-count="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}.usd-sk-metrics>div{display:grid;gap:8px;min-width:0}
+.usd-sk-section-head{display:flex;gap:12px;align-items:center}.usd-sk-section-head>.usd-skeleton-field{max-width:180px}
+.usd-skeleton .participant-registration-number-group,.usd-skeleton .participant-car-details{display:grid;gap:10px}
+.usd-skeleton .member-registration-filters>.usd-skeleton-field{width:100%;height:44px}
+.usd-skeleton .ath-profile-metrics{display:block}.usd-skeleton .ath-card-body>.usd-skeleton-avatar{flex:none}
+.usd-skeleton .public-stage-card-top{display:flex;gap:8px}.usd-skeleton .public-stage-actions>.usd-sk-actions{width:100%}
+.usd-skeleton .member-pass-card.usd-sk-stack,.usd-skeleton .member-race-card.usd-sk-stack,.usd-skeleton .member-results-panel.usd-sk-stack{display:grid;gap:18px}
+.usd-skeleton .config-card-main>.usd-skeleton-lines{flex:1}
+.usd-sk-boot-intro{margin:0 0 24px}
+.is-member .usd-route-boot-body{max-width:1240px}
+.usd-route-boot.is-member{background:#0d131b}.is-member .usd-skeleton-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:600px){.is-member .usd-skeleton-cards{grid-template-columns:1fr}}
+@media(max-width:600px){.usd-sk-metrics[data-count="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-sk-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.usd-sk-section-head{flex-wrap:wrap}.usd-sk-section-head>.usd-skeleton-field{max-width:none}.usd-sk-panel{padding:14px}}
+
+.usd-sk-qr{width:min(100%,236px);aspect-ratio:1;margin-inline:auto}.usd-skeleton .usd-pass-hero{min-height:96px}.usd-skeleton .participant-registration-detail-grid>.usd-skeleton-lines{padding:10px 0}
+
+.usd-sk-status-text{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* The authorized dock can become interactive without moving the loading layout. */
+.usd-route-boot-nav{max-width:1240px;height:48px;margin:12px auto 0}
+.usd-route-boot-nav nav{display:flex;gap:8px}
+.usd-route-boot-nav a{display:flex;gap:6px;align-items:center;padding:8px;color:#c3c6cf}
+.usd-route-boot-dock{display:block;height:100%;border-radius:8px;background:#1a2028}
+@media(max-width:760px){.usd-route-boot-nav{height:0;margin:0}}
+
+[data-boot-layout=member-registrations] .usd-route-boot-main{padding-inline:36px}
+.boot-reg{display:grid;gap:16px}
+.boot-reg-controls{display:grid;gap:12px;padding:14px;border:1px solid #2a313c;border-radius:12px;background:#141920}
+.boot-reg-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.boot-reg-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:15px}
+.boot-reg-list>article{display:grid;gap:16px;background:#141920;border:1px solid #2a313c;border-radius:12px;padding:22px}
+@media(max-width:760px){[data-boot-layout=member-registrations] .usd-route-boot-main{padding-inline:4px}.boot-reg-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.boot-reg-controls{padding:12px}}
+@media(max-width:360px){[data-boot-layout=member-registrations] .usd-route-boot-main{padding:0}}

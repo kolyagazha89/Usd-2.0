@@ -1,3 +1,4 @@
+import { publishSportLinks } from '../participants/public-sport-links';
 import {
   ConflictException,
   ForbiddenException,
@@ -6,6 +7,8 @@ import {
   Optional,
 } from '@nestjs/common';
 
+import { createPublicSeasonBoard } from './public-season-board';
+import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
 import { redactArchivedResult } from '../participants/car-visibility';
 import {readSignedVenueDisqualifications} from '../stages/venue-disqualification-snapshot';
@@ -394,6 +397,38 @@ export class ResultsService {
     return stage;
   }
 
+  /** Informational season bests, never the official points or record calculation. */
+  async publicSeasonBoard(year?: string, group?: string, offset=0) {
+    const published = { isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] as ('PUBLISHED'|'COMPLETED')[] }, resultsPublishedAt: { not: null } };
+    const seasons = await this.prisma.season.findMany({where:{stages:{some:published}},select:{id:true,year:true},orderBy:{year:'desc'}});
+    const selected = year === undefined || year === '' ? seasons[0] : seasons.find(s=>String(s.year)===year);
+    const empty = {year:selected?.year??null,years:seasons.map(s=>s.year),complete:true,stages:0,statistics:{participants:0,cities:0,teams:0,measurements:0},cityCounts:[],groups:[]};
+    if(!selected)return empty;
+    const stageWhere={...published,seasonId:selected.id};
+    const [settings,stages] = await Promise.all([
+      this.prisma.siteSettings.findUnique({where:{id:'default'},select:{legal:true}}),
+      this.prisma.stage.count({where:stageWhere}),
+    ]);
+    const version=publicationVersion(settings?.legal);
+    if(!version)return {...empty,stages};
+    const select={
+      id:true,value:true,unit:true,registration:{select:{participant:{select:{id:true,firstName:true,lastName:true,middleName:true,city:true,team:true,isPublic:true,publicationConsent:true,publicationConsentAt:true,publicationConsentVersion:true,publicationRestrictions:true}},stage:{select:{id:true,name:true,date:true}}}},
+      registrationClass:{select:{class:{select:{id:true,name:true,code:true,direction:{select:{name:true}}}}}},
+    } as const;
+    const board=createPublicSeasonBoard(version);
+    let cursor: string|undefined;
+    do {
+      const page = await this.prisma.result.findMany({
+        where:{verificationStatus:{in:['NOT_REQUIRED','VERIFIED']},registration:{status:'ACTIVE',stage:stageWhere,participant:{isPublic:true,mergeAsSource:{is:null}}}},
+        orderBy:{id:'asc'},take:1000,select,
+        ...(cursor?{cursor:{id:cursor},skip:1}:{}),
+      });
+      board.add(page);
+      cursor=page.length===1000?page.at(-1)?.id:undefined;
+    } while(cursor);
+    return {...empty,stages,...board.finish(group,offset)};
+  }
+
   async findOne(id: string) {
     const result = await this.prisma.result.findFirst({
       where: {
@@ -403,7 +438,10 @@ export class ResultsService {
         },
       },
       include: this.publicInclude,
-    }).then((results) => this.sanitizePublicResult(results));
+    }).then(async (row) => {
+      await publishSportLinks(this.prisma, [row?.registration]);
+      return this.sanitizePublicResult(row);
+    });
 
     if (!result) {
       throw new NotFoundException('Результат не найден');
@@ -450,7 +488,10 @@ export class ResultsService {
       },
       include: this.publicInclude,
       orderBy: [{ place: 'asc' }, { createdAt: 'asc' }],
-    }).then((results) => results.map((result) => this.sanitizePublicResult(result)));
+    }).then(async (rows) => {
+      await publishSportLinks(this.prisma, rows.map(row => row.registration));
+      return rows.map(row => this.sanitizePublicResult(row));
+    });
   }
 
   async findByRegistrationClass(registrationClassId: string) {
@@ -477,7 +518,10 @@ export class ResultsService {
       },
       include: this.publicInclude,
       orderBy: [{ place: 'asc' }, { createdAt: 'asc' }],
-    }).then((results) => results.map((result) => this.sanitizePublicResult(result)));
+    }).then(async (rows) => {
+      await publishSportLinks(this.prisma, rows.map(row => row.registration));
+      return rows.map(row => this.sanitizePublicResult(row));
+    });
   }
 
   /**
@@ -502,7 +546,10 @@ export class ResultsService {
         { place: 'asc' },
         { createdAt: 'asc' },
       ],
-    }).then((results) => results.map((result) => this.sanitizePublicResult(result)));
+    }).then(async (rows) => {
+      await publishSportLinks(this.prisma, rows.map(row => row.registration));
+      return rows.map(row => this.sanitizePublicResult(row));
+    });
   }
 
   /** Local LAN scoreboard: independent of central public-results publication. */
@@ -549,7 +596,7 @@ export class ResultsService {
     });
     return {
       stage, updatedAt: new Date().toISOString(),
-      rows: scores.map((score) => {
+      rows: scores.filter(score=>score.registrationClass.class.direction.name.trim().replace(/[\s_-]/g,'').toLowerCase()!=='bassrace').map((score) => {
         const participant = score.registration.participant, car = score.registration.car;
         return {
           id: score.id, value: score.value.toString(), unit: score.unit, place: score.place,
@@ -800,6 +847,12 @@ export class ResultsService {
             entityId: id,
             ipAddress: request.ip,
             metadata: {
+              registrationId: existing.registrationId ?? null,
+              registrationClassId: existing.registrationClassId ?? null,
+              participantId: existing.registration.participantId,
+              carId: existing.registration.carId ?? null,
+              stageId: existing.registration.stageId,
+              className: existing.registrationClass.class.name,
               before,
               after: {
                 value: updated.value.toString(),

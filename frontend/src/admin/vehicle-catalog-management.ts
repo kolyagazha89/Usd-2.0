@@ -4,8 +4,10 @@
  */
 import {modelsForVehicleMake,type VehicleDirectory} from '../vehicle-directory.ts';
 
-export type VehicleBrand={id:string;name:string;isActive:boolean;isArchived?:boolean};
-export type VehicleModel={id:string;brandId:string;name:string;isActive:boolean;isArchived?:boolean};
+import {aliasKey,aliasesForVehicle} from './vehicle-aliases.ts';
+
+export type VehicleBrand={id:string;name:string;isActive:boolean;isArchived?:boolean;aliases?:string[]};
+export type VehicleModel={id:string;brandId:string;name:string;isActive:boolean;isArchived?:boolean;aliases?:string[]};
 export type VehicleOverrides={brands:VehicleBrand[];models:VehicleModel[]};
 export type VehicleCatalog={brands:VehicleBrand[];models:VehicleModel[]};
 export const emptyVehicleOverrides=():VehicleOverrides=>({brands:[],models:[]});
@@ -70,15 +72,18 @@ export function availableVehicleDirectory(seed:VehicleDirectory,overrides?:Parti
  const availableNames=activeBrands.map(b=>b.name);
  const lookup=new Map(activeBrands.map(b=>[b.id,b] as const));
  const groups=new Map(availableNames.map(name=>[vehicleNameKey(name),[] as string[]] as const));
+ const brandAliases=new Map(activeBrands.map(b=>[aliasKey(b.name),aliasesForVehicle('brand',b)] as const));
+ const modelAliases=new Map<string,string[]>();
  let count=0;
  for(const model of models){
   const brand=lookup.get(model.brandId);
   if(!brand||!model.isActive||model.isArchived)continue;
   groups.get(vehicleNameKey(brand.name))?.push(model.name);
+  modelAliases.set(aliasKey(brand.name)+'|'+aliasKey(model.name),aliasesForVehicle('model',model));
   count++;
  }
  for(const names of groups.values()) names.sort((a,b)=>a.localeCompare(b,'ru'));
- return {makes:availableNames,modelsByNormalizedMake:groups,modelCount:count};
+ return {makes:availableNames,modelsByNormalizedMake:groups,modelCount:count,brandAliases,modelAliases};
 }
 function brand(c:VehicleCatalog,id:string){
  const found=c.brands.find(b=>b.id===id);

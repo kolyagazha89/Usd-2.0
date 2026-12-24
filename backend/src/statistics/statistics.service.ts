@@ -1,3 +1,6 @@
+import { calendarNumbers, stageNumberSelect } from '../stages/stage-calendar-number';
+import { stageKindOf } from '../stages/stage-final-state';
+import {canUseCurrentStageTeams,summarizeStageTeams} from './stage-team-participation';
 import {
   BadRequestException,
   Injectable,
@@ -671,6 +674,11 @@ export class StatisticsService {
           participantId: true,
           carId: true,
           participantNumber: true,
+          status: true,
+          source: true,
+          teamIdAtInspection: true,
+          teamNameAtInspection: true,
+          teamAffiliationCapturedAt: true,
           configurationSnapshot: true,
           inspection: {select:{status:true,notes:true}},
           stageInspection: {select:{status:true,notes:true}},
@@ -680,6 +688,7 @@ export class StatisticsService {
               lastName: true,
               middleName: true,
               team: true,
+              teamMembership: {select:{status:true,team:{select:{id:true,name:true,isActive:true}}}},
             },
           },
           car: {
@@ -776,9 +785,16 @@ export class StatisticsService {
       classes.set(classId, current);
     }
 
+    // A previous publication remains historical even after results are unpublished.
+    const useCurrentTeams=canUseCurrentStageTeams(stage)&&!await this.prisma.auditLog.findFirst({
+      where:{entity:'Stage',entityId:stageId,action:'STAGE_RESULTS_PUBLISHED'},select:{id:true},
+    });
+    const teamParticipation=summarizeStageTeams(registrations,useCurrentTeams);
+
     return {
       stage,
       stats: {
+        teamParticipation,
         registrations: registrations.length,
         participants: new Set(
           registrations.map((registration) =>
@@ -797,7 +813,7 @@ export class StatisticsService {
           pending: Math.max(0, registrations.length - inspections.length),
         },
         pendingConfigurations: registrations
-          .filter((registration) => configurationStillPending(registration.configurationSnapshot))
+          .filter((registration) => configurationStillPending(registration.configurationSnapshot,registration.classes))
           .map((registration) => ({
             registrationId: registration.id,
             participantNumber: registration.participantNumber,
@@ -1138,36 +1154,83 @@ export class StatisticsService {
       where: { stage: { seasonId }, status: 'ACTIVE' },
       select: {
         id: true,
+        stageId: true,
+        source: true,
         participantId: true,
-        carId: true,
-        // The past inspection, not today's participant.team, defines team history.
         teamIdAtInspection: true,
         teamNameAtInspection: true,
-        participant: { select: { id: true, firstName: true, lastName: true, middleName: true } },
+        teamAffiliationCapturedAt: true,
         configurationSnapshot: true,
       },
     });
 
-    const total = registrations.length;
-    const normalizeTeam = (value: string | null | undefined) => {
-      const normalized = value?.trim() ?? '';
-      if (!normalized) return null;
-      const emptyMarkers = new Set(['-', '—', 'нет', 'нет команды', 'без команды', 'n/a', 'na']);
-      return emptyMarkers.has(normalized.toLowerCase()) ? null : normalized;
+    const normalizeTeam = (value: unknown) => {
+      if (typeof value !== 'string') return null;
+      const name = value.normalize('NFKC').replace(/\s+/g, ' ').trim();
+      const emptyMarkers = ['', '-', '–', '—', 'нет', 'нет команды', 'без команды', 'не указано', 'не указана', 'n/a', 'na', 'none', 'no team'];
+      return emptyMarkers.includes(name.toLocaleLowerCase('ru')) ? null : name;
     };
-    const withTeam = registrations.filter((r) => Boolean(r.teamIdAtInspection?.trim() || normalizeTeam(r.teamNameAtInspection))).length;
+
+    // Older imports saved the verified same-stage team in the committed result
+    // preview. The inspection snapshot can be absent for these registrations.
+    const imports = new Map(registrations.filter(row =>
+      row.source === 'IMPORT' && !row.teamAffiliationCapturedAt &&
+      !row.teamIdAtInspection?.trim() && !normalizeTeam(row.teamNameAtInspection),
+    ).map(row => [row.id, row.stageId]));
+    const historicalTeams = new Map<string, Map<string, string>>();
+    if (imports.size) {
+      const rows = await this.prisma.importRow.findMany({
+        where: {
+          registrationId: { in: [...imports.keys()] },
+          type: 'RESULT',
+          status: 'COMMITTED',
+          importJob: { status: 'COMMITTED', metadata: { path: ['historicalResults'], equals: true } },
+        },
+        select: { registrationId: true, normalizedData: true, importJob: { select: { stageId: true } } },
+      });
+      for (const row of rows) {
+        const id = row.registrationId;
+        if (!id || imports.get(id) !== row.importJob.stageId) continue;
+        const snapshot = row.normalizedData;
+        if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) continue;
+        const name = normalizeTeam(snapshot.historicalTeam);
+        if (!name) continue;
+        const names = historicalTeams.get(id) ?? new Map<string, string>();
+        names.set(name.toLocaleLowerCase('ru'), name);
+        historicalTeams.set(id, names);
+      }
+    }
+
+    const total = registrations.length;
+    let withTeam = 0;
+    let withoutTeam = 0;
+    let unknownTeam = 0;
+    let fromArchive = 0;
     const teamMap = new Map<string, { key: string; name: string; registrations: number; participants: Set<string> }>();
-    for (const r of registrations) {
-      const captured = normalizeTeam(r.teamNameAtInspection);
-      const capturedId = r.teamIdAtInspection?.trim();
-      const key = capturedId ? 'id:' + capturedId
-        : captured ? 'snapshot:' + captured.toLocaleLowerCase('ru') : 'unattributed';
-      const item = teamMap.get(key) ?? {
-        key, name: captured ?? (capturedId ? 'Команда (историческая)' : 'Без команды'),
-        registrations: 0, participants: new Set<string>(),
-      };
+    for (const row of registrations) {
+      const archive = historicalTeams.get(row.id);
+      const historicalTeam = archive?.size === 1 ? archive.values().next().value : undefined;
+      const captured = normalizeTeam(row.teamNameAtInspection) ?? historicalTeam;
+      const capturedId = row.teamIdAtInspection?.trim();
+      let key: string;
+      let label: string;
+      if (capturedId || captured) {
+        withTeam += 1;
+        if (historicalTeam) fromArchive += 1;
+        key = capturedId ? 'id:' + capturedId : 'snapshot:' + captured!.toLocaleLowerCase('ru');
+        label = captured ?? 'Команда (историческая)';
+      } else if (row.teamAffiliationCapturedAt) {
+        withoutTeam += 1;
+        key = 'unattributed';
+        label = 'Без команды';
+      } else {
+        unknownTeam += 1;
+        key = 'unknown';
+        label = 'Нет данных о команде';
+      }
+      const item = teamMap.get(key) ?? { key, name: label, registrations: 0, participants: new Set<string>() };
       item.registrations += 1;
-      item.participants.add(r.participantId);
+      item.participants.add(row.participantId);
       teamMap.set(key, item);
     }
 
@@ -1196,8 +1259,11 @@ export class StatisticsService {
       registrations: {
         total,
         withTeam,
-        withoutTeam: total - withTeam,
-        withoutTeamPercent: pct(total - withTeam),
+        withoutTeam,
+        withoutTeamPercent: pct(withoutTeam),
+        unknownTeam,
+        unknownTeamPercent: pct(unknownTeam),
+        fromArchive,
       },
       teams,
       vibrationIsolation: [...isolationMap.entries()]
@@ -1355,6 +1421,7 @@ export class StatisticsService {
         select: {
           id: true,
           stageNumber: true,
+          status: true,
           name: true,
           city: true,
           date: true,
@@ -1381,6 +1448,7 @@ export class StatisticsService {
         select: {
           id: true,
           stageNumber: true,
+          status: true,
           name: true,
           city: true,
           date: true,
@@ -1423,6 +1491,21 @@ export class StatisticsService {
       }),
     ]);
 
+    // The five visible rows are not a season. Include earlier stages from
+    // the same seasons in one small projection; never use the technical ID
+    // as a calendar number, or number a draft or winter cup.
+    const visible = [...(nextStage ? [nextStage] : []), ...upcomingStages, ...recentStages];
+    const seasonIds = [...new Set(visible.map(stage => stage.season.id))];
+    const calendar = seasonIds.length ? await this.prisma.stage.findMany({
+      where: { isDeleted: false, seasonId: { in: seasonIds } },
+      select: stageNumberSelect,
+    }) : [];
+    const numbers = calendarNumbers(calendar);
+    const kinds = new Map(calendar.map(stage => [stage.id, stageKindOf(stage)]));
+    const withCalendar = <T extends {id:string}>(stage:T) => ({
+      ...stage, stageKind: kinds.get(stage.id), calendarNumber: numbers.get(stage.id) ?? null,
+    });
+
     return {
       success: true,
       generatedAt: now,
@@ -1433,7 +1516,7 @@ export class StatisticsService {
         ...overview.stats,
         topParticipants: overview.topParticipants,
       },
-      currentStage: nextStage,
+      currentStage: nextStage ? withCalendar(nextStage) : null,
       attention: {
         openStages,
         pendingInspections: new Set(pendingInspections.map((item: any) => item.participantId + ':' + item.stageId)).size,
@@ -1451,8 +1534,8 @@ export class StatisticsService {
           activeRegistrationStats.map((registration) => registration.carId),
         ).size,
       },
-      upcomingStages,
-      recentStages,
+      upcomingStages: upcomingStages.map(withCalendar),
+      recentStages: recentStages.map(withCalendar),
     };
   }
 

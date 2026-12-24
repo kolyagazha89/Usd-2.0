@@ -1,0 +1,78 @@
+import {ConflictException} from '@nestjs/common';
+import {readStudioProfile} from './studio-profile';
+
+export type StudioPlacement='PARTNERS'|'USD_PRO'|'BOTH';
+
+export function isStudioPlacement(value:unknown):value is StudioPlacement {
+ return value==='PARTNERS'||value==='USD_PRO'||value==='BOTH';
+}
+
+// StudioApplicationsService has always generated studio-<application UUID>.
+// Ordinary manual partner IDs are UUIDs without this prefix. The prefix also
+// protects an old accepted application whose editor later removed its profile.
+export const fromStudioApplication = (id:unknown):boolean =>
+ typeof id==='string'&&/^studio-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+
+/** Sequence belongs to the existing server-owned studio row. Old rows start at zero. */
+export function studioOwnerVisibilityVersion(row:Record<string,unknown>):number{
+ const value=row.ownerVisibilityVersion;
+ return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:0;
+}
+
+export function studioPlacement(row:Record<string,unknown>):StudioPlacement {
+ if(fromStudioApplication(row.id))return 'USD_PRO';
+ if(isStudioPlacement(row.studioPlacement))return row.studioPlacement;
+ return row.studioProfile!=null?'BOTH':'PARTNERS';
+}
+
+/**
+ * A studio owner pause is not the CMS publication or activation flag.
+ * Only persisted server state can carry it through a replacement partners list,
+ * including older admin clients and rows with no authored works yet.
+ */
+export function retainStudioOwnerVisibilityInPartnerPatch(
+ incoming:Record<string,unknown>[]|undefined,
+ previous:Record<string,unknown>[],
+):Record<string,unknown>[]|undefined{
+ if(!Array.isArray(incoming))return incoming;
+ const stored=new Map(previous.flatMap(row=>row?.tier==='STUDIO'&&typeof row.id==='string'&&fromStudioApplication(row.id)?[[row.id,row] as const]:[]));
+ const seen=new Set<string>();
+ const result=incoming.map(row=>{
+  if(!row||typeof row!=='object'||Array.isArray(row))return row;
+  const {hiddenByOwner:_hidden,ownerVisibilityRevision:_ownerRevision,ownerVisibilityVersion:_ownerVersion,...next}=row;
+  const old=typeof row.id==='string'?stored.get(row.id):undefined;
+  if(!old)return next;
+  seen.add(old.id as string);
+  return {...next,...(old.hiddenByOwner===true?{hiddenByOwner:true}:{}),
+   ...(typeof old.ownerVisibilityRevision==='string'?{ownerVisibilityRevision:old.ownerVisibilityRevision}:{}),
+   ...(studioOwnerVisibilityVersion(old)>0?{ownerVisibilityVersion:studioOwnerVisibilityVersion(old)}:{})};
+ });
+ if([...stored].some(([id,row])=>row.hiddenByOwner===true&&!seen.has(id))){
+  throw new ConflictException('Эта студия временно скрыта владельцем. Вместо удаления можно снять её с публикации.');
+ }
+ return result;
+}
+
+export function publicPartner(row:Record<string,unknown>,proEnabled:boolean){
+ if(!row||typeof row!=='object'||Array.isArray(row)||row.isActive===false||row.isPublished===false)return null;
+ const studio=row.tier==='STUDIO';
+ if(studio&&fromStudioApplication(row.id)&&row.hiddenByOwner===true)return null;
+ const placement=studioPlacement(row);
+ if(!studio&&fromStudioApplication(row.id))return null;
+ const inPartners=!studio||placement!=='USD_PRO';
+ const profile=studio&&placement!=='PARTNERS'&&proEnabled&&row.isPublished===true?readStudioProfile(row.studioProfile):null;
+ // Public readers (including cached builds) already use work.id as the
+ // route segment. Keep the original URL; the cabinet only sees UUIDs.
+ if(profile?.works){
+  const stored=(row.studioProfile as {works:Record<string,unknown>[]}).works;
+  profile.works.forEach((work,index)=>{
+   const key=stored[index].legacyKey;
+   if(typeof key==='string'&&/^project-[1-8]$/.test(key))work.id=key;
+  });
+ }
+ const inPro=Boolean(profile&&row.id);
+ if(!inPartners&&!inPro)return null;
+ // Off or invalid USD Pro cards are not in the public API. A deliberately
+ // double-listed studio keeps its partner card, but loses the Pro fields.
+ return {studioPlacement:!studio?undefined:inPro?(inPartners?'BOTH':'USD_PRO'):'PARTNERS',studioProfile:inPro?profile:null};
+}

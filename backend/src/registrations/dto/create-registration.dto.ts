@@ -24,6 +24,14 @@ export class CreateRegistrationDto {
   @IsUUID()
   configurationVersionId?: string;
 
+  /** Explicit staff acknowledgment of unfilled equipment for these selected classes. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @IsUUID('4', { each: true })
+  deferredEquipmentClassIds?: string[];
+
   @IsOptional()
   @IsBoolean()
   rulesAccepted?: boolean;
@@ -43,6 +51,15 @@ export class CreateRegistrationDto {
   @IsOptional()
   @IsIn(['PRE_REGISTRATION', 'ON_SITE', 'IMPORT'])
   source?: 'PRE_REGISTRATION' | 'ON_SITE' | 'IMPORT';
+}
+
+/** Read-only availability scoped to an existing stage visit. */
+export class AvailableOnSiteCarsDto {
+  @IsUUID()
+  stageId!: string;
+
+  @IsUUID()
+  participantId!: string;
 }
 
 /** Gate staff only; does not create an account or assert ownership of an old profile. */
