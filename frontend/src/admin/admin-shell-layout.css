@@ -189,29 +189,49 @@ body .app-shell > .sidebar > nav::-webkit-scrollbar{width:5px}
 body .app-shell > .sidebar > nav::-webkit-scrollbar-track{background:transparent!important}
 body .app-shell > .sidebar > nav::-webkit-scrollbar-thumb{background:#56565e!important;border:0;border-radius:6px}
 body .app-shell > .sidebar .sidebar-section{min-width:0;padding:2px 0 10px}
-body .app-shell > .sidebar .sidebar-section-toggle{
- appearance:none;
- display:flex;
- align-items:center;
- justify-content:space-between;
- width:100%;
- min-height:38px;
- margin:0 0 3px;
- padding:9px 11px;
- background:transparent!important;
- background-image:none!important;
- border:1px solid transparent!important;
- border-radius:9px;
- box-shadow:none!important;
- color:#a7acb6!important;
- font-size:10px;
- font-weight:750;
- letter-spacing:.08em;
- text-align:left;
+/* A workspace is a navigation view, never an expanding tree. Only this
+ * pane scrolls on short screens; changing domains leaves the form alone. */
+body .app-shell .workspace-switch,
+body .app-shell .workspace-option {
+ appearance:none; border:0; color:#f5f5f6; background:transparent;
+ box-shadow:none; width:100%; min-width:0; text-align:left;
+ font:inherit; cursor:pointer;
 }
-body .app-shell > .sidebar .sidebar-section-toggle[aria-expanded="true"]{color:#f5e7ea!important}
-body .app-shell > .sidebar .sidebar-section-toggle .section-chevron{flex:0 0 auto}
-body .app-shell > .sidebar .sidebar-label{background:transparent!important;color:#a7acb6!important}
+body .app-shell .workspace-switch {
+ display:flex; align-items:center; justify-content:space-between; gap:12px;
+ margin:0 0 14px; padding:11px 12px; min-height:58px;
+ border:1px solid #44454c; border-radius:8px;
+}
+body .app-shell .workspace-switch>span {display:grid; gap:4px; min-width:0}
+body .app-shell .workspace-switch small,
+body .app-shell .workspace-caption {
+ color:#b5b6be; font-family:inherit;
+ font-size:11px; font-weight:650; line-height:1.3; letter-spacing:.045em;
+}
+body .app-shell .workspace-switch strong,
+body .app-shell .workspace-title {
+ color:#fff; font:inherit; font-size:16px; font-weight:700; line-height:1.25;
+ overflow-wrap:break-word;
+}
+body .app-shell .workspace-title {margin:8px 11px 18px}
+body .app-shell .workspace-caption {
+ margin:0; padding:9px 11px 14px; border-bottom:1px solid #37383f;
+}
+body .app-shell .workspace-option {
+ display:grid; grid-template-columns:18px minmax(0,1fr) 15px; align-items:center;
+ gap:12px; min-height:46px; padding:10px 11px; border-radius:6px;
+ color:#f1f1f3; font-size:14px; font-weight:550; line-height:1.35;
+}
+body .app-shell .workspace-option:first-of-type {margin-top:5px}
+body .app-shell .workspace-option svg,
+body .app-shell .workspace-switch svg {flex:none; color:#aaadb6}
+body .app-shell .workspace-option[data-current-workspace="true"] svg:last-child {color:#f18a95}
+body .app-shell :is(.workspace-option,.workspace-switch):focus-visible {
+ outline:2px solid #ed2638; outline-offset:-2px;
+}
+body .app-shell .workspace-crumb {flex:1 1 auto;min-width:0; overflow:hidden}
+body .app-shell .workspace-crumb > span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body .app-shell .workspace-crumb > svg {flex:none}
 body .app-shell > .sidebar .nav-item {
  width:100%;
  min-height:44px;
@@ -234,8 +254,7 @@ body .app-shell > .sidebar .nav-item {
 }
 body .app-shell > .sidebar .nav-item>span{min-width:0;overflow-wrap:anywhere}
 body .app-shell > .sidebar .nav-item svg{flex:0 0 auto}
-body .app-shell > .sidebar .nav-dot{margin-left:auto;width:7px;height:7px;background:#ed2638;border-radius:50%}
-body .app-shell > .sidebar :is(.nav-item,.sidebar-section-toggle):hover:not([aria-current="page"]) {
+body .app-shell > .sidebar :is(.nav-item,.workspace-option,.workspace-switch):hover:not([aria-current="page"]) {
  background:var(--usd-sidebar-hover)!important;
  color:#fff!important;
  border-color:transparent!important;
@@ -251,7 +270,7 @@ body .app-shell > .sidebar .nav-item.active {
  color:#fff4f5!important;
  box-shadow:none!important;
 }
-body .app-shell > .sidebar :is(.nav-item,.sidebar-section-toggle,.brand-button,.logout-button,.mobile-close):focus-visible {
+body .app-shell > .sidebar :is(.nav-item,.brand-button,.logout-button,.mobile-close):focus-visible {
  outline:2px solid #ed2638!important;
  outline-offset:2px!important;
  border-color:transparent!important;
@@ -285,9 +304,6 @@ body .app-shell > .sidebar .logout-button:hover{
  background:var(--usd-sidebar-hover)!important;
  color:#fff!important;
 }
-body .app-shell > .sidebar .sidebar-section-toggle{cursor:pointer}
-body .app-shell > .sidebar .section-chevron{transition:transform .18s ease}
-body .app-shell > .sidebar .section-chevron.open{transform:rotate(90deg)}
 body .app-shell > .sidebar .mobile-close{
  background:#26282f!important;
  border-color:#3c3d44!important;

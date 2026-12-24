@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
-test("admin sidebar isolates active navigation and persists section disclosure", async () => {
+test("admin workspaces preserve routes, custom role scopes, venue access and drawer focus", async () => {
   const base = path.dirname(fileURLToPath(import.meta.url));
   const scratch = await mkdtemp(path.join(base, ".sidebar-"));
   const dom = new JSDOM('<div id="root"></div>', { url: "https://usd.test/admin/users" });
@@ -26,7 +26,7 @@ test("admin sidebar isolates active navigation and persists section disclosure",
         name: "mock-api",
         setup(build) {
           build.onLoad({ filter: /[\\/]api\.ts$/ }, () => ({
-            loader: "ts", contents: "export const getPublicSiteAsset=async()=>null;export const apiGet=async()=>({unread:0});export const apiPatch=async()=>({success:true});",
+            loader: "ts", contents: "export const getPublicSiteAsset=async()=>null;export const apiGet=async p=>p==='/market/status'?(globalThis.__usdTestMarketStatus??{enabled:false}):({unread:0});export const apiPatch=async()=>({success:true});",
           }));
         },
       }],

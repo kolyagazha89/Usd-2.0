@@ -19,28 +19,50 @@ export async function runSidebarWorkflow() {
     await act(async () => root.render(<AdminShell {...props} path={path} />));
   };
   await renderAt("/admin/users");
-  const menu = document.querySelector(".sidebar > nav")!;
-  assert.equal(menu.getAttribute("aria-label"), "Основное меню");
-  assert.equal(menu.querySelectorAll('.sidebar-section-toggle[aria-expanded="true"]').length, 1,
-    "only the active group is open by default");
-  const users = menu.querySelector('.nav-item[aria-current="page"]') as HTMLButtonElement;
-  assert.match(users.textContent!, /Пользователи и доступы/);
-  assert.equal(users.classList.contains("active"), true);
+  const menu=()=>document.querySelector<HTMLElement>('.sidebar > nav')!;
+  const labels=()=>Array.from(menu().querySelectorAll('.nav-item'),i=>i.textContent?.trim());
+  const switcher=()=>menu().querySelector<HTMLButtonElement>('.workspace-switch')!;
+  const click=async(el:HTMLButtonElement)=>act(async()=>el.click());
+  const selectSpace=async(name:string)=>{
+    const el=menu().querySelector<HTMLButtonElement>(`.workspace-option[aria-label="${name}"]`)!;
+    assert.ok(el,`workspace ${name} is visible`);await click(el);
+  };
+  assert.equal(menu().getAttribute('aria-label'),'Основное меню');
+  assert.match(switcher().getAttribute('aria-label')!,/Система и настройки/);
+  assert.match(menu().querySelector('[aria-current="page"]')!.textContent!,/Пользователи и доступы/);
+  assert.ok(!labels().includes('Инспекции'),'unrelated destinations do not consume sidebar height');
+  await click(switcher());
+  assert.equal(menu().querySelectorAll('.workspace-option').length,6,'pilot-off Market is omitted');
+  assert.equal(labels().length,0,'workspace list replaces (does not expand above) all links');
+  await selectSpace('Соревнования и судейство');
+  assert.equal(navigated,'','browsing another workspace must not navigate away from a form');
+  assert.equal(menu().querySelector('[aria-current="page"]'),null);
+  const inspections=[...menu().querySelectorAll<HTMLButtonElement>('.nav-item')].find(i=>i.textContent==='Инспекции')!;
+  inspections.focus();await click(inspections);assert.equal(navigated,'/admin/inspections');
+  await renderAt('/admin/inspections?stageId=1');
+  assert.equal(document.activeElement,inspections,'same-workspace navigation retains keyboard focus');
+  assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Инспекции');
+  await renderAt('/admin/partners?queue=1&section=usd-pro');
+  assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Студии автозвука');
+  assert.equal(menu().querySelectorAll('[aria-current="page"]').length,1);
+  await renderAt('/admin/partners?queue=1');
+  assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Партнёры');
+  await renderAt('/admin/cars/configurations?carId=example');
+  assert.match(switcher().textContent!,/Участники и автомобили/);
+  assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'Автомобили');
+  await renderAt('/admin/market?tab=orders');
+  assert.equal(menu().querySelector('[aria-current="page"]')!.textContent,'USD Market','direct admin Market access retains existing gate exception');
+  await act(async()=>root.render(<AdminShell {...props} path="/admin/inspections" user={{...props.user,role:'JUDGE',customRoleId:'judge',customRole:{permissions:{inspections:['view']}}}}/>));
+  assert.deepEqual(labels(),['Инспекции'],'a restricted staff account sees no foreign destination');
+  assert.equal(switcher(),null,'a staff account with one direction has no dead switch');
+  await act(async()=>root.render(<AdminShell {...props} path="/admin/cars" user={{...props.user,role:'PARTICIPANT',customRoleId:'staff',customRole:{permissions:{cars:['*']}}}}/>));
+  assert.deepEqual(labels(),['Автомобили'],'wildcard on cars permits its view but never admin-only car merges');
+  (globalThis as any).__usdTestMarketStatus={enabled:false,stockOperations:true};
+  try{
+   await renderAt('/admin');await click(switcher());await selectSpace('USD Market');
+   assert.deepEqual(labels(),['USD Market'],'stock staff access works with a closed storefront');
+  }finally{delete (globalThis as any).__usdTestMarketStatus;}
 
-  const competitions = [...menu.querySelectorAll<HTMLButtonElement>(".sidebar-section-toggle")]
-    .find(el => el.textContent?.includes("Соревнования"))!;
-  assert.equal(competitions.getAttribute("aria-expanded"), "false");
-  await act(async () => competitions.click());
-  assert.equal(competitions.getAttribute("aria-expanded"), "true");
-  const inspections = [...menu.querySelectorAll<HTMLButtonElement>(".nav-item")]
-    .find(el => el.textContent?.includes("Инспекции"))!;
-  await act(async () => inspections.click());
-  assert.equal(navigated, "/admin/inspections");
-  await act(async () => competitions.click());
-  assert.equal(competitions.getAttribute("aria-expanded"), "false");
-  await renderAt("/admin/inspections");
-  assert.equal(competitions.getAttribute("aria-expanded"), "true", "navigating to an active closed group reopens it");
-  assert.match(menu.querySelector('[aria-current="page"]')?.textContent ?? "", /Инспекции/);
   await act(async () => root.unmount());
 }
 
@@ -62,11 +84,8 @@ export async function runVenueSidebarWorkflow() {
     assert.equal(document.querySelector(".admin-member-switch"),null,"no participant workspace switch");
     assert.equal(document.querySelector(".topbar .role-pill")?.textContent,"Администратор");
     const nav=document.querySelector(".sidebar > nav")!;
-    const toggles=[...nav.querySelectorAll<HTMLButtonElement>(".sidebar-section-toggle")];
-    assert.equal(toggles.length,2,"event workspace contains only competition and car/participant groups");
-    for(const toggle of toggles){
-      if(toggle.getAttribute("aria-expanded")==="false")await act(async()=>toggle.click());
-    }
+    assert.equal(nav.querySelector('.workspace-switch'),null,'no extra hop on the local network');
+    assert.equal(nav.querySelector('.workspace-title')!.textContent,'Локальный этап');
     const items=[...nav.querySelectorAll<HTMLButtonElement>(".nav-item")];
     const labels=items.map(item=>item.textContent?.trim());
     assert.deepEqual(labels,[
@@ -108,8 +127,12 @@ export async function runDrawerFocusWorkflow(){
   await key('Tab',true);assert.equal(document.activeElement,el('.logout-button'));
   await key('Escape');assert.ok(sidebar.hasAttribute('inert'));assert.equal(document.activeElement,opener);
   assert.equal(main.hasAttribute('inert'),false);
+  await click('.menu-button');await click('.workspace-switch');
+  const focused=document.activeElement!;assert.ok(focused.classList.contains('workspace-option'));
+  await act(async()=>{focused.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))});
+  assert.ok(sidebar.hasAttribute('inert'));assert.equal(document.activeElement,opener);
   await click('.menu-button');await click('.mobile-backdrop');assert.equal(document.activeElement,opener);
-  await click('.menu-button');await click('.nav-item:not(.active)');assert.ok(sidebar.hasAttribute('inert'));assert.equal(document.activeElement,opener);
+  await click('.menu-button');assert.ok(el('.workspace-detail'));await click('.workspace-switch');assert.ok(el('.workspace-index'));await click('.workspace-option[aria-label="Соревнования и судейство"]');assert.equal(document.activeElement,el('.nav-item.active'));await click('.nav-item:not(.active)');assert.ok(sidebar.hasAttribute('inert'));assert.equal(document.activeElement,opener);
   await click('.menu-button');await resize(1440);
   assert.equal(sidebar.hasAttribute('inert'),false);assert.equal(main.hasAttribute('inert'),false);
   assert.equal(document.body.style.overflow,'');
