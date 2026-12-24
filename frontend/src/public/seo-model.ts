@@ -1,3 +1,4 @@
+import {isPublicEquipmentEntry} from './equipment-entry.ts';
 import {visiblePartners} from './partner-model.ts';
 import {studioContact,studioWorkKey,studioWorkRoute} from '../studios/studio-model.ts';
 
@@ -71,6 +72,8 @@ export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:Seo
   if(!work?.title)return fallback;
   return {...fallback,title:[work.title,studio?.name].filter(Boolean).join(' · ')+' — Студии автозвука'};
  }
+ if(/^\/tools\/?$/.test(route))return {title:'Калькуляторы автозвука — USD',description:'Расчёты для автомобильных аудиосистем.',indexable:false};
+ if(isPublicEquipmentEntry(route))return {title:'Справочник оборудования — USD',description:'Каталог оборудования для автомобильных аудиосистем.',indexable:false};
  if(route==='/market/desk')return {title:'Тестовая выдача — USD Market',description:'Рабочее место сотрудника выдачи.',indexable:false};
  if(route==='/login')return {title:'Вход — USD Market',description:'Вход для оформления и просмотра заказов.',indexable:false};
  if(route==='/market/cart')return {title:'Корзина — USD Market',description:'Корзина магазина USD Market.',indexable:false};

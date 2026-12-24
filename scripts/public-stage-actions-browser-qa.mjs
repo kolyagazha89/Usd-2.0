@@ -44,8 +44,9 @@ try{
   else if(path==='/results/stage/'+final.id)body=[result];
   return r.fulfill({status,json:body});
  });
- const page=await ctx.newPage();page.setDefaultTimeout(7500);await page.clock.setFixedTime(new Date('2026-06-15T08:30:00Z'));
- const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ const errors=[];
+ const scenarioPage=async()=>{const p=await ctx.newPage();p.setDefaultTimeout(7500);await p.clock.setFixedTime(new Date('2026-06-15T08:30:00Z'));p.on('pageerror',e=>errors.push(String(e)));return p};
+ let page=await scenarioPage();
  const baseline=process.env.USD_STAGE_BASELINE==='1';
  for(const width of (process.env.USD_STAGE_WIDTHS||'320,375,390,430,768,1024,1440,1920').split(',').map(Number)){
   await page.setViewportSize({width,height:width<600?844:960});
@@ -94,6 +95,10 @@ try{
   console.log(engine+' '+width+' '+(baseline?'baseline':'verified')+' four stage states');
  }
  if(!baseline){
+  // Separate independent document lifecycles: WebKit can deliver a late
+  // navigation from the preceding stage after its final interaction.
+  // Keep the shared context, cookies and all assertions, but retire that page.
+  await page.close();page=await scenarioPage();
   // Test actual loading/error/retry and unavailable states without relying on fixed delays.
   await page.setViewportSize({width:390,height:844});
   let release,mode='failure';
@@ -113,6 +118,8 @@ try{
   assert.equal(await page.locator('.event-action-main').count(),0);
   console.log(engine+' verified loading, failed read, retry, and unavailable stage');
   // An open spectator tab must not keep promoting yesterday's broadcast.
+  await page.close();page=await scenarioPage();
+  await page.setViewportSize({width:390,height:844});
   await page.clock.install({time:new Date('2026-06-15T08:30:00Z')});
   await page.goto(base+'/stages/'+live.id);
   await page.locator('.event-action-main').filter({hasText:'Смотреть трансляцию'}).waitFor();
