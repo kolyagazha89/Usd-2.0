@@ -113,7 +113,7 @@ export default function HallOfFame({sportShowcase=true}:{sportShowcase?:boolean}
     </div>
     <div className="sport-hall-workbar"><nav className="u-actions" aria-label="Разделы Зала славы">
       {([['awards','Достижения','Награды'],['wins','Победы','Победы'],['podiums','Подиумы','Подиумы'],['titles','Титулы сезонов','Титулы'],['compare','Сравнение','Сравнение']] as const).map(([id,label,short])=>
-        <button key={id} type="button" className={view===id?'u-btn u-primary':'u-btn u-quiet'} aria-pressed={view===id}
+        <button key={id} type="button" className="u-btn u-quiet" aria-pressed={view===id}
           aria-label={id==='titles'?label:undefined} onClick={()=>setView(id==='awards'?'':id)}>{label===short?label:<><span className="sport-hall-label-wide">{label}</span><span className="sport-hall-label-short">{short}</span></>}</button>)}
     </nav>
     {filters.loading && <span className="sport-hall-filter-pending" role="status">Загружаем фильтры…</span>}
