@@ -1,0 +1,423 @@
+/** Explicit isolated PostgreSQL integration test. No production settings, carrier account, live network, purchases or shipment. */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '../src/generated/prisma/client';
+import { acceptCdekPreview } from '../src/market/delivery/accepted-delivery';
+import {
+  createCdekSandboxShipment,
+  reconcileCdekSandboxShipment,
+  readCdekSandboxShipment,
+  assertNoCdekDispatch,
+} from '../src/market/delivery/cdek-shipment';
+import {
+  CdekSandboxDispatch,
+  type ShipmentRequest,
+} from '../src/market/delivery/cdek-shipment-wire';
+import { createOrderPreview } from '../src/market/delivery/order-preview.module';
+async function run() {
+  const value = process.env.USD_MARKET_CDEK_SHIPMENT_TEST_DATABASE_URL;
+  if (!value) throw new Error('Temporary test DB required');
+  const url = new URL(value);
+  if (
+    !['postgres:', 'postgresql:'].includes(url.protocol) ||
+    !['127.0.0.1', 'localhost'].includes(url.hostname) ||
+    url.pathname !== '/usd_market_cdek_shipment_test' ||
+    url.search ||
+    url.hash
+  )
+    throw new Error('Refusing non-local or non-test DB');
+  const db = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: url.toString() }),
+  });
+  try {
+    await db.siteSettings.upsert({
+      where: { id: 'default' },
+      create: {
+        id: 'default',
+        branding: {},
+        homepage: {},
+        stream: {},
+        liveResults: {},
+        navigation: { featureControls: { marketPilot: true } },
+        contacts: {},
+        social: {},
+        seo: {},
+        legal: {},
+        footer: {},
+        registration: {},
+        market: { storefrontPaused: false, paymentProvider: 'YOOKASSA' },
+      },
+      update: {
+        navigation: { featureControls: { marketPilot: true } },
+        market: { storefrontPaused: false, paymentProvider: 'YOOKASSA' },
+      },
+    });
+    const id = randomUUID();
+    const user = await db.user.create({
+      data: {
+        email: `delivery-${id}@example.invalid`,
+        passwordHash: 'not-a-login',
+      },
+    });
+    const wh = await db.marketWarehouse.create({
+      data: { name: 'Synthetic delivery warehouse', isActive: true },
+    });
+    const product = await db.marketProduct.create({
+      data: { title: 'Test garment', category: 'CLOTHING', isActive: true },
+    });
+    const sku = await db.marketSku.create({
+      data: {
+        code: `TEST-${id}`,
+        productId: product.id,
+        variant: 'Blue / M',
+        priceMinor: 90000,
+        isActive: true,
+      },
+    });
+    const stock = await db.marketInventory.create({
+      data: { warehouseId: wh.id, skuId: sku.id, onHand: 5, reserved: 2 },
+    });
+    const order = await db.marketOrder.create({
+      data: {
+        warehouseId: wh.id,
+        userId: user.id,
+        receivingMethod: 'COURIER',
+        requestKey: randomUUID(),
+        currency: 'RUB',
+        totalMinor: 180000,
+        expiresAt: new Date(Date.now() + 480000),
+        lines: {
+          create: {
+            inventoryId: stock.id,
+            skuCode: sku.code,
+            title: product.title,
+            variant: sku.variant,
+            priceMinor: sku.priceMinor,
+            quantity: 2,
+            subtotalMinor: 180000,
+          },
+        },
+      },
+    });
+    await db.marketStockMovement.create({
+      data: {
+        inventoryId: stock.id,
+        orderId: order.id,
+        actorUserId: user.id,
+        kind: 'RESERVE',
+        reason: 'Synthetic shipment reserve',
+        reservedDelta: 2,
+        onHandAfter: 5,
+        reservedAfter: 2,
+      },
+    });
+    const env = {
+      NODE_ENV: 'test',
+      USD_MARKET_YOOKASSA_TEST_ENABLED: 'true',
+      USD_MARKET_PROVIDER_TEST_FULFILLMENT_ENABLED: 'true',
+      USD_CDEK_SANDBOX_SHIPMENT_ENABLED: 'true',
+      USD_YK_TEST_SHOP_ID: 'fixture-shop',
+      USD_CDEK_SANDBOX_SHIPMENT_FIXTURES: JSON.stringify({
+        originPoints: { [wh.id]: { code: 'TEST-ORIGIN', city: 255 } },
+        netGramsBySku: { [sku.id]: 600 },
+      }),
+
+      USD_CDEK_ORDER_PREVIEW: 'true',
+      USD_MARKET_PILOT_ENABLED: 'true',
+      USD_MARKET_SANDBOX_CHECKOUT_ENABLED: 'true',
+      USD_SYNTHETIC_CANDIDATE: 'true',
+      USD_CDEK_SANDBOX_TOKEN: 'synthetic-fixture-only',
+      USD_CDEK_ORDER_PREVIEW_CONFIG: JSON.stringify({
+        orderIds: [order.id],
+        originCities: { [wh.id]: 255 },
+        packagesBySku: {
+          [sku.id]: {
+            mode: 'SEALED_UNIT',
+            grams: 777,
+            lengthCm: 24,
+            widthCm: 16,
+            heightCm: 7,
+          },
+        },
+        tariffs: { COURIER: 137, PICKUP_POINT: 136 },
+        destinationCity: 44,
+        syntheticStreet: 'Тестовая улица, 4',
+      }),
+    };
+
+    const quoteReader = createOrderPreview(db, env, async (input) =>
+      String(input).includes('/deliverypoints')
+        ? Response.json([
+            {
+              code: 'TEST',
+              type: 'PVZ',
+              location: {
+                country_code: 'RU',
+                city_code: 44,
+                address: 'Тестовый пункт',
+              },
+            },
+          ])
+        : Response.json({
+            currency: 'RUB',
+            period_min: 2,
+            period_max: 4,
+            total_sum: 470.1,
+          }),
+    );
+    const quote = await quoteReader.create(user.id, order.id, {
+      kind: 'PICKUP_POINT',
+      pointCode: 'TEST',
+    });
+    const accepted = await acceptCdekPreview(
+      db,
+      quoteReader,
+      user.id,
+      order.id,
+      {
+        quoteId: quote.quoteId,
+        expectedVersion: 0,
+        expectedTotalMinor: quote.totalMinor,
+      },
+      env,
+    );
+    const admin = await db.user.create({
+      data: {
+        email: `dispatch-${id}@example.invalid`,
+        passwordHash: 'not-a-login',
+      },
+    });
+    const attemptId = randomUUID(),
+      providerId = randomUUID(),
+      paidProviderId = randomUUID();
+    let posts = 0,
+      reads = 0,
+      body: ShipmentRequest | undefined,
+      wrong = false,
+      status = 'CREATED',
+      time = new Date(Date.now() - 10000),
+      lost = true;
+    const dispatch = new CdekSandboxDispatch(
+      async () => 'synthetic',
+      async (input, opts) => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, 'https://api.edu.cdek.ru');
+        if (opts?.method === 'POST') {
+          posts++;
+          assert.equal(url.pathname, '/v2/orders');
+          body = JSON.parse(String(opts.body));
+          assert(body);
+          assert.match(body.number, /^USDT-/);
+          assert.equal(body.delivery_recipient_cost.value, 0);
+          assert.equal(body.recipient.phones[0].number, '+70000000000');
+          assert.equal(body.packages.length, 2);
+          assert.equal(body.packages[0].weight, 777);
+          assert.equal(body.packages[0].items[0].weight, 600);
+          assert(
+            body.packages.every(
+              (p) => p.items[0].cost === 900 && p.items[0].payment.value === 0,
+            ),
+          );
+          assert(!JSON.stringify(body).includes(user.email));
+          // Durable row must already exist when the provider sees the sole POST.
+          assert.equal(await db.marketCdekSandboxShipment.count(), 1);
+          if (lost) throw new Error('simulated lost response');
+          return Response.json(
+            {
+              entity: { uuid: providerId },
+              requests: [{ type: 'CREATE', state: 'ACCEPTED' }],
+            },
+            { status: 202 },
+          );
+        }
+        reads++;
+        assert.equal(url.pathname, '/v2/orders/' + providerId);
+        assert(body);
+        return Response.json({
+          entity: {
+            ...body,
+            uuid: providerId,
+            number: wrong ? 'WRONG' : body.number,
+            is_return: false,
+            cdek_number: '1234567890',
+            statuses: [{ code: status, date_time: time.toISOString() }],
+          },
+          requests: [{ type: 'GET', state: 'SUCCESSFUL' }],
+        });
+      },
+    );
+    const create = (settings = env) =>
+      createCdekSandboxShipment(
+        db,
+        dispatch,
+        admin.id,
+        order.id,
+        accepted.plan.version,
+        true,
+        settings,
+      );
+    await assert.rejects(create(), /ORDER_CHANGED/);
+    const attemptQuote = {
+      orderId: order.id,
+      warehouseId: order.warehouseId,
+      version: accepted.plan.version,
+      expiresAt: Date.parse(accepted.expiresAt),
+      lines: [{ skuId: sku.id, qty: 2, unitMinor: 90000 }],
+      method: 'COURIER',
+      destination: 'CDEK',
+      eventId: null,
+      goodsMinor: 180000,
+      feeMinor: 47010,
+      totalMinor: 227010,
+      currency: 'RUB',
+      locationLabel: accepted.plan.locationLabel,
+    };
+    await db.$executeRaw`INSERT INTO "MarketProviderTestAttempt"(id,"orderId","ownerId","requestKey","checkoutId","quoteVersion","shopId",quote,"fiscalPolicy",state,"fiscalState","providerId","updatedAt") VALUES (${attemptId},${order.id},${user.id},${randomUUID()},${accepted.plan.id},${accepted.plan.version},'fixture-shop',${JSON.stringify(attemptQuote)}::jsonb,'{}'::jsonb,'SUCCEEDED','REGISTERED',${paidProviderId},clock_timestamp())`;
+    await db.marketOrder.update({
+      where: { id: order.id },
+      data: { state: 'TEST_PAID' },
+    });
+    await assert.rejects(create(), /ORDER_CHANGED/); // verified attempt without linked fulfillment is insufficient
+    const event = await db.marketSandboxPaymentEvent.create({
+      data: {
+        checkoutId: accepted.plan.id,
+        requestKey: attemptId,
+        outcome: 'APPROVED',
+        totalMinor: 227010,
+        currency: 'RUB',
+      },
+    });
+    await db.$executeRaw`INSERT INTO "MarketProviderTestFulfillment"("attemptId","eventId") VALUES (${attemptId},${event.id})`;
+    // Existing fulfillment evidence is necessary but an independently damaged stock reserve must still block dispatch.
+    await db.marketInventory.update({
+      where: { id: stock.id },
+      data: { reserved: 1 },
+    });
+    await assert.rejects(create(), /ORDER_CHANGED/);
+    await db.marketInventory.update({
+      where: { id: stock.id },
+      data: { reserved: 2 },
+    });
+    await db.siteSettings.update({
+      where: { id: 'default' },
+      data: { market: { storefrontPaused: true, paymentProvider: 'YOOKASSA' } },
+    });
+    await assert.rejects(create(), /PAUSED/);
+    await db.siteSettings.update({
+      where: { id: 'default' },
+      data: {
+        market: { storefrontPaused: false, paymentProvider: 'YOOKASSA' },
+      },
+    });
+    await assert.rejects(create({ ...env, NODE_ENV: 'production' }), /HIDDEN/);
+    await assert.rejects(
+      create({
+        ...env,
+        USD_CDEK_SANDBOX_SHIPMENT_FIXTURES: JSON.stringify({
+          originPoints: { [wh.id]: { code: 'TEST-ORIGIN', city: 255 } },
+          netGramsBySku: {},
+        }),
+      }),
+      /INPUT/,
+    );
+    const [first, again] = await Promise.all([create(), create()]);
+    assert.equal(posts, 1);
+    assert.equal(await db.marketCdekSandboxShipment.count(), 1);
+    assert([first.state, again.state].includes('UNKNOWN'));
+    assert.equal((await create()).state, 'UNKNOWN');
+    assert.equal(posts, 1);
+    assert.equal(
+      (await readCdekSandboxShipment(db, order.id, env)).providerId,
+      null,
+    );
+    await assert.rejects(
+      reconcileCdekSandboxShipment(db, dispatch, order.id, undefined, env),
+      /HIDDEN/,
+    );
+    wrong = true;
+    await assert.rejects(
+      reconcileCdekSandboxShipment(db, dispatch, order.id, providerId, env),
+      /BINDING/,
+    );
+    assert.equal(
+      (await readCdekSandboxShipment(db, order.id, env)).providerId,
+      null,
+    );
+    wrong = false;
+    const reconciled = await reconcileCdekSandboxShipment(
+      db,
+      dispatch,
+      order.id,
+      providerId,
+      env,
+    );
+    assert.equal(reconciled.providerId, providerId);
+    assert.equal(reconciled.trackingNumber, '1234567890');
+    assert.equal(reconciled.carrierState, 'REGISTERED');
+    status = 'DELIVERED';
+    time = new Date(Date.now());
+    const delivered = await reconcileCdekSandboxShipment(
+      db,
+      dispatch,
+      order.id,
+      undefined,
+      env,
+    );
+    assert.equal(delivered.carrierState, 'DELIVERED');
+    status = 'CREATED';
+    time = new Date(Date.now() - 5000);
+    assert.equal(
+      (
+        await reconcileCdekSandboxShipment(
+          db,
+          dispatch,
+          order.id,
+          undefined,
+          env,
+        )
+      ).carrierState,
+      'DELIVERED',
+    );
+    await assert.rejects(
+      db.$transaction((tx) => assertNoCdekDispatch(tx, order.id)),
+      /ORDER_CHANGED/,
+    );
+    await assert.rejects(
+      db.marketCdekSandboxShipment.update({
+        where: { orderId: order.id },
+        data: { sellerReference: 'fake' },
+      }),
+      /immutable CDEK shipment intent/,
+    );
+    assert.equal(await db.marketSandboxPaymentEvent.count(), 1);
+    assert.equal(
+      await db.marketStockMovement.count({ where: { inventoryId: stock.id } }),
+      1,
+    );
+    assert.deepEqual(
+      await db.marketInventory.findUnique({
+        where: { id: stock.id },
+        select: { onHand: true, reserved: true },
+      }),
+      { onHand: 5, reserved: 2 },
+    );
+    assert.equal(
+      await db.marketOrder.count({
+        where: { id: order.id, state: 'TEST_PAID' },
+      }),
+      1,
+    );
+    assert.equal(posts, 1);
+    assert(reads >= 4);
+    console.log(
+      'PASS: CDEK persisted unique intent before POST, linked payment & fulfillment, closed/production gates, missing measurement, lost response no blind retry, wrong provider binding rejected, confirmed tracking/late status, immutable identity, order/stock unchanged. Transport mocked; no CDEK network.',
+    );
+  } finally {
+    await db.$disconnect();
+  }
+}
+run().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 const require=createRequire(new URL('../backend/package.json',import.meta.url));
-export async function testProviderFulfillment({http,db,sql,reservation,actor,paid,receipts,calls}){
+export async function testProviderFulfillment({http,db,sql,reservation,actor,paid,receipts,calls,items}){
  const {MarketSandboxService}=require('./dist/market/market-sandbox.service.js');
  const {MarketShipmentService}=require('./dist/market/market-shipment.service.js');
  const {MarketIssueService}=require('./dist/market/market-issue.service.js');
@@ -84,12 +84,10 @@ export async function testProviderFulfillment({http,db,sql,reservation,actor,pai
  const code=await issue.issueCode(actor,id),staff={sub:'qa-staff',role:'ADMIN'};
  await issue.redeem(staff,id,{pin:code.pin,confirmed:true});await assert.rejects(issue.redeem(staff,id,{pin:code.pin,confirmed:true}),e=>e.getStatus()===409);
  const line=await db.marketOrderLine.findFirstOrThrow({where:{orderId:id}});
- const requested=await returns.request(actor,id,{requestKey:randomUUID(),lineId:line.id,quantity:1,reason:'Проверка возврата на стенде'});
- const received=await returns.decide(staff,requested.id,{revision:requested.revision,action:'RECEIVE'});
- const resolved=await returns.decide(staff,requested.id,{revision:received.revision,action:'RESTOCK'});
- assert.equal(resolved.state,'TEST_REFUNDED');assert.equal(resolved.creditMinor,10000);
+ // The old stock-return simulator cannot claim a bank refund for a provider-linked order.
+ await assert.rejects(returns.request(actor,id,{requestKey:randomUUID(),lineId:line.id,quantity:1,reason:'Проверка возврата на стенде'}),e=>e.getStatus()===409);
  await confirm(id).expect(200).expect(r=>assert.equal(r.body.replay,true));
- assert.deepEqual(await stock(),{onHand:before.onHand,reserved:before.reserved-1});assert.equal(calls.length,beforeCalls);
+ assert.deepEqual(await stock(),{onHand:before.onHand-1,reserved:before.reserved-1});assert.equal(calls.length,beforeCalls);
  // In a fresh transaction the provider can report contradictory fiscal evidence.
  // Keep history readable; no new code, stock posting or shipment dispatch using the stale event.
  const markReview=orderId=>sql.query(`UPDATE "MarketProviderTestAttempt" SET "fiscalState"='REVIEW' WHERE "orderId"=$1`,[orderId]);
@@ -153,6 +151,7 @@ export async function testProviderFulfillment({http,db,sql,reservation,actor,pai
   UPDATE "User" SET "emailVerifiedAt"=now() WHERE id='buyer'`);
  const {MarketEventPickupService}=require('./dist/market/market-event-pickup.service.js');
  const desk=new MarketEventPickupService(db),scope={stageId:'qa-stage',warehouseId:'wh'};
+ await (await import('./qa-market-provider-test-refund.mjs')).testProviderRefund({http,db,sql,reservation,actor,staff,issue,items,verified,confirm});
  const eventForDesk=await verified('EVENT');await confirm(eventForDesk.id).expect(200);
  await desk.markReady(staff,eventForDesk.id,{...scope,confirmed:true});
  const live=await desk.mint(actor);
@@ -170,5 +169,5 @@ export async function testProviderFulfillment({http,db,sql,reservation,actor,pai
  await assert.rejects(desk.markReady(staff,noPrep.id,{...scope,confirmed:true}),e=>e.getStatus()===404);
  assert.equal(await db.marketEventPickupReady.count({where:{orderId:noPrep.id}}),0);
  const event=await verified('EVENT');await sql.query(`UPDATE "Stage" SET status='COMPLETED' WHERE id='qa-stage'`);await confirm(event.id).expect(409);await noEvent(event.id);
- console.log('PASS provider→fulfillment: explicit owner HTTP, default/production/LAN gates; pending/missing/REVIEW receipt; no money or stock mutation on confirm; durable replay, verified test payment→pickup→return, stale plan/currency/reserve/owner/order/event/late evidence.');
+ console.log('PASS provider→fulfillment: explicit owner HTTP, default/production/LAN gates; pending/missing/REVIEW receipt; no money or stock mutation on confirm; durable replay, verified test payment→pickup, post-issue simulated refund blocked, stale plan/currency/reserve/owner/order/event/late evidence.');
 }

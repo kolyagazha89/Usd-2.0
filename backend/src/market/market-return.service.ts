@@ -47,6 +47,7 @@ export class MarketReturnService{
     if(existing.lineId===input.lineId&&existing.quantity===input.quantity&&existing.reason===reason)return existing;
     throw new ConflictException('Ключ попытки уже использован для другого запроса возврата.');
    }
+   if(await tx.marketProviderTestAttempt.count({where:{orderId:id}})) throw new ConflictException('Для этого заказа нужен возврат через ЮKassa. Имитация возврата недоступна.');
    const line=await tx.marketOrderLine.findFirst({where:{id:input.lineId,orderId:id,order:{state:'TEST_PAID'}},
     select:{id:true,issuedQuantity:true,priceMinor:true}});
    if(!line)throw new NotFoundException('Позиция тестового заказа не найдена.');
@@ -78,6 +79,7 @@ export class MarketReturnService{
    const row=await tx.marketSandboxReturn.findUnique({where:{id},select:{state:true,quantity:true,revision:true,orderId:true,
     line:{select:{inventoryId:true}},order:{select:{warehouseId:true}}}});
    if(!row||row.revision!==input.revision)throw new ConflictException('Статус изменился. Обновите список.');
+   if(await tx.marketProviderTestAttempt.count({where:{orderId:row.orderId}})) throw new ConflictException('Возврат по провайдеру нельзя провести как имитацию.');
    const action=returnTransition(row.state,input.action);
    const inventoryId=row.line.inventoryId;
    if(action.onHandDelta>0){

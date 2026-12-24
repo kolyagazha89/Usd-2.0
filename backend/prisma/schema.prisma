@@ -1797,6 +1797,7 @@ model MarketInventory {
 model MarketOrder {
   providerTestAttempt MarketProviderTestAttempt?
   paidCancellation MarketSandboxPaidCancellation?
+  cdekSandboxShipment MarketCdekSandboxShipment?
   receivingMethod String? @db.VarChar(16)
   receivingStageId String?
   id          String                @id @default(uuid())
@@ -2477,6 +2478,7 @@ model StudioCommentReport {
 
 // Isolated provider test projection: never a stock movement, paid order or fiscal ledger for production.
 model MarketProviderTestAttempt {
+  refund MarketProviderTestRefund?
   fulfillment MarketProviderTestFulfillment?
   id            String @id
   orderId       String @unique
@@ -2543,6 +2545,7 @@ model MarketAcceptedDeliveryQuote {
   expiresAt       DateTime @db.Timestamptz(3)
   acceptedAt      DateTime @default(now()) @db.Timestamptz(3)
   checkout        MarketSandboxCheckout @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  shipment        MarketCdekSandboxShipment?
 
   @@unique([checkoutId, checkoutVersion])
   @@index([orderId])
@@ -2554,4 +2557,47 @@ model MarketProviderTestFulfillment {
   eventId   String @unique
   attempt   MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
   event     MarketSandboxPaymentEvent @relation(fields:[eventId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+}
+
+/// One durable, full synthetic refund per attempt. Once recorded it interlocks all new fulfillment.
+model MarketProviderTestRefund {
+  id            String @id
+  attemptId     String @unique
+  actorId       String
+  requestKey    String @db.VarChar(36)
+  reason        String @db.VarChar(240)
+  totalMinor    Int
+  shopId        String
+  paymentId     String
+  providerId    String?
+  receiptId     String?
+  state         String @default("SUBMITTED")
+  fiscalState   String @default("UNVERIFIED")
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  attempt       MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@unique([shopId, providerId])
+  @@unique([shopId, receiptId])
+  @@unique([actorId, requestKey])
+}
+
+// One durable test-only carrier intent. Reconciliation never mutates stock or the commercial order.
+model MarketCdekSandboxShipment {
+  id              String @id
+  orderId         String @unique
+  acceptedQuoteId String @unique
+  paymentAttemptId String @unique
+  sellerReference String @unique @db.VarChar(60)
+  requestedBy     String
+  requestBody     Json
+  state           String @db.VarChar(24)
+  providerId      String? @unique
+  trackingNumber  String? @unique
+  carrierState    String? @db.VarChar(24)
+  carrierStatus   String? @db.VarChar(96)
+  observedAt      DateTime? @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  order           MarketOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  acceptedQuote   MarketAcceptedDeliveryQuote @relation(fields:[acceptedQuoteId],references:[quoteId],onDelete:Restrict)
 }

@@ -28,9 +28,9 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
  useLayoutEffect(()=>{if(durableAttempt)setAttemptExists(true)},[durableAttempt]);
  const capability=durableAttempt&&rawCapability&&!rawCapability.existing?null:rawCapability;
  const providerUnavailable=providerRead.failed||(!providerRead.loading&&!capability);
- const [providerLock,setProviderLock]=useState(false),[providerCanceled,setProviderCanceled]=useState(false),[deliveryLock,setDeliveryLock]=useState(false);
+ const [providerLock,setProviderLock]=useState(false),[providerCanceled,setProviderCanceled]=useState(false),[deliveryLock,setDeliveryLock]=useState(false),[deliveryEditing,setDeliveryEditing]=useState(false);
  const providerBlocked=providerMode&&(providerRead.loading||providerRead.failed||!capability||capability.existing&&!providerCanceled||providerLock);
- const providerPanel=providerMode?(capability?<MarketProviderTestCheckout orderId={order.id} version={undefined} available={capability} canStart={false} onLock={setProviderLock} onCanceled={setProviderCanceled} onPresence={()=>setAttemptExists(true)} refreshAvailability={providerRead.retry}/>:<p role={providerUnavailable?'alert':'status'}>{providerUnavailable?'Не удалось проверить доступность тестовой оплаты.':'Проверяем тестовую оплату…'} {providerUnavailable&&<button className="u-btn u-quiet" onClick={providerRead.retry}>Повторить</button>}</p>):null;
+ const providerPanel=providerMode?(capability?<MarketProviderTestCheckout orderId={order.id} version={undefined} available={capability} canStart={false} onLock={setProviderLock} onCanceled={setProviderCanceled} onPresence={()=>setAttemptExists(true)} refreshAvailability={providerRead.retry} fulfilled={order.state==='TEST_PAID'}/>:<p role={providerUnavailable?'alert':'status'}>{providerUnavailable?'Не удалось проверить доступность тестовой оплаты.':'Проверяем тестовую оплату…'} {providerUnavailable&&<button className="u-btn u-quiet" onClick={providerRead.retry}>Повторить</button>}</p>):null;
  // Forced pause may return the authenticated order status; an entirely disabled pilot deliberately returns no state.
  const observed=!choices.loading&&!choices.failed?checkedChoices?.state:undefined;
  const checkoutOpen=choicesValid&&allowNewActions&&checkedChoices?.enabled===true;
@@ -66,7 +66,7 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
  const reset=()=>{setConfirmed(false);setReceipt(null);setRequestKeys({});setOutcomeUncertain(false);setError('')};
  async function planSelected(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  if(!checkoutOpen||!selected||busy||matches||providerBlocked||deliveryLock)return;
+  if(!checkoutOpen||!selected||busy||matches||providerBlocked||deliveryLock||deliveryEditing)return;
   setBusy(true);setError('');setConfirmed(false);
   try{
    const next=checkoutPlan(await apiPost<unknown>(base+'/plan',{method:selected.method,...(selected.destination?{destination:selected.destination}:{}),
@@ -75,7 +75,7 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
   finally{setBusy(false)}
  }
  async function simulate(status:'APPROVE'|'DECLINE'){
-  if(!checkoutOpen||!current||!confirmed||busy||!matches||approved||providerMode||deliveryLock)return;
+  if(!checkoutOpen||!current||!confirmed||busy||!matches||approved||providerMode||deliveryLock||deliveryEditing)return;
   setBusy(true);setError('');setOutcomeUncertain(false);
   const requestKey=requestKeys[status]??crypto.randomUUID();
   setRequestKeys(keys=>({...keys,[status]:requestKey}));
@@ -124,7 +124,7 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
    {!choices.loading&&!choices.failed&&!options.length&&<p>Для этого резерва сейчас нет доступных способов получения.</p>}
    {options.length>0&&<>
    <form className="usd-market-form" onSubmit={event=>void planSelected(event)} aria-label="Способ получения">
-    {alternatives.length>0?<fieldset className="usd-retail-receiving" disabled={busy||providerBlocked||deliveryLock}>
+    {alternatives.length>0?<fieldset className="usd-retail-receiving" disabled={busy||providerBlocked||deliveryLock||deliveryEditing}>
      <legend>{destinationOnly?'Куда доставить':'Как получить заказ'}</legend>
      {alternatives.map(option=><label key={optionId(option)} className="usd-retail-method">
       <input type="radio" name="market-quote" checked={option===selected} value={optionId(option)}
@@ -139,8 +139,8 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
       <div><dt>Тестовая доставка</dt><dd>{price(selected.feeMinor)}</dd></div>
      </>}
      <div><dt>Сумма симуляции</dt><dd>{price(selected.totalMinor)}</dd></div></dl>}
-    {!matches&&<button className="u-btn u-quiet" type="submit" disabled={busy||providerBlocked||deliveryLock||!selected}>Подтвердить способ и сумму</button>}
-    {canEditDestination&&<button type="button" className="usd-retail-text-action" disabled={busy||providerBlocked||deliveryLock} aria-expanded={editingDestination}
+    {!matches&&<button className="u-btn u-quiet" type="submit" disabled={busy||providerBlocked||deliveryLock||deliveryEditing||!selected}>Подтвердить способ и сумму</button>}
+    {canEditDestination&&<button type="button" className="usd-retail-text-action" disabled={busy||providerBlocked||deliveryLock||deliveryEditing} aria-expanded={editingDestination}
      onClick={()=>{setEditingDestination(!editingDestination);setSelection('');reset()}}>
      {editingDestination?'Оставить направление':'Изменить направление'}
     </button>}
@@ -154,9 +154,9 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
    </div>}
    </>}
   </>}
-  {checkedChoices?.deliveryTest===true&&order.state==='HELD'&&!settled&&!approved&&!durableAttempt&&<MarketCdekCheckout orderId={order.id} goodsMinor={order.totalMinor} version={current?.version??0} accepted={checkedChoices.acceptedDelivery} disabled={busy||providerBlocked} onLock={setDeliveryLock} onAccepted={next=>{setPlan(next);setSelection('');setEditingDestination(false);reset();choices.retry();providerRead.retry()}} onRefresh={choices.retry}/>}
+  {checkedChoices?.deliveryTest===true&&order.state==='HELD'&&!settled&&!approved&&!durableAttempt&&<MarketCdekCheckout orderId={order.id} goodsMinor={order.totalMinor} version={current?.version??0} accepted={checkedChoices.acceptedDelivery} disabled={busy||providerBlocked} onLock={setDeliveryLock} onEditingChange={setDeliveryEditing} onAccepted={next=>{setPlan(next);setSelection('');setEditingDestination(false);reset();choices.retry();providerRead.retry()}} onRefresh={choices.retry}/>}
   {providerMode&&providerUnavailable&&<p role="alert">Не удалось проверить доступность тестовой оплаты. <button className="u-btn u-quiet" onClick={providerRead.retry}>Повторить</button></p>}
-  {providerMode&&(capability?.existing||providerLock||matches&&!editingDestination)&&(capability?<MarketProviderTestCheckout orderId={order.id} version={current?.version} available={capability} canStart={!providerBlocked&&!deliveryLock&&checkoutOpen&&matches&&!editingDestination} onLock={setProviderLock} onCanceled={setProviderCanceled} onPresence={()=>setAttemptExists(true)} refreshAvailability={providerRead.retry} allowFulfillment={checkoutOpen&&!settled&&!approved&&matches} onFulfilled={()=>{choices.retry();onApproved()}}/>:!providerUnavailable&&<p role="status">Проверяем доступность ЮKassa…</p>)}
+  {providerMode&&(capability?.existing||providerLock||matches&&!editingDestination)&&(capability?<MarketProviderTestCheckout orderId={order.id} version={current?.version} available={capability} canStart={!providerBlocked&&!deliveryLock&&!deliveryEditing&&checkoutOpen&&matches&&!editingDestination} onLock={setProviderLock} onCanceled={setProviderCanceled} onPresence={()=>setAttemptExists(true)} refreshAvailability={providerRead.retry} fulfilled={approved} allowFulfillment={checkoutOpen&&!settled&&!approved&&matches} onFulfilled={()=>{choices.retry();onApproved()}}/>:!providerUnavailable&&<p role="status">Проверяем доступность ЮKassa…</p>)}
   {receipt?.outcome==='DECLINED'&&<p role="status">Симуляция отклонена. Если резерв ещё действует, можно попробовать снова.</p>}
   {approved&&<><p role="status">Симуляция завершена. Реальные деньги не списаны.</p>
    {!order.testPayment&&current&&<p>{marketMethod[current.method]} · {current.locationLabel} · {price(current.totalMinor)}</p>}</>}

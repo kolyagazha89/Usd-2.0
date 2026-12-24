@@ -34,7 +34,7 @@ try{
  // Actual Nest routing and DTO validation; identities below are injected fixture identities, not a production JWT smoke.
  const {Test}=require('@nestjs/testing'),{ValidationPipe}=require('@nestjs/common'),supertest=require('supertest');
  const {PrismaModule}=require('./dist/prisma/prisma.module.js'),{MarketProviderTestModule}=require('./dist/market/provider-sandbox/provider-test.module.js');
- const tm=await Test.createTestingModule({imports:[PrismaModule,MarketProviderTestModule]}).overrideProvider(PrismaService).useValue(db).compile();app=tm.createNestApplication({logger:false});app.use((req,_res,next)=>{req.user={sub:req.headers['x-fixture-user'],role:'PARTICIPANT'};next();});app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.listen(0,'127.0.0.1');const http=supertest(app.getHttpServer()),base='/market/sandbox/orders/one/provider-attempt';
+ const tm=await Test.createTestingModule({imports:[PrismaModule,MarketProviderTestModule]}).overrideProvider(PrismaService).useValue(db).compile();app=tm.createNestApplication({logger:false});app.use((req,_res,next)=>{req.user={sub:req.headers['x-fixture-user'],role:['qa-staff','qa-refund-second'].includes(req.headers['x-fixture-user'])?'ADMIN':'PARTICIPANT'};next();});app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));await app.listen(0,'127.0.0.1');const http=supertest(app.getHttpServer()),base='/market/sandbox/orders/one/provider-attempt';
  await http.get(base+'/availability').set('x-fixture-user','other').expect(404);await http.get(base+'/availability').set('x-fixture-user','buyer').expect(200,{available:true,existing:false});await http.get(base).set('x-fixture-user','buyer').expect(404);await http.post(base).set('x-fixture-user','buyer').send({version:1,requestKey:'bad',amount:'1.00'}).expect(400);
 
  await assert.rejects(s.start('other','one',1,key),e=>e.getStatus()===404);assert.equal(calls.length,0);
@@ -101,7 +101,7 @@ try{
  assert.equal(post,preRacePost+1);assert.equal(await attemptCount(),1);await setPickup(null);
  assert.deepEqual(await s.availability('buyer','held-event'),{available:false,existing:true});
  assert.equal((await s.reconcile('buyer','held-event')).state,'PENDING');assert.equal(post,preRacePost+1);
- await (await import('./qa-market-provider-test-fulfillment.mjs')).testProviderFulfillment({http,db,sql,reservation,actor,paid,receipts,calls});
+ await (await import('./qa-market-provider-test-fulfillment.mjs')).testProviderFulfillment({http,db,sql,reservation,actor,paid,receipts,calls,items});
  console.log('PASS EVENT: CMS off/unset/remapped stage or warehouse, sandbox pin, draft/completed/cancelled/deleted stage, inactive warehouse, stage closure race, positive EVENT and read-only recovery.');
  console.log('PASS PostgreSQL + HTTP: owner/synthetic gate, snapshot version, concurrent/replayed attempts, cross-order key, lost POST read-only recovery after restart, separate fiscal verification, late payment, immutable identity, no order/stock mutations.');
 }finally{globalThis.fetch=old;await app?.close();await db.$disconnect();await sql.end();}

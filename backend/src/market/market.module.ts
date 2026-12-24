@@ -1,3 +1,4 @@
+import {MarketCdekSandboxShipmentModule} from './delivery/cdek-shipment.module';
 import {MarketShippingProfilesModule} from './shipping-profiles/shipping-profiles.module';
 import {MarketStockAdminController} from './market-stock-admin.controller';
 import {MarketDeliverySandboxPreviewModule} from './delivery/order-preview.module';
@@ -23,5 +24,5 @@ import {MarketSandboxService} from './market-sandbox.service';
 import {MarketController} from './market.controller';
 import {MarketReservationService} from './market-reservation.service';
 
-@Module({imports:[MarketProviderTestModule,MarketDeliverySandboxPreviewModule,MarketShippingProfilesModule],controllers:[MarketController,MarketStockAdminController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketTransferDocumentService,MarketReportService,MarketReceivingService,MarketCountService,MarketDeskService,MarketShipmentService,MarketSettlementService,MarketCustodyService,MarketPreorderService,MarketVariantImportService,MarketOrderBoardService,MarketEventPickupService]})
+@Module({imports:[MarketProviderTestModule,MarketDeliverySandboxPreviewModule,MarketShippingProfilesModule,MarketCdekSandboxShipmentModule],controllers:[MarketController,MarketStockAdminController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketTransferDocumentService,MarketReportService,MarketReceivingService,MarketCountService,MarketDeskService,MarketShipmentService,MarketSettlementService,MarketCustodyService,MarketPreorderService,MarketVariantImportService,MarketOrderBoardService,MarketEventPickupService]})
 export class MarketModule{}

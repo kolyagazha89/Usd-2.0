@@ -10,25 +10,27 @@ type Input={requestKey:string;confirmed:boolean;reason:string;expectedTotalMinor
 const stored={orderId:true,feeMinor:true,additionalUnits:true,createdAt:true,reason:true,actor:{select:{id:true,name:true}},
  approval:{select:{totalMinor:true,currency:true}}} as const;
 type Stored=Prisma.MarketSandboxPaidCancellationGetPayload<{select:typeof stored}>;
-const orderSelect={
+export const cancellationOrder={
+ providerTestAttempt:{select:{id:true,shopId:true,ownerId:true,providerId:true,state:true,fiscalState:true,fulfillment:{select:{eventId:true}},refund:true}},userId:true,
  id:true,state:true,currency:true,totalMinor:true,warehouseId:true,
  checkout:{select:{currency:true,goodsMinor:true,feeMinor:true,totalMinor:true,warehouseId:true,
   events:{where:{outcome:'APPROVED'},take:2,select:{id:true,totalMinor:true,currency:true}}}},
- shipment:{select:{state:true}}, sandboxIssue:{select:{issuedAt:true,consumedAt:true}},
+ shipment:{select:{state:true}}, cdekSandboxShipment:{select:{id:true}}, sandboxIssue:{select:{issuedAt:true,consumedAt:true}},
  offlineLocks:{where:{state:{in:['HELD','ISSUED']}},take:1,select:{state:true}},
  sandboxReturns:{take:1,select:{id:true}},
  lines:{orderBy:{inventory:{skuId:'asc'}},select:{inventoryId:true,quantity:true,issuedQuantity:true,priceMinor:true,subtotalMinor:true}},
  movements:{where:{kind:{in:['RESERVE','RELEASE','ISSUE','COURIER_SEND','OFFLINE_ISSUE']}},select:{kind:true,inventoryId:true,reservedDelta:true,onHandDelta:true}},
  paidCancellation:{select:{...stored,reason:true,requestKey:true,actorUserId:true}},
 } satisfies Prisma.MarketOrderSelect;
-type Order=Prisma.MarketOrderGetPayload<{select:typeof orderSelect}>;
+type Order=Prisma.MarketOrderGetPayload<{select:typeof cancellationOrder}>;
 function scope(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw new ForbiddenException();}
-async function active(tx:Prisma.TransactionClient,actor:Actor){
+export async function activeCancellationAdmin(tx:Prisma.TransactionClient,actor:Actor){
  if(!(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND role='ADMIN' AND "isActive" FOR SHARE`).length)throw new ForbiddenException();
 }
-function assess(order:Order){
+export function assessCancellation(order:Order){
  const checkout=order.checkout,approval=checkout?.events[0];
  if(order.state!=='TEST_PAID')return {blocked:'Заказ не находится в статусе тестовой оплаты.'} as const;
+ if(order.cdekSandboxShipment)return {blocked:'Тестовое отправление СДЭК уже зарегистрировано. Сначала нужна сверка и подтверждённая отмена отправления.'} as const;
  if(order.offlineLocks.length)return {blocked:'Заказ закреплён за локальной выдачей или уже выдан на этапе.'} as const;
  if(order.shipment&&order.shipment.state!=='PACKED'||order.sandboxIssue?.issuedAt||order.sandboxIssue?.consumedAt||order.movements.some(m=>['ISSUE','COURIER_SEND','OFFLINE_ISSUE'].includes(m.kind))||
   order.lines.some(l=>l.issuedQuantity!==0)||order.sandboxReturns.length)return {blocked:'Товар уже отгружен или получен. Для полученного товара оформите возврат.'} as const;
@@ -57,16 +59,17 @@ export class MarketPaidCancellationService{
  async read(actor:Actor,id:string){
   scope(actor);id=marketKey(id);
   return this.db.$transaction(async tx=>{
-   await active(tx,actor);
-   const row=await tx.marketOrder.findUnique({where:{id},select:orderSelect});
+   await activeCancellationAdmin(tx,actor);
+   const row=await tx.marketOrder.findUnique({where:{id},select:cancellationOrder});
    if(!row)throw new NotFoundException('Заказ не найден.');
    if(row.paidCancellation)return {simulation:true,receipt:adminReceipt(row.paidCancellation),quote:null,blocked:null};
-   const q=assess(row);
+   if(row.providerTestAttempt)return {simulation:true,receipt:null,quote:null,blocked:'Этот заказ оплачен через тестовую ЮKassa. Используйте возврат через провайдера.'};
+   const q=assessCancellation(row);
    if('blocked' in q)return {simulation:true,receipt:null,quote:null,blocked:q.blocked};
    const {approvalId:_,...quote}=q;return {simulation:true,receipt:null,quote,blocked:null};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
- async cancel(actor:Actor,id:string,input:Input){
+ async cancel(actor:Actor,id:string,input:Input,providerRefundId?:string){
   scope(actor);id=marketKey(id);
   const reason=typeof input.reason==='string'?input.reason.trim():'';
   if(input.confirmed!==true||!Number.isSafeInteger(input.expectedTotalMinor)||input.expectedTotalMinor<1||
@@ -74,22 +77,31 @@ export class MarketPaidCancellationService{
    reason.length<3||reason.length>240)throw new BadRequestException('Укажите причину и подтвердите полную отмену.');
   const requestKey=input.requestKey.toLowerCase();
   try{return await this.db.$transaction(async tx=>{
-   await active(tx,actor);
+   await activeCancellationAdmin(tx,actor);
    if(!(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketOrder" WHERE id=${id} FOR UPDATE`).length)throw new NotFoundException('Заказ не найден.');
-   const row=await tx.marketOrder.findUniqueOrThrow({where:{id},select:orderSelect});
+   const row=await tx.marketOrder.findUniqueOrThrow({where:{id},select:cancellationOrder});
+   const a=row.providerTestAttempt,r=a?.refund;
+   if(a || providerRefundId) {
+    if(!a || !providerRefundId || !r || r.id!==providerRefundId || r.state!=='SUCCEEDED' || r.fiscalState!=='REGISTERED' || !r.receiptId ||
+      !r.providerId || r.paymentId!==a.providerId || r.shopId!==a.shopId ||
+      r.id!==requestKey || r.reason!==reason || r.totalMinor!==input.expectedTotalMinor ||
+      a.ownerId!==row.userId || a.state!=='SUCCEEDED' || a.fiscalState!=='REGISTERED' ||
+      !a.fulfillment?.eventId || a.fulfillment.eventId!==row.checkout?.events[0]?.id)
+     throw new ConflictException('Для этого заказа нужен отдельный подтверждённый возврат ЮKassa и его чек.');
+   }
    if(row.paidCancellation){
     const r=row.paidCancellation;
-    if(r.actorUserId===actor.sub&&r.requestKey===requestKey&&r.reason===reason&&r.approval.totalMinor===input.expectedTotalMinor)return adminReceipt(r);
+    if((providerRefundId||r.actorUserId===actor.sub)&&r.requestKey===requestKey&&r.reason===reason&&r.approval.totalMinor===input.expectedTotalMinor)return adminReceipt(r);
     throw new ConflictException('Заказ уже отменён. Обновите его состояние.');
    }
-   const q=assess(row);if('blocked' in q)throw new ConflictException(q.blocked);
+   const q=assessCancellation(row);if('blocked' in q)throw new ConflictException(q.blocked);
    if(q.totalMinor!==input.expectedTotalMinor)throw new ConflictException('Сумма изменилась. Проверьте заказ повторно.');
    for(const line of row.lines){
     const n=line.quantity;
     const updated=await tx.marketInventory.updateMany({where:{id:line.inventoryId,warehouseId:row.warehouseId,reserved:{gte:n}},data:{reserved:{decrement:n}}});
     if(updated.count!==1)throw new ConflictException('Резерв не совпадает. Заказ и остатки не изменены.');
     const after=await tx.marketInventory.findUniqueOrThrow({where:{id:line.inventoryId},select:{onHand:true,reserved:true}});
-    await tx.marketStockMovement.create({data:{inventoryId:line.inventoryId,orderId:id,actorUserId:actor.sub,kind:'RELEASE',reason:'Полная отмена до отгрузки (песочница)',
+    await tx.marketStockMovement.create({data:{inventoryId:line.inventoryId,orderId:id,actorUserId:actor.sub,kind:'RELEASE',reason:providerRefundId?'Полный тестовый возврат ЮKassa до отгрузки':'Полная отмена до отгрузки (песочница)',
      operationKey:'sandbox-paid-cancel',onHandDelta:0,reservedDelta:-n,onHandAfter:after.onHand,reservedAfter:after.reserved}});
    }
    const now=new Date();

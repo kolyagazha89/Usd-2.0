@@ -1,3 +1,4 @@
+import {MarketProviderTestRefundModule} from './provider-test-refund.module';
 import {MarketProviderTestFulfillmentModule} from './provider-test-fulfillment.module';
 import {Body,Controller,Get,Header,Module,Param,Post,Req} from '@nestjs/common';
 import {IsInt,IsUUID,Max,Min} from 'class-validator';
@@ -16,5 +17,5 @@ class MarketProviderTestController{
  @Post() @Header('Cache-Control','private, no-store') start(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:ProviderIntentDto){return this.service.start(req.user.sub,id,dto.version,dto.requestKey);}
  @Post('reconcile') @Header('Cache-Control','private, no-store') reconcile(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.reconcile(req.user.sub,id);}
 }
-@Module({imports:[MarketProviderTestFulfillmentModule],controllers:[MarketProviderTestController],providers:[MarketProviderTestService]})
+@Module({imports:[MarketProviderTestFulfillmentModule,MarketProviderTestRefundModule],controllers:[MarketProviderTestController],providers:[MarketProviderTestService]})
 export class MarketProviderTestModule{}

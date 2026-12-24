@@ -4,12 +4,13 @@ export function readOwnedHeldOrder(
   db: Pick<Prisma.TransactionClient, 'marketOrder'>,
   userId: string,
   orderId: string,
+  state: 'HELD' | 'TEST_PAID' = 'HELD',
 ) {
   return db.marketOrder.findFirst({
     where: {
       id: orderId,
       userId,
-      state: 'HELD',
+      state,
       receivingMethod: 'COURIER',
     },
     select: {

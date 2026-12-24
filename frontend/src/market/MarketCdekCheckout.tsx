@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {apiGet,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
 import {price,marketTime} from './market-model';
@@ -6,32 +6,50 @@ import {cdekAvailability,cdekPoints,cdekQuote,acceptedCdekPlan,savedCdekDelivery
 import {checkoutChoices,type CheckoutPlan} from './market-provider-test-model';
 
 /** No carrier request on initial render; a buyer must explicitly request points/price. */
-export function MarketCdekCheckout({orderId,goodsMinor,version,accepted,disabled,onAccepted,onLock,onRefresh}:{orderId:string;goodsMinor:number;version:number;accepted:unknown;disabled:boolean;onAccepted:(plan:CheckoutPlan)=>void;onLock:(pending:boolean)=>void;onRefresh:()=>void}){
+export function MarketCdekCheckout({orderId,goodsMinor,version,accepted,disabled,onAccepted,onLock,onEditingChange,onRefresh}:{orderId:string;goodsMinor:number;version:number;accepted:unknown;disabled:boolean;onAccepted:(plan:CheckoutPlan)=>void;onLock:(pending:boolean)=>void;onEditingChange:(editing:boolean)=>void;onRefresh:()=>void}){
  const root='/market/sandbox/delivery/orders/'+encodeURIComponent(orderId),availability=usePublicResource<unknown>(root+'/availability');
  const [mode,setMode]=useState<CdekMode>('PICKUP_POINT'),[points,setPoints]=useState<CdekPoint[]|null>(null),[page,setPage]=useState(0),[point,setPoint]=useState(''),[quote,setQuote]=useState<CdekQuote|null>(null);
  const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[error,setError]=useState(''),[editing,setEditing]=useState(false),[tick,refreshClock]=useState(0);
  const locked=useRef(false),alive=useRef(true),attempt=useRef<{quote:CdekQuote;version:number}|null>(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
- useEffect(()=>{onLock(uncertain||busy);return()=>onLock(false)},[uncertain,busy,onLock]);
+ useLayoutEffect(()=>{onLock(uncertain||busy)},[uncertain,busy,onLock]);
+ useLayoutEffect(()=>()=>onLock(false),[onLock]);
+ useLayoutEffect(()=>onEditingChange(editing||!!quote),[editing,quote,onEditingChange]);
+ useLayoutEffect(()=>()=>onEditingChange(false),[onEditingChange]);
  const expiry=quote?.expiresAt??(typeof accepted==='object'&&accepted!==null&&'expiresAt' in accepted&&typeof accepted.expiresAt==='string'?accepted.expiresAt:undefined);
  useEffect(()=>{if(!expiry)return;const ms=Math.max(0,Date.parse(expiry)-Date.now());if(!Number.isFinite(ms)||ms<=0)return;const timer=window.setTimeout(()=>refreshClock(v=>v+1),Math.min(ms,300001));return()=>window.clearTimeout(timer)},[expiry,tick]);
  const saved=savedCdekDelivery(accepted,goodsMinor),open=editing||!saved;
  const available=cdekAvailability(availability.data),validQuote=quote&&Date.parse(quote.expiresAt)>Date.now();
- function choose(next:CdekMode){if(disabled||busy||uncertain)return;setMode(next);setQuote(null);setPoint('');setPoints(null);setPage(0);setError('');}
- async function readPoints(nextPage:number){if(disabled||locked.current||uncertain||!available)return;locked.current=true;setBusy(true);setError('');setQuote(null);setPoint('');try{const result=cdekPoints(await apiGet<unknown>(root+'/points?page='+nextPage));if(!result)throw Error();if(alive.current){setPoints(result);setPage(nextPage)}}catch{if(alive.current){setError('Не удалось получить пункты выдачи. Повторите поиск.');setPoints(null)}}finally{locked.current=false;if(alive.current)setBusy(false)}}
- async function calculate(){if(disabled||locked.current||uncertain||!available||mode==='PICKUP_POINT'&&!point)return;locked.current=true;setBusy(true);setError('');setQuote(null);try{const result=cdekQuote(await apiPost<unknown>(root+'/quotes',{kind:mode,...(mode==='PICKUP_POINT'?{pointCode:point}:{})}),mode,goodsMinor,point);if(!result)throw Error();if(alive.current)setQuote(result)}catch{if(alive.current)setError('СДЭК не подтвердил цену и срок. Попробуйте ещё раз.')}finally{locked.current=false;if(alive.current)setBusy(false)}}
+ function choose(next:CdekMode){if(disabled||busy||uncertain)return;setEditing(true);setMode(next);setQuote(null);setPoint('');setPoints(null);setPage(0);setError('');}
+ async function readPoints(nextPage:number){if(disabled||locked.current||uncertain||!available)return;locked.current=true;setEditing(true);setBusy(true);setError('');setQuote(null);setPoint('');try{const result=cdekPoints(await apiGet<unknown>(root+'/points?page='+nextPage));if(!result)throw Error();if(alive.current){setPoints(result);setPage(nextPage)}}catch{if(alive.current){setError('Не удалось получить пункты выдачи. Повторите поиск.');setPoints(null)}}finally{locked.current=false;if(alive.current)setBusy(false)}}
+ async function calculate(){if(disabled||locked.current||uncertain||!available||mode==='PICKUP_POINT'&&!point)return;locked.current=true;setEditing(true);setBusy(true);setError('');setQuote(null);try{const result=cdekQuote(await apiPost<unknown>(root+'/quotes',{kind:mode,...(mode==='PICKUP_POINT'?{pointCode:point}:{})}),mode,goodsMinor,point);if(!result)throw Error();if(alive.current)setQuote(result)}catch{if(alive.current)setError('СДЭК не подтвердил цену и срок. Попробуйте ещё раз.')}finally{locked.current=false;if(alive.current)setBusy(false)}}
  function confirmed(plan:CheckoutPlan){attempt.current=null;setUncertain(false);setQuote(null);setEditing(false);setError('');onAccepted(plan);}
  async function accept(){if(disabled||locked.current||uncertain||!quote||!validQuote)return;locked.current=true;setBusy(true);setUncertain(true);setError('');attempt.current={quote,version};onLock(true);try{const plan=acceptedCdekPlan(await apiPost<unknown>(root+'/accept',{quoteId:quote.quoteId,expectedVersion:version,expectedTotalMinor:quote.totalMinor}),quote,version);if(!plan)throw Error();if(alive.current)confirmed(plan)}catch{if(alive.current){setError('Результат сохранения неизвестен. Сначала проверьте выбранную доставку.');onRefresh()}}finally{locked.current=false;if(alive.current)setBusy(false)}}
- async function check(){if(locked.current||!attempt.current)return;locked.current=true;setBusy(true);setError('');const expected=attempt.current;try{const raw=await apiGet<unknown>(root+'/accepted'),plan=acceptedCdekPlan(raw,expected.quote,expected.version);if(!plan)throw Error();if(alive.current)confirmed(plan)}catch(e){if(alive.current){
-  // An absent receipt alone is not evidence that a write failed. Also read the current authenticated checkout.
-  if((e as {status?:number}|null)?.status===404)try{
+ async function check(){
+  if(locked.current||!attempt.current)return;
+  locked.current=true;setBusy(true);setError('');const expected=attempt.current;
+  try{
+   let raw:unknown=null,absent=false;
+   try{raw=await apiGet<unknown>(root+'/accepted')}catch(e){if((e as {status?:number}|null)?.status!==404)throw e;absent=true}
+   const exact=acceptedCdekPlan(raw,expected.quote,expected.version);
+   if(exact){if(alive.current)confirmed(exact);return;}
+   // If a write did not reach the server, an existing earlier quote still returns HTTP 200.
+   // Require two consistent authoritative reads before permitting a new deliberate calculation.
    const fresh=checkoutChoices(await apiGet<unknown>('/market/sandbox/orders/'+encodeURIComponent(orderId)));
-   if(fresh?.enabled&&fresh.state==='HELD'&&(fresh.plan?.version??0)===expected.version&&!fresh.acceptedDelivery){
+   if(!fresh?.enabled||fresh.state!=='HELD')throw Error();
+   const current=savedCdekDelivery(fresh.acceptedDelivery,goodsMinor),observed=savedCdekDelivery(raw,goodsMinor);
+   const samePlan=(a:CheckoutPlan,b:CheckoutPlan)=>a.id===b.id&&a.version===b.version&&a.totalMinor===b.totalMinor&&a.method===b.method&&a.destination===b.destination&&a.locationLabel===b.locationLabel&&a.feeMinor===b.feeMinor&&a.goodsMinor===b.goodsMinor;
+   if(!alive.current)return;
+   if(current&&observed&&fresh.plan&&current.quoteId===observed.quoteId&&current.expiresAt===observed.expiresAt&&samePlan(current.plan,observed.plan)&&samePlan(current.plan,fresh.plan)){
+    confirmed(current.plan);setError('Сохранён другой действующий расчёт. Проверьте сумму перед оплатой.');onRefresh();return;
+   }
+   if(absent&&!fresh.acceptedDelivery&&(fresh.plan?.version??0)===expected.version){
     attempt.current=null;setUncertain(false);setQuote(null);setError('Выбор не подтверждён. Можно заново рассчитать доставку, оплата не запускалась.');onRefresh();return;
    }
-  }catch{/* still uncertain */}
-  setError('Расчёт не подтверждён. Обновите способ получения перед новым расчётом.');onRefresh()
- }}finally{locked.current=false;if(alive.current)setBusy(false)}}
+   throw Error();
+  }catch{if(alive.current){setError('Расчёт не подтверждён. Проверьте сохранённый способ получения перед новым расчётом.');onRefresh()}}
+  finally{locked.current=false;if(alive.current)setBusy(false)}
+ }
  // A matching authoritative checkout readback is enough after a lost accept response.
  useEffect(()=>{if(!uncertain||!attempt.current||!saved)return;const a=attempt.current;const plan=acceptedCdekPlan(saved,a.quote,a.version);if(plan)confirmed(plan)},[saved?.quoteId,saved?.plan.version,uncertain]);
  return <section className="usd-market-form usd-market-provider-test" aria-label="Тестовая доставка СДЭК">
@@ -45,6 +63,7 @@ export function MarketCdekCheckout({orderId,goodsMinor,version,accepted,disabled
    {quote&&validQuote&&!uncertain&&<button type="button" className="u-btn u-primary" disabled={disabled||busy} onClick={()=>void accept()}>Подтвердить доставку и сумму</button>}
    {quote&&!validQuote&&!uncertain&&<><p role="status">Срок расчёта истёк.</p><button type="button" className="u-btn u-quiet" disabled={disabled||busy} onClick={()=>void calculate()}>Пересчитать</button></>}
    </>}</>}
+  {editing&&!busy&&!uncertain&&<button type="button" className="u-btn u-quiet" onClick={()=>{setEditing(false);setQuote(null);setPoints(null);setPoint('');setError('');onRefresh()}}>Отменить изменение доставки</button>}
   {uncertain&&<button type="button" className="u-btn u-quiet" disabled={busy} onClick={()=>void check()}>Проверить сохранённый расчёт</button>}
   {error&&<p role="alert">{error}</p>}
  </section>;

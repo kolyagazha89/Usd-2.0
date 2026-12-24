@@ -64,18 +64,30 @@ export function testShop(input,fetchImpl=globalThis.fetch){
    const amount=money(q.totalMinor);check(r.body?.amount?.value===amount.value&&r.body.amount.currency===amount.currency,'unverified amount');
    // Rebuild using known fields, never proxy caller-supplied charges, transfers or receipt options.
    const body=pay?{amount,capture:true,confirmation:{type:'redirect',return_url:returnOrigin?returnOrigin+'/market/orders/'+encodeURIComponent(q.orderId):'https://example.org/'},metadata:r.body.metadata,receipt}:
-    {amount,payment_id:providerId(r.body.payment_id),description:r.body.description,receipt};
+    {amount,payment_id:providerId(r.body.payment_id),description:r.body.description}; // full pre-fulfillment refund: provider derives the receipt from the original payment
    if(pay)check(r.body.metadata?.market_order_id===q.orderId&&r.body.metadata?.market_attempt_id===idem,'payment binding');
    else check(r.body.description===`USD test refund ${idem}`,'refund binding');
    return request('POST',r.path,body,idem);
   }};
  }
- async function receipts(kind,id,paymentId,q){
+ async function receiptEvidence(kind,id,paymentId,q){
   gate();providerId(id);providerId(paymentId);check(['payment','refund'].includes(kind),'operation kind');
   const list=await request('GET',`/v3/receipts?${kind}_id=${encodeURIComponent(id)}`);
   // This single synthetic full prepayment/refund expects exactly one receipt. Never select a convenient first page.
-  if(list?.type!=='list'||list.next_cursor)return 'REVIEW';
-  return receiptResult(list.items,kind,id,paymentId,q,{vat,tax});
+  if(list?.type!=='list'||list.next_cursor)return {state:'REVIEW',id:null};
+  const state=receiptResult(list.items,kind,id,paymentId,q,{vat,tax});
+  return {state,id:state==='REGISTERED'?providerId(list.items[0].id):null};
+ }
+ async function receipts(kind,id,paymentId,q){return (await receiptEvidence(kind,id,paymentId,q)).state;}
+ async function findRefund(paymentId,key){
+  gate();providerId(paymentId);check(uuid.test(key),'invalid lookup');
+  const query=new URLSearchParams({payment_id:paymentId,limit:'100'});const found=new Set();
+  for(let i=0;i<5;i++){
+   const page=await request('GET','/v3/refunds?'+query);check(page?.type==='list'&&Array.isArray(page.items),'invalid provider list');
+   for(const r of page.items)if(r?.payment_id===paymentId&&r.description==='USD test refund '+key)found.add(providerId(r.id));
+   check(found.size<=1,'multiple matching refunds');if(!page.next_cursor)return [...found][0]??null;
+   check(typeof page.next_cursor==='string'&&page.next_cursor.length<=256,'invalid provider cursor');query.set('cursor',page.next_cursor);
+  }throw Error('refund lookup requires manual reconciliation');
  }
  async function findPayment(orderId,key,date){
   gate();providerId(orderId);check(uuid.test(key)&&Number.isSafeInteger(date),'invalid lookup');
@@ -87,7 +99,7 @@ export function testShop(input,fetchImpl=globalThis.fetch){
    check(typeof page.next_cursor==='string'&&page.next_cursor.length<=256,'invalid provider cursor');query.set('cursor',page.next_cursor);
   }throw Error('provider result requires manual reconciliation');
  }
- return {attest,exchange,forQuote,receipts,findPayment};
+ return {attest,exchange,forQuote,receipts,receiptEvidence,findPayment,findRefund};
 }
 export function confirmationLink(object){
  if(object?.status!=='pending'||object.confirmation?.type!=='redirect')return null;

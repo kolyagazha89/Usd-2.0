@@ -3,7 +3,15 @@ on:
   pull_request:
     paths:
       - 'scripts/market-provider-rehearsal/**'
-      - 'scripts/qa-market-provider-test-db.mjs'
+      - 'scripts/qa-market-provider-test-*.mjs'
+      - 'scripts/market-cdek-checkout-browser-qa.mjs'
+      - 'frontend/src/market/*Cdek*'
+      - 'frontend/src/market/market-cdek-checkout-model.ts'
+      - 'frontend/test/market-cdek-checkout-model.test.mjs'
+      - 'backend/src/market/shipping-profiles/**'
+      - 'backend/scripts/check-market-accepted-delivery-db.ts'
+      - 'backend/scripts/check-market-shipping-profiles.ts'
+      - 'backend/scripts/check-market-cdek-shipment-db.ts'
       - 'backend/src/market/provider-sandbox/**'
       - 'backend/src/market/delivery/**'
       - 'backend/scripts/check-market-delivery-order-db.ts'
@@ -22,7 +30,15 @@ on:
     branches: [main]
     paths:
       - 'scripts/market-provider-rehearsal/**'
-      - 'scripts/qa-market-provider-test-db.mjs'
+      - 'scripts/qa-market-provider-test-*.mjs'
+      - 'scripts/market-cdek-checkout-browser-qa.mjs'
+      - 'frontend/src/market/*Cdek*'
+      - 'frontend/src/market/market-cdek-checkout-model.ts'
+      - 'frontend/test/market-cdek-checkout-model.test.mjs'
+      - 'backend/src/market/shipping-profiles/**'
+      - 'backend/scripts/check-market-accepted-delivery-db.ts'
+      - 'backend/scripts/check-market-shipping-profiles.ts'
+      - 'backend/scripts/check-market-cdek-shipment-db.ts'
       - 'backend/src/market/provider-sandbox/**'
       - 'backend/src/market/delivery/**'
       - 'backend/scripts/check-market-delivery-order-db.ts'
@@ -54,6 +70,10 @@ jobs:
   postgres-projection:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        timezone: [UTC, Europe/Berlin]
     services:
       postgres:
         image: postgres:18-alpine
@@ -61,7 +81,7 @@ jobs:
           POSTGRES_USER: qa
           POSTGRES_PASSWORD: local-only
           POSTGRES_DB: usd_provider_test
-          TZ: Europe/Berlin
+          TZ: ${{ matrix.timezone }}
         ports: ['5432:5432']
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 4s --health-retries 10
     env:
@@ -105,10 +125,12 @@ jobs:
           node-version: 24.x
       - run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
       - run: npm ci --ignore-scripts --prefix frontend
-      - run: node --experimental-strip-types --test frontend/test/market-provider-test-model.test.mjs
+      - run: node --experimental-strip-types --test frontend/test/market-provider-test-model.test.mjs frontend/test/market-cdek-checkout-model.test.mjs
       - run: npm run build --prefix frontend
       - name: Prove interrupted test checkout on both engines without provider network
-        run: node scripts/market-provider-test-browser-qa.mjs
+        run: |
+          node scripts/market-provider-test-browser-qa.mjs
+          node scripts/market-cdek-checkout-browser-qa.mjs
 
   delivery-contract:
     runs-on: ubuntu-latest
@@ -142,3 +164,18 @@ jobs:
       - run: node --import tsx --test scripts/check-market-provider-onboarding.test.ts
       - name: Validate owned quotes and CMS pause against disposable PostgreSQL
         run: node --import tsx scripts/check-market-delivery-order-db.ts
+      - name: Validate immutable accepted quote and measured SKU/warehouse configuration
+        run: |
+          node -e "const {Client}=require('pg'); (async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();try{await c.query('CREATE DATABASE usd_market_accept_delivery_test');await c.query('CREATE DATABASE usd_market_shipping_profiles_test');await c.query('CREATE DATABASE usd_market_cdek_shipment_test')}finally{await c.end()}})().catch(e=>{console.error(e.message);process.exitCode=1})"
+          export DATABASE_URL=postgresql://qa:local-only@127.0.0.1:5432/usd_market_accept_delivery_test
+          export USD_MARKET_ACCEPT_DELIVERY_TEST_DATABASE_URL="$DATABASE_URL"
+          npx --no-install prisma migrate deploy
+          node --import tsx scripts/check-market-accepted-delivery-db.ts
+          export DATABASE_URL=postgresql://qa:local-only@127.0.0.1:5432/usd_market_shipping_profiles_test
+          export USD_MARKET_SHIPPING_TEST_URL="$DATABASE_URL"
+          npx --no-install prisma migrate deploy
+          node --import tsx scripts/check-market-shipping-profiles.ts
+          export DATABASE_URL=postgresql://qa:local-only@127.0.0.1:5432/usd_market_cdek_shipment_test
+          export USD_MARKET_CDEK_SHIPMENT_TEST_DATABASE_URL="$DATABASE_URL"
+          npx --no-install prisma migrate deploy
+          node --import tsx scripts/check-market-cdek-shipment-db.ts

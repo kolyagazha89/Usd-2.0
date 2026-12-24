@@ -47,7 +47,7 @@ function rig(t){
  };
  x.dir=dir; x.call=(cmd,hint)=>run(cmd,dir,hint,x.env,peer,()=>x.now);
  x.settle=kind=>{x.objects[kind].status='succeeded';if(kind==='payment')x.objects[kind].paid=true;};
- x.fiscalize=kind=>{let b=x.posted.get(kind)[1];x.receipts[kind]=[{id:'receipt_'+kind,type:kind,[kind+'_id']:x.objects[kind].id,status:'succeeded',settlements:[{type:'cashless',amount:b.amount}],items:b.receipt.items,tax_system_code:1}];};
+ x.fiscalize=kind=>{let b=x.posted.get(kind)[1];x.receipts[kind]=[{id:'receipt_'+kind,type:kind,[kind+'_id']:x.objects[kind].id,status:'succeeded',settlements:[{type:'cashless',amount:b.amount}],items:x.posted.get('payment')[1].receipt.items,tax_system_code:1}];};
  return x;
 }
 test('closed-loop test shop: isolated checkout, redirect, lost POSTs, fiscal lag and full refund survive process restarts',async t=>{
@@ -88,4 +88,22 @@ test('lost POST search pages by time and authenticated shop/order/key; unrelated
 test('two matching provider IDs are ambiguous; never select the first or submit again',async()=>{
  const m=id=>({id,test:true,recipient:{account_id:config.shopId},metadata:{market_order_id:quote.orderId,market_attempt_id:key}});
  const w=wire([me,{type:'list',items:[m('first'),m('second')]}]),shop=testShop(config,w.fetch);await shop.attest();await assert.rejects(shop.findPayment(quote.orderId,key,1800000000000),/multiple/);assert.equal(w.log.length,2);
+});
+test('lost refund: GET-only recovery pages filtered to the exact payment and durable marker',async()=>{
+ const right={id:'right',payment_id:p,description:'USD test refund '+key};
+ const w=wire([me,{type:'list',items:[{...right,id:'wrong',payment_id:'else'}],next_cursor:'page-2'},
+  {type:'list',items:[right]}]);
+ const s=testShop(config,w.fetch);await s.attest();assert.equal(await s.findRefund(p,key),'right');
+ const urls=w.log.slice(1).map(l=>new URL(l.url));assert.ok(urls.every(u=>u.pathname==='/v3/refunds'&&u.searchParams.get('payment_id')===p));
+ assert.equal(urls[1].searchParams.get('cursor'),'page-2');assert.ok(w.log.every(l=>l.opt.method==='GET'));
+});
+test('ambiguous refund results fail closed; duplicate records are not considered proof',async()=>{
+ const r={payment_id:p,description:'USD test refund '+key};const w=wire([me,{type:'list',items:[{...r,id:'a'},{...r,id:'b'}]}]);
+ const s=testShop(config,w.fetch);await s.attest();await assert.rejects(s.findRefund(p,key),/multiple/);
+});
+test('refund fiscal evidence exposes an ID only after verification of the full separate receipt',async()=>{
+ const r={...evidence(),id:'rt_ref',type:'refund',refund_id:'r-32'};
+ const w=wire([me,{type:'list',items:[{...r,id:'rt_bad',refund_id:'foreign'}]},{type:'list',items:[r]}]);
+ const s=testShop(config,w.fetch);await s.attest();assert.deepEqual(await s.receiptEvidence('refund','r-32',p,quote),{state:'REVIEW',id:null});
+ assert.deepEqual(await s.receiptEvidence('refund','r-32',p,quote),{state:'REGISTERED',id:'rt_ref'});
 });

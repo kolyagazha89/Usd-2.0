@@ -24,7 +24,9 @@ export function cdekQuote(raw:unknown,mode:CdekMode,goodsMinor:number,pointCode?
  return {quoteId:raw.quoteId,environment:'sandbox',currency:'RUB',goodsMinor:raw.goodsMinor,deliveryMinor:raw.deliveryMinor,totalMinor:raw.totalMinor,expiresAt:raw.expiresAt,workingDays:{min:raw.workingDays.min,max:raw.workingDays.max},...(point?{point}:{})};
 }
 export function acceptedCdekPlan(raw:unknown,expected:CdekQuote,priorVersion:number):CheckoutPlan|null{
- if(!object(raw)||raw.quoteId!==expected.quoteId||raw.expiresAt!==expected.expiresAt)return null;
+ if(!object(raw)||raw.quoteId!==expected.quoteId||raw.expiresAt!==expected.expiresAt||!object(raw.workingDays)||raw.workingDays.min!==expected.workingDays.min||raw.workingDays.max!==expected.workingDays.max)return null;
+ const actualPoint=raw.point===undefined?undefined:cdekPoint(raw.point);
+ if(expected.point?(!actualPoint||actualPoint.code!==expected.point.code||actualPoint.city!==expected.point.city||actualPoint.address!==expected.point.address):raw.point!==undefined)return null;
  const plan=checkoutPlan(raw.plan);if(!plan||plan.method!=='COURIER'||plan.destination!=='CDEK'||plan.version!==priorVersion+1||plan.goodsMinor!==expected.goodsMinor||plan.feeMinor!==expected.deliveryMinor||plan.totalMinor!==expected.totalMinor)return null;
  return plan;
 }
