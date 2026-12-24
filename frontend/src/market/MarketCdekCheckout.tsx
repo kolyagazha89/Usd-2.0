@@ -43,6 +43,9 @@ export function MarketCdekCheckout({orderId,goodsMinor,version,accepted,disabled
    if(current&&observed&&fresh.plan&&current.quoteId===observed.quoteId&&current.expiresAt===observed.expiresAt&&samePlan(current.plan,observed.plan)&&samePlan(current.plan,fresh.plan)){
     confirmed(current.plan);setError('Сохранён другой действующий расчёт. Проверьте сумму перед оплатой.');onRefresh();return;
    }
+   if(absent&&!fresh.acceptedDelivery&&fresh.plan?.method==='COURIER'&&fresh.plan.destination==='CDEK'&&fresh.plan.version>=expected.version){
+    confirmed(fresh.plan);setEditing(true);setError('Срок сохранённого расчёта истёк. Рассчитайте доставку заново.');onRefresh();return;
+   }
    if(absent&&!fresh.acceptedDelivery&&(fresh.plan?.version??0)===expected.version){
     attempt.current=null;setUncertain(false);setQuote(null);setError('Выбор не подтверждён. Можно заново рассчитать доставку, оплата не запускалась.');onRefresh();return;
    }

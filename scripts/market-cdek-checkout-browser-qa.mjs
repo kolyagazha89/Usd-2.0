@@ -27,6 +27,7 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
  const order={id,state:'HELD',createdAt:new Date().toISOString(),expiresAt:expiry,totalMinor:180000,currency:'RUB',receivingMethod:'COURIER',warehouse:{name:'Тестовый склад'},lines:[{id:'one',title:'Футболка USD',variant:'Чёрная M',quantity:1,subtotalMinor:180000,issuedQuantity:0}]};
  const point={code:'FIXTURE-PVZ',city:42,address:'Тестовый пункт выдачи'},quote={quoteId:'dd0e8058-f1a1-4ffe-bd27-3966e9a59625',environment:'sandbox',goodsMinor:180000,deliveryMinor:47010,totalMinor:227010,currency:'RUB',workingDays:{min:2,max:4},point,expiresAt:expiry};
  const plan={id:'fixture-plan',version:1,method:'COURIER',destination:'CDEK',locationLabel:'Тестовый пункт выдачи',goodsMinor:180000,feeMinor:47010,totalMinor:227010,currency:'RUB'};
+ const quoteB={...quote,quoteId:'a9700afe-008d-4585-8e42-34432fafee14',deliveryMinor:48000,totalMinor:228000};
  const receipt={quoteId:quote.quoteId,expiresAt:expiry,point,workingDays:quote.workingDays,plan};
  let accepted=false,existing=false,paid=false,points=0,quotes=0,accepts=0,starts=0,confirms=0;
  const attempt={test:true,orderId:id,version:1,state:'SUCCEEDED',fiscalState:'REGISTERED',fulfillmentAvailable:true};
@@ -41,8 +42,12 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   if(p===path)return route.fulfill({json:{enabled:true,options:accepted?[plan]:[],plan:accepted?plan:null,state:paid?'TEST_PAID':'HELD',providerTest:true,deliveryTest:true,...(accepted?{acceptedDelivery:receipt}:{})}});
   if(p===delivery+'/availability')return route.fulfill({json:{environment:'sandbox',modes:['PICKUP_POINT','COURIER'],expiresAt:expiry}});
   if(p===delivery+'/points'){points++;return route.fulfill({json:[point]})}
-  if(p===delivery+'/quotes'){quotes++;assert.deepEqual(req.postDataJSON(),{kind:'PICKUP_POINT',pointCode:point.code});return route.fulfill({json:quote})}
-  if(p===delivery+'/accept'){accepts++;assert.deepEqual(req.postDataJSON(),{quoteId:quote.quoteId,expectedVersion:0,expectedTotalMinor:227010});accepted=true;return route.abort('failed')}
+  if(p===delivery+'/quotes'){quotes++;assert.deepEqual(req.postDataJSON(),{kind:'PICKUP_POINT',pointCode:point.code});return route.fulfill({json:quotes===1?quote:quoteB})}
+  if(p===delivery+'/accept'){accepts++;
+   if(accepts===1){assert.deepEqual(req.postDataJSON(),{quoteId:quote.quoteId,expectedVersion:0,expectedTotalMinor:227010});accepted=true;}
+   else assert.deepEqual(req.postDataJSON(),{quoteId:quoteB.quoteId,expectedVersion:1,expectedTotalMinor:228000});
+   return route.abort('failed')
+  }
   if(p===delivery+'/accepted')return route.fulfill(accepted?{json:receipt}:{status:404,json:{}});
   if(p===provider+'/availability')return route.fulfill({json:{available:accepted&&!existing,existing}});
   if(p===provider&&req.method()==='POST'){starts++;assert.equal(req.postDataJSON().version,1);existing=true;return route.fulfill({json:attempt})}
@@ -63,11 +68,19 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
  await page.getByRole('button',{name:'Подтвердить доставку и сумму'}).click();
  const start=page.getByRole('button',{name:'Открыть тестовую оплату'});await start.waitFor();
  assert.equal(accepts,1);assert.equal(starts,0);
+ await page.getByRole('button',{name:'Изменить доставку'}).click();
+ await find.click();await page.getByLabel('Пункт выдачи СДЭК').selectOption(point.code);
+ await page.getByRole('button',{name:'Рассчитать доставку'}).click();await page.getByRole('button',{name:'Подтвердить доставку и сумму'}).waitFor();
+ assert.equal(await start.count(),0,'old payment must be hidden during new quote editing');
+ await page.getByRole('button',{name:'Подтвердить доставку и сумму'}).click();
+ await page.getByRole('button',{name:'Проверить сохранённый расчёт'}).click();
+ await start.waitFor();assert.equal(accepts,2);assert.equal(starts,0);
  await start.click();await page.getByRole('button',{name:'Подтвердить тестовый заказ'}).waitFor();
  await page.getByRole('button',{name:'Подтвердить тестовый заказ'}).click();
  await page.getByText('Симуляция завершена. Реальные деньги не списаны.',{exact:false}).waitFor();
- assert.equal(starts,1);assert.equal(confirms,1);assert.equal(accepts,1);
+ assert.equal(starts,1);assert.equal(confirms,1);assert.equal(accepts,2);
  assert.equal(await page.getByRole('button',{name:'Проверить состояние заказа',exact:true}).count(),0);
+ assert.equal(await page.getByText('Подтверждение заказа не получено.',{exact:false}).count(),0);
  assert.equal(await page.getByText('ЮKassa подтвердила тестовую операцию. Заказ USD и остатки не изменены.',{exact:false}).count(),0);
  console.log(engine+' '+width+': explicit PVZ quote, lost accepted response recovered, single payment, single fulfillment, no legacy writes');
  }finally{await ctx.close()}

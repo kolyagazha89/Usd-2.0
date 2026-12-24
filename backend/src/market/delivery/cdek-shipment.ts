@@ -128,6 +128,11 @@ async function policy(tx: Db, orderId: string, env: Env, write: boolean) {
   )
     throw new PreviewError('HIDDEN');
 }
+async function lockActiveAdmin(tx:Db,id:string){
+  if(!key(id))throw new PreviewError('HIDDEN');
+  const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${id} AND role='ADMIN' AND "isActive" FOR SHARE`;
+  if(!rows.length)throw new PreviewError('HIDDEN');
+}
 async function lockOrder(tx: Db, id: string) {
   const rows = await tx.$queryRaw<
     { id: string }[]
@@ -395,6 +400,7 @@ export async function createCdekSandboxShipment(
   )
     throw new PreviewError('HIDDEN');
   const row = await db.$transaction(async (tx) => {
+    await lockActiveAdmin(tx,adminId);
     await policy(tx, orderId, env, true);
     await lockOrder(tx, orderId);
     const existing = await tx.marketCdekSandboxShipment.findUnique({
@@ -424,6 +430,7 @@ export async function createCdekSandboxShipment(
   // A crash rolls back only the response update, not the pre-existing SUBMITTED record.
   return db.$transaction(
     async (tx) => {
+      await lockActiveAdmin(tx,adminId);
       const prepared = await source(
         tx,
         orderId,
@@ -466,14 +473,16 @@ export async function reconcileCdekSandboxShipment(
   db: Pick<PrismaService, '$transaction'>,
   carrier: CarrierDispatch,
   orderId: string,
-  candidate?: string,
-  env: Env = process.env,
+  candidate: string|undefined,
+  env: Env,
+  adminId: string,
 ) {
   if (!key(orderId) || (candidate !== undefined && !uuid(candidate)))
     throw new PreviewError('HIDDEN');
   // GET reconciliation may be used for previously persisted intent even when new shipment requests are paused.
   return db.$transaction(
     async (tx) => {
+      await lockActiveAdmin(tx,adminId);
       await policy(tx, orderId, env, false);
       await lockOrder(tx, orderId);
       const row = await tx.marketCdekSandboxShipment.findUnique({

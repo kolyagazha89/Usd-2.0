@@ -80,13 +80,15 @@ export class CdekSandboxShipmentController {
   }
   @Header('Cache-Control', 'private, no-store')
   @Post(':orderId/reconcile')
-  reconcile(@Param('orderId') id: string, @Body() dto: ReconcileShipmentDto) {
+  reconcile(@Req() req: AuthenticatedRequest, @Param('orderId') id: string, @Body() dto: ReconcileShipmentDto) {
     return result(() =>
       reconcileCdekSandboxShipment(
         this.db,
         dispatchFromEnv(),
         id,
         dto.candidate,
+        process.env,
+        req.user.sub,
       ),
     );
   }

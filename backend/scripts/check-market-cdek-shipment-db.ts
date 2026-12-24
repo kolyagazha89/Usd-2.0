@@ -1,6 +1,7 @@
 /** Explicit isolated PostgreSQL integration test. No production settings, carrier account, live network, purchases or shipment. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import {assessCancellation,cancellationOrder} from '../src/market/market-paid-cancellation.service';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { acceptCdekPreview } from '../src/market/delivery/accepted-delivery';
@@ -185,6 +186,7 @@ async function run() {
     const admin = await db.user.create({
       data: {
         email: `dispatch-${id}@example.invalid`,
+        role:'ADMIN',
         passwordHash: 'not-a-login',
       },
     });
@@ -289,6 +291,17 @@ async function run() {
       },
     });
     await db.$executeRaw`INSERT INTO "MarketProviderTestFulfillment"("attemptId","eventId") VALUES (${attemptId},${event.id})`;
+    // A persisted refund intent blocks any carrier POST, even before refund evidence is known.
+    const refundId=randomUUID();
+    await db.marketProviderTestRefund.create({data:{id:refundId,attemptId,actorId:admin.id,requestKey:randomUUID(),reason:'Test refund in progress',totalMinor:227010,shopId:'fixture-shop',paymentId:paidProviderId}});
+    await assert.rejects(create(), /ORDER_CHANGED/);
+    assert.equal(posts,0);
+    // Reset only the synthetic pre-dispatch fixture to exercise the mutually exclusive carrier branch.
+    await db.marketProviderTestRefund.delete({where:{id:refundId}});
+    await db.user.update({where:{id:admin.id},data:{isActive:false}});
+    await assert.rejects(create(), /HIDDEN/);
+    assert.equal(posts,0);
+    await db.user.update({where:{id:admin.id},data:{isActive:true}});
     // Existing fulfillment evidence is necessary but an independently damaged stock reserve must still block dispatch.
     await db.marketInventory.update({
       where: { id: stock.id },
@@ -332,12 +345,12 @@ async function run() {
       null,
     );
     await assert.rejects(
-      reconcileCdekSandboxShipment(db, dispatch, order.id, undefined, env),
+      reconcileCdekSandboxShipment(db, dispatch, order.id, undefined, env, admin.id),
       /HIDDEN/,
     );
     wrong = true;
     await assert.rejects(
-      reconcileCdekSandboxShipment(db, dispatch, order.id, providerId, env),
+      reconcileCdekSandboxShipment(db, dispatch, order.id, providerId, env, admin.id),
       /BINDING/,
     );
     assert.equal(
@@ -351,6 +364,7 @@ async function run() {
       order.id,
       providerId,
       env,
+      admin.id,
     );
     assert.equal(reconciled.providerId, providerId);
     assert.equal(reconciled.trackingNumber, '1234567890');
@@ -363,6 +377,7 @@ async function run() {
       order.id,
       undefined,
       env,
+      admin.id,
     );
     assert.equal(delivered.carrierState, 'DELIVERED');
     status = 'CREATED';
@@ -375,6 +390,7 @@ async function run() {
           order.id,
           undefined,
           env,
+          admin.id,
         )
       ).carrierState,
       'DELIVERED',
@@ -383,6 +399,8 @@ async function run() {
       db.$transaction((tx) => assertNoCdekDispatch(tx, order.id)),
       /ORDER_CHANGED/,
     );
+    const cancellation=assessCancellation(await db.marketOrder.findUniqueOrThrow({where:{id:order.id},select:cancellationOrder}));
+    assert.ok('blocked' in cancellation&&cancellation.blocked.includes('СДЭК'));
     await assert.rejects(
       db.marketCdekSandboxShipment.update({
         where: { orderId: order.id },

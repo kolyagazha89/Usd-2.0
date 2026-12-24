@@ -57,7 +57,9 @@ export async function testProviderRefund({http,db,sql,actor,staff,issue,items,ve
   assert.equal((await db.marketOrder.findUnique({where:{id}})).state,'CANCELLED');assert.deepEqual(await stock(),{...before,reserved:before.reserved-1});
   assert.equal(await db.marketStockMovement.count({where:{orderId:id,kind:'RELEASE'}}),1);
   const r=await db.marketProviderTestRefund.findFirstOrThrow({where:{attempt:{orderId:id}}});assert.equal(r.providerId,refunds.get(id).id);assert.equal(r.receiptId,'rt_'+r.providerId);
+  await http.post('/market/sandbox/orders/'+id+'/provider-attempt/reconcile').set('x-fixture-user','buyer').send({}).expect(201).expect(rs=>assert.equal(rs.body.state,'SUCCEEDED'));
   await rec().expect(200).expect(rs=>assert.equal(rs.body.applied,true));
+  await apply().expect(200);
   await http.get(base(id)).set('x-fixture-user','qa-staff').expect('Cache-Control','private, no-store').expect(200).expect(rs=>assert.ok(!rs.text.includes(r.providerId)));
   assert.equal(calls.length,noReqs+1);
   const bad=await paidOrder(),j=input();await request(bad,j).expect(200);

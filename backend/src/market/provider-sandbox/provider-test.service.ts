@@ -94,7 +94,7 @@ export class MarketProviderTestService{
   const updated=await this.db.$transaction(async tx=>{
    const [clock]=await tx.$queryRaw<{expiryMs:bigint;nowMs:bigint}[]>`SELECT (extract(epoch from "expiresAt")*1000)::bigint AS "expiryMs",(extract(epoch from clock_timestamp())*1000)::bigint AS "nowMs" FROM "MarketOrder" WHERE id=${a.orderId} FOR UPDATE`;
    await tx.$queryRaw`SELECT id FROM "MarketProviderTestAttempt" WHERE id=${a.id} FOR UPDATE`;
-   const fresh=await tx.marketProviderTestAttempt.findUniqueOrThrow({where:{id:a.id},include:{fulfillment:{select:{event:{select:{requestKey:true,checkoutId:true,outcome:true,totalMinor:true,currency:true}}}},order:{select:{state:true,userId:true,expiresAt:true,checkout:{select:{id:true,version:true}}}}}});
+   const fresh=await tx.marketProviderTestAttempt.findUniqueOrThrow({where:{id:a.id},include:{fulfillment:{select:{event:{select:{id:true,requestKey:true,checkoutId:true,outcome:true,totalMinor:true,currency:true}}}},refund:true,order:{select:{state:true,userId:true,expiresAt:true,paidCancellation:{select:{approvalId:true,requestKey:true}},checkout:{select:{id:true,version:true}}}}}});
    if(fresh.providerId&&fresh.providerId!==id)throw conflict('Идентификатор платёжной операции отличается');
    const o=fresh.order;if(o.userId!==a.ownerId)throw hidden();
    const settled=['SUCCEEDED','LATE_SUCCESS','CANCELED','REVIEW'].includes(fresh.state);
@@ -102,7 +102,9 @@ export class MarketProviderTestService{
    if(fresh.state==='REVIEW'||settled&&((fresh.state==='CANCELED')!==(state==='CANCELED')))state='REVIEW';
    else if(state==='SUCCEEDED'){
     const event=fresh.fulfillment?.event;
-    const projected=o.state==='TEST_PAID'&&event?.requestKey===fresh.id&&event.checkoutId===fresh.checkoutId&&event.outcome==='APPROVED'&&event.totalMinor===q.totalMinor&&event.currency===q.currency;
+    const refund=fresh.refund,cancel=o.paidCancellation;
+    const refunded=o.state==='CANCELLED'&&cancel&&refund&&event&&cancel.approvalId===event.id&&cancel.requestKey===refund.id&&refund.state==='SUCCEEDED'&&refund.fiscalState==='REGISTERED'&&!!refund.providerId&&!!refund.receiptId&&refund.shopId===fresh.shopId&&refund.paymentId===fresh.providerId&&refund.totalMinor===q.totalMinor;
+    const projected=(o.state==='TEST_PAID'||refunded)&&event?.requestKey===fresh.id&&event.checkoutId===fresh.checkoutId&&event.outcome==='APPROVED'&&event.totalMinor===q.totalMinor&&event.currency===q.currency;
     if(o.checkout?.id!==fresh.checkoutId||o.checkout.version!==fresh.quoteVersion||o.state!=='HELD'&&!projected)state='REVIEW';
     else if(fresh.state==='LATE_SUCCESS'||fresh.state!=='SUCCEEDED'&&Math.min(Number(clock.expiryMs),q.expiresAt)<=Number(clock.nowMs))state='LATE_SUCCESS';
    }

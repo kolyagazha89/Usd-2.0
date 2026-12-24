@@ -148,9 +148,9 @@ export function MarketSandboxCheckout({order,onApproved,onCheckingChange,allowNe
    {matches&&!editingDestination&&!providerMode&&<div className="usd-market-form" role="group" aria-label="Симуляция оплаты">
     <label className="usd-market-sandbox-check"><input type="checkbox" checked={confirmed} disabled={busy}
      onChange={event=>setConfirmed(event.target.checked)}/> Подтверждаю тестовую операцию. Деньги не списываются.</label>
-    <div className="u-actions"><button type="button" className="u-btn u-primary" disabled={busy||!confirmed} onClick={()=>void simulate('APPROVE')}>
+    <div className="u-actions"><button type="button" className="u-btn u-primary" disabled={busy||!confirmed||deliveryLock||deliveryEditing} onClick={()=>void simulate('APPROVE')}>
      Симулировать успех</button>
-     <button type="button" className="u-btn u-quiet" disabled={busy||!confirmed} onClick={()=>void simulate('DECLINE')}>Симулировать отказ</button></div>
+     <button type="button" className="u-btn u-quiet" disabled={busy||!confirmed||deliveryLock||deliveryEditing} onClick={()=>void simulate('DECLINE')}>Симулировать отказ</button></div>
    </div>}
    </>}
   </>}

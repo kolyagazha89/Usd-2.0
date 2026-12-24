@@ -12,7 +12,7 @@ export function MarketProviderTestCheckout({orderId,version,available,canStart,o
  const [attempt,setAttempt]=useState<ProviderAttempt|null>(null),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[error,setError]=useState('');
  const [fulfillmentUnknown,setFulfillmentUnknown]=useState(false),[localFulfilled,setLocalFulfilled]=useState(false);
  const complete=fulfilled||localFulfilled;
- useEffect(()=>{if(complete)setFulfillmentUnknown(false)},[complete]);
+ useEffect(()=>{if(complete){setFulfillmentUnknown(false);setError(e=>e.startsWith('Подтверждение заказа не получено.')?'':e.startsWith('Состояние заказа не подтверждено.')?'':e)}},[complete]);
  const key=useRef<string|null>(null),lock=useRef(false),alive=useRef(true);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
  const observed=attempt??(!local.loading&&!local.failed?providerAttempt(local.data,orderId,version):null);
