@@ -7,6 +7,10 @@ on:
       - 'scripts/market-cdek-checkout-browser-qa.mjs'
       - 'scripts/market-provider-operator-browser-qa.mjs'
       - 'frontend/src/market/MarketProviderOperations.tsx'
+      - 'frontend/src/market/MarketCarrierActions.tsx'
+      - 'frontend/src/market/market-carrier-actions.ts'
+      - 'frontend/test/market-carrier-actions.test.mjs'
+      - 'backend/prisma/migrations/20261224120000_market_cdek_sandbox_action/**'
       - 'frontend/src/market/market-operator-provider-model.ts'
       - 'frontend/test/market-operator-provider-model.test.mjs'
       - 'backend/src/market/market-order-board.service*'
@@ -39,6 +43,10 @@ on:
       - 'scripts/market-cdek-checkout-browser-qa.mjs'
       - 'scripts/market-provider-operator-browser-qa.mjs'
       - 'frontend/src/market/MarketProviderOperations.tsx'
+      - 'frontend/src/market/MarketCarrierActions.tsx'
+      - 'frontend/src/market/market-carrier-actions.ts'
+      - 'frontend/test/market-carrier-actions.test.mjs'
+      - 'backend/prisma/migrations/20261224120000_market_cdek_sandbox_action/**'
       - 'frontend/src/market/market-operator-provider-model.ts'
       - 'frontend/test/market-operator-provider-model.test.mjs'
       - 'backend/src/market/market-order-board.service*'
@@ -135,7 +143,7 @@ jobs:
           node-version: 24.x
       - run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
       - run: npm ci --ignore-scripts --prefix frontend
-      - run: node --experimental-strip-types --test frontend/test/market-provider-test-model.test.mjs frontend/test/market-cdek-checkout-model.test.mjs frontend/test/market-operator-provider-model.test.mjs
+      - run: node --experimental-strip-types --test frontend/test/market-provider-test-model.test.mjs frontend/test/market-cdek-checkout-model.test.mjs frontend/test/market-operator-provider-model.test.mjs frontend/test/market-carrier-actions.test.mjs
       - run: npm run build --prefix frontend
       - name: Prove interrupted test checkout on both engines without provider network
         run: |

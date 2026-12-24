@@ -2598,6 +2598,18 @@ model MarketCdekSandboxShipment {
   observedAt      DateTime? @db.Timestamptz(3)
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  actions MarketCdekSandboxAction[]
   order           MarketOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
   acceptedQuote   MarketAcceptedDeliveryQuote @relation(fields:[acceptedQuoteId],references:[quoteId],onDelete:Restrict)
+}
+
+model MarketCdekSandboxAction {
+  shipmentId String
+  kind String @db.VarChar(12)
+  actorId String
+  state String @db.VarChar(12)
+  documentId String? @unique @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  shipment MarketCdekSandboxShipment @relation(fields:[shipmentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([shipmentId,kind])
 }

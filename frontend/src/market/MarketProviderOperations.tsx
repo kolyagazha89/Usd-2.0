@@ -1,3 +1,4 @@
+import {MarketCarrierActions} from './MarketCarrierActions';
 import {useEffect,useRef,useState} from 'react';
 import {apiGet,apiPost} from '../api';
 import {marketTime,price} from './market-model';
@@ -12,6 +13,8 @@ const carrierStates={REGISTERED:'Создано',AT_PICKUP:'В пункте пр
 export function MarketProviderOperations({orderId,onChange}:{orderId:string;onChange:()=>void}){
  const orderPath='/market/admin/sandbox/orders/'+encodeURIComponent(orderId);
  const refundPath=orderPath+'/provider-refund',shipPath='/market/admin/sandbox/cdek/'+encodeURIComponent(orderId);
+ const [carrierCancel,setCarrierCancel]=useState<{id:string;status:'NONE'|'PENDING'|'CONFIRMED'}|null>(null);
+ const cancelState=carrierCancel?.id===orderId?carrierCancel.status:'NONE';
  const [snapshot,setSnapshot]=useState<OperatorSnapshot|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState('');
  const [unknown,setUnknown]=useState<OperatorAction|null>(null);
  const [reason,setReason]=useState(''),[refundConfirm,setRefundConfirm]=useState(false),[shipmentConfirm,setShipmentConfirm]=useState(false),[applyConfirm,setApplyConfirm]=useState(false),[candidate,setCandidate]=useState('');
@@ -93,12 +96,13 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
    </section>
    {c.cdekOrder&&<section aria-label="Тестовое отправление СДЭК">
     <h4>Отправление СДЭК</h4>
-    {h?<><p role="status">{shipmentStates[h.state]}{h.carrierState?' · '+carrierStates[h.carrierState]:''}</p>
+    {h?<><p role="status">{cancelState==='CONFIRMED'?'Отправление отменено':cancelState==='PENDING'?'Отмена на сверке':shipmentStates[h.state]+(h.carrierState?' · '+carrierStates[h.carrierState]:'' )}</p>
      <p>Номер тестового запроса: <code style={{overflowWrap:'anywhere'}}>{h.sellerReference}</code></p>
      {h.trackingNumber&&<p>Тестовый трек: <strong>{h.trackingNumber}</strong></p>}
      {h.observedAt&&<small>Сверено: {marketTime(h.observedAt)}</small>}
+     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} onCancellation={status=>setCarrierCancel({id:orderId,status})}/>}
      {!h.providerId&&<label>UUID отправления из тестового кабинета СДЭК<input value={candidate} maxLength={36} disabled={waiting} onChange={event=>setCandidate(event.target.value.trim())} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>}
-     <div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting||!h.providerId&&!shipmentCandidate(candidate.trim())} onClick={()=>void act('shipment-reconcile')}>Сверить отправление</button></div>
+     {cancelState==='NONE'&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting||!h.providerId&&!shipmentCandidate(candidate.trim())} onClick={()=>void act('shipment-reconcile')}>Сверить отправление</button></div>}
     </>:canOperatorAct(snapshot!,'shipment-start')?<div className="usd-market-admin-form">
      <p>Отправление создаётся только для сохранённого расчёта и подтверждённой оплаты. Остатки не меняются.</p>
      <label className="usd-market-check"><input type="checkbox" checked={shipmentConfirm} disabled={waiting} onChange={event=>setShipmentConfirm(event.target.checked)}/> Подтверждаю создание тестового отправления</label>

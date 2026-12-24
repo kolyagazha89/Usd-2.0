@@ -16,6 +16,8 @@ import {
   type ShipmentRequest,
 } from '../src/market/delivery/cdek-shipment-wire';
 import { createOrderPreview } from '../src/market/delivery/order-preview.module';
+import {readActions,startAction,downloadWaybill,bindWaybill,reconcileRemoval} from '../src/market/delivery/cdek-shipment-actions';
+import {CdekWaybillWire} from '../src/market/delivery/cdek-waybill-wire';
 async function run() {
   const value = process.env.USD_MARKET_CDEK_SHIPMENT_TEST_DATABASE_URL;
   if (!value) throw new Error('Temporary test DB required');
@@ -369,6 +371,78 @@ async function run() {
     assert.equal(reconciled.providerId, providerId);
     assert.equal(reconciled.trackingNumber, '1234567890');
     assert.equal(reconciled.carrierState, 'REGISTERED');
+    const docEnv={...env,USD_CDEK_SANDBOX_DOCUMENTS_ENABLED:'true'},docId=randomUUID(),badId=randomUUID();
+    let printPosts=0,deletes=0,destMismatch=false,docGets=0;
+    const fakePrint:CdekWaybillWire = new CdekWaybillWire(async()=>'synthetic',async (u,o)=>{
+      const url=new URL(String(u));
+      assert.equal(url.origin,'https://api.edu.cdek.ru');
+      if(o?.method==='POST'){
+        assert.equal(url.pathname,'/v2/print/orders');
+        assert.equal(await db.marketCdekSandboxAction.count({where:{kind:'WAYBILL'}}),1);
+        assert.deepEqual(JSON.parse(String(o.body)),{orders:[{order_uuid:providerId}],copy_count:1});
+        printPosts++;throw Error('response lost');
+      }
+      if(o?.method==='DELETE'){
+        assert.equal(url.pathname,'/v2/orders/'+providerId);
+        assert.equal(await db.marketCdekSandboxAction.count({where:{kind:'CANCEL'}}),1);
+        deletes++;return new Response(null,{status:404});
+      }
+      if(url.pathname==='/v2/print/orders/'+docId+'.pdf'){
+        docGets++;return new Response('%PDF-1.4 fixture %%EOF',{headers:{'Content-Type':'application/pdf'}});
+      }
+      assert.equal(url.pathname,'/v2/print/orders/'+docId);
+      return Response.json({entity:{uuid:docId,orders:[{order_uuid:destMismatch?badId:providerId,cdek_number:'1234567890'}]},requests:[{type:'GET',state:'SUCCESSFUL'}]});
+    });
+    const transport={shipment:dispatch,paper:fakePrint};
+    const start=(kind:'WAYBILL'|'CANCEL',e=docEnv,actor=admin.id)=>startAction(db,transport,actor,order.id,kind,true,e);
+    await assert.rejects(start('WAYBILL',{...docEnv,NODE_ENV:'production'}),/HIDDEN/);
+    await assert.rejects(start('WAYBILL',{...docEnv,USD_CDEK_SANDBOX_DOCUMENTS_ENABLED:'false'}),/HIDDEN/);
+    await assert.rejects(start('WAYBILL',docEnv,user.id),/HIDDEN/);
+    assert.equal(await db.marketCdekSandboxAction.count(),0);
+    // A provider read failure or already removed shipment is a definite preflight refusal, not an ambiguous write.
+    status='REMOVED';time=new Date(Date.now());
+    await assert.rejects(start('WAYBILL'),/ORDER_CHANGED/);
+    await assert.rejects(start('CANCEL'),/ORDER_CHANGED/);
+    assert.equal(await db.marketCdekSandboxAction.count(),0,'read-only preflight must not strand an action intent');
+    assert.equal(printPosts,0);assert.equal(deletes,0);
+    const unavailable={...transport,shipment:{verify:async()=>{throw Error('offline preflight')}}};
+    await assert.rejects(startAction(db,unavailable,admin.id,order.id,'CANCEL',true,docEnv),/offline preflight/);
+    assert.equal(await db.marketCdekSandboxAction.count(),0);
+    status='CREATED';time=new Date(Date.now());
+    await Promise.all([start('WAYBILL'),start('WAYBILL')]);
+    assert.equal(printPosts,1);assert.equal((await start('WAYBILL')).waybill?.state,'UNKNOWN');
+    destMismatch=true;
+    await assert.rejects(bindWaybill(db,transport,admin.id,order.id,docId,docEnv),/BINDING/);
+    assert.equal((await readActions(db,admin.id,order.id,docEnv)).waybill?.documentId,null);assert.equal(docGets,0);
+    destMismatch=false;
+    await bindWaybill(db,transport,admin.id,order.id,docId,docEnv);
+    assert.match((await downloadWaybill(db,transport,admin.id,order.id,docEnv)).toString(),/^%PDF/);
+    assert.equal(docGets,1);
+    // External cabinet removed the shipment after our last REGISTERED snapshot. A still-bound PDF is stale.
+    status='REMOVED';time=new Date(Date.now());
+    await assert.rejects(downloadWaybill(db,transport,admin.id,order.id,docEnv),/ORDER_CHANGED/);
+    await assert.rejects(downloadWaybill(db,{...transport,shipment:{verify:async()=>{throw Error('404')}}},admin.id,order.id,docEnv),/404/);
+    assert.equal(docGets,1);
+    status='CREATED';time=new Date(Date.now());
+    await assert.rejects(bindWaybill(db,transport,admin.id,order.id,badId,docEnv),/ORDER_CHANGED/);
+    await Promise.all([start('CANCEL'),start('CANCEL')]);assert.equal(deletes,1);
+    assert.equal((await start('CANCEL')).cancel?.state,'UNKNOWN');assert.equal(deletes,1);
+    await assert.rejects(downloadWaybill(db,transport,admin.id,order.id,docEnv),/ORDER_CHANGED/);
+    assert.equal((await reconcileRemoval(db,transport,admin.id,order.id,docEnv)).cancel?.state,'UNKNOWN');
+    await assert.rejects(reconcileRemoval(db,{...transport,shipment:{verify:async()=>{throw Error('404')}}},admin.id,order.id,docEnv),/404/);
+    assert.equal((await readActions(db,admin.id,order.id,docEnv)).cancel?.state,'UNKNOWN');
+    status='REMOVED';time=new Date(Date.now());
+    assert.equal((await reconcileRemoval(db,transport,admin.id,order.id,docEnv)).cancel?.state,'CONFIRMED');
+    assert.equal((await reconcileRemoval(db,transport,admin.id,order.id,docEnv)).cancel?.state,'CONFIRMED');
+    await assert.rejects(db.$executeRaw`UPDATE "MarketCdekSandboxAction" SET state='UNKNOWN' WHERE kind='CANCEL'`,/immutable CDEK action identity/);
+    // Contradictory carrier evidence must not hide the durable cancellation from the operator.
+    const flipReview=()=>db.marketCdekSandboxShipment.update({where:{orderId:order.id},data:{state:'REVIEW'}});
+    await flipReview();
+    const readOnly=await readActions(db,admin.id,order.id,docEnv);
+    assert.equal(readOnly.cancel?.state,'CONFIRMED');assert.equal(readOnly.reviewOnly,true);assert.equal(readOnly.canPrint,false);assert.equal(readOnly.canCancel,false);
+    await assert.rejects(downloadWaybill(db,transport,admin.id,order.id,docEnv),/HIDDEN/);
+    await db.marketCdekSandboxShipment.update({where:{orderId:order.id},data:{state:'TRACKING'}});
+    assert.equal(await db.marketCdekSandboxAction.count(),2);assert.equal(printPosts,1);assert.equal(deletes,1);
     status = 'DELIVERED';
     time = new Date(Date.now());
     const delivered = await reconcileCdekSandboxShipment(
@@ -429,7 +503,7 @@ async function run() {
     assert.equal(posts, 1);
     assert(reads >= 4);
     console.log(
-      'PASS: CDEK persisted unique intent before POST, linked payment & fulfillment, closed/production gates, missing measurement, lost response no blind retry, wrong provider binding rejected, confirmed tracking/late status, immutable identity, order/stock unchanged. Transport mocked; no CDEK network.',
+      'PASS: CDEK persisted unique intent before POST, linked payment & fulfillment, closed/production gates, missing measurement, lost response no blind retry, wrong provider binding rejected, confirmed tracking/late status, immutable identity, order/stock unchanged. Concurrent print/cancel unique, verified one-order PDF, lost 404 stays unknown, same-UUID REMOVED confirmed, stock & payment unchanged. Transport mocked; no CDEK network.',
     );
   } finally {
     await db.$disconnect();

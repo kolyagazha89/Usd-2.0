@@ -196,6 +196,8 @@ export async function getAudit(page=1,limit=50,entity='',action='',filters:{sear
  // Every write and normal protected read still use the original refresh protocol.
 export async function readMountedJournalCapabilities<T>(base:string){return request<T>(base+'/mine?page=0',{cache:'no-store'},false);}
 export async function apiGet<T=any>(path:string){return coalesciblePublicRead.test(path)?publicReads.run(authGeneration+':'+path,()=>request<T>(path)):request<T>(path);}
+// Resolve an uncertain owner mutation from current private data, never a cached cabinet response.
+export function readFreshStudioCabinet<T>(){return request<T>('/studio-applications/me/cabinet',{cache:'no-store'});}
 // Starting a studio reader must not join an older in-flight settings request.
 export function apiGetFreshStudioSettings<T>(){return request<T>('/site-settings/public?view=site',{cache:'no-store'});}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
@@ -216,7 +218,8 @@ export function uploadStudioWorkPhoto(studioId:string,file:File){
 export function getPrivateStudioWorkPhoto(studioId:string,photoId:string){
   return getPrivateMediaAtPath(studioPhotoPath(studioId)+'/'+encodeURIComponent(photoId));
 }
-async function getPrivateMediaAtPath(path:string):Promise<string>{
+export function getMarketWaybillUrl(order:string){return getPrivateMediaAtPath('/market/admin/sandbox/cdek/'+encodeURIComponent(order)+'/waybill/pdf','application/pdf');}
+async function getPrivateMediaAtPath(path:string,expectedMime?:string):Promise<string>{
   const read=async(retry:boolean):Promise<string>=>{
     const generation=authGeneration;
     const headers=new Headers();
@@ -230,6 +233,7 @@ async function getPrivateMediaAtPath(path:string):Promise<string>{
     }
     if(generation!==authGeneration)throw new Error('Сеанс завершён. Повторите вход.');
     if(!response.ok)throw new Error('Не удалось получить медиафайл ('+response.status+')');
+    if(expectedMime&&response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!==expectedMime)throw new Error('Неверный тип файла.');
     const blob=await response.blob();
     if(generation!==authGeneration)throw new Error('Сеанс завершён. Повторите вход.');
     const url=URL.createObjectURL(blob);

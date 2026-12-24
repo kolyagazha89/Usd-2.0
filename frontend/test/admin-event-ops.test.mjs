@@ -182,7 +182,8 @@ test('event-day layouts fill their content pane and navigation stays graphite/re
  assert.match(layout,/scrollbar-gutter:auto/,'navigation does not reserve a permanent blank side stripe');
  assert.match(layout,/scrollbar-color:#56565e transparent/,'dark neutral scrollbar replaces blue-gray');
  assert.match(layout,/\.sidebar \.nav-item\[aria-current="page"\]/,'active navigation has a distinct dark red state');
- assert.match(layout,/\.sidebar :is\(\.nav-item,\.sidebar-section-toggle/,'keyboard focus is explicitly accessible');
+ assert.match(layout,/:is\(\.workspace-option,\.workspace-switch\):focus-visible/,'workspace picker has a keyboard focus ring');
+ assert.match(layout,/\.sidebar :is\(\.nav-item,\.brand-button,[^)]+\):focus-visible/,'keyboard focus is explicitly accessible');
  assert.match(shell,/aria-current=\{active\?'page':undefined\}/,'active route is announced');
  assert.match(inspection,/primaryNumberClassCount\(classIds,stageClasses\)>MAX_PRIMARY_NUMBER_CLASSES/,'inspection editor enforces the primary-number limit only');
  assert.match(inspection,/не более 5 классов/,'inspection editor explains the maximum');

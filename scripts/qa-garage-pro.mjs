@@ -53,9 +53,11 @@ try{
   const requestId='bca94023-dbe4-433f-82cb-40a02cb367a1',partnerId='studio-'+requestId;
   const gallery=['fa999888-2222-4222-8222-000000000001','fa999888-2222-4222-8222-000000000002'];
   const documentWrites=[],profileWrites=[];
+  // Simulate persistence before a broken JSON response, then a temporarily unavailable readback.
+  let failReceiptRead=false,receiptReadsFailed=0;
   let cabinetRevision=1;
   const cabinetToken=()=>cabinetRevision.toString(16).padStart(64,'0');
-  const studioCabinet=()=>({...approvedCard,profile:approvedCard.studioProfile,canComposeStudioWork:true,revision:cabinetToken(),archivedWorks:[]});
+  const studioCabinet=()=>({...approvedCard,profile:{...approvedCard.studioProfile,works:approvedCard.studioProfile.works??[]},ownerHidden:false,canComposeStudioWork:true,revision:cabinetToken(),archivedWorks:[]});
   let studioWorkflow=false,application=null,approvedCard=null,editedPartner=partner,revision=1,queueClosed=false,failOpening=false;
   const settings=()=>({partners:approvedCard?[studio,approvedCard,editedPartner]:[studio,editedPartner],_partnersRevision:String(revision),featureControls:{usdPro:enabled}});
   await context.route('**/*',async route=>{
@@ -118,8 +120,10 @@ try{
       approvedCard={...approvedCard,studioProfile:{...approvedCard.studioProfile,works:[work]}};
      }
      cabinetRevision++;
+     if(target.endsWith('/document')){failReceiptRead=true;return route.fulfill({status:200,contentType:'application/json',body:'{'})}
      return route.fulfill({json:studioCabinet()});
     }
+    if(failReceiptRead){failReceiptRead=false;receiptReadsFailed++;return route.fulfill({status:503,json:{message:'Связь прервалась'}})}
     return route.fulfill({json:{items:canEdit?[studioCabinet()]:[]}});
    }
    if(target==='/studio-applications/admin')return route.fulfill({json:{items:application&&!queueClosed?[application]:[],hasMore:false}});
@@ -271,7 +275,7 @@ try{
    await page.getByText('Карточка студии недоступна',{exact:true}).waitFor();
    cmsStatus=503;
    await page.goto(base+'/partners?view=studios');
-   await page.getByText(/Не удалось загрузить настройки сайта/).first().waitFor();
+   await page.getByText(/Не удалось проверить публикацию студий/).first().waitFor();
    assert.equal(await page.getByText('Проверенные карточки ещё не опубликованы',{exact:true}).count(),0);
    cmsStatus=200;feedStatus=503;
    // The preceding studio route may still canonicalize its own legacy address.
@@ -386,6 +390,14 @@ try{
    await applicant.getByRole('textbox',{name:'Ссылка на проект',exact:true}).fill('https://example.test/work');
    const documentRevision=cabinetToken();
    await publish.click();
+   await applicant.getByRole('alert').getByText(/Не удалось проверить сохранение/).waitFor();
+   assert.equal(receiptReadsFailed,1);assert.equal(documentWrites.length,1);
+   await applicant.reload();
+   await applicant.getByRole('button',{name:'Проверить сохранение',exact:true}).waitFor();
+   assert.equal(await applicant.getByRole('textbox',{name:'Название работы',exact:true}).inputValue(),'Система в тестовом авто');
+   assert.match(await editor.textContent(),/Настроили DSP.*Установили сабвуфер/s);
+   assert.equal(await editor.locator('figure').count(),2);
+   await applicant.getByRole('button',{name:'Проверить сохранение',exact:true}).click();
    await applicant.getByText('Сохранено в портфолио студии.',{exact:true}).waitFor();
    assert.deepEqual(uploaded,gallery);assert.equal(uploadAttempts,3);assert.equal(publicationAtUploads,0);
    assert.equal(documentWrites.length,1);assert.equal(profileWrites.length,0);

@@ -109,3 +109,5 @@ body .usd-live .usd-market-order .u-btn:hover{transform:none}
 .usd-cdek-point input{inline-size:1.05rem!important;block-size:1.05rem!important;min-height:0!important;flex:0 0 auto;accent-color:var(--retail-accent,#ee183e)}
 .usd-cdek-point span{min-width:0;overflow-wrap:anywhere}
 .usd-cdek-quote{padding:.35rem 0}
+
+.usd-market-carrier-tools{display:grid;gap:.65rem;min-width:0}.usd-market-carrier-tools[aria-label] button{justify-self:start;max-width:100%}.usd-market-carrier-tools details summary{cursor:pointer;line-height:1.55}.usd-market-carrier-tools details[open]>*+*{margin-top:.65rem}

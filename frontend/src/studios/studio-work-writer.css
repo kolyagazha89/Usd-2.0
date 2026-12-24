@@ -20,3 +20,7 @@
 #root .usd-studio-writing-column>.garage-article-body{color:#f5f4f1}
 
 .usd-studio-manuscript[hidden]{display:none!important}
+
+#root .usd-studio-save-recovery{margin:.5rem 0 1rem}
+#root .usd-studio-save-recovery p{font-size:.875rem;line-height:1.45;margin:0;color:#e5e7e9}
+#root .usd-studio-save-recovery button{padding-inline:0;margin:0}

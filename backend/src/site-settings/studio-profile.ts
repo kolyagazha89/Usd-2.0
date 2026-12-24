@@ -54,7 +54,7 @@ export function readStudioWorks(value:unknown){
  }
  return works;
 }
-export function readStudioProfile(value:unknown,now=Date.now()){
+export function readStudioProfile(value:unknown,now=Date.now(),options:{includeEmptyWorks?:boolean}={}){
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const row=value as Record<string,unknown>,city=string(row.city,80),verifiedOn=string(row.verifiedOn,10);
  const time=/^\d{4}-\d{2}-\d{2}$/.test(verifiedOn)?Date.parse(verifiedOn+'T00:00:00Z'):NaN;
@@ -64,6 +64,6 @@ export function readStudioProfile(value:unknown,now=Date.now()){
  if(!services.every(Boolean)||new Set(services.map(service=>service.toLocaleLowerCase('ru'))).size!==services.length)return null;
  const portfolioUrl=url(row.portfolioUrl),contactUrl=url(row.contactUrl);
  if(portfolioUrl===undefined||contactUrl===undefined||!contactUrl)return null;
- const works=readStudioWorks(row.works);
- return {city,verifiedOn,services,portfolioUrl,contactUrl,...(works?.length?{works}:{})};
+ const works=options.includeEmptyWorks&&row.works===undefined?[]:readStudioWorks(row.works);
+ return {city,verifiedOn,services,portfolioUrl,contactUrl,...(works&&(options.includeEmptyWorks||works.length)?{works}:{})};
 }

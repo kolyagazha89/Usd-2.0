@@ -1,0 +1,72 @@
+import {writerPayload} from '../garage-journal/unified-journal-writer-model.ts';
+import type {DocumentBlock,RichRun} from '../garage-journal/document-engine/model.ts';
+import {validateDocument} from '../garage-journal/unified-editor-recovery.ts';
+import type {StudioCabinetCard} from './StudioCabinet';
+import {studioContact} from './studio-model.ts';
+import {syncStudioProjectLink,type StudioDraft} from './studio-document-draft.ts';
+
+const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const cleanText=(s:string)=>s.replace(/\r\n?/g,'\n').trim();
+function stable(v:unknown):string|undefined {
+ return JSON.stringify(v,(_key,value)=>record(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value);
+}
+function canonicalBlock(block:DocumentBlock):DocumentBlock {
+ const runs=(value:RichRun[])=>{
+  const result:RichRun[]=[];
+  for(const item of value){
+   const next={...item,text:item.text.replace(/\r\n?/g,'\n'),...(item.href?{href:studioContact(item.href)}:{})},prior=result.at(-1);
+   if(prior&&prior.bold===next.bold&&prior.italic===next.italic&&prior.href===next.href)prior.text+=next.text;
+   else result.push(next);
+  }
+  return result;
+ };
+ switch(block.kind){
+  case 'image':return {...block,alt:cleanText(block.alt),caption:cleanText(block.caption),...(block.galleryId?{galleryId:block.galleryId.toLowerCase()}:{})};
+  case 'link':return {...block,text:cleanText(block.text),href:studioContact(block.href)};
+  case 'list':return {...block,items:block.items.map(cleanText),...(block.itemRuns?{itemRuns:block.itemRuns.map(runs)}:{})};
+  default:return {...block,text:cleanText(block.text),...(block.runs?{runs:runs(block.runs)}:{})};
+ }
+}
+const string=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0;
+const unique=(ids:string[])=>new Set(ids).size===ids.length;
+const identity=(v:unknown):v is {id:string;title:string}=>record(v)&&string(v.id)&&string(v.title);
+function readableWork(v:unknown){
+ if(!record(v)||!identity(v))return false;
+ const work=v as Record<string,unknown>,photos=work.photos===undefined?[]:work.photos;
+ if(typeof work.description!=='string'||work.url!==undefined&&(!string(work.url)||!studioContact(work.url))||
+    !Array.isArray(photos)||photos.length>6||!photos.every(p=>record(p)&&string(p.id)&&(p.caption===undefined||typeof p.caption==='string'))||
+    !unique(photos.map(p=>p.id))||!work.url&&!photos.length)return false;
+ if(work.articleFormat!==undefined&&work.articleFormat!==2)return false;
+ if(work.articleBlocks===undefined)return work.articleFormat===undefined;
+ const blocks=work.articleBlocks;
+ if(!Array.isArray(blocks)||blocks.length===0||blocks.length>40||validateDocument({format:2,blocks},work.articleFormat!==2)!=='ok')return false;
+ // validateDocument also accepts a non-published typing draft; the portfolio never stores empty text/list items.
+ if(blocks.some(b=>b.kind==='list'?b.items.length<1||b.items.length>12||!b.items.every(string):
+    b.kind!=='image'&&(!string(b.text)||b.variant==='divider'&&b.text!=='—')))return false;
+ const imageIds=blocks.filter(b=>b.kind==='image').map(b=>b.assetId);
+ return unique(imageIds)&&imageIds.length===photos.length&&imageIds.every(id=>photos.some(p=>p.id===id));
+}
+/** The PATCH may omit the separate archive. An authoritative GET must supply it before offering a comparison. */
+export function verifiedStudioCabinet(v:unknown,studioId:string,requireArchive=false):v is StudioCabinetCard {
+ if(!record(v)||v.id!==studioId||!string(v.name)||typeof v.description!=='string'||v.canComposeStudioWork!==true||
+    typeof v.ownerHidden!=='boolean'||typeof v.isActive!=='boolean'||typeof v.isPublished!=='boolean'||
+    typeof v.revision!=='string'||!/^[a-f0-9]{64}$/.test(v.revision)||!record(v.profile))return false;
+ const p=v.profile,works=p.works,archive=v.archivedWorks;
+ if(!string(p.city)||!string(p.contactUrl)||!studioContact(p.contactUrl)||!string(p.verifiedOn)||!Array.isArray(p.services)||
+   !p.services.length||!p.services.every(string)||!Array.isArray(works)||works.length>8||!works.every(readableWork)||
+   !unique(works.map(w=>w.id)))return false;
+ return archive===undefined?!requireArchive:Array.isArray(archive)&&archive.length<=40&&archive.every(identity)&&
+  unique([...works,...archive].map(w=>w.id));
+}
+/** Only the exact immutable manuscript in its own authenticated studio can acknowledge a write. */
+export function studioSaveReceipt(value:unknown,studioId:string,draft:StudioDraft):'confirmed'|'unchanged'|'conflict'|'unknown' {
+ if(!verifiedStudioCabinet(value,studioId))return 'unknown';
+ const work=value.profile.works!.find(w=>w.id===draft.workId);
+ if(work?.articleFormat===2&&Array.isArray(work.articleBlocks)){
+  const body=writerPayload(syncStudioProjectLink(draft));
+  const canonical=body.blocks.map(canonicalBlock);
+  if(work.title===body.title&&(work.url==null||typeof work.url==='string')&&
+     (work.url??'')===studioContact(draft.url.trim())&&stable(work.articleBlocks)===stable(canonical))return 'confirmed';
+ }
+ return value.revision===draft.revision?'unchanged':'conflict';
+}

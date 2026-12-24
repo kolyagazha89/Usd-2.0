@@ -83,7 +83,7 @@ function shipmentSettings(env: Env) {
     throw new PreviewError('HIDDEN');
   }
 }
-async function policy(tx: Db, orderId: string, env: Env, write: boolean) {
+export async function policy(tx: Db, orderId: string, env: Env, write: boolean) {
   if (
     !cdekShipmentEnabled(env) ||
     !previewConfig(env)?.orderIds.includes(orderId)
@@ -128,18 +128,18 @@ async function policy(tx: Db, orderId: string, env: Env, write: boolean) {
   )
     throw new PreviewError('HIDDEN');
 }
-async function lockActiveAdmin(tx:Db,id:string){
+export async function lockActiveAdmin(tx:Db,id:string){
   if(!key(id))throw new PreviewError('HIDDEN');
   const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${id} AND role='ADMIN' AND "isActive" FOR SHARE`;
   if(!rows.length)throw new PreviewError('HIDDEN');
 }
-async function lockOrder(tx: Db, id: string) {
+export async function lockOrder(tx: Db, id: string) {
   const rows = await tx.$queryRaw<
     { id: string }[]
   >`SELECT id FROM "MarketOrder" WHERE id=${id} FOR UPDATE`;
   if (!rows.length) throw new PreviewError('HIDDEN');
 }
-async function source(
+export async function source(
   tx: Db,
   orderId: string,
   version: number,
@@ -369,7 +369,7 @@ export async function assertNoCdekDispatch(
   )
     throw new PreviewError('ORDER_CHANGED');
 }
-export function dispatchFromEnv(
+export function tokenFromEnv(
   env: Env = process.env,
   http: typeof fetch = fetch,
 ) {
@@ -378,11 +378,12 @@ export function dispatchFromEnv(
     id = env.USD_CDEK_SANDBOX_CLIENT_ID,
     secret = env.USD_CDEK_SANDBOX_CLIENT_SECRET;
   if (clean(token, 8192))
-    return new CdekSandboxDispatch(async () => token, http);
+    return async () => token;
   if (clean(id, 256) && clean(secret, 1024))
-    return new CdekSandboxDispatch(sandboxTokenSource(id, secret, http), http);
+    return sandboxTokenSource(id, secret, http);
   throw new PreviewError('HIDDEN');
 }
+export function dispatchFromEnv(env:Env=process.env,http:typeof fetch=fetch){return new CdekSandboxDispatch(tokenFromEnv(env,http),http);}
 /** Advisory local capability, no carrier client or network. Creation still validates under lock. */
 export async function cdekShipmentCapability(tx:Db,orderId:string,version:number,env:Env=process.env){
  if(!cdekShipmentEnabled(env)||!previewConfig(env)?.orderIds.includes(orderId))return null;
