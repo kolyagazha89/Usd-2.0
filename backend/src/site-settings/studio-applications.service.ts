@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {fromStudioApplication,studioOwnerVisibilityVersion} from './studio-placement';
 import {reorderStudioWorks} from './studio-work-order';
-import {writeStudioDocument,moveStudioDocument} from './studio-work-document';
+import {archivedStudioWorkId,writeStudioDocument,moveStudioDocument} from './studio-work-document';
 import {asStudioObject,readStudioWorkUploads} from './studio-photo-registry';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -56,10 +56,23 @@ export class StudioApplicationsService{
  }
  async cabinet(actor:Actor){
   requireAvailable();
-  const apps=await this.db.studioApplication.findMany({where:{userId:actor.sub,state:'ACCEPTED',partnerId:{not:null}},select:{id:true,partnerId:true,profile:true},take:200});
-  const owned=new Map(apps.filter(app=>app.partnerId==='studio-'+app.id).map(app=>[app.partnerId,asStudioObject(app.profile).studioWorkArchive]));
-  const settings=await this.db.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
-  return {items:rowsOf(settings?.partners).map(cabinetRow).flatMap(row=>{if(!row||!owned.has(row.id))return [];const archived=owned.get(row.id);return [{...row,archivedWorks:Array.isArray(archived)?archived.map(asStudioObject).map(w=>({id:w.id,title:w.title})):[]}];})};
+  // Archive state and published works live in two rows. A withdraw/restore
+  // commits them together: return one MVCC snapshot, not two points in time.
+  return this.db.$transaction(async tx=>{
+   const apps=await tx.studioApplication.findMany({where:{userId:actor.sub,state:'ACCEPTED',partnerId:{not:null}},select:{id:true,partnerId:true,profile:true},take:200});
+   const owned=new Map(apps.filter(app=>app.partnerId==='studio-'+app.id).map(app=>[app.partnerId,asStudioObject(app.profile).studioWorkArchive]));
+   if(!owned.size)return {items:[]};
+   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
+   const items=rowsOf(settings?.partners).flatMap(value=>{
+    const id=asStudioObject(value).id;
+    if(typeof id!=='string'||!owned.has(id))return [];
+    const row=cabinetRow(value);
+    if(!row)return [];
+    const archive=owned.get(id);
+    return [{...row,archivedWorks:Array.isArray(archive)?archive.map(asStudioObject).map(w=>({id:archivedStudioWorkId(w)??w.id,title:w.title})):[]}];
+   });
+   return {items};
+  },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async saveCabinet(actor:Actor,id:string,input:StudioCabinetDto){
   requireAvailable();
@@ -85,6 +98,14 @@ export class StudioApplicationsService{
    const stored=asStudioObject(original.studioProfile);
    const retained=profileOnly?{works:stored.works,forValidation:[]}:
     retainStoredStudioWorks(stored.works,incoming,submitted);
+   if(!profileOnly){
+    // Pre-article clients can still submit a portfolio. A withdrawn work's
+    // stable identity and discussion stay reserved until explicitly restored.
+    const archive=asStudioObject(app.profile).studioWorkArchive??[];
+    if(!Array.isArray(archive))throw new ConflictException('Не удалось проверить архив. Портфолио не изменено.');
+    const reserved=new Set(archive.map(archivedStudioWorkId));
+    if(Array.isArray(retained.works)&&retained.works.some(row=>{const id=archivedStudioWorkId(row);return id!==undefined&&reserved.has(id);}))throw new ConflictException('Эта работа уже есть в архиве. Восстановите её из кабинета.');
+   }
    const photos=retained.forValidation.flatMap(work=>work.photos??[]).map(photo=>photo.id);
    const uploaded=new Set(readStudioWorkUploads(app.profile).map(photo=>photo.id));
    if(photos.some(photo=>!uploaded.has(photo)))
@@ -134,6 +155,7 @@ export class StudioApplicationsService{
  async saveDocument(actor:Actor,id:string,workId:string,input:StudioWorkDocumentDto|StudioWorkVisibilityDto){
   requireAvailable();
   if(!/^studio-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))throw new NotFoundException('Студия не найдена.');
+  workId=workId.toLowerCase();
   return this.db.$transaction(async tx=>{
    await lockSiteSettings(tx);
    // The private archive shares the application JSON with the photo registry.
@@ -152,7 +174,7 @@ export class StudioApplicationsService{
    const privateProfile=asStudioObject(app.profile),archived=privateProfile.studioWorkArchive??[];
    if(!Array.isArray(archived))throw new ConflictException('Не удалось прочитать архив студии.');
    const moved='action' in input?moveStudioDocument(profile.works,archived,workId,input.action):null;
-   if(!moved&&'mode' in input&&input.mode==='create'&&archived.some(item=>asStudioObject(item).id===workId))throw new ConflictException('Работа уже есть в архиве.');
+   if(!moved&&'mode' in input&&input.mode==='create'&&archived.some(item=>archivedStudioWorkId(item)===workId))throw new ConflictException('Работа уже есть в архиве.');
    if(!moved&&archived.length+(Array.isArray(profile.works)?profile.works.length:0)>=40&&'mode' in input&&input.mode==='create')throw new BadRequestException('Достигнут предел портфолио и архива.');
    const works=moved?moved.works:writeStudioDocument(profile.works,workId,input as StudioWorkDocumentDto,new Set(readStudioWorkUploads(app.profile).map(photo=>photo.id)));
    if(moved)await tx.studioApplication.update({where:{id:id.slice(7)},data:{profile:{...privateProfile,studioWorkArchive:moved.archive} as Prisma.InputJsonObject}});

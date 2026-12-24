@@ -3,6 +3,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { RecordsService } from '../src/records/records.service';
 import { ResultsRankingService } from '../src/results/results-ranking.service';
 import { MediaService } from '../src/media/media.service';
+import {StudioApplicationsService} from '../src/site-settings/studio-applications.service';
 import { AdminDeletionService } from '../src/admin-deletion/admin-deletion.service';
 import type { AuthenticatedRequest } from '../src/auth/authenticated-request';
 
@@ -746,4 +747,53 @@ integration('permanent admin deletion on isolated PostgreSQL', () => {
       }),
     ).not.toBeNull();
   }, 30000);
+  async function studioApplicant() {
+    const tag=randomUUID(),id=randomUUID(),participant=await db.user.create({
+      data:{email:tag+'@studio-delete.invalid',passwordHash:'unused'},
+    });
+    const data={id,userId:participant.id,name:'Мастерская '+tag,nameKey:tag,
+      profile:{city:'Тюмень',services:['DSP'],contactUrl:'https://example.test/contact'}};
+    await db.studioApplication.create({data});
+    await db.siteSettings.upsert({where:{id:'default'},update:{},create:{id:'default',branding:{},homepage:{},stream:{},
+      liveResults:{},navigation:{},contacts:{},social:{},seo:{},legal:{},footer:{},registration:{},partners:[]}});
+    const editor=new StudioApplicationsService(db),decide=(action:'ACCEPT'|'DECLINE')=>
+      editor.decide(request.user,id,{action,reason:'Синтетическая проверка'});
+    const preview=await service.preview('user',participant.id,request);
+    const execute=()=>service.remove('user',participant.id,{confirmation:preview.label,fingerprint:preview.fingerprint},request);
+    return {participant,id,execute,decide};
+  }
+
+  it('protects the confirmed studio, its private archive and photo registry at preview and stale confirmation',async()=>{
+    const {participant,id,execute,decide}=await studioApplicant();
+    await decide('ACCEPT');
+    const profile={studioWorkArchive:[{id:randomUUID(),title:'Приватный кейс'}],
+      studioWorkUploads:[{id:randomUUID(),contentType:'image/png'}]};
+    await db.studioApplication.update({where:{id},data:{profile}});
+    await expect(execute()).rejects.toThrow('подтверждённой студии');
+    await expect(service.preview('user',participant.id,request)).rejects.toThrow('подтверждённой студии');
+    expect((await db.studioApplication.findUniqueOrThrow({where:{id}})).profile).toEqual(profile);
+    expect(await db.user.count({where:{id:participant.id}})).toBe(1);
+  });
+
+  it('does not prevent deletion of a pending or declined applicant with no confirmed studio',async()=>{
+    for(const state of ['PENDING','DECLINED']){
+      const {id,participant,execute,decide}=await studioApplicant();
+      if(state==='DECLINED')await decide('DECLINE');
+      await execute();
+      expect(await db.user.count({where:{id:participant.id}})).toBe(0);
+      expect(await db.studioApplication.count({where:{id}})).toBe(0);
+    }
+  });
+
+  it('approval racing permanent deletion never publishes an ownerless card',async()=>{
+    const {id,participant,execute,decide}=await studioApplicant();
+    const [approved,removed]=await Promise.allSettled([decide('ACCEPT'),execute()]);
+    expect([approved.status,removed.status].sort()).toEqual(['fulfilled','rejected']);
+    const survived=approved.status==='fulfilled';
+    const settings=await db.siteSettings.findUniqueOrThrow({where:{id:'default'}});
+    expect((settings.partners as {id:string}[]).some(row=>row.id==='studio-'+id)).toBe(survived);
+    expect(await db.user.count({where:{id:participant.id}})).toBe(Number(survived));
+    expect(await db.studioApplication.count({where:{id,state:'ACCEPTED'}})).toBe(Number(survived));
+  });
+
 });

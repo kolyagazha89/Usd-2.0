@@ -198,6 +198,13 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   expect(enabled).toContainEqual(expect.objectContaining({id:official.id,studioPlacement:'PARTNERS'}));
 
   const moderationSettings=await adminSettings();
+  // Even with no public works and no owner pause, erasing a claimed card
+  // would strand the accepted owner and every future/private archive entry.
+  await adminPatch({_partnersRevision:moderationSettings._partnersRevision,partners:moderationSettings.partners.filter(
+   (p:{id:string})=>p.id!==acceptedId)}).expect(409);
+  await adminPatch({_partnersRevision:moderationSettings._partnersRevision,partners:moderationSettings.partners.map(
+   (p:{id:string})=>p.id===acceptedId?{...p,isPublished:false,studioProfile:null}:p)}).expect(409);
+  expect(await cabinet()).toEqual(initial);
   await adminPatch({_partnersRevision:moderationSettings._partnersRevision,partners:moderationSettings.partners.map(
    (p:{id:string})=>p.id===acceptedId?{...p,isPublished:false}:p)}).expect(200);
   expect((await getPublic()).some((p:{id:string})=>p.id===acceptedId)).toBe(false);

@@ -103,3 +103,25 @@ test('owner pause blocks direct public image bytes before storage access, withou
  await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
  expect(media.readStudioPhoto).toHaveBeenCalledTimes(2);
 });
+
+test('gallery permission and metadata come from one database snapshot; object storage is read after it closes',async()=>{
+ const {service,db,profile,media,settings}=fixture();
+ profile.works=[{title:'Публичная работа',photos:[photo]}];
+ let inSnapshot=false;
+ const readSettings=jest.fn<any>(async()=>{expect(inSnapshot).toBe(true);return settings;});
+ db.siteSettings.findUnique=readSettings;
+ const readApp=db.studioApplication.findFirst;
+ db.studioApplication.findFirst=async(...args:any[])=>{expect(inSnapshot).toBe(true);return readApp(...args);};
+ const snapshot=jest.fn<any>(async(fn:any,options:any)=>{
+  expect(options.isolationLevel).toBe('RepeatableRead');inSnapshot=true;
+  try{return await fn(db);}finally{inSnapshot=false;}
+ });
+ db.$transaction=snapshot;
+ media.readStudioPhoto.mockImplementation(async()=>{expect(inSnapshot).toBe(false);return Buffer.from('picture');});
+ await expect(service.publicPhoto(studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+ expect(readSettings).toHaveBeenCalledTimes(1);
+ expect(readSettings.mock.calls[0][0].select).toMatchObject({partners:true,navigation:true});
+ await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
+ expect(snapshot).toHaveBeenCalledTimes(2);
+ expect(media.readStudioPhoto).toHaveBeenCalledTimes(2);
+});

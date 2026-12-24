@@ -5,7 +5,7 @@ import type {Prisma} from '../generated/prisma/client';
 import {MediaService} from '../media/media.service';
 import {readStudioProfile} from './studio-profile';
 import {asStudioObject,readStudioWorkUploads,studioPhotoStorageKey} from './studio-photo-registry';
-import {siteFeatureEnabled} from './feature-controls';
+import {featureEnabled,featureControlsFromNavigation} from './feature-controls';
 import {fromStudioApplication,publicPartner} from './studio-placement';
 
 export const studioPhotoMaxBytes=5*1024*1024;
@@ -22,7 +22,8 @@ export class StudioGalleryService {
   const app=await db.studioApplication.findFirst({where:{id:id.slice(7),state:'ACCEPTED',partnerId:id,
    ...(owner!==undefined?{userId:owner}:{})},select:{id:true,profile:true}});
   if(!app)throw fileMissing();
-  const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
+  const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:owner===undefined}});
+  if(owner===undefined&&!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw fileMissing();
   const rows=Array.isArray(settings?.partners)?settings.partners:[];
   const row=rows.find(value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&value.id===id) as Record<string,unknown>|undefined;
   if(!row||row.tier!=='STUDIO'||!readStudioProfile(row.studioProfile))throw fileMissing();
@@ -50,23 +51,23 @@ export class StudioGalleryService {
    },{timeout:17000});
  }
 
- private async read(applicationId:string,storedProfile:unknown,photoId:string){
-  const photo=readStudioWorkUploads(storedProfile).find(item=>item.id===photoId);
-  if(!photo)throw fileMissing();
-  return {body:await this.media.readStudioPhoto(studioPhotoStorageKey(applicationId,photoId)),contentType:photo.contentType};
- }
-
- async ownerPhoto(owner:string,id:string,photoId:string){
+ private async photo(id:string,photoId:string,owner?:string){
   if(!validPhoto(photoId))throw fileMissing();
-  const {applicationId,storedProfile}=await this.studio(this.db,id,owner);
-  return this.read(applicationId,storedProfile,photoId);
+  // Never combine an earlier publication flag with a later work/registry.
+  // Read only the authorization metadata inside MVCC, not the object bytes.
+  const reference=await this.db.$transaction(async tx=>{
+   const {applicationId,storedProfile,row}=await this.studio(tx,id,owner);
+   if(owner===undefined){
+    const profile=publicPartner(row,true)?.studioProfile;
+    if(!profile?.works?.some(work=>work.photos?.some(photo=>photo.id===photoId)))throw fileMissing();
+   }
+   const photo=readStudioWorkUploads(storedProfile).find(item=>item.id===photoId);
+   if(!photo)throw fileMissing();
+   return {key:studioPhotoStorageKey(applicationId,photoId),contentType:photo.contentType};
+  },{isolationLevel:'RepeatableRead'});
+  return {body:await this.media.readStudioPhoto(reference.key),contentType:reference.contentType};
  }
 
- async publicPhoto(id:string,photoId:string){
-  if(!validPhoto(photoId)||!await siteFeatureEnabled(this.db,'usdPro'))throw fileMissing();
-  const {applicationId,storedProfile,row}=await this.studio(this.db,id);
-  const profile=publicPartner(row,true)?.studioProfile;
-  if(!profile?.works?.some(work=>work.photos?.some(photo=>photo.id===photoId)))throw fileMissing();
-  return this.read(applicationId,storedProfile,photoId);
- }
+ ownerPhoto(owner:string,id:string,photoId:string){return this.photo(id,photoId,owner);}
+ publicPhoto(id:string,photoId:string){return this.photo(id,photoId);}
 }
