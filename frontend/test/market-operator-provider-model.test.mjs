@@ -47,7 +47,7 @@ test('already applied refund can be flagged for later manual review, without reo
 });
 
 test('confirmed CDEK cancellation permits one full refund, but contradictory or missing proof never releases stock',()=>{
- const shp={...hRead,providerId:'eaa96c7c-de98-47da-9a7e-2ad5bd10842a',trackingNumber:'1234567890',carrierState:'UNKNOWN',observedAt:'2026-12-24T10:00:00Z',state:'TRACKING'};
+ const shp={...hRead,providerId:'eaa96c7c-de98-47da-9a7e-2ad5bd10842a',trackingNumber:'1234567890',carrierState:'UNKNOWN',carrierStatus:'REMOVED',observedAt:'2026-12-24T10:00:00Z',state:'TRACKING'};
  const v={...read,shipment:{...read.shipment,available:false,existing:true},refund:{...read.refund,carrierCancellation:'CONFIRMED'}};
  const cap=providerOperations(v,orderId), h=providerShipment(shp,orderId);
  assert.ok(cap);assert.ok(canOperatorAct({capability:cap,refund:null,shipment:h},'refund-start'));

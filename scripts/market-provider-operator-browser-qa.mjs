@@ -27,7 +27,7 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
  const docId='96596abb-8671-44ed-82cd-a3f0ae3ee11d';
  const docs=()=>({test:true,orderId:id,reviewOnly:conflict,canPrint:!cancel&&!conflict,canCancel:!cancel&&!conflict,waybill:waybill?{kind:'WAYBILL',state:'ACCEPTED',documentId:docId}:null,cancel:cancel?{kind:'CANCEL',state:cancelVerified?'CONFIRMED':'UNKNOWN',documentId:null}:null});
  const refunded=()=>({test:true,state:refundVerified?'SUCCEEDED':'PENDING',fiscalState:refundVerified?'REGISTERED':'AWAITING',currency:'RUB',totalMinor:227010,applied});
- const shipped=()=>({test:true,orderId:id,documentsEnabled:true,state:conflict?'REVIEW':verified?'TRACKING':'UNKNOWN',sellerReference,providerId:verified?providerId:null,trackingNumber:verified?'1234567890':null,carrierState:conflict?'DELIVERED':combo?'UNKNOWN':verified?'REGISTERED':null,observedAt:verified?'2026-12-24T11:00:00Z':null});
+ const shipped=()=>({test:true,orderId:id,documentsEnabled:true,state:conflict?'REVIEW':verified?'TRACKING':'UNKNOWN',sellerReference,providerId:verified?providerId:null,trackingNumber:verified?'1234567890':null,carrierState:conflict?'DELIVERED':combo?'UNKNOWN':verified?'REGISTERED':null,carrierStatus:conflict?'DELIVERED':combo?'REMOVED':verified?'CREATED':null,observedAt:verified?'2026-12-24T11:00:00Z':null});
  await ctx.route('**/*',async r=>{
   const req=r.request(),url=new URL(req.url()),p=url.pathname;
   if(url.origin===base)return r.continue();if(!isCandidateApiRequest(url))return r.abort();
