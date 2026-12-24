@@ -9,17 +9,18 @@ const require=createRequire(resolve(process.env.USD_BROWSER_TOOLING??'node_modul
 const {chromium,webkit}=require('playwright');
 const fixtures=[
  {id:'02ac70f8-8846-4564-9ed0-9f737704d1a1',title:'Монтаж усилителя',description:'Сохраняем старое описание.',url:'https://example.test/legacy'},
- {id:'02ac70f8-8846-4564-9ed0-9f737704d1a2',title:'Настройка DSP',articleFormat:2,articleBlocks:[{kind:'paragraph',text:'Исходный текст статьи'}],url:'https://example.test/article'},
- {id:'02ac70f8-8846-4564-9ed0-9f737704d1a3',title:'Подиум на соревнования',url:'https://example.test/third'},
+ {id:'02ac70f8-8846-4564-9ed0-9f737704d1a2',title:'Настройка DSP',description:'',articleFormat:2,articleBlocks:[{kind:'paragraph',text:'Исходный текст статьи'}],url:'https://example.test/article'},
+ {id:'02ac70f8-8846-4564-9ed0-9f737704d1a3',title:'Подиум на соревнования',description:'',url:'https://example.test/third'},
 ];
-const archived={id:'02ac70f8-8846-4564-9ed0-9f737704d1a4',title:'Архивная работа'};
+const archivedWork={description:'',url:'https://example.test/archive',id:'02ac70f8-8846-4564-9ed0-9f737704d1a4',title:'Архивная работа'};
+const archived={id:archivedWork.id,title:archivedWork.title};
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1';
 const base='/api/studio-applications/me/cabinet';
 const cabinet='/usd-pro?cabinet=1';
 const previewPath=(work)=>'/participant/studio/preview?'+new URLSearchParams({author:id,work:work.id});
 let works,revision,description,capability,failures,failedReads,requests,profileRequests,pack,css;
-const card=(withArchive=true)=>({id,name:'Студия «Контур»',description,isPublished:true,isActive:true,canComposeStudioWork:true,
- ...(capability?{canOrderStudioWorks:true}:{}),...(withArchive?{archivedWorks:[archived]}:{}),revision:String(revision).padStart(64,'0'),
+const card=(withArchive=true)=>({id,name:'Студия «Контур»',description,isPublished:true,isActive:true,ownerHidden:false,canComposeStudioWork:true,
+ ...(capability?{canOrderStudioWorks:true}:{}),...(withArchive?{archivedWorks:works.some(w=>w.id===archived.id)?[]:[archived]}:{}),revision:String(revision).padStart(64,'0'),
  profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services:['DSP'],works}});
 const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
 const server=createServer(async(req,res)=>{
@@ -47,7 +48,7 @@ const server=createServer(async(req,res)=>{
   let body='';for await(const chunk of req)body+=chunk;
   const input=JSON.parse(body);
   if(input.revision!==card().revision)return end(res,{message:'Архив изменился.'},409);
-  assert.equal(input.action,'restore');works=[...works,archived];revision++;
+  assert.equal(input.action,'restore');works=[...works,archivedWork];revision++;
   return end(res,card(false));
  }
  if(pathname===`${base}/${id}`&&req.method==='PATCH'){

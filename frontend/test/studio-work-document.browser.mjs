@@ -10,7 +10,7 @@ const {chromium,webkit}=require('playwright');
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
 const image=await readFile(new URL('../../scripts/qa-fixtures/garage-speaker.png',import.meta.url));
 const cabinet='/usd-pro?view=studios&cabinet=1',stats=[];
-let malformedRead,dropBeforeWrite,truncateFirstSave,failReadback,saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled,ownerHidden;
+let movementStarted,releaseMovement,movementFault,movementWrites,malformedRead,dropBeforeWrite,truncateFirstSave,failReadback,saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled,ownerHidden;
 const card=()=>({id,ownerHidden,name:'Студия «Контур»',description,isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
  revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services,works:saved?[{description:'',...saved}]:[]}});
 const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
@@ -44,8 +44,13 @@ const server=createServer(async(req,res)=>{
   let data='';for await(const b of req)data+=b;
   const input=JSON.parse(data);
   if(input.revision!==card().revision)return end(res,{message:'Кабинет изменился.'},409);
+  movementWrites.push(input.action);
+  if(movementStarted){await new Promise(resolve=>{releaseMovement=resolve;movementStarted();movementStarted=undefined;});}
+  if(movementFault==='empty-success'){movementFault='';return end(res,{success:true});}
   if(input.action==='withdraw'){archived=saved;saved=null}else{saved=archived;archived=null}
-  revision++;return end(res,card());
+  revision++;
+  if(movementFault==='lost'){movementFault='';failReadback=true;return end(res,{message:'Соединение прервалось'},503);}
+  const {archivedWorks:privateIndex,...legacyResponse}=card();return end(res,legacyResponse);
  }
  if(path.endsWith('/document')&&req.method==='PATCH'){
   let data='';for await(const b of req)data+=b;
@@ -77,7 +82,7 @@ try{
  for(const [browserType,application] of [[chromium,process.env.USD_CHROMIUM_PATH],...(process.env.USD_WEBKIT_PATH?[[webkit,process.env.USD_WEBKIT_PATH]]:[])]){
  const browser=await browserType.launch({executablePath:application||undefined,...(browserType===chromium?{args:['--no-sandbox']}:{})});
  try{for(const width of (process.env.USD_TEST_WIDTHS??'375,390,430,768,1024,1440,1920').split(',').map(Number)){
-  malformedRead=null;dropBeforeWrite=false;truncateFirstSave=true;failReadback=false;saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;ownerHidden=false;
+  movementFault="";movementWrites=[];malformedRead=null;dropBeforeWrite=false;truncateFirstSave=true;failReadback=false;saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;ownerHidden=false;
   const page=await browser.newPage({viewport:{width,height:width<500?812:920}});page.setDefaultTimeout(7500);
   try{
    await page.goto(origin+cabinet);await page.getByRole('heading',{name:'Студия «Контур»',exact:true}).waitFor();
@@ -195,11 +200,24 @@ try{
    await page.goto(origin+'/usd-pro/'+id+'/works/'+saved.id);await page.getByRole('heading',{name}).waitFor();await page.locator('strong').filter({hasText:'После настройки'}).waitFor();
    const publicId=saved.id;
    await page.goto(origin+cabinet);await openWork(saved.title);
-   await page.locator('summary').filter({hasText:'Публикация работы'}).click();await page.getByRole('button',{name:'Убрать в архив'}).click();await page.getByRole('button',{name:'Подтвердить перенос в архив'}).click();
-   await page.locator('summary').filter({hasText:'Архив работ'}).click();assert.equal(saved,null);
+   await page.locator('summary').filter({hasText:'Публикация работы'}).click();await page.getByRole('button',{name:'Убрать в архив'}).click();const archive=page.getByRole('button',{name:'Подтвердить перенос в архив'});
+   movementFault='empty-success';await archive.click();
+   await page.getByText('Работа осталась в портфолио.',{exact:true}).waitFor();await editor.waitFor();
+   assert.equal(saved.id,publicId);assert.deepEqual(movementWrites,['withdraw']);
+   await page.getByRole('button',{name:'Убрать в архив'}).click();movementFault='lost';const firstReceipt=new Promise(resolve=>{movementStarted=resolve;});await archive.click();await firstReceipt;
+   try{assert.equal(await page.getByRole('button',{name:'Оставить в портфолио'}).isDisabled(),true,'an in-flight withdrawal cannot be cancelled like a local prompt');}
+   finally{releaseMovement();}
+   const checkMovement=page.getByRole('button',{name:'Проверить, где работа',exact:true});await checkMovement.waitFor();
+   assert.equal(await page.getByRole('button',{name:'Сохранить на сайте'}).isDisabled(),true);
+   if(process.env.USD_STUDIO_MOVEMENT_PROOF){await mkdir(process.env.USD_STUDIO_MOVEMENT_PROOF,{recursive:true});await checkMovement.scrollIntoViewIfNeeded();await page.screenshot({path:resolve(process.env.USD_STUDIO_MOVEMENT_PROOF,browserType.name()+'-'+width+'-archive.png')});}
+   await checkMovement.click();
+   await page.locator('summary').filter({hasText:'Архив работ'}).click();assert.equal(saved,null);assert.deepEqual(movementWrites,['withdraw','withdraw']);
    const profileDescription=page.getByRole('textbox',{name:'О студии'});
    await profileDescription.fill('Несохранённое описание кабинета');
-   await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await editWork(name).waitFor();assert.equal(saved.title,name);assert.equal(saved.id,publicId);
+   movementFault='lost';await page.getByRole('button',{name:'Вернуть в портфолио'}).click();await checkMovement.waitFor();
+   assert.equal(await page.getByRole('button',{name:'Вернуть в портфолио'}).count(),0);
+   await checkMovement.click();await editWork(name).waitFor();
+   assert.deepEqual(movementWrites,['withdraw','withdraw','restore'],'checks only read; no duplicate movement');assert.equal(saved.title,name);assert.equal(saved.id,publicId);
    assert.equal(await profileDescription.inputValue(),'Несохранённое описание кабинета');
    assert.equal(profileWrites.length,1,'restoring an article must not save unsaved profile form fields');
    // The old description-only work opens in the same writer. Save only its title

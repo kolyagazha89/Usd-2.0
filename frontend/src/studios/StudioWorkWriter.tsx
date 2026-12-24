@@ -14,6 +14,7 @@ import type {StudioCabinetCard} from './StudioCabinet';
 import {openWork,readWorkRecovery,studioDraftKey,syncStudioProjectLink,type StudioDraft} from './studio-document-draft';
 import {preparePhoto,validPhoto} from './studio-photo-preparation';
 import {studioSaveReceipt,verifiedStudioCabinet} from './studio-save-receipt';
+import {inspectStudioMove} from './studio-work-movement';
 import './studio-work-writer.css';
 type Engine=ReturnType<typeof mountDocument>;
 type Photo=Extract<DocumentBlock,{kind:'image'}>;
@@ -47,7 +48,8 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
  const [saving,setSaving]=useState(false),saveLock=useRef(false),[busy,setBusy]=useState(false),[pending,setPending]=useState<Pending>();
  const activeUpload=useRef<Pending|undefined>(undefined),dirty=useRef(!!recovery),[storageFailed,setStorageFailed]=useState(false);
  const [uncertain,setUncertain]=useState(!!recovery?.pendingSave);
- const locked=saving||uncertain;
+ const [archiveUnknown,setArchiveUnknown]=useState(false);
+ const locked=saving||uncertain||archiveUnknown;
  const draftRef=useRef(draft);draftRef.current=draft;
  const otherPhotos=(card.profile.works??[]).filter(w=>w.id!==work?.id).reduce((n,w)=>n+(w.photos?.length??0),0);
  useEffect(()=>{alive.current=true;const warn=(e:BeforeUnloadEvent)=>{if(dirty.current||activeUpload.current){e.preventDefault();e.returnValue=''}};
@@ -56,7 +58,7 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
   try{const raw=JSON.stringify(next);if(raw.length>524288)throw Error();sessionStorage.setItem(key,raw);setStorageFailed(false)}catch{setStorageFailed(true)}
  }
  function change(patch:Partial<StudioDraft>){
-  if(saveLock.current||draftRef.current.pendingSave)return;
+  if(saveLock.current||archiveUnknown||draftRef.current.pendingSave)return;
   dirty.current=true;setNotice('');const next={...draftRef.current,...patch};draftRef.current=next;setDraft(next);
   storeCopy(next);
  }
@@ -122,11 +124,18 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
   setConflict(false);compare(null);setError('');
  }
  async function withdraw(){
-  if(!archiveConfirm||saveLock.current||activeUpload.current||replaceLock.current)return;
+  if((!archiveUnknown&&!archiveConfirm)||saveLock.current||activeUpload.current||replaceLock.current)return;
   saveLock.current=true;setSaving(true);
-  try{await apiPatch('/studio-applications/me/cabinet/'+encodeURIComponent(card.id)+'/works/'+encodeURIComponent(draft.workId)+'/visibility',{revision:draft.revision,action:'withdraw'});
-   if(alive.current){dirty.current=false;try{sessionStorage.removeItem(key)}catch{}window.location.replace(studioCabinetPath)}
-  }catch(e){if(alive.current){setError(e instanceof Error?e.message:'Не удалось убрать работу.');if((e as {status?:number}).status===409)setConflict(true)}}
+  setError('');setNotice('');
+  try{
+   const receipt=await inspectStudioMove(card.id,draft.workId,'withdraw',draft.revision,archiveUnknown);
+   if(!alive.current)return;
+   if(!receipt){setArchiveUnknown(true);setError('Не удалось проверить перенос в архив. Новая отправка не нужна.');return}
+   setArchiveUnknown(false);askArchive(false);
+   if(receipt.location==='archive'){dirty.current=false;try{sessionStorage.removeItem(key)}catch{}window.location.replace(studioCabinetPath);return}
+   if(receipt.card.revision!==draft.revision){compare(receipt.card);setConflict(true);setError('Работа осталась в портфолио. Проверьте свежую версию перед изменением.')}
+   else setNotice('Работа осталась в портфолио.');
+  }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Не удалось убрать работу.')}
   finally{saveLock.current=false;if(alive.current)setSaving(false)}
  }
  function confirmed(next:StudioCabinetCard,current:StudioDraft){
@@ -158,7 +167,7 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
   if(alive.current)setError('Не удалось проверить сохранение. Текст остаётся в редакторе. Повторите проверку, когда появится связь.');
  }
  async function save(){
-  if(conflict||saveLock.current||activeUpload.current||replaceLock.current)return;
+  if(conflict||archiveUnknown||saveLock.current||activeUpload.current||replaceLock.current)return;
   const current=syncStudioProjectLink(draftRef.current);
   setError('');setNotice('');
   if(current.pendingSave){
@@ -196,20 +205,20 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
  </main>}
  <article className="usd-studio-manuscript" hidden={previewing}>
   <header ref={header}><Link className="u-back" to={studioCabinetPath} aria-label="Кабинет студии">Кабинет студии</Link>
-  <button type="button" className="u-btn u-primary" disabled={saving||!!pending||replacing||conflict} onClick={()=>void save()}>{saving?'Сохраняем…':uncertain?'Проверить сохранение':publicPortfolio(card)?(mode==='create'?'Опубликовать работу':'Сохранить на сайте'):'Сохранить работу'}</button></header>
+  <button type="button" className="u-btn u-primary" disabled={saving||archiveUnknown||!!pending||replacing||conflict} onClick={()=>void save()}>{saving?'Сохраняем…':uncertain?'Проверить сохранение':publicPortfolio(card)?(mode==='create'?'Опубликовать работу':'Сохранить на сайте'):'Сохранить работу'}</button></header>
   <section className="usd-studio-writing-column"><p className="usd-studio-byline">{card.name} · Портфолио</p>
   {uncertain&&!saving&&<div className="usd-studio-save-recovery">
    <p role={error?'alert':'status'}>{error||notice||'Проверьте, сохранилась ли работа на сайте.'}</p>
    <button type="button" className="usd-studio-preview-toggle" onClick={()=>{releasePending(draftRef.current);setError('');setNotice('Можно продолжить писать. При сохранении проверим версию на сайте.')}}>Продолжить редактирование</button></div>}
   <textarea ref={titleField} rows={1} className="usd-studio-title" aria-label="Название работы" placeholder="Название работы" maxLength={100} disabled={locked} value={draft.title} onChange={e=>change({title:e.target.value.replace(/\r?\n/g,' ')})}/>
-  <button className="usd-studio-preview-toggle" type="button" disabled={saving||!!pending||replacing}
+  <button className="usd-studio-preview-toggle" type="button" disabled={saving||archiveUnknown||!!pending||replacing}
    onPointerDown={e=>{if(e.button===0)e.preventDefault()}} onClick={e=>{const focused=document.activeElement;returnTarget.current=focused instanceof HTMLElement&&focused!==document.body?focused:e.currentTarget;showPreview()}}>Предпросмотр</button>
   <div hidden={previewing}><UnifiedArticleDocument key={documentKey} theme="dark" blocks={draft.blocks} readOnly={locked} stickyHeader={()=>header.current} onMount={value=>{engine.current=value}}
     onChange={blocks=>change({blocks})} renderPhoto={preview} onFiles={files} suspended={previewing}/></div>
   {pending&&<div role={pending.error?'alert':'status'}>{pending.error??'Загружаем фотографии…'}{!busy&&<>
    <button type="button" onClick={()=>void upload(pending)}>Повторить загрузку</button>
    <button type="button" onClick={()=>{engine.current?.cancelPhotos(pending.anchor);activeUpload.current=undefined;setPending(undefined)}}>Отменить вставку</button></>}</div>}
-  <details><summary>Фотографии и ссылка на проект</summary>
+  <details className="usd-studio-writing-disclosure"><summary>Фотографии и ссылка на проект</summary>
    {photos.length>0&&<fieldset disabled={locked}><legend>Обложка работы</legend>
     {photos.map((p,i)=><div className="usd-studio-photo-settings" key={p.assetId}><label><input type="radio" name="studio-cover" checked={photos.some(x=>x.cover)?!!p.cover:i===0}
       onChange={()=>engine.current?.setCover(p.assetId)}/>{p.caption||'Фото '+(i+1)}</label>
@@ -219,11 +228,13 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
      <button type="button" disabled={replacing} className="u-text-link" onClick={()=>modifyPhoto(p.assetId,null)}>Убрать фото {i+1}</button></div>)}</fieldset>}
    <label>Ссылка на проект<input type="url" disabled={locked} value={draft.url} maxLength={500} onChange={e=>change({url:e.target.value})}/></label>
   </details>
-  {mode==='edit'&&work?.articleFormat===2&&<details><summary>Публикация работы</summary>
-   {!archiveConfirm?<button type="button" disabled={saving||dirty.current||!!pending||replacing||conflict} onClick={()=>askArchive(true)}>Убрать в архив</button>:
+  {mode==='edit'&&work?.articleFormat===2&&<details className="usd-studio-writing-disclosure"><summary>Публикация работы</summary>
+   {archiveUnknown?<div className="usd-studio-save-recovery">
+    <p role="alert">{error||'Проверяем, где работа.'}</p>
+    <button className="usd-studio-preview-toggle" type="button" disabled={saving} onClick={()=>void withdraw()}>Проверить, где работа</button></div>:!archiveConfirm?<button className="usd-studio-preview-toggle" type="button" disabled={saving||dirty.current||!!pending||replacing||conflict} onClick={()=>askArchive(true)}>Убрать в архив</button>:
     <><p>Работа исчезнет из портфолио. Текст и фото останутся в архиве кабинета.</p>
-    <button type="button" disabled={saving||dirty.current||!!pending||replacing||conflict} onClick={()=>void withdraw()}>Подтвердить перенос в архив</button>
-    <button type="button" onClick={()=>askArchive(false)}>Оставить в портфолио</button></>}</details>}
+    <button className="usd-studio-preview-toggle" type="button" disabled={saving||dirty.current||!!pending||replacing||conflict} onClick={()=>void withdraw()}>Подтвердить перенос в архив</button>
+    <button className="usd-studio-preview-toggle" type="button" disabled={saving} onClick={()=>askArchive(false)}>Оставить в портфолио</button></>}</details>}
   {conflict&&<section aria-label="Сверка версий"><h3>Кабинет изменился</h3>
    {!comparison?<button type="button" disabled={checking} onClick={()=>void readFresh()}>Сравнить с текущей версией</button>:<>
     {freshWork?<><h4>Сейчас на сайте: {freshWork.title}</h4><ArticleBody articleFormat={freshWork.articleFormat} blocks={openWork(freshWork,comparison.revision!).blocks} renderPhoto={p=><PhotoPreview studioId={card.id} photo={{id:p.assetId,caption:p.alt}}/>}/></>:<p>{comparison.archivedWorks?.some(w=>w.id===draft.workId)?'Работа теперь в архиве. Ваш текст остался в черновике.':'Этой работы больше нет в портфолио.'}</p>}
@@ -231,6 +242,6 @@ export default function StudioWorkWriter({account,card,work,requestedId,previewi
     {freshWork&&<button type="button" onClick={()=>resolveConflict(false)}>Отказаться от моих правок и открыть текущую</button>}</>}
    </section>}
   {storageFailed&&<p role="alert">Копия черновика недоступна на устройстве. Не закрывайте страницу до сохранения.</p>}
-  {!uncertain&&error&&<p role="alert">{error}</p>}{!uncertain&&notice&&<p role="status">{notice}</p>}
+  {!uncertain&&!archiveUnknown&&error&&<p role="alert">{error}</p>}{!uncertain&&notice&&<p role="status">{notice}</p>}
   </section></article></>;
 }
