@@ -1,5 +1,6 @@
-import {buildCommercialPayment,fiscalPolicyDigest,sealCommercialPayment,openCommercialPayment,validateCommercialObservation} from './market-commercial-payment-snapshot';
+import {buildCommercialPayment,fiscalPolicyDigest,sealCommercialPayment,openCommercialPayment,openCommercialPaymentBound,validateCommercialObservation,assertCommercialSnapshotOrder} from './market-commercial-payment-snapshot';
 import {randomUUID} from 'node:crypto';
+import {commercialFiscalRevision} from './market-commercial-fiscal-admission';
 import type {LivePaymentObservation} from './provider-live/yookassa-live';
 const order={id:'order',warehouseId:'wh',receivingMethod:'PICKUP' as const,stageId:null,goodsMinor:12345,feeMinor:0,totalMinor:12345,currency:'RUB',
  expiresAt:new Date('2026-01-01T10:05:00Z'),lines:[{inventory:{skuId:'sku'},title:'Товар',variant:'Чёрный · M',quantity:1,priceMinor:12345}]};
@@ -36,4 +37,41 @@ test.each([
  {...evidence,capturedAtMs:now+60_000},{...evidence,observedAtMs:now+60_000},
 ])('incomplete or contradictory typed proof cannot authorize payment/release #%#',raw=>{
  expect(()=>validateCommercialObservation(frozen,raw as LivePaymentObservation,now)).toThrow('Снимок коммерческой');
+});
+
+test('accepted delivery contributes one exact service receipt line and its immutable server quote id',()=>{
+ const courier={...order,receivingMethod:'COURIER' as const,deliveryQuoteId:'accepted-quote',deliveryQuoteExpiresAt:new Date('2026-01-01T10:06:00Z'),feeMinor:456,totalMinor:12801};
+ const input={requestKey:randomUUID(),merchant,classifications:[{skuId:'sku',vatCode:1,marking:'NOT_REQUIRED' as const}],deliveryVatCode:2};
+ const intent=buildCommercialPayment(courier,operation,now,'fixture@example.invalid',input);
+ expect(intent.receiving).toEqual({method:'COURIER',warehouseId:'wh',deliveryQuoteId:'accepted-quote'});
+ expect(intent.lines.find(line=>line.kind==='DELIVERY')).toEqual({kind:'DELIVERY',description:'Доставка заказа',quantity:1,unitMinor:456,vatCode:2,paymentSubject:'service',marking:'NOT_APPLICABLE'});
+ expect(()=>assertCommercialSnapshotOrder(intent,courier)).not.toThrow();
+ expect(()=>assertCommercialSnapshotOrder(intent,{...courier,deliveryQuoteId:'another'})).toThrow('Снимок коммерческой');
+ expect(()=>assertCommercialSnapshotOrder(intent,{...courier,feeMinor:1})).toThrow('Снимок коммерческой');
+ expect(()=>buildCommercialPayment(courier,operation,now,'fixture@example.invalid',{...input,deliveryVatCode:undefined})).toThrow('Фискальные настройки');
+ expect(()=>buildCommercialPayment({...courier,deliveryQuoteExpiresAt:new Date(now)},operation,now,'fixture@example.invalid',input)).toThrow('Фискальные настройки');
+ expect(()=>buildCommercialPayment(order,operation,now,'fixture@example.invalid',input)).toThrow('Фискальные настройки');
+ const free={...courier,feeMinor:0,totalMinor:order.totalMinor};
+ expect(buildCommercialPayment(free,operation,now,'fixture@example.invalid',{...input,deliveryVatCode:undefined}).lines).toHaveLength(1);
+});
+
+test('encrypted revision binding retains historical v1 readability but new v2 pins the exact approval IDs',()=>{
+ const previous=process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY;
+ try{
+  process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY=Buffer.alloc(32,7).toString('base64url');
+  const classifications=[{skuId:'sku',vatCode:1,marking:'NOT_REQUIRED' as const,fiscalApprovalId:'fiscal-1',markingApprovalId:'mark-1'}];
+  const revision=commercialFiscalRevision({merchant,classifications},['sku'],0);
+  expect(commercialFiscalRevision({merchant,classifications:[{...classifications[0],fiscalApprovalId:'fiscal-2'}]},['sku'],0)).not.toBe(revision);
+  expect(commercialFiscalRevision({merchant,classifications:[{...classifications[0],markingApprovalId:'mark-2'}]},['sku'],0)).not.toBe(revision);
+  expect(()=>commercialFiscalRevision({merchant,classifications:[{...classifications[0],marking:'REQUIRED'}]},['sku'],0)).toThrow('фискальные');
+  expect(()=>commercialFiscalRevision({merchant,classifications},['sku'],1)).toThrow('фискальные');
+  expect(()=>commercialFiscalRevision({merchant,classifications,deliveryVatCode:1},['sku'],0)).toThrow('фискальные');
+  const row={orderId:order.id,id:frozen.operationId,snapshotDigest:frozen.digest,snapshotCipher:sealCommercialPayment(frozen,revision),
+   shopId:merchant.shopId,amountMinor:order.totalMinor,currency:'RUB',fiscalPolicyHash:fiscalPolicyDigest(frozen,revision)};
+  expect(openCommercialPaymentBound(row)).toEqual({intent:frozen,approvalRevision:revision});
+  expect(openCommercialPayment(row)).toEqual(frozen);
+  expect(()=>openCommercialPayment({...row,fiscalPolicyHash:fiscalPolicyDigest(frozen)})).toThrow('Снимок коммерческой');
+  expect(()=>openCommercialPayment({...row,snapshotCipher:row.snapshotCipher.replace(/^v2/, 'v1')})).toThrow('Снимок коммерческой');
+  expect(openCommercialPaymentBound({...row,snapshotCipher:sealCommercialPayment(frozen),fiscalPolicyHash:fiscalPolicyDigest(frozen)})).toEqual({intent:frozen,approvalRevision:undefined});
+ }finally{if(previous===undefined)delete process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY;else process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY=previous}
 });

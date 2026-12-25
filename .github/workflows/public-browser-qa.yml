@@ -389,3 +389,57 @@ jobs:
             candidate-market-split-settlement-*/
             candidate-navigation-cms/
           retention-days: 7
+
+  candidate-market-commercial:
+    name: candidate-market-commercial (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_BROWSER: ${{ matrix.engine }}
+      USD_BROWSER_ENGINE: ${{ matrix.engine }}
+      USD_QA_WIDTHS: '320,390,1440'
+      USD_QA_ARTIFACTS: candidate-commercial-operator
+      USD_COMMERCIAL_CHECKOUT_SCREENSHOTS: candidate-commercial-checkout
+      USD_COMMERCIAL_STOREFRONT_SCREENSHOTS: candidate-commercial-storefront
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser and component dependencies
+        run: |
+          npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1 @axe-core/playwright@4.14.0
+          npm ci --ignore-scripts --prefix frontend
+          npm ci --ignore-scripts --prefix backend
+      - name: Verify actual commercial component interaction with isolated provider responses
+        run: |
+          set -eu
+          (cd frontend && VITE_API_URL=https://api.usd-russia.ru node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5187 --strictPort) > /tmp/market-fixture.log 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5187/test/fixtures/market-commercial-checkout.html > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5187/test/fixtures/market-commercial-checkout.html > /dev/null
+          node scripts/market-commercial-checkout-browser-qa.mjs
+      - name: Verify actual storefront admission and interrupted checkout journey
+        run: USD_QA_WIDTHS=390,1440 node scripts/run-market-commercial-storefront-browser-qa.mjs
+      - name: Verify actual operator projection and accessibility
+        run: node --import ./backend/node_modules/tsx/dist/loader.mjs scripts/market-commercial-operator-browser-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: market-commercial-${{ matrix.engine }}-${{ github.run_attempt }}
+          path: |
+            candidate-commercial-checkout/
+            candidate-commercial-storefront/
+            candidate-commercial-operator/
+          retention-days: 7

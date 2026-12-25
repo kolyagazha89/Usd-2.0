@@ -26,3 +26,18 @@ test('authenticated active buyer sees only their own rows; missing order and own
  tx.$queryRaw.mockResolvedValueOnce([]);await expect(service.list(actor)).rejects.toBeInstanceOf(ForbiddenException);
  await expect(service.list({role:'JUDGE',sub:'j'} as any)).rejects.toBeInstanceOf(ForbiddenException);
 });
+
+test('physical issue and fiscal settlement are separate; an inconsistent handover never proves delivery',()=>{
+ const line={...held.lines[0],inventoryId:'stock-1'},handover={issuedAt:now,amountMinor:10000,fiscalState:'CLAIMED',fiscalReceipt:null,lines:[{orderLineId:line.id,quantity:1,movement:{kind:'ISSUE',inventoryId:line.inventoryId,onHandDelta:-1,reservedDelta:-1}}]};
+ const row={...held,state:'FUNDS_CONFIRMED',paymentIntent:{...intent,state:'VERIFIED_PAID',lastOutcome:'SUCCEEDED'},lines:[line],fulfillment:{prepaymentState:'REGISTERED',assembledAt:now,prepaymentReceipt:{kind:'PREPAYMENT',orderId:held.id,amountMinor:10000}},handovers:[]};
+ expect(commercialBuyerOrder(row as any,now)).toMatchObject({fulfillmentStatus:'READY_FOR_PICKUP',prepaymentStatus:'REGISTERED',settlementStatus:'NOT_STARTED',issuedUnits:0});
+ expect(commercialBuyerOrder({...row,handovers:[handover]} as any,now)).toMatchObject({fulfillmentStatus:'ISSUED',settlementStatus:'AWAITING',issuedUnits:1});
+ expect(commercialBuyerOrder({...row,handovers:[{...handover,fiscalState:'REGISTERED',fiscalReceipt:{kind:'SETTLEMENT',orderId:held.id,amountMinor:999}}]} as any,now)).toMatchObject({fulfillmentStatus:'ISSUED',settlementStatus:'REVIEW'});
+ expect(commercialBuyerOrder({...row,handovers:[handover,handover]} as any,now)).toMatchObject({fulfillmentStatus:'REVIEW',issuedUnits:null});
+});
+
+test('refunds require matching fiscal evidence; a full refund never offers payment or cancellation',()=>{
+ const base={...held,state:'REFUNDED',paidAt:now,paymentIntent:{...intent,state:'VERIFIED_PAID',lastOutcome:'SUCCEEDED'},refundIntents:[{state:'REGISTERED',amountMinor:10000,refundReceipt:{kind:'REFUND',orderId:held.id,amountMinor:10000}}]};
+ expect(commercialBuyerOrder(base as any,now)).toMatchObject({paymentStatus:'REFUNDED',refundStatus:'REFUNDED',refundedMinor:10000,canStartPayment:false,canCancel:false});
+ expect(commercialBuyerOrder({...base,refundIntents:[{...base.refundIntents[0],refundReceipt:null}]} as any,now)).toMatchObject({paymentStatus:'REVIEW',refundStatus:'REVIEW',refundedMinor:null});
+});

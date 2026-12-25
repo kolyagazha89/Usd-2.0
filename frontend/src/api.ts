@@ -203,6 +203,8 @@ export function apiGetFreshStudioSettings<T>(){return request<T>('/site-settings
 export function apiGetFreshStudioCompactSettings<T>(){return request<T>('/site-settings/public?view=compact',{cache:'no-store'});}
 export function apiReadStudioCatalog<T>(path:string){return request<T>(path,{cache:'no-store'});}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
+/** Financial/other one-shot writes must not be automatically repeated after a 401. */
+export async function apiPostOnce<T=unknown>(path:string,body:unknown){return request<T>(path,{method:'POST',body:JSON.stringify(body)},false);}
 /** Test-only provider intent: unlike general POST, a lost response must never be resubmitted by this client. */
 export async function apiPostTestPostIssue<T>(path:string,body:unknown){return request<T>(path,{method:'POST',body:JSON.stringify(body)},false);}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}

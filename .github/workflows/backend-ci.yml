@@ -164,6 +164,62 @@ jobs:
         if: ${{ always() && steps.install.outcome == 'success' }}
         run: npm audit --omit=dev --audit-level=high
 
+  commercial-postgres18:
+    name: Commercial custody, checkout and refunds on PostgreSQL 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_template
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: usd_market_template
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d usd_market_template"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - name: Install dependencies
+        run: bash ../scripts/ci-backend-install.sh
+      - name: Generate the exact Prisma client and apply all migrations
+        run: |
+          npx --no-install prisma generate
+          npx --no-install prisma migrate deploy
+      - name: Exercise isolated commercial stores on the exact production database major
+        run: |
+          set -eu
+          while read -r env_name db fixture; do
+            createdb -T usd_market_template "$db"
+            env "$env_name=postgresql://postgres:postgres@127.0.0.1:5432/$db" TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs "../scripts/$fixture"
+            dropdb "$db"
+          done <<'FIXTURES'
+          USD_MARKET_COMMERCIAL_TEST_DATABASE_URL usd_market_commercial_core_test qa-market-commercial-core-db.mjs
+          USD_MARKET_TEST_DATABASE_URL usd_market_marking_test qa-market-marking-db.mjs
+          USD_MARKET_DELIVERY_TEST_DATABASE_URL usd_market_delivery_draft_test qa-market-commercial-delivery-draft-db.mjs
+          USD_MARKET_FULFILLMENT_TEST_DATABASE_URL usd_market_fulfillment_test qa-market-commercial-fulfillment-db.mjs
+          USD_MARKET_COMMERCIAL_CATALOG_TEST_DATABASE_URL usd_market_commercial_catalog_test qa-market-commercial-catalog-db.mjs
+          USD_MARKET_COMMERCIAL_OPERATOR_TEST_DATABASE_URL usd_market_commercial_operator_test qa-market-commercial-operator-db.mjs
+          USD_MARKET_OPERATOR_FULFILLMENT_TEST_DATABASE_URL usd_market_operator_fulfillment_test qa-market-commercial-operator-fulfillment-db.mjs
+          USD_MARKET_REFUND_TEST_DATABASE_URL usd_market_refund_test qa-market-commercial-refund-db.mjs
+          FIXTURES
+
   runtime-image-smoke:
     name: Production image (Prisma CLI, non-root, no dev tools)
     runs-on: ubuntu-latest

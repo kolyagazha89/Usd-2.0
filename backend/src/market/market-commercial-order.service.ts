@@ -1,6 +1,9 @@
 import {createHash,randomUUID} from 'node:crypto';
+import type {CommercialDeliveryDraftService,CommercialDeliveryClaim} from './delivery/commercial-delivery-draft';
 import {LiveYooKassaError,type LivePaymentIntent,type LivePaymentObservation,type LiveYooKassaMerchant} from './provider-live/yookassa-live';
-import {buildCommercialPayment,fiscalPolicyDigest,sealCommercialPayment,openCommercialPayment,validateCommercialObservation,assertCommercialSnapshotOrder,type CommercialPaymentAdmission} from './market-commercial-payment-snapshot';
+import {buildCommercialPayment,fiscalPolicyDigest,sealCommercialPayment,openCommercialPayment,openCommercialPaymentBound,validateCommercialObservation,assertCommercialSnapshotOrder} from './market-commercial-payment-snapshot';
+import {commercialAdmissionAllowed} from './market-commercial-config';
+import {commercialFiscalRevision,type CommercialFiscalAdmissionPort} from './market-commercial-fiscal-admission';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -27,10 +30,10 @@ function onlineCommercial(){
 }
 function newSale(){
  onlineCommercial();
- if(!realStockEnabled())throw new ServiceUnavailableException('Рабочий склад не готов.');
+ if(!realStockEnabled()||!commercialAdmissionAllowed())throw new ServiceUnavailableException('Коммерческая продажа пока недоступна.');
 }
 const orderSelect={
- id:true,ownerId:true,warehouseId:true,warehouseLabel:true,receivingMethod:true,stageId:true,locationLabel:true,
+ id:true,ownerId:true,warehouseId:true,warehouseLabel:true,receivingMethod:true,stageId:true,deliveryQuoteId:true,deliveryQuoteExpiresAt:true,locationLabel:true,
  requestKey:true,requestDigest:true,state:true,currency:true,goodsMinor:true,feeMinor:true,totalMinor:true,createdAt:true,expiresAt:true,
  paidAt:true,closedAt:true,
  lines:{select:{id:true,inventoryId:true,skuCode:true,title:true,variant:true,color:true,size:true,photoAssetId:true,
@@ -39,31 +42,63 @@ const orderSelect={
  paymentIntent:true,
 } satisfies Prisma.MarketCommercialOrderSelect;
 type Order=Prisma.MarketCommercialOrderGetPayload<{select:typeof orderSelect}>;
-export type CommercialReserveInput={
+type LocalReserveInput={
  requestKey:string;warehouseId:string;receivingMethod:'PICKUP'|'EVENT';stageId?:string;
- items:unknown;quotedTotalMinor:number;
+ items:unknown;quotedTotalMinor:number;draftId?:never;quoteId?:never;
 };
+type CourierReserveInput={
+ requestKey:string;receivingMethod:'COURIER';draftId:string;quoteId:string;quotedTotalMinor:number;
+ warehouseId?:never;stageId?:never;items?:never;
+};
+export type CommercialReserveInput=LocalReserveInput|CourierReserveInput;
 type MerchantPort=LiveYooKassaMerchant;
 
-function planned(input:CommercialReserveInput){
- const {requestKey,receivingMethod,quotedTotalMinor}=input;
- if(!uuid(requestKey))throw new BadRequestException('Некорректный номер операции.');
- if(receivingMethod!=='PICKUP'&&receivingMethod!=='EVENT')
-  throw new BadRequestException('Этот способ получения ещё не подключён к коммерческому оформлению.');
- if(receivingMethod!=='EVENT'&&input.stageId!==undefined)throw new BadRequestException('Этап указан для другого способа получения.');
- const warehouseId=marketKey(input.warehouseId),stageId=receivingMethod==='EVENT'?marketKey(input.stageId):null;
- if(!Number.isSafeInteger(quotedTotalMinor)||quotedTotalMinor<1||quotedTotalMinor>100_000_000)throw new BadRequestException('Проверьте итог корзины.');
- const basket=normalizeMarketBasket(input.items),attributes=expectedSkuAttributes(input.items);
+// Internal, transactional delivery-draft boundary. Only the server-side persisted CDEK
+// draft service implements it. This is not a provider estimate or a buyer-supplied fee.
+type CommercialDeliveryDraftPort=Pick<CommercialDeliveryDraftService,'claimForReserve'|'bindReserved'|'requireReservedDelivery'>;
+const maxCommercialTotal=100_100_000;
+export function commercialBasketDetails(items:unknown){
+ const basket=normalizeMarketBasket(items),attributes=expectedSkuAttributes(items);
  const prices=new Map<string,number>(),paired=new Map<string,boolean>();
- for(const line of input.items as {skuId:string;expectedPriceMinor:unknown;expectedColor?:unknown;expectedSize?:unknown}[]){
+ for(const line of items as {skuId:string;expectedPriceMinor:unknown;expectedColor?:unknown;expectedSize?:unknown}[]){
   const p=line.expectedPriceMinor,previous=prices.get(line.skuId),pair=line.expectedColor!==undefined||line.expectedSize!==undefined;
   if(typeof p!=='number'||!Number.isSafeInteger(p)||p<1||p>maxUnitPriceMinor||(previous!==undefined&&previous!==p)||
    (paired.has(line.skuId)&&paired.get(line.skuId)!==pair))throw new BadRequestException('Проверьте цены и варианты перед резервом.');
   prices.set(line.skuId,p);paired.set(line.skuId,pair);
  }
+ return {basket,prices,attributes};
+}
+function planned(input:CommercialReserveInput){
+ const {requestKey,receivingMethod,quotedTotalMinor}=input;
+ if(!uuid(requestKey))throw new BadRequestException('Некорректный номер операции.');
+ if(!Number.isSafeInteger(quotedTotalMinor)||quotedTotalMinor<1||quotedTotalMinor>maxCommercialTotal)throw new BadRequestException('Проверьте итог корзины.');
+ if(receivingMethod==='COURIER'){
+  if(input.warehouseId!==undefined||input.stageId!==undefined||input.items!==undefined)
+   throw new BadRequestException('Используйте только принятую котировку доставки.');
+  const draftId=marketKey(input.draftId),quoteId=marketKey(input.quoteId);
+  const digest=createHash('sha256').update(JSON.stringify([receivingMethod,draftId,quoteId,quotedTotalMinor])).digest('hex');
+  return {key:requestKey.toLowerCase(),receivingMethod,draftId,quoteId,quotedTotalMinor,digest};
+ }
+ if(receivingMethod!=='PICKUP'&&receivingMethod!=='EVENT')
+  throw new BadRequestException('Этот способ получения ещё не подключён к коммерческому оформлению.');
+ if(input.draftId!==undefined||input.quoteId!==undefined||receivingMethod!=='EVENT'&&input.stageId!==undefined)
+  throw new BadRequestException('Выбран другой способ получения.');
+ const warehouseId=marketKey(input.warehouseId),stageId=receivingMethod==='EVENT'?marketKey(input.stageId):null;
+ if(quotedTotalMinor>100_000_000)throw new BadRequestException('Сумма заказа превышает лимит.');
+ const {basket,prices,attributes}=commercialBasketDetails(input.items);
  const digest=createHash('sha256').update(JSON.stringify([warehouseId,receivingMethod,stageId,quotedTotalMinor,
   basket.map(({skuId,quantity})=>[skuId,quantity,prices.get(skuId),attributes.get(skuId)??null])])).digest('hex');
- return {key:requestKey.toLowerCase(),receivingMethod,warehouseId,stageId,basket,prices,attributes,digest};
+ return {key:requestKey.toLowerCase(),receivingMethod,warehouseId,stageId,basket,prices,attributes,quotedTotalMinor,digest};
+}
+function checkedClaim(claim:CommercialDeliveryClaim,input:{draftId:string;quoteId:string;quotedTotalMinor:number}){
+ if(!claim||claim.draftId!==input.draftId||claim.quoteId!==input.quoteId||!ref(claim.warehouseId)||
+  !Number.isSafeInteger(claim.goodsMinor)||claim.goodsMinor<1||claim.goodsMinor>100_000_000||
+  !Number.isSafeInteger(claim.feeMinor)||claim.feeMinor<0||claim.feeMinor>maxCommercialTotal||
+  claim.totalMinor!==claim.goodsMinor+claim.feeMinor||claim.totalMinor!==input.quotedTotalMinor||
+  !(claim.expiresAt instanceof Date)||!Number.isFinite(claim.expiresAt.getTime())||
+  typeof claim.locationLabel!=='string'||!claim.locationLabel.trim()||claim.locationLabel.length>500||/[\p{Cc}]/u.test(claim.locationLabel))
+  throw conflict('Доставка требует сверки. Подтвердите новый расчёт.');
+ return claim;
 }
 
 async function activeOwner(tx:Tx,actor:Actor){
@@ -137,6 +172,17 @@ async function releaseStock(tx:Tx,order:Order,state:'CANCELLED'|'EXPIRED',now:Da
  return tx.marketCommercialOrder.findUniqueOrThrow({where:{id:order.id},select:orderSelect});
 }
 
+async function lockCommercialSkus(tx:Tx,skuIds:readonly string[]){
+ const ids=[...new Set(skuIds)].sort();
+ if(!ids.length)throw conflict('В заказе нет товара.');
+ const sources=await tx.marketSku.findMany({where:{id:{in:ids}},select:{id:true,productId:true}});
+ if(sources.length!==ids.length)throw conflict('Один из вариантов больше недоступен. Обновите корзину.');
+ const productIds=[...new Set(sources.map(sku=>sku.productId))].sort();
+ const products=await tx.$queryRaw<{id:string}[]>(Prisma.sql`SELECT id FROM "MarketProduct" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR SHARE`);
+ const skus=await tx.$queryRaw<{id:string}[]>(Prisma.sql`SELECT id FROM "MarketSku" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE`);
+ if(products.length!==productIds.length||skus.length!==ids.length)throw conflict('Один из вариантов больше недоступен. Обновите корзину.');
+ return ids;
+}
 async function assertStockBeforeCharge(tx:Tx,order:Order){
  checkReservation(order);
  const stocks=await tx.$queryRaw<Counts[]>(Prisma.sql`SELECT id,"skuId","onHand",reserved FROM "MarketInventory"
@@ -158,34 +204,55 @@ async function closeProvenNotSent(tx:Tx,order:Order,now:Date,reason:string,actor
 /**
  * Dormant commercial stock/payment core. Intentionally NOT registered in MarketModule
  * or exposed through a controller before the real provider/fiscal/delivery coordinator
- * and release admission are implemented. Never passes a request to an external provider.
+ * and release admission are implemented. Only explicit internal calls may pass a request to the reviewed provider adapter.
  */
 @Injectable()
 export class MarketCommercialOrderService{
  private expiryPass:{cutoff:Date;after:{id:string;expiresAt:Date}}|null=null;
  private sweeping=false;
- constructor(private readonly db:PrismaService){}
+ constructor(private readonly db:PrismaService,private readonly delivery?:CommercialDeliveryDraftPort,
+  private readonly fiscal?:CommercialFiscalAdmissionPort){}
+ private async fiscalAdmission(tx:Tx,ids:readonly string[],feeMinor:number){
+  if(!this.fiscal)throw new ServiceUnavailableException('Коммерческие фискальные настройки не подтверждены.');
+  const input=await this.fiscal.load(tx,ids,feeMinor),revision=commercialFiscalRevision(input,ids,feeMinor);
+  return {input,revision};
+ }
+ private async orderFiscalAdmission(tx:Tx,order:Order){
+  const ids=await lockCommercialSkus(tx,order.lines.map(line=>line.inventory.skuId));
+  return this.fiscalAdmission(tx,ids,order.feeMinor);
+ }
+
+ private deliveryPort(){if(!this.delivery)throw new ServiceUnavailableException('Подтверждённая доставка недоступна.');return this.delivery;}
+ private async paymentReceivingScope(tx:Tx,actor:Actor,storefront:Awaited<ReturnType<typeof settings>>,order:Order){
+  if(order.receivingMethod==='COURIER'){
+   if(!order.deliveryQuoteId||!order.deliveryQuoteExpiresAt||order.expiresAt>order.deliveryQuoteExpiresAt)throw conflict('Подтвердите действующую доставку.');
+   await this.deliveryPort().requireReservedDelivery(tx,actor,order.id);
+  }
+  await receivingScope(tx,storefront,order.receivingMethod,order.warehouseId,order.stageId);
+ }
  async reserve(actor:Actor,input:CommercialReserveInput){
   newSale();
-  const intent=planned(input);
+  const request=planned(input);
   return this.db.$transaction(async tx=>{
-   // Same order as the warehouse/catalog writers: settings → buyer → stage/warehouse
-   // → sorted product → sorted SKU → sorted inventory.
+   // Same order as delivery/warehouse/catalog writers: settings → buyer → draft
+   // → stage/warehouse → sorted product → sorted SKU/shipping → sorted inventory.
    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))`;
    await activeOwner(tx,actor);
-   const prior=await tx.marketCommercialOrder.findUnique({where:{ownerId_requestKey:{ownerId:actor.sub,requestKey:intent.key}},select:orderSelect});
+   const prior=await tx.marketCommercialOrder.findUnique({where:{ownerId_requestKey:{ownerId:actor.sub,requestKey:request.key}},select:orderSelect});
    if(prior){
-    if(prior.requestDigest!==intent.digest)throw conflict('Этот номер уже использован для другой корзины.');
+    if(prior.requestDigest!==request.digest)throw conflict('Этот номер уже использован для другой корзины.');
     return prior;
    }
    const storefront=await settings(tx);
-   const location=await receivingScope(tx,storefront,intent.receivingMethod,intent.warehouseId,intent.stageId);
-   const ids=intent.basket.map(line=>line.skuId);
-   const sources=await tx.marketSku.findMany({where:{id:{in:ids}},select:{id:true,productId:true}});
-   if(sources.length!==ids.length)throw conflict('Один из вариантов больше недоступен. Обновите корзину.');
-   const productIds=[...new Set(sources.map(sku=>sku.productId))].sort();
-   await tx.$queryRaw(Prisma.sql`SELECT id FROM "MarketProduct" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR SHARE`);
-   await tx.$queryRaw(Prisma.sql`SELECT id FROM "MarketSku" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE`);
+   const claim=request.receivingMethod==='COURIER'
+    ?checkedClaim(await this.deliveryPort().claimForReserve(tx,actor,{draftId:request.draftId,quoteId:request.quoteId,quotedTotalMinor:request.quotedTotalMinor}),request)
+    :null;
+   const intent=request.receivingMethod==='COURIER'
+    ?{...request,warehouseId:claim!.warehouseId,stageId:null,...commercialBasketDetails(claim!.items)}
+    :request;
+   const scope=await receivingScope(tx,storefront,intent.receivingMethod,intent.warehouseId,intent.stageId);
+   const location={...scope,...(claim?{locationLabel:claim.locationLabel}:{})};
+   const ids=await lockCommercialSkus(tx,intent.basket.map(line=>line.skuId));
    const fresh=await tx.marketSku.findMany({where:{id:{in:ids}},select:{id:true,code:true,variant:true,color:true,size:true,priceMinor:true,
     currency:true,isActive:true,product:{select:{title:true,isActive:true,coverUpload:{select:{targetId:true}},
      colorMedia:{select:{colorKey:true,photoUpload:{select:{targetId:true}}}}}}}});
@@ -198,17 +265,24 @@ export class MarketCommercialOrderService{
    }
    const snapshot=orderPriceSnapshot(intent.basket,fresh.map(row=>({id:row.id,sku:row.code,title:row.product.title,
     variant:frozenSkuVariant(row),priceMinor:row.priceMinor,currency:row.currency,active:row.isActive&&row.product.isActive})));
-   if(snapshot.totalMinor!==input.quotedTotalMinor)throw conflict('Цена изменилась. Обновите корзину.');
+   const fee=claim?.feeMinor??0,total=snapshot.totalMinor+fee;
+   if(total!==request.quotedTotalMinor||(claim&&(snapshot.totalMinor!==claim.goodsMinor||total!==claim.totalMinor)))
+    throw conflict('Цена или доставка изменились. Обновите корзину.');
+   // Approval is checked while holding the same product/SKU locks used by
+   // documentary marking/VAT writers, before any quantity ledger mutation.
+   await this.fiscalAdmission(tx,ids,fee);
    const stocks=await tx.$queryRaw<Counts[]>(Prisma.sql`SELECT id,"skuId","onHand",reserved FROM "MarketInventory"
     WHERE "warehouseId"=${intent.warehouseId} AND "skuId" IN (${Prisma.join(ids)}) ORDER BY "skuId" FOR UPDATE`);
    const byStock=new Map(stocks.map(row=>[row.skuId,row]));
    if(intent.basket.some(line=>!byStock.has(line.skuId)||availableUnits(byStock.get(line.skuId)!)<line.quantity))
     throw conflict('Доступного остатка не хватает. Обновите корзину.');
-   const now=await clock(tx);
+   const now=await clock(tx),expiry=new Date(Math.min(now.getTime()+storefront.reserveMinutes*60_000,claim?.expiresAt.getTime()??Number.POSITIVE_INFINITY));
+   if(expiry<=now)throw conflict('Срок расчёта доставки истёк. Подтвердите новый расчёт.');
    const order=await tx.marketCommercialOrder.create({data:{ownerId:actor.sub,warehouseId:intent.warehouseId,...location,
     receivingMethod:intent.receivingMethod,stageId:intent.stageId,requestKey:intent.key,requestDigest:intent.digest,
-    currency:marketCurrency,goodsMinor:snapshot.totalMinor,feeMinor:0,totalMinor:snapshot.totalMinor,
-    createdAt:now,expiresAt:new Date(now.getTime()+storefront.reserveMinutes*60_000),
+    currency:marketCurrency,goodsMinor:snapshot.totalMinor,feeMinor:fee,totalMinor:total,
+    deliveryQuoteId:claim?.quoteId??null,deliveryQuoteExpiresAt:claim?.expiresAt??null,
+    createdAt:now,expiresAt:expiry,
     lines:{create:snapshot.lines.map(({skuId,sku,...fields})=>{
      const row=bySku.get(skuId)!,photo=row.color?row.product.colorMedia.find(m=>m.colorKey===normalizedSkuOption(row.color!))?.photoUpload?.targetId:undefined;
      return {...fields,skuCode:sku,inventoryId:byStock.get(skuId)!.id,color:row.color,size:row.size,photoAssetId:photo??row.product.coverUpload?.targetId??null};
@@ -223,35 +297,45 @@ export class MarketCommercialOrderService{
      reason:'Коммерческий резерв: '+order.id,reservedDelta:line.quantity,onHandAfter:stock.onHand,reservedAfter:stock.reserved},select:{id:true}});
     await tx.marketCommercialStockLink.create({data:{lineId:line.id,kind:'RESERVE',movementId:movement.id}});
    }
+   if(claim)await this.deliveryPort().bindReserved(tx,actor,claim,order.id);
    return tx.marketCommercialOrder.findUniqueOrThrow({where:{id:order.id},select:orderSelect});
   },trx);
  }
  // PREPARED is provably untouched. No POST permission leaves this method.
- async preparePayment(actor:Actor,orderId:string,input:CommercialPaymentAdmission){
+ async preparePayment(actor:Actor,orderId:string,input:{requestKey:string}){
   onlineCommercial();
-  if(!uuid(input.requestKey))throw new BadRequestException('Некорректное намерение платежа.');
+  if(!input||!Object.hasOwn(input,'requestKey')||!uuid(input.requestKey)||Object.keys(input).length!==1)throw new BadRequestException('Некорректное намерение платежа.');
+  const requestKey=input.requestKey.toLowerCase();
   return this.db.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))`;
    const owner=await activeOwner(tx,actor);
    const order=await ownedOrderLock(tx,marketKey(orderId),actor.sub),previous=order.paymentIntent;
-   if(previous){
-    if(previous.requestKey!==input.requestKey.toLowerCase())throw conflict('У заказа уже есть другое намерение оплаты.');
-    const saved=openCommercialPayment(previous);
-    const replay=buildCommercialPayment(order,previous.id,saved.preparedAtMs,saved.customer.email,input);
-    if(replay.digest!==saved.digest)throw conflict('У заказа уже есть другое намерение оплаты.');
+   if(previous&&previous.requestKey!==requestKey)throw conflict('У заказа уже есть другое намерение оплаты.');
+   // A historic retry after the sole claim or terminal close is a read, not
+   // permission for another charge. Do not apply today's tax regime to it.
+   if(previous&&previous.dispatchState!=='PREPARED'){
+    openCommercialPayment(previous);
     return {prepared:false,order,intent:previous};
    }
    newSale();
    const storefront=await settings(tx);
    if(storefront.paymentProvider!=='YOOKASSA')throw conflict('Коммерческий провайдер не выбран.');
-   await receivingScope(tx,storefront,order.receivingMethod,order.warehouseId,order.stageId);
+   await this.paymentReceivingScope(tx,actor,storefront,order);
    if(order.state!=='HELD')throw conflict('Срок резерва истёк.');
+   const {input:approved,revision}=await this.orderFiscalAdmission(tx,order);
    await assertStockBeforeCharge(tx,order);
    const now=await clock(tx);
    if(order.expiresAt<=now)throw conflict('Срок резерва истёк.');
-   const operationId=randomUUID(),snapshot=buildCommercialPayment(order,operationId,now.getTime(),owner.email,input);
-   const intent=await tx.marketCommercialPaymentIntent.create({data:{id:operationId,orderId:order.id,requestKey:input.requestKey.toLowerCase(),
-    shopId:snapshot.merchant.shopId,fiscalPolicyHash:fiscalPolicyDigest(snapshot),snapshotDigest:snapshot.digest,snapshotCipher:sealCommercialPayment(snapshot),
+   if(previous){
+    const saved=openCommercialPaymentBound(previous);
+    const replay=buildCommercialPayment(order,previous.id,saved.intent.preparedAtMs,owner.email,{...approved,requestKey});
+    if(saved.approvalRevision!==revision||saved.intent.digest!==replay.digest)
+     throw conflict('Фискальные параметры или контакт изменились. Отмените резерв и оформите заказ заново.');
+    return {prepared:false,order,intent:previous};
+   }
+   const operationId=randomUUID(),snapshot=buildCommercialPayment(order,operationId,now.getTime(),owner.email,{...approved,requestKey});
+   const intent=await tx.marketCommercialPaymentIntent.create({data:{id:operationId,orderId:order.id,requestKey,
+    shopId:snapshot.merchant.shopId,fiscalPolicyHash:fiscalPolicyDigest(snapshot,revision),snapshotDigest:snapshot.digest,snapshotCipher:sealCommercialPayment(snapshot,revision),
     amountMinor:order.totalMinor,currency:order.currency,createdAt:now}});
    return {prepared:true,order:{...order,paymentIntent:intent},intent};
   },trx);
@@ -262,19 +346,23 @@ export class MarketCommercialOrderService{
   onlineCommercial();
   const claimed=await this.db.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))`;
-   await activeOwner(tx,actor);
+   const owner=await activeOwner(tx,actor);
    const order=await ownedOrderLock(tx,marketKey(orderId),actor.sub),a=order.paymentIntent;
    if(!a||a.id!==intentId)throw hidden();
    if(a.dispatchState!=='PREPARED')return {dispatch:false as const,order};
    newSale();
    const storefront=await settings(tx);
    if(storefront.paymentProvider!=='YOOKASSA')throw conflict('Коммерческий провайдер не выбран.');
-   await receivingScope(tx,storefront,order.receivingMethod,order.warehouseId,order.stageId);
+   await this.paymentReceivingScope(tx,actor,storefront,order);
    if(order.state!=='HELD')throw conflict('Срок резерва истёк.');
+   const {input:approved,revision}=await this.orderFiscalAdmission(tx,order);
    await assertStockBeforeCharge(tx,order);
-   const snapshot=openCommercialPayment(a),now=await clock(tx);
+   const bound=openCommercialPaymentBound(a),snapshot=bound.intent,now=await clock(tx);
    assertCommercialSnapshotOrder(snapshot,order);
    if(order.expiresAt<=now)throw conflict('Срок резерва истёк.');
+   const replay=buildCommercialPayment(order,a.id,snapshot.preparedAtMs,owner.email,{...approved,requestKey:a.requestKey});
+   if(bound.approvalRevision!==revision||snapshot.digest!==replay.digest)
+    throw conflict('Фискальные параметры или контакт изменились. Отмените резерв и оформите заказ заново.');
    const claimId=randomUUID();
    await tx.marketCommercialPaymentIntent.update({where:{id:a.id},data:{dispatchState:'CLAIMED',dispatchClaimId:claimId,claimedAt:now}});
    return {dispatch:true as const,snapshot,claimId};

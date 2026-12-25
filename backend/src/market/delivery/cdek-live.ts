@@ -60,7 +60,8 @@ export type CommercialDeliveryOrder = Readonly<{
   id: string;
   buyerId: string;
   revision: string;
-  state: 'HELD';
+  // DRAFT means no inventory reservation. HELD is the later authoritative order.
+  state: 'DRAFT' | 'HELD';
   receivingMethod: 'CDEK';
   warehouseId: string;
   currency: 'RUB';
@@ -73,6 +74,20 @@ export type CommercialDeliveryOrder = Readonly<{
   /** Measured server-side package data; no default parcel or browser-provided weights. */
   parcels: readonly Parcel[];
 }>;
+/** Common canonical digest for quote generation and later durable pre-checkout acceptance. */
+export function commercialDeliverySource(row: CommercialDeliveryOrder): string {
+  const normalized = snapshot({
+    checkoutRevision: row.revision, originCity: row.originCity,
+    tariffCode: row.tariffs.PICKUP_POINT,
+    destination: {kind:'PICKUP_POINT',city:row.originCity,pointCode:'VALIDATE'},
+    parcels: row.parcels,
+  });
+  return createHash('sha256').update(JSON.stringify([
+    'USD-CDEK-commercial-v1', row.id, row.buyerId, row.warehouseId,
+    row.revision, row.until, row.goodsMinor, normalized.originCity,
+    {PICKUP_POINT:row.tariffs.PICKUP_POINT,COURIER:row.tariffs.COURIER}, normalized.parcels,
+  ])).digest('hex');
+}
 export type CommercialDeliveryOrders = {
   /** Recheck seller's commercial feature permission, store pause, and legal launch state. */
   requireOpen(): Promise<void>;
@@ -161,7 +176,7 @@ function kopecks(v: unknown): number {
   const [whole, fraction = ''] = String(v).split('.');
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }
-function destinationInput(input: unknown): Destination {
+export function destinationInput(input: unknown): Destination {
   if (!object(input) || !isCity(input.city)) return inputError();
   if (
     input.kind === 'PICKUP_POINT' &&
@@ -607,7 +622,7 @@ export function createLiveCdekDelivery(
       row.id !== id ||
       row.buyerId !== actor ||
       row.environment !== 'live' ||
-      row.state !== 'HELD' ||
+      (row.state !== 'HELD' && row.state !== 'DRAFT') ||
       row.receivingMethod !== 'CDEK' ||
       row.currency !== 'RUB' ||
       !identifier(row.warehouseId) ||
@@ -638,22 +653,7 @@ export function createLiveCdekDelivery(
       PICKUP_POINT: row.tariffs.PICKUP_POINT,
       COURIER: row.tariffs.COURIER,
     });
-    const source = createHash('sha256')
-      .update(
-        JSON.stringify([
-          'USD-CDEK-commercial-v1',
-          row.id,
-          actor,
-          row.warehouseId,
-          row.revision,
-          row.until,
-          row.goodsMinor,
-          normalized.originCity,
-          tariffs,
-          normalized.parcels,
-        ]),
-      )
-      .digest('hex');
+    const source = commercialDeliverySource(row);
     return {
       source,
       goodsMinor: row.goodsMinor,

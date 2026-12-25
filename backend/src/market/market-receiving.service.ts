@@ -8,12 +8,22 @@ import {marketKey,marketPage} from './market-reservation.service';
 import {warehouseAdmin,type WarehouseMode} from './market-stock-access';
 import {batchReference,supplierLabel} from './market-receiving-policy';
 import {documentInput,documentSelect,documentView,sameDocument} from './market-receipt-document';
+import {assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
 import type {MarketLotDto,MarketReceiptDocumentDto,MarketSupplierDto} from './market-receiving.dto';
 
 type Actor=AuthenticatedRequest['user'];
 const supplierSelect={id:true,name:true,isActive:true} as const;
 const select={id:true,skuId:true,warehouseId:true,supplierId:true,batchCode:true,quantity:true,unitCostMinor:true,receivedOn:true,
  sku:{select:{code:true,variant:true,product:{select:{title:true}}}},warehouse:{select:{name:true}},supplier:{select:{name:true}}} as const;
+
+// Internal collaborator only; controllers never construct a marked receipt writer.
+export type MarkedReceiptWriter={
+ begin(tx:Prisma.TransactionClient):Promise<void>;
+ before(tx:Prisma.TransactionClient):Promise<void>;
+ open(tx:Prisma.TransactionClient,documentId:string):Promise<void>;
+ lot(tx:Prisma.TransactionClient,lot:{id:string;skuId:string;warehouseId:string;quantity:number}):Promise<void>;
+ replay(tx:Prisma.TransactionClient,documentId:string):Promise<void>;
+};
 
 @Injectable()
 export class MarketReceivingService{
@@ -57,6 +67,8 @@ export class MarketReceivingService{
    const point=await tx.marketWarehouse.findFirst({where:{id:scene.warehouseId,isActive:true},select:{id:true}});
    const supplier=await tx.marketSupplier.findFirst({where:{id:scene.supplierId,isActive:true},select:{id:true}});
    if(!sku||!point||!supplier)throw new NotFoundException('Товар, склад или поставщик недоступен.');
+   await tx.$queryRaw`SELECT id FROM "MarketSku" WHERE id=${scene.skuId} FOR SHARE`;
+   await assertOrdinaryStockHasNoMarkedUnits(tx,[scene.skuId]);
    return this.postLot(tx,actor,identity,input);
   });
  }
@@ -121,15 +133,20 @@ export class MarketReceivingService{
   return {items:result.slice(0,limit).map(documentView),hasMore:result.length>limit&&at<99};
  }
 
- async receiveDocument(actor:Actor,input:MarketReceiptDocumentDto,mode:WarehouseMode='sandbox') {
+ async receiveDocument(actor:Actor,input:MarketReceiptDocumentDto,mode:WarehouseMode='sandbox',marked?:MarkedReceiptWriter) {
   warehouseAdmin(actor,mode);
+  if(marked&&mode!=='stock')throw new NotFoundException('Поштучный приход доступен только на рабочем складе.');
   const normalized=documentInput(input),{identity,lines}=normalized;
   const {supplierId,warehouseId,batchCode}=identity;
   return this.db.$transaction(async tx=>{
+   if(marked)await marked.begin(tx);
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(18042,hashtext(${input.requestKey}))`;
    const old=await tx.marketReceiptDocument.findUnique({where:{requestKey:input.requestKey},select:documentSelect});
    if(old) {
     if(!sameDocument(old,normalized)) throw new ConflictException('Этот запрос уже проведён с другими данными.');
+    if(marked)await marked.replay(tx,old.id);
+    else if(await tx.marketMarkedReceiptProof.findUnique({where:{documentId:old.id},select:{id:true}}))
+     throw new ConflictException('Для повтора используйте поштучную накладную.');
     return documentView(old);
    }
    await this.lockReference(tx,identity);
@@ -138,10 +155,20 @@ export class MarketReceivingService{
    // Keep the selected supplier, location and SKU active through commit; not the public storefront flag.
    const supplier=await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "MarketSupplier" WHERE "id"=${supplierId} AND "isActive" FOR SHARE`;
    const warehouse=await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "MarketWarehouse" WHERE "id"=${warehouseId} AND "isActive" FOR SHARE`;
+   if(marked){
+    const products=await tx.marketSku.findMany({where:{id:{in:lines.map(l=>l.skuId)}},select:{productId:true}});
+    const ids=[...new Set(products.map(row=>row.productId))].sort();
+    if(ids.length)await tx.$queryRaw`SELECT id FROM "MarketProduct" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE`;
+   }
    const skus=await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "MarketSku" WHERE "id" IN (${Prisma.join(lines.map(l=>l.skuId))})
       AND "isActive" AND "currency"='RUB' ORDER BY "id" FOR SHARE`;
    if(!supplier.length||!warehouse.length||skus.length!==lines.length) throw new NotFoundException({code:'MARKET_RECEIPT_REJECTED',requestKey:input.requestKey,message:'Товар, склад или поставщик недоступен для этого прихода.'});
+   if(marked)await marked.before(tx);
+   else try{await assertOrdinaryStockHasNoMarkedUnits(tx,lines.map(l=>l.skuId))}
+    catch(e){if(e instanceof ConflictException)throw new ConflictException({code:'MARKET_RECEIPT_REJECTED',requestKey:input.requestKey,
+      message:'Маркированный товар требует поштучной накладной.'});throw e;}
    const doc=await tx.marketReceiptDocument.create({data:{...identity,requestKey:input.requestKey},select:{id:true}});
+   if(marked)await marked.open(tx,doc.id);
    // Acquire balance rows in a deterministic order, while preserving the operator's display order.
    const sorted=[...lines].sort((a,b)=>a.skuId<b.skuId?-1:1);
    const links:{documentId:string;lotId:string;position:number}[]=[];
@@ -150,6 +177,7 @@ export class MarketReceivingService{
      if(error instanceof ConflictException)throw new ConflictException({code:'MARKET_RECEIPT_REJECTED',requestKey:input.requestKey,message:error.message});
      throw error;
     });
+    if(marked)await marked.lot(tx,lot);
     links.push({documentId:doc.id,lotId:lot.id,position});
    }
    await tx.marketReceiptDocumentLine.createMany({data:links});

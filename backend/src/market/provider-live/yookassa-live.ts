@@ -24,9 +24,16 @@ type Frozen<T>=T extends object?{readonly [K in keyof T]:Frozen<T[K]>}:T;
 export type LivePaymentIntent=Frozen<LivePaymentInput&{digest:string}>;
 
 export type LiveFiscalKind='SETTLEMENT_FULL'|'REFUND_FULL_BEFORE_ISSUE'|'REFUND_PARTIAL_AFTER_ISSUE';
+type ReturnLines={skuId:string;quantity:number}[];
+type RecordedFiscalProof={registeredAtMs:number;fiscalDocumentNumber:string;fiscalStorageNumber:string;fiscalAttribute:string;reportedTaxSystemCode:number|null};
+/** Private durable ledger entry, including previously verified identifiers and fiscal evidence. All amounts are derived again. */
+export type LiveRecordedReturn={operationId:string;sourceId:string;sourceAtMs:number;preparedAtMs:number;dispatchUntilMs:number;returnLines:ReturnLines;
+ refundDelivery?:true;providerId:string;receiptId:string;receiptProof:RecordedFiscalProof};
 /** Inputs are private, trusted ledger proofs, never an operator/customer payload. Source references must be bound in DB under lock. */
 export type LiveFiscalOperationInput={version:1;kind:LiveFiscalKind;operationId:string;original:LivePaymentIntent;paymentId:string;prepaymentReceiptId:string;
- sourceId:string;sourceAtMs:number;preparedAtMs:number;dispatchUntilMs:number;settlementReceiptId?:string;returnLines?:{skuId:string;quantity:number}[];approvedReturnMode?:'full_payment'};
+ sourceId:string;sourceAtMs:number;preparedAtMs:number;dispatchUntilMs:number;settlementReceiptId?:string;returnLines?:ReturnLines;approvedReturnMode?:'full_payment';
+ /** The original one delivery fee may be returned once in full, only from an independently approved ledger source. */
+ refundDelivery?:true;priorReturns?:LiveRecordedReturn[]};
 export type LiveFiscalOperation=Frozen<LiveFiscalOperationInput&{lines:LiveReceiptLine[];amountMinor:number;digest:string}>;
 export type LiveFiscalObservation={state:'UNKNOWN'|'REVIEW'|'PENDING'|'CANCELED'|'REGISTERED'|'OBSERVED';providerId:string|null;receiptId:string|null;amountMinor:number;
  /** A resulting receipt without a persisted POST locator can be OBSERVED, not attributed to the lost POST. */
@@ -40,7 +47,7 @@ export type LiveReceiptObservation=
  | {state:'AWAITING'|'REVIEW';receiptId:null}
  | {state:'REGISTERED';receiptId:string;registeredAtMs:number;fiscalDocumentNumber:string;fiscalStorageNumber:string;fiscalAttribute:string;reportedTaxSystemCode:number|null};
 export class LiveYooKassaError extends Error{
- constructor(readonly code:'INVALID_INTENT'|'INVALID_CONFIG'|'NOT_SENT'){
+ constructor(readonly code:'INVALID_INTENT'|'INVALID_CONFIG'|'NOT_SENT'|'REQUIRES_EXTERNAL_FISCAL_RECONCILIATION'){
   // No raw provider error, credentials, buyer contact, redirect token or request body in exceptions/logs.
   super(code);this.name='LiveYooKassaError';
  }
@@ -112,23 +119,76 @@ function verifiedSnapshot(raw:LivePaymentIntent,config:LiveMerchantPolicy,mode:'
  ensure(isDeepStrictEqual(clean,raw)&&clean.merchant.shopId===config.shopId&&(mode==='read'||isDeepStrictEqual(clean.merchant,config)));
  return clean;
 }
-/** Derive every fiscal line from the persisted live charge; physical source and exclusivity must be proven by the commercial ledger. */
-export function prepareLiveFiscalOperation(raw:Frozen<LiveFiscalOperationInput>):LiveFiscalOperation{
- ensure(raw&&raw.version===1&&matches(raw.operationId,uuid4)&&matches(raw.paymentId,providerKey)&&matches(raw.prepaymentReceiptId,providerKey)&&raw.paymentId!==raw.prepaymentReceiptId&&matches(raw.sourceId,providerKey));
- const original=prepareLivePayment(raw.original);ensure(isDeepStrictEqual(original,raw.original)&&raw.operationId!==original.operationId);
+type FiscalWindow=Pick<LiveFiscalOperationInput,'operationId'|'sourceId'|'sourceAtMs'|'preparedAtMs'|'dispatchUntilMs'>;
+function fiscalWindow(raw:Frozen<FiscalWindow>,original:LivePaymentIntent):FiscalWindow{
+ ensure(raw&&matches(raw.operationId,uuid4)&&raw.operationId!==original.operationId&&matches(raw.sourceId,providerKey));
  ensure(integer(raw.sourceAtMs,original.preparedAtMs,8_640_000_000_000_000)&&integer(raw.preparedAtMs,raw.sourceAtMs,8_640_000_000_000_000)&&integer(raw.dispatchUntilMs,raw.preparedAtMs+1,8_640_000_000_000_000)&&raw.dispatchUntilMs-raw.preparedAtMs<=3_600_000);
- let lines=original.lines.map(l=>({...l})),extra:Pick<LiveFiscalOperationInput,'settlementReceiptId'|'returnLines'|'approvedReturnMode'>={};
- if(raw.kind==='REFUND_PARTIAL_AFTER_ISSUE'){
-  ensure(matches(raw.settlementReceiptId,providerKey)&&raw.settlementReceiptId!==raw.prepaymentReceiptId&&raw.settlementReceiptId!==raw.paymentId&&raw.approvedReturnMode==='full_payment'&&Array.isArray(raw.returnLines)&&raw.returnLines.length>0&&raw.returnLines.length<=80);
-  const requests=raw.returnLines.map(r=>{ensure(r&&matches(r.skuId,providerKey)&&integer(r.quantity,1,999));return {skuId:r.skuId,quantity:r.quantity};}).sort((a,b)=>a.skuId<b.skuId?-1:a.skuId>b.skuId?1:0);
-  ensure(new Set(requests.map(r=>r.skuId)).size===requests.length);
-  lines=requests.map(r=>{const line=original.lines.find(l=>l.kind==='PRODUCT'&&l.skuId===r.skuId);ensure(line&&line.quantity>=r.quantity);return {...line,quantity:r.quantity};});
-  extra={settlementReceiptId:raw.settlementReceiptId,returnLines:requests,approvedReturnMode:raw.approvedReturnMode};
- }else ensure((raw.kind==='SETTLEMENT_FULL'||raw.kind==='REFUND_FULL_BEFORE_ISSUE')&&raw.settlementReceiptId===undefined&&raw.returnLines===undefined&&raw.approvedReturnMode===undefined);
- const amountMinor=lines.reduce((n,l)=>n+l.quantity*l.unitMinor,0);
- ensure(raw.kind==='REFUND_PARTIAL_AFTER_ISSUE'?integer(amountMinor,100,original.totalMinor-100):amountMinor===original.totalMinor);
- const value:LiveFiscalOperationInput&{lines:LiveReceiptLine[];amountMinor:number}={version:1,kind:raw.kind,operationId:raw.operationId,original,paymentId:raw.paymentId,prepaymentReceiptId:raw.prepaymentReceiptId,sourceId:raw.sourceId,sourceAtMs:raw.sourceAtMs,preparedAtMs:raw.preparedAtMs,dispatchUntilMs:raw.dispatchUntilMs,...extra,lines,amountMinor};
+ return {operationId:raw.operationId,sourceId:raw.sourceId,sourceAtMs:raw.sourceAtMs,preparedAtMs:raw.preparedAtMs,dispatchUntilMs:raw.dispatchUntilMs};
+}
+function normalizedReturnLines(raw:Frozen<ReturnLines>|undefined,refundDelivery:true|undefined):ReturnLines{
+ ensure((refundDelivery===undefined||refundDelivery===true)&&Array.isArray(raw)&&raw.length<=80&&(raw.length>0||refundDelivery===true));
+ const requests=raw.map(r=>{ensure(r&&matches(r.skuId,providerKey)&&integer(r.quantity,1,999));return {skuId:r.skuId,quantity:r.quantity};}).sort((a,b)=>a.skuId<b.skuId?-1:a.skuId>b.skuId?1:0);
+ ensure(new Set(requests.map(r=>r.skuId)).size===requests.length);
+ return requests;
+}
+function returnLines(original:LivePaymentIntent,requests:Frozen<ReturnLines>,refundDelivery:true|undefined){
+ const lines:LiveReceiptLine[]=requests.map(r=>{const line=original.lines.find(l=>l.kind==='PRODUCT'&&l.skuId===r.skuId);ensure(line&&line.quantity>=r.quantity);return {...line,quantity:r.quantity};});
+ if(refundDelivery){const fee=original.lines.find(l=>l.kind==='DELIVERY');ensure(fee&&original.feeMinor===fee.unitMinor);lines.push({...fee});}
+ return lines;
+}
+function totalLines(lines:readonly Frozen<LiveReceiptLine>[]){return lines.reduce((n,l)=>n+l.quantity*l.unitMinor,0);}
+function normalizedFiscalProof(raw:Frozen<RecordedFiscalProof>,taxSystemCode:number,earliest:number):RecordedFiscalProof{
+ ensure(raw&&integer(raw.registeredAtMs,earliest-skewMs,8_640_000_000_000_000)&&matches(raw.fiscalDocumentNumber,/^\d{1,20}$/)&&matches(raw.fiscalStorageNumber,/^\d{1,32}$/)&&matches(raw.fiscalAttribute,/^\d{1,20}$/)&&(raw.reportedTaxSystemCode===null||raw.reportedTaxSystemCode===taxSystemCode));
+ return {registeredAtMs:raw.registeredAtMs,fiscalDocumentNumber:raw.fiscalDocumentNumber,fiscalStorageNumber:raw.fiscalStorageNumber,fiscalAttribute:raw.fiscalAttribute,reportedTaxSystemCode:raw.reportedTaxSystemCode};
+}
+const fiscalDocKey=(r:Frozen<RecordedFiscalProof>)=>[r.fiscalStorageNumber,r.fiscalDocumentNumber].map(n=>n.replace(/^0+(?=\d)/,'')).join(':');
+function composeFiscalSnapshot(raw:Frozen<LiveFiscalOperationInput>,original:LivePaymentIntent,window:FiscalWindow,history:LiveRecordedReturn[],lines:LiveReceiptLine[],requests?:ReturnLines):LiveFiscalOperation{
+ const extra=raw.kind==='REFUND_PARTIAL_AFTER_ISSUE'?{settlementReceiptId:raw.settlementReceiptId,returnLines:requests,approvedReturnMode:raw.approvedReturnMode,...(raw.refundDelivery?{refundDelivery:true as const}:{}),...(history.length?{priorReturns:history}:{})}:{};
+ // Preserve key order in v1 so existing initial operation snapshots remain valid.
+ const value:LiveFiscalOperationInput&{lines:LiveReceiptLine[];amountMinor:number}={version:1,kind:raw.kind,operationId:window.operationId,original,paymentId:raw.paymentId,prepaymentReceiptId:raw.prepaymentReceiptId,sourceId:window.sourceId,sourceAtMs:window.sourceAtMs,preparedAtMs:window.preparedAtMs,dispatchUntilMs:window.dispatchUntilMs,...extra,lines,amountMinor:totalLines(lines)};
  return freeze({...value,digest:createHash('sha256').update('usd-market-live-followup-v1\0').update(JSON.stringify(value),'utf8').digest('hex')});
+}
+function fromRecordedReturn(o:LiveFiscalOperation,entry:Frozen<LiveRecordedReturn>,earlier:Frozen<LiveRecordedReturn[]>):LiveFiscalOperation{
+ const lines=returnLines(o.original,entry.returnLines,entry.refundDelivery),raw={...o,...entry,kind:'REFUND_PARTIAL_AFTER_ISSUE' as const};
+ // Use only canonical fields; later operation options never flow into earlier metadata/digest.
+ const priorRaw={...raw,refundDelivery:entry.refundDelivery,priorReturns:undefined};
+ return composeFiscalSnapshot(priorRaw,o.original,fiscalWindow(entry,o.original),earlier.map(e=>({...e,returnLines:e.returnLines.map(r=>({...r})),receiptProof:{...e.receiptProof}})),lines,entry.returnLines.map(r=>({...r})));
+}
+/** Derive every line from the persisted live charge and every prior refund; no caller-supplied aggregate or arbitrary amount. */
+export function prepareLiveFiscalOperation(raw:Frozen<LiveFiscalOperationInput>):LiveFiscalOperation{
+ ensure(raw&&raw.version===1&&matches(raw.paymentId,providerKey)&&matches(raw.prepaymentReceiptId,providerKey)&&raw.paymentId!==raw.prepaymentReceiptId);
+ const original=prepareLivePayment(raw.original);ensure(isDeepStrictEqual(original,raw.original));const window=fiscalWindow(raw,original);
+ if(raw.kind!=='REFUND_PARTIAL_AFTER_ISSUE'){
+  ensure((raw.kind==='SETTLEMENT_FULL'||raw.kind==='REFUND_FULL_BEFORE_ISSUE')&&raw.settlementReceiptId===undefined&&raw.returnLines===undefined&&raw.approvedReturnMode===undefined&&raw.refundDelivery===undefined&&raw.priorReturns===undefined);
+  return composeFiscalSnapshot(raw,original,window,[],original.lines.map(l=>({...l})));
+ }
+ ensure(matches(raw.settlementReceiptId,providerKey)&&raw.settlementReceiptId!==raw.prepaymentReceiptId&&raw.settlementReceiptId!==raw.paymentId&&raw.approvedReturnMode==='full_payment');
+ ensure(raw.priorReturns===undefined||(Array.isArray(raw.priorReturns)&&raw.priorReturns.length>0&&raw.priorReturns.length<=30));
+ const usedIds=new Set([raw.paymentId,raw.prepaymentReceiptId,raw.settlementReceiptId]),usedOperations=new Set([original.operationId,window.operationId]),usedSources=new Set([window.sourceId]),docs=new Set<string>(),qty=new Map<string,number>(),history:LiveRecordedReturn[]=[];
+ let cumulative=0,feeRefunded=false,previousPreparedAt=original.preparedAtMs,previousSourceAt=original.preparedAtMs;
+ const addReturn=(requests:ReturnLines,refundDelivery:true|undefined)=>{
+  const lines=returnLines(original,requests,refundDelivery),amount=totalLines(lines);
+  // A full ORIGINAL-amount after-issue refund would trigger the native prepayment auto receipt.
+  // Never simulate a partial by splitting that full physical return. Explicit prior operations only.
+  if(amount===original.totalMinor&&cumulative===0)throw new LiveYooKassaError('REQUIRES_EXTERNAL_FISCAL_RECONCILIATION');
+  ensure(integer(amount,100,original.totalMinor-100));
+  if(refundDelivery){ensure(!feeRefunded);feeRefunded=true;}
+  for(const l of lines){if(l.kind==='PRODUCT'){const id=l.skuId!,q=(qty.get(id)??0)+l.quantity;ensure(q<=original.lines.find(i=>i.skuId===id)!.quantity);qty.set(id,q);}}
+  cumulative+=amount;ensure(cumulative<=original.totalMinor&&(cumulative===original.totalMinor||cumulative<=original.totalMinor-100));
+  return lines;
+ };
+ for(const h of raw.priorReturns??[]){
+  const w=fiscalWindow(h,original),requests=normalizedReturnLines(h.returnLines,h.refundDelivery),receiptProof=normalizedFiscalProof(h.receiptProof,original.merchant.taxSystemCode,w.preparedAtMs);
+  ensure(!usedOperations.has(w.operationId)&&!usedSources.has(w.sourceId)&&w.preparedAtMs>=previousPreparedAt&&w.sourceAtMs>=previousSourceAt&&receiptProof.registeredAtMs<=window.preparedAtMs+skewMs);
+  ensure(matches(h.providerId,providerKey)&&matches(h.receiptId,providerKey)&&h.providerId!==h.receiptId&&!usedIds.has(h.providerId)&&!usedIds.has(h.receiptId)&&!docs.has(fiscalDocKey(receiptProof)));
+  usedIds.add(h.providerId);usedIds.add(h.receiptId);usedOperations.add(w.operationId);usedSources.add(w.sourceId);docs.add(fiscalDocKey(receiptProof));
+  addReturn(requests,h.refundDelivery);ensure(cumulative<original.totalMinor);
+  history.push({...w,returnLines:requests,...(h.refundDelivery?{refundDelivery:true as const}:{}),providerId:h.providerId,receiptId:h.receiptId,receiptProof});
+  previousPreparedAt=receiptProof.registeredAtMs;previousSourceAt=w.sourceAtMs;
+ }
+ ensure(window.preparedAtMs>=previousPreparedAt&&window.sourceAtMs>=previousSourceAt);
+ const requests=normalizedReturnLines(raw.returnLines,raw.refundDelivery),lines=addReturn(requests,raw.refundDelivery);
+ return composeFiscalSnapshot(raw,original,window,history,lines,requests);
 }
 function fiscalOperation(raw:LiveFiscalOperation,config:LiveMerchantPolicy,mode:'read'|'write'){
  const clean=prepareLiveFiscalOperation(raw);ensure(isDeepStrictEqual(raw,clean));verifiedSnapshot(clean.original,config,mode);return clean;
@@ -326,12 +386,16 @@ export class LiveYooKassaMerchant{
    return unknown(null,'SCAN_LIMIT',this.clock());
   }catch(e){return unknown(null,failureReason(e),this.clock());}
  }
- async readPrepaymentReceipt(raw:LivePaymentIntent,boundId:string):Promise<LiveReceiptObservation>{
+ async readPrepaymentReceipt(raw:LivePaymentIntent,boundId:string,forHandover=false):Promise<LiveReceiptObservation>{
   const signal=AbortSignal.timeout(30_000);const awaiting:LiveReceiptObservation={state:'AWAITING',receiptId:null},review:LiveReceiptObservation={state:'REVIEW',receiptId:null};
   try{
-   const i=verifiedSnapshot(raw,this.policy,'read');proof(matches(boundId,providerKey));await this.attest(signal,'read');
+   const mode=forHandover?'write':'read';
+   const i=verifiedSnapshot(raw,this.policy,mode);proof(matches(boundId,providerKey));await this.attest(signal,mode);
    const p=await this.getPayment(i,boundId,signal);if(p.state==='UNKNOWN'||p.state==='PENDING')return awaiting;
-   if(p.state!=='SUCCEEDED'&&p.state!=='LATE_SUCCESS')return review;
+   if(p.state!=='SUCCEEDED'&&(forHandover||p.state!=='LATE_SUCCESS'))return review;
+   // Physical release requires that the exact merchant can register the handover receipt and has no competing
+   // provider refund, including pending refunds not yet shown by the charge's refunded_amount. GET only.
+   if(forHandover&&((await this.completeList('/refunds?'+new URLSearchParams({payment_id:boundId}),signal)).length!==0))return review;
    const list=record(await this.json('/receipts?'+new URLSearchParams({payment_id:boundId}),signal));
    proof(list.type==='list'&&Array.isArray(list.items)&&(list.next_cursor===undefined||list.next_cursor===null));if(!list.items.length)return awaiting;
    // This is the INITIAL prepayment receipt before fulfillment (not a general post-issue ledger).
@@ -368,30 +432,61 @@ export class LiveYooKassaMerchant{
  }
  private async paymentReceipts(o:LiveFiscalOperation,signal:AbortSignal,settlement:'NONE'|'KNOWN'|'DISCOVER',settlementId?:string,refundId?:string){
   const rows=await this.completeList('/receipts?'+new URLSearchParams({payment_id:o.paymentId}),signal);
-  const paymentRows=rows.filter(r=>r.type==='payment'),other=rows.filter(r=>r.type!=='payment');
-  proof(other.length<2&&other.every(r=>!!refundId&&matches(r.id,providerKey)&&followupReceiptIdentity(r,o,r.id,refundId)));
-  const extraRefundId=other.length?String(other[0].id):null;
+  const paymentRows=rows.filter(r=>r.type==='payment'),other=rows.filter(r=>r.type!=='payment'),prior=o.priorReturns??[];
+  proof(other.length<=prior.length+(refundId?1:0)&&new Set(rows.map(r=>r.id)).size===rows.length);
+  let extraRefundId:string|null=null; const listedRefunds=new Map<string,Record<string,unknown>>();
+  for(const r of other){
+   const h=prior.find(p=>p.providerId===r.refund_id);
+   if(h){proof(r.id===h.receiptId);followupReceiptIdentity(r,o,h.receiptId,h.providerId);listedRefunds.set(h.receiptId,r);}
+   else{proof(refundId&&matches(r.id,providerKey)&&extraRefundId===null);followupReceiptIdentity(r,o,r.id,refundId);extraRefundId=r.id;listedRefunds.set(r.id,r);}
+  }
   proof(paymentRows.length>=1&&paymentRows.length<=(settlement==='NONE'?1:2));
   const pre=paymentRows.filter(r=>r.id===o.prepaymentReceiptId);proof(pre.length===1);
   const preSummary=followupReceiptIdentity(pre[0],o,o.prepaymentReceiptId),preDetail=followupReceiptIdentity(await this.json('/receipts/'+encodeURIComponent(o.prepaymentReceiptId),signal),o,o.prepaymentReceiptId);
   const preProof=registeredReceipt(preSummary,preDetail,o,o.original.lines,'full_prepayment','cashless',o.original.totalMinor,o.original.preparedAtMs,this.clock());
   if(o.kind!=='REFUND_FULL_BEFORE_ISSUE')proof(preProof.registeredAtMs<=o.sourceAtMs+skewMs);
   const finals=paymentRows.filter(r=>r.id!==o.prepaymentReceiptId);
-  if(settlement==='NONE')return {final:null,extraRefundId,preProof};
-  if(!finals.length){proof(settlement==='DISCOVER');return {final:null,extraRefundId,preProof};}
+  if(settlement==='NONE')return {final:null,extraRefundId,preProof,listedRefunds};
+  if(!finals.length){proof(settlement==='DISCOVER');return {final:null,extraRefundId,preProof,listedRefunds};}
   const summary=finals[0];proof(matches(summary.id,providerKey)&&(settlement!=='KNOWN'||summary.id===settlementId));
   const id=summary.id,detail=followupReceiptIdentity(await this.json('/receipts/'+encodeURIComponent(id),signal),o,id);
   followupReceiptIdentity(summary,o,id);
-  return {final:{id,summary,detail},extraRefundId,preProof};
+  return {final:{id,summary,detail},extraRefundId,preProof,listedRefunds};
  }
  private async verifyRecordedSettlement(o:LiveFiscalOperation,signal:AbortSignal,refundId?:string){
   const result=await this.paymentReceipts(o,signal,'KNOWN',o.settlementReceiptId,refundId);proof(result.final);
   const settlementProof=registeredReceipt(result.final.summary,result.final.detail,o,o.original.lines,'full_payment','prepayment',o.original.totalMinor,result.preProof.registeredAtMs,this.clock());
   proof(settlementProof.registeredAtMs<=o.sourceAtMs+skewMs);distinctFiscalIdentity(result.preProof,settlementProof);
-  return {extraRefundId:result.extraRefundId,preProof:result.preProof,settlementProof};
+  return {extraRefundId:result.extraRefundId,preProof:result.preProof,settlementProof,listedRefunds:result.listedRefunds};
+ }
+ /** Complete independent revalidation of each previous durable operation; no accepted total from the caller. */
+ private async verifiedPriorReturns(o:LiveFiscalOperation,signal:AbortSignal,rows:Record<string,unknown>[],currentId?:string){
+  const history=o.priorReturns??[];proof(history.length>0&&rows.length===history.length+(currentId?1:0)&&new Set(rows.map(r=>r.id)).size===rows.length);
+  const ledger=await this.verifyRecordedSettlement(o,signal,currentId);
+  const fiscalDocs:FiscalProof[]=[ledger.preProof,ledger.settlementProof];let amountMinor=0;
+  let latestFiscal=ledger.settlementProof.registeredAtMs;
+  for(let n=0;n<history.length;n++){
+   const h=history[n],prior=fromRecordedReturn(o,h,history.slice(0,n)),raw=rows.find(r=>r.id===h.providerId);
+   proof(raw&&h.sourceAtMs>=ledger.settlementProof.registeredAtMs-skewMs&&h.preparedAtMs>=latestFiscal-skewMs);
+   const summary=boundRefund(raw,prior,this.clock(),h.providerId),detail=boundRefund(await this.json('/refunds/'+encodeURIComponent(h.providerId),signal),prior,this.clock(),h.providerId);
+   proof(summary.r.status==='succeeded'&&detail.r.status==='succeeded'&&summary.createdAt===detail.createdAt&&summary.createdAt>=latestFiscal-skewMs);
+   proof((summary.r.receipt_registration===undefined||summary.r.receipt_registration==='succeeded')&&(detail.r.receipt_registration===undefined||detail.r.receipt_registration==='succeeded'));
+   const receipts=await this.completeList('/receipts?'+new URLSearchParams({refund_id:h.providerId}),signal);proof(receipts.length===1&&receipts[0].id===h.receiptId);
+   const rs=followupReceiptIdentity(receipts[0],prior,h.receiptId,h.providerId),rd=followupReceiptIdentity(await this.json('/receipts/'+encodeURIComponent(h.receiptId),signal),prior,h.receiptId,h.providerId);
+   const fiscal=registeredReceipt(rs,rd,prior,prior.lines,'full_payment','cashless',prior.amountMinor,detail.createdAt,this.clock());
+   proof(isDeepStrictEqual(fiscal,h.receiptProof));const listed=ledger.listedRefunds.get(h.receiptId);if(listed)proof(isDeepStrictEqual(registeredReceipt(listed,rd,prior,prior.lines,'full_payment','cashless',prior.amountMinor,detail.createdAt,this.clock()),fiscal));for(const earlier of fiscalDocs)distinctFiscalIdentity(earlier,fiscal);
+   fiscalDocs.push(fiscal);amountMinor+=prior.amountMinor;latestFiscal=fiscal.registeredAtMs;
+  }
+  proof(o.preparedAtMs>=latestFiscal-skewMs);return {amountMinor,fiscalDocs,latestFiscal,extraRefundId:ledger.extraRefundId,listedRefunds:ledger.listedRefunds};
  }
  private async beforeFollowup(o:LiveFiscalOperation,signal:AbortSignal){
-  const charge=await this.originalCharge(o,signal);proof(charge.refundedMinor===0&&(o.kind==='REFUND_FULL_BEFORE_ISSUE'||charge.view.state==='SUCCEEDED'));
+  const charge=await this.originalCharge(o,signal);
+  if(o.priorReturns?.length){
+   proof(o.kind==='REFUND_PARTIAL_AFTER_ISSUE'&&charge.capturedAtMs<o.original.expiresAtMs&&charge.p.refundable===true);
+   const history=await this.verifiedPriorReturns(o,signal,await this.refundList(o,signal));
+   proof(charge.refundedMinor===history.amountMinor&&history.amountMinor+o.amountMinor<=o.original.totalMinor);return;
+  }
+  proof(charge.refundedMinor===0&&(o.kind==='REFUND_FULL_BEFORE_ISSUE'||charge.view.state==='SUCCEEDED'));
   if(o.kind!=='SETTLEMENT_FULL')proof(charge.p.refundable===true);
   proof((await this.refundList(o,signal)).length===0);
   if(o.kind==='REFUND_PARTIAL_AFTER_ISSUE')await this.verifyRecordedSettlement(o,signal);
@@ -411,6 +506,38 @@ export class LiveYooKassaMerchant{
     const fiscal=registeredReceipt(final.summary,final.detail,o,o.lines,'full_payment','prepayment',o.amountMinor,o.sourceAtMs,this.clock());distinctFiscalIdentity(preProof,fiscal);
     return {...operationResult(o,boundId?'REGISTERED':'OBSERVED',candidate,boundId?'BOUND':'OBSERVED'),receiptId:final.id,...fiscal};
    }
+   if(o.priorReturns?.length){
+    // By the time the next return is prepared, every preceding operation has been persisted and registered.
+    // Unknown, pending, additional or altered historical evidence blocks future financial and stock effects.
+    proof(o.kind==='REFUND_PARTIAL_AFTER_ISSUE'&&charge.capturedAtMs<o.original.expiresAtMs);
+    const newRows=refundRows.filter(r=>!o.priorReturns!.some(h=>h.providerId===r.id));proof(newRows.length<=1);
+    const newSummary=newRows.length?boundRefund(newRows[0],o,this.clock(),boundId??undefined):null;
+    const history=await this.verifiedPriorReturns(o,signal,refundRows,newSummary?.id);
+    if(!newSummary){proof(charge.refundedMinor===history.amountMinor);return operationResult(o,'UNKNOWN',candidate,attribution);}
+    const historicIds=new Set(o.priorReturns.flatMap(h=>[h.providerId,h.receiptId]));proof(!historicIds.has(newSummary.id)&&newSummary.id!==o.paymentId&&newSummary.id!==o.prepaymentReceiptId&&newSummary.id!==o.settlementReceiptId);
+    candidate=newSummary.id;
+    const detail=boundRefund(await this.json('/refunds/'+encodeURIComponent(candidate),signal),o,this.clock(),candidate);
+    proof(detail.createdAt===newSummary.createdAt&&detail.createdAt>=history.latestFiscal-skewMs);
+    const before=history.amountMinor,after=before+o.amountMinor;
+    proof(charge.refundedMinor===before||charge.refundedMinor===after);
+    if(detail.r.status==='pending'||newSummary.r.status==='pending')return operationResult(o,'PENDING',candidate,'BOUND');
+    proof(detail.r.status===newSummary.r.status);
+    if(detail.r.status==='canceled'){proof(charge.refundedMinor===before);return operationResult(o,'CANCELED',candidate,'BOUND');}
+    proof(detail.r.status==='succeeded');
+    if(charge.refundedMinor===before)return operationResult(o,'PENDING',candidate,'BOUND');
+    const receipts=await this.completeList('/receipts?'+new URLSearchParams({refund_id:candidate}),signal);
+    if(!receipts.length)return operationResult(o,'PENDING',candidate,'BOUND');
+    proof(receipts.length===1&&matches(receipts[0].id,providerKey)&&(!history.extraRefundId||receipts[0].id===history.extraRefundId));
+    const id=receipts[0].id;proof(!historicIds.has(id)&&id!==o.prepaymentReceiptId&&id!==o.settlementReceiptId&&id!==o.paymentId&&id!==candidate);
+    const rs=followupReceiptIdentity(receipts[0],o,id,candidate),rd=followupReceiptIdentity(await this.json('/receipts/'+encodeURIComponent(id),signal),o,id,candidate);
+    if(rd.status==='pending'||rs.status==='pending')return operationResult(o,'PENDING',candidate,'BOUND');
+    proof((newSummary.r.receipt_registration===undefined||newSummary.r.receipt_registration==='succeeded')&&(detail.r.receipt_registration===undefined||detail.r.receipt_registration==='succeeded'));
+    const fiscal=registeredReceipt(rs,rd,o,o.lines,'full_payment','cashless',o.amountMinor,detail.createdAt,this.clock());
+    const listed=history.listedRefunds.get(id);if(listed)proof(isDeepStrictEqual(registeredReceipt(listed,rd,o,o.lines,'full_payment','cashless',o.amountMinor,detail.createdAt,this.clock()),fiscal));
+    for(const earlier of history.fiscalDocs)distinctFiscalIdentity(earlier,fiscal);
+    return {...operationResult(o,'REGISTERED',candidate,'BOUND'),receiptId:id,...fiscal};
+   }
+   if(o.kind==='REFUND_PARTIAL_AFTER_ISSUE')proof(charge.capturedAtMs<o.original.expiresAtMs);
    if(!refundRows.length)return operationResult(o,'UNKNOWN',candidate,attribution);
    proof(refundRows.length===1);const summary=boundRefund(refundRows[0],o,this.clock(),boundId??undefined);
    candidate=summary.id;
@@ -430,7 +557,7 @@ export class LiveYooKassaMerchant{
    const rs=followupReceiptIdentity(receipts[0],o,id,candidate),rd=followupReceiptIdentity(await this.json('/receipts/'+encodeURIComponent(id),signal),o,id,candidate);
    if(rd.status==='pending'||rs.status==='pending')return operationResult(o,'PENDING',candidate,'BOUND');
    proof((summary.r.receipt_registration===undefined||summary.r.receipt_registration==='succeeded')&&(detail.r.receipt_registration===undefined||detail.r.receipt_registration==='succeeded'));
-   const fiscal=registeredReceipt(rs,rd,o,o.lines,o.kind==='REFUND_PARTIAL_AFTER_ISSUE'?'full_payment':'full_prepayment','cashless',o.amountMinor,detail.createdAt,this.clock());distinctFiscalIdentity(ledger.preProof,fiscal);if(ledger.settlementProof)distinctFiscalIdentity(ledger.settlementProof,fiscal);
+   const fiscal=registeredReceipt(rs,rd,o,o.lines,o.kind==='REFUND_PARTIAL_AFTER_ISSUE'?'full_payment':'full_prepayment','cashless',o.amountMinor,detail.createdAt,this.clock());const listed=ledger.listedRefunds.get(id);if(listed)proof(isDeepStrictEqual(registeredReceipt(listed,rd,o,o.lines,o.kind==='REFUND_PARTIAL_AFTER_ISSUE'?'full_payment':'full_prepayment','cashless',o.amountMinor,detail.createdAt,this.clock()),fiscal));distinctFiscalIdentity(ledger.preProof,fiscal);if(ledger.settlementProof)distinctFiscalIdentity(ledger.settlementProof,fiscal);
    return {...operationResult(o,'REGISTERED',candidate,'BOUND'),receiptId:id,...fiscal};
   }catch(e){return operationResult(o,e instanceof TransportFailure&&(e.reason==='HTTP'||e.reason==='NETWORK')?'UNKNOWN':'REVIEW',candidate,attribution);}
  }
@@ -442,12 +569,12 @@ export class LiveYooKassaMerchant{
   try{
    const value=await this.json(o.kind==='SETTLEMENT_FULL'?'/receipts':'/refunds',signal,operationBody(o),o.operationId);
    candidate=o.kind==='SETTLEMENT_FULL'?receiptIdentity(value,o.paymentId).id:boundRefund(value,o,this.clock()).id;
-   proof(candidate!==o.prepaymentReceiptId&&candidate!==o.settlementReceiptId&&candidate!==o.paymentId);
+   proof(candidate!==o.prepaymentReceiptId&&candidate!==o.settlementReceiptId&&candidate!==o.paymentId&&!(o.priorReturns??[]).some(h=>h.providerId===candidate||h.receiptId===candidate));
    return this.observeFiscalOperation(o,signal,candidate);
   }catch{return operationResult(o,'UNKNOWN',null);}
  }
  async readFiscalOperation(raw:LiveFiscalOperation,boundId:string):Promise<LiveFiscalObservation>{
-  const signal=AbortSignal.timeout(45_000);try{const o=fiscalOperation(raw,this.policy,'read');proof(matches(boundId,providerKey)&&boundId!==o.prepaymentReceiptId&&boundId!==o.settlementReceiptId&&boundId!==o.paymentId);await this.attest(signal,'read');return this.observeFiscalOperation(o,signal,boundId);}
+  const signal=AbortSignal.timeout(45_000);try{const o=fiscalOperation(raw,this.policy,'read');proof(matches(boundId,providerKey)&&boundId!==o.prepaymentReceiptId&&boundId!==o.settlementReceiptId&&boundId!==o.paymentId&&!(o.priorReturns??[]).some(h=>h.providerId===boundId||h.receiptId===boundId));await this.attest(signal,'read');return this.observeFiscalOperation(o,signal,boundId);}
   catch{return operationResult(raw,'UNKNOWN',matches(boundId,providerKey)?boundId:null);}
  }
  async recoverFiscalOperation(raw:LiveFiscalOperation):Promise<LiveFiscalObservation>{

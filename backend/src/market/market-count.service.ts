@@ -1,3 +1,4 @@
+import {assertOrdinaryInventoriesHaveNoMarkedUnits} from './market-marking-policy';
 import {ForbiddenException,BadRequestException,ConflictException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -61,6 +62,7 @@ export class MarketCountService{
    }
    const person=await tx.user.findFirst({where:{id:actor.sub,role:'ADMIN',isActive:true},select:{name:true}});
    if(!person)throw new ForbiddenException();
+   await assertOrdinaryInventoriesHaveNoMarkedUnits(tx,[inventoryId]);
    // This also invalidates the shown snapshot for a logged zero variance, so all count requests use the same lock/recheck path.
    const changed=await tx.marketInventory.updateMany({
     where:{id:inventoryId,updatedAt:version,onHand:input.expectedOnHand,reserved:input.expectedReserved,warehouse:{isActive:true}},

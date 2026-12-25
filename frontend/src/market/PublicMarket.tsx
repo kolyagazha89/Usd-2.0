@@ -44,9 +44,9 @@ function MarketUnavailable({retry}:{retry?:()=>void}){return <EmptyState title="
   </div>}>Продолжить можно на сайте чемпионата.</EmptyState>}
 function Loading(){return <PageSkeleton layout="cards" label="Загружаем USD Market"/>}
 
-type StorefrontCopy={catalogTitle?:string;catalogIntro?:string};
-type CatalogPosition={catalog:string;detail:string;top:number};
-function Products({path,go,copy,position}:{position:{current:CatalogPosition|null};path:string;go:(path:string)=>void;copy?:StorefrontCopy}){
+export type StorefrontCopy={catalogTitle?:string;catalogIntro?:string};
+export type CatalogPosition={catalog:string;detail:string;top:number};
+export function Products({path,go,copy,position,apiRoot='/market'}:{position:{current:CatalogPosition|null};path:string;go:(path:string)=>void;copy?:StorefrontCopy;apiRoot?:'/market'|'/market/commercial'}){
  const filters=catalogFilters(path),{q,category,point,inStock,page:current}=filters;
  const [expanded,setExpanded]=useState(false);
  const form=useRef<HTMLFormElement>(null);
@@ -56,7 +56,7 @@ function Products({path,go,copy,position}:{position:{current:CatalogPosition|nul
  const filterCount=Number(Boolean(category))+Number(Boolean(point||inStock));
  const [search,setSearch]=useState(q),[categoryForm,setCategoryForm]=useState(category);
  const [pointForm,setPointForm]=useState(point),[stockForm,setStockForm]=useState(inStock);
- const catalog=usePublicResource<Catalog>(shopUrl('/market/catalog',catalogParams(filters)));
+ const catalog=usePublicResource<Catalog>(shopUrl(apiRoot+'/catalog',catalogParams(filters)));
  const listing=shopUrl('/market',catalogParams(filters));
  // Native Back already restores its own history entry. The visible return link
  // pushes a new one, so restore its offset only after the matching list loads.
@@ -66,7 +66,7 @@ function Products({path,go,copy,position}:{position:{current:CatalogPosition|nul
   position.current=null;
   return restoreScroll(saved.top);
  },[listing,catalog.data,position]);
- const points=usePublicResource<Point[]>('/market/points');
+ const points=usePublicResource<Point[]>(apiRoot+'/points');
  useEffect(()=>{setExpanded(false);setSearch(q);setCategoryForm(category);setPointForm(point);setStockForm(inStock)},[q,category,point,inStock]);
  const submit=(event:FormEvent<HTMLFormElement>)=>{
   event.preventDefault();setExpanded(false);
@@ -163,10 +163,10 @@ function VariantChoices({title,value,choices,onChange}:{title:string;value:strin
  </div></fieldset>;
 }
 
-function ProductView({id,path,cart,onAdd,account,sandbox,foreignPending}:{id:string;path:string;cart:Cart;onAdd:(cart:Cart)=>void;account?:User|null;sandbox?:boolean;foreignPending:boolean}){
+export function ProductView({id,path,cart,onAdd,account,sandbox,foreignPending,apiRoot='/market'}:{id:string;path:string;cart:Cart;onAdd:(cart:Cart)=>void;account?:User|null;sandbox?:boolean;foreignPending:boolean;apiRoot?:'/market'|'/market/commercial'}){
  const filters=catalogFilters(path),back=shopUrl('/market',catalogParams(filters));
- const product=usePublicResource<Product>('/market/catalog/'+uid(id));
- const points=usePublicResource<Point[]>(filters.point?'/market/points':'');
+ const product=usePublicResource<Product>(apiRoot+'/catalog/'+uid(id));
+ const points=usePublicResource<Point[]>(filters.point?apiRoot+'/points':'');
  const pointName=points.data?.find(row=>row.id===filters.point)?.name;
  const allPointsPath=shopUrl('/market/product/'+uid(id),catalogParams({...filters,point:'',page:0}));
  const [variant,setVariant]=useState(''),[failure,setFailure]=useState(''),[feedback,setFeedback]=useState('');

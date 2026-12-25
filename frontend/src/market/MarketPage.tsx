@@ -10,6 +10,9 @@ import {readCart} from './market-model';
 import {cartForBuyer} from './market-cart-draft';
 import {MarketSportLink} from './MarketSportLink';
 import {useMarketStatus} from './market-status';
+import {useCommercialMarketGate} from './market-commercial-mode';
+import MarketCommercialStorefront from './MarketCommercialStorefront';
+import {readCommercialCart} from './market-commercial-cart';
 
 function MarketAvailabilityError({retryAt,retry}:{retryAt?:number;retry:()=>void}){
  const [now,setNow]=useState(Date.now);
@@ -37,13 +40,22 @@ export default function MarketPage({path,go,account,login}:{path:string;go:(path
  // Do not mount the basket, pickup desk or order history on that snapshot alone.
  const pilot=settings.features?.marketPilot===true;
  const status=useMarketStatus(pilot);
+ const commercial=useCommercialMarketGate(path,!status.loading&&!status.failed?status.data:undefined);
+ const commercialMode=commercial.mode==='commercial';
+ // The public CMS snapshot forces a legacy pause in stock mode. Only the admitted commercial status knows the raw commercial policy.
+ const commercialOpen=commercialMode&&commercial.open&&!read.failed;
  const enabled=pilot&&status.data?.enabled===true;
  const failedRead=read.failed?read:status;
  const paused=settings.market?.storefrontPaused===true||status.data?.storefrontOpen===false;
  return <PremiumProvider go={go} placeholders={settings.branding?.placeholders}>
   <div className="usd usd-live usd-market-surface">
    <PublicMetadata path={path} settings={settings} stage={null}/>
-   {read.loading||status.loading?<main className="u-container usd-market-content" id="public-content"><PageSkeleton layout="cards" label="Загружаем USD Market"/></main>:
+   {read.loading||status.loading||commercial.loading?<main className="u-container usd-market-content" id="public-content"><PageSkeleton layout="cards" label="Загружаем USD Market"/></main>:
+    commercialMode?(login?<>
+     <MarketStorefrontHeader path={path} section="login" mode={commercialOpen?'open':'paused'} count={readCommercialCart().cart.lines.reduce((sum,line)=>sum+line.quantity,0)} canIssue={false} canManage={false}/>
+     <main className="usd-market-content usd-market-auth" id="public-content" tabIndex={-1}>{login}</main><MarketStorefrontFooter/>
+    </>:<MarketCommercialStorefront path={path} go={go} account={account} open={commercialOpen} failed={commercial.failed||read.failed} retry={commercial.retry} copy={settings.market}/>):
+    commercial.mode==='checking'?<main className="u-container usd-market-content" id="public-content"><PublicReadError retry={commercial.retry}>Не удалось проверить коммерческий магазин. Другой режим не включён.</PublicReadError><MarketSportLink to="/" className="u-btn u-quiet">К сайту чемпионата</MarketSportLink></main>:
     read.failed||status.failed?<main className="u-container usd-market-content" id="public-content">
      <MarketAvailabilityError retry={failedRead.retry} retryAt={failedRead.retryAt}/>
      <MarketSportLink to="/" className="u-btn u-quiet">К сайту чемпионата</MarketSportLink>

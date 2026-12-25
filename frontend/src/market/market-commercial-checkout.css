@@ -1,0 +1,547 @@
+/* Commercial checkout: inherit USD Dark Velocity typography, reserve red for the single next action. */
+.usd-commercial-checkout {
+  --cc-text: #f2f4f7;
+  --cc-muted: #a8b2bf;
+  --cc-line: #343b46;
+  --cc-surface: #151a20;
+  --cc-action: #c61b3a;
+  color: var(--cc-text);
+  min-width: 0;
+  display: grid;
+  gap: 1.15rem;
+  align-content: start;
+  width: 100%;
+  max-width: 39rem;
+  box-sizing: border-box;
+  line-height: 1.45;
+  font-size: 0.9375rem;
+}
+.usd-commercial-checkout * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.usd-commercial-checkout :is(h2, h3, p, dl, dd, ul) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.usd-commercial-checkout h2 {
+  font-size: clamp(1.15rem, 2vw, 1.42rem);
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.usd-commercial-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+.usd-commercial-heading > .usd-commercial-text-action {
+  flex: none;
+}
+.usd-commercial-heading > span,
+.usd-commercial-muted {
+  color: var(--cc-muted);
+  font-size: 0.8125rem;
+  font-weight: 450;
+  line-height: 1.45;
+}
+.usd-commercial-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.usd-commercial-options,
+.usd-commercial-segments {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-inline-size: 0;
+  display: grid;
+}
+.usd-commercial-checkout .usd-commercial-option {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 0.7rem;
+  min-height: 64px;
+  padding: 0.65rem 0.15rem;
+  border-bottom: 1px solid var(--cc-line);
+  cursor: pointer;
+  font-weight: inherit;
+}
+.usd-commercial-option:first-of-type {
+  border-top: 1px solid var(--cc-line);
+}
+.usd-commercial-option > span:nth-child(2) {
+  display: grid;
+  gap: 0.14rem;
+}
+.usd-commercial-option strong {
+  font-size: 0.95rem;
+  font-weight: 680;
+  line-height: 1.25;
+}
+.usd-commercial-option small {
+  font-size: 0.8rem;
+  color: var(--cc-muted);
+  font-weight: 450;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.usd-commercial-option-cost {
+  color: var(--cc-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+.usd-commercial-option > svg {
+  color: var(--cc-muted);
+}
+.usd-commercial-checkout
+  :is(.usd-commercial-option, .usd-commercial-segments)
+  input[type="radio"] {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+  margin: 0;
+  border: 1.5px solid #8793a1;
+  border-radius: 50%;
+  background: #10141a;
+  display: grid;
+  place-items: center;
+}
+.usd-commercial-checkout
+  :is(.usd-commercial-option, .usd-commercial-segments)
+  input[type="radio"]:checked {
+  border-color: #f6f7f8;
+}
+.usd-commercial-checkout
+  :is(.usd-commercial-option, .usd-commercial-segments)
+  input[type="radio"]:checked::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f6f7f8;
+}
+.usd-commercial-checkout .usd-commercial-option.is-selected {
+  background: #11161c;
+}
+.usd-commercial-delivery {
+  display: grid;
+  gap: 0.95rem;
+  min-width: 0;
+}
+.usd-commercial-field-group {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.usd-commercial-checkout .usd-commercial-field-group label {
+  display: block;
+  font-weight: 650;
+}
+.usd-commercial-search {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 48px;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--cc-line);
+  background: var(--cc-surface);
+  border-radius: 7px;
+}
+.usd-commercial-search > svg {
+  color: var(--cc-muted);
+}
+.usd-commercial-checkout .usd-commercial-search input[type="search"] {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--cc-text);
+  min-height: 46px;
+  padding: 0.45rem 0;
+  width: 100%;
+  font: inherit;
+  font-weight: 450;
+  outline: none;
+}
+.usd-commercial-search:focus-within {
+  outline: 2px solid #f092a4;
+  outline-offset: 2px;
+}
+.usd-commercial-checkout textarea {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid var(--cc-line);
+  border-radius: 7px;
+  min-height: 76px;
+  color: var(--cc-text);
+  background: var(--cc-surface);
+  font: inherit;
+  font-weight: 450;
+  resize: vertical;
+}
+.usd-commercial-checkout input::placeholder,
+.usd-commercial-checkout textarea::placeholder {
+  color: #97a0ab;
+}
+.usd-commercial-city {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0 0 0.45rem;
+  border-bottom: 1px solid var(--cc-line);
+}
+.usd-commercial-city > div {
+  display: grid;
+  gap: 0.2rem;
+}
+.usd-commercial-city small {
+  color: var(--cc-muted);
+  font-size: 0.8rem;
+}
+.usd-commercial-city strong {
+  font-size: 1rem;
+  font-weight: 680;
+  line-height: 1.3;
+}
+.usd-commercial-segments {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.usd-commercial-checkout .usd-commercial-segments label {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.65rem 0.35rem;
+  min-height: 48px;
+  border: 1px solid var(--cc-line);
+  border-radius: 6px;
+  color: var(--cc-muted);
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 580;
+  text-align: center;
+  line-height: 1.2;
+}
+.usd-commercial-checkout .usd-commercial-segments label.is-selected {
+  color: var(--cc-text);
+  border-color: #cdd3da;
+  background: #20262e;
+}
+.usd-commercial-checkout
+  .usd-commercial-segments
+  label:has(input:focus-visible) {
+  outline: 2px solid #f092a4;
+  outline-offset: 3px;
+}
+.usd-commercial-checkout .usd-commercial-segments label input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.usd-commercial-results {
+  list-style: none;
+  padding: 0;
+  border-bottom: 1px solid var(--cc-line);
+  max-height: 17.5rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #555d68 transparent;
+}
+.usd-commercial-results li {
+  border-top: 1px solid var(--cc-line);
+}
+.usd-commercial-results button {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 0.6rem;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--cc-text);
+  padding: 0.65rem 0.3rem;
+  min-height: 48px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.usd-commercial-results button > svg {
+  color: var(--cc-muted);
+}
+.usd-commercial-results button span {
+  display: grid;
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+.usd-commercial-results button strong {
+  font-size: 0.9rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.usd-commercial-results button small {
+  font-size: 0.76rem;
+  color: var(--cc-muted);
+  font-weight: 450;
+}
+.usd-commercial-results button.is-selected {
+  background: #232a33;
+}
+.usd-commercial-results button.is-selected > svg:last-child {
+  color: #cdebd3;
+}
+.usd-commercial-chosen {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: #cdebd3;
+  font-size: 0.82rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.usd-commercial-chosen svg {
+  flex: none;
+}
+.usd-commercial-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--cc-muted);
+  font-size: 0.8rem;
+}
+.usd-commercial-pagination button,
+.usd-commercial-text-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 44px;
+  background: transparent;
+  color: var(--cc-text);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 550;
+  padding: 0.3rem 0;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+.usd-commercial-pagination button {
+  text-decoration: none;
+}
+.usd-commercial-pagination button:disabled,
+.usd-commercial-text-action:disabled {
+  color: var(--cc-muted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.usd-commercial-feedback {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  color: var(--cc-muted);
+  font-size: 0.875rem;
+  font-weight: 450;
+  padding: 0.6rem 0;
+  overflow-wrap: anywhere;
+}
+.usd-commercial-feedback.is-error {
+  color: #ffb5bc;
+}
+.usd-commercial-feedback svg {
+  flex: none;
+  margin-top: 1px;
+}
+.usd-commercial-quote-summary {
+  display: grid;
+  gap: 0.8rem;
+  padding: 0.8rem 0;
+  border-block: 1px solid var(--cc-line);
+}
+.usd-commercial-quote-head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.usd-commercial-quote-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  background: #232a32;
+  border-radius: 6px;
+  color: #dce1e6;
+}
+.usd-commercial-quote-head strong {
+  font-weight: 720;
+  display: block;
+  margin-bottom: 0.3rem;
+}
+.usd-commercial-quote-head p {
+  font-size: 0.875rem;
+  color: var(--cc-muted);
+  margin-top: 0.15rem;
+}
+.usd-commercial-quote-head p:empty {
+  display: none;
+}
+.usd-commercial-quote-meta {
+  display: flex;
+  gap: 0.3rem 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+  color: var(--cc-muted);
+  font-variant-numeric: tabular-nums;
+}
+.usd-commercial-quote-meta span:first-child {
+  color: var(--cc-text);
+  font-weight: 650;
+}
+.usd-commercial-delivery > .usd-commercial-text-action {
+  justify-self: start;
+}
+.usd-commercial-total {
+  display: grid;
+  gap: 0.7rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--cc-line);
+}
+.usd-commercial-total dl {
+  display: grid;
+  gap: 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+.usd-commercial-total dl > div {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--cc-muted);
+  font-size: 0.875rem;
+}
+.usd-commercial-total dd {
+  color: var(--cc-text);
+  font-weight: 650;
+  text-align: right;
+  white-space: nowrap;
+}
+.usd-commercial-total .usd-commercial-total-value {
+  padding-top: 0.6rem;
+  align-items: baseline;
+  color: var(--cc-text);
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+.usd-commercial-total-value dd {
+  font-size: clamp(1.35rem, 4vw, 1.85rem);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.usd-commercial-primary {
+  width: 100%;
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  border: 0;
+  border-radius: 5px;
+  padding: 0.75rem 0.85rem;
+  color: white;
+  background: var(--cc-action);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 760;
+  text-align: center;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.usd-commercial-primary:hover:not(:disabled) {
+  background: #a9112b;
+}
+.usd-commercial-primary:disabled {
+  background: #29313b;
+  color: #b8c2cf;
+  cursor: not-allowed;
+}
+.usd-commercial-primary svg {
+  flex: none;
+}
+.usd-commercial-total > .usd-commercial-muted {
+  text-align: center;
+}
+.usd-commercial-checkout :is(button, input, textarea):focus-visible {
+  outline: 2px solid #ff8198;
+  outline-offset: 3px;
+}
+.usd-commercial-search input:focus-visible {
+  outline: none;
+}
+.usd-commercial-payment-title {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.usd-commercial-payment-title > span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 7px;
+  background: #212832;
+  color: #f2f4f7;
+}
+.usd-commercial-payment-title p {
+  margin-top: 0.25rem;
+}
+@media (max-width: 375px) {
+  .usd-commercial-checkout {
+    gap: 0.9rem;
+  }
+  .usd-commercial-checkout .usd-commercial-option {
+    grid-template-columns: 18px minmax(0, 1fr) max-content;
+    gap: 0.45rem;
+  }
+  .usd-commercial-option-cost {
+    font-size: 0.75rem;
+  }
+  .usd-commercial-segments {
+    gap: 0.35rem;
+  }
+  .usd-commercial-checkout .usd-commercial-segments label {
+    font-size: 0.8rem;
+    gap: 0.25rem;
+  }
+  .usd-commercial-results button {
+    gap: 0.45rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .usd-commercial-checkout * {
+    scroll-behavior: auto !important;
+  }
+}

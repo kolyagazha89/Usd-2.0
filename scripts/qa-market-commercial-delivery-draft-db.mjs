@@ -1,0 +1,76 @@
+// Disposable empty PostgreSQL 18 database only. No live credentials or carrier traffic.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {createRequire} from 'node:module';
+import {PrismaClient} from '../backend/src/generated/prisma/client.ts';
+import {CommercialDeliveryDraftService} from '../backend/src/market/delivery/commercial-delivery-draft.ts';
+import {deliveryEnv,deliveryHttp,pvz,courier} from './qa-market-commercial-delivery-fixture.mjs';
+const url=new URL(process.env.USD_MARKET_DELIVERY_TEST_DATABASE_URL??'postgresql://invalid/');
+assert.equal(url.hostname,'127.0.0.1');assert.equal(url.protocol,'postgresql:');assert.ok(['5432','54945'].includes(url.port));assert.equal(url.pathname,'/usd_market_delivery_draft_test');assert.equal(url.search,'');
+const require=createRequire(new URL('../backend/package.json',import.meta.url));const {PrismaPg}=require('@prisma/adapter-pg');
+const db=new PrismaClient({adapter:new PrismaPg({connectionString:url.href})});
+const env=deliveryEnv(),fixture=deliveryHttp(),svc=new CommercialDeliveryDraftService(db,env,fixture.http);
+const a={sub:'buyer-a',role:'PARTICIPANT'},b={sub:'buyer-b',role:'PARTICIPANT'},inactive={sub:'buyer-inactive',role:'PARTICIPANT'};
+const status=n=>e=>e.getStatus?.()===n;
+const policy={catalogTitle:'USD',catalogIntro:'',storefrontPaused:false,reserveMinutes:15,paymentProvider:'YOOKASSA'};
+try{
+ assert.equal(await db.marketCommercialDeliveryDraft.count(),0);assert.equal(await db.marketSku.count(),0);
+ const [{version}]=await db.$queryRaw`SELECT version()`;assert.match(version,/PostgreSQL 18\./);
+ await db.siteSettings.upsert({where:{id:'default'},create:{id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:{featureControls:{marketPilot:true}},contacts:{},social:{},seo:{},legal:{},footer:{},registration:{},market:policy},update:{navigation:{featureControls:{marketPilot:true}},market:policy}});
+ await db.user.createMany({data:[a,b,inactive].map(u=>({id:u.sub,role:u.role,email:u.sub+'@example.invalid',passwordHash:'never-used',isActive:u!==inactive,emailVerifiedAt:new Date()}))});
+ const wh=await db.marketWarehouse.create({data:{name:'Учебный склад',isActive:true}}),wrong=await db.marketWarehouse.create({data:{name:'Нет остатков',isActive:true}});
+ const product=await db.marketProduct.create({data:{title:'Учебная футболка',category:'CLOTHING',isActive:true}});
+ const sku=await db.marketSku.create({data:{productId:product.id,code:'DRAFT-M',variant:'Чёрный · M',color:'Чёрный',size:'M',priceMinor:100000,isActive:true}});
+ const stock=await db.marketInventory.create({data:{skuId:sku.id,warehouseId:wh.id,onHand:2,reserved:0}});
+ const origin={carrier:'CDEK',dispatchMode:'DROP_OFF',cityCode:255,pointCode:'ORG1'};
+ await db.marketWarehouseShippingOrigin.createMany({data:[{warehouseId:wh.id,...origin},{warehouseId:wrong.id,...origin}]});
+ const input=()=>({requestKey:randomUUID(),warehouseId:wh.id,items:[{skuId:sku.id,quantity:1,expectedPriceMinor:100000,expectedColor:'Чёрный',expectedSize:'M'}],quotedGoodsMinor:100000});
+ await assert.rejects(svc.create(a,input()),status(409)); // no packaging
+ await db.marketSkuShippingProfile.create({data:{skuId:sku.id,packageMode:'SEALED_UNIT',grossWeightGrams:700,lengthCm:21,widthCm:16,heightCm:4}});
+ await assert.rejects(svc.create(inactive,input()),status(403));await assert.rejects(svc.create(a,{...input(),warehouseId:wrong.id}),status(409));
+ await assert.rejects(svc.create(a,{...input(),quotedGoodsMinor:1}),status(409));await assert.rejects(svc.create(a,{...input(),items:[{...input().items[0],expectedSize:'XL'}]}),status(409));
+ const original=input(),d=await svc.create(a,original),retried=await svc.create(a,original);assert.equal(d.draftId,retried.draftId);
+ await assert.rejects(svc.create(a,{...original,quotedGoodsMinor:200000}),status(409));
+ assert.equal(await db.marketCommercialOrder.count(),0);assert.equal((await db.marketInventory.findUnique({where:{id:stock.id}})).reserved,0);
+ const n=fixture.calls.length;await assert.rejects(svc.cities(b,d.draftId,'Тюмень'));assert.equal(fixture.calls.length,n);
+ assert.equal((await svc.cities(a,d.draftId,'Тюмень'))[0].code,44);assert.equal((await svc.points(a,d.draftId,44,'Учебная',0)).items[0].code,'TYU1');
+ const q1=await svc.quote(a,d.draftId,pvz);assert.equal(q1.totalMinor,148935);assert.equal(q1.proof,'ESTIMATE_ONLY');
+ await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,{draftId:d.draftId,quoteId:q1.quoteId,quotedTotalMinor:q1.totalMinor})),status(409));
+ const q2=await svc.quote(a,d.draftId,courier);assert.notEqual(q1.quoteId,q2.quoteId);
+ await assert.rejects(svc.accept(a,{draftId:d.draftId,quoteId:q1.quoteId,quotedTotalMinor:q1.totalMinor}),status(409));
+ const choice={draftId:d.draftId,quoteId:q2.quoteId,quotedTotalMinor:q2.totalMinor};
+ await assert.rejects(svc.accept(b,choice),status(404));await assert.rejects(svc.accept(a,{...choice,quotedTotalMinor:1}),status(409));
+ const restarted=new CommercialDeliveryDraftService(db,env,fixture.http);
+ assert.equal((await restarted.read(a,d.draftId)).quoteId,choice.quoteId);await assert.rejects(restarted.read(b,d.draftId),status(404));
+ const accepted=await restarted.accept(a,choice);assert.equal(accepted.accepted,true);assert.equal((await svc.accept(a,choice)).quoteId,choice.quoteId);
+ await assert.rejects(svc.quote(a,d.draftId,pvz),status(409));
+ const stored=await db.marketCommercialDeliveryDraft.findUnique({where:{id:d.draftId}});assert.equal(stored.quote.version,1);assert.ok(!JSON.stringify(stored).includes(courier.address));
+ assert.equal(await db.marketCommercialOrder.count(),0);assert.equal((await db.marketInventory.findUnique({where:{id:stock.id}})).reserved,0);
+ console.log('PASS actual SKU/warehouse stock, measured package, owner, price/variant checks, quote generation, live protocol fixture, acceptance and encrypted DB evidence, restart, no hold/payment');
+ await assert.rejects(db.marketCommercialDeliveryDraft.update({where:{id:d.draftId},data:{feeMinor:48936}}));
+ const claim=await db.$transaction(tx=>svc.claimForReserve(tx,a,choice));assert.equal(claim.feeMinor,48935);assert.equal(claim.items[0].skuId,sku.id);assert.ok(!claim.locationLabel.includes(courier.address));
+ await db.marketSkuShippingProfile.update({where:{skuId:sku.id},data:{revision:{increment:1}}});
+ await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,choice)),status(409));
+ const staleDraft=await svc.create(a,input());fixture.onTariff(()=>db.marketWarehouseShippingOrigin.update({where:{warehouseId:wh.id},data:{revision:{increment:1}}}));
+ await assert.rejects(svc.quote(a,staleDraft.draftId,pvz));fixture.onTariff(undefined);
+ const newest=await svc.create(a,input());const quote=await svc.quote(a,newest.draftId,pvz),selection={draftId:newest.draftId,quoteId:quote.quoteId,quotedTotalMinor:quote.totalMinor};await svc.accept(a,selection);
+ env.USD_CDEK_LIVE_CLIENT_ID='different-merchant';await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,selection)),status(409));env.USD_CDEK_LIVE_CLIENT_ID='fixture-client';
+ env.USD_CDEK_LIVE_DROP_OFF_PVZ_TARIFF='999';await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,selection)),status(409));env.USD_CDEK_LIVE_DROP_OFF_PVZ_TARIFF='136';
+ env.USD_CDEK_LIVE_DRAFT_ENCRYPTION_KEY=Buffer.alloc(32,43).toString('base64url');await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,selection)),status(409));env.USD_CDEK_LIVE_DRAFT_ENCRYPTION_KEY=Buffer.alloc(32,42).toString('base64url');
+ const fresh=await db.$transaction(async tx=>{
+  const c=await svc.claimForReserve(tx,a,selection),now=new Date();
+  // Minimal commercial reserve row plus line for port-level binding. Full ledger and payment gate is separately tested by core coordinator.
+  const order=await tx.marketCommercialOrder.create({data:{ownerId:a.sub,warehouseId:wh.id,warehouseLabel:'Учебный склад',receivingMethod:'COURIER',locationLabel:c.locationLabel,deliveryQuoteId:c.quoteId,deliveryQuoteExpiresAt:c.expiresAt,requestKey:randomUUID(),requestDigest:'a'.repeat(64),goodsMinor:c.goodsMinor,feeMinor:c.feeMinor,totalMinor:c.totalMinor,createdAt:now,expiresAt:c.expiresAt,lines:{create:{inventoryId:stock.id,skuCode:sku.code,title:product.title,variant:sku.variant,color:sku.color,size:sku.size,priceMinor:100000,quantity:1,subtotalMinor:100000}}}});
+  await svc.bindReserved(tx,a,c,order.id);return order;
+ });
+ await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,selection)),status(409));
+ assert.equal((await db.$transaction(tx=>svc.requireReservedDelivery(tx,a,fresh.id))).estimate.deliveryMinor,48935);await assert.rejects(db.marketCommercialDeliveryDraft.delete({where:{id:newest.draftId}}));assert.equal((await svc.read(a,newest.draftId)).orderId,fresh.id);
+ env.USD_CDEK_LIVE_CLIENT_ID='wrong-account';await assert.rejects(db.$transaction(tx=>svc.requireReservedDelivery(tx,a,fresh.id)),status(409));env.USD_CDEK_LIVE_CLIENT_ID='fixture-client';
+ await assert.rejects(db.$transaction(tx=>svc.requireReservedDelivery(tx,b,fresh.id)),status(409));
+ await db.marketCommercialOrder.update({where:{id:fresh.id},data:{feeMinor:48936,totalMinor:148936}});await assert.rejects(db.$transaction(tx=>svc.requireReservedDelivery(tx,a,fresh.id)),status(409));
+ console.log('PASS quote revalidation on origin/package/tariff/key mutation, atomic unique consumption, exact fee/line/order binding and payment admission');
+ const expired=await db.marketCommercialDeliveryDraft.create({data:{ownerId:a.sub,warehouseId:wh.id,requestKey:randomUUID(),requestDigest:'1'.repeat(64),sourceRevision:'2'.repeat(64),basket:input().items,goodsMinor:100000,createdAt:new Date(Date.now()-10000),expiresAt:new Date(Date.now()-1000)}});
+ await assert.rejects(svc.read(a,expired.id),status(409));await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,{draftId:expired.id,quoteId:randomUUID(),quotedTotalMinor:100000})),status(409));
+ await db.siteSettings.update({where:{id:'default'},data:{market:{...policy,storefrontPaused:true}}});const before=fixture.calls.length;await assert.rejects(svc.quote(a,staleDraft.draftId,pvz));assert.equal(fixture.calls.length,before);
+ console.log('PASS storefront pause blocks transport before dispatch');
+} finally {await db.$disconnect();}

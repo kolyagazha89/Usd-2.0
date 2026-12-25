@@ -1,3 +1,4 @@
+import {assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import {isUUID} from 'class-validator';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -118,6 +119,9 @@ export class MarketWriteoffService {
      WHERE sku.id IN (${Prisma.join(lines.map(l=>l.skuId))}) ORDER BY sku.id FOR SHARE OF sku`;
     if(skus.length!==lines.length)throw new NotFoundException({code:'MARKET_WRITEOFF_REFERENCE_UNAVAILABLE',requestKey,
      message:'Одна или несколько позиций не найдены.'});
+    try{await assertOrdinaryStockHasNoMarkedUnits(tx,lines.map(l=>l.skuId))}
+    catch(e){if(e instanceof ConflictException)throw new NotFoundException({code:'MARKET_WRITEOFF_REFERENCE_UNAVAILABLE',requestKey,
+     message:'Маркированный товар требует поштучного списания.'});throw e;}
     const byId=new Map(skus.map(row=>[row.id,row]));
     const {id:documentId}=await tx.marketWriteoffDocument.create({data:{requestKey,warehouseId,warehouseName:warehouse.name,
      actorUserId:actor.sub,actorLabel:person.name?.trim().slice(0,120)||'Администратор',reason},select:{id:true}});

@@ -77,9 +77,21 @@ model User {
   studioCommentReports        StudioCommentReport[]
   marketOrders                MarketOrder[]
   commercialMarketOrders      MarketCommercialOrder[]
+  commercialDeliveryDrafts MarketCommercialDeliveryDraft[]
+  commercialMarketAssemblies  MarketCommercialFulfillment[]
+  commercialMarketPickupProofs MarketCommercialPickupProof[]
+  commercialMarketHandovers   MarketCommercialHandover[]
+  commercialMarketRefunds MarketCommercialRefundIntent[] @relation("CommercialRefundOperator")
+  commercialMarketReturnDecisions MarketCommercialRefundLine[] @relation("CommercialReturnDecision")
   marketStockMovements        MarketStockMovement[]
   marketInventoryCounts       MarketInventoryCount[]
   marketWriteoffDocuments     MarketWriteoffDocument[]
+  marketMarkingApprovals MarketSkuMarkingApproval[]
+  marketMarkingUnits MarketMarkedUnit[]
+  marketMarkingClaims MarketMarkedUnitClaim[]
+  marketMarkingVerifications MarketMarkedVerification[]
+  marketMarkedReceiptProofs MarketMarkedReceiptProof[]
+  marketSkuFiscalApprovals MarketSkuFiscalApproval[]
   marketIssueGrants           MarketIssueGrant[]
   marketShipmentEvents        MarketSandboxShipmentEvent[]
   marketPreorders             MarketPreorderRequest[]
@@ -1776,6 +1788,9 @@ model MarketSku {
   transfers   MarketTransfer[]
   transferDocumentLines MarketTransferDocumentLine[]
   writeoffLines MarketWriteoffLine[]
+  markingApprovals MarketSkuMarkingApproval[]
+  fiscalApprovals MarketSkuFiscalApproval[]
+  markingGtin MarketMarkingGtinBinding?
 
   receivingLots MarketReceivingLot[]
   preorderOffer MarketPreorderOffer?
@@ -1792,6 +1807,8 @@ model MarketWarehouse {
   inventory  MarketInventory[]
   orders     MarketOrder[]
   commercialOrders MarketCommercialOrder[]
+  commercialPickupProofs MarketCommercialPickupProof[]
+  commercialDeliveryDrafts MarketCommercialDeliveryDraft[]
   transfersOut MarketTransfer[] @relation("MarketTransferFrom")
   transfersIn  MarketTransfer[] @relation("MarketTransferTo")
   transferDocumentsOut MarketTransferDocument[] @relation("MarketTransferDocumentFrom")
@@ -1818,6 +1835,8 @@ model MarketInventory {
   commercialOrderLines MarketCommercialOrderLine[]
   movements   MarketStockMovement[]
   counts      MarketInventoryCount[]
+  markedUnits MarketMarkedUnit[]
+  markedPositions MarketMarkedUnitPosition[]
 
   @@unique([skuId, warehouseId])
   @@index([warehouseId])
@@ -1904,6 +1923,9 @@ model MarketStockMovement {
   transferOperationLine MarketTransferOperationLine?
   writeoffLine MarketWriteoffLine?
   commercialLineMovement MarketCommercialStockLink?
+  commercialHandoverLine MarketCommercialHandoverLine?
+  commercialQuarantineLine MarketCommercialRefundLine? @relation("CommercialReturnQuarantine")
+  commercialReturnDisposition MarketCommercialRefundLine? @relation("CommercialReturnDisposition")
 
   @@unique([transferId, kind])
   @@unique([orderId, inventoryId, kind, operationKey])
@@ -2184,6 +2206,7 @@ model MarketTransferDocumentLine {
   document      MarketTransferDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
   sku           MarketSku @relation(fields: [skuId], references: [id], onDelete: Restrict)
   operationLines MarketTransferOperationLine[]
+  markedPositions MarketMarkedUnitPosition[]
 
   @@unique([id, documentId], map: "MarketTransferDocumentLine_identity")
   @@unique([documentId, skuId], map: "MarketTransferDocumentLine_document_sku")
@@ -2215,6 +2238,7 @@ model MarketTransferOperationLine {
   operation   MarketTransferOperation @relation(fields: [operationId, documentId], references: [id, documentId], onDelete: Restrict)
   line        MarketTransferDocumentLine @relation(fields: [lineId, documentId], references: [id, documentId], onDelete: Restrict)
   movement    MarketStockMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+  markedEvents MarketMarkedTransferEvent[]
 
   @@id([operationId, lineId])
   @@index([lineId, documentId], map: "MarketTransferOperationLine_line_idx")
@@ -2246,6 +2270,7 @@ model MarketReceivingLot {
   supplier      MarketSupplier     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   movement      MarketStockMovement?
   receiptLine   MarketReceiptDocumentLine?
+  markedUnits MarketMarkedUnit[]
 
   @@unique([supplierId, batchCode, skuId, warehouseId])
   @@index([receivedOn, createdAt])
@@ -2434,6 +2459,7 @@ model MarketReceiptDocument {
   supplier    MarketSupplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   warehouse   MarketWarehouse           @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   lines       MarketReceiptDocumentLine[]
+  markedReceiptProof MarketMarkedReceiptProof?
 
   @@unique([supplierId, warehouseId, batchCode], map: "MarketReceiptDocument_business_key")
   @@index([receivedOn, createdAt, id], map: "MarketReceiptDocument_history_idx")
@@ -2454,6 +2480,7 @@ model MarketReceiptDocumentLine {
 enum MarketCommercialOrderState {
   HELD
   FUNDS_CONFIRMED
+  REFUNDED
   CANCELLED
   EXPIRED
 }
@@ -2461,6 +2488,7 @@ enum MarketCommercialOrderState {
 enum MarketCommercialReceivingMethod {
   PICKUP
   EVENT
+  COURIER
 }
 
 enum MarketCommercialPaymentState {
@@ -2504,6 +2532,14 @@ model MarketCommercialOrder {
   warehouse       MarketWarehouse               @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   lines           MarketCommercialOrderLine[]
   paymentIntent   MarketCommercialPaymentIntent?
+  deliveryDraft MarketCommercialDeliveryDraft? @relation("CommercialOrderConsumedDraft")
+  deliveryQuoteId String? @unique @db.VarChar(36)
+  deliveryQuote MarketCommercialDeliveryDraft? @relation("CommercialOrderQuote", fields:[deliveryQuoteId], references:[quoteId], onDelete:Restrict, onUpdate:Restrict)
+  deliveryQuoteExpiresAt DateTime? @db.Timestamptz(3)
+  fulfillment     MarketCommercialFulfillment?
+  handovers       MarketCommercialHandover[]
+  fiscalReceipts  MarketCommercialFiscalReceipt[]
+  refundIntents MarketCommercialRefundIntent[]
 
   @@unique([ownerId, requestKey])
   @@index([state, expiresAt, id])
@@ -2527,6 +2563,9 @@ model MarketCommercialOrderLine {
   order          MarketCommercialOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
   inventory      MarketInventory       @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
   stockLinks     MarketCommercialStockLink[]
+  markedUnitClaims MarketMarkedUnitClaim[]
+  handoverLines  MarketCommercialHandoverLine[]
+  refundLines MarketCommercialRefundLine[]
 
   @@unique([orderId, inventoryId])
   @@index([inventoryId])
@@ -3015,4 +3054,342 @@ model MarketWriteoffLine {
   @@id([documentId, position])
   @@unique([documentId, skuId])
   @@index([skuId])
+}
+
+// Dormant per-unit statutory marking; never substitute internal SKU/EAN labels.
+model MarketSkuMarkingApproval {
+  id           String   @id @default(uuid())
+  skuId        String
+  revision     Int
+  requestKey   String   @unique @db.VarChar(36)
+  factsHash    String   @db.VarChar(64)
+  decision     String   @db.VarChar(16)
+  tnVed        String?  @db.VarChar(10)
+  okpd2        String?  @db.VarChar(12)
+  gtin         String?  @db.VarChar(14)
+  evidenceRef  String   @db.VarChar(200)
+  actorUserId  String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  sku          MarketSku @relation(fields:[skuId],references:[id],onDelete:Restrict)
+  actor        User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
+  units        MarketMarkedUnit[]
+  fiscalApprovals MarketSkuFiscalApproval[]
+  @@unique([skuId,revision])
+  @@index([actorUserId])
+}
+
+// A GTIN is never rebound to a different SKU, including archived catalog variants.
+model MarketMarkingGtinBinding {
+  gtin String @id @db.VarChar(14)
+  skuId String @unique
+  sku MarketSku @relation(fields:[skuId],references:[id],onDelete:Restrict)
+}
+
+// Immutable origin: full cryptographic marks are encrypted, identity is based on GTIN+serial.
+model MarketMarkedUnit {
+  id String @id @default(uuid())
+  identityHash String @unique @db.VarChar(64)
+  encryptedCode String @db.VarChar(240)
+  approvalId String
+  lotId String
+  inventoryId String
+  receiptProofId String?
+  actorUserId String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  approval MarketSkuMarkingApproval @relation(fields:[approvalId],references:[id],onDelete:Restrict)
+  lot MarketReceivingLot @relation(fields:[lotId],references:[id],onDelete:Restrict)
+  inventory MarketInventory @relation(fields:[inventoryId],references:[id],onDelete:Restrict)
+  actor User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
+  verifications MarketMarkedVerification[]
+  claim MarketMarkedUnitClaim?
+  receiptProof MarketMarkedReceiptProof? @relation(fields:[receiptProofId],references:[id],onDelete:Restrict)
+  position MarketMarkedUnitPosition?
+  transferEvents MarketMarkedTransferEvent[]
+  @@index([receiptProofId])
+  @@index([lotId])
+  @@index([inventoryId])
+  @@index([approvalId])
+  @@index([actorUserId])
+}
+
+// Latest request sequence controls claim admission; an older delayed response cannot override newer evidence.
+model MarketMarkedVerification {
+  id String @id @default(uuid())
+  unitId String
+  sequence Int
+  requestKey String @unique @db.VarChar(36)
+  source String @db.VarChar(16)
+  environment String @db.VarChar(16)
+  decision String @db.VarChar(16)
+  externalState String? @db.VarChar(32)
+  providerReference String? @db.VarChar(128)
+  observedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  actorUserId String?
+  unit MarketMarkedUnit @relation(fields:[unitId],references:[id],onDelete:Restrict)
+  actor User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
+  claim MarketMarkedUnitClaim?
+  @@unique([unitId,sequence])
+  @@index([actorUserId])
+}
+
+// First assembly claim only; no release, handover, or return is authorized by this record.
+model MarketMarkedUnitClaim {
+  unitId String @id
+  lineId String
+  verificationId String @unique
+  actorUserId String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  unit MarketMarkedUnit @relation(fields:[unitId],references:[id],onDelete:Restrict)
+  line MarketCommercialOrderLine @relation(fields:[lineId],references:[id],onDelete:Restrict)
+  verification MarketMarkedVerification @relation(fields:[verificationId],references:[id],onDelete:Restrict)
+  actor User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
+  @@index([lineId])
+  @@index([actorUserId])
+}
+
+// Buyer-owned commercial estimate before any stock hold. Accepted quote is immutable
+// and consumed exactly once by the commercial order reservation transaction.
+model MarketCommercialDeliveryDraft {
+  id String @id @default(uuid())
+  ownerId String?
+  warehouseId String
+  requestKey String @db.VarChar(36)
+  requestDigest String @db.VarChar(64)
+  sourceRevision String @db.VarChar(64)
+  basket Json
+  goodsMinor Int
+  createdAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  generation String? @db.VarChar(36)
+  quoteId String? @unique @db.VarChar(36)
+  quote Json?
+  feeMinor Int?
+  quoteExpiresAt DateTime? @db.Timestamptz(3)
+  acceptedAt DateTime? @db.Timestamptz(3)
+  orderId String? @unique
+  owner User? @relation(fields:[ownerId], references:[id], onDelete:SetNull)
+  warehouse MarketWarehouse @relation(fields:[warehouseId], references:[id], onDelete:Restrict)
+  order MarketCommercialOrder? @relation("CommercialOrderConsumedDraft", fields:[orderId], references:[id], onDelete:Restrict)
+  quotedOrder MarketCommercialOrder? @relation("CommercialOrderQuote")
+  @@unique([ownerId,requestKey])
+  @@index([ownerId,expiresAt])
+  @@index([expiresAt,orderId])
+  @@index([warehouseId])
+}
+
+// Commercial physical fulfillment is distinct from funds or fiscal settlement.
+// A paid order is not ready until an exact verified prepayment receipt and assembly exist.
+model MarketCommercialFulfillment {
+  orderId            String   @id
+  prepaymentReceiptId String? @unique
+  prepaymentState    String   @default("AWAITING") @db.VarChar(16)
+  checkedAt          DateTime @db.Timestamptz(3)
+  assembledAt        DateTime? @db.Timestamptz(3)
+  assembledById      String?
+  order              MarketCommercialOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  prepaymentReceipt  MarketCommercialFiscalReceipt? @relation("CommercialPrepaymentReceipt", fields: [prepaymentReceiptId], references: [id], onDelete: Restrict)
+  assembledBy        User? @relation(fields: [assembledById], references: [id], onDelete: SetNull)
+}
+
+// One live USD ID claim per buyer, covering all ready orders within one pinned warehouse / stage.
+// The physical handover ledger, not destruction of this claim, excludes repeated issue per order.
+model MarketCommercialPickupProof {
+  ownerId     String   @id
+  warehouseId String
+  stageId     String?
+  digest      String   @unique @db.VarChar(64)
+  createdAt   DateTime @db.Timestamptz(3)
+  expiresAt   DateTime @db.Timestamptz(3)
+  owner       User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  warehouse   MarketWarehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+
+  @@index([expiresAt])
+  @@index([warehouseId])
+}
+
+model MarketCommercialFiscalReceipt {
+  id                    String @id @default(uuid())
+  orderId               String
+  kind                  String @db.VarChar(16)
+  shopId                String @db.VarChar(32)
+  paymentId             String @db.VarChar(128)
+  providerReceiptId     String @db.VarChar(128)
+  snapshotDigest        String @db.VarChar(64)
+  amountMinor           Int
+  registeredAt          DateTime @db.Timestamptz(3)
+  fiscalStorageNumber   String @db.VarChar(32)
+  fiscalDocumentNumber  String @db.VarChar(32)
+  fiscalAttribute       String @db.VarChar(32)
+  reportedTaxSystemCode Int?
+  order                 MarketCommercialOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  prepayment            MarketCommercialFulfillment? @relation("CommercialPrepaymentReceipt")
+  settlement            MarketCommercialHandover? @relation("CommercialSettlementReceipt")
+  refund MarketCommercialRefundIntent? @relation("CommercialRefundReceipt")
+
+  @@unique([shopId, providerReceiptId])
+  @@unique([fiscalStorageNumber, fiscalDocumentNumber])
+  @@index([orderId, kind])
+}
+
+model MarketCommercialHandover {
+  id                 String   @id @default(uuid())
+  orderId            String
+  requestKey         String   @db.VarChar(36)
+  requestDigest      String   @db.VarChar(64)
+  operatorId         String?
+  issuedAt           DateTime @db.Timestamptz(3)
+  amountMinor        Int
+  fiscalOperationId  String   @unique @db.VarChar(36)
+  fiscalState        String   @default("PREPARED") @db.VarChar(16)
+  fiscalDigest       String?  @db.VarChar(64)
+  claimedAt          DateTime? @db.Timestamptz(3)
+  dispatchUntil      DateTime? @db.Timestamptz(3)
+  observedAt         DateTime? @db.Timestamptz(3)
+  fiscalProviderId   String?  @db.VarChar(128)
+  fiscalObservedProviderId String? @db.VarChar(128)
+  fiscalReviewCode   String?  @db.VarChar(40)
+  fiscalReceiptId    String?  @unique
+  order              MarketCommercialOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  operator           User?    @relation(fields: [operatorId], references: [id], onDelete: SetNull)
+  lines              MarketCommercialHandoverLine[]
+  fiscalReceipt      MarketCommercialFiscalReceipt? @relation("CommercialSettlementReceipt", fields: [fiscalReceiptId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, requestKey])
+  @@index([fiscalState, issuedAt, id])
+}
+
+model MarketCommercialHandoverLine {
+  handoverId  String
+  orderLineId String
+  quantity    Int
+  movementId  String @unique
+  handover    MarketCommercialHandover @relation(fields: [handoverId], references: [id], onDelete: Restrict)
+  orderLine   MarketCommercialOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  movement    MarketStockMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+
+  @@id([handoverId, orderLineId])
+  @@index([orderLineId])
+}
+
+// Trusted observation of an accepted incoming ownership transfer; not a new EDO submission.
+model MarketMarkedReceiptProof {
+  id String @id @default(uuid())
+  documentId String @unique
+  source String @db.VarChar(16)
+  environment String @db.VarChar(16)
+  externalDocumentId String @db.VarChar(128)
+  scopeHash String @db.VarChar(64)
+  observedAt DateTime @db.Timestamptz(3)
+  actorUserId String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  document MarketReceiptDocument @relation(fields:[documentId],references:[id],onDelete:Restrict)
+  actor User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
+  units MarketMarkedUnit[]
+  @@unique([source,environment,externalDocumentId],map:"MarketMarkedReceiptProof_external_ref_key")
+  @@index([actorUserId])
+}
+
+// Physical location is separate from the immutable receipt origin. A claimed unit cannot be moved.
+model MarketMarkedUnitPosition {
+  unitId String @id
+  inventoryId String?
+  transitLineId String?
+  revision Int
+  unit MarketMarkedUnit @relation(fields:[unitId],references:[id],onDelete:Restrict)
+  inventory MarketInventory? @relation(fields:[inventoryId],references:[id],onDelete:Restrict)
+  transitLine MarketTransferDocumentLine? @relation(fields:[transitLineId],references:[id],onDelete:Restrict)
+  @@index([inventoryId])
+  @@index([transitLineId])
+}
+
+// Append-only unit movement identity ties each transfer to the same quantity ledger record.
+model MarketMarkedTransferEvent {
+  unitId String
+  revision Int
+  movementId String
+  kind String @db.VarChar(16)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  unit MarketMarkedUnit @relation(fields:[unitId],references:[id],onDelete:Restrict)
+  operationLine MarketTransferOperationLine @relation(fields:[movementId],references:[movementId],onDelete:Restrict)
+  @@id([unitId,revision])
+  @@unique([unitId,movementId])
+  @@index([movementId])
+}
+
+// Separate documentary VAT approval; never infer VAT from marking status or product category.
+model MarketSkuFiscalApproval {
+  id String @id @default(uuid())
+  skuId String
+  revision Int
+  requestKey String @unique @db.VarChar(36)
+  policyVersion String @db.VarChar(128)
+  vatCode Int
+  markingApprovalId String
+  factsHash String @db.VarChar(64)
+  evidenceRef String @db.VarChar(200)
+  actorUserId String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  sku MarketSku @relation(fields:[skuId],references:[id],onDelete:Restrict)
+  markingApproval MarketSkuMarkingApproval @relation(fields:[markingApprovalId],references:[id],onDelete:Restrict)
+  actor User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
+  @@unique([skuId,revision])
+  @@index([actorUserId])
+  @@index([markingApprovalId])
+}
+
+// A physical return/cancellation and a monetary operation have independent evidence.
+// Each refund is admitted once under the same per-order lock as handover.
+model MarketCommercialRefundIntent {
+  id String @id @default(uuid())
+  orderId String
+  sequence Int
+  operatorId String?
+  kind String @db.VarChar(24)
+  state String @default("PREPARED") @db.VarChar(40)
+  requestKey String @db.VarChar(36)
+  requestDigest String @db.VarChar(64)
+  reason String @db.VarChar(32)
+  operationId String @unique @db.VarChar(36)
+  amountMinor Int
+  refundDelivery Boolean @default(false)
+  createdAt DateTime @db.Timestamptz(3)
+  claimedAt DateTime? @db.Timestamptz(3)
+  dispatchUntil DateTime? @db.Timestamptz(3)
+  observedAt DateTime? @db.Timestamptz(3)
+  fiscalDigest String? @db.VarChar(64)
+  prepaymentReceiptId String? @db.VarChar(128)
+  settlementReceiptId String? @db.VarChar(128)
+  capturedAt DateTime? @db.Timestamptz(3)
+  providerRefundId String? @unique @db.VarChar(128)
+  refundReceiptId String? @unique
+  registeredProof Json?
+  reviewCode String? @db.VarChar(64)
+  order MarketCommercialOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  operator User? @relation("CommercialRefundOperator",fields:[operatorId],references:[id],onDelete:SetNull)
+  refundReceipt MarketCommercialFiscalReceipt? @relation("CommercialRefundReceipt",fields:[refundReceiptId],references:[id],onDelete:Restrict)
+  lines MarketCommercialRefundLine[]
+
+  @@unique([orderId,sequence])
+  @@unique([orderId,requestKey])
+  @@index([state,createdAt,id])
+}
+
+model MarketCommercialRefundLine {
+  refundId String
+  orderLineId String
+  quantity Int
+  quarantineMovementId String? @unique
+  dispositionMovementId String? @unique
+  disposition String? @db.VarChar(12)
+  decidedAt DateTime? @db.Timestamptz(3)
+  decidedById String?
+  decisionKey String? @db.VarChar(36)
+  refund MarketCommercialRefundIntent @relation(fields:[refundId],references:[id],onDelete:Restrict)
+  orderLine MarketCommercialOrderLine @relation(fields:[orderLineId],references:[id],onDelete:Restrict)
+  quarantineMovement MarketStockMovement? @relation("CommercialReturnQuarantine",fields:[quarantineMovementId],references:[id],onDelete:Restrict)
+  dispositionMovement MarketStockMovement? @relation("CommercialReturnDisposition",fields:[dispositionMovementId],references:[id],onDelete:Restrict)
+  decidedBy User? @relation("CommercialReturnDecision",fields:[decidedById],references:[id],onDelete:SetNull)
+  @@id([refundId,orderLineId])
+  @@index([orderLineId])
 }

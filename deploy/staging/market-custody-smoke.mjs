@@ -155,13 +155,19 @@ console.log('Market preorder interest: last slot has one winner, owner can cance
 
 const variantsCsv=marketAdmin+'/sandbox/products/'+testProduct.id+'/variants.csv';
 const header='SKU;Вариант;Штрихкод;Цена_коп;Активен\r\n';
-const batchCsv=header+'SYNTHETIC-OFFLINE-M;Чёрная M;;220000;1\r\nSYNTHETIC-BATCH-L;Чёрная L;4006381333931;200000;1\r\n';
+const batchCsv=header+'SYNTHETIC-OFFLINE-M;Чёрная · M;;220000;1\r\nSYNTHETIC-BATCH-L;Чёрная L;4006381333931;200000;1\r\n';
 await request('GET',variantsCsv,403,judge);
 assert.equal((await request('GET',variantsCsv,200,admin)).rows,1);
 await request('POST',variantsCsv+'/preview',400,admin,{csv:batchCsv+'SYNTHETIC-BATCH-L;Duplicate;;200000;1\r\n'});
+const invalidIdentityCsv=batchCsv.replace('Чёрная · M','Чёрная · XL');
+const invalidIdentity=await request('POST',variantsCsv+'/preview',201,admin,{csv:invalidIdentityCsv});
+assert.deepEqual(invalidIdentity.summary,{create:1,update:0,unchanged:0,conflicts:1});
+await request('POST',variantsCsv+'/import',409,admin,{csv:invalidIdentityCsv,revision:invalidIdentity.revision});
+assert.equal((await request('GET',variantsCsv,200,admin)).rows,1,'immutable historical SKU conflict cannot partially create a new SKU');
+await request('PATCH',marketAdmin+'/variants/'+shopVariant.id,409,admin,{code:'SYNTHETIC-OFFLINE-M',variant:'Чёрная · XL',priceMinor:215000,isActive:true});
 const prepared=await request('POST',variantsCsv+'/preview',201,admin,{csv:batchCsv});
 assert.deepEqual(prepared.summary,{create:1,update:1,unchanged:0,conflicts:0});
-await request('PATCH',marketAdmin+'/variants/'+shopVariant.id,200,admin,{code:'SYNTHETIC-OFFLINE-M',variant:'Чёрная M',priceMinor:215000,isActive:true});
+await request('PATCH',marketAdmin+'/variants/'+shopVariant.id,200,admin,{code:'SYNTHETIC-OFFLINE-M',variant:'Чёрная · M',priceMinor:215000,isActive:true});
 await request('POST',variantsCsv+'/import',409,admin,{csv:batchCsv,revision:prepared.revision});
 assert.equal((await request('GET',variantsCsv,200,admin)).rows,1,'stale preview cannot partially import a new SKU');
 const refreshed=await request('POST',variantsCsv+'/preview',201,admin,{csv:batchCsv});
@@ -172,7 +178,7 @@ assert.equal(publishedVariants.find(row=>row.code==='SYNTHETIC-OFFLINE-M').price
 assert.equal(publishedVariants.find(row=>row.code==='SYNTHETIC-BATCH-L').points.length,0);
 assert.equal((await request('GET',market+'/orders/me/'+localFirst.order.id,200,member)).lines[0].priceMinor,210000);
 assert.equal((await request('GET',variantsCsv,200,admin)).rows,2);
-console.log('Market CSV variants: preview, stale conflict, exact atomic import, unchanged historical quotes and stock.');
+console.log('Market CSV variants: preview, immutable historical SKU conflict, stale conflict, exact price-only atomic import, unchanged historical quotes and stock.');
 
 // The stage smokes share one database and ADMIN. The stock replay key is
 // scoped to that operator, not to the script, warehouse or variant.

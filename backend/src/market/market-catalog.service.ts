@@ -1,3 +1,4 @@
+import {assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
 import {realStockEnabled} from './market-stock-access';
 import {articlePrefix,articleSequence,lockArticlePrefix} from './market-auto-article';
 import {planSizeRun} from './market-size-run';
@@ -15,8 +16,9 @@ import {assertSkuIdentityEditable} from './market-sku-identity';
 
 type Actor=AuthenticatedRequest['user'];
 type Counts={onHand:number;reserved:number};
-const pageSize=20;
-const colorMediaSelect={colorKey:true,displayColor:true,swatchHex:true,photoUpload:{select:{targetId:true}}} satisfies Prisma.MarketProductColorMediaSelect;
+export const marketCatalogPageSize=20;
+const pageSize=marketCatalogPageSize;
+export const colorMediaSelect={colorKey:true,displayColor:true,swatchHex:true,photoUpload:{select:{targetId:true}}} satisfies Prisma.MarketProductColorMediaSelect;
 function visibleColorMedia(
  variants:readonly {color:string|null;size:string|null}[],
  media:readonly {colorKey:string;displayColor:string;swatchHex:string|null;photoUpload:{targetId:string}|null}[],
@@ -31,7 +33,7 @@ function visibleColorMedia(
   return color&&(hex||photoUpload)?[{color,swatchHex:hex,photoAssetId:photoUpload?.targetId??null,...(!currentColor?{dormant:true as const}:{})}]:[];
  });
 }
-const publicSelect={
+export const publicSelect={
  id:true,title:true,category:true,description:true,coverUpload:{select:{targetId:true}},
  variants:{where:{isActive:true,currency:marketCurrency},select:{id:true,code:true,variant:true,color:true,size:true,priceMinor:true,
   inventory:{where:{warehouse:{isActive:true}},select:{warehouseId:true,onHand:true,reserved:true}},
@@ -42,6 +44,14 @@ function publicItem({variants,coverUpload,...product}:Product){
  return {...product,coverAssetId:coverUpload?.targetId??null,variants:variants.map(({inventory,...sku})=>({...sku,
   points:inventory.map(row=>({id:row.warehouseId,available:availableUnits(row)})),
  }))};
+}
+export function projectMarketCatalogItem({colorMedia,...row}:Product&{colorMedia:Prisma.MarketProductColorMediaGetPayload<{select:typeof colorMediaSelect}>[]}){
+ const item=publicItem(row);
+ const fallback=visibleColorMedia(row.variants,colorMedia??[]).find(media=>media.photoAssetId)?.photoAssetId??null;
+ return {...item,thumbnailAssetId:item.coverAssetId??fallback};
+}
+export function projectMarketProduct({colorMedia,...item}:Product&{colorMedia:Prisma.MarketProductColorMediaGetPayload<{select:typeof colorMediaSelect}>[]}){
+ return {...publicItem(item),colorMedia:visibleColorMedia(item.variants,colorMedia)};
 }
 async function admin(actor:Actor,db:PrismaService){
  if(actor.role!=='ADMIN')throw new ForbiddenException('Управление магазином доступно только администратору');
@@ -55,6 +65,14 @@ function plain(value:unknown,label:string,max:number,required=true){
  const result=value.trim();
  if((!result&&required)||result.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(result))throw new BadRequestException(label);
  return result;
+}
+/** Shared filter semantics for the legacy and commercial catalogue read models. */
+export function marketCatalogFilters(page?:string,category?:string,q?:string,point?:string,inStock?:string){
+ const position=marketPage(page),query=plain(q,'Сократите запрос до 100 символов',100,false);
+ if(category&&!(marketCategories as readonly string[]).includes(category))throw new BadRequestException('Категория недоступна');
+ if(point!==undefined&&(typeof point!=='string'||!/^[a-z0-9_-]{1,128}$/i.test(point)))throw new BadRequestException('Некорректная точка получения');
+ if(inStock!==undefined&&inStock!=='1')throw new BadRequestException('Некорректный фильтр наличия');
+ return {position,query,category,point,inStock};
 }
 function productData(input:MarketProductDto){
  if(!marketCategories.includes(input.category))throw new BadRequestException('Категория недоступна');
@@ -84,10 +102,7 @@ export class MarketCatalogService{
 
  async catalog(page?:string,category?:string,q?:string,point?:string,inStock?:string){
   if(!(await this.storefrontOpen()))return {enabled:false,items:[],hasMore:false};
-  const position=marketPage(page),query=plain(q,'Сократите запрос до 100 символов',100,false);
-  if(category&&!(marketCategories as readonly string[]).includes(category))throw new BadRequestException('Категория недоступна');
-  if(point!==undefined&&(typeof point!=='string'||!/^[a-z0-9_-]{1,128}$/i.test(point)))throw new BadRequestException('Некорректная точка получения');
-  if(inStock!==undefined&&inStock!=='1')throw new BadRequestException('Некорректный фильтр наличия');
+  const {position,query}=marketCatalogFilters(page,category,q,point,inStock);
   const inventory:Prisma.MarketInventoryWhereInput|undefined=point||inStock?{
    ...(point?{warehouseId:point}:{}),warehouse:{isActive:true},onHand:{gt:this.db.marketInventory.fields.reserved},
   }:undefined;
@@ -99,11 +114,7 @@ export class MarketCatalogService{
    colorMedia:{where:{photoUploadId:{not:null}},select:colorMediaSelect,orderBy:{colorKey:'asc' as const}}};
   const rows=await this.db.marketProduct.findMany({where:{isActive:true,...(category?{category}:{}),variants:{some:variants}},
    select,orderBy:[{title:'asc'},{id:'asc'}],skip:position*pageSize,take:pageSize+1});
-  return {enabled:true,items:rows.slice(0,pageSize).map(({colorMedia,...row})=>{
-   const item=publicItem(row);
-   const fallback=visibleColorMedia(row.variants,colorMedia??[]).find(media=>media.photoAssetId)?.photoAssetId??null;
-   return {...item,thumbnailAssetId:item.coverAssetId??fallback};
-  }),hasMore:rows.length>pageSize&&position<99};
+  return {enabled:true,items:rows.slice(0,pageSize).map(projectMarketCatalogItem),hasMore:rows.length>pageSize&&position<99};
  }
 
  async product(id:string){
@@ -111,8 +122,7 @@ export class MarketCatalogService{
   const product=await this.db.marketProduct.findFirst({where:{id:marketKey(id),isActive:true,
    variants:{some:{isActive:true,currency:marketCurrency}}},select:{...publicSelect,colorMedia:{select:colorMediaSelect,orderBy:{colorKey:'asc'}}}});
   if(!product)throw new NotFoundException('Товар недоступен');
-  const {colorMedia,...item}=product;
-  return {...publicItem(item),colorMedia:visibleColorMedia(item.variants,colorMedia)};
+  return projectMarketProduct(product);
  }
 
  async points(){
@@ -355,6 +365,8 @@ export class MarketCatalogService{
     tx.marketSku.findUnique({where:{id:skuId},select:{id:true}}),tx.marketWarehouse.findUnique({where:{id:warehouseId},select:{id:true}}),
    ]);
    if(!sku||!point)throw new NotFoundException('Точка или вариант недоступны');
+   await tx.$queryRaw`SELECT id FROM "MarketSku" WHERE id=${skuId} FOR SHARE`;
+   await assertOrdinaryStockHasNoMarkedUnits(tx,[skuId]);
    const inventory=await tx.marketInventory.upsert({where:{skuId_warehouseId:{skuId,warehouseId}},create:{skuId,warehouseId},update:{},
     select:{id:true,onHand:true,reserved:true}});
    inventoryAfterAdjustment(inventory,input.delta);
