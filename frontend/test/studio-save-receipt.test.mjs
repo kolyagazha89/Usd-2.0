@@ -83,3 +83,31 @@ test('logo receipt cannot truncate an unrelated portfolio, archive, capability o
  const cleared={...applied,revision:'c'.repeat(64),profile:{...base.profile}};
  assert.ok(verifiedStudioLogoReceipt(cleared,applied,null));
 });
+
+
+test('profile receipt confirms only the requested text/services, never a changed identity or shortened portfolio',async()=>{
+ const {verifiedStudioProfileReceipt,studioProfileMatches}=await import('../src/studios/studio-save-receipt.ts');
+ const base={...card,revision,canManageStudioLogo:true,canManageStudioVisibility:true,ownerVisibilityVersion:5,
+  photoUrl:'https://demo.test/logo',archivedWorks:[{id:'archived',title:'Архив'}]};
+ const intent={description:'Новое описание',services:['Установка','Настройка']};
+ const applied={...base,revision:next,description:intent.description,profile:{...base.profile,services:intent.services}};
+ assert.ok(verifiedStudioProfileReceipt(applied,base,intent));
+ assert.ok(verifiedStudioProfileReceipt({...applied,archivedWorks:undefined},base,intent),'PATCH may omit the separate archive');
+ assert.equal(studioProfileMatches(applied,intent),true);
+ assert.equal(studioProfileMatches({...applied,description:'Другое'},intent),false);
+ for(const mismatch of [{id:'another'},{ownerHidden:true},{revision},{description:'Другое'},{canManageStudioLogo:false},{photoUrl:'https://demo.test/other'},
+  {archivedWorks:[]},{profile:{...applied.profile,works:[]}},{profile:{...applied.profile,logoPhotoId:uuid}},{profile:{...applied.profile,services:['Другая услуга']}}])
+  assert.equal(verifiedStudioProfileReceipt({...applied,...mismatch},base,intent),false);
+ assert.ok(verifiedStudioProfileReceipt(base,base,{description:base.description,services:base.profile.services}),'normalized input may be a no-op');
+});
+
+
+test('lost profile reply may be followed by an independent edit of fields the owner never changed',async()=>{
+ const {studioProfileAttempt,studioProfileEditsMatch}=await import('../src/studios/studio-save-receipt.ts');
+ const attempt=studioProfileAttempt(card,{description:'Мой текст',services:card.profile.services});
+ const fresh={...card,description:'Мой текст',profile:{...card.profile,services:['Из другой вкладки']}};
+ assert.equal(studioProfileEditsMatch(fresh,attempt),true);
+ assert.equal(studioProfileEditsMatch({...fresh,description:'Из другой вкладки'},attempt),false);
+ const both=studioProfileAttempt(card,{description:'Мой текст',services:['Мои услуги']});
+ assert.equal(studioProfileEditsMatch(fresh,both),false);
+});

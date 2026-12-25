@@ -32,8 +32,10 @@ try{
   const secondWork={id:"00000000-0000-4000-8000-000000000003",title:"Установка фронта",description:"Динамики",url:"https://example.test/second"},archived={id:"00000000-0000-4000-8000-000000000004",title:"Работа из архива"};
   const profile={city:'Тюмень',verifiedOn:'2026-01-01',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:work,title:'Система для Toyota',description:'Разбор настройки',photos:[],url:'https://example.test/first'},secondWork]};
   let row={id:studio,name:'Точный настрой',description:'Сохранённое описание',profile,isActive:true,isPublished:true,ownerHidden:false,ownerVisibilityVersion:0,revision:revision(0),canComposeStudioWork:true,canOrderStudioWorks:true,canManageStudioVisibility:true,archivedWorks:[archived]};
-  const user={id:'fixture-account',email:'synthetic@example.test',role:'PARTICIPANT',participantId:'fixture-participant'};
-  let mode='ok',readMode='ok',catalogMode='current',catalogReads=0,response,guestReads=0,guestMode='current',releaseGuest,holdOwner;
+  const user={id:'fixture-account',email:'synthetic@example.test',role:'PARTICIPANT',participantId:'fixture-participant'},other={id:'fixture-other',email:'other@example.test',role:'PARTICIPANT',participantId:'fixture-other-participant'};
+  const logoId='00000000-0000-4000-8000-000000000008',otherStudio='studio-00000000-0000-4000-8000-000000000009';
+  const logoBytes=await readFile(new URL('./qa-fixtures/studio-mark.png',import.meta.url));let sessionIdentity='owner';
+  let mode='ok',profileMode='ok',profileReads=0,readMode='ok',catalogMode='current',catalogReads=0,response,guestReads=0,guestMode='current',releaseGuest,holdOwner;
   const guest=await browser.newContext({viewport:{width,height:980},serviceWorkers:'block',reducedMotion:'reduce'});
   const publicPartner=()=>({id:studio,name:row.name,description:row.description,tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,studioProfile:row.profile,ownerVisibilityVersion:row.ownerVisibilityVersion});
   const stalePartner=publicPartner();
@@ -44,8 +46,9 @@ try{
    const cors={'access-control-allow-origin':origin,'access-control-allow-credentials':'true','access-control-allow-methods':'GET,PATCH,POST,OPTIONS','access-control-allow-headers':'content-type,authorization'};
    const json=(data,status=200)=>route.fulfill({json:data,status,headers:cors});
    if(method==='OPTIONS')return route.fulfill({status:204,headers:cors});
-   if(url.pathname==='/auth/refresh')return owner?json({user,accessToken:'fixed-synthetic-token'}):json({message:'Not signed in'},401);
-   if(url.pathname==='/auth/me')return owner?json(user):json({message:'Not signed in'},401);
+   if(url.pathname==='/auth/refresh')return owner&&sessionIdentity!=='guest'?json({user:sessionIdentity==='owner'?user:other,accessToken:sessionIdentity==='owner'?'fixed-synthetic-token':'other-synthetic-token'}):json({message:'Not signed in'},401);
+   if(url.pathname==='/auth/me')return owner&&sessionIdentity!=='guest'?json(sessionIdentity==='owner'?user:other):json({message:'Not signed in'},401);
+   if(url.pathname==='/auth/login'&&method==='POST'&&owner){assert.equal(route.request().postDataJSON().email,other.email);sessionIdentity='other';return json({user:other,accessToken:'other-synthetic-token'});}
    if(url.pathname==='/site-settings/public'){
     if(owner)catalogReads++;else guestReads++;
     const readMode=owner?catalogMode:guestMode;
@@ -56,8 +59,14 @@ try{
     if(readMode==='hold-owner')await holdOwner();
     return json({settings});
    }
-   if(!owner&&url.pathname.startsWith(endpoint))return json({message:'Not signed in'},401);
-   if(url.pathname===endpoint&&method==='GET')return readMode==='ok'?json({items:[row]}):json({message:'Temporary error'},503);
+   if((!owner||sessionIdentity==='guest')&&url.pathname.startsWith(endpoint))return json({message:'Not signed in'},401);
+   if(owner&&sessionIdentity==='other'&&url.pathname.startsWith(endpoint)){
+    if(route.request().headers().authorization!=='Bearer other-synthetic-token')return json({message:'Not signed in'},401);
+    if(url.pathname===endpoint&&method==='GET')return json({items:[{...row,id:otherStudio,name:'Вторая приватная студия',description:'Профиль второго владельца',archivedWorks:[],profile:{...profile,works:[],services:['Работа второй студии']}}]});
+    return json({message:'Not found'},404);
+   }
+   if(owner&&url.pathname===endpoint+'/'+studio+'/photos/'+logoId&&method==='GET')return route.fulfill({status:200,headers:{...cors,'content-type':'image/png'},body:logoBytes});
+   if(url.pathname===endpoint&&method==='GET'){profileReads++;return readMode==='ok'?json({items:[row]}):json({message:'Temporary error'},503);}
    if(url.pathname===endpoint+'/'+studio+'/visibility'&&method==='PATCH'){
     const draft=route.request().postDataJSON();writes.push(draft);
     if(mode==='conflict'||draft.revision!==row.revision)return json({message:'Conflict'},409);
@@ -86,7 +95,10 @@ try{
    if(url.pathname===endpoint+'/'+studio&&method==='PATCH'){
     const draft=route.request().postDataJSON();profileWrites.push(draft);
     if(draft.revision!==row.revision)return json({message:'Кабинет изменился'},409);
-    row={...row,description:draft.description,profile:{...row.profile,services:draft.services},revision:revision(102)};
+    row={...row,description:draft.description,profile:{...row.profile,services:draft.services},revision:revision(1000+profileWrites.length)};
+    if(profileMode==='partial')return json({...row,profile:{...row.profile,works:[]},archivedWorks:undefined});
+    if(profileMode==='lost-untouched'){row={...row,profile:{...row.profile,services:['После записи другой автор изменил услуги']},revision:revision(1800)};return route.abort('failed');}
+    if(profileMode==='lost')return route.abort('failed');
     return json(row);
    }
    return json([]);
@@ -290,11 +302,83 @@ try{
   assert.equal(profileWrites.at(-1).revision,revision(103),'the explicit review only applies to the reported revision');
   assert.equal(await draft.inputValue(),'Мой локальный черновик');
   assert.equal(row.description,'Ещё одна правка в другой вкладке');
+  const servicesField=page.getByRole('textbox',{name:'Услуги',exact:true});
+  const saveProfile=page.getByRole('button',{name:'Сохранить мои правки профиля',exact:true});
+  const profileSection=page.getByRole('form',{name:'Профиль студии',exact:true});
+  assert.equal(await saveProfile.isEnabled(),true,'409 allows explicit review without reloading');
+  await profileSection.getByText('Текущий профиль на сервере',{exact:true}).click();
+  await profileSection.getByText('О студии: Ещё одна правка в другой вкладке',{exact:true}).waitFor();
+  if(process.env.USD_VISIBILITY_PROOF_DIR){await profileSection.screenshot({path:join(process.env.USD_VISIBILITY_PROOF_DIR,engine+'-profile-review-'+width+'.png')})}
+  row={...row,profile:{...row.profile,services:['Новая услуга из другой вкладки']},revision:revision(105)};
+  const count=profileWrites.length;await saveProfile.click();
+  await profileSection.getByRole('alert').filter({hasText:/Кабинет изменился/}).waitFor();
+  assert.equal(profileWrites.length,count+1,'409 sends only one PATCH before asking for review');
+  assert.equal(await draft.inputValue(),'Мой локальный черновик');
+  assert.equal(await servicesField.inputValue(),'Новая услуга из другой вкладки','untouched services follow the latest server value');
+  assert.equal(await workTitle.count(),1);
+  await saveProfile.click();await profileSection.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
+  assert.equal(row.description,'Мой локальный черновик');
+  assert.deepEqual(row.profile.services,['Новая услуга из другой вкладки']);
+  const allTitles=await portfolio.getByRole('list',{name:'Работы по порядку'}).locator('.usd-studio-cabinet-preview span').allTextContents();
+  assert.deepEqual(allTitles,[secondWork.title,'Система для Toyota',archived.title]);
+  await draft.fill('Сохранить при неполном ответе');
+  profileMode='partial';readMode='error';const partialWrites=profileWrites.length, beforeReads=profileReads;
+  await profileSection.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+  const verifyProfile=profileSection.getByRole('button',{name:'Проверить сохранение профиля',exact:true});
+  await verifyProfile.waitFor();assert.equal(await draft.inputValue(),'Сохранить при неполном ответе');
+  assert.deepEqual(await portfolio.getByRole('list',{name:'Работы по порядку'}).locator('.usd-studio-cabinet-preview span').allTextContents(),allTitles,'incomplete receipt cannot hide existing works');
+  assert.equal(profileReads,beforeReads+1);assert.equal(profileWrites.length,partialWrites+1);
+  readMode='ok';await verifyProfile.click();await profileSection.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
+  assert.equal(profileWrites.length,partialWrites+1,'reconciliation never repeats the PATCH');
+  assert.deepEqual(await portfolio.getByRole('list',{name:'Работы по порядку'}).locator('.usd-studio-cabinet-preview span').allTextContents(),allTitles);
+  await draft.fill('Сохранить при потерянном ответе');profileMode='lost';const lostWrites=profileWrites.length;
+  await profileSection.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+  await profileSection.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
+  assert.equal(row.description,'Сохранить при потерянном ответе');assert.equal(profileWrites.length,lostWrites+1);
+  await draft.fill('Сохранить, даже если изменились нетронутые услуги');profileMode='lost-untouched';const independentWrites=profileWrites.length;
+  await profileSection.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+  await profileSection.getByRole('status').filter({hasText:'Профиль студии сохранён.'}).waitFor();
+  assert.equal(await servicesField.inputValue(),'После записи другой автор изменил услуги');assert.equal(profileWrites.length,independentWrites+1);
+  assert.equal(await profileSection.getByRole('button',{name:'Сохранить профиль',exact:true}).isDisabled(),true);
+  await draft.fill('Локальные правки, от которых откажусь');row={...row,description:'Серверная версия',revision:revision(2000)};profileMode='ok';
+  await profileSection.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+  await profileSection.getByRole('alert').filter({hasText:/Кабинет изменился/}).waitFor();
+  await profileSection.getByText('Текущий профиль на сервере',{exact:true}).click();
+  await profileSection.getByRole('button',{name:'Открыть текущий профиль',exact:true}).click();
+  assert.equal(await draft.inputValue(),'Серверная версия');
+  assert.equal(await profileSection.getByRole('button',{name:'Сохранить профиль',exact:true}).isDisabled(),true);
   row={...row,isActive:true,canManageStudioVisibility:false};await page.reload();
   await page.getByText(/Карточка скрыта в кабинете/).waitFor();
   assert.equal(await control.count(),0,'writer off must not offer a control');
   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
-  console.log(engine,width,'owner hide/show; preview draft survives order/archive; stale-write guard; independent warm guest fails closed; remote restore wins over hide only with a newer version; late response and errors cannot revive a cached row; admin precedence; writer OFF');
+  // In the same browser document, expire the first private session through a
+  // real 401/refresh failure, then use the real login UI as another account.
+  // The previous account's mounted photo, work, draft and editor must disappear.
+  row={...row,name:'Первая приватная студия',description:'Приватный профиль первого владельца',canManageStudioLogo:true,
+   profile:{...row.profile,logoPhotoId:logoId,works:[{...row.profile.works[0],title:'Приватная работа первого владельца'}]}};
+  await page.goto(origin+cabinet);
+  const privateHeading=page.getByRole('heading',{name:row.name,exact:true});await privateHeading.waitFor();
+  const privateLogo=page.getByRole('img',{name:'Текущий логотип студии',exact:true});await privateLogo.waitFor();
+  const blob=await privateLogo.getAttribute('src');assert.ok(blob?.startsWith('blob:'));
+  await page.waitForFunction(()=>Array.from(document.images).some(img=>img.alt==='Текущий логотип студии'&&img.complete&&img.naturalWidth>0));
+  await page.getByRole('link',{name:'Предпросмотр: Приватная работа первого владельца',exact:true}).waitFor();
+  await draft.fill('Неотправленный текст первого владельца');sessionIdentity='guest';
+  await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
+  await page.getByRole('link',{name:'Войти в USD',exact:true}).waitFor();
+  assert.equal(await privateHeading.count(),0);assert.equal(await privateLogo.count(),0);
+  assert.equal(await page.getByText('Приватная работа первого владельца',{exact:true}).count(),0);
+  assert.equal(await page.evaluate(async url=>{try{await fetch(url);return true}catch{return false}},blob),false,'private media Blob is revoked when the session expires');
+  await page.evaluate(()=>{window.previousStudioVisible=false;const watch=()=>{if(/Первая приватная студия|Приватная работа первого владельца|Неотправленный текст первого владельца/.test(document.body.innerText)||document.querySelector('img[alt="Текущий логотип студии"]')||Array.from(document.querySelectorAll('textarea,input')).some(el=>el.value.includes('первого владельца')))window.previousStudioVisible=true};new MutationObserver(watch).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});watch()});
+  const documentBeforeLogin=await page.evaluate(()=>performance.timeOrigin);
+  await page.getByRole('link',{name:'Войти в USD',exact:true}).click();
+  await page.getByLabel('Email',{exact:true}).fill(other.email);
+  await page.getByLabel('Пароль',{exact:true}).fill('synthetic-password');
+  await page.getByRole('button',{name:'Войти',exact:true}).click();
+  await page.getByRole('heading',{name:'Вторая приватная студия',exact:true}).waitFor();
+  assert.equal(await draft.inputValue(),'Профиль второго владельца');
+  assert.equal(await page.evaluate(()=>performance.timeOrigin),documentBeforeLogin,'account changes without reloading the document');
+  assert.equal(await page.evaluate(()=>window.previousStudioVisible),false,'previous private cabinet, draft and media never reappear after changing account');
+  console.log(engine,width,'owner hide/show; preview draft survives order/archive; stale-write guard; profile conflict preserves text and latest untouched services; incomplete/lost profile receipt verified without repeating a mutation; warm owner→expired→other account discards private data and revokes authenticated media; independent warm guest fails closed; remote restore wins over hide only with a newer version; late response and errors cannot revive a cached row; admin precedence; writer OFF');
   await context.close();
  }
 }finally{await browser.close();await new Promise(r=>server.close(r))}
