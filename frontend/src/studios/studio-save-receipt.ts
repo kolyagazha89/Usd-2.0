@@ -105,3 +105,35 @@ export function verifiedStudioLogoReceipt(value:unknown,base:StudioCabinetCard,d
  return stable(withoutLogo(value.profile))===stable(withoutLogo(base.profile))&&
   (value.archivedWorks===undefined||stable(value.archivedWorks)===stable(base.archivedWorks));
 }
+
+
+export type StudioProfileIntent={description:string;services:string[]};
+export function studioProfileMatches(value:StudioCabinetCard,intent:StudioProfileIntent):boolean{
+ return value.description===intent.description&&stable(value.profile.services)===stable(intent.services);
+}
+export type StudioProfileAttempt={intent:StudioProfileIntent;editDescription:boolean;editServices:boolean};
+export function studioProfileAttempt(base:StudioCabinetCard,intent:StudioProfileIntent):StudioProfileAttempt{
+ return {intent,editDescription:base.description!==intent.description,editServices:stable(base.profile.services)!==stable(intent.services)};
+}
+/** An independent edit after a lost response may legitimately change a field
+ * the author never edited. Confirm the author's own outcome, not the old
+ * untouched value of that field, from the fresh complete cabinet. */
+export function studioProfileEditsMatch(value:StudioCabinetCard,attempt:StudioProfileAttempt):boolean{
+ return (!attempt.editDescription||value.description===attempt.intent.description)&&
+  (!attempt.editServices||stable(value.profile.services)===stable(attempt.intent.services));
+}
+
+/** Editing the description/services must not replace any other part of the
+ * cabinet. A separately authenticated GET may, unlike this PATCH, observe
+ * later changes to the archive, visibility, logo or portfolio. */
+export function verifiedStudioProfileReceipt(value:unknown,base:StudioCabinetCard,intent:StudioProfileIntent):value is StudioCabinetCard{
+ if(!verifiedStudioCabinet(value,base.id)||!studioProfileMatches(value,intent)||
+   value.revision===base.revision&&!studioProfileMatches(base,intent)||
+   value.ownerHidden!==base.ownerHidden||value.ownerVisibilityVersion!==base.ownerVisibilityVersion||
+   value.name!==base.name||value.isActive!==base.isActive||value.isPublished!==base.isPublished||
+   value.canOrderStudioWorks!==base.canOrderStudioWorks||value.canManageStudioVisibility!==base.canManageStudioVisibility||
+   value.canManageStudioLogo!==base.canManageStudioLogo||(value.photoUrl??null)!==(base.photoUrl??null))return false;
+ const withoutServices=({services:_,...profile}:StudioCabinetCard['profile'])=>profile;
+ return stable(withoutServices(value.profile))===stable(withoutServices(base.profile))&&
+  (value.archivedWorks===undefined||stable(value.archivedWorks)===stable(base.archivedWorks));
+}

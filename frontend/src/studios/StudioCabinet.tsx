@@ -1,7 +1,7 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type FormEvent,type MouseEvent} from 'react';
 import {ArrowDown,ArrowUp} from 'lucide-react';
 import StudioLogoEditor from './StudioLogoEditor';
-import {apiGet,apiPatch} from '../api';
+import {apiGet,apiPatch,readFreshStudioCabinet} from '../api';
 import {Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import StudioOwnerVisibility from './StudioOwnerVisibility';
@@ -10,6 +10,7 @@ import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSo
 import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile,type StudioWork} from './studio-model';
 
 import {inspectStudioMove} from './studio-work-movement';
+import {studioProfileAttempt,studioProfileEditsMatch,verifiedStudioCabinet,verifiedStudioProfileReceipt,type StudioProfileIntent,type StudioProfileAttempt} from './studio-save-receipt';
 
 const endpoint='/studio-applications/me/cabinet';
 const workLimit=8;
@@ -55,7 +56,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const [operation,setOperation]=useState<'profile'|'restore'|'visibility'|'logo'|'order-save'|'order-refresh'|null>(null);
  const [profileFeedback,setProfileFeedback]=useState<Feedback>({}),[workFeedback,setWorkFeedback]=useState<Feedback>({});
  const [order,setOrder]=useState<string[]|null>(null),[orderStale,setOrderStale]=useState(false),[orderUncertain,setOrderUncertain]=useState(false),[orderPosition,setOrderPosition]=useState('');
- const [profileNeedsReview,setProfileNeedsReview]=useState(false);
+ const [profileNeedsReview,setProfileNeedsReview]=useState(false),[profileAttempt,setProfileAttempt]=useState<StudioProfileAttempt|null>(null);
  const [unconfirmedRestore,setUnconfirmedRestore]=useState<string|null>(null);
  const orderOpener=useRef<HTMLButtonElement>(null),orderHeading=useRef<HTMLHeadingElement>(null);
  const movedControl=useRef<HTMLButtonElement|null>(null);
@@ -71,7 +72,8 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   if(control?.isConnected&&document.activeElement===document.body)control.focus({preventScroll:true});
  },[order]);
  const submitting=useRef(false),draftRevision=useRef<string|undefined>(undefined),rowLinks=useRef(new Map<string,HTMLAnchorElement>());
- const revision=saved.revision,busy=operation!==null||unconfirmedRestore!==null;
+ const revision=saved.revision,busy=operation!==null||unconfirmedRestore!==null||profileAttempt!==null;
+ const live=useRef(false);useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
  const restoredFocus=useRef<{id:string;button:HTMLButtonElement}|null>(null);
  useLayoutEffect(()=>{
   const pending=restoredFocus.current;restoredFocus.current=null;
@@ -208,21 +210,56 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   if(nextDescription===saved.description&&nextServices===saved.profile.services.join('; ')){draftRevision.current=undefined;setProfileNeedsReview(false);}
   setDescription(nextDescription);setServices(nextServices);
  }
+ function confirmProfile(updated:Card){
+  draftRevision.current=undefined;setSaved(updated);setDescription(updated.description);setServices(updated.profile.services.join('; '));
+  if(Array.isArray(updated.archivedWorks))setArchivedWorks(updated.archivedWorks);
+  setProfileAttempt(null);setProfileNeedsReview(false);setProfileFeedback({notice:'Профиль студии сохранён.'});
+ }
+ async function reconcileProfile(attempt:StudioProfileAttempt){
+  try{
+   const fresh=await readFreshStudioCabinet<{items:unknown[]}>();
+   if(!live.current)return;
+   const current=Array.isArray(fresh?.items)?fresh.items.find(item=>verifiedStudioCabinet(item,card.id,true)):undefined;
+   if(!verifiedStudioCabinet(current,card.id,true))throw new Error();
+   if(studioProfileEditsMatch(current,attempt)){confirmProfile(current);return}
+   // Preserve only fields this owner actually changed. Untouched fields use
+   // the fresh server snapshot, including independent edits in another tab.
+   acceptCabinetSnapshot(current);setArchivedWorks(current.archivedWorks!);
+   if(!attempt.editDescription)setDescription(current.description);
+   if(!attempt.editServices)setServices(current.profile.services.join('; '));
+   draftRevision.current=current.revision;setProfileAttempt(null);setProfileNeedsReview(true);
+   setProfileFeedback({error:'Кабинет изменился или сохранение не подтвердилось. Ваши правки остались здесь. Проверьте текущий профиль перед повторным сохранением.'});
+  }catch{if(live.current){setProfileAttempt(attempt);setProfileFeedback({error:'Не удалось проверить сохранение профиля. Ваши правки и работы остались здесь. Повторно отправлять изменение не нужно.'})}}
+ }
+ function discardProfile(){
+  draftRevision.current=undefined;setDescription(saved.description);setServices(saved.profile.services.join('; '));
+  setProfileNeedsReview(false);setProfileFeedback({notice:'Открыт текущий профиль.'});
+ }
  async function saveProfile(event:FormEvent<HTMLFormElement>){
-  event.preventDefault();if(busy||order||!canCompose||!revision||submitting.current)return;
+  event.preventDefault();if(operation!==null||unconfirmedRestore||order||!canCompose||!revision||submitting.current)return;
   setProfileFeedback({});
+  if(profileAttempt){
+   submitting.current=true;setOperation('profile');
+   try{await reconcileProfile(profileAttempt)}finally{submitting.current=false;if(live.current)setOperation(null)}
+   return;
+  }
   const list=services.split(';').map(value=>value.trim()).filter(Boolean);
   if(!list.length||list.length>8||list.some(value=>value.length>64)||new Set(list.map(value=>value.toLocaleLowerCase('ru'))).size!==list.length){
    setProfileFeedback({error:'Укажите от 1 до 8 разных услуг. Разделяйте их точкой с запятой.'});return;
   }
+  const intent:StudioProfileIntent={description:description.trim(),services:list},attempt=studioProfileAttempt(saved,intent);
   submitting.current=true;setOperation('profile');
   try{
-   const updated=await apiPatch<Card>(cabinetUrl,{scope:'profile',revision:profileNeedsReview?revision:draftRevision.current??revision,description:description.trim(),services:list});
-   if(updated.id!==card.id||!updated.revision||!Array.isArray(updated.profile?.services))
-    throw new Error('Сервер не подтвердил сохранение. Обновите кабинет.');
-   draftRevision.current=undefined;setSaved(updated);setDescription(updated.description);setServices(updated.profile.services.join('; '));setProfileNeedsReview(false);setProfileFeedback({notice:'Профиль студии сохранён.'});
-  }catch(e){setProfileFeedback({error:e instanceof Error?e.message:'Не удалось сохранить профиль студии.'});}
-  finally{submitting.current=false;setOperation(null);}
+   const updated=await apiPatch<unknown>(cabinetUrl,{scope:'profile',revision:profileNeedsReview?revision:draftRevision.current??revision,...intent});
+   if(!live.current)return;
+   if(verifiedStudioProfileReceipt(updated,{...saved,archivedWorks},intent)){confirmProfile(updated);return}
+   await reconcileProfile(attempt);
+  }catch(e){
+   if(!live.current)return;
+   const code=(e as {status?:number}|null)?.status;
+   if(code===undefined||code>=500||[403,404,408,409].includes(code))await reconcileProfile(attempt);
+   else setProfileFeedback({error:e instanceof Error?e.message:'Не удалось сохранить профиль студии.'});
+  }finally{submitting.current=false;if(live.current)setOperation(null);}
  }
  return <article className="usd-studio-cabinet-card" aria-labelledby={headingId}>
   <header className="usd-studio-cabinet-heading"><div><h3 id={headingId}>{saved.name}</h3>
@@ -280,7 +317,10 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
    <label>О студии<textarea rows={4} maxLength={1000} value={description} onChange={event=>editProfile(event.target.value,services)} readOnly={busy||!canCompose}/></label>
    <label>Услуги<input maxLength={530} value={services} onChange={event=>editProfile(description,event.target.value)} required readOnly={busy||!canCompose} aria-describedby={canCompose?servicesHelpId:undefined}/></label>
    {canCompose&&<><small id={servicesHelpId}>До 8 услуг через точку с запятой.</small>
-    <button className="u-btn u-quiet" type="submit" disabled={busy||!unsaved||!!order}>{operation==='profile'?'Сохраняем…':profileNeedsReview?'Сохранить мои правки профиля':'Сохранить профиль'}</button></>}
+    {profileNeedsReview&&!profileAttempt&&<details><summary>Текущий профиль на сервере</summary>
+     <p>О студии: {saved.description||'Описание не заполнено'}</p><p>Услуги: {saved.profile.services.join('; ')}</p>
+     <button className="u-btn u-quiet" type="button" disabled={busy||!!order} onClick={discardProfile}>Открыть текущий профиль</button></details>}
+    <button className="u-btn u-quiet" type="submit" disabled={operation!==null||!!unconfirmedRestore||!!order||!profileAttempt&&!unsaved}>{operation==='profile'?(profileAttempt?'Проверяем…':'Сохраняем…'):profileAttempt?'Проверить сохранение профиля':profileNeedsReview?'Сохранить мои правки профиля':'Сохранить профиль'}</button></>}
    {profileFeedback.error&&<p role="alert">{profileFeedback.error}</p>}{profileFeedback.notice&&<p role="status">{profileFeedback.notice}</p>}
   </form>
  </article>;
