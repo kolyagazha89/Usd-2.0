@@ -173,7 +173,7 @@ try{
     ctx.font=css.font;
     return {text:ctx.measureText(el.selectedOptions[0].textContent).width,available:el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)};
    });
-   check('default city label fits its usable width',defaultCity.text<=defaultCity.available,defaultCity);
+   check('default city label fits including narrow native select inset',defaultCity.text+(width<=360?16:0)<=defaultCity.available,defaultCity);
    check('directory does not overflow',await fit());
    check('the studio identity precedes the portfolio photograph',await first.locator('.studio-feature-title').evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.querySelector('.studio-identity-media').getBoundingClientRect().top+1));
    check('the featured photo uses its published work title',await first.locator('figcaption strong').textContent()===title);
