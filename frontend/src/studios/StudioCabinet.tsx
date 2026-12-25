@@ -6,7 +6,7 @@ import {Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
 import StudioOwnerVisibility from './StudioOwnerVisibility';
 import {isStudioPubliclyVisible,studioVisibilityCaption,studioProfileDraftVisibilityRevision} from './studio-owner-visibility-model';
-import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSource,type StudioProfileDraft} from './studio-preview-navigation';
+import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSource,restoreStudioProfileDraft,type StudioProfileDraft} from './studio-preview-navigation';
 import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile,type StudioWork} from './studio-model';
 
 import {inspectStudioMove} from './studio-work-movement';
@@ -87,9 +87,17 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   if(!previous)return;
   restored.current=previous;
   if(previous.draft){
-   const {description:localDescription,services:localServices,revision:original}=previous.draft;
-   if(localDescription!==card.description||localServices!==card.profile.services.join('; ')){
-    setDescription(localDescription);setServices(localServices);draftRevision.current=original;
+   const currentServices=card.profile.services.join('; ');
+   const draft=restoreStudioProfileDraft(previous.draft,{description:card.description,services:currentServices,revision:card.revision});
+   if(draft.description!==card.description||draft.services!==currentServices){
+    setDescription(draft.description);setServices(draft.services);
+    // Preserve a stale revision unless the user has an explicit review step.
+    draftRevision.current=draft.requiresReview?card.revision:previous.draft.revision;
+    if(draft.requiresReview){
+     setProfileNeedsReview(true);setProfileFeedback({notice:draft.uncertainLegacy?
+      'Черновик сохранён без исходных полей. Сравните его с текущим профилем перед сохранением.':
+      'Ваши правки остались здесь. Проверьте текущий профиль и подтвердите сохранение.'});
+    }
    }
   }
   const scroll=previous.scroll;
@@ -101,12 +109,15 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const canCompose=saved.canComposeStudioWork===true&&!!revision,works=saved.profile.works??[];
  const baseOrder=orderedIds(works),canOrder=saved.canOrderStudioWorks===true&&!!revision&&baseOrder.length>=2;
  const byId=new Map(works.map(work=>[work.id,work]));
- const unsaved=description!==saved.description||services!==saved.profile.services.join('; ');
- // A same-frame preview navigation must snapshot this committed edit.
+ const serverServices=saved.profile.services.join('; '),unsaved=description!==saved.description||services!==serverServices;
+ // A same-frame preview navigation must snapshot this committed edit, including
+ // which fields the owner actually changed. Untouched fields follow the server.
  useLayoutEffect(()=>{
-  if(unsaved)drafts.set(card.id,{description,services,revision:draftRevision.current??revision});
+  if(unsaved)drafts.set(card.id,{description,services,revision:draftRevision.current??revision,
+   edited:{description:description!==saved.description,services:services!==serverServices},
+   requiresReview:profileNeedsReview&&(draftRevision.current===undefined||draftRevision.current===revision)});
   else drafts.delete(card.id);
- },[drafts,card.id,description,services,revision,unsaved]);
+ },[drafts,card.id,description,services,revision,unsaved,saved.description,serverServices,profileNeedsReview]);
  const cabinetUrl=endpoint+'/'+encodeURIComponent(card.id);
  function commitVisibility(next:Card){
   acceptCabinetSnapshot(next);

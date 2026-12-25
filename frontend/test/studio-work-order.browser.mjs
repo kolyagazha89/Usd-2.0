@@ -18,10 +18,10 @@ const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1';
 const base='/api/studio-applications/me/cabinet';
 const cabinet='/usd-pro?cabinet=1';
 const previewPath=(work)=>'/participant/studio/preview?'+new URLSearchParams({author:id,work:work.id});
-let works,revision,description,capability,failures,failedReads,requests,profileRequests,profileReads,pack,css;
+let works,revision,description,currentServices,capability,failures,failedReads,requests,profileRequests,profileReads,pack,css;
 const card=(withArchive=true)=>({id,name:'Студия «Контур»',description,isPublished:true,isActive:true,ownerHidden:false,canComposeStudioWork:true,
  ...(capability?{canOrderStudioWorks:true}:{}),...(withArchive?{archivedWorks:works.some(w=>w.id===archived.id)?[]:[archived]}:{}),revision:String(revision).padStart(64,'0'),
- profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services:['DSP'],works}});
+ profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services:currentServices,works}});
 const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
 const server=createServer(async(req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
@@ -57,7 +57,7 @@ const server=createServer(async(req,res)=>{
   const input=JSON.parse(body);profileRequests.push(input);
   if(input.revision!==card().revision)return end(res,{message:'Профиль изменился. Обновите кабинет.'},409);
   assert.deepEqual(Object.keys(input).sort(),['description','revision','scope','services']);
-  assert.equal(input.scope,'profile');assert.deepEqual(input.services,['DSP']);
+  assert.equal(input.scope,'profile');assert.deepEqual(input.services,currentServices);currentServices=input.services;
   description=input.description;revision++;
   return end(res,card(false));
  }
@@ -87,7 +87,7 @@ try{
    try{
     const page=await context.newPage();page.setDefaultTimeout(7500);
     await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-    works=fixtures.slice(0,2);revision=1;description='Описание на сайте';capability=true;failures=[];failedReads=0;requests=[];profileRequests=[];profileReads=0;
+    works=fixtures.slice(0,2);revision=1;description='Описание на сайте';currentServices=['DSP'];capability=true;failures=[];failedReads=0;requests=[];profileRequests=[];profileReads=0;
     await page.goto(origin+cabinet);
     const portfolio=page.getByRole('region',{name:'Портфолио',exact:true});
     const opener=portfolio.getByRole('button',{name:'Порядок работ',exact:true});
@@ -184,11 +184,14 @@ try{
     await page.waitForURL(origin+previewPath(fixtures[0]));
     await page.getByRole('heading',{name:fixtures[0].title,exact:true}).waitFor();
     assert.equal(await portfolio.count(),0,'preview is a separate document in the same tab');
+    // While the author reads the preview, another tab changes an untouched profile field.
+    currentServices=['DSP','Новая услуга'];revision++;
     await page.getByRole('button',{name:/В кабинет студии/}).click();
     await page.waitForURL(origin+cabinet);
     await preview.waitFor();
     assert.deepEqual(await titles(page),works.map(work=>work.title));
     assert.equal(await page.getByLabel('О студии').inputValue(),'Локальные правки профиля');
+    assert.equal(await page.getByLabel('Услуги').inputValue(),'DSP; Новая услуга','preview return must not resurrect stale untouched services');
     const beforeProfileRead=profileReads,beforeProfileOrderWrites=requests.length;
     const conflictingRevision=card().revision,portfolioBeforeProfile=structuredClone(works);
     const profile=page.locator('.usd-studio-cabinet-profile');
@@ -200,9 +203,11 @@ try{
     await confirmProfile.waitFor();
     assert.equal(profileRequests.length,1,'conflict must not trigger a second PATCH');
     assert.equal(profileRequests[0].revision,originalProfileRevision,'preview back never upgrades a conflicting draft revision silently');
+    assert.deepEqual(profileRequests[0].services,['DSP','Новая услуга'],'the first stale PATCH does not carry old untouched services');
     assert.equal(profileReads,beforeProfileRead+1,'conflict reads the authoritative cabinet');
     assert.equal(await page.getByLabel('О студии').inputValue(),'Локальные правки профиля');
     assert.equal(description,'Обновили в другом окне');
+    assert.equal(await page.getByLabel('Услуги').inputValue(),'DSP; Новая услуга','conflict read preserves latest untouched services');
     await profile.getByText('Текущий профиль на сервере',{exact:true}).click();
     await profile.getByText('О студии: Обновили в другом окне',{exact:true}).waitFor();
     await profile.getByRole('button',{name:'Открыть текущий профиль',exact:true}).waitFor();
@@ -212,8 +217,9 @@ try{
     await confirmProfile.click();
     await profile.getByRole('status').getByText('Профиль студии сохранён.',{exact:true}).waitFor();
     assert.equal(profileRequests.length,2,'only explicit confirmation may send the revised profile');
-    assert.deepEqual(profileRequests[1],{scope:'profile',revision:conflictingRevision,description:'Локальные правки профиля',services:['DSP']});
+    assert.deepEqual(profileRequests[1],{scope:'profile',revision:conflictingRevision,description:'Локальные правки профиля',services:['DSP','Новая услуга']});
     assert.equal(description,'Локальные правки профиля');
+    assert.deepEqual(currentServices,['DSP','Новая услуга']);
     assert.deepEqual(works,portfolioBeforeProfile,'profile save must not overwrite work order or content');
     assert.deepEqual(await titles(page),portfolioBeforeProfile.map(work=>work.title));
     assert.equal(requests.length,beforeProfileOrderWrites,'profile reconciliation does not write portfolio order');
