@@ -4,7 +4,7 @@ import {MarketCarrierActions} from './MarketCarrierActions';
 import {useEffect,useRef,useState} from 'react';
 import {apiGet,apiPost} from '../api';
 import {marketTime,price} from './market-model';
-import {canOperatorAct,coherentSnapshot,providerOperations,providerRefund,providerShipment,shipmentCandidate,type OperatorAction,type OperatorSnapshot} from './market-operator-provider-model';
+import {canOperatorAct,coherentSnapshot,providerOperations,providerRefund,providerShipment,type OperatorAction,type OperatorSnapshot} from './market-operator-provider-model';
 
 const refundStates={SUBMITTED:'Запрос зарегистрирован',PENDING:'Ожидает подтверждения',SUCCEEDED:'Возврат подтверждён',CANCELED:'Возврат отменён',REVIEW:'Необходима ручная сверка'};
 const fiscalStates={UNVERIFIED:'Чек не проверен',AWAITING:'Чек ожидает сверки',REGISTERED:'Чек подтверждён',REVIEW:'Чек требует проверки'};
@@ -20,7 +20,7 @@ export function MarketProviderOperations({orderId,onChange,operatorId,grossMinor
  const latestCarrier=useRef({id:orderId,status:'NONE'}),carrierReadQueued=useRef(false);
  const [snapshot,setSnapshot]=useState<OperatorSnapshot|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState('');
  const [unknown,setUnknown]=useState<OperatorAction|null>(null);
- const [reason,setReason]=useState(''),[refundConfirm,setRefundConfirm]=useState(false),[shipmentConfirm,setShipmentConfirm]=useState(false),[applyConfirm,setApplyConfirm]=useState(false),[candidate,setCandidate]=useState('');
+ const [reason,setReason]=useState(''),[refundConfirm,setRefundConfirm]=useState(false),[shipmentConfirm,setShipmentConfirm]=useState(false),[applyConfirm,setApplyConfirm]=useState(false);
  const active=useRef(false),locked=useRef(false),last=useRef<OperatorSnapshot|null>(null);
  async function read(){
   const capability=providerOperations(await apiGet<unknown>(orderPath+'/provider-operations'),orderId);
@@ -51,6 +51,8 @@ export function MarketProviderOperations({orderId,onChange,operatorId,grossMinor
    // No repeat POST on uncertain start. Only an existing intent proves it is safe to switch to reconciliation.
    if(intent==='refund-start'&&!next.refund||intent==='shipment-start'&&!next.shipment){setError('Запрос пока не найден. Не отправляйте его повторно. Проверьте состояние ещё раз.');return;}
    setUnknown(null);
+   if(intent==='shipment-reconcile'&&!next.shipment?.providerId)
+    setError('СДЭК пока не подтвердил отправление по номеру запроса. Не создавайте его повторно.');
    if(intent==='refund-apply'&&!next.refund?.applied)setError('Складская отмена пока не подтверждена. Проверьте чек и подтвердите отмену отдельно.');
   }catch{if(active.current){setSnapshot(null);setError('Тестовые операции не доступны или состояние не подтверждено. Повторите проверку.');}}
   finally{locked.current=false;if(active.current){setBusy(false);if(carrierReadQueued.current){carrierReadQueued.current=false;void check(intent);}}}
@@ -61,7 +63,6 @@ export function MarketProviderOperations({orderId,onChange,operatorId,grossMinor
   const c=snapshot.capability;
   if(action==='refund-start'&&(!refundConfirm||reason.trim().length<3||reason.trim().length>240||/[\u0000-\u001f]/.test(reason)))return;
   if(action==='shipment-start'&&!shipmentConfirm||action==='refund-apply'&&!applyConfirm)return;
-  if(action==='shipment-reconcile'&&(!snapshot.shipment?.providerId&&!shipmentCandidate(candidate.trim())))return;
   locked.current=true;setBusy(true);setError('');
   let sent=false,definite=false;
   try{
@@ -74,7 +75,7 @@ export function MarketProviderOperations({orderId,onChange,operatorId,grossMinor
    else if(action==='refund-apply')response=await apiPost<unknown>(refundPath+'/confirm-cancellation',{confirmed:true});
    else if(action==='refund-reconcile')response=await apiPost<unknown>(refundPath+'/reconcile',{});
    else if(action==='shipment-start')response=await apiPost<unknown>(shipPath,{confirmed:true,version:c.shipment!.version});
-   else response=await apiPost<unknown>(shipPath+'/reconcile',snapshot.shipment?.providerId?{}:{candidate:candidate.trim()});
+   else response=await apiPost<unknown>(shipPath+'/reconcile',{});
    if(action.startsWith('refund')?!providerRefund(response,c.refund!.totalMinor):!providerShipment(response,orderId))throw Error();
    definite=true;
   }catch(e){if(!sent&&active.current){if(!(e instanceof Error&&e.message==='Состояние изменилось. Проверьте данные заново.'))setSnapshot(null);setRefundConfirm(false);setShipmentConfirm(false);setApplyConfirm(false);setError(e instanceof Error&&e.message==='Состояние изменилось. Проверьте данные заново.'?e.message:'Состояние проверить не удалось. Операция не запускалась.');}}
@@ -123,8 +124,8 @@ export function MarketProviderOperations({orderId,onChange,operatorId,grossMinor
      {h.observedAt&&<small>Сверено: {marketTime(h.observedAt)}</small>}
      {h.carrierState==='DELIVERED'&&<small>Отметка перевозчика. Получение покупателем не подтверждено складским учётом.</small>}
      {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} shipmentReview={review} shipmentRevision={h.observedAt} onCancellation={rememberCarrier} handoverEnabled={h.handoverEnabled} onHandover={onChange} operatorId={operatorId} expectedTrack={h.trackingNumber} expectedVersion={c.shipment?.version??null}/>}
-     {!h.providerId&&<label>UUID отправления из тестового кабинета СДЭК<input value={candidate} maxLength={36} disabled={waiting} onChange={event=>setCandidate(event.target.value.trim())} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>}
-     {(cancelState==='NONE'||cancelState==='CONFIRMED'||review)&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting||!h.providerId&&!shipmentCandidate(candidate.trim())} onClick={()=>void act('shipment-reconcile')}>{cancelState==='CONFIRMED'||review?'Сверить статус СДЭК':'Сверить отправление'}</button></div>}
+     {!h.providerId&&<p>Сверка проверит этот номер запроса в СДЭК. Не создавайте отправление повторно.</p>}
+     {(cancelState==='NONE'||cancelState==='CONFIRMED'||review)&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting} onClick={()=>void act('shipment-reconcile')}>{cancelState==='CONFIRMED'||review?'Сверить статус СДЭК':'Сверить отправление'}</button></div>}
     </>:canOperatorAct(snapshot!,'shipment-start')?<div className="usd-market-admin-form">
      <p>Отправление создаётся только для сохранённого расчёта и подтверждённой оплаты. Остатки не меняются.</p>
      <label className="usd-market-check"><input type="checkbox" checked={shipmentConfirm} disabled={waiting} onChange={event=>setShipmentConfirm(event.target.checked)}/> Подтверждаю создание тестового отправления</label>

@@ -149,8 +149,52 @@ describe('CDEK order wire contract (synthetic only)', () => {
       redirect: 'error',
     });
   });
+  it('finds an exact sandbox shipment by its own seller reference without posting or following redirects', async () => {
+    const { adapter, http } = stub(read());
+    await expect(adapter.lookupByReference(request)).resolves.toMatchObject({
+      providerId: id,
+      trackingNumber: '1234567890',
+    });
+    expect(http).toHaveBeenCalledTimes(1);
+    expect(http.mock.calls[0][0]).toBe(
+      'https://api.edu.cdek.ru/v2/orders?im_number=' + reference,
+    );
+    expect(http.mock.calls[0][1]).toMatchObject({ method: 'GET', redirect: 'error' });
+    expect(http.mock.calls[0][1]?.body).toBeUndefined();
+  });
+  it('allows a minimal matching entity as an unverified UUID candidate', async () => {
+    const { adapter } = stub({entity: {uuid: id, number: reference}, requests: []});
+    await expect(adapter.lookupByReference(request)).resolves.toEqual({providerId: id});
+  });
+  it('does not send an arbitrary reference as a lookup selector', async () => {
+    const { adapter, http } = stub({});
+    await expect(adapter.lookupByReference({ ...request, number: 'x&cdek_number=999999' }))
+      .rejects.toThrow('INPUT');
+    expect(http).not.toHaveBeenCalled();
+  });
+  it.each([
+    [read({ number: 'USDT-' + 'f'.repeat(32) }), 'BINDING'],
+    [read({ uuid: null }), 'INVALID_RESPONSE'],
+    [read({ tariff_code: 137 }), 'BINDING'],
+    [{ entity: [read().entity, read().entity], requests: [] }, 'INVALID_RESPONSE'],
+    [{ ...read(), entities: [read().entity] }, 'INVALID_RESPONSE'],
+    [{ ...read(), requests: [{ type: 'GET', state: 'INVALID' }] }, 'INVALID_RESPONSE'],
+    [{ ...read(), errors: { code: 'v2_entity_not_found_im_number' } }, 'INVALID_RESPONSE'],
+  ])('does not resolve an uncertain or mismatched reference lookup %j', async (value, error) => {
+    const { adapter, http } = stub(value);
+    await expect(adapter.lookupByReference(request)).rejects.toThrow(error);
+    expect(http).toHaveBeenCalledTimes(1);
+    expect(http.mock.calls[0][1]?.method).toBe('GET');
+  });
+  it.each([400, 404, 429, 503, 200])('does not resolve HTTP %s or non-JSON lookup', async status => {
+    const http = jest.fn<typeof fetch>().mockResolvedValue(new Response('<html>example</html>', { status }));
+    const adapter = new CdekSandboxDispatch(async () => 'synthetic', http, () => now);
+    await expect(adapter.lookupByReference(request)).rejects.toThrow('UNAVAILABLE');
+    expect(http).toHaveBeenCalledTimes(1);
+  });
   it.each([
     { number: 'other' },
+    { uuid: '10000000-0000-4000-8000-000000000001' },
     { tariff_code: 137 },
     { shipment_point: 'OTHER' },
     { delivery_point: 'OTHER' },

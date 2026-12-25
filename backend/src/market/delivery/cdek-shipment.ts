@@ -18,6 +18,7 @@ import {
   type CarrierDispatch,
   shipmentRequest,
   type ShipmentRequest,
+  type ShipmentLookup,
   type VerifiedShipment,
 } from './cdek-shipment-wire';
 import { DeliveryError, clean, integer, snapshot, type QuoteInput } from './delivery-contract';
@@ -533,14 +534,42 @@ export async function reconcileCdekSandboxShipment(
       });
       if (!row || (row.providerId && candidate && row.providerId !== candidate))
         throw new PreviewError('HIDDEN');
-      const id = row.providerId ?? candidate;
-      if (!id) throw new PreviewError('HIDDEN');
       const request = row.requestBody as unknown as ShipmentRequest;
+      let id = row.providerId;
+      let lookup: ShipmentLookup | undefined;
+      if (!id) {
+        if (!uuid(row.id) || row.sellerReference !== 'USDT-' + row.id.replace(/-/g, '') ||
+            !object(request) || request.number !== row.sellerReference ||
+            !Array.isArray(request.packages) || !request.packages.length)
+          return changed();
+        lookup = await carrier.lookupByReference(request);
+        id = lookup.providerId;
+        if (!uuid(id) || (candidate !== undefined && candidate !== id))
+          throw new DeliveryError('BINDING');
+        if (await tx.marketCdekSandboxShipment.findFirst({
+          where: {
+            id: { not: row.id },
+            OR: [
+              { providerId: id },
+              ...(lookup.trackingNumber ? [{ trackingNumber: lookup.trackingNumber }] : []),
+            ],
+          },
+          select: { id: true },
+        })) throw new DeliveryError('BINDING');
+      }
       const evidence = await carrier.verify(request, id);
+      if (lookup?.trackingNumber && lookup.trackingNumber !== evidence.trackingNumber)
+        throw new DeliveryError('BINDING');
+      // Bind only after both reads agree. No failed read changes the durable intent or re-enables create.
       return shipmentView(await recordCarrierObservation(tx,row,id,evidence));
     },
     { timeout: 20000 },
-  );
+  ).catch((error: unknown) => {
+    // A provider UUID or track already belongs to another local shipment.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+      throw new DeliveryError('BINDING');
+    throw error;
+  });
 }
 export async function readCdekSandboxShipment(
   db: Pick<PrismaService, '$transaction'>,

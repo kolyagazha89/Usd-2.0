@@ -202,8 +202,14 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict'|'handover'|
     const attemptId = randomUUID(),
       providerId = randomUUID(),
       paidProviderId = randomUUID();
+    const otherShipment=await db.marketCdekSandboxShipment.findFirst({
+      where:{providerId:{not:null},trackingNumber:{not:null}},
+      select:{providerId:true,trackingNumber:true},
+    });
     let posts = 0,
       reads = 0,
+      lookups = 0,
+      lookupMode: 'exact'|'not-found'|'non-json'|'other-number'|'multiple'|'other-track'|'bound-uuid'|'bound-track' = 'exact',
       body: ShipmentRequest | undefined,
       wrong = false,
       status = 'CREATED',
@@ -241,9 +247,26 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict'|'handover'|
             { status: 202 },
           );
         }
+        assert.equal(opts?.method,'GET');
+        assert.equal(opts?.body,undefined);
+        assert(body);
+        if (url.pathname==='/v2/orders') {
+          lookups++;
+          assert.deepEqual([...url.searchParams], [['im_number',body.number]]);
+          if (lookupMode==='not-found') return Response.json({requests:[{type:'GET',state:'INVALID',
+            errors:[{code:'v2_entity_not_found_im_number'}]}]}, {status:400});
+          if (lookupMode==='non-json') return new Response('<html>unavailable</html>');
+          const entity={
+            uuid:lookupMode==='bound-uuid'?otherShipment?.providerId:providerId,
+            number:lookupMode==='other-number'?'OTHER':body.number,
+            cdek_number:lookupMode==='other-track'?'999999999999':lookupMode==='bound-track'?otherShipment?.trackingNumber:tracking,
+          };
+          return Response.json({entity:lookupMode==='multiple'?[entity,entity]:entity,
+            requests:[{type:'GET',state:'SUCCESSFUL'}]});
+        }
         reads++;
         assert.equal(url.pathname, '/v2/orders/' + providerId);
-        assert(body);
+        assert.equal(url.search,'');
         return Response.json({
           entity: {
             ...body,
@@ -352,31 +375,92 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict'|'handover'|
       (await readCdekSandboxShipment(db, order.id, env)).providerId,
       null,
     );
-    await assert.rejects(
-      reconcileCdekSandboxShipment(db, dispatch, order.id, undefined, env, admin.id),
-      /HIDDEN/,
-    );
-    wrong = true;
-    await assert.rejects(
-      reconcileCdekSandboxShipment(db, dispatch, order.id, providerId, env, admin.id),
-      /BINDING/,
-    );
-    assert.equal(
-      (await readCdekSandboxShipment(db, order.id, env)).providerId,
-      null,
-    );
-    wrong = false;
-    const reconciled = await reconcileCdekSandboxShipment(
-      db,
-      dispatch,
-      order.id,
-      providerId,
-      env,
-      admin.id,
-    );
-    assert.equal(reconciled.providerId, providerId);
-    assert.equal(reconciled.trackingNumber, tracking);
-    assert.equal(reconciled.carrierState, 'REGISTERED');
+    const recover=(candidate?:string, settings=env, actor=admin.id)=>
+      reconcileCdekSandboxShipment(db,dispatch,order.id,candidate,settings,actor);
+    await assert.rejects(recover(undefined,{...env,NODE_ENV:'production'}), /HIDDEN/);
+    await assert.rejects(recover(undefined,env,user.id), /HIDDEN/);
+    await db.user.update({where:{id:admin.id},data:{isActive:false}});
+    await assert.rejects(recover(), /HIDDEN/);
+    await db.user.update({where:{id:admin.id},data:{isActive:true}});
+    assert.deepEqual([posts,lookups,reads],[1,0,0]);
+
+    for(const mode of ['not-found','non-json','other-number','multiple'] as const){
+      lookupMode=mode;
+      const before=lookups;
+      await assert.rejects(recover(), /BINDING|UNAVAILABLE|INVALID_RESPONSE/);
+      assert.equal(lookups,before+1);
+      assert.equal(reads,0);
+      assert.equal((await readCdekSandboxShipment(db,order.id,env)).state,'UNKNOWN');
+    }
+    if(otherShipment) {
+      for(const binding of ['bound-uuid','bound-track'] as const){
+        lookupMode=binding;
+        await assert.rejects(recover(), /BINDING/);
+        assert.equal(reads,0,'a locally owned candidate cannot trigger a cross-order detail read');
+      }
+    }
+    lookupMode='exact';
+    await assert.rejects(recover(randomUUID()), /BINDING/);
+    assert.equal(reads,0,'legacy candidate is assertion only; no provider read by supplied UUID');
+
+    wrong=true;
+    await assert.rejects(recover(), /BINDING/);
+    assert.equal(reads,1);
+    wrong=false;
+    lookupMode='other-track';
+    await assert.rejects(recover(), /BINDING/);
+    assert.equal(reads,2);
+    assert.equal((await readCdekSandboxShipment(db,order.id,env)).providerId,null);
+    assert.equal((await create()).state,'UNKNOWN');
+    assert.equal(posts,1,'no repeat carrier POST after a failed recovery');
+    assert.deepEqual(await db.marketInventory.findUnique({where:{id:stock.id},select:{onHand:true,reserved:true}}),{onHand:5,reserved:2});
+
+    lookupMode='exact';
+    if(mode==='tracking'){
+      const saved={...process.env}, oldFetch=globalThis.fetch;
+      Object.assign(process.env,env);
+      globalThis.fetch=carrierHttp;
+      try{
+        const {Test}=require('@nestjs/testing'),{ValidationPipe}=require('@nestjs/common'),request=require('supertest');
+        const {CdekSandboxShipmentController}=require('../dist/market/delivery/cdek-shipment.module.js');
+        const {PrismaService:PrismaToken}=require('../dist/prisma/prisma.service.js');
+        const module=await Test.createTestingModule({controllers:[CdekSandboxShipmentController],providers:[{provide:PrismaToken,useValue:db}]}).compile();
+        const app=module.createNestApplication();
+        app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));
+        app.use((req:any,_res:any,next:any)=>{req.user={sub:req.header('x-fixture-user')??admin.id,role:'ADMIN'};next();});
+        await app.init();
+        try{
+          const http=request(app.getHttpServer()),route='/market/admin/sandbox/cdek/'+order.id+'/reconcile';
+          const prior=[lookups,reads];
+          await http.post(route).send({sellerReference:body?.number}).expect(400);
+          await http.post(route).set('x-fixture-user',user.id).send({}).expect(404);
+          assert.deepEqual([lookups,reads],prior);
+          lookupMode='non-json';
+          await http.post(route).send({}).expect(503);
+          assert.equal((await readCdekSandboxShipment(db,order.id,env)).providerId,null);
+          lookupMode='exact';
+          const replies=await Promise.all([http.post(route).send({}),http.post(route).send({})]);
+          for(const res of replies){
+            assert.equal(res.status,201,res.text);
+            assert.equal(res.headers['cache-control'],'private, no-store');
+            assert.equal(res.body.providerId,providerId);
+            assert.equal(res.body.trackingNumber,tracking);
+          }
+          // After the first successful binding, a concurrent request needs only the canonical UUID read.
+          assert.deepEqual([lookups,reads],[prior[0]+2,prior[1]+2]);
+        }finally{await app.close();}
+      }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(env))if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}
+    }
+    const reconciled=mode==='tracking'
+      ? await readCdekSandboxShipment(db,order.id,env)
+      : await recover();
+    assert.equal(reconciled.providerId,providerId);
+    assert.equal(reconciled.trackingNumber,tracking);
+    assert.equal(reconciled.carrierState,'REGISTERED');
+    assert.equal(posts,1);
+    const lookupCount=lookups;
+    await recover();
+    assert.equal(lookups,lookupCount,'bound UUID uses only exact detail GET');
     const docEnv={...env,USD_CDEK_SANDBOX_DOCUMENTS_ENABLED:'true'},docId=randomUUID(),badId=randomUUID();
     let printPosts=0,deletes=0,destMismatch=false,docGets=0,removeDuringPdf=false;
     const fakePrintHttp:typeof fetch=async (u,o)=>{
@@ -674,7 +758,7 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict'|'handover'|
     assert.equal(posts, 1);
     assert(reads >= 4);
     console.log(
-      'PASS: CDEK persisted unique intent before POST, linked payment & fulfillment, closed/production gates, missing measurement, lost response no blind retry, wrong provider binding rejected, confirmed tracking/late status, immutable identity, order/stock unchanged. Concurrent print/cancel unique, verified one-order PDF, lost 404 stays unknown, same-UUID REMOVED confirmed, stock & payment unchanged. Transport mocked; no CDEK network.',
+      'PASS: CDEK persisted unique intent before POST, linked payment & fulfillment, closed/production gates, missing measurement, lost response recovered over exact seller lookup + UUID GET (Nest HTTP), no blind retry, missing/ambiguous/wrong binding rejected, confirmed tracking/late status, immutable identity, order/stock unchanged. Concurrent print/cancel unique, verified one-order PDF, lost 404 stays unknown, same-UUID REMOVED confirmed, stock & payment unchanged. Transport mocked; no CDEK network.',
     );
   } finally {
     await db.$disconnect();

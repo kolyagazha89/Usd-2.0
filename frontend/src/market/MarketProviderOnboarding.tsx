@@ -1,9 +1,9 @@
 import {usePublicResource} from '../public/use-public-resource';
 
 const rows = [
- ['shop','Тестовый магазин и касса','Нужны данные тестового магазина, параметры чека и почта для квитанций.'],
+ ['shop','Тестовый магазин и касса','Тестовый магазин можно создать после регистрации в ЮKassa, без договора. Для стенда нужны его реквизиты, параметры чека и почта для квитанций.'],
  ['redirect','Возврат в магазин','Нужен HTTPS-адрес стенда в списке разрешённых адресов.'],
- ['carrier','Доступ к API СДЭК','Нужны идентификатор и секрет тестового кабинета СДЭК.'],
+ ['carrier','Доступ к API СДЭК','Тестовые ключи API СДЭК есть в документации. Тестового личного кабинета нет.'],
  ['parcels','Маршрут и упаковка','Проверьте тестовый маршрут, тарифы, вес в граммах и размеры упаковки каждого тестового SKU.'],
 ] as const;
 const states={READY:'Формат проверен',MISSING:'Не заполнено',INVALID:'Нужно исправить',DISABLED:'Тестовый режим выключен'};
@@ -28,7 +28,7 @@ export default function MarketProviderOnboarding(){
     <dl>{rows.slice(i*2,i*2+2).map(([id,label,hint])=><div key={id}><dt>{label}</dt><dd><span>{states[data.checks[id]]}</span>
      {(data.checks[id]==='MISSING'||data.checks[id]==='INVALID')&&<small>{hint}</small>}</dd></div>)}</dl>
    </section>)}
-   <p role="status"><strong>{data.eligibleForExternalRehearsal?'Формат настроек проверен.':'Настройки ещё не готовы к проверке у поставщиков.'}</strong>{' '}Доступ к кабинетам, тестовая оплата, чек и отправление этим отчётом не подтверждаются.</p>
+   <p role="status"><strong>{data.eligibleForExternalRehearsal?'Формат настроек проверен.':'Настройки ещё не готовы к проверке у поставщиков.'}</strong>{' '}Доступ к API, тестовая оплата, чек и отправление этим отчётом не подтверждаются.</p>
   </>}
   <button type="button" className="secondary-button" disabled={loading} onClick={retry}>Повторить проверку</button>
  </section>;

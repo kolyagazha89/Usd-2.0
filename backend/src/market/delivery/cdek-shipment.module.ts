@@ -41,6 +41,7 @@ class HandoverDto {
 class CarrierActionDto { @Equals(true) confirmed!: boolean; }
 class BindWaybillDto { @IsUUID() candidate!: string; }
 class ReconcileShipmentDto {
+  // Compatibility assertion only; never used as a carrier lookup key.
   @IsOptional() @IsUUID() candidate?: string;
 }
 async function result<T>(fn: () => Promise<T>) {

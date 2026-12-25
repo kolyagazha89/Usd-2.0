@@ -69,7 +69,7 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   if(p===ship+'/waybill/pdf'){assert.equal(req.method(),'GET');return r.fulfill({contentType:'application/pdf',body:'%PDF-1.4 fixture %%EOF'});}
   if(p===ship+'/cancel'){deletes++;assert.deepEqual(req.postDataJSON(),{confirmed:true});cancel=true;return r.abort('failed');}
   if(p===ship+'/cancel/reconcile'){cancelVerified=true;return r.fulfill({json:docs()});}
-  if(p===ship+'/reconcile'){reconciles++;assert.deepEqual(req.postDataJSON(),verified?{}:{candidate:providerId});if(verified&&cancelVerified)conflict=true;verified=true;return r.fulfill({json:shipped()})}
+  if(p===ship+'/reconcile'){reconciles++;assert.deepEqual(req.postDataJSON(),{});if(action==='shipment'&&reconciles===1)return r.fulfill({status:503,json:{message:'Ответ СДЭК не подтверждён.'}});if(verified&&cancelVerified)conflict=true;verified=true;return r.fulfill({json:shipped()})}
   if(req.method()!=='GET')throw Error('Unexpected mutation '+p);
   return r.fulfill({json:[]});
  });
@@ -113,8 +113,17 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   }
  }else{
   await page.getByRole('checkbox',{name:'Подтверждаю создание тестового отправления'}).check();await button('Создать тестовое отправление').click();
-  await page.getByLabel('UUID отправления из тестового кабинета СДЭК').fill(providerId);
-  assert.equal(await button('Начать тестовый возврат').count(),0);await button('Сверить отправление').click();await page.getByText('1234567890',{exact:true}).waitFor();
+  await page.getByText('Сверка проверит этот номер запроса в СДЭК. Не создавайте отправление повторно.',{exact:true}).waitFor();
+  assert.equal(await page.getByLabel(/UUID отправления/).count(),0);
+  assert.equal(await button('Начать тестовый возврат').count(),0);
+  await button('Сверить отправление').click();
+  if(action==='shipment'){
+   await page.getByText('СДЭК пока не подтвердил отправление по номеру запроса. Не создавайте его повторно.',{exact:true}).waitFor();
+   assert.equal(await button('Создать тестовое отправление').count(),0);
+   assert.equal(starts,1);assert.equal(reconciles,1);
+   await button('Сверить отправление').click();
+  }
+  await page.getByText('1234567890',{exact:true}).waitFor();
   await button('Подготовить накладную').click();await page.getByText('Сверка отправления не пройдена. Запрос не отправлен. Проверьте документы.',{exact:true}).waitFor();
   await button('Проверить документы').click();assert.equal(printPosts,0);
   await button('Подготовить накладную').click();await button('Проверить документы').click();
@@ -162,7 +171,7 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   await page.getByText('Конфликт статусов СДЭК · Ручная сверка',{exact:true}).waitFor();assert.equal(deletes,1);
 
  }
- assert.equal(starts,1);assert.equal(reconciles,action==='shipment'?2:1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ assert.equal(starts,1);assert.equal(reconciles,action==='shipment'?3:1);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.screenshot({path:join(out,engine+'-'+action+'-'+width+'.png')});
  console.log(engine+' '+width+' '+action+': lost write readback, mutually exclusive operation, verified confirmation, no legacy writes');
  }finally{await ctx.close()}

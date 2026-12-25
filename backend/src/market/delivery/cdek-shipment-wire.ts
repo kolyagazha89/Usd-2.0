@@ -16,6 +16,9 @@ const uuid = (v: unknown): v is string =>
   /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
 const object = (v: unknown): v is Record<string, any> =>
   !!v && typeof v === 'object' && !Array.isArray(v);
+const hasErrors = (row: Record<string, unknown>) =>
+  Boolean(row.error) ||
+  (Object.hasOwn(row, 'errors') && (!Array.isArray(row.errors) || row.errors.length > 0));
 const fail = (
   reason:
     | 'INPUT'
@@ -119,8 +122,10 @@ export type VerifiedShipment = {
   carrierStatus: string;
   observedAt: Date;
 };
+export type ShipmentLookup = Acknowledgement & { trackingNumber?: string };
 export interface CarrierDispatch {
   submit(request: ShipmentRequest): Promise<Acknowledgement>;
+  lookupByReference(request: ShipmentRequest): Promise<ShipmentLookup>;
   verify(
     request: ShipmentRequest,
     providerId: string,
@@ -145,6 +150,12 @@ function trackingState(raw: string): VerifiedShipment['carrierState'] {
   if (raw === 'DELIVERED' || raw === 'NOT_DELIVERED') return raw;
   return inTransit.has(raw) ? 'IN_TRANSIT' : 'UNKNOWN';
 }
+function carrierTrackingNumber(raw: unknown) {
+  const number = typeof raw === 'string'
+    ? raw
+    : integer(raw, 1, Number.MAX_SAFE_INTEGER) ? String(raw) : '';
+  return /^\d{5,24}$/.test(number) ? number : undefined;
+}
 function exactEntity(
   data: unknown,
   request: ShipmentRequest,
@@ -155,8 +166,8 @@ function exactEntity(
     !object(data) ||
     !object(data.entity) ||
     !Array.isArray(data.requests) ||
-    data.error ||
-    (Array.isArray(data.errors) && data.errors.length)
+    hasErrors(data) ||
+    data.requests.some((r: unknown) => !object(r) || !clean(r.type, 96) || !clean(r.state, 96))
   )
     return fail();
   const e = data.entity;
@@ -209,27 +220,10 @@ function exactEntity(
   const gets = data.requests.filter(
     (r: unknown) => object(r) && r.type === 'GET',
   );
-  if (
-    gets.some(
-      (r: any) =>
-        r.state !== 'SUCCESSFUL' ||
-        r.error ||
-        (Array.isArray(r.errors) && r.errors.length),
-    )
-  )
+  if (gets.some((r: Record<string, unknown>) => r.state !== 'SUCCESSFUL' || hasErrors(r)))
     return fail();
-  const number =
-    typeof e.cdek_number === 'string'
-      ? e.cdek_number
-      : integer(e.cdek_number, 1, Number.MAX_SAFE_INTEGER)
-        ? String(e.cdek_number)
-        : '';
-  if (
-    !/^\d{5,24}$/.test(number) ||
-    !Array.isArray(e.statuses) ||
-    !e.statuses.length
-  )
-    return fail();
+  const number = carrierTrackingNumber(e.cdek_number);
+  if (!number || !Array.isArray(e.statuses) || !e.statuses.length) return fail();
   const statuses = e.statuses
     .map((s: unknown) => {
       if (
@@ -333,6 +327,28 @@ export class CdekSandboxDispatch implements CarrierDispatch {
       return fail();
     // Receipt of UUID means request was accepted, NOT that a shipping label or delivery has been verified.
     return { providerId: data.entity.uuid };
+  }
+  /** A lookup selects a candidate only. The caller must GET the UUID for complete binding and status. */
+  async lookupByReference(request: ShipmentRequest): Promise<ShipmentLookup> {
+    if (!/^USDT-[a-f0-9]{32}$/.test(request.number)) return fail('INPUT');
+    const data = await this.call('/orders?' + new URLSearchParams({ im_number: request.number }));
+    if (
+      !object(data) || !object(data.entity) || !uuid(data.entity.uuid) ||
+      Object.hasOwn(data, 'orders') || Object.hasOwn(data, 'entities') || hasErrors(data) ||
+      !Array.isArray(data.requests) ||
+      data.requests.some((r: unknown) =>
+        !object(r) || !clean(r.type, 96) || !clean(r.state, 96) ||
+        (r.type === 'GET' && (r.state !== 'SUCCESSFUL' || hasErrors(r))) ||
+        (r.type === 'CREATE' && (r.state === 'INVALID' || hasErrors(r))),
+      )
+    ) return fail();
+    const e = data.entity;
+    if (e.number !== request.number || hasReverseDirection(e) || e.is_return === true ||
+        (e.type != null && e.type !== request.type) ||
+        (e.tariff_code != null && e.tariff_code !== request.tariff_code)) return fail('BINDING');
+    const trackingNumber = carrierTrackingNumber(e.cdek_number);
+    if (e.cdek_number != null && !trackingNumber) return fail();
+    return { providerId: e.uuid, ...(trackingNumber ? { trackingNumber } : {}) };
   }
   async verify(request: ShipmentRequest, providerId: string) {
     if (!uuid(providerId)) return fail('INPUT');
