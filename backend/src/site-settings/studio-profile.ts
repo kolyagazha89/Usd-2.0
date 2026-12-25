@@ -2,6 +2,12 @@ import {normalizeArticleBlocks,type ArticleBlock} from '../garage-journal/journa
 
 import {normalizeRichArticle,type RichArticleBlock} from '../garage-journal/journal-rich-document';
 
+/** Public project-N links predate work UUIDs. An explicit historical link
+ * belongs to its work, even if the row has moved or has not yet gained a UUID. */
+export const storedStudioAlias=(key:unknown)=>typeof key==='string'&&/^project-[1-8]$/.test(key)?key:undefined;
+export function studioWorkAlias(stored:Record<string,unknown>,id:string|undefined,index:number):string|undefined{
+ return storedStudioAlias(stored.legacyKey)??(id?undefined:'project-'+(index+1));
+}
 function string(value:unknown,max:number){
  return typeof value==='string'&&value.length<=max&&!/[\x00-\x1f\x7f]/.test(value)?value.trim():'';
 }
@@ -65,5 +71,6 @@ export function readStudioProfile(value:unknown,now=Date.now(),options:{includeE
  const portfolioUrl=url(row.portfolioUrl),contactUrl=url(row.contactUrl);
  if(portfolioUrl===undefined||contactUrl===undefined||!contactUrl)return null;
  const works=options.includeEmptyWorks&&row.works===undefined?[]:readStudioWorks(row.works);
- return {city,verifiedOn,services,portfolioUrl,contactUrl,...(works&&(options.includeEmptyWorks||works.length)?{works}:{})};
+ const logoPhotoId=typeof row.logoPhotoId==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(row.logoPhotoId)?row.logoPhotoId:undefined;
+ return {city,verifiedOn,services,portfolioUrl,contactUrl,...(logoPhotoId?{logoPhotoId}:{}),...(works&&(options.includeEmptyWorks||works.length)?{works}:{})};
 }

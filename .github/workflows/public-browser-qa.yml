@@ -134,6 +134,14 @@ jobs:
         run: |
           node scripts/studio-hub-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/studio-hub-browser-qa.mjs
+      - name: Verify studio publication skeleton, malformed responses and stable route shell
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '390,1440'
+          USD_QA_SHOTS: candidate-browser-qa/studio-shell
+        run: |
+          node scripts/studio-shell-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/studio-shell-browser-qa.mjs
       - name: Verify studio work ordering, retries and preservation of unsaved profile changes
         if: matrix.suite == 'visuals'
         working-directory: frontend

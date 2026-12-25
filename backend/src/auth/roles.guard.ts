@@ -100,6 +100,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/[^/]+\/(?:document|visibility)$/.test(path))
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/visibility$/.test(path))
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/order$/.test(path))
+  ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/logo$/.test(path)&&['POST','PATCH'].includes(method))
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos$/.test(path)&&method==='POST')
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos\/[^/]+$/.test(path)&&method==='GET');
  if(name==='PublicEquipmentController')return (/^\/equipment\/[^/]+\/reviews\/me$/.test(path)&&['GET','PUT','DELETE'].includes(method));

@@ -215,6 +215,10 @@ export function uploadStudioWorkPhoto(studioId:string,file:File){
   form.append('file',file);
   return request<{id:string}>(studioPhotoPath(studioId),{method:'POST',body:form});
 }
+export function uploadStudioLogo(studioId:string,file:File){
+  const form=new FormData();form.append('file',file);
+  return request<{id:string}>('/studio-applications/me/cabinet/'+encodeURIComponent(studioId)+'/logo',{method:'POST',body:form});
+}
 export function getPrivateStudioWorkPhoto(studioId:string,photoId:string){
   return getPrivateMediaAtPath(studioPhotoPath(studioId)+'/'+encodeURIComponent(photoId));
 }

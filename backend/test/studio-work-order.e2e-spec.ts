@@ -23,7 +23,7 @@ suite('cabinet work order on isolated PostgreSQL 18',()=>{
   articleBlocks:[{kind:'paragraph',text:'Исходный текст',runs:[{text:'Исходный текст',bold:true}]}],
   publishedAt:'2026-01-19T13:00:00Z',updatedAt:'2026-02-01T10:00:00Z'};
  const legacy={title:'Прежняя работа',url:'https://example.test/legacy',unknownData:['keep']};
- const archives={studioWorkArchive:[{...published,id:archiveId,title:'Архив',legacyKey:'project-8'}],studioWorkUploads:[]};
+ const archives={studioWorkArchive:[{...published,id:archiveId.toUpperCase(),title:'Архив',legacyKey:'project-8'}],studioWorkUploads:[]};
  const partners=[{id:studioId,name:'Тестовая мастерская',tier:'STUDIO',isActive:true,isPublished:true,
   studioProfile:{city:'Тюмень',services:['DSP'],verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',works:[legacy,published]}},
   {id:'other-fixture',name:'Другая карточка',tier:'TEAM'}];
@@ -122,4 +122,39 @@ suite('cabinet work order on isolated PostgreSQL 18',()=>{
    expect((await db.studioApplication.findUniqueOrThrow({where:{id:appId}})).profile).toEqual(archives);
   }finally{if(prior===undefined)delete process.env[flag];else process.env[flag]=prior;}
  });
+ it('reserves the archived work identity across both legacy portfolio writers and the article editor',async()=>{
+  const http=request(app.getHttpServer()),auth=tokens[owner];
+  const before=(await http.get(cabinet).set('Authorization',auth).expect(200)).body.items[0];
+  expect(before.archivedWorks).toContainEqual({id:archiveId,title:'Архив'});
+  const fields={revision:before.revision,services:before.profile.services,description:before.description,
+   works:[...before.profile.works,{id:archiveId,title:'Новая работа',url:'https://example.test/another'}]};
+  for(const scope of [undefined,'portfolio'])
+   await http.patch(cabinet+'/'+studioId).set('Authorization',auth).send({...fields,scope}).expect(409).expect(r=>expect(r.body.message).toMatch(/в архиве/));
+  await http.patch(cabinet+'/'+studioId+'/works/'+archiveId.toUpperCase()+'/document').set('Authorization',auth)
+   .send({revision:before.revision,mode:'create',title:'Новая работа',url:'https://example.test/another',
+    blocks:[{kind:'paragraph',text:'Отдельная работа'}]}).expect(409);
+  expect((await http.get(cabinet).set('Authorization',auth).expect(200)).body.items[0]).toEqual(before);
+ });
+ it('a cabinet read interleaved with an archive commit never loses the work or shows it twice',async()=>{
+  const actor={sub:owner,role:'PARTICIPANT'} as const;
+  const service=app.get(StudioApplicationsService);
+  const before=(await service.cabinet(actor)).items[0];
+  const move=()=>service.saveDocument(actor,studioId,publishedId,{action:'withdraw',revision:before.revision});
+  // Put the commit precisely between the accepted-application read and the
+  // public row read. Both writer and reader use real independent connections.
+  let commits=0;
+  const instrumented=db.$extends({query:{studioApplication:{async findMany({args,query}){
+   const rows=await query(args);
+   if(++commits===1)await move();
+   return rows;
+  }}}});
+  const reader=new StudioApplicationsService(instrumented as unknown as PrismaService);
+  const overlap=(await reader.cabinet(actor)).items[0];
+  expect(commits).toBe(1);
+  const after=(await service.cabinet(actor)).items[0];
+  expect(overlap).toEqual(before);
+  expect(after.profile.works!.some(w=>w.id===publishedId)).toBe(false);
+  expect(after.archivedWorks).toContainEqual({id:publishedId,title:published.title});
+ });
+
 });

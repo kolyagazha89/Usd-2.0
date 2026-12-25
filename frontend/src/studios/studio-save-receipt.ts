@@ -88,3 +88,20 @@ export function studioSaveReceipt(value:unknown,studioId:string,draft:StudioDraf
  }
  return value.revision===draft.revision?'unchanged':'conflict';
 }
+
+export function isStudioLogoId(value:unknown):value is string {
+ return typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+}
+/** Logo writes may change only the logo binding and revision, never manuscript,
+ * order, visibility, owner rights or the separately administered fallback. */
+export function verifiedStudioLogoReceipt(value:unknown,base:StudioCabinetCard,desired:string|null):value is StudioCabinetCard{
+ if(!verifiedStudioCabinet(value,base.id)||value.canManageStudioLogo!==true||
+   !isStudioLogoId(desired)&&desired!==null||(value.profile.logoPhotoId??null)!==desired||
+   value.revision===base.revision||value.ownerHidden!==base.ownerHidden||value.ownerVisibilityVersion!==base.ownerVisibilityVersion||
+   value.name!==base.name||value.description!==base.description||value.isActive!==base.isActive||value.isPublished!==base.isPublished||
+   value.canOrderStudioWorks!==base.canOrderStudioWorks||value.canManageStudioVisibility!==base.canManageStudioVisibility||
+   (value.photoUrl??null)!==(base.photoUrl??null))return false;
+ const withoutLogo=({logoPhotoId:_,...profile}:StudioCabinetCard['profile'])=>profile;
+ return stable(withoutLogo(value.profile))===stable(withoutLogo(base.profile))&&
+  (value.archivedWorks===undefined||stable(value.archivedWorks)===stable(base.archivedWorks));
+}

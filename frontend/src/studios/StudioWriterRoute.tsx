@@ -6,6 +6,7 @@ import {studioCabinetPath} from './studio-model';
 import {readWorkRecovery,studioDraftKey} from './studio-document-draft';
 import {verifiedStudioCabinet} from './studio-save-receipt';
 import StudioWorkWriter from './StudioWorkWriter';
+import {StudioAuthorStatus,StudioRouteStyles} from './StudioRouteShell';
 
 /** Separate protected author workspace: the public header, tabs and mobile dock do not mount. */
 export default function StudioWriterRoute({account,path,go}:{account:string;path:string;go:(path:string)=>void}){
@@ -26,9 +27,10 @@ export default function StudioWriterRoute({account,path,go}:{account:string;path
  // its still-local manuscript behind a 'not found' after a reload.
  const localOnly=!!(card&&target&&target!=='new'&&!work&&readWorkRecovery(studioDraftKey(account,card.id,target),target));
  const waiting=resources.loading||settings.loading,failed=resources.failed||settings.failed||Boolean(raw?.canComposeStudioWork&&!card);
- return <PremiumNavigation.Provider value={go}>{waiting?<p role="status">Открываем редактор…</p>:
-  failed?<section><p role="alert">Не удалось загрузить кабинет.</p><button onClick={()=>{resources.retry();settings.retry()}}>Повторить</button></section>:
-  settings.data?.settings?.features?.usdPro===true&&card?.canComposeStudioWork&&card.revision&&(work||target==='new'||localOnly)?
+ const ready=!waiting&&!failed&&settings.data?.settings?.features?.usdPro===true&&card?.canComposeStudioWork&&card.revision&&(work||target==='new'||localOnly);
+ return <PremiumNavigation.Provider value={go}><StudioRouteStyles/>{ready&&card?
   <StudioWorkWriter previewing={isPreview} showPreview={showPreview} resume={resume} key={[account,author,target].join(':')} card={card} account={account} work={work} requestedId={target==='new'?undefined:target??undefined}/>:
-  <section><p>Работа недоступна для редактирования.</p><Link to={studioCabinetPath}>В кабинет студии</Link></section>}</PremiumNavigation.Provider>;
+  <main className="studio-author-route"><header><Link to={studioCabinetPath}>В кабинет студии</Link><h1>{isPreview?'Предпросмотр работы':'Редактор работы'}</h1></header>
+   <StudioAuthorStatus retry={!waiting&&failed?()=>{resources.retry();settings.retry()}:undefined} unavailable={!waiting&&!failed}/>
+  </main>}</PremiumNavigation.Provider>;
 }

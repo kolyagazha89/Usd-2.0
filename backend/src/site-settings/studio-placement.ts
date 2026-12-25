@@ -1,5 +1,7 @@
+import {isDeepStrictEqual} from 'node:util';
+import {asStudioObject} from './studio-photo-registry';
 import {ConflictException} from '@nestjs/common';
-import {readStudioProfile} from './studio-profile';
+import {readStudioProfile,storedStudioAlias} from './studio-profile';
 
 export type StudioPlacement='PARTNERS'|'USD_PRO'|'BOTH';
 
@@ -39,16 +41,38 @@ export function retainStudioOwnerVisibilityInPartnerPatch(
  const seen=new Set<string>();
  const result=incoming.map(row=>{
   if(!row||typeof row!=='object'||Array.isArray(row))return row;
-  const {hiddenByOwner:_hidden,ownerVisibilityRevision:_ownerRevision,ownerVisibilityVersion:_ownerVersion,...next}=row;
+  const {hiddenByOwner:_hidden,ownerVisibilityRevision:_ownerRevision,ownerVisibilityVersion:_ownerVersion,logoRevision:_logoVersion,...next}=row;
   const old=typeof row.id==='string'?stored.get(row.id):undefined;
-  if(!old)return next;
+  if(!old){
+   // The generic CMS cannot bind private studio-logo objects to other cards.
+   const profile=asStudioObject(next.studioProfile);
+   if(Object.hasOwn(profile,'logoPhotoId'))throw new ConflictException('Логотип владельца выбирается в кабинете студии.');
+   return next;
+  }
   seen.add(old.id as string);
-  return {...next,...(old.hiddenByOwner===true?{hiddenByOwner:true}:{}),
+  // This public row also anchors the owner's cabinet and private archive.
+  // Unpublishing is reversible; removing it or replacing its works is not.
+  const before=asStudioObject(old.studioProfile),supplied=next.studioProfile;
+  let studioProfile=old.studioProfile;
+  if(supplied!==undefined&&supplied!==old.studioProfile){
+   const invalid=()=>new ConflictException('Нельзя удалить профиль подтверждённой студии. Чтобы скрыть карточку, снимите её с публикации.');
+   if(supplied===null||typeof supplied!=='object'||Array.isArray(supplied))throw invalid();
+   const patch=asStudioObject(supplied);
+   if(Object.hasOwn(patch,'logoPhotoId')&&patch.logoPhotoId!==before.logoPhotoId)throw new ConflictException('Логотип владельца выбирается в кабинете студии.');
+   if(patch.works!==undefined&&!isDeepStrictEqual(patch.works,before.works??[])){
+    throw new ConflictException('Состав портфолио меняется в кабинете студии, а не в карточке партнёра.');
+   }
+   const merged={...before,...patch,...(before.works!==undefined?{works:before.works}:{})};
+   if(readStudioProfile({...before,works:undefined})&&!readStudioProfile({...merged,works:undefined}))throw invalid();
+   studioProfile=merged;
+  }
+  return {...next,...(studioProfile!==undefined?{studioProfile}:{}),...(old.hiddenByOwner===true?{hiddenByOwner:true}:{}),
    ...(typeof old.ownerVisibilityRevision==='string'?{ownerVisibilityRevision:old.ownerVisibilityRevision}:{}),
+   ...(typeof old.logoRevision==='string'?{logoRevision:old.logoRevision}:{}),
    ...(studioOwnerVisibilityVersion(old)>0?{ownerVisibilityVersion:studioOwnerVisibilityVersion(old)}:{})};
  });
- if([...stored].some(([id,row])=>row.hiddenByOwner===true&&!seen.has(id))){
-  throw new ConflictException('Эта студия временно скрыта владельцем. Вместо удаления можно снять её с публикации.');
+ if([...stored.keys()].some(id=>!seen.has(id))){
+  throw new ConflictException('Нельзя удалить привязанную к владельцу студию из списка партнёров. Вместо удаления снимите её с публикации.');
  }
  return result;
 }
@@ -66,10 +90,11 @@ export function publicPartner(row:Record<string,unknown>,proEnabled:boolean){
  if(profile?.works){
   const stored=(row.studioProfile as {works:Record<string,unknown>[]}).works;
   profile.works.forEach((work,index)=>{
-   const key=stored[index].legacyKey;
-   if(typeof key==='string'&&/^project-[1-8]$/.test(key))work.id=key;
+   const key=storedStudioAlias(stored[index].legacyKey);
+   if(key)work.id=key;
   });
  }
+ if(profile&&!fromStudioApplication(row.id))delete profile.logoPhotoId;
  const inPro=Boolean(profile&&row.id);
  if(!inPartners&&!inPro)return null;
  // Off or invalid USD Pro cards are not in the public API. A deliberately
