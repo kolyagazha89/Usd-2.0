@@ -26,7 +26,7 @@ function scope(actor:Actor){
  if(!providerTestEnabled()||process.env.USD_MARKET_PROVIDER_TEST_FULFILLMENT_ENABLED!=='true'||process.env.USD_MARKET_PROVIDER_TEST_REFUNDS_ENABLED!=='true')throw hidden();
  if(!actor||actor.role!=='ADMIN')throw new ForbiddenException();
 }
-function config(a:Attempt):TestConfig{
+export function verifiedRefundConfig(a:Attempt):TestConfig{
  const cfg={shopId:process.env.USD_YK_TEST_SHOP_ID??'',key:process.env.USD_YK_TEST_SECRET??'',tax:Number(process.env.USD_YK_TEST_TAX_SYSTEM),
   vat:Number(process.env.USD_YK_TEST_VAT),email:process.env.USD_YK_TEST_RECEIPT_EMAIL??'',returnOrigin:testReturnOrigin()??undefined};
  if(cfg.shopId!==a.shopId||!cfg.returnOrigin||!isDeepStrictEqual(a.fiscalPolicy,{wire:1,returnOrigin:cfg.returnOrigin,tax:cfg.tax,vat:cfg.vat,email:cfg.email}))throw changed();
@@ -55,14 +55,14 @@ export async function providerRefundCapability(tx:Prisma.TransactionClient,actor
  const carrier=order.cdekSandboxShipment?await carrierRefundAdmission(tx,id,plan.version):null;
  const shape={version:plan.version,totalMinor:plan.totalMinor,...(carrier===null?{}:{carrierCancellation:carrier?'CONFIRMED' as const:'BLOCKED' as const})};
  if(a.refund)return {...shape,available:false,existing:true};
- try{const proof=exact(order,plan.version,plan.totalMinor,true,carrier===true);testShop(config(proof.a));}
+ try{const proof=exact(order,plan.version,plan.totalMinor,true,carrier===true);testShop(verifiedRefundConfig(proof.a));}
  catch{return {...shape,available:false,existing:false};}
  return {...shape,available:true,existing:false};
 }
 function view(r:Refund,applied=false){return {test:true,state:r.state,fiscalState:r.fiscalState,totalMinor:r.totalMinor,currency:'RUB',applied};}
 function replay(r:Refund,actor:Actor,i:Input){if(r.actorId!==actor.sub||r.requestKey!==i.requestKey||r.reason!==i.reason||r.totalMinor!==i.expectedTotalMinor)throw new ConflictException('Для этого заказа уже зарегистрирован другой запрос возврата.');}
 async function verifiedMerchant(a:Attempt,quote:Quote,paymentId:string,newRefund:boolean){
- const cfg=config(a);try{
+ const cfg=verifiedRefundConfig(a);try{
   const shop=testShop(cfg);await shop.attest();
   const wire={key:a.id,kind:'payment' as const,provider_id:paymentId};
   const p=await shop.exchange({method:'GET',path:'/v3/payments/'+providerId(paymentId)}) as {refundable?:boolean;refunded_amount?:{value?:string,currency?:string}};
@@ -95,7 +95,7 @@ export class MarketProviderTestRefundService {
    if(old){replay(old,actor,i);return {r:old,dispatch:false};}
    const carrier=o.cdekSandboxShipment?await verifyCdekRefundCancellation(tx,id,i.version):null;
    if(carrier===false)return null;
-   const w=exact(o,i.version,i.expectedTotalMinor,true,carrier===true);if(w.a.id!==v.a.id||w.paymentId!==v.paymentId)throw changed();config(w.a);
+   const w=exact(o,i.version,i.expectedTotalMinor,true,carrier===true);if(w.a.id!==v.a.id||w.paymentId!==v.paymentId)throw changed();verifiedRefundConfig(w.a);
    const r=await tx.marketProviderTestRefund.create({data:{id:randomUUID(),attemptId:w.a.id,actorId:actor.sub,requestKey:i.requestKey,
     reason:i.reason,totalMinor:i.expectedTotalMinor,shopId:w.a.shopId,paymentId:w.paymentId}});return {r,dispatch:true,carrier:carrier===true};
   },{timeout:30000}).catch((e:unknown)=>{if((e as {code?:string})?.code==='P2002')throw new ConflictException('Ключ возврата уже используется.');throw e;});
@@ -111,7 +111,7 @@ export class MarketProviderTestRefundService {
      scope(actor);const o=await this.order(tx,actor,id,true),r=o.providerTestAttempt!.refund;
      if(!r||r.id!==slot.r.id||r.state!=='SUBMITTED'||r.providerId)return null;
      if(!await verifyCdekRefundCancellation(tx,id,i.version))return null;
-     const w=exact(o,i.version,i.expectedTotalMinor,true,true);if(w.a.id!==v.a.id||w.paymentId!==v.paymentId)throw changed();config(w.a);
+     const w=exact(o,i.version,i.expectedTotalMinor,true,true);if(w.a.id!==v.a.id||w.paymentId!==v.paymentId)throw changed();verifiedRefundConfig(w.a);
      try{return await post();}catch{return null;}
     },{timeout:30000});
    }else hint=await post();
@@ -145,7 +145,7 @@ export class MarketProviderTestRefundService {
  async apply(actor:Actor,orderId:string,confirmed:boolean){
   scope(actor);if(confirmed!==true)throw new BadRequestException();const id=marketKey(orderId);
   const o=await this.db.$transaction(tx=>this.order(tx,actor,id)),a=o.providerTestAttempt!,r=a.refund;if(!r)throw hidden();
-  config(a);exact(o,a.quoteVersion,r.totalMinor,!o.paidCancellation,!!o.cdekSandboxShipment);
+  verifiedRefundConfig(a);exact(o,a.quoteVersion,r.totalMinor,!o.paidCancellation,!!o.cdekSandboxShipment);
   await this.cancellations.cancel(actor,id,{reason:r.reason,requestKey:r.id,confirmed:true,expectedTotalMinor:r.totalMinor},r.id);
   return view(r,true);
  }

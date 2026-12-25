@@ -1,3 +1,5 @@
+import {reviewEnabled} from './provider-sandbox/provider-return-review.service';
+import {issuedRows,singleFullIssue} from './provider-sandbox/post-issue-order';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -79,11 +81,14 @@ export class MarketReturnService{
    throw new BadRequestException('Неизвестный статус возврата.');
   }
   const key=(state??'REQUESTED') as 'REQUESTED'|'QUARANTINED'|'TEST_REFUNDED'|'REJECTED';
+  const showFinance=reviewEnabled();
   const rows=await this.db.marketSandboxReturn.findMany({where:{
    ...(orderId===undefined?{}:{orderId:marketKey(orderId)}),
-   ...(orderId!==undefined&&state===undefined?{}:{state:key})},select:{...select,order:{select:evidence}},
+   ...(orderId!==undefined&&state===undefined?{}:{state:key})},select:{...select,...(showFinance?{fiscalEvidence:{select:{createdAt:true}}}:{}),order:{select:{...evidence,...(showFinance?issuedRows:{})}}},
    orderBy:[{updatedAt:'desc'},{id:'desc'}],take:limit+1,skip:at*limit});
-  return {items:rows.slice(0,limit).map(({order,...row})=>({...present(row),intakeAvailable:!!row.providerIntakeAttemptId&&row.providerIntakeAttemptId===order.providerTestAttempt?.id&&intake(order)})),hasMore:rows.length>limit&&at<99};
+  return {items:rows.slice(0,limit).map(({order,fiscalEvidence,...row})=>({...present(row),
+    ...(showFinance&&row.state==='QUARANTINED'&&row.providerIntakeAttemptId&&order.movements&&order.lines&&singleFullIssue({movements:order.movements,lines:order.lines})&&intake(order)?
+     {financeReview:fiscalEvidence?'VERIFIED':'AVAILABLE',financeVerifiedAt:fiscalEvidence?.createdAt??null}:{}),intakeAvailable:!!row.providerIntakeAttemptId&&row.providerIntakeAttemptId===order.providerTestAttempt?.id&&intake(order)})),hasMore:rows.length>limit&&at<99};
  }
  async decide(actor:Actor,id:string,input:MarketReturnDecisionDto){
   admin(actor);id=marketKey(id);

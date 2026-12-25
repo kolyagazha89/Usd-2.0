@@ -90,7 +90,10 @@ export class MarketProviderTestService{
   const q=a.quote as unknown as Quote;let state:string,url:string|null=null,fiscal:string='UNVERIFIED';
   try{const object=await shop.exchange({method:'GET',path:'/v3/payments/'+providerId(id)});state=verifyRead({key:a.id,kind:'payment',provider_id:id},q,a.shopId,object);url=confirmationLink(object);}
   catch{throw new ServiceUnavailableException('Платёж не подтверждён проверкой провайдера');}
-  if(state==='SUCCEEDED')try{fiscal=await shop.receipts('payment',id,id,q);}catch{fiscal='AWAITING';}
+  let projectedFiscal='UNVERIFIED';
+  if(state==='SUCCEEDED')try{
+   const views=await shop.paymentFiscalViews(id,q);fiscal=views.initial;projectedFiscal=views.projected;
+  }catch{fiscal=projectedFiscal='AWAITING';}
   const updated=await this.db.$transaction(async tx=>{
    const [clock]=await tx.$queryRaw<{expiryMs:bigint;nowMs:bigint}[]>`SELECT (extract(epoch from "expiresAt")*1000)::bigint AS "expiryMs",(extract(epoch from clock_timestamp())*1000)::bigint AS "nowMs" FROM "MarketOrder" WHERE id=${a.orderId} FOR UPDATE`;
    await tx.$queryRaw`SELECT id FROM "MarketProviderTestAttempt" WHERE id=${a.id} FOR UPDATE`;
@@ -105,6 +108,9 @@ export class MarketProviderTestService{
     const refund=fresh.refund,cancel=o.paidCancellation;
     const refunded=o.state==='CANCELLED'&&cancel&&refund&&event&&cancel.approvalId===event.id&&cancel.requestKey===refund.id&&refund.state==='SUCCEEDED'&&refund.fiscalState==='REGISTERED'&&!!refund.providerId&&!!refund.receiptId&&refund.shopId===fresh.shopId&&refund.paymentId===fresh.providerId&&refund.totalMinor===q.totalMinor;
     const projected=(o.state==='TEST_PAID'||refunded)&&event?.requestKey===fresh.id&&event.checkoutId===fresh.checkoutId&&event.outcome==='APPROVED'&&event.totalMinor===q.totalMinor&&event.currency===q.currency;
+    // The fulfillment and issue can commit while the provider request is in flight.
+    // Once projected, re-verify the prepayment on its own, not the number of handover receipts.
+    if(projected&&fresh.fiscalState==='REGISTERED')fiscal=projectedFiscal;
     if(o.checkout?.id!==fresh.checkoutId||o.checkout.version!==fresh.quoteVersion||o.state!=='HELD'&&!projected)state='REVIEW';
     else if(fresh.state==='LATE_SUCCESS'||fresh.state!=='SUCCEEDED'&&Math.min(Number(clock.expiryMs),q.expiresAt)<=Number(clock.nowMs))state='LATE_SUCCESS';
    }

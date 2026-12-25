@@ -7,7 +7,7 @@ type State='REQUESTED'|'QUARANTINED'|'TEST_REFUNDED'|'REJECTED';
 type PendingReturn={title:string;variant:string;payload:{lineId:string;quantity:number;reason:string;requestKey:string}};
 type Action='RECEIVE'|'REJECT'|'RESTOCK'|'SCRAP';
 type Line={id:string;title:string;variant:string;priceMinor:number;issuedQuantity:number};
-type Case={providerIntake?:boolean;intakeAvailable?:boolean;id:string;orderId:string;lineId:string;quantity:number;creditMinor:number;state:State;revision:number;
+type Case={financeReview?:'AVAILABLE'|'VERIFIED';financeVerifiedAt?:string|null;providerIntake?:boolean;intakeAvailable?:boolean;id:string;orderId:string;lineId:string;quantity:number;creditMinor:number;state:State;revision:number;
  reason:string;decisionReason:string|null;disposition:'RESTOCK'|'SCRAP'|null;createdAt:string;line:{title:string;variant:string}};
 type Receipt={mode?:'SIMULATION'|'PROVIDER_INTAKE'|'BLOCKED';lines:Line[];sandboxReturns:(Case&{requestKey?:string})[];simulation:true};
 const status={REQUESTED:'Заявка на возврат',QUARANTINED:'Принят в карантин',TEST_REFUNDED:'Тестовый возврат оформлен',REJECTED:'Отклонён'} as const;
@@ -89,6 +89,16 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
  const options=(row:Case):[Action,string][]=>row.providerIntake&&!row.intakeAvailable?[]:row.state==='REQUESTED'?[['RECEIVE','Принять в карантин'],['REJECT','Отклонить']]:
   row.state==='QUARANTINED'&&!row.providerIntake?[['RESTOCK','Годен: вернуть на склад'],['SCRAP','Брак: списать']]:[];
  const needReason=choice?.action==='REJECT'||choice?.action==='SCRAP';
+ async function checkFinance(row:Case){
+  if(busy||resource.loading||resource.failed||!row.financeReview)return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   const proof=await apiPost<{state:string;quantity:number;creditMinor:number}>(endpoint+'/'+encodeURIComponent(row.id)+'/finance/reconcile',{});
+   if(proof.state!=='VERIFIED'||proof.quantity!==row.quantity||proof.creditMinor!==row.creditMinor)throw Error('Нет подтверждения финансовой сверки.');
+   setNotice('Тестовый возврат и чеки подтверждены. Товар остаётся в карантине.');resource.retry();
+  }catch(e){setError(e instanceof Error?e.message:'Сверка недоступна. Новый возврат не создавался.');}
+  finally{setBusy(false)}
+ }
  async function apply(event:FormEvent<HTMLFormElement>,row:Case){
   event.preventDefault();
   if(!choice||choice.id!==row.id||busy||resource.loading||resource.failed||!options(row).some(([action])=>action===choice.action)||needReason&&!reason.trim())return;
@@ -113,9 +123,10 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
    <h3>{row.line.title} · {row.line.variant}</h3>
    <p>{row.quantity} шт. · {price(row.creditMinor)} за товары · заказ №{row.orderId.slice(0,8)}</p>
    <p>{marketTime(row.createdAt)} · {row.reason}</p>
-   {row.providerIntake&&row.state!=='REJECTED'&&<p>{row.state==='QUARANTINED'?'На карантине. Проверьте возврат денег отдельно. До финансовой сверки товар нельзя списать или выставить в продажу.':row.intakeAvailable?'Тестовая оплата ЮKassa. При приёме товар поступит только в карантин.':'Приём временно заблокирован: проверьте статус тестового платежа и доступность складского приёма.'}</p>}
+   {row.providerIntake&&row.state!=='REJECTED'&&<p>{row.state==='QUARANTINED'&&row.financeReview==='VERIFIED'?('На карантине. Последняя успешная сверка возврата и чеков'+(row.financeVerifiedAt?': '+marketTime(row.financeVerifiedAt):'')+'.'):row.state==='QUARANTINED'?'На карантине. Проверьте возврат денег отдельно. До финансовой сверки товар нельзя списать или выставить в продажу.':row.intakeAvailable?'Тестовая оплата ЮKassa. При приёме товар поступит только в карантин.':'Приём временно заблокирован: проверьте статус тестового платежа и доступность складского приёма.'}</p>}
    {row.decisionReason&&<p>Решение: {row.decisionReason}</p>}
-   <div className="garage-journal-actions">{options(row).map(([action,label])=><button type="button" className="secondary-button" key={action}
+   <div className="garage-journal-actions">{row.financeReview&&<button type="button" className="secondary-button" disabled={busy||resource.loading||resource.failed}
+     onClick={()=>void checkFinance(row)}>{row.financeReview==='VERIFIED'?'Повторить сверку':'Сверить возврат и чеки'}</button>}{options(row).map(([action,label])=><button type="button" className="secondary-button" key={action}
      disabled={busy||resource.loading||resource.failed} onClick={()=>{setChoice({id:row.id,action});setReason('')}}>{label}</button>)}</div>
    {choice?.id===row.id&&options(row).some(([action])=>action===choice.action)&&<form className="usd-market-admin-form" onSubmit={event=>void apply(event,row)}>
     {needReason&&<label>Причина решения<input value={reason} onChange={event=>setReason(event.target.value)} maxLength={240} required disabled={busy}/></label>}

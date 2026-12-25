@@ -1,5 +1,6 @@
 // Server/operator only. This module has no production mode, configurable network origin or unsigned callback consumer.
 import {money, providerId} from './contract.mjs';
+import {readPostIssueLedger} from './post-issue-ledger.mjs';
 const origin='https://api.yookassa.ru';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const check=(condition,message)=>{if(!condition)throw Error(message);};
@@ -17,7 +18,7 @@ function receiptKey(i){
  check(typeof qty==='string'&&/^\d{1,3}(?:\.0+)?$/.test(qty)&&Number(qty)>0,'quantity');
  return JSON.stringify([i.description,Number(qty),i.amount.value,i.amount.currency,i.vat_code,i.payment_mode,i.payment_subject]);
 }
-export function receiptResult(records,kind,id,paymentId,quote,config){
+export function receiptResult(records,kind,id,paymentId,quote,config,mode='full_prepayment',tenderType='cashless'){
  if(!Array.isArray(records)||records.length>1)return 'REVIEW';
  if(!records.length)return 'AWAITING';
  const r=records[0];
@@ -29,8 +30,8 @@ export function receiptResult(records,kind,id,paymentId,quote,config){
   check(r.status==='succeeded'&&r.tax_system_code===config.tax,'registration');
   // The initial payment and pre-delivery refund have ONE non-cash tender, not a prepayment-offset tender.
   const tender=r.settlements,amount=money(quote.totalMinor);
-  check(Array.isArray(tender)&&tender.length===1&&tender[0]?.type==='cashless'&&tender[0]?.amount?.value===amount.value&&tender[0]?.amount?.currency===amount.currency,'fiscal settlement');
-  const expected=fiscalLines(quote,config).map(receiptKey).sort();
+  check(Array.isArray(tender)&&tender.length===1&&tender[0]?.type===tenderType&&tender[0]?.amount?.value===amount.value&&tender[0]?.amount?.currency===amount.currency,'fiscal settlement');
+  const expected=fiscalLines(quote,config).map(i=>receiptKey({...i,payment_mode:mode})).sort();
   const actual=r.items.map(receiptKey).sort();return expected.length===actual.length&&expected.every((v,i)=>actual[i]===v)?'REGISTERED':'REVIEW';
  }catch{return 'REVIEW';}
 }
@@ -41,11 +42,11 @@ export function testShop(input,fetchImpl=globalThis.fetch){
  check(typeof email==='string'&&email.length<=128&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email),'test receipt mailbox required');
  let attested=false;
  const auth='Basic '+Buffer.from(`${shopId}:${key}`,'utf8').toString('base64');
- async function request(method,path,body,idempotence){
+ async function request(method,path,body,idempotence,budget){
   const headers={Accept:'application/json',Authorization:auth};
   if(body){headers['Content-Type']='application/json';headers['Idempotence-Key']=idempotence;}
   // Refuse redirects even on GET: credentials must never leave the provider origin.
-  let res;try{res=await fetchImpl(origin+path,{method,headers,body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(10000)});}catch{throw Error('provider connection uncertain; keep journal and reconcile');}
+  let res;try{res=await fetchImpl(origin+path,{method,headers,body:body?JSON.stringify(body):undefined,redirect:'error',signal:budget?AbortSignal.any([AbortSignal.timeout(10000),budget]):AbortSignal.timeout(10000)});}catch{throw Error('provider connection uncertain; keep journal and reconcile');}
   if(!res.ok){await res.body?.cancel();throw Error(`provider HTTP ${res.status}; keep journal and reconcile`);}
   try{return await res.json();}catch{throw Error('invalid provider response; keep journal and reconcile');}
  }
@@ -99,7 +100,34 @@ export function testShop(input,fetchImpl=globalThis.fetch){
    check(typeof page.next_cursor==='string'&&page.next_cursor.length<=256,'invalid provider cursor');query.set('cursor',page.next_cursor);
   }throw Error('provider result requires manual reconciliation');
  }
- return {attest,exchange,forQuote,receipts,receiptEvidence,findPayment,findRefund};
+ function issuedLedger(input) {
+  gate();
+  const budget=AbortSignal.timeout(20000);
+  return readPostIssueLedger(path=>request('GET',path,undefined,undefined,budget), input, {shopId,vat,tax}, receiptResult);
+ }
+ // The original, registered prepayment remains a separate object from any receipts for handover.
+ // Return both projections for the SAME GET. The caller chooses one under the locked order state.
+ async function paymentFiscalViews(id,quote){
+  gate();providerId(id);
+  const page=await request('GET','/v3/receipts?payment_id='+id);
+  if(page?.type!=='list'||!Array.isArray(page.items))return {initial:'REVIEW',projected:'REVIEW'};
+  if(page.next_cursor||page.items.length>100)return {initial:'REVIEW',projected:'AWAITING'};
+  const rows=page.items,initial=receiptResult(rows,'payment',id,id,quote,{vat,tax});
+  if(rows.length<=1)return {initial,projected:initial};
+  const known=new Set(),orig=[];
+  for(const r of rows){
+   try{providerId(r.id);}catch{return {initial,projected:'REVIEW'};}
+   if(known.has(r.id)||r.type!=='payment'||r.payment_id!==id||r.refund_id)return {initial,projected:'REVIEW'};
+   known.add(r.id);
+   // Final settlement may represent only part of the order. The buyer's payment status
+   // neither certifies this receipt nor replaces the independently checked original payment.
+   if(Array.isArray(r.items)&&r.items.length&&r.items.every(i=>i?.payment_mode==='full_payment'))continue;
+   if(r.status==='pending'&&(!r.items||r.items.length===0))return {initial,projected:'AWAITING'};
+   orig.push(r);
+  }
+  return {initial,projected:receiptResult(orig,'payment',id,id,quote,{vat,tax})};
+ }
+ return {attest,exchange,forQuote,receipts,receiptEvidence,findPayment,findRefund,issuedLedger,paymentFiscalViews};
 }
 export function confirmationLink(object){
  if(object?.status!=='pending'||object.confirmation?.type!=='redirect')return null;

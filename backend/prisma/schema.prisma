@@ -2021,6 +2021,7 @@ enum MarketSandboxReturnDisposition {
 }
 
 model MarketSandboxReturn {
+  fiscalEvidence MarketProviderReturnEvidence?
   id             String                          @id @default(uuid())
   orderId        String
   lineId         String
@@ -2615,4 +2616,20 @@ model MarketCdekSandboxAction {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   shipment MarketCdekSandboxShipment @relation(fields:[shipmentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
   @@id([shipmentId,kind])
+}
+
+// Read-only, test-shop fiscal evidence for a physically quarantined return. Not a refund instruction.
+model MarketProviderReturnEvidence {
+  returnId String @id
+  shopId String
+  refundId String
+  receiptId String
+  paymentReceiptId String
+  settlementReceiptId String
+  creditMinor Int
+  quantity Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  physicalReturn MarketSandboxReturn @relation(fields:[returnId],references:[id],onDelete:Restrict)
+  @@unique([shopId, refundId])
+  @@unique([shopId, receiptId])
 }

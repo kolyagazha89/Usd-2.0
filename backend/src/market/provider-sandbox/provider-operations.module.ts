@@ -1,4 +1,5 @@
-import {Controller, ForbiddenException, Get, Header, Module, NotFoundException, Param, Req} from '@nestjs/common';
+import {MarketProviderReturnReviewService} from './provider-return-review.service';
+import {Controller, ForbiddenException, Get, Header, Module, NotFoundException, HttpCode, Post, Param, Req} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../../auth/authenticated-request';
 import {Roles} from '../../auth/roles.decorator';
 import {PrismaService} from '../../prisma/prisma.service';
@@ -52,5 +53,11 @@ class ProviderOperationsController {
   },{timeout:15000});
  }
 }
-@Module({controllers:[ProviderOperationsController,ProviderOnboardingController]})
+@Controller('market/admin/sandbox/returns/:id/finance') @Roles('ADMIN')
+class ReturnReviewController{
+ constructor(private readonly reviews:MarketProviderReturnReviewService){}
+ @Post('reconcile') @HttpCode(200) @Header('Cache-Control','private, no-store')
+ reconcile(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reviews.check(req.user,id);}
+}
+@Module({controllers:[ProviderOperationsController,ProviderOnboardingController,ReturnReviewController],providers:[MarketProviderReturnReviewService]})
 export class MarketProviderOperationsModule{}
