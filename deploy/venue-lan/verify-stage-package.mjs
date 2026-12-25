@@ -133,13 +133,24 @@ export function validateVenueConfigurations(configurations,carIds,registeredVers
 }
 
 export function verifyVenueStageHandoff(packageValue,publicPem,now=Date.now()){
+ return verifyStageFormat(packageValue,publicPem,now,1);
+}
+
+/** Read-only rehearsal reader. The production importer still calls the v1
+ * function above. All signatures, lifetimes and directory checks are shared. */
+export function inspectPendingStageHandoff(packageValue,publicPem,stageId,now=Date.now()){
+ if(!uuid(stageId)||packageValue?.snapshot?.stageId!==stageId)
+  throw new Error('Пакет относится к другому этапу');
+ return verifyStageFormat(packageValue,publicPem,now,2);
+}
+function verifyStageFormat(packageValue,publicPem,now,format){
  if(!packageValue||typeof packageValue!=='object'||Array.isArray(packageValue))
   throw new Error('Некорректный пакет площадки');
  const {snapshot,integrity}=packageValue;
  fields(packageValue,['snapshot','integrity'],'контейнер');
  fields(integrity,['algorithm','sha256','signature','publicKeyFingerprint'],'подпись');
  fields(snapshot,['format','purpose','stageId','generatedAt','expiresAt','stage','registrations','venuePolicy','syncAuthorization','staffAccess','participantDirectory','disqualifications','configurations','venueUsdIds'],'снимок');
- if(snapshot.format!==1||snapshot.purpose!=='USD_VENUE_STAGE_READONLY'
+ if(snapshot.format!==format||snapshot.purpose!=='USD_VENUE_STAGE_READONLY'
   ||!uuid(snapshot.stageId)||integrity.algorithm!=='Ed25519'
   ||typeof integrity.signature!=='string'||!/^[A-Za-z0-9_-]{64,180}$/.test(integrity.signature)
   ||typeof integrity.sha256!=='string'||!/^[a-f0-9]{64}$/.test(integrity.sha256)
@@ -228,6 +239,7 @@ export function verifyVenueStageHandoff(packageValue,publicPem,now=Date.now()){
    seenBans.add(item.id);
   }
  }
+ if(format===2&&!Array.isArray(snapshot.configurations))throw new Error('Для формата 2 нужен полный справочник конфигураций');
  if(!Array.isArray(snapshot.registrations)||snapshot.registrations.length>2500)
   throw new Error('Превышен лимит участников');
 
@@ -328,8 +340,27 @@ export function verifyVenueStageHandoff(packageValue,publicPem,now=Date.now()){
   ...(snapshot.participantDirectory??[]).flatMap(person=>person.cars.map(car=>car.id)),
   ...snapshot.registrations.map(registration=>registration.carId),
  ]);
- const registeredVersions=snapshot.registrations.map(registration=>
-  [registration.configurationVersionId,registration.carId]);
+ const registeredVersions=[];
+ for(const r of snapshot.registrations){
+  if(r.configurationVersionId!==null&&r.configurationVersionId!==undefined){
+   registeredVersions.push([r.configurationVersionId,r.carId]);
+   continue;
+  }
+  // Old read-only manifests could omit the field together with the whole
+  // optional equipment directory; preserve that historical input only.
+  if(format===1&&r.configurationVersionId===undefined&&snapshot.configurations===undefined)continue;
+  if(format!==2||r.configurationVersionId!==null||r.source!=='ON_SITE'
+   ||!aliasObject(r.configurationSnapshot)||r.configurationSnapshot.configurationPending!==true
+   ||r.configurationSnapshot.entryEquipmentNotProvided!==true
+   ||Object.keys(r.configurationSnapshot).some(k=>!['configurationPending','entryEquipmentNotProvided','postStageCompletion'].includes(k)))
+   throw new Error('Нет подтверждённых сведений о конфигурации на дату регистрации');
+  if(Object.hasOwn(r.configurationSnapshot,'postStageCompletion')){
+   const later=r.configurationSnapshot.postStageCompletion;
+   if(!aliasObject(later)||!uuid(later.versionId))
+    throw new Error('Некорректная поздняя версия конфигурации');
+   registeredVersions.push([later.versionId,r.carId]);
+  }
+ }
  validateVenueConfigurations(snapshot.configurations,allCarIds,registeredVersions);
  return {stageId:snapshot.stageId,stageName:String(stage.name??''),
   registrations:activeRegistrations,classes:stage.stageClasses.length,

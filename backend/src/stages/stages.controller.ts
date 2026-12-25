@@ -122,8 +122,10 @@ export class StagesController {
   @Header('Cache-Control', 'private, no-store, max-age=0')
   @Header('Pragma', 'no-cache')
   exportVenueStageWithStaff(@Param('id') id:string,@Req() request:AuthenticatedRequest,
-    @Body() options?:{includeCancelled?:boolean;includeVenueUsdIds?:boolean}){
-    return this.venueStageService.exportStage(id,request,true,options?.includeCancelled===true,options?.includeVenueUsdIds===true);
+    @Body() options?:{includeCancelled?:boolean;includeVenueUsdIds?:boolean;packageFormat?:1|2}){
+    if(options?.packageFormat!==undefined&&options.packageFormat!==1&&options.packageFormat!==2)
+      throw new BadRequestException('Неподдерживаемый формат пакета площадки');
+    return this.venueStageService.exportStage(id,request,true,options?.includeCancelled===true,options?.includeVenueUsdIds===true,options?.packageFormat);
   }
 
   @Roles('ADMIN')

@@ -1,3 +1,4 @@
+import {assertLegacyStageCompatible} from './legacy-grant-boundary.mjs';
 import {RETURN_COLUMNS} from './full-return-apply.mjs';
 const TABLES=new Set(Object.keys(RETURN_COLUMNS));
 const LINK_SQL=`(substr(md5("amplifierId"::text || '/' || "componentId"::text),1,12)||'5'||substr(md5("amplifierId"::text || '/' || "componentId"::text),14,3)||'8'||substr(md5("amplifierId"::text || '/' || "componentId"::text),18))::uuid`;
@@ -40,6 +41,7 @@ export function postgresFullVenueAdapter(client){
     const tx={
      async stage(stageId){
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[stageId]);
+      await assertLegacyStageCompatible(client,stageId);
       const {rows}=await client.query(
        'SELECT id,status,"isDeleted","resultsPublishedAt" FROM "Stage" WHERE id=$1 FOR UPDATE',[stageId]);
       return rows[0]??null;

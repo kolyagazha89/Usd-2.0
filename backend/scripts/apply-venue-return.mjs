@@ -4,6 +4,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {createHash,createPublicKey} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import pg from 'pg';
+import {assertLegacyGrantFormat,assertLegacyStageCompatible} from './venue-sync/legacy-grant-boundary.mjs';
 import {openVenueReturn} from '../../deploy/venue-lan/venue-return-package.mjs';
 import {applyVenueReturnSnapshot} from '../../deploy/venue-lan/central-return-apply.mjs';
 
@@ -31,6 +32,7 @@ export function postgresVenueAdapter(client){
     const tx={
      async stage(id){
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
+      await assertLegacyStageCompatible(client,id);
       const {rows}=await client.query(
        'SELECT id,status,"isDeleted","resultsPublishedAt" FROM "Stage" WHERE id=$1 FOR UPDATE',[id]);
       return rows[0]??null;
@@ -126,6 +128,7 @@ export async function runCentralApply({files,environment=process.env,stdin=readP
   const identity=await client.query('SELECT current_database() AS dbname');
   if(/^usd_venue(?:_|$)/.test(identity.rows[0]?.dbname??''))
    throw Error('CENTRAL APPLY не может работать с отдельной БД площадки');
+  await assertLegacyGrantFormat(client,baselineSha256);
   const report=await applyVenueReturnSnapshot(snapshot,postgresVenueAdapter(client),{
    apply,stageId,baselineSha256,operator:environment.VENUE_RETURN_OPERATOR??'',
   });

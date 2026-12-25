@@ -22,6 +22,7 @@ import {readSignedVenueDisqualifications} from '../stages/venue-disqualification
 import { redactArchivedRegistration } from '../participants/car-visibility';
 import { MAX_REGISTRATION_CLASS_IDS,planRegistrationClassNumbers } from './registration-class-numbering';
 import type { AvailableOnSiteCarsDto, CreateOnSiteProfileDto, CreateOnSiteCarDto } from './dto/create-registration.dto';
+import { assertPendingEquipmentRehearsal, pendingEquipmentRehearsalRequested } from '../stages/pending-equipment-rehearsal';
 
 
 type RegistrationSource =
@@ -531,6 +532,7 @@ export class RegistrationsService {
       if (registration.stage.isDeleted) {
         throw new ConflictException('Удалённый этап недоступен для дополнения конфигурации');
       }
+      if (registration.configurationVersionId === null) await assertPendingEquipmentRehearsal(tx);
       const config = await tx.carConfigurationVersion.findFirst({
         where: { id: versionId, configuration: { carId: registration.carId, isActive: true } },
         include: {
@@ -1076,13 +1078,22 @@ export class RegistrationsService {
         if (existing?.status === 'ACTIVE') {
           throw new ConflictException('Этот автомобиль уже зарегистрирован на этапе');
         }
+        if (existing?.configurationVersionId === null) {
+          await assertPendingEquipmentRehearsal(tx);
+          const recorded = existing.configurationSnapshot as Record<string, unknown>;
+          if (recorded.postStageCompletion !== undefined) {
+            throw new ConflictException('Нельзя удалить ранее внесённые сведения об оборудовании при повторной регистрации');
+          }
+        }
 
-        // On-site intake is allowed without an equipment list. Persist an
-        // explicitly marked empty draft version to retain the existing FK and
-        // immutable registration snapshot; never invent hardware details.
+        // Reader-first rehearsal: reflect the absent equipment in the entry
+        // itself, not a fictional garage configuration. Legacy clients remain
+        // on the legacy representation until the explicit compatibility cutover.
         let chosenVersionId = configurationVersionId;
-        let isOnSiteDraft = false;
-        if (source === 'ON_SITE' && !chosenVersionId) {
+        const pendingWithoutVersion = source === 'ON_SITE' && !chosenVersionId && pendingEquipmentRehearsalRequested();
+        if (pendingWithoutVersion) await assertPendingEquipmentRehearsal(tx);
+        let isOnSiteDraft = pendingWithoutVersion;
+        if (source === 'ON_SITE' && !chosenVersionId && !pendingWithoutVersion) {
           const draft = await tx.carConfiguration.create({
             data: {
               carId,
@@ -1094,7 +1105,7 @@ export class RegistrationsService {
           chosenVersionId = draft.versions[0].id;
           isOnSiteDraft = true;
         }
-        const configurationVersion =
+        const configurationVersion = pendingWithoutVersion ? null :
           await tx.carConfigurationVersion.findFirst({
             where: {
               id: chosenVersionId,
@@ -1117,7 +1128,7 @@ export class RegistrationsService {
             },
           });
 
-        if (!configurationVersion) {
+        if (!configurationVersion && !pendingWithoutVersion) {
           throw new BadRequestException(
             'Выбранная версия конфигурации не принадлежит этому автомобилю',
           );
@@ -1126,7 +1137,7 @@ export class RegistrationsService {
         // Internal gate placeholders are not real audio configurations. Only
         // the draft created atomically for THIS on-site registration may use
         // one; never let a client reuse a different event's placeholder.
-        if (!isOnSiteDraft && configurationVersion.additionalDescription === 'USD_ON_SITE_DRAFT_PENDING') {
+        if (!isOnSiteDraft && configurationVersion?.additionalDescription === 'USD_ON_SITE_DRAFT_PENDING') {
           throw new BadRequestException('Служебный черновик конфигурации нельзя использовать для новой регистрации');
         }
 
@@ -1135,7 +1146,7 @@ export class RegistrationsService {
         // missing set using this version inside the registration transaction.
         const missingClasses: string[] = [];
         const missingZones = new Set<string>();
-        if (!isOnSiteDraft) {
+        if (configurationVersion && !isOnSiteDraft) {
           for (const stageClass of stageClasses) {
             const missing = missingEquipmentRequirement(stageClass.class, configurationVersion.audioComponents);
             if (!missing) continue;
@@ -1202,8 +1213,8 @@ export class RegistrationsService {
           participantId,
           participantStageInspectionId: sharedInspection?.id ?? null,
           carId,
-          configurationVersionId: configurationVersion.id,
-          configurationSnapshot: {
+          configurationVersionId: configurationVersion?.id ?? null,
+          configurationSnapshot: configurationVersion ? {
             configurationPending: isOnSiteDraft || missingClasses.length > 0,
             ...(missingClasses.length ? { deferredEquipmentClassIds: missingClasses.sort(), deferredEquipmentZones:[...missingZones].sort() } : {}),
             configurationId: configurationVersion.configurationId,
@@ -1216,7 +1227,7 @@ export class RegistrationsService {
             amplifiers: configurationVersion.amplifiers,
             batteries: configurationVersion.batteries,
             generators: configurationVersion.generators,
-          },
+          } : { configurationPending: true, entryEquipmentNotProvided: true },
           participantNumber,
           registeredAt: new Date(),
           ...(consentLegalVersion ? {
@@ -1340,6 +1351,7 @@ export class RegistrationsService {
         );
       }
 
+      if (registration.configurationVersionId === null) await assertPendingEquipmentRehearsal(tx);
       // Keep the cancelled registration and audit log, but release every
       // sticker number so another active registration can use it.
       await tx.registrationClass.deleteMany({ where: { registrationId: id } });
