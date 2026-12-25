@@ -39,7 +39,7 @@ async function boundedFile(path, max) {
 // Explicit projection: no roster, keys from unrelated laptops or audit PII.
 // Same statement/snapshot for revocation, current stage and corroborating
 // export log. Unknown/rebound grants and missing/duplicate receipts fail closed.
-const receiptQuery = `SELECT g."stageId",g."baselineSha256",g."tokenHash",g."venueFingerprint",
+export const lookupIssuedReceipt = (lockForRehearsal = false) => `SELECT ${lockForRehearsal ? 'g.id,g."lastJournalHash",g."acceptedAt",' : ''}g."stageId",g."baselineSha256",g."tokenHash",g."venueFingerprint",
  g."venuePublicKeyPem", g."expiresAt",g."createdAt",g."revokedAt", statement_timestamp() AS "checkedAt",
  a."createdAt" AS "auditCreatedAt",a.metadata->>'exportedAt' AS "exportedAt",a.metadata->>'expiresAt' AS "packageExpiresAt",
  a.metadata @> '{"automaticReturn":false,"packageFormat":2,"returnFormat":3,"compatibilityCheckOnly":true}'::jsonb AS "compatibilityReceipt"
@@ -49,7 +49,7 @@ const receiptQuery = `SELECT g."stageId",g."baselineSha256",g."tokenHash",g."ven
  WHERE g."stageId"=$1 AND g."baselineSha256"=$2 AND g."packageFormat"=2 AND g."revokedAt" IS NULL
  AND g."expiresAt">statement_timestamp() AND g."venueFingerprint" IS NOT NULL AND g."venuePublicKeyPem" IS NOT NULL
  AND NOT s."isDeleted" AND s.status IN ('PUBLISHED','COMPLETED') AND s."resultsPublishedAt" IS NULL
- AND current_database() !~ '^usd_venue(_|$)' LIMIT 2`;
+ AND current_database() !~ '^usd_venue(_|$)' LIMIT 2${lockForRehearsal ? ' FOR UPDATE OF g,s FOR SHARE OF a' : ''}`;
 
 export async function inspectIssuedPendingReturn({ files, environment = process.env, readPassphrase }) {
   const [mode, baselinePath, centralKeyPath, returnPath] = files;
@@ -92,13 +92,32 @@ export async function inspectIssuedPendingReturn({ files, environment = process.
     await client.connect();
     await client.query('BEGIN TRANSACTION READ ONLY');
     await client.query("SET LOCAL statement_timeout = '5s'");
-    const { rows } = await client.query(receiptQuery, [stageId, digest]);
+    const { rows } = await client.query(lookupIssuedReceipt(), [stageId, digest]);
     if (rows.length !== 1) refuse();
     receipt = rows[0];
     await client.query('ROLLBACK');
   } finally {
     await client.end();
   } // A failure closes and discards the read-only transaction too.
+  const { base, packet } = verifyIssuedEvidence({ receipt, signed, centralPem, envelope: JSON.parse(returnText), passphrase, stageId, fp });
+  return {
+    mode: 'CENTRAL_READ_ONLY_NOT_APPLIED',
+    databaseSynchronized: false,
+    checkedAt: receipt.checkedAt.toISOString(),
+    stageId,
+    baselineSha256: base.sha256,
+    baselineActiveRegistrations: base.registrations,
+    awaitingDocumentation: base.awaitingDocumentation,
+    documentedLater: base.documentedLater,
+    eventCount: packet.eventCount,
+  };
+}
+
+// Shared by the read-only CLI and the isolated transaction rehearsal. The
+// caller obtains the matched issuance record in its own transaction. No writes.
+export function verifyIssuedEvidence({ receipt, signed, centralPem, envelope, passphrase, stageId, fp }) {
+  if (!hex.test(fp ?? '') || signed?.integrity?.publicKeyFingerprint !== fp ||
+      signed.snapshot?.stageId !== stageId) refuse();
   const checkedAt = receipt.checkedAt.getTime(),
     issuedAt = receipt.createdAt.getTime(),
     auditAt = receipt.auditCreatedAt.getTime(),
@@ -133,7 +152,7 @@ export async function inspectIssuedPendingReturn({ files, environment = process.
   });
   const packet = verifyPendingEquipmentReturn(
     base,
-    JSON.parse(returnText),
+    envelope,
     passphrase,
     receipt.venuePublicKeyPem,
     {
@@ -152,15 +171,5 @@ export async function inspectIssuedPendingReturn({ files, environment = process.
     })
   )
     refuse();
-  return {
-    mode: 'CENTRAL_READ_ONLY_NOT_APPLIED',
-    databaseSynchronized: false,
-    checkedAt: receipt.checkedAt.toISOString(),
-    stageId,
-    baselineSha256: base.sha256,
-    baselineActiveRegistrations: base.registrations,
-    awaitingDocumentation: base.awaitingDocumentation,
-    documentedLater: base.documentedLater,
-    eventCount: packet.eventCount,
-  };
+  return { base, packet };
 }

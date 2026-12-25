@@ -13,6 +13,7 @@ import {
   rehearsePendingVenueStageImport,
   planVenueStageImport,
 } from '../../deploy/venue-lan/import-stage.mjs';
+import { exerciseCentral } from './test-pending-central-apply.mjs';
 import { inspectIssuedPendingReturn } from './check-issued-pending-return.mjs';
 import {
   signVenueReturnSnapshot,
@@ -320,6 +321,7 @@ export async function exercisePendingInstallation({
           .status,
         'CANCELLED',
       );
+      await exerciseCentral({central,stageId,id,grant,packet,device,pass,cancelled,pem,devicePem});
     } finally {
       await rm(artifacts, { recursive: true, force: true });
     }

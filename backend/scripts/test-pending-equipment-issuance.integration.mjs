@@ -314,6 +314,21 @@ test('real registration and format2 issuance: absent equipment stays absent, old
     assert.equal(cancelledPackage.snapshot.registrations[0].id, entry.id);
     assert.equal(cancelledPackage.snapshot.registrations[0].status, 'CANCELLED');
     assert.ok(cancelledPackage.snapshot.registrations[0].participantNumber < 0);
+    // Retain legacy behavior explicitly until rollout: an older kit gets its v1 signable package and can still use the unchanged legacy grant.
+    delete process.env.USD_PENDING_EQUIPMENT_REHEARSAL;
+    const legacy = await regSvc.create(staff, { ...body, stageId: legacyStageId, carId: otherCarId });
+    assert.ok(legacy.configurationVersionId);
+    assert.equal(await db.carConfiguration.count({ where: { carId: otherCarId } }), 1);
+    const old = await issuer.exportStage(legacyStageId, staff);
+    assert.equal(old.snapshot.format, 1);
+    assert.equal(verifyVenueStageHandoff(old, pem).stageId, legacyStageId);
+    await assertLegacyGrantFormat(raw, old.integrity.sha256);
+    await regSvc.cancel(legacy.id, staff); // old-kit fixture is not another participating car awaiting documentation
+    await t.test('install real v2 on a separate venue, replay once, apply 3 actual trigger events atomically on isolated central and retry without duplicates', () =>
+      exercisePendingInstallation({ active: signed, cancelled: cancelledPackage, legacy: old, central: db, centralUrl: url.href, pem, signingKey: keys.privateKey, device, devicePem, deviceFingerprint }),
+    );
+    process.env.USD_PENDING_EQUIPMENT_REHEARSAL = 'true';
+    await regSvc.cancel(entry.id, staff); // independent later-documentation scenario starts archived
     const reactivated = await regSvc.create(staff, body);
     assert.equal(reactivated.id, entry.id);
     assert.equal(reactivated.configurationVersionId, null);
@@ -353,18 +368,6 @@ test('real registration and format2 issuance: absent equipment stays absent, old
         .postStageCompletion.versionId,
       versionId,
     );
-    // Retain legacy behavior explicitly until rollout: an older kit gets its v1 signable package and can still use the unchanged legacy grant.
-    delete process.env.USD_PENDING_EQUIPMENT_REHEARSAL;
-    const legacy = await regSvc.create(staff, { ...body, stageId: legacyStageId, carId: otherCarId });
-    assert.ok(legacy.configurationVersionId);
-    assert.equal(await db.carConfiguration.count({ where: { carId: otherCarId } }), 1);
-    const old = await issuer.exportStage(legacyStageId, staff);
-    assert.equal(old.snapshot.format, 1);
-    assert.equal(verifyVenueStageHandoff(old, pem).stageId, legacyStageId);
-    await assertLegacyGrantFormat(raw, old.integrity.sha256);
-    await t.test('install real v2 on a separate venue, replay once, confirm 3 actual trigger events against the central grant without applying', () =>
-      exercisePendingInstallation({ active: signed, cancelled: cancelledPackage, legacy: old, central: db, centralUrl: url.href, pem, signingKey: keys.privateKey, device, devicePem, deviceFingerprint }),
-    );
     // Failing compatibility checks do not silently create an audit grant or new registration.
     process.env.USD_PENDING_EQUIPMENT_REHEARSAL = 'true';
     process.env.USD_VENUE_LAN_MODE = 'true';
@@ -391,6 +394,7 @@ test('real registration and format2 issuance: absent equipment stays absent, old
   } finally {
     delete process.env.USD_PENDING_EQUIPMENT_REHEARSAL;
     delete process.env.USD_VENUE_LAN_MODE;
+    await db.auditLog.deleteMany({ where: {action:'VENUE_PENDING_REHEARSAL_APPLIED',metadata:{path:['stageId'],equals:stageId}} });
     await db.auditLog.deleteMany({ where: { OR: [{ userId }, { entityId: { in: stages } }] } });
     await db.registrationClass.deleteMany({ where: { registration: { stageId: { in: stages } } } });
     await db.registrationNumber.deleteMany({ where: { stageId: { in: stages } } });
