@@ -37,6 +37,7 @@ services:
       AUTH_COOKIE_SECURE: "true"
       # Reader-first King programme upgrade; enable only after supervised approval.
       USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER: ${USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER:-false}
+      USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER_SHA: ${USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER_SHA:-}
       # Release policy: never auto-send stage mail from the personal mailbox.
       # Fail closed if an old .env still contains Gmail/Resend settings.
       MAIL_PROVIDER: smtp

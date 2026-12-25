@@ -1,10 +1,42 @@
 import {createHash} from 'node:crypto';
 import {ConflictException} from '@nestjs/common';
 import {Prisma} from '../generated/prisma/client';
+import {readReleaseInfo} from '../release-info';
 import {isBassRaceClass,protectedBassRaceClassIds} from '../common/bassrace-class';
 
 const strictWriterFlag='USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER';
-export const strictBassRaceProgrammeWriterEnabled=()=>process.env[strictWriterFlag]==='true';
+// The previous binary and the next release must not inherit a switch that
+// was granted to one rehearsed image. This verifies THIS process only; drain
+// older API/import workers and rehearse rollback before authorising that SHA.
+export function strictBassRaceProgrammeWriterEnabled(){
+ if(process.env[strictWriterFlag]!=='true'||process.env.USD_VENUE_LAN_MODE==='true')return false;
+ const pin=process.env.USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER_SHA;
+ return !!pin&&/^[a-f0-9]{40}$/.test(pin)&&readReleaseInfo().revision===pin;
+}
+
+/** All supported package issuers already take the season lock. Also fence
+ * returns through their post-commit ranking rebuild/ack before examining
+ * authority. acceptedAt is only a receipt; a live grant can replay/extend it.
+ * Do not revoke anything automatically or freeze on another stage's grant. */
+export async function assertProgrammeOfflineFloor(tx:Prisma.TransactionClient,stageId:string){
+ const [lease]=await tx.$queryRaw<Array<{clear:boolean}>>`SELECT
+  pg_try_advisory_xact_lock(hashtext('usd-venue-programme'),hashtext(${stageId})) AS clear`;
+ if(!lease?.clear)throw new ConflictException('На площадке ещё переносится журнал этого этапа. Дождитесь окончания переноса.');
+ const blocked=()=>new ConflictException('У этапа есть действующий офлайн-пакет или незавершённый возврат. Завершите сверку до утверждения программы BassRace.');
+ if(await tx.venueReturnReview.findFirst({where:{stageId,status:{not:'APPLIED'}},select:{id:true}}))throw blocked();
+ // Use exactly the expiry representation consumed by the existing Prisma
+ // authority reader, including on legacy non-UTC databases. Comparing the
+ // raw timestamptz to SQL now() can disagree with that reader by an hour.
+ // Date millisecond precision errs only on the side of keeping a grant.
+ const now=Date.now();let after:string|undefined;
+ for(;;){
+  const grants:Array<{id:string;expiresAt:Date}>=await tx.venueSyncAuthorization.findMany({
+   where:{stageId,revokedAt:null,...(after?{id:{gt:after}}:{})},orderBy:{id:'asc'},take:128,select:{id:true,expiresAt:true},
+  });
+  if(grants.some(row=>!Number.isFinite(row.expiresAt.getTime())||row.expiresAt.getTime()>now))throw blocked();
+  if(grants.length<128)break;after=grants[127].id;
+ }
+}
 
 type FrozenProgrammeMetadata={
  publishedBassRaceClasses:Prisma.JsonValue|null;

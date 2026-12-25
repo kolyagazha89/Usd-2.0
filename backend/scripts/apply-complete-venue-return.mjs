@@ -8,6 +8,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {createHash,createPublicKey} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import pg from 'pg';
+import {admitLegacyProgrammeReturn} from './venue-sync/programme-return-floor.mjs';
 import {openVenueReturn} from '../../deploy/venue-lan/venue-return-package.mjs';
 import {applyCompleteVenueJournal} from '../../deploy/venue-lan/full-return-apply.mjs';
 import {postgresFullVenueAdapter} from './venue-full-adapter.mjs';
@@ -64,6 +65,7 @@ export async function applyCompleteVenueReturn({
   const db=(await client.query('SELECT current_database() AS name')).rows[0].name;
   if(/^usd_venue(?:_|$)/.test(db))
    throw Error('Isolated venue database detected; no central import');
+  if(apply)await admitLegacyProgrammeReturn(client,stageId);
   const report=await applyCompleteVenueJournal(snapshot,postgresFullVenueAdapter(client),{
    apply,stageId,baselineSha256,operator:environment.VENUE_RETURN_OPERATOR,
   });

@@ -64,6 +64,8 @@ COPY --from=build --chown=node:node /app /app
 COPY --from=voice-assets /opt/usd-voice /opt/usd-voice
 ARG USD_RELEASE_SHA=development
 LABEL org.opencontainers.image.revision=${USD_RELEASE_SHA}
+# Compatibility contract for stored, including withdrawn, V2 programmes.
+LABEL org.usd.bassrace-writer-floor="2"
 ENV NODE_ENV=production
 USER node
 EXPOSE 3000

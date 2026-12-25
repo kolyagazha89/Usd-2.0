@@ -420,6 +420,52 @@ except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
     sys.exit(1)
 PY
 
+# Inspect both immutable image IDs (candidate signature and baseline tag checked
+# above). Prevent an old result/ranking writer from becoming a running or
+# rollback target. Do not query or print a participant, grant or credential.
+assert_final_writer_floor() {
+  local format old_cap new_cap state
+  format='{{with index .Config.Labels "org.usd.bassrace-writer-floor"}}{{.}}{{else}}legacy{{end}}'
+  old_cap="$(docker image inspect --format "$format" "$old_api_id")" || return 1
+  new_cap="$(docker image inspect --format "$format" "$new_api_id")" || return 1
+  [[ "$old_cap" == legacy || "$old_cap" == 2 ]] &&
+    [[ "$new_cap" == legacy || "$new_cap" == 2 ]] || return 1
+  [[ "$old_cap" != 2 || "$new_cap" != 2 ]] || return 0
+  # Holding the deploy lock, an incapable predecessor is permissible only
+  # during a reader-only bootstrap. Never let interpolation of the *new* tag
+  # accidentally enable V2 during the very release that could roll back to V1.
+  # Unlabelled staged binaries are legacy too, even if they happen to
+  # recognise an earlier experimental version of this environment switch.
+  USD_IMAGE_TAG="$NEW_TAG" docker compose --project-name "$PROJECT" --project-directory "$DEPLOY_DIR" --env-file .env "${compose_args[@]}" config --format json |
+    python3 -c 'import json,sys; e=json.load(sys.stdin)["services"]["api"]["environment"]; sys.exit(0 if isinstance(e,dict) and e.get("USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER","false")=="false" else 1)' || return 1
+  # A capable running writer, even with no snapshots yet, could create one
+  # after this query. Refuse transitions involving a legacy binary while it
+  # is enabled. A disabled writer cannot create a marker. A withdrawn marker
+  # is still protected. A read/timeout error never means an empty database.
+  state="$(docker exec -i "$api_id" node --input-type=commonjs - <<'USD_SPORT_FLOOR_JS'
+const {Client}=require('pg');
+const c=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:4000,query_timeout:4000});
+(async()=>{
+  if(process.env.USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER==='true'){console.log('protected');return}
+  await c.connect();
+  try{
+    const col=await c.query("SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=to_regclass('public.\"StageMetadata\"') AND attname='protectedBassRaceClassIdsV2' AND NOT attisdropped) AS present");
+    if(col.rows[0]?.present===false){console.log('clear');return}
+    if(col.rows[0]?.present!==true)throw Error('unknown schema');
+    const data=await c.query('SELECT EXISTS(SELECT 1 FROM public."StageMetadata" WHERE "protectedBassRaceClassIdsV2" IS NOT NULL) AS marked');
+    if(typeof data.rows[0]?.marked!=='boolean')throw Error('unknown data');
+    console.log(data.rows[0].marked?'protected':'clear');
+  }finally{await c.end()}
+})().catch(()=>{process.exitCode=1});
+USD_SPORT_FLOOR_JS
+  )" || return 1
+  [[ "$state" == clear ]]
+}
+assert_final_writer_floor || {
+  echo 'Cannot prove safe BassRace writer and rollback targets. Use compatible images; bootstrap readers with the writer disabled.' >&2
+  exit 1
+}
+
 # Use a private, unique rollback snapshot. Preserve original ownership and mode.
 mkdir -p "$STATE_DIR"
 backup="$(mktemp "$STATE_DIR/release-env.XXXXXXXX")"

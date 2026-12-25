@@ -1,4 +1,11 @@
 import {ConflictException} from '@nestjs/common';
+import {randomBytes} from 'node:crypto';
+import pg from 'pg';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {assertProgrammeOfflineFloor,lockStageSeason,strictBassRaceProgrammeWriterEnabled,syncStageFinal} from '../src/stages/stage-final-state';
 import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
 import {Prisma} from '../src/generated/prisma/client';
 import {bassRaceClassSql,isBassRaceClass} from '../src/common/bassrace-class';
@@ -17,6 +24,22 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
  let db:PrismaService, titles:SeasonClassificationsService, stages:StagesService, allowed=false;
  const writerFlag='USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER';
  const priorWriter=process.env[writerFlag];
+ const pinFlag='USD_BASSRACE_FINAL_STRICT_PROGRAMME_WRITER_SHA',priorPin=process.env[pinFlag],revision='f'.repeat(40);
+ const startDirectory=process.cwd();
+ // Exercise the exact read-only query supplied by the release helper to the
+ // currently running API container (here a separate Node process on test PG).
+ const releaseState=(writer='false')=>{
+  const shell=readFileSync(join(startDirectory,'../deploy/home-pc/release-approved.sh'),'utf8');
+  const source=shell.split("<<'USD_SPORT_FLOOR_JS'\n")[1]?.split('\nUSD_SPORT_FLOOR_JS\n')[0];
+  if(!source)throw Error('Release floor probe not found');
+  return execFileSync(process.execPath,['--input-type=commonjs','-'],{cwd:startDirectory,
+   input:source,env:{...process.env,[writerFlag]:writer},encoding:'utf8'}).trim();
+ };
+ let imageDirectory:string;
+ const grantData=(stageId:string,overrides:{expiresAt?:Date;acceptedAt?:Date;revokedAt?:Date}={})=>({
+  stageId,baselineSha256:randomBytes(32).toString('hex'),tokenHash:randomBytes(32).toString('hex'),
+  expiresAt:new Date(Date.now()+3600_000),...overrides,
+ });
  let settings:{legal:Prisma.JsonValue;navigation:Prisma.JsonValue}|null=null;
  const request={user:actor,ip:'127.0.0.1'} as AuthenticatedRequest;
  const consentTarget='legal-document-photoProfileConsent-final-fixture';
@@ -30,6 +53,10 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   const [version]=await db.$queryRaw<Array<{version:string}>>`SELECT current_setting('server_version_num') AS version`;
   if(!version.version.startsWith('18')||await db.season.count()||await db.participant.count())throw Error('Empty PostgreSQL 18 database required');
   allowed=true;
+  imageDirectory=mkdtempSync(join(tmpdir(),'usd-synthetic-sport-image-'));
+  writeFileSync(join(imageDirectory,'usd-release.json'),JSON.stringify({revision}));
+  process.chdir(imageDirectory);
+  process.env[pinFlag]=revision;
   process.env[writerFlag]='true';
   titles=new SeasonClassificationsService(db);
   stages=new StagesService(db,{log:async()=>undefined} as never);
@@ -94,8 +121,128 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
    else await db.siteSettings.deleteMany({where:{id:'default'}});
   }finally{
    if(priorWriter===undefined)delete process.env[writerFlag];else process.env[writerFlag]=priorWriter;
+   if(priorPin===undefined)delete process.env[pinFlag];else process.env[pinFlag]=priorPin;
+   if(imageDirectory){process.chdir(startDirectory);rmSync(imageDirectory,{recursive:true,force:true})}
    await db.$disconnect();
   }
+ });
+
+ it('requires the exact approved central image, never a development, different or LAN writer',()=>{
+  const priorLan=process.env.USD_VENUE_LAN_MODE;
+  try{
+   expect(releaseState()).toBe('clear');expect(releaseState('true')).toBe('protected');
+   expect(strictBassRaceProgrammeWriterEnabled()).toBe(true);
+   for(const candidate of [undefined,'development','A'.repeat(40),'a'.repeat(40)]){
+    if(candidate===undefined)delete process.env[pinFlag];else process.env[pinFlag]=candidate;
+    expect(strictBassRaceProgrammeWriterEnabled()).toBe(false);
+   }
+   process.env[pinFlag]=revision;
+   writeFileSync(join(imageDirectory,'usd-release.json'),JSON.stringify({revision:'development'}));
+   expect(strictBassRaceProgrammeWriterEnabled()).toBe(false);
+   writeFileSync(join(imageDirectory,'usd-release.json'),JSON.stringify({revision}));
+   process.env.USD_VENUE_LAN_MODE='true';
+   expect(strictBassRaceProgrammeWriterEnabled()).toBe(false);
+  }finally{process.env[pinFlag]=revision;if(priorLan===undefined)delete process.env.USD_VENUE_LAN_MODE;else process.env.USD_VENUE_LAN_MODE=priorLan}
+ });
+
+ it('serializes the export-first race, accepted grants and unfinished reviews per stage',async()=>{
+  const stageId=r+'-final',other=r+'-other-final';
+  const inspect=()=>db.$transaction(async tx=>{await lockStageSeason(tx,r);await assertProgrammeOfflineFloor(tx,stageId)});
+  // Hold the real exporter lock while issuing a grant that has not committed.
+  let entered!:()=>void,release!:()=>void;
+  const inside=new Promise<void>(ok=>entered=ok),resume=new Promise<void>(ok=>release=ok);
+  const grantFirst=db.$transaction(async tx=>{
+   await lockStageSeason(tx,r);const row=await tx.venueSyncAuthorization.create({data:grantData(stageId,{acceptedAt:new Date()})});
+   entered();await resume;return row.id;
+  });
+  await inside;
+  let waiter!:(pid:number)=>void;
+  const pidReady=new Promise<number>(ok=>waiter=ok);
+  const attempt=expect(db.$transaction(async tx=>{
+   const [backend]=await tx.$queryRaw<Array<{pid:number}>>`SELECT pg_backend_pid() AS pid`;
+   waiter(backend.pid);await lockStageSeason(tx,r);await assertProgrammeOfflineFloor(tx,stageId);
+  })).rejects.toThrow(/действующий офлайн-пакет/);
+  const pid=await pidReady;
+  // Do not infer this race from a sleep. Confirm the second real connection
+  // is waiting on the issuer before committing the earlier, still-hidden row.
+  try{
+   let waiting=false;
+   for(let i=0;i<100&&!waiting;i++){
+    const [row]=await db.$queryRaw<Array<{waiting:boolean}>>`SELECT cardinality(pg_blocking_pids(${pid}::int))>0 AS waiting`;
+    waiting=row.waiting;if(!waiting)await new Promise(ok=>setTimeout(ok,5));
+   }
+   expect(waiting).toBe(true);
+  }finally{release()}
+  const id=await grantFirst;
+  try{
+   await attempt;
+   await db.venueSyncAuthorization.update({where:{id},data:{expiresAt:new Date(0)}});
+   await inspect();
+   const review=await db.venueReturnReview.create({data:{authorizationId:id,stageId,journalEndHash:'a'.repeat(64),journalContentHash:'b'.repeat(64),conflicts:[]}});
+   for(const status of ['PENDING','DEFERRED','APPROVED']){
+    await db.venueReturnReview.update({where:{id:review.id},data:{status}});
+    await expect(inspect()).rejects.toThrow(ConflictException);
+   }
+   await db.venueReturnReview.update({where:{id:review.id},data:{status:'APPLIED'}});
+   await db.venueSyncAuthorization.update({where:{id},data:{expiresAt:new Date(Date.now()+3600_000),revokedAt:new Date()}});
+   const elsewhere=await db.venueSyncAuthorization.create({data:grantData(other)});
+   try{await inspect()}finally{await db.venueSyncAuthorization.delete({where:{id:elsewhere.id}})}
+  }finally{await db.venueReturnReview.deleteMany({where:{authorizationId:id}});await db.venueSyncAuthorization.delete({where:{id}})}
+ });
+
+ it('re-reads a concurrently promoted metadata-free regular stage instead of publishing past its live grant',async()=>{
+  const id=r+'-final';
+  const original=await db.stage.findUniqueOrThrow({where:{id}});
+  await db.seasonActiveFinal.delete({where:{seasonId:r}});
+  await db.stageMetadata.delete({where:{stageId:id}});
+  const grant=await db.venueSyncAuthorization.create({data:grantData(id)});
+  let notify!:(pid:number)=>void,release!:()=>void;
+  const entered=new Promise<number>(ok=>notify=ok),resume=new Promise<void>(ok=>release=ok);
+  const promote=db.$transaction(async tx=>{
+   await lockStageSeason(tx,r);
+   await syncStageFinal(tx,original,'FINAL');
+   const [backend]=await tx.$queryRaw<Array<{pid:number}>>`SELECT pg_backend_pid() AS pid`;
+   notify(backend.pid);await resume;
+  });
+  const blocker=await entered;
+  const outcome=stages.setResultsPublication(id,true,true,request).then(()=>null,e=>e as Error);
+  try{
+   let waiting=false;
+   for(let i=0;i<100&&!waiting;i++){
+    const [row]=await db.$queryRaw<Array<{waiting:boolean}>>`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE
+     datname=current_database() AND ${blocker}::int=ANY(pg_blocking_pids(pid))) AS waiting`;
+    waiting=row.waiting;if(!waiting)await new Promise(ok=>setTimeout(ok,5));
+   }
+   expect(waiting).toBe(true);
+  }finally{release();await promote}
+  try{
+   expect(await outcome).toBeInstanceOf(ConflictException);
+   expect((await db.stage.findUniqueOrThrow({where:{id}})).resultsPublishedAt).toBeNull();
+   expect((await db.stageMetadata.findUniqueOrThrow({where:{stageId:id}})).programPublishedAt).toBeNull();
+  }finally{await db.venueSyncAuthorization.delete({where:{id:grant.id}})}
+ });
+
+ it('holds a real return lease through acknowledgement, and rejects a return admitted after expiry',async()=>{
+  const stageId=r+'-final';
+  const {admitLegacyProgrammeReturn}=await import('../scripts/venue-sync/programme-return-floor.mjs');
+  const client=new pg.Client({connectionString:process.env.DATABASE_URL});await client.connect();
+  const start=await db.venueSyncAuthorization.create({data:grantData(stageId)});
+  const fresh=async()=>{
+   const row=await db.venueSyncAuthorization.findUniqueOrThrow({where:{id:start.id}});
+   return row.revokedAt===null&&row.expiresAt.getTime()>Date.now();
+  };
+  try{
+   await admitLegacyProgrammeReturn(client,stageId,fresh);
+   await db.venueSyncAuthorization.update({where:{id:start.id},data:{expiresAt:new Date(0)}});
+   await expect(db.$transaction(tx=>assertProgrammeOfflineFloor(tx,stageId))).rejects.toThrow(/переносится журнал/);
+   await expect(admitLegacyProgrammeReturn(client,stageId,fresh)).rejects.toMatchObject({code:'RETURN_AUTHORITY_INACTIVE'});
+  }finally{await client.end();await db.venueSyncAuthorization.delete({where:{id:start.id}})}
+  await db.$transaction(async tx=>{
+   await assertProgrammeOfflineFloor(tx,stageId);
+   const arriving=new pg.Client({connectionString:process.env.DATABASE_URL});await arriving.connect();
+   try{await expect(admitLegacyProgrammeReturn(arriving,stageId)).rejects.toMatchObject({code:'RETURN_PROGRAMME_BUSY'})}
+   finally{await arriving.end()}
+  });
  });
 
  it('uses the same Unicode BassRace class boundaries in PostgreSQL and the writer',async()=>{
@@ -212,7 +359,19 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   await expect(stages.setResultsPublication(stageId,true,true,request)).rejects.toThrow(ConflictException);
   expect((await db.stage.findUniqueOrThrow({where:{id:stageId}})).resultsPublishedAt).toBeNull();
   await db.stageClass.updateMany({where:{stageId,classId:classIds[2]},data:{isActive:true}});
+  const grant=await db.venueSyncAuthorization.create({data:grantData(stageId)});
+  try{
+   await expect(stages.setResultsPublication(stageId,true,true,request)).rejects.toThrow(/офлайн-пакет/);
+   expect((await db.stage.findUniqueOrThrow({where:{id:stageId}})).resultsPublishedAt).toBeNull();
+  }finally{await db.venueSyncAuthorization.delete({where:{id:grant.id}})}
   await stages.setResultsPublication(stageId,true,true,request);
+  expect(releaseState()).toBe('protected');
+  // A stale local package may now be presented to either the operator or HTTP return path.
+  const cli=new pg.Client({connectionString:process.env.DATABASE_URL});await cli.connect();
+  try{
+   const {admitLegacyProgrammeReturn}=await import('../scripts/venue-sync/programme-return-floor.mjs');
+   await expect(admitLegacyProgrammeReturn(cli,stageId)).rejects.toMatchObject({code:'RETURN_PROGRAMME_INCOMPATIBLE'});
+  }finally{await cli.end()}
   const publication=await db.stage.findUniqueOrThrow({where:{id:stageId}});
   expect(await db.stageMetadata.findUnique({where:{stageId}})).toMatchObject({
    publishedBassRaceClasses:null,publishedBassRaceClassesV2:classIds,programPublishedAt:publication.resultsPublishedAt,
@@ -350,6 +509,7 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   expect(await db.stageMetadata.findUniqueOrThrow({where:{stageId}})).toMatchObject({
     publishedBassRaceClasses:null,publishedBassRaceClassesV2:[],protectedBassRaceClassIdsV2:classIds,programPublishedAt:null,
   });
+  expect(releaseState()).toBe('protected'); // withdrawal is not a downgrade licence
   // Even explicitly unpublishing a V2 final and later renaming the class
   // cannot erase the historical classification or let dB ranking rewrite it.
   await db.class.update({where:{id:enrolledId},data:{name:'SPL Custom Racer',code:'SPL_CUSTOM_RENAMED',directionId:r}});
@@ -425,6 +585,12 @@ suite('season finals and stable calendar numbers on disposable PostgreSQL 18',()
   await db.stage.update({where:{id},data:{resultsPublishedAt:original.resultsPublishedAt}});
   const before=await db.stage.findUniqueOrThrow({where:{id}});
   const revision=(await review())!.revision;
+  const lateGrant=await db.venueSyncAuthorization.create({data:grantData(id,{acceptedAt:new Date()})});
+  try{
+   await expect(confirm(revision)).rejects.toThrow(/офлайн-пакет/);
+   expect((await db.stageMetadata.findUniqueOrThrow({where:{stageId:id}})).programPublishedAt).toBeNull();
+   expect(await db.auditLog.count({where:{entityId:id,action:'STAGE_BASSRACE_PROGRAMME_CONFIRMED'}})).toBe(0);
+  }finally{await db.venueSyncAuthorization.delete({where:{id:lateGrant.id}})}
   const attempts=await Promise.allSettled([confirm(revision),confirm(revision)]);
   expect(attempts.filter(x=>x.status==='fulfilled')).toHaveLength(1);
   expect(attempts.filter(x=>x.status==='rejected')).toMatchObject([{reason:expect.any(ConflictException)}]);

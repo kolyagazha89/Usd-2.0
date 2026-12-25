@@ -11,7 +11,7 @@ import { criticalStageChanges, criticalStageSnapshot, CRITICAL_STAGE_LABELS, typ
 
 import { calendarNumbers, numberedStages, stageNumberSelect } from './stage-calendar-number';
 import {isBassRaceClass,protectedBassRaceClassIds,isProtectedBassRaceClass} from '../common/bassrace-class';
-import {frozenBassRaceProgramme,resetBassRaceProgramme,strictBassRaceProgrammeSnapshot,strictBassRaceProgrammeWriterEnabled,assertBassRaceProgrammeCoversResults,declaredBassRaceProgramme,unexpectedBassRaceResultClasses,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
+import {assertProgrammeOfflineFloor,frozenBassRaceProgramme,resetBassRaceProgramme,strictBassRaceProgrammeSnapshot,strictBassRaceProgrammeWriterEnabled,assertBassRaceProgrammeCoversResults,declaredBassRaceProgramme,unexpectedBassRaceResultClasses,lockStageSeason,pendingBassRaceProgramme,publicStageKind,stageDetailRelations,stageKindOf,stageKindSelection,syncStageFinal} from './stage-final-state';
 
 @Injectable()
 export class StagesService {
@@ -143,7 +143,7 @@ export class StagesService {
       activeSeasonFinal:{select:{seasonId:true}},
     } satisfies Prisma.StageSelect;
     const where={id,isDeleted:false};
-    const stage=await this.prisma.stage.findFirst({where,select});
+    const stage=await this.prisma.stage.findFirst({where,select:{seasonId:true}});
     if(!stage)throw new NotFoundException('Этап не найден');
     type PublicationStage=Prisma.StageGetPayload<{select:typeof select}>;
     const publish=async(tx:Prisma.TransactionClient,current:PublicationStage)=>{
@@ -155,6 +155,7 @@ export class StagesService {
       const isActiveFinal=stageKindOf(current)==='FINAL'&&current.activeSeasonFinal?.seasonId===current.seasonId;
       const hasCurrentProgramme=!!current.resultsPublishedAt&&frozenBassRaceProgramme(current.metadata,current.resultsPublishedAt)!=null;
       if(publishedAt&&isActiveFinal&&strictBassRaceProgrammeWriterEnabled()&&!hasCurrentProgramme){
+        await assertProgrammeOfflineFloor(tx,id);
         // Capture every class of the declared programme, including classes with no result.
         const assigned=await tx.stageClass.findMany({where:{stageId:id,isActive:true},
           select:{classId:true,class:{select:{name:true,code:true,direction:{select:{name:true}}}}},orderBy:{classId:'asc'}});
@@ -170,16 +171,18 @@ export class StagesService {
       }
       const updated=await tx.stage.update({where:{id},data:{resultsPublishedAt:publishedAt},
         select:{id:true,status:true,resultsPublishedAt:true}});
-      return {updated,programme};
+      return {updated,programme,previousPublishedAt:current.resultsPublishedAt};
     };
-    const {updated,programme}=stage.metadata?await this.prisma.$transaction(async tx=>{
+    // Even a regular stage without metadata can become the active final while
+    // this request is in flight. Never publish from the pre-lock observation.
+    const {updated,programme,previousPublishedAt}=await this.prisma.$transaction(async tx=>{
       await lockStageSeason(tx,stage.seasonId);
-      const current=await tx.stage.findFirst({where,select});
+      const current=await tx.stage.findFirst({where:{...where,seasonId:stage.seasonId},select});
       if(!current)throw new NotFoundException('Этап не найден');
       return publish(tx,current);
-    }):await publish(this.prisma,stage);
+    }, {isolationLevel:'ReadCommitted'});
 
-    if (published && !stage.resultsPublishedAt && updated.resultsPublishedAt) {
+    if (published && !previousPublishedAt && updated.resultsPublishedAt) {
       if (typeof this.emailNotifications?.resultsPublished === 'function') {
         void Promise.resolve(this.emailNotifications.resultsPublished(id, updated.resultsPublishedAt)).catch(() => undefined);
       }
@@ -191,7 +194,7 @@ export class StagesService {
       entity: 'Stage',
       entityId: id,
       ipAddress: request.ip,
-      metadata: { published, previousPublishedAt: stage.resultsPublishedAt?.toISOString() ?? null,
+      metadata: { published, previousPublishedAt: previousPublishedAt?.toISOString() ?? null,
         ...(programme?{bassRaceProgramme:programme,bassRaceProgrammeVersion:2}:{}), },
     });
 
@@ -249,6 +252,7 @@ export class StagesService {
       const programme=stage&&pendingBassRaceProgramme(stage);
       if(!stage?.resultsPublishedAt||!programme||programme.revision!==revision)
         throw new ConflictException('Протокол или классы изменились. Обновите этап и проверьте состав ещё раз.');
+      await assertProgrammeOfflineFloor(tx,id);
       await assertBassRaceProgrammeCoversResults(tx,id,programme.classIds,protectedBassRaceClassIds(stage.metadata));
       await tx.stageMetadata.update({where:{stageId:id},data:
         strictBassRaceProgrammeSnapshot(programme.classIds,stage.resultsPublishedAt,stage.metadata)});
@@ -258,7 +262,7 @@ export class StagesService {
         metadata:{classes:programme.classes,resultsPublishedAt:stage.resultsPublishedAt.toISOString(),bassRaceProgrammeVersion:2},
       }});
       return {success:true};
-    });
+    },{isolationLevel:'ReadCommitted'});
   }
 
   private async getPublishedRulesSnapshot() {

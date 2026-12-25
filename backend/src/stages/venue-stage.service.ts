@@ -277,7 +277,7 @@ export class VenueStageService {
    // freeze V2 before recording/exporting the signed package; no incompatible
    // package or sync authorization may leave this operation.
    await lockStageSeason(tx,data.seasonId);
-   const current=await tx.stage.findFirst({where:{id,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
+   const current=await tx.stage.findFirst({where:{id,seasonId:data.seasonId,isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},
     select:{metadata:{select:{protectedBassRaceClassIdsV2:true}}}});
    if(!current)throw new NotFoundException('Этап не найден или недоступен для офлайн-экспорта');
    assertOfflineProgrammeCompatible(current.metadata);
@@ -292,7 +292,7 @@ export class VenueStageService {
      exportedAt:signed.snapshot.generatedAt,expiresAt:signed.snapshot.expiresAt,
      automaticReturn:true,staffCount,directoryCount:participantDirectory.length,configurationCount:configurations.length,banCount:disqualifications.length}, 
    }});
-  });
+  },{isolationLevel:'ReadCommitted'});
   return withStaff?{signed,staffKey,staffCount}:signed;
  }
 }

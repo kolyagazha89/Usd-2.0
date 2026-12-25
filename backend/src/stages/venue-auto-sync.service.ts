@@ -10,6 +10,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {VenueReturnReviewService} from './venue-return-review.service';
 
 const returnConflictMessages={
+ RETURN_PROGRAMME_BUSY:'Программа финала меняется. Локальный журнал сохранён, повторите позже.',
+ RETURN_PROGRAMME_INCOMPATIBLE:'На этом финале защищена программа BassRace. Возврат старого офлайн-пакета не применяется; сохраните журнал для сверки.',
  RESULTS_ALREADY_PUBLISHED:'Результаты этапа уже опубликованы. Администратор может скрыть результаты в карточке этапа и повторить отправку.',
  STAGE_UNAVAILABLE:'Этап на сайте недоступен. Проверьте его состояние в онлайн-админке USD.',
  JOURNAL_MISMATCH:'Сайт уже получил другой журнал этого этапа. Передайте резервную копию администратору USD для сверки.',
@@ -101,6 +103,7 @@ export class VenueAutoSyncService {
   const {applyCompleteVenueJournal}=await import('../../scripts/venue-sync/full-return-apply.mjs');
   const {postgresFullVenueAdapter}=await import('../../scripts/venue-sync/venue-full-adapter.mjs');
   const token=match[1];
+  const {stageId,publicKeyPem}=body; // validated request values, stable across the lease callback
   const grant=await this.prisma.venueSyncAuthorization.findUnique({
    where:{tokenHash:auth.tokenHash(token)},
   });
@@ -117,14 +120,6 @@ export class VenueAutoSyncService {
     trustedFingerprint:trusted.fingerprint,now:Date.now(),
    });
   }catch{throw new BadRequestException('Подпись или целостность журнала не подтверждены')}
-  // Pair first Ed25519 key on successful signature verification. Other laptops
-  // cannot silently replace it, even when a copy of the stage file leaks.
-  const pin=await this.prisma.venueSyncAuthorization.updateMany({
-   where:{id:grant.id,revokedAt:null,
-    OR:[{venueFingerprint:null},{venueFingerprint:trusted.fingerprint}]},
-   data:{venueFingerprint:trusted.fingerprint,venuePublicKeyPem:body.publicKeyPem},
-  });
-  if(pin.count!==1)throw new UnauthorizedException('Устройство отвязано');
   // This digest binds approvals to immutable journal events, not randomized
   // AES-GCM envelopes. Re-export/re-encryption preserves the reviewed identity.
   // Another stage/device/event stream cannot borrow these decisions.
@@ -134,59 +129,74 @@ export class VenueAutoSyncService {
   const client=new pg.Client({connectionString:url,application_name:'usd_venue_return'});
   let connected=false;
   let report:any;
-  try{
-   await client.connect();
-   connected=true;
-   const database=(await client.query('SELECT current_database() AS db')).rows[0]?.db;
-   if(/^usd_venue(?:_|$)/.test(database??''))throw new Error('Not central DB');
-   const adapter=postgresFullVenueAdapter(client);
-   report=await retryVenueTransaction(()=>applyCompleteVenueJournal(snapshot,adapter,{
-    apply:true,stageId:body.stageId,baselineSha256:trusted.baselineSha256,
-    baselineIssuedAt:grant.createdAt,
-    operator:'VENUE_AUTO:'+grant.id,
-    ...approval,
-   }));
-  }catch(error){
-   if(!connected)this.failed('RETURN_DB_UNAVAILABLE',error,reference);
-   if(error instanceof Error&&/MANUAL_REVIEW|DUPLICATE_CAR_PLATE|DUPLICATE_PARTICIPANT_NAME/.test(error.message)){
-    const conflicts=await this.reviews.preview(snapshot);
-    if(conflicts.length){
-     const pending=await this.reviews.pending(grant.id,body.stageId as string,
-      snapshot.journalEndHash,journalContentHash,conflicts);
-     throw new ConflictException({code:'RETURN_REVIEW_PENDING',reviewId:pending.id,
-      message:'Требуется решение администратора в разделе «Офлайн-сервер».'});
+  try{ // Hold the dedicated connection and return lease through the final ACK.
+   try{
+    await client.connect();
+    connected=true;
+    const database=(await client.query('SELECT current_database() AS db')).rows[0]?.db;
+    if(/^usd_venue(?:_|$)/.test(database??''))throw new Error('Not central DB');
+    const {admitLegacyProgrammeReturn}=await import('../../scripts/venue-sync/programme-return-floor.mjs');
+    await admitLegacyProgrammeReturn(client,body.stageId,async()=>{
+     const live=await this.prisma.venueSyncAuthorization.findUnique({where:{id:grant.id}});
+     try{auth.checkAuthority(live,token,publicKeyPem,stageId)}catch{return false}
+     // Pin only after signature, stage and *fresh* grant validation. Rejecting
+     // a protected stage cannot pair a device or change any sporting data.
+     const pin=await this.prisma.venueSyncAuthorization.updateMany({
+      where:{id:grant.id,revokedAt:null,OR:[{venueFingerprint:null},{venueFingerprint:trusted.fingerprint}]},
+      data:{venueFingerprint:trusted.fingerprint,venuePublicKeyPem:publicKeyPem},
+     });
+     return pin.count===1;
+    });
+    const adapter=postgresFullVenueAdapter(client);
+    report=await retryVenueTransaction(()=>applyCompleteVenueJournal(snapshot,adapter,{
+     apply:true,stageId:body.stageId,baselineSha256:trusted.baselineSha256,
+     baselineIssuedAt:grant.createdAt,
+     operator:'VENUE_AUTO:'+grant.id,
+     ...approval,
+    }));
+   }catch(error){
+    if(!connected)this.failed('RETURN_DB_UNAVAILABLE',error,reference);
+    if(error instanceof Error&&/MANUAL_REVIEW|DUPLICATE_CAR_PLATE|DUPLICATE_PARTICIPANT_NAME/.test(error.message)){
+     const conflicts=await this.reviews.preview(snapshot);
+     if(conflicts.length){
+      const pending=await this.reviews.pending(grant.id,body.stageId as string,
+       snapshot.journalEndHash,journalContentHash,conflicts);
+      throw new ConflictException({code:'RETURN_REVIEW_PENDING',reviewId:pending.id,
+       message:'Требуется решение администратора в разделе «Офлайн-сервер».'});
+     }
+     throw new ConflictException({code:'RETURN_REVIEW_REQUIRED',
+      message:'Нужна ручная сверка журнала администратором USD. Локальный пакет сохранён.'});
     }
-    throw new ConflictException({code:'RETURN_REVIEW_REQUIRED',
-     message:'Нужна ручная сверка журнала администратором USD. Локальный пакет сохранён.'});
+    const rawCode=errorCode(error);
+    if(rawCode==='RETURN_AUTHORITY_INACTIVE')throw new UnauthorizedException('Допуск площадки недействителен. Журнал не перенесён.');
+    const code=databaseRegistrationConflict(error)??
+     (rawCode==='23505'?'RETURN_ROW_ALREADY_EXISTS':rawCode==='23503'?'RETURN_REFERENCE_MISSING':rawCode);
+    if(typeof code==='string'&&Object.hasOwn(returnConflictMessages,code))
+     throw new ConflictException({code,message:returnConflictMessages[code as keyof typeof returnConflictMessages]});
+    if(error instanceof Error&&/CONFLICT|central changed|number.*owner/i.test(error.message))
+     throw new ConflictException({code:'RETURN_CONFLICT',message:'Конфликт центральных данных. Все локальные результаты сохранены.'});
+    this.failed(databaseWriteFailure(error),error,reference);
    }
-   const rawCode=errorCode(error);
-   const code=databaseRegistrationConflict(error)??
-    (rawCode==='23505'?'RETURN_ROW_ALREADY_EXISTS':rawCode==='23503'?'RETURN_REFERENCE_MISSING':rawCode);
-   if(typeof code==='string'&&Object.hasOwn(returnConflictMessages,code))
-    throw new ConflictException({code,message:returnConflictMessages[code as keyof typeof returnConflictMessages]});
-   if(error instanceof Error&&/CONFLICT|central changed|number.*owner/i.test(error.message))
-    throw new ConflictException({code:'RETURN_CONFLICT',message:'Конфликт центральных данных. Все локальные результаты сохранены.'});
-   this.failed(databaseWriteFailure(error),error,reference);
+   // A future adapter must not accidentally acknowledge a partial import.
+   // This is checked *before* any derived state is marked ready.
+   try{
+    auth.assertCompleteReturn(report,body.stageId,snapshot.journalEndHash,snapshot.events.length);
+   }catch(error){this.failed('RETURN_RECEIPT_MISMATCH',error,reference)}
+   // Replay-safe: when this step fails, the same signed journal retries without
+   // inserting duplicate results; no ACK until rankings and records rebuild.
+   try{
+    const derived=await finalizeVenueStage(body.stageId,url);
+    if(!derived.recalculated&&derived.resultCount!==0)throw new Error('Not finalized');
+   }catch(error){this.failed('RETURN_FINALIZE_FAILED',error,reference)}
+   try{
+    if(approval.reviewId)await this.reviews.applied(approval.reviewId);
+    await this.prisma.venueSyncAuthorization.updateMany({
+     where:{id:grant.id,acceptedAt:null},data:{lastJournalHash:report.journalEndHash,acceptedAt:new Date()},
+    });
+   }catch(error){this.failed('RETURN_ACK_FAILED',error,reference)}
+   return {accepted:true,databaseSynchronized:true,derivedRankingsRebuilt:true,
+    stageId:body.stageId,journalEndHash:report.journalEndHash,totalEvents:report.totalEvents,
+    mediaTransferRequired:false};
   }finally{await client.end().catch(()=>undefined)}
-  // A future adapter must not accidentally acknowledge a partial import.
-  // This is checked *before* any derived state is marked ready.
-  try{
-   auth.assertCompleteReturn(report,body.stageId,snapshot.journalEndHash,snapshot.events.length);
-  }catch(error){this.failed('RETURN_RECEIPT_MISMATCH',error,reference)}
-  // Replay-safe: when this step fails, the same signed journal retries without
-  // inserting duplicate results; no ACK until rankings and records rebuild.
-  try{
-   const derived=await finalizeVenueStage(body.stageId,url);
-   if(!derived.recalculated&&derived.resultCount!==0)throw new Error('Not finalized');
-  }catch(error){this.failed('RETURN_FINALIZE_FAILED',error,reference)}
-  try{
-   if(approval.reviewId)await this.reviews.applied(approval.reviewId);
-   await this.prisma.venueSyncAuthorization.updateMany({
-    where:{id:grant.id,acceptedAt:null},data:{lastJournalHash:report.journalEndHash,acceptedAt:new Date()},
-   });
-  }catch(error){this.failed('RETURN_ACK_FAILED',error,reference)}
-  return {accepted:true,databaseSynchronized:true,derivedRankingsRebuilt:true,
-   stageId:body.stageId,journalEndHash:report.journalEndHash,totalEvents:report.totalEvents,
-   mediaTransferRequired:false};
  }
 }

@@ -150,7 +150,14 @@ printf '%s\n' "$NEW" > /etc/usd-release-approved
 cat > "$WORK/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ "${1:-}" == compose && "$*" == *"config --format json" ]]; then
+  echo '{"services":{"api":{"environment":{}}}}'; exit 0
+fi
+if [[ "${1:-}" == exec && "${2:-}" == -i && "${4:-}" == node ]]; then
+  cat >/dev/null; echo clear; exit 0
+fi
 if [[ "${1:-}" == image && "${2:-}" == inspect ]]; then
+  if [[ "$*" == *org.usd.bassrace-writer-floor* ]]; then echo legacy; exit 0; fi
   if [[ "$*" == *'{{.Id}}'* ]]; then
     identity=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     [[ "${USD_TEST_ROLLBACK_TAG_ID_MISMATCH:-0}" != 1 ]] || identity=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

@@ -68,6 +68,8 @@ describe('StagesService public visibility', () => {
 
 describe('StagesService rules snapshots', () => {
   const prisma: any = {
+    $transaction: (body: (tx: unknown) => unknown) => body(prisma),
+    $executeRaw: jest.fn(),
     result: { count: jest.fn() },
     registration: { count: jest.fn(), findMany: jest.fn() },
     stage: {

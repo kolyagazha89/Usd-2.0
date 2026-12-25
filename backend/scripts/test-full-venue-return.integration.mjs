@@ -245,6 +245,18 @@ test('PG18 + actual Nest HTTP route: rejected requests roll back and a successfu
   };
   assert.equal((await submit({authorization:'Bearer invalid'})).status,401);
   assert.equal((await submit({seal:false})).status,400);
+  // A legacy field package can still be presented after a V2 programme is
+  // withdrawn. It must not be used for sport writes, even with a valid token.
+  await query(`INSERT INTO "StageMetadata" ("stageId",kind,"publishedBassRaceClassesV2","protectedBassRaceClassIdsV2")
+   VALUES ($1,'FINAL','[]'::jsonb,'[]'::jsonb)`,[stage]);
+  try{
+   const incompatible=await submit();
+   assert.equal(incompatible.status,409);
+   assert.equal(incompatible.body.code,'RETURN_PROGRAMME_INCOMPATIBLE');
+   assert.equal((await read('VenueSyncAuthorization',grant.id)).venueFingerprint,null,'refused package did not pair a device');
+   assert.equal(await read('Result',result),null);
+   assert.equal(await read('Registration',registration),null);
+  }finally{await query('DELETE FROM "StageMetadata" WHERE "stageId"=$1',[stage])}
   await query('UPDATE "Stage" SET "resultsPublishedAt"=now() WHERE id=$1',[stage]);
   const published=await submit();
   assert.equal(published.status,409);

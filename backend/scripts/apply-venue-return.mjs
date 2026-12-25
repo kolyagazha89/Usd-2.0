@@ -4,6 +4,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {createHash,createPublicKey} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import pg from 'pg';
+import {admitLegacyProgrammeReturn} from './venue-sync/programme-return-floor.mjs';
 import {openVenueReturn} from '../../deploy/venue-lan/venue-return-package.mjs';
 import {applyVenueReturnSnapshot} from '../../deploy/venue-lan/central-return-apply.mjs';
 
@@ -126,6 +127,7 @@ export async function runCentralApply({files,environment=process.env,stdin=readP
   const identity=await client.query('SELECT current_database() AS dbname');
   if(/^usd_venue(?:_|$)/.test(identity.rows[0]?.dbname??''))
    throw Error('CENTRAL APPLY не может работать с отдельной БД площадки');
+  if(apply)await admitLegacyProgrammeReturn(client,stageId);
   const report=await applyVenueReturnSnapshot(snapshot,postgresVenueAdapter(client),{
    apply,stageId,baselineSha256,operator:environment.VENUE_RETURN_OPERATOR??'',
   });
