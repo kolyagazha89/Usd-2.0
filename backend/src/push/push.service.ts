@@ -12,11 +12,14 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
+import {siteFeatureEnabled} from '../site-settings/feature-controls';
 import {loadPushTemplates,pushTemplateRevision,renderPushTemplate,validatePushTemplates,type PushTemplateKey} from './push-templates';
 import { AuditService } from '../common/audit/audit.service';
 import { PushTransport } from './push.transport';
 import {sportAccountPath,sportEventPrefix,sportPushEvents} from './sport-push-events';
 import { safePushPath } from './push-endpoint';
+import {studioAdminCategory,studioDecisionCategory,studioBacklog,studioRequestPrefix,studioAdminPath,studioAcceptedPath,studioDeclinedPath,
+ validStudioId,newStudioRequests,newStudioDecisions,decisionEvent,studioStillCurrent} from './studio-push-events';
 import { configurationStillPending, pendingEquipmentClassProjection } from '../registrations/pending-configuration';
 import type {
   PushAnnouncementDto,
@@ -24,9 +27,10 @@ import type {
   PushSubscribeDto,
 } from './push.dto';
 
-const adminCategories = ['profileLinks', 'catalogRequests', 'externalAchievements'] as const;
-type Category = 'registrationOpen' | 'reminders' | 'announcements' | typeof adminCategories[number];
+const adminCategories = ['profileLinks', 'catalogRequests', 'externalAchievements',studioAdminCategory] as const;
+type Category = 'registrationOpen' | 'reminders' | 'announcements' | typeof studioDecisionCategory | typeof adminCategories[number];
 const adminCategory = (category: Category): category is typeof adminCategories[number] => adminCategories.some(value => value === category);
+const preferenceCategory=(category:Category)=>adminCategory(category)||category===studioDecisionCategory?'announcements':category;
 const achievementBacklog = 'external-achievement-backlog:v1';
 const achievementPrefix = 'external-achievement-request:';
 const achievementPath = '/admin/external-achievements';
@@ -71,13 +75,10 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       await this.scheduleProfileLinks();
       await this.scheduleCatalogRequests();
       await this.scheduleExternalAchievements().catch(() => this.logger.error('Achievement PUSH preparation failed'));
+      await this.scheduleStudioApplications().catch(()=>this.logger.error('Studio PUSH preparation failed'));
       await this.scheduleSports().catch(()=>this.logger.error('Sports PUSH preparation failed'));
       await this.processQueue();
-      const expired={createdAt:{lt:new Date(Date.now()-90*86400000)}};
-      // Retain sports keys and the one-time backlog boundary, but not old device receipts.
-      const retain = { OR: [{ eventKey: { startsWith: sportEventPrefix } }, { eventKey: achievementBacklog }] };
-      await this.db.pushDelivery.deleteMany({ where: { message: { ...expired, ...retain } } });
-      await this.db.pushMessage.deleteMany({ where: { ...expired, NOT: retain } });
+      await this.pruneHistory();
     } catch {
       this.logger.error(
         'Push worker failed; details omitted to protect subscription credentials',
@@ -89,7 +90,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
   /** History for subscriptions still owned by the requesting account.
    * Provider acceptance is not evidence that a phone displayed a message. */
   async history(userId:string,isAdmin:boolean){
-    const categories=['registrationOpen','reminders','announcements',...(isAdmin?adminCategories:[])];
+    const categories=['registrationOpen','reminders','announcements',studioDecisionCategory,...(isAdmin?adminCategories:[])];
     const rows=await this.db.pushMessage.findMany({
       where:{category:{in:categories},deliveries:{some:{subscription:{userId}}}},
       orderBy:[{createdAt:'desc'},{id:'asc'}],take:50,
@@ -366,7 +367,9 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     // User-authored announcements still pass the existing public allowlist.
     const path = ((input.category === 'profileLinks' && ['/admin/profile-links', '/admin/participants'].includes(input.path))
       || (input.category === 'catalogRequests' && input.path === '/admin/inbox')
-      || (input.category === 'externalAchievements' && input.path === achievementPath))
+      || (input.category === 'externalAchievements' && input.path === achievementPath)
+      || (input.category === studioAdminCategory && input.path === studioAdminPath)
+      || (input.category === studioDecisionCategory && [studioAcceptedPath,studioDeclinedPath].includes(input.path)))
       ? input.path : safePushPath(input.path);
     return this.db
       .$transaction(async (tx) => {
@@ -376,7 +379,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         if (existing) return existing;
         const subscriptions = await tx.pushSubscription.findMany({
           where: {
-            [adminCategory(input.category) ? 'announcements' : input.category]: true,
+            [preferenceCategory(input.category)]: true,
             user: {
               isActive: true, emailVerifiedAt: { not: null },
               ...(adminCategory(input.category) ? { role: 'ADMIN' as const } : {}),
@@ -385,8 +388,8 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
           },
           select: { id: true },
         });
-        // Do not consume the backlog or a new submission while no admin can receive it.
-        if (input.category === 'externalAchievements' && !subscriptions.length) return null;
+        // Do not consume a moderation event or decision while no eligible device can receive it.
+        if (['externalAchievements',studioAdminCategory,studioDecisionCategory].includes(input.category) && !subscriptions.length) return null;
         return tx.pushMessage.create({
           data: {
             eventKey: input.eventKey,
@@ -600,6 +603,33 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     return Boolean(current);
   }
 
+  /** The source rows are committed atomically by StudioApplicationsService. Scan
+   * them using the existing durable, uniquely keyed push outbox. First backlog
+   * notice is generic; never replay years of old decisions or pending requests. */
+  async scheduleStudioApplications(now=new Date()){
+    if(!this.transport.configured()||process.env.USD_VENUE_LAN_MODE==='true')return;
+    const templates=(await this.listTemplates()).templates;
+    const request=renderPushTemplate(templates,'studioApplicationRequest');
+    if(request){
+      const digest=await this.db.pushMessage.findUnique({where:{eventKey:studioBacklog},select:{createdAt:true}});
+      if(!digest){
+        if(await this.db.studioApplication.findFirst({where:{state:'PENDING'},select:{id:true}}))
+          await this.enqueue({eventKey:studioBacklog,category:studioAdminCategory,path:studioAdminPath,...request});
+      }else{
+        const pending=await newStudioRequests(this.db,digest.createdAt,now);
+        for(const row of pending)if(validStudioId(row.id))
+          await this.enqueue({eventKey:studioRequestPrefix+row.id,category:studioAdminCategory,path:studioAdminPath,...request});
+      }
+    }
+    const accepted=renderPushTemplate(templates,'studioApplicationAccepted'),declined=renderPushTemplate(templates,'studioApplicationDeclined');
+    const decisions=await newStudioDecisions(this.db,now,!!accepted,!!declined);
+    for(const row of decisions)if(validStudioId(row.id)){
+      const {template,...event}=decisionEvent(row);
+      const message=renderPushTemplate(templates,template);
+      if(message)await this.enqueue({...event,category:studioDecisionCategory,...message});
+    }
+  }
+
   async scheduleCatalogRequests(now=new Date()) {
     if(!this.transport.configured())return;
     const notices=await this.db.adminNotification.findMany({
@@ -663,11 +693,32 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async studioDecisionDeliveryAllowed(){
+    // A settings read failure must not block unrelated pushes or make a private
+    // notification lead to a globally paused/unknown cabinet.
+    try{return await siteFeatureEnabled(this.db,'usdPro');}catch{return false;}
+  }
+
+  private async pruneHistory(now=new Date()){
+    const expired={createdAt:{lt:new Date(+now-90*86400000)}};
+    // Keep idempotency markers, not old receipts for these permanent keys.
+    const retainKeys = [{eventKey:{startsWith:sportEventPrefix}},{eventKey:achievementBacklog},{eventKey:studioBacklog}];
+    await this.db.pushDelivery.deleteMany({where:{message:{...expired,OR:retainKeys}}});
+    // A studio decision queued while (or before) the global catalogue is paused
+    // must not be deleted with completed history. Only outstanding deliveries
+    // with an existing subscription retain the source-bound event.
+    const retainedStudio={category:studioDecisionCategory,deliveries:{some:{subscriptionId:{not:null},status:{in:['PENDING','RETRY','SENDING']}}}};
+    await this.db.pushMessage.deleteMany({where:{...expired,NOT:{OR:[...retainKeys,retainedStudio]}}});
+  }
+
   async processQueue() {
     if (!this.transport.configured()) return;
     const now = new Date();
+    const studioAvailable=await this.studioDecisionDeliveryAllowed();
     const rows = await this.db.pushDelivery.findMany({
       where: {
+        // Paused studio decisions don't occupy the shared batch or consume an attempt.
+        ...(!studioAvailable?{message:{category:{not:studioDecisionCategory}}}:{}),
         OR: [
           { status: { in: ['PENDING', 'RETRY'] }, nextAttemptAt: { lte: now } },
           { status: 'SENDING', leaseUntil: { lt: now } },
@@ -682,6 +733,9 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     for (const row of rows) {
       const sport=row.message.eventKey.startsWith(sportEventPrefix);
       if(sport&&!sportRecipients)continue;
+      const studioDecision=row.message.category===studioDecisionCategory;
+      if(studioDecision&&!await this.studioDecisionDeliveryAllowed())continue;
+      const leaseUntil=new Date(Date.now()+120000);
       const claim = await this.db.pushDelivery.updateMany({
         where: {
           id: row.id,
@@ -692,7 +746,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         },
         data: {
           status: 'SENDING',
-          leaseUntil: new Date(Date.now() + 120000),
+          leaseUntil,
           attempts: { increment: 1 },
         },
       });
@@ -720,9 +774,11 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         (sport&&sportRecipients?.get(row.message.eventKey)!==subscription.userId) ||
         !subscription.user.isActive ||
         !subscription.user.emailVerifiedAt ||
-        !subscription[adminCategory(category) ? 'announcements' : category] ||
+        !subscription[preferenceCategory(category)] ||
         (adminCategory(category) && subscription.user.role !== 'ADMIN') ||
-        row.message.createdAt.getTime() < Date.now() - 86400000;
+        // New decisions are age-bounded when enqueued, not while awaiting
+        // an explicit catalogue reopening. Recheck source/state on release.
+        (!studioDecision&&row.message.createdAt.getTime()<Date.now()-86400000);
       if (!skip && category === 'profileLinks' && row.message.eventKey.startsWith('profile-link-request:')) {
         const request = await this.db.profileLinkRequest.findUnique({
           where: { id: row.message.eventKey.slice('profile-link-request:'.length) },
@@ -731,6 +787,16 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         if (request?.status !== 'PENDING') skip = true;
       }
       if (!skip && category === 'externalAchievements') skip = !(await this.achievementStillPending(row.message));
+      if(!skip&&(category===studioAdminCategory||category===studioDecisionCategory)){
+        try {
+          const templates=(await this.listTemplates()).templates;
+          skip=!(await studioStillCurrent(this.db,row.message,subscription!.userId,key=>Boolean(renderPushTemplate(templates,key))));
+        }catch{
+          // A temporary source/settings read failure is not a permanent skip or permission to send.
+          await this.db.pushDelivery.update({where:{id:row.id},data:{status:'RETRY',leaseUntil:null,nextAttemptAt:new Date(Date.now()+60000)}});
+          continue;
+        }
+      }
       if(!skip&&category==='catalogRequests'){
         const requestId=row.message.eventKey.startsWith('catalog-request:')?row.message.eventKey.slice('catalog-request:'.length):'';
         const [request,notice]=await Promise.all([
@@ -797,6 +863,13 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
           where: { id: row.id },
           data: { status: 'SKIPPED', leaseUntil: null },
         });
+        continue;
+      }
+      if(studioDecision&&!await this.studioDecisionDeliveryAllowed()){
+        // OFF may race with the first read/claim. Nothing was sent: keep the
+        // durable event, give the attempt back, and don't overwrite a newer lease.
+        await this.db.pushDelivery.updateMany({where:{id:row.id,status:'SENDING',leaseUntil},
+          data:{status:'RETRY',leaseUntil:null,nextAttemptAt:new Date(),attempts:{decrement:1}}});
         continue;
       }
       try {

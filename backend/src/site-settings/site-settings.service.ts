@@ -3,7 +3,7 @@ import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,typ
 import {customerStorefrontPaused,parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
 import {readStudioProfile} from './studio-profile';
 import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
-import {fromStudioApplication,isStudioPlacement,publicPartner,retainStudioOwnerVisibilityInPartnerPatch,studioOwnerVisibilityVersion,studioPlacement} from './studio-placement';
+import {fromStudioApplication,isStudioPlacement,publicPartnerCard,retainStudioOwnerVisibilityInPartnerPatch,studioPlacement} from './studio-placement';
 import {readWikiEditorial,visibleWikiArticle} from './wiki-editorial';
 import {marketSandboxEnabled} from '../market/market-sandbox-policy';
 import {planBrandMerge, assertMergedCatalogAliasesPreserved, type MergeInput} from './component-brand-merge';
@@ -418,8 +418,33 @@ export class SiteSettingsService{
     const logoUrl = typeof url === 'string' ? url.trim() || null : null;
     return rewriteLegacyPublicMediaUrls({ logoUrl }, process.env.API_PUBLIC_URL ?? 'https://api.usd-russia.ru');
   }
+  /** Compact clients never fetch the growing canonical studio JSON into the
+   * application process just to discard it again. The old API keeps its
+   * published contract for already installed clients and rollback readers. */
+  private async compactPublicSource(){
+    return this.prisma.$transaction(async tx=>{
+      const row=await tx.siteSettings.findUnique({where:{id:'default'},select:{branding:true,homepage:true,stream:true,liveResults:true,
+        navigation:true,contacts:true,social:true,seo:true,legal:true,footer:true,registration:true,market:true,news:true,updatedAt:true}});
+      if(!row)return null;
+      const official=await tx.$queryRaw<{value:Record<string,unknown>}[]>`
+       SELECT CASE WHEN partner->>'tier'='STUDIO' THEN (partner-'studioProfile')||
+        jsonb_build_object('studioProfile',CASE WHEN partner->'studioProfile' IS NOT NULL AND partner->'studioProfile'<>'null'::jsonb THEN '{}'::jsonb ELSE 'null'::jsonb END)
+        ELSE partner END AS value
+       FROM "SiteSettings" settings CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(settings.partners)='array' THEN settings.partners ELSE '[]'::jsonb END)
+        WITH ORDINALITY AS rows(partner,ordinality)
+       WHERE settings.id='default' AND jsonb_typeof(partner)='object'
+        AND COALESCE(partner->>'id','')!~*'^studio-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        AND (partner->>'tier' IS DISTINCT FROM 'STUDIO' OR partner->>'studioPlacement' IS DISTINCT FROM 'USD_PRO')
+       ORDER BY ordinality`;
+      return {...row,partners:official.map(entry=>entry.value)};
+    },{isolationLevel:'RepeatableRead'});
+  }
   async getPublic(view?: string) {
-    const s = this.shape(await this.prisma.siteSettings.findUnique({ where: { id: 'default' } }));
+    // Opt-in compact readers do not receive community work documents. Older
+    // reader URLs retain exactly the previous publisher contract.
+    const compact=view==='compact'||view==='compact-documents';
+    if(compact)view=view==='compact'?'site':'documents';
+    const s = this.shape(compact?await this.compactPublicSource():await this.prisma.siteSettings.findUnique({ where: { id: 'default' } }));
     const legal = s.legal as Record<string, any>;
     const publicLegalApproved = legal.legalApproved === true
       && Boolean(String(legal.ipName ?? '').trim())
@@ -453,16 +478,10 @@ export class SiteSettingsService{
           ...(view === 'documents' ? {rulesText: publicRegistration.rulesText} : publicRegistration),
           ...(s.registration.rulesDocument ? { rulesDocument: { published: (s.registration.rulesDocument as any).published ?? null } } : {}),
         },
+        ...(compact?{studioCatalog:{protocol:1}}:{}),
         partners: s.partners.flatMap(partner => {
-          const placement=publicPartner(partner,s.featureControls?.usdPro===true);
-          if(!placement)return [];
-          const imageLayout=readPartnerImageLayout(partner.imageLayout);
-          const ownerVisibilityVersion=studioOwnerVisibilityVersion(partner);
-          return [{...Object.fromEntries(Object.entries(partner).filter(([key]) =>
-            ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
-            ...(placement.studioPlacement?{studioPlacement:placement.studioPlacement}:{}),
-            ...(imageLayout?{imageLayout}:{}),...(placement.studioProfile?{studioProfile:placement.studioProfile}:{}),
-            ...(placement.studioProfile&&fromStudioApplication(partner.id)&&ownerVisibilityVersion>0?{ownerVisibilityVersion}:{})}];
+          const projected=publicPartnerCard(partner,!compact&&s.featureControls?.usdPro===true);
+          return projected?[projected]:[];
         }),
         news: s.news.filter((item: any) => item&&typeof item==='object'&&!Array.isArray(item)&&item.isPublished!==false&&
           (item.wiki===undefined||item.wiki===null||(s.featureControls?.wiki===true&&visibleWikiArticle(item)))).map((item: any) => ({
