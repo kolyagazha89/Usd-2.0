@@ -1,3 +1,4 @@
+import {handoverEnabled,readHandover,registerHandover} from './cdek-test-handover';
 import {CdekActionNotSent,actionEnabled,actionTransport,readActions,startAction,downloadWaybill,bindWaybill,reconcileRemoval} from './cdek-shipment-actions';
 import {
   Body,
@@ -13,7 +14,7 @@ import {
   Req,
   ServiceUnavailableException, StreamableFile,
 } from '@nestjs/common';
-import { Equals, IsInt, IsOptional, IsUUID, Min, Max } from 'class-validator';
+import { Equals, IsInt, IsOptional, IsUUID, Matches, Min, Max } from 'class-validator';
 import type { AuthenticatedRequest } from '../../auth/authenticated-request';
 import { Roles } from '../../auth/roles.decorator';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -29,6 +30,13 @@ import { DeliveryError } from './delivery-contract';
 class CreateShipmentDto {
   @Equals(true) confirmed!: boolean;
   @IsInt() @Min(1) @Max(2147483647) version!: number;
+}
+class HandoverDto {
+ @Equals(true) confirmed!:true;
+ @IsInt() @Min(1) @Max(2147483647) version!:number;
+ @IsUUID('4') requestKey!:string;
+ @IsUUID() documentId!:string;
+ @Matches(/^\d{5,24}$/) trackingNumber!:string;
 }
 class CarrierActionDto { @Equals(true) confirmed!: boolean; }
 class BindWaybillDto { @IsUUID() candidate!: string; }
@@ -63,7 +71,7 @@ export class CdekSandboxShipmentController {
   @Header('Cache-Control', 'private, no-store')
   @Get(':orderId')
   show(@Param('orderId') id: string) {
-    return result(async () => ({...await readCdekSandboxShipment(this.db,id),documentsEnabled:actionEnabled(process.env)}));
+    return result(async () => ({...await readCdekSandboxShipment(this.db,id),documentsEnabled:actionEnabled(process.env),handoverEnabled:handoverEnabled(process.env)}));
   }
   @Header('Cache-Control', 'private, no-store')
   @Post(':orderId')
@@ -113,6 +121,12 @@ export class CdekSandboxShipmentController {
   pdf(@Req() req: AuthenticatedRequest,@Param('orderId') id:string){
     return result(async()=>new StreamableFile(await downloadWaybill(this.db,actionTransport(),req.user.sub,id),
      {type:'application/pdf',disposition:'attachment; filename="USD-CDEK-test.pdf"'}));
+  }
+  @Header('Cache-Control','private, no-store') @Get(':orderId/handover')
+  handover(@Req() req:AuthenticatedRequest,@Param('orderId') id:string){return result(()=>readHandover(this.db,req.user.sub,id));}
+  @Header('Cache-Control','private, no-store') @Post(':orderId/handover')
+  register(@Req() req:AuthenticatedRequest,@Param('orderId') id:string,@Body() dto:HandoverDto){
+   return result(()=>registerHandover(this.db,actionTransport(),req.user.sub,id,dto));
   }
   @Header('Cache-Control', 'private, no-store') @Post(':orderId/cancel')
   cancel(@Req() req: AuthenticatedRequest,@Param('orderId') id:string,@Body() dto:CarrierActionDto){

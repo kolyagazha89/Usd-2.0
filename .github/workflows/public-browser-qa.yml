@@ -337,6 +337,7 @@ jobs:
         run: |
           for engine in chromium webkit; do
             USD_QA_BROWSER="$engine" node scripts/market-post-issue-intent-browser-qa.mjs
+            USD_QA_BROWSER="$engine" node scripts/market-split-settlement-browser-qa.mjs
           done
       - name: Check stage registration, live and published actions on both engines
         run: |
@@ -366,5 +367,6 @@ jobs:
             candidate-market-shop/
             candidate-market-structured-*/
             candidate-market-post-issue-*/
+            candidate-market-split-settlement-*/
             candidate-navigation-cms/
           retention-days: 7

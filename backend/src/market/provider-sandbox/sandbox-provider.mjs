@@ -164,12 +164,14 @@ export function testShop(input,fetchImpl=globalThis.fetch){
    process.env.USD_MARKET_YOOKASSA_TEST_ENABLED==='true'&&process.env.USD_MARKET_PROVIDER_TEST_FULFILLMENT_ENABLED==='true'&&
    process.env.USD_MARKET_PROVIDER_TEST_RETURN_INTAKE_ENABLED==='true'&&process.env.USD_MARKET_PROVIDER_TEST_RETURN_REVIEW_ENABLED==='true'&&
    (spec.kind!=='PARTIAL_REFUND'||process.env.USD_MARKET_PROVIDER_TEST_REFUNDS_ENABLED==='true')&&
-   (!spec.additional||process.env.USD_MARKET_PROVIDER_TEST_MULTI_REFUNDS_ENABLED==='true')&&process.env.USD_MARKET_STOCK_OPERATIONS_ENABLED!=='true'&&process.env.USD_VENUE_LAN_MODE!=='true',
+   (!spec.additional||process.env.USD_MARKET_PROVIDER_TEST_MULTI_REFUNDS_ENABLED==='true')&&
+   (!spec.splitSettlement||process.env.USD_MARKET_PROVIDER_TEST_SPLIT_SETTLEMENT_ENABLED==='true')&&
+   (!spec.splitRefund||spec.kind==='PARTIAL_REFUND'&&process.env.USD_MARKET_PROVIDER_TEST_SPLIT_REFUNDS_ENABLED==='true')&&process.env.USD_MARKET_STOCK_OPERATIONS_ENABLED!=='true'&&process.env.USD_VENUE_LAN_MODE!=='true',
    'isolated post-issue dispatch required');
   const wire=postIssueRequest(spec,{email,vat,tax},fiscalLines);
   return request('POST',wire.path,wire.body,wire.idempotence);
  }
- return {attest,exchange,forQuote,receipts,receiptEvidence,findPayment,findRefund,issuedLedger,refundPreflight:input=>issuedLedger({...input,mode:'REFUND_PREFLIGHT'}),paymentFiscalViews,singleIssue,dispatchPostIssue};
+ return {attest,exchange,forQuote,receipts,receiptEvidence,findPayment,findRefund,issuedLedger,refundPreflight:input=>issuedLedger({...input,mode:'REFUND_PREFLIGHT'}),splitSettlement:input=>issuedLedger(input),paymentFiscalViews,singleIssue,dispatchPostIssue};
 }
 export function confirmationLink(object){
  if(object?.status!=='pending'||object.confirmation?.type!=='redirect')return null;

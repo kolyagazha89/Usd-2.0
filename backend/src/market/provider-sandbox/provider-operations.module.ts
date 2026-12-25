@@ -1,3 +1,5 @@
+import {MarketProviderSplitSettlementIntentController} from './provider-split-settlement-intent.controller';
+import {MarketProviderSplitSettlementIntentService} from './provider-split-settlement-intent.service';
 import {MarketProviderPostIssueIntentController} from './provider-post-issue-intent.controller';
 import {MarketProviderPostIssueIntentService} from './provider-post-issue-intent.service';
 import {MarketProviderReturnReviewService} from './provider-return-review.service';
@@ -61,5 +63,5 @@ class ReturnReviewController{
  @Post('reconcile') @HttpCode(200) @Header('Cache-Control','private, no-store')
  reconcile(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reviews.check(req.user,id);}
 }
-@Module({controllers:[ProviderOperationsController,ProviderOnboardingController,ReturnReviewController,MarketProviderPostIssueIntentController],providers:[MarketProviderReturnReviewService,MarketProviderPostIssueIntentService]})
+@Module({controllers:[ProviderOperationsController,ProviderOnboardingController,ReturnReviewController,MarketProviderPostIssueIntentController,MarketProviderSplitSettlementIntentController],providers:[MarketProviderReturnReviewService,MarketProviderPostIssueIntentService,MarketProviderSplitSettlementIntentService]})
 export class MarketProviderOperationsModule{}

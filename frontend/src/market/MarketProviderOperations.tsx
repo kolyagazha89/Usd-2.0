@@ -1,3 +1,4 @@
+import {MarketSplitSettlementIntents} from './MarketSplitSettlementIntents';
 import {MarketPostIssueIntent} from './MarketPostIssueIntent';
 import {MarketCarrierActions} from './MarketCarrierActions';
 import {useEffect,useRef,useState} from 'react';
@@ -112,6 +113,7 @@ export function MarketProviderOperations({orderId,onChange,operatorId,grossMinor
     </div>:<p>Новый возврат недоступен.</p>}
    </section>
    {c.providerOrder&&c.state==='TEST_PAID'&&Number.isSafeInteger(grossMinor)&&<MarketPostIssueIntent key={orderId} operatorId={operatorId} target={{kind:'SETTLEMENT',id:orderId,expectedTotalMinor:grossMinor}} disabled={waiting} onChange={onChange}/>}
+   {c.providerOrder&&!c.cdekOrder&&c.state==='TEST_PAID'&&Number.isSafeInteger(grossMinor)&&<MarketSplitSettlementIntents key={orderId} orderId={orderId} grossMinor={grossMinor!} operatorId={operatorId} disabled={waiting} onChange={onChange}/>}
    {c.cdekOrder&&<section aria-label="Тестовое отправление СДЭК">
     <h4>Отправление СДЭК</h4>
     {h?<><p role="status">{review?'Конфликт статусов СДЭК · Ручная сверка':cancelState==='CONFIRMED'?'Отправление отменено':cancelState==='PENDING'?'Отмена на сверке':shipmentStates[h.state]+(h.carrierState?' · '+carrierStates[h.carrierState]:'' )}</p>
@@ -119,7 +121,8 @@ export function MarketProviderOperations({orderId,onChange,operatorId,grossMinor
      <p>Номер тестового запроса: <code style={{overflowWrap:'anywhere'}}>{h.sellerReference}</code></p>
      {h.trackingNumber&&<p>Тестовый трек: <strong>{h.trackingNumber}</strong></p>}
      {h.observedAt&&<small>Сверено: {marketTime(h.observedAt)}</small>}
-     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} shipmentReview={review} shipmentRevision={h.observedAt} onCancellation={rememberCarrier}/>}
+     {h.carrierState==='DELIVERED'&&<small>Отметка перевозчика. Получение покупателем не подтверждено складским учётом.</small>}
+     {h.documentsEnabled&&['TRACKING','REVIEW'].includes(h.state)&&<MarketCarrierActions key={orderId} id={orderId} shipmentReview={review} shipmentRevision={h.observedAt} onCancellation={rememberCarrier} handoverEnabled={h.handoverEnabled} onHandover={onChange} operatorId={operatorId} expectedTrack={h.trackingNumber} expectedVersion={c.shipment?.version??null}/>}
      {!h.providerId&&<label>UUID отправления из тестового кабинета СДЭК<input value={candidate} maxLength={36} disabled={waiting} onChange={event=>setCandidate(event.target.value.trim())} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"/></label>}
      {(cancelState==='NONE'||cancelState==='CONFIRMED'||review)&&<div className="garage-journal-actions"><button type="button" className="secondary-button" disabled={waiting||!h.providerId&&!shipmentCandidate(candidate.trim())} onClick={()=>void act('shipment-reconcile')}>{cancelState==='CONFIRMED'||review?'Сверить статус СДЭК':'Сверить отправление'}</button></div>}
     </>:canOperatorAct(snapshot!,'shipment-start')?<div className="usd-market-admin-form">

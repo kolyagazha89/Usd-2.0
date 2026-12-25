@@ -14,7 +14,7 @@ export function postIssueRequest(spec,cfg,fiscalLines){
  const items=fiscalLines(quote,cfg).map(i=>({...i,payment_mode:'full_payment'}));
  const customer={email:cfg.email},tax_system_code=cfg.tax;
  const amount=money(quote.totalMinor);
- if(kind==='SETTLEMENT'&&returnId===null&&quote.totalMinor===originalTotalMinor)return {path:'/v3/receipts',idempotence:key,
+ if(kind==='SETTLEMENT'&&returnId===null&&(!spec.splitSettlement?quote.totalMinor===originalTotalMinor:quote.totalMinor>=100&&quote.totalMinor<originalTotalMinor))return {path:'/v3/receipts',idempotence:key,
   body:{payment_id:providerId(paymentId),type:'payment',customer,tax_system_code,send:true,items,settlements:[{type:'prepayment',amount}]}};
  if(kind==='PARTIAL_REFUND'&&uuid.test(returnId)&&quote.totalMinor>=100&&originalTotalMinor-quote.totalMinor>=100)return {path:'/v3/refunds',idempotence:key,body:{
   payment_id:providerId(paymentId),amount,description:'USD test refund '+returnId,receipt:{customer,tax_system_code,items}

@@ -77,6 +77,7 @@ async function context(
       order: {
         select: { state: true, checkout: { select: { version: true } } },
       },
+      handover:true,
     },
   });
   if (
@@ -106,7 +107,7 @@ function eligible(c: Context, kind: ActionKind) {
   if (c.s.state !== 'TRACKING' || c.rows.some((a) => a.kind === 'CANCEL'))
     return false;
   return kind === 'CANCEL'
-    ? c.s.carrierState === 'REGISTERED'
+    ? !c.s.handover && c.s.carrierState === 'REGISTERED'
     : ['REGISTERED', 'IN_TRANSIT', 'AT_PICKUP'].includes(
         c.s.carrierState ?? '',
       );

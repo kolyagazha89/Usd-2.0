@@ -1,3 +1,4 @@
+import {MarketCdekTestHandover} from './MarketCdekTestHandover';
 import { useEffect, useRef, useState } from "react";
 import {
   apiGet,
@@ -16,8 +17,14 @@ export function MarketCarrierActions({
   shipmentReview,
   shipmentRevision,
   onCancellation,
+  handoverEnabled,onHandover,operatorId,expectedTrack,expectedVersion,
 }: {
   id: string;
+  handoverEnabled?:boolean;
+  operatorId?:string;
+  expectedTrack?:string|null;
+  expectedVersion?:number|null;
+  onHandover?:()=>void;
   shipmentReview: boolean;
   shipmentRevision: string | null;
   onCancellation: (status: "NONE" | "PENDING" | "CONFIRMED" | "CONFLICT") => void;
@@ -220,6 +227,7 @@ export function MarketCarrierActions({
           )}
         </>
       )}
+      {handoverEnabled&&operatorId&&data&&<MarketCdekTestHandover key={operatorId+':'+id} id={id} operatorId={operatorId} expectedTrack={expectedTrack??null} expectedVersion={expectedVersion??null} documentId={invoice?.documentId??null} revision={shipmentRevision} blocked={busy||review||!!cancel} onChange={()=>{onHandover?.();void run("read");}}/>}
       {cancel && (
         <>
           <p role="status">

@@ -174,3 +174,19 @@
 .usd-market-post-issue :is(button,input){max-width:100%;min-width:0}
 .usd-market-post-issue button{white-space:normal;overflow-wrap:anywhere;text-align:center}
 @media (max-width:599px){.usd-market-post-issue-form button,.usd-market-post-issue-actions button{width:100%;}}
+
+.usd-market-cdek-handover{display:grid;gap:.75rem;min-width:0;border-top:1px solid #dfe5ec;padding-top:1rem;margin-top:.25rem}
+.usd-market-cdek-handover h5{font-size:.875rem;font-weight:700;margin:0;color:#152435}
+.usd-market-cdek-handover p,.usd-market-cdek-handover small{margin:0;line-height:1.5}
+.usd-market-carrier-tools .usd-market-cdek-handover .primary-button{justify-self:stretch}
+
+.usd-market-split-intents{display:grid;gap:.65rem;min-width:0;scroll-margin-block:96px;max-width:42rem;padding:1rem 0;border-top:1px solid #dfe5ec;overflow-wrap:anywhere}
+.usd-market-split-list legend{font-size:.875rem;font-weight:650;margin-bottom:.3rem;color:#4b5c6e}
+.usd-market-admin-form .usd-market-split-list{display:grid;gap:0;min-width:0}
+.usd-market-admin-form .usd-market-split-option{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:.6rem;align-items:center;min-height:54px;padding:.65rem .15rem;border-bottom:1px solid #dfe5ec;cursor:pointer}
+.usd-market-split-option input{width:18px;height:18px;margin:0}
+.usd-market-split-option small{display:block;color:#4b5c6e;font-weight:400;font-size:.81rem;line-height:1.35;margin-top:.25rem}
+.usd-market-split-option:has(input:checked){background:#f4f6f9}
+.usd-market-split-option>strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.usd-market-split-intents .usd-market-post-issue{padding-top:.75rem}
+@media (max-width:359px){.usd-market-admin-form .usd-market-split-option{grid-template-columns:20px minmax(0,1fr);}.usd-market-split-option>strong{grid-column:2}}

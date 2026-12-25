@@ -8,6 +8,7 @@ import {marketKey,requireMarketPilot} from '../market-reservation.service';
 import {handoffEvidence,handoffPlan,providerHandoffAllowed} from './provider-test-handoff';
 import {providerTestEnabled} from './provider-test.policy';
 import {verifiedRefundConfig} from './provider-test-refund.service';
+import {assertKnownSplitHints} from './split-hint-ownership';
 import {issuedRows,fullIssueBatches} from './post-issue-order';
 import {testShop,type LedgerInput,type LedgerResult} from './sandbox-provider.mjs';
 import type {Quote} from './contract.mjs';
@@ -32,8 +33,10 @@ export async function loadProviderIssuedOrder(tx:Db,actor:Actor,orderId:string,l
   checkout:{select:{...handoffPlan,method:true,warehouseId:true,goodsMinor:true,feeMinor:true}},
   lines:{select:{id:true,inventoryId:true,quantity:true,issuedQuantity:true,priceMinor:true,subtotalMinor:true,inventory:{select:{skuId:true,warehouseId:true}}}},
   providerTestAttempt:{include:{refund:{select:{id:true}},fulfillment:{include:{event:true}},settlementEvidence:{select:settlementFields,orderBy:{operationKey:'asc'}},
-   postIssueIntents:{orderBy:{kind:'asc'},select:{kind:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,hint:{select:{providerId:true}}}},
-   additionalRefundIntents:{orderBy:{returnId:'asc'},select:{kind:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,hint:{select:{providerId:true}}}}}},
+   postIssueIntents:{orderBy:{kind:'asc'},select:{kind:true,operationKey:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,hint:{select:{providerId:true}}}},
+   additionalRefundIntents:{orderBy:{returnId:'asc'},select:{kind:true,operationKey:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,hint:{select:{providerId:true}}}},
+   splitSettlementIntents:{orderBy:{operationKey:'asc'},select:{operationKey:true,prepaymentReceiptId:true,hint:{select:{providerId:true}}}},
+   splitRefundIntents:{orderBy:{returnId:'asc'},select:{kind:true,operationKey:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,settlementScope:true,hint:{select:{providerId:true}}}}}},
   sandboxReturns:{where:{OR:[{state:'QUARANTINED'},{state:'TEST_REFUNDED',fiscalEvidence:{isNot:null}}]},orderBy:{id:'asc'},take:101,select:{id:true,lineId:true,quantity:true,creditMinor:true,state:true,providerIntakeAttemptId:true,fiscalEvidence:{select:proofFields}}},
  }});
  if(!o)throw new NotFoundException();
@@ -66,7 +69,7 @@ export async function loadProviderIssuedOrder(tx:Db,actor:Actor,orderId:string,l
  });
  const cfg=verifiedRefundConfig(a);
  return {issued:{quote,paymentId:a.providerId,attemptId:a.id,cases,batches,priorSettlements:a.settlementEvidence},cfg,
-  intentBindings:[...a.postIssueIntents,...a.additionalRefundIntents],quarantined:o.sandboxReturns.filter(c=>c.state==='QUARANTINED').map(c=>c.id)};
+  intentBindings:[...a.postIssueIntents.map(i=>({...i,settlementScope:null})),...a.additionalRefundIntents.map(i=>({...i,settlementScope:null})),...a.splitSettlementIntents.map(i=>({...i,kind:'SETTLEMENT',returnId:null,settlementReceiptId:null,settlementScope:null})),...a.splitRefundIntents],quarantined:o.sandboxReturns.filter(c=>c.state==='QUARANTINED').map(c=>c.id)};
 }
 async function load(tx:Db,actor:Actor,id:string,lock=false){
  scope(actor);await activeCancellationAdmin(tx,actor);await requireMarketPilot(tx);
@@ -91,9 +94,9 @@ export class MarketProviderReturnReviewService{
   // The older independent finance route cannot bypass the newer known dispatch hint.
   for(const binding of snapshot.intentBindings){
    if(binding.prepaymentReceiptId!==result.paymentReceiptId)throw changed();
-   if(binding.kind==='SETTLEMENT'&&binding.hint&&binding.hint.providerId!==result.settlementReceiptId)throw changed();
+   if(binding.kind==='SETTLEMENT'&&binding.hint&&binding.hint.providerId!==result.settlements.find(s=>s.operationKey===binding.operationKey)?.receiptId)throw changed();
    if(binding.kind==='PARTIAL_REFUND'){
-    if(binding.settlementReceiptId!==result.settlementReceiptId)throw changed();
+    if(binding.settlementReceiptId!==result.settlementReceiptId||binding.settlementScope!==null&&!isDeepStrictEqual(binding.settlementScope,result.settlements))throw changed();
     if(binding.hint&&!result.observedRefunds.some(r=>r.caseId===binding.returnId&&r.refundId===binding.hint?.providerId))throw changed();
    }
   }
@@ -106,20 +109,20 @@ export class MarketProviderReturnReviewService{
    // An identical replay for this return is the only allowed difference.
    const expected=snapshot.input.cases.find(c=>c.id===id)!;
    if(item.prior&&!isDeepStrictEqual(item.prior,proof))throw changed();
-   if(fresh.input.priorSettlements.length&&!isDeepStrictEqual(fresh.input.priorSettlements,settlements))throw changed();
+   if(fresh.input.priorSettlements.some(s=>!settlements.some(next=>isDeepStrictEqual(s,next))))throw changed();
    const normalized={...fresh.input,priorSettlements:snapshot.input.priorSettlements,cases:fresh.input.cases.map(c=>c.id===id?{...c,prior:expected.prior}:c)};
    if(!isDeepStrictEqual(fresh.cfg,snapshot.cfg)||!isDeepStrictEqual(normalized,snapshot.input))throw retry();
    // All successful receipts participate in the aggregate proof, including refunds of other
    // physical claims. Bind ownership before certifying the target, but do not alter any other claim.
+   await assertKnownSplitHints(tx,fresh.input.attemptId,fresh.cfg.shopId,receiptRoles,settlements);
    await tx.marketProviderReceiptIdentity.createMany({data:receiptRoles.map(r=>({...r,shopId:fresh.cfg.shopId,attemptId:fresh.input.attemptId})),skipDuplicates:true});
    const identities=await tx.marketProviderReceiptIdentity.findMany({where:{shopId:fresh.cfg.shopId,receiptId:{in:receiptRoles.map(r=>r.receiptId)}},
     orderBy:{receiptId:'asc'},select:{receiptId:true,kind:true,refundId:true,attemptId:true}});
    // Sorting in PostgreSQL may follow a locale; match by ID rather than collation.
    if(identities.length!==receiptRoles.length||!receiptRoles.every(r=>identities.some(i=>i.receiptId===r.receiptId&&
      i.attemptId===fresh.input.attemptId&&i.kind===r.kind&&i.refundId===r.refundId)))throw changed();
-   if(!fresh.input.priorSettlements.length){
-    await tx.marketProviderSettlementEvidence.createMany({data:settlements.map(s=>({...s,attemptId:fresh.input.attemptId,shopId:fresh.cfg.shopId}))});
-   }
+   const missing=settlements.filter(s=>!fresh.input.priorSettlements.some(old=>old.operationKey===s.operationKey));
+   if(missing.length)await tx.marketProviderSettlementEvidence.createMany({data:missing.map(s=>({...s,attemptId:fresh.input.attemptId,shopId:fresh.cfg.shopId}))});
    if(!item.prior){
     await tx.marketProviderReturnEvidence.create({data:{returnId:id,shopId:fresh.cfg.shopId,creditMinor:item.creditMinor,quantity:item.quantity,...proof}});
     await tx.auditLog.create({data:{userId:actor.sub,action:'MARKET_PROVIDER_RETURN_VERIFIED',entity:'MarketSandboxReturn',entityId:id,

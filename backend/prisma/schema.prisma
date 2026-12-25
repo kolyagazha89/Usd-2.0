@@ -2023,6 +2023,7 @@ enum MarketSandboxReturnDisposition {
 model MarketSandboxReturn {
   partialRefundIntent MarketProviderPostIssueIntent?
   additionalRefundIntent MarketProviderAdditionalRefundIntent?
+  splitRefundIntent MarketProviderSplitRefundIntent?
   fiscalEvidence MarketProviderReturnEvidence?
   id             String                          @id @default(uuid())
   orderId        String
@@ -2485,6 +2486,9 @@ model StudioCommentReport {
 model MarketProviderTestAttempt {
   postIssueIntents MarketProviderPostIssueIntent[]
   additionalRefundIntents MarketProviderAdditionalRefundIntent[]
+  splitSettlementIntents MarketProviderSplitSettlementIntent[]
+  splitRefundIntents MarketProviderSplitRefundIntent[]
+  receiptScopeClaims MarketProviderReceiptScopeClaim[]
   receiptIdentities MarketProviderReceiptIdentity[]
   settlementEvidence MarketProviderSettlementEvidence[]
   physicalReturns MarketSandboxReturn[]
@@ -2609,6 +2613,7 @@ model MarketCdekSandboxShipment {
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
   actions MarketCdekSandboxAction[]
+  handover MarketCdekSandboxHandover?
   order           MarketOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
   acceptedQuote   MarketAcceptedDeliveryQuote @relation(fields:[acceptedQuoteId],references:[quoteId],onDelete:Restrict)
 }
@@ -2621,7 +2626,24 @@ model MarketCdekSandboxAction {
   documentId String? @unique @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   shipment MarketCdekSandboxShipment @relation(fields:[shipmentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  handover MarketCdekSandboxHandover?
   @@id([shipmentId,kind])
+}
+
+// Operator's isolated handover to the carrier, not receipt by the customer.
+model MarketCdekSandboxHandover {
+  shipmentId String @id
+  documentId String @unique @db.Uuid
+  requestKey String @unique @db.Uuid
+  actorId String
+  version Int
+  providerId String @unique
+  trackingNumber String @unique
+  observedAt DateTime @db.Timestamptz(3)
+  documentSha256 String @db.VarChar(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  shipment MarketCdekSandboxShipment @relation(fields:[shipmentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  action MarketCdekSandboxAction @relation(fields:[documentId],references:[documentId],onDelete:Restrict,onUpdate:Restrict)
 }
 
 // Read-only, test-shop fiscal evidence for a physically quarantined return. Not a refund instruction.
@@ -2736,4 +2758,70 @@ model MarketProviderAdditionalRefundHint {
   providerId String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   intent MarketProviderAdditionalRefundIntent @relation(fields:[intentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+}
+
+// One permit per unambiguous immutable ISSUE group. A lost provider reply never re-opens it.
+model MarketProviderSplitSettlementIntent {
+  id String @id
+  attemptId String
+  operationKey String
+  actorId String
+  shopId String
+  paymentId String
+  prepaymentReceiptId String
+  quote Json
+  scopeDigest String
+  totalMinor Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  attempt MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  hint MarketProviderSplitSettlementHint?
+  @@unique([attemptId,operationKey])
+}
+model MarketProviderSplitSettlementHint {
+  intentId String @id
+  providerId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  intent MarketProviderSplitSettlementIntent @relation(fields:[intentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+}
+
+// Shared ownership reservation for observed receipts and unverified split response hints.
+// This row is an interlock, not evidence that a fiscal receipt was registered.
+model MarketProviderReceiptScopeClaim {
+  shopId String
+  receiptId String
+  attemptId String
+  kind String
+  operationKey String?
+  attempt MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([shopId,receiptId])
+  @@index([attemptId])
+}
+
+// Aggregate split handover scope, never an arbitrary representative settlement receipt.
+model MarketProviderSplitRefundIntent {
+  id String @id
+  attemptId String
+  kind String @default("PARTIAL_REFUND")
+  returnId String @unique
+  actorId String
+  operationKey String?
+  shopId String
+  paymentId String
+  prepaymentReceiptId String
+  settlementReceiptId String?
+  settlementScope Json
+  quote Json
+  totalMinor Int
+  priorReturnedMinor Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  attempt MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  physicalReturn MarketSandboxReturn @relation(fields:[returnId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  hint MarketProviderSplitRefundHint?
+  @@index([attemptId])
+}
+model MarketProviderSplitRefundHint {
+  intentId String @id
+  providerId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  intent MarketProviderSplitRefundIntent @relation(fields:[intentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
 }

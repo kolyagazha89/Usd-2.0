@@ -42,7 +42,7 @@ export class MarketOrderBoardService{
    const [rows,total,events]=await Promise.all([
     tx.marketOrder.findMany({where,skip:cursor*limit,take:limit+1,orderBy:[{createdAt:'desc'},{id:'desc'}],
      select:{id:true,state:true,currency:true,totalMinor:true,createdAt:true,expiresAt:true,
-      checkout:{select:{totalMinor:true,method:true,locationLabel:true,eventId:true,destination:true}},providerTestAttempt:{select:{id:true}},cdekSandboxShipment:{select:{id:true}},warehouse:{select:{name:true}},
+      checkout:{select:{totalMinor:true,method:true,locationLabel:true,eventId:true,destination:true}},providerTestAttempt:{select:{id:true}},cdekSandboxShipment:{select:{id:true,handover:{select:{createdAt:true}}}},warehouse:{select:{name:true}},
       paidCancellation:{select:{approval:{select:{totalMinor:true}},createdAt:true}},shipment:{select:{state:true}},sandboxIssue:{select:{issuedAt:true}},
       offlineLocks:{where:{state:'HELD'},select:{batchId:true},take:1},
       lines:{select:{id:true,title:true,variant:true,quantity:true,issuedQuantity:true}},
@@ -76,7 +76,7 @@ export class MarketOrderBoardService{
     paidCancellation:row.paidCancellation?{createdAt:row.paidCancellation.createdAt,totalMinor:row.paidCancellation.approval.totalMinor}:null,expiresAt:row.state==='HELD'?row.expiresAt:null,grossMinor:row.checkout?.totalMinor??row.totalMinor,
     providerOrder:!!row.providerTestAttempt,cdekOrder:row.checkout?.destination==='CDEK'||!!row.cdekSandboxShipment,
     warehouse:row.warehouse.name,pointLabel:row.checkout?.locationLabel??null,method:row.checkout?.method??null,eventId:row.checkout?.eventId??null,items:row.lines,
-    fulfillment:orderBoardProgress({state:row.state,method:row.checkout?.method??null,shipment:row.shipment?.state??null,
+    fulfillment:orderBoardProgress({state:row.state,method:row.checkout?.method??null,shipment:row.cdekSandboxShipment?.handover?'SENT':row.shipment?.state??null,
      localHold:Boolean(row.offlineLocks.length),issued:Boolean(row.sandboxIssue?.issuedAt),lines:row.lines}),
     returns:returnBoardTotals(statuses.filter(item=>item.orderId===row.id).map(item=>({state:item.state,count:item._count._all}))),
    }));

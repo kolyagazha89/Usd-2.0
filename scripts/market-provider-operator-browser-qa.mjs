@@ -18,17 +18,18 @@ const server=createServer(async(req,res)=>{
  res.writeHead(200,{'Content-Type':type??'application/octet-stream'}).end(body)}catch{res.writeHead(500).end()}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
-try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){for(const action of ['refund','shipment','cdek-refund','cdek-refund-conflict','cdek-refund-conflict-blocked']){
+try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Number)){for(const action of (process.env.USD_QA_ACTIONS??'refund,shipment,handover,handover-wrong-ack,cdek-refund,cdek-refund-conflict,cdek-refund-conflict-blocked').split(',')){
  const ctx=await browser.newContext({viewport:{width,height:900},reducedMotion:'reduce',serviceWorkers:'block'});try{
  const id='fixture-admin-order',order='/market/admin/sandbox/orders/'+id,ship='/market/admin/sandbox/cdek/'+id,point={id:'wh',name:'Учебный склад',isActive:true};
  const providerId='39e94f35-0ba8-4efb-9254-abc2459f0859',sellerReference='USDT-123456789012345678901234567890ab',user={id:'fixture-admin',role:'ADMIN',email:'qa@example.invalid'};
  const combo=action.startsWith('cdek-refund');
  let refund=false,shipment=combo,applied=false,verified=combo,refundVerified=false,starts=0,applies=0,reconciles=0,waybill=false,cancel=combo,cancelVerified=combo,printPosts=0,deletes=0,preflightRefused=false,conflict=false;
  const docId='96596abb-8671-44ed-82cd-a3f0ae3ee11d';
+ let handed=false,handoverPosts=0,hideHandover=false;
  let holdParent=false,releaseParent=null,staleShipment=null,queuedChecks=0,releaseFresh=null,holdChild=action.startsWith('cdek-refund-conflict'),releaseChild=null,forceBlocked=false;
- const docs=()=>({test:true,orderId:id,reviewOnly:conflict,canPrint:!cancel&&!conflict,canCancel:!cancel&&!conflict,waybill:waybill?{kind:'WAYBILL',state:'ACCEPTED',documentId:docId}:null,cancel:cancel?{kind:'CANCEL',state:cancelVerified?'CONFIRMED':'UNKNOWN',documentId:null}:null});
+ const docs=()=>({test:true,orderId:id,reviewOnly:conflict,canPrint:!cancel&&!conflict,canCancel:!handed&&!cancel&&!conflict,waybill:waybill?{kind:'WAYBILL',state:'ACCEPTED',documentId:docId}:null,cancel:cancel?{kind:'CANCEL',state:cancelVerified?'CONFIRMED':'UNKNOWN',documentId:null}:null});
  const refunded=()=>({test:true,state:refundVerified?'SUCCEEDED':'PENDING',fiscalState:refundVerified?'REGISTERED':'AWAITING',currency:'RUB',totalMinor:227010,applied});
- const shipped=()=>({test:true,orderId:id,documentsEnabled:true,state:conflict?'REVIEW':verified?'TRACKING':'UNKNOWN',sellerReference,providerId:verified?providerId:null,trackingNumber:verified?'1234567890':null,carrierState:conflict?'DELIVERED':combo?'UNKNOWN':verified?'REGISTERED':null,carrierStatus:conflict?'DELIVERED':combo?'REMOVED':verified?'CREATED':null,observedAt:verified?'2026-12-24T11:00:00Z':null});
+ const shipped=()=>({test:true,orderId:id,documentsEnabled:true,handoverEnabled:action.startsWith('handover'),state:conflict?'REVIEW':verified?'TRACKING':'UNKNOWN',sellerReference,providerId:verified?providerId:null,trackingNumber:verified?'1234567890':null,carrierState:conflict?'DELIVERED':combo?'UNKNOWN':verified?'REGISTERED':null,carrierStatus:conflict?'DELIVERED':combo?'REMOVED':verified?'CREATED':null,observedAt:verified?'2026-12-24T11:00:00Z':null});
  await ctx.route('**/*',async r=>{
   const req=r.request(),url=new URL(req.url()),p=url.pathname;
   if(url.origin===base)return r.continue();if(!isCandidateApiRequest(url))return r.abort();
@@ -50,6 +51,16 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   if(p===order+'/provider-refund/reconcile'){reconciles++;refundVerified=true;return r.fulfill({json:refunded()})}
   if(p===order+'/provider-refund/confirm-cancellation'){applies++;assert.deepEqual(req.postDataJSON(),{confirmed:true});applied=true;return r.abort('failed')}
   if(p===ship){if(req.method()==='POST'){starts++;assert.deepEqual(req.postDataJSON(),{version:1,confirmed:true});shipment=true;return r.abort('failed')}const result=staleShipment??shipped();staleShipment=null;return r.fulfill({json:result})}
+  if(p===ship+'/handover'){
+   assert.ok(action.startsWith('handover'));
+   if(req.method()==='POST'){
+    handoverPosts++;const b=req.postDataJSON();assert.equal(b.confirmed,true);assert.equal(b.version,1);assert.equal(b.documentId,docId);assert.equal(b.trackingNumber,'1234567890');assert.match(b.requestKey,/^[a-f0-9-]{36}$/);
+    handed=true;hideHandover=true;
+    if(action==='handover-wrong-ack')return r.fulfill({json:{test:true,orderId:id,version:1,documentId:docId,available:false,handover:{at:'2026-12-24T11:10:00Z',trackingNumber:'9876543210'}}});
+    return r.abort('failed');
+   }
+   return r.fulfill({json:{test:true,orderId:id,version:1,documentId:waybill?docId:null,available:waybill&&(!handed||hideHandover),handover:handed&&!hideHandover?{at:'2026-12-24T11:10:00Z',trackingNumber:'1234567890'}:null}});
+  }
   if(p===ship+'/actions'){
    if(holdChild){holdChild=false;await new Promise(resolve=>{const timer=setTimeout(resolve,20000);releaseChild=()=>{clearTimeout(timer);resolve();};});}
    return r.fulfill({json:docs()});
@@ -111,6 +122,30 @@ try{for(const width of (process.env.USD_QA_WIDTHS??'390,1440').split(',').map(Nu
   await page.screenshot({path:join(out,engine+'-waybill-'+width+'.png')});
   const download=page.waitForEvent('download');await button('Скачать накладную PDF').click();
   const file=await download;assert.equal(file.suggestedFilename(),'USD-CDEK-test.pdf');assert.match((await readFile(await file.path())).toString(),/^%PDF/);
+  if(action.startsWith('handover')){
+   await page.getByRole('textbox',{name:'Трек с накладной'}).fill('9876543210');
+   await page.getByRole('checkbox',{name:'Подтверждаю передачу всех тестовых посылок перевозчику'}).check();
+   assert.ok(await button('Отметить тестовую передачу').isDisabled());
+   await page.getByRole('textbox',{name:'Трек с накладной'}).fill('1234567890');
+   await page.getByRole('checkbox',{name:'Подтверждаю передачу всех тестовых посылок перевозчику'}).check();
+   await page.getByText('Передача перевозчику',{exact:true}).scrollIntoViewIfNeeded();
+   await page.screenshot({path:join(out,engine+'-handover-form-'+width+'.png')});
+   await button('Отметить тестовую передачу').click();
+   await page.getByText('Передача пока не подтверждена. Проверьте запись, не повторяйте передачу.',{exact:true}).waitFor();
+   assert.equal(handoverPosts,1);assert.equal(await button('Отметить тестовую передачу').count(),0);
+   await page.reload();await button('Получение').click();await button('Заказы').click();await button('Операции с заказом').click();
+   await page.getByText('Передача пока не подтверждена. Проверьте запись, не повторяйте передачу.',{exact:true}).waitFor();
+   assert.equal(await button('Отметить тестовую передачу').count(),0);hideHandover=false;
+   await button('Проверить передачу').click();
+   await page.getByText('Передано перевозчику (тест)',{exact:true}).waitFor();
+   assert.equal(await button('Отметить тестовую передачу').count(),0);
+   await page.getByText('Товар списан из складского остатка. Получение покупателем и возврат средств не подтверждены.',{exact:true}).waitFor();
+   assert.equal(handoverPosts,1);assert.equal(deletes,0);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await page.screenshot({path:join(out,engine+'-handover-result-'+width+'.png')});
+   console.log(engine+' '+width+' handover: one confirmed local action after lost response, no buyer receipt or cancellation');
+   continue;
+  }
   await page.getByText('Отменить отправление СДЭК',{exact:true}).click();
   await page.getByRole('checkbox',{name:'Подтверждаю отмену отправления'}).check();await button('Отменить тестовую доставку').click();
   await button('Проверить документы').click();assert.equal(await button('Скачать накладную PDF').count(),0);

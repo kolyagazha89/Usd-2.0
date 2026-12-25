@@ -146,9 +146,9 @@ export async function source(
   version: number,
   reference: string,
   env: Env,
-  mode: 'SHIPMENT' | 'REFUND_EVIDENCE' = 'SHIPMENT',
+  mode: 'SHIPMENT' | 'REFUND_EVIDENCE' | 'HANDOVER' = 'SHIPMENT',
 ) {
-  await policy(tx, orderId, env, mode==='SHIPMENT');
+  await policy(tx, orderId, env, mode!=='REFUND_EVIDENCE');
   await lockOrder(tx, orderId);
   const order = await tx.marketOrder.findUnique({
     where: { id: orderId },
@@ -214,7 +214,7 @@ export async function source(
   )
     return changed();
   // A durable refund and a durable carrier intent are mutually exclusive under the same order lock.
-  if (mode==='SHIPMENT' && await tx.marketProviderTestRefund.findUnique({where:{attemptId:a.id},select:{id:true}})) return changed();
+  if (mode!=='REFUND_EVIDENCE' && await tx.marketProviderTestRefund.findUnique({where:{attemptId:a.id},select:{id:true}})) return changed();
   const quote = await tx.marketAcceptedDeliveryQuote.findUnique({
     where: {
       checkoutId_checkoutVersion: {
@@ -245,7 +245,7 @@ export async function source(
       onHand: number;
       reserved: number;
     }[]
-  >`SELECT l."inventoryId",l.quantity,i."onHand",i.reserved FROM "MarketOrderLine" l JOIN "MarketInventory" i ON l."inventoryId"=i.id JOIN "MarketSku" s ON i."skuId"=s.id JOIN "MarketProduct" p ON s."productId"=p.id WHERE l."orderId"=${orderId} ORDER BY p.id,s.id,i.id,l.id ${mode==='REFUND_EVIDENCE'?Prisma.sql`FOR SHARE OF p,s,l FOR NO KEY UPDATE OF i`:Prisma.sql`FOR SHARE OF p,s,i,l`}`;
+  >`SELECT l."inventoryId",l.quantity,i."onHand",i.reserved FROM "MarketOrderLine" l JOIN "MarketInventory" i ON l."inventoryId"=i.id JOIN "MarketSku" s ON i."skuId"=s.id JOIN "MarketProduct" p ON s."productId"=p.id WHERE l."orderId"=${orderId} ORDER BY p.id,s.id,i.id,l.id ${mode!=='SHIPMENT'?Prisma.sql`FOR SHARE OF p,s,l FOR NO KEY UPDATE OF i`:Prisma.sql`FOR SHARE OF p,s,i,l`}`;
   const moves = await tx.marketStockMovement.findMany({
     where: { orderId },
     select: {
@@ -489,13 +489,15 @@ export async function recordCarrierObservation(tx:Db,row:MarketCdekSandboxShipme
   if (prev!==undefined && at<prev) return row;
   const cancel=await tx.marketCdekSandboxAction.findUnique({where:{shipmentId_kind:{shipmentId:row.id,kind:'CANCEL'}},select:{state:true}});
   const confirmed=cancel?.state==='CONFIRMED';
+  const handed=await tx.marketCdekSandboxHandover.findUnique({where:{shipmentId:row.id},select:{shipmentId:true}});
   const contradictory=prev===at && row.carrierStatus!==evidence.carrierStatus;
   if (contradictory || (row.carrierState==='DELIVERED' && evidence.carrierState!=='DELIVERED' && !confirmed)) {
     return tx.marketCdekSandboxShipment.update({where:{id:row.id},data:{state:'REVIEW'}});
   }
   // Preserve the newest conflicting evidence and keep REVIEW until a separate manual resolution exists.
   // Never downgrade the immutable confirmed deletion or expose it as a new available cancellation.
-  const review = Boolean(cancel && row.state==='REVIEW') ||
+  const review = Boolean((cancel||handed) && row.state==='REVIEW') ||
+    Boolean(handed && evidence.carrierStatus==='REMOVED') ||
     Boolean(confirmed && evidence.carrierStatus!=='REMOVED');
   const saved=await tx.marketCdekSandboxShipment.update({
     where:{id:row.id},

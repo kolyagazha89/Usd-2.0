@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {money,providerId,verifyRead} from './contract.mjs';
 
-const waiting={state:'AWAITING'}, review={state:'REVIEW'};
+const waiting={state:'AWAITING'}, review={state:'REVIEW'},zero={value:'0.00',currency:'RUB'};
 function validId(id){try{return providerId(id);}catch{return null;}}
 function validPage(page,limit){return page?.type==='list'&&Array.isArray(page.items)&&page.items.length<=limit&&!page.next_cursor;}
 const idKey=x=>x?.id;
@@ -18,7 +18,7 @@ function paired(a,b,fields){
 }
 export async function readPostIssueLedger(get,input,cfg,receiptResult){
  const {quote,paymentId:pid,attemptId,targetId,cases,batches,priorSettlements}=input;
- const preflight=input.mode==='REFUND_PREFLIGHT';
+ const preflight=input.mode==='REFUND_PREFLIGHT',settling=['SETTLEMENT_PREFLIGHT','SETTLEMENT_OBSERVE'].includes(input.mode);
  providerId(pid);
  const payment=()=>get('/v3/payments/'+pid);
  const p=await payment();
@@ -56,9 +56,11 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
  const choices=batches.map(b=>finals.filter(r=>accepted(r,'payment',pid,b.quote,'full_payment','prepayment')==='REGISTERED'));
  if(choices.some(c=>c.length>1))return review;
  if(finals.some(r=>choices.filter(c=>c[0]?.id===r.id).length!==1))return review;
- if(choices.some(c=>!c.length))return waiting;
- const settlements=batches.map((b,i)=>({operationKey:b.operationKey,receiptId:choices[i][0].id,paymentReceiptId:pre[0].id,scopeDigest:createHash('sha256').update(JSON.stringify([b.quote.lines,b.quote.totalMinor])).digest('hex')}));
- if(priorSettlements.length&&!isDeepStrictEqual(priorSettlements,settlements))return review;
+ const settlements=batches.flatMap((b,i)=>choices[i].length?[{operationKey:b.operationKey,receiptId:choices[i][0].id,paymentReceiptId:pre[0].id,scopeDigest:createHash('sha256').update(JSON.stringify([b.quote.lines,b.quote.totalMinor])).digest('hex')}]:[]);
+ // A previously certified per-operation receipt remains sticky even when other groups are not yet registered.
+ if(priorSettlements.some(old=>{const now=settlements.find(s=>s.operationKey===old.operationKey);return now&&!isDeepStrictEqual(now,old);}))return review;
+ if(priorSettlements.some(old=>!settlements.some(s=>s.operationKey===old.operationKey)))return waiting;
+ if(!settling&&settlements.length!==batches.length)return waiting;
  const settlementReceiptId=settlements.length===1?settlements[0].receiptId:null;
  const receipts=new Set(pay.rows.map(idKey)),receiptRoles=new Map(pay.rows.map(r=>[r.id,{kind:r.id===pre[0].id?'PREPAYMENT':'SETTLEMENT',refundId:null}])),fiscalDocuments=new Set(),documents=new Map();
  function registerFiscal(r){
@@ -70,6 +72,16 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
   fiscalDocuments.add(key);documents.set(r.id,{receiptId:r.id,storageNumber:storage,documentNumber:doc});return true;
  }
  if(!pay.rows.every(registerFiscal))return review;
+ if(settling){
+  if(!batches.some(b=>b.operationKey===targetId)||batches.length<2)return review;
+  if(input.mode==='SETTLEMENT_PREFLIGHT'){
+   const refunds=await get('/v3/refunds?payment_id='+pid+'&limit=100');
+   if(!validPage(refunds,100)||refunds.items.length!==0||p.refunded_amount!==undefined&&!isDeepStrictEqual(p.refunded_amount,zero))return review;
+  }
+  if(!await lastPayment())return waiting;
+  return {state:'CONFIRMED',prepaymentReceiptId:pre[0].id,settlementReceiptId:settlements.find(s=>s.operationKey===targetId)?.receiptId??null,
+   settlements,receiptRoles:[...receiptRoles].map(([receiptId,role])=>({receiptId,...role})).sort((a,b)=>a.receiptId<b.receiptId?-1:1),documents:[...documents.values()]};
+ }
  const seenCases=new Set(),byCase=new Map(cases.map(c=>[c.id,c]));
  const page=await get('/v3/refunds?payment_id='+pid+'&limit=100');
  // Refuse to certify a payment based on a truncated or unbounded ledger.
@@ -109,7 +121,7 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
  if(preflight){
   const c=byCase.get(targetId);
   if(!c||c.prior||seenCases.has(targetId)||c.creditMinor<100||quote.totalMinor-sum-c.creditMinor<100||p.refundable!==true)return review;
-  if(!isDeepStrictEqual(p.refunded_amount,money(sum)))return waiting;
+  if(!isDeepStrictEqual(p.refunded_amount,sum===0?zero:money(sum)))return waiting;
   const latest=await payment();if(!matches(latest)||latest.refundable!==true||!isDeepStrictEqual(p.refunded_amount,latest.refunded_amount))return waiting;
   return {state:'CONFIRMED',prepaymentReceiptId:pre[0].id,settlementReceiptId,refundedMinor:sum,settlements,...proof};
  }

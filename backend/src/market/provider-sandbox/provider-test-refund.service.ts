@@ -144,6 +144,10 @@ export class MarketProviderTestRefundService {
    if(!providerIdentity&&state==='REVIEW')fiscal='REVIEW';
    const next=await tx.marketProviderTestRefund.update({where:{id:old.id},data:{state,fiscalState:fiscal,
     receiptId:providerIdentity?(old.receiptId??receiptId):old.receiptId,providerId:providerIdentity}});return view(next,!!o.paidCancellation);
+  }).catch((e:unknown)=>{
+   const err=e as {code?:string;meta?:{code?:string;driverAdapterError?:{cause?:{originalCode?:string}}}};
+   if(err?.code==='P2002'||err?.meta?.driverAdapterError?.cause?.originalCode==='23505'||err?.meta?.code==='23505')throw changed();
+   if(['P2034','P2028'].includes(err?.code??''))throw unavailable();throw e;
   });
  }
  async apply(actor:Actor,orderId:string,confirmed:boolean){

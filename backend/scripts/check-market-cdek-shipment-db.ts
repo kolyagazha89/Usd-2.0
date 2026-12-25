@@ -1,5 +1,7 @@
 /** Explicit isolated PostgreSQL integration test. No production settings, carrier account, live network, purchases or shipment. */
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
 import { randomUUID } from 'node:crypto';
 import {MarketPaidCancellationService,assessCancellation,cancellationOrder} from '../src/market/market-paid-cancellation.service';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -17,12 +19,13 @@ import {
 } from '../src/market/delivery/cdek-shipment-wire';
 import { createOrderPreview } from '../src/market/delivery/order-preview.module';
 import {readActions,startAction,downloadWaybill,bindWaybill,reconcileRemoval} from '../src/market/delivery/cdek-shipment-actions';
+import {registerHandover,readHandover} from '../src/market/delivery/cdek-test-handover';
 import {CdekWaybillWire} from '../src/market/delivery/cdek-waybill-wire';
 import {MarketProviderTestRefundService,providerRefundCapability} from '../src/market/provider-sandbox/provider-test-refund.service';
 import {fiscalLines} from '../src/market/provider-sandbox/sandbox-provider.mjs';
 import type {PrismaService} from '../src/prisma/prisma.service';
 import type {AuthenticatedRequest} from '../src/auth/authenticated-request';
-async function run(mode:'tracking'|'refund'|'conflict'|'preconflict') {
+async function run(mode:'tracking'|'refund'|'conflict'|'preconflict'|'handover'|'handover-race') {
   const value = process.env.USD_MARKET_CDEK_SHIPMENT_TEST_DATABASE_URL;
   if (!value) throw new Error('Temporary test DB required');
   const url = new URL(value);
@@ -206,7 +209,7 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict') {
       status = 'CREATED',
       time = new Date(Date.now() - 10000),
       lost = true;
-    const tracking=String(Date.now())+String(mode==='tracking'?1:mode==='refund'?2:mode==='conflict'?3:4);
+    const tracking=String(Date.now())+String(mode==='tracking'?1:mode==='refund'?2:mode==='conflict'?3:mode==='preconflict'?4:mode==='handover'?5:6);
     const carrierHttp:typeof fetch = async (input,opts) => {
         const url = new URL(String(input));
         assert.equal(url.origin, 'https://api.edu.cdek.ru');
@@ -375,8 +378,8 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict') {
     assert.equal(reconciled.trackingNumber, tracking);
     assert.equal(reconciled.carrierState, 'REGISTERED');
     const docEnv={...env,USD_CDEK_SANDBOX_DOCUMENTS_ENABLED:'true'},docId=randomUUID(),badId=randomUUID();
-    let printPosts=0,deletes=0,destMismatch=false,docGets=0;
-    const fakePrint:CdekWaybillWire = new CdekWaybillWire(async()=>'synthetic',async (u,o)=>{
+    let printPosts=0,deletes=0,destMismatch=false,docGets=0,removeDuringPdf=false;
+    const fakePrintHttp:typeof fetch=async (u,o)=>{
       const url=new URL(String(u));
       assert.equal(url.origin,'https://api.edu.cdek.ru');
       if(o?.method==='POST'){
@@ -391,11 +394,12 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict') {
         deletes++;return new Response(null,{status:404});
       }
       if(url.pathname==='/v2/print/orders/'+docId+'.pdf'){
-        docGets++;return new Response('%PDF-1.4 fixture %%EOF',{headers:{'Content-Type':'application/pdf'}});
+        docGets++;if(removeDuringPdf)status='REMOVED';return new Response('%PDF-1.4 fixture %%EOF',{headers:{'Content-Type':'application/pdf'}});
       }
       assert.equal(url.pathname,'/v2/print/orders/'+docId);
       return Response.json({entity:{uuid:docId,orders:[{order_uuid:destMismatch?badId:providerId,cdek_number:tracking}]},requests:[{type:'GET',state:'SUCCESSFUL'}]});
-    });
+    };
+    const fakePrint=new CdekWaybillWire(async()=>'synthetic',fakePrintHttp);
     const transport={shipment:dispatch,paper:fakePrint};
     const start=(kind:'WAYBILL'|'CANCEL',e=docEnv,actor=admin.id)=>startAction(db,transport,actor,order.id,kind,true,e);
     await assert.rejects(start('WAYBILL',{...docEnv,NODE_ENV:'production'}),/HIDDEN/);
@@ -421,6 +425,77 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict') {
     await bindWaybill(db,transport,admin.id,order.id,docId,docEnv);
     assert.match((await downloadWaybill(db,transport,admin.id,order.id,docEnv)).toString(),/^%PDF/);
     assert.equal(docGets,1);
+    if(mode==='handover'||mode==='handover-race'){
+      const he={...docEnv,USD_CDEK_SANDBOX_HANDOVER_ENABLED:'true'};
+      const input={confirmed:true as const,version:accepted.plan.version,trackingNumber:tracking,documentId:docId,requestKey:randomUUID()};
+      const send=(i=input,e=he,actor=admin.id)=>registerHandover(db,transport,actor,order.id,i,e);
+      const stockNow=()=>db.marketInventory.findUniqueOrThrow({where:{id:stock.id},select:{onHand:true,reserved:true}});
+      const state=()=>readHandover(db,admin.id,order.id,he);
+      await assert.rejects(send(input,docEnv),/HIDDEN/);
+      await assert.rejects(send(input,{...he,NODE_ENV:'production'}),/HIDDEN/);
+      await assert.rejects(send(input,he,user.id),/HIDDEN/);
+      await assert.rejects(send({...input,documentId:badId}),/ORDER_CHANGED/);
+      await assert.rejects(send({...input,trackingNumber:'123456789'}),/ORDER_CHANGED/);
+      await assert.rejects(send({...input,version:input.version+1}),/ORDER_CHANGED/);
+      wrong=true;await assert.rejects(send(),/BINDING/);wrong=false;
+      destMismatch=true;await assert.rejects(send(),/BINDING/);destMismatch=false;
+      status='DELIVERED';await assert.rejects(send(),/ORDER_CHANGED/);status='CREATED';
+      removeDuringPdf=true;await assert.rejects(send(),/ORDER_CHANGED/);removeDuringPdf=false;status='CREATED';
+      await db.marketInventory.update({where:{id:stock.id},data:{reserved:1}});
+      await assert.rejects(send(),/ORDER_CHANGED/);
+      await db.marketInventory.update({where:{id:stock.id},data:{reserved:2}});
+      assert.equal((await state()).handover,null);assert.deepEqual(await stockNow(),{onHand:5,reserved:2});
+      if(mode==='handover-race'){
+       await Promise.allSettled([start('CANCEL'),send()]);
+       const recorded=(await state()).handover, cancellation=(await readActions(db,admin.id,order.id,docEnv)).cancel;
+       assert.notEqual(!!recorded,!!cancellation);
+       if(recorded){assert.equal(deletes,0);assert.deepEqual(await stockNow(),{onHand:3,reserved:0});}
+       else {assert.equal(deletes,1);assert.deepEqual(await stockNow(),{onHand:5,reserved:2});await assert.rejects(send(),/ORDER_CHANGED/);}
+       console.log('PASS CDEK simultaneous handover and cancellation: mutually exclusive stock/dispatch effects');return;
+      }
+      const saved={...process.env}, oldFetch=globalThis.fetch;
+      Object.assign(process.env,he);
+      globalThis.fetch=async(href,opts)=>{
+       assert.equal(opts?.method,'GET','handover uses only mocked read operations');
+       return String(href).includes('/print/orders/')?fakePrintHttp(href,opts):carrierHttp(href,opts);
+      };
+      try{
+       const appmod=require('@nestjs/testing'),common=require('@nestjs/common'),request=require('supertest');
+       const {CdekSandboxShipmentController}=require('../dist/market/delivery/cdek-shipment.module.js');
+       const {PrismaService:PrismaToken}=require('../dist/prisma/prisma.service.js');
+       const module=await appmod.Test.createTestingModule({controllers:[CdekSandboxShipmentController],providers:[{provide:PrismaToken,useValue:db}]}).compile();
+       const app=module.createNestApplication();app.useGlobalPipes(new common.ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));
+       app.use((req:any,_res:any,next:any)=>{req.user={sub:req.header('x-fixture-user')??admin.id,role:'ADMIN'};next();});
+       await app.init();const http=request(app.getHttpServer()),route='/market/admin/sandbox/cdek/'+order.id+'/handover';
+       try{
+        await http.get(route).set('x-fixture-user',user.id).expect(404);
+        await http.post(route).send({...input,confirmed:false}).expect(400);
+        const first=await Promise.all([http.post(route).send(input),http.post(route).send(input)]);
+        first.forEach(r=>{assert.equal(r.status,201,r.text);assert.equal(r.body.handover.trackingNumber,tracking);});
+        await http.get(route).expect('Cache-Control','private, no-store').expect(200).expect(rs=>assert.equal(rs.body.available,false));
+        await http.post(route).send({...input,requestKey:randomUUID()}).expect(409);
+       }finally{await app.close();}
+      }finally{globalThis.fetch=oldFetch;for(const k of Object.keys(he))if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}
+      const h=await db.marketCdekSandboxHandover.findUniqueOrThrow({where:{shipmentId:(await db.marketCdekSandboxShipment.findUniqueOrThrow({where:{orderId:order.id}})).id}});
+      assert.equal(h.actorId,admin.id);assert.equal(h.documentId,docId);assert.match(h.documentSha256,/^[a-f0-9]{64}$/);
+      assert.equal(await db.marketStockMovement.count({where:{orderId:order.id,kind:'COURIER_SEND'}}),1);
+      assert.deepEqual(await stockNow(),{onHand:3,reserved:0});
+      assert.equal((await state()).available,false);assert.equal((await readActions(db,admin.id,order.id,docEnv)).canCancel,false);
+      await assert.rejects(start('CANCEL'),/ORDER_CHANGED/);assert.equal(deletes,0);
+      assert.equal((await db.marketOrderLine.findFirstOrThrow({where:{orderId:order.id}})).issuedQuantity,0);
+      // The old release reader cannot make an already moved order cancellable, even if passed positive cancellation evidence.
+      const legacyCheck=assessCancellation(await db.marketOrder.findUniqueOrThrow({where:{id:order.id},select:cancellationOrder}),true);
+      assert.ok('blocked' in legacyCheck&&legacyCheck.blocked.includes('уже отгружен'));
+      await assert.rejects(db.$executeRaw`UPDATE "MarketCdekSandboxHandover" SET version=version+1 WHERE "shipmentId"=${h.shipmentId}`,/immutable CDEK handover/);
+      status='DELIVERED';time=new Date(Date.now()+1);
+      await reconcileCdekSandboxShipment(db,dispatch,order.id,undefined,env,admin.id);
+      assert.equal((await db.marketOrderLine.findFirstOrThrow({where:{orderId:order.id}})).issuedQuantity,0);
+      status='REMOVED';time=new Date(time.getTime()+1);
+      assert.equal((await reconcileCdekSandboxShipment(db,dispatch,order.id,undefined,env,admin.id)).state,'REVIEW');
+      assert.deepEqual(await stockNow(),{onHand:3,reserved:0});assert.equal(await db.marketStockMovement.count({where:{orderId:order.id,kind:'RELEASE'}}),0);
+      assert.equal(posts,1);assert.equal(printPosts,1);
+      console.log('PASS CDEK checked handover: Nest HTTP, exact transport+PDF, single immutable movement, role/flags, duplicate/cancel, observed delivery/removal never issues or releases goods');return;
+    }
     // External cabinet removed the shipment after our last REGISTERED snapshot. A still-bound PDF is stale.
     status='REMOVED';time=new Date(Date.now());
     await assert.rejects(downloadWaybill(db,transport,admin.id,order.id,docEnv),/ORDER_CHANGED/);
@@ -605,7 +680,7 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict') {
     await db.$disconnect();
   }
 }
-(async()=>{for(const mode of ['tracking','refund','conflict','preconflict'] as const)await run(mode);})().catch((e) => {
+(async()=>{for(const mode of ['tracking','refund','conflict','preconflict','handover','handover-race'] as const)await run(mode);})().catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });

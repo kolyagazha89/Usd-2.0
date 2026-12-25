@@ -2,7 +2,7 @@ type Operation={available:boolean;existing:boolean;version:number};
 type RefundCapability=Operation&{totalMinor:number;carrierCancellation?:'CONFIRMED'|'BLOCKED'};
 export type ProviderOperations={test:true;orderId:string;state:'HELD'|'TEST_PAID'|'CANCELLED'|'EXPIRED';providerOrder:boolean;cdekOrder:boolean;refund:RefundCapability|null;shipment:Operation|null};
 export type ProviderRefund={state:'SUBMITTED'|'PENDING'|'SUCCEEDED'|'CANCELED'|'REVIEW';fiscalState:'UNVERIFIED'|'AWAITING'|'REGISTERED'|'REVIEW';totalMinor:number;applied:boolean};
-export type ProviderShipment={documentsEnabled?:boolean;state:'SUBMITTED'|'UNKNOWN'|'ACKNOWLEDGED'|'TRACKING'|'REVIEW';sellerReference:string;providerId:string|null;trackingNumber:string|null;carrierState:'REGISTERED'|'AT_PICKUP'|'IN_TRANSIT'|'DELIVERED'|'NOT_DELIVERED'|'UNKNOWN'|null;observedAt:string|null;carrierStatus?:string|null};
+export type ProviderShipment={documentsEnabled?:boolean;handoverEnabled?:boolean;state:'SUBMITTED'|'UNKNOWN'|'ACKNOWLEDGED'|'TRACKING'|'REVIEW';sellerReference:string;providerId:string|null;trackingNumber:string|null;carrierState:'REGISTERED'|'AT_PICKUP'|'IN_TRANSIT'|'DELIVERED'|'NOT_DELIVERED'|'UNKNOWN'|null;observedAt:string|null;carrierStatus?:string|null};
 const object=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const integer=(x:unknown,min:number,max:number):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max;
 export const shipmentCandidate=(x:unknown):x is string=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
@@ -32,7 +32,7 @@ export function providerShipment(raw:unknown,orderId:string):ProviderShipment|nu
  if(raw.providerId!==null&&!shipmentCandidate(raw.providerId)||raw.trackingNumber!==null&&(typeof raw.trackingNumber!=='string'||!/^\d{5,24}$/.test(raw.trackingNumber))||raw.carrierState!==null&&!['REGISTERED','AT_PICKUP','IN_TRANSIT','DELIVERED','NOT_DELIVERED','UNKNOWN'].includes(raw.carrierState as string)||raw.observedAt!==null&&(typeof raw.observedAt!=='string'||!Number.isFinite(Date.parse(raw.observedAt))))return null;
  if(raw.carrierStatus!==undefined&&raw.carrierStatus!==null&&(typeof raw.carrierStatus!=='string'||!/^[A-Z0-9_]{1,96}$/.test(raw.carrierStatus)))return null;
  if(raw.state==='TRACKING'&&(!raw.providerId||!raw.trackingNumber||!raw.carrierState||!raw.observedAt)||raw.state==='ACKNOWLEDGED'&&!raw.providerId)return null;
- return {documentsEnabled:raw.documentsEnabled===true,state:raw.state as ProviderShipment['state'],sellerReference:raw.sellerReference,providerId:raw.providerId as string|null,trackingNumber:raw.trackingNumber as string|null,carrierState:raw.carrierState as ProviderShipment['carrierState'],observedAt:raw.observedAt as string|null,carrierStatus:raw.carrierStatus as string|null|undefined};
+ return {documentsEnabled:raw.documentsEnabled===true,handoverEnabled:raw.handoverEnabled===true,state:raw.state as ProviderShipment['state'],sellerReference:raw.sellerReference,providerId:raw.providerId as string|null,trackingNumber:raw.trackingNumber as string|null,carrierState:raw.carrierState as ProviderShipment['carrierState'],observedAt:raw.observedAt as string|null,carrierStatus:raw.carrierStatus as string|null|undefined};
 }
 export type OperatorSnapshot={capability:ProviderOperations;refund:ProviderRefund|null;shipment:ProviderShipment|null};
 export type OperatorAction='refund-start'|'refund-apply'|'refund-reconcile'|'shipment-start'|'shipment-reconcile';
