@@ -12,9 +12,9 @@ const media=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.met
 const server=createServer(async(req,res)=>{try{const file=resolve(dist,'.'+new URL(req.url,'http://localhost').pathname);if(!file.startsWith(dist+sep)&&file!==dist){res.writeHead(403).end();return}const ext=extname(file)||'.html',data=await readFile(extname(file)?file:resolve(dist,'index.html'));res.writeHead(200,{'Content-Type':types[ext]||'application/octet-stream'}).end(data)}catch{res.writeHead(404).end()}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
 const workId='44f33333-aaaa-4bbb-8ccc-ddddeeeeeeee',photo='11f33333-aaaa-4bbb-8ccc-ddddeeeeeeee',targetPosition=240,rare='Редкая калибровка RTA',targetCity='Ясный';
-const localized=process.env.USD_STUDIO_LOCALE_QA==='1';
+const localized=process.env.USD_STUDIO_LOCALE_QA==='1',legacyIds=['legacy-студия','legacy-'+ 'x'.repeat(130)];
 const city=(i)=>i===0?'Тюмень':i===1?'Ёлки':localized&&i===2?'Өфө':localized&&i===3?'өфө':i===targetPosition?targetCity:'Город '+String(i%128).padStart(3,'0');
-const studio=(i)=>({id:'studio-'+String(i).padStart(8,'0')+'-aaaa-4bbb-8ccc-ddddeeeeeeee',name:'Студия '+String(i).padStart(3,'0'),description:'Настройка автозвука и профессиональная установка.',tier:'STUDIO',studioPlacement:'USD_PRO',sortOrder:i,isPublished:true,isActive:true,ownerVisibilityVersion:1,studioProfile:{city:city(i),verifiedOn:'2026-12-24',services:i===targetPosition?[rare,'Диагностика']:['Настройка DSP','Установка акустики'],contactUrl:'https://example.test/contact',...(i%24===0?{works:[{id:workId,title:'Проект '+i,description:'Только точное чтение проекта.',photos:[{id:photo,caption:'Фронт'}]}]}:{})}});
+const studio=(i)=>({id:localized&&i>=241&&i<=242?legacyIds[i-241]:'studio-'+String(i).padStart(8,'0')+'-aaaa-4bbb-8ccc-ddddeeeeeeee',name:'Студия '+String(i).padStart(3,'0'),description:'Настройка автозвука и профессиональная установка.',tier:'STUDIO',studioPlacement:'USD_PRO',sortOrder:i,isPublished:true,isActive:true,ownerVisibilityVersion:1,studioProfile:{city:city(i),verifiedOn:'2026-12-24',services:i===targetPosition?[rare,'Диагностика']:['Настройка DSP','Установка акустики'],contactUrl:'https://example.test/contact',...(i%24===0||localized&&i>=241&&i<=242?{works:[{id:localized&&i>=241&&i<=242?'project-1':workId,title:'Проект '+i,description:'Только точное чтение проекта.',photos:[{id:photo,caption:'Фронт'}]}]}:{})}});
 const source=Array.from({length:263},(_,i)=>studio(i)),target=source[targetPosition],official={id:'official-1',name:'Официальный партнёр UTC',description:'Партнёр чемпионата',tier:'STUDIO',studioPlacement:'PARTNERS',isPublished:true,isActive:true};
 const normalize=v=>v.normalize('NFKC').trim().replace(/\s+/g,' ').replace(/[A-ZА-ЯЁ]/g,c=>c.toLowerCase()).replaceAll('ё','е');
 const pageMeta=(page,size,total)=>({protocol:1,enabled:true,page,pageSize:size,total,previousPage:page>0?Math.min(page-1,Math.max(0,Math.ceil(total/size)-1)):null,nextPage:page<Math.ceil(total/size)-1?page+1:null});
@@ -23,7 +23,7 @@ try{for(const width of getCandidateQaOptions().widths){
  const ctx=await browser.newContext({viewport:{width,height:width<=740?780:960},reducedMotion:'reduce',serviceWorkers:'block'});
  try{
  let newer=true,feature=true,malformed=false,markerInvalid=false,activeRows=source,hold=null,release,owner=false,detailMissing=false;
- const requests={settings:[],list:[],cities:[],details:[],work:[]},calls=()=>[requests.list.length,requests.details.length,requests.work.length,requests.cities.length];
+ const requests={settings:[],list:[],cities:[],details:[],work:[],discussion:[]},calls=()=>[requests.list.length,requests.details.length,requests.work.length,requests.cities.length];
  const person={id:'fixture-studio-owner',email:'studio-owner@example.invalid',role:'PARTICIPANT'};
  await ctx.addInitScript(()=>{localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')});
  await ctx.route('**/*',async r=>{
@@ -47,12 +47,12 @@ try{for(const width of getCandidateQaOptions().widths){
    const items=feature?[...new Map(activeRows.map(row=>[normalize(row.studioProfile.city),row.studioProfile.city])).values()].filter(c=>normalize(c).includes(normalize(q))).sort((a,b)=>normalize(a).localeCompare(normalize(b),'ru')):[];
    return r.fulfill({json:{...pageMeta(page,100,items.length),enabled:feature,items:items.slice(page*100,page*100+100)}});
   }
-  const project=path.match(/^\/studios\/public\/([^/]+)\/works\/([^/]+)$/);if(project){const [,id,key]=project;requests.work.push([id,key]);const row=activeRows.find(row=>row.id===id),work=row?.studioProfile.works?.find(w=>w.id===key);return r.fulfill({json:{protocol:1,enabled:feature,item:feature&&work?{...row,studioProfile:{...row.studioProfile,works:[work]}}:null}})}
-  const detail=path.match(/^\/studios\/public\/([^/]+)$/);if(detail){const id=detail[1];requests.details.push(id);return r.fulfill({json:{protocol:1,enabled:feature,item:feature&&!detailMissing?activeRows.find(row=>row.id===id)??null:null}})}
+  const project=path.match(/^\/studios\/public\/([^/]+)\/works\/([^/]+)$/);if(project){const id=decodeURIComponent(project[1]),key=decodeURIComponent(project[2]);requests.work.push([id,key]);const row=activeRows.find(row=>row.id===id),work=row?.studioProfile.works?.find(w=>w.id===key);return r.fulfill({json:{protocol:1,enabled:feature,item:feature&&work?{...row,studioProfile:{...row.studioProfile,works:[work]}}:null}})}
+  const detail=path.match(/^\/studios\/public\/([^/]+)$/);if(detail){const id=decodeURIComponent(detail[1]);requests.details.push(id);return r.fulfill({json:{protocol:1,enabled:feature,item:feature&&!detailMissing?activeRows.find(row=>row.id===id)??null:null}})}
   if(path==='/studio-applications/me')return r.fulfill({json:{items:[{id:'my-studio-application',name:target.name,city:targetCity,state:'ACCEPTED',partnerId:target.id}]}});
   if(path==='/studio-applications/me/cabinet')return r.fulfill({json:{items:[]}});
   if(path.endsWith('/photos/'+photo))return r.fulfill({contentType:'image/png',body:media});
-  if(path.includes('/studio-discussions/studios/'))return r.fulfill({json:{enabled:true,items:[],hasMore:false,likes:0}});
+  if(path.includes('/studio-discussions/studios/')){requests.discussion.push(path);return r.fulfill({json:{enabled:true,items:[],hasMore:false,likes:0}});}
   if(r.request().method()!=='GET')throw Error('Unexpected mutation '+path);return r.fulfill({json:[]});
  });
  const page=await ctx.newPage();page.setDefaultTimeout(10000);const main=page.locator('main#public-content');const area=()=>main.getByRole('region',{name:'Каталог студий автозвука',exact:true});
@@ -67,6 +67,17 @@ try{for(const width of getCandidateQaOptions().widths){
  const targetLink=area().getByRole('link',{name:'Открыть карточку: '+target.name});await targetLink.click();await main.getByRole('article',{name:'Карточка студии'}).waitFor();assert.equal(requests.details.at(-1),target.id);assert.equal(requests.list.length,4);
  const workLink=main.getByRole('link',{name:/Проект 240/}).first();await workLink.click();await main.getByRole('heading',{name:'Проект 240',exact:true}).waitFor();assert.deepEqual(requests.work.at(-1),[target.id,workId]);assert.equal(requests.details.length,1);assert.equal(requests.list.length,4);assert.match(await main.getByRole('link',{name:'Все работы студии',exact:true}).getAttribute('href'),/page=10&studio=/);
  await page.goto(base+`/usd-pro/${target.id}/works/${workId}`);await main.getByRole('heading',{name:'Проект 240',exact:true}).waitFor();assert.equal(requests.work.length,2);assert.equal(requests.details.length,1);assert.equal(requests.list.length,4);assert.equal(await main.getByRole('link',{name:'Все работы студии',exact:true}).getAttribute('href'),catalog+'&studio='+target.id);
+ if(localized){
+  for(const [index,id] of legacyIds.entries()){
+   const before=[requests.list.length,requests.discussion.length],title='Проект '+(241+index),profile=catalog+'&studio='+encodeURIComponent(id),direct='/usd-pro?'+new URLSearchParams({view:'studios',studio:id,work:'project-1'});
+   await page.goto(base+profile);await main.getByRole('article',{name:'Карточка студии'}).waitFor();assert.equal(requests.details.at(-1),id);
+   const link=main.getByRole('link',{name:'Открыть работу: '+title,exact:true});assert.equal(await link.getAttribute('href'),direct);await link.click();await main.getByRole('heading',{name:title,exact:true}).waitFor();assert.deepEqual(requests.work.at(-1),[id,'project-1']);
+   assert.equal(await main.getByRole('link',{name:'Все работы студии',exact:true}).getAttribute('href'),profile);
+   await page.goto(base+direct);await main.getByRole('heading',{name:title,exact:true}).waitFor();assert.deepEqual(requests.work.at(-1),[id,'project-1']);
+   await main.getByRole('link',{name:'Все работы студии',exact:true}).click();await main.getByRole('article',{name:'Карточка студии'}).waitFor();assert.equal(requests.details.at(-1),id);assert.deepEqual([requests.list.length,requests.discussion.length],before,'legacy work must never fan out catalogue or broaden discussion ACL');
+   const reads=[requests.list.length,requests.details.length,requests.work.length];await page.goto(base+direct+'&studio=other');await main.getByRole('alert').filter({hasText:'Не удалось проверить публикацию студий.'}).waitFor();assert.deepEqual([requests.list.length,requests.details.length,requests.work.length],reads,'ambiguous legacy query must not fall through to any read');
+  }
+ }
  await page.goto(base+catalog+'&page=10');await area().waitFor();const beforeSearch=requests.list.length;const search=area().getByRole('searchbox',{name:'Название или услуга'});await search.fill(rare);await search.press('Enter');await found(1).waitFor();assert.equal(await cards().count(),1);assert.equal(requests.list.length,beforeSearch+1);assert.deepEqual(requests.list.at(-1),{page:0,q:rare,city:''});
  // Search city outside the initial 100; no automatic city page traversal.
  const chooser=area().getByRole('button',{name:'Город: Все города'});await chooser.click();const picker=area().getByRole('region',{name:'Выбор города'});await picker.waitFor();assert.equal(requests.cities.length,0);await capture('cities');

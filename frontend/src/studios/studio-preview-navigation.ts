@@ -9,7 +9,18 @@ export function studioPreviewSource(path:string){
  return page==='/partners'&&params.get('view')==='studios'?path:studioCabinetPath;
 }
 
-export type StudioProfileDraft={description:string;services:string;revision?:string};
+export type StudioProfileDraft={description:string;services:string;revision?:string;
+ edited?:{description:boolean;services:boolean};requiresReview?:boolean};
+/** The preview round trip must not turn old, untouched values into this owner's edits.
+ * Older drafts without an edit mask are safe to infer only on the exact same revision. */
+export function restoreStudioProfileDraft(draft:StudioProfileDraft,current:Pick<StudioProfileDraft,'description'|'services'|'revision'>){
+ const edited=draft.edited,known=typeof edited?.description==='boolean'&&typeof edited.services==='boolean';
+ const description=known&&!edited.description?current.description:draft.description;
+ const services=known&&!edited.services?current.services:draft.services;
+ const dirty=description!==current.description||services!==current.services;
+ const uncertainLegacy=!known&&(!draft.revision||draft.revision!==current.revision);
+ return {description,services,requiresReview:dirty&&(draft.requiresReview===true||uncertainLegacy||!draft.revision),uncertainLegacy};
+}
 type Visit={account:string;author:string;source:string;target:string;scroll:number;drafts:Map<string,StudioProfileDraft>};
 let visit:Visit|undefined;
 let canReturn=false;

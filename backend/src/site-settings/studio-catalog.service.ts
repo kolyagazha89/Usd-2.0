@@ -34,7 +34,7 @@ function card(row:unknown){
  const raw=asStudioObject(row),projected=publicPartnerCard(raw,true);
  if(!validStudioId(raw.id)||!projected?.studioProfile)return null;
  const {name,description,...rest}=projected as typeof projected&{name?:unknown;description?:unknown};
- return rewriteLegacyPublicMediaUrls({...rest,name:typeof name==='string'&&name.trim()?name:'Студия автозвука',
+ return rewriteLegacyPublicMediaUrls({...rest,isActive:true,isPublished:true,name:typeof name==='string'&&name.trim()?name:'Студия автозвука',
   ...(typeof description==='string'?{description}:{})},process.env.API_PUBLIC_URL??'https://api.usd-russia.ru');
 }
 

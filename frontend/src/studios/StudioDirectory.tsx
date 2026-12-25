@@ -48,14 +48,15 @@ function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocu
  const query=params.get('q')??'',found=catalogue?studios:studioFilter(studios,city,query);
  const detail=selected?studios.find(row=>row.id===selected):null;
  const browsePath=studioBrowsePath(city,query,studioCataloguePage(params.get('page')));
+ if(params.has('work')&&!project)return <EmptyState title="Работа недоступна" action={<Button to={studioPath} quiet>К каталогу</Button>}/>;
  if(params.get('cabinet')==='1')return <StudioCabinet accountId={accountId} resource={cabinet}/>;
  if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} compactCatalog={compactCatalog} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(project){
   const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
   return detail&&work?<><StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия автозвука'} work={work}/>
-   <Suspense fallback={null}><StudioWorkDiscussion key={JSON.stringify([project.studioId,project.workId,accountId])} studio
+   {!project.legacyQuery&&<Suspense fallback={null}><StudioWorkDiscussion key={JSON.stringify([project.studioId,project.workId,accountId])} studio
     base={'/studio-discussions/studios/'+encodeURIComponent(project.studioId)+'/works/'+encodeURIComponent(project.workId)}
-    returnPath={studioWorkPath(project.studioId,project.workId)} accountId={accountId}/></Suspense></>:
+    returnPath={studioWorkPath(project.studioId,project.workId)} accountId={accountId}/></Suspense>}</>:
    <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям автозвука</Button>}/>;
  }
  if(detail&&detail.studioProfile){

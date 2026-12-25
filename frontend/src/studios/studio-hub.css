@@ -118,7 +118,7 @@ body .usd-live .studio-city-trigger{display:flex;align-items:center;justify-cont
 .studio-city-panel{grid-column:1/-1;grid-row:2;min-width:0;display:grid;gap:8px;padding:12px;border-top:1px solid var(--studio-rule);overflow-wrap:anywhere}
 .studio-hub-search .studio-city-search{border:1px solid #ffffff38;border-radius:5px;background:#0e0e10}
 .studio-city-search>svg{left:12px}body .usd-live .studio-hub-search .studio-city-search input{padding-left:37px}
-.studio-city-options{list-style:none;padding:0;margin:0;max-height:min(234px,36vh);max-height:min(234px,36dvh);padding-block-end:2px;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:2px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:3px;scrollbar-color:#555 transparent}
+.studio-city-options{list-style:none;padding:0;margin:0;max-height:min(234px,36vh);padding-block-end:2px;overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:2px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:3px;scrollbar-color:#555 transparent}
 body .usd-live .studio-city-options button,body .usd-live .studio-city-all{color:var(--studio-paper);display:block;text-align:left;min-height:44px;width:100%;padding:8px;border:1px solid transparent;border-radius:5px;background:transparent;font:inherit;font-size:.86rem;cursor:pointer;overflow-wrap:anywhere}
 body .usd-live .studio-city-options button[aria-pressed=true],body .usd-live .studio-city-options button:hover,body .usd-live .studio-city-all:hover{background:#242429;border-color:#ffffff30}
 .studio-city-pagination,.studio-catalogue-pagination{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;min-width:0;color:var(--studio-mid);font-size:.875rem;font-variant-numeric:tabular-nums}
@@ -127,3 +127,5 @@ body .usd-live .studio-city-options button[aria-pressed=true],body .usd-live .st
 .studio-city-pagination button,.studio-catalogue-pagination a{min-width:0;max-width:100%;min-height:44px;padding-inline:12px!important;font-size:.875rem!important;white-space:normal;overflow-wrap:anywhere}
 .studio-city-panel p{margin:0;color:var(--studio-mid);font-size:.875rem}
 @media(max-width:360px){body .usd-live .studio-city-trigger{padding-inline:7px}.studio-city-options{grid-template-columns:minmax(0,1fr)}}
+
+@supports (height:1dvh){.studio-city-options{max-height:min(234px,36dvh)}}

@@ -62,7 +62,7 @@ export function isIndexablePublicRoute(path:string):boolean{
 type SeoStudioSettings={partners?:unknown;features?:{usdPro?:boolean}};
 export function publicSeoMetadata(path:string,stage?:SeoStage|null,settings?:SeoStudioSettings):SeoMetadata{
  const route=path.split(/[?#]/,1)[0]||'/';
- const project=studioWorkRoute(route);
+ const project=studioWorkRoute(path);
  if(route==='/usd-pro'||project){
   const fallback={title:'Студии автозвука',description:'Каталог студий автозвука: услуги, контакты и примеры работ.',indexable:false};
   const query=new URLSearchParams(path.split('?')[1]);

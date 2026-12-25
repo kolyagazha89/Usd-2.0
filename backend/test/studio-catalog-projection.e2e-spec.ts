@@ -69,7 +69,7 @@ suite('paginated studio catalogue after incremental PostgreSQL 18 upgrade',()=>{
   expect(ids).toEqual(expect.arrayContaining([studioId,'legacy-ipv6','manual-both','legacy-'+ 'x'.repeat(120)]));
   expect(ids).not.toContain('legacy-'+ 'x'.repeat(170));expect(ids).not.toContain('\u00a0');expect(ids).not.toContain('.');
   const oldId=(await http.get(publicList+'/legacy-'+ 'x'.repeat(120)).expect(200)).body.item;
-  expect(oldId).toMatchObject({name:'Студия автозвука'});expect(oldId).not.toHaveProperty('description');
+  expect(oldId).toMatchObject({name:'Студия автозвука',isActive:true,isPublished:true});expect(oldId).not.toHaveProperty('description');
   await http.get(publicList+'/legacy-'+ 'x'.repeat(170)).expect(400);
   for(const id of ['official-studio','general-sponsor','draft-studio','invalid-studio','malformed-studio','ambiguous-studio','invalid-port','invalid-space','invalid-date',
    'studio-f0000000-0000-4000-8000-000000000006','studio-f0000000-0000-4000-8000-000000000007','studio-f0000000-0000-4000-8000-000000000008']){

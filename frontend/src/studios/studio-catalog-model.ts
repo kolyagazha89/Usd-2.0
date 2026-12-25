@@ -19,6 +19,7 @@ export type StudioCatalogRoute={kind:'list';city:string;q:string;page:number}|{k
 export function studioCatalogRoute(path:string):StudioCatalogRoute|null{
  const project=studioWorkRoute(path);if(project)return {kind:'work',id:project.studioId,workId:project.workId};
  const params=new URLSearchParams(path.split('?')[1]??''),id=params.get('studio');
+ if(params.has('work'))return null; // Invalid legacy-work queries may not become a studio/list request.
  if(id)return text(id,160)&&id.trim()&&id!=='.'&&id!=='..'?{kind:'detail',id}:null;
  const city=params.get('city')??'',q=params.get('q')??'';
  if(!text(city,80)||!text(q,100))return null;
@@ -41,7 +42,7 @@ function cityList(x:unknown,length:number):x is string[]{
  return Array.isArray(x)&&x.length===length&&x.every(y=>text(y,80)&&y.trim())&&new Set(x).size===x.length; // The server owns locale-specific grouping; do not fold distinct native-language labels here.
 }
 function studioItem(raw:unknown,kind:'list'|'detail'|'work',id?:string,workId?:string):PublicPartner|null{
- if(!object(raw)||!text(raw.id,160)||!raw.id.trim()||raw.id==='.'||raw.id==='..'||id!==undefined&&raw.id!==id||raw.tier!=='STUDIO'||raw.isActive===false||raw.isPublished!==true||studioPlacement(raw)==='PARTNERS')return null;
+ if(!object(raw)||!text(raw.id,160)||!raw.id.trim()||raw.id==='.'||raw.id==='..'||id!==undefined&&raw.id!==id||raw.tier!=='STUDIO'||raw.isActive!==undefined&&raw.isActive!==true||raw.hiddenByOwner!==undefined&&raw.hiddenByOwner!==false||raw.ownerHidden!==undefined&&raw.ownerHidden!==false||raw.isPublished!==true||studioPlacement(raw)==='PARTNERS')return null;
  const profile=raw.studioProfile;
  if(!object(profile)||!text(profile.city,80)||!profile.city.trim()||!text(profile.verifiedOn,10)||!/^\d{4}-\d{2}-\d{2}$/.test(profile.verifiedOn)||!Array.isArray(profile.services)||!profile.services.every(s=>text(s,64)&&s.trim())||!text(profile.contactUrl,2048)||!studioContact(profile.contactUrl))return null;
  if(profile.logoPhotoId!==undefined&&!text(profile.logoPhotoId,128))return null;
