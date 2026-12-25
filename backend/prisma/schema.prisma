@@ -1167,6 +1167,8 @@ model StudioRegistry {
   active             Boolean           @default(false)
   legacySnapshot     Json
   payload            Json
+  nativeIdentityKey  String?           @unique @db.VarChar(220)
+  nativePosition     Int?              @unique
   activatedAt        DateTime?         @db.Timestamptz(3)
   directoryCandidate Boolean
   publicCertified    Boolean

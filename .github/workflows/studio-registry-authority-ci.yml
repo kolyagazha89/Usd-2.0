@@ -10,6 +10,7 @@ on:
       - 'backend/src/site-settings/**'
       - 'backend/src/auth/*guard.ts'
       - 'backend/test/studio-registry-authority.e2e-spec.ts'
+      - 'backend/test/studio-native-admission.e2e-spec.ts'
       - 'scripts/qa-studio-catalog-upgrade.mjs'
       - 'scripts/qa-studio-registry-upgrade.mjs'
       - 'scripts/ci-backend-install.sh'
@@ -21,12 +22,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   pg18:
-    name: Studio registry populated migration and authority concurrency on PostgreSQL 18
+    name: Studio populated migration and ${{ matrix.suite }} on PostgreSQL 18
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [studio-registry-authority, studio-native-admission]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       DATABASE_URL: postgresql://postgres:synthetic-studio-catalog@127.0.0.1:5432/usd_studio_catalog_test
-      USD_STUDIO_REGISTRY_TEST: '1'
+      USD_STUDIO_REGISTRY_TEST: ${{ matrix.suite == 'studio-registry-authority' && '1' || '0' }}
+      USD_STUDIO_NATIVE_ADMISSION_TEST: ${{ matrix.suite == 'studio-native-admission' && '1' || '0' }}
     services:
       postgres:
         image: postgres:18
@@ -52,5 +58,5 @@ jobs:
       - run: node scripts/qa-studio-registry-upgrade.mjs
       - run: npm run build
         working-directory: backend
-      - run: npm run test:e2e -- --runInBand --runTestsByPath test/studio-registry-authority.e2e-spec.ts
+      - run: npm run test:e2e -- --runInBand --runTestsByPath test/${{ matrix.suite }}.e2e-spec.ts
         working-directory: backend

@@ -57,7 +57,8 @@ function result<Rows>(enabled:boolean,position:number,size:number,total:number,i
  * as the old publisher, keeping only their positions, never all manuscripts. */
 async function eligibility(tx:Db){
  const allowed:number[]=[];
- let after=0;
+ // Native positions descend below zero; legacy ordinality remains positive.
+ let after=-2147483648;
  for(;;){
   const rows=await tx.$queryRaw<{sourcePosition:number;publicMeta:Prisma.JsonValue}[]>(Prisma.sql`
    SELECT entry."sourcePosition",entry."publicMeta" FROM "StudioCatalogueReadSource" entry

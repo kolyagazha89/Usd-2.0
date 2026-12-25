@@ -3,7 +3,7 @@ import {fromStudioApplication,studioOwnerVisibilityVersion} from './studio-place
 import {reorderStudioWorks} from './studio-work-order';
 import {archivedStudioWorkId,writeStudioDocument,moveStudioDocument} from './studio-work-document';
 import {asStudioObject,readStudioLogoUploads,readStudioWorkUploads} from './studio-photo-registry';
-import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
+import {BadRequestException,ConflictException,ForbiddenException,Inject,Injectable,NotFoundException,Optional} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
@@ -14,6 +14,7 @@ import {readStudioProfile,readStudioWorks} from './studio-profile';
 import {cabinetWorkId,retainStoredStudioWorks} from './studio-owner-reader-floor';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from './feature-controls';
 import {effectiveStudioRows,lockStudioSource,ownedStudioRows} from './studio-source';
+import {assertStudioAdmissionAuthorization,insertNativeStudio,STUDIO_NATIVE_ADMISSION_AUTHORIZATION,studioIdentityConflict,type StudioNativeAdmissionAuthorization} from './studio-native-admission';
 
 type Actor=AuthenticatedRequest['user'];
 const select={id:true,name:true,profile:true,description:true,state:true,partnerId:true,decisionReason:true,createdAt:true,resolvedAt:true} as const;
@@ -48,7 +49,8 @@ function cabinetRow(value:unknown){
 
 @Injectable()
 export class StudioApplicationsService{
- constructor(private readonly db:PrismaService){}
+ constructor(private readonly db:PrismaService,
+  @Optional() @Inject(STUDIO_NATIVE_ADMISSION_AUTHORIZATION) private readonly authorizeNativeAdmission?:StudioNativeAdmissionAuthorization){}
  async mine(actor:Actor){
   requireAvailable();
   return {items:(await this.db.studioApplication.findMany({where:{userId:actor.sub},select,orderBy:{createdAt:'desc'},take:25})).map(stripPrivateUploads)};
@@ -242,28 +244,43 @@ export class StudioApplicationsService{
    if(!request)throw new NotFoundException('Заявка не найдена.');
    if(request.state!=='PENDING')throw new ConflictException('Заявка уже рассмотрена.');
    const now=new Date(),verifiedOn=now.toISOString().slice(0,10);
-   let partnerId:string|null=null;
+   let partnerId:string|null=null,native:Prisma.InputJsonObject|undefined;
    if(input.action==='ACCEPT'){
     const raw=typeof request.profile==='object'&&request.profile!==null&&!Array.isArray(request.profile)?request.profile:{};
     const studioProfile=readStudioProfile({...raw,verifiedOn},now.getTime());
     if(!studioProfile)throw new ConflictException('Данные студии не прошли проверку.');
+    if(this.authorizeNativeAdmission){
+     // The old JSON and canonical identities must be checked under one
+     // snapshot. A raw legacy writer cannot slip in before admission commits.
+     await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR UPDATE`;
+     if(!await siteFeatureEnabled(tx,'usdPro'))throw new ConflictException('Приём в каталог студий приостановлен.');
+    }
     const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
     if(!settings)throw new ConflictException('Сначала сохраните настройки раздела «Партнёры».');
     const partners=Array.isArray(settings.partners)?settings.partners:[];
-    if(partners.length>=200)throw new ConflictException('Достигнут предел карточек партнёров.');
+    if(!this.authorizeNativeAdmission&&partners.length>=200)throw new ConflictException('Достигнут предел карточек партнёров.');
     const existing=(await effectiveStudioRows(tx,partners)).find(row=>{
      if(!row||typeof row!=='object'||Array.isArray(row)||row.tier!=='STUDIO'||typeof row.name!=='string')return false;
      const profile=readStudioProfile(row.studioProfile,now.getTime());
      return profile&&studioApplicationIdentity(row.name,profile.city)===request.nameKey;
     });
-    if(existing)throw new ConflictException('В этом городе такая студия уже есть в редакции. Проверьте прежнюю карточку.');
+    if(existing)throw studioIdentityConflict();
     partnerId='studio-'+request.id;
     const draft={id:partnerId,name:request.name,description:request.description,tier:'STUDIO',website:studioProfile.contactUrl,
      isPublished:true,isActive:true,sortOrder:0,studioPlacement:'USD_PRO',studioProfile};
-    await tx.siteSettings.update({where:{id:'default'},data:{partners:[...partners,draft] as Prisma.InputJsonArray}});
+    if(this.authorizeNativeAdmission){
+     if(!fromStudioApplication(partnerId)||studioApplicationIdentity(request.name,studioProfile.city)!==request.nameKey)
+      throw new ConflictException('Идентификатор или название заявки не прошли проверку.');
+     if(await tx.studioRegistry.findUnique({where:{nativeIdentityKey:request.nameKey},select:{studioId:true}}))throw studioIdentityConflict();
+     await assertStudioAdmissionAuthorization(tx,this.authorizeNativeAdmission,id);
+     native=draft;
+    }else{
+     await tx.siteSettings.update({where:{id:'default'},data:{partners:[...partners,draft] as Prisma.InputJsonArray}});
+    }
    }
    const state=input.action==='ACCEPT'?'ACCEPTED':'DECLINED';
    const result=await tx.studioApplication.update({where:{id},data:{state,partnerId,decisionReason:reason,resolvedAt:now},select});
+   if(native&&partnerId)await insertNativeStudio(tx,id,partnerId,request.nameKey,native,now);
    await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_APPLICATION_'+state,entity:'StudioApplication',entityId:id,
     metadata:{partnerId,published:input.action==='ACCEPT'}}});
    return stripPrivateUploads(result);

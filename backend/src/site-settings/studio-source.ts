@@ -29,14 +29,21 @@ export async function studioAuthoritySnapshot(tx:Pick<Db,'studioRegistry'>,legac
 export async function effectiveStudioRows(tx:Pick<Db,'studioRegistry'>,legacy:unknown){return (await studioAuthoritySnapshot(tx,legacy)).effective;}
 export async function ownedStudioRows(tx:Pick<Db,'studioRegistry'|'siteSettings'>,ids:string[]){
  if(!ids.length)return [];
- const active=await tx.studioRegistry.findMany({where:{studioId:{in:ids},active:true},select:{studioId:true,payload:true}});
+ const active=await tx.studioRegistry.findMany({where:{studioId:{in:ids},active:true},select:{studioId:true,payload:true,nativePosition:true}});
  const byId=new Map(active.map(row=>[row.studioId,row.payload]));
  if(active.length===ids.length)return ids.flatMap(id=>byId.has(id)?[byId.get(id)!]:[]);
  const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
- const owned=new Set(ids);
- return legacyStudioRows(settings?.partners).flatMap(row=>{
-  const id=asStudioObject(row).id as string;return owned.has(id)?[byId.get(id)??row]:[];
+ const owned=new Set(ids),seen=new Set<string>();
+ const legacy=legacyStudioRows(settings?.partners).flatMap(row=>{
+  const id=asStudioObject(row).id as string;
+  if(!owned.has(id))return [];
+  seen.add(id);
+  return [byId.get(id)??row];
  });
+ // A mixed cabinet keeps its original legacy order and includes native
+ // admissions without a slot. Never append a missing migrated legacy row.
+ const native=new Set(active.filter(row=>typeof row.nativePosition==='number'&&row.nativePosition<0).map(row=>row.studioId));
+ return [...legacy,...ids.flatMap(id=>native.has(id)&&!seen.has(id)?[byId.get(id)!]:[])];
 }
 
 /** A public discussion write and an owner publication change lock the same
