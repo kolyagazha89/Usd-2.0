@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {ArrowUpRight,MapPin,Plus,Search,Settings2} from 'lucide-react';
+import {ArrowRight,ArrowUpRight,MapPin,Plus,Search,Settings2} from 'lucide-react';
 import {Link} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
 import {studioBrowsePath,studioCabinetPath,studioPath,studioServicePreview} from './studio-model';
@@ -22,19 +22,18 @@ function StudioResult({row,browsePath,query,first}:{row:PublicPartner;browsePath
  const hasIntro=Boolean(intro&&![name,...profile.services].some(value=>value.trim().toLocaleLowerCase('ru')===intro.toLocaleLowerCase('ru')));
  return <li><article className="studio-hub-feature">
   <Link to={browsePath+'&studio='+encodeURIComponent(row.id!)} className="studio-feature-link" aria-label={'Открыть карточку: '+name}>
-  <StudioIdentityMedia row={row} eager={first}/>
-  <div className="studio-feature-copy">
-   <div className="studio-brand-line"><StudioLogo row={row}/><div>
-   {profile.city&&<p className="studio-hub-city"><MapPin size={14} aria-hidden/>{profile.city}</p>}
-   <h2 className="studio-feature-title">
-    <span>{name}</span><ArrowUpRight aria-hidden size={24} strokeWidth={1.7}/>
-   </h2></div></div>
-   {hasIntro&&<p className="studio-feature-intro">{intro}</p>}
-   {shown.length>0&&<ul className="studio-feature-services" aria-label="Услуги">
-    {shown.map(({service,matched})=><li key={service}>{matched?<strong>{service}</strong>:service}</li>)}
-    {more>0&&<li aria-label={'Ещё услуг: '+more}>+{more}</li>}
-   </ul>}
+  <div className="studio-feature-title">
+   <StudioLogo row={row}/>
+   <div className="studio-feature-identity"><h2>{name}</h2>
+    {profile.city&&<p className="studio-hub-city"><MapPin size={13} aria-hidden/>{profile.city}</p>}
+   </div>
+   <span className="studio-feature-go" aria-hidden="true"><ArrowRight size={19} strokeWidth={1.7}/></span>
   </div>
+  <StudioIdentityMedia row={row} eager={first}/>
+  {shown.length>0?<ul className="studio-feature-services" aria-label="Услуги">
+   {shown.map(({service,matched})=><li key={service}>{matched?<strong>{service}</strong>:service}</li>)}
+   {more>0&&<li aria-label={'Ещё услуг: '+more}>+{more}</li>}
+  </ul>:hasIntro&&<p className="studio-feature-intro">{intro}</p>}
  </Link></article></li>;
 }
 export default function StudioHub({studios,found,city,query,path,browsePath,hasCabinet,go,pendingResultsFocus}:Props){

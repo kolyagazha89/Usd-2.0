@@ -22,6 +22,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port;
+const isStudioStyle=path=>/\/studio-route-shell-[^/]+\.css$/.test(path);
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
 const title='Тестовая мастерская 2412',workId='00b8a947-550c-4c78-a8b8-8ee780ff2ee2';
 const cover=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
@@ -31,13 +32,17 @@ try{
  browser=await browserType.launch(getBrowserLaunchOptions());
  for(const width of getCandidateQaOptions().widths){
   const context=await browser.newContext({viewport:{width,height:width<=740?780:960},reducedMotion:'reduce',serviceWorkers:'block'});
-  let feature=true,gate=null,imageRequests=0;
+  let feature=true,gate=null,imageRequests=0,styleRequests=0,holdStyles=false,releaseStyles;
+  const stylesGate=new Promise(r=>releaseStyles=r);
   try{
    // This is a new loopback-only browser context, not a production preference.
    await context.addInitScript(()=>{localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')});
    await context.route('**/*',async r=>{
     const url=new URL(r.request().url()),path=url.pathname;
-    if(url.origin===base)return r.continue();
+    if(url.origin===base){
+     if(isStudioStyle(path)){styleRequests++;if(holdStyles)await stylesGate}
+     return r.continue();
+    }
     if(!isCandidateApiRequest(url))return r.abort();
     if(path==='/auth/refresh'||path==='/auth/me')return r.fulfill({status:401,json:{}});
     if(path==='/site-settings/public'){
@@ -48,6 +53,11 @@ try{
     if(path.endsWith('/photos/'+photo)){imageRequests++;return r.fulfill({contentType:'image/png',body:cover})}
     return r.fulfill({json:[]});
    });
+   const home=await context.newPage();
+   await home.goto(base+'/',{waitUntil:'load'});await home.locator('main.p-home-main').waitFor();
+   assert.equal(styleRequests,0,'the homepage must not fetch studio route styles');
+   await home.close();
+   holdStyles=true;
    const page=await context.newPage();page.setDefaultTimeout(7500);
    const main=page.locator('main#public-content');
    const capture=async name=>{if(shots){await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:resolve(shots,engine+'-'+name+'-'+width+'.png')})}};
@@ -56,21 +66,39 @@ try{
     return {heading:rect(el.querySelector('.public-page-heading h1')),search:rect(el.querySelector(selector)),bg:getComputedStyle(el.closest('.usd-live')).backgroundColor,
       fits:document.documentElement.scrollWidth<=window.innerWidth+1};
    },selector);
+   const catalogueGeometry=async pending=>main.evaluate((el,pending)=>{
+    const grid=el.querySelector(pending?'.studio-load-catalogue-grid':'.studio-hub-list');
+    const card=grid.firstElementChild,media=card.querySelector(pending?'.studio-load-photo':'.studio-identity-media');
+    const {x,y,width}=card.getBoundingClientRect(),photo=media.getBoundingClientRect();
+    return {x,y,width,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,mediaRatio:photo.width/photo.height};
+   },pending);
    let release;
    gate=new Promise(r=>release=r);
-   await page.goto(base+'/usd-pro?view=studios',{waitUntil:'domcontentloaded'});
+   await Promise.all([
+    page.waitForRequest(req=>isStudioStyle(new URL(req.url()).pathname)),
+    page.goto(base+'/usd-pro?view=studios',{waitUntil:'domcontentloaded'})
+   ]);
    const loading=main.getByRole('status',{name:'Проверяем публикацию студий'});
+   try{
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    assert.equal(await loading.isVisible(),false,'a delayed studio stylesheet must not reveal an unstyled shell');
+    assert.equal(await main.getByText(title,{exact:true}).count(),0);
+   }finally{releaseStyles()}
    await loading.waitFor();
+   assert.equal(styleRequests,1,'studio entry should fetch its stylesheet only once');
    await page.evaluate(()=>document.fonts.ready);
    assert.equal(await main.getByText(title,{exact:true}).count(),0);
    assert.equal(imageRequests,0);
-   const before=await layout('.studio-load-search');await capture('pending');
+   const before=await layout('.studio-load-search'),pendingGrid=await catalogueGeometry(true);await capture('pending');
    gate=null;release();
    const card=main.getByRole('link',{name:'Открыть карточку: '+title});await card.waitFor();
    await card.locator('img').evaluate(img=>img.decode());
-   const after=await layout('.studio-hub-search');await capture('ready');
+   const after=await layout('.studio-hub-search'),readyGrid=await catalogueGeometry(false);await capture('ready');
    for(const axis of ['top','left','width','height'])assert.ok(Math.abs(before.heading[axis]-after.heading[axis])<2,JSON.stringify({axis,before,after}));
    assert.ok(Math.abs(before.search.top-after.search.top)<4,JSON.stringify({before,after}));
+   assert.equal(pendingGrid.columns,readyGrid.columns,'reserve the same number of columns as the real catalogue');
+   for(const axis of ['x','y','width'])assert.ok(Math.abs(pendingGrid[axis]-readyGrid[axis])<4,JSON.stringify({axis,pendingGrid,readyGrid}));
+   assert.ok(Math.abs(pendingGrid.mediaRatio-4/3)<0.01&&Math.abs(readyGrid.mediaRatio-4/3)<0.01,'both states reserve 4:3 media');
    assert.equal(before.bg,'rgb(11, 11, 13)');assert.equal(after.bg,before.bg);assert.ok(before.fits&&after.fits);
    // A previous valid publication response is in the shared settings cache.
    // New authoritative direct-entry responses without the required boolean gate

@@ -1,6 +1,12 @@
 import {studioPath,studioWorkRoute} from './studio-model';
 import {Link} from '../public/PremiumUI';
-import './studio-route-shell.css';
+import routeStyles from './studio-route-shell.css?url&no-inline';
+
+// React hoists and deduplicates this resource and waits for it before revealing
+// a studio route. Unrelated pages never request the studio-only stylesheet.
+export function StudioRouteStyles(){
+ return <link rel="stylesheet" href={routeStyles} precedence="usd-studio"/>;
+}
 
 export type StudioRouteView='catalogue'|'profile'|'reader'|'cabinet'|'application';
 
@@ -14,6 +20,15 @@ export function studioRouteView(route:string,params:URLSearchParams):StudioRoute
 
 const Line=({size='wide'}:{size?:'wide'|'medium'|'short'})=><span className={'studio-load-line studio-load-'+size}/>;
 const Block=({kind}:{kind:'heading'|'button'|'photo'|'field'})=><span className={'studio-load-block studio-load-'+kind}/>;
+
+// Reserve one responsive row, not a fictional count of published studios.
+function CatalogueCardSkeleton(){
+ return <div className="studio-load-catalogue-card">
+  <div className="studio-load-mast"><span className="studio-load-logo"/><div><Line/><Line size="medium"/></div><span className="studio-load-go"/></div>
+  <Block kind="photo"/>
+  <div className="studio-load-caption"><Line size="short"/><Line size="medium"/></div>
+ </div>;
+}
 
 /** No names, photos or actions from an earlier response enter the loading shell. */
 export function StudioRouteShell({view,retry}:{view:StudioRouteView;retry?:()=>void}){
@@ -32,8 +47,7 @@ export function StudioRouteShell({view,retry}:{view:StudioRouteView;retry?:()=>v
     {catalogue?<>
      <div className="studio-load-search"><Line/><Line size="medium"/><Block kind="button"/></div>
      <div className="studio-load-summary"><Line size="short"/></div>
-     <div className="studio-load-catalogue-card"><Block kind="photo"/><div><Line size="short"/><Block kind="heading"/><Line size="medium"/></div></div>
-     <div className="studio-load-next"><Line size="medium"/><Line/></div>
+     <div className="studio-load-catalogue-grid"><CatalogueCardSkeleton/><CatalogueCardSkeleton/><CatalogueCardSkeleton/></div>
     </>:view==='profile'?<><Line size="short"/><Line size="short"/><Block kind="heading"/><Line/><Block kind="button"/><Line size="medium"/><div className="studio-load-divider"/><Block kind="heading"/><Block kind="photo"/></>:
       view==='reader'?<><Line size="short"/><Block kind="heading"/><Line size="medium"/><Block kind="photo"/><Line/><Line/></>:
       <><Line size="short"/><Block kind="heading"/><Line/><Block kind="field"/><Block kind="field"/><Block kind="field"/><Block kind="button"/></>}

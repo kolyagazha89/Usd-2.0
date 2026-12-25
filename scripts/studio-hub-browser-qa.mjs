@@ -40,6 +40,12 @@ const rows=[
 rows[0].studioProfile.logoPhotoId=logoId;
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port,catalogue='/usd-pro?view=studios';
+// A full document navigation must not cancel an in-flight fixture response.
+// Wait on the isolated fixture, not arbitrary sleep or engine-specific errors.
+async function revisit(page,url){
+ await page.waitForLoadState('networkidle');
+ return url?page.goto(url):page.reload();
+}
 const faults=[];
 let browser;
 try{
@@ -59,31 +65,37 @@ try{
     const url=new URL(r.request().url()),path=url.pathname;
     if(url.origin===base)return r.continue();
     if(!isCandidateApiRequest(url))return r.abort();
-    if(path==='/auth/refresh')return signedInOwner?r.fulfill({json:{accessToken:'studio-keyboard-qa-only',user:owner}}):r.fulfill({status:401,json:{}});
-    if(path==='/auth/me')return signedInOwner?r.fulfill({json:owner}):r.fulfill({status:401,json:{}});
-    if(path==='/studio-applications/me')return r.fulfill({json:width===390?{}:{items:[]}});
-    if(path==='/studio-applications/me/cabinet')return r.fulfill({json:{items:signedInOwner?[current()]:[]}});
+    const cors={'access-control-allow-origin':base,'access-control-allow-credentials':'true'};
+    const reply=options=>r.fulfill({...options,headers:{...cors,...options.headers}});
+    if(r.request().method()==='OPTIONS')return reply({status:204,headers:{
+     'access-control-allow-methods':'GET,POST,PATCH,OPTIONS',
+     'access-control-allow-headers':r.request().headers()['access-control-request-headers']||'content-type,authorization'}});
+
+    if(path==='/auth/refresh')return signedInOwner?reply({json:{accessToken:'studio-keyboard-qa-only',user:owner}}):reply({status:401,json:{}});
+    if(path==='/auth/me')return signedInOwner?reply({json:owner}):reply({status:401,json:{}});
+    if(path==='/studio-applications/me')return reply({json:width===390?{}:{items:[]}});
+    if(path==='/studio-applications/me/cabinet')return reply({json:{items:signedInOwner?[current()]:[]}});
     if(path==='/studio-applications/me/cabinet/'+id+'/logo'){
-     if(!signedInOwner)return r.fulfill({status:403,json:{}});
-     if(r.request().method()==='POST'){uploads++;check('upload sends multipart',r.request().headers()['content-type'].startsWith('multipart/form-data;'));return r.fulfill({json:{id:replacementId}})}
+     if(!signedInOwner)return reply({status:403,json:{}});
+     if(r.request().method()==='POST'){uploads++;check('upload sends multipart',r.request().headers()['content-type'].startsWith('multipart/form-data;'));return reply({json:{id:replacementId}})}
      if(r.request().method()==='PATCH'){
       const input=r.request().postDataJSON();patches++;check('intent contains only identity and revision',Object.keys(input).sort().join(',')==='logoPhotoId,revision');
-      if(mode==='conflict'||input.revision!==rev()){mode='ok';revision++;return r.fulfill({status:409,json:{}})}
+      if(mode==='conflict'||input.revision!==rev()){mode='ok';revision++;return reply({status:409,json:{}})}
       activeLogo=input.logoPhotoId;revision++;
       if(mode==='lost'){mode='ok';return r.abort('failed')}
-      return r.fulfill({json:current()});
+      return reply({json:current()});
      }
     }
     if(path.endsWith('/photos/'+logoId)||path.endsWith('/photos/'+replacementId)){
-     if(path.includes('/me/cabinet/')&&!signedInOwner)return r.fulfill({status:401,json:{}});
-     return r.fulfill({contentType:'image/png',body:logoFixture});
+     if(path.includes('/me/cabinet/')&&!signedInOwner)return reply({status:401,json:{}});
+     return reply({contentType:'image/png',body:logoFixture});
     }
     if(path==='/site-settings/public'){
      if(gate)await gate;
-     return failCatalogue?r.fulfill({status:503,json:{}}):r.fulfill({json:{settings:{features:{usdPro:true},homepage:{blocks:[]},branding:{},partners:activeRows,legal:{}}}});
+     return failCatalogue?reply({status:503,json:{}}):reply({json:{settings:{features:{usdPro:true},homepage:{blocks:[]},branding:{},partners:activeRows,legal:{}}}});
     }
-    if(path.endsWith('/photos/'+photo))return failPhoto?r.fulfill({status:404,headers:{'Cache-Control':'no-store'}}):r.fulfill({contentType:'image/png',body:portraitMode?portraitFixture:fixture});
-    return r.fulfill({json:[]});
+    if(path.endsWith('/photos/'+photo))return failPhoto?reply({status:404,headers:{'Cache-Control':'no-store'}}):reply({contentType:'image/png',body:portraitMode?portraitFixture:fixture});
+    return reply({json:[]});
    });
    const page=await context.newPage();page.setDefaultTimeout(7500);
    page.on('pageerror',error=>faults.push(String(error)));
@@ -92,6 +104,7 @@ try{
     await screen.evaluate(()=>document.fonts.ready);
     await screen.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     await screen.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    await screen.mouse.move(0,0);
     await screen.screenshot({path:resolve(shots,engine+'-'+label+'-'+width+'.png')});
    };
    const fit=()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1);
@@ -151,6 +164,10 @@ try{
    });
    check('search and city controls have aligned accessible targets',aligned);
    check('directory does not overflow',await fit());
+   check('the studio identity precedes the portfolio photograph',await first.locator('.studio-feature-title').evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.querySelector('.studio-identity-media').getBoundingClientRect().top+1));
+   check('the featured photo uses its published work title',await first.locator('figcaption strong').textContent()===title);
+   const widths=await area.locator('.studio-hub-list > li').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().width));
+   check('catalogue keeps peer studios on the same grid',Math.max(...widths)-Math.min(...widths)<2,widths);
    await capture('catalogue');
    const search=area.getByRole('searchbox',{name:'Название или услуга'});
    await search.fill('  КАЛИБРОВКА ТЫЛА  ');await search.press('Enter');
@@ -184,7 +201,7 @@ try{
    check('external project link stays distinct and on the same destination',await domainLink.count()===1&&await domainLink.getAttribute('href')===projectUrl&&await domainLink.getAttribute('target')==='_blank');
    check('reader does not overflow',await fit());
    await capture('reader');
-   await page.goto(base+catalogue);await countLocator(area,4).waitFor();
+   await revisit(page,base+catalogue);await countLocator(area,4).waitFor();
    await testEmpty(page,area,'guest');
    signedInOwner=true;
    const ownerPage=await context.newPage();ownerPage.setDefaultTimeout(7500);
@@ -231,7 +248,7 @@ try{
     if(width===390)await ownerPage.getByRole('alert').filter({hasText:'Заявки не загрузились.'}).waitFor();
     await capture('application',ownerPage);
    }
-   await ownerPage.close();
+   await ownerPage.waitForLoadState('networkidle');await ownerPage.close();
    activeRows=[rows[0]];await page.goto(base+catalogue);await countLocator(area,1).waitFor();
    await first.locator('.studio-identity-media img').evaluate(img=>img.decode());
    await capture('one-studio');
@@ -240,18 +257,18 @@ try{
     return b.bottom<innerHeight-60&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));});
    check('studio action is reachable above the fixed dock without scrolling',reachable);
    check('logo and work coexist at separate URLs',await first.locator('.studio-public-logo').count()===1&&await first.locator('.studio-identity-media img').count()===1);
-   failPhoto=true;await page.reload();await open.waitFor();
+   failPhoto=true;await revisit(page);await open.waitFor();
    await page.waitForFunction(()=>!document.querySelector('.studio-identity-media img'));
-   check('broken photo yields the same useful link without an empty rectangle',await open.isVisible()&&await first.locator('.studio-identity-media').count()===0);
+   check('broken photo leaves neither an empty rectangle nor a detached caption',await open.isVisible()&&await first.locator('.studio-identity-media,figcaption').count()===0);
    activeRows=[{...rows[0],studioProfile:{...rows[0].studioProfile,logoPhotoId:undefined},photoUrl:'https://api.usd-russia.ru/studio-applications/public/'+id+'/mark.png'}];
    await page.route('**/mark.png',route=>route.fulfill({contentType:'image/png',body:fixture}));
-   await page.reload();await first.locator('.studio-public-logo').evaluate(img=>img.decode());
+   await revisit(page);await first.locator('.studio-public-logo').evaluate(img=>img.decode());
    check('published emblem is not cut off like a work photo',await first.locator('.studio-public-logo').evaluate(img=>getComputedStyle(img).objectFit==='contain'));
    if([320,390,1440].includes(width)){
     portraitMode=true;failPhoto=false;activeLogo=logoId;
     ownerName='Студия установки и настройки автомобильного звука «Северная мастерская»';
     activeRows=[{...rows[0],name:ownerName},rows[1]];
-    await page.goto(base+catalogue);await countLocator(area,2).waitFor();
+    await revisit(page,base+catalogue);await countLocator(area,2).waitFor();
     const featured=area.getByRole('article').filter({has:page.getByRole('heading',{name:ownerName,exact:true})});
     const portrait=featured.locator('.studio-identity-media[data-contain] img'),mark=featured.locator('.studio-public-logo');
     await portrait.evaluate(img=>img.decode());await mark.evaluate(img=>img.decode());
@@ -268,13 +285,13 @@ try{
     const owners=page.getByRole('region',{name:'Кабинет студии'});
     await owners.getByRole('heading',{name:ownerName,exact:true}).waitFor();await owners.getByAltText('Текущий логотип студии').evaluate(img=>img.decode());
     check('long name and private logo fit owner cabinet',await fit());await capture('long-portrait-cabinet');
-    ownerName=rows[0].name;portraitMode=false;await page.goto(base+catalogue);
+    ownerName=rows[0].name;portraitMode=false;await revisit(page,base+catalogue);
    }
-   activeRows=[];await page.reload();await area.getByRole('heading',{name:'Проверенные карточки ещё не опубликованы'}).waitFor();
+   activeRows=[];await revisit(page);await area.getByRole('heading',{name:'Проверенные карточки ещё не опубликованы'}).waitFor();
    check('empty directory invents neither listings nor stock photos',await area.getByRole('article').count()===0&&await area.locator('img').count()===0);
    await capture('unpublished');
    if(width===390||width===1440){
-    failCatalogue=true;await page.reload();
+    failCatalogue=true;await revisit(page);
     const error=page.getByRole('alert').filter({hasText:'Не удалось проверить публикацию студий.'});
     await error.waitFor();check('a failed authoritative read is not an empty directory',await area.count()===0);
     await capture('error');
@@ -287,6 +304,7 @@ try{
     }finally{release();gate=undefined;}
     await countLocator(area,4).waitFor();
    }
+   await page.waitForLoadState('networkidle');
   }finally{await context.close()}
  }
  assert.deepEqual(faults,[]);

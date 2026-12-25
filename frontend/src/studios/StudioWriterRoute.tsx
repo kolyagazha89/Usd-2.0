@@ -6,7 +6,7 @@ import {studioCabinetPath} from './studio-model';
 import {readWorkRecovery,studioDraftKey} from './studio-document-draft';
 import {verifiedStudioCabinet} from './studio-save-receipt';
 import StudioWorkWriter from './StudioWorkWriter';
-import {StudioAuthorStatus} from './StudioRouteShell';
+import {StudioAuthorStatus,StudioRouteStyles} from './StudioRouteShell';
 
 /** Separate protected author workspace: the public header, tabs and mobile dock do not mount. */
 export default function StudioWriterRoute({account,path,go}:{account:string;path:string;go:(path:string)=>void}){
@@ -28,7 +28,7 @@ export default function StudioWriterRoute({account,path,go}:{account:string;path
  const localOnly=!!(card&&target&&target!=='new'&&!work&&readWorkRecovery(studioDraftKey(account,card.id,target),target));
  const waiting=resources.loading||settings.loading,failed=resources.failed||settings.failed||Boolean(raw?.canComposeStudioWork&&!card);
  const ready=!waiting&&!failed&&settings.data?.settings?.features?.usdPro===true&&card?.canComposeStudioWork&&card.revision&&(work||target==='new'||localOnly);
- return <PremiumNavigation.Provider value={go}>{ready&&card?
+ return <PremiumNavigation.Provider value={go}><StudioRouteStyles/>{ready&&card?
   <StudioWorkWriter previewing={isPreview} showPreview={showPreview} resume={resume} key={[account,author,target].join(':')} card={card} account={account} work={work} requestedId={target==='new'?undefined:target??undefined}/>:
   <main className="studio-author-route"><header><Link to={studioCabinetPath}>В кабинет студии</Link><h1>{isPreview?'Предпросмотр работы':'Редактор работы'}</h1></header>
    <StudioAuthorStatus retry={!waiting&&failed?()=>{resources.retry();settings.retry()}:undefined} unavailable={!waiting&&!failed}/>

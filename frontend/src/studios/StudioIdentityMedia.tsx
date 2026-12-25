@@ -6,9 +6,10 @@ import {StudioWorkThumbnail} from './StudioWorkThumbnail';
 import {studioWorkPhotoUrl} from './StudioPortfolio';
 
 export function StudioIdentityMedia({row,eager=false}:{row:PublicPartner;eager?:boolean}){
- const photo=row.studioProfile?.works?.find(project=>project.photos?.[0]?.id)?.photos?.[0];
+ const work=row.studioProfile?.works?.find(project=>project.photos?.[0]?.id),photo=work?.photos?.[0];
  const url=row.id&&photo?studioWorkPhotoUrl(row.id,photo.id):'';
- return <StudioWorkThumbnail src={url} className="studio-identity-media" eager={eager}/>;
+ if(!url)return null;
+ return <StudioWorkThumbnail src={url} className="studio-identity-media" eager={eager} caption={work?.title?.trim()}/>;
 }
 
 /** Identity is independent of portfolio photos. Use only visitor-facing URLs
