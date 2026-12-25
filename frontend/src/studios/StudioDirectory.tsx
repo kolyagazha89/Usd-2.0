@@ -1,6 +1,7 @@
 import {StudioPortfolio,StudioWorkArticle} from './StudioPortfolio';
 import {StudioLogo} from './StudioIdentityMedia';
 import StudioHub from './StudioHub';
+import {studioCataloguePage,type StudioCatalogPage} from './studio-catalog-model';
 import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
 import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
@@ -19,7 +20,7 @@ export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioE
  </nav>;
 }
 
-type DirectoryProps={readerPending?:boolean;rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
+type DirectoryProps={readerPending?:boolean;compactCatalog?:boolean;catalogue?:StudioCatalogPage;retryCatalogue?:()=>void;rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
 type WorkVisit={work:string;card:string};
 
 // Only a same-tab portfolio click carries the filters. A copied work URL has
@@ -39,28 +40,29 @@ export function StudioDirectory(props:DirectoryProps){
  return <StudioScreen key={props.path} {...props} remember={remember} pendingResultsFocus={pendingResultsFocus} backTo={visit?.work===props.path?visit.card:undefined}/>;
 }
 
-function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocus}:DirectoryProps&{remember:(visit:WorkVisit)=>void;backTo?:string;pendingResultsFocus:{current:string|null}}){
+function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocus,compactCatalog,catalogue,retryCatalogue}:DirectoryProps&{remember:(visit:WorkVisit)=>void;backTo?:string;pendingResultsFocus:{current:string|null}}){
  const project=studioWorkRoute(path);
  const params=new URLSearchParams(path.split('?')[1]??''),city=params.get('city')??'',selected=project?.studioId??params.get('studio')??'';
  const cabinet=useStudioCabinet(!selected&&params.get('apply')!=='1'?accountId:undefined);
  const studios=rows.filter(row=>row.tier==='STUDIO'&&row.id&&row.isPublished===true&&studioContact(row.studioProfile?.contactUrl));
- const query=params.get('q')??'',found=studioFilter(studios,city,query);
+ const query=params.get('q')??'',found=catalogue?studios:studioFilter(studios,city,query);
  const detail=selected?studios.find(row=>row.id===selected):null;
- const browsePath=studioBrowsePath(city,query);
+ const browsePath=studioBrowsePath(city,query,studioCataloguePage(params.get('page')));
+ if(params.has('work')&&!project)return <EmptyState title="Работа недоступна" action={<Button to={studioPath} quiet>К каталогу</Button>}/>;
  if(params.get('cabinet')==='1')return <StudioCabinet accountId={accountId} resource={cabinet}/>;
- if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
+ if(params.get('apply')==='1')return <StudioApplicationForm accountId={accountId} returnPath={browsePath} compactCatalog={compactCatalog} publishedStudioIds={new Set(studios.map(row=>row.id!))}/>;
  if(project){
   const work=detail?.studioProfile?.works?.find((item,index)=>studioWorkKey(item,index)===project.workId);
   return detail&&work?<><StudioWorkArticle backTo={backTo} studioId={project.studioId} contactUrl={detail.studioProfile?.contactUrl} studioName={detail.name??'Студия автозвука'} work={work}/>
-   <Suspense fallback={null}><StudioWorkDiscussion key={JSON.stringify([project.studioId,project.workId,accountId])} studio
+   {!project.legacyQuery&&<Suspense fallback={null}><StudioWorkDiscussion key={JSON.stringify([project.studioId,project.workId,accountId])} studio
     base={'/studio-discussions/studios/'+encodeURIComponent(project.studioId)+'/works/'+encodeURIComponent(project.workId)}
-    returnPath={studioWorkPath(project.studioId,project.workId)} accountId={accountId}/></Suspense></>:
+    returnPath={studioWorkPath(project.studioId,project.workId)} accountId={accountId}/></Suspense>}</>:
    <EmptyState title="Работа недоступна" action={<Button to={detail?.id?studioCardPath(detail.id):studioPath} quiet>К студиям автозвука</Button>}/>;
  }
  if(detail&&detail.studioProfile){
   const studio=detail.studioProfile;
   const works=studio.works??[],externalPortfolio=studioContact(studio.portfolioUrl);
-  const card=found.includes(detail)?browsePath+'&studio='+encodeURIComponent(detail.id!):studioCardPath(detail.id!);
+  const card=compactCatalog||found.includes(detail)?browsePath+'&studio='+encodeURIComponent(detail.id!):studioCardPath(detail.id!);
   function openExamples(event:MouseEvent<HTMLAnchorElement>){
    if(event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
    const examples=document.getElementById('studio-portfolio');
@@ -91,6 +93,6 @@ function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocu
   </article>;
  }
  if(selected)return <EmptyState title="Карточка студии недоступна" action={<Button to={browsePath} quiet>К каталогу</Button>}/>;
- return <StudioHub studios={studios} found={found} city={city} query={query} path={path} browsePath={browsePath}
+ return <StudioHub catalogue={catalogue} retryCatalogue={retryCatalogue} studios={studios} found={found} city={city} query={query} path={path} browsePath={browsePath}
   hasCabinet={Boolean(cabinet.data?.items.length)} go={go} pendingResultsFocus={pendingResultsFocus}/>;
 }

@@ -71,6 +71,8 @@ jobs:
         run: node scripts/push-browser-qa.mjs
       - name: Verify inbox actions and stable member dock during pending profile requests
         run: node scripts/member-loading-admin-inbox-browser-qa.mjs
+      - name: Verify the exact studio notification landing screens
+        run: node scripts/studio-push-routes-browser-qa.mjs
       - name: Save eight isolated browser scenarios and screenshots
         if: always()
         uses: actions/upload-artifact@v4

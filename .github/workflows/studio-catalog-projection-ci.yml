@@ -1,0 +1,55 @@
+name: Studio catalogue projection QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/studio-catalog-projection-ci.yml'
+      - 'backend/prisma/**'
+      - 'backend/package*.json'
+      - 'backend/prisma7.config.ts'
+      - 'backend/src/site-settings/**'
+      - 'backend/src/auth/*guard.ts'
+      - 'backend/test/studio-catalog-projection.e2e-spec.ts'
+      - 'scripts/qa-studio-catalog-upgrade.mjs'
+      - 'scripts/ci-backend-install.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: studio-catalog-projection-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pg18:
+    name: Studio catalogue populated migration and HTTP paging on PostgreSQL 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://postgres:synthetic-studio-catalog@127.0.0.1:5432/usd_studio_catalog_test
+      USD_STUDIO_CATALOG_TEST: '1'
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-studio-catalog
+          POSTGRES_DB: usd_studio_catalog_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d usd_studio_catalog_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: bash ../scripts/ci-backend-install.sh
+        working-directory: backend
+      - run: node scripts/qa-studio-catalog-upgrade.mjs
+      - run: npm run build
+        working-directory: backend
+      - run: npm run test:e2e -- --runInBand --runTestsByPath test/studio-catalog-projection.e2e-spec.ts
+        working-directory: backend

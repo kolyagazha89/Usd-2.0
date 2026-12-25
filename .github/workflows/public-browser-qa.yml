@@ -134,6 +134,15 @@ jobs:
         run: |
           node scripts/studio-hub-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/studio-hub-browser-qa.mjs
+      - name: Verify 263-studio bounded catalogue, city search and exact reader routes
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,1440'
+          USD_STUDIO_LOCALE_QA: '1'
+          USD_QA_SHOTS: candidate-browser-qa/studio-scale
+        run: |
+          node scripts/studio-catalog-scale-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/studio-catalog-scale-browser-qa.mjs
       - name: Verify studio publication skeleton, malformed responses and stable route shell
         if: matrix.suite == 'visuals'
         env:

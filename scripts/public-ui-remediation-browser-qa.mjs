@@ -91,7 +91,7 @@ try {
     else body={hasProfile:false,participant:null};
   } else if (apiPath==='/site-settings/public') {
     if(holdSettings) await holdSettings;
-    const documentSettings=url.searchParams.get('view')==='documents';
+    const documentSettings=['documents','compact-documents'].includes(url.searchParams.get('view'));
     body = {settings:{features:{sportShowcase:true,sportPosters:sitePosters},
       liveResults:{enabled:true,stageId:stage.id,refreshSeconds:5},homepage:{showLiveResults:true},
       navigation:{items:[['/','Главная'],['/stages','Этапы'],['/results','Результаты'],['/records','Рекорды'],['/participants','Участники'],['/news','Новости'],['/rules','Регламент'],['/documents','Документы'],['/partners','Партнёры'],['/contacts','Контакты']].map(([path,label],sortOrder)=>({path,label,enabled:true,sortOrder}))},

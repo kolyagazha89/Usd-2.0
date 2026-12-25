@@ -19,7 +19,7 @@ export function accountLanding(user:User,requested:string|null,enteredAdmin=fals
  // Only explicitly supported public destinations, never arbitrary redirect paths.
  if(safe===studioCabinetPath)return safe;
  const work=safe?studioWorkRoute(safe):null;
- if(work&&publicStudioWorkId.test(work.workId)&&safe===studioWorkPath(work.studioId,work.workId))return safe;
+ if(work&&!work.legacyQuery&&publicStudioWorkId.test(work.workId)&&safe===studioWorkPath(work.studioId,work.workId))return safe;
  if(safe&&(/^\/cars\/[A-Za-z0-9_-]{1,128}(?:\?journal=[A-Za-z0-9_-]{1,128})?$/.test(safe)||
   safe==='/market/cart'||safe==='/market/orders'||/^\/market\/orders\/[A-Za-z0-9_-]{1,128}$/.test(safe)||safe==='/market/desk'||/^\/market\/product\/[A-Za-z0-9_-]{1,128}$/.test(safe)||safe==='/news?feed=garage&view=following'||/^\/tools\?tool=(?:impedance|box-volume|port|energy)(?:&car=[A-Za-z0-9_-]{1,128}(?:&calculation=[A-Za-z0-9_-]{1,128})?)?$/.test(safe)))return safe;
  if(safe&&/^\/participant(?:\/|\?|$)/.test(safe))return safe;

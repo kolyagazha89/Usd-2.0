@@ -1136,6 +1136,29 @@ model SiteSettings {
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
 }
 
+// Transactional projection of the legacy SiteSettings.partners source. Only
+// the SQL trigger owns writes during the reader-first migration stage.
+model StudioCatalogEntry {
+  sourcePosition     Int      @id
+  studioId           String
+  directoryCandidate Boolean
+  unambiguous        Boolean
+  publicCertified    Boolean
+  verifiedOn         String
+  cityKey            String
+  displayCity        String
+  nameKey            String
+  searchKeys         String[]
+  sortOrder          Float
+  publicMeta         Json
+  payload            Json
+
+  @@index([studioId])
+  @@index([directoryCandidate, sourcePosition])
+  @@index([directoryCandidate, sortOrder, nameKey, studioId, sourcePosition], map: "StudioCatalogEntry_directory_sort_idx")
+  @@index([directoryCandidate, cityKey, sortOrder, nameKey, studioId, sourcePosition], map: "StudioCatalogEntry_directory_city_sort_idx")
+}
+
 enum AssistantRequestStatus {
   DRAFT
   PENDING

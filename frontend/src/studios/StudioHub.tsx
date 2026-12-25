@@ -1,13 +1,15 @@
-import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useEffect,useRef,useState,type FormEvent,type MouseEvent} from 'react';
 import {ArrowRight,ArrowUpRight,MapPin,Plus,Search,Settings2} from 'lucide-react';
 import {Link} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
 import {studioBrowsePath,studioCabinetPath,studioPath,studioServicePreview} from './studio-model';
 import {StudioIdentityMedia,StudioLogo} from './StudioIdentityMedia';
 import './studio-hub.css';
+import {StudioCityPicker} from './StudioCityPicker';
+import type {StudioCatalogPage} from './studio-catalog-model';
 
 type Props={
- studios:PublicPartner[];found:PublicPartner[];city:string;query:string;path:string;browsePath:string;hasCabinet:boolean;
+ catalogue?:StudioCatalogPage;retryCatalogue?:()=>void;studios:PublicPartner[];found:PublicPartner[];city:string;query:string;path:string;browsePath:string;hasCabinet:boolean;
  go:(path:string)=>void;pendingResultsFocus:{current:string|null};
 };
 function revealResults(node:HTMLParagraphElement|null){
@@ -36,9 +38,12 @@ function StudioResult({row,browsePath,query,first}:{row:PublicPartner;browsePath
   </ul>:hasIntro&&<p className="studio-feature-intro">{intro}</p>}
  </Link></article></li>;
 }
-export default function StudioHub({studios,found,city,query,path,browsePath,hasCabinet,go,pendingResultsFocus}:Props){
+export default function StudioHub({studios,found,city,query,path,browsePath,hasCabinet,go,pendingResultsFocus,catalogue,retryCatalogue}:Props){
  const [search,setSearch]=useState(query),[filter,setFilter]=useState(city),results=useRef<HTMLParagraphElement>(null);
- const cities=Array.from(new Set(studios.flatMap(row=>row.studioProfile?[row.studioProfile.city]:[]))).sort((a,b)=>a.localeCompare(b,'ru'));
+ const cityChoices=catalogue?.cities??Array.from(new Set(studios.flatMap(row=>row.studioProfile?[row.studioProfile.city]:[]))).sort((a,b)=>a.localeCompare(b,'ru'));
+ const cities=filter&&!cityChoices.includes(filter)?[filter,...cityChoices]:cityChoices;
+ const total=catalogue?.total??found.length,filtered=Boolean(city||query),hasPages=Boolean(catalogue&&(catalogue.previousPage!==null||catalogue.nextPage!==null));
+ const hasAny=catalogue?total>0||filtered:studios.length>0;
  useEffect(()=>{
   if(pendingResultsFocus.current!==path)return;
   // Wait until the new list is mounted; a copied URL or browser Back must
@@ -51,6 +56,9 @@ export default function StudioHub({studios,found,city,query,path,browsePath,hasC
   });
   return ()=>cancelAnimationFrame(frame);
  },[path,pendingResultsFocus]);
+ function pageLink(event:MouseEvent<HTMLAnchorElement>,next:string){
+  if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey)pendingResultsFocus.current=next;
+ }
  function submit(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   const next=studioBrowsePath(filter,search);
@@ -62,24 +70,28 @@ export default function StudioHub({studios,found,city,query,path,browsePath,hasC
   <form role="search" className="studio-hub-search" onSubmit={submit} aria-label="Поиск студий автозвука">
    <label className="studio-search-field"><span className="studio-sr">Название или услуга</span><Search size={18} aria-hidden/>
     <input type="search" value={search} onChange={event=>setSearch(event.target.value)} maxLength={100} placeholder="Поиск"/></label>
-   <label className="studio-city-field"><span className="studio-sr">Город</span>
+   {catalogue&&catalogue.citiesTotal>100?<StudioCityPicker catalogue={catalogue} value={filter} onChange={setFilter} onAuthorityLost={retryCatalogue}/>:<label className="studio-city-field"><span className="studio-sr">Город</span>
     <select value={filter} onChange={event=>setFilter(event.target.value)}><option value="">Все города</option>
-     {cities.map(name=><option key={name}>{name}</option>)}</select></label>
+     {cities.map(name=><option key={name}>{name}</option>)}</select></label>}
    <button className="studio-search-submit" type="submit" aria-label="Найти студию" title="Найти студию"><Search size={20} aria-hidden/><span>Найти</span></button>
   </form>
   <div className="studio-hub-summary">
    <Link className="studio-owner-link" to={hasCabinet?studioCabinetPath:browsePath+'&apply=1'}>{hasCabinet?<Settings2 size={16} aria-hidden/>:<Plus size={16} aria-hidden/>}{hasCabinet?'Кабинет студии':'Добавить студию'}</Link>
    {found.length>0&&(city||query)&&<Link className="studio-hub-text-link" to={studioPath}>Сбросить</Link>}
    {/* The next Tab after a search reaches the first match, not owner tools. */}
-   <p ref={results} role="status" tabIndex={-1} className="studio-hub-count">Найдено: {found.length}</p>
+   <p ref={results} role="status" tabIndex={-1} className="studio-hub-count">Найдено: {total}</p>
   </div>
   {found.length>0?<ul className="studio-hub-list" aria-label="Результаты поиска студий">
    {found.map((row,index)=><StudioResult first={index===0} key={row.id} row={row} browsePath={browsePath} query={query}/>)}
   </ul>:<div className="studio-hub-empty">
-   <h2>{studios.length?'Студий по запросу нет':'Проверенные карточки ещё не опубликованы'}</h2>
-   <p>{studios.length?'Попробуйте выбрать другой город или искать по одной услуге.':'Карточки появятся после проверки контактов и публикации редакцией.'}</p>
-   {studios.length>0&&<Link to={studioPath} className="studio-hub-text-link">Показать все студии <ArrowUpRight size={16} aria-hidden/></Link>}
+   <h2>{catalogue&&total>0?'Эта страница недоступна':hasAny?'Студий по запросу нет':'Проверенные карточки ещё не опубликованы'}</h2>
+   <p>{catalogue&&total>0?'Каталог обновился. Перейдите к доступной странице.':hasAny?'Попробуйте выбрать другой город или искать по одной услуге.':'Карточки появятся после проверки контактов и публикации редакцией.'}</p>
+   {hasAny&&<Link to={studioPath} className="studio-hub-text-link">Показать все студии <ArrowUpRight size={16} aria-hidden/></Link>}
   </div>}
-
+  {catalogue&&hasPages&&<nav className="studio-catalogue-pagination" aria-label="Страницы каталога студий">
+   {catalogue.previousPage!==null?<Link className="u-btn u-quiet" to={studioBrowsePath(city,query,catalogue.previousPage)} onClick={(event:MouseEvent<HTMLAnchorElement>)=>pageLink(event,studioBrowsePath(city,query,catalogue.previousPage!))}>Назад</Link>:<span/>}
+   <span>{found.length?`${catalogue.page*catalogue.pageSize+1}–${catalogue.page*catalogue.pageSize+found.length} из ${total}`:'Страница недоступна'}</span>
+   {catalogue.nextPage!==null?<Link className="u-btn u-quiet" to={studioBrowsePath(city,query,catalogue.nextPage)} onClick={(event:MouseEvent<HTMLAnchorElement>)=>pageLink(event,studioBrowsePath(city,query,catalogue.nextPage!))}>Дальше</Link>:<span/>}
+  </nav>}
  </section>;
 }
