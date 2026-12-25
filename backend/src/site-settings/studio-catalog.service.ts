@@ -10,7 +10,7 @@ type Db=Prisma.TransactionClient;
 const pageSize=24,cityPageSize=100,legacyBatchSize=128;
 const certified=Prisma.sql`entry."publicCertified" AND entry."verifiedOn"<=to_char((now() AT TIME ZONE 'UTC')::date,'YYYY-MM-DD')`;
 const uniqueCandidate=Prisma.sql`entry."directoryCandidate"=true AND entry."unambiguous"=true AND NOT EXISTS (
- SELECT 1 FROM "StudioCatalogEntry" duplicate WHERE duplicate."studioId"=entry."studioId"
+ SELECT 1 FROM "StudioCatalogueReadSource" duplicate WHERE duplicate."studioId"=entry."studioId"
   AND duplicate."sourcePosition"<>entry."sourcePosition")`;
 function text(value:unknown,max:number){
  if(value===undefined)return '';
@@ -60,7 +60,7 @@ async function eligibility(tx:Db){
  let after=0;
  for(;;){
   const rows=await tx.$queryRaw<{sourcePosition:number;publicMeta:Prisma.JsonValue}[]>(Prisma.sql`
-   SELECT entry."sourcePosition",entry."publicMeta" FROM "StudioCatalogEntry" entry
+   SELECT entry."sourcePosition",entry."publicMeta" FROM "StudioCatalogueReadSource" entry
    WHERE ${uniqueCandidate} AND NOT (${certified}) AND entry."sourcePosition">${after}
    ORDER BY entry."sourcePosition" LIMIT ${legacyBatchSize}`);
   for(const row of rows){if(studio(row.publicMeta))allowed.push(row.sourcePosition);after=row.sourcePosition;}
@@ -71,9 +71,9 @@ async function eligibility(tx:Db){
 }
 async function cityPage(tx:Db,eligible:Prisma.Sql,position:number,search:string){
  const where=Prisma.sql`${eligible} AND position(usd_studio_search_key(${search}) IN entry."cityKey")>0`;
- const [count]=await tx.$queryRaw<{total:bigint}[]>(Prisma.sql`SELECT count(DISTINCT entry."cityKey") AS total FROM "StudioCatalogEntry" entry WHERE ${where}`);
+ const [count]=await tx.$queryRaw<{total:bigint}[]>(Prisma.sql`SELECT count(DISTINCT entry."cityKey") AS total FROM "StudioCatalogueReadSource" entry WHERE ${where}`);
  const rows=await tx.$queryRaw<{name:string}[]>(Prisma.sql`
-  SELECT min(entry."displayCity" COLLATE "C") AS name FROM "StudioCatalogEntry" entry WHERE ${where}
+  SELECT min(entry."displayCity" COLLATE "C") AS name FROM "StudioCatalogueReadSource" entry WHERE ${where}
   GROUP BY entry."cityKey" ORDER BY entry."cityKey" COLLATE "C" LIMIT ${cityPageSize} OFFSET ${position*cityPageSize}`);
  return result(true,position,cityPageSize,Number(count.total),rows.map(row=>row.name));
 }
@@ -88,9 +88,9 @@ export class StudioCatalogService {
    const eligible=await eligibility(tx);
    const where=Prisma.sql`${eligible} AND (usd_studio_search_key(${city})='' OR entry."cityKey"=usd_studio_search_key(${city}))
     AND EXISTS (SELECT 1 FROM unnest(entry."searchKeys") term WHERE position(usd_studio_search_key(${search}) IN term)>0)`;
-   const [count]=await tx.$queryRaw<{total:bigint}[]>(Prisma.sql`SELECT count(*) AS total FROM "StudioCatalogEntry" entry WHERE ${where}`);
+   const [count]=await tx.$queryRaw<{total:bigint}[]>(Prisma.sql`SELECT count(*) AS total FROM "StudioCatalogueReadSource" entry WHERE ${where}`);
    const rows=await tx.$queryRaw<{payload:Prisma.JsonValue}[]>(Prisma.sql`
-    SELECT entry.payload FROM "StudioCatalogEntry" entry WHERE ${where}
+    SELECT entry.payload FROM "StudioCatalogueReadSource" entry WHERE ${where}
     ORDER BY entry."sortOrder",entry."nameKey" COLLATE "C",entry."studioId" COLLATE "C",entry."sourcePosition"
     LIMIT ${pageSize} OFFSET ${position*pageSize}`);
    // Run the existing public allowlist again on every returned full row.
@@ -114,7 +114,7 @@ export class StudioCatalogService {
   return this.db.$transaction(async tx=>{
    const enabled=await siteFeatureEnabled(tx,'usdPro');
    if(!enabled)return {protocol:1,enabled,item:null};
-   const rows=await tx.studioCatalogEntry.findMany({where:{studioId:id},take:2,select:{payload:true,unambiguous:true}});
+   const rows=await tx.$queryRaw<{payload:Prisma.JsonValue;unambiguous:boolean}[]>`SELECT payload,"unambiguous" FROM "StudioCatalogueReadSource" WHERE "studioId"=${id} LIMIT 2`;
    const current=rows.length===1&&rows[0].unambiguous?card(rows[0].payload):null;
    if(workId===undefined||!current?.studioProfile)return {protocol:1,enabled,item:current};
    const {works,...profile}=current.studioProfile;

@@ -46,7 +46,7 @@ test('read only the accepted application binding, check the feature lock and rev
  const findApplication=jest.fn<any>().mockResolvedValue(null);
  const lock=jest.fn<any>().mockResolvedValue(0);let enabled=true;
  const tx={
-  $executeRaw:lock,
+  $executeRaw:lock,$queryRaw:async()=>[],studioRegistry:{findUnique:async()=>null},
   siteSettings:{findUnique:async()=>({partners:neighbours,navigation:{featureControls:{usdPro:enabled}}}),update:write},
   studioApplication:{findFirst:findApplication,update:archiveWrite},
  };

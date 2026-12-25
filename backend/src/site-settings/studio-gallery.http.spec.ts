@@ -43,6 +43,8 @@ test('a custom staff owner can publish, archive and restore through the real stu
  const applicationRead=jest.fn(async({where}:{where:{id:string;userId:string;state:string;partnerId:string}})=>
   where.id===appId&&where.userId===owner&&where.state==='ACCEPTED'&&where.partnerId===id?{profile}:null);
  const tx={
+  studioRegistry:{findUnique:async()=>null},
+  $queryRaw:async()=>[],
   studioApplication:{findFirst:applicationRead,update:archiveWrite},
   siteSettings:{findUnique:async()=>({partners,navigation:{featureControls:{usdPro:catalogEnabled}}}),update:siteWrite},
   $executeRaw:async()=>0,

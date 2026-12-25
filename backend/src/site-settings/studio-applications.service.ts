@@ -13,6 +13,7 @@ import type {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioOwnerVisibi
 import {readStudioProfile,readStudioWorks} from './studio-profile';
 import {cabinetWorkId,retainStoredStudioWorks} from './studio-owner-reader-floor';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from './feature-controls';
+import {effectiveStudioRows,lockStudioSource,ownedStudioRows} from './studio-source';
 
 type Actor=AuthenticatedRequest['user'];
 const select={id:true,name:true,profile:true,description:true,state:true,partnerId:true,decisionReason:true,createdAt:true,resolvedAt:true} as const;
@@ -30,9 +31,6 @@ function at(value?:string){
  return Number(value??0);
 }
 
-function rowsOf(value:unknown){
- return Array.isArray(value)?value:[];
-}
 function cabinetRow(value:unknown){
  if(!value||typeof value!=='object'||Array.isArray(value))return null;
  const row=value as Record<string,unknown>;
@@ -63,8 +61,7 @@ export class StudioApplicationsService{
    const apps=await tx.studioApplication.findMany({where:{userId:actor.sub,state:'ACCEPTED',partnerId:{not:null}},select:{id:true,partnerId:true,profile:true},take:200});
    const owned=new Map(apps.filter(app=>app.partnerId==='studio-'+app.id).map(app=>[app.partnerId,asStudioObject(app.profile).studioWorkArchive]));
    if(!owned.size)return {items:[]};
-   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
-   const items=rowsOf(settings?.partners).flatMap(value=>{
+   const items=(await ownedStudioRows(tx,[...owned.keys()].filter((id):id is string=>typeof id==='string'))).flatMap(value=>{
     const id=asStudioObject(value).id;
     if(typeof id!=='string'||!owned.has(id))return [];
     const row=cabinetRow(value);
@@ -85,17 +82,14 @@ export class StudioApplicationsService{
   if(!incoming||profileOnly&&submitted.length>0||description===null||description.length>1000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(description))
    throw new BadRequestException('Проверьте описание и примеры работ. Для каждой работы нужна отдельная HTTPS-ссылка.');
   return this.db.$transaction(async tx=>{
-   await lockSiteSettings(tx);
+   const source=await lockStudioSource(tx,id);
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true,profile:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
-   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
-   const rows=rowsOf(settings?.partners);
-   const index=rows.findIndex(row=>row&&typeof row==='object'&&!Array.isArray(row)&&row.id===id);
-   const current=cabinetRow(rows[index]);
+   const current=cabinetRow(source.row);
    if(!current)throw new NotFoundException('Студия не найдена.');
    if((input.scope!==undefined||input.revision!==undefined)&&input.revision!==current.revision)
     throw new ConflictException('Страница изменилась в другой вкладке. Скопируйте правки и обновите страницу.');
-   const original=rows[index] as Record<string,unknown>;
+   const original=source.row;
    const stored=asStudioObject(original.studioProfile);
    const retained=profileOnly?{works:stored.works,forValidation:[]}:
     retainStoredStudioWorks(stored.works,incoming,submitted);
@@ -119,9 +113,7 @@ export class StudioApplicationsService{
     studioProfile:profileOnly?{...stored,services:studioProfile.services}:
      {...stored,...studioProfile,works:retained.works}};
    // The client must receive the revision of the actual JSONB snapshot, not JS insertion order.
-   const saved=await tx.siteSettings.update({where:{id:'default'},select:{partners:true},
-    data:{partners:rows.map((row,pos)=>pos===index?next:row) as Prisma.InputJsonArray}});
-   return cabinetRow(rowsOf(saved.partners)[index]);
+   return cabinetRow(await source.save(next));
   });
  }
  async setLogo(actor:Actor,id:string,input:StudioLogoDto){
@@ -130,14 +122,12 @@ export class StudioApplicationsService{
   if(input.logoPhotoId!==null&&(typeof input.logoPhotoId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(input.logoPhotoId)))
    throw new BadRequestException('Выберите логотип студии.');
   return this.db.$transaction(async tx=>{
-   await lockSiteSettings(tx);
+   const source=await lockStudioSource(tx,id);
    // The dedicated logo registry and work archive share the application JSON.
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-studio-gallery:'+id}))`;
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true,profile:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
-   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
-   const rows=rowsOf(settings?.partners),index=rows.findIndex(entry=>asStudioObject(entry).id===id);
-   const row=asStudioObject(rows[index]),current=cabinetRow(row);
+   const row=source.row,current=cabinetRow(row);
    if(!current)throw new NotFoundException('Студия не найдена.');
    if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Обновите страницу и повторите действие.');
    if(input.logoPhotoId!==null&&!readStudioLogoUploads(app.profile).some(logo=>logo.id===input.logoPhotoId))
@@ -145,10 +135,9 @@ export class StudioApplicationsService{
    const {logoPhotoId:previous,...stored}=asStudioObject(row.studioProfile);
    if(input.logoPhotoId===previous||input.logoPhotoId===null&&previous===undefined)return current;
    const updated={...row,logoRevision:randomUUID(),studioProfile:{...stored,...(input.logoPhotoId!==null?{logoPhotoId:input.logoPhotoId}:{})}};
-   const saved=await tx.siteSettings.update({where:{id:'default'},select:{partners:true},
-    data:{partners:rows.map((entry,i)=>i===index?updated:entry) as Prisma.InputJsonArray}});
+   const saved=await source.save(updated);
    await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_LOGO_CHANGED',entity:'StudioApplication',entityId:app.id,metadata:{hasLogo:input.logoPhotoId!==null}}});
-   return cabinetRow(rowsOf(saved.partners)[index]);
+   return cabinetRow(saved);
   });
  }
  async setOwnerVisibility(actor:Actor,id:string,input:StudioOwnerVisibilityDto){
@@ -158,12 +147,10 @@ export class StudioApplicationsService{
   return this.db.$transaction(async tx=>{
    // Same barrier as the generic CMS writer, authoring, moderation and decisions.
    // Pausing while the entire directory is disabled is a valid owner preference.
-   await lockSiteSettings(tx);
+   const source=await lockStudioSource(tx,id);
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
-   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true}});
-   const rows=rowsOf(settings?.partners),index=rows.findIndex(entry=>asStudioObject(entry).id===id);
-   const row=asStudioObject(rows[index]),current=cabinetRow(row);
+   const row=source.row,current=cabinetRow(row);
    if(!current)throw new NotFoundException('Студия не найдена.');
    if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Обновите страницу и повторите действие.');
    if(input.hidden===current.ownerHidden)return current;
@@ -172,12 +159,10 @@ export class StudioApplicationsService{
    const {hiddenByOwner:_,...original}=row;
    if(current.ownerVisibilityVersion===Number.MAX_SAFE_INTEGER)throw new ConflictException('Не удалось изменить видимость.');
    const update={...original,ownerVisibilityRevision:randomUUID(),ownerVisibilityVersion:current.ownerVisibilityVersion+1,...(input.hidden?{hiddenByOwner:true}:{})};
-   const saved=await tx.siteSettings.update({where:{id:'default'},data:{
-    partners:rows.map((entry,i)=>i===index?update:entry) as Prisma.InputJsonArray,
-   },select:{partners:true}});
+   const saved=await source.save(update);
    await tx.auditLog.create({data:{userId:actor.sub,action:'STUDIO_OWNER_VISIBILITY_CHANGED',entity:'StudioApplication',entityId:app.id,
     metadata:{hidden:input.hidden}}});
-   return cabinetRow(rowsOf(saved.partners)[index]);
+   return cabinetRow(saved);
   });
  }
  async saveDocument(actor:Actor,id:string,workId:string,input:StudioWorkDocumentDto|StudioWorkVisibilityDto){
@@ -185,17 +170,14 @@ export class StudioApplicationsService{
   if(!/^studio-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))throw new NotFoundException('Студия не найдена.');
   workId=workId.toLowerCase();
   return this.db.$transaction(async tx=>{
-   await lockSiteSettings(tx);
+   const source=await lockStudioSource(tx,id);
    // The private archive shares the application JSON with the photo registry.
    // Always acquire the same gallery lock before reading or writing that JSON.
    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-studio-gallery:'+id}))`;
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{profile:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
-   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:true}});
-   if(!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
-   const rows=rowsOf(settings?.partners);
-   const index=rows.findIndex(row=>asStudioObject(row).id===id);
-   const row=asStudioObject(rows[index]),current=cabinetRow(row);
+   if(!featureEnabled('usdPro',featureControlsFromNavigation(source.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
+   const row=source.row,current=cabinetRow(row);
    if(!current)throw new NotFoundException('Студия не найдена.');
    if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Черновик сохранён на устройстве; откройте свежую версию.');
    const profile=asStudioObject(row.studioProfile);
@@ -206,9 +188,7 @@ export class StudioApplicationsService{
    if(!moved&&archived.length+(Array.isArray(profile.works)?profile.works.length:0)>=40&&'mode' in input&&input.mode==='create')throw new BadRequestException('Достигнут предел портфолио и архива.');
    const works=moved?moved.works:writeStudioDocument(profile.works,workId,input as StudioWorkDocumentDto,new Set(readStudioWorkUploads(app.profile).map(photo=>photo.id)));
    if(moved)await tx.studioApplication.update({where:{id:id.slice(7)},data:{profile:{...privateProfile,studioWorkArchive:moved.archive} as Prisma.InputJsonObject}});
-   const updated=rows.map((entry,i)=>i===index?{...row,studioProfile:{...profile,works}}:entry);
-   const saved=await tx.siteSettings.update({where:{id:'default'},data:{partners:updated as Prisma.InputJsonArray},select:{partners:true}});
-   return cabinetRow(rowsOf(saved.partners)[index]);
+   return cabinetRow(await source.save({...row,studioProfile:{...profile,works}}));
   });
  }
  async orderWorks(actor:Actor,id:string,input:StudioWorkOrderDto){
@@ -217,20 +197,16 @@ export class StudioApplicationsService{
   return this.db.$transaction(async tx=>{
    // Serializes with document saves, publication/archiving and admin settings edits.
    // No application JSON is read or written, so no separate gallery lock is needed.
-   await lockSiteSettings(tx);
+   const source=await lockStudioSource(tx,id);
    const app=await tx.studioApplication.findFirst({where:{id:id.slice(7),userId:actor.sub,state:'ACCEPTED',partnerId:id},select:{id:true}});
    if(!app)throw new NotFoundException('Студия не найдена.');
-   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:true}});
-   if(!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
-   const rows=rowsOf(settings?.partners),index=rows.findIndex(entry=>asStudioObject(entry).id===id);
-   const row=asStudioObject(rows[index]),current=cabinetRow(row);
+   if(!featureEnabled('usdPro',featureControlsFromNavigation(source.navigation)))throw new NotFoundException('Редактор работ студии сейчас недоступен.');
+   const row=source.row,current=cabinetRow(row);
    if(!current)throw new NotFoundException('Студия не найдена.');
    if(input.revision!==current.revision)throw new ConflictException('Кабинет изменился. Откройте свежий список работ и повторите перестановку.');
    const profile=asStudioObject(row.studioProfile),works=reorderStudioWorks(profile.works,input.workIds);
    if(!works)return current;
-   const partners=rows.map((entry,i)=>i===index?{...row,studioProfile:{...profile,works}}:entry);
-   const saved=await tx.siteSettings.update({where:{id:'default'},data:{partners:partners as Prisma.InputJsonArray},select:{partners:true}});
-   return cabinetRow(rowsOf(saved.partners)[index]);
+   return cabinetRow(await source.save({...row,studioProfile:{...profile,works}}));
   });
  }
  async submit(actor:Actor,input:StudioApplyDto){
@@ -275,7 +251,7 @@ export class StudioApplicationsService{
     if(!settings)throw new ConflictException('Сначала сохраните настройки раздела «Партнёры».');
     const partners=Array.isArray(settings.partners)?settings.partners:[];
     if(partners.length>=200)throw new ConflictException('Достигнут предел карточек партнёров.');
-    const existing=partners.find(row=>{
+    const existing=(await effectiveStudioRows(tx,partners)).find(row=>{
      if(!row||typeof row!=='object'||Array.isArray(row)||row.tier!=='STUDIO'||typeof row.name!=='string')return false;
      const profile=readStudioProfile(row.studioProfile,now.getTime());
      return profile&&studioApplicationIdentity(row.name,profile.city)===request.nameKey;

@@ -15,6 +15,9 @@ import { rewriteLegacyPublicMediaUrls } from './legacy-media-url';
 import { readPartnerImageLayout } from './partner-image-layout';
 import { missingLegalDocumentKeys, LEGAL_DOCUMENT_LABELS } from './legal-publication-readiness';
 import { assertBundledVehicleDirectoryLinks } from './vehicle-overrides-validation';
+import {effectiveStudioRows,studioAuthoritySnapshot} from './studio-source';
+import {asStudioObject} from './studio-photo-registry';
+import type {Prisma} from '../generated/prisma/client';
 
 export type SiteSettingsShape = {
   branding:{siteName:string;logoUrl:string|null;splashLogoUrl:string|null;mobileLogoUrl:string|null;faviconUrl:string|null;organizationName:string;placeholders?:{participant:string|null;car:string|null;stage:string|null}};
@@ -405,7 +408,13 @@ export class SiteSettingsService{
       blocks: published.blocks,
     };
   }
-  async getAdmin(){const row=await this.prisma.siteSettings.findUnique({where:{id:'default'}});const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
+  private async effectiveSettingsSource(){
+    return this.prisma.$transaction(async tx=>{
+      const row=await tx.siteSettings.findUnique({where:{id:'default'}});
+      return row?{...row,partners:await effectiveStudioRows(tx,row.partners)}:null;
+    },{isolationLevel:'RepeatableRead'});
+  }
+  async getAdmin(){const row=await this.effectiveSettingsSource();const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
   // Account pages need only the configured logo, not the public news, studio
   // portfolios, legal documents or catalogs. An empty installation is valid.
   async getPublicBranding() {
@@ -444,7 +453,7 @@ export class SiteSettingsService{
     // reader URLs retain exactly the previous publisher contract.
     const compact=view==='compact'||view==='compact-documents';
     if(compact)view=view==='compact'?'site':'documents';
-    const s = this.shape(compact?await this.compactPublicSource():await this.prisma.siteSettings.findUnique({ where: { id: 'default' } }));
+    const s = this.shape(compact?await this.compactPublicSource():await this.effectiveSettingsSource());
     const legal = s.legal as Record<string, any>;
     const publicLegalApproved = legal.legalApproved === true
       && Boolean(String(legal.ipName ?? '').trim())
@@ -587,8 +596,13 @@ export class SiteSettingsService{
     try {
       return await this.prisma.$transaction(async tx=>{
       await lockSiteSettings(tx);
+      // All active owner writers share this source lock. Editorial replace
+      // reads one authority snapshot and cannot race an activation or change
+      // an active studio through its immutable legacy row.
+      await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR UPDATE`;
       const currentRow=await tx.siteSettings.findUnique({where:{id:'default'}});
-      const current=this.shape(currentRow);
+      const authority=await studioAuthoritySnapshot(tx,currentRow?.partners);
+      const current=this.shape(currentRow?{...currentRow,partners:authority.effective}:currentRow);
       const incomingRegistration=input.registration;
       if(incomingRegistration&&typeof incomingRegistration==='object'&&Object.hasOwn(incomingRegistration,'venueUsdIdSnapshot'))
         throw new BadRequestException('Индекс USD ID устанавливается только из подписанного пакета этапа.');
@@ -695,7 +709,17 @@ export class SiteSettingsService{
       // to plain JSON before passing them to Prisma: UI forms can round-trip
       // optional/undefined properties and browser objects that Prisma's JSON
       // input validator rejects even though the settings themselves are valid.
-      const persisted = JSON.parse(JSON.stringify(next)) as typeof next;
+      // The CMS still accepts its existing revisioned combined list, but
+      // active owner rows are written to their canonical registry, and their
+      // legacy slots remain byte-for-byte unchanged. No second write source.
+      for(const [id,entry] of authority.active){
+        const desired=next.partners.find(partner=>partner?.id===id);
+        if(!desired)throw new ConflictException('Нельзя удалить привязанную студию из каталога.');
+        if(catalogRevision(desired)!==catalogRevision(entry.payload))
+          await tx.studioRegistry.update({where:{studioId:id},data:{payload:JSON.parse(JSON.stringify(desired)) as Prisma.InputJsonObject}});
+      }
+      const legacyPartners=next.partners.map(partner=>authority.active.get(asStudioObject(partner).id as string)?.legacySnapshot??partner);
+      const persisted = JSON.parse(JSON.stringify({...next,partners:legacyPartners})) as typeof next;
       const row = await tx.siteSettings.upsert({
         where: { id: 'default' },
         create: { id: 'default', ...persisted } as any,
@@ -703,7 +727,7 @@ export class SiteSettingsService{
       });
       phase = 'audit';
       await tx.auditLog.create({data:{userId,action:'SITE_SETTINGS_UPDATED',entity:'SiteSettings',entityId:'default',metadata:{sections}}});
-      const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row.catalogs)};
+      const settings=this.shape({...row,partners:await effectiveStudioRows(tx,row.partners)});settings.catalogs={...settings.catalogs,_revision:catalogRevision(row.catalogs)};
       return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};
       });
     } catch (error) {

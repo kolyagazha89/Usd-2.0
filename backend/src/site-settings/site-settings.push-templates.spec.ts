@@ -1,11 +1,12 @@
 import {jest} from '@jest/globals';
 import {SiteSettingsService} from './site-settings.service';
+import {withSettingsTransaction} from './test-transaction';
 
 describe('PUSH template editor isolation from public settings and stale CMS forms',()=>{
  it('does not expose private automatic PUSH configuration in public site settings',async()=>{
   const registration={enabled:true,pushTemplates:[{key:'profileLinkRequest',title:'Only staff',body:'Admin notice',enabled:true}],emailTemplates:[{subject:'Account mail'}]};
   const db:any={siteSettings:{findUnique:jest.fn(async()=>({id:'default',registration}))}};
-  const result=await new SiteSettingsService(db).getPublic();
+  const result=await new SiteSettingsService(withSettingsTransaction(db)).getPublic();
   expect(result.settings.registration).toMatchObject({enabled:true});
   expect(result.settings.registration).not.toHaveProperty('pushTemplates');
   expect(result.settings.registration).not.toHaveProperty('emailTemplates');

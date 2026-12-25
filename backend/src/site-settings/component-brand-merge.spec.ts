@@ -10,15 +10,15 @@ describe('brand merge',()=>{
  it('preserves IDs and provenance and archives duplicates in scope',()=>{const c=sample();const p=planBrandMerge(c,{sourceId:'a',targetId:'b',scope:'AMP'});expect(p.collisions).toBe(1);expect(p.catalogs.componentModels[0]).toMatchObject({id:'m1',brand:'New',source:'legacy',isArchived:true,isActive:false,mergedIntoId:'m2'});expect(p.catalogs.componentBrands[0]).toMatchObject({isArchived:true,mergedIntoId:'b'});expect(p.catalogs.componentModels[2]).toEqual(c.componentModels[2]);expect(p.catalogs.extra).toBe(1)});
  it('creates a target in other categories and preserves disabled models',()=>{const p=planBrandMerge(sample(),{sourceId:'a',targetId:'b',scope:'ALL'});expect(p.catalogs.componentBrands.find(x=>x.category==='SUB'&&x.name==='New')).toBeDefined();expect(p.catalogs.componentModels[2]).toMatchObject({id:'m3',brand:'New',isActive:false})});
  it('rejects same, cross-category and archived target',()=>{const c=sample();expect(()=>planBrandMerge(c,{sourceId:'a',targetId:'a',scope:'AMP'})).toThrow();expect(()=>planBrandMerge(c,{sourceId:'a',targetId:'c',scope:'ALL'})).toThrow();c.componentBrands[1]['isArchived']=true;expect(()=>planBrandMerge(c,{sourceId:'a',targetId:'b',scope:'AMP'})).toThrow()});
- it('rejects stale preview before any update or audit',async()=>{const catalogs=sample();const tx:any={$executeRaw:jest.fn(),siteSettings:{findUnique:jest.fn().mockResolvedValue({catalogs}),update:jest.fn()},auditLog:{create:jest.fn()}};const db:any={$transaction:(fn:any)=>fn(tx)};const service=new SiteSettingsService(db);await expect(service.mergeBrands({sourceId:'a',targetId:'b',scope:'AMP',revision:'stale'},'admin')).rejects.toMatchObject({status:409});expect(tx.siteSettings.update).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();await service.mergeBrands({sourceId:'a',targetId:'b',scope:'AMP',revision:catalogRevision(catalogs)},'admin');expect(tx.siteSettings.update).toHaveBeenCalledTimes(1);expect(tx.auditLog.create).toHaveBeenCalledTimes(1)});
+ it('rejects stale preview before any update or audit',async()=>{const catalogs=sample();const tx:any={$executeRaw:jest.fn(),$queryRaw:async()=>[],siteSettings:{findUnique:jest.fn().mockResolvedValue({catalogs}),update:jest.fn()},auditLog:{create:jest.fn()}};const db:any={$transaction:(fn:any)=>fn(tx)};const service=new SiteSettingsService(db);await expect(service.mergeBrands({sourceId:'a',targetId:'b',scope:'AMP',revision:'stale'},'admin')).rejects.toMatchObject({status:409});expect(tx.siteSettings.update).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();await service.mergeBrands({sourceId:'a',targetId:'b',scope:'AMP',revision:catalogRevision(catalogs)},'admin');expect(tx.siteSettings.update).toHaveBeenCalledTimes(1);expect(tx.auditLog.create).toHaveBeenCalledTimes(1)});
  it('rejects stale catalog replacements and accepts partial catalog patches',async()=>{
-  const catalogs=sample();const tx:any={$executeRaw:jest.fn(),siteSettings:{findUnique:jest.fn().mockResolvedValue({catalogs}),upsert:jest.fn(async(args:any)=>({...args.update}))},auditLog:{create:jest.fn()}};const service=new SiteSettingsService({$transaction:(fn:any)=>fn(tx)} as any);
+  const catalogs=sample();const tx:any={$executeRaw:jest.fn(),$queryRaw:async()=>[],siteSettings:{findUnique:jest.fn().mockResolvedValue({catalogs}),upsert:jest.fn(async(args:any)=>({...args.update}))},auditLog:{create:jest.fn()}};const service=new SiteSettingsService({$transaction:(fn:any)=>fn(tx)} as any);
   await expect(service.update({catalogs:{...catalogs,_revision:'stale'}},'admin')).rejects.toMatchObject({status:409});expect(tx.siteSettings.upsert).not.toHaveBeenCalled();expect(tx.auditLog.create).not.toHaveBeenCalled();
   await service.update({catalogs:{recordVisibility:{x:false}}},'admin');expect(tx.siteSettings.upsert.mock.calls[0][0].update.catalogs.componentBrands).toEqual(catalogs.componentBrands);
  });
  it('rejects deleting or rewriting immutable merged aliases through the generic catalog endpoint',async()=>{
   const catalogs=planBrandMerge(sample(),{sourceId:'a',targetId:'b',scope:'AMP'}).catalogs;
-  const tx:any={$executeRaw:jest.fn(),siteSettings:{
+  const tx:any={$executeRaw:jest.fn(),$queryRaw:async()=>[],siteSettings:{
    findUnique:jest.fn().mockResolvedValue({catalogs}),
    upsert:jest.fn(),
   },auditLog:{create:jest.fn()}};
@@ -34,7 +34,7 @@ describe('brand merge',()=>{
  });
  it('rejects physical removal of an ordinary brand/model and preserves their identities after an archive',async()=>{
   const catalogs=sample();
-  const tx:any={$executeRaw:jest.fn(),siteSettings:{
+  const tx:any={$executeRaw:jest.fn(),$queryRaw:async()=>[],siteSettings:{
    findUnique:jest.fn().mockResolvedValue({catalogs}),upsert:jest.fn(),
   },auditLog:{create:jest.fn()}};
   const service=new SiteSettingsService({$transaction:(fn:any)=>fn(tx)} as any);

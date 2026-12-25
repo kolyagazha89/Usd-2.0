@@ -1159,6 +1159,30 @@ model StudioCatalogEntry {
   @@index([directoryCandidate, cityKey, sortOrder, nameKey, studioId, sourcePosition], map: "StudioCatalogEntry_directory_city_sort_idx")
 }
 
+// Dormant per-studio authority; active rows no longer write the legacy
+// SiteSettings array. The migration/trigger owns derived search metadata.
+model StudioRegistry {
+  studioId           String            @id
+  applicationId      String            @unique
+  active             Boolean           @default(false)
+  legacySnapshot     Json
+  payload            Json
+  activatedAt        DateTime?         @db.Timestamptz(3)
+  directoryCandidate Boolean
+  publicCertified    Boolean
+  verifiedOn         String
+  cityKey            String
+  displayCity        String
+  nameKey            String
+  searchKeys         String[]
+  sortOrder          Float
+  publicMeta         Json
+  application        StudioApplication @relation(fields:[applicationId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+
+  @@index([active, directoryCandidate, cityKey, sortOrder, nameKey, studioId], map:"StudioRegistry_active_directory_city_idx")
+  @@index([active, directoryCandidate, sortOrder, nameKey, studioId], map:"StudioRegistry_active_directory_sort_idx")
+}
+
 enum AssistantRequestStatus {
   DRAFT
   PENDING
@@ -2109,6 +2133,7 @@ model StudioApplication {
   createdAt      DateTime               @default(now()) @db.Timestamptz(3)
   resolvedAt     DateTime?              @db.Timestamptz(3)
   user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registry       StudioRegistry?
 
   @@unique([userId, nameKey])
   @@index([state, createdAt])

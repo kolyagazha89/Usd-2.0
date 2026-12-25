@@ -49,6 +49,10 @@ jobs:
       - run: bash ../scripts/ci-backend-install.sh
         working-directory: backend
       - run: node scripts/qa-studio-catalog-upgrade.mjs
+      # The populated checkpoint above verifies the original projection upgrade.
+      # Current API reads the authority view installed by the later migrations.
+      - run: npx --no-install prisma migrate deploy
+        working-directory: backend
       - run: npm run build
         working-directory: backend
       - run: npm run test:e2e -- --runInBand --runTestsByPath test/studio-catalog-projection.e2e-spec.ts
