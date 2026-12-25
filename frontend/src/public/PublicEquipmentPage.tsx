@@ -53,6 +53,10 @@ function EquipmentDirectoryTabs({brands}:{brands:boolean}){
  </nav>;
 }
 
+function CatalogUnavailable(){
+ return <EmptyState title="Каталог пока недоступен" action={<Button to="/participants?garage=1" quiet>Смотреть гаражи</Button>}>Пока справочник закрыт, оборудование участников можно посмотреть в их гаражах.</EmptyState>;
+}
+
 function Brands({path,go}:{path:string;go:(path:string)=>void}){
  const params=queryOf(path),q=params.get('q')??'',current=page(params.get('page'));
  const query=new URLSearchParams();if(q)query.set('q',q);if(current)query.set('page',String(current));
@@ -61,6 +65,7 @@ function Brands({path,go}:{path:string;go:(path:string)=>void}){
  const pageMissing=!!resource.data&&missingPage(current,resource.data);
  useEffect(()=>setSearch(q),[q]);
  function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();go(withParams('/equipment',new URLSearchParams(),{view:'brands',q:search.trim()||null}));}
+ if(resource.data?.enabled===false)return <CatalogUnavailable/>;
  return <section className="p-section public-equipment public-equipment-directory" aria-label="Производители оборудования">
   <EquipmentDirectoryTabs brands/>
   <p className="p-lead">Производители из общего справочника USD. Откройте модели, чтобы увидеть проверенные характеристики и публичные установки.</p>
@@ -100,7 +105,7 @@ function Catalog({path,go}:{path:string;go:(path:string)=>void}){
  }
  if(resource.loading&&!resource.data)return <PageSkeleton layout="cards" label="Загружаем каталог оборудования"/>;
  if(resource.failed&&!resource.data)return <PublicReadError retry={resource.retry}>Не удалось загрузить каталог оборудования.</PublicReadError>;
- if(!resource.data?.enabled)return <EmptyState title="Каталог пока недоступен" action={<Button to="/participants?garage=1" quiet>Смотреть гаражи</Button>}/>;
+ if(!resource.data?.enabled)return <CatalogUnavailable/>;
  const data=resource.data,pageMissing=missingPage(current,data);
  const detailPath=(id:string)=>'/equipment/'+uid(id)+(filter.size?'?'+filter:'');
  return <section className="p-section public-equipment public-equipment-directory" aria-label="Каталог оборудования">
@@ -205,7 +210,8 @@ function ModelDetail({id,path,accountId,toolsEnabled}:{id:string;path:string;acc
  </div>;
 }
 
-export default function PublicEquipmentPage({path,go,accountId,toolsEnabled=false}:{path:string;go:(path:string)=>void;accountId?:string;toolsEnabled?:boolean}){
+export default function PublicEquipmentPage({path,go,accountId,enabled,toolsEnabled=false}:{path:string;enabled:boolean;go:(path:string)=>void;accountId?:string;toolsEnabled?:boolean}){
+ if(!enabled)return <CatalogUnavailable/>;
  const id=path.split('?')[0].split('/')[2];
  if(!id)return queryOf(path).get('view')==='brands'?<Brands path={path} go={go}/>:<Catalog path={path} go={go}/>;
  return /^[a-z0-9_-]{1,128}$/i.test(id)?<ModelDetail key={id} id={id} path={path} accountId={accountId} toolsEnabled={toolsEnabled}/>:<EmptyState title="Модель не найдена" action={<Button to="/equipment" quiet>В каталог</Button>}/>;
