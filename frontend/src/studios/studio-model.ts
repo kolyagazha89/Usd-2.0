@@ -14,10 +14,11 @@ export function studioWorkRoute(path:string){
  return match?{studioId:match[1],workId:match[2]}:null;
 }
 export const studioCardPath=(id:string)=>studioPath+'&studio='+encodeURIComponent(id);
-export function studioBrowsePath(city:string,search:string){
+export function studioBrowsePath(city:string,search:string,page=0){
  const params=new URLSearchParams({view:'studios'});
  if(city.trim())params.set('city',city.trim());
  if(search.trim())params.set('q',search.trim());
+ if(Number.isSafeInteger(page)&&page>0)params.set('page',String(page));
  return '/usd-pro?'+params.toString();
 }
 export function studioContact(value?:string|null){

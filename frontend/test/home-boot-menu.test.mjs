@@ -8,7 +8,7 @@ test('home stays navigable while individual data reads settle',async()=>{
  const page=await source('../src/PublicSite.tsx');
  assert.match(page, /<main id="public-content"[^>]+p-home-main/);
  assert.doesNotMatch(page, /showHomeSplash|home-boot-overlay|visibility:"hidden"/);
- assert.match(page, /usePublicResource<any>\('\/site-settings\/public\?view=site'\)/);
+ assert.match(page, /usePublicResource<any>\('\/site-settings\/public\?view=compact'\)/);
 });
 
 test('mobile dropdown remains compact and scrim stays above content below header',async()=>{

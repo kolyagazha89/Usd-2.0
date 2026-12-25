@@ -20,7 +20,7 @@ export default function StudioWriterRoute({account,path,go}:{account:string;path
   // Direct/reloaded preview has no known previous editor entry. Replace only this private route.
   history.replaceState(history.state,'',editPath);window.dispatchEvent(new PopStateEvent('popstate'));
  }
- const resources=useStudioCabinet(account),settings=usePublicResource<{settings?:{features?:{usdPro?:boolean}}}>('/site-settings/public?view=site');
+ const resources=useStudioCabinet(account),settings=usePublicResource<{settings?:{features?:{usdPro?:boolean}}}>('/site-settings/public?view=compact');
  const raw=resources.data?.items.find(c=>c?.id===author);
  const card=typeof author==='string'&&verifiedStudioCabinet(raw,author,true)?raw:undefined,work=card?.profile.works?.find(w=>w.id===target);
  // If an approved owner's work was withdrawn in another tab, do not strand

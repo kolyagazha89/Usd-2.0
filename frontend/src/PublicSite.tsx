@@ -17,6 +17,7 @@ import {communityRoutes, communityTitle} from './public/community-routes';
 import {studioWorkRoute} from './studios/studio-model';
 import {studioVisibilityChanged,updateStudioHideFloors,withoutHiddenStudios,type StudioVisibilityChange} from './studios/studio-owner-visibility-model';
 import {useStudioPublicReader} from './studios/use-studio-public-reader';
+import {studioCatalogMode} from './studios/studio-catalog-model';
 import {StudioRouteShell,StudioRouteStyles,studioRouteView} from './studios/StudioRouteShell';
 import {publicLegalPageDocumentPath} from './public/public-document-links';
 import {PremiumProvider, PremiumHeader, PremiumFooter, PublicMetadata} from './public/PremiumShell';
@@ -65,12 +66,13 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const [stageSeasons,setStageSeasons]=useState<number[]>([]);
  const [stageDetailLoading,setStageDetailLoading]=useState(false),[stageDetailSettledId,setStageDetailSettledId]=useState<string|null>(null),[stageDetailError,setStageDetailError]=useState(''),[stageDetailRetry,setStageDetailRetry]=useState(0),[stageDetailData,setStageDetailData]=useState<any>(null);
  const route=path.split('?')[0],stageDetailMatch=route.match(/^\/stages\/([^/]+)$/),stageDetailId=(()=>{try{return stageDetailMatch?decodeURIComponent(stageDetailMatch[1]):''}catch{return ''}})(),page=/^\/tools\/?$/.test(route)?'tools':isPublicEquipmentEntry(route)?'equipment':/^\/usd-id\/[a-f0-9]{48}$/.test(route)?'usd-id':stageDetailId?'stage-detail':route==='/stages'?'stages':route==='/results'?'results':route==='/records'?'records':route==='/hall-of-fame'?'hall-of-fame':route==='/rules'?'rules':route==='/privacy'?'privacy':route==='/terms'?'terms':route==='/consent'?'consent':communityRoutes.includes(route.split('/')[1])&&route.split('/').length<=3&&(route.split('/').length===2||['participants','cars','teams','news','documents'].includes(route.split('/')[1]))||studioWorkRoute(route)?'community':route==='/'?'home':'not-found';
- const settingsRead=usePublicResource<any>('/site-settings/public?view=site');
+ const settingsRead=usePublicResource<any>('/site-settings/public?view=compact');
  const [studioChanges,setStudioChanges]=useState<{epoch:number;hideFloors:ReadonlyMap<string,number>}>({epoch:0,hideFloors:new Map()});
  const studioQuery=new URLSearchParams(path.split('?')[1]??'');
  const studioArea=route==='/partners'||route==='/usd-pro'||Boolean(studioWorkRoute(route));
  const studioView=studioRouteView(route,studioQuery);
- const studioReader=useStudioPublicReader(studioArea&&(route!=='/partners'||studioQuery.get('view')==='studios')&&studioQuery.get('cabinet')!=='1'&&studioQuery.get('apply')!=='1'?path:'',studioChanges.epoch);
+ const studioMode=studioCatalogMode(settingsRead.data,settingsRead.loading);
+ const studioReader=useStudioPublicReader(studioArea&&(route!=='/partners'||studioQuery.get('view')==='studios')&&studioQuery.get('cabinet')!=='1'&&studioQuery.get('apply')!=='1'?path:'',studioChanges.epoch,studioMode,studioChanges.hideFloors);
  useEffect(()=>{
   const record=(event:Event)=>{
    const change=(event as CustomEvent<StudioVisibilityChange>).detail;
@@ -84,7 +86,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
   if(studioReader.needed&&!studioReader.pending&&!studioReader.failed)document.querySelector<HTMLElement>('[data-studio-heading]')?.focus({preventScroll:true});
  },[path,studioReader.needed,studioReader.pending,studioReader.failed]);
  const requiresDocuments=['rules','stage-detail','privacy','terms','consent'].includes(page)||route==='/documents';
- const documentRead=usePublicResource<any>(requiresDocuments?'/site-settings/public?view=documents':'');
+ const documentRead=usePublicResource<any>(requiresDocuments?'/site-settings/public?view=compact-documents':'');
  const baseSettings=settingsRead.data?.settings??settingsRead.data??EMPTY_SETTINGS;
  const fullSettings=documentRead.data?.settings??documentRead.data;
  const settings=useMemo(()=>{
@@ -163,6 +165,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const preliminaryNews=publishedNews(settings.news).find(post=>/предварительн.*календар/iu.test(post.title));
  const settingsError=!studioReader.needed&&settingsRead.failed&&<PublicReadError retry={settingsRead.retry} stale={Boolean(settingsRead.data)}>Не удалось загрузить настройки сайта.</PublicReadError>;
  const community=page==='community'?<PublicCommunity key={route==='/partners'||studioWorkRoute(route)?'/usd-pro':route} accountId={user?.id} path={path} go={go} settings={settings}
+  studioCompact={studioReader.data?.compact===true||studioMode==='v1'} studioCatalogue={studioReader.data?.catalogue} retryStudioCatalogue={studioReader.retry}
   studioReaderPending={studioReader.pending||studioReader.failed} loadingSettings={!studioReader.needed&&loading} settingsFailed={!studioReader.needed&&((settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data))}/>:null;
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
  const recordsError=recordsRead.failed&&<PublicReadError retry={recordsRead.retry} stale={Boolean(recordsRead.data)}>Не удалось загрузить рекорды.</PublicReadError>;

@@ -200,6 +200,8 @@ export async function apiGet<T=any>(path:string){return coalesciblePublicRead.te
 export function readFreshStudioCabinet<T>(){return request<T>('/studio-applications/me/cabinet',{cache:'no-store'});}
 // Starting a studio reader must not join an older in-flight settings request.
 export function apiGetFreshStudioSettings<T>(){return request<T>('/site-settings/public?view=site',{cache:'no-store'});}
+export function apiGetFreshStudioCompactSettings<T>(){return request<T>('/site-settings/public?view=compact',{cache:'no-store'});}
+export function apiReadStudioCatalog<T>(path:string){return request<T>(path,{cache:'no-store'});}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}

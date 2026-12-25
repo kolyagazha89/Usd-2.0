@@ -74,6 +74,7 @@ test('a public settings 429 is never replayed and only the server window opens a
  assert.equal(calls,1);
  assert.equal(response.status,429);
  assert.equal(publicSettingsRetryAt(path,response,1000),43000);
+ assert.equal(publicSettingsRetryAt('/site-settings/public?view=compact',response,1000),43000);
  assert.equal(publicSettingsRetryAt(path,reply(429,'1'),1000),2000);
  assert.equal(publicSettingsRetryAt(path,reply(429,'60'),1000),61000);
  for(const invalid of [null,'','0','-1','1.5','2e1','61','42 sec','1, 2','Infinity','9000000000']){
