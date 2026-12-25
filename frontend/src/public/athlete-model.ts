@@ -51,3 +51,7 @@ export function athleteSeries(entries:SportEntry[]){
  }
  return [...groups.values()];
 }
+
+export function athleteDirectoryLabel(hasUsdAppearances:boolean|null|undefined){
+ return hasUsdAppearances===true?'Выступает в USD':hasUsdAppearances===false?'Любитель автозвука':'Участник USD';
+}
