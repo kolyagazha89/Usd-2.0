@@ -15,7 +15,7 @@ import {personName,carName,stageDate} from './premium-model';
 import {publicEntityPhotoSource} from './photo-source';
 import {getPublicEntityPhotoUrl} from './public-entity-photo-url';
 import {publicResultUnit,publicResultValue} from '../public-result-utils';
-import {athleteSummary,athleteSeries,filterAthletes} from './athlete-model';
+import {athleteSummary,athleteSeries,filterAthletes,athleteDirectoryLabel} from './athlete-model';
 import AthleteGarage from './AthleteGarage';
 import {publicGarage} from './passport-model';
 import {SportAwardList, useSportAwards} from './SportAwards';
@@ -32,7 +32,7 @@ function Metric({value,label}:{value:number;label:string}){return <div className
 function AthleteCard({p,badge}:{p:any;badge?:SportAwardKind}){
  const cars=publicGarage<any>(p.cars??[]),car=cars.find((c:any)=>c.photoUrl)??cars[0];
  return <Link to={'/participants/'+encodeURIComponent(p.id)} className="ath-card">
-  <div className="ath-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<><CarFront size={54} strokeWidth={1}/><span>ULTIMATE SOUND DESTRUCTION</span></>}/><span className="ath-cover-label">{p.hasUsdAppearances===true?'Выступает в USD':p.hasUsdAppearances===false?'Спортивное сообщество':'Спортивный профиль'}</span></div>
+  <div className="ath-cover"><Photo kind="car" src={car?carPhoto(car):undefined} alt={car?carName(car):'USD'} className="ath-cover-img" fallback={<><CarFront size={54} strokeWidth={1}/><span>ULTIMATE SOUND DESTRUCTION</span></>}/><span className="ath-cover-label">{athleteDirectoryLabel(p.hasUsdAppearances)}</span></div>
   <div className="ath-card-body"><Photo kind="participant" src={personPhoto(p)} alt={personName(p)} className="ath-avatar"/><div className="ath-identity"><h2>{personName(p)}</h2>{p.city&&<span><MapPin size={13}/>{p.city}</span>}{p.team&&<span>{p.team}</span>}{badge&&<SportBadge kind={badge}/>}</div><ArrowUpRight size={20} className="ath-arrow"/></div>
   <div className="ath-card-foot"><span>{car?carName(car):'Участник USD'}</span>{cars.length>1&&<small>+{cars.length-1} авто</small>}</div>
  </Link>;
@@ -80,7 +80,7 @@ export function AthleteCatalog(){
     <label>Направление<select value={directionId} disabled={!directions.length} onChange={event=>setDirection(event.target.value)}><option value="">Все направления</option>
      {directions.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
     <label>Выступления USD<select value={directionId?'usd':appearances} disabled={Boolean(directionId)} onChange={event=>setAppearances(event.target.value)}>
-     <option value="">Все профили</option><option value="usd">С выступлениями USD</option><option value="community">Сообщество без выступлений</option>
+     <option value="">Все профили</option><option value="usd">С выступлениями USD</option><option value="community">Без выступлений USD</option>
     </select></label>
     <label>Сторонние достижения<select value={verified} onChange={event=>setVerified(event.target.value)}>
      <option value="">Все профили</option><option value="external">Со сторонними достижениями</option>

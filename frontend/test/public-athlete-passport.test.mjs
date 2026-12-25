@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { athleteSummary, athleteSeries, filterAthletes } from '../src/public/athlete-model.ts';
+import { athleteSummary, athleteSeries, filterAthletes, athleteDirectoryLabel } from '../src/public/athlete-model.ts';
 const cls=(id,name,direction,unit='DB')=>({id,name,direction:{name:direction},unit});
 const row=(id,classInfo,value,place)=>({id,value,place,unit:classInfo.unit,registrationClass:{class:classInfo}});
 const spl=cls('spl','SPL A','SPL'), other=cls('spl-b','SPL B','SPL'), race=cls('race','BassRace','BassRace'), wind=cls('wind','Hurricane','Hurricane','MPS');
@@ -31,4 +31,10 @@ test('catalog searches only published fields, combines filters and preserves inp
  assert.deepEqual(filterAthletes(p,{query:'lada 2114',city:'Тюмень',team:'Bass'}).map(x=>x.id),['a']);
  assert.deepEqual(filterAthletes(p,{query:'иван',city:'Омск'}).map(x=>x.id),['b']);
  assert.equal(filterAthletes(p,{query:'hidden'}).length,0);
+});
+test('catalog status never implies a sport result when participation is absent or not public',()=>{
+ assert.equal(athleteDirectoryLabel(true),'Выступает в USD');
+ assert.equal(athleteDirectoryLabel(false),'Любитель автозвука');
+ assert.equal(athleteDirectoryLabel(null),'Участник USD');
+ assert.equal(athleteDirectoryLabel(undefined),'Участник USD');
 });
