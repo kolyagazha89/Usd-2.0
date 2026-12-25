@@ -112,3 +112,28 @@ test('USD Pro work uses only the visible public studio and exact work on reload'
  assert.equal(publicSeoMetadata(path+'2',null,settings).title,'Студии автозвука');
  assert.doesNotMatch(publicSeoMetadata(path+'/extra',null,settings).title,/Проект 2107/);
 });
+
+test('feature-gated deep links and reloads match the exact SPA routes without indexing them',async()=>{
+ const config=await readFile(new URL('../nginx.conf',import.meta.url),'utf8');
+ const block=config.split('map $uri $usd_spa_route {')[1].split('\n}')[0];
+ const routes=[...block.matchAll(/^\s*"?~(\*?)(.+?)"?\s+([01]);$/gm)].map(([,icase,re,value])=>[new RegExp(re,icase?'i':''),value==='1']);
+ const allowed=path=>routes.find(([re])=>re.test(path))?.[1]??false;
+ for(const pathname of ['/tools','/tools/']){
+  for(const query of ['','?tool=energy','?tool=port&car=demo&calculation=mine']){
+   const url=pathname+query;
+   assert.ok(allowed(pathname),url);
+   assert.equal(publicSeoMetadata(url).title,'Калькуляторы автозвука — USD');
+   assert.equal(publicSeoMetadata(url).indexable,false);
+  }
+ }
+ for(const path of ['/equipment','/equipment/','/equipment/model-1','/equipment/A_1/','/equipment/'+'a'.repeat(128)]){
+  assert.ok(allowed(path),path);assert.equal(publicSeoMetadata(path+'?view=brands').title,'Справочник оборудования — USD');
+  assert.equal(publicSeoMetadata(path).indexable,false);
+ }
+ for(const path of ['/tools/private','/tools/anything/nested','/tools-old','/toolset','/equipment-old','/equipment/brands','/equipment/BrAnDs/','/equipment/admin','/equipment/admin/reviews','/equipment/one/reviews','/equipment/_bad','/equipment/bad.id','/equipment/'+'a'.repeat(129)]){
+  assert.ok(!allowed(path),path);
+  assert.match(publicSeoMetadata(path).title,/не найдена/);
+ }
+ assert.ok(config.includes('~^/equipment(/|[?]|$) "noindex, nofollow";'));
+ assert.ok(config.includes('~^/tools/?([?]|$) "noindex, nofollow";'));
+});

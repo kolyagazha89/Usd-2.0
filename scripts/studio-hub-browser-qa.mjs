@@ -23,6 +23,10 @@ const server=createServer(async(req,res)=>{
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1';
 const title='Шумоизоляция дверей и настройка фронта',workId='00b8a947-550c-4c78-a8b8-8ee780ff2ee2';
 const photo='fa999888-2222-4222-8222-000000000001',fixture=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
+// By default use the checked-in QA illustration. A local QA-only photo
+// may be supplied for an additional visual pass; never seed public records.
+const installationFixture=process.env.USD_STUDIO_QA_WORK_PHOTO?await readFile(process.env.USD_STUDIO_QA_WORK_PHOTO):fixture;
+const cabinetPhoto='fa999888-2222-4222-8222-000000000003';
 const logoFixture=await readFile(new URL('./qa-fixtures/studio-mark.png',import.meta.url));
 const portraitFixture=await readFile(new URL('./qa-fixtures/studio-portrait.png',import.meta.url));
 const logoId='ba999888-2222-4222-8222-000000000001',replacementId='ba999888-2222-4222-8222-000000000002';
@@ -34,7 +38,7 @@ const variant=(id,name,city,services,works=[])=>({id,name,description:'Наст�
 const rows=[
  variant(id,'Контур','Тюмень',['Установка автозвука','Шумоизоляция','Настройка DSP','Измерение АЧХ',rareService],[work]),
  variant('studio-aba94023-dbe4-433f-82cb-40a02cb367a1','Мастерская низких частот','Екатеринбург',['Сабвуферные короба','Шумоизоляция','Установка усилителей']),
- variant('studio-cba94023-dbe4-433f-82cb-40a02cb367a1','Точная настройка','Краснодар',['Настройка DSP','Измерение АЧХ']),
+ variant('studio-cba94023-dbe4-433f-82cb-40a02cb367a1','Точная настройка','Краснодар',['Настройка DSP','Измерение АЧХ'],[{id:workId,title:'Сабвуферный модуль в багажнике',photos:[{id:cabinetPhoto}]}]),
  variant('studio-dba94023-dbe4-433f-82cb-40a02cb367a1','Фронт Лаб','Тюмень',['Акустические подиумы','Диагностика']),
 ];
 rows[0].studioProfile.logoPhotoId=logoId;
@@ -44,7 +48,7 @@ const base='http://127.0.0.1:'+server.address().port,catalogue='/usd-pro?view=st
 // Wait on the isolated fixture, not arbitrary sleep or engine-specific errors.
 async function revisit(page,url){
  await page.waitForLoadState('networkidle');
- return url?page.goto(url):page.reload();
+ return url&&url!==page.url()?page.goto(url):page.reload();
 }
 const faults=[];
 let browser;
@@ -65,7 +69,7 @@ try{
     const url=new URL(r.request().url()),path=url.pathname;
     if(url.origin===base)return r.continue();
     if(!isCandidateApiRequest(url))return r.abort();
-    const cors={'access-control-allow-origin':base,'access-control-allow-credentials':'true'};
+    const cors={'access-control-allow-origin':base,'access-control-allow-credentials':'true','cache-control':'no-store','vary':'origin'};
     const reply=options=>r.fulfill({...options,headers:{...cors,...options.headers}});
     if(r.request().method()==='OPTIONS')return reply({status:204,headers:{
      'access-control-allow-methods':'GET,POST,PATCH,OPTIONS',
@@ -94,7 +98,8 @@ try{
      if(gate)await gate;
      return failCatalogue?reply({status:503,json:{}}):reply({json:{settings:{features:{usdPro:true},homepage:{blocks:[]},branding:{},partners:activeRows,legal:{}}}});
     }
-    if(path.endsWith('/photos/'+photo))return failPhoto?reply({status:404,headers:{'Cache-Control':'no-store'}}):reply({contentType:'image/png',body:portraitMode?portraitFixture:fixture});
+    if(path.endsWith('/photos/'+cabinetPhoto))return reply({contentType:'image/png',body:portraitFixture});
+    if(path.endsWith('/photos/'+photo))return failPhoto?reply({status:404,headers:{'Cache-Control':'no-store'}}):reply({contentType:portraitMode||!process.env.USD_STUDIO_QA_WORK_PHOTO?'image/png':'image/webp',body:portraitMode?portraitFixture:installationFixture});
     return reply({json:[]});
    });
    const page=await context.newPage();page.setDefaultTimeout(7500);
@@ -163,6 +168,12 @@ try{
     return Math.max(Math.abs(f.top-c.top),Math.abs(f.height-c.height))<=1&&f.height>=44;
    });
    check('search and city controls have aligned accessible targets',aligned);
+   const defaultCity=await area.getByRole('combobox',{name:'Город'}).evaluate(el=>{
+    const css=getComputedStyle(el),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+    ctx.font=css.font;
+    return {text:ctx.measureText(el.selectedOptions[0].textContent).width,available:el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)};
+   });
+   check('default city label fits its usable width',defaultCity.text<=defaultCity.available,defaultCity);
    check('directory does not overflow',await fit());
    check('the studio identity precedes the portfolio photograph',await first.locator('.studio-feature-title').evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.querySelector('.studio-identity-media').getBoundingClientRect().top+1));
    check('the featured photo uses its published work title',await first.locator('figcaption strong').textContent()===title);
@@ -249,7 +260,7 @@ try{
     await capture('application',ownerPage);
    }
    await ownerPage.waitForLoadState('networkidle');await ownerPage.close();
-   activeRows=[rows[0]];await page.goto(base+catalogue);await countLocator(area,1).waitFor();
+   activeRows=[rows[0]];await revisit(page,base+catalogue);await countLocator(area,1).waitFor();
    await first.locator('.studio-identity-media img').evaluate(img=>img.decode());
    await capture('one-studio');
    const action=area.getByRole('link',{name:'Кабинет студии',exact:true});
@@ -285,9 +296,9 @@ try{
     const owners=page.getByRole('region',{name:'Кабинет студии'});
     await owners.getByRole('heading',{name:ownerName,exact:true}).waitFor();await owners.getByAltText('Текущий логотип студии').evaluate(img=>img.decode());
     check('long name and private logo fit owner cabinet',await fit());await capture('long-portrait-cabinet');
-    ownerName=rows[0].name;portraitMode=false;await revisit(page,base+catalogue);
+    ownerName=rows[0].name;portraitMode=false;
    }
-   activeRows=[];await revisit(page);await area.getByRole('heading',{name:'Проверенные карточки ещё не опубликованы'}).waitFor();
+   activeRows=[];await revisit(page,base+catalogue);await area.getByRole('heading',{name:'Проверенные карточки ещё не опубликованы'}).waitFor();
    check('empty directory invents neither listings nor stock photos',await area.getByRole('article').count()===0&&await area.locator('img').count()===0);
    await capture('unpublished');
    if(width===390||width===1440){
