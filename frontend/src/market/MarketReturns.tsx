@@ -1,3 +1,4 @@
+import {MarketPostIssueIntent} from './MarketPostIssueIntent';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {apiPatch,apiPost} from '../api';
 import {usePublicResource} from '../public/use-public-resource';
@@ -80,17 +81,20 @@ export function MarketReturnRequest({orderId}:{orderId:string}){
  </section>;
 }
 
-export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStockChange:()=>void}){
+export function MarketReturnDesk({onStockChange,orderId,operatorId}:{orderId?:string;operatorId:string;onStockChange:()=>void}){
  const endpoint='/market/admin/sandbox/returns';
  const [filter,setFilter]=useState<State>('REQUESTED'),[page,setPage]=useState(0),[choice,setChoice]=useState<{id:string;action:Action}|null>(null),[reason,setReason]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const resource=usePublicResource<{items:Case[];hasMore:boolean}>(endpoint+(orderId?'?orderId='+encodeURIComponent(orderId):'?state='+filter)+'&page='+page);
  const cases=resource.data?.items.filter(row=>!orderId||row.orderId===orderId);
+ const [financeTarget,setFinanceTarget]=useState<string|null>(null),[intentBusy,setIntentBusy]=useState(false);
+ const operatorBusy=busy||intentBusy;
+ const canInspect=(row:Case)=>row.providerIntake===true&&row.state==='QUARANTINED'&&Number.isSafeInteger(row.creditMinor)&&row.creditMinor>=100&&Number.isSafeInteger(row.quantity)&&row.quantity>0&&row.financeReview!==undefined&&row.financeReview!=='MANUAL';
  const options=(row:Case):[Action,string][]=>row.providerIntake&&!row.intakeAvailable?[]:row.state==='REQUESTED'?[['RECEIVE','Принять в карантин'],['REJECT','Отклонить']]:
   row.state==='QUARANTINED'&&(!row.providerIntake||row.dispositionAvailable===true&&row.financeReview==='VERIFIED')?[['RESTOCK','Годен: вернуть на склад'],['SCRAP','Брак: списать']]:[];
  const needReason=choice?.action==='REJECT'||choice?.action==='SCRAP';
  async function checkFinance(row:Case){
-  if(busy||resource.loading||resource.failed||!row.financeReview||row.financeReview==='MANUAL')return;
+  if(operatorBusy||resource.loading||resource.failed||!row.financeReview||row.financeReview==='MANUAL')return;
   setBusy(true);setError('');setNotice('');
   try{
    const proof=await apiPost<{state:string;quantity:number;creditMinor:number}>(endpoint+'/'+encodeURIComponent(row.id)+'/finance/reconcile',{});
@@ -101,7 +105,7 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
  }
  async function apply(event:FormEvent<HTMLFormElement>,row:Case){
   event.preventDefault();
-  if(!choice||choice.id!==row.id||busy||resource.loading||resource.failed||!options(row).some(([action])=>action===choice.action)||needReason&&!reason.trim())return;
+  if(!choice||choice.id!==row.id||operatorBusy||resource.loading||resource.failed||!options(row).some(([action])=>action===choice.action)||needReason&&!reason.trim())return;
   setBusy(true);setError('');setNotice('');
   try{
    const next=await apiPatch<Case>(endpoint+'/'+encodeURIComponent(row.id),{action:choice.action,revision:row.revision,...(reason.trim()?{reason:reason.trim()}:{})});
@@ -111,7 +115,7 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
  }
  return <section aria-label="Возвраты магазина" className="usd-market-returns">
   <h2>Тестовые возвраты</h2><p>Заявки по выданным товарам. Приём в карантин не увеличивает доступный остаток и не возвращает деньги.</p>
-  {!orderId&&<label>Статус возврата<select value={filter} disabled={busy} onChange={event=>{setFilter(event.target.value as State);setPage(0);setChoice(null);setReason('');setNotice('');setError('')}}>
+  {!orderId&&<label>Статус возврата<select value={filter} disabled={operatorBusy} onChange={event=>{setFilter(event.target.value as State);setPage(0);setFinanceTarget(null);setChoice(null);setReason('');setNotice('');setError('')}}>
    {(Object.entries(status) as [State,string][]).map(([id,label])=><option key={id} value={id}>{label}</option>)}
   </select></label>}
   {resource.loading&&!resource.data&&<p role="status">Загружаем заявки…</p>}
@@ -126,18 +130,19 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
    {row.providerIntake&&row.state!=='REJECTED'&&<p>{row.state==='TEST_REFUNDED'?(row.disposition==='RESTOCK'?'Товар возвращён в доступный остаток.':'Товар списан. Доступный остаток не менялся.'):row.dispositionAvailable===true&&row.financeReview==='VERIFIED'?'Тестовый возврат денег подтверждён. Осмотрите товар и выберите решение.':row.state==='QUARANTINED'&&row.financeReview==='VERIFIED'?('На карантине. Последняя успешная сверка возврата и чеков'+(row.financeVerifiedAt?': '+marketTime(row.financeVerifiedAt):'')+'.'):row.state==='QUARANTINED'?'На карантине. Проверьте возврат денег отдельно. До финансовой сверки товар нельзя списать или выставить в продажу.':row.intakeAvailable?'Тестовая оплата ЮKassa. При приёме товар поступит только в карантин.':'Приём временно заблокирован: проверьте статус тестового платежа и доступность складского приёма.'}</p>}
    {row.financeReview==='MANUAL'&&<p>Одинаковые выдачи. Чеки нужно сверить вручную: ЮKassa не возвращает номер операции выдачи USD.</p>}
    {row.decisionReason&&<p>Решение: {row.decisionReason}</p>}
-   <div className="garage-journal-actions">{row.financeReview&&row.financeReview!=='MANUAL'&&<button type="button" className="secondary-button" disabled={busy||resource.loading||resource.failed}
-     onClick={()=>void checkFinance(row)}>{row.financeReview==='VERIFIED'?'Повторить сверку':'Сверить возврат и чеки'}</button>}{options(row).map(([action,label])=><button type="button" className="secondary-button" key={action}
-     disabled={busy||resource.loading||resource.failed} onClick={()=>{setChoice({id:row.id,action});setReason('')}}>{label}</button>)}</div>
+   <div className="garage-journal-actions">{row.financeReview&&row.financeReview!=='MANUAL'&&<button type="button" className="secondary-button" disabled={operatorBusy||resource.loading||resource.failed}
+     onClick={()=>void checkFinance(row)}>{row.financeReview==='VERIFIED'?'Повторить сверку':'Сверить возврат и чеки'}</button>}{canInspect(row)&&<button type="button" className="secondary-button" aria-expanded={financeTarget===row.id} disabled={operatorBusy||resource.loading||resource.failed} onClick={()=>setFinanceTarget(value=>value===row.id?null:row.id)}>{financeTarget===row.id?'Скрыть подробности':'Финансовые подробности'}</button>}{options(row).map(([action,label])=><button type="button" className="secondary-button" key={action}
+     disabled={operatorBusy||resource.loading||resource.failed} onClick={()=>{setChoice({id:row.id,action});setReason('')}}>{label}</button>)}</div>
+   {financeTarget===row.id&&canInspect(row)&&<MarketPostIssueIntent key={row.id} operatorId={operatorId} target={{kind:'PARTIAL_REFUND',id:row.id,expectedTotalMinor:row.creditMinor,quantity:row.quantity}} showUnavailable onBusyChange={setIntentBusy} disabled={busy||resource.loading||resource.failed} onChange={()=>{resource.retry();onStockChange()}}/>}
    {choice?.id===row.id&&options(row).some(([action])=>action===choice.action)&&<form className="usd-market-admin-form" onSubmit={event=>void apply(event,row)}>
-    {needReason&&<label>Причина решения<input value={reason} onChange={event=>setReason(event.target.value)} maxLength={240} required disabled={busy}/></label>}
-    <button className="primary-button" type="submit" disabled={busy||resource.loading||resource.failed||needReason&&!reason.trim()}>Подтвердить: {options(row).find(([action])=>action===choice.action)?.[1]}</button>
-    <button className="secondary-button" type="button" disabled={busy} onClick={()=>setChoice(null)}>Отмена</button>
+    {needReason&&<label>Причина решения<input value={reason} onChange={event=>setReason(event.target.value)} maxLength={240} required disabled={operatorBusy}/></label>}
+    <button className="primary-button" type="submit" disabled={operatorBusy||resource.loading||resource.failed||needReason&&!reason.trim()}>Подтвердить: {options(row).find(([action])=>action===choice.action)?.[1]}</button>
+    <button className="secondary-button" type="button" disabled={operatorBusy} onClick={()=>setChoice(null)}>Отмена</button>
    </form>}
   </article>)}
   {(page>0||resource.data?.hasMore)&&<nav className="garage-journal-actions" aria-label="Страницы возвратов">
-   <button className="secondary-button" disabled={!page||busy} onClick={()=>setPage(value=>value-1)}>Назад</button>
-   <button className="secondary-button" disabled={!resource.data?.hasMore||busy} onClick={()=>setPage(value=>value+1)}>Дальше</button>
+   <button className="secondary-button" disabled={!page||operatorBusy} onClick={()=>{setFinanceTarget(null);setPage(value=>value-1)}}>Назад</button>
+   <button className="secondary-button" disabled={!resource.data?.hasMore||operatorBusy} onClick={()=>{setFinanceTarget(null);setPage(value=>value+1)}}>Дальше</button>
   </nav>}
  </section>;
 }

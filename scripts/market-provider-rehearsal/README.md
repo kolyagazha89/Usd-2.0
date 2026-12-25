@@ -21,3 +21,5 @@ node --test scripts/market-provider-rehearsal/rehearsal.test.mjs
 Официальные источники контракта: [идемпотентность и окно хранения ключа](https://yookassa.ru/developers/using-api/interaction-format), [обработка уведомлений](https://yookassa.ru/developers/using-api/webhooks), [жизненный цикл платежа](https://yookassa.ru/developers/payment-acceptance/getting-started/payment-process), [полные и частичные возвраты](https://yookassa.ru/developers/payment-acceptance/after-the-payment/refunds), [справочник API v3](https://yookassa.ru/developers/api), [поля ответа Refund в официальном SDK](https://github.com/yoomoney/yookassa-sdk-python/blob/master/src/yookassa/domain/response/refund_response.py).
 
 Для отдельного, вручную авторизованного прогона с настоящим **тестовым** магазином существует [инструкция и CLI](./SANDBOX.md). Его сетевой транспорт не вызывается этими тестами, сервером USD или workflow. Запустить весь офлайн-набор: `node --test scripts/market-provider-rehearsal/*.test.mjs`.
+
+Обратная доставка: [офлайн-проверка полного клиентского возврата СДЭК и границы подключения](./CDEK-CLIENT-RETURN.md).

@@ -254,9 +254,9 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
      {shippingTarget&&<MarketShippingProfileForm target={shippingTarget} onDirtyChange={setShippingDirty}/>}
      {shippingDirty&&<p role="status">Сохраните или отмените изменения перед переходом к другой позиции.</p>}
     </section>}
-    {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
+    {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard operatorId={operatorId} onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
     {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={operatorId+':'+requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry} eventProof={status.data?.eventPickupProof===true&&status.data.offline!==true}/>}
-    {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk onStockChange={resource.retry}/>}
+    {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk operatorId={operatorId} onStockChange={resource.retry}/>}
     {tab==='transfers'&&realStock&&<section aria-label="Перемещения товара"><h2>Перемещения товара</h2><MarketTransferDocuments operatorId={operatorId} dispatchEnabled points={points} variants={variants} onChange={resource.retry}/></section>}
     {tab==='transfers'&&status.data?.sandbox&&<MarketTransfers operatorId={operatorId} points={points} variants={variants} onChange={resource.retry}/>}
     {tab==='stockReport'&&warehouse&&<MarketStockReport points={points}/>}

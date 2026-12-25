@@ -201,6 +201,8 @@ export function readFreshStudioCabinet<T>(){return request<T>('/studio-applicati
 // Starting a studio reader must not join an older in-flight settings request.
 export function apiGetFreshStudioSettings<T>(){return request<T>('/site-settings/public?view=site',{cache:'no-store'});}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
+/** Test-only provider intent: unlike general POST, a lost response must never be resubmitted by this client. */
+export async function apiPostTestPostIssue<T>(path:string,body:unknown){return request<T>(path,{method:'POST',body:JSON.stringify(body)},false);}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}
 export async function apiDelete<T=any>(path:string){return request<T>(path,{method:'DELETE'});}

@@ -2021,6 +2021,7 @@ enum MarketSandboxReturnDisposition {
 }
 
 model MarketSandboxReturn {
+  partialRefundIntent MarketProviderPostIssueIntent?
   fiscalEvidence MarketProviderReturnEvidence?
   id             String                          @id @default(uuid())
   orderId        String
@@ -2481,6 +2482,7 @@ model StudioCommentReport {
 
 // Isolated provider test projection: never a stock movement, paid order or fiscal ledger for production.
 model MarketProviderTestAttempt {
+  postIssueIntents MarketProviderPostIssueIntent[]
   receiptIdentities MarketProviderReceiptIdentity[]
   settlementEvidence MarketProviderSettlementEvidence[]
   physicalReturns MarketSandboxReturn[]
@@ -2675,4 +2677,33 @@ model MarketProviderFiscalDocumentEvidence {
   receipt MarketProviderReceiptIdentity @relation(fields:[shopId,receiptId],references:[shopId,receiptId],onDelete:Restrict,onUpdate:Restrict)
   @@id([shopId,storageNumber,documentNumber])
   @@unique([shopId,receiptId])
+}
+
+
+// A single isolated dispatch permit for the one complete handover, and one strictly partial refund.
+// Provider hints are separate: no automatic retry after durable intent.
+model MarketProviderPostIssueIntent {
+  id String @id
+  attemptId String
+  kind String
+  returnId String? @unique
+  actorId String
+  operationKey String
+  shopId String
+  paymentId String
+  prepaymentReceiptId String
+  settlementReceiptId String?
+  quote Json
+  totalMinor Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  attempt MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  physicalReturn MarketSandboxReturn? @relation(fields:[returnId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  hint MarketProviderPostIssueHint?
+  @@unique([attemptId,kind])
+}
+model MarketProviderPostIssueHint {
+  intentId String @id
+  providerId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  intent MarketProviderPostIssueIntent @relation(fields:[intentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
 }

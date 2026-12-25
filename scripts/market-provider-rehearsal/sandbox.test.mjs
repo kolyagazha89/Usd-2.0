@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {testShop, fiscalLines, receiptResult} from './sandbox-provider.mjs';
 const config = {shopId:'93421', key:'test_demo_fixture', email:'usd-test@example.org', vat:1, tax:1};
-const me = {test:true,account_id:'93421',status:'enabled',fiscalization_enabled:true};
+const me = {test:true,account_id:'93421',status:'enabled',fiscalization:{provider:'yoo_receipt',enabled:true}};
 const quote={orderId:'local-example',lines:[{skuId:'TEE',unitMinor:3750,qty:2}],feeMinor:2500,totalMinor:10000};
 const method='payment'; const p='p-74';
 const key='c243f411-6f5f-4982-be8c-28cad457dc49';
@@ -10,6 +10,22 @@ const pending={id:p,amount:{value:'100.00',currency:'RUB'},status:'pending'};
 function wire(responses){const log=[];return {log,fetch:async(url,opt)=>{log.push({url,opt});let r=responses.shift();if(!r)throw Error('unexpected network request');if(r instanceof Error)throw r;return Response.json(r);}};}
 for(const [k,val] of [['test',false],['account_id','wrong'],['status','disabled'],['fiscalization_enabled',false]])test(`wrong shop ${k} cannot POST`,async()=>{
  const w=wire([{...me,[k]:val},pending]),s=testShop(config,w.fetch);await assert.rejects(s.attest(),/test shop/);await assert.rejects(s.exchange({method:'POST',path:'/v3/payments'}));assert.equal(w.log.length,1);
+});
+test('current native fiscalization object accepted without deprecated boolean',async()=>{
+ for(const provider of ['avanpost','yoo_receipt']){
+  const w=wire([{...me,fiscalization:{provider,enabled:true}}]);const shop=testShop(config,w.fetch);
+  await shop.attest();assert.equal(w.log.length,1);
+ }
+ const w=wire([{...me,fiscalization_enabled:true}]);await testShop(config,w.fetch).attest();
+});
+test('legacy-only, disabled, malformed and third-party fiscalization cannot dispatch or inspect writes',async()=>{
+ const legacyOnly={test:true,account_id:config.shopId,status:'enabled',fiscalization_enabled:true};
+ for(const value of [legacyOnly,{...me,fiscalization:null},{...me,fiscalization:{enabled:true}},{...me,fiscalization:{provider:'atol',enabled:true}},
+  {...me,fiscalization:{provider:'unknown',enabled:true}},{...me,fiscalization:{provider:'avanpost',enabled:false},fiscalization_enabled:true},
+  {...me,fiscalization:{provider:'yoo_receipt',enabled:'true'}},{...me,fiscalization_enabled:null}]){
+  const w=wire([value]),shop=testShop(config,w.fetch);await assert.rejects(shop.attest(),/native YooKassa/);
+  assert.throws(()=>shop.forQuote(quote),/attestation/);assert.equal(w.log.length,1);
+ }
 });
 test('live keys rejected before any network call',()=>{const w=wire([]);assert.throws(()=>testShop({...config,key:'live_demo_fixture'},w.fetch));assert.equal(w.log.length,0);});
 test('after attestation only fixed paths/methods, auth not forwarded via redirect, key and payload intact',async()=>{
@@ -106,4 +122,31 @@ test('refund fiscal evidence exposes an ID only after verification of the full s
  const w=wire([me,{type:'list',items:[{...r,id:'rt_bad',refund_id:'foreign'}]},{type:'list',items:[r]}]);
  const s=testShop(config,w.fetch);await s.attest();assert.deepEqual(await s.receiptEvidence('refund','r-32',p,quote),{state:'REVIEW',id:null});
  assert.deepEqual(await s.receiptEvidence('refund','r-32',p,quote),{state:'REGISTERED',id:'rt_ref'});
+});
+
+
+test('official receipt summary may omit settlements/tax; verified detail is required instead',async()=>{
+ const detail=evidence(),{settlements,tax_system_code,...summary}=detail;
+ const w=wire([me,{type:'list',items:[summary]},detail,{type:'list',items:[summary]},detail]);
+ const shop=testShop(config,w.fetch);await shop.attest();
+ assert.deepEqual(await shop.receiptEvidence('payment',p,p,quote),{state:'REGISTERED',id:detail.id});
+ assert.deepEqual(await shop.paymentFiscalViews(p,quote),{initial:'REGISTERED',projected:'REGISTERED'});
+ assert.equal(new URL(w.log[2].url).pathname,'/v3/receipts/'+detail.id);
+});
+test('summary missing settlement cannot repair missing detail or wrong registered data',async()=>{
+ const full=evidence(),{settlements,...summary}=full;
+ for(const detail of [summary,{...full,tax_system_code:2},{...full,settlements:[{type:'prepayment',amount:full.settlements[0].amount}]}]){
+  const w=wire([me,{type:'list',items:[summary]},detail]),shop=testShop(config,w.fetch);await shop.attest();
+  assert.equal((await shop.receiptEvidence('payment',p,p,quote)).state,'REVIEW');
+ }
+ const {tax_system_code,...withoutTax}=full,w=wire([me,{type:'list',items:[withoutTax]},withoutTax]),shop=testShop(config,w.fetch);
+ await shop.attest();assert.equal((await shop.receiptEvidence('payment',p,p,quote)).state,'REVIEW');
+});
+test('present summary settlement mismatch and moving receipt state never certify via hydration',async()=>{
+ const detail=evidence(),{tax_system_code,...summary}=detail;
+ const w=wire([me,{type:'list',items:[summary]},{...detail,settlements:[{type:'prepayment',amount:detail.settlements[0].amount}]},
+  {type:'list',items:[summary]},{...detail,status:'pending'}]);
+ const shop=testShop(config,w.fetch);await shop.attest();
+ assert.equal((await shop.receiptEvidence('payment',p,p,quote)).state,'REVIEW');
+ assert.equal((await shop.receiptEvidence('payment',p,p,quote)).state,'AWAITING');
 });

@@ -154,6 +154,7 @@ export async function testProviderFulfillment({http,db,sql,reservation,actor,pai
  await (await import('./qa-market-provider-test-refund.mjs')).testProviderRefund({http,db,sql,reservation,actor,staff,issue,items,verified,confirm});
  await (await import('./qa-market-provider-return-intake.mjs')).testProviderReturnIntake({http,db,sql,actor,staff,issue,verified,confirm});
  await (await import('./qa-market-provider-test-post-issue.mjs')).testPostIssue({http,db,sql,actor,staff,issue,items,verified,confirm});
+ await (await import('./qa-market-provider-test-post-issue-write.mjs')).testPostIssueWrite({http,db,sql,actor,staff,issue,items,verified,confirm});
  const eventForDesk=await verified('EVENT');await confirm(eventForDesk.id).expect(200);
  await desk.markReady(staff,eventForDesk.id,{...scope,confirmed:true});
  const live=await desk.mint(actor);

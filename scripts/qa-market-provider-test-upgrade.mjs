@@ -78,6 +78,16 @@ try{
  await assert.rejects(client.query(`SELECT usd_market_claim_receipt('fixture','qa-final','test-attempt','REFUND','alien-refund')`),/already bound/);
  assert.equal((await client.query('SELECT count(*)::int AS n FROM "MarketProviderSettlementEvidence"')).rows[0].n,0);
  await assert.rejects(client.query(`UPDATE "MarketProviderReturnEvidence" SET "settlementReceiptId"=NULL WHERE "returnId"='qa-return'`),/immutable/);
+ migrate();assert.deepEqual(await previousProof(),old);
+ const writer='20261225153000_market_post_issue_test_intent';
+ const identities=(await client.query('SELECT to_jsonb(x) AS row FROM "MarketProviderReceiptIdentity" x ORDER BY "receiptId"')).rows;
+ await fs.cp(path.join(history,writer),path.join(dir,writer),{recursive:true});migrate();
+ assert.deepEqual(await previousProof(),old);
+ assert.deepEqual((await client.query('SELECT to_jsonb(x) AS row FROM "MarketProviderReceiptIdentity" x ORDER BY "receiptId"')).rows,identities);
+ assert.equal((await client.query('SELECT count(*)::int AS n FROM "MarketProviderPostIssueIntent"')).rows[0].n,0);
+ assert.equal((await client.query('SELECT count(*)::int AS n FROM "MarketProviderPostIssueHint"')).rows[0].n,0);
+ migrate();assert.deepEqual(await previousProof(),old);
+ console.log('PASS PG18 intent upgrade: preexisting receipt ownership and immutable return proof untouched; empty intent and hint tables; clean replay.');
  const disposition='20261225180000_market_return_disposition';
  const physical=async()=>[(await client.query('SELECT to_jsonb(r) AS row FROM "MarketSandboxReturn" r ORDER BY id')).rows,
   (await client.query(`SELECT pg_relation_filenode('"MarketSandboxReturn"'::regclass)::text AS node`)).rows];

@@ -11,7 +11,7 @@ const db=new PrismaService(),s=new MarketProviderTestService(db),reservation=new
 const items=new Map(),paid=new Set(),receipts=new Set(),lost=new Set();let post=0;const calls=[];
 let app;const old=globalThis.fetch;globalThis.fetch=async(href,opt)=>{
  const u=new URL(href),path=u.pathname;assert.equal(u.origin,'https://api.yookassa.ru');assert.equal(opt.redirect,'error');calls.push([opt.method,path]);
- if(path==='/v3/me')return Response.json({account_id:'93421',test:true,status:'enabled',fiscalization_enabled:true});
+ if(path==='/v3/me')return Response.json({account_id:'93421',test:true,status:'enabled',fiscalization:{provider:'yoo_receipt',enabled:true}});
  if(path==='/v3/payments'&&opt.method==='POST'){
   const body=JSON.parse(opt.body),oid=body.metadata.market_order_id,id=randomUUID();post++;assert.equal(body.confirmation.return_url,'https://usd-qa.example.test/market/orders/'+oid);assert.ok(!items.has(oid));items.set(oid,{id,body});if(lost.has(oid))throw Error('response lost');return Response.json({id,status:'succeeded'});
  }

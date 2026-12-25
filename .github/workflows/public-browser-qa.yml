@@ -323,6 +323,13 @@ jobs:
           for engine in chromium webkit; do
             USD_MARKET_QA_ENGINE="$engine" node scripts/market-structured-browser-qa.mjs
           done
+      - name: Verify the explicit test-only post-issue finance operations
+        env:
+          USD_QA_WIDTHS: '320,390,1440'
+        run: |
+          for engine in chromium webkit; do
+            USD_QA_BROWSER="$engine" node scripts/market-post-issue-intent-browser-qa.mjs
+          done
       - name: Check stage registration, live and published actions on both engines
         run: |
           for engine in chromium webkit; do
@@ -350,5 +357,6 @@ jobs:
             candidate-market-flow/
             candidate-market-shop/
             candidate-market-structured-*/
+            candidate-market-post-issue-*/
             candidate-navigation-cms/
           retention-days: 7

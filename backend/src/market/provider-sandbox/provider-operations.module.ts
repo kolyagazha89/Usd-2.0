@@ -1,3 +1,5 @@
+import {MarketProviderPostIssueIntentController} from './provider-post-issue-intent.controller';
+import {MarketProviderPostIssueIntentService} from './provider-post-issue-intent.service';
 import {MarketProviderReturnReviewService} from './provider-return-review.service';
 import {Controller, ForbiddenException, Get, Header, Module, NotFoundException, HttpCode, Post, Param, Req} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../../auth/authenticated-request';
@@ -59,5 +61,5 @@ class ReturnReviewController{
  @Post('reconcile') @HttpCode(200) @Header('Cache-Control','private, no-store')
  reconcile(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.reviews.check(req.user,id);}
 }
-@Module({controllers:[ProviderOperationsController,ProviderOnboardingController,ReturnReviewController],providers:[MarketProviderReturnReviewService]})
+@Module({controllers:[ProviderOperationsController,ProviderOnboardingController,ReturnReviewController,MarketProviderPostIssueIntentController],providers:[MarketProviderReturnReviewService,MarketProviderPostIssueIntentService]})
 export class MarketProviderOperationsModule{}

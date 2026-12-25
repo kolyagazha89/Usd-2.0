@@ -1,4 +1,5 @@
 // Test shop, read-only reconciliation. A money operation is never constructed by this path.
+import {pairReceiptSummary} from './receipt-summary.mjs';
 import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {money,providerId,verifyRead} from './contract.mjs';
@@ -35,9 +36,8 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
   const rows=[];
   for(const listed of page.items){
    const r=await get('/v3/receipts/'+providerId(listed.id));
-   const state=paired(listed,r,['type','payment_id','refund_id']);
+   const state=pairReceiptSummary(listed,r);
    if(state)return {state};
-   if(!sameIdentity(listed,r,['items','settlements','tax_system_code','fiscal_storage_number','fiscal_document_number','fiscal_attribute']))return review;
    rows.push(r);
   }
   return {rows};
@@ -73,7 +73,7 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
  const page=await get('/v3/refunds?payment_id='+pid+'&limit=100');
  // Refuse to certify a payment based on a truncated or unbounded ledger.
  if(!validPage(page,100)||!unique(page.items))return review;
- let sum=0,target=null;
+ let sum=0,target=null;const observedRefunds=[];
  for(const listed of page.items){
   const rid=providerId(listed.id);
   const r=await get('/v3/refunds/'+rid);
@@ -98,11 +98,12 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
   if(receipts.has(rr.id)||!registerFiscal(rr))return review;
   receipts.add(rr.id);receiptRoles.set(rr.id,{kind:'REFUND',refundId:rid});
   if(c.prior&&(c.prior.refundId!==rid||c.prior.receiptId!==rr.id||c.prior.paymentReceiptId!==pre[0].id||c.prior.settlementReceiptId!==settlementReceiptId))return review;
+  observedRefunds.push({caseId:c.id,refundId:rid});
   if(c.id===targetId)target={state:'VERIFIED',refundId:rid,receiptId:rr.id,paymentReceiptId:pre[0].id,settlementReceiptId,settlements};
  }
  if(!await lastPayment())return waiting;
  if(cases.some(c=>c.prior&&!seenCases.has(c.id)))return review;
  // A list may lag the payment balance (or vice versa), even with identical consecutive payment GETs.
  if(sum===0||!isDeepStrictEqual(p.refunded_amount,money(sum)))return waiting;
- return target?{...target,documents:[...documents.values()],receiptRoles:[...receiptRoles].map(([receiptId,role])=>({receiptId,...role})).sort((a,b)=>a.receiptId<b.receiptId?-1:1)}:waiting;
+ return target?{...target,observedRefunds,documents:[...documents.values()],receiptRoles:[...receiptRoles].map(([receiptId,role])=>({receiptId,...role})).sort((a,b)=>a.receiptId<b.receiptId?-1:1)}:waiting;
 }

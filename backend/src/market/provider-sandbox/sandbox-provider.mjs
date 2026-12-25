@@ -1,5 +1,7 @@
 // Server/operator only. This module has no production mode, configurable network origin or unsigned callback consumer.
+import {pairReceiptSummary} from './receipt-summary.mjs';
 import {money, providerId} from './contract.mjs';
+import {readSingleIssue,postIssueRequest} from './post-issue-write-wire.mjs';
 import {readPostIssueLedger} from './post-issue-ledger.mjs';
 const origin='https://api.yookassa.ru';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -52,7 +54,12 @@ export function testShop(input,fetchImpl=globalThis.fetch){
  }
  async function attest(){
   attested=false;const me=await request('GET','/v3/me');
-  check(me?.test===true&&me.account_id===shopId&&me.status==='enabled'&&me.fiscalization_enabled===true,'enabled matching test shop with fiscalization required');attested=true;
+  // The old boolean is optional and deprecated; it cannot distinguish native YooKassa
+  // receipts from a third-party cash register or another merchant's fiscal mode.
+  check(me?.test===true&&me.account_id===shopId&&me.status==='enabled'&&me.fiscalization?.enabled===true&&
+   ['avanpost','yoo_receipt'].includes(me.fiscalization.provider)&&
+   (!Object.hasOwn(me,'fiscalization_enabled')||me.fiscalization_enabled===true),
+   'enabled matching test shop with native YooKassa fiscalization required');attested=true;
  }
  function gate(){check(attested,'test shop attestation required');}
  async function exchange(r){gate();check(r.method==='GET'&&/^\/v3\/(?:payments|refunds)\/[a-zA-Z0-9_-]{1,128}$/.test(r.path),'blocked provider route');return request('GET',r.path);}
@@ -71,13 +78,28 @@ export function testShop(input,fetchImpl=globalThis.fetch){
    return request('POST',r.path,body,idem);
   }};
  }
+ async function completeReceiptRows(rows){
+  const completed=[];
+  for(const listed of rows){
+   if(listed?.status==='succeeded'&&(!Object.hasOwn(listed,'settlements')||!Object.hasOwn(listed,'tax_system_code'))){
+    let id;try{id=providerId(listed.id);}catch{return {state:'REVIEW'};}
+    const detail=await request('GET','/v3/receipts/'+id);
+    const state=pairReceiptSummary(listed,detail);if(state)return {state};
+    completed.push(detail);
+   }else completed.push(listed);
+  }
+  return {rows:completed};
+ }
  async function receiptEvidence(kind,id,paymentId,q){
   gate();providerId(id);providerId(paymentId);check(['payment','refund'].includes(kind),'operation kind');
   const list=await request('GET',`/v3/receipts?${kind}_id=${encodeURIComponent(id)}`);
   // This single synthetic full prepayment/refund expects exactly one receipt. Never select a convenient first page.
   if(list?.type!=='list'||list.next_cursor)return {state:'REVIEW',id:null};
-  const state=receiptResult(list.items,kind,id,paymentId,q,{vat,tax});
-  return {state,id:state==='REGISTERED'?providerId(list.items[0].id):null};
+  if(!Array.isArray(list.items)||list.items.length>1)return {state:'REVIEW',id:null};
+  const proof=await completeReceiptRows(list.items);
+  if(!proof.rows)return {state:proof.state,id:null};
+  const state=receiptResult(proof.rows,kind,id,paymentId,q,{vat,tax});
+  return {state,id:state==='REGISTERED'?providerId(proof.rows[0].id):null};
  }
  async function receipts(kind,id,paymentId,q){return (await receiptEvidence(kind,id,paymentId,q)).state;}
  async function findRefund(paymentId,key){
@@ -112,8 +134,12 @@ export function testShop(input,fetchImpl=globalThis.fetch){
   const page=await request('GET','/v3/receipts?payment_id='+id);
   if(page?.type!=='list'||!Array.isArray(page.items))return {initial:'REVIEW',projected:'REVIEW'};
   if(page.next_cursor||page.items.length>100)return {initial:'REVIEW',projected:'AWAITING'};
-  const rows=page.items,initial=receiptResult(rows,'payment',id,id,quote,{vat,tax});
-  if(rows.length<=1)return {initial,projected:initial};
+  const rows=page.items;
+  if(rows.length<=1){
+   const proof=await completeReceiptRows(rows),initial=proof.rows?receiptResult(proof.rows,'payment',id,id,quote,{vat,tax}):proof.state;
+   return {initial,projected:initial};
+  }
+  const initial='REVIEW';
   const known=new Set(),orig=[];
   for(const r of rows){
    try{providerId(r.id);}catch{return {initial,projected:'REVIEW'};}
@@ -125,9 +151,24 @@ export function testShop(input,fetchImpl=globalThis.fetch){
    if(r.status==='pending'&&(!r.items||r.items.length===0))return {initial,projected:'AWAITING'};
    orig.push(r);
   }
-  return {initial,projected:receiptResult(orig,'payment',id,id,quote,{vat,tax})};
+  const proof=await completeReceiptRows(orig);return {initial,projected:proof.rows?receiptResult(proof.rows,'payment',id,id,quote,{vat,tax}):proof.state};
  }
- return {attest,exchange,forQuote,receipts,receiptEvidence,findPayment,findRefund,issuedLedger,paymentFiscalViews};
+ async function singleIssue(input){
+  gate();const budget=AbortSignal.timeout(20000);
+  return readSingleIssue(path=>request('GET',path,undefined,undefined,budget),input,{shopId,vat,tax},receiptResult);
+ }
+ async function dispatchPostIssue(spec){
+  gate();
+  check(process.env.NODE_ENV!=='production'&&process.env.USD_MARKET_PROVIDER_TEST_POST_ISSUE_WRITE_ENABLED==='true'&&
+   process.env.USD_SYNTHETIC_CANDIDATE==='true'&&process.env.USD_MARKET_PILOT_ENABLED==='true'&&process.env.USD_MARKET_SANDBOX_CHECKOUT_ENABLED==='true'&&
+   process.env.USD_MARKET_YOOKASSA_TEST_ENABLED==='true'&&process.env.USD_MARKET_PROVIDER_TEST_FULFILLMENT_ENABLED==='true'&&
+   process.env.USD_MARKET_PROVIDER_TEST_RETURN_INTAKE_ENABLED==='true'&&process.env.USD_MARKET_PROVIDER_TEST_RETURN_REVIEW_ENABLED==='true'&&
+   (spec.kind!=='PARTIAL_REFUND'||process.env.USD_MARKET_PROVIDER_TEST_REFUNDS_ENABLED==='true')&&process.env.USD_MARKET_STOCK_OPERATIONS_ENABLED!=='true'&&process.env.USD_VENUE_LAN_MODE!=='true',
+   'isolated post-issue dispatch required');
+  const wire=postIssueRequest(spec,{email,vat,tax},fiscalLines);
+  return request('POST',wire.path,wire.body,wire.idempotence);
+ }
+ return {attest,exchange,forQuote,receipts,receiptEvidence,findPayment,findRefund,issuedLedger,paymentFiscalViews,singleIssue,dispatchPostIssue};
 }
 export function confirmationLink(object){
  if(object?.status!=='pending'||object.confirmation?.type!=='redirect')return null;

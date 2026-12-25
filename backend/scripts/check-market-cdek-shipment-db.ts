@@ -457,7 +457,7 @@ async function run(mode:'tracking'|'refund'|'conflict'|'preconflict') {
       globalThis.fetch=async(href,opts)=>{
         const u=new URL(String(href));if(u.origin==='https://api.edu.cdek.ru'){assert.notEqual(opts?.method,'POST');assert.notEqual(opts?.method,'DELETE');carrierReads++;if(mode==='preconflict'&&carrierReads===2){status='DELIVERED';time=new Date(Math.max(Date.now(),removedAt.getTime()+1));}return carrierHttp(href,opts);}
         assert.equal(u.origin,'https://api.yookassa.ru');assert.equal(opts?.redirect,'error');
-        if(u.pathname==='/v3/me')return Response.json({test:true,account_id:'93421',status:'enabled',fiscalization_enabled:true});
+        if(u.pathname==='/v3/me')return Response.json({test:true,account_id:'93421',status:'enabled',fiscalization:{provider:'yoo_receipt',enabled:true}});
         if(u.pathname==='/v3/payments/'+paidProviderId)return Response.json({id:paidProviderId,amount,status:'succeeded',test:true,paid:true,refundable:true,recipient:{account_id:'93421'},metadata:{market_order_id:order.id,market_attempt_id:attemptId}});
         if(u.pathname==='/v3/refunds'&&opts?.method==='POST'){
           refundPosts++;assert.equal(refundPosts,1);const wire=JSON.parse(String(opts.body));assert.deepEqual(wire.amount,amount);assert.equal(wire.payment_id,paidProviderId);

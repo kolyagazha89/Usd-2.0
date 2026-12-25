@@ -23,9 +23,9 @@ const ordersLabel=(n:number)=>countLabel(n,'заказ','заказа','зака
 const eventDate=new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC'});
 const eventLabel=(item:BoardEvent)=>item.label+(item.date?' · '+eventDate.format(new Date(item.date)):'');
 
-export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStockChange:()=>void;points:{id:string;name:string}[];onIssue:(id:string)=>void}){
+export default function MarketOrderBoard({points,onIssue,onStockChange,operatorId}:{operatorId:string;onStockChange:()=>void;points:{id:string;name:string}[];onIssue:(id:string)=>void}){
  const [draft,setDraft]=useState<Filter>(empty),[filter,setFilter]=useState<Filter>(empty),[page,setPage]=useState(0);
- const [focus,setFocus]=useState<{id:string;desk:'shipment'|'returns'|'cancel'|'provider'}|null>(null);
+ const [focus,setFocus]=useState<{id:string;desk:'shipment'|'returns'|'cancel'|'provider';grossMinor?:number}|null>(null);
  const back=useRef<HTMLButtonElement>(null),heading=useRef<HTMLHeadingElement>(null);
  const previous=useRef('');
  const query=new URLSearchParams(Object.entries(filter).filter(([,value])=>value));
@@ -53,7 +53,7 @@ export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStock
    <button ref={back} type="button" className="secondary-button" onClick={()=>setFocus(null)}>К списку заказов</button>
    <strong>Заказ №{focus.id.slice(0,8)}</strong>
   </div>
-  {focus.desk==='provider'?<MarketProviderOperations key={focus.id} orderId={focus.id} onChange={onStockChange}/>:focus.desk==='cancel'?<MarketPaidCancellation key={focus.id} orderId={focus.id} onChange={onStockChange}/>:focus.desk==='shipment'?<MarketShipmentDesk orderId={focus.id} onChange={onStockChange}/>:<MarketReturnDesk orderId={focus.id} onStockChange={onStockChange}/>}
+  {focus.desk==='provider'?<MarketProviderOperations key={focus.id} operatorId={operatorId} orderId={focus.id} grossMinor={focus.grossMinor} onChange={onStockChange}/>:focus.desk==='cancel'?<MarketPaidCancellation key={focus.id} orderId={focus.id} onChange={onStockChange}/>:focus.desk==='shipment'?<MarketShipmentDesk orderId={focus.id} onChange={onStockChange}/>:<MarketReturnDesk operatorId={operatorId} orderId={focus.id} onStockChange={onStockChange}/>}
  </section>;
  return <section className="usd-market-returns" aria-label="Тестовые заказы USD Market">
   <h2 ref={heading} tabIndex={-1}>Заказы</h2><p>Только песочница. Оплата, получение и возвраты показаны отдельно. Кодов выдачи и контактов покупателя здесь нет.</p>
@@ -113,7 +113,7 @@ export default function MarketOrderBoard({points,onIssue,onStockChange}:{onStock
      {row.items.map(item=><li key={item.id}>{item.title} · {item.variant} · {item.quantity} шт.{row.method==='EVENT'&&item.issuedQuantity>0?' · подтверждено ' + item.issuedQuantity + ' шт.':''}</li>)}
     </ul></details>
     <div className="garage-journal-actions">
-    {(row.providerOrder===true||row.cdekOrder===true)&&['TEST_PAID','CANCELLED'].includes(row.state)&&<button type="button" className="secondary-button" onClick={()=>setFocus({id:row.id,desk:'provider'})}>Операции с заказом</button>}
+    {(row.providerOrder===true||row.cdekOrder===true)&&['TEST_PAID','CANCELLED'].includes(row.state)&&<button type="button" className="secondary-button" onClick={()=>setFocus({id:row.id,desk:'provider',grossMinor:row.grossMinor})}>Операции с заказом</button>}
     {(row.providerOrder===false||row.providerOrder===true)&&row.cdekOrder===false&&row.method==='COURIER'&&row.state==='TEST_PAID'&&<button type="button" className="secondary-button"
      onClick={()=>setFocus({id:row.id,desk:'shipment'})}>Открыть доставку</button>}
     {row.providerOrder===false&&row.cdekOrder===false&&(row.paidCancellation||row.state==='TEST_PAID'&&['AT_POINT','AWAITING_PACK','PACKED'].includes(row.fulfillment.status))&&<button type="button" className="secondary-button"

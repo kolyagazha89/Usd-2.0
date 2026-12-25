@@ -21,20 +21,24 @@ const proofFields={refundId:true,receiptId:true,paymentReceiptId:true,settlement
 const changed=()=>new ConflictException('Состав выдачи или возврата не подтверждён. Деньги и товар не менялись.');
 const retry=()=>new ServiceUnavailableException('Сверка не завершена. Повторите позже; новую операцию создавать не нужно.');
 function scope(actor:Actor){if(!reviewEnabled())throw new NotFoundException();if(actor?.role!=='ADMIN')throw new ForbiddenException();}
-async function load(tx:Db,actor:Actor,id:string,lock=false){
+export async function loadProviderIssuedOrder(tx:Db,actor:Actor,orderId:string,lock=false){
  scope(actor);await activeCancellationAdmin(tx,actor);await requireMarketPilot(tx);
- const claim=await tx.marketSandboxReturn.findUnique({where:{id},select:{orderId:true}});if(!claim)throw new NotFoundException();
- if(lock)await tx.$queryRaw`SELECT id FROM "MarketOrder" WHERE id=${claim.orderId} FOR UPDATE`;
- const o=await tx.marketOrder.findUniqueOrThrow({where:{id:claim.orderId},select:{
+ if(lock){
+  const found=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketOrder" WHERE id=${orderId} FOR UPDATE`;
+  if(!found.length)throw new NotFoundException();
+ }
+ const o=await tx.marketOrder.findUnique({where:{id:orderId},select:{
   ...handoffEvidence,...issuedRows,state:true,warehouseId:true,id:true,currency:true,totalMinor:true,paidCancellation:{select:{orderId:true}},
   checkout:{select:{...handoffPlan,method:true,warehouseId:true,goodsMinor:true,feeMinor:true}},
   lines:{select:{id:true,inventoryId:true,quantity:true,issuedQuantity:true,priceMinor:true,subtotalMinor:true,inventory:{select:{skuId:true,warehouseId:true}}}},
-  providerTestAttempt:{include:{refund:{select:{id:true}},fulfillment:{include:{event:true}},settlementEvidence:{select:settlementFields,orderBy:{operationKey:'asc'}}}},
+  providerTestAttempt:{include:{refund:{select:{id:true}},fulfillment:{include:{event:true}},settlementEvidence:{select:settlementFields,orderBy:{operationKey:'asc'}},
+   postIssueIntents:{orderBy:{kind:'asc'},select:{kind:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,hint:{select:{providerId:true}}}}}},
   sandboxReturns:{where:{OR:[{state:'QUARANTINED'},{state:'TEST_REFUNDED',fiscalEvidence:{isNot:null}}]},orderBy:{id:'asc'},take:101,select:{id:true,lineId:true,quantity:true,creditMinor:true,state:true,providerIntakeAttemptId:true,fiscalEvidence:{select:proofFields}}},
  }});
+ if(!o)throw new NotFoundException();
  const a=o.providerTestAttempt,p=o.checkout;
  if(!a?.providerId||!p||!providerHandoffAllowed(o)||o.state!=='TEST_PAID'||o.paidCancellation||
-  o.sandboxReturns.length>100||!o.sandboxReturns.some(c=>c.id===id&&c.state==='QUARANTINED')||!['PICKUP','EVENT'].includes(p.method))throw changed();
+  o.sandboxReturns.length>100||!['PICKUP','EVENT'].includes(p.method))throw changed();
  const issued=fullIssueBatches(o);
  if(!issued)throw changed();
  if(!issued.unambiguous)throw new ConflictException('Одинаковые выдачи нельзя однозначно связать с отдельными чеками ЮKassa. Нужна ручная проверка.');
@@ -60,12 +64,20 @@ async function load(tx:Db,actor:Actor,id:string,lock=false){
   return {id:c.id,skuId:l.inventory.skuId,quantity:c.quantity,unitMinor:l.priceMinor,creditMinor:c.creditMinor,prior:c.fiscalEvidence};
  });
  const cfg=verifiedRefundConfig(a);
- return {input:{quote,paymentId:a.providerId,attemptId:a.id,targetId:id,cases,batches,priorSettlements:a.settlementEvidence} satisfies LedgerInput,cfg};
+ return {issued:{quote,paymentId:a.providerId,attemptId:a.id,cases,batches,priorSettlements:a.settlementEvidence},cfg,
+  intentBindings:a.postIssueIntents,quarantined:o.sandboxReturns.filter(c=>c.state==='QUARANTINED').map(c=>c.id)};
+}
+async function load(tx:Db,actor:Actor,id:string,lock=false){
+ scope(actor);await activeCancellationAdmin(tx,actor);await requireMarketPilot(tx);
+ const claim=await tx.marketSandboxReturn.findUnique({where:{id},select:{orderId:true}});if(!claim)throw new NotFoundException();
+ const {issued,cfg,quarantined,intentBindings}=await loadProviderIssuedOrder(tx,actor,claim.orderId,lock);
+ if(!quarantined.includes(id))throw changed();
+ return {input:{...issued,targetId:id} satisfies LedgerInput,cfg,intentBindings};
 }
 @Injectable()
 export class MarketProviderReturnReviewService{
  constructor(private readonly db:PrismaService){}
- async check(actor:Actor,raw:string){
+ async check(actor:Actor,raw:string,expectedRefundId?:string,expectedReceipts?:{paymentReceiptId:string;settlementReceiptId:string|null}){
   scope(actor);const id=marketKey(raw);
   const snapshot=await this.db.$transaction(tx=>load(tx,actor,id),{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   let result:LedgerResult;
@@ -73,9 +85,21 @@ export class MarketProviderReturnReviewService{
   catch{throw retry();}
   if(result.state==='AWAITING')throw retry();
   if(result.state!=='VERIFIED')throw new ConflictException('Данные тестового платежа, возвратов или чеков не совпали. Нужна ручная проверка.');
-  const {state:_,settlements,documents,receiptRoles,...proof}=result;
+  if(expectedRefundId!==undefined&&result.refundId!==expectedRefundId)throw changed();
+  if(expectedReceipts&&(result.paymentReceiptId!==expectedReceipts.paymentReceiptId||result.settlementReceiptId!==expectedReceipts.settlementReceiptId))throw changed();
+  // The older independent finance route cannot bypass the newer known dispatch hint.
+  for(const binding of snapshot.intentBindings){
+   if(binding.prepaymentReceiptId!==result.paymentReceiptId)throw changed();
+   if(binding.kind==='SETTLEMENT'&&binding.hint&&binding.hint.providerId!==result.settlementReceiptId)throw changed();
+   if(binding.kind==='PARTIAL_REFUND'){
+    if(binding.settlementReceiptId!==result.settlementReceiptId)throw changed();
+    if(binding.hint&&!result.observedRefunds.some(r=>r.caseId===binding.returnId&&r.refundId===binding.hint?.providerId))throw changed();
+   }
+  }
+  const {state:_,settlements,documents,receiptRoles,observedRefunds:__,...proof}=result;
   return this.db.$transaction(async tx=>{
    const fresh=await load(tx,actor,id,true);
+   if(!isDeepStrictEqual(snapshot.intentBindings,fresh.intentBindings))throw retry();
    const item=fresh.input.cases.find(c=>c.id===id)!;
    // Other concurrent claims/evidence or a changed configuration invalidate this GET snapshot.
    // An identical replay for this return is the only allowed difference.

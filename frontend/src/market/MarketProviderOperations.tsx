@@ -1,3 +1,4 @@
+import {MarketPostIssueIntent} from './MarketPostIssueIntent';
 import {MarketCarrierActions} from './MarketCarrierActions';
 import {useEffect,useRef,useState} from 'react';
 import {apiGet,apiPost} from '../api';
@@ -10,7 +11,7 @@ const shipmentStates={SUBMITTED:'Запрос зарегистрирован',UN
 const carrierStates={REGISTERED:'Создано',AT_PICKUP:'В пункте приёма',IN_TRANSIT:'В пути',DELIVERED:'Доставлено',NOT_DELIVERED:'Не доставлено',UNKNOWN:'Статус не определён'};
 
 /** Only isolated provider operations. A lost write is never re-sent; authoritative local read first, external reconciliation by explicit action. */
-export function MarketProviderOperations({orderId,onChange}:{orderId:string;onChange:()=>void}){
+export function MarketProviderOperations({orderId,onChange,operatorId,grossMinor}:{orderId:string;onChange:()=>void;operatorId:string;grossMinor?:number}){
  const orderPath='/market/admin/sandbox/orders/'+encodeURIComponent(orderId);
  const refundPath=orderPath+'/provider-refund',shipPath='/market/admin/sandbox/cdek/'+encodeURIComponent(orderId);
  const [carrierCancel,setCarrierCancel]=useState<{id:string;status:'NONE'|'PENDING'|'CONFIRMED'|'CONFLICT'}|null>(null);
@@ -110,6 +111,7 @@ export function MarketProviderOperations({orderId,onChange}:{orderId:string;onCh
      <button type="button" className="secondary-button" disabled={waiting||!refundConfirm||reason.trim().length<3||reason.trim().length>240} onClick={()=>void act('refund-start')}>Начать тестовый возврат</button>
     </div>:<p>Новый возврат недоступен.</p>}
    </section>
+   {c.providerOrder&&c.state==='TEST_PAID'&&Number.isSafeInteger(grossMinor)&&<MarketPostIssueIntent key={orderId} operatorId={operatorId} target={{kind:'SETTLEMENT',id:orderId,expectedTotalMinor:grossMinor}} disabled={waiting} onChange={onChange}/>}
    {c.cdekOrder&&<section aria-label="Тестовое отправление СДЭК">
     <h4>Отправление СДЭК</h4>
     {h?<><p role="status">{review?'Конфликт статусов СДЭК · Ручная сверка':cancelState==='CONFIRMED'?'Отправление отменено':cancelState==='PENDING'?'Отмена на сверке':shipmentStates[h.state]+(h.carrierState?' · '+carrierStates[h.carrierState]:'' )}</p>

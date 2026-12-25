@@ -65,10 +65,13 @@ export async function testPostIssue({http,db,sql,actor,staff,issue,items,verifie
     const finals=splitMode==='collapsed'?[collapsed]:splitMode==='missing'?[final1]:splitMode==='duplicate'?[final1,final1]:
      splitMode==='wrong-total'?[final1,{...final2,settlements:[{type:'prepayment',amount:{value:'100.00',currency:'RUB'}}]}]:
      [final2,final1]; // Provider list ordering deliberately differs from operation ordering.
-    return Response.json(list([...finals,spPre]));
+    return Response.json(list([...finals,spPre].map(r=>{const {settlements,tax_system_code,...summary}=r;return splitMode==='summary-mismatch'&&r.id===final1.id?{...summary,settlements:[{type:'cashless',amount:{value:'0.01',currency:'RUB'}}]}:summary;})));
    }
    if(path==='/v3/receipts/'+spPre.id)return Response.json(spPre);
-   if(path==='/v3/receipts/'+final1.id&&!(mode==='foreign-other-receipt'&&other))return Response.json(final1);
+   if(path==='/v3/receipts/'+final1.id&&!(mode==='foreign-other-receipt'&&other)){
+    if(splitMode==='missing-detail'){const {settlements,...detail}=final1;return Response.json(detail);}
+    return Response.json(final1);
+   }
    if(path==='/v3/receipts/'+final2.id)return Response.json(splitMode==='pending-hop'?{...final2,status:'pending'}:splitMode==='wrong-total'?{...final2,settlements:[{type:'prepayment',amount:{value:'100.00',currency:'RUB'}}]}:final2);
    if(path==='/v3/receipts/'+collapsed.id)return Response.json(collapsed);
    if(path==='/v3/refunds'&&u.searchParams.get('payment_id')===sp)return Response.json(list(splitOther?[spA,spB]:[spA]));
@@ -85,7 +88,7 @@ export async function testPostIssue({http,db,sql,actor,staff,issue,items,verifie
    if(mode==='wrong-sku')rra.items[0].description='USD тест other';
    if(mode==='wrong-quantity')rra.items[0].quantity='2.000';
    if(mode==='wrong-refund-mode')rra.items[0].payment_mode='full_prepayment';
-   if(path==='/v3/me')payload={status:'enabled',account_id:'93421',test:true,fiscalization_enabled:true};
+   if(path==='/v3/me')payload={status:'enabled',account_id:'93421',test:true,fiscalization:{provider:'yoo_receipt',enabled:true}};
    else if(path==='/v3/payments/'+payment)payload={id:payment,test:true,paid:true,status:'succeeded',recipient:{account_id:'93421'},metadata:wire.body.metadata,amount,refunded_amount:{currency:'RUB',value:other?'200.00':'100.00'}};
    else if(path==='/v3/receipts'&&u.searchParams.get('payment_id')===payment)payload=list(mode==='missing-final'?[pre]:[end,pre]);
    else if(path==='/v3/receipts/'+pre.id)payload=pre;
@@ -105,7 +108,7 @@ export async function testPostIssue({http,db,sql,actor,staff,issue,items,verifie
   delete process.env[flag];await review(a.id).expect(404);process.env[flag]='true';assert.equal(reads,0);
   await as(http.post('/market/sandbox/orders/'+split.o.id+'/provider-attempt/reconcile'),'buyer').expect(201).expect(r=>assert.equal(r.body.fiscalState,'REGISTERED'));
   const spCount=()=>db.marketProviderSettlementEvidence.count({where:{attempt:{orderId:split.o.id}}});
-  for(const [m,status] of [['collapsed',409],['missing',503],['duplicate',409],['wrong-total',409],['wrong-sku',409],['wrong-price',409],['duplicate-document',409],['pending-hop',503]]){
+  for(const [m,status] of [['collapsed',409],['missing',503],['duplicate',409],['wrong-total',409],['wrong-sku',409],['wrong-price',409],['duplicate-document',409],['pending-hop',503],['summary-mismatch',409],['missing-detail',409]]){
    splitMode=m;await review(split.claims[0].id).expect(status);assert.equal(await spCount(),0,m);
   }
   splitMode='complete';
