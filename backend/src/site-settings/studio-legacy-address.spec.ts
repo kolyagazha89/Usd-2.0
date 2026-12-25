@@ -36,3 +36,17 @@ test('new work cannot claim a historical address via the public form or generic 
  expect(paths(save([],[fake]))).toEqual([uuid(5)]);
  expect(()=>retainStudioArticlesInPartnerPatch([card([fake])],[card([])])).toThrow();
 });
+
+test('editing or withdrawing an old gallery preserves its existing public alias, not its current position',async()=>{
+ const {writeStudioDocument,moveStudioDocument}=await import('./studio-work-document');
+ const {cabinetWorkId}=await import('./studio-owner-reader-floor');
+ const old={...first,legacyKey:'project-6'},before=[old,{...second,articleFormat:2}];
+ const key=cabinetWorkId(readStudioWorks(before)![0],0);
+ expect(paths(before)).toEqual(['project-6',second.id]);
+ const edited=writeStudioDocument(before,key,{mode:'edit',title:'Новая версия',url:first.url,blocks:[{kind:'paragraph',text:'После настройки'}]},new Set());
+ expect(paths(edited)).toEqual(['project-6',second.id]);
+ const moved=moveStudioDocument(before,[],second.id,'withdraw');
+ expect(paths(moved.works)).toEqual(['project-6']);
+ const renamed=save(before,[{...old,id:key,title:'Работа после настройки'},before[1]]);
+ expect(paths(renamed)).toEqual(['project-6',second.id]);
+});

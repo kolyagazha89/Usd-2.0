@@ -24,6 +24,8 @@ function validLink(value:string){
 
 export function StudioApplicationForm({accountId,returnPath=studioPath,publishedStudioIds}:{accountId?:string;returnPath?:string;publishedStudioIds?:ReadonlySet<string>}){
  const mine=usePublicResource<{items:Application[]}>(accountId?path+'/me':'');
+ const readable=Array.isArray(mine.data?.items);
+ const unavailable=mine.failed||!!mine.data&&!readable;
  const [draft,setDraft]=useState({name:'',city:'',services:'',contactUrl:'',portfolioUrl:'',description:''});
  const [consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const [fieldErrors,setFieldErrors]=useState<Partial<Record<Field,string>>>({});
@@ -82,8 +84,8 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
      <button className="u-btn u-primary" type="submit" disabled={busy||!consent}>Отправить заявку</button>
     </form>
     {mine.loading&&!mine.data&&<p role="status">Загружаем ваши заявки…</p>}
-    {mine.failed&&<p role="alert">Заявки не загрузились. <button className="u-btn u-quiet" onClick={mine.retry}>Повторить</button></p>}
-    {Boolean(mine.data?.items.length)&&<div><h3>Мои заявки</h3><ul>{mine.data!.items.map(row=>{
+    {unavailable&&<p role="alert">Заявки не загрузились. <button className="u-btn u-quiet" onClick={mine.retry}>Повторить</button></p>}
+    {readable&&Boolean(mine.data?.items.length)&&<div><h3>Мои заявки</h3><ul>{mine.data!.items.map(row=>{
       const published=row.state==='ACCEPTED'&&row.partnerId&&publishedStudioIds?.has(row.partnerId);
       return <li key={row.id}><strong>{row.name}</strong> · {published?'Опубликована':status[row.state]}
        {row.decisionReason&&<p>{row.decisionReason}</p>}

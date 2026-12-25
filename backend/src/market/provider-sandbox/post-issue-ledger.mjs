@@ -18,6 +18,7 @@ function paired(a,b,fields){
 }
 export async function readPostIssueLedger(get,input,cfg,receiptResult){
  const {quote,paymentId:pid,attemptId,targetId,cases,batches,priorSettlements}=input;
+ const preflight=input.mode==='REFUND_PREFLIGHT';
  providerId(pid);
  const payment=()=>get('/v3/payments/'+pid);
  const p=await payment();
@@ -82,11 +83,11 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
   if(r.payment_id!==pid||typeof r.description!=='string')return review;
   const c=byCase.get(r.description.slice('USD test refund '.length));
   if(!c||r.description!=='USD test refund '+c.id)return review;
-  if(r.status==='canceled')continue;
+  if(r.status==='canceled'){if(preflight)return review;continue;}
   if(!isDeepStrictEqual(r.amount,money(c.creditMinor))||seenCases.has(c.id))return review;
   seenCases.add(c.id);
   if(r.status==='pending')return waiting;
-  if(r.status!=='succeeded')return review;
+  if(r.status!=='succeeded'||preflight&&!c.prior)return review;
   sum+=c.creditMinor;if(sum>quote.totalMinor)return review;
   const q={...quote,feeMinor:0,totalMinor:c.creditMinor,lines:[{skuId:c.skuId,qty:c.quantity,unitMinor:c.unitMinor}]};
   const refund=await checkedReceipts('refund_id',rid,1);
@@ -104,6 +105,14 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
  if(!await lastPayment())return waiting;
  if(cases.some(c=>c.prior&&!seenCases.has(c.id)))return review;
  // A list may lag the payment balance (or vice versa), even with identical consecutive payment GETs.
+ const proof={observedRefunds,documents:[...documents.values()],receiptRoles:[...receiptRoles].map(([receiptId,role])=>({receiptId,...role})).sort((a,b)=>a.receiptId<b.receiptId?-1:1)};
+ if(preflight){
+  const c=byCase.get(targetId);
+  if(!c||c.prior||seenCases.has(targetId)||c.creditMinor<100||quote.totalMinor-sum-c.creditMinor<100||p.refundable!==true)return review;
+  if(!isDeepStrictEqual(p.refunded_amount,money(sum)))return waiting;
+  const latest=await payment();if(!matches(latest)||latest.refundable!==true||!isDeepStrictEqual(p.refunded_amount,latest.refunded_amount))return waiting;
+  return {state:'CONFIRMED',prepaymentReceiptId:pre[0].id,settlementReceiptId,refundedMinor:sum,settlements,...proof};
+ }
  if(sum===0||!isDeepStrictEqual(p.refunded_amount,money(sum)))return waiting;
- return target?{...target,observedRefunds,documents:[...documents.values()],receiptRoles:[...receiptRoles].map(([receiptId,role])=>({receiptId,...role})).sort((a,b)=>a.receiptId<b.receiptId?-1:1)}:waiting;
+ return target?{...target,...proof}:waiting;
 }

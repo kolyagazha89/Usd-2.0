@@ -1,7 +1,7 @@
 import {ConflictException} from '@nestjs/common';
 import {cabinetWorkId} from './studio-owner-reader-floor';
 import {asStudioObject} from './studio-photo-registry';
-import {readStudioWorks} from './studio-profile';
+import {readStudioWorks,studioWorkAlias} from './studio-profile';
 
 const unreadable=()=>new ConflictException('Не удалось безопасно прочитать портфолио и сохранить ссылки. Порядок работ не изменён.');
 const invalidOrder=()=>new ConflictException('Откройте свежий список и укажите каждую работу в портфолио ровно один раз.');
@@ -16,8 +16,7 @@ export function reorderStudioWorks(stored:unknown,workIds:readonly string[]):unk
   const row=asStudioObject(raw[index]);
   // Use the effective address of the current public reader, even if raw
   // legacy JSON already has a saved alias but has not yet been assigned a UUID.
-  const legacy=typeof row.legacyKey==='string'&&/^project-[1-8]$/.test(row.legacyKey)?row.legacyKey:undefined;
-  const alias=legacy??(work.id?undefined:'project-'+(index+1));
+  const alias=studioWorkAlias(row,work.id,index);
   const id=cabinetWorkId(work,index);
   return {id,address:alias??id,row:work.id?row:{...row,id,legacyKey:alias}};
  });

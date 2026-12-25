@@ -68,3 +68,18 @@ test('visibility acknowledgment cannot replace immutable portfolio, profile, mod
   {isPublished:false},{isActive:false},{archivedWorks:[]},{ownerVisibilityVersion:5},{ownerVisibilityVersion:7},
   {ownerHidden:false},{revision}])assert.equal(verifiedStudioVisibilityReceipt({...good,...patch},base,id,true),false);
 });
+
+test('logo receipt cannot truncate an unrelated portfolio, archive, capability or visibility',async()=>{
+ const {verifiedStudioLogoReceipt,isStudioLogoId}=await import('../src/studios/studio-save-receipt.ts');
+ const base={...card,revision,canManageStudioLogo:true,archivedWorks:[{id:'archived',title:'Архив'}]};
+ const applied={...base,revision:next,profile:{...base.profile,logoPhotoId:uuid}};
+ assert.ok(isStudioLogoId(uuid));assert.equal(isStudioLogoId('../private'),false);
+ assert.ok(verifiedStudioLogoReceipt(applied,base,uuid));
+ for(const mismatch of [{id:'another'},{ownerHidden:true},{revision},{canManageStudioLogo:false},{photoUrl:'https://demo.test/other'},
+  {archivedWorks:[]},{profile:{...applied.profile,works:[]}},{profile:{...applied.profile,services:['Другая услуга']}}]){
+  assert.equal(verifiedStudioLogoReceipt({...applied,...mismatch},base,uuid),false);
+ }
+ assert.equal(verifiedStudioLogoReceipt(applied,base,null),false);
+ const cleared={...applied,revision:'c'.repeat(64),profile:{...base.profile}};
+ assert.ok(verifiedStudioLogoReceipt(cleared,applied,null));
+});

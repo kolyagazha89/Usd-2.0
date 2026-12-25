@@ -32,7 +32,8 @@ export async function loadProviderIssuedOrder(tx:Db,actor:Actor,orderId:string,l
   checkout:{select:{...handoffPlan,method:true,warehouseId:true,goodsMinor:true,feeMinor:true}},
   lines:{select:{id:true,inventoryId:true,quantity:true,issuedQuantity:true,priceMinor:true,subtotalMinor:true,inventory:{select:{skuId:true,warehouseId:true}}}},
   providerTestAttempt:{include:{refund:{select:{id:true}},fulfillment:{include:{event:true}},settlementEvidence:{select:settlementFields,orderBy:{operationKey:'asc'}},
-   postIssueIntents:{orderBy:{kind:'asc'},select:{kind:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,hint:{select:{providerId:true}}}}}},
+   postIssueIntents:{orderBy:{kind:'asc'},select:{kind:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,hint:{select:{providerId:true}}}},
+   additionalRefundIntents:{orderBy:{returnId:'asc'},select:{kind:true,returnId:true,prepaymentReceiptId:true,settlementReceiptId:true,hint:{select:{providerId:true}}}}}},
   sandboxReturns:{where:{OR:[{state:'QUARANTINED'},{state:'TEST_REFUNDED',fiscalEvidence:{isNot:null}}]},orderBy:{id:'asc'},take:101,select:{id:true,lineId:true,quantity:true,creditMinor:true,state:true,providerIntakeAttemptId:true,fiscalEvidence:{select:proofFields}}},
  }});
  if(!o)throw new NotFoundException();
@@ -65,7 +66,7 @@ export async function loadProviderIssuedOrder(tx:Db,actor:Actor,orderId:string,l
  });
  const cfg=verifiedRefundConfig(a);
  return {issued:{quote,paymentId:a.providerId,attemptId:a.id,cases,batches,priorSettlements:a.settlementEvidence},cfg,
-  intentBindings:a.postIssueIntents,quarantined:o.sandboxReturns.filter(c=>c.state==='QUARANTINED').map(c=>c.id)};
+  intentBindings:[...a.postIssueIntents,...a.additionalRefundIntents],quarantined:o.sandboxReturns.filter(c=>c.state==='QUARANTINED').map(c=>c.id)};
 }
 async function load(tx:Db,actor:Actor,id:string,lock=false){
  scope(actor);await activeCancellationAdmin(tx,actor);await requireMarketPilot(tx);

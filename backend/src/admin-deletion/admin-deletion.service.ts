@@ -143,6 +143,14 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         throw new ConflictException(
           'Нельзя удалить последнего активного администратора',
         );
+      // The submitted profile holds the private archive and media registry;
+      // its FK cascades on user deletion, but the live catalogue lives elsewhere.
+      // Declined and pending applicants have no such published ownership.
+      if (await tx.studioApplication.findFirst({
+        where: { userId: user.id, state: 'ACCEPTED' }, select: { id: true },
+      })) throw new ConflictException(
+        'Нельзя полностью удалить владельца подтверждённой студии: будет потерян архив работ и фотографий. Сначала урегулируйте владение студией.',
+      );
     }
     // Merged profiles are historical aliases: deleting either side would break
     // the redirect and its rollback manifest. Recover the merge first.
@@ -483,6 +491,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           // Serialize deletes and historical identity writes. Serializable isolation also
           // rolls back if a concurrent registration/result changes the confirmed scope.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))`;
+          // A moderation decision publishes the card and the ownership binding
+          // atomically under this same lock. Do not interleave it with a cascade.
+          if (kind === 'user') await lockSiteSettings(tx);
           const plan = await this.collect(tx, kind, id, request);
           if (
             typeof body?.confirmation !== 'string' ||

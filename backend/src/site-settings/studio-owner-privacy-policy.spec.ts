@@ -22,3 +22,34 @@ test('generic partner writes cannot forge, clear or remove the owner pause',()=>
  expect(retainStudioOwnerVisibilityInPartnerPatch(undefined,[paused])).toBeUndefined();
  expect(()=>retainStudioOwnerVisibilityInPartnerPatch([],[paused])).toThrow(ConflictException);
 });
+
+test('unpublishing never unbinds a confirmed studio without currently displayed works',()=>{
+ const empty={...row,studioProfile:{...profile,works:[]}};
+ expect(()=>retainStudioOwnerVisibilityInPartnerPatch([],[empty])).toThrow(ConflictException);
+ expect(()=>retainStudioOwnerVisibilityInPartnerPatch([{...empty,isPublished:false,studioProfile:null}],[empty])).toThrow(ConflictException);
+ const {studioProfile,...legacyClient}=empty;
+ expect(retainStudioOwnerVisibilityInPartnerPatch([{...legacyClient,isPublished:false}],[empty]))
+  .toEqual([{...empty,isPublished:false}]);
+ expect(retainStudioOwnerVisibilityInPartnerPatch([],[{...empty,id:'manual'}])).toEqual([]);
+});
+
+test('generic partner edits preserve even a plain photo portfolio and cannot add work identities to a claimed studio',()=>{
+ const empty={...row,studioProfile:{...profile,works:[]}};
+ expect(()=>retainStudioOwnerVisibilityInPartnerPatch([row],[empty])).toThrow(ConflictException);
+ expect(()=>retainStudioOwnerVisibilityInPartnerPatch([empty],[row])).toThrow(ConflictException);
+ const {works,...metadata}=profile;
+ expect(retainStudioOwnerVisibilityInPartnerPatch([{...row,studioProfile:{...metadata,city:'Москва'}}],[row])![0])
+  .toEqual({...row,studioProfile:{...metadata,works,city:'Москва'}});
+});
+
+test('the legacy editorial form preserves a claimed logo, may not forge it and cannot impersonate a logo update revision',()=>{
+ const logo='b0000000-0000-4000-8000-000000000022';
+ const original={...row,logoRevision:'server-change-id',studioProfile:{...profile,logoPhotoId:logo}};
+ const {logoRevision:_,...legacyClient}=original;
+ const saved=retainStudioOwnerVisibilityInPartnerPatch([{...legacyClient,studioProfile:profile,isPublished:false,logoRevision:'bad'}],[original])![0];
+ expect(saved).toEqual({...original,isPublished:false});
+ expect(()=>retainStudioOwnerVisibilityInPartnerPatch([{...original,studioProfile:{...profile,logoPhotoId:'fake'}}],[original])).toThrow(ConflictException);
+ expect(()=>retainStudioOwnerVisibilityInPartnerPatch([{...original,id:'manual'}],[])).toThrow(ConflictException);
+ expect(publicPartner({...original,id:'manual'},true)!.studioProfile).not.toHaveProperty('logoPhotoId');
+ expect(publicPartner(original,true)?.studioProfile?.logoPhotoId).toBe(logo);
+});

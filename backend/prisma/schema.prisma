@@ -2022,6 +2022,7 @@ enum MarketSandboxReturnDisposition {
 
 model MarketSandboxReturn {
   partialRefundIntent MarketProviderPostIssueIntent?
+  additionalRefundIntent MarketProviderAdditionalRefundIntent?
   fiscalEvidence MarketProviderReturnEvidence?
   id             String                          @id @default(uuid())
   orderId        String
@@ -2483,6 +2484,7 @@ model StudioCommentReport {
 // Isolated provider test projection: never a stock movement, paid order or fiscal ledger for production.
 model MarketProviderTestAttempt {
   postIssueIntents MarketProviderPostIssueIntent[]
+  additionalRefundIntents MarketProviderAdditionalRefundIntent[]
   receiptIdentities MarketProviderReceiptIdentity[]
   settlementEvidence MarketProviderSettlementEvidence[]
   physicalReturns MarketSandboxReturn[]
@@ -2706,4 +2708,32 @@ model MarketProviderPostIssueHint {
   providerId String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   intent MarketProviderPostIssueIntent @relation(fields:[intentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+}
+
+// Additive per-claim permits. Legacy first single-dispatch journal remains immutable.
+model MarketProviderAdditionalRefundIntent {
+  id String @id
+  attemptId String
+  kind String @default("PARTIAL_REFUND")
+  returnId String @unique
+  actorId String
+  operationKey String
+  shopId String
+  paymentId String
+  prepaymentReceiptId String
+  settlementReceiptId String
+  quote Json
+  totalMinor Int
+  priorReturnedMinor Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  attempt MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  physicalReturn MarketSandboxReturn @relation(fields:[returnId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  hint MarketProviderAdditionalRefundHint?
+  @@index([attemptId])
+}
+model MarketProviderAdditionalRefundHint {
+  intentId String @id
+  providerId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  intent MarketProviderAdditionalRefundIntent @relation(fields:[intentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
 }

@@ -1,9 +1,9 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {ArrowRight,MapPin} from 'lucide-react';
-import {Button,EmptyState,Link} from '../public/PremiumUI';
+import {ArrowRight,ArrowUpRight,MapPin,Plus,Search,Settings2} from 'lucide-react';
+import {Link} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
 import {studioBrowsePath,studioCabinetPath,studioPath,studioServicePreview} from './studio-model';
-import {studioWorkPhotoUrl} from './StudioPortfolio';
+import {StudioIdentityMedia,StudioLogo} from './StudioIdentityMedia';
 import './studio-hub.css';
 
 type Props={
@@ -15,27 +15,26 @@ function revealResults(node:HTMLParagraphElement|null){
  node.focus({preventScroll:true});
  node.scrollIntoView({block:'nearest'});
 }
-function StudioResult({row,browsePath,query}:{row:PublicPartner;browsePath:string;query:string}){
- const profile=row.studioProfile!,name=row.name??'Студия автозвука';
- const cover=profile.works?.find(work=>work.photos?.length)?.photos?.[0];
- const [failedPhoto,setFailedPhoto]=useState<string>();
- const showPhoto=Boolean(cover&&failedPhoto!==cover.id);
+function StudioResult({row,browsePath,query,first}:{row:PublicPartner;browsePath:string;query:string;first:boolean}){
+ const profile=row.studioProfile!,name=row.name?.trim()||'Студия автозвука';
  const {shown,more}=studioServicePreview(profile.services,query);
- return <li><article className="studio-hub-row">
-  <div className="studio-hub-identity">
-   <p className="studio-hub-city"><MapPin size={15} aria-hidden/>{profile.city}</p>
-   <h2>{name}</h2>
+ const intro=row.description?.trim();
+ const hasIntro=Boolean(intro&&![name,...profile.services].some(value=>value.trim().toLocaleLowerCase('ru')===intro.toLocaleLowerCase('ru')));
+ return <li><article className="studio-hub-feature">
+  <Link to={browsePath+'&studio='+encodeURIComponent(row.id!)} className="studio-feature-link" aria-label={'Открыть карточку: '+name}>
+  <div className="studio-feature-title">
+   <StudioLogo row={row}/>
+   <div className="studio-feature-identity"><h2>{name}</h2>
+    {profile.city&&<p className="studio-hub-city"><MapPin size={13} aria-hidden/>{profile.city}</p>}
+   </div>
+   <span className="studio-feature-go" aria-hidden="true"><ArrowRight size={19} strokeWidth={1.7}/></span>
   </div>
-  <ul className="studio-hub-services" aria-label="Услуги">
+  <StudioIdentityMedia row={row} eager={first}/>
+  {shown.length>0?<ul className="studio-feature-services" aria-label="Услуги">
    {shown.map(({service,matched})=><li key={service}>{matched?<strong>{service}</strong>:service}</li>)}
-   {more>0&&<li className="studio-hub-more" aria-label={'Ещё услуг: '+more}>+{more}</li>}
-  </ul>
-  {cover&&showPhoto&&<img className="studio-hub-cover" src={studioWorkPhotoUrl(row.id!,cover.id)} alt="" loading="lazy"
-   width={104} height={78} onError={()=>setFailedPhoto(cover.id)}/>}
-  <Link to={browsePath+'&studio='+encodeURIComponent(row.id!)} className="studio-hub-open" aria-label={'Открыть карточку: '+name}>
-   Открыть карточку <ArrowRight size={17} aria-hidden/>
-  </Link>
- </article></li>;
+   {more>0&&<li aria-label={'Ещё услуг: '+more}>+{more}</li>}
+  </ul>:hasIntro&&<p className="studio-feature-intro">{intro}</p>}
+ </Link></article></li>;
 }
 export default function StudioHub({studios,found,city,query,path,browsePath,hasCabinet,go,pendingResultsFocus}:Props){
  const [search,setSearch]=useState(query),[filter,setFilter]=useState(city),results=useRef<HTMLParagraphElement>(null);
@@ -61,27 +60,26 @@ export default function StudioHub({studios,found,city,query,path,browsePath,hasC
  }
  return <section className="studio-hub" aria-label="Каталог студий автозвука">
   <form role="search" className="studio-hub-search" onSubmit={submit} aria-label="Поиск студий автозвука">
-   <label>Название или услуга<input type="search" value={search} onChange={event=>setSearch(event.target.value)} maxLength={100} placeholder="Например, DSP"/></label>
-   <label>Город<select value={filter} onChange={event=>setFilter(event.target.value)}><option value="">Все города</option>
-    {cities.map(name=><option key={name}>{name}</option>)}</select></label>
-   <div className="studio-hub-filter-actions">
-    <button className="u-btn u-primary" type="submit">Найти студию</button>
-    {(city||query)&&<Link className="studio-hub-text-link" to={studioPath}>Сбросить</Link>}
-   </div>
+   <label className="studio-search-field"><span className="studio-sr">Название или услуга</span><Search size={18} aria-hidden/>
+    <input type="search" value={search} onChange={event=>setSearch(event.target.value)} maxLength={100} placeholder="Поиск"/></label>
+   <label className="studio-city-field"><span className="studio-sr">Город</span>
+    <select value={filter} onChange={event=>setFilter(event.target.value)}><option value="">Все города</option>
+     {cities.map(name=><option key={name}>{name}</option>)}</select></label>
+   <button className="studio-search-submit" type="submit" aria-label="Найти студию" title="Найти студию"><Search size={20} aria-hidden/><span>Найти</span></button>
   </form>
   <div className="studio-hub-summary">
-   <div className="studio-hub-owner-actions">
-    {hasCabinet&&<Link className="studio-hub-text-link" to={studioCabinetPath}>Кабинет студии</Link>}
-    <Link className="studio-hub-text-link" to={browsePath+'&apply=1'}>Добавить студию</Link>
-   </div>
-   {/* Keep owner links before the focused status: the next Tab then follows the results. */}
+   <Link className="studio-owner-link" to={hasCabinet?studioCabinetPath:browsePath+'&apply=1'}>{hasCabinet?<Settings2 size={16} aria-hidden/>:<Plus size={16} aria-hidden/>}{hasCabinet?'Кабинет студии':'Добавить студию'}</Link>
+   {found.length>0&&(city||query)&&<Link className="studio-hub-text-link" to={studioPath}>Сбросить</Link>}
+   {/* The next Tab after a search reaches the first match, not owner tools. */}
    <p ref={results} role="status" tabIndex={-1} className="studio-hub-count">Найдено: {found.length}</p>
   </div>
   {found.length>0?<ul className="studio-hub-list" aria-label="Результаты поиска студий">
-   {found.map(row=><StudioResult key={row.id} row={row} browsePath={browsePath} query={query}/>)}
-  </ul>:<EmptyState title={studios.length?'Студий по запросу нет':'Проверенные карточки ещё не опубликованы'}
-   action={studios.length?<Button to={studioPath} quiet>Показать все студии</Button>:undefined}>
-   {studios.length?'Попробуйте выбрать другой город или искать по одной услуге.':'Карточки появятся после проверки контактов и публикации редакцией.'}
-  </EmptyState>}
+   {found.map((row,index)=><StudioResult first={index===0} key={row.id} row={row} browsePath={browsePath} query={query}/>)}
+  </ul>:<div className="studio-hub-empty">
+   <h2>{studios.length?'Студий по запросу нет':'Проверенные карточки ещё не опубликованы'}</h2>
+   <p>{studios.length?'Попробуйте выбрать другой город или искать по одной услуге.':'Карточки появятся после проверки контактов и публикации редакцией.'}</p>
+   {studios.length>0&&<Link to={studioPath} className="studio-hub-text-link">Показать все студии <ArrowUpRight size={16} aria-hidden/></Link>}
+  </div>}
+
  </section>;
 }

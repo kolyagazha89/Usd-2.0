@@ -1,9 +1,9 @@
 export const validPhoto=(file:File)=>['image/jpeg','image/png','image/webp'].includes(file.type)&&file.size>0&&file.size<=10*1024*1024;
 
-export async function preparePhoto(file:File){
+export async function preparePhoto(file:File,maxSide=1920){
  const image=await createImageBitmap(file);
  try{
-  const scale=Math.min(1,1920/Math.max(image.width,image.height));
+  const scale=Math.min(1,maxSide/Math.max(image.width,image.height));
   const canvas=document.createElement('canvas');
   canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
   const context=canvas.getContext('2d');

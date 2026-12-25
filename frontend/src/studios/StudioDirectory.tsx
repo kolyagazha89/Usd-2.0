@@ -1,20 +1,21 @@
 import {StudioPortfolio,StudioWorkArticle} from './StudioPortfolio';
+import {StudioLogo} from './StudioIdentityMedia';
 import StudioHub from './StudioHub';
 import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
 import {StudioApplicationForm} from './StudioApplications';
 import '../public/public-equipment.css';
 import {lazy,Suspense,useEffect,useRef,useState,type MouseEvent} from 'react';
 import {ArrowDown,ArrowUpRight,MapPin} from 'lucide-react';
-import {Button,EmptyState,Link,Photo} from '../public/PremiumUI';
+import {Button,EmptyState,Link} from '../public/PremiumUI';
 import type {PublicPartner} from '../public/partner-model';
 import {studioBrowsePath,studioCardPath,studioContact,studioFilter,studioPath,studioWorkKey,studioWorkPath,studioWorkRoute} from './studio-model';
 
 const StudioWorkDiscussion=lazy(()=>import('../garage-journal/GarageDiscussion').then(({ArticleDiscussion})=>({default:ArticleDiscussion})));
 
 export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioEnabled:boolean}){
- return <nav className="u-actions public-equipment-pages" aria-label="Партнёры и студии">
-  <Link to="/partners" className={'u-btn '+(!studios?'u-primary':'u-quiet')} aria-current={!studios?'page':undefined}>Партнёры USD</Link>
-  {studioEnabled&&<Link to={studioPath} className={'u-btn '+(studios?'u-primary':'u-quiet')} aria-current={studios?'page':undefined}>Студии автозвука</Link>}
+ return <nav className="studio-area-nav" aria-label="Партнёры и студии">
+  <Link to="/partners" className="studio-area-tab" aria-current={!studios?'page':undefined}>Партнёры USD</Link>
+  {studioEnabled&&<Link to={studioPath} className="studio-area-tab" aria-current={studios?'page':undefined}>Студии автозвука</Link>}
  </nav>;
 }
 
@@ -71,9 +72,10 @@ function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocu
   return <article className="p-article usd-studio-detail" aria-label="Карточка студии">
    <Link className="u-back" to={browsePath}>Все студии автозвука</Link>
    <header className="usd-studio-heading">
+    <div className="studio-brand-line"><StudioLogo row={detail}/><div>
     <p className="usd-studio-city"><MapPin size={16} aria-hidden/> {studio.city}</p>
-    <h2 data-studio-heading tabIndex={-1}>{detail.name}</h2>
-    <p className="usd-studio-verified">Контакт проверен <time dateTime={studio.verifiedOn}>{studio.verifiedOn.split('-').reverse().join('.')}</time></p>
+    <h2 data-studio-heading tabIndex={-1}>{detail.name}</h2></div></div>
+    {detail.description&&<p className="studio-profile-intro">{detail.description}</p>}
    <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
    </div>
    {(works.length>0||externalPortfolio)&&<div className="studio-public-destinations">
@@ -81,12 +83,11 @@ function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocu
     {externalPortfolio&&<a href={externalPortfolio} target="_blank" rel="noopener noreferrer" aria-label="Портфолио на другом сайте (в новой вкладке)">Портфолио на другом сайте <ArrowUpRight size={16} aria-hidden/></a>}
    </div>}
    </header>
-   {detail.photoUrl&&<Photo src={detail.photoUrl} alt={detail.name??'Студия автозвука'} className="p-article-cover"/>}
-   {detail.description&&<p className="p-lead">{detail.description}</p>}
-   <h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul>
+   {studio.verifiedOn&&<p className="usd-studio-verified">Контакт проверен <time dateTime={studio.verifiedOn}>{studio.verifiedOn.split('-').reverse().join('.')}</time></p>}
+   {studio.services.length>0&&<><h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul></>}
 
    <StudioPortfolio studioId={detail.id!} works={works} onOpen={work=>remember({work,card})}/>
-   <p>Каталог не меняет правила, результаты и зачёт соревнований USD.</p>
+
   </article>;
  }
  if(selected)return <EmptyState title="Карточка студии недоступна" action={<Button to={browsePath} quiet>К каталогу</Button>}/>;

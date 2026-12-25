@@ -87,6 +87,23 @@ try{
  assert.equal((await client.query('SELECT count(*)::int AS n FROM "MarketProviderPostIssueIntent"')).rows[0].n,0);
  assert.equal((await client.query('SELECT count(*)::int AS n FROM "MarketProviderPostIssueHint"')).rows[0].n,0);
  migrate();assert.deepEqual(await previousProof(),old);
+ // Install a valid earlier settlement intent/hint before adding later claim tables.
+ await client.query(`UPDATE "MarketOrder" SET state='TEST_PAID' WHERE id='qa-provider';
+  UPDATE "MarketProviderTestAttempt" SET state='SUCCEEDED',"fiscalState"='REGISTERED',"providerId"='qa-payment' WHERE id='test-attempt';
+  INSERT INTO "MarketStockMovement"(id,"inventoryId","orderId",kind,reason,"operationKey","onHandDelta","reservedDelta","onHandAfter","reservedAfter")
+   VALUES('qa-issued','qa-inv','qa-provider','ISSUE','fixture','00000000-0000-0000-0000-000000000001',-1,-1,0,0);
+  INSERT INTO "MarketProviderPostIssueIntent"(id,"attemptId",kind,"actorId","operationKey","shopId","paymentId","prepaymentReceiptId",quote,"totalMinor")
+   VALUES('old-intent','test-attempt','SETTLEMENT','qa','00000000-0000-0000-0000-000000000001','fixture','qa-payment','qa-prepay','{}',12500);
+  INSERT INTO "MarketProviderPostIssueHint"("intentId","providerId") VALUES('old-intent','qa-final');`);
+ const retained=async()=>Promise.all(['MarketProviderPostIssueIntent','MarketProviderPostIssueHint'].map(async t=>[(await client.query(`SELECT to_jsonb(x) AS row FROM "${t}" x`)).rows,
+  (await client.query('SELECT pg_relation_filenode($1::regclass)::text AS node',['"'+t+'"'])).rows]));
+ const priorWriter=await retained(),additional='20261225160000_market_additional_partial_refund_intent';
+ await fs.cp(path.join(history,additional),path.join(dir,additional),{recursive:true});migrate();
+ assert.deepEqual(await retained(),priorWriter);assert.deepEqual(await previousProof(),old);
+ assert.equal((await client.query('SELECT count(*)::int AS n FROM "MarketProviderAdditionalRefundIntent"')).rows[0].n,0);
+ assert.equal((await client.query('SELECT count(*)::int AS n FROM "MarketProviderAdditionalRefundHint"')).rows[0].n,0);
+ migrate();assert.deepEqual(await retained(),priorWriter);
+ console.log('PASS PG18 additional refund upgrade: populated immutable prior intent/hint and filenodes unchanged; additive empty new tables, replay clean.');
  console.log('PASS PG18 intent upgrade: preexisting receipt ownership and immutable return proof untouched; empty intent and hint tables; clean replay.');
  const disposition='20261225180000_market_return_disposition';
  const physical=async()=>[(await client.query('SELECT to_jsonb(r) AS row FROM "MarketSandboxReturn" r ORDER BY id')).rows,

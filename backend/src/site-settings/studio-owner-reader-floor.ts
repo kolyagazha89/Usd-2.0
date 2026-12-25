@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {ConflictException} from '@nestjs/common';
 import {isDeepStrictEqual} from 'node:util';
 import {asStudioObject} from './studio-photo-registry';
-import {readStudioWorks} from './studio-profile';
+import {readStudioWorks,studioWorkAlias} from './studio-profile';
 
 type Work=NonNullable<ReturnType<typeof readStudioWorks>>[number];
 const hasBlocks=(value:unknown)=>Object.hasOwn(asStudioObject(value),'articleBlocks');
@@ -60,7 +60,7 @@ export function retainStoredStudioWorks(stored:unknown,incoming:Work[],submitted
   const oldIndex=previousIndex(work,before??[]);
   const previous=before?.[oldIndex];
   const oldRaw=asStudioObject(raw[oldIndex]);
-  const legacyKey=previous&&!previous.id?'project-'+(oldIndex+1):oldRaw.legacyKey;
+  const legacyKey=previous?studioWorkAlias(oldRaw,previous.id,oldIndex):undefined;
   // Only the stored snapshot may bind an existing project-N. The incoming
   // parser deliberately drops this private field, even when the form echoes it.
   if(typeof legacyKey==='string'){

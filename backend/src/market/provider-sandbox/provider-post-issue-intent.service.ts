@@ -3,7 +3,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import type {AuthenticatedRequest} from '../../auth/authenticated-request';
 import {Prisma} from '../../generated/prisma/client';
-import type {MarketProviderPostIssueIntent} from '../../generated/prisma/client';
+import type {MarketProviderPostIssueIntent,MarketProviderAdditionalRefundIntent} from '../../generated/prisma/client';
 import {PrismaService} from '../../prisma/prisma.service';
 import {activeCancellationAdmin} from '../market-paid-cancellation.service';
 import {getMarketStorefront,lockMarketStorefront} from '../market-storefront-policy';
@@ -16,7 +16,8 @@ type Actor=AuthenticatedRequest['user'];
 type Kind='SETTLEMENT'|'PARTIAL_REFUND';
 type Db=Prisma.TransactionClient;
 type Confirm={confirmed:boolean;version:number;expectedTotalMinor:number};
-type Intent=MarketProviderPostIssueIntent & {hint:{providerId:string}|null};
+type Intent=(MarketProviderPostIssueIntent|MarketProviderAdditionalRefundIntent) & {hint:{providerId:string}|null};
+const multiEnabled=()=>process.env.USD_MARKET_PROVIDER_TEST_MULTI_REFUNDS_ENABLED==='true';
 const unavailable=()=>new ServiceUnavailableException('Ответ тестового магазина не подтверждён. Не создавайте новую операцию; повторите сверку.');
 const changed=()=>new ConflictException('Состав заказа, выдачи или финансовое подтверждение изменились. Новая операция не отправлена.');
 function scope(actor:Actor,kind:Kind){
@@ -29,7 +30,7 @@ async function source(tx:Db,actor:Actor,kind:Kind,id:string,lock=false,allowClos
  const claim=kind==='PARTIAL_REFUND'?await tx.marketSandboxReturn.findUnique({where:{id},select:{orderId:true}}):null;
  if(kind==='PARTIAL_REFUND'&&!claim)throw new NotFoundException();
  const orderId=claim?.orderId??id;
- const {issued,cfg,quarantined}=await loadProviderIssuedOrder(tx,actor,orderId,lock);
+ const {issued,cfg,quarantined,intentBindings}=await loadProviderIssuedOrder(tx,actor,orderId,lock);
  if(issued.batches.length!==1)throw new ConflictException('Отправка тестового чека пока доступна только при одной полной выдаче.');
  const batch=issued.batches[0],item=issued.cases.find(c=>c.id===id);
  if(kind==='PARTIAL_REFUND'&&(!item||(!quarantined.includes(id)&&!(allowClosed&&item.prior))||item.creditMinor<100||
@@ -41,9 +42,15 @@ async function source(tx:Db,actor:Actor,kind:Kind,id:string,lock=false,allowClos
   issued.priorSettlements[0].scopeDigest!==scopeDigest))throw changed();
  const bound={attemptId:issued.attemptId,kind,returnId:kind==='PARTIAL_REFUND'?id:null,operationKey:batch.operationKey,
   shopId:cfg.shopId,paymentId:issued.paymentId,quote,totalMinor:quote.totalMinor};
- const existing=await tx.marketProviderPostIssueIntent.findUnique({where:{attemptId_kind:{attemptId:bound.attemptId,kind}},include:{hint:{select:{providerId:true}}}});
- const partialIntent=kind==='SETTLEMENT'?await tx.marketProviderPostIssueIntent.findUnique({where:{attemptId_kind:{attemptId:bound.attemptId,kind:'PARTIAL_REFUND'}},select:{id:true}}):null;
- return {bound,cfg,orderQuote:issued.quote,priorSettlements:issued.priorSettlements,item,existing,partialIntent,otherEvidence:kind==='PARTIAL_REFUND'&&issued.cases.some(c=>c.id!==id&&!!c.prior),targetOpen:kind==='SETTLEMENT'||quarantined.includes(id)};
+ const legacy=await tx.marketProviderPostIssueIntent.findUnique({where:{attemptId_kind:{attemptId:bound.attemptId,kind}},include:{hint:{select:{providerId:true}}}});
+ const added=kind==='PARTIAL_REFUND'?await tx.marketProviderAdditionalRefundIntent.findUnique({where:{returnId:id},include:{hint:{select:{providerId:true}}}}):null;
+ if(added&&legacy?.returnId===id)throw changed();
+ const existing:Intent|null=added??(kind==='SETTLEMENT'||legacy?.returnId===id?legacy:null);
+ const partialIntent=intentBindings.some(b=>b.kind==='PARTIAL_REFUND');
+ const additional=kind==='PARTIAL_REFUND'&&!!legacy&&legacy.returnId!==id;
+ const priorReturnedMinor=issued.cases.reduce((sum,c)=>sum+(c.id!==id&&c.prior?c.creditMinor:0),0);
+ const otherIncomplete=intentBindings.some(b=>b.kind==='PARTIAL_REFUND'&&b.returnId!==id&&!issued.cases.some(c=>c.id===b.returnId&&!!c.prior));
+ return {bound,cfg,orderQuote:issued.quote,priorSettlements:issued.priorSettlements,item,existing,partialIntent,additional,priorReturnedMinor,otherIncomplete,issued,intentBindings,targetOpen:kind==='SETTLEMENT'||quarantined.includes(id)};
 }
 type Source=Awaited<ReturnType<typeof source>>;
 function exact(s:Source,i:Intent){
@@ -52,10 +59,16 @@ function exact(s:Source,i:Intent){
   i.shopId!==b.shopId||i.paymentId!==b.paymentId||i.totalMinor!==b.totalMinor||!isDeepStrictEqual(i.quote,b.quote))throw changed();
 }
 function projection(s:Source){
- const {bound,cfg,orderQuote,priorSettlements,partialIntent,otherEvidence}=s;return {bound,cfg,orderQuote,priorSettlements,partialIntent,otherEvidence};
+ const {bound,cfg,orderQuote,priorSettlements,issued,intentBindings,priorReturnedMinor}=s;
+ // Ignore the just-allocated slot for this exact target, but bind every other claim/hint.
+ return {bound,cfg,orderQuote,priorSettlements,issued,priorReturnedMinor,intentBindings:intentBindings.filter(b=>!(b.kind===bound.kind&&b.returnId===bound.returnId))};
 }
 async function attested(cfg:TestConfig){try{const shop=testShop(cfg);await shop.attest();return shop;}catch{throw unavailable();}}
 function view(i:Intent,targetId:string){return {test:true,state:'SUBMITTED',kind:i.kind,targetId,totalMinor:i.totalMinor,currency:'RUB',hintReceived:!!i.hint};}
+function canStartRefund(s:Source){
+ return !s.item?.prior&&!s.otherIncomplete&&s.priorSettlements.length===1&&s.orderQuote.totalMinor-s.priorReturnedMinor-s.bound.totalMinor>=100&&
+ (!s.additional?s.priorReturnedMinor===0:multiEnabled()&&s.priorReturnedMinor>=100);
+}
 function current(s:Source,i:Intent,targetId:string){
  const receipt=s.priorSettlements[0]?.receiptId;
  if(i.kind==='SETTLEMENT'&&receipt&&i.hint&&i.hint.providerId!==receipt)throw changed();
@@ -65,6 +78,17 @@ function current(s:Source,i:Intent,targetId:string){
 }
 type Shop=Awaited<ReturnType<typeof attested>>;
 async function inspect(s:Source,shop:Shop,mode:'SETTLEMENT'|'REFUND'|'OBSERVE'){
+ if(mode==='REFUND'&&s.additional){
+  let r;try{r=await shop.refundPreflight({...s.issued,targetId:s.bound.returnId!});}catch{throw unavailable();}
+  if(r.state==='AWAITING')throw unavailable();
+  if(r.state!=='CONFIRMED'||!('refundedMinor' in r)||r.refundedMinor!==s.priorReturnedMinor||r.settlements.length!==1||
+    !isDeepStrictEqual(r.settlements,s.priorSettlements))throw changed();
+  for(const binding of s.intentBindings){
+   if(binding.prepaymentReceiptId!==r.prepaymentReceiptId||binding.kind==='SETTLEMENT'&&binding.hint&&binding.hint.providerId!==r.settlementReceiptId||
+    binding.kind==='PARTIAL_REFUND'&&(binding.settlementReceiptId!==r.settlementReceiptId||binding.hint&&!r.observedRefunds.some(o=>o.caseId===binding.returnId&&o.refundId===binding.hint?.providerId)))throw changed();
+  }
+  return r;
+ }
  let r:SingleIssueResult;
  try{r=await shop.singleIssue({quote:s.orderQuote,paymentId:s.bound.paymentId,attemptId:s.bound.attemptId,mode});}
  catch{throw unavailable();}
@@ -74,12 +98,12 @@ async function inspect(s:Source,shop:Shop,mode:'SETTLEMENT'|'REFUND'|'OBSERVE'){
   s.priorSettlements[0].paymentReceiptId!==r.prepaymentReceiptId||s.priorSettlements[0].receiptId!==r.settlementReceiptId))throw changed();
  return r;
 }
-async function bindReceipts(tx:Db,s:Source,r:Extract<SingleIssueResult,{state:'CONFIRMED'}>){
+async function bindReceipts(tx:Db,s:Source,r:Extract<SingleIssueResult,{state:'CONFIRMED'}>|import('./sandbox-provider.mjs').RefundPreflight){
  const {attemptId,shopId}=s.bound;
- const roles=[{receiptId:r.prepaymentReceiptId,kind:'PREPAYMENT'},...(r.settlementReceiptId?[{receiptId:r.settlementReceiptId,kind:'SETTLEMENT'}]:[])];
- await tx.marketProviderReceiptIdentity.createMany({data:roles.map(role=>({...role,attemptId,shopId,refundId:null})),skipDuplicates:true});
+ const roles='receiptRoles' in r?r.receiptRoles:[{receiptId:r.prepaymentReceiptId,kind:'PREPAYMENT',refundId:null},...(r.settlementReceiptId?[{receiptId:r.settlementReceiptId,kind:'SETTLEMENT',refundId:null}]:[])];
+ await tx.marketProviderReceiptIdentity.createMany({data:roles.map(role=>({...role,attemptId,shopId})),skipDuplicates:true});
  const rows=await tx.marketProviderReceiptIdentity.findMany({where:{shopId,receiptId:{in:roles.map(x=>x.receiptId)}}});
- if(rows.length!==roles.length||roles.some(role=>!rows.some(r=>r.receiptId===role.receiptId&&r.kind===role.kind&&r.attemptId===attemptId&&r.refundId===null)))throw changed();
+ if(rows.length!==roles.length||roles.some(role=>!rows.some(r=>r.receiptId===role.receiptId&&r.kind===role.kind&&r.attemptId===attemptId&&r.refundId===role.refundId)))throw changed();
  const observed=new Map(r.documents.map(d=>[d.receiptId,d]));
  const known=await tx.marketProviderFiscalDocumentEvidence.findMany({where:{shopId,receiptId:{in:roles.map(role=>role.receiptId)}},
   select:{receiptId:true,storageNumber:true,documentNumber:true}});
@@ -119,7 +143,7 @@ export class MarketProviderPostIssueIntentService{
     }
     if(kind==='SETTLEMENT'&&s.priorSettlements.length)return {...terms,state:'OBSERVED',canReconcile:true,hintReceived:false};
     if(kind==='PARTIAL_REFUND'&&s.item?.prior)return {...terms,state:'VERIFIED',hintReceived:false};
-    if(!s.targetOpen||s.partialIntent||kind==='PARTIAL_REFUND'&&(s.otherEvidence||s.priorSettlements.length!==1)||(await getMarketStorefront(tx)).paymentProvider!=='YOOKASSA')return terms;
+    if(!s.targetOpen||kind==='SETTLEMENT'&&s.partialIntent||kind==='PARTIAL_REFUND'&&!canStartRefund(s)||(await getMarketStorefront(tx)).paymentProvider!=='YOOKASSA')return terms;
     try{testShop(s.cfg);}catch{return terms;}
     return {...terms,state:'READY',eligible:true};
    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
@@ -131,7 +155,7 @@ export class MarketProviderPostIssueIntentService{
   const s=await this.db.$transaction(tx=>source(tx,actor,kind,id),{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
   if(i.version!==s.orderQuote.version||i.expectedTotalMinor!==s.bound.totalMinor)throw changed();
   if(s.existing){exact(s,s.existing);return current(s,s.existing,id);}
-  if(kind==='PARTIAL_REFUND'&&(s.item?.prior||s.otherEvidence||s.priorSettlements.length!==1)||kind==='SETTLEMENT'&&s.partialIntent)throw changed();
+  if(kind==='PARTIAL_REFUND'&&!canStartRefund(s)||kind==='SETTLEMENT'&&s.partialIntent)throw changed();
   const shop=await attested(s.cfg),proof=await inspect(s,shop,kind==='SETTLEMENT'?'SETTLEMENT':'REFUND');
   if(kind==='SETTLEMENT'&&proof.settlementReceiptId)
    return this.reconcile(actor,kind,id);
@@ -139,11 +163,12 @@ export class MarketProviderPostIssueIntentService{
    await lockWriteAdmission(tx);
    const live=await source(tx,actor,kind,id,true);
    if(live.existing){exact(live,live.existing);return {intent:live.existing,dispatch:false};}
-   if(!isDeepStrictEqual(projection(live),projection(s))||kind==='PARTIAL_REFUND'&&live.item?.prior)throw changed();
+   if(!isDeepStrictEqual(projection(live),projection(s))||kind==='PARTIAL_REFUND'&&!canStartRefund(live))throw changed();
    await bindReceipts(tx,live,proof);
-   const intent=await tx.marketProviderPostIssueIntent.create({data:{...live.bound,id:randomUUID(),actorId:actor.sub,
-    prepaymentReceiptId:proof.prepaymentReceiptId,settlementReceiptId:proof.settlementReceiptId,
-    quote:live.bound.quote as unknown as Prisma.InputJsonValue},include:{hint:{select:{providerId:true}}}});
+   const data={...live.bound,id:randomUUID(),actorId:actor.sub,prepaymentReceiptId:proof.prepaymentReceiptId,settlementReceiptId:proof.settlementReceiptId,
+    quote:live.bound.quote as unknown as Prisma.InputJsonValue};
+   const intent=live.additional?await tx.marketProviderAdditionalRefundIntent.create({data:{...data,returnId:data.returnId!,settlementReceiptId:data.settlementReceiptId!,priorReturnedMinor:live.priorReturnedMinor},include:{hint:{select:{providerId:true}}}}):
+    await tx.marketProviderPostIssueIntent.create({data,include:{hint:{select:{providerId:true}}}});
    return {intent,dispatch:true};
   }).catch((e:unknown)=>{if((e as {code?:string})?.code==='P2002')throw changed();throw e;});
   if(!slot.dispatch)return view(slot.intent,id);
@@ -155,12 +180,13 @@ export class MarketProviderPostIssueIntentService{
     const f=await source(tx,actor,kind,id,true),intent=f.existing;
     if(!intent||intent.id!==slot.intent.id||intent.hint)throw changed();
     exact(f,intent);
-    if(!isDeepStrictEqual(projection(f),projection(s))||kind==='PARTIAL_REFUND'&&f.item?.prior)throw changed();
+    if(!isDeepStrictEqual(projection(f),projection(s))||kind==='PARTIAL_REFUND'&&!canStartRefund(f))throw changed();
     const merchant=await attested(f.cfg),fresh=await inspect(f,merchant,kind==='SETTLEMENT'?'SETTLEMENT':'REFUND');
     if(fresh.prepaymentReceiptId!==intent.prepaymentReceiptId||fresh.settlementReceiptId!==intent.settlementReceiptId)throw changed();
     await bindReceipts(tx,f,fresh);
-    const reply=await merchant.dispatchPostIssue({kind,key:intent.id,paymentId:intent.paymentId,quote:f.bound.quote,returnId:intent.returnId,originalTotalMinor:f.orderQuote.totalMinor});
-    const hint=await tx.marketProviderPostIssueHint.create({data:{intentId:intent.id,providerId:providerId(reply.id)},select:{providerId:true}});
+    const reply=await merchant.dispatchPostIssue({kind,key:intent.id,paymentId:intent.paymentId,quote:f.bound.quote,returnId:intent.returnId,originalTotalMinor:f.orderQuote.totalMinor-f.priorReturnedMinor,additional:f.additional});
+    const hd={intentId:intent.id,providerId:providerId(reply.id)};
+    const hint=f.additional?await tx.marketProviderAdditionalRefundHint.create({data:hd,select:{providerId:true}}):await tx.marketProviderPostIssueHint.create({data:hd,select:{providerId:true}});
     return view({...intent,hint},id);
    },{timeout:45000});
   }catch{return view(slot.intent,id);}
