@@ -257,6 +257,7 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
    // Explicit cancellation and test-provider dispatch share the order lock. A stale UI
    // cannot release the hold between admission and the one authorized provider POST.
    if(actor)await tx.$queryRaw`SELECT id FROM "MarketOrder" WHERE id=${id} AND "userId"=${actor.sub} FOR UPDATE`;
+   else await tx.$queryRaw`SELECT id FROM "MarketOrder" WHERE id=${id} FOR UPDATE`;
    const order=await tx.marketOrder.findFirst({where:{id,...(actor?{userId:actor.sub}:{})},
     select:{state:true,expiresAt:true,providerTestAttempt:{select:{state:true}},lines:{select:{inventoryId:true,quantity:true,inventory:{select:{skuId:true}}},
      orderBy:{inventory:{skuId:'asc'}}}}});
@@ -264,7 +265,10 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
     if(actor)throw new NotFoundException('Заказ не найден');
     return null;
    }
-   if(actor&&order.state==='HELD'&&order.providerTestAttempt&&order.providerTestAttempt.state!=='CANCELED')throw new ConflictException('Платёж уже начат. Сначала сверьте его статус.');
+   if(order.state==='HELD'&&order.providerTestAttempt&&order.providerTestAttempt.state!=='CANCELED'){
+    if(actor)throw new ConflictException('Платёж уже начат. Сначала сверьте его статус.');
+    return null; // Provider may already have accepted funds; only explicit reconciliation can release.
+   }
    const now=new Date(),state=reservationCloseState(order.state,order.expiresAt,now,reason);
    if(state){
     const closed=await tx.marketOrder.updateMany({where:{id,state:'HELD'},data:{state,closedAt:now}});
@@ -292,7 +296,8 @@ export class MarketReservationService implements OnModuleInit,OnModuleDestroy{
    // Freeze each pass so continuous arrivals cannot postpone retries forever. The keyset
    // doesn't depend on the last row still being HELD. No suspect order is modified here.
    const load=(cutoff:Date,after?:DuePosition)=>this.db.marketOrder.findMany({where:{state:'HELD',expiresAt:{lte:cutoff},
-    ...(after?{OR:[{expiresAt:{gt:after.expiresAt}},{expiresAt:after.expiresAt,id:{gt:after.id}}]}:{})},
+    AND:[{OR:[{providerTestAttempt:{is:null}},{providerTestAttempt:{is:{state:'CANCELED'}}}]},
+     ...(after?[{OR:[{expiresAt:{gt:after.expiresAt}},{expiresAt:after.expiresAt,id:{gt:after.id}}]}]:[])]},
     select:{id:true,expiresAt:true},orderBy:[{expiresAt:'asc'},{id:'asc'}],take:expiryBatchSize});
    let cutoff=this.expiryPass?.cutoff??new Date();
    let due=await load(cutoff,this.expiryPass?.after);

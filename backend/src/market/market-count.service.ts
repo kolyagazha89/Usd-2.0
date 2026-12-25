@@ -1,5 +1,6 @@
 import {ForbiddenException,BadRequestException,ConflictException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
+import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
 import {warehouseAdmin,type WarehouseMode} from './market-stock-access';
@@ -13,6 +14,23 @@ const stale=()=>new ConflictException('Остаток изменился пос�
 @Injectable()
 export class MarketCountService{
  constructor(private readonly db:PrismaService){}
+ async skus(actor:Actor,warehouseId:string,q?:string,mode:WarehouseMode='sandbox'){
+  warehouseAdmin(actor,mode);
+  if(!await this.db.user.findFirst({where:{id:actor.sub,role:'ADMIN',isActive:true},select:{id:true}}))throw new ForbiddenException();
+  warehouseId=marketKey(warehouseId);
+  if(q!==undefined&&(typeof q!=='string'||q.length>100))throw new BadRequestException('Сократите запрос до 100 символов.');
+  if(!await this.db.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}}))throw new NotFoundException('Склад недоступен.');
+  const search=(q??'').trim(),like='%'+search.replace(/[\\%_]/g,'\\$&')+'%';
+  // Inventory is physical: neither unlisting a product nor disabling a SKU erases its balance.
+  const items=await this.db.$queryRaw<{id:string;code:string;variant:string;title:string;isActive:boolean}[]>`
+   SELECT s.id,s.code,s.variant,p.title,(s."isActive" AND p."isActive") AS "isActive"
+   FROM "MarketInventory" i JOIN "MarketWarehouse" w ON w.id=i."warehouseId" AND w."isActive"
+   JOIN "MarketSku" s ON s.id=i."skuId" JOIN "MarketProduct" p ON p.id=s."productId"
+   WHERE i."warehouseId"=${warehouseId}
+   ${search?Prisma.sql`AND (s.code ILIKE ${like} OR s.variant ILIKE ${like} OR p.title ILIKE ${like})`:Prisma.empty}
+   ORDER BY (lower(s.code)=lower(${search})) DESC,s.code,s.id LIMIT 30`;
+  return {items};
+ }
  async load(actor:Actor,skuId:string,warehouseId:string,page?:string,mode:WarehouseMode='sandbox'){
   warehouseAdmin(actor,mode);
   const position=marketPage(page),limit=12;

@@ -22,7 +22,7 @@ function fixture(){
   stage:{findFirst:jest.fn<any>().mockResolvedValue(null)},
   marketWarehouse:{findFirst:jest.fn<any>().mockResolvedValue({id:'point'}),findMany:jest.fn<any>().mockResolvedValue([])},
   marketInventory:{findMany:jest.fn<any>().mockResolvedValue([inventory('b'),inventory('a')])},
-  marketOrder:{findUnique:jest.fn<any>().mockResolvedValue(null),findFirst:jest.fn<any>().mockResolvedValue(order),
+  marketOrder:{findMany:jest.fn<any>().mockResolvedValue([]),findUnique:jest.fn<any>().mockResolvedValue(null),findFirst:jest.fn<any>().mockResolvedValue(order),
    findUniqueOrThrow:jest.fn<any>().mockResolvedValue(order),create:jest.fn<any>().mockResolvedValue({id:'order1'}),
    updateMany:jest.fn<any>().mockResolvedValue({count:1})},
   marketStockMovement:{create:jest.fn<any>().mockResolvedValue({id:'movement'})},
@@ -358,4 +358,15 @@ test('non-UTC DB connection cannot create a hold or move stock, and an existing 
  tx.marketOrder.findUnique.mockResolvedValueOnce(order);
  await expect(service.reserve(actor,post)).resolves.toMatchObject({id:order.id});
  expect(tx.marketOrder.create).not.toHaveBeenCalled();expect(tx.$clockRows).toHaveBeenCalledTimes(1);
+});
+
+
+test('expiry locks and keeps a hold if provider payment starts after sweep selection',async()=>{
+ const {tx,service}=fixture();const expired=new Date('2020-12-01T00:00:00Z');
+ tx.marketOrder.findMany.mockResolvedValueOnce([{id:order.id,expiresAt:expired}]);
+ tx.marketOrder.findFirst.mockResolvedValueOnce({...order,expiresAt:expired,providerTestAttempt:{state:'SUCCEEDED'},lines:[{inventoryId:'inv-a',quantity:1,inventory:{skuId:'a'}}]});
+ await service.expireDue();
+ expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
+ expect(tx.marketStockMovement.create).not.toHaveBeenCalled();
+ expect(tx.$queryRaw).toHaveBeenCalledWith(expect.arrayContaining(['SELECT id FROM "MarketOrder" WHERE id=',' FOR UPDATE']),order.id);
 });

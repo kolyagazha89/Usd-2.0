@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 export const PUSH_TEMPLATE_KEYS = [
  'profileLinkRequest','externalAchievementRequest','catalogRequest','registrationOpen',
  'stageReminder3d','stageReminder1d','configurationPending',
+ 'studioApplicationRequest','studioApplicationAccepted','studioApplicationDeclined',
  'sportResults','sportAward','sportRecord','sportPersonalBest','sportExternalApproved','sportExternalRejected','sportExternalRevoked',
 ] as const;
 export type PushTemplateKey=typeof PUSH_TEMPLATE_KEYS[number];
@@ -26,6 +27,12 @@ const DEFAULTS:PushTemplate[]=[
   title:'Этап USD завтра',body:'{{stageName}}'},
  {key:'configurationPending',label:'Заполнение конфигурации',description:'Зарегистрированные на площадке участники через 1/7/14 дней после этапа.',enabled:true,
   title:'USD · заполните конфигурацию',body:'После этапа «{{stageName}}» необходимо заполнить аудиосистему автомобиля перед следующей регистрацией.'},
+ {key:'studioApplicationRequest',label:'Новые заявки студий',description:'Администраторам с включёнными объявлениями: сначала одно уведомление об открытой очереди, затем о новых заявках.',enabled:true,
+  title:'USD · Заявки студий',body:'Проверьте заявки в разделе «Студии автозвука» административной панели.'},
+ {key:'studioApplicationAccepted',label:'Студия подтверждена',description:'Владельцу заявки с включёнными объявлениями. Контакты и данные заявки не передаются.',enabled:true,
+  title:'USD · Студия подтверждена',body:'Редакция подтвердила вашу заявку. Откройте кабинет студии.'},
+ {key:'studioApplicationDeclined',label:'Решение по заявке студии',description:'Владельцу заявки с включёнными объявлениями. Причину решения можно прочитать только в личном разделе заявок.',enabled:true,
+  title:'USD · Решение по заявке студии',body:'По вашей заявке принято решение. Подробности доступны в «Моих заявках».'},
  {key:'sportResults',label:'Результаты этапа',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,
   title:'USD · Результаты опубликованы',body:'Протокол этапа с вашим выступлением доступен в личном кабинете.'},
  {key:'sportAward',label:'Официальное достижение',description:'Для спортсменов, включивших объявления на устройстве.',enabled:true,

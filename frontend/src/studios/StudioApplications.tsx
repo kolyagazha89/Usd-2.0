@@ -1,3 +1,4 @@
+import {parseStudioCatalog,studioCatalogRequest} from './studio-catalog-model';
 import './studios.css';
 import {useState,type FormEvent} from 'react';
 import {apiPatch,apiPost} from '../api';
@@ -22,7 +23,7 @@ function validLink(value:string){
  }catch{return false;}
 }
 
-export function StudioApplicationForm({accountId,returnPath=studioPath,publishedStudioIds}:{accountId?:string;returnPath?:string;publishedStudioIds?:ReadonlySet<string>}){
+export function StudioApplicationForm({accountId,returnPath=studioPath,publishedStudioIds,compactCatalog=false}:{accountId?:string;returnPath?:string;publishedStudioIds?:ReadonlySet<string>;compactCatalog?:boolean}){
  const mine=usePublicResource<{items:Application[]}>(accountId?path+'/me':'');
  const readable=Array.isArray(mine.data?.items);
  const unavailable=mine.failed||!!mine.data&&!readable;
@@ -85,15 +86,22 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
     </form>
     {mine.loading&&!mine.data&&<p role="status">Загружаем ваши заявки…</p>}
     {unavailable&&<p role="alert">Заявки не загрузились. <button className="u-btn u-quiet" onClick={mine.retry}>Повторить</button></p>}
-    {readable&&Boolean(mine.data?.items.length)&&<div><h3>Мои заявки</h3><ul>{mine.data!.items.map(row=>{
-      const published=row.state==='ACCEPTED'&&row.partnerId&&publishedStudioIds?.has(row.partnerId);
-      return <li key={row.id}><strong>{row.name}</strong> · {published?'Опубликована':status[row.state]}
-       {row.decisionReason&&<p>{row.decisionReason}</p>}
-       {row.state==='ACCEPTED'&&<Link className="u-btn u-primary" to={studioCabinetPath}>Кабинет студии</Link>}
-       {published&&row.partnerId&&<Link className="u-btn u-quiet" to={studioCardPath(row.partnerId)}>Открыть карточку студии</Link>}</li>;
-     })}</ul></div>}
+    {readable&&Boolean(mine.data?.items.length)&&<div><h3>Мои заявки</h3><ul>{mine.data!.items.map(row=><StudioApplicationEntry key={row.id} row={row} compactCatalog={compactCatalog} publishedStudioIds={publishedStudioIds}/>)}</ul></div>}
   </>}
  </section>;
+}
+
+/** In the compact catalogue an accepted owner's ID is checked directly, never against a partial page. */
+function StudioApplicationEntry({row,compactCatalog,publishedStudioIds}:{row:Application;compactCatalog:boolean;publishedStudioIds?:ReadonlySet<string>}){
+ const target=row.state==='ACCEPTED'&&row.partnerId?{kind:'detail' as const,id:row.partnerId}:null;
+ const resource=usePublicResource<unknown>(compactCatalog&&target?studioCatalogRequest(target):'');
+ const publicResult=compactCatalog&&target&&!resource.loading&&!resource.failed?parseStudioCatalog(resource.data,target):null;
+ const published=target&&(compactCatalog?publicResult?.enabled===true&&publicResult.partners.length===1:publishedStudioIds?.has(target.id));
+ return <li><strong>{row.name}</strong> · {published?'Опубликована':status[row.state]}
+  {row.decisionReason&&<p>{row.decisionReason}</p>}
+  {row.state==='ACCEPTED'&&<Link className="u-btn u-primary" to={studioCabinetPath}>Кабинет студии</Link>}
+  {published&&target&&<Link className="u-btn u-quiet" to={studioCardPath(target.id)}>Открыть карточку студии</Link>}
+ </li>;
 }
 
 export function StudioApplicationReview({onChange,onOpenCard}:{onChange:()=>void;onOpenCard:(partnerId:string)=>Promise<void>}){

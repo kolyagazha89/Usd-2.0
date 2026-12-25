@@ -13,6 +13,7 @@ import {MarketCustodyService} from './market-custody.service';
 import {MarketSettlementService} from './market-settlement.service';
 import {MarketShipmentService} from './market-shipment.service';
 import {MarketDeskService} from './market-desk.service';
+import {MarketWriteoffService} from './market-writeoff.service';
 import {MarketCountService} from './market-count.service';
 import {MarketReceivingService} from './market-receiving.service';
 import {MarketReportService} from './market-report.service';
@@ -25,5 +26,5 @@ import {MarketSandboxService} from './market-sandbox.service';
 import {MarketController} from './market.controller';
 import {MarketReservationService} from './market-reservation.service';
 
-@Module({imports:[MarketProviderTestModule,MarketDeliverySandboxPreviewModule,MarketShippingProfilesModule,MarketCdekSandboxShipmentModule,MarketProviderOperationsModule],controllers:[MarketController,MarketStockAdminController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketTransferDocumentService,MarketReportService,MarketReceivingService,MarketCountService,MarketDeskService,MarketShipmentService,MarketSettlementService,MarketCustodyService,MarketPreorderService,MarketVariantImportService,MarketOrderBoardService,MarketEventPickupService]})
+@Module({imports:[MarketProviderTestModule,MarketDeliverySandboxPreviewModule,MarketShippingProfilesModule,MarketCdekSandboxShipmentModule,MarketProviderOperationsModule],controllers:[MarketController,MarketStockAdminController],providers:[MarketCatalogService,MarketReservationService,MarketSandboxService,MarketIssueService,MarketReturnService,MarketTransferService,MarketTransferDocumentService,MarketReportService,MarketReceivingService,MarketCountService,MarketDeskService,MarketShipmentService,MarketSettlementService,MarketCustodyService,MarketPreorderService,MarketVariantImportService,MarketOrderBoardService,MarketEventPickupService,MarketWriteoffService]})
 export class MarketModule{}

@@ -11,6 +11,7 @@ import {marketCategories,type MarketAdjustDto,type MarketColorMediaDto,type Mark
 import {marketKey,marketPage,marketPilotEnabled,requireMarketPilot} from './market-reservation.service';
 import {availableUnits,inventoryAfterAdjustment,marketCurrency,maxUnitPriceMinor} from './market-stock-policy';
 import {assertUniqueSkuAttributes,normalizedSkuOption,skuAttributeChange,skuColorLabel} from './market-sku-attributes';
+import {assertSkuIdentityEditable} from './market-sku-identity';
 
 type Actor=AuthenticatedRequest['user'];
 type Counts={onHand:number;reserved:number};
@@ -94,10 +95,15 @@ export class MarketCatalogService{
   const variants:Prisma.MarketSkuWhereInput={isActive:true,currency:marketCurrency,
    ...(query?{OR:[{product:{title:contains}},{code:contains},{variant:contains},{color:contains},{size:contains}]}:{}),
    ...(inventory?{inventory:{some:inventory}}:{})};
-  const select={...publicSelect,variants:{...publicSelect.variants,where:variants}};
+  const select={...publicSelect,variants:{...publicSelect.variants,where:variants},
+   colorMedia:{where:{photoUploadId:{not:null}},select:colorMediaSelect,orderBy:{colorKey:'asc' as const}}};
   const rows=await this.db.marketProduct.findMany({where:{isActive:true,...(category?{category}:{}),variants:{some:variants}},
    select,orderBy:[{title:'asc'},{id:'asc'}],skip:position*pageSize,take:pageSize+1});
-  return {enabled:true,items:rows.slice(0,pageSize).map(publicItem),hasMore:rows.length>pageSize&&position<99};
+  return {enabled:true,items:rows.slice(0,pageSize).map(({colorMedia,...row})=>{
+   const item=publicItem(row);
+   const fallback=visibleColorMedia(row.variants,colorMedia??[]).find(media=>media.photoAssetId)?.photoAssetId??null;
+   return {...item,thumbnailAssetId:item.coverAssetId??fallback};
+  }),hasMore:rows.length>pageSize&&position<99};
  }
 
  async product(id:string){
@@ -288,17 +294,25 @@ export class MarketCatalogService{
   const id=marketKey(skuId),data=skuData(input),attributes=skuAttributeChange(input.color,input.size);
   try{
    return await this.db.$transaction(async tx=>{
-    const current=await tx.marketSku.findUnique({where:{id},select:{productId:true,code:true}});
+    const sku=await tx.marketSku.findUnique({where:{id},select:{productId:true}});
+    if(!sku)throw new NotFoundException('Вариант недоступен');
+    await this.lockSkuProduct(tx,sku.productId);
+    // Lock before the evidence read. Receipts and transfers take a SKU SHARE
+    // lock; older writers creating the first stock row take a foreign-key lock.
+    // The following statement at READ COMMITTED observes their committed use.
+    const [current]=await tx.$queryRaw<{productId:string;code:string;variant:string;color:string|null;size:string|null}[]>`
+     SELECT "productId",code,variant,color,size FROM "MarketSku" WHERE id=${id} AND "productId"=${sku.productId} FOR UPDATE
+    `;
     if(!current)throw new NotFoundException('Вариант недоступен');
-    await this.lockSkuProduct(tx,current.productId);
     // Printed internal labels refer to this permanent article, never to a replacement SKU.
     if(data.code!==current.code)throw new ConflictException('Артикул сохранённого варианта менять нельзя: он используется на этикетках.');
+    await assertSkuIdentityEditable(tx,id,current,{...data,...attributes});
     await assertUniqueSkuAttributes(tx,current.productId,attributes,id);
     // An older form or CSV row does not send the newer attributes.
     const changed=await tx.marketSku.updateMany({where:{id,productId:current.productId,code:current.code},data:{...data,...attributes}});
     if(!changed.count)throw new ConflictException('Вариант изменился. Обновите карточку.');
     return {id};
-   });
+   },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
   }catch(e){return uniqueConflict(e)}
  }
 
@@ -359,8 +373,8 @@ export class MarketCatalogService{
  async movements(actor:Actor,inventoryId:string,page?:string){
   await admin(actor,this.db);const position=marketPage(page);
   const items=await this.db.marketStockMovement.findMany({where:{inventoryId:marketKey(inventoryId)},
-   select:{id:true,kind:true,reason:true,onHandDelta:true,reservedDelta:true,quarantineDelta:true,onHandAfter:true,reservedAfter:true,createdAt:true,orderId:true},
+   select:{id:true,kind:true,reason:true,onHandDelta:true,reservedDelta:true,quarantineDelta:true,onHandAfter:true,reservedAfter:true,createdAt:true,orderId:true,writeoffLine:{select:{documentId:true}}},
    orderBy:[{createdAt:'desc'},{id:'desc'}],skip:position*pageSize,take:pageSize+1});
-  return {items:items.slice(0,pageSize),hasMore:items.length>pageSize&&position<99};
+  return {items:items.slice(0,pageSize).map(({writeoffLine,...row})=>writeoffLine?{...row,writeoffDocumentId:writeoffLine.documentId,label:'Списание со склада'}:row),hasMore:items.length>pageSize&&position<99};
  }
 }

@@ -89,6 +89,8 @@ export class MarketController{
  returnStatus(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.returns.list(req.user,id);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/orders/:id/returns')
  returnRequest(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDto){return this.returns.request(req.user,id,dto);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/counts/skus')
+ countSkus(@Req() req:AuthenticatedRequest,@Query('warehouse') warehouse:string,@Query('q') q?:string){return this.counts.skus(req.user,warehouse,q);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/counts/:warehouseId/:skuId')
  countSheet(@Req() req:AuthenticatedRequest,@Param('warehouseId') warehouseId:string,@Param('skuId') skuId:string,@Query('page') page?:string){
   return this.counts.load(req.user,skuId,warehouseId,page);

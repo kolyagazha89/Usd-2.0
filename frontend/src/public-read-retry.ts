@@ -31,7 +31,7 @@ export async function fetchWithPublicReadRetry(
 // Only the public site view has this one-minute, integer-seconds contract.
 // Never infer a timeout from an unrelated error or an unreadable response.
 export function publicSettingsRetryAt(path:string,response:Response,now=Date.now()){
- if(path!=='/site-settings/public?view=site'||response.status!==429)return;
+ if(!['/site-settings/public?view=site','/site-settings/public?view=compact'].includes(path)||response.status!==429)return;
  const seconds=response.headers.get('Retry-After');
  if(!seconds||!/^(?:[1-9]|[1-5]\d|60)$/.test(seconds))return;
  return now+Number(seconds)*1000;

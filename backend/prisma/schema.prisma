@@ -76,8 +76,10 @@ model User {
   studioCommentReactions      StudioCommentReaction[]
   studioCommentReports        StudioCommentReport[]
   marketOrders                MarketOrder[]
+  commercialMarketOrders      MarketCommercialOrder[]
   marketStockMovements        MarketStockMovement[]
   marketInventoryCounts       MarketInventoryCount[]
+  marketWriteoffDocuments     MarketWriteoffDocument[]
   marketIssueGrants           MarketIssueGrant[]
   marketShipmentEvents        MarketSandboxShipmentEvent[]
   marketPreorders             MarketPreorderRequest[]
@@ -1136,6 +1138,29 @@ model SiteSettings {
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
 }
 
+// Transactional projection of the legacy SiteSettings.partners source. Only
+// the SQL trigger owns writes during the reader-first migration stage.
+model StudioCatalogEntry {
+  sourcePosition     Int      @id
+  studioId           String
+  directoryCandidate Boolean
+  unambiguous        Boolean
+  publicCertified    Boolean
+  verifiedOn         String
+  cityKey            String
+  displayCity        String
+  nameKey            String
+  searchKeys         String[]
+  sortOrder          Float
+  publicMeta         Json
+  payload            Json
+
+  @@index([studioId])
+  @@index([directoryCandidate, sourcePosition])
+  @@index([directoryCandidate, sortOrder, nameKey, studioId, sourcePosition], map: "StudioCatalogEntry_directory_sort_idx")
+  @@index([directoryCandidate, cityKey, sortOrder, nameKey, studioId, sourcePosition], map: "StudioCatalogEntry_directory_city_sort_idx")
+}
+
 enum AssistantRequestStatus {
   DRAFT
   PENDING
@@ -1750,6 +1775,7 @@ model MarketSku {
   @@index([productId, isActive])
   transfers   MarketTransfer[]
   transferDocumentLines MarketTransferDocumentLine[]
+  writeoffLines MarketWriteoffLine[]
 
   receivingLots MarketReceivingLot[]
   preorderOffer MarketPreorderOffer?
@@ -1765,6 +1791,7 @@ model MarketWarehouse {
   updatedAt  DateTime          @updatedAt @db.Timestamptz(3)
   inventory  MarketInventory[]
   orders     MarketOrder[]
+  commercialOrders MarketCommercialOrder[]
   transfersOut MarketTransfer[] @relation("MarketTransferFrom")
   transfersIn  MarketTransfer[] @relation("MarketTransferTo")
   transferDocumentsOut MarketTransferDocument[] @relation("MarketTransferDocumentFrom")
@@ -1772,6 +1799,7 @@ model MarketWarehouse {
 
   receivingLots MarketReceivingLot[]
   receiptDocuments MarketReceiptDocument[]
+  writeoffDocuments MarketWriteoffDocument[]
   issueGrants MarketIssueGrant[]
   offlineBatches MarketOfflineBatch[]
 
@@ -1787,6 +1815,7 @@ model MarketInventory {
   sku         MarketSku             @relation(fields: [skuId], references: [id], onDelete: Restrict)
   warehouse   MarketWarehouse       @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
   orderLines  MarketOrderLine[]
+  commercialOrderLines MarketCommercialOrderLine[]
   movements   MarketStockMovement[]
   counts      MarketInventoryCount[]
 
@@ -1873,6 +1902,8 @@ model MarketStockMovement {
   inventoryCount MarketInventoryCount? @relation(fields: [inventoryCountId], references: [id], onDelete: Restrict)
 
   transferOperationLine MarketTransferOperationLine?
+  writeoffLine MarketWriteoffLine?
+  commercialLineMovement MarketCommercialStockLink?
 
   @@unique([transferId, kind])
   @@unique([orderId, inventoryId, kind, operationKey])
@@ -2418,6 +2449,128 @@ model MarketReceiptDocumentLine {
   @@id([documentId, position])
 }
 
+// Commercial orders are deliberately NOT visible to the legacy synthetic expiry or issue workers.
+// Only the new stock-link records bind commercial balances to the existing append-only journal.
+enum MarketCommercialOrderState {
+  HELD
+  FUNDS_CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+enum MarketCommercialReceivingMethod {
+  PICKUP
+  EVENT
+}
+
+enum MarketCommercialPaymentState {
+  AWAITING_EVIDENCE
+  VERIFIED_PAID
+  VERIFIED_UNPAID
+  NOT_SENT
+}
+
+enum MarketCommercialDispatchState {
+  PREPARED
+  CLAIMED
+  NOT_SENT
+}
+
+enum MarketCommercialStockKind {
+  RESERVE
+  RELEASE
+}
+
+model MarketCommercialOrder {
+  id              String                        @id @default(uuid())
+  ownerId         String?
+  warehouseId     String
+  warehouseLabel  String                        @db.VarChar(120)
+  receivingMethod MarketCommercialReceivingMethod
+  stageId         String?
+  locationLabel   String                        @db.VarChar(500)
+  requestKey      String                        @db.VarChar(36)
+  requestDigest   String                        @db.VarChar(64)
+  state           MarketCommercialOrderState   @default(HELD)
+  currency        String                        @default("RUB") @db.VarChar(3)
+  goodsMinor      Int
+  feeMinor        Int
+  totalMinor      Int
+  createdAt       DateTime                      @default(now()) @db.Timestamptz(3)
+  expiresAt       DateTime                      @db.Timestamptz(3)
+  paidAt          DateTime?                     @db.Timestamptz(3)
+  closedAt        DateTime?                     @db.Timestamptz(3)
+  owner           User?                         @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  warehouse       MarketWarehouse               @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  lines           MarketCommercialOrderLine[]
+  paymentIntent   MarketCommercialPaymentIntent?
+
+  @@unique([ownerId, requestKey])
+  @@index([state, expiresAt, id])
+  @@index([ownerId, createdAt, id])
+  @@index([warehouseId, state])
+}
+
+model MarketCommercialOrderLine {
+  id             String                @id @default(uuid())
+  orderId        String
+  inventoryId    String
+  skuCode        String                @db.VarChar(64)
+  title          String                @db.VarChar(120)
+  variant        String                @db.VarChar(200)
+  color          String?               @db.VarChar(54)
+  size           String?               @db.VarChar(32)
+  photoAssetId   String?
+  priceMinor     Int
+  quantity       Int
+  subtotalMinor  Int
+  order          MarketCommercialOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  inventory      MarketInventory       @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  stockLinks     MarketCommercialStockLink[]
+
+  @@unique([orderId, inventoryId])
+  @@index([inventoryId])
+}
+
+model MarketCommercialStockLink {
+  lineId      String
+  kind        MarketCommercialStockKind
+  movementId  String @unique
+  line        MarketCommercialOrderLine @relation(fields: [lineId], references: [id], onDelete: Restrict)
+  movement    MarketStockMovement @relation(fields: [movementId], references: [id], onDelete: Restrict)
+
+  @@id([lineId, kind])
+}
+
+// Exactly one durable charge intent for this order. A lost provider response is NOT a failed payment.
+model MarketCommercialPaymentIntent {
+  id               String                        @id @default(uuid())
+  orderId          String                        @unique
+  requestKey       String                        @db.VarChar(36)
+  shopId           String                        @db.VarChar(32)
+  fiscalPolicyHash String                        @db.VarChar(64)
+  snapshotDigest   String                        @db.VarChar(64)
+  snapshotCipher   String
+  dispatchState    MarketCommercialDispatchState @default(PREPARED)
+  dispatchClaimId  String?                       @unique
+  claimedAt        DateTime?                     @db.Timestamptz(3)
+  notSentAt        DateTime?                     @db.Timestamptz(3)
+  lastOutcome      String?                       @db.VarChar(24)
+  lastReason       String?                       @db.VarChar(80)
+  amountMinor      Int
+  currency         String                        @db.VarChar(3)
+  providerId       String?                       @unique @db.VarChar(128)
+  state            MarketCommercialPaymentState @default(AWAITING_EVIDENCE)
+  createdAt        DateTime                      @default(now()) @db.Timestamptz(3)
+  observedAt       DateTime?                     @db.Timestamptz(3)
+  reviewAt         DateTime?                     @db.Timestamptz(3)
+  reviewReason     String?                       @db.VarChar(80)
+  order            MarketCommercialOrder         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([state, createdAt, id])
+  @@index([reviewAt])
+}
+
 // Studio works live in the approved catalog JSON, not in GarageJournalEntry.
 // A topic uses the catalog studio id and immutable cabinet work UUID, never its position.
 model StudioWorkReaction {
@@ -2824,4 +2977,42 @@ model MarketProviderSplitRefundHint {
   providerId String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   intent MarketProviderSplitRefundIntent @relation(fields:[intentId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+}
+
+// A real-stock write-off is an explicit document. The linked ledger entry
+// uses the pre-existing coarse ADJUSTMENT enum for rolling-reader compatibility.
+model MarketWriteoffDocument {
+  id            String              @id @default(uuid())
+  requestKey    String              @unique @db.VarChar(36)
+  warehouseId   String
+  warehouseName String              @db.VarChar(120)
+  actorUserId   String?
+  actorLabel    String              @db.VarChar(120)
+  reason        String              @db.VarChar(240)
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  warehouse     MarketWarehouse     @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  actor         User?               @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  lines         MarketWriteoffLine[]
+
+  @@index([warehouseId, createdAt, id], map: "MarketWriteoffDocument_warehouse_history_idx")
+  @@index([createdAt, id], map: "MarketWriteoffDocument_history_idx")
+  @@index([actorUserId])
+}
+
+model MarketWriteoffLine {
+  documentId  String
+  position    Int
+  skuId       String
+  skuCode     String                  @db.VarChar(64)
+  title       String                  @db.VarChar(120)
+  variant     String                  @db.VarChar(100)
+  quantity    Int
+  movementId  String                  @unique
+  document    MarketWriteoffDocument  @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  sku         MarketSku               @relation(fields: [skuId], references: [id], onDelete: Restrict)
+  movement    MarketStockMovement     @relation(fields: [movementId], references: [id], onDelete: Restrict)
+
+  @@id([documentId, position])
+  @@unique([documentId, skuId])
+  @@index([skuId])
 }

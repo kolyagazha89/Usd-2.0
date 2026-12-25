@@ -26,7 +26,7 @@ test('group switches remember their last valid tab but reject another area or a 
 test('working stock shows documents and labels but no sandbox orders, financial operations or legacy pickup',()=>{
  const groups=marketWorkspace(false,false,true),views=groups.flatMap(g=>g.tabs.map(v=>v.id));
  assert.deepEqual(groups.map(g=>g.id),['catalog','stock']);assert.equal(resolveMarketTab(groups,'points').area.id,'stock');
- for(const n of ['catalog','stock','points','labels','receiving','counts','transfers','stockReport','stockJournal','shippingProfiles'])assert.ok(views.includes(n),n);
+ for(const n of ['catalog','stock','points','labels','receiving','counts','transfers','stockReport','stockJournal','shippingProfiles','writeoffs'])assert.ok(views.includes(n),n);
  for(const n of ['orders','preorder','returns','deskAccess','shipments','custody','settlement','issue'])assert.ok(!views.includes(n),n);
  assert.equal(resolveMarketTab(groups,'orders').tab.id,'catalog');
 });
@@ -37,4 +37,9 @@ test('provider configuration is a read-only sandbox finance destination, never a
  assert.equal(resolveMarketTab(marketWorkspace(true,false,false,true),'providerSetup').area.id,'finance');
  assert.equal(resolveMarketTab(marketWorkspace(true,false),'providerSetup').tab.id,'catalog');
  for(const real of [true,false])assert.equal(resolveMarketTab(marketWorkspace(false,false,real),'providerSetup').tab.id,'catalog');
+});
+
+test('real writeoff document stays in the real warehouse only',()=>{
+ assert.equal(resolveMarketTab(marketWorkspace(false,false,true),'writeoffs').area.id,'stock');
+ for(const mode of [marketWorkspace(false,false),marketWorkspace(true,false)])assert.equal(resolveMarketTab(mode,'writeoffs').tab.id,'catalog');
 });

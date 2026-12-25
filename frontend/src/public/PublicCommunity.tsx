@@ -1,5 +1,7 @@
 import EditorialBody from './EditorialBody';
 import {PartnerAreaTabs,StudioDirectory} from '../studios/StudioDirectory';
+import {studioWorkRoute} from '../studios/studio-model';
+import type {StudioCatalogPage} from '../studios/studio-catalog-model';
 import {PublicWikiIndex,RelatedWikiArticles,WikiByline,WikiSources} from '../wiki/PublicWiki';
 import {wikiPath,wikiTopics,type WikiArticle} from '../wiki/wiki-model';
 import GarageNewsFeed from '../garage-journal/GarageNewsFeed';
@@ -56,13 +58,14 @@ function PublicCarPassport({car,accountId,showEquipment,journalFirst}:{car:any;a
  </>;
 }
 
-export default function PublicCommunity({path,go,settings,accountId,loadingSettings=false,settingsFailed=false,studioReaderPending=false}:{path:string;go:(path:string)=>void;settings:any;accountId?:string;loadingSettings?:boolean;settingsFailed?:boolean;studioReaderPending?:boolean}){
+export default function PublicCommunity({path,go,settings,accountId,loadingSettings=false,settingsFailed=false,studioReaderPending=false,studioCompact=false,studioCatalogue,retryStudioCatalogue}:{path:string;go:(path:string)=>void;settings:any;accountId?:string;loadingSettings?:boolean;settingsFailed?:boolean;studioReaderPending?:boolean;studioCompact?:boolean;studioCatalogue?:StudioCatalogPage;retryStudioCatalogue?:()=>void}){
  const segments=path.split('?')[0].split('/').filter(Boolean),kind=segments[0];let id='';try{id=decodeURIComponent(segments[1]??'')}catch{/* invalid share link */}
  const [entity,E]=useState<any>(null),[loading,L]=useState(()=>['participants','cars'].includes(kind)&&Boolean(id)),[error,F]=useState(''),[retry,R]=useState(0);
  useEffect(()=>{E(null);F('');if(!['participants','cars'].includes(kind)||!id){L(false);return;}let active=true;L(true);const url=kind==='cars'&&id?'/cars/'+encodeURIComponent(id):kind==='participants'&&id?'/participants/'+encodeURIComponent(id):'/participants';apiGet<any>(url).then(r=>{if(!active)return;E(r?.data??r)}).catch(e=>{if(active&&!(id&&['participants','cars'].includes(kind)&&(e as {status?:number})?.status===404))F((kind==='participants'?'Не удалось загрузить профиль.':'Не удалось загрузить автомобиль.')+' Проверьте соединение и попробуйте ещё раз.')}).finally(()=>{if(active)L(false)});return()=>{active=false}},[kind,id,retry]);
  const params=new URLSearchParams(path.split('?')[1]??''),showGarage=params.get('feed')==='garage',following=showGarage&&params.get('view')==='following';
  const studioRoute=kind==='usd-pro'||params.get('view')==='studios';
- const studioScreen=!studioRoute?'partners':segments[2]==='works'?'work':params.get('apply')==='1'?'application':params.has('studio')?'studio':'directory';
+ const studioProject=studioWorkRoute(path);
+ const studioScreen=!studioRoute?'partners':studioProject?'work':params.get('apply')==='1'?'application':params.has('studio')?'studio':'directory';
  const lastStudioScreen=useRef(studioScreen);
  useEffect(()=>{
   if(!['partners','usd-pro'].includes(kind)||loadingSettings||settingsFailed||lastStudioScreen.current===studioScreen)return;
@@ -101,8 +104,8 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
  if(kind==='news'){if(id)return post?<article className="p-article"><Link className="u-back" to={post.wiki?wikiPath:'/news'}>{post.wiki?'К базе знаний':'Все новости'}</Link><time>{post.publishedAt?stageDate(post.publishedAt):'USD / Новости'}</time><h1>{post.title}</h1>{post.wiki&&<WikiByline editorial={post.wiki}/>} {post.excerpt&&<p className="p-lead">{post.excerpt}</p>}{(!post.wiki||post.photoUrl)&&<Photo src={post.photoUrl} alt={post.title} className="p-article-cover" fallback={<span>USD / Новости</span>}/>}<EditorialBody articleFormat={post.articleFormat} blocks={post.blocks} body={post.body}/>{post.wiki&&<><WikiSources editorial={post.wiki}/><RelatedWikiArticles article={post as WikiArticle} articles={wiki}/></>} {!post.wiki&&safeHref(post.url)&&<a className="u-btn u-quiet" href={safeHref(post.url)} target="_blank" rel="noopener noreferrer">Открыть источник</a>}</article>:<><h1>Новость недоступна</h1><EmptyState title="Материал не найден" action={<Button to="/news" quiet>Все новости</Button>}>Новость могла быть снята с публикации.</EmptyState></>;return <GarageNewsFeed key={accountId??'guest'} page={garageFeedPage(params.get('page'))} showGarage={showGarage} following={following} showWiki={showWiki} wikiEnabled={wikiEnabled} accountId={accountId} official={showWiki&&!wikiEnabled?<EmptyState title="База знаний пока недоступна" action={<Button to="/news" quiet>Новости USD</Button>}/>:showWiki?<PublicWikiIndex articles={wiki} topic={Object.hasOwn(wikiTopics,topic)?topic:''}/>:official.length?<div className="u-grid u-grid-3" data-count={official.length}>{official.map(n=><NewsCard key={n.id} post={n}/>)}</div>:<EmptyState title="Новые истории уже на подходе">Опубликованные новости чемпионата появятся здесь.</EmptyState>}/>;}
  if(kind==='partners'||kind==='usd-pro'){
   const studios=studioRoute,studioEnabled=settings?.features?.usdPro!==false;
-  const partners=visiblePartners(settings.partners,studios?'USD_PRO':'PARTNERS');
-  return <>{!(kind==='usd-pro'&&segments[2]==='works')&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled?<EmptyState title="Каталог студий автозвука пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory readerPending={studioReaderPending} key={accountId} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
+  const partners=studios&&studioCompact?Array.isArray(settings.partners)?settings.partners:[]:visiblePartners(settings.partners,studios?'USD_PRO':'PARTNERS');
+  return <>{!studioProject&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled&&!studioReaderPending?<EmptyState title="Каталог студий автозвука пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory readerPending={studioReaderPending} compactCatalog={studioCompact} catalogue={studioCatalogue} retryCatalogue={retryStudioCatalogue} key={accountId} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
  if(kind==='documents'&&id)return <PublicDocumentReader documentKey={id} document={settings.legal?.documents?.[id]}/>;
  if(kind==='documents'){
   const {status,files}=publicDocumentListState(settings?.legal,settings?.registration,loadingSettings);

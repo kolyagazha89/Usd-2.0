@@ -134,6 +134,15 @@ jobs:
         run: |
           node scripts/studio-hub-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/studio-hub-browser-qa.mjs
+      - name: Verify 263-studio bounded catalogue, city search and exact reader routes
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '320,390,1440'
+          USD_STUDIO_LOCALE_QA: '1'
+          USD_QA_SHOTS: candidate-browser-qa/studio-scale
+        run: |
+          node scripts/studio-catalog-scale-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/studio-catalog-scale-browser-qa.mjs
       - name: Verify studio publication skeleton, malformed responses and stable route shell
         if: matrix.suite == 'visuals'
         env:
@@ -295,6 +304,11 @@ jobs:
         run: node scripts/candidate-browser-qa.mjs
       - name: Check the Market operator journey and interrupted issue confirmation
         run: node scripts/market-operator-browser-qa.mjs
+      - name: Check Market catalogue focus and draft preservation on both engines
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_QA_ARTIFACTS="candidate-market-clarity-$engine" node scripts/market-admin-clarity-browser-qa.mjs
+          done
       - name: Verify multi-line receipt recovery after reload in Chromium and WebKit
         env:
           USD_CANDIDATE_QA_WIDTHS: "320,375,390,430,1440"
@@ -302,6 +316,8 @@ jobs:
           for engine in chromium webkit; do
             USD_BROWSER_ENGINE="$engine" node scripts/market-receipt-browser-qa.mjs
             USD_BROWSER_ENGINE="$engine" USD_QA_STOCK_PREPARATION=1 USD_CANDIDATE_QA_WIDTHS=375 node scripts/market-receipt-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 node scripts/market-stock-entry-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_QA_ARTIFACTS="candidate-market-writeoff-$engine" node scripts/market-writeoff-browser-qa.mjs
             USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_QA_ARTIFACTS="candidate-market-stock-$engine" node scripts/market-stock-preparation-browser-qa.mjs
           done
       - name: Verify warehouse label printing and camera lookup on both engines
@@ -360,7 +376,10 @@ jobs:
             candidate-browser-a11y/
             candidate-market-operator/
             candidate-market-receipt/
+            candidate-market-stock-entry/
+            candidate-market-writeoff-*/
             candidate-market-stock-*/
+            candidate-market-clarity-*/
             candidate-market-labels-*/
             candidate-market-transfers/
             candidate-market-flow/

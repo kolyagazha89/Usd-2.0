@@ -10,7 +10,7 @@ import {StudioAuthorStatus,StudioRouteStyles} from './StudioRouteShell';
 
 export default function StudioPreviewRoute({account,path,go}:{account:string;path:string;go:(path:string)=>void}){
  const params=new URLSearchParams(path.split('?')[1]),author=params.get('author'),id=params.get('work');
- const cabinet=useStudioCabinet(account),settings=usePublicResource<{settings?:{features?:{usdPro?:boolean}}}>('/site-settings/public?view=site');
+ const cabinet=useStudioCabinet(account),settings=usePublicResource<{settings?:{features?:{usdPro?:boolean}}}>('/site-settings/public?view=compact');
  const card=cabinet.data?.items.find(c=>c.id===author),work=card?.profile.works?.find(w=>w.id===id);
  const waiting=cabinet.loading||settings.loading,failed=cabinet.failed||settings.failed;
  const title=useRef<HTMLHeadingElement>(null);

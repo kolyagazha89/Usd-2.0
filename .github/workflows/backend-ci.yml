@@ -105,6 +105,14 @@ jobs:
           DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
           TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-stock-preparation-db.mjs
 
+      - name: Verify warehouse inventory count search includes archived stock only
+        env:
+          USD_MARKET_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_count_search_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_count_search_test
+          DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
+          TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-count-search-db.mjs
+
       - name: Verify warehouse receipt atomicity and retries on a fresh isolated database
         env:
           USD_MARKET_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_receipt_documents_test
@@ -112,6 +120,22 @@ jobs:
           PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_receipt_documents_test
           DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
           TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-receipt-documents-db.mjs
+
+      - name: Verify real warehouse writeoffs, reservation contention and ledger on a fresh isolated database
+        env:
+          USD_MARKET_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_writeoff_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_writeoff_test
+          DATABASE_URL="$USD_MARKET_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
+          TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-writeoffs-db.mjs
+
+      - name: Verify the isolated commercial order and payment reservation core
+        env:
+          USD_MARKET_COMMERCIAL_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/usd_market_commercial_core_test
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=postgres createdb usd_market_commercial_core_test
+          DATABASE_URL="$USD_MARKET_COMMERCIAL_TEST_DATABASE_URL" npx --no-install prisma migrate deploy
+          TSX_TSCONFIG_PATH=tsconfig.json node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-market-commercial-core-db.mjs
 
       - name: Verify full simulated cancellation before dispatch
         env:

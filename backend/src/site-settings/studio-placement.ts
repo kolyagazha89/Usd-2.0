@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {asStudioObject} from './studio-photo-registry';
 import {ConflictException} from '@nestjs/common';
+import {readPartnerImageLayout} from './partner-image-layout';
 import {readStudioProfile,storedStudioAlias} from './studio-profile';
 
 export type StudioPlacement='PARTNERS'|'USD_PRO'|'BOTH';
@@ -100,4 +101,19 @@ export function publicPartner(row:Record<string,unknown>,proEnabled:boolean){
  // Off or invalid USD Pro cards are not in the public API. A deliberately
  // double-listed studio keeps its partner card, but loses the Pro fields.
  return {studioPlacement:!studio?undefined:inPro?(inPartners?'BOTH':'USD_PRO'):'PARTNERS',studioProfile:inPro?profile:null};
+}
+
+
+/** One allowlist and one visibility policy for the legacy CMS and the new
+ * paginated public catalogue. Never expose the raw stored profile or its
+ * visibility revision, private registries or unknown legacy fields. */
+export function publicPartnerCard(row:Record<string,unknown>,proEnabled:boolean){
+ const placement=publicPartner(row,proEnabled);
+ if(!placement)return null;
+ const imageLayout=readPartnerImageLayout(row.imageLayout),ownerVisibilityVersion=studioOwnerVisibilityVersion(row);
+ return {...Object.fromEntries(Object.entries(row).filter(([key])=>
+  ['id','name','description','photoUrl','website','isActive','isPublished','sortOrder','tier'].includes(key))),
+  ...(placement.studioPlacement?{studioPlacement:placement.studioPlacement}:{}),
+  ...(imageLayout?{imageLayout}:{}),...(placement.studioProfile?{studioProfile:placement.studioProfile}:{}),
+  ...(placement.studioProfile&&fromStudioApplication(row.id)&&ownerVisibilityVersion>0?{ownerVisibilityVersion}:{})};
 }

@@ -53,5 +53,5 @@ export class SiteSettingsController{
     }
   }
   @Public() @Get('public/branding') getPublicBranding(){return this.service.getPublicBranding();}
-  @Public() @Header('Cache-Control','no-store') @Get('public') getPublic(@Query('view') view?: string){return this.service.getPublic(view === 'site' || view === 'documents' ? view : undefined);}
+  @Public() @Header('Cache-Control','no-store') @Get('public') getPublic(@Query('view') view?: string){return this.service.getPublic(view === 'site' || view === 'documents' || view==='compact' || view==='compact-documents' ? view : undefined);}
 }

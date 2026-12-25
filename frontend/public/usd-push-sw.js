@@ -2,7 +2,9 @@
 'use strict';
 function appPath(value) {
   // These exact same-origin screens still enforce authenticated ADMIN access.
-  if (value === '/admin/profile-links' || value === '/admin/participants' || value === '/admin/inbox' || value === '/admin/external-achievements') return value;
+  if (value === '/admin/profile-links' || value === '/admin/participants' || value === '/admin/inbox' || value === '/admin/external-achievements' || value === '/admin/partners?section=usd-pro') return value;
+  // Only these exact application/cabinet links, never an arbitrary redirect or applicant identifier.
+  if (value === '/usd-pro?view=studios&cabinet=1' || value === '/usd-pro?view=studios&apply=1') return value;
   if (typeof value !== 'string' || value.length > 300 || /[\\\x00-\x20]/.test(value) || (value !== '/' && !/^\/(?:participant|stages|news)(?:[/?#]|$)/.test(value))) return '/';
   try {
     const url = new URL(value, self.location.origin);
