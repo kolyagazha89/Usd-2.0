@@ -52,6 +52,43 @@ try{
  const pk=await client.query(`SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid='"MarketProviderTestFulfillment"'::regclass
   AND contype='f' AND confdeltype='r' AND confupdtype='r'`);assert.equal(pk.rows[0].n,2);
  migrate();assert.deepEqual(await state(),before); // Normal replay has nothing left to apply.
+ // Upgrade an already reconciled physical return without inventing split evidence.
+ const split='20261225140000_market_provider_split_evidence';
+ for(const entry of await fs.readdir(history,{withFileTypes:true})){
+  if(entry.isDirectory()&&entry.name>name&&entry.name<split)
+   await fs.cp(path.join(history,entry.name),path.join(dir,entry.name),{recursive:true});
+ }
+ migrate();
+ await client.query(`INSERT INTO "MarketProduct"(id,title,category,"updatedAt") VALUES ('qa-shirt','QA','CLOTHING',now());
+  INSERT INTO "MarketSku"(id,"productId",code,variant,"priceMinor","updatedAt") VALUES ('qa-sku','qa-shirt','QA','M',12500,now());
+  INSERT INTO "MarketInventory"(id,"skuId","warehouseId","updatedAt") VALUES ('qa-inv','qa-sku','qa-wh',now());
+  INSERT INTO "MarketOrderLine"(id,"orderId","inventoryId","skuCode",title,variant,"priceMinor",quantity,"issuedQuantity","subtotalMinor")
+   VALUES ('qa-line','qa-provider','qa-inv','QA','QA','M',12500,1,1,12500);
+  INSERT INTO "MarketSandboxReturn"(id,"orderId","lineId","requestKey",quantity,"creditMinor",reason,state,"updatedAt","providerIntakeAttemptId")
+   VALUES ('qa-return','qa-provider','qa-line','qa-return-key',1,12500,'fixture','QUARANTINED',now(),'test-attempt');
+  INSERT INTO "MarketProviderReturnEvidence" ("returnId","shopId","refundId","receiptId","paymentReceiptId","settlementReceiptId","creditMinor",quantity)
+   VALUES ('qa-return','fixture','qa-refund','qa-refund-rc','qa-prepay','qa-final',12500,1);`);
+ const previousProof=async()=>[(await client.query('SELECT to_jsonb(x) AS row FROM "MarketProviderReturnEvidence" x')).rows,
+  (await client.query(`SELECT pg_relation_filenode('"MarketProviderReturnEvidence"'::regclass)::text AS node`)).rows];
+ const old=await previousProof();
+ await fs.cp(path.join(history,split),path.join(dir,split),{recursive:true});migrate();
+ assert.deepEqual(await previousProof(),old);
+ assert.deepEqual((await client.query('SELECT kind,"receiptId" FROM "MarketProviderReceiptIdentity" ORDER BY kind')).rows,
+  [{kind:'PREPAYMENT',receiptId:'qa-prepay'},{kind:'REFUND',receiptId:'qa-refund-rc'},{kind:'SETTLEMENT',receiptId:'qa-final'}]);
+ await assert.rejects(client.query(`SELECT usd_market_claim_receipt('fixture','qa-final','test-attempt','REFUND','alien-refund')`),/already bound/);
+ assert.equal((await client.query('SELECT count(*)::int AS n FROM "MarketProviderSettlementEvidence"')).rows[0].n,0);
+ await assert.rejects(client.query(`UPDATE "MarketProviderReturnEvidence" SET "settlementReceiptId"=NULL WHERE "returnId"='qa-return'`),/immutable/);
+ const disposition='20261225180000_market_return_disposition';
+ const physical=async()=>[(await client.query('SELECT to_jsonb(r) AS row FROM "MarketSandboxReturn" r ORDER BY id')).rows,
+  (await client.query(`SELECT pg_relation_filenode('"MarketSandboxReturn"'::regclass)::text AS node`)).rows];
+ const beforeDisposition=await physical();
+ await fs.cp(path.join(history,disposition),path.join(dir,disposition),{recursive:true});migrate();
+ assert.deepEqual(await physical(),beforeDisposition);assert.deepEqual(await previousProof(),old);
+ await assert.rejects(client.query(`UPDATE "MarketSandboxReturn" SET state='TEST_REFUNDED',disposition='RESTOCK',revision=revision+1,"resolvedAt"=now() WHERE id='qa-return'`),e=>e.code==='23514');
+ assert.deepEqual(await physical(),beforeDisposition);
+ migrate();assert.deepEqual(await previousProof(),old);assert.deepEqual(await physical(),beforeDisposition);
+ console.log('PASS PG18 disposition migration: preexisting quarantine row, immutable finance evidence and table filenodes unchanged; no invented receipt or stock movement; replay clean.');
+ console.log('PASS PG18 upgrade: preexisting return and settlement receipt untouched, no table rewrite or synthetic links, immutable guard preserved, migration replay clean.');
  console.log('PASS PG18 incremental Prisma deploy: populated legacy order/checkout/payment/attempt rows and four table filenodes unchanged; empty link, two RESTRICT FKs, unchanged migration replay.');
 }finally{
  await client.end();

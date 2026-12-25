@@ -2481,6 +2481,8 @@ model StudioCommentReport {
 
 // Isolated provider test projection: never a stock movement, paid order or fiscal ledger for production.
 model MarketProviderTestAttempt {
+  receiptIdentities MarketProviderReceiptIdentity[]
+  settlementEvidence MarketProviderSettlementEvidence[]
   physicalReturns MarketSandboxReturn[]
   refund MarketProviderTestRefund?
   fulfillment MarketProviderTestFulfillment?
@@ -2625,11 +2627,52 @@ model MarketProviderReturnEvidence {
   refundId String
   receiptId String
   paymentReceiptId String
-  settlementReceiptId String
+  settlementReceiptId String?
   creditMinor Int
   quantity Int
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   physicalReturn MarketSandboxReturn @relation(fields:[returnId],references:[id],onDelete:Restrict)
   @@unique([shopId, refundId])
   @@unique([shopId, receiptId])
+}
+
+
+// Unique content matching evidence. Never asserts provider-side metadata for a USD handover.
+model MarketProviderSettlementEvidence {
+  scopeDigest String
+  attemptId String
+  operationKey String
+  shopId String
+  receiptId String
+  paymentReceiptId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  attempt MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([attemptId, operationKey])
+  @@unique([shopId, receiptId])
+}
+
+
+// Global test-shop receipt ownership, including legacy single-handover proofs.
+model MarketProviderReceiptIdentity {
+  refundId String?
+  fiscalDocument MarketProviderFiscalDocumentEvidence?
+  shopId String
+  receiptId String
+  attemptId String
+  kind String
+  attempt MarketProviderTestAttempt @relation(fields:[attemptId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  @@id([shopId,receiptId])
+  @@index([attemptId])
+}
+
+
+// Fiscal storage/document numbers are optional in provider responses. Once seen, bind once.
+model MarketProviderFiscalDocumentEvidence {
+  shopId String
+  storageNumber String
+  documentNumber String
+  receiptId String
+  receipt MarketProviderReceiptIdentity @relation(fields:[shopId,receiptId],references:[shopId,receiptId],onDelete:Restrict,onUpdate:Restrict)
+  @@id([shopId,storageNumber,documentNumber])
+  @@unique([shopId,receiptId])
 }

@@ -164,3 +164,8 @@ export function validateStoredQuote(
   )
     throw new DeliveryError('STALE_QUOTE');
 }
+
+/** Optional CDEK direction indicators on different order representations. Missing optional flags do not paint a positive return as direct. */
+export function hasReverseDirection(entity: Record<string,unknown>) {
+  return ['is_return','is_reverse','is_client_return'].some(k=>entity[k]!=null && entity[k]!==false);
+}

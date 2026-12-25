@@ -1,6 +1,6 @@
 import { CDEK_SANDBOX, boundedJson } from './cdek-sandbox-http';
 import {
-  clean,
+  clean, hasReverseDirection,
   DeliveryError,
   integer,
   snapshot,
@@ -164,7 +164,7 @@ function exactEntity(
     e.uuid !== id ||
     e.number !== request.number ||
     e.type !== 1 ||
-    e.is_return !== false ||
+    e.is_return !== false || hasReverseDirection(e) ||
     e.tariff_code !== request.tariff_code ||
     e.shipment_point !== request.shipment_point ||
     e.delivery_recipient_cost?.value !== 0

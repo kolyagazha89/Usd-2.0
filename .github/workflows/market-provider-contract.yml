@@ -9,9 +9,12 @@ on:
       - 'scripts/market-provider-return-intake-browser-qa.mjs'
       - 'scripts/market-buyer-return-scenario.mjs'
       - 'scripts/qa-market-provider-return-intake.mjs'
+      - 'scripts/qa-market-provider-return-disposition.mjs'
       - 'backend/src/market/market-return.service.ts'
       - 'backend/prisma/migrations/20261224190000_market_provider_physical_returns/**'
       - 'backend/prisma/migrations/20261225120000_market_provider_return_evidence/**'
+      - 'backend/prisma/migrations/20261225140000_market_provider_split_evidence/**'
+      - 'backend/prisma/migrations/20261225180000_market_return_disposition/**'
       - 'frontend/src/market/MarketReturns.tsx'
       - 'frontend/src/market/MarketOrderBoard.tsx'
       - 'scripts/market-provider-onboarding-browser-qa.mjs'
@@ -56,9 +59,12 @@ on:
       - 'scripts/market-provider-return-intake-browser-qa.mjs'
       - 'scripts/market-buyer-return-scenario.mjs'
       - 'scripts/qa-market-provider-return-intake.mjs'
+      - 'scripts/qa-market-provider-return-disposition.mjs'
       - 'backend/src/market/market-return.service.ts'
       - 'backend/prisma/migrations/20261224190000_market_provider_physical_returns/**'
       - 'backend/prisma/migrations/20261225120000_market_provider_return_evidence/**'
+      - 'backend/prisma/migrations/20261225140000_market_provider_split_evidence/**'
+      - 'backend/prisma/migrations/20261225180000_market_return_disposition/**'
       - 'frontend/src/market/MarketReturns.tsx'
       - 'frontend/src/market/MarketOrderBoard.tsx'
       - 'scripts/market-provider-onboarding-browser-qa.mjs'
@@ -142,8 +148,14 @@ jobs:
         working-directory: backend
       - name: Prove immutable test attempts against disposable PostgreSQL (no provider network)
         run: node scripts/qa-market-provider-test-db.mjs
-      - run: npm test -- --runInBand src/market/market-sandbox.service.spec.ts src/market/market-reservation.service.spec.ts src/market/provider-sandbox/provider-test.policy.spec.ts
+      - run: npm test -- --runInBand src/market/market-sandbox.service.spec.ts src/market/market-reservation.service.spec.ts src/market/provider-sandbox/provider-test.policy.spec.ts src/market/provider-sandbox/post-issue-order.spec.ts
         working-directory: backend
+      - name: Rehearse populated provider migration and immutable evidence on a separate local database
+        env:
+          USD_MARKET_PROVIDER_UPGRADE_DB: postgresql://qa:local-only@127.0.0.1:5432/usd_provider_upgrade
+        run: |
+          PGHOST=127.0.0.1 PGPORT=5432 PGUSER=qa PGPASSWORD=local-only createdb usd_provider_upgrade
+          node scripts/qa-market-provider-test-upgrade.mjs
 
   provider-browser:
     runs-on: ubuntu-latest

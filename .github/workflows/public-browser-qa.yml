@@ -316,8 +316,25 @@ jobs:
         run: node scripts/market-paid-cancel-browser-qa.mjs
       - name: Verify the Market catalogue on mobile and desktop
         run: node scripts/market-shop-browser-qa.mjs
+      - name: Verify preorder for sold-out merchandise, retries and shopper history
+        env:
+          USD_MARKET_QA_SCENARIO: preorders
+        run: |
+          for engine in chromium webkit; do
+            USD_MARKET_QA_ENGINE="$engine" node scripts/market-structured-browser-qa.mjs
+          done
+      - name: Check stage registration, live and published actions on both engines
+        run: |
+          for engine in chromium webkit; do
+            USD_STAGE_WIDTHS=320,390,1440 USD_BROWSER_ENGINE="$engine" node scripts/public-stage-actions-browser-qa.mjs
+          done
       - name: Verify the public CMS navigation and its feature gates
         run: node scripts/navigation-cms-browser-qa.mjs
+      - name: Verify public reader navigation, search and subscriptions
+        run: |
+          for engine in chromium webkit; do
+            USD_READING_WIDTHS=320,390,1440 USD_BROWSER_ENGINE="$engine" node scripts/public-reading-browser-qa.mjs
+          done
       - name: Save accessibility screenshots and findings
         if: always()
         uses: actions/upload-artifact@v4
@@ -332,5 +349,6 @@ jobs:
             candidate-market-transfers/
             candidate-market-flow/
             candidate-market-shop/
+            candidate-market-structured-*/
             candidate-navigation-cms/
           retention-days: 7

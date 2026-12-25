@@ -163,7 +163,7 @@ export class MarketController{
  }
 
  @Public() @Header('Cache-Control','no-store') @Get('sandbox/products/:id/preorders')
- preorderOffers(@Param('id') id:string){return this.preorders.publicOffers(id);}
+ preorderOffers(@Param('id') id:string,@Query('after') after?:string){return this.preorders.publicOffers(id,after);}
  @Roles('PARTICIPANT') @Post('sandbox/preorders')
  requestPreorder(@Req() req:AuthenticatedRequest,@Body() dto:MarketPreorderDto){return this.preorders.request(req.user,dto);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/preorders/me')

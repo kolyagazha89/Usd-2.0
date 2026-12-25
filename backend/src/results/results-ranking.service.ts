@@ -1,14 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 
+import { isBassRaceClass } from '../common/bassrace-class';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class ResultsRankingService {
   constructor(private readonly prisma: PrismaService) {}
-
-  private isBassRace(className: string): boolean {
-    return className.trim().toLowerCase().startsWith('bassrace');
-  }
 
   private async getDisqualifiedParticipantIds(
     tx: any,
@@ -74,8 +71,8 @@ export class ResultsRankingService {
               classId,
             },
           },
-          include: {
-            class: true,
+          select: {
+            class: {select: {name:true, code:true, direction:{select:{name:true}}}},
           },
         });
 
@@ -97,7 +94,7 @@ export class ResultsRankingService {
        * Если участник дисквалифицирован — его результат
        * просто не показываем в рейтинге.
        */
-      if (this.isBassRace(stageClass.class.name)) {
+      if (isBassRaceClass(stageClass.class)) {
         return tx.result.findMany({
           where: {
             registration: {

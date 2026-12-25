@@ -1,10 +1,11 @@
+import {dispositionEnabled,evidencedDispositionIds} from './provider-sandbox/return-disposition';
 import {reviewEnabled} from './provider-sandbox/provider-return-review.service';
-import {issuedRows,singleFullIssue} from './provider-sandbox/post-issue-order';
+import {issuedRows,fullIssueBatches} from './provider-sandbox/post-issue-order';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
-import {marketKey,marketPage} from './market-reservation.service';
+import {marketKey,marketPage,requireMarketPilot} from './market-reservation.service';
 import {requireMarketSandbox} from './market-sandbox.service';
 import {handoffEvidence,handoffPlan,providerHandoffAllowed} from './provider-sandbox/provider-test-handoff';
 import {activeCancellationAdmin} from './market-paid-cancellation.service';
@@ -86,9 +87,13 @@ export class MarketReturnService{
    ...(orderId===undefined?{}:{orderId:marketKey(orderId)}),
    ...(orderId!==undefined&&state===undefined?{}:{state:key})},select:{...select,...(showFinance?{fiscalEvidence:{select:{createdAt:true}}}:{}),order:{select:{...evidence,...(showFinance?issuedRows:{})}}},
    orderBy:[{updatedAt:'desc'},{id:'desc'}],take:limit+1,skip:at*limit});
-  return {items:rows.slice(0,limit).map(({order,fiscalEvidence,...row})=>({...present(row),
-    ...(showFinance&&row.state==='QUARANTINED'&&row.providerIntakeAttemptId&&order.movements&&order.lines&&singleFullIssue({movements:order.movements,lines:order.lines})&&intake(order)?
-     {financeReview:fiscalEvidence?'VERIFIED':'AVAILABLE',financeVerifiedAt:fiscalEvidence?.createdAt??null}:{}),intakeAvailable:!!row.providerIntakeAttemptId&&row.providerIntakeAttemptId===order.providerTestAttempt?.id&&intake(order)})),hasMore:rows.length>limit&&at<99};
+  const ready=await evidencedDispositionIds(this.db,rows.slice(0,limit).filter(r=>!!r.fiscalEvidence).map(r=>r.id));
+  return {items:rows.slice(0,limit).map(({order,fiscalEvidence,...row})=>{
+   const issue=showFinance&&row.state==='QUARANTINED'&&row.providerIntakeAttemptId&&order.movements&&order.lines&&intake(order)
+    ?fullIssueBatches({movements:order.movements,lines:order.lines}):null;
+   return {...present(row),...(issue?.unambiguous&&ready.has(row.id)?{dispositionAvailable:true}:{}),...(issue?{financeReview:fiscalEvidence?'VERIFIED':issue.unambiguous?'AVAILABLE':'MANUAL',
+    financeVerifiedAt:fiscalEvidence?.createdAt??null}:{}),intakeAvailable:!!row.providerIntakeAttemptId&&row.providerIntakeAttemptId===order.providerTestAttempt?.id&&intake(order)};
+  }),hasMore:rows.length>limit&&at<99};
  }
  async decide(actor:Actor,id:string,input:MarketReturnDecisionDto){
   admin(actor);id=marketKey(id);
@@ -103,8 +108,15 @@ export class MarketReturnService{
    if(!row||row.revision!==input.revision)throw new ConflictException('Статус изменился. Обновите список.');
    if(row.providerIntakeAttemptId||row.order.providerTestAttempt){
     await activeCancellationAdmin(tx,actor);
-    if(row.providerIntakeAttemptId!==row.order.providerTestAttempt?.id||!intake(row.order)||!['RECEIVE','REJECT'].includes(input.action))
-     throw new ConflictException('Для возврата ЮKassa доступен только приём в карантин или отказ до приёма. Деньги и доступный остаток не менялись.');
+    if(row.providerIntakeAttemptId!==row.order.providerTestAttempt?.id||!intake(row.order))
+     throw new ConflictException('Связь возврата с заказом не подтверждена.');
+    if(input.action==='RESTOCK'||input.action==='SCRAP'){
+     if(!dispositionEnabled())throw new ConflictException('Решение по товару недоступно.');
+     await requireMarketPilot(tx);
+     const order=await tx.marketOrder.findUniqueOrThrow({where:{id:row.orderId},select:issuedRows});
+     if(!fullIssueBatches(order)?.unambiguous||!(await evidencedDispositionIds(tx,[id])).has(id))
+      throw new ConflictException('Для решения по товару нужны приём в карантин и сверенный возврат денег. Остатки не менялись.');
+    }
    }
    const action=returnTransition(row.state,input.action);
    if(row.providerIntakeAttemptId){

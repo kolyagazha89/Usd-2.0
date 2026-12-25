@@ -225,12 +225,13 @@ function ProductView({id,path,cart,onAdd,account,sandbox,foreignPending}:{id:str
       }}/>
      <VariantChoices title="Размер" value={size}
       choices={[...matrix.sizes].map(([value,label])=>{
-       if(!color)return {value,label,disabled:true};
+       if(!color)return {value,label,disabled:true,unavailable:!variants.some(row=>row.size&&marketVariantKey(row.size)===value&&left(row)>0)};
        const row=sizesForColor?.get(value),stock=row?left(row):0;
        return {value,label,disabled:!stock,unavailable:!stock,status:!row?'Нет в этом цвете':!cartSkuAvailable(row)?'Распродан':!stock?'В корзине':undefined};
       })}
       onChange={value=>{choose(color,value);clearFeedback()}}/>
-     {!color&&<p className="usd-retail-muted">Выберите цвет, чтобы увидеть остатки по размерам.</p>}
+     {!color&&<p className="usd-retail-muted">{purchasable.length?'Выберите цвет, чтобы увидеть остатки по размерам.':
+      variants.some(row=>cartSkuAvailable(row)>0)?'В корзине уже всё доступное количество.':'Все варианты распроданы.'}</p>}
      </>:item.variants.length===1?<p className="usd-retail-single-variant"><span>Вариант</span><strong>{legacy?.variant}</strong></p>:
       <VariantChoices title="Вариант" value={legacy?.id??''} choices={variants.map(row=>({value:row.id,label:row.variant,
        disabled:!left(row),unavailable:!left(row),status:!cartSkuAvailable(row)?'Распродан':!left(row)?'В корзине':undefined}))}
@@ -243,10 +244,10 @@ function ProductView({id,path,cart,onAdd,account,sandbox,foreignPending}:{id:str
     </form>
     {failure&&<p className="usd-retail-feedback" role="alert">{failure}</p>}
     {feedback&&<p className="usd-retail-feedback" role="status">{feedback} <Link className="u-text-link" to="/market/cart">Открыть корзину</Link></p>}
+    {sandbox&&account!==undefined&&<MarketProductPreorder key={account?.id??'guest'} product={id} variants={variants} account={account}/>}
     {item.description.trim()&&<div className="usd-retail-description"><h2>Описание</h2><p>{item.description}</p></div>}
    </div>
   </article>
-  {sandbox&&sku&&account!==undefined&&<MarketProductPreorder product={id} sku={sku.id} account={account}/>}
  </section>;
 }
 

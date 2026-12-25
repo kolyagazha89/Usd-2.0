@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {scoreDirection} from '../src/public/scoreboard-model.ts';
+import {liveSnapshot} from '../src/public/sport-next.ts';
+import {isDbRecordEligible,isPublicBassRaceClass} from '../src/public-result-utils.ts';
 import {groupLiveDirections} from '../src/public/home-results-model.ts';
 const cls=(id,name,direction,sortOrder=1)=>({id,name,sortOrder,direction:{name:direction}});
 const make=(id,c,place=1)=>({id,place,value:140,registrationClass:{class:c}});
@@ -42,4 +45,37 @@ test('homepage direction selector receives the actual LIVE stage and uses separa
 test('BassRace never enters LIVE, even if open or already published',()=>{
  assert.deepEqual(groupLiveDirections([make('race',bass)],[{class:bass,isActive:true}]),[]);
  assert.deepEqual(groupLiveDirections([make('legacy',cls('r','SPL BassRace 129.9','SPL'))],[]),[]);
+});
+
+test('imported Russian BassRace classes do not become SPL broadcasts or dB records',()=>{
+ for(const c of [cls('br1','Басс-рейс 129.9','SPL'),{...cls('br2','129.9','SPL'),code:'Бас рейс 129'},cls('br3','129.9','Бас рейс')]){
+  assert.deepEqual(groupLiveDirections([make('race',c)],[{class:c,isActive:true}]),[]);
+  assert.equal(isDbRecordEligible({class:c,value:149,unit:'DB'}),false);
+ }
+});
+
+test('SPL custom labels that merely resemble BassRace remain in records, the live carousel and live activity',()=>{
+ for(const c of [
+  {...cls('en','SPL Bass Racer','SPL'),code:'SPL_CUSTOM'},
+  {...cls('ru','Бас-рейсер','SPL'),code:'SPL_CUSTOM_RU'},
+  {...cls('code','129.9','SPL'),code:'USD_BASS-RACER_129'},
+  cls('prefix','NotBassRace','SPL'),cls('suffix','BassRaceElite','SPL')
+ ]){
+  const row=make('ordinary',c);
+  assert.equal(isPublicBassRaceClass(c),false);
+  assert.equal(isDbRecordEligible({class:c,value:149,unit:'DB'}),true);
+  assert.deepEqual(groupLiveDirections([row],[{class:c,isActive:true}]).map(g=>g.rows.map(r=>r.id)),[['ordinary']]);
+  assert.equal(scoreDirection(row),'SPL');
+  assert.equal(liveSnapshot([row]).size,1);
+ }
+});
+test('explicit BassRace labels retain separator and unseparated numeric suffix support',()=>{
+ for(const label of ['SPL BassRace129.9','Bass Race 129.9','USD_BASS-RACE_129','Басс рейс139.9','Бас-рейс 129.9']){
+  assert.equal(isPublicBassRaceClass({name:label}), true);
+  assert.equal(isPublicBassRaceClass({code:label}), true);
+  assert.equal(isPublicBassRaceClass({direction:{name:label}}), true);
+  const row=make('race',{...cls('actual','129.9','SPL'),code:label});
+  assert.equal(scoreDirection(row),'BassRace');
+  assert.equal(liveSnapshot([row]).size,0);
+ }
 });

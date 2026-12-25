@@ -30,6 +30,11 @@ export function resultNumericValue(row:any){
  const parsed=Number(cleaned);
  return Number.isFinite(parsed)?parsed:Number.NEGATIVE_INFINITY;
 }
+/** Legacy imports may mark the discipline only on the class name or code. */
+export function isPublicBassRaceClass(cls:{name?:unknown;code?:unknown;direction?:{name?:unknown}|null}|null|undefined, fallbackDirection?:unknown):boolean {
+ return [cls?.direction?.name,cls?.name,cls?.code,fallbackDirection].some(label=>
+  typeof label==='string' && /(?:^|[^\p{L}\p{N}])(?:bass[^\p{L}\p{N}]*race|басс?[^\p{L}\p{N}]*рейс)(?!\p{L})/iu.test(label));
+}
 /** Records compare sound-pressure readings only. BassRace is a separate
  * competition format, while Storm Wall uses speed rather than dB.
  * Keep this check on public surfaces even when legacy rows have SPL parents.
@@ -41,7 +46,8 @@ export function isDbRecordEligible(row:any):boolean{
  const unit=String(cls.unit??row?.unit??'').trim().toLowerCase();
  const value=resultNumericValue(row);
  return Number.isFinite(value)&&value>=0
-  &&!['bassrace','stormwall','hurrican'].some(kind=>identity.includes(kind))
+  &&!isPublicBassRaceClass(cls,row?.direction?.name)
+  &&!['stormwall','hurrican'].some(kind=>identity.includes(kind))
   &&!['mps','m/s','м/с'].includes(unit);
 }
 

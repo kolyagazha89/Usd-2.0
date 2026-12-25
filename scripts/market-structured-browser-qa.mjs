@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join,resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
+import {testSoldOutPreorders} from './qa-fixtures/market-sold-out-preorder.mjs';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
@@ -60,7 +61,8 @@ function hitTarget(node){
  return {bottom:Math.round(r.bottom),height:Math.round(r.height),visible:r.top>=0&&r.bottom<=innerHeight&&!!hit&&node.contains(hit)};
 }
 try{
- for(const [width,height] of [[320,568],[375,812],[390,667],[390,844],[1440,900]]){
+ await testSoldOutPreorders({browser,base,out,demo,user});
+ if(process.env.USD_MARKET_QA_SCENARIO!=='preorders')for(const [width,height] of [[320,568],[375,812],[390,667],[390,844],[1440,900]]){
   let auth=false,posted,failRed=false;
   const context=await browser.newContext({viewport:{width,height},hasTouch:width<600,reducedMotion:'reduce',serviceWorkers:'block'});
   await context.route('**/*',async route=>{
@@ -169,7 +171,9 @@ try{
   }
   await a.getByRole('link',{name:'Открыть корзину'}).click();
   await a.getByRole('heading',{name:'Корзина',exact:true}).waitFor();
-  const rows=a.getByRole('list',{name:'Товары в корзине'}).getByRole('listitem');
+  // The pending basket skeleton already has the same heading; assert the count only after the actual list mounts.
+  const basketLines=a.getByRole('list',{name:'Товары в корзине'});await basketLines.waitFor();
+  const rows=basketLines.getByRole('listitem');
   const redLine=rows.filter({hasText:'Красный · L'});
   if(exerciseColorMedia){
    const blackLine=rows.filter({hasText:'Чёрный · M'});

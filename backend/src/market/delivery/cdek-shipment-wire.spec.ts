@@ -155,6 +155,8 @@ describe('CDEK order wire contract (synthetic only)', () => {
     { shipment_point: 'OTHER' },
     { delivery_point: 'OTHER' },
     { is_return: true },
+    { is_client_return: true },
+    { is_reverse: true },
     { delivery_recipient_cost: { value: 1 } },
     { packages: [] },
     {

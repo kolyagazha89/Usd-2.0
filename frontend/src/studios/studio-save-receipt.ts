@@ -58,6 +58,24 @@ export function verifiedStudioCabinet(v:unknown,studioId:string,requireArchive=f
  return archive===undefined?!requireArchive:Array.isArray(archive)&&archive.length<=40&&archive.every(identity)&&
   unique([...works,...archive].map(w=>w.id));
 }
+/**
+ * The visibility PATCH locks the same catalog revision and changes only the
+ * owner visibility fields. Even a structurally valid but shortened portfolio
+ * (or an unrelated profile update) cannot be this operation's receipt. A
+ * fresh authenticated read, unlike the PATCH receipt, can observe later edits.
+ */
+export function verifiedStudioVisibilityReceipt(value:unknown,base:unknown,studioId:string,hidden:boolean):boolean {
+ if(!verifiedStudioCabinet(value,studioId)||!verifiedStudioCabinet(base,studioId)||
+    typeof base.ownerVisibilityVersion!=='number'||!Number.isSafeInteger(base.ownerVisibilityVersion)||
+    base.ownerVisibilityVersion<0||base.ownerHidden===hidden||
+    !Number.isSafeInteger(value.ownerVisibilityVersion)||value.ownerVisibilityVersion!==base.ownerVisibilityVersion+1||
+    value.ownerHidden!==hidden||value.revision===base.revision)return false;
+ return value.name===base.name&&value.description===base.description&&
+  value.isPublished===base.isPublished&&value.isActive===base.isActive&&
+  value.canComposeStudioWork===base.canComposeStudioWork&&value.canOrderStudioWorks===base.canOrderStudioWorks&&
+  stable(value.profile)===stable(base.profile)&&
+  (value.archivedWorks===undefined||stable(value.archivedWorks)===stable(base.archivedWorks));
+}
 /** Only the exact immutable manuscript in its own authenticated studio can acknowledge a write. */
 export function studioSaveReceipt(value:unknown,studioId:string,draft:StudioDraft):'confirmed'|'unchanged'|'conflict'|'unknown' {
  if(!verifiedStudioCabinet(value,studioId))return 'unknown';

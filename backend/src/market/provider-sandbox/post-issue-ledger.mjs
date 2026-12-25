@@ -1,4 +1,5 @@
 // Test shop, read-only reconciliation. A money operation is never constructed by this path.
+import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {money,providerId,verifyRead} from './contract.mjs';
 
@@ -15,7 +16,7 @@ function paired(a,b,fields){
  return null;
 }
 export async function readPostIssueLedger(get,input,cfg,receiptResult){
- const {quote,paymentId:pid,attemptId,targetId,cases}=input;
+ const {quote,paymentId:pid,attemptId,targetId,cases,batches,priorSettlements}=input;
  providerId(pid);
  const payment=()=>get('/v3/payments/'+pid);
  const p=await payment();
@@ -29,27 +30,46 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
   return matches(latest)&&isDeepStrictEqual(p.refunded_amount,latest.refunded_amount);
  };
  async function checkedReceipts(filter,id,max){
-  const page=await get('/v3/receipts?'+filter+'='+id);
+  const page=await get('/v3/receipts?'+filter+'='+id+'&limit=100');
   if(!validPage(page,max)||!unique(page.items))return review;
   const rows=[];
   for(const listed of page.items){
    const r=await get('/v3/receipts/'+providerId(listed.id));
    const state=paired(listed,r,['type','payment_id','refund_id']);
    if(state)return {state};
-   if(!sameIdentity(listed,r,['items','settlements','tax_system_code']))return review;
+   if(!sameIdentity(listed,r,['items','settlements','tax_system_code','fiscal_storage_number','fiscal_document_number','fiscal_attribute']))return review;
    rows.push(r);
   }
   return {rows};
  }
- const pay=await checkedReceipts('payment_id',pid,2);
+ const pay=await checkedReceipts('payment_id',pid,50);
  if(!pay.rows)return pay;
- if(pay.rows.length<2)return waiting;
+ if(pay.rows.length>batches.length+1)return review;
  const accepted=(r,kind,id,q,mode,tender)=>receiptResult([r],kind,id,pid,q,cfg,mode,tender);
  if(pay.rows.some(r=>r.status==='pending'))return waiting;
  const pre=pay.rows.filter(r=>accepted(r,'payment',pid,quote,'full_prepayment','cashless')==='REGISTERED');
- const end=pay.rows.filter(r=>accepted(r,'payment',pid,quote,'full_payment','prepayment')==='REGISTERED');
- if(pre.length!==1||end.length!==1||pre[0].id===end[0].id)return review;
- const receipts=new Set(pay.rows.map(idKey)),seenCases=new Set(),byCase=new Map(cases.map(c=>[c.id,c]));
+ if(pre.length!==1)return pay.rows.length<batches.length+1&&pre.length===0?waiting:review;
+ const finals=pay.rows.filter(r=>r.id!==pre[0].id);
+ // Exact item/amount comparison induces classes of identical receipts. Reject ambiguous
+ // classes instead of fabricating a causal provider-side operation marker.
+ const choices=batches.map(b=>finals.filter(r=>accepted(r,'payment',pid,b.quote,'full_payment','prepayment')==='REGISTERED'));
+ if(choices.some(c=>c.length>1))return review;
+ if(finals.some(r=>choices.filter(c=>c[0]?.id===r.id).length!==1))return review;
+ if(choices.some(c=>!c.length))return waiting;
+ const settlements=batches.map((b,i)=>({operationKey:b.operationKey,receiptId:choices[i][0].id,paymentReceiptId:pre[0].id,scopeDigest:createHash('sha256').update(JSON.stringify([b.quote.lines,b.quote.totalMinor])).digest('hex')}));
+ if(priorSettlements.length&&!isDeepStrictEqual(priorSettlements,settlements))return review;
+ const settlementReceiptId=settlements.length===1?settlements[0].receiptId:null;
+ const receipts=new Set(pay.rows.map(idKey)),receiptRoles=new Map(pay.rows.map(r=>[r.id,{kind:r.id===pre[0].id?'PREPAYMENT':'SETTLEMENT',refundId:null}])),fiscalDocuments=new Set(),documents=new Map();
+ function registerFiscal(r){
+  const storage=r.fiscal_storage_number,doc=r.fiscal_document_number;
+  if(storage===undefined&&doc===undefined)return true; // optional in contract
+  if(!validId(storage)||!validId(doc))return false;
+  const key=JSON.stringify([storage,doc]);
+  if(fiscalDocuments.has(key))return false;
+  fiscalDocuments.add(key);documents.set(r.id,{receiptId:r.id,storageNumber:storage,documentNumber:doc});return true;
+ }
+ if(!pay.rows.every(registerFiscal))return review;
+ const seenCases=new Set(),byCase=new Map(cases.map(c=>[c.id,c]));
  const page=await get('/v3/refunds?payment_id='+pid+'&limit=100');
  // Refuse to certify a payment based on a truncated or unbounded ledger.
  if(!validPage(page,100)||!unique(page.items))return review;
@@ -75,14 +95,14 @@ export async function readPostIssueLedger(get,input,cfg,receiptResult){
   const rr=refund.rows[0];
   const result=accepted(rr,'refund',rid,q,'full_payment','cashless');
   if(result!=='REGISTERED')return result==='REVIEW'?review:waiting;
-  if(receipts.has(rr.id))return review;
-  receipts.add(rr.id);
-  if(c.prior&&(c.prior.refundId!==rid||c.prior.receiptId!==rr.id||c.prior.paymentReceiptId!==pre[0].id||c.prior.settlementReceiptId!==end[0].id))return review;
-  if(c.id===targetId)target={state:'VERIFIED',refundId:rid,receiptId:rr.id,paymentReceiptId:pre[0].id,settlementReceiptId:end[0].id};
+  if(receipts.has(rr.id)||!registerFiscal(rr))return review;
+  receipts.add(rr.id);receiptRoles.set(rr.id,{kind:'REFUND',refundId:rid});
+  if(c.prior&&(c.prior.refundId!==rid||c.prior.receiptId!==rr.id||c.prior.paymentReceiptId!==pre[0].id||c.prior.settlementReceiptId!==settlementReceiptId))return review;
+  if(c.id===targetId)target={state:'VERIFIED',refundId:rid,receiptId:rr.id,paymentReceiptId:pre[0].id,settlementReceiptId,settlements};
  }
  if(!await lastPayment())return waiting;
  if(cases.some(c=>c.prior&&!seenCases.has(c.id)))return review;
  // A list may lag the payment balance (or vice versa), even with identical consecutive payment GETs.
  if(sum===0||!isDeepStrictEqual(p.refunded_amount,money(sum)))return waiting;
- return target??waiting;
+ return target?{...target,documents:[...documents.values()],receiptRoles:[...receiptRoles].map(([receiptId,role])=>({receiptId,...role})).sort((a,b)=>a.receiptId<b.receiptId?-1:1)}:waiting;
 }

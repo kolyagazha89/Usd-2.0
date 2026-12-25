@@ -1,3 +1,4 @@
+import { isBassRaceClass } from '../common/bassrace-class';
 import { publishSportLinks } from '../participants/public-sport-links';
 import {
   ConflictException,
@@ -191,10 +192,6 @@ export class ResultsService {
     records: true,
     verifiedByUser: { select: { id: true, name: true, role: true } },
   };
-
-  private isBassRace(className: string): boolean {
-    return className.trim().toLowerCase().startsWith('bassrace');
-  }
 
   private validateValue(value: number) {
     if (!Number.isFinite(value) || value < 0) {
@@ -580,7 +577,7 @@ export class ResultsService {
             number: { select: { number: true } },
             class: {
               select: {
-                id: true, name: true, unit: true, sortOrder: true,
+                id: true, name: true, code: true, unit: true, sortOrder: true,
                 direction: { select: { name: true, sortOrder: true } },
               },
             },
@@ -596,15 +593,16 @@ export class ResultsService {
     });
     return {
       stage, updatedAt: new Date().toISOString(),
-      rows: scores.filter(score=>score.registrationClass.class.direction.name.trim().replace(/[\s_-]/g,'').toLowerCase()!=='bassrace').map((score) => {
+      rows: scores.filter(score => !isBassRaceClass(score.registrationClass.class)).map((score) => {
         const participant = score.registration.participant, car = score.registration.car;
+        const {id, name, unit, sortOrder, direction} = score.registrationClass.class;
         return {
           id: score.id, value: score.value.toString(), unit: score.unit, place: score.place,
           number: score.registrationClass.number?.number ?? score.registration.participantNumber,
           participant: [participant?.lastName,participant?.firstName,participant?.middleName].filter(Boolean).join(' ') || 'Участник USD',
           car: !car || car.isPublic === false || car.isActive === false ? 'Автомобиль скрыт'
             : [car.brand, car.model].filter(Boolean).join(' ') || 'Автомобиль USD',
-          class: score.registrationClass.class,
+          class: {id, name, unit, sortOrder, direction},
         };
       }),
     };

@@ -164,6 +164,12 @@ describe('isolated CDEK removal', () => {
     );
     await expect(wire.remove(shipment, tracking, new Date(Date.now()-10000))).rejects.toThrow();
   });
+  it.each(['is_return','is_reverse','is_client_return'])('never proves cancellation from a %s shipment', async(flag)=>{
+    const {http,wire}=adapter(),t=Date.now();
+    http.mockResolvedValueOnce(Response.json({entity:{uuid:shipment,cdek_number:tracking,[flag]:true,statuses:[
+      {code:'REMOVED',date_time:new Date(t).toISOString()}]},requests:[{type:'DELETE',state:'SUCCESSFUL'}]}));
+    await expect(wire.remove(shipment,tracking,new Date(t-2000))).rejects.toThrow('BINDING');
+  });
   it('does not convert a missing order to confirmed cancellation', async () => {
     const { http, wire } = adapter();
     http.mockResolvedValueOnce(new Response(null, { status: 404 }));

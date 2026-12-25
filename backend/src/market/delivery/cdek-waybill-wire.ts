@@ -1,5 +1,5 @@
 import { boundedJson, CDEK_SANDBOX } from './cdek-sandbox-http';
-import { clean, DeliveryError } from './delivery-contract';
+import { clean, hasReverseDirection, DeliveryError } from './delivery-contract';
 
 export const MAX_PDF = 2 * 1024 * 1024;
 export const validUuid = (v: unknown): v is string =>
@@ -208,7 +208,7 @@ export class CdekWaybillWire implements PrintedWaybill, CarrierRemoval {
     );
     if (
       !cleanEnvelope(d) ||
-      d.entity.uuid !== shipmentId ||
+      hasReverseDirection(d.entity) || d.entity.uuid !== shipmentId ||
       (d.entity.cdek_number != null &&
         String(d.entity.cdek_number) !== tracking) ||
       !validRequest(d, 'DELETE', ['ACCEPTED', 'WAITING', 'SUCCESSFUL'])

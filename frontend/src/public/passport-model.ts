@@ -1,13 +1,14 @@
 import {stageStartTimestamp} from './premium-model.ts';
 import {groupProtocol,measurement,officialPlace,scorePerson} from './scoreboard-model.ts';
 
+export const LIVE_STAGE_WINDOW_MS=24*60*60*1000;
 export function eventPhase(stage:any,live:any,now=Date.now()):'upcoming'|'live'|'completed'|'published'|'waiting'{
  if(stage?.status==='COMPLETED')return 'completed';
  const start=stageStartTimestamp(stage??{});
  if(stage?.status==='PUBLISHED'&&start!==null){
   if(now<start)return 'upcoming';
   // A past date alone never implies a live competition.
-  if(live?.enabled===true&&live.stageId===stage.id&&now<start+24*60*60*1000)return 'live';
+  if(live?.enabled===true&&live.stageId===stage.id&&now<start+LIVE_STAGE_WINDOW_MS)return 'live';
  }
  return stage?.resultsPublishedAt?'published':'waiting';
 }

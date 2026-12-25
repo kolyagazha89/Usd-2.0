@@ -1,5 +1,5 @@
 import {
-  clean,
+  clean, hasReverseDirection,
   DeliveryError,
   integer,
   MAX_QUOTE_LIFETIME_MS,
@@ -280,7 +280,7 @@ export class CdekSandboxReader implements DeliveryReader {
     if (
       e.uuid !== binding.providerId ||
       e.number !== binding.sellerReference ||
-      (e.is_return != null && e.is_return !== false) ||
+      hasReverseDirection(e) ||
       !(
         typeof e.cdek_number === 'string' ||
         integer(e.cdek_number, 1, Number.MAX_SAFE_INTEGER)

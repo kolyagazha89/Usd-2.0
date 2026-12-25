@@ -138,8 +138,12 @@ export class MarketProviderTestRefundService {
    if(old.state==='REVIEW'||['SUCCEEDED','CANCELED'].includes(old.state)&&old.state!==state)state='REVIEW';
    if(old.fiscalState==='REVIEW'||old.receiptId&&receiptId&&old.receiptId!==receiptId)fiscal='REVIEW';
    else if(old.fiscalState==='REGISTERED'&&['UNVERIFIED','AWAITING'].includes(fiscal))fiscal='REGISTERED';
-   const next=await tx.marketProviderTestRefund.update({where:{id:old.id},data:{state,fiscalState:fiscal,receiptId:old.receiptId??receiptId,
-    providerId:state==='REVIEW'&&!old.providerId?null:hint}});return view(next,!!o.paidCancellation);
+   const providerIdentity=state==='REVIEW'&&!old.providerId?null:hint;
+   // A previous contradictory refund without an authoritative ID remains under manual review.
+   // Even a later good GET may not attach a new fiscal receipt to that unresolved refund.
+   if(!providerIdentity&&state==='REVIEW')fiscal='REVIEW';
+   const next=await tx.marketProviderTestRefund.update({where:{id:old.id},data:{state,fiscalState:fiscal,
+    receiptId:providerIdentity?(old.receiptId??receiptId):old.receiptId,providerId:providerIdentity}});return view(next,!!o.paidCancellation);
   });
  }
  async apply(actor:Actor,orderId:string,confirmed:boolean){

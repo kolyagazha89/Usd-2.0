@@ -135,4 +135,77 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   expect((await pg.studioApplication.findUniqueOrThrow({where:{id:appId}})).profile).toEqual(archiveProfile);
   expect(await pg.auditLog.count({where:{entityId:appId,action:'STUDIO_OWNER_VISIBILITY_CHANGED'}})).toBe(2);
  });
+
+ it('accepts a real application only through editorial publication and preserves the separate partner and private studio paths',async()=>{
+  process.env[flag]='true'; // This case also runs alone with --testNamePattern.
+  const http=request(app.getHttpServer()),base='/studio-applications',publicPath='/site-settings/public?view=site';
+  const send=(actor:string,input:Record<string,unknown>)=>http.post(base+'/me').set('Authorization',tokens[actor]).send(input);
+  const review=(actor:string,id:string,action:'ACCEPT'|'DECLINE',reason='Проверили контакт')=>
+   http.patch(base+'/admin/'+id).set('Authorization',tokens[actor]).send({action,reason});
+  const read=(actor:string,path:string)=>http.get(path).set('Authorization',tokens[actor]).expect(200).expect('Cache-Control','private, no-store');
+  const getPublic=async()=> (await http.get(publicPath).expect(200).expect('Cache-Control','no-store')).body.settings.partners;
+  const adminSettings=async()=> (await http.get('/site-settings').set('Authorization',tokens[admin]).expect(200)).body.settings;
+  const adminPatch=(input:Record<string,unknown>)=>http.patch('/site-settings').set('Authorization',tokens[admin]).send(input);
+  const profile={city:'Тюмень',services:['Настройка DSP'],verifiedOn:'2025-01-01',contactUrl:'https://example.test/partner'};
+  const official={id:'official-qa-studio',name:'Официальная студия-партнёр QA',tier:'STUDIO',studioPlacement:'PARTNERS',isPublished:true,isActive:true,sortOrder:1,studioProfile:profile};
+  const settings=await adminSettings();
+  await adminPatch({_partnersRevision:settings._partnersRevision,partners:[...settings.partners,official]}).expect(200);
+  expect((await getPublic()).find((p:{id:string})=>p.id===official.id)).toMatchObject({studioPlacement:'PARTNERS'});
+  const data={name:'Студия нового участника QA',city:'Тюмень',services:['Настройка DSP'],contactUrl:'https://example.test/contact',
+   portfolioUrl:'https://example.test/qa-work',description:'Синтетическое описание',acknowledged:true};
+  await http.post(base+'/me').send(data).expect(401);
+  await send(other,{...data,acknowledged:false}).expect(400);
+  const submissions=await Promise.all([send(other,data).expect(201),send(other,data).expect(201)]);
+  const pending=submissions[0].body;
+  expect(submissions[1].body.id).toBe(pending.id);
+  expect(pending).toMatchObject({name:data.name,state:'PENDING',partnerId:null});
+  const acceptedId='studio-'+pending.id;
+  expect((await read(other,base+'/me')).body.items).toEqual([expect.objectContaining({id:pending.id,state:'PENDING'})]);
+  expect((await read(other,portPath)).body.items).toEqual([]);
+  expect((await getPublic()).some((p:{name:string})=>p.name===data.name)).toBe(false);
+  await http.get(base+'/admin').set('Authorization',tokens[other]).expect(403);
+  await review(other,pending.id,'ACCEPT').expect(403);
+  await review(admin,pending.id,'ACCEPT','').expect(400);
+  expect((await read(admin,base+'/admin')).body.items).toContainEqual(expect.objectContaining({id:pending.id,state:'PENDING'}));
+  await review(admin,pending.id,'ACCEPT').expect(200).expect(r=>expect(r.body).toMatchObject({id:pending.id,state:'ACCEPTED',partnerId:acceptedId}));
+  await review(admin,pending.id,'ACCEPT').expect(409);
+  expect((await read(admin,base+'/admin')).body.items).not.toContainEqual(expect.objectContaining({id:pending.id}));
+  expect((await read(other,base+'/me')).body.items).toContainEqual(expect.objectContaining({id:pending.id,state:'ACCEPTED',partnerId:acceptedId}));
+  expect((await read(owner,base+'/me')).body.items).not.toContainEqual(expect.objectContaining({id:pending.id}));
+  const cabinet=async()=> (await read(other,portPath)).body.items[0];
+  const initial=await cabinet();
+  expect(initial).toMatchObject({id:acceptedId,isActive:true,isPublished:true,ownerHidden:false,archivedWorks:[],profile:{services:data.services,contactUrl:data.contactUrl}});
+  expect((await read(other,portPath)).body.items).toHaveLength(1);
+  expect((await read(owner,portPath)).body.items).not.toContainEqual(expect.objectContaining({id:acceptedId}));
+  const live=(await getPublic()).find((p:{id:string})=>p.id===acceptedId);
+  expect(live).toMatchObject({name:data.name,studioPlacement:'USD_PRO',studioProfile:{city:data.city,services:data.services,contactUrl:data.contactUrl}});
+  expect(live).not.toHaveProperty('decisionReason');expect(live).not.toHaveProperty('userId');expect(live.studioProfile).not.toHaveProperty('studioWorkUploads');
+  const declined=(await send(other,{...data,name:'Отклонённая заявка QA'}).expect(201)).body;
+  await review(admin,declined.id,'DECLINE','Проверочный отказ').expect(200);
+  expect((await read(other,base+'/me')).body.items).toContainEqual(expect.objectContaining({id:declined.id,state:'DECLINED',partnerId:null}));
+  expect((await getPublic()).some((p:{name:string})=>p.name===declined.name)).toBe(false);
+
+  // The actual feature gate keeps accepted data and official partners; it refuses new applications.
+  await adminPatch({featureControls:{usdPro:false}}).expect(200);
+  const disabled=await getPublic();
+  expect(disabled).not.toContainEqual(expect.objectContaining({id:acceptedId}));
+  expect(disabled).toContainEqual(expect.objectContaining({id:official.id,studioPlacement:'PARTNERS'}));
+  await send(other,{...data,name:'Заявка на выключенном каталоге QA'}).expect(404);
+  expect(await cabinet()).toEqual(initial);
+  await adminPatch({featureControls:{usdPro:true}}).expect(200);
+  const enabled=await getPublic();
+  expect(enabled).toContainEqual(expect.objectContaining({id:acceptedId,studioPlacement:'USD_PRO'}));
+  expect(enabled).toContainEqual(expect.objectContaining({id:official.id,studioPlacement:'PARTNERS'}));
+
+  const moderationSettings=await adminSettings();
+  await adminPatch({_partnersRevision:moderationSettings._partnersRevision,partners:moderationSettings.partners.map(
+   (p:{id:string})=>p.id===acceptedId?{...p,isPublished:false}:p)}).expect(200);
+  expect((await getPublic()).some((p:{id:string})=>p.id===acceptedId)).toBe(false);
+  const moderated=await cabinet();
+  expect(moderated).toMatchObject({id:acceptedId,isPublished:false,profile:initial.profile});
+  await http.patch(portPath+'/'+acceptedId+'/visibility').set('Authorization',tokens[other]).send({revision:moderated.revision,hidden:false}).expect(200);
+  expect((await getPublic()).some((p:{id:string})=>p.id===acceptedId)).toBe(false);
+  expect((await pg.studioApplication.findUniqueOrThrow({where:{id:pending.id}})).state).toBe('ACCEPTED');
+  expect(await pg.auditLog.count({where:{entityId:pending.id,action:'STUDIO_APPLICATION_ACCEPTED'}})).toBe(1);
+ },40000);
 });

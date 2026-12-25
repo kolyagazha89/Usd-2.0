@@ -7,7 +7,7 @@ type State='REQUESTED'|'QUARANTINED'|'TEST_REFUNDED'|'REJECTED';
 type PendingReturn={title:string;variant:string;payload:{lineId:string;quantity:number;reason:string;requestKey:string}};
 type Action='RECEIVE'|'REJECT'|'RESTOCK'|'SCRAP';
 type Line={id:string;title:string;variant:string;priceMinor:number;issuedQuantity:number};
-type Case={financeReview?:'AVAILABLE'|'VERIFIED';financeVerifiedAt?:string|null;providerIntake?:boolean;intakeAvailable?:boolean;id:string;orderId:string;lineId:string;quantity:number;creditMinor:number;state:State;revision:number;
+type Case={dispositionAvailable?:boolean;financeReview?:'AVAILABLE'|'VERIFIED'|'MANUAL';financeVerifiedAt?:string|null;providerIntake?:boolean;intakeAvailable?:boolean;id:string;orderId:string;lineId:string;quantity:number;creditMinor:number;state:State;revision:number;
  reason:string;decisionReason:string|null;disposition:'RESTOCK'|'SCRAP'|null;createdAt:string;line:{title:string;variant:string}};
 type Receipt={mode?:'SIMULATION'|'PROVIDER_INTAKE'|'BLOCKED';lines:Line[];sandboxReturns:(Case&{requestKey?:string})[];simulation:true};
 const status={REQUESTED:'Заявка на возврат',QUARANTINED:'Принят в карантин',TEST_REFUNDED:'Тестовый возврат оформлен',REJECTED:'Отклонён'} as const;
@@ -87,10 +87,10 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
  const resource=usePublicResource<{items:Case[];hasMore:boolean}>(endpoint+(orderId?'?orderId='+encodeURIComponent(orderId):'?state='+filter)+'&page='+page);
  const cases=resource.data?.items.filter(row=>!orderId||row.orderId===orderId);
  const options=(row:Case):[Action,string][]=>row.providerIntake&&!row.intakeAvailable?[]:row.state==='REQUESTED'?[['RECEIVE','Принять в карантин'],['REJECT','Отклонить']]:
-  row.state==='QUARANTINED'&&!row.providerIntake?[['RESTOCK','Годен: вернуть на склад'],['SCRAP','Брак: списать']]:[];
+  row.state==='QUARANTINED'&&(!row.providerIntake||row.dispositionAvailable===true&&row.financeReview==='VERIFIED')?[['RESTOCK','Годен: вернуть на склад'],['SCRAP','Брак: списать']]:[];
  const needReason=choice?.action==='REJECT'||choice?.action==='SCRAP';
  async function checkFinance(row:Case){
-  if(busy||resource.loading||resource.failed||!row.financeReview)return;
+  if(busy||resource.loading||resource.failed||!row.financeReview||row.financeReview==='MANUAL')return;
   setBusy(true);setError('');setNotice('');
   try{
    const proof=await apiPost<{state:string;quantity:number;creditMinor:number}>(endpoint+'/'+encodeURIComponent(row.id)+'/finance/reconcile',{});
@@ -123,9 +123,10 @@ export function MarketReturnDesk({onStockChange,orderId}:{orderId?:string;onStoc
    <h3>{row.line.title} · {row.line.variant}</h3>
    <p>{row.quantity} шт. · {price(row.creditMinor)} за товары · заказ №{row.orderId.slice(0,8)}</p>
    <p>{marketTime(row.createdAt)} · {row.reason}</p>
-   {row.providerIntake&&row.state!=='REJECTED'&&<p>{row.state==='QUARANTINED'&&row.financeReview==='VERIFIED'?('На карантине. Последняя успешная сверка возврата и чеков'+(row.financeVerifiedAt?': '+marketTime(row.financeVerifiedAt):'')+'.'):row.state==='QUARANTINED'?'На карантине. Проверьте возврат денег отдельно. До финансовой сверки товар нельзя списать или выставить в продажу.':row.intakeAvailable?'Тестовая оплата ЮKassa. При приёме товар поступит только в карантин.':'Приём временно заблокирован: проверьте статус тестового платежа и доступность складского приёма.'}</p>}
+   {row.providerIntake&&row.state!=='REJECTED'&&<p>{row.state==='TEST_REFUNDED'?(row.disposition==='RESTOCK'?'Товар возвращён в доступный остаток.':'Товар списан. Доступный остаток не менялся.'):row.dispositionAvailable===true&&row.financeReview==='VERIFIED'?'Тестовый возврат денег подтверждён. Осмотрите товар и выберите решение.':row.state==='QUARANTINED'&&row.financeReview==='VERIFIED'?('На карантине. Последняя успешная сверка возврата и чеков'+(row.financeVerifiedAt?': '+marketTime(row.financeVerifiedAt):'')+'.'):row.state==='QUARANTINED'?'На карантине. Проверьте возврат денег отдельно. До финансовой сверки товар нельзя списать или выставить в продажу.':row.intakeAvailable?'Тестовая оплата ЮKassa. При приёме товар поступит только в карантин.':'Приём временно заблокирован: проверьте статус тестового платежа и доступность складского приёма.'}</p>}
+   {row.financeReview==='MANUAL'&&<p>Одинаковые выдачи. Чеки нужно сверить вручную: ЮKassa не возвращает номер операции выдачи USD.</p>}
    {row.decisionReason&&<p>Решение: {row.decisionReason}</p>}
-   <div className="garage-journal-actions">{row.financeReview&&<button type="button" className="secondary-button" disabled={busy||resource.loading||resource.failed}
+   <div className="garage-journal-actions">{row.financeReview&&row.financeReview!=='MANUAL'&&<button type="button" className="secondary-button" disabled={busy||resource.loading||resource.failed}
      onClick={()=>void checkFinance(row)}>{row.financeReview==='VERIFIED'?'Повторить сверку':'Сверить возврат и чеки'}</button>}{options(row).map(([action,label])=><button type="button" className="secondary-button" key={action}
      disabled={busy||resource.loading||resource.failed} onClick={()=>{setChoice({id:row.id,action});setReason('')}}>{label}</button>)}</div>
    {choice?.id===row.id&&options(row).some(([action])=>action===choice.action)&&<form className="usd-market-admin-form" onSubmit={event=>void apply(event,row)}>

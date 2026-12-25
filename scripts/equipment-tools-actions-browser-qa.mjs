@@ -32,7 +32,7 @@ try{for(const engine of engines){
   for(const width of widths){
    const context=await browser.newContext({viewport:{width,height:width<600?844:960},serviceWorkers:'block',reducedMotion:'reduce'});
    const page=await context.newPage();page.setDefaultTimeout(7500);
-   let calculateCalls=0;
+   let calculateCalls=0,equipmentCalls=0,audioToolsEnabled=true,publicEquipmentEnabled=true,apiCatalogEnabled=true;
    const errors=[];page.on('pageerror',e=>errors.push(String(e)));
    const fits=async(label)=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${engine} ${width}: ${label} must not scroll the page horizontally`);
    const targets=async(locator)=>{for(const r of await locator.evaluateAll(nodes=>nodes.map(el=>{const box=el.getBoundingClientRect();return {text:el.textContent,h:box.height,w:box.width,x:box.left,right:box.right}})))assert.ok(r.h>=44&&r.w>=44&&r.x>=-1&&r.right<=width+1,JSON.stringify({engine,width,r}));};
@@ -40,9 +40,11 @@ try{for(const engine of engines){
     const url=new URL(r.request().url()),p=url.pathname;
     if(url.origin===base)return r.continue();
     if(url.hostname!=='api.usd-russia.ru')return r.abort();
+    if(p==='/equipment'||p.startsWith('/equipment/'))equipmentCalls++;
     if(p==='/auth/refresh')return r.fulfill({status:401,json:{}});
     let data=[];
-    if(p==='/site-settings/public')data={settings:{features:{audioTools:true,publicEquipment:true},branding:{siteName:'USD'},homepage:{blocks:[]}}};
+    if(p==='/site-settings/public')data={settings:{features:{audioTools:audioToolsEnabled,publicEquipment:publicEquipmentEnabled},branding:{siteName:'USD'},homepage:{blocks:[]}}};
+    if(!apiCatalogEnabled&&['/equipment','/equipment/brands'].includes(p))return r.fulfill({json:{enabled:false,total:0,items:[],hasMore:false}});
     if(p==='/equipment'){const matching=url.searchParams.get('q')==='absent'?[]:[model];data={enabled:true,total:matching.length,items:Number(url.searchParams.get('page'))>0?[]:matching,hasMore:false}}
     if(p==='/equipment/brands'){const matching=url.searchParams.get('q')==='absent'?[]:[{name:model.brand,models:1,categories:[model.category]}];data={enabled:true,total:matching.length,items:Number(url.searchParams.get('page'))>0?[]:matching,hasMore:false};}
     if(p==='/equipment/'+model.id)data={model,installations:[],results:[],moreInstallations:false,moreResults:false};
@@ -134,6 +136,28 @@ try{for(const engine of engines){
    await run.click();const save=tools.getByRole('link',{name:'Войти, чтобы сохранить'});await save.waitFor();assert.equal(calculateCalls,1);
    await kinds.getByRole('link',{name:'Объём короба',exact:true}).click();await tools.getByRole('heading',{name:'Объём короба',exact:true}).waitFor();
    await fits('calculator selection');assert.deepEqual(errors,[]);
+   if(!baseline){
+    const energy=tools.getByRole('heading',{name:'Энергопотребление',exact:true});
+    await page.goto(base+'/tools/?tool=energy');await energy.waitFor();
+    await page.reload();await energy.waitFor();
+    assert.equal(await page.title(),'Калькуляторы автозвука — USD');
+    audioToolsEnabled=false;await page.reload();
+    await page.getByRole('heading',{name:'Калькуляторы пока недоступны'}).waitFor();
+    assert.equal(await run.count(),0);assert.equal(calculateCalls,1);
+    publicEquipmentEnabled=false;
+    const before=equipmentCalls;
+    for(const entry of ['/equipment','/equipment/?view=brands','/equipment/fixture-model/']){
+     await page.goto(base+entry);await page.getByRole('heading',{name:'Каталог пока недоступен'}).waitFor();
+     assert.equal(await page.getByRole('search').count(),0);
+     assert.equal(await page.getByRole('heading',{name:'Reference Twelve'}).count(),0);
+    }
+    assert.equal(equipmentCalls,before,'a disabled catalogue must not load model, brand, or review data');
+    publicEquipmentEnabled=true;apiCatalogEnabled=false;
+    await page.goto(base+'/equipment?view=brands');
+    await page.getByRole('heading',{name:'Каталог пока недоступен'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Найти производителя'}).count(),0,'the API can disable an already-open directory');
+    assert.deepEqual(errors,[]);
+   }
    console.log(engine,width,JSON.stringify({equipment,calculator}));
    await context.close();
   }

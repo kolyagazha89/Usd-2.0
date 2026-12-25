@@ -8,7 +8,7 @@ export async function testProviderRefund({http,db,sql,actor,staff,issue,items,ve
  const simulated=new MarketPaidCancellationService(db),base=id=>'/market/admin/sandbox/orders/'+id+'/provider-refund';
  const input=()=>({version:1,requestKey:randomUUID(),expectedTotalMinor:10000,reason:'Полный возврат до выдачи',confirmed:true});
  const request=(id,body,who='qa-staff',path='')=>http.post(base(id)+path).set('x-fixture-user',who).send(body);
- const old=globalThis.fetch,refunds=new Map(),refundReceipts=new Set(),lose=new Set(),wrong=new Set(),notRefundable=new Set(),calls=[];
+ const old=globalThis.fetch,refunds=new Map(),refundReceipts=new Set(),lose=new Set(),wrong=new Set(),malformed=new Set(),notRefundable=new Set(),calls=[];
  const stock=()=>db.marketInventory.findUnique({where:{id:'inv'},select:{onHand:true,reserved:true}});
  const pay=id=>[...items.values()].find(x=>x.id===id);
  const payments=(id)=>[...items.entries()].find(([,x])=>x.id===id)?.[0];
@@ -25,7 +25,7 @@ export async function testProviderRefund({http,db,sql,actor,staff,issue,items,ve
     refunds.set(oid,r);calls.push(['POST',oid]);if(lose.has(oid))throw Error('dropped POST response');return Response.json({id:r.id});
    }
    if(path==='/v3/refunds'){assert.equal(opt.method,'GET');const pid=u.searchParams.get('payment_id');return Response.json({type:'list',items:[...refunds.values()].filter(r=>r.payment_id===pid)});}
-   if(path.startsWith('/v3/refunds/')){const obj=[...refunds.values()].find(x=>x.id===path.split('/').pop());assert.ok(obj);return Response.json(obj);}
+   if(path.startsWith('/v3/refunds/')){const entry=[...refunds.entries()].find(([,x])=>x.id===path.split('/').pop());assert.ok(entry);const [oid,obj]=entry;return Response.json(malformed.has(oid)?{...obj,amount:{value:'0.01',currency:'RUB'}}:obj);}
    if(path==='/v3/receipts'&&u.searchParams.has('refund_id')){
     const [oid,r]=[...refunds.entries()].find(([,v])=>v.id===u.searchParams.get('refund_id'));const p=pay(r.payment_id);
     return Response.json({type:'list',items:refundReceipts.has(oid)?[{id:'rt_'+r.id,refund_id:r.id,payment_id:r.payment_id,type:'refund',status:'succeeded',tax_system_code:1,
@@ -75,6 +75,12 @@ export async function testProviderRefund({http,db,sql,actor,staff,issue,items,ve
   await request(bad,{},'qa-staff','/reconcile').expect(200).expect(rs=>assert.equal(rs.body.fiscalState,'REVIEW'));
   wrong.delete(bad);await request(bad,{},'qa-staff','/reconcile').expect(200).expect(rs=>assert.equal(rs.body.fiscalState,'REVIEW'));
   await request(bad,{confirmed:true},'qa-staff','/confirm-cancellation').expect(409);
+  const unresolved=await paidOrder();malformed.add(unresolved);
+  await request(unresolved,input()).expect(200).expect(rs=>assert.equal(rs.body.state,'REVIEW'));
+  malformed.delete(unresolved);refunds.get(unresolved).status='succeeded';refundReceipts.add(unresolved);
+  await request(unresolved,{},'qa-staff','/reconcile').expect(200).expect(rs=>{assert.equal(rs.body.state,'REVIEW');assert.equal(rs.body.fiscalState,'REVIEW');});
+  const held=await db.marketProviderTestRefund.findFirstOrThrow({where:{attempt:{orderId:unresolved}}});
+  assert.equal(held.providerId,null);assert.equal(held.receiptId,null);await request(unresolved,{confirmed:true},'qa-staff','/confirm-cancellation').expect(409);
   const issued=await paidOrder(),pin=await issue.issueCode(actor,issued);await issue.redeem(staff,issued,{pin:pin.pin,confirmed:true});
   await request(issued,input()).expect(409);assert.ok(!refunds.has(issued));
   console.log('PASS REFUND PG18/HTTP: admin gates and pre-fulfillment only, durable single dispatch, lost response recovered by GET, no simulated substitution, independent registered refund receipt, malformed evidence blocks, issue interlock, one explicit cancellation and one release under concurrent retries.');

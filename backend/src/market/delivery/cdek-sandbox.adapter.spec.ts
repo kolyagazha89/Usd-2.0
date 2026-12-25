@@ -264,9 +264,9 @@ describe('carrier-neutral leasing and CDEK isolated read adapter', () => {
       ).reader.observe(binding),
     ).rejects.toThrow('BINDING');
   });
-  it('does not report a return-to-sender shipment as delivered to the shopper', async () => {
+  it.each(['is_return','is_reverse','is_client_return'])('does not report %s as buyer delivery', async (flag) => {
     await expect(
-      make(entity([delivered], { is_return: true })).reader.observe(binding),
+      make(entity([delivered], { [flag]: true })).reader.observe(binding),
     ).rejects.toThrow('BINDING');
   });
   it('rejects invalid calendar dates even when JS normalizes them', async () => {

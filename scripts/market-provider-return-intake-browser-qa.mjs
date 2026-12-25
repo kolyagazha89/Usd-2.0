@@ -27,9 +27,9 @@ try{
    await ctx.addInitScript(()=>{localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')});
    const id='fixture-provider-intake',user={id:'fixture-admin',role:'ADMIN',email:'qa@example.invalid'};
    const point={id:'wh',name:'Учебный склад',isActive:true};
-   let received=false,writes=0,full=false,verified=false,checks=0;
-   const row=()=>({id:'claim-test',orderId:id,lineId:'one',providerIntake:true,intakeAvailable:true,state:received?'QUARANTINED':'REQUESTED',
-    ...(full?{financeReview:verified?'VERIFIED':'AVAILABLE',financeVerifiedAt:verified?'2026-12-25T10:30:00Z':null}:{}),quantity:1,creditMinor:180000,revision:received?2:1,reason:'Не подошёл размер',createdAt:'2026-12-24T11:30:00Z',line:{title:'Футболка USD',variant:'Чёрная M'}});
+   let received=false,writes=0,full=false,verified=false,manual=false,checks=0,eligible=false,closed=false;
+   const row=()=>({id:'claim-test',orderId:id,lineId:'one',providerIntake:true,intakeAvailable:true,dispositionAvailable:eligible&&!closed,state:closed?'TEST_REFUNDED':received?'QUARANTINED':'REQUESTED',disposition:closed?'SCRAP':null,
+    ...(full&&!closed?{financeReview:manual?'MANUAL':verified?'VERIFIED':'AVAILABLE',financeVerifiedAt:verified?'2026-12-25T10:30:00Z':null}:{}),quantity:1,creditMinor:180000,revision:received?2:1,reason:'Не подошёл размер',createdAt:'2026-12-24T11:30:00Z',line:{title:'Футболка USD',variant:'Чёрная M'}});
    await ctx.route('**/*',async r=>{
     const req=r.request(),url=new URL(req.url()),p=url.pathname;
     if(base===url.origin)return r.continue();if(!isCandidateApiRequest(url))return r.abort();
@@ -45,7 +45,9 @@ try{
      verified=true;return r.fulfill({json:{state:'VERIFIED',quantity:1,creditMinor:180000,test:true}});
     }
     if(p==='/market/admin/sandbox/returns/claim-test'&&req.method()==='PATCH'){
-     assert.deepEqual(req.postDataJSON(),{action:'RECEIVE',revision:1});writes++;received=true;return r.fulfill({json:row()});
+     if(eligible&&verified&&!closed){assert.deepEqual(req.postDataJSON(),{action:'SCRAP',revision:2,reason:'Порван шов'});closed=true;}
+     else {assert.deepEqual(req.postDataJSON(),{action:'RECEIVE',revision:1});received=true;}
+     writes++;return r.fulfill({json:row()});
     }
     return r.fulfill({json:[]});
    });
@@ -70,7 +72,20 @@ try{
    assert.equal(checks,2);assert.equal(writes,1);
    assert.equal(await button('Годен: вернуть на склад').count(),0);
    await area.screenshot({path:join(out,'desk-finance-verified-'+width+'.png')});
-   console.log(engine+' '+width+': partial claim, stock quarantine, finance retry and confirmed receipts without another stock operation.');
+   manual=true;verified=false;await page.reload();await button('Получение').click();await button('Заказы').click();await button('Открыть возвраты').click();
+   await page.getByText('Одинаковые выдачи.',{exact:false}).waitFor();
+   assert.equal(await button('Сверить возврат и чеки').count(),0);
+   assert.equal(await button('Повторить сверку').count(),0);
+   assert.equal(checks,2);assert.equal(writes,1);
+   manual=false;verified=true;eligible=true;
+   await page.reload();await button('Получение').click();await button('Заказы').click();await button('Открыть возвраты').click();
+   await page.getByText('Осмотрите товар',{exact:false}).waitFor();await button('Годен: вернуть на склад').waitFor();
+   await area.screenshot({path:join(out,'desk-return-disposition-'+width+'.png')});
+   await button('Брак: списать').click();const approve=button('Подтвердить: Брак: списать');
+   assert.ok(await approve.isDisabled());await area.getByRole('textbox').fill('Порван шов');await approve.click();
+   await page.getByText('Товар списан. Доступный остаток не менялся.',{exact:true}).waitFor();
+   assert.equal(await button('Годен: вернуть на склад').count(),0);assert.equal(writes,2);
+   console.log(engine+' '+width+': partial claim, quarantine, finance retry and verified receipts plus explicit ambiguous handover refusal.');
   }finally{await ctx.close();}
  }
 }finally{await browser.close();await new Promise(r=>server.close(r));}
