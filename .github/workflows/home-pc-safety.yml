@@ -12,6 +12,8 @@ on:
       - 'deploy/home-pc/**'
       - 'scripts/qa-studio-reviewed-restore.py'
       - 'scripts/test-studio-reviewed-restore.py'
+      - 'scripts/qa-studio-841-reviewed-restore.py'
+      - 'scripts/test-studio-841-reviewed-restore.py'
       - 'backend/**'
       - 'frontend/**'
       - '.github/workflows/home-pc-safety.yml'
@@ -35,8 +37,9 @@ jobs:
           python3 -B - <<'PY'
           import re, runpy, subprocess
           pins = runpy.run_path('scripts/qa-studio-reviewed-restore.py')
-          for label in ('OLD', 'NEW'):
-              sha = pins[label]
+          required = {**{label: pins[label] for label in ('OLD', 'NEW')},
+                      'STUDIO_841': 'fc80a81e9aadf204efd586481d784e51c527bb7e'}
+          for label, sha in required.items():
               if not re.fullmatch(r'[0-9a-f]{40}', sha):
                   raise SystemExit(f'Invalid pinned restore source: {label}')
               tree = sha + '^{tree}'
@@ -51,6 +54,8 @@ jobs:
           python3 deploy/home-pc/test-safe-schema-migration.py -v
           python3 -B scripts/test-studio-reviewed-restore.py -v
           python3 -B deploy/home-pc/test-studio-reviewed-preflight.py -v
+          python3 -B deploy/home-pc/test-studio-841-readonly-preflight.py -v
+          python3 -B scripts/test-studio-841-reviewed-restore.py -v
           python3 deploy/home-pc/test-unchanged-schema-review.py -v
           python3 deploy/home-pc/test-release-environment.py -v
           sudo python3 deploy/home-pc/test-reviewed-recovery.py -v
