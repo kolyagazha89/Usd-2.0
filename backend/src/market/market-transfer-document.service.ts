@@ -6,6 +6,7 @@ import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
 import {warehouseAdmin,type WarehouseMode,realStockEnabled} from './market-stock-access';
+import {assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
 import {type MarketTransferDocumentDto,type MarketTransferOperationDto,TRANSFER_DOCUMENT_MAX_LINES} from './market-transfer-document.dto';
 type Actor=AuthenticatedRequest['user'];
 type Tx=Prisma.TransactionClient;
@@ -58,6 +59,15 @@ function view({lines,...doc}:Document,totals:Map<string,Totals>){
  return {...doc,lines:items,totals:sum,state:sum.remaining===0?'CLOSED':sum.remaining===sum.sent?'IN_TRANSIT':'PARTIAL',
   outcome:sum.remaining===0?(sum.received===0?'RETURNED':sum.returned===0?'RECEIVED':'MIXED'):null};
 }
+
+export type TransferMarkScope={kind:'DISPATCH'|'RECEIVE'|'RETURN';warehouseId:string;rows:{key:string;skuId:string;quantity:number;lineId?:string}[]};
+// Trusted internal marked writer; no controller supplies this collaborator.
+export type MarkedTransferWriter={
+ begin(tx:Tx):Promise<void>;
+ before(tx:Tx,scope:TransferMarkScope):Promise<void>;
+ replay(tx:Tx,operationId:string):Promise<void>;
+ record(tx:Tx,entry:{kind:'DISPATCH'|'RECEIVE'|'RETURN';lineId:string;movementId:string;inventoryId:string;quantity:number}):Promise<void>;
+};
 
 @Injectable()
 export class MarketTransferDocumentService {
@@ -123,7 +133,7 @@ export class MarketTransferDocumentService {
  }
 
  private async record(tx:Tx,actor:Actor,documentId:string,kind:'DISPATCH'|'RECEIVE'|'RETURN',data:{requestKey:string;reason:string},
-   entries:{lineId:string;quantity:number;remainingAfter:number;balance:Balance}[]){
+   entries:{lineId:string;quantity:number;remainingAfter:number;balance:Balance}[],marked?:MarkedTransferWriter){
   // A row lock on the document orders physical events, not transaction start timestamps.
   const prior=kind==='DISPATCH'?null:await tx.marketTransferOperation.findFirst({where:{documentId},orderBy:{sequence:'desc'},select:{sequence:true}});
   const operation=await tx.marketTransferOperation.create({data:{...data,documentId,kind,sequence:(prior?.sequence??-1)+1},select:{id:true}});
@@ -134,29 +144,42 @@ export class MarketTransferDocumentService {
     actorUserId:actor.sub,onHandDelta:kind==='DISPATCH'?-quantity:quantity,onHandAfter:balance.onHand,reservedAfter:balance.reserved},
     select:{id:true}});
    await tx.marketTransferOperationLine.create({data:{operationId:operation.id,documentId,lineId,quantity,remainingAfter,movementId:movement.id}});
+   if(marked)await marked.record(tx,{kind,lineId,movementId:movement.id,inventoryId:balance.id,quantity});
   }
   return display(await tx.marketTransferOperation.findUniqueOrThrow({where:{id:operation.id},select:operationSelect}));
  }
 
- async dispatch(actor:Actor,input:MarketTransferDocumentDto,mode:WarehouseMode='sandbox'){
-  warehouseAdmin(actor,mode);
+ async dispatch(actor:Actor,input:MarketTransferDocumentDto,mode:WarehouseMode='sandbox',marked?:MarkedTransferWriter){
+  warehouseAdmin(actor,mode);if(marked&&mode!=='stock')throw new NotFoundException('Поштучное перемещение доступно только на рабочем складе.');
   const route={fromId:marketKey(input.fromId),toId:marketKey(input.toId)},data=meta(input);
   if(route.fromId===route.toId)throw new BadRequestException('Укажите разные склады отправления и назначения.');
   const lines=requested(input.lines,l=>l.skuId,l=>l.quantity);
   return this.write(data.requestKey,async tx=>{
+   if(marked)await marked.begin(tx);
    const previous=await tx.marketTransferOperation.findUnique({where:{requestKey:data.requestKey},select:operationSelect});
    if(previous){
     if(previous.kind==='DISPATCH'&&previous.reason===data.reason&&previous.document.fromId===route.fromId&&previous.document.toId===route.toId
-      &&sameLines(lines,previous.lines.map(l=>({key:l.line.skuId,quantity:l.quantity}))))return display(previous);
+      &&sameLines(lines,previous.lines.map(l=>({key:l.line.skuId,quantity:l.quantity})))){
+     if(marked)await marked.replay(tx,previous.id);
+     else if(await tx.marketMarkedTransferEvent.findFirst({where:{operationLine:{operationId:previous.id}},select:{unitId:true}}))throw new ConflictException('Для повтора используйте поштучное перемещение.');
+     return display(previous);
+    }
     throw new ConflictException('Ключ уже использован для другой операции.');
    }
    if(!canDispatchDocument(mode))throw new NotFoundException('Новые накладные отключены.');
    const points=await tx.$queryRaw<{id:string}[]>`
     SELECT "id" FROM "MarketWarehouse" WHERE "id" IN (${route.fromId},${route.toId}) AND "isActive" ORDER BY "id" FOR SHARE`;
    if(points.length!==2)throw new NotFoundException('Обе точки должны быть активны.');
+   if(marked){
+    const products=await tx.marketSku.findMany({where:{id:{in:lines.map(l=>l.key)}},select:{productId:true}});
+    const ids=[...new Set(products.map(row=>row.productId))].sort();
+    if(ids.length)await tx.$queryRaw`SELECT id FROM "MarketProduct" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE`;
+   }
    const skus=await tx.$queryRaw<{id:string}[]>`
     SELECT "id" FROM "MarketSku" WHERE "id" IN (${Prisma.join(lines.map(l=>l.key))}) AND "isActive" ORDER BY "id" FOR SHARE`;
    if(skus.length!==lines.length)throw new NotFoundException('Один из вариантов товара больше недоступен.');
+   if(marked)await marked.before(tx,{kind:'DISPATCH',warehouseId:route.fromId,rows:lines.map(l=>({key:l.key,skuId:l.key,quantity:l.quantity}))});
+   else await assertOrdinaryStockHasNoMarkedUnits(tx,lines.map(l=>l.key));
    const doc=await tx.marketTransferDocument.create({data:route,select:{id:true}});
    const entries=[];
    // Match the canonical SKU order used by other multi-item stock writers.
@@ -170,20 +193,25 @@ export class MarketTransferDocumentService {
     const {id:lineId}=await tx.marketTransferDocumentLine.create({data:{skuId,documentId:doc.id,position,sentQuantity:quantity},select:{id:true}});
     entries.push({lineId,quantity,remainingAfter:quantity,balance});
    }
-   return this.record(tx,actor,doc.id,'DISPATCH',data,entries);
+   return this.record(tx,actor,doc.id,'DISPATCH',data,entries,marked);
   });
  }
 
- async postOperation(actor:Actor,id:string,input:MarketTransferOperationDto,mode:WarehouseMode='sandbox'){
-  warehouseAdmin(actor,mode);id=marketKey(id);
+ async postOperation(actor:Actor,id:string,input:MarketTransferOperationDto,mode:WarehouseMode='sandbox',marked?:MarkedTransferWriter){
+  warehouseAdmin(actor,mode);if(marked&&mode!=='stock')throw new NotFoundException('Поштучное перемещение доступно только на рабочем складе.');id=marketKey(id);
   const kind=input.kind,data=meta(input);
   if(kind!=='RECEIVE'&&kind!=='RETURN')throw new BadRequestException('Выберите приёмку или физический возврат.');
   const lines=requested(input.lines,l=>l.lineId,l=>l.quantity);
   return this.write(data.requestKey,async tx=>{
+   if(marked)await marked.begin(tx);
    const previous=await tx.marketTransferOperation.findUnique({where:{requestKey:data.requestKey},select:operationSelect});
    if(previous){
     if(previous.kind===kind&&previous.reason===data.reason&&previous.documentId===id
-      &&sameLines(lines,previous.lines.map(l=>({key:l.lineId,quantity:l.quantity}))))return display(previous);
+      &&sameLines(lines,previous.lines.map(l=>({key:l.lineId,quantity:l.quantity})))){
+     if(marked)await marked.replay(tx,previous.id);
+     else if(await tx.marketMarkedTransferEvent.findFirst({where:{operationLine:{operationId:previous.id}},select:{unitId:true}}))throw new ConflictException('Для повтора используйте поштучное перемещение.');
+     return display(previous);
+    }
     throw new ConflictException('Ключ уже использован для другой операции.');
    }
    const locked=await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "MarketTransferDocument" WHERE "id"=${id} FOR UPDATE`;
@@ -200,6 +228,15 @@ export class MarketTransferDocumentService {
    }).sort((a,b)=>a.skuId<b.skuId?-1:1);
    // Physical returns may be posted to a now-inactive source; this does not relist it on the public store.
    const warehouse=kind==='RETURN'?doc.fromId:doc.toId;
+   const ids=work.map(row=>row.skuId);
+   if(marked){
+    const products=await tx.marketSku.findMany({where:{id:{in:ids}},select:{productId:true}});
+    const productIds=[...new Set(products.map(row=>row.productId))].sort();
+    if(productIds.length)await tx.$queryRaw`SELECT id FROM "MarketProduct" WHERE id IN (${Prisma.join(productIds)}) ORDER BY id FOR SHARE`;
+   }
+   await tx.$queryRaw`SELECT id FROM "MarketSku" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE`;
+   if(marked)await marked.before(tx,{kind,warehouseId:warehouse,rows:work.map(row=>({key:row.lineId,...row}))});
+   else await assertOrdinaryStockHasNoMarkedUnits(tx,ids);
    const entries=[];
    for(const line of work){
     const [balance]=await tx.$queryRaw<Balance[]>`
@@ -213,7 +250,7 @@ export class MarketTransferDocumentService {
     if(!balance)throw new ConflictException('Лимит хранения превышен. Товар остался в пути.');
     entries.push({...line,balance});
    }
-   return this.record(tx,actor,id,kind,data,entries);
+   return this.record(tx,actor,id,kind,data,entries,marked);
   });
  }
 }

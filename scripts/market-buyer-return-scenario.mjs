@@ -4,11 +4,13 @@ import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
 // A return can be committed even when the response never reaches the phone.
 export async function verifyBuyerReturn(browser,base,out,width){
- for(const mode of ['confirmed','missing','stale','legacy'])await verifyRecovery(browser,base,out,width,mode);
+ for(const mode of ['confirmed','missing','stale','legacy','provider'])await verifyRecovery(browser,base,out,width,mode);
 }
+export const verifyPhysicalBuyer=(browser,base,out,width)=>verifyRecovery(browser,base,out,width,'provider');
 async function verifyRecovery(browser,base,out,width,mode){
  const ctx=await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce',serviceWorkers:'block'});
  try{
+  const provider=mode==='provider';if(provider)await ctx.addInitScript(()=>{localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')});
   const id='fixture-issued',issuedAt='2026-12-20T14:00:00Z',orderPath='/market/orders/'+id;
   const lines=[{id:'black-m',title:'Футболка USD',variant:'Чёрная M',priceMinor:180000},
    {id:'white-l',title:'Футболка USD',variant:'Белая L',priceMinor:195000}].map(s=>({...s,issuedQuantity:1,quantity:1,subtotalMinor:s.priceMinor}));
@@ -28,10 +30,10 @@ async function verifyRecovery(browser,base,out,width,mode){
    if(p==='/market/sandbox/orders/'+id+'/returns'){
     if(req.method()==='GET'){
      const visible=mode==='stale'&&calls.length===1?[]:cases; // server committed, replica/GET has not caught up yet
-     return route.fulfill({json:{simulation:true,lines,sandboxReturns:visible}});
+     return route.fulfill({json:{simulation:true,mode:provider?'PROVIDER_INTAKE':'SIMULATION',lines,sandboxReturns:visible}});
     }
     const original=req.postDataJSON();calls.push(original);
-    const makeCase=()=>({id:'return-one',orderId:id,lineId:lines[0].id,quantity:1,creditMinor:180000,state:'REQUESTED',revision:0,
+    const makeCase=()=>({id:'return-one',orderId:id,lineId:lines[0].id,quantity:1,creditMinor:180000,providerIntake:provider,state:'REQUESTED',revision:0,
      reason:original.reason,decisionReason:null,createdAt:issuedAt,line:lines[0],...(mode!=='legacy'&&{requestKey:original.requestKey})});
     if(calls.length===1){
      assert.equal(original.lineId,lines[0].id);assert.equal(original.quantity,1);assert.equal(original.reason,'Не подошёл размер');
@@ -47,16 +49,16 @@ async function verifyRecovery(browser,base,out,width,mode){
   });
   const page=await ctx.newPage();page.setDefaultTimeout(7500);
   await page.goto(base+orderPath);
-  await page.getByRole('button',{name:'Только необходимые',exact:true}).click();
+  if(!provider)await page.getByRole('button',{name:'Только необходимые',exact:true}).click();
   const scope=page.getByRole('region',{name:'Тестовые возвраты заказа'}),form=scope.getByRole('form');
   await form.getByLabel('Причина').fill('Не подошёл размер');
-  await form.getByRole('button',{name:'Запросить тестовый возврат'}).click();
+  await form.getByRole('button',{name:provider?'Подать заявку на возврат':'Запросить тестовый возврат'}).click();
   const verify=scope.getByRole('button',{name:'Проверить отправленную заявку'});
-  if(mode==='confirmed'){
+  if(mode==='confirmed'||provider){
    await scope.getByText('Заявка на тестовый возврат отправлена.').waitFor();
    assert.equal(await verify.count(),0,'owner history confirms this exact request without a second POST');
    assert.equal(calls.length,1);
-   await scope.screenshot({path:join(out,'buyer-return-confirmed-'+width+'.png')});
+   await scope.screenshot({path:join(out,'buyer-return-'+mode+'-'+width+'.png')});
   }else{
    await verify.waitFor();
    assert.equal(await form.count(),0,'a different SKU must not silently inherit the first reason');
@@ -81,7 +83,13 @@ async function verifyRecovery(browser,base,out,width,mode){
   assert.equal(await form.getByLabel('Товар').inputValue(),lines[1].id);
   assert.equal(await form.getByLabel('Причина').inputValue(),'');
   await page.reload();await scope.getByText('Заявка на возврат ·',{exact:false}).waitFor();
-  assert.equal(await scope.locator('li').count(),1);assert.equal(calls.length,mode==='confirmed'?1:2);
+  assert.equal(await scope.locator('li').count(),1);assert.equal(calls.length,mode==='confirmed'||provider?1:2);
+  if(provider){
+   cases[0].state='QUARANTINED';await page.reload();
+   await scope.getByText('Товар принят на проверку. Статус возврата денег проверяется отдельно.').waitFor();
+   assert.ok(await scope.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'no component overflow');
+   await scope.screenshot({path:join(out,'buyer-physical-quarantine-'+width+'.png')});
+  }
   console.log(width+': buyer return '+mode+' acknowledgement, reload and remaining SKU passed');
  }finally{await ctx.close()}
 }

@@ -4,7 +4,7 @@ export type Point={id:string;name:string;pickupNote:string};
 export type Sku={id:string;code:string;variant:string;color?:string|null;size?:string|null;priceMinor:number;points:{id:string;available:number}[]};
 export type MarketColorMedia={color:string;swatchHex:string|null;photoAssetId:string|null;dormant?:true};
 export const marketSwatchHex=(value:unknown):value is string=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
-export type Product={id:string;title:string;description:string;category:MarketCategory;coverAssetId?:string|null;colorMedia?:MarketColorMedia[];variants:Sku[]};
+export type Product={id:string;title:string;description:string;category:MarketCategory;coverAssetId?:string|null;thumbnailAssetId?:string|null;colorMedia?:MarketColorMedia[];variants:Sku[]};
 export type Catalog={enabled:boolean;items:Product[];hasMore:boolean};
 type CatalogFilters={q:string;category:MarketCategory|'';point:string;inStock:boolean;page:number};
 export function catalogFilters(path:string):CatalogFilters{
@@ -39,7 +39,7 @@ export function cartWithReceivingLine(cart:Cart,skuId:string,quantity:number):Re
 export const receivingOptionId=(option:ReceivingOption)=>[option.method,option.warehouseId,option.stageId??'',option.delivery?.destination??''].join(':');
 export const marketMethod={PICKUP:'Самовывоз',EVENT:'Получение на этапе',COURIER:'Тестовая доставка'} as const;
 export type MarketTestPayment={method:keyof typeof marketMethod;locationLabel:string;goodsMinor:number;feeMinor:number;totalMinor:number;currency:'RUB';approvedAt:string};
-export type Order={id:string;state:'HELD'|'CANCELLED'|'EXPIRED'|'TEST_PAID';totalMinor:number;currency:'RUB';payment:'TEST_DISABLED'|'SIMULATED';
+export type Order={id:string;providerAttemptExists?:boolean;state:'HELD'|'CANCELLED'|'EXPIRED'|'TEST_PAID';totalMinor:number;currency:'RUB';payment:'TEST_DISABLED'|'SIMULATED';
  paidCancellation?:{totalMinor:number;createdAt:string}|null;testPayment?:MarketTestPayment|null;receivingMethod?:ReceivingMethod|null;receivingStageId?:string|null;receivingNeedsReview?:true;warehouse:Point;createdAt:string;expiresAt:string;closedAt:string|null;issuedAt?:string|null;deliveredAt?:string|null;lines:{id:string;skuCode:string;title:string;variant:string;
  priceMinor:number;quantity:number;issuedQuantity?:number;subtotalMinor:number}[]};
 export type Orders={enabled:boolean;items:Order[];hasMore:boolean};
@@ -59,8 +59,8 @@ const rubles=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',mini
 export const price=(minor:number)=>rubles.format(minor/100);
 export const orderState={HELD:'В тестовом резерве',CANCELLED:'Отменён',EXPIRED:'Резерв истёк',TEST_PAID:'Тестовая оплата прошла'} as const;
 export const marketTime=(date:string)=>new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}).format(new Date(date));
-export function cartSkuAvailable(sku:Sku){
- return Math.max(0,...sku.points.map(point=>point.available));
+export function cartSkuAvailable(sku:Sku,pointId=''){
+ return Math.max(0,...sku.points.filter(point=>!pointId||point.id===pointId).map(point=>point.available));
 }
 export const marketVariantKey=(label:string)=>label.normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru');
 export const marketSkuLabel=(sku:Pick<Sku,'variant'|'color'|'size'>)=>

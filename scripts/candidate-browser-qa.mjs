@@ -376,7 +376,7 @@ try{
        const q=url.searchParams.get('q'),event=url.searchParams.get('event');
        if(q)assert.deepEqual([q,url.searchParams.get('method'),url.searchParams.get('state')],['1234','EVENT','TEST_PAID']);
        if(event)assert.deepEqual([event,url.searchParams.get('unissued')],['stage1','1']);
-       const order={id:'12345678-9abc-4def-8abc-123456789abc',state:'TEST_PAID',method:'EVENT',grossMinor:170000,createdAt:stage.date,
+       const order={id:'12345678-9abc-4def-8abc-123456789abc',providerOrder:false,cdekOrder:false,state:'TEST_PAID',method:'EVENT',grossMinor:170000,createdAt:stage.date,
         warehouse:point.name,pointLabel:'Тестовый этап USD',eventId:'stage1',fulfillment:{status:'AT_POINT',handed:0,total:2},returns:{pending:1,posted:0,denied:0},
         items:[{id:'one',title:product.title,variant:variant.variant,quantity:2,issuedQuantity:0}]};
        const eventSummary=event?{paidOrders:1,unissuedOrders:1,orderedUnits:2,issuedUnits:0,remainingUnits:2}:null;
@@ -448,7 +448,7 @@ try{
       if(role==='PARTICIPANT'&&method==='POST'&&routePath==='/market/sandbox/preorders'){
        const body=request.postDataJSON();
        assert.equal(body.offerId,'test-interest');assert.equal(body.quantity,1);assert.match(body.requestKey,/^[a-f0-9-]{36}$/);
-       marketPreorder={id:'fixture-request',quantity:1,plannedOn:'2026-12-02',state:'REQUESTED',
+       marketPreorder={id:'fixture-request',offerId:body.offerId,quantity:1,plannedOn:'2026-12-02',state:'REQUESTED',
         offer:{closesOn:'2026-11-26',isActive:true,sku:{variant:variant.variant,product:{title:product.title}}}};
        return route.fulfill({status:201,json:marketPreorder});
       }
@@ -577,6 +577,9 @@ try{
        const {assetKey}=request.postDataJSON();
        if(assetKey!==null)assert.match(assetKey,/^market-product-fixture-shirt-[0-9a-f-]{36}$/);
        return route.fulfill({json:{id:'fixture-shirt',coverAssetId:assetKey}});
+      }
+      if(role==='ADMIN'&&routePath==='/market/admin/sandbox/counts/skus'){
+       assert.equal(url.searchParams.get('warehouse'),point.id);return route.fulfill({json:{items:[{...variant,title:product.title,isActive:true}]}});
       }
       if(role==='ADMIN'&&routePath.startsWith('/market/admin/sandbox/counts')){
        const version='2026-12-13T10:00:00.000Z',next='2026-12-13T10:03:00.000Z';
@@ -2451,7 +2454,8 @@ try{
       const countPanel=page.getByRole('region',{name:'Инвентаризация USD Market',exact:true});
       const picker=countPanel.getByRole('form',{name:'Позиция для сверки',exact:true});
       await picker.getByRole('combobox',{name:'Точка',exact:true}).selectOption('fixture-point');
-      await picker.getByRole('combobox',{name:'Товар',exact:true}).selectOption('fixture-sku');
+      await picker.getByRole('combobox',{name:'Товар',exact:true}).click();
+      await picker.getByRole('option',{name:/USD-SHIRT-M/}).click();
       await picker.getByRole('button',{name:'Открыть сверку',exact:true}).click();
       const countForm=countPanel.getByRole('form',{name:'Сверка физического остатка',exact:true});
       const shelf=countForm.getByRole('spinbutton',{name:'Фактически на полке, шт.',exact:true});
@@ -2598,6 +2602,7 @@ try{
 
       const items=page.getByRole('button',{name:'Товары',exact:true});
       await items.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await items.click();
+      await page.getByRole('button',{name:'Открыть товар: Футболка USD',exact:true}).click();
       const variantsCsv=page.getByRole('button',{name:'Варианты CSV',exact:true});
       await variantsCsv.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));await variantsCsv.click();
       const batchCsv=page.getByRole('region',{name:'CSV вариантов товара',exact:true});

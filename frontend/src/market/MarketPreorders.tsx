@@ -1,4 +1,5 @@
-import {useState,type FormEvent} from 'react';
+import {useId,useRef,useState,type FormEvent} from 'react';
+import {marketSkuLabel,type Sku} from './market-model';
 import {apiPatch,apiPost,type User} from '../api';
 import {Link} from '../public/PremiumUI';
 import {usePublicResource} from '../public/use-public-resource';
@@ -14,38 +15,77 @@ const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeZone:'UTC'});
 const displayDay=(value:string)=>date.format(new Date(value+'T00:00:00Z'));
 const moscowDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
-function SubmitInterest({offer,product,account,onChange}:{offer:Offer;product:string;account?:User|null;onChange:()=>void}){
- const [quantity,setQuantity]=useState('1'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[sent,setSent]=useState(false),[sync,setSync]=useState<string|null>(null);
+// The next delivery has its own limits. Physical stock disables the buy controls,
+// never the independent preorder offer explicitly opened by the operator.
+export function MarketProductPreorder({product,variants,account}:{product:string;variants:Sku[];account?:User|null}){
+ const [pages,setPages]=useState<string[]>([]),cursor=pages.at(-1);
+ const resource=usePublicResource<{items:Offer[];nextAfter?:string}>('/market/sandbox/products/'+encodeURIComponent(product)+'/preorders'+(cursor?'?after='+encodeURIComponent(cursor):''));
+ const group=useId(),inFlight=useRef(false);
+ const [offerId,setOfferId]=useState(''),[quantity,setQuantity]=useState('1'),[busy,setBusy]=useState(false);
+ const [error,setError]=useState(''),[receipts,setReceipts]=useState<string[]>([]),[attempt,setAttempt]=useState<{offerId:string;quantity:number;requestKey:string}|null>(null);
+ const [notice,setNotice]=useState('');
+ const skus=new Map(variants.map(sku=>[sku.id,sku]));
+ const offers=(resource.data?.items??[]).flatMap(row=>{
+  const sku=skus.get(row.skuId);
+  return sku&&row.available>0&&!receipts.includes(row.id)?[{...row,variant:marketSkuLabel(sku)}]:[];
+ });
+ const selected=offers.find(row=>row.id===offerId)||(!offerId&&offers.length===1?offers[0]:undefined);
+ const limit=attempt?.quantity??Math.min(5,selected?.available??0);
+ const next=resource.data?.nextAfter;
+ const turnPage=(nextPages:string[])=>{
+  if(attempt||inFlight.current)return;
+  setPages(nextPages);setOfferId('');setQuantity('1');setError('');
+ };
+ const amount=Number(quantity);
  async function send(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
-  const amount=Number(quantity);
-  if(!account||busy||sent||!Number.isInteger(amount)||amount<1||amount>Math.min(offer.available,5))return;
-  setBusy(true);setError('');const requestKey=sync??crypto.randomUUID();setSync(requestKey);
-  try{await apiPost(endpoint,{offerId:offer.id,quantity:amount,requestKey});setSent(true);onChange()}
-  catch(e){setError(e instanceof Error?e.message:'Заявку не удалось записать.')}
-  finally{setBusy(false)}
+  if(inFlight.current||!account)return;
+  // A lost response must retry the exact original payload even if the remaining offer disappears.
+  const body=attempt??(selected&&!resource.failed&&Number.isInteger(amount)&&amount>=1&&amount<=Math.min(selected.available,5)
+   ?{offerId:selected.id,quantity:amount,requestKey:crypto.randomUUID()}:null);
+  if(!body)return;
+  inFlight.current=true;setBusy(true);setError('');setNotice('');setAttempt(body);
+  try{
+   const receipt=await apiPost<Partial<{id:string;offerId:string;quantity:number;state:string}>>(endpoint,body);
+   if(!receipt||typeof receipt.id!=='string'||!/^[a-z0-9_-]{1,128}$/i.test(receipt.id)||receipt.offerId!==body.offerId||
+    receipt.quantity!==body.quantity||(receipt.state!=='REQUESTED'&&receipt.state!=='CANCELLED'))throw new Error('Unconfirmed receipt');
+   if(receipt.state==='REQUESTED'){setReceipts(old=>[...old,body.offerId]);setNotice('Заявка записана.')}
+   else setNotice('Эта заявка уже отменена. Новый предзаказ не создавался.');
+   setAttempt(null);setQuantity('1');resource.retry();
+  }catch(e){
+   const response=e as {status?:number;requestPath?:string;responseBody?:{statusCode?:number}};
+   const definitive=response?.requestPath===endpoint&&(response.status===400||response.status===403||response.status===409)&&response.responseBody?.statusCode===response.status;
+   if(definitive){setAttempt(null);resource.retry()}
+   setError(definitive?(e instanceof Error?e.message:'Заявка отклонена. Проверьте доступность варианта.'):
+    'Ответ не подтверждён. Проверьте эту же заявку повторно или откройте «Мои предзаказы».');
+  }finally{inFlight.current=false;setBusy(false)}
  }
- return <section className="u-panel usd-market-card" aria-label="Тестовый предзаказ">
-  <h2>Тестовый предзаказ</h2>
-  <p>{offer.variant} · заявки до {displayDay(offer.closesOn)}. Ориентир поступления: {displayDay(offer.plannedOn)}. Для заявок доступно: {offer.available} шт.</p>
-  <p>Это одна заявка на вариант товара. Оплаты, заказа и складского резерва нет.</p>
-  {sent?<p role="status">Заявка записана. <Link className="u-text-link" to="/market/orders?view=preorders">Мои предзаказы</Link></p>:
-   account?<form className="usd-market-form" aria-label="Заявка предзаказа" onSubmit={event=>void send(event)}>
-    <label>Сколько нужно<input type="number" step={1} min={1} max={Math.min(5,offer.available)} required value={quantity}
-     disabled={busy} onChange={event=>{setQuantity(event.target.value);setSync(null);setError('')}}/></label>
-    <button className="u-btn u-primary" type="submit" disabled={busy}>Записать тестовую заявку</button>
-   </form>:<Link className="u-btn u-quiet" to={'/login?next='+encodeURIComponent('/market/product/'+product)}>Войти для предзаказа</Link>}
-  {error&&<p role="alert">{error}</p>}
+ if(!cursor&&!next&&!notice&&!attempt&&!error&&!offers.length&&!resource.failed)return null;
+ return <section className="usd-retail-preorder" aria-label="Тестовый предзаказ">
+  <h2>Следующая поставка</h2>
+  {notice&&<p role="status">{notice} <Link className="u-text-link" to="/market/orders?view=preorders">Мои предзаказы</Link></p>}
+   {(offers.length>0||attempt)&&<p className="usd-retail-muted">Тестовый предзаказ без оплаты и резерва на складе.</p>}
+   {cursor&&resource.loading&&!resource.data&&<p role="status">Загружаем варианты…</p>}
+   {cursor&&!offers.length&&!resource.loading&&!resource.failed&&!notice&&<p>На этой странице больше нет открытых вариантов.</p>}
+   {resource.failed&&!attempt&&<p role="alert">Не удалось проверить предзаказы. <button className="usd-retail-text-action" type="button" onClick={resource.retry}>Повторить</button></p>}
+   {offers.length>1&&<fieldset className="usd-retail-choices" disabled={busy||Boolean(attempt)}><legend>Вариант для предзаказа</legend>
+    <div className="usd-retail-choice-list">{offers.map(offer=><label className="usd-retail-choice" key={offer.id}>
+     <input type="radio" name={group} checked={selected?.id===offer.id} onChange={()=>{setOfferId(offer.id);setQuantity('1');setError('')}}/>
+     <span><strong>{offer.variant}</strong></span></label>)}</div></fieldset>}
+   {offers.length===1&&!selected&&!attempt&&<button type="button" className="usd-retail-text-action" onClick={()=>{setOfferId(offers[0].id);setQuantity('1');setError('')}}>
+     Выбрать {offers[0].variant}</button>}
+   {selected&&<p>{offers.length===1&&<><strong>{selected.variant}</strong><br/></>}Заявки до {displayDay(selected.closesOn)} · ожидаем {displayDay(selected.plannedOn)}</p>}
+   {(selected||attempt)&&(account?<form className="usd-retail-preorder-form" aria-label="Заявка предзаказа" onSubmit={event=>void send(event)}>
+    <label>Количество (до {limit})<input aria-label="Количество" type="number" step={1} min={1} max={limit} required value={quantity}
+     disabled={busy||Boolean(attempt)} onChange={event=>{setQuantity(event.target.value);setError('')}}/></label>
+    <button className="u-btn u-quiet" type="submit" disabled={busy||(!attempt&&resource.failed)}>{busy?'Проверяем…':attempt?'Проверить заявку':'Записать тестовую заявку'}</button>
+   </form>:<Link className="u-btn u-quiet" to={'/login?next='+encodeURIComponent('/market/product/'+product)}>Войти для предзаказа</Link>)}
+   {(cursor||next)&&<nav className="u-actions" aria-label="Страницы вариантов предзаказа">
+    {cursor&&<button type="button" className="usd-retail-text-action" disabled={busy||Boolean(attempt)} onClick={()=>turnPage(pages.slice(0,-1))}>Предыдущие варианты</button>}
+    {next&&<button type="button" className="usd-retail-text-action" disabled={busy||Boolean(attempt)||resource.failed} onClick={()=>turnPage([...pages,next])}>Следующие варианты</button>}
+   </nav>}
+   {error&&<p className="usd-retail-feedback" role="alert">{error} <Link className="u-text-link" to="/market/orders?view=preorders">Мои предзаказы</Link></p>}
  </section>;
-}
-export function MarketProductPreorder({product,sku,account}:{product:string;sku:string;account?:User|null}){
- const resource=usePublicResource<{items:Offer[]}>('/market/sandbox/products/'+encodeURIComponent(product)+'/preorders');
- const available=resource.data?.items?.find(item=>item.skuId===sku);
- const [last,setLast]=useState<Offer|null>(null);
- const selected=available??(last?.skuId===sku?last:null);
- if(!selected)return null;
- return <SubmitInterest key={selected.id} offer={selected} product={product} account={account}
-  onChange={()=>{setLast(selected);resource.retry()}}/>;
 }
 
 export function MarketMyPreorders(){

@@ -86,6 +86,13 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  if(name==='SportAchievementsController')return path==='/sport-achievements/me'&&method==='GET';
  if(name==='SeasonClassificationsController')return path==='/sport-achievements/classifications/me'&&method==='GET';
  if(name==='ExternalAchievementsController')return (path==='/external-achievements/me'&&['GET','POST'].includes(method))||(/^\/external-achievements\/me\/[^/]+(?:\/visibility)?$/.test(path)&&method==='PATCH');
+ // Commercial shoppers have personal orders even if they are also staff. Do
+ // not infer authority from a broad Market permission or from a scanned USD ID.
+ if(name==='MarketCommercialPickupController')return (method==='GET'&&path==='/market/commercial/pickup-proof/status')||(method==='POST'&&path==='/market/commercial/pickup-proof');
+ if(name==='MarketCommercialCatalogController')return method==='POST'&&path==='/market/commercial/receiving-options';
+ if(name==='MarketCommercialCheckoutController')return (method==='GET'&&((/^\/market\/commercial\/orders\/me(?:\/[^/]+)?$/.test(path)||/^\/market\/commercial\/orders\/recovery\/[^/]+$/.test(path))||/^\/market\/commercial\/delivery\/drafts\/[^/]+(?:\/(?:cities|points))?$/.test(path)))
+  ||(method==='POST'&&(path==='/market/commercial/orders'||path==='/market/commercial/delivery/drafts'||path==='/market/commercial/delivery/accept'
+   ||/^\/market\/commercial\/orders\/[^/]+\/(?:payment(?:\/reconcile)?|cancel)$/.test(path)||/^\/market\/commercial\/delivery\/drafts\/[^/]+\/quote$/.test(path)));
  if(name==='MarketController')return (path==='/market/sandbox/preorders'&&method==='POST')
   ||(path==='/market/sandbox/preorders/me'&&method==='GET')
   ||(/^\/market\/sandbox\/preorders\/me\/[^/]+\/cancel$/.test(path)&&method==='PATCH')
@@ -203,6 +210,12 @@ export class RolesGuard implements CanActivate {
 
     // ADMIN is a permanent system superuser, independent of custom-role settings.
     if (request.user.role === 'ADMIN') return true;
+
+    // Commercial fulfillment, payment recovery and fiscal/refund actions are
+    // permanent ADMIN custody. Even a malformed/custom role grant cannot open them.
+    if (/^\/market\/admin\/commercial(?:\/|$)/.test(permissionPath(request))) {
+      throw new ForbiddenException('Коммерческие операции доступны только ADMIN');
+    }
 
     if (request.user.customRoleId) {
       // User/role administration stays reserved to the permanent ADMIN role.

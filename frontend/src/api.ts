@@ -203,6 +203,10 @@ export function apiGetFreshStudioSettings<T>(){return request<T>('/site-settings
 export function apiGetFreshStudioCompactSettings<T>(){return request<T>('/site-settings/public?view=compact',{cache:'no-store'});}
 export function apiReadStudioCatalog<T>(path:string){return request<T>(path,{cache:'no-store'});}
 export async function apiPost<T=any>(path:string,body:any){return request<T>(path,{method:'POST',body:JSON.stringify(body)});}
+/** Financial/other one-shot writes must not be automatically repeated after a 401. */
+export async function apiPostOnce<T=unknown>(path:string,body:unknown){return request<T>(path,{method:'POST',body:JSON.stringify(body)},false);}
+/** Test-only provider intent: unlike general POST, a lost response must never be resubmitted by this client. */
+export async function apiPostTestPostIssue<T>(path:string,body:unknown){return request<T>(path,{method:'POST',body:JSON.stringify(body)},false);}
 export async function apiPatch<T=any>(path:string,body:any){return request<T>(path,{method:'PATCH',body:JSON.stringify(body)});}
 export async function apiPut<T=any>(path:string,body:any){return request<T>(path,{method:'PUT',body:JSON.stringify(body)});}
 export async function apiDelete<T=any>(path:string){return request<T>(path,{method:'DELETE'});}
@@ -224,7 +228,12 @@ export function uploadStudioLogo(studioId:string,file:File){
 export function getPrivateStudioWorkPhoto(studioId:string,photoId:string){
   return getPrivateMediaAtPath(studioPhotoPath(studioId)+'/'+encodeURIComponent(photoId));
 }
-async function getPrivateMediaAtPath(path:string):Promise<string>{
+export function getCommercialMarketDocumentUrl(order:string,kind:'waybill'|'barcode'){
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(order)||!['waybill','barcode'].includes(kind))return Promise.reject(new Error('Некорректный документ СДЭК.'));
+  return getPrivateMediaAtPath('/market/admin/commercial/orders/'+encodeURIComponent(order)+'/delivery/documents/'+kind,'application/pdf');
+}
+export function getMarketWaybillUrl(order:string){return getPrivateMediaAtPath('/market/admin/sandbox/cdek/'+encodeURIComponent(order)+'/waybill/pdf','application/pdf');}
+async function getPrivateMediaAtPath(path:string,expectedMime?:string):Promise<string>{
   const read=async(retry:boolean):Promise<string>=>{
     const generation=authGeneration;
     const headers=new Headers();
@@ -238,6 +247,7 @@ async function getPrivateMediaAtPath(path:string):Promise<string>{
     }
     if(generation!==authGeneration)throw new Error('Сеанс завершён. Повторите вход.');
     if(!response.ok)throw new Error('Не удалось получить медиафайл ('+response.status+')');
+    if(expectedMime&&response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!==expectedMime)throw new Error('Неверный тип файла.');
     const blob=await response.blob();
     if(generation!==authGeneration)throw new Error('Сеанс завершён. Повторите вход.');
     const url=URL.createObjectURL(blob);

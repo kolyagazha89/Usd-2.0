@@ -304,6 +304,11 @@ jobs:
         run: node scripts/candidate-browser-qa.mjs
       - name: Check the Market operator journey and interrupted issue confirmation
         run: node scripts/market-operator-browser-qa.mjs
+      - name: Check Market catalogue focus and draft preservation on both engines
+        run: |
+          for engine in chromium webkit; do
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_QA_ARTIFACTS="candidate-market-clarity-$engine" node scripts/market-admin-clarity-browser-qa.mjs
+          done
       - name: Verify multi-line receipt recovery after reload in Chromium and WebKit
         env:
           USD_CANDIDATE_QA_WIDTHS: "320,375,390,430,1440"
@@ -311,6 +316,8 @@ jobs:
           for engine in chromium webkit; do
             USD_BROWSER_ENGINE="$engine" node scripts/market-receipt-browser-qa.mjs
             USD_BROWSER_ENGINE="$engine" USD_QA_STOCK_PREPARATION=1 USD_CANDIDATE_QA_WIDTHS=375 node scripts/market-receipt-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 node scripts/market-stock-entry-browser-qa.mjs
+            USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_QA_ARTIFACTS="candidate-market-writeoff-$engine" node scripts/market-writeoff-browser-qa.mjs
             USD_BROWSER_ENGINE="$engine" USD_CANDIDATE_QA_WIDTHS=320,390,1440 USD_QA_ARTIFACTS="candidate-market-stock-$engine" node scripts/market-stock-preparation-browser-qa.mjs
           done
       - name: Verify warehouse label printing and camera lookup on both engines
@@ -333,6 +340,21 @@ jobs:
         run: node scripts/market-paid-cancel-browser-qa.mjs
       - name: Verify the Market catalogue on mobile and desktop
         run: node scripts/market-shop-browser-qa.mjs
+      - name: Verify preorder for sold-out merchandise, retries and shopper history
+        env:
+          USD_MARKET_QA_SCENARIO: preorders
+        run: |
+          for engine in chromium webkit; do
+            USD_MARKET_QA_ENGINE="$engine" node scripts/market-structured-browser-qa.mjs
+          done
+      - name: Verify the explicit test-only post-issue finance operations
+        env:
+          USD_QA_WIDTHS: '320,390,1440'
+        run: |
+          for engine in chromium webkit; do
+            USD_QA_BROWSER="$engine" node scripts/market-post-issue-intent-browser-qa.mjs
+            USD_QA_BROWSER="$engine" node scripts/market-split-settlement-browser-qa.mjs
+          done
       - name: Check stage registration, live and published actions on both engines
         run: |
           for engine in chromium webkit; do
@@ -354,10 +376,74 @@ jobs:
             candidate-browser-a11y/
             candidate-market-operator/
             candidate-market-receipt/
+            candidate-market-stock-entry/
+            candidate-market-writeoff-*/
             candidate-market-stock-*/
+            candidate-market-clarity-*/
             candidate-market-labels-*/
             candidate-market-transfers/
             candidate-market-flow/
             candidate-market-shop/
+            candidate-market-structured-*/
+            candidate-market-post-issue-*/
+            candidate-market-split-settlement-*/
             candidate-navigation-cms/
+          retention-days: 7
+
+  candidate-market-commercial:
+    name: candidate-market-commercial (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_QA_BROWSER: ${{ matrix.engine }}
+      USD_BROWSER_ENGINE: ${{ matrix.engine }}
+      USD_QA_WIDTHS: '320,390,1440'
+      USD_QA_ARTIFACTS: candidate-commercial-operator
+      USD_COMMERCIAL_CHECKOUT_SCREENSHOTS: candidate-commercial-checkout
+      USD_COMMERCIAL_STOREFRONT_SCREENSHOTS: candidate-commercial-storefront
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install isolated browser and component dependencies
+        run: |
+          npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1 @axe-core/playwright@4.14.0
+          npm ci --ignore-scripts --prefix frontend
+          npm ci --ignore-scripts --prefix backend
+      - name: Verify actual commercial component interaction with isolated provider responses
+        run: |
+          set -eu
+          (cd frontend && VITE_API_URL=https://api.usd-russia.ru node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5187 --strictPort) > /tmp/market-fixture.log 2>&1 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:5187/test/fixtures/market-commercial-checkout.html > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:5187/test/fixtures/market-commercial-checkout.html > /dev/null
+          node scripts/market-commercial-checkout-browser-qa.mjs
+      - name: Verify actual storefront admission and interrupted checkout journey
+        run: USD_QA_WIDTHS=390,1440 node scripts/run-market-commercial-storefront-browser-qa.mjs
+      - name: Verify actual operator projection and accessibility
+        run: node --import ./backend/node_modules/tsx/dist/loader.mjs scripts/market-commercial-operator-browser-qa.mjs
+      - name: Verify the actual operator custody / inspection USD ID route
+        run: USD_QA_WIDTHS=390,1440 USD_COMMERCIAL_QA_COURIER=1 node --import ./backend/node_modules/tsx/dist/loader.mjs scripts/market-commercial-operator-actions-browser-qa.mjs
+      - name: Verify SKU document setup within the actual product workspace
+        run: USD_QA_WIDTHS=375,390,1440 node scripts/market-commercial-classification-browser-qa.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: market-commercial-${{ matrix.engine }}-${{ github.run_attempt }}
+          path: |
+            candidate-commercial-checkout/
+            candidate-commercial-storefront/
+            candidate-commercial-operator/
           retention-days: 7

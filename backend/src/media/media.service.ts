@@ -4,6 +4,7 @@ import {isEditorialPhoto,isManagedEditorialPhoto,newsPhotoIsPublic,validEditoria
 import {lockSiteSettings} from '../site-settings/catalog-concurrency';
 import {featureEnabled,featureControlsFromNavigation,siteFeatureEnabled} from '../site-settings/feature-controls';
 import {getMarketStorefront} from '../market/market-storefront-policy';
+import {readCommercialPublicMarketPhoto} from '../market/market-commercial-catalog.service';
 import {normalizedSkuOption} from '../market/market-sku-attributes';
 import {isMarketPhotoTarget,marketPhotoContentTypes,marketPhotoProduct} from '../market/market-photo-policy';
 import {marketPilotEnabled} from '../market/market-reservation.service';
@@ -520,7 +521,15 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
   async getPublicMediaFile(targetType: MediaTargetType, targetId: string) {
     if(targetType===MediaTargetType.SITE_ASSET&&isMarketPhotoTarget(targetId)){
       const id=marketPhotoProduct(targetId);
-      if(!id||!await marketPilotEnabled(this.prisma)||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
+      if(!id)throw new NotFoundException('Фотография товара недоступна');
+      // Stock preparation keeps the legacy public storefront paused. Only the
+      // independently admitted real catalogue may expose one of its exact photos.
+      if(realStockEnabled()){
+        const upload=await readCommercialPublicMarketPhoto(this.prisma,targetId);
+        if(!upload)throw new NotFoundException('Фотография товара недоступна');
+        return {body:await this.readStoredMedia(upload.objectKey),contentType:upload.contentType};
+      }
+      if(!await marketPilotEnabled(this.prisma)||(await getMarketStorefront(this.prisma)).storefrontPaused)throw new NotFoundException('Фотография товара недоступна');
       const activeSku={isActive:true,currency:'RUB'} as const;
       const asset={targetId,targetType,completedAt:{not:null},contentType:{in:marketPhotoContentTypes}};
       const file={targetId:true,targetType:true,completedAt:true,objectKey:true,contentType:true} as const;

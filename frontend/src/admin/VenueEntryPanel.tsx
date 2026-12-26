@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {apiGet,apiPost} from '../api';
 import MarketEventPickupDesk from '../market/MarketEventPickupDesk';
+import MarketCommercialPickupDesk from '../market/MarketCommercialPickupDesk';
 import type {PickupContext} from '../market/market-pickup-proof-model';
 import type {VenueEntryCode} from './venue-entry-code';
 import './venue-entry-panel.css';
@@ -22,15 +23,15 @@ function blockedRegistrationNotice(body:unknown):string{
 type Section='home'|'register'|'inspect'|'pickup';
 type OrderState='checking'|'ready'|'none'|'error';
 export type VenueVisit={id:number;code:VenueEntryCode};
-export function VenueEntryPanel({visit,scope,scopeBlocked,onConsume,onClose,onScan,onRecheck,canRegister,canReadGarage,renderRegistration,renderInspection}:{
+export function VenueEntryPanel({visit,scope,scopeBlocked,onConsume,onClose,onScan,onRecheck,commercialOperatorId,canRegister,canReadGarage,renderRegistration,renderInspection}:{
  visit:VenueVisit;scope:PickupContext;scopeBlocked:boolean;onConsume:(id:number)=>void;onClose:()=>void;onScan:()=>void;onRecheck:()=>void;
- canRegister:boolean;canReadGarage:boolean;renderRegistration:(participantId:string|undefined,done:(id:string)=>void,back:()=>void,additional?:AdditionalCarVisit)=>ReactNode;
+ commercialOperatorId?:string;canRegister:boolean;canReadGarage:boolean;renderRegistration:(participantId:string|undefined,done:(id:string)=>void,back:()=>void,additional?:AdditionalCarVisit)=>ReactNode;
  renderInspection:(id:string,back:()=>void)=>ReactNode;
 }){
- const [view,setView]=useState<Section>(visit.code.proof&&!visit.code.sportsToken?'pickup':'home'),[profile,setProfile]=useState<Profile|null>(null),[detail,setDetail]=useState('');
+ const [view,setView]=useState<Section>((commercialOperatorId?visit.code.commercialProof:visit.code.proof)&&!visit.code.sportsToken?'pickup':'home'),[profile,setProfile]=useState<Profile|null>(null),[detail,setDetail]=useState('');
  const sports=visit.code.sportsToken;
  const [sportsLoading,setSportsLoading]=useState(Boolean(sports)),[sportsFailed,setSportsFailed]=useState(false),[reload,retry]=useState(0);
- const [hadProof]=useState(Boolean(visit.code.proof));
+ const [hadProof]=useState(Boolean(commercialOperatorId?visit.code.commercialProof:visit.code.proof));
  const [createdRegistration,setCreatedRegistration]=useState('');
  const [availability,setAvailability]=useState<Availability|null>(null),[availabilityAttempt,checkAgain]=useState(0);
  const [additional,setAdditional]=useState<AdditionalCarVisit>();
@@ -80,6 +81,7 @@ export function VenueEntryPanel({visit,scope,scopeBlocked,onConsume,onClose,onSc
  const sportsSummary=sportsLoading?'Ищем регистрацию…':sportsFailed?'Не удалось проверить регистрацию.':rows.length===1?'Регистрация № '+(rows[0].participantNumber??'—'):rows.length?'Регистраций на этапе: '+rows.length:createdRegistration?'Регистрация создана. Обновляем сведения.':sports?'Регистрации на этапе нет.':'Для выдачи регистрация на соревнование не нужна.';
  const pickupSummary=!hadProof?'Для выдачи нужен действующий QR с экрана «Мой USD ID».':orders.state==='checking'?'Проверяем готовые заказы…':orders.state==='ready'?'Готово к выдаче: '+orders.count:orders.state==='none'?'Нет готового заказа по этому QR на этой точке.':'Не удалось проверить выдачу.';
  const scan=visit.code.proof?{id:visit.id,proof:visit.code.proof,...(sports?{sportsToken:sports}:{})}:undefined;
+ const commercialScan=visit.code.commercialProof?{id:visit.id,proof:visit.code.commercialProof,...(sports?{sportsToken:sports}:{})}:undefined;
  return <section className="venue-entry" aria-label="Приём на этапе">
   {!editingSport&&<><header className="venue-entry-heading"><div><p>{scope.stageName} · {scope.warehouseName}</p><h2>{name||(!sports?'Получение заказа':'Приём на этапе')}</h2></div>
     <button type="button" className="secondary-button" disabled={locked} onClick={onClose}>Следующий посетитель</button></header>
@@ -100,8 +102,9 @@ export function VenueEntryPanel({visit,scope,scopeBlocked,onConsume,onClose,onSc
   {view==='register'&&canRegister&&(!additional||canReadGarage)&&renderRegistration(profile?.id,id=>{setAdditional(undefined);setCreatedRegistration(id);setSportsLoading(true);retry(v=>v+1);setDetail(id);setView('inspect')},back,additional)}
   {view==='inspect'&&(detail?renderInspection(detail,back):<div><h3>Выберите автомобиль</h3>{rows.map(row=><button type="button" key={row.id} className="secondary-button" onClick={()=>setDetail(row.id)}>№ {row.participantNumber} · {[row.car?.brand,row.car?.model].filter(Boolean).join(' ')||'Автомобиль'}</button>)}</div>)}
   <div hidden={view!=='pickup'} className="venue-entry-pickup">
-   <MarketEventPickupDesk embedded context={scope} blocked={scopeBlocked} denied={false} onScopeError={onRecheck} onIssued={()=>{}}
-    entryScan={scan} onEntryScanConsumed={onConsume} onBusyChange={onBusyChange} onEntryState={onEntryState}/>
+   {commercialOperatorId?<MarketCommercialPickupDesk embedded operatorId={commercialOperatorId} scope={scope} blocked={scopeBlocked} entryScan={commercialScan}
+    onConsumed={onConsume} onBusyChange={onBusyChange} onEntryState={onEntryState}/>:<MarketEventPickupDesk embedded context={scope} blocked={scopeBlocked} denied={false} onScopeError={onRecheck} onIssued={()=>{}}
+    entryScan={scan} onEntryScanConsumed={onConsume} onBusyChange={onBusyChange} onEntryState={onEntryState}/>}
    {!locked&&orders.state!=='ready'&&<button type="button" className="secondary-button" onClick={onScan}>Сканировать новый USD ID</button>}
   </div>
  </section>;

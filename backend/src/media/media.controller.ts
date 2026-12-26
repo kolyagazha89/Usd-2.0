@@ -1,4 +1,5 @@
 import {isManagedEditorialPhoto} from '../site-settings/news-article';
+import {isMarketPhotoTarget} from '../market/market-photo-policy';
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { MediaService } from './media.service';
@@ -80,7 +81,7 @@ export class MediaController {
     @Res() response: Response,
   ) {
     // Do not cache a draft's 404 either: it may be published immediately after.
-    if(isManagedEditorialPhoto(targetId))response.setHeader('Cache-Control','no-store');
+    if(isManagedEditorialPhoto(targetId)||isMarketPhotoTarget(targetId))response.setHeader('Cache-Control','no-store');
     const media = await this.mediaService.getPublicMediaFile(targetType, targetId);
     response.setHeader('Content-Type', media.contentType);
     if (media.contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
