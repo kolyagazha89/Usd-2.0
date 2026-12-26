@@ -1,4 +1,4 @@
-import {hasCommercialOperatorAcceptance,commercialAcceptanceContract} from './market-commercial-launch-authority';
+import {hasCommercialOperatorAcceptance,commercialAcceptanceContract,commercialStorefrontNavigationOpen} from './market-commercial-launch-authority';
 import {commercialAdmissionAllowed,readLiveMerchantConfig,readLiveDeliveryVatCode,commercialConfigurationReport} from './market-commercial-config';
 const env={NODE_ENV:'production',USD_MARKET_PILOT_ENABLED:'true',USD_MARKET_STOCK_OPERATIONS_ENABLED:'true',USD_MARKET_COMMERCIAL_ENABLED:'true',USD_YK_LIVE_ENABLED:'true',USD_CDEK_LIVE_ENABLED:'true',USD_CDEK_LIVE_SHIPMENTS_ENABLED:'true',USD_YK_LIVE_SHOP_ID:'123456',USD_YK_LIVE_SECRET:'live_SYNTHETIC_merchant_only',USD_YK_LIVE_FISCAL_PROVIDER:'yoo_receipt',USD_YK_LIVE_TAX_SYSTEM_CODE:'2',USD_YK_LIVE_POLICY_VERSION:'seller-policy-2026',USD_MARKET_PAYMENT_SNAPSHOT_KEY:Buffer.alloc(32,7).toString('base64url'),USD_CDEK_LIVE_CLIENT_ID:'synthetic-carrier',USD_CDEK_LIVE_CLIENT_SECRET:'fixture-carrier-secret'};
 test('closed by default; live admission fails closed on mixed test, LAN, missing stock, and ambiguous flags',()=>{
@@ -15,6 +15,19 @@ test('real merchant config verifies shape and return origin; credentials are not
 test('delivery fee tax code has no implicit default',()=>{expect(readLiveDeliveryVatCode(env)).toBeNull();expect(readLiveDeliveryVatCode({...env,USD_YK_LIVE_DELIVERY_VAT_CODE:'11'})).toBe(11);expect(readLiveDeliveryVatCode({...env,USD_YK_LIVE_DELIVERY_VAT_CODE:'13'})).toBeNull()});
 
 test('new sales require an explicit reviewed merchant policy and acceptance contract, not just credential shape',()=>{
- const approved={...env,USD_YK_LIVE_DELIVERY_VAT_CODE:'11',USD_MARKET_ACCEPTED_CONTRACT:commercialAcceptanceContract,USD_MARKET_ACCEPTED_MERCHANT_POLICY:env.USD_YK_LIVE_POLICY_VERSION};
+ const approved={...env,USD_YK_LIVE_DELIVERY_VAT_CODE:'11',USD_MARKET_ACCEPTED_CONTRACT:commercialAcceptanceContract,USD_MARKET_ACCEPTED_MERCHANT_POLICY:env.USD_YK_LIVE_POLICY_VERSION,USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true'};
  expect(hasCommercialOperatorAcceptance(env)).toBe(false);expect(hasCommercialOperatorAcceptance(approved)).toBe(true);expect(hasCommercialOperatorAcceptance({...approved,USD_YK_LIVE_POLICY_VERSION:'new-policy'})).toBe(false);expect(hasCommercialOperatorAcceptance({...approved,USD_MARKET_ACCEPTED_CONTRACT:'other-version'})).toBe(false);
+});
+
+test('navigation reflects canonical sales prerequisites without lifting the real-stock legacy pause',()=>{
+ const approved={...env,USD_YK_LIVE_DELIVERY_VAT_CODE:'11',USD_MARKET_ACCEPTED_CONTRACT:commercialAcceptanceContract,USD_MARKET_ACCEPTED_MERCHANT_POLICY:env.USD_YK_LIVE_POLICY_VERSION,USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true'};
+ const settings={storefrontPaused:false,paymentProvider:'YOOKASSA' as const};
+ expect(commercialStorefrontNavigationOpen(true,settings,approved)).toBe(true);
+ expect(commercialStorefrontNavigationOpen(false,settings,approved)).toBe(false);
+ expect(commercialStorefrontNavigationOpen(true,{...settings,storefrontPaused:true},approved)).toBe(false);
+ expect(commercialStorefrontNavigationOpen(true,{...settings,paymentProvider:'NONE'},approved)).toBe(false);
+ for(const flag of ['USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED','USD_MARKET_COMMERCIAL_REFUND_ENABLED','USD_CDEK_LIVE_SHIPMENTS_ENABLED','USD_MARKET_ACCEPTED_CONTRACT']){
+  const missing={...approved,[flag]:undefined};expect(hasCommercialOperatorAcceptance(missing)).toBe(false);expect(commercialStorefrontNavigationOpen(true,settings,missing)).toBe(false);
+ }
+ expect(commercialStorefrontNavigationOpen(true,settings,{...approved,USD_SYNTHETIC_CANDIDATE:'true'})).toBe(false);
 });

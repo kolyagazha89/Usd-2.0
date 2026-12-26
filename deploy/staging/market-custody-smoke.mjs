@@ -48,8 +48,9 @@ assert.ok(member);
 const marketAdmin='/market/admin',market='/market';
 const testProduct=await request('POST',marketAdmin+'/products',201,admin,{
  title:'Synthetic offline shirt',description:'Fixture only',category:'CLOTHING',isActive:true});
+const originalVariant='Чёрная · M';
 const shopVariant=await request('POST',marketAdmin+'/products/'+testProduct.id+'/variants',201,admin,{
- code:'SYNTHETIC-OFFLINE-M',variant:'Чёрная · M',priceMinor:210000,isActive:true});
+ code:'SYNTHETIC-OFFLINE-M',variant:originalVariant,priceMinor:210000,isActive:true});
 const marketPoint=await request('POST',marketAdmin+'/points',201,admin,{name:'Synthetic offline pickup',pickupNote:'Test only',isActive:true});
 const adjustPath=marketAdmin+'/adjust';
 const stockInput={warehouseId:marketPoint.id,skuId:shopVariant.id};
@@ -70,7 +71,7 @@ const refill=await request('POST',adjustPath,201,admin,{...stockInput,delta:2,
  reason:'Synthetic offline fixture',requestKey:'39700427-68db-4c53-8d81-19e9c2f35d95'});
 const catalogue=market+'/catalog?category=CLOTHING';
 const pointFilter='&point='+marketPoint.id;
-const stockOffer=await request('GET',catalogue+pointFilter+'&q='+encodeURIComponent('Чёрная · M'),200);
+const stockOffer=await request('GET',catalogue+pointFilter+'&q='+encodeURIComponent(originalVariant),200);
 assert.deepEqual(stockOffer.items.find(row=>row.id===testProduct.id).variants.map(row=>row.id),[shopVariant.id]);
 assert.ok(!(await request('GET',catalogue+'&point=synthetic-point-absent&q=SYNTHETIC-OFFLINE-M',200)).items.length);
 const localFirst=await offlinePurchase(1),localSecond=await offlinePurchase(2);
@@ -155,11 +156,11 @@ console.log('Market preorder interest: last slot has one winner, owner can cance
 
 const variantsCsv=marketAdmin+'/sandbox/products/'+testProduct.id+'/variants.csv';
 const header='SKU;Вариант;Штрихкод;Цена_коп;Активен\r\n';
-const batchCsv=header+'SYNTHETIC-OFFLINE-M;Чёрная · M;;220000;1\r\nSYNTHETIC-BATCH-L;Чёрная L;4006381333931;200000;1\r\n';
+const batchCsv=header+`SYNTHETIC-OFFLINE-M;${originalVariant};;220000;1\r\nSYNTHETIC-BATCH-L;Чёрная L;4006381333931;200000;1\r\n`;
 await request('GET',variantsCsv,403,judge);
 assert.equal((await request('GET',variantsCsv,200,admin)).rows,1);
 await request('POST',variantsCsv+'/preview',400,admin,{csv:batchCsv+'SYNTHETIC-BATCH-L;Duplicate;;200000;1\r\n'});
-const invalidIdentityCsv=batchCsv.replace('Чёрная · M','Чёрная · XL');
+const invalidIdentityCsv=batchCsv.replace(originalVariant,'Чёрная · XL');
 const invalidIdentity=await request('POST',variantsCsv+'/preview',201,admin,{csv:invalidIdentityCsv});
 assert.deepEqual(invalidIdentity.summary,{create:1,update:0,unchanged:0,conflicts:1});
 await request('POST',variantsCsv+'/import',409,admin,{csv:invalidIdentityCsv,revision:invalidIdentity.revision});
@@ -167,7 +168,7 @@ assert.equal((await request('GET',variantsCsv,200,admin)).rows,1,'immutable hist
 await request('PATCH',marketAdmin+'/variants/'+shopVariant.id,409,admin,{code:'SYNTHETIC-OFFLINE-M',variant:'Чёрная · XL',priceMinor:215000,isActive:true});
 const prepared=await request('POST',variantsCsv+'/preview',201,admin,{csv:batchCsv});
 assert.deepEqual(prepared.summary,{create:1,update:1,unchanged:0,conflicts:0});
-await request('PATCH',marketAdmin+'/variants/'+shopVariant.id,200,admin,{code:'SYNTHETIC-OFFLINE-M',variant:'Чёрная · M',priceMinor:215000,isActive:true});
+await request('PATCH',marketAdmin+'/variants/'+shopVariant.id,200,admin,{code:'SYNTHETIC-OFFLINE-M',variant:originalVariant,priceMinor:215000,isActive:true});
 await request('POST',variantsCsv+'/import',409,admin,{csv:batchCsv,revision:prepared.revision});
 assert.equal((await request('GET',variantsCsv,200,admin)).rows,1,'stale preview cannot partially import a new SKU');
 const refreshed=await request('POST',variantsCsv+'/preview',201,admin,{csv:batchCsv});
@@ -188,7 +189,7 @@ assert.equal(restock.inventoryId,refill.inventoryId,'receipt must belong to this
 assert.notEqual(restock.id,refill.id,'restock must create a new movement');
 assert.equal(restock.onHandAfter-restock.reservedAfter,1,'one unit is available besides the paid reserve');
 assert.deepEqual(await request('POST',adjustPath,201,admin,restockInput),restock,'that same movement replays once');
-const sameSku=await request('GET',catalogue+pointFilter+'&inStock=1&q='+encodeURIComponent('Чёрная M'),200);
+const sameSku=await request('GET',catalogue+pointFilter+'&inStock=1&q='+encodeURIComponent(originalVariant),200);
 assert.deepEqual(sameSku.items.find(row=>row.id===testProduct.id)?.variants.map(row=>row.id),[shopVariant.id],
  'the in-stock result must include exactly the variant that matched the search');
 assert.ok(!(await request('GET',catalogue+pointFilter+'&q=SYNTHETIC-BATCH-L',200)).items.length,

@@ -129,3 +129,16 @@ test('editing another title preserves implicit footer links, an explicit disable
  assert.equal(hidden.some(row=>'implicit' in row),false);
  assert.deepEqual(footerPublicNavigationGroups({items:hidden},available).community,[['/news','События'],...links.slice(0,2)]);
 });
+
+test('separate commercial authority opens a paused legacy navigation only for an explicitly admitted Market',()=>{
+ const custom={items:[{path:'/market',enabled:true,sortOrder:0},{path:'/news',enabled:true,sortOrder:1}]};
+ const stock={...available,market:{storefrontPaused:true,commercialStorefrontOpen:false}};
+ const open={...stock,market:{storefrontPaused:true,commercialStorefrontOpen:true}};
+ for(const get of [visiblePublicNavigationItems,mobileDockNavigationItems,(n,a)=>footerPublicNavigationGroups(n,a).community]){
+  assert.ok(!get(custom,stock).some(([p])=>p==='/market'));
+  assert.ok(get(custom,open).some(([p])=>p==='/market'));
+  assert.ok(!get(custom,{...open,features:{...open.features,marketPilot:false}}).some(([p])=>p==='/market'));
+  assert.ok(!get({items:[{path:'/market',enabled:false,sortOrder:0}]},open).some(([p])=>p==='/market'));
+  assert.ok(!get(custom,{...stock,market:{...stock.market,commercialStorefrontOpen:'true'}}).some(([p])=>p==='/market'));
+ }
+});

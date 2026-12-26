@@ -18,6 +18,7 @@ const url=new URL(process.env.USD_MARKET_COMMERCIAL_TEST_DATABASE_URL??'postgres
 assert.equal(url.hostname,'127.0.0.1');assert.equal(url.protocol,'postgresql:');
 assert.ok(['5432','54942'].includes(url.port));assert.equal(url.pathname,'/usd_market_commercial_core_test');assert.equal(url.search,'');
 Object.assign(process.env,{NODE_ENV:'production',USD_MARKET_COMMERCIAL_ENABLED:'true',USD_YK_LIVE_ENABLED:'true',
+ USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true',
  USD_MARKET_STOCK_OPERATIONS_ENABLED:'true',USD_MARKET_PILOT_ENABLED:'true',
  USD_VENUE_LAN_MODE:'false',USD_SYNTHETIC_CANDIDATE:'false',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'false',
  USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED:'false',USD_MARKET_SYNTHETIC_OFFLINE_ENABLED:'false',USD_MARKET_SYNTHETIC_PICKUP_PROOF_ENABLED:'false'});

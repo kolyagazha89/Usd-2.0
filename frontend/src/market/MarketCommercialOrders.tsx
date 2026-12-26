@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {AlertCircle,ArrowLeft,ChevronLeft,ChevronRight,RefreshCw,Search,SlidersHorizontal} from 'lucide-react';
 import {apiGet,apiPost} from '../api';
-import type {CommercialOperatorOrderRow,CommercialOperatorOrderDetail} from '../../../backend/src/market/market-commercial-operator-model';
+import type {CommercialOperatorOrderRow,CommercialOperatorOrderDetail} from './market-commercial-operator-wire';
 import {commercialFilterCount,commercialSearchFilter,commercialStatusTone,parseCommercialSearch,type CommercialOrderFilter,type CommercialSearchMode} from './market-commercial-operator-ui-model';
 import './market-commercial-orders.css';
 

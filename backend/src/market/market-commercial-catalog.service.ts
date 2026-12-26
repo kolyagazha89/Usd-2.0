@@ -3,7 +3,7 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import type {PrismaService} from '../prisma/prisma.service';
 import {commercialAdmissionAllowed,readLiveMerchantConfig} from './market-commercial-config';
-import {hasCommercialOperatorAcceptance,type MarketCommercialLaunchAuthority} from './market-commercial-launch-authority';
+import {commercialStorefrontNavigationOpen,hasCommercialOperatorAcceptance,type MarketCommercialLaunchAuthority} from './market-commercial-launch-authority';
 import {assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
 import {loadCommercialFiscalClassifications} from './market-sku-fiscal.service';
 import {commercialBasketDetails} from './market-commercial-order.service';
@@ -141,10 +141,10 @@ export class MarketCommercialCatalogService{
    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
    // Recheck the raw CMS switch (never the stock-preparation-era legacy gate).
    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))`;
-   if(!await marketPilotEnabled(tx))return closed;
+   const pilot=await marketPilotEnabled(tx);
    const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{market:true}});
    const storefront=readMarketStorefront(settings?.market);
-   if(storefront.storefrontPaused||storefront.paymentProvider!=='YOOKASSA')return closed;
+   if(!commercialStorefrontNavigationOpen(pilot,storefront,this.env))return closed;
    return work(tx,merchant.policyVersion,storefront);
   },readScope);
  }

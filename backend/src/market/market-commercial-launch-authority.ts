@@ -1,7 +1,7 @@
 import {ServiceUnavailableException} from '@nestjs/common';
 import type {PrismaService} from '../prisma/prisma.service';
 import {marketPilotEnabled} from './market-reservation.service';
-import {readMarketStorefront,requireMarketStorefrontOpen} from './market-storefront-policy';
+import {readMarketStorefront,type MarketStorefront} from './market-storefront-policy';
 import {commercialAdmissionAllowed,commercialConfigurationReport,readLiveMerchantConfig,readLiveDeliveryVatCode} from './market-commercial-config';
 import type {CommercialLaunchAuthority} from './market-commercial-checkout.service';
 
@@ -16,7 +16,13 @@ const paused=()=>new ServiceUnavailableException('Коммерческий ма�
 export function hasCommercialOperatorAcceptance(env:Env){
  const config=readLiveMerchantConfig(env),report=commercialConfigurationReport(env);
  return !!config&&report.admissionFlags&&report.merchantConfigured&&report.paymentSnapshotKeyConfigured&&report.deliveryConfigured&&report.deliveryEnabled&&readLiveDeliveryVatCode(env)!==null&&
+  env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true'&&env.USD_MARKET_COMMERCIAL_REFUND_ENABLED==='true'&&
   env.USD_MARKET_ACCEPTED_CONTRACT===commercialAcceptanceContract&&env.USD_MARKET_ACCEPTED_MERCHANT_POLICY===config.policyVersion;
+}
+// A menu hint only; never authorizes checkout. The exact same predicate is rechecked
+// with locked, current server settings inside each admitted storefront request.
+export function commercialStorefrontNavigationOpen(pilot:boolean|undefined,storefront:Pick<MarketStorefront,'storefrontPaused'|'paymentProvider'>,env:Env=process.env){
+ return pilot===true&&hasCommercialOperatorAcceptance(env)&&!storefront.storefrontPaused&&storefront.paymentProvider==='YOOKASSA';
 }
 export class MarketCommercialLaunchAuthority implements CommercialLaunchAuthority {
  constructor(private readonly db:PrismaService,private readonly env:Env=process.env){}
@@ -24,11 +30,10 @@ export class MarketCommercialLaunchAuthority implements CommercialLaunchAuthorit
   if(!commercialAdmissionAllowed(this.env)||!hasCommercialOperatorAcceptance(this.env))throw paused();
   await this.db.$transaction(async tx=>{
    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext('usd-site-settings'))`;
-   if(!await marketPilotEnabled(tx))throw paused();
+   const pilot=await marketPilotEnabled(tx);
    const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{market:true}});
    // Read the approved raw CMS pause. Legacy preparation-only storefront API remains closed.
-   const storefront=readMarketStorefront(settings?.market);requireMarketStorefrontOpen(storefront);
-   if(storefront.paymentProvider!=='YOOKASSA')throw paused();
+   if(!commercialStorefrontNavigationOpen(pilot,readMarketStorefront(settings?.market),this.env))throw paused();
   });
  }
 }

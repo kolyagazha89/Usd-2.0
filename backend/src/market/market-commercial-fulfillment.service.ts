@@ -30,8 +30,11 @@ const proofDigest=(proof:string)=>digest('usd-live-pickup-claim-v2',proof);
 const canonicalFiscalNumber=(value:string)=>value.replace(/^0+(?=\d)/,'');
 const prepLifetimeMs=60_000,personalProofMs=120_000;
 
+export function commercialPickupProofEnabled(){
+ return process.env.NODE_ENV==='production'&&realStockEnabled()&&process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true';
+}
 function liveBoundary(){
- if(!realStockEnabled()||process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED!=='true')throw unavailable();
+ if(!commercialPickupProofEnabled())throw unavailable();
 }
 function quantities(rows:PackedLine[]){
  if(!Array.isArray(rows)||rows.length<1||rows.length>80||rows.some(l=>!l||!isRef(l.lineId)||
@@ -243,6 +246,39 @@ export class MarketCommercialFulfillmentService {
    const now=await clock(tx);
    await tx.marketCommercialFulfillment.update({where:{orderId},data:{assembledAt:now,assembledById:actor.sub}});
    return {assembledAt:now};
+  },trx);
+ }
+
+ /** Discover collection scopes only for this account, without creating or refreshing a secret.
+  * Past orders keep their paid warehouse/stage during storefront maintenance. */
+ async pickupScopes(actor:Actor){
+  if(!commercialPickupProofEnabled())return {enabled:false,scopes:[]};
+  return this.db.$transaction(async tx=>{
+   await account(tx,actor);
+   const now=await clock(tx);
+   // Group candidates in SQL, before loading signed receipt/line data. Bound anomalous
+   // account scope count explicitly, never silently hide valid ready orders.
+   const candidates=await tx.$queryRaw<DeskScope[]>(Prisma.sql`SELECT o."warehouseId",o."stageId" FROM "MarketCommercialOrder" o
+    JOIN "MarketCommercialFulfillment" f ON f."orderId"=o.id
+    JOIN "MarketWarehouse" w ON w.id=o."warehouseId" AND w."isActive"
+    LEFT JOIN "Stage" s ON s.id=o."stageId"
+    WHERE o."ownerId"=${actor.sub} AND o.state='FUNDS_CONFIRMED' AND f."assembledAt"<=${now} AND f."prepaymentState"='REGISTERED'
+     AND ((o."receivingMethod"='PICKUP' AND o."stageId" IS NULL) OR
+          (o."receivingMethod"='EVENT' AND s.status='PUBLISHED' AND NOT s."isDeleted"))
+     AND NOT EXISTS(SELECT 1 FROM "MarketCommercialHandover" h WHERE h."orderId"=o.id)
+     AND NOT EXISTS(SELECT 1 FROM "MarketCommercialRefundIntent" r WHERE r."orderId"=o.id AND r.kind='PRE_ISSUE_FULL')
+    GROUP BY o."warehouseId",o."stageId" ORDER BY o."warehouseId",o."stageId" NULLS FIRST LIMIT 101`);
+   if(candidates.length>100)throw conflict('Слишком много точек выдачи. Обратитесь в поддержку.');
+   const scopes:(DeskScope&{label:string})[]=[];
+   for(const scope of candidates){
+    // Recheck the locked scope and actual signed payment, receipt and stock linkage.
+    try{await scopeLocation(tx,scope);}catch(error){if(error instanceof ConflictException)continue;throw error;}
+    if(!(await eligibleOrders(tx,actor.sub,scope,now)).length)continue;
+    const location=scope.stageId?await tx.stage.findUnique({where:{id:scope.stageId},select:{name:true}}):
+     await tx.marketWarehouse.findUnique({where:{id:scope.warehouseId},select:{name:true}});
+    if(location)scopes.push({...scope,label:location.name});
+   }
+   return {enabled:true,scopes};
   },trx);
  }
 

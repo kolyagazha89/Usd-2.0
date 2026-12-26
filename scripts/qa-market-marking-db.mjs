@@ -52,13 +52,16 @@ const eligibility=ids=>db.$transaction(tx=>assertCommercialMarkingEligibility(tx
 const ordinary=ids=>db.$transaction(tx=>assertOrdinaryStockHasNoMarkedUnits(tx,ids));
 const snapshot=()=>db.marketInventory.findMany({select:{id:true,skuId:true,warehouseId:true,onHand:true,reserved:true},orderBy:{id:'asc'}});
 async function fixtureOrder(inventoryId,warehouseId){
- // Deliberately isolated paid-order fixture; public commercial coordinator blocks marked goods until the full marked lifecycle is implemented.
+ // This synthetic paid projection exercises inventory custody only. The public
+ // coordinator still rejects marked sales; this is intentionally not a usable fiscal snapshot.
+ const observedAt=new Date();
  return db.$transaction(async tx=>{
   const stock=await tx.marketInventory.update({where:{id:inventoryId},data:{reserved:{increment:1}}});
   const order=await tx.marketCommercialOrder.create({data:{ownerId:buyer.sub,warehouseId,warehouseLabel:'Fixture',receivingMethod:'PICKUP',locationLabel:'Fixture',
    requestKey:randomUUID(),requestDigest:'0'.repeat(64),state:'FUNDS_CONFIRMED',goodsMinor:10000,feeMinor:0,totalMinor:10000,
-   expiresAt:new Date(Date.now()+3600_000),paidAt:new Date(),lines:{create:{inventoryId,skuCode:'SHIRT',title:'Fixture',variant:'M',priceMinor:10000,quantity:1,subtotalMinor:10000}},
-   paymentIntent:{create:{requestKey:randomUUID(),shopId:'0000',fiscalPolicyHash:'0'.repeat(64),amountMinor:10000,currency:'RUB',providerId:randomUUID(),observedAt:new Date(),state:'VERIFIED_PAID'}}},select:{id:true,lines:{select:{id:true}}}});
+   expiresAt:new Date(observedAt.getTime()+3600_000),paidAt:observedAt,lines:{create:{inventoryId,skuCode:'SHIRT',title:'Fixture',variant:'M',priceMinor:10000,quantity:1,subtotalMinor:10000}},
+   paymentIntent:{create:{requestKey:randomUUID(),shopId:'0000',fiscalPolicyHash:'0'.repeat(64),snapshotDigest:'0'.repeat(64),snapshotCipher:'invalid-fixture-envelope',
+    amountMinor:10000,currency:'RUB',dispatchState:'CLAIMED',dispatchClaimId:randomUUID(),claimedAt:observedAt,providerId:randomUUID(),observedAt,state:'VERIFIED_PAID'}}},select:{id:true,lines:{select:{id:true}}}});
   const movement=await tx.marketStockMovement.create({data:{inventoryId,kind:'RESERVE',reason:'Synthetic isolated reservation',reservedDelta:1,onHandAfter:stock.onHand,reservedAfter:stock.reserved},select:{id:true}});
   const lineId=order.lines[0].id;
   await tx.marketCommercialStockLink.create({data:{lineId,kind:'RESERVE',movementId:movement.id}});

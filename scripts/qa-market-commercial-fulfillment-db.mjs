@@ -6,6 +6,7 @@ import {PrismaClient} from '../backend/src/generated/prisma/client.ts';
 import {LiveYooKassaMerchant} from '../backend/src/market/provider-live/yookassa-live.ts';
 import {MarketCommercialOrderService} from '../backend/src/market/market-commercial-order.service.ts';
 import {MarketCommercialFulfillmentService} from '../backend/src/market/market-commercial-fulfillment.service.ts';
+import {MarketCommercialPickupController} from '../backend/src/market/market-commercial-pickup.controller.ts';
 import {MarketCatalogService} from '../backend/src/market/market-catalog.service.ts';
 import {MarketReceivingService} from '../backend/src/market/market-receiving.service.ts';
 const url=new URL(process.env.USD_MARKET_FULFILLMENT_TEST_DATABASE_URL??'postgresql://invalid/');
@@ -17,7 +18,7 @@ Object.assign(process.env,{NODE_ENV:'production',USD_MARKET_COMMERCIAL_ENABLED:'
  USD_MARKET_PAYMENT_SNAPSHOT_KEY:Buffer.alloc(32,9).toString('base64url')});
 const require=createRequire(new URL('../backend/package.json',import.meta.url));
 const {PrismaPg}=require('@prisma/adapter-pg');const db=new PrismaClient({adapter:new PrismaPg({connectionString:url.href})});
-const svc=new MarketCommercialFulfillmentService(db),catalog=new MarketCatalogService(db),receiving=new MarketReceivingService(db);
+const svc=new MarketCommercialFulfillmentService(db),pickupController=new MarketCommercialPickupController(svc),catalog=new MarketCatalogService(db),receiving=new MarketReceivingService(db);
 const user=(sub,role='PARTICIPANT')=>({sub,role});
 const admin=user('fulfillment-admin','ADMIN'),otherAdmin=user('fulfillment-second-admin','ADMIN'),buyer=user('fulfillment-buyer'),other=user('fulfillment-other-buyer');
 const policy={catalogTitle:'USD',catalogIntro:'',storefrontPaused:false,reserveMinutes:5,paymentProvider:'YOOKASSA'};
@@ -113,6 +114,9 @@ try{
  }
 
  const x=await paid('EVENT');
+ assert.deepEqual(await pickupController.status({user:buyer}),{enabled:true,scopes:[]});
+ assert.deepEqual(await pickupController.status({user:other}),{enabled:true,scopes:[]});
+ await assert.rejects(pickupController.mint({user:buyer},{...event,ownerId:other.sub}),status(400));
  await assert.rejects(svc.assemble(admin,x.order.id,x.desk,x.lines),status(409));
  assert.equal((await svc.refreshPrepayment(x.order.id,x.fake.merchant)).state,'REGISTERED');
  assert.equal((await svc.refreshPrepayment(x.order.id,x.fake.merchant)).state,'REGISTERED');
@@ -124,7 +128,10 @@ try{
  const assembled=await svc.assemble(admin,x.order.id,x.desk,x.lines);
  assert.deepEqual(await svc.assemble(admin,x.order.id,x.desk,[...x.lines].reverse()),assembled);
  await assert.rejects(svc.mintPickupProof(other,x.desk),status(404));
- const claim=await svc.mintPickupProof(buyer,x.desk);
+ assert.deepEqual(await pickupController.status({user:buyer}),{enabled:true,scopes:[{...event,label:stage.name}]});
+ assert.deepEqual(await pickupController.status({user:other}),{enabled:true,scopes:[]});
+ await assert.rejects(pickupController.mint({user:other},event),status(404));
+ const claim=await pickupController.mint({user:buyer},x.desk);
  assert.notEqual((await db.marketCommercialPickupProof.findUniqueOrThrow({where:{ownerId:buyer.sub}})).digest,claim.proof);
  await assert.rejects(svc.mintPickupProof(buyer,x.desk),status(429));
  const payload=request(claim.proof,x.lines);
@@ -171,6 +178,11 @@ try{
  await db.marketInventory.update({where:{id:end.id},data:{reserved:end.reserved}});
  // Future checkout settings are not permission to move an already-paid customer's collection desk.
  await db.siteSettings.update({where:{id:'default'},data:{market:{...policy,eventPickup:null,storefrontPaused:true}}});
+ assert.deepEqual(await pickupController.status({user:buyer}),{enabled:true,scopes:[{...event,label:stage.name}]});
+ process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED='false';
+ assert.deepEqual(await pickupController.status({user:buyer}),{enabled:false,scopes:[]});
+ await assert.rejects(pickupController.mint({user:buyer},event),status(503));
+ process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED='true';
  const [one,two,three]=await Promise.allSettled([
   svc.handover(admin,x.order.id,x.desk,payload,x.fake.merchant),
   svc.handover(admin,x.order.id,x.desk,{...payload,lines:[...x.lines].reverse()},x.fake.merchant),
@@ -181,6 +193,7 @@ try{
  const handover=await db.marketCommercialHandover.findFirstOrThrow({where:{orderId:x.order.id}});
  assert.ok([one,two,three].filter(v=>v.status==='fulfilled').every(v=>v.value.handoverId===handover.id));
  assert.equal(await db.marketCommercialHandover.count(),1);
+ assert.deepEqual(await pickupController.status({user:buyer}),{enabled:true,scopes:[]});
  assert.equal(await db.marketCommercialPickupProof.count({where:{ownerId:buyer.sub}}),1);
  await assert.rejects(svc.previewPickupProof(admin,x.desk,payload.proof),status(404));
  await assert.rejects(svc.handover(otherAdmin,x.order.id,x.desk,{...payload,requestKey:handover.requestKey},x.fake.merchant),status(409));
