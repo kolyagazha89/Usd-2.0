@@ -1,3 +1,4 @@
+import './competition-operator-polish.css';
 import StageControlProgress from './StageControlProgress';
 import {AdminEntityLink} from './AdminEntityLink';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -232,7 +233,7 @@ export default function EventDayPage({path,go,user,PageFrame,Empty,LoadingPage}:
        return <article className="event-day-person" key={row.id}>
         <div className="event-day-person-head">
          <div className="event-day-number"><span>НОМЕР</span><strong>{numbers.length?numbers.map(n=>String(n).padStart(3,'0')).join(' / '):'—'}</strong></div>
-         <div className="event-day-person-details"><h4><AdminEntityLink kind="participant" id={row.participantId}>{participantLabel(row)}</AdminEntityLink></h4><p><CarFront size={14}/><AdminEntityLink kind="car" id={row.car?.id??row.carId}>{carLabel(row)}</AdminEntityLink>{row.car?.registrationNumber?' · '+row.car.registrationNumber:''}</p>{incomplete&&<small className="event-day-equipment">Конфигурация ожидает заполнения после этапа</small>}</div>
+         <div className="event-day-person-details"><h4><AdminEntityLink kind="participant" id={row.participantId}>{participantLabel(row)}</AdminEntityLink></h4><p className="event-day-car-line"><CarFront size={14} aria-hidden="true"/><span className="event-day-car-description"><AdminEntityLink kind="car" id={row.car?.id??row.carId}>{carLabel(row)}</AdminEntityLink>{row.car?.registrationNumber&&<span className="event-day-car-plate"> · {row.car.registrationNumber}</span>}</span></p>{incomplete&&<small className="event-day-equipment">Конфигурация ожидает заполнения после этапа</small>}</div>
          <span className={'event-day-status '+statusClass(inspected)}>{inspected==='PASSED'?'Допущен':inspected==='FAILED'?'Не прошёл':inspected==='CANCELLED'?'Отменена':'Ожидает осмотра'}</span>
         </div>
         <div className="event-day-classes">{classes.length?classes.map((name,i)=><span key={i}>{name}</span>):<span>Классы не назначены</span>}</div>

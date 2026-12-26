@@ -32,6 +32,13 @@ export function isMeasurementReceipt(value:unknown,attempt:MeasurementAttempt,ac
  return matchSavedMeasurement([value],attempt,actor)==='confirmed';
 }
 
+export function measurementPostProcessingWarnings(value:unknown):string[]{
+ if(!value||typeof value!=='object')return [];
+ const receipt=value as {postProcessingPending?:unknown;postProcessingWarnings?:unknown};
+ const warnings=Array.isArray(receipt.postProcessingWarnings)?receipt.postProcessingWarnings.filter((warning):warning is string=>typeof warning==='string'&&Boolean(warning.trim())):[];
+ return warnings.length?[...new Set(warnings)]:receipt.postProcessingPending===true?['Пересчёт результатов ожидает завершения. Повторно вводить замер не нужно.']:[];
+}
+
 export function matchSavedInspection(row:Row|null|undefined,attempt:InspectionAttempt,actor:string):RecoveryState{
  if(!row)return 'missing';
  return actor&&row.id&&(row.checkedByUserId??row.createdByUserId)===actor&&row.status===attempt.status&&

@@ -1,0 +1,206 @@
+/* Competition workspace only. Keep the existing bright operator surface and
+   USD red; no shell, public theme or navigation overrides. */
+
+/* Summary text used to extend beneath the absolutely positioned chevron
+   after the more specific compact-controls rule removed its right padding. */
+body .app-shell .main .content .event-ops-page .event-ops-secondary-controls>.event-ops-metrics-drawer>summary{
+  align-items:center;
+  gap:8px;
+}
+body .app-shell .main .content .event-ops-page .event-ops-secondary-controls>.event-ops-metrics-drawer>summary::after{
+  position:static;
+  transform:none;
+  flex:0 0 auto;
+  margin-left:auto;
+  font-size:17px;
+  line-height:1;
+}
+body .app-shell .main .content .event-ops-page .event-ops-secondary-controls>.event-ops-metrics-drawer[open]>summary::after,
+body .app-shell .main .content .event-ops-page .event-ops-secondary-controls>details[open]>summary::after{content:'⌃'}
+body .app-shell .main .content .event-ops-page .event-ops-secondary-controls .event-ops-summary-description{
+  flex:1 1 auto;
+  min-width:0;
+  white-space:normal;
+  overflow-wrap:anywhere;
+  line-height:1.45;
+}
+body .app-shell .main .content .event-ops-page .event-ops-secondary-controls details[open] .event-ops-summary-description{display:block}
+
+/* Open tools use genuine touch targets, even when a Russian label wraps. */
+body .app-shell .main .content .event-ops-page .event-ops-actions-drawer :is(.event-ops-main-actions,.event-ops-secondary-actions)>button{
+  min-height:44px!important;
+  min-width:0;
+  line-height:1.4;
+  white-space:normal;
+}
+body .app-shell .main .content .event-ops-page .event-ops-actions-drawer :is(.event-ops-main-actions,.event-ops-secondary-actions)>button svg{flex-shrink:0}
+@media (max-width:640px){
+  body .app-shell .main .content .event-ops-page .event-ops-secondary-controls .stage-picker{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:10px 8px;
+  }
+  body .app-shell .main .content .event-ops-page .event-ops-secondary-controls .stage-picker>select{grid-column:1/-1;width:100%;min-width:0}
+  body .app-shell .main .content .event-ops-page .event-ops-actions-drawer :is(.event-ops-main-actions,.event-ops-secondary-actions)>button{
+    padding:9px 10px!important;
+  }
+}
+
+/* Tablet cards no longer leave the right half of each row empty. The
+   direction separator still spans a complete protocol row. Desktop tables
+   retain the original sorting, DOM order, data, and action cells. */
+@media(min-width:700px) and (max-width:1199px){
+  body .app-shell .main .content .event-ops-page .event-ops-results .event-ops-compact-table tbody,
+  body .app-shell .main .content .judging-page .judging-results .judging-results-table tbody{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    align-items:stretch;
+  }
+  body .app-shell .main .content .judging-page .judging-results .judging-results-table .results-direction-row{grid-column:1/-1}
+  body .app-shell .main .content .event-ops-page .event-ops-results .event-ops-compact-table tbody td.row-actions,
+  body .app-shell .main .content .judging-page .judging-results .judging-results-table tbody td.row-actions{align-self:end}
+}
+@media(min-width:1200px){
+  body .app-shell .main .content .judging-page .judging-results-table td[data-label="Результат"] strong{
+    font-size:20px;
+    color:#a51b35;
+    line-height:1.2;
+    font-variant-numeric:tabular-nums;
+  }
+  body .app-shell .main .content .judging-page .judging-results-table td[data-label="Место"]{
+    font-size:17px;
+    font-variant-numeric:tabular-nums;
+  }
+}
+
+/* Keep the actual data-entry step in view on a phone; use compact step labels
+   rendered by the component, not words sliced across several lines. */
+body .app-shell .main .content .walk-in-journey .form-wizard-step-short{display:none}
+@media(max-width:700px){
+  body .app-shell .main .content .walk-in-journey .form-wizard-step-full{display:none}
+  body .app-shell .main .content .walk-in-journey .form-wizard-step-short{display:block;overflow-wrap:normal;word-break:normal;font-size:12px}
+  body .app-shell .main .content .walk-in-journey .form-wizard-nav button{
+    min-height:65px;
+    padding:8px 6px;
+    gap:5px;
+    align-content:center;
+    justify-items:center;
+    text-align:center;
+  }
+  body .app-shell .main .content .walk-in-journey .form-wizard-nav button>span{width:24px;height:24px}
+  body .app-shell .main .content .walk-in-journey .form-wizard-nav{margin:0 0 8px}
+  body .app-shell .main .content .walk-in-journey .form-wizard-progress{margin:2px 0 0}
+  body .app-shell .main .content .walk-in-journey .form-wizard-title{margin:4px 0 8px}
+  body .app-shell .main .content .event-ops-page:has(:is(.walk-in-journey,.spl-pair-editor,.judging-direction-picker,.judging-entry-wizard))>.page-heading{
+    padding-bottom:10px;
+    margin-bottom:12px;
+  }
+  body .app-shell .main .content .event-ops-page:has(:is(.walk-in-journey,.spl-pair-editor,.judging-direction-picker,.judging-entry-wizard))>.page-heading h1{
+    font-size:21px;
+    margin:3px 0 0;
+  }
+  body .app-shell .main .content .event-ops-page:has(:is(.walk-in-journey,.spl-pair-editor,.judging-direction-picker,.judging-entry-wizard))>.page-heading p{display:none}
+}
+
+/* Direction names form a scannable left-aligned menu; the trailing arrow
+   belongs to the right column, instead of leaving centered labels in wide
+   desktop buttons and an orphan third card. */
+body .app-shell .main .content .judging-direction-grid{
+  grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));
+}
+body .app-shell .main .content .judging-direction-grid>button{
+  justify-items:start;
+  align-content:center;
+  text-align:left!important;
+}
+body .app-shell .main .content .judging-direction-grid>button svg{justify-self:end}
+@media(max-width:640px){
+  body .app-shell .main .content .judging-direction-grid{grid-template-columns:1fr}
+  body .app-shell .main .content .judging-direction-grid>button{min-height:60px}
+}
+
+/* The event day's primary workflow is frequently operated on a phone with
+   one hand; keep every row action at least 44px without shrinking labels. */
+body .app-shell .main .content .event-day-page .event-day-row-actions>button{
+  min-height:44px!important;
+  line-height:1.35;
+}
+
+/* Search is one field, not a second bordered input nested inside its chrome. */
+body .app-shell .main .content .event-day-page .event-day-search>input[type=search]{
+  min-width:0!important;
+  min-height:46px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  border-radius:0!important;
+}
+body .app-shell .main .content .event-day-page .event-day-search>svg{flex:0 0 auto}
+/* Preserve icon-to-description association even for a very long model name. */
+body .app-shell .main .content .event-day-page .event-day-person-details>p.event-day-car-line{
+  display:grid;
+  grid-template-columns:14px minmax(0,1fr);
+  align-items:start;
+  column-gap:6px;
+}
+body .app-shell .main .content .event-day-page .event-day-car-line>svg{margin-top:3px}
+body .app-shell .main .content .event-day-page .event-day-car-description{
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+body .app-shell .main .content .event-day-page .event-day-car-plate{white-space:nowrap;display:inline-block}
+
+/* One receipt banner describes both committed measurement and pending work,
+   rather than a stack of notices pushing the next lane below the fold. */
+body .app-shell .main .content .spl-pair-editor .spl-processing-notice{
+  display:flex;
+  align-items:flex-start;
+  flex-wrap:wrap;
+  gap:8px;
+  min-width:0;
+}
+body .app-shell .main .content .spl-pair-editor .spl-processing-notice>div{flex:1 1 190px;min-width:0}
+body .app-shell .main .content .spl-pair-editor .spl-processing-notice :is(strong,p){font-size:13px;line-height:1.45;margin:0}
+body .app-shell .main .content .spl-pair-editor .spl-processing-notice p{margin-top:4px}
+body .app-shell .main .content .spl-pair-editor .spl-processing-notice>button{min-height:44px!important;margin-left:auto}
+
+@media(max-width:640px){
+  /* Expanded summary should remain readable, not split «конфигурацию» across
+     75px tiles; the default collapsed bar already preserves compactness. */
+  body .app-shell .main .content .event-ops-page .event-ops-metrics-drawer .event-ops-metrics{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  body .app-shell .main .content .event-ops-page .event-ops-metrics-drawer .event-ops-metrics span{
+    font-size:12px;
+    line-height:1.35;
+    overflow-wrap:normal;
+  }
+  body .app-shell .main .content .event-ops-page .event-ops-actions-drawer>.event-ops-main-actions{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  body .app-shell .main .content .event-ops-page .event-ops-actions-drawer>.event-ops-main-actions>button:last-child:nth-child(odd){grid-column:1/-1}
+}
+
+@media(min-width:700px) and (max-width:1199px){
+  /* Equal-height tablet cards align their footers, but their identity fields
+     should not spread apart merely because the neighbour has five classes. */
+  body .app-shell .main .content .event-ops-page .event-ops-results .event-ops-compact-table tbody tr,
+  body .app-shell .main .content .judging-page .judging-results .judging-results-table tbody tr:not(.results-direction-row){
+    grid-template-rows:auto auto auto minmax(min-content,1fr) auto;
+    align-items:start;
+  }
+}
+
+/* WebKit reports the longest native <option> as an intrinsic width unless
+   the stage filter input is explicitly constrained. Keep the native menu
+   and its full option text, while the closed control fits its grid cell. */
+body .app-shell .main .content .event-ops-page .event-ops-secondary-controls .stage-picker select,
+body .app-shell .main .content .event-ops-page .event-ops-secondary-controls .event-ops-extra-filter select,
+body .app-shell .main .content .event-day-page .event-day-stage-picker select{
+  box-sizing:border-box;
+  width:100%!important;
+  min-width:0!important;
+  max-width:100%!important;
+  contain:inline-size;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}

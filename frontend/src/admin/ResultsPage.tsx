@@ -19,7 +19,7 @@ import {EventOperationsNavigation} from './EventOperationsNavigation';
 import BassRaceTextImport from './BassRaceTextImport';
 import SplPairEditor from './SplPairEditor';
 import {hasDayPermission} from './event-day-model';
-import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback,recoveryRows,type MeasurementAttempt} from './competition-write-recovery';
+import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback,recoveryRows,measurementPostProcessingWarnings,type MeasurementAttempt} from './competition-write-recovery';
 import {inspectionFromJudgingLink,rememberJudgingReturn,takeJudgingReturn,restoreSplInspectionSlots,type SplInspectionDraft} from './judging-inspection-return';
 import {
  canJudgeRegistration,judgingInspectionStatus,judgingNumbers,
@@ -191,7 +191,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
     const receipt=await apiPatch<any>('/results/'+encodeURIComponent(v.id),{
      value:Number(v.value),place:v.place===''?null:Number(v.place),notes:v.notes?.trim()||null,
     });
-    if(Array.isArray(receipt?.postProcessingWarnings))processingWarnings=receipt.postProcessingWarnings;
+    processingWarnings=measurementPostProcessingWarnings(receipt);
    }else{
     const selected=registrations.find(r=>r.id===v.registrationId);
     if(!selected||!canJudgeRegistration(selected))throw new Error('Регистрация должна иметь действующий допуск');
@@ -203,7 +203,7 @@ function ResultsStage({stageControls,stageId,stage,entryId,entryDirection,entryR
      ...(v.notes?.trim()?{notes:v.notes.trim()}:{}),
      confirmed:true,
     });
-    if(Array.isArray((receipt as any)?.postProcessingWarnings))processingWarnings=(receipt as any).postProcessingWarnings;
+    processingWarnings=measurementPostProcessingWarnings(receipt);
     if(!isMeasurementReceipt(receipt,v,user.id))throw new Error('Сервер не подтвердил точную запись замера');
    }
    const refreshed=await load();

@@ -54,7 +54,7 @@ body .usd-live .studio-load-error p{margin:12px 0 16px;color:#c5c6cb;line-height
 @media(min-width:730px){.studio-load-catalogue-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.studio-load-catalogue-card:nth-child(2){display:block}}
 @media(min-width:1180px){.studio-load-catalogue-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.studio-load-catalogue-card:nth-child(3){display:block}}
 @media(max-width:729px){
- .studio-load-search{grid-template-columns:minmax(0,1fr) clamp(128px,34vw,165px) 46px;gap:5px}
+ .studio-load-search{grid-template-columns:minmax(0,1fr) clamp(148px,37vw,180px) 46px;gap:5px}
 }
 @media(max-width:360px){.studio-load-search{grid-template-columns:minmax(0,1fr) 148px 46px;gap:2px;padding:2px}}
 /* Keep the application form in the same readable column as the cabinet, with

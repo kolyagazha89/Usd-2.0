@@ -78,9 +78,6 @@ body .public-nav :is(a,button) {
   font-size:13px !important; font-weight:600 !important; text-decoration:none;
   transition:background-color .16s ease,color .16s ease,border-color .16s ease;
 }
-body .public-nav :is(a,button):not(.public-nav-login):hover { background:#1c222d !important; color:#fff !important; }
-body .public-nav [aria-current="page"] { background:#1e2530 !important; border-color:#394354 !important; color:#fff !important; }
-body .public-nav .public-nav-login { margin-left:9px; background:#cf1e35 !important; color:#fff !important; border-color:#e1374d !important; }
 body .public-page { max-width:1320px !important; padding:52px 24px 76px !important; }
 body .public-page h1 { font-size:clamp(30px,4vw,48px) !important; line-height:1.12 !important; font-weight:750 !important; letter-spacing:-.04em !important; }
 
@@ -120,17 +117,10 @@ body :is(.app-shell .main,.participant-portal) :is(.loading-page,.loading-small)
 body .cookie-notice { border-radius:18px; border-color:#41495a; background:rgba(19,23,31,.97); }
 body .cookie-notice__button { min-height:46px; border-radius:11px; background:#cb2036; }
 body .public-nav-toggle { display:none !important; }
-body .public-nav-links { display:flex; align-items:center; gap:5px; }
 @media (max-width:1024px) {
   body .app-shell .main .content { padding:22px !important; }
 }
 @media (max-width:760px) {
-  body .public-nav { position:relative; margin-left:auto; }
-  body .public-nav-toggle { display:inline-flex !important; min-height:44px; width:44px; padding:10px !important; border:1px solid #3a4353 !important; color:#e8edf5 !important; background:#171c26 !important; border-radius:11px !important; }
-  body .public-nav-links { display:none; position:absolute; top:calc(100% + 12px); right:0; z-index:50; width:250px; max-width:calc(100vw - 36px); padding:8px; background:#171c26; border:1px solid #394355; border-radius:16px; box-shadow:0 20px 50px rgba(0,0,0,.4); }
-  body .public-nav-links[data-open="true"] { display:grid; gap:4px; }
-  body .public-nav-links :is(a,button) { justify-content:flex-start; width:100%; min-height:46px; padding:12px 14px !important; }
-  body .public-nav .public-nav-login { margin:6px 0 0; }
   body .public-page { padding:34px 18px 54px !important; }
   body .public-stage-detail { grid-template-columns:minmax(0,1fr) !important; gap:22px !important; }
   body:has(.participant-tabs) .cookie-notice { bottom:calc(88px + env(safe-area-inset-bottom)); }
@@ -161,10 +151,7 @@ body .public-nav a { color:#bfc8d8; border:1px solid transparent; }
 @media(max-width:1100px){
  body .public-nav { position:relative; margin-left:auto; }
  body .public-nav-toggle { display:inline-flex !important; min-height:44px; width:44px; padding:10px !important; border:1px solid #3a4353 !important; color:#e8edf5 !important; background:#171c26 !important; border-radius:11px !important; }
- body .public-nav-links { display:none; position:absolute; top:calc(100% + 12px); right:0; z-index:50; width:250px; max-width:calc(100vw - 36px); padding:8px; background:#171c26; border:1px solid #394355; border-radius:16px; box-shadow:0 20px 50px rgba(0,0,0,.4); }
- body .public-nav-links[data-open="true"] { display:grid; gap:4px; }
- body .public-nav-links a { justify-content:flex-start; width:100%; min-height:46px; padding:12px 14px !important; }
- body .public-nav .public-nav-login { margin:6px 0 0; }
+ body .public-nav-links { display:none; }
 }
 body .app-shell .main .page-heading-actions > * { min-width:0; max-width:100%; }
 

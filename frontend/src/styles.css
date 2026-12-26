@@ -950,26 +950,12 @@ body:has(.modal-backdrop){overflow:hidden!important}
 }
 
 
-/* Public V1 — responsive motorsport site */
-.public-nav{max-width:100%}
-.public-nav button{white-space:nowrap}
-@media(max-width:760px){
- .public-nav{width:100%;display:flex!important;overflow-x:auto;flex-wrap:nowrap!important;padding:0 0 4px;scrollbar-width:thin}
- .public-nav button{flex:0 0 auto;font-size:12px!important;padding:9px 11px!important}
-}
-@media(max-width:420px){
- .public-nav button{font-size:11px!important;padding:8px 9px!important}
-}
-
+/* Public navigation layout is owned by PremiumShell styles. */
+.public-nav{min-width:0;max-width:100%;white-space:nowrap;flex-wrap:nowrap!important}
 .public-brand{flex:0 0 auto;max-width:100%}
 
 
 /* USD 2.0 — Public site visual system, 2026-10 */
-.public-brand{flex:0 0 auto}
-.public-nav{gap:4px!important;flex-wrap:nowrap!important;justify-content:flex-end;min-width:0}
-.public-nav button{white-space:nowrap;min-height:42px}
-.public-nav button:hover{transform:translateY(-1px)}
-.public-nav button:last-child{box-shadow:0 7px 24px rgba(255,59,48,.18)}
 .public-stage-card{background:linear-gradient(145deg,#151517,#0e0e10)!important;border:1px solid #2b2b30!important;border-radius:12px!important;padding:clamp(18px,2.2vw,26px)!important;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
 .public-stage-card:hover{transform:translateY(-3px);border-color:#57575e!important;box-shadow:0 20px 48px rgba(0,0,0,.22)}
 .public-stage-card h2{font-weight:800;letter-spacing:-.035em}
@@ -980,36 +966,16 @@ body:has(.modal-backdrop){overflow:hidden!important}
 .public-stage-card{min-width:0}
 .public-stage-card h2{font-size:clamp(21px,2.4vw,28px)!important}
 .public-stage-card p{line-height:1.65}
-@media(max-width:1000px){
- .public-nav{overflow-x:auto;justify-content:flex-start;scrollbar-width:none;padding:2px 0;flex:1}
- .public-nav::-webkit-scrollbar{display:none}
- .public-nav button{padding:10px 11px!important;font-size:12px!important}
-}
 @media(max-width:700px){
  .public-brand>span:first-of-type{font-size:24px!important}
- .public-nav{gap:3px!important}
- .public-nav button{min-height:38px;padding:8px 9px!important;font-size:11px!important;border-radius:7px!important}
- .public-nav button:last-child{padding:9px 11px!important}
  .public-page>h1{font-size:clamp(38px,10vw,54px)!important;margin-bottom:28px!important;letter-spacing:-.065em!important}
  .public-stage-card{padding:19px!important}
 }
 
 
-/* USD public mobile polish: compact one-line navigation and soft result cards */
-@media(max-width:700px){
-  .public-brand{gap:0!important;flex:0 0 auto!important}
-  .public-nav{display:flex!important;flex:1 1 auto!important;min-width:0!important;max-width:calc(100% - 46px);overflow-x:auto!important;overflow-y:hidden!important;flex-wrap:nowrap!important;gap:2px!important;scrollbar-width:none!important;white-space:nowrap!important}
-  .public-nav::-webkit-scrollbar{display:none!important}
-  .public-nav button{flex:0 0 auto!important;min-height:35px!important;padding:8px 8px!important;font-size:10px!important;letter-spacing:-.02em!important;border-radius:8px!important}
-  .public-nav button:last-child{padding:8px 10px!important}
-}
-@media(max-width:380px){
-  .public-nav button{font-size:9px!important;padding:7px 7px!important}
-}
-
+@media(max-width:700px){.public-brand{gap:0!important;flex:0 0 auto!important}}
 
 /* USD public site — purpose-built result and record cards */
-.public-nav{flex-wrap:nowrap!important;white-space:nowrap}
 .public-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 /* Homepage result sections are intentionally arranged into two rows on wide screens. */
 .public-result-card{min-width:0;position:relative;overflow:hidden;padding:20px 21px 18px;border:1px solid #303137;border-radius:15px;background:linear-gradient(135deg,#191a1e 0%,#111215 62%,#1a0d10 100%);box-shadow:0 12px 30px rgba(0,0,0,.16)}
@@ -1041,10 +1007,6 @@ body:has(.modal-backdrop){overflow:hidden!important}
 .public-muted-empty{color:#999ca4;padding:20px 0}
 @media(max-width:760px){
  .public-brand{gap:7px!important;flex:0 0 auto}
- .public-nav{flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;gap:4px!important;scrollbar-width:none;padding:5px 0}
- .public-nav::-webkit-scrollbar{display:none}
- .public-nav button{padding:8px 9px!important;font-size:11px!important;flex:0 0 auto}
- .public-nav button:last-child{padding:8px 10px!important}
  .public-result-grid{grid-template-columns:minmax(0,1fr);gap:10px}
  .public-result-card{padding:17px 17px 15px;border-radius:13px}
  .public-result-place{font-size:22px}
