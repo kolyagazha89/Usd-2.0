@@ -107,6 +107,9 @@ jobs:
       USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
       USD_QA_BROWSER: ${{ matrix.browser }}
       USD_QA_WIDTHS: "320,390,1440"
+      USD_QA_ARTIFACT_DIR: market-event-pickup-qa
+      USD_VENUE_QA_OUTPUT: market-event-pickup-qa/venue
+      DEBUG: pw:browser
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v7
@@ -116,9 +119,23 @@ jobs:
       - run: npm ci --ignore-scripts --prefix frontend
       - run: node --experimental-strip-types --test frontend/test/market-usd-id-pickup.test.mjs
       - name: Check single QR, staff approval and readback after interrupted handoff
-        run: node scripts/market-usd-id-pickup-browser-qa.mjs
-      - name: Check integrated registration, inspection, and separately confirmed pickup
+        shell: bash
         run: |
+          set -o pipefail
+          mkdir -p "$USD_QA_ARTIFACT_DIR"
+          node scripts/market-usd-id-pickup-browser-qa.mjs 2>&1 | tee "$USD_QA_ARTIFACT_DIR/pickup.log"
+      - name: Check integrated registration, inspection, and separately confirmed pickup
+        shell: bash
+        run: |
+          set -o pipefail
           npm run build --prefix frontend
           node --experimental-strip-types --test frontend/test/venue-entry-code.test.mjs
-          node scripts/venue-inspection-pickup-browser-qa.mjs
+          node scripts/venue-inspection-pickup-browser-qa.mjs 2>&1 | tee "$USD_QA_ARTIFACT_DIR/venue.log"
+      - name: Preserve browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-event-pickup-${{ matrix.browser }}-attempt-${{ github.run_attempt }}
+          path: market-event-pickup-qa/
+          if-no-files-found: warn
+          retention-days: 7
