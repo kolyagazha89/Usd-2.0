@@ -25,13 +25,13 @@ test('registered private admin planner has only a POST diagnostic and no provide
   expect(Object.getOwnPropertyNames(MarketPartialIssuePlanController.prototype)).toEqual(['constructor','plan']);
  }finally{await module.close();}
 });
-test('controller cannot accept physical confirmation, monetary/fiscal evidence, idempotency dispatch key or arbitrary fields',()=>{
+test('controller cannot accept physical confirmation, monetary/fiscal evidence, idempotency dispatch key or arbitrary fields',async()=>{
  const planPartialIssue=jest.fn();const controller=new MarketPartialIssuePlanController({planPartialIssue} as unknown as MarketCommercialFulfillmentService);
  for(const field of ['requestKey','physicalHandoverConfirmed','amountMinor','providerReceiptId','paymentId','canIssue','vatCode'])
   expect(()=>controller.plan(req,order,{...input,[field]:'provided'})).toThrow(BadRequestException);
  expect(()=>controller.plan(req,order,{...input,lines:[{...input.lines[0],amountMinor:1}]})).toThrow(BadRequestException);
  expect(planPartialIssue).not.toHaveBeenCalled();
- controller.plan(req,order,input);
+ await controller.plan(req,order,input);
  expect(planPartialIssue).toHaveBeenCalledWith(req.user,order,{warehouseId:'warehouse',stageId:null},
   {proof:input.proof,sportsToken:undefined,lines:input.lines});
 });

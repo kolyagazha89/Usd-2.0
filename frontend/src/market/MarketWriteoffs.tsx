@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type FormEvent} from 'react';
 import {ArrowLeft,Plus,X} from 'lucide-react';
 import {ActionConfirmation} from '../ActionConfirmation';
 import {SearchableSelect} from '../admin/FormComponents';
@@ -71,7 +71,7 @@ function StockWriteoffs({operatorId,points,onChange,initialDocument,onCloseDocum
  const [busy,setBusy]=useState(false),[absent,setAbsent]=useState(false),[error,setError]=useState('');
  const [editingKey,setEditingKey]=useState(''),[searchRevision,setSearchRevision]=useState(0);
  const [page,setPage]=useState(0),[detailId,setDetailId]=useState(initialDocument??''),[freshReceipt,setFreshReceipt]=useState<WriteoffReceipt|null>(null);
- const heading=useRef<HTMLHeadingElement>(null),reviewTrigger=useRef<HTMLElement|null>(null),lock=useRef(false),mounted=useRef(false);
+ const heading=useRef<HTMLHeadingElement>(null),reviewButton=useRef<HTMLButtonElement>(null),restoreReviewFocus=useRef(false),lock=useRef(false),mounted=useRef(false);
  const warehouseId=selectedWarehouse||(active.length===1?active[0].id:'');
  const warehouse=active.find(p=>p.id===warehouseId);
  const list=usePublicResource<{items:WriteoffReceipt[];hasMore:boolean}>(endpoint+'?page='+page);
@@ -82,6 +82,9 @@ function StockWriteoffs({operatorId,points,onChange,initialDocument,onCloseDocum
  useEffect(()=>{if(initialDocument)setDetailId(initialDocument)},[initialDocument]);
  const view=pending?'pending':detailId?'detail':draft?'draft':'history';
  useEffect(()=>{if(view!=='history')heading.current?.focus({preventScroll:true})},[view]);
+ // The review footer is replaced by the confirmation. Restore focus only after
+ // React has mounted its new submit button, never to the detached trigger.
+ useLayoutEffect(()=>{if(!review&&restoreReviewFocus.current){restoreReviewFocus.current=false;reviewButton.current?.focus({preventScroll:true})}},[review]);
 
  function forget(intent:WriteoffIntent){
   const stored=decodePendingWriteoff(sessionStorage.getItem(storageKey));
@@ -151,7 +154,6 @@ function StockWriteoffs({operatorId,points,onChange,initialDocument,onCloseDocum
   event.preventDefault();if(busy||review)return;
   setValidation(true);setError('');
   if(!preview)return;
-  reviewTrigger.current=(event.nativeEvent as SubmitEvent).submitter;
   setReview({...preview,requestKey:editingKey||crypto.randomUUID()});
  }
  function pick(sku:WriteoffSku){
@@ -202,10 +204,10 @@ function StockWriteoffs({operatorId,points,onChange,initialDocument,onCloseDocum
     </ul>}
    </fieldset>
    {review?<ActionConfirmation title="Подтвердите списание" description={`${warehouse?.name??'Выбранный склад'} · ${total(review)} шт. Остатки изменятся сразу.`}
-    busy={busy} trigger={reviewTrigger.current} confirmLabel="Провести списание" onConfirm={()=>void submit(review)} onCancel={()=>setReview(null)}/>:
+    busy={busy} confirmLabel="Провести списание" onConfirm={()=>void submit(review)} onCancel={()=>{restoreReviewFocus.current=true;setReview(null)}}/>:
     <footer><strong aria-live="polite">{preview?'К списанию: '+total(preview)+' шт.':'Укажите позиции и причину'}</strong>
      <div className="usd-writeoff-actions"><button type="button" className="secondary-button" onClick={cancel}>Отмена</button>
-      <button type="submit" className="primary-button">Проверить списание</button></div>
+      <button ref={reviewButton} type="submit" className="primary-button">Проверить списание</button></div>
     </footer>}
    {validation&&!preview&&!review&&<p role="alert">Проверьте склад, причину и количество в пределах свободного остатка.</p>}
   </form>}

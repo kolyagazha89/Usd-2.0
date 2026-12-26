@@ -9,6 +9,20 @@ import { PrepareUploadDto, CompleteUploadDto } from './dto/prepare-upload.dto';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { MediaTargetType } from './media-target-type';
 
+// The role ID alone is not an upload grant: self-service complete/upload routes
+// are accessible to anyone so owners can finish their own media uploads.
+function canCreateSiteMedia(request: AuthenticatedRequest): boolean {
+  const permissions = request.user.customRole?.permissions;
+  if (!request.user.customRoleId || !permissions || typeof permissions !== 'object') return false;
+  const media = (permissions as Record<string, unknown>).media;
+  if (Array.isArray(media)) return media.includes('create') || media.includes('*');
+  if (media && typeof media === 'object') {
+    const value = (media as Record<string, unknown>).create;
+    return value === true || value === '*';
+  }
+  return false;
+}
+
 @Controller('media')
 export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
@@ -21,7 +35,7 @@ export class MediaController {
       body.targetType,
       body.targetId,
       body.contentType,
-      Boolean(request.user.customRoleId),
+      canCreateSiteMedia(request),
     );
   }
 
@@ -135,12 +149,12 @@ export class MediaController {
       uploadToken,
       body,
       contentType,
-      Boolean(request.user.customRoleId),
+      canCreateSiteMedia(request),
     );
   }
 
   @Post('complete')
   complete(@Req() request: AuthenticatedRequest, @Body() body: CompleteUploadDto) {
-    return this.mediaService.complete(request.user.sub, request.user.role, body.uploadToken, Boolean(request.user.customRoleId));
+    return this.mediaService.complete(request.user.sub, request.user.role, body.uploadToken, canCreateSiteMedia(request));
   }
 }

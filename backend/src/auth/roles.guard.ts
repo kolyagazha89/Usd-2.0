@@ -53,6 +53,8 @@ function actionFor(request: Request): PermissionAction {
   if (method === 'DELETE') return 'delete';
   if (method === 'PUT' || method === 'PATCH') return 'update';
   const path = permissionPath(request);
+  // Merging brands rewrites existing catalog entries and removes the source.
+  if (method === 'POST' && path === '/site-settings/component-brands/merge') return 'update';
   if (/(publish|unpublish|close|open|cancel|restore|activate|deactivate|status|verify|resolve|revoke|approve|reject|toggle|commit|rollback)/.test(path)) return 'update';
   return 'create';
 }

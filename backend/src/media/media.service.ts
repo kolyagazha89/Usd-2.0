@@ -22,6 +22,8 @@ import { validateImageBytes, validateDocxBytes, validatePdfBytes } from './media
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const isVersionedDocumentTarget = (id: string) => id.startsWith('legal-document-') ||
+  (id.startsWith('rules-draft-') && !isManagedEditorialPhoto(id));
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PROOF_TYPE = MediaTargetType.EXTERNAL_ACHIEVEMENT_PROOF;
 const PDF_TYPE = 'application/pdf';
@@ -300,6 +302,13 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (!car) throw new ForbiddenException('Нет доступа к автомобилю');
   }
 
+  private async assertImmutableTargetAvailable(targetType: MediaTargetType, targetId: string) {
+    if (targetType === MediaTargetType.SITE_ASSET && (isVersionedDocumentTarget(targetId) || targetId.startsWith('team-post-')) &&
+        await this.prisma.mediaUpload.findFirst({where:{targetType,targetId,completedAt:{not:null}},select:{id:true}})) {
+      throw new ConflictException(isVersionedDocumentTarget(targetId) ? 'Документ этой версии уже загружен. Создайте новую версию.' : 'Эта фотография уже загружена. Добавьте новую.');
+    }
+  }
+
   async prepare(userId: string, role: string, targetType: MediaTargetType, targetId: string, contentType: string, canManageSiteAssets = false) {
     this.assertWritableMediaMode();
     if (targetType === MediaTargetType.SITE_ASSET && (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId) || isManagedEditorialPhoto(targetId)) &&
@@ -309,6 +318,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (!isAllowedType(contentType.toLowerCase(), targetType)) throw new BadRequestException('Разрешены JPG, PNG, WebP и DOCX для регламентов сайта');
     if (targetType === PROOF_TYPE && targetId === 'me') targetId = userId;
     await this.ensureTargetAccess(userId, role, targetType, targetId, canManageSiteAssets);
+    await this.assertImmutableTargetAvailable(targetType, targetId);
     // Even ADMIN must upload the new profile's avatar to its canonical ID.
     // A source alias is read-only; completion performs a separate locked recheck.
     if (targetType === MediaTargetType.PARTICIPANT_PHOTO) {
@@ -344,7 +354,12 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
 
   private async headObject(key: string) {
     const url = this.presignedUrl('HEAD', key, null, 60);
-    const response = await fetch(url, { method: 'HEAD' });
+    let response: Response;
+    try {
+      response = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(7000) });
+    } catch {
+      throw new ServiceUnavailableException('Временная ошибка проверки файла в хранилище');
+    }
     if (!response.ok) throw new BadRequestException('Файл не найден в S3 после загрузки');
     return {
       size: Number(response.headers.get('content-length') ?? '0'),
@@ -607,6 +622,9 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     if (targetType === PROOF_TYPE) throw new ForbiddenException('Подтверждение доступно только через защищённую выдачу');
     // Even draft previews stay behind authenticated /media/private-file.
     if (targetId.startsWith('team-post-') || isGaragePhotoTarget(targetId) || isMarketPhotoTarget(targetId) || isManagedEditorialPhoto(targetId)) throw new ForbiddenException('Фото черновиков доступны только через защищённую выдачу');
+    // A delegated media viewer must not bypass the ADMIN-only private document route.
+    if (targetType === MediaTargetType.SITE_ASSET && isVersionedDocumentTarget(targetId) && role !== 'ADMIN')
+      throw new ForbiddenException('Нет доступа к закрытым файлам сайта');
     await this.ensureTargetAccess(userId, role, targetType, targetId, canManageSiteAssets, false, true);
 
     const upload = await this.prisma.mediaUpload.findFirst({
@@ -889,14 +907,22 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Недействительная загрузка');
     }
     await this.ensureTargetAccess(userId, role, upload.targetType, upload.targetId, canManageSiteAssets);
+    await this.assertImmutableTargetAvailable(upload.targetType, upload.targetId);
     if (upload.contentType !== contentType.toLowerCase()) {
       throw new BadRequestException('Тип загруженного файла не совпадает с заявленным');
     }
-    const response = await fetch(this.presignedUrl('PUT', upload.objectKey, upload.contentType, 120), {
-      method: 'PUT',
-      headers: { 'Content-Type': upload.contentType },
-      body: body as unknown as BodyInit,
-    });
+    const url = this.presignedUrl('PUT', upload.objectKey, upload.contentType, 120);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': upload.contentType },
+        body: body as unknown as BodyInit,
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      throw new ServiceUnavailableException('Хранилище временно не приняло файл');
+    }
     if (!response.ok) {
       // Never return storage XML, internal bucket/endpoint names or signed URL
       // fragments to an upload client. The status is sufficient for a
@@ -913,6 +939,7 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
     const upload = await this.findUpload(uploadToken);
     if (!upload || upload.userId !== userId && role !== 'ADMIN' || upload.completedAt || upload.expiresAt < new Date()) throw new BadRequestException('Недействительная загрузка');
     await this.ensureTargetAccess(userId, role, upload.targetType, upload.targetId, canManageSiteAssets);
+    await this.assertImmutableTargetAvailable(upload.targetType, upload.targetId);
     // Fail before publishing to S3; retain the transactional, lock-protected
     // recheck below for a merge that races with upload verification.
     if (upload.targetType === MediaTargetType.PARTICIPANT_PHOTO) {
@@ -958,6 +985,18 @@ export class MediaService implements OnModuleInit, OnModuleDestroy {
           where:{sourceId:upload.targetId},select:{sourceId:true},
         });
         if(alias)throw new ConflictException('Нельзя изменить фото объединённого исторического профиля.');
+      }
+      if(upload.targetType===MediaTargetType.SITE_ASSET&&upload.targetId.startsWith('team-post-')){
+        // A gallery review stores target IDs, not upload-row IDs. A second
+        // completion for that ID could replace the approved image otherwise.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'team-photo:'+upload.targetId}))`;
+        if(await tx.mediaUpload.findFirst({where:{targetType:upload.targetType,targetId:upload.targetId,completedAt:{not:null}},select:{id:true}}))
+          throw new ConflictException('Эта фотография уже загружена. Добавьте новую.');
+      }
+      if(upload.targetType===MediaTargetType.SITE_ASSET&&isVersionedDocumentTarget(upload.targetId)){
+        await lockSiteSettings(tx);
+        if(await tx.mediaUpload.findFirst({where:{targetType:upload.targetType,targetId:upload.targetId,completedAt:{not:null}},select:{id:true}}))
+          throw new ConflictException('Документ этой версии уже загружен. Создайте новую версию.');
       }
       if(upload.targetType===MediaTargetType.SITE_ASSET&&isManagedEditorialPhoto(upload.targetId)){
         await lockSiteSettings(tx);
