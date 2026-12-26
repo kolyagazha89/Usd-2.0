@@ -10,8 +10,15 @@ archive="$1"
 image="$2"
 [[ -f "$archive" && ! -L "$archive" && -s "$archive" ]] || { echo 'Backup must be a nonempty regular file (not a symlink)' >&2; exit 1; }
 [[ "$image" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$ ]] || { echo 'Invalid candidate image reference' >&2; exit 1; }
-for tool in docker openssl date du df awk sort; do command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }; done
+for tool in docker openssl date du df awk python3 timeout stat mktemp; do command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }; done
 docker image inspect "$image" >/dev/null || { echo 'Candidate API image not found locally' >&2; exit 1; }
+# The production verifier is root-owned. Execute only its equally trusted
+# sibling, never a helper selected by operator input or the caller's cwd.
+helper="$(dirname -- "${BASH_SOURCE[0]}")/rehearse-schema-data-check.py"
+[[ -f "$helper" && ! -L "$helper" && "$(stat -c %u "$helper")" == "$(stat -c %u "${BASH_SOURCE[0]}")" ]] &&
+  (( (8#$(stat -c %a "$helper") & 022) == 0 )) ||
+  { echo 'Missing or untrusted disposable data integrity verifier' >&2; exit 1; }
+
 available_mb="$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)"
 [[ "$available_mb" =~ ^[0-9]+$ && "$available_mb" -ge 1536 ]] ||
   { echo 'Insufficient memory for isolated PostgreSQL/Prisma restore rehearsal' >&2; exit 1; }
@@ -36,9 +43,14 @@ url="postgresql://usd:${password}@${db}:5432/usd?schema=public"
 network_created=0
 volume_created=0
 container_created=0
+baseline=""
 cleanup() {
   local status=$? cleanup_failed=0
   trap - EXIT
+  if [[ -n "$baseline" ]] && ! rm -f -- "$baseline"; then
+    echo 'CRITICAL: private rehearsal baseline cleanup failed' >&2
+    cleanup_failed=1
+  fi
   # The disposable volume contains a FULL copy of production personal data.
   # A cleanup failure must never be reported as a successful rehearsal.
   if [[ "$container_created" == 1 ]] && ! docker rm -f "$db" >/dev/null 2>&1; then
@@ -57,7 +69,7 @@ cleanup() {
     echo 'Migration rehearsal cleanup failed; remove isolated resources securely before approving any release' >&2
     [[ "$status" != 0 ]] || status=1
   elif [[ "$status" == 0 ]]; then
-    echo 'PASS: PostgreSQL 18 archive restored; Prisma migrations applied; existing row counts preserved; disposable database and volume securely removed.'
+    echo 'PASS: PostgreSQL 18 archive restored; Prisma migrations applied; existing original-column values, row multiplicity and Prisma history preserved; disposable database and volume securely removed.'
   fi
   exit "$status"
 }
@@ -67,7 +79,7 @@ if docker volume inspect "$volume" >/dev/null 2>&1 || docker network inspect "$n
   echo 'Disposable resource name already exists; refusing to reuse it' >&2
   exit 1
 fi
-docker network create --internal "$network" >/dev/null
+docker network create --internal --label usd.migration.disposable=true "$network" >/dev/null
 network_created=1
 docker volume create --label usd.migration.disposable=true "$volume" >/dev/null
 volume_created=1
@@ -86,22 +98,15 @@ done
 # --list alone cannot prove that the database objects and rows are restorable.
 docker exec -i "$db" pg_restore --exit-on-error --no-owner --no-acl -U usd -d usd < "$archive"
 docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -tAc 'SELECT 1' | grep -qx 1
-# Capture exact row counts for every pre-existing application table. A
-# migration which silently drops a table or loses rows must not be approved
-# merely because Prisma reports a clean schema. New tables are allowed; a
-# deliberate data-moving migration requires separate manual review.
-count_query="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -tAc \
-  "SELECT string_agg(format('SELECT %L AS table_name, count(*) AS row_count FROM %I.%I', tablename, schemaname, tablename), ' UNION ALL ') FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'")"
-[[ -n "$count_query" ]] || { echo 'Restored archive contains no application tables' >&2; exit 1; }
-rows_before="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -tAc "$count_query" | LC_ALL=C sort)"
-[[ -n "$rows_before" ]] || { echo 'Cannot count rows in restored archive' >&2; exit 1; }
+# The baseline contains only private metadata, counts and hashes. The helper
+# reads the disposable DB through a strictly bounded, read-only session.
+# A migration that changes original values, deletes rows, or drops/renames old
+# relations/columns must not pass merely because final counts happen to match.
+baseline="$(mktemp)"
+python3 -I -B "$helper" snapshot "$db" "$baseline"
 # Candidate image gets only an ephemeral DATABASE_URL; no production env file.
 docker run --pull never --rm --memory=512m --memory-swap=512m --network "$network" -e "DATABASE_URL=$url" --entrypoint npx "$image" prisma migrate deploy
 docker run --pull never --rm --memory=512m --memory-swap=512m --network "$network" -e "DATABASE_URL=$url" --entrypoint npx "$image" prisma migrate status
-rows_after="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -tAc "$count_query" | LC_ALL=C sort)"
-[[ "$rows_after" == "$rows_before" ]] || {
-  echo 'Migration rehearsal changed row counts or removed a pre-existing table; manual data migration review required' >&2
-  exit 1
-}
+python3 -I -B "$helper" verify "$db" "$baseline"
 docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U usd -d usd -tAc 'SELECT 1' | grep -qx 1
 # Success is reported by the EXIT trap only after all disposable resources are removed.

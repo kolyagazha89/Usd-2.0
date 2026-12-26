@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit regressions for additive-only automated schema policy (no Docker)."""
 import importlib.util
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -39,7 +40,9 @@ class SafeSqlTests(unittest.TestCase):
                 changes.append("M\t" + old_path)
             bodies = {old_path: old_body, **files}
             with patch.object(module, "run", side_effect=[
-                "\n".join(changes), old_path, "\n".join(paths),
+                "\n".join(changes), "100644 blob "+"d"*40+"\t"+old_path,
+                "\n".join("100644 blob "+"d"*40+"\t"+path for path in paths),
+                *(str(len(body)) for body in files.values()),
             ]), patch.object(module.subprocess, "check_output",
                              side_effect=lambda args, **kw: bodies[args[-1].split(":", 1)[1]]), \
                  patch.object(module, "history", return_value=[
@@ -56,6 +59,7 @@ class SafeSqlTests(unittest.TestCase):
         applied = [{"name": name, "sha": expected[name], "finished": True,
                     "rolled_back": False} for name in names]
         self.assertEqual(check(candidate, applied=applied)[0], [])
+        self.assertEqual(check(candidate, applied=applied[:2])[0], sorted(names[2:]))
         # Unknown legacy upload types break older Prisma clients. Fail both
         # before SQL and on a recovery attempt after successful migration.
         for value in ("f", "", "unexpected"):
@@ -77,6 +81,198 @@ class SafeSqlTests(unittest.TestCase):
                 check(files)
         with self.assertRaises(ValueError):
             check(candidate, changed_history=True)
+
+    @staticmethod
+    def _ordinary_names(count):
+        return [f"2027010100{i // 60:02}{i % 60:02}_bundle_{i:02}" for i in range(count)]
+
+    @classmethod
+    def _ordinary_files(cls, count):
+        return {name: f'CREATE TABLE "New_{i}" ("id" TEXT PRIMARY KEY);'.encode()
+                for i, name in enumerate(cls._ordinary_names(count))}
+
+    @staticmethod
+    def _row(name, body, **kwargs):
+        return {"name": name, "sha": module.hashlib.sha256(body).hexdigest(),
+                "finished": True, "rolled_back": False, **kwargs}
+
+    def _bundle(self, files, *, applied=(), old_name="20261226000000_previous", changes=None,
+                before_paths=None, after_paths=None, sizes=None, tree_entries=None, old_tree_entries=None, history=None, show_calls=None):
+        # Complete migration_state validation using an immutable tree fixture.
+        # Only Git object transport and the isolated DB history read are mocked.
+        prefix="backend/prisma/migrations/"
+        path=lambda name: prefix+name+"/migration.sql"
+        old_body=b'CREATE TABLE "Old" ("id" TEXT PRIMARY KEY);'
+        bodies={path(old_name):old_body,**{path(name):body for name,body in files.items()}}
+        old,new="a"*40,"b"*40
+        default_changes=["A\t"+path(name) for name in files]+["M\tbackend/prisma/schema.prisma"]
+        default_history=[self._row(old_name,old_body),*applied]
+        if show_calls is None: show_calls=[]
+        def fake_run(*args):
+            operation=args[3]
+            if operation=="diff": return "\n".join(default_changes if changes is None else changes)
+            if operation=="ls-tree":
+                previous=old in args
+                paths=([path(old_name)] if before_paths is None else before_paths) if previous else (list(bodies) if after_paths is None else after_paths)
+                overrides=old_tree_entries if previous else tree_entries
+                return "\n".join((overrides or {}).get(selected,"100644 blob "+"d"*40+"\t"+selected) for selected in paths)
+            if operation=="cat-file":
+                selected=args[-1].split(":",1)[1]
+                return str((sizes or {}).get(selected,len(bodies[selected])))
+            self.fail(f"Unexpected command {operation}")
+        def fake_show(args,**kw):
+            selected=args[-1].split(":",1)[1]
+            show_calls.append(selected)
+            return bodies[selected]
+        with patch.object(module,"run",side_effect=fake_run),patch.object(module.subprocess,"check_output",side_effect=fake_show), \
+                patch.object(module,"history",return_value=default_history if history is None else history):
+            return module.migration_state(old,new,"db")
+
+    def test_seven_and_sixty_four_additive_files_real_git_objects(self):
+        self.assertEqual(module.MAX_ADDITIVE_MIGRATIONS,64)
+        with tempfile.TemporaryDirectory() as directory:
+            repo=Path(directory)
+            def git(*args):
+                return subprocess.check_output(["git","-C",str(repo),*args],stderr=subprocess.DEVNULL,text=True).strip()
+            def write(name,body):
+                migration=repo/"backend/prisma/migrations"/name/"migration.sql"
+                migration.parent.mkdir(parents=True,exist_ok=True); migration.write_bytes(body)
+            git("init","-q")
+            old_name="20261226000000_previous"; old_body=b'CREATE TABLE "Old" ("id" TEXT PRIMARY KEY);'
+            write(old_name,old_body)
+            git("add","."); git("-c","user.name=fixture","-c","user.email=fixture@example.invalid","commit","-qm","old")
+            old=git("rev-parse","HEAD")
+            for count in (7,64):
+                candidate=self._ordinary_files(count)
+                for name,body in candidate.items(): write(name,body)
+                git("add","."); git("-c","user.name=fixture","-c","user.email=fixture@example.invalid","commit","-qm",f"candidate {count}")
+                new=git("rev-parse","HEAD")
+                before=[self._row(old_name,old_body)]
+                with self.subTest(count=count),patch.object(module,"SOURCE",repo),patch.object(module,"history",return_value=before):
+                    pending,expected=module.migration_state(old,new,"isolated-db")
+                    self.assertEqual(pending,sorted(candidate))
+                    self.assertEqual(len(expected),count+1)
+                    self.assertEqual(expected[old_name],module.hashlib.sha256(old_body).hexdigest())
+                # Preserve the existing partial apply and fully applied reconcile
+                # behavior, without attempting SQL or pin mutations in --check.
+                applied=[self._row(name,body) for name,body in candidate.items()]
+                for n in (1,count-1,count):
+                    with self.subTest(count=count,applied=n),patch.object(module,"SOURCE",repo), \
+                            patch.object(module,"history",return_value=[*before,*applied[:n]]):
+                        self.assertEqual(module.migration_state(old,new,"isolated-db")[0],sorted(list(candidate)[n:]))
+
+    def test_ordinary_file_count_limit_and_no_cumulative_grammar_bypass(self):
+        with self.assertRaisesRegex(ValueError,"1-64"):
+            self._bundle(self._ordinary_files(65))
+        cases=(b'DROP TABLE "Participant";',b'CREATE FUNCTION evil() RETURNS void AS $$ BEGIN END $$ LANGUAGE plpgsql;',
+               b'CREATE TABLE "T" ("id" TEXT;',b'\xffinvalid UTF-8',
+               b'CREATE INDEX "CrossFileIndex" ON "New_0"("id");',
+               b'ALTER TABLE "New_0" ADD CONSTRAINT "CrossFileForeign" FOREIGN KEY ("id") REFERENCES "Old"("id") ON DELETE CASCADE ON UPDATE CASCADE;')
+        for malformed in cases:
+            ordinary=self._ordinary_files(7); name=list(ordinary)[4]; ordinary[name]=malformed
+            for applied in ([],[self._row(n,b) for n,b in list(ordinary.items())[:5]]):
+                with self.subTest(sql=malformed,applied=bool(applied)),self.assertRaises(ValueError):
+                    self._bundle(ordinary,applied=applied)
+
+    def test_actual_studio_seven_file_complex_bundle_still_refused(self):
+        root=Path(__file__).parents[2]/"backend/prisma/migrations"
+        studio={folder.name:(folder/"migration.sql").read_bytes() for folder in root.iterdir()
+                if folder.is_dir() and folder.name.startswith(("202612252","202612260")) and "_studio_" in folder.name}
+        self.assertEqual(len(studio),7)
+        with self.assertRaisesRegex(ValueError,"Nonstandard SQL|Unsafe|unsupported"):
+            self._bundle(studio,old_name="20261224000000_previous")
+
+    def test_aggregate_raw_byte_boundaries_before_loading_sql(self):
+        def pad(body,size): return body+b"\n--"+b"x"*(size-len(body)-3)
+        exact={n:pad(b,module.MAX_SQL_BYTES_PER_FILE) for n,b in self._ordinary_files(10).items()}
+        self.assertEqual(sum(map(len,exact.values())),module.MAX_SQL_BYTES_PER_BUNDLE)
+        self.assertEqual(len(self._bundle(exact)[0]),10)
+        larger={**exact, self._ordinary_names(11)[-1]:b'CREATE TABLE "Extra" ("id" TEXT);'}
+        shown=[]
+        with self.assertRaisesRegex(ValueError,"aggregate SQL byte limit"):
+            self._bundle(larger,show_calls=shown)
+        self.assertEqual(shown,[],"Large ordinary blobs are refused before git show")
+        name,body=next(iter(exact.items()))
+        with self.assertRaisesRegex(ValueError,"per-file byte limit"):
+            self._bundle({name:body+b"x"},show_calls=shown)
+        self.assertEqual(shown,[])
+        name,body=next(iter(self._ordinary_files(1).items()))
+        with self.assertRaisesRegex(ValueError,"differ from checked Git object size"):
+            self._bundle({name:body},sizes={"backend/prisma/migrations/"+name+"/migration.sql":len(body)-1})
+
+    def test_migration_blob_must_be_regular_not_symlink_or_other_type(self):
+        ordinary=self._ordinary_files(7)
+        name=list(ordinary)[4]
+        path="backend/prisma/migrations/"+name+"/migration.sql"
+        for entry in ("120000 blob "+"d"*40+"\t"+path,"040000 tree "+"d"*40+"\t"+path,
+                      "100644 blob "+"d"*40+"\t"+path+".different",
+                      "100644 blob "+"d"*40+"\t"+path+"\nextra"):
+            shown=[]
+            with self.subTest(entry=entry),self.assertRaisesRegex(ValueError,"immutable regular Git file|not an additive continuation|Malformed Prisma migration tree metadata"):
+                self._bundle(ordinary,tree_entries={path:entry},show_calls=shown)
+            self.assertEqual(shown,[])
+        historical="backend/prisma/migrations/20261226000000_previous/migration.sql"
+        for options in (
+            {"tree_entries":{historical:"120000 blob "+"d"*40+"\t"+historical}},
+            {"old_tree_entries":{historical:"120000 blob "+"d"*40+"\t"+historical}},
+            {"tree_entries":{historical:"100644 blob "+"e"*40+"\t"+historical}},
+            {"tree_entries":{historical:"100755 blob "+"d"*40+"\t"+historical}},
+        ):
+            with self.subTest(options=options),self.assertRaises(ValueError): self._bundle(ordinary,**options)
+
+    def test_aggregate_statement_boundaries_and_partial_reconcile_do_not_reset_budget(self):
+        def generate(counts):
+            return {name:"\n".join(f'ALTER TABLE "Old" ADD COLUMN "c_{i}_{j}" TEXT;' for j in range(count)).encode()
+                    for i,(name,count) in enumerate(zip(self._ordinary_names(len(counts)),counts))}
+        counts=[150]*13+[50]
+        self.assertEqual(sum(counts),module.MAX_STATEMENTS_PER_BUNDLE)
+        self.assertEqual(len(self._bundle(generate(counts))[0]),14)
+        over=generate([150]*13+[51])
+        for applied in ([],[self._row(n,b) for n,b in list(over.items())[:-1]]):
+            with self.subTest(applied=bool(applied)),self.assertRaisesRegex(ValueError,"aggregate SQL statement limit"):
+                self._bundle(over,applied=applied)
+        with self.assertRaisesRegex(ValueError,"excessively large SQL migration"):
+            self._bundle(generate([151]))
+
+    def test_aggregate_validation_work_bound_includes_table_items_not_just_statements(self):
+        def generate(counts):
+            return {name:(f'CREATE TABLE "ManyCols_{i}" ('+','.join(f'"c_{j}" TEXT' for j in range(n))+');').encode()
+                    for i,(name,n) in enumerate(zip(self._ordinary_names(len(counts)),counts))}
+        counts=[99]*60
+        self.assertEqual(2*sum(v+1 for v in counts),module.MAX_VALIDATION_UNITS_PER_BUNDLE)
+        self.assertEqual(len(self._bundle(generate(counts))[0]),60)
+        with self.assertRaisesRegex(ValueError,"aggregate SQL validation-work limit"):
+            self._bundle(generate([99]*59+[100]))
+
+    def test_ordinary_history_duplicates_missing_and_old_name_drift_fail(self):
+        ordinary=self._ordinary_files(7); names=list(ordinary); prefix="backend/prisma/migrations/"
+        path=lambda name:prefix+name+"/migration.sql"
+        old_name="20261226000000_previous"; old_body=b'CREATE TABLE "Old" ("id" TEXT PRIMARY KEY);'
+        old=self._row(old_name,old_body); known=[old,*[self._row(n,b) for n,b in list(ordinary.items())[:2]]]
+        changes=["A\t"+path(n) for n in names]
+        for options in (
+            {"changes":[*changes,changes[0]]}, {"changes":[*changes,"M\t"+path(old_name)]},
+            {"before_paths":[path(old_name),path(old_name)]},
+            {"after_paths":[path(old_name),*map(path,names),path(names[0])]},
+            {"after_paths":[path(old_name),*map(path,names[1:]),path("20270101000059_unreported")]},
+            {"after_paths":list(map(path,names))},
+            {"history":[*known,known[-1]]}, {"history":[{**old,"sha":"f"*64}]}, {"history":[]},
+            {"history":[old,{**known[1],"finished":False}]}, {"history":[old,{**known[1],"name":"unknown"}]},
+        ):
+            with self.subTest(options=options),self.assertRaises(ValueError): self._bundle(ordinary,**options)
+        # Completed newly-added files must form an exact chronological prefix.
+        # A missing earlier file with a later completed row is anomalous even
+        # if every recorded checksum is a candidate checksum.
+        self.assertEqual(self._bundle(ordinary,applied=known[1:])[0],sorted(names[2:]))
+        for applied in ([known[2]], [known[1],self._row(names[3],ordinary[names[3]])],
+                        [{**known[1],"rolled_back":True,"finished":False}, known[2]]):
+            with self.subTest(applied=applied),self.assertRaisesRegex(ValueError,"completed migration prefix"):
+                self._bundle(ordinary,applied=applied)
+        # Rolled-back records remain non-applied under existing policy; a
+        # retry still validates every candidate file and live finished history.
+        self.assertEqual(self._bundle(ordinary,history=[old,{**known[1],"rolled_back":True,"finished":False}])[0], sorted(ordinary))
+        with self.assertRaisesRegex(ValueError,"follow existing history"):
+            self._bundle({**ordinary,"20260101000000_out_of_order":b'CREATE TABLE "Wrong" ("id" TEXT);'})
 
     def test_schema_pin_is_atomic_in_systemd_writable_root_state(self):
         service = Path(__file__).with_name("usd-auto-deploy.service").read_text()

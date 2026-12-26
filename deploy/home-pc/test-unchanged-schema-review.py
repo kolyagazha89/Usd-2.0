@@ -15,11 +15,13 @@ NAME = '20261117090000_fixture'
 PATH = 'backend/prisma/migrations/'+NAME+'/migration.sql'
 SQL = b'CREATE TABLE "Fixture" ("id" TEXT);'
 ROW = {'name': NAME, 'sha': hashlib.sha256(SQL).hexdigest(), 'finished': True, 'rolled_back': False}
+BLOB = hashlib.sha1(b'blob ' + str(len(SQL)).encode() + b'\0' + SQL).hexdigest()
+TREE_ENTRY = f'100644 blob {BLOB}\t{PATH}'
 
 
 class UnchangedSchemaReview(unittest.TestCase):
     def review(self, *, mode='--check', rows=None, health='healthy', old_tree=TREE,
-               policy=TREE, api_image=None, paths=PATH):
+               policy=TREE, api_image=None, paths=TREE_ENTRY):
         with ExitStack() as stack:
             source = Mock()
             source.is_symlink.return_value = False
@@ -70,7 +72,8 @@ class UnchangedSchemaReview(unittest.TestCase):
                 self.review(**options)
 
     def test_unhealthy_database_and_empty_trusted_history_are_rejected(self):
-        for options in ({'health': 'unhealthy'}, {'paths': ''}):
+        for options in ({'health': 'unhealthy'}, {'paths': ''},
+                        {'paths': TREE_ENTRY.replace('100644', '120000')}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 self.review(**options)
 

@@ -46,6 +46,12 @@ class StatusTests(unittest.TestCase):
             m.update_attempt(old, 'RELEASED', candidate=A, directory=self.directory, now=1001)
         self.assertEqual(m.read_status(self.directory, now=1001)['attempt'], current)
 
+    def test_schema_mutation_blocker_has_no_false_candidate_or_retry(self):
+        attempt=self.start()
+        m.update_attempt(attempt,'SCHEMA_MUTATION_UNRESOLVED',directory=self.directory,now=1001)
+        status=m.read_status(self.directory,now=1001)
+        self.assertEqual((status['phase'],status['retryable'],status['candidate'],status['completed']),('blocked',False,None,None))
+
     def test_completion_is_exact_candidate_not_latest_main(self):
         attempt = self.start()
         m.update_attempt(attempt, 'RELEASED', candidate=A, directory=self.directory, now=1001)

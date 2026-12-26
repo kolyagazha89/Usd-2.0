@@ -126,7 +126,7 @@ SH
 cat > "$WORK/release" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "${1:-}" != --protocol-version ]] || { echo 2; exit 0; }
+[[ "${1:-}" != --protocol-version ]] || { echo "${USD_TEST_RELEASE_PROTOCOL:-3}"; exit 0; }
 # The builder must not release its exclusive lock before invoking the helper.
 [[ "${USD_DEPLOY_LOCK_HELD:-0}" == 1 && "${USD_LOCAL_SECOND_DISK_APPROVED:-0}" == 1 ]]
 [[ "$(readlink /proc/self/fd/9)" == "$USD_TEST_WORK/lock" ]]
@@ -152,10 +152,19 @@ set -euo pipefail
 [[ "${USD_DEPLOY_LOCK_HELD:-0}" == 1 ]] || exit 1
 [[ "${USD_TEST_FAIL_SAFE_MIGRATION:-0}" != 1 ]] || exit 1
 echo "$1:$2:$3" >> "$USD_TEST_WORK/migration.log"
-if [[ "$1" == "--apply" ]]; then
+intent="$USD_TEST_WORK/state/schema-mutation-intent.json"
+if [[ "$1" == "--prepare-intent" ]]; then
+  [[ -f "$USD_TEST_WORK/ready-to-migrate" && ! -e "$intent" ]] || exit 1
+  printf '%064d\n' 42 > "$intent"
+  chmod 600 "$intent"
+  [[ "${USD_TEST_INTERRUPT_PREPARE:-0}" != 1 ]] || { kill -TERM "$PPID"; exit 143; }
+  printf '%064d\n' 42
+elif [[ "$1" == "--apply" ]]; then
+  [[ "${USD_SCHEMA_MUTATION_TOKEN:-}" == "$(cat "$intent")" ]] || exit 1
   if [[ "${USD_TEST_INTERRUPT_APPLY:-0}" == 1 ]]; then kill -TERM "$PPID"; exit 143; fi
   [[ -f "$USD_TEST_WORK/ready-to-migrate" ]] || exit 1
   git -C "$USD_TEST_WORK/source" rev-parse "$2:backend/prisma" > "$USD_TEST_WORK/state/schema-pin"
+  if [[ "${USD_TEST_UNRESOLVED_SUCCESS:-0}" != 1 ]]; then rm -f "$intent"; fi
 fi
 SH
 cat > "$WORK/media-verify" <<'SH'
@@ -379,6 +388,13 @@ export USD_TEST_MAIN_SHA="$NEWER"
 bash "$WORK/builder" > "$WORK/frontend-change.log"
 grep -q "^$NEWER 1$" "$WORK/ci.log"
 grep -q "^$NEWER$" "$WORK/releases.log"
+# An executor missing global schema-intent refusal is incompatible with the
+# upgraded controller, including an interrupted partial helper installation.
+printf 'USD_IMAGE_TAG=%s\n' "$NEW" > "$WORK/deploy.env"
+lines="$(wc -l < "$WORK/releases.log")"
+USD_TEST_RELEASE_PROTOCOL=2 bash "$WORK/builder" > "$WORK/old-executor-protocol.log" 2>&1 && exit 1
+assert_reason HELPER_UPGRADE_REQUIRED
+[[ "$(wc -l < "$WORK/releases.log")" == "$lines" ]]
 # Schema change is automatically approved ONLY after CI and full preflight;
 # the root-owned migrator is expected to enforce additive SQL and live history.
 printf 'USD_IMAGE_TAG=%s\n' "$NEWER" > "$WORK/deploy.env"
@@ -395,7 +411,9 @@ rm -f "$WORK/ready-to-migrate"
 bash "$WORK/builder" > "$WORK/automatic-migration.log"
 grep -q "^preflight:$MIGRATED$" "$WORK/migration.log"
 grep -q "^--check:$MIGRATED:$NEWER$" "$WORK/migration.log"
+grep -q "^--prepare-intent:$MIGRATED:$NEWER$" "$WORK/migration.log"
 grep -q "^--apply:$MIGRATED:$NEWER$" "$WORK/migration.log"
+[[ ! -e "$WORK/state/schema-mutation-intent.json" ]]
 [[ "$(tail -n 1 "$WORK/releases.log")" == "$MIGRATED" ]]
 [[ "$(cat "$WORK/state/schema-pin")" == "$("$REAL_GIT" -C "$WORK/source" rev-parse HEAD:backend/prisma)" ]]
 # A failed safe-schema policy must refuse to back up/migrate or publish.
@@ -413,12 +431,47 @@ bash "$WORK/builder" > "$WORK/rechecked-migration.log"
 assert_reason RELEASED
 [[ "$(wc -l < "$WORK/releases.log")" -eq "$((before+1))" ]]
 unset USD_TEST_FAIL_SAFE_MIGRATION
-# Killing the parent during an apply must leave durable mutation intent.
+# Killing the parent at either prepare or apply must leave durable mutation
+# intent, independent of the per-candidate failed-release-sha.
+for boundary in PREPARE APPLY; do
+  printf 'USD_IMAGE_TAG=%s\n' "$NEWER" > "$WORK/deploy.env"
+  printf '%s\n' "$SCHEMA" > "$WORK/state/schema-pin"
+  rm -f "$WORK/state/failed-release-sha"
+  env "USD_TEST_INTERRUPT_$boundary=1" bash "$WORK/builder" > "$WORK/interrupted-$boundary.log" 2>&1 && exit 1
+  [[ "$(cat "$WORK/state/failed-release-sha")" == "$MIGRATED" ]]
+  [[ -f "$WORK/state/schema-mutation-intent.json" ]]
+  docker_before="$(wc -l < "$WORK/docker.log")"
+  bash "$WORK/builder" > "$WORK/interrupted-retry-$boundary.log" 2>&1 && exit 1
+  assert_reason SCHEMA_MUTATION_UNRESOLVED
+  [[ "$(wc -l < "$WORK/docker.log")" == "$docker_before" ]]
+  # The marker is globally authoritative even when the ordinary failed SHA is
+  # missing or points somewhere else, main advances, and .env already equals
+  # the advanced revision. No ALREADY_CURRENT shortcut or Docker access.
+  printf '%s\n' "$NEWER" > "$WORK/state/failed-release-sha"
+  printf 'USD_IMAGE_TAG=%s\n' "$NEWER" > "$WORK/deploy.env"
+  printf '%s\n' "$NEWER" > "$WORK/source/.git/FETCH_HEAD"
+  USD_TEST_MAIN_SHA="$NEWER" bash "$WORK/builder" > "$WORK/interrupted-main-advanced-$boundary.log" 2>&1 && exit 1
+  assert_reason SCHEMA_MUTATION_UNRESOLVED
+  [[ "$(wc -l < "$WORK/docker.log")" == "$docker_before" ]]
+  [[ "$(cat "$WORK/state/failed-release-sha")" == "$NEWER" ]]
+  # Isolated fixture only: clean up to exercise the other crash boundary.
+  rm -f "$WORK/state/schema-mutation-intent.json"
+  printf '%s\n' "$MIGRATED" > "$WORK/source/.git/FETCH_HEAD"
+done
+# A successful exit code without durable completion is not authority to
+# remove the failed-release guard or start the application switch.
 printf 'USD_IMAGE_TAG=%s\n' "$NEWER" > "$WORK/deploy.env"
 printf '%s\n' "$SCHEMA" > "$WORK/state/schema-pin"
 rm -f "$WORK/state/failed-release-sha"
-USD_TEST_INTERRUPT_APPLY=1 bash "$WORK/builder" > "$WORK/interrupted-apply.log" 2>&1 && exit 1
+lines="$(wc -l < "$WORK/releases.log")"
+USD_TEST_UNRESOLVED_SUCCESS=1 bash "$WORK/builder" > "$WORK/unresolved-success.log" 2>&1 && exit 1
+assert_reason SCHEMA_MUTATION_UNRESOLVED
+[[ "$(wc -l < "$WORK/releases.log")" == "$lines" ]]
 [[ "$(cat "$WORK/state/failed-release-sha")" == "$MIGRATED" ]]
-bash "$WORK/builder" > "$WORK/interrupted-retry.log" 2>&1 && exit 1
-assert_reason QUARANTINED
-echo 'Published image pulls, schema transition backup/restore/migrate, refusal and quarantine tests passed'
+[[ -f "$WORK/state/schema-mutation-intent.json" ]]
+rm -f "$WORK/state/schema-mutation-intent.json"
+ln -s "$WORK/missing-target" "$WORK/state/schema-mutation-intent.json"
+bash "$WORK/builder" > "$WORK/dangling-intent.log" 2>&1 && exit 1
+assert_reason SCHEMA_MUTATION_UNRESOLVED
+[[ -L "$WORK/state/schema-mutation-intent.json" ]]
+echo 'Published image pulls, schema transition backup/restore/migrate, refusal, durable intent and quarantine tests passed'

@@ -37,7 +37,7 @@ for protected in "$STATUS_HELPER" "$ROOT/.env" \
   "$ROOT/compose.yaml" "$ROOT/compose.local.yaml" \
   "$STATE/built-sha" "$STATE/schema-approved-sha" "$STATE/release-approved-sha" \
   "$STATE/deployed-sha" "$STATE/failed-release-sha" \
-  "$STATE/initial-preflight" \
+  "$STATE/initial-preflight" "$STATE/schema-mutation-intent.json" \
   /etc/usd-release-approved "$TRUSTED_DIR"; do
   [[ ! -e "$protected" && ! -L "$protected" ]] ||
     { echo "Existing deployment state at $protected; refusing destructive mock rehearsal" >&2; exit 1; }
@@ -61,7 +61,7 @@ cleanup() {
     "$ROOT/compose.yaml" "$ROOT/compose.local.yaml" \
     "$STATE/built-sha" "$STATE/schema-approved-sha" "$STATE/release-approved-sha" \
     "$STATE/deployed-sha" "$STATE/failed-release-sha" /etc/usd-release-approved
-  rm -f -- "$STATE/initial-preflight"
+  rm -f -- "$STATE/initial-preflight" "$STATE/schema-mutation-intent.json"
   rm -f -- "$TEST_BACKUP_DIR"/release-"$NEW".*.dump
   rm -f -- "$SIGNATURE_VERIFIER" "$PUBLIC_VERIFIER" "$RESTORE_VERIFIER" "$DB_OFFSITE_VERIFIER" "$DB_OFFSITE_POLICY" "$MEDIA_VERIFIER" "$MEDIA_POLICY" "$LOCAL_VERIFIER"
   rm -rf -- "$TRUSTED_DIR" "$WORK"
@@ -412,6 +412,20 @@ if bash deploy/home-pc/release-approved.sh "$NEW" > "$WORK/duplicate-domain.log"
 grep -q 'duplicate or malformed deployment setting' "$WORK/duplicate-domain.log"
 sed -i '$d' "$ROOT/.env"
 [[ ! -s "$USD_TEST_LOG" ]]
+# An unresolved schema mutation independently blocks the explicit executor,
+# including preflight-only and the already-current shortcut. No runtime or
+# application failure marker may be changed by refusing this fixture.
+printf '%s\n' 'synthetic unresolved intent' > "$STATE/schema-mutation-intent.json"
+chmod 600 "$STATE/schema-mutation-intent.json"
+for args in "$NEW" "$NEW --preflight-only" "$OLD"; do
+  read -ra release_args <<< "$args"
+  if bash deploy/home-pc/release-approved.sh "${release_args[@]}" > "$WORK/unresolved-intent.log" 2>&1; then exit 1; fi
+  grep -q 'Unresolved durable schema mutation intent' "$WORK/unresolved-intent.log"
+  [[ ! -s "$USD_TEST_LOG" ]]
+done
+[[ "$(cat "$STATE/schema-mutation-intent.json")" == 'synthetic unresolved intent' ]]
+# Isolated fixture only: normal completed state has no active intent.
+rm -f -- "$STATE/schema-mutation-intent.json"
 # Compose gives inherited process env priority over --env-file. The release
 # helper must refuse even when its on-disk .env is perfectly valid.
 for override in APP_DOMAIN DATABASE_URL USD_IMAGE_TAG COMPOSE_FILE DOCKER_HOST; do
