@@ -508,6 +508,8 @@ async function retainedSeason(){
   const intake=await normal.siteSettings.findUnique({where:{id:'default'}});
   assert.equal(intake.legal.legalApproved,false);
   assert.equal(intake.registration.enabled,false);
+  assert.equal(intake.registration.venueDisqualificationSnapshot.stageId,second);
+  assert.deepEqual(intake.registration.venueDisqualificationSnapshot.records,signed.container.snapshot.disqualifications);
   const recovered=await planInstalledVenueStageImport(signed.container,signed.publicPem,env,normal,Date.now()+4*86400000);
   assert.equal(recovered.packageHash,plan.packageHash);
   assert.equal(await normal.participant.count(),people);
@@ -579,6 +581,9 @@ async function retainedSeason(){
    assert.equal((await collectVenueJournal(normal,env)).eventCount,0);
    await writeFile(pkg,JSON.stringify(fresh.container),{mode:0o600});
    assert.match(run('--apply-directory'),/"addedParticipants":300/);
+   const refreshedBans=(await normal.siteSettings.findUnique({where:{id:'default'}})).registration.venueDisqualificationSnapshot;
+   assert.equal(refreshedBans.generatedAt,fresh.container.snapshot.generatedAt);
+   assert.equal(refreshedBans.stageId,second);
    assert.equal(await normal.participant.count(),people+300);
    assert.equal(await normal.registration.count(),regCount);
    assert.match(run('--apply-directory'),/"replayed":true/);
