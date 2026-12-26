@@ -204,11 +204,11 @@ try{
  assert.equal(await db.marketCommercialFiscalReceipt.count(),1);
  assert.equal(x.fake.calls.filter(c=>c.method==='POST'&&c.path==='/v3/receipts').length,0);
  console.log('PASS independently verified prepayment, exact full package, operator and buyer boundaries, event/warehouse, expiry, out-of-stock rollback, once-only physical movement.');
- const [settled,repeat]=await Promise.all([svc.dispatchSettlement(x.order.id,handover.id,x.fake.merchant),svc.dispatchSettlement(x.order.id,handover.id,x.fake.merchant)]);
+ const [settled,repeat]=await Promise.all([svc.dispatchSettlement(admin,x.order.id,handover.id,x.fake.merchant),svc.dispatchSettlement(admin,x.order.id,handover.id,x.fake.merchant)]);
  assert.ok([settled,repeat].some(v=>v.fiscalState==='REGISTERED'));
  const posts=x.fake.calls.filter(c=>c.path==='/v3/receipts'&&c.method==='POST');assert.equal(posts.length,1);
  assert.equal(posts[0].headers.get('idempotence-key'),handover.fiscalOperationId);
- assert.equal((await svc.dispatchSettlement(x.order.id,handover.id,x.fake.merchant)).fiscalState,'REGISTERED');
+ assert.equal((await svc.dispatchSettlement(admin,x.order.id,handover.id,x.fake.merchant)).fiscalState,'REGISTERED');
  assert.equal((await svc.unsettled()).length,0);
  assert.equal(await db.marketCommercialFiscalReceipt.count(),2);
  console.log('PASS one native full-settlement POST, exact prepayment tender and independently verified fiscal evidence.');
@@ -251,7 +251,7 @@ try{
  assert.equal(issued[0].handoverId,issued[1].handoverId);
  assert.notEqual(issued[0].handoverId,issued[2].handoverId);
  assert.deepEqual((await svc.previewPickupProof(admin,a.desk,visit.proof,sportsToken)).orders.map(o=>o.id),[refundRace.order.id]);
- for(const [o,h] of [[a,aIssued],[b,issued[0]],[c,issued[2]]])assert.equal((await svc.dispatchSettlement(o.order.id,h.handoverId,o.fake.merchant)).fiscalState,'REGISTERED');
+ for(const [o,h] of [[a,aIssued],[b,issued[0]],[c,issued[2]]])assert.equal((await svc.dispatchSettlement(admin,o.order.id,h.handoverId,o.fake.merchant)).fiscalState,'REGISTERED');
 
  // Emulate the other commercial ledger's PRE_ISSUE_FULL admission under its identical row lock.
  // Start cancellation while physical gate is reading provider evidence, then assert final lock re-check.
@@ -294,9 +294,9 @@ try{
  const lostInput=await ready(lost);
  const lostH=await svc.handover(admin,lost.order.id,lost.desk,lostInput,lost.fake.merchant);
  lost.fake.behavior('LOST');
- assert.equal((await svc.dispatchSettlement(lost.order.id,lostH.handoverId,lost.fake.merchant)).fiscalState,'AWAITING');
+ assert.equal((await svc.dispatchSettlement(admin,lost.order.id,lostH.handoverId,lost.fake.merchant)).fiscalState,'AWAITING');
  assert.equal((await svc.reconcileSettlement(lost.order.id,lostH.handoverId,lost.fake.merchant)).fiscalState,'REVIEW');
- assert.equal((await svc.dispatchSettlement(lost.order.id,lostH.handoverId,lost.fake.merchant)).fiscalState,'REVIEW');
+ assert.equal((await svc.dispatchSettlement(admin,lost.order.id,lostH.handoverId,lost.fake.merchant)).fiscalState,'REVIEW');
  const unresolved=(await svc.unsettled())[0];
  assert.equal(unresolved.fiscalProviderId,null);assert.equal(unresolved.fiscalObservedProviderId,lost.fake.settlementId);
  assert.equal(unresolved.fiscalReviewCode,'UNATTRIBUTED_RECEIPT');
@@ -307,15 +307,15 @@ try{
  const pending=await paid();
  const pendingH=await svc.handover(admin,pending.order.id,pending.desk,await ready(pending),pending.fake.merchant);
  pending.fake.behavior('PENDING');
- assert.equal((await svc.dispatchSettlement(pending.order.id,pendingH.handoverId,pending.fake.merchant)).fiscalState,'AWAITING');
+ assert.equal((await svc.dispatchSettlement(admin,pending.order.id,pendingH.handoverId,pending.fake.merchant)).fiscalState,'AWAITING');
  pending.fake.register();
  assert.equal((await svc.reconcileSettlement(pending.order.id,pendingH.handoverId,pending.fake.merchant)).fiscalState,'REGISTERED');
  assert.equal(pending.fake.calls.filter(c=>c.path==='/v3/receipts'&&c.method==='POST').length,1);
  const stopped=await paid();
  const stoppedH=await svc.handover(admin,stopped.order.id,stopped.desk,await ready(stopped),stopped.fake.merchant);
  stopped.fake.canWrite(false);
- assert.equal((await svc.dispatchSettlement(stopped.order.id,stoppedH.handoverId,stopped.fake.merchant)).fiscalState,'NOT_SENT');
- assert.equal((await svc.dispatchSettlement(stopped.order.id,stoppedH.handoverId,stopped.fake.merchant)).fiscalState,'NOT_SENT');
+ assert.equal((await svc.dispatchSettlement(admin,stopped.order.id,stoppedH.handoverId,stopped.fake.merchant)).fiscalState,'NOT_SENT');
+ assert.equal((await svc.dispatchSettlement(admin,stopped.order.id,stoppedH.handoverId,stopped.fake.merchant)).fiscalState,'NOT_SENT');
  assert.equal(stopped.fake.calls.filter(c=>c.path==='/v3/receipts'&&c.method==='POST').length,0);
  console.log('PASS bound pending receipt reconciles through GET; rejected provider settings persist NOT_SENT without retrying.');
  process.env.USD_VENUE_LAN_MODE='true';await assert.rejects(svc.unsettled(),status(503));

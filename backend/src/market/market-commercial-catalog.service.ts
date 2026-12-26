@@ -3,16 +3,17 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import type {PrismaService} from '../prisma/prisma.service';
 import {commercialAdmissionAllowed,readLiveMerchantConfig} from './market-commercial-config';
-import {commercialStorefrontNavigationOpen,hasCommercialOperatorAcceptance,type MarketCommercialLaunchAuthority} from './market-commercial-launch-authority';
+import {commercialStorefrontNavigationOpen,hasCommercialOperatorAcceptance,MarketCommercialLaunchAuthority} from './market-commercial-launch-authority';
 import {assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
 import {loadCommercialFiscalClassifications} from './market-sku-fiscal.service';
 import {commercialBasketDetails} from './market-commercial-order.service';
-import {assertExpectedSkuAttributes,frozenSkuVariant} from './market-sku-attributes';
+import {assertExpectedSkuAttributes,frozenSkuVariant,normalizedSkuOption} from './market-sku-attributes';
 import {marketCurrency,maxUnitPriceMinor,orderPriceSnapshot} from './market-stock-policy';
 import {marketKey,marketPilotEnabled} from './market-reservation.service';
-import {readMarketStorefront,type MarketStorefront} from './market-storefront-policy';
+import {commercialModePresent,readMarketStorefront,type MarketStorefront} from './market-storefront-policy';
 import {colorMediaSelect,marketCatalogFilters,marketCatalogPageSize,projectMarketCatalogItem,projectMarketProduct,publicSelect} from './market-catalog.service';
 import {commercialDeliverySourceReady} from './delivery/commercial-delivery-draft';
+import {marketPhotoContentTypes,marketPhotoProduct} from './market-photo-policy';
 
 type Tx=Prisma.TransactionClient;type Actor=AuthenticatedRequest['user'];
 type Env=Readonly<Record<string,string|undefined>>;
@@ -148,6 +149,11 @@ export class MarketCommercialCatalogService{
    return work(tx,merchant.policyVersion,storefront);
   },readScope);
  }
+ /** Distinguish an installed but unused commercial module from a maintenance
+  * storefront with existing real orders. No historic order reference leaves the DB. */
+ async commercialModePresent(){
+  return commercialModePresent(this.db,this.env);
+ }
  async status(){
   const enabled=await this.scoped(false,async()=>true);
   return {enabled,storefrontOpen:enabled,commercial:true as const,sandbox:false as const};
@@ -176,6 +182,28 @@ export class MarketCommercialCatalogService{
    if(!row)return null;boundedMedia([row]);return projectMarketProduct(row);
   });
   if(!item)throw hidden();return item;
+ }
+ /** Internal byte-source grant for the existing public media controller, never a DTO.
+  * Use the same admission, documentary and eligible SKU snapshot as product(). A
+  * photo attached only to an inactive/non-admitted color must not become public. */
+ async publicPhoto(targetId:string):Promise<{objectKey:string;contentType:string}|null>{
+  const key=marketPhotoProduct(targetId);
+  if(!key)return null;
+  try{return await this.scoped<{objectKey:string;contentType:string}|null>(null,async(tx,version)=>{
+   const ids=await eligibleSkuIds(tx,version,[key]);
+   if(!ids.length)return null;
+   const asset={targetId,targetType:'SITE_ASSET' as const,completedAt:{not:null},contentType:{in:marketPhotoContentTypes}};
+   const file={targetId:true,targetType:true,completedAt:true,objectKey:true,contentType:true} as const;
+   const product=await tx.marketProduct.findUnique({where:{id:key},select:{
+    coverUpload:{select:file},colorMedia:{where:{photoUpload:asset},select:{colorKey:true,photoUpload:{select:file}}},
+    variants:{where:{id:{in:ids}},select:{color:true,size:true}},
+   }});
+   if(!product)return null;
+   const colors=new Set(product.variants.flatMap(({color,size})=>color&&size?[normalizedSkuOption(color)]:[]));
+   const usable=(upload:typeof product.coverUpload)=>upload?.targetId===targetId&&upload.targetType==='SITE_ASSET'&&upload.completedAt&&marketPhotoContentTypes.includes(upload.contentType);
+   const upload=usable(product.coverUpload)?product.coverUpload:product.colorMedia.find(row=>colors.has(row.colorKey)&&usable(row.photoUpload))?.photoUpload;
+   return upload?{objectKey:upload.objectKey,contentType:upload.contentType}:null;
+  });}catch(error){if(error instanceof ConflictException)return null;throw error;}
  }
  points(){return this.scoped<Point[]>([],publicPoints);}
  async receivingOptions(actor:Actor,input:unknown){
@@ -210,4 +238,10 @@ export class MarketCommercialCatalogService{
   });
   if(!options)throw unavailable();return options;
  }
+}
+
+/** The MediaModule does not register sales routes. Construct its read-only
+ * catalogue authorization through the same production launch predicate. */
+export function readCommercialPublicMarketPhoto(db:PrismaService,targetId:string,env:Env=process.env){
+ return new MarketCommercialCatalogService(db,new MarketCommercialLaunchAuthority(db,env),env).publicPhoto(targetId);
 }

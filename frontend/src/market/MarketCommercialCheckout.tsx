@@ -47,6 +47,7 @@ import {
 import "./market-commercial-checkout.css";
 
 export type MarketCommercialCheckoutProps = {
+  salesOpen?: boolean;
   buyerId: string;
   items: readonly CartLine[];
   localOptions: readonly LocalReceivingOption[];
@@ -471,6 +472,7 @@ function CheckoutSession({
   onRefreshCart,
   onOrders,
   onPendingChange,
+  salesOpen = true,
 }: MarketCommercialCheckoutProps & {
   source: CommercialItem[];
   scope: string;
@@ -492,6 +494,15 @@ function CheckoutSession({
     ),
     [point, setPoint] = useState<CommercialPoint | null>(null),
     [address, setAddress] = useState("");
+  const [recipientName, setRecipientName] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState("");
+  const recipient = {
+    name: recipientName.trim(),
+    phone: recipientPhone.trim().replace(/[ ()-]/g, ""),
+  };
+  const recipientReady = /\p{L}/u.test(recipient.name) &&
+    !/[\p{Cc}\p{Cf}<>]/u.test(recipient.name) &&
+    /^\+[1-9]\d{8,14}$/.test(recipient.phone);
   const [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
     [pending, setPending] = useState<PendingReserve | null>(() =>
@@ -499,6 +510,8 @@ function CheckoutSession({
     ),
     [recover, setRecover] = useState(false),
     [needNew, setNeedNew] = useState(false);
+  const currentSalesOpen = useRef(salesOpen);
+  currentSalesOpen.current = salesOpen;
   const lock = useRef(false),
     mounted = useRef(true),
     radioName = useId();
@@ -523,6 +536,7 @@ function CheckoutSession({
       return;
     }
     if (isQuote(data)) {
+      if (data.accepted) { setRecipientName(""); setRecipientPhone(""); }
       setDeliveryMode(data.destination.kind);
       if (data.destination.kind === "PICKUP_POINT")
         setPoint(data.point ?? null);
@@ -681,10 +695,31 @@ function CheckoutSession({
       }
     });
   }
+  function finishReservation(payload: ReserveRequest, orderId: string) {
+    if (!mounted.current) return;
+    clear(buyerId, "reserve");
+    if (payload.receivingMethod === "COURIER") clear(buyerId, "draft");
+    setPending(null);
+    onOrder(orderId);
+  }
+  async function recoverReservation(payload: ReserveRequest) {
+    const found = await commercialApi.recoverReservation(payload);
+    if (!mounted.current) return;
+    if (found) return finishReservation(payload, found.id);
+    if (!currentSalesOpen.current) {
+      setError("Заказ пока не найден. Магазин закрыт: новый запрос не отправлен.");
+      return;
+    }
+    await submitReserve(payload, true);
+  }
   async function submitReserve(
     payload: ReserveRequest,
     previousUncertain = false,
   ) {
+    if (!currentSalesOpen.current) {
+      setError("Магазин закрыт. Новый заказ не создан.");
+      return;
+    }
     const record = { payload, uncertain: true };
     if (!save(buyerId, "reserve", record)) {
       setError(saveError);
@@ -693,11 +728,7 @@ function CheckoutSession({
     setPending(record);
     try {
       const order = await commercialApi.reserve(payload);
-      if (!mounted.current) return;
-      clear(buyerId, "reserve");
-      if (payload.receivingMethod === "COURIER") clear(buyerId, "draft");
-      setPending(null);
-      onOrder(order.id);
+      finishReservation(payload, order.id);
     } catch (e) {
       if (!mounted.current) return;
       setError(failureText(e));
@@ -723,7 +754,7 @@ function CheckoutSession({
     );
   }
   function deliveryReserve() {
-    if (!quote || Date.parse(quote.quoteExpiresAt) <= Date.now()) return;
+    if (!salesOpen || !quote || Date.parse(quote.quoteExpiresAt) <= Date.now() || (!quote.accepted && !recipientReady)) return;
     const q = quote;
     void run(
       q.accepted ? "Оформляем заказ…" : "Подтверждаем доставку…",
@@ -731,8 +762,12 @@ function CheckoutSession({
         let accepted = q;
         if (!q.accepted) {
           try {
-            accepted = await commercialApi.accept(q);
-            if (mounted.current) putDraft(accepted);
+            accepted = await commercialApi.accept(q, recipient);
+            if (mounted.current) {
+              setRecipientName("");
+              setRecipientPhone("");
+              putDraft(accepted);
+            }
           } catch (e) {
             if (mounted.current) {
               setError(failureText(e));
@@ -782,7 +817,7 @@ function CheckoutSession({
           disabled={Boolean(busy)}
           onClick={() =>
             void run("Проверяем заказ…", () =>
-              submitReserve(pending.payload, true),
+              recoverReservation(pending.payload),
             )
           }
         >
@@ -796,6 +831,8 @@ function CheckoutSession({
         )}
       </section>
     );
+  if (!salesOpen)
+    return <Feedback>Магазин закрыт для новых заказов. Уже оформленные доступны в истории.</Feedback>;
   return (
     <section className="usd-commercial-checkout" aria-label="Оформление заказа">
       <div className="usd-commercial-heading">
@@ -879,6 +916,23 @@ function CheckoutSession({
           ) : quote ? (
             <>
               <DeliverySummary quote={quote} city={city} seconds={seconds} />
+              {seconds > 0 && !quote.accepted && !recover && !needNew && (
+                <fieldset className="usd-commercial-recipient">
+                  <legend>Получатель</legend>
+                  <label className="usd-commercial-field-group">
+                    Имя и фамилия получателя
+                    <input type="text" autoComplete="section-usd-shipping shipping name" maxLength={250}
+                      value={recipientName} disabled={Boolean(busy)} onChange={(e) => setRecipientName(e.target.value)} />
+                  </label>
+                  <label className="usd-commercial-field-group">
+                    Телефон получателя
+                    <input type="tel" inputMode="tel" autoComplete="section-usd-shipping shipping tel" maxLength={25}
+                      placeholder="+7 999 123-45-67" value={recipientPhone} disabled={Boolean(busy)}
+                      onChange={(e) => setRecipientPhone(e.target.value)} />
+                  </label>
+                  <small className="usd-commercial-muted">Эти данные нужны СДЭК для доставки и выдачи заказа.</small>
+                </fieldset>
+              )}
               {seconds > 0 && !recover && !needNew && (
                 <Action
                   secondary
@@ -1011,7 +1065,7 @@ function CheckoutSession({
                   {busy || "Проверить расчёт"}
                 </Action>
               ) : quote ? (
-                <Action disabled={Boolean(busy)} onClick={deliveryReserve}>
+                <Action disabled={Boolean(busy) || (!quote.accepted && !recipientReady)} onClick={deliveryReserve}>
                   {busy ||
                     (quote.accepted
                       ? "Оформить заказ"
@@ -1243,6 +1297,13 @@ function PaymentSession({
   const fulfillment: Record<string, string> = {
     READY_FOR_PICKUP: "Заказ готов к получению",
     PACKED: "Заказ собран",
+    DELIVERY_PREPARING: "Готовим отправление СДЭК",
+    DELIVERY_CHECKING: "Проверяем отправление СДЭК",
+    DELIVERY_CANCELLED: "Отправление СДЭК отменено",
+    DELIVERY_REFUSED: "Посылка не вручена, уточняем возврат",
+    IN_DELIVERY: "Посылка передана в СДЭК",
+    AT_CDEK_POINT: "Заказ в пункте выдачи СДЭК",
+    DELIVERED: "СДЭК вручил заказ",
     ISSUED: "Заказ выдан",
     PARTIAL: "Заказ выдан частично",
     REVIEW: "Выдача требует проверки",
@@ -1276,6 +1337,9 @@ function PaymentSession({
               ? ` (${order.issuedUnits} из ${order.orderedUnits})`
               : ""}
           </p>
+          {order.deliveryTracking && (
+            <p className="usd-commercial-muted">Номер отправления СДЭК: <strong>{order.deliveryTracking}</strong></p>
+          )}
           {order.prepaymentStatus === "REGISTERED" ? (
             <p className="usd-commercial-muted">
               Чек предоплаты зарегистрирован.
@@ -1288,7 +1352,7 @@ function PaymentSession({
             <Feedback alert>Чек предоплаты требует проверки.</Feedback>
           ) : null}
           {order.settlementStatus === "REGISTERED" &&
-            ["ISSUED", "PARTIAL"].includes(order.fulfillmentStatus) && (
+            ["ISSUED", "PARTIAL", "DELIVERED"].includes(order.fulfillmentStatus) && (
               <p className="usd-commercial-muted">
                 Чек расчёта за выданные товары зарегистрирован.
               </p>

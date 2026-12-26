@@ -5,7 +5,8 @@ import {commercialAdmissionAllowed,readLiveMerchantConfig} from './market-commer
 import {LiveYooKassaMerchant,type LiveMerchantConfig} from './provider-live/yookassa-live';
 import type {MarketCommercialOrderService,CommercialReserveInput} from './market-commercial-order.service';
 import type {MarketCommercialBuyerService} from './market-commercial-buyer.service';
-import type {CommercialDeliveryDraftService,CommercialDeliverySelection} from './delivery/commercial-delivery-draft';
+import {commercialCdekContact} from './delivery/commercial-cdek-contact';
+import type {CommercialDeliveryDraftService,CommercialDeliveryAcceptance} from './delivery/commercial-delivery-draft';
 
 type Actor=AuthenticatedRequest['user'];type Env=Readonly<Record<string,string|undefined>>;
 export interface CommercialLaunchAuthority {
@@ -46,9 +47,9 @@ function newDraft(input:unknown){
  if(!object(input)||!only(input,['requestKey','warehouseId','items','quotedGoodsMinor'])||!validKey(input.requestKey)||!validId(input.warehouseId)||!validTotal(input.quotedGoodsMinor))throw bad();
  return {requestKey:input.requestKey,warehouseId:input.warehouseId,items:cartItems(input.items),quotedGoodsMinor:input.quotedGoodsMinor};
 }
-function selection(input:unknown):CommercialDeliverySelection{
- if(!object(input)||!only(input,['draftId','quoteId','quotedTotalMinor'])||!validId(input.draftId)||!validKey(input.quoteId)||!validTotal(input.quotedTotalMinor))throw bad();
- return {draftId:input.draftId,quoteId:input.quoteId,quotedTotalMinor:input.quotedTotalMinor};
+function selection(input:unknown):CommercialDeliveryAcceptance{
+ if(!object(input)||!only(input,['draftId','quoteId','quotedTotalMinor','recipient'])||!validId(input.draftId)||!validKey(input.quoteId)||!validTotal(input.quotedTotalMinor))throw bad();
+ return {draftId:input.draftId,quoteId:input.quoteId,quotedTotalMinor:input.quotedTotalMinor,recipient:commercialCdekContact(input.recipient)};
 }
 /** Actual server checkout façade. Intentionally NOT mounted until configured launch authority,
  * full operator/fulfillment/refund/marking acceptance exists. The HTTP controller must pass the
@@ -69,6 +70,7 @@ export class MarketCommercialCheckoutService {
  async quote(actor:Actor,draftId:string,destination:unknown){await this.requireSales();return this.delivery.quote(actor,draftId,destination);}
  async accept(actor:Actor,input:unknown){await this.requireSales();return this.delivery.accept(actor,selection(input));}
  async reserve(actor:Actor,input:unknown){await this.requireSales();const order=await this.core.reserve(actor,parseCommercialReserveInput(input));return this.buyers.detail(actor,order.id);}
+ recover(actor:Actor,requestKey:string){return this.buyers.recover(actor,requestKey);}
  list(actor:Actor,page?:string){return this.buyers.list(actor,page);}
  detail(actor:Actor,id:string){return this.buyers.detail(actor,id);}
  async startPayment(actor:Actor,id:string,input:unknown){

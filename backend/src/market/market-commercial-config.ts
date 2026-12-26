@@ -6,11 +6,20 @@ const syntheticFlags=['USD_VENUE_LAN_MODE','USD_SYNTHETIC_CANDIDATE','USD_MARKET
 const off=(value:string|undefined)=>value===undefined||value===''||value==='false';
 const origin='https://app.usd-russia.ru' as const;
 const nonempty=(value:string|undefined,max:number):value is string=>typeof value==='string'&&value.length>0&&value.length<=max&&value.trim()===value&&!/[\u0000-\u0020\u007f]/u.test(value);
+/** Existing real orders remain readable during maintenance, but never on synthetic/LAN. */
+export function commercialHistoryAllowed(env:Env=process.env){
+ return env.NODE_ENV==='production'&&syntheticFlags.every(name=>off(env[name]));
+}
+/** A commercial deployment is still commercial when sales have been paused. */
+export function commercialModeConfigured(env:Env=process.env){
+ return commercialHistoryAllowed(env)&&(env.USD_MARKET_COMMERCIAL_ENABLED==='true'||!!env.USD_MARKET_ACCEPTED_CONTRACT||
+  env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true'||env.USD_MARKET_COMMERCIAL_REFUND_ENABLED==='true');
+}
 /** Only an admission prerequisite. Legal/warehouse/marking/provider acceptance and the
  * current CMS storefront pause are independent gates in the eventual controller. */
 export function commercialAdmissionAllowed(env:Env=process.env){
- return env.NODE_ENV==='production'&&env.USD_MARKET_PILOT_ENABLED==='true'&&env.USD_MARKET_STOCK_OPERATIONS_ENABLED==='true'&&
-  env.USD_MARKET_COMMERCIAL_ENABLED==='true'&&env.USD_YK_LIVE_ENABLED==='true'&&syntheticFlags.every(name=>off(env[name]));
+ return commercialHistoryAllowed(env)&&env.USD_MARKET_PILOT_ENABLED==='true'&&env.USD_MARKET_STOCK_OPERATIONS_ENABLED==='true'&&
+  env.USD_MARKET_COMMERCIAL_ENABLED==='true'&&env.USD_YK_LIVE_ENABLED==='true';
 }
 /** Server-only merchant credentials. Historic reconciliation may use the same live
  * merchant after new admission flags are turned off. No test-key/URL fallback. */

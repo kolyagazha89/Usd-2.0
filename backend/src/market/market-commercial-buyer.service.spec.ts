@@ -41,3 +41,17 @@ test('refunds require matching fiscal evidence; a full refund never offers payme
  expect(commercialBuyerOrder(base as any,now)).toMatchObject({paymentStatus:'REFUNDED',refundStatus:'REFUNDED',refundedMinor:10000,canStartPayment:false,canCancel:false});
  expect(commercialBuyerOrder({...base,refundIntents:[{...base.refundIntents[0],refundReceipt:null}]} as any,now)).toMatchObject({paymentStatus:'REVIEW',refundStatus:'REVIEW',refundedMinor:null});
 });
+
+test('CDEK label or progress does not prove issue; buyer sees only tracked physical delivery and its independent receipt',()=>{
+ const line={...held.lines[0], inventoryId:'stock-1'},m={id:'move-1',kind:'COURIER_SEND',operationKey:held.id,inventoryId:line.inventoryId,onHandDelta:-1,reservedDelta:-1};
+ const row={...held,receivingMethod:'COURIER',state:'FUNDS_CONFIRMED',paymentIntent:{...intent,state:'VERIFIED_PAID',lastOutcome:'SUCCEEDED'},
+  lines:[line],cdekShipment:{carrierState:'REGISTERED',createClaimedAt:now,dispatchedAt:null,carrierCheckedAt:now,cancelClaimedAt:null,trackingNumber:'1234567890',lines:[],bindingCipher:'PRIVATE-SHIPMENT'}};
+ expect(commercialBuyerOrder(row as any,now)).toMatchObject({fulfillmentStatus:'DELIVERY_PREPARING',deliveryTracking:null,issuedUnits:0});
+ const shipped={...row,cdekShipment:{...row.cdekShipment,dispatchedAt:now,carrierState:'IN_TRANSIT',lines:[{orderLineId:line.id,quantity:1,movementId:m.id}]}};
+ expect(commercialBuyerOrder(shipped as any,now)).toMatchObject({fulfillmentStatus:'IN_DELIVERY',deliveryTracking:'1234567890',issuedUnits:0});
+ const complete={...shipped,cdekShipment:{...shipped.cdekShipment,carrierState:'DELIVERED',carrierStatusAt:now},
+  handovers:[{issuedAt:now,amountMinor:10000,fiscalState:'PREPARED',fiscalReceipt:null,lines:[{orderLineId:line.id,quantity:1,movement:m}]}]};
+ expect(commercialBuyerOrder(complete as any,now)).toMatchObject({fulfillmentStatus:'DELIVERED',deliveryTracking:'1234567890',settlementStatus:'AWAITING',issuedUnits:1});
+ expect(JSON.stringify(commercialBuyerOrder(complete as any,now))).not.toContain('PRIVATE-SHIPMENT');
+ expect(commercialBuyerOrder({...complete,cdekShipment:{...complete.cdekShipment,lines:[]}} as any,now)).toMatchObject({fulfillmentStatus:'REVIEW',issuedUnits:null});
+});

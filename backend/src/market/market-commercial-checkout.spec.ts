@@ -7,7 +7,7 @@ const env={NODE_ENV:'production',USD_MARKET_PILOT_ENABLED:'true',USD_MARKET_STOC
 const actor={sub:'buyer',role:'PARTICIPANT'} as any;
 function fixture(extra:Record<string,string>={}){
  const merchant={},order={id:'order-one',paymentStatus:'CHECKING'},authority={assertAcceptedForNewSales:jest.fn<any>().mockResolvedValue(undefined)},core={reserve:jest.fn<any>().mockResolvedValue(order),preparePayment:jest.fn<any>().mockResolvedValue({intent:{id:'intent-from-core'}}),dispatchPayment:jest.fn<any>().mockResolvedValue({confirmationUrl:'https://yookassa.ru/fixture'}),reconcilePayment:jest.fn<any>().mockResolvedValue({confirmationUrl:null}),cancel:jest.fn<any>()};
- const buyers={detail:jest.fn<any>().mockResolvedValue(order),list:jest.fn<any>()},delivery={create:jest.fn<any>(),read:jest.fn<any>()},db={marketCommercialOrder:{findFirst:jest.fn<any>().mockResolvedValue({paymentIntent:{id:'intent-from-db'}})}};
+ const buyers={recover:jest.fn<any>().mockResolvedValue(order),detail:jest.fn<any>().mockResolvedValue(order),list:jest.fn<any>()},delivery={create:jest.fn<any>(),read:jest.fn<any>()},db={marketCommercialOrder:{findFirst:jest.fn<any>().mockResolvedValue({paymentIntent:{id:'intent-from-db'}})}};
  return {core,buyers,db,authority,delivery,merchant,service:new MarketCommercialCheckoutService(db as any,core as any,buyers as any,delivery as any,authority,{...env,...extra},()=>merchant as any)};
 }
 test('closed by default and rejects caller-supplied fiscal/merchant/provider data before charging',async()=>{
@@ -28,4 +28,11 @@ test('reconciliation remains possible during storefront pause, never takes an ex
  const {service,core,buyers,db,merchant}=fixture({USD_MARKET_COMMERCIAL_ENABLED:'false'});
  buyers.detail.mockRejectedValueOnce(new NotFoundException());await expect(service.reconcilePayment(actor,'foreign')).rejects.toBeInstanceOf(NotFoundException);expect(core.reconcilePayment).not.toHaveBeenCalled();
  await service.reconcilePayment(actor,'order-one');expect(db.marketCommercialOrder.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{id:'order-one',ownerId:actor.sub}}));expect(core.reconcilePayment).toHaveBeenCalledWith('order-one','intent-from-db',merchant);
+});
+
+test('lost reserve response can be read back during maintenance without creating an order or contacting provider',async()=>{
+ const {service,core,buyers,authority}=fixture({USD_MARKET_COMMERCIAL_ENABLED:'false'});
+ expect(await service.recover(actor,uuid)).toEqual({id:'order-one',paymentStatus:'CHECKING'});
+ expect(buyers.recover).toHaveBeenCalledWith(actor,uuid);expect(core.reserve).not.toHaveBeenCalled();expect(authority.assertAcceptedForNewSales).not.toHaveBeenCalled();
+ buyers.recover.mockRejectedValueOnce(new NotFoundException());await expect(service.recover(actor,uuid)).rejects.toBeInstanceOf(NotFoundException);
 });

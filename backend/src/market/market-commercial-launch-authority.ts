@@ -1,5 +1,7 @@
 import {ServiceUnavailableException} from '@nestjs/common';
 import type {PrismaService} from '../prisma/prisma.service';
+import {commercialCdekDraftConfigured} from './delivery/commercial-delivery-draft';
+import {commercialCdekContract,commercialCdekReturnTariff} from './delivery/commercial-cdek-contact';
 import {marketPilotEnabled} from './market-reservation.service';
 import {readMarketStorefront,type MarketStorefront} from './market-storefront-policy';
 import {commercialAdmissionAllowed,commercialConfigurationReport,readLiveMerchantConfig,readLiveDeliveryVatCode} from './market-commercial-config';
@@ -14,9 +16,10 @@ const paused=()=>new ServiceUnavailableException('Коммерческий ма�
  * carrier/fiscal/marking/returns and deployment checks are approved. Static checks do not
  * attest an external merchant. All per-order quote, marking and receipt proof remains mandatory. */
 export function hasCommercialOperatorAcceptance(env:Env){
- const config=readLiveMerchantConfig(env),report=commercialConfigurationReport(env);
- return !!config&&report.admissionFlags&&report.merchantConfigured&&report.paymentSnapshotKeyConfigured&&report.deliveryConfigured&&report.deliveryEnabled&&readLiveDeliveryVatCode(env)!==null&&
-  env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true'&&env.USD_MARKET_COMMERCIAL_REFUND_ENABLED==='true'&&
+ const config=readLiveMerchantConfig(env),report=commercialConfigurationReport(env),carrier= commercialCdekContract(env);
+ return !!config&&report.admissionFlags&&report.merchantConfigured&&report.paymentSnapshotKeyConfigured&&report.deliveryConfigured&&report.deliveryEnabled&&readLiveDeliveryVatCode(env)!==null&&commercialCdekDraftConfigured(env)&&!!carrier&&env.USD_MARKET_ACCEPTED_CDEK_CONTRACT===carrier.revision&&
+  env.USD_MARKET_LIVE_PARTIAL_RETURN_POLICY_VERSION===config.policyVersion&&env.USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION===config.policyVersion&&env.USD_CDEK_LIVE_CLIENT_RETURN_POLICY_VERSION===config.policyVersion&&commercialCdekReturnTariff(env)!==null&&env.USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED==='true'&&
+  env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true'&&env.USD_MARKET_COMMERCIAL_REFUND_ENABLED==='true'&&env.USD_MARKET_COMMERCIAL_RECOVERY_ENABLED==='true'&&
   env.USD_MARKET_ACCEPTED_CONTRACT===commercialAcceptanceContract&&env.USD_MARKET_ACCEPTED_MERCHANT_POLICY===config.policyVersion;
 }
 // A menu hint only; never authorizes checkout. The exact same predicate is rechecked

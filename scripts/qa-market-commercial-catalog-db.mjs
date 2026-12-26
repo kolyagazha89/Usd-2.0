@@ -17,7 +17,7 @@ const env={...deliveryEnv(),USD_CDEK_LIVE_SHIPMENTS_ENABLED:'true',USD_YK_LIVE_E
  USD_YK_LIVE_SHOP_ID:'123456',USD_YK_LIVE_SECRET:'live_fixtureOnlySecret123',USD_YK_LIVE_FISCAL_PROVIDER:'yoo_receipt',
  USD_YK_LIVE_TAX_SYSTEM_CODE:'1',USD_YK_LIVE_POLICY_VERSION:'fixture-approved-v1',USD_YK_LIVE_DELIVERY_VAT_CODE:'2',
  USD_MARKET_PAYMENT_SNAPSHOT_KEY:Buffer.alloc(32,7).toString('base64url'),USD_MARKET_ACCEPTED_CONTRACT:commercialAcceptanceContract,
- USD_MARKET_ACCEPTED_MERCHANT_POLICY:'fixture-approved-v1',USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true',USD_VENUE_LAN_MODE:'false',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'false',USD_SYNTHETIC_CANDIDATE:'false'};
+ USD_MARKET_ACCEPTED_MERCHANT_POLICY:'fixture-approved-v1',USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true',USD_MARKET_COMMERCIAL_RECOVERY_ENABLED:'true',USD_MARKET_LIVE_PARTIAL_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_POLICY_VERSION:'fixture-approved-v1',USD_CDEK_LIVE_CLIENT_RETURN_TARIFF:'139',USD_MARKET_COMMERCIAL_CDEK_TRACKING_ENABLED:'true',USD_VENUE_LAN_MODE:'false',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'false',USD_SYNTHETIC_CANDIDATE:'false'};
 Object.assign(process.env,env);
 const require=createRequire(new URL('../backend/package.json',import.meta.url));
 const {PrismaPg}=require('@prisma/adapter-pg');const db=new PrismaClient({adapter:new PrismaPg({connectionString:url.href})});
@@ -110,12 +110,12 @@ try{
  assert.deepEqual(choices.deliveryWarehouses,[]);
  await profile(accent.sku);await profile(structured.sku);
  choices=await service.receivingOptions(buyer,basket);
- assert.deepEqual(choices.deliveryWarehouses.map(x=>x.warehouseId).sort(),[whole.id,privateOrigin.id].sort());
+ assert.deepEqual(choices.deliveryWarehouses.map(x=>x.warehouseId),[whole.id]);
  assert.ok(!JSON.stringify(choices).includes('Private warehouse'));
  const withoutKey=new MarketCommercialCatalogService(db,authority,{...env,USD_CDEK_LIVE_DRAFT_ENCRYPTION_KEY:undefined});
- assert.deepEqual((await withoutKey.receivingOptions(buyer,basket)).deliveryWarehouses,[]);
+ await assert.rejects(withoutKey.receivingOptions(buyer,basket),status(503));
  const withoutTariff=new MarketCommercialCatalogService(db,authority,{...env,USD_CDEK_LIVE_DROP_OFF_PVZ_TARIFF:undefined});
- assert.deepEqual((await withoutTariff.receivingOptions(buyer,basket)).deliveryWarehouses,[{warehouseId:privateOrigin.id,label:privateOrigin.name}]);
+ await assert.rejects(withoutTariff.receivingOptions(buyer,basket),status(503));
  await assert.rejects(service.receivingOptions(buyer,{...basket,quotedGoodsMinor:19999}),status(409));
  await assert.rejects(service.receivingOptions(buyer,{...basket,items:[{...item(accent.sku),expectedPriceMinor:1},item(structured.sku)]}),status(409));
  await assert.rejects(service.receivingOptions(buyer,{...basket,items:[item(accent.sku),{...item(structured.sku),expectedColor:'Other'}]}),status(409));

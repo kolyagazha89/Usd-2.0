@@ -30,9 +30,9 @@ const reference=/^[A-Za-z0-9._:-]{1,128}$/;
 const bad=()=>new BadRequestException('Проверьте документ классификации маркировки.');
 const conflict=(message:string)=>new ConflictException(message);
 function requestKey(value:string){if(!isUUID(value,'4'))throw bad();return value.toLowerCase();}
-async function activeAdmin(tx:Tx,actor:Actor){
+async function activeAdmin(tx:Tx,actor:Actor,requireVerified=false){
  warehouseAdmin(actor,'stock');
- const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND role='ADMIN' AND "isActive" FOR SHARE`;
+ const rows=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND role='ADMIN' AND "isActive" AND (NOT ${requireVerified} OR "emailVerifiedAt" IS NOT NULL) FOR SHARE`;
  if(!rows.length)throw new ForbiddenException();
 }
 function approvalInput(input:MarkingApprovalInput){
@@ -67,10 +67,11 @@ function evidenceView(result:unknown,expected:ReturnType<typeof parseLightIndust
 export class MarketMarkingService {
  constructor(private readonly db:PrismaService,private readonly options:Options={}){}
 
- async approve(actor:Actor,input:MarkingApprovalInput){
+ async approve(actor:Actor,input:MarkingApprovalInput,operatorGuard?:{expectedRevision:number}){
   const data=approvalInput(input);
+  if(operatorGuard&&(!Number.isSafeInteger(operatorGuard.expectedRevision)||operatorGuard.expectedRevision<0))throw bad();
   try{return await this.db.$transaction(async tx=>{
-   await activeAdmin(tx,actor);
+   await activeAdmin(tx,actor,operatorGuard!==undefined);
    const target=await tx.marketSku.findUnique({where:{id:data.skuId},select:{productId:true}});
    if(!target)throw new NotFoundException('Вариант не найден.');
    await tx.$queryRaw`SELECT id FROM "MarketProduct" WHERE id=${target.productId} FOR SHARE`;
@@ -78,18 +79,21 @@ export class MarketMarkingService {
    const sku=await tx.marketSku.findUniqueOrThrow({where:{id:data.skuId},select:markingSkuSelect});
    const factsHash=markingFacts(sku),prior=await tx.marketSkuMarkingApproval.findUnique({where:{requestKey:data.requestKey}});
    if(prior){
-    if(prior.actorUserId!==actor.sub||prior.factsHash!==factsHash||Object.entries(data).some(([field,value])=>prior[field as keyof typeof data]!==value))throw conflict('Номер уже относится к другой классификации.');
+    if(prior.actorUserId!==actor.sub||prior.factsHash!==factsHash||operatorGuard&&prior.revision!==operatorGuard.expectedRevision+1||Object.entries(data).some(([field,value])=>prior[field as keyof typeof data]!==value))throw conflict('Номер уже относится к другой классификации.');
     return {id:prior.id,skuId:prior.skuId,decision:prior.decision,revision:prior.revision};
    }
+   const current=sku.markingApprovals[0];
+   if(operatorGuard&&(current?.revision??0)!==operatorGuard.expectedRevision)throw conflict('Классификация изменилась. Обновите карточку товара.');
    const binding=await tx.marketMarkingGtinBinding.findUnique({where:{skuId:sku.id}});
    if(binding&&binding.gtin!==data.gtin)throw conflict('Связь SKU с GTIN уже установлена. Нужна отдельная сверка.');
    if(data.gtin&&!binding)await tx.marketMarkingGtinBinding.create({data:{skuId:sku.id,gtin:data.gtin}});
-   const current=sku.markingApprovals[0];
    if(current&&(current.factsHash!==factsHash||current.decision!==data.decision||current.gtin!==data.gtin)){
     const count=await tx.marketMarkedUnit.count({where:{approval:{skuId:sku.id}}});
     if(count)throw conflict('У товара есть учтённые марки. Нужна отдельная сверка классификации.');
    }
    const next=await tx.marketSkuMarkingApproval.create({data:{...data,revision:(current?.revision??0)+1,factsHash,actorUserId:actor.sub},select:{id:true,skuId:true,decision:true,revision:true}});
+   if(operatorGuard)await tx.auditLog.create({data:{userId:actor.sub,action:'MARKET_MARKING_APPROVAL_POSTED',entity:'MarketSku',entityId:sku.id,
+    metadata:{approvalId:next.id,revision:next.revision,decision:next.decision}}});
    return next;
   },transaction)}catch(e){if((e as {code?:string})?.code==='P2002')throw conflict('GTIN или номер классификации уже занят.');throw e;}
  }

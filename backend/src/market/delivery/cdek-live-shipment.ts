@@ -61,6 +61,7 @@ const carrierTracking = (v: unknown) => {
         : '';
   return /^\d{5,24}$/.test(str) ? str : undefined;
 };
+const digitsTrack=(v:unknown):v is string=>typeof v==='string'&&/^\d{5,24}$/.test(v);
 function timestamp(v: unknown, now: number) {
   if (
     typeof v !== 'string' ||
@@ -281,7 +282,7 @@ export function liveShipmentRequest(b: CommercialShipmentBinding) {
     let net = 0;
     const items = source.items.map((item) => {
       if (
-        !key(item.sku) ||
+        !key(item.sku) || item.sku.length > 20 ||
         skuKeys.has(item.sku) ||
         !safe(item.title, 250) ||
         !integer(item.quantity, 1, 25) ||
@@ -338,7 +339,8 @@ export function liveShipmentRequest(b: CommercialShipmentBinding) {
     packages,
   };
 }
-export type ShipmentOperation = 'CREATE' | 'WAYBILL' | 'BARCODE' | 'CANCEL';
+export type ShipmentReturnOperation = 'REFUSAL' | 'CLIENT_RETURN';
+export type ShipmentOperation = 'CREATE' | 'WAYBILL' | 'BARCODE' | 'CANCEL' | ShipmentReturnOperation;
 export type DocumentKind = 'waybill' | 'barcode';
 export type CommercialShipmentRecord = Readonly<{
   binding: CommercialShipmentBinding;
@@ -350,6 +352,7 @@ export type CommercialShipmentRecord = Readonly<{
   documents?: Readonly<Partial<Record<DocumentKind, string>>>;
   handoverConfirmed?: boolean;
   cancelClaimedAt?: number;
+  clientReturnTariff?: number;
 }>;
 type CarrierState =
   | 'REGISTERED'
@@ -367,7 +370,8 @@ type ReviewReason =
   | 'RECORD_CONFLICT'
   | 'DOCUMENT_UNKNOWN'
   | 'CANCEL_UNKNOWN'
-  | 'CARRIER_COST_MISMATCH';
+  | 'CARRIER_COST_MISMATCH'
+  | 'RETURN_REQUEST_UNKNOWN';
 export type ShipmentEvidence =
   | Readonly<{ kind: 'ACK'; providerId: string }>
   | Readonly<{
@@ -457,6 +461,17 @@ const transit = new Set([
   'TAKEN_BY_TRANSPORTER_FROM_TRANSIT_CITY',
   'SENT_TO_RECIPIENT_CITY',
   'ARRIVED_AT_RECIPIENT_CITY',
+  'ACCEPTED_IN_RECIPIENT_CITY',
+  'ACCEPTED_IN_TRANSIT_CITY',
+  'ACCEPTED_IN_SENDER_CITY',
+  'SENT_TO_TRANSIT_CITY',
+  'SENT_TO_SENDER_CITY',
+  'RETURNED_TO_SENDER_CITY_WAREHOUSE',
+  'RETURNED_TO_TRANSIT_WAREHOUSE',
+  'RETURNED_TO_RECIPIENT_CITY_WAREHOUSE',
+  'ENTERED_TO_TRANSIT_WAREHOUSE',
+  'ENTERED_TO_RECIPIENT_CITY_WAREHOUSE',
+  'ENTERED_TO_PICK_UP_POINT',
   'ACCEPTED_AT_RECIPIENT_CITY_WAREHOUSE',
   'TAKEN_BY_COURIER',
 ]);
@@ -492,6 +507,66 @@ function bindingFingerprint(
       ]),
     )
     .digest('hex');
+}
+export function commercialShipmentFingerprint(binding: CommercialShipmentBinding) {
+  return bindingFingerprint(binding, liveShipmentRequest(binding));
+}
+type ReverseClaim = {
+  directId: string; directTracking: string; reverseId: string; tracking: string;
+  sourceAt: number; sourceState: 'DELIVERED' | 'NOT_DELIVERED'; destinationPoint: string;
+  original: readonly {number:string;items:readonly {ware_key:string;amount:number}[]}[];
+};
+export type CommercialCdekReturnEvidence = Readonly<{
+  reverseId:string; tracking:string; deliveredAt:number; checkedAt:number;
+  kind:'CUSTOMER_RETURN'|'REFUSAL_RETURN';
+  quantities:readonly {sku:string;quantity:number}[];
+}>;
+function linkedOrders(raw:unknown, type:string) {
+  if(!object(raw) || !Array.isArray(raw.related_entities) || raw.related_entities.length>100)
+    return fail('BINDING');
+  const links=raw.related_entities.filter((l):l is Json=>object(l)&&l.type===type);
+  if(links.some(l=>!uuid(l.uuid)||!carrierTracking(l.cdek_number)))
+    return fail('BINDING');
+  return links;
+}
+/** Account-scoped GET evidence in both directions. The original amount is never
+ * used to infer which goods a return parcel contains. No proof of local receipt. */
+export function verifyLinkedCdekReturn(raw:unknown, claim:ReverseClaim, now:number):CommercialCdekReturnEvidence {
+  const {entity:e}=envelope(raw,now), refused=claim.sourceState==='NOT_DELIVERED';
+  const backwards=linkedOrders(raw,refused?'direct_order':'client_direct_order');
+  if(e.uuid!==claim.reverseId||carrierTracking(e.cdek_number)!==claim.tracking||e.type!==1||
+    e.delivery_point!==claim.destinationPoint||e.is_reverse===true||
+    (refused?(e.is_return!==true||e.is_client_return===true):e.is_client_return!==true)||
+    backwards.length!==1||backwards[0].uuid!==claim.directId||
+    carrierTracking(backwards[0].cdek_number)!==claim.directTracking||
+    !Array.isArray(e.packages)||!e.packages.length||e.packages.length>100)
+    return fail('BINDING');
+  const status=latest(e.statuses,now);
+  if(status.raw!=='DELIVERED'||status.at<claim.sourceAt)return fail('BINDING');
+  const capacity=new Map<string,number>(),seen=new Map<string,number>(),totals=new Map<string,number>();
+  for(const p of claim.original)for(const l of p.items){
+    const locator=p.number+'\0'+l.ware_key;
+    if(capacity.has(locator))return fail('BINDING');
+    capacity.set(locator,l.amount);
+  }
+  const packages=new Set<string>();
+  for(const piece of e.packages){
+    if(!object(piece)||!key(piece.number)||packages.has(piece.number)||!Array.isArray(piece.items)||!piece.items.length||piece.items.length>30)
+      return fail('BINDING');
+    packages.add(piece.number);
+    for(const l of piece.items){
+      if(!object(l)||!key(l.ware_key)||!integer(l.amount,1,25)||!object(l.return_item_detail)||
+        l.return_item_detail.direct_order_uuid!==claim.directId||!key(l.return_item_detail.direct_package_number))
+        return fail('BINDING');
+      const locator=l.return_item_detail.direct_package_number+'\0'+l.ware_key, amount=l.amount as number;
+      const used=(seen.get(locator)??0)+amount;
+      if(used>(capacity.get(locator)??0))return fail('BINDING');
+      seen.set(locator,used);totals.set(l.ware_key,(totals.get(l.ware_key)??0)+amount);
+    }
+  }
+  if(!totals.size||refused&&[...capacity].some(([locator,n])=>seen.get(locator)!==n))return fail('BINDING');
+  return {reverseId:claim.reverseId,tracking:claim.tracking,kind:refused?'REFUSAL_RETURN':'CUSTOMER_RETURN',
+   deliveredAt:status.at,checkedAt:now,quantities:[...totals].map(([sku,quantity])=>({sku,quantity})).sort((a,b)=>a.sku.localeCompare(b.sku))};
 }
 function exactObservation(
   data: unknown,
@@ -567,12 +642,16 @@ function exactObservation(
         !exactMoney(line.cost, minor(item.cost)) ||
         line.weight !== item.weight ||
         line.amount !== item.amount ||
+        (line.return_item_detail != null &&
+          (!object(line.return_item_detail) || Object.values(line.return_item_detail).some(v=>v!=null))) ||
         !object(line.payment) ||
         !exactMoney(line.payment.value, 0)
       )
         return fail('BINDING');
     }
   }
+  if (e.services != null && (!Array.isArray(e.services) || e.services.some(s=>
+      !object(s)||typeof s.code!=='string'||/PART.{0,6}DELIV/i.test(s.code)))) return fail('BINDING');
   // Carrier order detail money concerns collection at delivery; never infer invoiced carrier expense from it.
   // Any collection on this prepaid order is a conflict rather than authorization to collect again.
   if (
@@ -659,7 +738,7 @@ export function createLiveShipmentService(
     if (
       !Array.isArray(record.claims) ||
       record.claims.some(
-        (c) => !['CREATE', 'WAYBILL', 'BARCODE', 'CANCEL'].includes(c),
+        (c) => !['CREATE', 'WAYBILL', 'BARCODE', 'CANCEL', 'REFUSAL', 'CLIENT_RETURN'].includes(c),
       ) ||
       (record.providerId != null && !uuid(record.providerId)) ||
       (record.tracking != null && !carrierTracking(record.tracking))
@@ -813,30 +892,34 @@ export function createLiveShipmentService(
     if (!c.record.claims.includes('CREATE'))
       return review(actor, id, c, 'RECONCILE_REQUIRED');
     try {
-      const partial = envelope(
-        await transport.shipmentRead('reference', c.body.number),
-        clock(),
-      ).entity;
+      let partial: Json | undefined;
+      try {
+        partial = envelope(
+          await transport.shipmentRead('reference', c.body.number), clock(),
+        ).entity;
+      } catch (e) {
+        // The account-scoped number lookup may omit a removed order. Only an
+        // already-bound stable UUID, not a 404, can prove the terminal state.
+        if (!c.record.providerId || !c.record.claims.includes('CANCEL')) throw e;
+      }
       if (
-        partial.number !== c.body.number ||
-        !uuid(partial.uuid) ||
-        hasReverseDirection(partial) ||
-        partial.is_return === true ||
-        (partial.type != null && partial.type !== 1) ||
-        (partial.tariff_code != null &&
-          partial.tariff_code !== c.body.tariff_code) ||
-        (c.record.providerId && c.record.providerId !== partial.uuid)
-      )
-        return review(actor, id, c, 'BINDING_MISMATCH');
+        partial && (
+          partial.number !== c.body.number ||
+          !uuid(partial.uuid) ||
+          hasReverseDirection(partial) ||
+          (partial.type != null && partial.type !== 1) ||
+          (partial.tariff_code != null && partial.tariff_code !== c.body.tariff_code) ||
+          (c.record.providerId && c.record.providerId !== partial.uuid)
+        )
+      ) return review(actor, id, c, 'BINDING_MISMATCH');
+      const providerId = c.record.providerId ?? partial?.uuid;
+      if (!uuid(providerId)) return review(actor, id, c, 'BINDING_MISMATCH');
       const observed = exactObservation(
-        await transport.shipmentRead('shipment', partial.uuid),
-        c.body,
-        c.record,
-        partial.uuid,
-        clock(),
+        await transport.shipmentRead('shipment', providerId),
+        c.body, c.record, providerId, clock(),
       );
       if (
-        partial.cdek_number != null &&
+        partial?.cdek_number != null &&
         carrierTracking(partial.cdek_number) !== observed.tracking
       )
         return review(actor, id, c, 'BINDING_MISMATCH');
@@ -1061,11 +1144,74 @@ export function createLiveShipmentService(
       return review(actor, id, c, 'CANCEL_UNKNOWN');
     }
   }
+  async function initiateReturn(actor:string,id:string,operation:ShipmentReturnOperation){
+    if(env.USD_CDEK_LIVE_SHIPMENTS_ENABLED!=='true')return fail('UNAVAILABLE');
+    if(!['REFUSAL','CLIENT_RETURN'].includes(operation))return fail('INPUT');
+    const c=await current(actor,id);
+    if(c.record.claims.includes(operation))return reconcileContext(actor,id,c);
+    if(!c.record.handoverConfirmed||c.record.claims.includes('CANCEL'))return fail('BINDING');
+    const observed=await reconcileContext(actor,id,c);
+    if(observed.state!=='TRACKING'||(operation==='REFUSAL'?
+      !['IN_TRANSIT','AT_PICKUP'].includes(observed.carrierState):observed.carrierState!=='DELIVERED'))
+      return fail('BINDING');
+    const verifyVacancy=async()=>{
+      const snapshot=await current(actor,id);
+      const raw=await transport.shipmentRead('shipment',observed.providerId);
+      const exact=exactObservation(raw,snapshot.body,snapshot.record,observed.providerId,clock());
+      // An existing reverse record may have been created in the CDEK cabinet.
+      // Absence, malformed list or a conflicting observation is not permission.
+      return snapshot.fingerprint===c.fingerprint&&exact.carrierStatus===observed.carrierStatus&&
+        exact.observedAt===observed.observedAt&&linkedOrders(raw,'return_order').length===0;
+    };
+    if(!await verifyVacancy())return fail('BINDING');
+    const fresh=await same(actor,id,c);
+    if(!fresh.record.handoverConfirmed||!(await claim(actor,id,fresh,operation)))
+      return review(actor,id,c,'RETURN_REQUEST_UNKNOWN');
+    const committed=await same(actor,id,c);
+    // Initial acceptance is not evidence that a return exists, and a lost
+    // response never unlocks a second POST. Only independent GET can advance it.
+    try{
+      if(!await verifyVacancy())return review(actor,id,c,'RETURN_REQUEST_UNKNOWN');
+      if(operation==='REFUSAL')await transport.shipmentWrite('refusal',observed.providerId);
+      else {
+        const tariff=committed.record.clientReturnTariff;
+        if(!integer(tariff,1,2147483647))return fail('BINDING');
+        await transport.shipmentWrite('clientReturn',{tariff_code:tariff},observed.providerId);
+      }
+    }catch{return review(actor,id,c,'RETURN_REQUEST_UNKNOWN');}
+    return reconcileContext(actor,id,await same(actor,id,c));
+  }
+  async function verifyReturn(actor:string,id:string,tracking:string) {
+    if(!digitsTrack(tracking))return fail('INPUT');
+    const c=await current(actor,id);
+    if(!c.record.handoverConfirmed||c.record.claims.includes('CANCEL')||
+       !c.record.providerId||!c.record.tracking||tracking===c.record.tracking)
+      return fail('BINDING');
+    const directId=c.record.providerId, directTracking=c.record.tracking;
+    const raw=await transport.shipmentRead('shipment',directId);
+    const out=exactObservation(raw,c.body,c.record,directId,clock());
+    if(out.carrierState!=='DELIVERED'&&out.carrierState!=='NOT_DELIVERED')return fail('BINDING');
+    if(!(await persist(actor,id,c,out)))return fail('BINDING');
+    const links=linkedOrders(raw,'return_order').filter(l=>carrierTracking(l.cdek_number)===tracking);
+    if(links.length!==1||!uuid(links[0].uuid)||links[0].uuid===directId)return fail('BINDING');
+    const reverseId=links[0].uuid;
+    const evidence=verifyLinkedCdekReturn(await transport.shipmentRead('shipment',reverseId),{
+     directId,directTracking,tracking,reverseId,sourceAt:out.observedAt,sourceState:out.carrierState,
+     destinationPoint:c.body.shipment_point,original:c.body.packages,
+    },clock());
+    const fresh=await same(actor,id,c);
+    if(!fresh.record.handoverConfirmed||fresh.record.carrierStatus!==out.carrierStatus||
+       fresh.record.observedAt!==out.observedAt||fresh.record.providerId!==directId||
+       fresh.record.tracking!==directTracking)return fail('BINDING');
+    return evidence;
+  }
   return Object.freeze({
     submit,
     reconcile,
     requestDocument,
     document,
     cancel,
+    initiateReturn,
+    verifyReturn,
   });
 }

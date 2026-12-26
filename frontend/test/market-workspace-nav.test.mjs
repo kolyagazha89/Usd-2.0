@@ -43,3 +43,11 @@ test('real writeoff document stays in the real warehouse only',()=>{
  assert.equal(resolveMarketTab(marketWorkspace(false,false,true),'writeoffs').area.id,'stock');
  for(const mode of [marketWorkspace(false,false),marketWorkspace(true,false)])assert.equal(resolveMarketTab(mode,'writeoffs').tab.id,'catalog');
 });
+
+test('only the authorized commercial workspace reveals real orders without mixing test actions',()=>{
+ const groups=marketWorkspace(false,false,true,false,true);
+ assert.equal(resolveMarketTab(groups,'orders').area.id,'fulfillment');
+ assert.deepEqual(groups.find(group=>group.id==='fulfillment').tabs.map(tab=>tab.id),['orders']);
+ assert.equal(resolveMarketTab(marketWorkspace(false,false,false,false,true),'orders').tab.id,'catalog');
+ assert.ok(marketWorkspace(true,false,false,false,true).find(group=>group.id==='fulfillment').tabs.some(tab=>tab.id==='issue'));
+});

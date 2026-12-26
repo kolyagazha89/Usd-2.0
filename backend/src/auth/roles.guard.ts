@@ -90,7 +90,7 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
  // not infer authority from a broad Market permission or from a scanned USD ID.
  if(name==='MarketCommercialPickupController')return (method==='GET'&&path==='/market/commercial/pickup-proof/status')||(method==='POST'&&path==='/market/commercial/pickup-proof');
  if(name==='MarketCommercialCatalogController')return method==='POST'&&path==='/market/commercial/receiving-options';
- if(name==='MarketCommercialCheckoutController')return (method==='GET'&&(/^\/market\/commercial\/orders\/me(?:\/[^/]+)?$/.test(path)||/^\/market\/commercial\/delivery\/drafts\/[^/]+(?:\/(?:cities|points))?$/.test(path)))
+ if(name==='MarketCommercialCheckoutController')return (method==='GET'&&((/^\/market\/commercial\/orders\/me(?:\/[^/]+)?$/.test(path)||/^\/market\/commercial\/orders\/recovery\/[^/]+$/.test(path))||/^\/market\/commercial\/delivery\/drafts\/[^/]+(?:\/(?:cities|points))?$/.test(path)))
   ||(method==='POST'&&(path==='/market/commercial/orders'||path==='/market/commercial/delivery/drafts'||path==='/market/commercial/delivery/accept'
    ||/^\/market\/commercial\/orders\/[^/]+\/(?:payment(?:\/reconcile)?|cancel)$/.test(path)||/^\/market\/commercial\/delivery\/drafts\/[^/]+\/quote$/.test(path)));
  if(name==='MarketController')return (path==='/market/sandbox/preorders'&&method==='POST')

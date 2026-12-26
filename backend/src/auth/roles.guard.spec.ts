@@ -48,7 +48,7 @@ describe('RolesGuard', () => {
     const base='/market/commercial';
     for(const [method,path,name] of [
       ['GET',base+'/orders/me','MarketCommercialCheckoutController'],['GET',base+'/orders/me/order-1','MarketCommercialCheckoutController'],
-      ['POST',base+'/orders','MarketCommercialCheckoutController'],['POST',base+'/orders/order-1/payment','MarketCommercialCheckoutController'],
+      ['GET',base+'/orders/recovery/request-1','MarketCommercialCheckoutController'],['POST',base+'/orders','MarketCommercialCheckoutController'],['POST',base+'/orders/order-1/payment','MarketCommercialCheckoutController'],
       ['POST',base+'/orders/order-1/payment/reconcile','MarketCommercialCheckoutController'],['POST',base+'/orders/order-1/cancel','MarketCommercialCheckoutController'],
       ['POST',base+'/delivery/drafts','MarketCommercialCheckoutController'],['GET',base+'/delivery/drafts/draft-1','MarketCommercialCheckoutController'],
       ['GET',base+'/delivery/drafts/draft-1/cities','MarketCommercialCheckoutController'],['GET',base+'/delivery/drafts/draft-1/points','MarketCommercialCheckoutController'],

@@ -37,14 +37,15 @@ try{
  const q1=await svc.quote(a,d.draftId,pvz);assert.equal(q1.totalMinor,148935);assert.equal(q1.proof,'ESTIMATE_ONLY');
  await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,{draftId:d.draftId,quoteId:q1.quoteId,quotedTotalMinor:q1.totalMinor})),status(409));
  const q2=await svc.quote(a,d.draftId,courier);assert.notEqual(q1.quoteId,q2.quoteId);
- await assert.rejects(svc.accept(a,{draftId:d.draftId,quoteId:q1.quoteId,quotedTotalMinor:q1.totalMinor}),status(409));
+ const recipient={name:'Учебный Получатель',phone:'+79990112233'};
+ await assert.rejects(svc.accept(a,{draftId:d.draftId,quoteId:q1.quoteId,quotedTotalMinor:q1.totalMinor,recipient}),status(409));
  const choice={draftId:d.draftId,quoteId:q2.quoteId,quotedTotalMinor:q2.totalMinor};
- await assert.rejects(svc.accept(b,choice),status(404));await assert.rejects(svc.accept(a,{...choice,quotedTotalMinor:1}),status(409));
+ await assert.rejects(svc.accept(b,{...choice,recipient}),status(404));await assert.rejects(svc.accept(a,{...choice,quotedTotalMinor:1,recipient}),status(409));
  const restarted=new CommercialDeliveryDraftService(db,env,fixture.http);
  assert.equal((await restarted.read(a,d.draftId)).quoteId,choice.quoteId);await assert.rejects(restarted.read(b,d.draftId),status(404));
- const accepted=await restarted.accept(a,choice);assert.equal(accepted.accepted,true);assert.equal((await svc.accept(a,choice)).quoteId,choice.quoteId);
+ const accepted=await restarted.accept(a,{...choice,recipient});assert.equal(accepted.accepted,true);assert.ok(!JSON.stringify(accepted).includes(recipient.phone));await assert.rejects(svc.accept(a,{...choice,recipient:{...recipient,phone:'+79990112234'}}),status(409));assert.equal((await svc.accept(a,{...choice,recipient})).quoteId,choice.quoteId);
  await assert.rejects(svc.quote(a,d.draftId,pvz),status(409));
- const stored=await db.marketCommercialDeliveryDraft.findUnique({where:{id:d.draftId}});assert.equal(stored.quote.version,1);assert.ok(!JSON.stringify(stored).includes(courier.address));
+ const stored=await db.marketCommercialDeliveryDraft.findUnique({where:{id:d.draftId}});assert.equal(stored.quote.version,1);assert.ok(!JSON.stringify(stored).includes(courier.address));assert.ok(!JSON.stringify(stored).includes(recipient.phone));assert.ok(!JSON.stringify(stored).includes(recipient.name));
  assert.equal(await db.marketCommercialOrder.count(),0);assert.equal((await db.marketInventory.findUnique({where:{id:stock.id}})).reserved,0);
  console.log('PASS actual SKU/warehouse stock, measured package, owner, price/variant checks, quote generation, live protocol fixture, acceptance and encrypted DB evidence, restart, no hold/payment');
  await assert.rejects(db.marketCommercialDeliveryDraft.update({where:{id:d.draftId},data:{feeMinor:48936}}));
@@ -53,7 +54,7 @@ try{
  await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,choice)),status(409));
  const staleDraft=await svc.create(a,input());fixture.onTariff(()=>db.marketWarehouseShippingOrigin.update({where:{warehouseId:wh.id},data:{revision:{increment:1}}}));
  await assert.rejects(svc.quote(a,staleDraft.draftId,pvz));fixture.onTariff(undefined);
- const newest=await svc.create(a,input());const quote=await svc.quote(a,newest.draftId,pvz),selection={draftId:newest.draftId,quoteId:quote.quoteId,quotedTotalMinor:quote.totalMinor};await svc.accept(a,selection);
+ const newest=await svc.create(a,input());const quote=await svc.quote(a,newest.draftId,pvz),selection={draftId:newest.draftId,quoteId:quote.quoteId,quotedTotalMinor:quote.totalMinor};await svc.accept(a,{...selection,recipient});
  env.USD_CDEK_LIVE_CLIENT_ID='different-merchant';await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,selection)),status(409));env.USD_CDEK_LIVE_CLIENT_ID='fixture-client';
  env.USD_CDEK_LIVE_DROP_OFF_PVZ_TARIFF='999';await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,selection)),status(409));env.USD_CDEK_LIVE_DROP_OFF_PVZ_TARIFF='136';
  env.USD_CDEK_LIVE_DRAFT_ENCRYPTION_KEY=Buffer.alloc(32,43).toString('base64url');await assert.rejects(db.$transaction(tx=>svc.claimForReserve(tx,a,selection)),status(409));env.USD_CDEK_LIVE_DRAFT_ENCRYPTION_KEY=Buffer.alloc(32,42).toString('base64url');

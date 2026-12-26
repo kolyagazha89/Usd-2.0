@@ -40,10 +40,13 @@ export default function MarketPage({path,go,account,login}:{path:string;go:(path
  // Do not mount the basket, pickup desk or order history on that snapshot alone.
  const pilot=settings.features?.marketPilot===true;
  const status=useMarketStatus(pilot);
- const commercial=useCommercialMarketGate(path,!status.loading&&!status.failed?status.data:undefined);
+ // A bookmarked order remains usable after the administrator has disabled sales.
+ // A fresh device may have no commercial latch; do not make catalog/cart reads here.
+ const directHistory=/^\/market\/orders(?:\/[^/?#]+)?\/?(?:[?#]|$)/.test(path);
+ const commercial=useCommercialMarketGate(path,!status.loading&&!status.failed?status.data:undefined,!read.loading&&!read.failed&&!pilot&&directHistory);
  const commercialMode=commercial.mode==='commercial';
  // The public CMS snapshot forces a legacy pause in stock mode. Only the admitted commercial status knows the raw commercial policy.
- const commercialOpen=commercialMode&&commercial.open&&!read.failed;
+ const commercialOpen=pilot&&commercialMode&&commercial.open&&!read.failed;
  const enabled=pilot&&status.data?.enabled===true;
  const failedRead=read.failed?read:status;
  const paused=settings.market?.storefrontPaused===true||status.data?.storefrontOpen===false;

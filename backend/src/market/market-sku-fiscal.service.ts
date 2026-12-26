@@ -44,10 +44,13 @@ function normalize(input:FiscalApprovalInput,approvedPolicyVersion:string){
 @Injectable()
 export class MarketSkuFiscalService {
  constructor(private readonly db:PrismaService){}
- async approve(actor:Actor,input:FiscalApprovalInput,approvedPolicyVersion:string){
+ async approve(actor:Actor,input:FiscalApprovalInput,approvedPolicyVersion:string,operatorGuard?:{expectedRevision:number;expectedMarkingApprovalId:string}){
   warehouseAdmin(actor,'stock');const data=normalize(input,approvedPolicyVersion);
+  if(operatorGuard&&(!Number.isSafeInteger(operatorGuard.expectedRevision)||operatorGuard.expectedRevision<0||
+   typeof operatorGuard.expectedMarkingApprovalId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(operatorGuard.expectedMarkingApprovalId)))
+   throw new BadRequestException('Укажите актуальную редакцию классификации.');
   return this.db.$transaction(async tx=>{
-   const [admin]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND role='ADMIN' AND "isActive" FOR UPDATE`;
+   const [admin]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND role='ADMIN' AND "isActive" AND (NOT ${operatorGuard!==undefined} OR "emailVerifiedAt" IS NOT NULL) FOR SHARE`;
    if(!admin)throw new ForbiddenException();
    const initial=await tx.marketSku.findUnique({where:{id:data.skuId},select:{productId:true}});if(!initial)throw new NotFoundException('Вариант не найден.');
    await tx.$queryRaw`SELECT id FROM "MarketProduct" WHERE id=${initial.productId} FOR SHARE`;
@@ -56,10 +59,20 @@ export class MarketSkuFiscalService {
    if(!marking)throw unavailable();
    const prior=await tx.marketSkuFiscalApproval.findUnique({where:{requestKey:data.requestKey}});
    if(prior){
-    if(prior.actorUserId!==actor.sub||prior.factsHash!==factsHash||prior.markingApprovalId!==marking.id||Object.entries(data).some(([field,value])=>prior[field as keyof typeof prior]!==value))throw new ConflictException('Этот номер относится к другой фискальной классификации.');
+    if(prior.actorUserId!==actor.sub||prior.factsHash!==factsHash||prior.markingApprovalId!==marking.id||operatorGuard&&
+     (prior.revision!==operatorGuard.expectedRevision+1||prior.markingApprovalId!==operatorGuard.expectedMarkingApprovalId)||Object.entries(data).some(([field,value])=>prior[field as keyof typeof prior]!==value))throw new ConflictException('Этот номер относится к другой фискальной классификации.');
     return {id:prior.id,skuId:prior.skuId,revision:prior.revision,vatCode:prior.vatCode};
    }
-   return tx.marketSkuFiscalApproval.create({data:{...data,actorUserId:actor.sub,markingApprovalId:marking.id,factsHash,revision:(sku.fiscalApprovals[0]?.revision??0)+1},select:{id:true,skuId:true,revision:true,vatCode:true}});
-  },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted,timeout:20_000});
+   const fiscalRevision=sku.fiscalApprovals[0]?.revision??0;
+   if(operatorGuard&&(fiscalRevision!==operatorGuard.expectedRevision||marking.id!==operatorGuard.expectedMarkingApprovalId))
+    throw new ConflictException('Документарная редакция изменилась. Обновите карточку товара.');
+   const next=await tx.marketSkuFiscalApproval.create({data:{...data,actorUserId:actor.sub,markingApprovalId:marking.id,factsHash,revision:fiscalRevision+1},select:{id:true,skuId:true,revision:true,vatCode:true}});
+   if(operatorGuard)await tx.auditLog.create({data:{userId:actor.sub,action:'MARKET_FISCAL_APPROVAL_POSTED',entity:'MarketSku',entityId:sku.id,
+    metadata:{approvalId:next.id,revision:next.revision,vatCode:next.vatCode,markingApprovalId:marking.id}}});
+   return next;
+  },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted,timeout:20_000}).catch(error=>{
+   if((error as {code?:string})?.code==='P2002')throw new ConflictException('Номер фискальной классификации уже занят.');
+   throw error;
+  });
  }
 }

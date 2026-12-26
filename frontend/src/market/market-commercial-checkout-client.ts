@@ -103,6 +103,7 @@ export type DeliveryQuote = DeliveryDraft &
 export function isQuote(d: DeliveryDraft | DeliveryQuote): d is DeliveryQuote {
   return "quoteId" in d;
 }
+export type DeliveryRecipient = Readonly<{ name: string; phone: string }>;
 export type DeliverySelection = Readonly<{
   draftId: string;
   quoteId: string;
@@ -148,6 +149,7 @@ export type CommercialOrder = Readonly<{
   canStartPayment: boolean;
   canCancel: boolean;
   fulfillmentStatus: string;
+  deliveryTracking?: string;
   prepaymentStatus?: string;
   settlementStatus?: string;
   refundStatus?: "NONE"|"CHECKING"|"PARTIAL"|"REFUNDED"|"REVIEW";
@@ -376,6 +378,9 @@ export function asOrder(raw: unknown, expectedId?: string): CommercialOrder {
     canStartPayment: raw.canStartPayment,
     canCancel: raw.canCancel,
     fulfillmentStatus: raw.fulfillmentStatus,
+    ...(raw.receivingMethod === "COURIER" &&
+        typeof raw.deliveryTracking === "string" && /^\d{5,24}$/.test(raw.deliveryTracking)
+      ? {deliveryTracking:raw.deliveryTracking} : {}),
     ...(text(raw.prepaymentStatus, 64)
       ? { prepaymentStatus: raw.prepaymentStatus }
       : {}),
@@ -511,8 +516,9 @@ export const commercialApi = {
       return bad();
     return q;
   },
-  async accept(q: DeliveryQuote) {
-    const body: DeliverySelection = {
+  async accept(q: DeliveryQuote, recipient: DeliveryRecipient) {
+    const body: DeliverySelection & { recipient: DeliveryRecipient } = {
+      recipient,
       draftId: q.draftId,
       quoteId: q.quoteId,
       quotedTotalMinor: q.totalMinor,
@@ -544,6 +550,19 @@ export const commercialApi = {
       o.totalMinor !== payload.quotedTotalMinor
     )
       return bad();
+    return o;
+  },
+  async recoverReservation(payload: ReserveRequest): Promise<CommercialOrder | null> {
+    if (!uuid(payload.requestKey)) return bad();
+    let raw: unknown;
+    try {
+      raw = await apiGet<unknown>(`${orders}/recovery/${id(payload.requestKey)}`);
+    } catch (e) {
+      if ((e as { status?: number })?.status === 404) return null;
+      throw e;
+    }
+    const o = asOrder(raw);
+    if (o.receivingMethod !== payload.receivingMethod || o.totalMinor !== payload.quotedTotalMinor) return bad();
     return o;
   },
   async orderList(

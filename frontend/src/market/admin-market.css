@@ -240,3 +240,15 @@
 .usd-market-split-option>strong{font-variant-numeric:tabular-nums;white-space:nowrap}
 .usd-market-split-intents .usd-market-post-issue{padding-top:.75rem}
 @media (max-width:359px){.usd-market-admin-form .usd-market-split-option{grid-template-columns:20px minmax(0,1fr);}.usd-market-split-option>strong{grid-column:2}}
+.usd-market-readiness{border-top:1px solid #dfe5ec;padding-top:5px;width:100%;min-width:0}
+.usd-market-readiness summary{display:flex;justify-content:space-between;align-items:center;min-height:44px;list-style:none;color:#334155;font-weight:650;cursor:pointer}
+.usd-market-readiness summary::-webkit-details-marker{display:none}
+.usd-market-readiness[open] summary svg{transform:rotate(180deg)}
+.usd-market-readiness-body{display:grid;gap:8px;min-width:0;padding:7px 0}
+.usd-market-readiness-body dl{margin:0;display:grid;gap:6px;max-width:520px}
+.usd-market-readiness-body dl>div{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;border-bottom:1px solid #e5e9ef;padding:5px 0}
+.usd-market-readiness-body dt{font-weight:600;min-width:0}
+.usd-market-readiness-body dd{display:flex;align-items:center;gap:5px;margin:0;font-size:12px;color:#42566e;text-align:right}
+.usd-market-readiness-body dd svg{flex:none}
+.usd-market-readiness-body small{color:#4b5c6e;font-size:12px;line-height:1.45}
+.usd-market-readiness-body button{justify-self:start}

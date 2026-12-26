@@ -18,12 +18,12 @@ const areas:MarketArea[]=[
  ]},
  {id:'finance',label:'Оплаты',tabs:[{id:'settlement',label:'Сверка оплат',sandbox:true},{id:'providerSetup',label:'Подключение',sandbox:true}]},
 ];
-export function marketWorkspace(sandbox:boolean,offline:boolean,realStock=false,providerSetup=false):MarketArea[]{
+export function marketWorkspace(sandbox:boolean,offline:boolean,realStock=false,providerSetup=false,commercialOrders=false):MarketArea[]{
  return areas.map(area=>{
   const tabs=area.tabs.filter(tab=>(tab.id!=='providerSetup'||providerSetup)&&(!tab.sandbox||sandbox)&&(!tab.stock||sandbox||realStock)&&(!tab.offline||offline)&&(!tab.realStockOnly||realStock&&!sandbox));
   if(realStock&&!sandbox){
    if(area.id==='stock')return {...area,tabs:[...tabs,{id:'points' as const,label:'Склады'},{id:'shippingProfiles' as const,label:'Упаковка и отправка'}]};
-   if(area.id==='fulfillment')return {...area,tabs:tabs.filter(tab=>tab.id!=='points')};
+   if(area.id==='fulfillment')return {...area,label:commercialOrders?'Заказы':area.label,tabs:commercialOrders?[{id:'orders' as const,label:'Заказы'}]:tabs.filter(tab=>tab.id!=='points')};
   }
   return {...area,tabs};
  }).filter(area=>area.tabs.length>0);

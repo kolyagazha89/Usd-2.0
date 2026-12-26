@@ -1,15 +1,17 @@
-import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
+import {useCallback,useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {AlertCircle,ArrowLeft,ChevronLeft,ChevronRight,RefreshCw,Search,SlidersHorizontal} from 'lucide-react';
 import {apiGet,apiPost} from '../api';
 import type {CommercialOperatorOrderRow,CommercialOperatorOrderDetail} from './market-commercial-operator-wire';
 import {commercialFilterCount,commercialSearchFilter,commercialStatusTone,parseCommercialSearch,type CommercialOrderFilter,type CommercialSearchMode} from './market-commercial-operator-ui-model';
 import './market-commercial-orders.css';
+import MarketCommercialOperatorActions from './MarketCommercialOperatorActions';
 
 export type CommercialOrderWarehouse={id:string;name:string;isActive:boolean};
 type Page={items:CommercialOperatorOrderRow[];total:number;nextCursor:string|null};
 type Query={filter:CommercialOrderFilter;trail:(string|undefined)[];revision:number};
 type Read<T,K>={key:K;state:'loaded';data:T}|{key:K;state:'error';denied:boolean};
 const endpoint='/market/admin/commercial/orders';
+const refPattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const money=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB'});
 const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
 const time=(value:string|null)=>value?date.format(new Date(value)):'—';
@@ -54,7 +56,7 @@ function OrderDetail({row}:{row:CommercialOperatorOrderDetail}){
   {!!row.reconciliation.length&&<section className="usd-co-incident" aria-labelledby="usd-co-incident-heading"><h3 id="usd-co-incident-heading"><AlertCircle size={20} aria-hidden="true"/> Требуется сверка</h3><ul>{row.reconciliation.map(item=><li key={item.code}>{item.label}</li>)}</ul>{row.payment.review&&<p>{row.payment.review.label}</p>}</section>}
   <section aria-labelledby="usd-co-states-heading"><h3 id="usd-co-states-heading">Состояние заказа</h3>
    <dl className="usd-co-detail-grid"><StateField name="Заказ"><Status value={row.order}/></StateField><StateField name="Оплата"><Status value={row.payment} review={row.payment.reviewRequired}/></StateField>
-    <StateField name="Резерв на складе"><Status value={row.stock}/><small>В резерве: <UnitAmount units={row.stock.reservedUnits}/> · Снято: <UnitAmount units={row.stock.releasedUnits}/> · Выдано: <UnitAmount units={row.stock.issuedUnits}/></small></StateField>
+    <StateField name="Резерв на складе"><Status value={row.stock}/><small>В резерве: <UnitAmount units={row.stock.reservedUnits}/> · Снято: <UnitAmount units={row.stock.releasedUnits}/> · Выдано: <UnitAmount units={row.stock.issuedUnits}/>{row.stock.carrierTransferredUnits!==undefined&&row.stock.carrierTransferredUnits!==0&&<> · Передано СДЭК: <UnitAmount units={row.stock.carrierTransferredUnits}/></>}</small></StateField>
     <StateField name="Чек предоплаты"><Status value={row.fiscal.prepayment}/>{row.fiscal.prepayment.registeredAt&&<small>{time(row.fiscal.prepayment.registeredAt)}</small>}</StateField><StateField name="Чек передачи"><Status value={row.fiscal.settlement}/>{row.fiscal.settlement.registeredAt&&<small>{time(row.fiscal.settlement.registeredAt)}</small>}{row.fiscal.settlement.review&&<small>{row.fiscal.settlement.review.label}</small>}</StateField><StateField name="Выдача / отправка"><Status value={row.fulfillment}/>{row.fulfillment.assembledAt&&<small>Собран: {time(row.fulfillment.assembledAt)}</small>}{row.fulfillment.issuedAt&&<small>Передан: {time(row.fulfillment.issuedAt)}</small>}</StateField><StateField name="Получение">{row.receiving.label}<small>{row.receiving.locationLabel}{row.warehouse.label!==row.receiving.locationLabel&&` · Склад: ${row.warehouse.label}`}</small></StateField>
    </dl></section>
   <section aria-labelledby="usd-co-items-heading"><h3 id="usd-co-items-heading">Товары · {row.lineCount} поз.</h3><ul className="usd-co-items">{row.lines.map((line,index)=><li key={line.skuCode+':'+index}><div><strong>{line.title}</strong><small>{[line.variant,line.skuCode].filter(Boolean).join(' · ')}</small></div><div><span>{compactNumber(line.quantity)} × {price(line.priceMinor)}</span><strong>{price(line.subtotalMinor)}</strong></div></li>)}</ul></section>
@@ -71,14 +73,21 @@ function OrderDetail({row}:{row:CommercialOperatorOrderDetail}){
  </div>;
 }
 
-/** Actual read-side of commercial orders; mount only beside the released real lifecycle. */
-export default function MarketCommercialOrders({warehouses}:{warehouses:readonly CommercialOrderWarehouse[]}){
+export default function MarketCommercialOrders({warehouses,operatorId,initialOrder='',onOrderChange,onWorkingChange}: {warehouses:readonly CommercialOrderWarehouse[];operatorId?:string;initialOrder?:string;onOrderChange?:(ref:string)=>void;onWorkingChange?:(working:boolean)=>void}){
  const [query,setQuery]=useState<Query>({filter:{queue:'ALL'},trail:[],revision:0}),[pageRead,setPageRead]=useState<Read<Page,Query>|null>(null);
  const [searchMode,setSearchMode]=useState<CommercialSearchMode>('order'),[search,setSearch]=useState(''),[searchError,setSearchError]=useState(''),[filtersOpen,setFiltersOpen]=useState(false);
- const [selected,setSelected]=useState<{ref:string;revision:number}|null>(null),[detailRead,setDetailRead]=useState<Read<CommercialOperatorOrderDetail,NonNullable<typeof selected>>|null>(null),[sessionLost,setSessionLost]=useState(false);
+ const [selected,setSelected]=useState<{ref:string;revision:number}|null>(()=>refPattern.test(initialOrder)?{ref:initialOrder.toLowerCase(),revision:0}:null),[detailRead,setDetailRead]=useState<Read<CommercialOperatorOrderDetail,NonNullable<typeof selected>>|null>(null),[sessionLost,setSessionLost]=useState(false);
+ const [operatorBusy,setOperatorBusy]=useState(false);
+ const taskBusy=useCallback((busy:boolean)=>{setOperatorBusy(busy);onWorkingChange?.(busy);},[onWorkingChange]);
+ const reloadDetail=useCallback(()=>setSelected(old=>old&&({...old,revision:old.revision+1})),[]);
+ useEffect(()=>{
+  const valid=refPattern.test(initialOrder)?initialOrder.toLowerCase():'';
+  setSelected(old=>old?.ref===valid||!valid&&!old?old:valid?{ref:valid,revision:0}:null);
+ },[initialOrder]);
  const detailHeading=useRef<HTMLHeadingElement>(null),listHeading=useRef<HTMLHeadingElement>(null),restoreRow=useRef<string|null>(null),listRef=useRef<HTMLUListElement>(null);
  const page=pageRead?.key===query&&pageRead.state==='loaded'?pageRead.data:null,pageFailed=pageRead?.key===query&&pageRead.state==='error'?pageRead:null;
- const detail=selected&&detailRead?.key===selected&&detailRead.state==='loaded'?detailRead.data:null,detailFailed=selected&&detailRead?.key===selected&&detailRead.state==='error'?detailRead:null;
+ const detail=selected&&detailRead?.key.ref===selected.ref&&detailRead.state==='loaded'?detailRead.data:null,detailFailed=selected&&detailRead?.key===selected&&detailRead.state==='error'?detailRead:null;
+ const detailUpdating=Boolean(selected&&detailRead?.key!==selected);
  const {filter,trail}=query,count=commercialFilterCount(filter),hasSearch=Boolean(filter.orderRef||filter.usdId);
  useEffect(()=>{
   const clear=()=>{setSessionLost(true);setSelected(null);setSearch('');setQuery({filter:{queue:'ALL'},trail:[],revision:0});setPageRead(null);setDetailRead(null)};
@@ -102,16 +111,16 @@ export default function MarketCommercialOrders({warehouses}:{warehouses:readonly
  function searchNow(event:FormEvent<HTMLFormElement>){event.preventDefault();try{const parsed=parseCommercialSearch(searchMode,search);replaceFilter(commercialSearchFilter(filter,parsed));setSearchError('');if(searchMode==='usd')setSearch('');}catch(error){setSearchError(error instanceof Error?error.message:'Проверьте номер заказа.');}}
  function resetSearch(){setSearch('');setSearchError('');replaceFilter(commercialSearchFilter(filter,{}));}
  function refresh(){setQuery(old=>({...old,revision:old.revision+1}));}
- function open(row:CommercialOperatorOrderRow){setSelected({ref:row.orderRef,revision:0});setDetailRead(null);}
- function back(){if(selected)restoreRow.current=selected.ref;setSelected(null);setDetailRead(null);refresh();}
+ function open(row:CommercialOperatorOrderRow){setSelected({ref:row.orderRef,revision:0});setDetailRead(null);onOrderChange?.(row.orderRef);}
+ function back(){if(operatorBusy)return;if(selected)restoreRow.current=selected.ref;setSelected(null);setDetailRead(null);onOrderChange?.('');refresh();}
  function nextPage(){if(!page?.nextCursor)return;setQuery(old=>({filter:{...old.filter,cursor:page.nextCursor!},trail:[...old.trail,old.filter.cursor],revision:old.revision+1}));listHeading.current?.focus();}
  function previousPage(){if(!trail.length)return;setQuery(old=>({filter:{...old.filter,cursor:old.trail[old.trail.length-1]},trail:old.trail.slice(0,-1),revision:old.revision+1}));listHeading.current?.focus();}
  if(sessionLost)return <section className="usd-commercial-orders"><p role="status">Сеанс изменился. Откройте раздел заказов заново.</p></section>;
  if(selected)return <section className="usd-commercial-orders" aria-label="Карточка коммерческого заказа"><div className="usd-co-detail-head">
-  <button type="button" className="usd-co-button usd-co-back" onClick={back}><ArrowLeft size={17} aria-hidden="true"/> К заказам</button>
-  <button type="button" className="usd-co-button usd-co-icon-button" onClick={()=>setSelected(old=>old&&({...old,revision:old.revision+1}))}><RefreshCw size={17} aria-hidden="true"/> Обновить</button>
+  <button type="button" className="usd-co-button usd-co-back" onClick={back} disabled={operatorBusy}><ArrowLeft size={17} aria-hidden="true"/> К заказам</button>
+  <button type="button" className="usd-co-button usd-co-icon-button" onClick={reloadDetail} disabled={operatorBusy||detailUpdating}><RefreshCw size={17} aria-hidden="true"/> Обновить</button>
  </div><header className="usd-co-heading"><h2 ref={detailHeading} tabIndex={-1}>{detail?fullLabel(detail):`Заказ №${selected.ref.slice(0,8).toUpperCase()}`}</h2><p className="usd-co-ref">{selected.ref}</p></header>
-  {detail?<OrderDetail row={detail}/>:detailFailed?<Failure subject="Сведения о заказе" isDenied={detailFailed.denied} retry={()=>setSelected(old=>old&&({...old,revision:old.revision+1}))}/>:<Pending label="Загружаем сведения о заказе…"/>}
+  {detail?<>{operatorId&&<MarketCommercialOperatorActions key={detail.orderRef} operatorId={operatorId} row={detail} blocked={detailUpdating} onReadback={reloadDetail} onBusyChange={taskBusy}/>}<OrderDetail row={detail}/></>:detailFailed?<Failure subject="Сведения о заказе" isDenied={detailFailed.denied} retry={reloadDetail}/>:<Pending label="Загружаем сведения о заказе…"/>}
  </section>;
  return <section className="usd-commercial-orders" aria-labelledby="usd-co-heading">
   <div className="usd-co-heading-row"><header className="usd-co-heading"><h2 id="usd-co-heading" ref={listHeading} tabIndex={-1}>Коммерческие заказы</h2><p>Оплата, склад и чеки в одном месте.</p></header><button type="button" className="usd-co-button usd-co-icon-button" aria-label="Обновить" onClick={refresh}><RefreshCw size={17} aria-hidden="true"/><span className="usd-co-refresh-label">Обновить</span></button></div>

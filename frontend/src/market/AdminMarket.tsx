@@ -3,6 +3,10 @@ import {MarketShippingProfileForm} from './MarketShippingProfileForm';
 import {StockPreparation} from './market-stock-context';
 import MarketTransferDocuments from './MarketTransferDocuments';
 import MarketOrderBoard from './MarketOrderBoard';
+import MarketCommercialOrders from './MarketCommercialOrders';
+import {MarketCommercialClassification} from './MarketCommercialClassification';
+import {MarketCommercialReadiness} from './MarketCommercialReadiness';
+import {commercialOrdersPath,marketCommercialAdminAvailable} from './market-commercial-operator-actions-model';
 import {marketWorkspace,resolveMarketTab,selectMarketArea,type MarketAreaId,type MarketTab} from './market-workspace-nav';
 import {usePublicQuery} from '../public/use-public-query';
 import MarketVariantCsv from './MarketVariantCsv';
@@ -58,6 +62,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const [catalogReturnPage,setCatalogReturnPage]=useState(0);
  const focusProductOnLoad=useRef(''),focusCatalogRowOnLoad=useRef('');
  const [remembered,setRemembered]=useState<Partial<Record<MarketAreaId,MarketTab>>>({});
+ const [operatorWorking,setOperatorWorking]=useState(false);
  const [requestedOrder,setRequestedOrder]=usePublicQuery('order','',routePath);
  const [requestedWriteoff,setRequestedWriteoff]=usePublicQuery('document','',routePath);
  const [coverProduct,setCoverProduct]=useState(''),[mediaProduct,setMediaProduct]=useState(''),[csvProduct,setCsvProduct]=useState('');
@@ -73,7 +78,10 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  const [adjustKey,setAdjustKey]=useState<string|null>(null);
  const status=usePublicResource<{enabled?:boolean;sandbox?:boolean;stockOperations?:boolean;offline?:boolean;storefrontOpen?:boolean;eventPickupProof?:boolean;providerSetup?:boolean}>('/market/status');
  const realStock=status.data?.stockOperations===true&&status.data?.sandbox!==true,warehouse=status.data?.sandbox===true||realStock,catalog=realStock||status.data?.enabled===true;
- const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true,realStock,status.data?.providerSetup===true);
+ const access=usePublicResource<{available:boolean}>(realStock&&!status.loading&&!status.failed?commercialOrdersPath+'/access':'');
+ const commercial=marketCommercialAdminAvailable(realStock,status.data?.sandbox===true,!access.loading&&!access.failed?access.data:null);
+ const groups=marketWorkspace(status.data?.sandbox===true,status.data?.offline===true,realStock,status.data?.providerSetup===true,commercial);
+ const waitingForOrders=realStock&&requested==='orders'&&!commercial;
  const {area,tab:activeTab}=resolveMarketTab(groups,requested),tab=activeTab.id;
  const editorTab=editor?.type==='point'?'points':'catalog',editorVisible=Boolean(editor)&&tab===editorTab;
  useEffect(()=>{
@@ -88,11 +96,11 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
  },[editorDirty]);
  const closeEditor=()=>{setEditor(null);setEditorDirty(false)};
  const changeTab=(next:MarketTab,orderId='')=>{
-  if(shippingDirty&&tab==='shippingProfiles'&&next!==tab)return;
-  if(tab===next&&!orderId)return;
+  if(operatorWorking||shippingDirty&&tab==='shippingProfiles'&&next!==tab)return;
+  if(tab===next&&requested===next&&!orderId)return;
   const destination=resolveMarketTab(groups,next);
   setRemembered(old=>({...old,[area.id]:tab,[destination.area.id]:next}));
-  setRequested(next);setRequestedOrder(next==='issue'?orderId:'');setRequestedWriteoff(next==='writeoffs'?orderId:'');if(!editorDirty)closeEditor();setCoverProduct('');setMediaProduct('');setCsvProduct('');setQuickProduct(null);setError('');setNotice('');
+  setRequested(next);setRequestedOrder(next==='issue'||next==='orders'?orderId:'');setRequestedWriteoff(next==='writeoffs'?orderId:'');if(!editorDirty)closeEditor();setCoverProduct('');setMediaProduct('');setCsvProduct('');setQuickProduct(null);setError('');setNotice('');
   setReceivingSku(next==='receiving'?orderId:'');setLabelSku(next==='labels'?orderId:'');if(next!=='shippingProfiles'){setShippingDirty(false);setShippingSku('');setShippingWarehouse('');}if(next!=='catalog'&&next!=='receiving'&&next!=='stock'&&next!=='shippingProfiles'&&!(next==='labels'&&orderId)){setFocusedProduct(null);setPage(0)}
  };
  const resource=usePublicResource<AdminCatalog>(endpoint+'?page='+page+(focusedProduct?'&product='+uid(focusedProduct.id):''));
@@ -166,35 +174,37 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
    setAdjustKey(null);target.reset();setMovementPage(0);
   }
  }
- return <StockPreparation.Provider key={realStock?'real-stock':'pilot'} value={realStock}><PageFrame title="USD Market" subtitle={realStock?'Каталог, складские документы и остатки.':'Каталог и склад. Реальные платежи отключены.'}>
+ return <StockPreparation.Provider key={realStock?'real-stock':'pilot'} value={realStock}><PageFrame title="USD Market" subtitle={commercial?'Каталог, складские документы и заказы.':realStock?'Каталог, складские документы и остатки.':'Каталог и склад. Реальные платежи отключены.'}>
   <section className="panel usd-market-admin">
    {status.data&&<div className="usd-market-workspace-bar">
     <p className="usd-market-mode" role="status">
-     <strong>{realStock?'Рабочий склад':status.data.sandbox?'Тестовый режим':'Магазин'}</strong>
-     <span>{realStock?'Документы меняют фактические остатки. Витрина закрыта.':status.data.sandbox?
+     <strong>{commercial?'Коммерческий контур':realStock?'Рабочий склад':status.data.sandbox?'Тестовый режим':'Магазин'}</strong>
+     <span>{commercial?'Рабочие заказы и фактические остатки.':realStock?'Документы меняют фактические остатки. Витрина закрыта.':status.data.sandbox?
       (status.data.storefrontOpen?'Реальные оплаты отключены':'Витрина закрыта · Новые тестовые заказы отключены'):
       status.data.storefrontOpen?'Реальные оплаты отключены':'Витрина закрыта'}</span>
     </p>
     {!realStock&&<button type="button" className="usd-market-text-action" disabled={busy||Boolean(quickProduct)||shippingDirty||editorDirty}
      onClick={()=>go('/admin/market?tab=settings')}>Настройки витрины</button>}
    </div>}
+   {realStock&&<MarketCommercialReadiness go={go}/>}
    {resource.loading&&!resource.data&&<p role="status">{focusedProduct?'Загружаем товар…':'Загружаем магазин…'}</p>}
    {resource.failed&&!resource.data&&<p role="alert">Управление магазином недоступно. <button className="secondary-button" type="button" onClick={resource.retry}>Повторить</button></p>}
    {resource.data&&status.loading&&requested!=='catalog'&&<p role="status">Загружаем раздел…</p>}
    {resource.data&&(!status.loading||requested==='catalog')&&<>
     <nav className="usd-market-areas" aria-label="Области управления USD Market">
      {groups.map(group=><button type="button" key={group.id} aria-pressed={group.id===area.id}
-      disabled={busy||Boolean(quickProduct)||shippingDirty}
+      disabled={busy||Boolean(quickProduct)||shippingDirty||operatorWorking}
       onClick={()=>changeTab(selectMarketArea(groups,group.id,remembered))}>{group.label}</button>)}
     </nav>
     {area.tabs.length>1&&<nav className="usd-market-area-tabs" aria-label="Разделы выбранной области">
      {area.tabs.map(item=><button type="button" key={item.id} aria-pressed={item.id===tab}
-      disabled={busy||Boolean(quickProduct)||shippingDirty} onClick={()=>changeTab(item.id)}>{item.label}</button>)}
+      disabled={busy||Boolean(quickProduct)||shippingDirty||operatorWorking} onClick={()=>changeTab(item.id)}>{item.label}</button>)}
     </nav>}
     {editorDirty&&!editorVisible&&<div className="usd-market-draft-status">
      <p role="status">Есть несохранённые изменения.</p>
      <button className="usd-market-text-action" type="button" onClick={()=>changeTab(editorTab)}>Вернуться к редактированию</button>
     </div>}
+    {waitingForOrders&&<div>{access.loading?<p role="status">Проверяем доступ к заказам…</p>:<p role="status">Коммерческие заказы сейчас недоступны. <button className="secondary-button" type="button" onClick={access.retry}>Проверить снова</button></p>}</div>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert" className="form-error-inline">{error}</p>}
    </>}
@@ -306,7 +316,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
            aria-label={'Принять поставку: '+sku.variant} onClick={()=>{setPage(0);setFocusedProduct(product);changeTab('receiving',sku.id)}}>Принять поставку</button>}
          </div>
         </details>
-       </div></li>)}</ul>)}
+       </div>{realStock&&<MarketCommercialClassification skuId={sku.id} code={sku.code}/>}</li>)}</ul>)}
      </article>)}</div>}
     </>}
     {tab==='points'&&<>
@@ -327,6 +337,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
      {shippingTarget&&<MarketShippingProfileForm target={shippingTarget} onDirtyChange={setShippingDirty}/>}
      {shippingDirty&&<p role="status">Сохраните или отмените изменения перед переходом к другой позиции.</p>}
     </section>}
+    {tab==='orders'&&commercial&&<MarketCommercialOrders key={operatorId} operatorId={operatorId} warehouses={points} initialOrder={requestedOrder} onOrderChange={setRequestedOrder} onWorkingChange={setOperatorWorking}/>}
     {tab==='orders'&&status.data?.sandbox&&<MarketOrderBoard operatorId={operatorId} onStockChange={resource.retry} points={points} onIssue={orderId=>changeTab('issue',orderId)}/>}
     {tab==='issue'&&status.data?.sandbox&&<MarketPickupDesk key={operatorId+':'+requestedOrder} initialOrder={requestedOrder} onIssued={resource.retry} eventProof={status.data?.eventPickupProof===true&&status.data.offline!==true}/>}
     {tab==='returns'&&status.data?.sandbox&&<MarketReturnDesk operatorId={operatorId} onStockChange={resource.retry}/>}

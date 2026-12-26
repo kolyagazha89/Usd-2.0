@@ -10,6 +10,7 @@ import {MarketMarkingService} from '../backend/src/market/market-marking.service
 import {MarketSkuFiscalService} from '../backend/src/market/market-sku-fiscal.service.ts';
 import {CommercialDeliveryDraftService} from '../backend/src/market/delivery/commercial-delivery-draft.ts';
 import {deliveryEnv,deliveryHttp,pvz,courier} from './qa-market-commercial-delivery-fixture.mjs';
+import {MarketCommercialBuyerService} from '../backend/src/market/market-commercial-buyer.service.ts';
 import {MarketCommercialOrderService} from '../backend/src/market/market-commercial-order.service.ts';
 import {MarketCatalogService} from '../backend/src/market/market-catalog.service.ts';
 import {MarketReservationService} from '../backend/src/market/market-reservation.service.ts';
@@ -64,6 +65,7 @@ function fakeMerchant({initial='pending',lost=false,neverSend=false,noProvider=f
  const merchant=new LiveYooKassaMerchant({...merchantPolicy,secret:'live_fixtureonlyABC123'},fetch);
  return {merchant,count:()=>count,body:()=>seenBody,get:()=>current,set:(value)=>{current=value;}};
 }
+const fixtureRecipient={name:'Учебный Получатель',phone:'+79990112233'};
 const put=(wh,sku,q=1)=>({requestKey:key(),warehouseId:wh,receivingMethod:'PICKUP',items:[{skuId:sku,quantity:q,expectedPriceMinor:amount,expectedColor:'Чёрный',expectedSize:'M'}],quotedTotalMinor:amount*q});
 
 try{
@@ -105,6 +107,16 @@ try{
  const results=await Promise.allSettled([svc.reserve(a,base),svc.reserve(b,put(from.id,sku.id))]);
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);const winnerIndex=results.findIndex(r=>r.status==='fulfilled');
  const winner=winnerIndex===0?a:b,other=winnerIndex===0?b:a,order=results[winnerIndex].value;
+ const buyerReads=new MarketCommercialBuyerService(db);
+ process.env.USD_MARKET_COMMERCIAL_ENABLED='false';
+ await db.siteSettings.update({where:{id:'default'},data:{navigation:{featureControls:{marketPilot:false}}}});
+ assert.equal((await buyerReads.recover(winner,order.requestKey.toUpperCase())).id,order.id);
+ assert.equal((await buyerReads.list(winner)).items[0].id,order.id);
+ await assert.rejects(buyerReads.recover(other,order.requestKey),status(404));
+ await assert.rejects(buyerReads.recover(winner,key()),status(404));
+ process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED='true';await assert.rejects(buyerReads.recover(winner,order.requestKey),status(404));process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED='false';
+ await db.siteSettings.update({where:{id:'default'},data:{navigation:{featureControls:{marketPilot:true}}}});
+ process.env.USD_MARKET_COMMERCIAL_ENABLED='true';
  const replayInput={...base,requestKey:order.requestKey};
  assert.equal((await svc.reserve(winner,replayInput)).id,order.id);
  await assert.rejects(svc.reserve(winner,{...replayInput,quotedTotalMinor:2}),status(409));
@@ -308,7 +320,15 @@ try{
  await svc.cancel(a,event.id);assert.equal((await stock()).reserved,3);
  // A legacy order may use the same inventory, but its expiry must release only its own quantity.
  delete process.env.USD_MARKET_STOCK_OPERATIONS_ENABLED;
+ // A real deployment must never admit a new legacy order after commercial history.
+ await assert.rejects(legacy.reserve(b,{...put(from.id,sku.id,2),receivingMethod:'PICKUP'}),status(409));
+ delete process.env.USD_MARKET_COMMERCIAL_ENABLED;delete process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED;delete process.env.USD_MARKET_COMMERCIAL_REFUND_ENABLED;
+ await assert.rejects(legacy.reserve(b,{...put(from.id,sku.id,2),receivingMethod:'PICKUP'}),status(409));
+ // Isolated fixture only: create a pre-existing legacy hold via the real old service in
+ // a synthetic runtime, then restore exact live-mode flags before running expiry.
+ process.env.NODE_ENV='test';
  const older=await legacy.reserve(b,{...put(from.id,sku.id,2),receivingMethod:'PICKUP'});
+ process.env.NODE_ENV='production';process.env.USD_MARKET_COMMERCIAL_ENABLED='true';process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED='true';process.env.USD_MARKET_COMMERCIAL_REFUND_ENABLED='true';
  assert.equal(older.state,'HELD');assert.equal((await stock()).reserved,5);
  await db.marketOrder.update({where:{id:older.id},data:{expiresAt:new Date(Date.now()-1000)}});
  process.env.USD_MARKET_STOCK_OPERATIONS_ENABLED='true';
@@ -346,11 +366,11 @@ try{
  const initialCourierStock=(await stock()).reserved;
  await assert.rejects(courierCore.reserve(a,staleRequest),status(409)); // estimate alone lacks durable acceptance
  await assert.rejects(svc.reserve(a,staleRequest),status(503)); // no CDEK boundary wired
- await drafts.accept(a,staleChoice);
+ await drafts.accept(a,{...staleChoice,recipient:fixtureRecipient});
  await db.marketSkuShippingProfile.update({where:{skuId:sku.id},data:{revision:{increment:1}}});
  await assert.rejects(courierCore.reserve(a,staleRequest),status(409)); // accepted packaging is stale
  assert.equal((await stock()).reserved,initialCourierStock);
- const choice=await selectQuote(a);await drafts.accept(a,choice);
+ const choice=await selectQuote(a);await drafts.accept(a,{...choice,recipient:fixtureRecipient});
  const request=reserveQuote(choice);
  await assert.rejects(courierCore.reserve(b,request),status(404));
  await assert.rejects(courierCore.reserve(a,{...request,quotedTotalMinor:1}),status(409));
@@ -410,7 +430,7 @@ try{
  };
  const shortDraft=await shortFixture();
  const shortQuote=await drafts.quote(a,shortDraft.draftId,courier),shortChoice={draftId:shortDraft.draftId,quoteId:shortQuote.quoteId,quotedTotalMinor:shortQuote.totalMinor};
- await drafts.accept(a,shortChoice);
+ await drafts.accept(a,{...shortChoice,recipient:fixtureRecipient});
  const shortOrder=await courierCore.reserve(a,reserveQuote(shortChoice));assert.equal(shortOrder.expiresAt.toISOString(),shortQuote.quoteExpiresAt);
  const shortIntent=await courierCore.preparePayment(a,shortOrder.id,admission());
  await new Promise(resolve=>setTimeout(resolve,Math.max(0,shortOrder.expiresAt.getTime()-Date.now())+30));
@@ -422,7 +442,7 @@ try{
  // If expiry occurs during the stock transaction before binding the accepted draft, ALL writes roll back.
  const expiringDraft=await shortFixture();
  const expiringQuote=await drafts.quote(a,expiringDraft.draftId,courier),expiringChoice={draftId:expiringDraft.draftId,quoteId:expiringQuote.quoteId,quotedTotalMinor:expiringQuote.totalMinor};
- await drafts.accept(a,expiringChoice);
+ await drafts.accept(a,{...expiringChoice,recipient:fixtureRecipient});
  const beforeFailedBinding=await db.marketCommercialOrder.count();
  const slowBinding={claimForReserve:drafts.claimForReserve.bind(drafts),requireReservedDelivery:drafts.requireReservedDelivery.bind(drafts),
   bindReserved:async(tx,actor,claim,id)=>{
@@ -441,7 +461,7 @@ try{
  const two=[];
  for(const buyer of [a,b]){
   const d=await drafts.create(buyer,{...draftInput(raceSku.id),items:[{...draftInput(raceSku.id).items[0],expectedColor:'Чёрный 2'}]}),q=await drafts.quote(buyer,d.draftId,pvz);
-  const c={draftId:d.draftId,quoteId:q.quoteId,quotedTotalMinor:q.totalMinor};await drafts.accept(buyer,c);two.push({buyer,input:reserveQuote(c)});
+  const c={draftId:d.draftId,quoteId:q.quoteId,quotedTotalMinor:q.totalMinor};await drafts.accept(buyer,{...c,recipient:fixtureRecipient});two.push({buyer,input:reserveQuote(c)});
  }
  const winners=await Promise.allSettled(two.map(x=>courierCore.reserve(x.buyer,x.input)));
  assert.equal(winners.filter(x=>x.status==='fulfilled').length,1);
@@ -451,6 +471,10 @@ try{
  await courierCore.cancel(two[won].buyer,winners[won].value.id);
  assert.equal((await db.marketInventory.findUniqueOrThrow({where:{skuId_warehouseId:{skuId:raceSku.id,warehouseId:from.id}}})).reserved,0);
  console.log('PASS actual CDEK quote/accept→reserve→bound fee/lines→frozen receipt→YooKassa cancel; stale estimate/packing/total/owner/fee, duplicate quote, quote expiry before payment/binding and two buyer last-unit race reject atomically; private address not exposed.');
+ await db.siteSettings.update({where:{id:'default'},data:{market:{...policy,paymentProvider:'NONE'}}});
+ const ordersBeforeProviderDisabled=await db.marketCommercialOrder.count();
+ await assert.rejects(svc.reserve(a,put(from.id,sku.id)),status(409));
+ assert.equal(await db.marketCommercialOrder.count(),ordersBeforeProviderDisabled);
  await db.siteSettings.update({where:{id:'default'},data:{market:{...policy,storefrontPaused:true}}});
  await assert.rejects(svc.reserve(a,put(from.id,sku.id)),status(409));
  process.env.USD_VENUE_LAN_MODE='true';await assert.rejects(svc.expireDue(),status(404));

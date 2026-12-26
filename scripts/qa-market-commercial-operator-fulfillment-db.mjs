@@ -116,7 +116,7 @@ try{
  x.fake.obstruct(false);assert.equal((await svc.refreshPrepayment(x.order.id,x.fake.merchant)).state,'REGISTERED');assert.ok(!(await queue()).has(x.order.id));
  const h=await svc.handover(admin,x.order.id,x.desk,payload,x.fake.merchant);
  row=await detail();assert.equal(row.stock.code,'ISSUED');assert.equal(row.stock.reservedUnits,0);assert.equal(row.stock.issuedUnits,4);assert.equal(row.stock.releasedUnits,0);assert.equal(row.fulfillment.code,'ISSUED');assert.ok(row.fulfillment.issuedAt);assert.equal(row.fiscal.code,'SETTLEMENT_PENDING');assert.equal(row.fiscal.settlement.code,'PREPARED');assert.ok((await queue()).has(x.order.id));
- const hState=await svc.dispatchSettlement(x.order.id,h.handoverId,x.fake.merchant);assert.equal(hState.fiscalState,'REGISTERED');
+ const hState=await svc.dispatchSettlement(admin,x.order.id,h.handoverId,x.fake.merchant);assert.equal(hState.fiscalState,'REGISTERED');
  row=await detail();assert.equal(row.stock.code,'ISSUED');assert.equal(row.fiscal.code,'REGISTERED');assert.equal(row.fiscal.settlement.code,'REGISTERED');assert.ok(row.fiscal.settlement.registeredAt);assert.equal(row.fulfillment.code,'ISSUED');assert.ok(!(await queue()).has(x.order.id));
  const privateValues=[claim.proof,h.handoverId,...x.lines.map(l=>l.lineId),x.fake.getPrepay().id,x.fake.settlementId,merchantPolicy.shopId];
  const response=JSON.stringify(row);for(const value of privateValues)assert.ok(!response.includes(value),'private identifier in operator projection');

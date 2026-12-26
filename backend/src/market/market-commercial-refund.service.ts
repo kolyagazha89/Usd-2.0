@@ -4,6 +4,8 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {realStockEnabled} from './market-stock-access';
+import {commercialCdekInclude,requireCdekCancelable,requireCdekBuyerDelivery,requireCdekDispatchLedger,exactCdekMovement} from './delivery/commercial-cdek-custody';
+import type {MarketCommercialCdekService,CdekReceivedEvidence} from './delivery/commercial-cdek.service';
 import {marketConnectionUsesUtc} from './market-connection-clock';
 import {assertCommercialSnapshotOrder,openCommercialPayment} from './market-commercial-payment-snapshot';
 import {assertCommercialMarkingEligibility,assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
@@ -26,11 +28,12 @@ const compare=(a:string,b:string)=>a<b?-1:a>b?1:0;
 const canonical=(n:string)=>n.replace(/^0+(?=\d)/,'');
 const digest=(label:string,value:unknown)=>createHash('sha256').update(label+'\0').update(JSON.stringify(value)).digest('hex');
 const preflightMs=60_000;
-const receiptInclude={lines:{include:{quarantineMovement:true,dispositionMovement:true}},refundReceipt:true} satisfies Prisma.MarketCommercialRefundIntentInclude;
+const receiptInclude={lines:{include:{quarantineMovement:true,dispositionMovement:true}},refundReceipt:true,cdekReturn:true} satisfies Prisma.MarketCommercialRefundIntentInclude;
 const orderInclude={
  lines:{include:{inventory:true,stockLinks:{include:{movement:true}}}},paymentIntent:true,
  handovers:{include:{lines:{include:{movement:true}},fiscalReceipt:true}},fulfillment:{include:{prepaymentReceipt:true}},
  refundIntents:{include:receiptInclude,orderBy:{sequence:'asc' as const}},
+ cdekShipment:{include:commercialCdekInclude},
 } satisfies Prisma.MarketCommercialOrderInclude;
 type Order=Prisma.MarketCommercialOrderGetPayload<{include:typeof orderInclude}>;
 type Refund=Prisma.MarketCommercialRefundIntentGetPayload<{include:typeof receiptInclude}>;
@@ -75,10 +78,20 @@ function payment(order:Order,allowHistory=false){
  return {snapshot,paymentId:p.providerId,late};
 }
 type Payment=ReturnType<typeof payment>;
-function carrierBoundary(order:Order){
- // An estimate/accepted quote is NOT proof that a shipment was never created or was canceled.
- // No mounted shipment-cancellation coordinator can currently attest that under this same lock.
- if(order.receivingMethod==='COURIER')throw conflict('Для курьера требуется подтверждённое прекращение отправки или отдельный приём возвращённого груза. Автоматический возврат недоступен.');
+function sameQuantities(a:Quantity[],b:unknown){
+ try{return JSON.stringify(quantities(a))===JSON.stringify(quantities(b as Quantity[]));}catch{return false;}
+}
+function courierRefundLedger(order:Order,r:Refund){
+ const proof=r.cdekReturn;
+ if(!proof||proof.orderId!==order.id||proof.refundId!==r.id||proof.receivedAt.getTime()!==r.createdAt.getTime()||
+  !sameQuantities(r.lines.map(l=>({lineId:l.orderLineId,quantity:l.quantity})),proof.quantities)||
+  proof.deliveredAt>proof.checkedAt||proof.deliveredAt>proof.receivedAt)throw conflict('Физический возврат СДЭК требует сверки.');
+ const s=requireCdekDispatchLedger(order.id,order.lines,order.cdekShipment);
+ if(s.providerId!==proof.directProviderId||s.bindingDigest!==proof.bindingDigest||s.providerId===proof.reverseProviderId||
+   proof.deliveredAt<s.carrierStatusAt!||s.trackingNumber===proof.reverseTracking)throw conflict();
+ if(r.kind==='PRE_ISSUE_FULL'&&(proof.kind!=='REFUSAL_RETURN'||s.carrierState!=='NOT_DELIVERED')||
+    r.kind==='POST_ISSUE_RETURN'&&(proof.kind!=='CUSTOMER_RETURN'||s.carrierState!=='DELIVERED'))throw conflict();
+ return proof;
 }
 function checkOriginalLines(order:Order){
  if(!order.lines.length||order.lines.reduce((a,l)=>a+l.subtotalMinor,0)!==order.goodsMinor||order.totalMinor!==order.goodsMinor+order.feeMinor)throw conflict();
@@ -89,8 +102,13 @@ function checkOriginalLines(order:Order){
    throw conflict('Исходный резерв требует сверки.');
  }
 }
-function checkPreIssue(order:Order){
- carrierBoundary(order);checkOriginalLines(order);
+function checkPreIssue(order:Order,freshAt?:Date){
+ if(order.receivingMethod==='COURIER'){
+  const refund=order.refundIntents.find(r=>r.kind==='PRE_ISSUE_FULL');
+  if(refund?.cdekReturn) courierRefundLedger(order,refund);
+  else requireCdekCancelable(order.cdekShipment,freshAt);
+ }
+ checkOriginalLines(order);
  if(order.handovers.length||order.lines.some(l=>l.stockLinks.length!==1))throw conflict('Заказ уже выдан или резерв закрыт.');
  if(order.refundIntents.some(r=>r.kind!=='PRE_ISSUE_FULL')||order.refundIntents.length>1)throw conflict();
 }
@@ -100,7 +118,8 @@ function checkReceipt(r:Receipt|null|undefined,order:Order,p:Payment,kind:'PREPA
  return r;
 }
 function checkPostIssue(order:Order,p:Payment){
- carrierBoundary(order);checkOriginalLines(order);
+ checkOriginalLines(order);
+ const carrier=order.receivingMethod==='COURIER'?requireCdekBuyerDelivery(order.id,order.lines,order.cdekShipment):null;
  const [h]=order.handovers;
  if(order.refundIntents.some(r=>r.kind!=='POST_ISSUE_RETURN')||!h||order.handovers.length!==1||h.orderId!==order.id||h.fiscalState!=='REGISTERED'||h.amountMinor!==order.totalMinor||h.lines.length!==order.lines.length)throw conflict('Выдача и чек полного расчёта не подтверждены.');
  const pre=checkReceipt(order.fulfillment?.prepaymentReceipt,order,p,'PREPAYMENT');
@@ -108,7 +127,11 @@ function checkPostIssue(order:Order,p:Payment){
  if(order.fulfillment?.prepaymentState!=='REGISTERED'||settlement.providerReceiptId===pre.providerReceiptId||settlement.providerReceiptId!==h.fiscalProviderId||settlement.registeredAt<h.issuedAt||pre.registeredAt>h.issuedAt)throw conflict();
  for(const l of order.lines){
   const issued=h.lines.filter(row=>row.orderLineId===l.id),m=issued[0]?.movement;
-  if(issued.length!==1||issued[0].quantity!==l.quantity||l.stockLinks.length!==1||!m||m.kind!=='ISSUE'||m.inventoryId!==l.inventoryId||m.operationKey!==h.id||m.onHandDelta!==-l.quantity||m.reservedDelta!==-l.quantity||m.quarantineDelta!==0)throw conflict('Физическая выдача требует сверки.');
+  if(issued.length!==1||issued[0].quantity!==l.quantity||l.stockLinks.length!==1||!m||
+    (carrier?(!exactCdekMovement(order.id,l,m)||carrier.carrierStatusAt?.getTime()!==h.issuedAt.getTime()||
+     !carrier.lines.some(row=>row.orderLineId===l.id&&row.movementId===m.id)):
+     (m.kind!=='ISSUE'||m.inventoryId!==l.inventoryId||m.operationKey!==h.id||m.onHandDelta!==-l.quantity||m.reservedDelta!==-l.quantity||m.quarantineDelta!==0)))
+   throw conflict('Физическая выдача требует сверки.');
  }
  return {pre,settlement,h};
 }
@@ -124,8 +147,11 @@ function amountFor(order:Order,rows:Quantity[],refundDelivery=false){
 function checkReturnLines(order:Order,r:Refund){
  const rows=r.lines.map(l=>({lineId:l.orderLineId,quantity:l.quantity})),actual=linesFor(order,rows);
  if(amountFor(order,rows,r.kind==='PRE_ISSUE_FULL'?order.feeMinor>0:r.refundDelivery)!==r.amountMinor)throw conflict();
- if(r.kind==='PRE_ISSUE_FULL'){
-  if(rows.length!==order.lines.length||actual.some(x=>x.quantity!==x.line.quantity)||r.lines.some(l=>l.quarantineMovementId||l.dispositionMovementId)||r.refundDelivery)throw conflict();
+ const courier=order.receivingMethod==='COURIER'&&r.cdekReturn?courierRefundLedger(order,r):null;
+ if(order.receivingMethod==='COURIER'&&r.kind==='POST_ISSUE_RETURN'&&!courier)throw conflict();
+ if(r.kind==='PRE_ISSUE_FULL'&&(rows.length!==order.lines.length||actual.some(x=>x.quantity!==x.line.quantity)||r.refundDelivery))throw conflict();
+ if(r.kind==='PRE_ISSUE_FULL'&&!courier){
+  if(r.lines.some(l=>l.quarantineMovementId||l.dispositionMovementId))throw conflict();
  }else for(const item of r.lines){
   const l=actual.find(x=>x.line.id===item.orderLineId)!,m=item.quarantineMovement;
   if(!m||m.kind!=='QUARANTINE'||m.inventoryId!==l.line.inventoryId||m.operationKey!==r.id||m.onHandDelta!==0||m.reservedDelta!==0||m.quarantineDelta!==l.quantity)throw conflict('Приём в карантин требует сверки.');
@@ -189,6 +215,9 @@ async function lockStock(tx:Tx,order:Order,inventoryIds:string[]){
 }
 async function releaseReserve(tx:Tx,order:Order,r:Refund,now:Date){
  checkPreIssue(order);const actual=checkReturnLines(order,r).sort((a,b)=>compare(a.line.inventory.skuId,b.line.inventory.skuId));
+ // Carrier refusal has already physically left stock; its return is quarantined,
+ // never a second release of this buyer's reserve from unrelated stock.
+ if(order.receivingMethod==='COURIER'&&r.cdekReturn)return;
  for(const {line,quantity} of actual){
   const [stock]=await tx.$queryRaw<Stock[]>`UPDATE "MarketInventory" SET reserved=reserved-${quantity},"updatedAt"=GREATEST(clock_timestamp(),"updatedAt"+INTERVAL '1 millisecond') WHERE id=${line.inventoryId} AND "warehouseId"=${order.warehouseId} AND reserved>=${quantity} AND "onHand">=reserved RETURNING id,"skuId","onHand",reserved`;
   if(!stock)throw conflict('Резерв требует сверки. Возврат денег мог завершиться; повторная отправка запрещена.');
@@ -196,6 +225,18 @@ async function releaseReserve(tx:Tx,order:Order,r:Refund,now:Date){
   await tx.marketCommercialStockLink.create({data:{lineId:line.id,kind:'RELEASE',movementId:m.id}});
  }
 
+}
+
+function verifyCourierIntake(order:Order,evidence:CdekReceivedEvidence, rows:Quantity[],
+ s:NonNullable<Order['cdekShipment']>,tracking:string,refusal:boolean,at:Date){
+ if(!evidence||evidence.orderId!==order.id||evidence.warehouseId!==order.warehouseId||evidence.tracking!==tracking||
+  s.trackingNumber===tracking||evidence.directProviderId!==s.providerId||evidence.reverseId===s.providerId||
+  evidence.bindingDigest!==s.bindingDigest||!sameQuantities(rows,evidence.lines)||
+  !Number.isSafeInteger(evidence.deliveredAt)||!Number.isSafeInteger(evidence.checkedAt)||
+  evidence.deliveredAt>evidence.checkedAt||evidence.deliveredAt<s.carrierStatusAt!.getTime()||
+  evidence.checkedAt>at.getTime()+5000||at.getTime()-evidence.checkedAt>120_000||
+  (refusal?evidence.kind!=='REFUSAL_RETURN'||s.carrierState!=='NOT_DELIVERED':
+    evidence.kind!=='CUSTOMER_RETURN'||s.carrierState!=='DELIVERED'))throw conflict('Состав или обратная накладная не подтверждены СДЭК.');
 }
 
 /** Internal commercial refund ledger. No route/module registration or provider activation here.
@@ -214,7 +255,7 @@ export class MarketCommercialRefundService {
    if(existing){if(existing.requestDigest!==requestDigest)throw conflict('Номер операции уже использован.');return present(existing);}
    if(order.refundIntents.length)throw conflict('Отмена или возврат уже запрошены.');
    const p=payment(order);if(p.late!==(input.reason==='LATE_PAYMENT'))throw conflict('Основание не совпадает с оплатой.');
-   checkPreIssue(order);const now=await clock(tx);
+   const now=await clock(tx);checkPreIssue(order,now);
    const r=await tx.marketCommercialRefundIntent.create({data:{orderId,sequence:1,operatorId:actor.sub,kind:'PRE_ISSUE_FULL',requestKey,requestDigest,reason:input.reason,operationId:randomUUID(),amountMinor:order.totalMinor,createdAt:now,
     lines:{create:order.lines.map(l=>({orderLineId:l.id,quantity:l.quantity}))}}});
 
@@ -230,6 +271,7 @@ export class MarketCommercialRefundService {
    await operator(tx,actor);const order=await locked(tx,orderId),requestDigest=digest('usd-commercial-refund-v1',[orderId,actor.sub,'POST_ISSUE_RETURN',input.reason,rows,refundDelivery]);
    const existing=order.refundIntents.find(r=>r.requestKey===requestKey);
    if(existing){if(existing.requestDigest!==requestDigest)throw conflict('Номер операции уже использован.');return present(existing);}
+   if(order.receivingMethod==='COURIER')throw conflict('Отсканируйте обратную накладную СДЭК для приёма посылки.');
    const p=payment(order,true);if(order.state!=='FUNDS_CONFIRMED')throw conflict();checkPostIssue(order,p);
    const actual=linesFor(order,rows).sort((a,b)=>compare(a.line.inventory.skuId,b.line.inventory.skuId)),amountMinor=amountFor(order,rows,refundDelivery);
    if(refundDelivery)throw conflict('Нужно отдельное подтверждённое основание возврата доставки.');
@@ -251,12 +293,77 @@ export class MarketCommercialRefundService {
   },trx);
  }
 
+ /** "Returned" at a carrier warehouse is not local intake. Require the exact
+  * delivered reverse shipment, receipt by this operator, and matching quantities.
+  * Raw provider IDs or status cannot be supplied by an HTTP client. */
+ async intakeCourier(actor:Actor,rawId:string,input:{requestKey:string;warehouseId:string;reverseTracking:string;
+  lines:Quantity[];physicalReceived:true;reason:'CUSTOMER_RETURN'|'DAMAGED'|'REFUSAL'},
+  carrier:Pick<MarketCommercialCdekService,'verifyPhysicalReturn'>){
+  boundary();const orderId=asRef(rawId),requestKey=key(input?.requestKey);
+  if(!isRef(input.warehouseId)||typeof input.reverseTracking!=='string'||!/^\d{5,24}$/.test(input.reverseTracking)||
+   input.physicalReceived!==true||!['CUSTOMER_RETURN','DAMAGED','REFUSAL'].includes(input.reason))throw new BadRequestException('Проверьте накладную и фактически принятые товары.');
+  const rows=quantities(input.lines),requestDigest=digest('usd-commercial-refund-cdek-v1',[orderId,actor.sub,input.warehouseId,input.reverseTracking,input.reason,rows]);
+  const existing=await this.db.$transaction(async tx=>{
+   await operator(tx,actor);const o=await locked(tx,orderId);
+   if(o.receivingMethod!=='COURIER'||o.warehouseId!==input.warehouseId)throw hidden();
+   const old=o.refundIntents.find(r=>r.requestKey===requestKey);
+   if(old&&old.requestDigest!==requestDigest)throw conflict('Номер операции уже использован.');
+   return old?present(old):null;
+  },trx);
+  if(existing)return existing;
+  const evidence=await carrier.verifyPhysicalReturn(actor,orderId,input.reverseTracking);
+  return this.db.$transaction(async tx=>{
+   await operator(tx,actor);const order=await locked(tx,orderId),now=await clock(tx);
+   if(order.receivingMethod!=='COURIER'||order.warehouseId!==input.warehouseId)throw hidden();
+   const old=order.refundIntents.find(r=>r.requestKey===requestKey);
+   if(old){if(old.requestDigest!==requestDigest)throw conflict('Номер операции уже использован.');return present(old);}
+   const p=payment(order,true),s=requireCdekDispatchLedger(orderId,order.lines,order.cdekShipment);
+   const refusal=input.reason==='REFUSAL';
+   verifyCourierIntake(order,evidence,rows,s,input.reverseTracking,refusal,now);
+   if(order.state!=='FUNDS_CONFIRMED'||p.snapshot.lines.some(l=>l.kind==='PRODUCT'&&l.marking!=='NOT_REQUIRED'))throw conflict();
+   if(refusal){
+    if(order.handovers.length||order.refundIntents.length||rows.length!==order.lines.length||
+     process.env.USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION!==p.snapshot.merchant.policyVersion)
+     throw conflict('Не утверждён полный возврат при невручении по этому договору.');
+    checkOriginalLines(order);
+   }else checkPostIssue(order,p);
+   const actual=linesFor(order,rows).sort((a,b)=>compare(a.line.inventory.skuId,b.line.inventory.skuId));
+   if(refusal&&actual.some(x=>x.quantity!==x.line.quantity))throw conflict('Для невручения требуется принять всю посылку.');
+   const unmatched=await tx.marketCommercialCdekReturn.findFirst({where:{OR:[{reverseProviderId:evidence.reverseId},{reverseTracking:evidence.tracking}]},select:{refundId:true}});
+   if(unmatched)throw conflict('Эта обратная накладная уже принята.');
+   const amountMinor=refusal?order.totalMinor:amountFor(order,rows),claimed=new Map<string,number>();let priorAmount=0;
+   for(const r of order.refundIntents){checkReturnLines(order,r);for(const l of r.lines)claimed.set(l.orderLineId,(claimed.get(l.orderLineId)??0)+l.quantity);priorAmount+=r.amountMinor;}
+   if(actual.some(x=>(claimed.get(x.line.id)??0)+x.quantity>x.line.quantity)||priorAmount+amountMinor>order.totalMinor)throw conflict('Часть товара уже принята в возврат.');
+   const unsupported=!refusal&&(amountMinor===order.totalMinor||amountMinor<100||
+    (priorAmount+amountMinor!==order.totalMinor&&order.totalMinor-priorAmount-amountMinor<100)||order.refundIntents.length>30);
+   const r=await tx.marketCommercialRefundIntent.create({data:{orderId,sequence:order.refundIntents.length+1,operatorId:actor.sub,
+    kind:refusal?'PRE_ISSUE_FULL':'POST_ISSUE_RETURN',requestKey,requestDigest,reason:refusal?'CUSTOMER_CANCEL':input.reason,
+    operationId:randomUUID(),amountMinor,refundDelivery:false,createdAt:now,
+    ...(unsupported?{state:'EXTERNAL_FISCAL_RECONCILIATION',reviewCode:amountMinor===order.totalMinor?'FULL_AFTER_ISSUE_UNSUPPORTED':'NATIVE_REFUND_LIMIT'}:{})}});
+   await tx.marketCommercialCdekReturn.create({data:{refundId:r.id,orderId,directProviderId:evidence.directProviderId,bindingDigest:evidence.bindingDigest,
+    reverseProviderId:evidence.reverseId,reverseTracking:evidence.tracking,kind:evidence.kind,deliveredAt:new Date(evidence.deliveredAt),
+    checkedAt:new Date(evidence.checkedAt),receivedAt:now,quantities:rows}});
+   const stocks=await lockStock(tx,order,actual.map(l=>l.line.inventoryId));
+   for(const {line,quantity} of actual){
+    const stock=stocks.get(line.inventoryId)!;
+    const movement=await tx.marketStockMovement.create({data:{inventoryId:stock.id,actorUserId:actor.sub,kind:'QUARANTINE',operationKey:r.id,reason:'Приём посылки СДЭК: '+order.id,
+     quarantineDelta:quantity,onHandAfter:stock.onHand,reservedAfter:stock.reserved,createdAt:now},select:{id:true}});
+    await tx.marketCommercialRefundLine.create({data:{refundId:r.id,orderLineId:line.id,quantity,quarantineMovementId:movement.id}});
+   }
+   return present(r);
+  },trx);
+ }
+
  async dispatch(actor:Actor,rawId:string,rawRefundId:string,merchant:LiveYooKassaMerchant){
   boundary();const orderId=asRef(rawId),refundId=asRef(rawRefundId);
   const initial=await this.db.$transaction(async tx=>{
    await operator(tx,actor);const order=await locked(tx,orderId),r=findRefund(order,refundId);
    if(r.state!=='PREPARED')return {r};
-   const p=payment(order,r.kind==='POST_ISSUE_RETURN');if(r.kind==='PRE_ISSUE_FULL')checkPreIssue(order);
+   const p=payment(order,r.kind==='POST_ISSUE_RETURN');if(r.kind==='PRE_ISSUE_FULL'){
+    checkPreIssue(order);
+    if(r.cdekReturn?.kind==='REFUSAL_RETURN'&&process.env.USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION!==p.snapshot.merchant.policyVersion)
+     throw conflict('Политика возврата при невручении не утверждена.');
+   }
    else{
     checkPostIssue(order,p);
     // Server configuration represents the separately accepted merchant policy, never a request flag.
@@ -280,6 +387,8 @@ export class MarketCommercialRefundService {
    let pre:Receipt,settlementId:string|null=null;
    if(r.kind==='PRE_ISSUE_FULL'){
     checkPreIssue(order);
+    if(r.cdekReturn?.kind==='REFUSAL_RETURN'&&process.env.USD_CDEK_LIVE_REFUSAL_REFUND_POLICY_VERSION!==p.snapshot.merchant.policyVersion)
+     throw conflict('Политика возврата при невручении не утверждена.');
     if(!['SUCCEEDED','LATE_SUCCESS'].includes(observedPayment.state)||p.late!==(observedPayment.state==='LATE_SUCCESS')||preObserved?.state!=='REGISTERED'||!isRef(preObserved.receiptId)||preObserved.receiptId===p.paymentId){
      return {r:await tx.marketCommercialRefundIntent.update({where:{id:r.id},data:{reviewCode:'PREPAYMENT_REVIEW',observedAt:now},include:receiptInclude})};
     }
@@ -304,10 +413,21 @@ export class MarketCommercialRefundService {
  }
 
  async reconcile(actor:Actor,rawId:string,rawRefundId:string,merchant:LiveYooKassaMerchant){
+  return this.observeClaimedRefund(actor,rawId,rawRefundId,merchant);
+ }
+ /** Internal recovery, never a dispatch grant and never a fabricated operator identity.
+  * Only an existing durable claim can reach the same read-only verification flow. */
+ async recoverClaimedRefund(rawId:string,rawRefundId:string,merchant:LiveYooKassaMerchant){
+  if(process.env.USD_MARKET_COMMERCIAL_RECOVERY_ENABLED!=='true')throw unavailable();
+  return this.observeClaimedRefund(null,rawId,rawRefundId,merchant);
+ }
+ private async observeClaimedRefund(actor:Actor|null,rawId:string,rawRefundId:string,merchant:LiveYooKassaMerchant){
   boundary();const orderId=asRef(rawId),refundId=asRef(rawRefundId);
   const initial=await this.db.$transaction(async tx=>{
-   await operator(tx,actor);const order=await locked(tx,orderId),r=findRefund(order,refundId),now=await clock(tx);
-   if(!['CLAIMED','AWAITING','REVIEW'].includes(r.state)||!r.claimedAt||!r.dispatchUntil||!isRef(r.prepaymentReceiptId)||(r.state==='CLAIMED'&&now<r.dispatchUntil))return {r};
+   if(actor!==null)await operator(tx,actor);
+   const order=await locked(tx,orderId),r=findRefund(order,refundId),now=await clock(tx);
+   const states=actor===null?['CLAIMED','AWAITING']:['CLAIMED','AWAITING','REVIEW'];
+   if(!states.includes(r.state)||!r.claimedAt||!r.dispatchUntil||!isRef(r.prepaymentReceiptId)||(r.state==='CLAIMED'&&now<r.dispatchUntil))return {r};
    const p=payment(order,true),op=operation(order,r,p,r.prepaymentReceiptId,r.settlementReceiptId,r.claimedAt,r.dispatchUntil);
    if(op.digest!==r.fiscalDigest)throw conflict();
    return {r,op};
@@ -359,11 +479,15 @@ export class MarketCommercialRefundService {
   if(input?.action!=='RESTOCK'&&input?.action!=='SCRAP')throw new BadRequestException('Выберите решение по товару.');
   return this.db.$transaction(async tx=>{
    await operator(tx,actor);const order=await locked(tx,orderId),r=findRefund(order,refundId),line=r.lines.find(l=>l.orderLineId===lineId);
-   if(!line||r.kind!=='POST_ISSUE_RETURN')throw hidden();
-   const p=payment(order,true),actual=checkReturnLines(order,r).find(l=>l.line.id===lineId)!,hand=checkPostIssue(order,p);
+   const refusal=r.kind==='PRE_ISSUE_FULL'&&r.cdekReturn?.kind==='REFUSAL_RETURN';
+   if(!line||r.kind!=='POST_ISSUE_RETURN'&&!refusal)throw hidden();
+   const p=payment(order,true),actual=checkReturnLines(order,r).find(l=>l.line.id===lineId)!;
+   const hand=refusal?null:checkPostIssue(order,p);
+   if(refusal)checkPreIssue(order);
+   const pre=hand?.pre??checkReceipt(order.fulfillment?.prepaymentReceipt,order,p,'PREPAYMENT');
    const proof=r.claimedAt&&fiscalProof(r.registeredProof,p,r.claimedAt.getTime(),r.observedAt?.getTime()??0);
    if(r.state!=='REGISTERED'||!r.refundReceipt||!isRef(r.providerRefundId)||!proof||!exactReceipt(r.refundReceipt,fiscalData(order,p,'REFUND',r.refundReceipt.providerReceiptId,r.amountMinor,proof))||
-    !r.claimedAt||!r.dispatchUntil||r.prepaymentReceiptId!==hand.pre.providerReceiptId||r.settlementReceiptId!==hand.settlement.providerReceiptId||
+    !r.claimedAt||!r.dispatchUntil||r.prepaymentReceiptId!==pre.providerReceiptId||r.settlementReceiptId!==(hand?.settlement.providerReceiptId??null)||
     operation(order,r,p,r.prepaymentReceiptId,r.settlementReceiptId,r.claimedAt,r.dispatchUntil).digest!==r.fiscalDigest)throw conflict('Сначала требуется подтверждённый возврат денег и чек.');
    if(line.disposition){if(line.disposition!==input.action||line.decisionKey!==decisionKey||line.decidedById!==actor.sub)throw conflict('Решение уже проведено.');return {lineId,disposition:line.disposition,decidedAt:line.decidedAt};}
    if(input.action==='RESTOCK'){

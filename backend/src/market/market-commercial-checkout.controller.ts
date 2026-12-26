@@ -14,6 +14,7 @@ export class MarketCommercialCheckoutController {
  @Header('Cache-Control','private, no-store') @Post('delivery/drafts/:id/quote') quote(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() destination:unknown){return this.checkout.quote(req.user,id,destination);}
  @Header('Cache-Control','private, no-store') @Post('delivery/accept') accept(@Req() req:AuthenticatedRequest,@Body() input:unknown){return this.checkout.accept(req.user,input);}
  @Header('Cache-Control','private, no-store') @Post('orders') reserve(@Req() req:AuthenticatedRequest,@Body() input:unknown){return this.checkout.reserve(req.user,input);}
+ @Header('Cache-Control','private, no-store') @Get('orders/recovery/:requestKey') recover(@Req() req:AuthenticatedRequest,@Param('requestKey') requestKey:string){return this.checkout.recover(req.user,requestKey);}
  @Header('Cache-Control','private, no-store') @Get('orders/me') list(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.checkout.list(req.user,page);}
  @Header('Cache-Control','private, no-store') @Get('orders/me/:id') detail(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.checkout.detail(req.user,id);}
  @Header('Cache-Control','private, no-store') @Post('orders/:id/payment') payment(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() input:unknown){return this.checkout.startPayment(req.user,id,input);}

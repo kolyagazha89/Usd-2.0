@@ -9,6 +9,11 @@ import {MarketCommercialFulfillmentService} from '../backend/src/market/market-c
 import {buildCommercialPayment,sealCommercialPayment,fiscalPolicyDigest} from '../backend/src/market/market-commercial-payment-snapshot.ts';
 import {MarketCommercialRefundService} from '../backend/src/market/market-commercial-refund.service.ts';
 import {MarketCommercialOperatorService} from '../backend/src/market/market-commercial-operator.service.ts';
+import {MarketCommercialOperatorController} from '../backend/src/market/market-commercial-operator.controller.ts';
+import {MarketCommercialOperatorActionService} from '../backend/src/market/market-commercial-operator-actions.ts';
+import {MarketCommercialRecoveryWorker} from '../backend/src/market/market-commercial-recovery-worker.ts';
+import {JwtAuthGuard} from '../backend/src/auth/jwt-auth.guard.ts';
+import {RolesGuard} from '../backend/src/auth/roles.guard.ts';
 import {MarketCatalogService} from '../backend/src/market/market-catalog.service.ts';
 import {MarketReceivingService} from '../backend/src/market/market-receiving.service.ts';
 import {MarketMarkingService} from '../backend/src/market/market-marking.service.ts';
@@ -17,7 +22,10 @@ assert.equal(url.hostname,'127.0.0.1');assert.equal(url.protocol,'postgresql:');
 Object.assign(process.env,{NODE_ENV:'production',USD_MARKET_COMMERCIAL_ENABLED:'true',USD_YK_LIVE_ENABLED:'true',USD_MARKET_STOCK_OPERATIONS_ENABLED:'true',USD_MARKET_PILOT_ENABLED:'true',USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED:'true',USD_MARKET_COMMERCIAL_REFUND_ENABLED:'true',
  USD_MARKET_LIVE_PARTIAL_RETURN_POLICY_VERSION:'approved-v1',USD_VENUE_LAN_MODE:'false',USD_SYNTHETIC_CANDIDATE:'false',USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'false',
  USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED:'false',USD_MARKET_SYNTHETIC_OFFLINE_ENABLED:'false',USD_MARKET_SYNTHETIC_PICKUP_PROOF_ENABLED:'false',
- USD_MARKET_PAYMENT_SNAPSHOT_KEY:Buffer.alloc(32,9).toString('base64url')});
+ USD_MARKET_PAYMENT_SNAPSHOT_KEY:Buffer.alloc(32,9).toString('base64url'),
+ USD_CDEK_ORDER_PREVIEW:'false',USD_MARKET_COMMERCIAL_RECOVERY_ENABLED:'true',
+ USD_YK_LIVE_SHOP_ID:'1001000',USD_YK_LIVE_SECRET:'live_refund_fixture_only',USD_YK_LIVE_FISCAL_PROVIDER:'yoo_receipt',
+ USD_YK_LIVE_TAX_SYSTEM_CODE:'1',USD_YK_LIVE_POLICY_VERSION:'approved-v1'});
 const require=createRequire(new URL('../backend/package.json',import.meta.url));
 const {PrismaPg}=require('@prisma/adapter-pg');const db=new PrismaClient({adapter:new PrismaPg({connectionString:url.href})});
 const orders=new MarketCommercialOrderService(db,undefined,{load:async(tx,ids,feeMinor)=>({merchant:merchantPolicy,classifications:ids.map(skuId=>({skuId,vatCode:1,marking:'NOT_REQUIRED',fiscalApprovalId:'fixture-fiscal-'+skuId,markingApprovalId:'fixture-mark-'+skuId})),...(feeMinor>0?{deliveryVatCode:2}:{})})}),operator=new MarketCommercialOperatorService(db),fulfill=new MarketCommercialFulfillmentService(db),svc=new MarketCommercialRefundService(db),catalog=new MarketCatalogService(db),receiving=new MarketReceivingService(db),marks=new MarketMarkingService(db);
@@ -105,7 +113,7 @@ try{
   const x=await paid();assert.equal((await fulfill.refreshPrepayment(x.order.id,x.fake.merchant)).state,'REGISTERED');await fulfill.assemble(admin,x.order.id,pickup,x.lines);
   await db.$executeRaw`UPDATE "MarketCommercialPickupProof" SET "createdAt"=clock_timestamp()-INTERVAL '2 minutes',"expiresAt"=clock_timestamp()-INTERVAL '1 minute' WHERE "ownerId"=${buyer.sub}`;
   const proof=await fulfill.mintPickupProof(buyer,pickup),h=await fulfill.handover(admin,x.order.id,pickup,{requestKey:randomUUID(),proof:proof.proof,lines:x.lines,physicalHandoverConfirmed:true},x.fake.merchant);
-  assert.equal((await fulfill.dispatchSettlement(x.order.id,h.handoverId,x.fake.merchant)).fiscalState,'REGISTERED');return x;
+  assert.equal((await fulfill.dispatchSettlement(admin,x.order.id,h.handoverId,x.fake.merchant)).fiscalState,'REGISTERED');return x;
  }
  const cancel=()=>({requestKey:randomUUID(),reason:'CUSTOMER_CANCEL'});
  const intake=lines=>({requestKey:randomUUID(),reason:'CUSTOMER_RETURN',physicalReceived:true,lines});
@@ -149,7 +157,27 @@ try{
  const z=await paid(),zstock=await stocks(),cz=await svc.prepareCancellation(admin,z.order.id,cancel());z.fake.behavior('PENDING');
  assert.equal((await svc.dispatch(admin,z.order.id,cz.id,z.fake.merchant)).state,'AWAITING');
  assert.equal((await svc.dispatch(admin,z.order.id,cz.id,z.fake.merchant)).state,'AWAITING');assert.deepEqual(await stocks(),zstock);assert.equal(z.fake.postCount(),1);
- z.fake.register(0);assert.equal((await svc.reconcile(admin,z.order.id,cz.id,z.fake.merchant)).state,'REGISTERED');
+ z.fake.register(0);
+ // A fresh worker reconstructs a durable recovery claim without a live operator or POST.
+ // First run honors the live claim window. Advance only the test worker's scheduler clock
+ // to exercise the exact real SQL after the window without rewriting fiscal evidence.
+ const schedulerDb={
+  $transaction:fn=>db.$transaction(tx=>fn({
+   $queryRaw:(query,...params)=>Array.isArray(query)&&query.join('').includes('clock_timestamp() AS "now"')
+     ?tx.$queryRaw`SELECT clock_timestamp()+INTERVAL '2 minutes' AS "now"`:tx.$queryRaw(query,...params)
+  })),
+  $queryRaw:(...args)=>db.$queryRaw(...args),
+ };
+ const recoveryEnv={...process.env,USD_YK_LIVE_ENABLED:'false',USD_MARKET_COMMERCIAL_ENABLED:'false'};
+ const workerBeforeWindow=new MarketCommercialRecoveryWorker(db,orders,fulfill,svc,{env:recoveryEnv,merchantFactory:()=>z.fake.merchant});
+ assert.equal((await workerBeforeWindow.runOnce()).attempted,0);
+ await db.user.update({where:{id:admin.sub},data:{isActive:false}});
+ try{
+  const freshWorker=new MarketCommercialRecoveryWorker(schedulerDb,orders,fulfill,svc,{env:recoveryEnv,merchantFactory:()=>z.fake.merchant});
+  const recovered=await freshWorker.runOnce();
+  assert.equal(recovered.attempted,1);assert.equal(recovered.failed,0);
+  assert.equal(await refundState(cz.id),'REGISTERED');assert.equal(z.fake.postCount(),1);
+ }finally{await db.user.update({where:{id:admin.sub},data:{isActive:true}});}
 
  // Seed only a historical claimed attempt on isolated DB (network-free) and let the actual core
  // classify late capture via authenticated GET. Refund must preserve actual capturedAt and release exact retained reserve.
@@ -223,9 +251,84 @@ try{
  const b=await issued(),bstock=await stocks(),rb=await svc.intake(admin,b.order.id,intake(b.lines));
  assert.equal(rb.state,'EXTERNAL_FISCAL_RECONCILIATION');
  const externalView=await inspect(b.order,{order:'FUNDS_CONFIRMED',stock:'ISSUED',refund:'REVIEW',minor:0,quarantine:4},true);assert.ok(externalView.refundItems[0].review.label.includes('фискальная сверка'));
+ const bActions=new MarketCommercialOperatorActionService(db,orders,fulfill,svc,process.env,()=>b.fake.merchant);
+ assert.equal((await bActions.actions(admin,b.order.id)).refunds[0].externalEvidence,false);
+ process.env.USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF='fixture-external-reader-approved';
+ try{
+  const offers=(await bActions.actions(admin,b.order.id)).refunds[0];
+  assert.equal(offers.externalEvidence,true);assert.equal(offers.dispatch,false);
+  assert.deepEqual(offers.dispositionLineIds,[]);
+  assert.equal((await bActions.actions(admin,a.order.id)).refunds.some(row=>row.externalEvidence),false);
+ }finally{delete process.env.USD_MARKET_ACCEPTED_EXTERNAL_REFUND_EVIDENCE_REF;}
  assert.equal((await svc.dispatch(admin,b.order.id,rb.id,b.fake.merchant)).state,'EXTERNAL_FISCAL_RECONCILIATION');assert.equal(b.fake.postCount(),0);
  await assert.rejects(svc.disposition(admin,b.order.id,rb.id,b.lines[0].lineId,{requestKey:randomUUID(),action:'RESTOCK'}),status(409));assert.deepEqual(await stocks(),bstock);
  assert.ok((await svc.queue(admin)).some(r=>r.id===rb.id&&r.state==='EXTERNAL_FISCAL_RECONCILIATION'));await assert.rejects(svc.queue(buyer),status(403));
+ // Actual Nest HTTP routes and real global JWT/RBAC guards against the isolated database.
+ const http=await paid();
+ const operations=new MarketCommercialOperatorActionService(db,orders,fulfill,svc,process.env,()=>http.fake.merchant);
+ const {Test}=require('@nestjs/testing'),{JwtService}=require('@nestjs/jwt'),{Reflector}=require('@nestjs/core');
+ const httpModule=await Test.createTestingModule({controllers:[MarketCommercialOperatorController],providers:[
+  {provide:MarketCommercialOperatorService,useValue:operator},{provide:MarketCommercialOperatorActionService,useValue:operations}
+ ]}).compile();
+ const app=httpModule.createNestApplication({logger:false});
+ const jwt=new JwtService({secret:'disposable-market-http-guard-fixture-32-bytes'}),reflector=new Reflector();
+ app.useGlobalGuards(new JwtAuthGuard(jwt,reflector,db),new RolesGuard(reflector,db));
+ const authenticated=async actor=>{
+  const fid=randomUUID();
+  await db.refreshSession.create({data:{familyId:fid,userId:actor.sub,tokenHash:randomUUID(),expiresAt:new Date(Date.now()+60_000)}});
+  return jwt.sign({sub:actor.sub,fid},{expiresIn:'2m',issuer:process.env.JWT_ISSUER??'usd-2.0-api',audience:process.env.JWT_AUDIENCE??'usd-2.0-client'});
+ };
+ try{
+  await app.listen(0,'127.0.0.1');
+  const adminJwt=await authenticated(admin),otherJwt=await authenticated(otherAdmin),buyerJwt=await authenticated(buyer);
+  const prefix=(await app.getUrl())+'/market/admin/commercial/orders',order='/'+http.order.id;
+  const call=async(path,{token=adminJwt,body,status=200}={})=>{
+   const resp=await fetch(prefix+path,{method:body===undefined?'GET':'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+   const data=await resp.json();assert.equal(resp.status,status,JSON.stringify({status:resp.status,expected:status,path,data}));
+   if(status===200)assert.equal(resp.headers.get('cache-control'),'private, no-store');return data;
+  };
+  await call('/access',{token:null,status:401});await call('/access',{token:buyerJwt,status:403});
+  assert.deepEqual(await call('/access'),{available:true});
+  await call(order+'/assemble',{token:buyerJwt,body:{...pickup,lines:http.lines},status:403});
+  const before=await call(order+'/actions');
+  assert.equal(before.prepaymentRefresh,true);assert.equal(before.assemble,false);assert.equal(before.handover,false);
+  assert.deepEqual(before.orderLines.map(line=>line.lineId).sort(),http.lines.map(line=>line.lineId).sort());
+  assert.equal((await call(order+'/prepayment/refresh',{body:{}})).state,'REGISTERED');
+  assert.equal((await call(order+'/actions')).assemble,true);
+  await call(order+'/assemble',{body:{...pickup,lines:http.lines,totalMinor:1},status:400});
+  assert.equal((await call(order+'/actions')).assemble,true);
+  assert.ok((await call(order+'/assemble',{body:{...pickup,lines:http.lines}})).assembledAt);
+  await db.$executeRaw`UPDATE "MarketCommercialPickupProof" SET "createdAt"=clock_timestamp()-INTERVAL '2 minutes',"expiresAt"=clock_timestamp()-INTERVAL '1 minute' WHERE "ownerId"=${buyer.sub}`;
+  const live=await fulfill.mintPickupProof(buyer,pickup);
+  const preview=await call('/pickup/preview',{body:{...pickup,proof:live.proof}});
+  assert.ok(preview.orders.some(row=>row.id===http.order.id));
+  assert.ok(!JSON.stringify(preview).includes(live.proof));
+  const handRequest=randomUUID();
+  const hand=await call(order+'/handover',{body:{...pickup,proof:live.proof,requestKey:handRequest,lines:http.lines,physicalHandoverConfirmed:true}});
+  assert.equal(hand.fiscalState,'PREPARED');
+  assert.deepEqual(await call(order+'/requests/'+handRequest+'?action=HANDOVER'),{result:'RECORDED'});
+  assert.deepEqual(await call(order+'/requests/'+handRequest+'?action=HANDOVER',{token:otherJwt}),{result:'NOT_OBSERVED'});
+  assert.deepEqual(await call(order+'/requests/'+handRequest+'?action=RETURN_INTAKE'),{result:'NOT_OBSERVED'});
+  assert.equal((await call(order+'/actions')).settlementDispatch,true);
+  assert.equal((await call(order+'/settlement/'+hand.handoverId+'/dispatch',{body:{}})).fiscalState,'REGISTERED');
+  assert.equal((await call(order+'/actions')).settlementDispatch,false);
+  const intakeRequest=intake([{lineId:http.lines[0].lineId,quantity:1}]);
+  assert.equal((await call(order+'/actions')).returnIntake,true);
+  const returned=await call(order+'/refunds/intake',{body:intakeRequest});
+  assert.deepEqual(await call(order+'/requests/'+intakeRequest.requestKey+'?action=RETURN_INTAKE'),{result:'RECORDED'});
+  assert.equal((await call(order+'/refunds/'+returned.id+'/dispatch',{body:{}})).state,'REGISTERED');
+  const returnFacts=(await call(order+'/actions')).refunds.find(row=>row.id===returned.id);
+  assert.equal(returnFacts.dispatch,false);assert.equal(returnFacts.dispositionLines.length,1);
+  assert.ok(returnFacts.dispositionLines[0].skuCode.startsWith('REFUND-'));
+  assert.equal(returnFacts.dispositionLines[0].quantity,1);
+  const line=http.lines[0].lineId,decision={requestKey:randomUUID(),action:'RESTOCK'};
+  assert.equal((await call(order+'/refunds/'+returned.id+'/lines/'+line+'/disposition',{body:decision})).disposition,'RESTOCK');
+  const query='?action=RESTOCK&refundId='+returned.id+'&lineId='+line;
+  assert.deepEqual(await call(order+'/requests/'+decision.requestKey+query),{result:'RECORDED'});
+  assert.deepEqual(await call(order+'/requests/'+decision.requestKey+query,{token:otherJwt}),{result:'NOT_OBSERVED'});
+  assert.equal(http.fake.postCount(),1);
+ }finally{await app.close();}
+ console.log('Commercial operator HTTP: active ADMIN guards, exact scope and validation, issue/refund/disposition and actor-bound readback passed. Fresh worker recovered lost feedback by GET without active original operator.');
  console.log('Operator refund read: actual prepared, lost, registered, partial, cumulative, quarantine/restock/scrap, external fiscal review and redaction passed.');
  console.log('Commercial refunds: exact reserve release after money+fiscal evidence, lost/pending recovery, quarantine, disposition, cumulative refund, full-after-issue guard passed.');
 }finally{await db.$disconnect();}

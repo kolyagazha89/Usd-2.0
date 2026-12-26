@@ -434,6 +434,10 @@ jobs:
         run: USD_QA_WIDTHS=390,1440 node scripts/run-market-commercial-storefront-browser-qa.mjs
       - name: Verify actual operator projection and accessibility
         run: node --import ./backend/node_modules/tsx/dist/loader.mjs scripts/market-commercial-operator-browser-qa.mjs
+      - name: Verify the actual operator custody / inspection USD ID route
+        run: USD_QA_WIDTHS=390,1440 USD_COMMERCIAL_QA_COURIER=1 node --import ./backend/node_modules/tsx/dist/loader.mjs scripts/market-commercial-operator-actions-browser-qa.mjs
+      - name: Verify SKU document setup within the actual product workspace
+        run: USD_QA_WIDTHS=375,390,1440 node scripts/market-commercial-classification-browser-qa.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

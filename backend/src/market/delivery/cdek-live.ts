@@ -466,21 +466,21 @@ export function createLiveCdekTransport(
     );
   }
   async function shipmentWrite(
-    kind: 'create' | 'waybill' | 'barcode' | 'cancel',
+    kind: 'create' | 'waybill' | 'barcode' | 'cancel' | 'refusal' | 'clientReturn',
     body: object | string,
+    target?: string,
   ) {
     if (env.USD_CDEK_LIVE_SHIPMENTS_ENABLED !== 'true') return unavailable();
     const path =
-      kind === 'create'
-        ? '/orders'
-        : kind === 'waybill'
-          ? '/print/orders'
-          : kind === 'barcode'
-            ? '/print/barcodes'
-            : kind === 'cancel' && typeof body === 'string' && uuid(body)
-              ? '/orders/' + body
-              : inputError();
-    const auth = await token();
+      kind === 'create' ? '/orders'
+      : kind === 'waybill' ? '/print/orders'
+      : kind === 'barcode' ? '/print/barcodes'
+      : kind === 'cancel' && typeof body === 'string' && uuid(body) ? '/orders/' + body
+      : kind === 'refusal' && typeof body === 'string' && uuid(body) ? '/orders/' + body + '/refusal'
+      : kind === 'clientReturn' && target && uuid(target) && object(body) &&
+        Object.keys(body).length === 1 && integer(body.tariff_code,1,2147483647)
+        ? '/orders/' + target + '/clientReturn' : inputError();
+    const auth = await token(), bodyless=kind==='cancel'||kind==='refusal';
     return wire(
       path,
       {
@@ -488,9 +488,9 @@ export function createLiveCdekTransport(
         headers: {
           Accept: 'application/json',
           Authorization: 'Bearer ' + auth,
-          ...(kind === 'cancel' ? {} : { 'Content-Type': 'application/json' }),
+          ...(bodyless ? {} : { 'Content-Type': 'application/json' }),
         },
-        ...(kind === 'cancel' ? {} : { body: JSON.stringify(body) }),
+        ...(bodyless ? {} : { body: JSON.stringify(body) }),
       },
       maxResponseBytes,
       202,

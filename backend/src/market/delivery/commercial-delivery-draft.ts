@@ -15,6 +15,7 @@ import {
 import type { AuthenticatedRequest } from '../../auth/authenticated-request';
 import { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
+import { commercialCdekContact, commercialCdekContract, type CommercialCdekContact } from './commercial-cdek-contact';
 import { marketConnectionUsesUtc } from '../market-connection-clock';
 import { marketPilotEnabled } from '../market-reservation.service';
 import { realStockEnabled } from '../market-stock-access';
@@ -79,6 +80,7 @@ type SourceDetails = Readonly<{
 type Evidence = Readonly<{
   estimate: LiveDeliveryEstimate;
   details: SourceDetails;
+  recipient?: CommercialCdekContact;
 }>;
 const txOptions = {
   isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -222,6 +224,16 @@ function tariffConfig(env: Env, mode: Origin['dispatchMode']) {
   if (!pickup || !courier || pickup === courier) throw paused();
   return { PICKUP_POINT: pickup, COURIER: courier };
 }
+/** Static completeness only: cannot prove the live insurance/tariff or fiscal contract. */
+export function commercialCdekDraftConfigured(env: Env) {
+  try {
+    feature(env);
+    draftKey(env);
+    merchantFingerprint(env);
+    tariffConfig(env, 'DROP_OFF');
+    return env.USD_CDEK_LIVE_SHIPMENTS_ENABLED === 'true' && commercialCdekContract(env) !== null;
+  } catch { return false; }
+}
 function parseItems(value: unknown): Item[] {
   const grouped = normalizeMarketBasket(value),
     attrs = expectedSkuAttributes(value),
@@ -309,6 +321,7 @@ async function open(tx: Tx, env: Env) {
   });
   const settings = readMarketStorefront(row?.market);
   requireMarketStorefrontOpen(settings);
+  if (settings.paymentProvider !== 'YOOKASSA') throw paused();
   return settings;
 }
 async function ownedLock(tx: Tx, buyerId: string, draftId: string) {
@@ -381,7 +394,9 @@ export function commercialDeliverySourceReady(env:Env,rawOrigin:RawDispatchOrigi
  profiles:readonly RawShippingProfile[],items:readonly {skuId:string;quantity:number}[]){
  try{
   feature(env);draftKey(env);merchantFingerprint(env);
-  const origin=validatedOrigin(rawOrigin);tariffConfig(env,origin.dispatchMode);
+  const origin=validatedOrigin(rawOrigin);
+  if (origin.dispatchMode !== 'DROP_OFF') return false;
+  tariffConfig(env,origin.dispatchMode);
   if(!items.length||items.reduce((sum,item)=>sum+item.quantity,0)>100)return false;
   const bySku=new Map(profiles.map(profile=>[profile.skuId,profile]));
   for(const item of items)validatedParcel(bySku.get(item.skuId));
@@ -413,6 +428,8 @@ async function source(
     }[]
   >`SELECT revision,carrier,"dispatchMode","cityCode","pointCode","originAddress" FROM "MarketWarehouseShippingOrigin" WHERE "warehouseId"=${warehouseId} FOR SHARE`;
   const origin = validatedOrigin(rawOrigin);
+  if (origin.dispatchMode !== 'DROP_OFF')
+    throw new ConflictException('Для заказов СДЭК со склада нужен пункт сдачи отправлений.');
   const tariffs = tariffConfig(env, origin.dispatchMode);
   const ids = items.map((x) => x.skuId);
   const refs = await tx.marketSku.findMany({
@@ -632,7 +649,7 @@ function accepted(
     evidence.estimate.deliveryMinor !== d.feeMinor
   )
     throw stale();
-  return evidence;
+  return { ...evidence, ...(stored.recipient ? { recipient: commercialCdekContact(stored.recipient) } : {}) };
 }
 function card(d: Draft) {
   return {
@@ -650,6 +667,7 @@ function response(d: Draft, e: Evidence) {
   // No seller dispatch address, package internals or provider credentials in buyer response.
   return {
     ...card(d),
+    accepted: d.acceptedAt !== null && e.recipient !== undefined,
     quoteId: d.quoteId!,
     proof: 'ESTIMATE_ONLY' as const,
     destination: e.estimate.quote.binding.destination,
@@ -676,6 +694,9 @@ export type CommercialDeliverySelection = {
   draftId: string;
   quoteId: string;
   quotedTotalMinor: number;
+};
+export type CommercialDeliveryAcceptance = CommercialDeliverySelection & {
+  recipient: CommercialCdekContact;
 };
 
 /** Internal commerce boundary; no HTTP routes, no live carrier request unless a later admitted coordinator explicitly calls it. */
@@ -796,10 +817,9 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
         if (d.acceptedAt) throw stale();
         return card(d);
       }
-      return response(
-        d,
-        accepted(this.env, c, d.quoteId, d.goodsMinor + d.feeMinor!, now),
-      );
+      const evidence = accepted(this.env, c, d.quoteId, d.goodsMinor + d.feeMinor!, now);
+      if (d.acceptedAt && !evidence.recipient) throw stale();
+      return response(d, evidence);
     }, txOptions);
   }
   async cities(actor: Actor, draftId: string, query: unknown) {
@@ -867,9 +887,10 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
       return response(saved, e);
     }, txOptions);
   }
-  async accept(actor: Actor, input: CommercialDeliverySelection) {
-    if (!exact(input, ['draftId', 'quoteId', 'quotedTotalMinor']))
+  async accept(actor: Actor, input: CommercialDeliveryAcceptance) {
+    if (!exact(input, ['draftId', 'quoteId', 'quotedTotalMinor', 'recipient']))
       throw invalid();
+    const recipient = commercialCdekContact(input.recipient);
     return this.db.$transaction(async (tx) => {
       await open(tx, this.env);
       const buyerId = await active(tx, actor, true),
@@ -883,13 +904,16 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
         input.quotedTotalMinor,
         now,
       );
+      if (d.acceptedAt && (!e.recipient || hash(e.recipient) !== hash(recipient))) throw stale();
+      const sealed = { ...e, recipient };
+      // Buyer-owned draft only. Contact is fixed once written and never returned.
       const saved = d.acceptedAt
         ? d
         : await tx.marketCommercialDeliveryDraft.update({
             where: { id: d.id },
-            data: { acceptedAt: now },
+            data: { acceptedAt: now, quote: seal(this.env, d, sealed) },
           });
-      return response(saved, e);
+      return response(saved, sealed);
     }, txOptions);
   }
   /** Called inside the reservation transaction, before warehouse/product/SKU/inventory locks. No carrier call. */
@@ -908,6 +932,7 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
       now = await dbNow(tx),
       e = accepted(this.env, c, input.quoteId, input.quotedTotalMinor, now),
       destination = e.estimate.quote.binding.destination;
+    if (!e.recipient) throw stale();
     return {
       draftId: d.id,
       quoteId: d.quoteId!,
@@ -940,7 +965,7 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
       d.quoteExpiresAt <= (await dbNow(tx))
     )
       throw stale();
-    const evidence = await this.boundEvidence(tx, d, orderId, false);
+    const evidence = await this.boundEvidence(tx, d, orderId, 'reserve');
     if (hash(evidence) !== hash(claim.evidence)) throw stale();
     const saved = await tx.marketCommercialDeliveryDraft.updateMany({
       where: { id: d.id, orderId: null },
@@ -962,13 +987,20 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
       d.quoteExpiresAt <= (await dbNow(tx))
     )
       throw stale();
-    return this.boundEvidence(tx, d, orderId, true);
+    return this.boundEvidence(tx, d, orderId, 'payment');
+  }
+  /** Caller holds the order lock. A frozen accepted quote is validated at its
+   * original acceptance time; the transport rechecks live terms before POST. */
+  async requirePaidShipmentQuote(tx: Tx, orderId: string) {
+    const d = await tx.marketCommercialDeliveryDraft.findUnique({ where: { orderId } });
+    if (!d) throw stale();
+    return this.boundEvidence(tx, d, orderId, 'shipment');
   }
   private async boundEvidence(
     tx: Tx,
     d: Draft,
     orderId: string,
-    forPayment: boolean,
+    use: 'reserve' | 'payment' | 'shipment',
   ) {
     const order = await tx.marketCommercialOrder.findUnique({
       where: { id: orderId },
@@ -978,6 +1010,8 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
         receivingMethod: true,
         locationLabel: true,
         state: true,
+        paidAt: true,
+        createdAt: true,
         currency: true,
         goodsMinor: true,
         feeMinor: true,
@@ -1002,9 +1036,10 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
       e.details.merchantFingerprint !== merchantFingerprint(this.env) ||
       !d.ownerId ||
       !d.quoteExpiresAt ||
-      !d.acceptedAt
+      !d.acceptedAt || !e.recipient || d.quoteId !== d.generation
     )
       throw stale();
+    const recipient = commercialCdekContact(e.recipient);
     const parcels: Parcel[] = [];
     for (const item of items) {
       const p = e.details.packages.find((row) => row.skuId === item.skuId);
@@ -1029,7 +1064,7 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
     const checked = estimateEvidence(
       e.estimate,
       { draft: d, items, details: e.details, port },
-      await dbNow(tx),
+      use === 'shipment' ? d.acceptedAt : await dbNow(tx),
     );
     if (
       !e?.estimate ||
@@ -1041,7 +1076,11 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
       order.ownerId !== d.ownerId ||
       order.warehouseId !== d.warehouseId ||
       String(order.receivingMethod) !== 'COURIER' ||
-      order.state !== 'HELD' ||
+      (use === 'shipment'
+        ? order.state !== 'FUNDS_CONFIRMED' || !order.paidAt ||
+          order.paidAt < order.createdAt ||
+          order.createdAt < d.acceptedAt || d.orderId !== orderId
+        : order.state !== 'HELD') ||
       order.deliveryQuoteId !== d.quoteId ||
       order.deliveryQuoteExpiresAt?.getTime() !== d.quoteExpiresAt?.getTime() ||
       order.currency !== 'RUB' ||
@@ -1050,7 +1089,7 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
       order.totalMinor !== d.goodsMinor + d.feeMinor! ||
       d.quoteExpiresAt === null ||
       order.expiresAt > d.quoteExpiresAt ||
-      (forPayment && order.expiresAt <= (await dbNow(tx))) ||
+      (use === 'payment' && order.expiresAt <= (await dbNow(tx))) ||
       order.lines.length !== items.length ||
       items.some(
         (i) =>
@@ -1080,6 +1119,6 @@ export class CommercialDeliveryDraftService implements CommercialDeliveryOrders 
       e.estimate.quote.expiresAt !== d.quoteExpiresAt.getTime()
     )
       throw stale();
-    return checked;
+    return { ...checked, recipient };
   }
 }

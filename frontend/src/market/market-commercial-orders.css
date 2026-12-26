@@ -8,12 +8,12 @@
 .usd-commercial-orders .usd-co-heading h2{color:var(--co-text);font-size:clamp(20px,3cqw,26px);font-weight:750;line-height:1.15;letter-spacing:-.025em;margin:0 0 5px}
 .usd-commercial-orders .usd-co-heading p{color:var(--co-muted);font-size:13px}
 .usd-co-heading h2:focus,.usd-commercial-orders h2:focus{outline:none}
-.usd-commercial-orders .usd-co-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;min-width:0;max-width:100%;border:1px solid var(--co-line);border-radius:8px;padding:8px 13px;background:var(--co-surface);color:var(--co-text);font:inherit;font-weight:650;line-height:1.25;box-shadow:none;white-space:normal;cursor:pointer;text-align:center}
-.usd-commercial-orders .usd-co-button:hover:not(:disabled){background:var(--co-soft);border-color:#b9c3cf}
-.usd-commercial-orders .usd-co-button:disabled{opacity:.5;cursor:not-allowed}
-.usd-commercial-orders .usd-co-button svg{flex:none}
-.usd-commercial-orders .usd-co-primary{background:var(--co-red);color:#fff;border-color:var(--co-red)}
-.usd-commercial-orders .usd-co-primary:hover:not(:disabled){background:#ad1326;border-color:#ad1326}
+:is(.usd-commercial-orders,.usd-co-pickup) .usd-co-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;min-width:0;max-width:100%;border:1px solid var(--co-line);border-radius:8px;padding:8px 13px;background:var(--co-surface);color:var(--co-text);font:inherit;font-weight:650;line-height:1.25;box-shadow:none;white-space:normal;cursor:pointer;text-align:center}
+:is(.usd-commercial-orders,.usd-co-pickup) .usd-co-button:hover:not(:disabled){background:var(--co-soft);border-color:#b9c3cf}
+:is(.usd-commercial-orders,.usd-co-pickup) .usd-co-button:disabled{opacity:.5;cursor:not-allowed}
+:is(.usd-commercial-orders,.usd-co-pickup) .usd-co-button svg{flex:none}
+:is(.usd-commercial-orders,.usd-co-pickup) .usd-co-primary{background:var(--co-red);color:#fff;border-color:var(--co-red)}
+:is(.usd-commercial-orders,.usd-co-pickup) .usd-co-primary:hover:not(:disabled){background:#ad1326;border-color:#ad1326}
 .usd-commercial-orders :is(button,input,select):focus-visible{outline:2px solid #ac1939;outline-offset:2px}
 .usd-commercial-orders .usd-co-text-button{border-color:transparent;background:transparent;color:var(--co-muted);padding-inline:7px}
 .usd-commercial-orders .usd-co-tabs{display:flex;align-items:center;gap:20px;min-width:0;border-bottom:1px solid var(--co-line)}
@@ -130,3 +130,41 @@
  .usd-commercial-orders .usd-co-detail-grid .usd-co-state{padding-right:7px}
 }
 @container commercial-orders (max-width:270px){.usd-co-order-states,.usd-co-detail-grid{grid-template-columns:minmax(0,1fr)}.usd-commercial-orders .usd-co-tabs{gap:12px}.usd-co-items li{grid-template-columns:minmax(0,1fr)}.usd-co-items li>div:last-child{text-align:left}}
+.usd-co-action-panel,.usd-co-pickup{display:grid;min-width:0;gap:12px;--co-text:#15202e;--co-surface:#fff;--co-red:#c91f32;--co-line:#dfe4ea;--co-soft:#f5f7f9;--co-muted:#536171;--co-warning:#8a4b08;--co-warning-bg:#fff6e6}
+.usd-co-action-panel{padding:16px;border:1px solid var(--co-line);border-radius:8px;background:var(--co-soft)}
+.usd-co-action-heading{display:flex;align-items:center;gap:7px;min-width:0}
+.usd-co-action-heading svg{flex:none;color:var(--co-muted)}
+.usd-commercial-orders .usd-co-action-heading h3{margin:0;font-size:16px;line-height:1.25;color:var(--co-text);font-weight:750}
+.usd-co-action-next,.usd-co-more-actions li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;min-width:0}
+.usd-co-action-next>div,.usd-co-more-actions li>div{flex:1 1 190px;min-width:0}
+.usd-commercial-orders .usd-co-action-panel p,.usd-co-pickup p{font-size:13px;color:var(--co-muted);line-height:1.45;overflow-wrap:anywhere;max-width:68ch}
+.usd-co-action-next p,.usd-co-more-actions li p{margin-block:4px 0}
+.usd-co-more-actions>summary,.usd-co-pickup-paste>summary{cursor:pointer;min-height:44px;width:fit-content;padding:11px 0;font-weight:630;line-height:1.35;color:var(--co-muted)}
+.usd-co-more-actions ul,.usd-co-handover-items{list-style:none;padding:0}
+.usd-co-more-actions li,.usd-co-handover-items li{border-top:1px solid var(--co-line);padding:10px 0}
+.usd-co-action-editor,.usd-co-action-form,.usd-co-paste-form,.usd-co-handover{display:grid;gap:12px;min-width:0}
+.usd-co-action-editor h4,.usd-co-handover h4{margin:0;font-size:15px;line-height:1.35;font-weight:730}
+.usd-co-action-editor>button,.usd-co-handover>button,.usd-co-pickup button{justify-self:start;max-width:100%}
+.usd-co-action-controls{display:flex;flex-wrap:wrap;gap:8px}
+.usd-co-confirm-check,.usd-market-pickup-workspace .usd-co-confirm-check{display:flex;align-items:flex-start;gap:8px;font-size:14px;min-height:44px;padding-block:9px;font-weight:550;min-width:0;overflow-wrap:anywhere;cursor:pointer}
+.usd-co-confirm-check input[type=checkbox],.usd-commercial-orders .usd-co-confirm-check input[type=checkbox]{flex:none;width:18px;height:18px;min-height:18px;margin:2px 0 0;padding:0;accent-color:#c91f32}
+.usd-co-action-lines{padding:0;border:0;min-width:0;margin:0}
+.usd-co-action-lines legend{font-weight:650;font-size:13px;margin-bottom:6px;padding:0}
+.usd-co-action-lines label,.usd-co-handover-items li{display:flex;justify-content:space-between;align-items:center;gap:9px 12px;min-width:0;overflow-wrap:anywhere}
+.usd-co-action-lines label{flex-wrap:wrap;padding:7px 0;border-top:1px solid var(--co-line);font-weight:600}
+.usd-co-action-lines label span,.usd-co-handover-items li span{flex:1 1 140px;min-width:0}
+.usd-co-action-lines label small,.usd-co-handover-items small{display:block;color:var(--co-muted);font-weight:400}
+.usd-commercial-orders .usd-co-action-lines input{width:72px}
+.usd-commercial-orders .usd-co-action-lines select{width:min(172px,100%)}
+.usd-co-action-warning,.usd-co-action-result{border:1px solid var(--co-line);border-radius:6px;background:#fff;padding:10px}
+.usd-co-action-warning{background:var(--co-warning-bg);color:var(--co-warning);display:flex;align-items:flex-start;gap:8px}
+.usd-co-action-warning svg{flex:none}
+.usd-commercial-orders .usd-co-action-warning p{color:inherit}
+.usd-co-action-warning button{margin-top:7px}
+.usd-co-pickup :is(input:not([type=checkbox]),select){width:100%;max-width:100%;min-width:0;min-height:44px;font-size:16px}
+.usd-co-paste-form label{display:grid;gap:4px;min-width:0}
+.usd-co-pickup .usd-co-pickup-paste{border-top:1px solid var(--co-line)}
+.usd-co-handover-items li strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.usd-co-pickup :is(input,summary):focus-visible,.usd-commercial-orders summary:focus-visible{outline:2px solid #ac1939;outline-offset:2px}
+@container commercial-orders (max-width:390px){.usd-co-action-panel{padding:12px}.usd-co-action-next>.usd-co-primary{width:100%}}
+.usd-co-tracking-field{display:grid;min-width:0;gap:4px;max-width:23rem;font-weight:650;font-size:13px}

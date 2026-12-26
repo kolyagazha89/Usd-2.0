@@ -85,3 +85,60 @@ test('registered pre-issue refund is historical paid but fully released; unverif
  // Order REFUNDED cannot turn a missing fiscal proof into a verified monetary return.
  r.refundReceipt=null;view=projectCommercialOperatorOrder(source,now);expect(view.refund.code).toBe('REVIEW');expect(view.refund.confirmedMinor).toBeNull();expect(view.reconciliation.map(x=>x.code)).toContain('REFUND_REVIEW');
 });
+
+function courierSource(){
+ const raw=order();
+ const source={...raw,receivingMethod:'COURIER',state:'FUNDS_CONFIRMED',paidAt:now,paymentIntent:paid({shopId:'merchant-private',snapshotDigest:'digest-private'})} as Parameters<typeof projectCommercialOperatorOrder>[0];
+ const pre={orderId:source.id,kind:'PREPAYMENT',shopId:'merchant-private',paymentId:'provider-secret-id',providerReceiptId:'receipt-pre-private',snapshotDigest:'digest-private',amountMinor:600,registeredAt:now};
+ source.fulfillment={prepaymentState:'REGISTERED',prepaymentReceipt:pre,checkedAt:now,assembledAt:now};
+ source.cdekShipment={orderId:source.id,bindingDigest:'d'.repeat(64),providerId:'fcb54e61-83d9-4ad9-9779-c566c52e800c',
+  trackingNumber:'1485001234',createClaimedAt:now,cancelClaimedAt:null,carrierState:'IN_TRANSIT',carrierStatus:'ACCEPTED_AT_SEND_WAREHOUSE',
+  carrierStatusAt:now,carrierCheckedAt:now,dispatchedAt:now,dispatchRequestKey:'d391aa9c-e74e-49af-871a-79da12ecf35b',reviewCode:null,
+  lines:[{orderId:source.id,orderLineId:'secret-line',quantity:2,movementId:'movement-private',movement:{inventoryId:'stock-id',kind:'COURIER_SEND',
+   reservedDelta:-2,onHandDelta:-2,quarantineDelta:0,operationKey:source.id}}]};
+ return {source,pre};
+}
+
+test('verified CDEK custody removes reserved stock without claiming buyer issuance; delivery reuses exact original movement',()=>{
+ const {source,pre}=courierSource(),shipment=source.cdekShipment!;
+ let detail=projectCommercialOperatorOrder(source,now);
+ expect(detail.stock).toMatchObject({code:'CARRIER_TRANSFERRED',reservedUnits:0,carrierTransferredUnits:2,issuedUnits:0});
+ expect(detail.fulfillment.code).toBe('CARRIER_TRANSFERRED');
+ expect(detail.fulfillment.issuedAt).toBeNull();
+ expect(detail.reconciliation).toEqual([]);
+ shipment.carrierStatus=shipment.carrierState='DELIVERED';
+ detail=projectCommercialOperatorOrder(source,now);
+ expect(detail.reconciliation.map(x=>x.code)).toContain('CARRIER_REVIEW');
+ source.handovers=[{id:'handover-private',requestKey:shipment.dispatchRequestKey!,amountMinor:600,issuedAt:now,fiscalState:'REGISTERED',fiscalProviderId:'settlement-private',fiscalObservedProviderId:null,fiscalReviewCode:null,
+  fiscalReceipt:{...pre,kind:'SETTLEMENT',providerReceiptId:'settlement-private'},lines:[{...shipment.lines[0]}]}];
+ detail=projectCommercialOperatorOrder(source,now);
+ expect(detail.stock).toMatchObject({code:'ISSUED',reservedUnits:0,carrierTransferredUnits:0,issuedUnits:2});
+ expect(detail.fulfillment.code).toBe('ISSUED');
+ expect(detail.reconciliation).toEqual([]);
+ expect(JSON.stringify(detail)).not.toMatch(/1485001234|fcb54e61|d391aa9c|movement-private|secret-line/);
+ source.handovers[0].lines[0].movementId='wrong-but-identical-quantity';
+ expect(projectCommercialOperatorOrder(source,now).stock.code).toBe('REVIEW');
+});
+
+test('physically received CDEK refusal is a full pre-issue refund but does not release a nonexistent reserve',()=>{
+ const {source,pre}=courierSource(),shipment=source.cdekShipment!;
+ shipment.carrierState='NOT_DELIVERED';shipment.carrierStatus='NOT_DELIVERED';
+ const refundId='refund-refused-private',reverseTracking='1495001234';
+ source.state='REFUNDED';source.closedAt=now;
+ source.refundIntents=[{id:refundId,sequence:1,kind:'PRE_ISSUE_FULL',state:'REGISTERED',amountMinor:600,refundDelivery:false,createdAt:now,observedAt:now,reviewCode:null,providerRefundId:'provider-refund-private',
+  refundReceipt:{...pre,kind:'REFUND',providerReceiptId:'receipt-refund-private'},
+  cdekReturn:{refundId,orderId:source.id,directProviderId:shipment.providerId!,bindingDigest:shipment.bindingDigest,
+   reverseProviderId:'8a4c80f4-4d8c-4f4a-9d7f-9f7ce8c86d01',reverseTracking,kind:'REFUSAL_RETURN',deliveredAt:now,checkedAt:now,receivedAt:now,quantities:[{lineId:'secret-line',quantity:2}]},
+  lines:[{orderLineId:'secret-line',quantity:2,disposition:null,decidedAt:null,quarantineMovement:{inventoryId:'stock-id',kind:'QUARANTINE',operationKey:refundId,
+   reservedDelta:0,onHandDelta:0,quarantineDelta:2},dispositionMovement:null}]}];
+ let view=projectCommercialOperatorOrder(source,now);
+ expect(view.order.code).toBe('REFUNDED');expect(view.fulfillment.code).toBe('CLOSED');
+ expect(view.stock.code).toBe('CARRIER_TRANSFERRED');
+ expect(view.refund).toMatchObject({code:'FULL_REGISTERED',confirmedMinor:600,requiresDisposition:true,physical:{quarantinedUnits:2}});
+ expect(view.reconciliation.map(x=>x.code)).toEqual(['RETURN_DISPOSITION']);
+ expect(JSON.stringify(view)).not.toMatch(/1495001234|8a4c80f4|refund-refused-private/);
+ source.refundIntents[0].cdekReturn!.quantities=[{lineId:'secret-line',quantity:1}];
+ view=projectCommercialOperatorOrder(source,now);
+ expect(view.refund.code).toBe('REVIEW');expect(view.refund.confirmedMinor).toBeNull();
+ expect(view.reconciliation.map(x=>x.code)).toContain('REFUND_REVIEW');
+});

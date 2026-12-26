@@ -28,11 +28,11 @@ type Result={scope:string;kind:'commercial';data:CommercialGate}|{scope:string;k
  * or an outstanding financial request to the sandbox. 404 only permits old-server fallback
  * before a commercial session is known and only to the independently gated old storefront.
  */
-export function useCommercialMarketGate(path:string,legacy?:LegacyStatus){
+export function useCommercialMarketGate(path:string,legacy?:LegacyStatus,historyProbe=false){
  const [remembered,setRemembered]=useState(hasCommercialSession),[revision,setRevision]=useState(0),[result,setResult]=useState<Result|null>(null);
  const known=remembered||hasCommercialSession()||legacy?.commercial===true;
- const probing=known||legacy?.stockOperations===true;
- const scope=probing?JSON.stringify([path,revision,legacy?.commercial===true,legacy?.stockOperations===true]):'';
+ const probing=known||legacy?.stockOperations===true||historyProbe;
+ const scope=probing?JSON.stringify([path,revision,legacy?.commercial===true,legacy?.stockOperations===true,historyProbe]):'';
  useEffect(()=>{
   if(!scope)return;let active=true;
   apiGet<unknown>('/market/commercial/status').then(raw=>{

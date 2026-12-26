@@ -4,7 +4,9 @@ import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {assertCommercialSnapshotOrder,openCommercialPayment} from './market-commercial-payment-snapshot';
+import {commercialCdekInclude,requireCdekBuyerDelivery,exactCdekMovement} from './delivery/commercial-cdek-custody';
 import {marketConnectionUsesUtc} from './market-connection-clock';
+import {commercialHistoryAllowed} from './market-commercial-config';
 import {realStockEnabled} from './market-stock-access';
 import {LiveYooKassaError,prepareLiveFiscalOperation,type LiveFiscalObservation,type LiveFiscalOperation,
  type LiveYooKassaMerchant} from './provider-live/yookassa-live';
@@ -31,7 +33,7 @@ const canonicalFiscalNumber=(value:string)=>value.replace(/^0+(?=\d)/,'');
 const prepLifetimeMs=60_000,personalProofMs=120_000;
 
 export function commercialPickupProofEnabled(){
- return process.env.NODE_ENV==='production'&&realStockEnabled()&&process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true';
+ return commercialHistoryAllowed()&&realStockEnabled()&&process.env.USD_MARKET_COMMERCIAL_FULFILLMENT_ENABLED==='true';
 }
 function liveBoundary(){
  if(!commercialPickupProofEnabled())throw unavailable();
@@ -46,6 +48,7 @@ const handoverInclude={lines:{include:{movement:true}},fiscalReceipt:true} satis
 const orderInclude={
  lines:{include:{inventory:true,stockLinks:{include:{movement:true}}}},
  paymentIntent:true,fulfillment:{include:{prepaymentReceipt:true}},handovers:{include:handoverInclude},
+ cdekShipment:{include:commercialCdekInclude},
 } satisfies Prisma.MarketCommercialOrderInclude;
 type Order=Prisma.MarketCommercialOrderGetPayload<{include:typeof orderInclude}>;
 type Handover=Prisma.MarketCommercialHandoverGetPayload<{include:typeof handoverInclude}>;
@@ -117,7 +120,7 @@ function checkFull(order:Order,lines:PackedLine[]){
 }
 function reserved(order:Order){
  if(!order.lines.length||order.lines.reduce((sum,l)=>sum+l.subtotalMinor,0)!==order.goodsMinor||
-  order.feeMinor!==0||order.totalMinor!==order.goodsMinor)throw conflict();
+  order.receivingMethod!=='COURIER'&&order.feeMinor!==0||order.totalMinor!==order.goodsMinor+order.feeMinor)throw conflict();
  for(const l of order.lines){
   const [link]=l.stockLinks;
   if(l.inventory.warehouseId!==order.warehouseId||l.quantity<1||l.priceMinor*l.quantity!==l.subtotalMinor||
@@ -127,7 +130,6 @@ function reserved(order:Order){
 }
 function payment(order:Order){
  const intent=order.paymentIntent;
- if(order.receivingMethod!=='PICKUP'&&order.receivingMethod!=='EVENT')throw hidden();
  if(order.state!=='FUNDS_CONFIRMED'||!order.paidAt||!intent||intent.state!=='VERIFIED_PAID'||intent.lastOutcome!=='SUCCEEDED'||
   intent.dispatchState!=='CLAIMED'||intent.reviewAt||!isRef(intent.providerId))throw conflict('Оплата требует сверки.');
  const snapshot=openCommercialPayment(intent);
@@ -188,9 +190,15 @@ function operation(order:Order,h:Handover,p:Payment,receipt:NonNullable<Receipt>
  if(h.orderId!==order.id||h.amountMinor!==order.totalMinor)throw conflict();
  checkFull(order,h.lines.map(l=>({lineId:l.orderLineId,quantity:l.quantity})));
  const byId=new Map(order.lines.map(l=>[l.id,l]));
+ const courier=order.receivingMethod==='COURIER'?requireCdekBuyerDelivery(order.id,order.lines,order.cdekShipment):null;
+ if(courier&&(courier.carrierStatusAt?.getTime()!==h.issuedAt.getTime()||courier.dispatchRequestKey!==h.requestKey))throw conflict();
  for(const l of h.lines){
   const original=byId.get(l.orderLineId),m=l.movement;
-  if(!original||m.inventoryId!==original.inventoryId||m.kind!=='ISSUE'||m.operationKey!==h.id||
+  if(!original)throw conflict();
+  if(courier){
+   if(!exactCdekMovement(order.id,original,m)||!courier.lines.some(row=>row.orderLineId===l.orderLineId&&row.movementId===m.id))
+    throw conflict();
+  }else if(m.inventoryId!==original.inventoryId||m.kind!=='ISSUE'||m.operationKey!==h.id||
    m.onHandDelta!==-l.quantity||m.reservedDelta!==-l.quantity||m.quarantineDelta!==0)throw conflict();
  }
  return prepareLiveFiscalOperation({version:1,kind:'SETTLEMENT_FULL',operationId:h.fiscalOperationId,original:p.snapshot,
@@ -397,9 +405,12 @@ export class MarketCommercialFulfillmentService {
  }
 
  /** Exactly one write authorization, from durable handover, committed before touching the provider. */
- async dispatchSettlement(rawId:string,rawHandoverId:string,merchant:LiveYooKassaMerchant){
+ async dispatchSettlement(actor:Actor,rawId:string,rawHandoverId:string,merchant:LiveYooKassaMerchant){
   liveBoundary();const orderId=id(rawId),handoverId=id(rawHandoverId);
   const claimed=await this.db.$transaction(async tx=>{
+   // Recheck the HTTP operator in the same transaction that grants the only POST.
+   // Autonomous recovery never calls this method.
+   await account(tx,actor,true);
    const order=await lockOrder(tx,orderId),h=this.findHandover(order,handoverId);
    if(h.fiscalState!=='PREPARED')return {h};
    const p=payment(order),receipt=prepayment(order,p),at=await clock(tx),until=new Date(at.getTime()+60_000);

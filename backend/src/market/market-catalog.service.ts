@@ -2,7 +2,7 @@ import {assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
 import {realStockEnabled} from './market-stock-access';
 import {articlePrefix,articleSequence,lockArticlePrefix} from './market-auto-article';
 import {planSizeRun} from './market-size-run';
-import {getMarketStorefront} from './market-storefront-policy';
+import {commercialModePresent,getMarketStorefront} from './market-storefront-policy';
 import {attachMarketPhoto,marketPhotoContentTypes} from './market-photo-policy';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -96,6 +96,7 @@ export class MarketCatalogService{
  constructor(private readonly db:PrismaService){}
 
  enabled(){return marketPilotEnabled(this.db);}
+ commercialMode(){return commercialModePresent(this.db);}
  async storefrontOpen(){
   return await marketPilotEnabled(this.db)&&!(await getMarketStorefront(this.db)).storefrontPaused;
  }

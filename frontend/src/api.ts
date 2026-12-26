@@ -228,6 +228,10 @@ export function uploadStudioLogo(studioId:string,file:File){
 export function getPrivateStudioWorkPhoto(studioId:string,photoId:string){
   return getPrivateMediaAtPath(studioPhotoPath(studioId)+'/'+encodeURIComponent(photoId));
 }
+export function getCommercialMarketDocumentUrl(order:string,kind:'waybill'|'barcode'){
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(order)||!['waybill','barcode'].includes(kind))return Promise.reject(new Error('Некорректный документ СДЭК.'));
+  return getPrivateMediaAtPath('/market/admin/commercial/orders/'+encodeURIComponent(order)+'/delivery/documents/'+kind,'application/pdf');
+}
 export function getMarketWaybillUrl(order:string){return getPrivateMediaAtPath('/market/admin/sandbox/cdek/'+encodeURIComponent(order)+'/waybill/pdf','application/pdf');}
 async function getPrivateMediaAtPath(path:string,expectedMime?:string):Promise<string>{
   const read=async(retry:boolean):Promise<string>=>{

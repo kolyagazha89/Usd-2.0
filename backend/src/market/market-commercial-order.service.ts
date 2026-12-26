@@ -123,6 +123,7 @@ async function settings(tx:Tx){
  const row=await tx.siteSettings.findUnique({where:{id:'default'},select:{market:true}});
  const storefront=readMarketStorefront(row?.market);
  requireMarketStorefrontOpen(storefront);
+ if(storefront.paymentProvider!=='YOOKASSA')throw conflict('Коммерческий провайдер не выбран.');
  return storefront;
 }
 async function receivingScope(tx:Tx,s:Awaited<ReturnType<typeof settings>>,method:CommercialReserveInput['receivingMethod'],id:string,stageId:string|null){

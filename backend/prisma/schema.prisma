@@ -90,6 +90,7 @@ model User {
   marketMarkingUnits MarketMarkedUnit[]
   marketMarkingClaims MarketMarkedUnitClaim[]
   marketMarkingVerifications MarketMarkedVerification[]
+  marketMarkedSaleChecks MarketMarkedSaleCheck[]
   marketMarkedReceiptProofs MarketMarkedReceiptProof[]
   marketSkuFiscalApprovals MarketSkuFiscalApproval[]
   marketIssueGrants           MarketIssueGrant[]
@@ -116,6 +117,8 @@ model User {
   @@index([role])
   @@index([isActive])
   @@index([emailVerifiedAt])
+  marketCommercialCdekDispatches MarketCommercialCdekShipment[] @relation("CommercialCdekDispatcher")
+  commercialCdekReturnRequests MarketCommercialCdekReturnRequest[]
   marketEventPickupProof MarketEventPickupProof?
   marketEventPickupReadyMarks MarketEventPickupReady[]
   marketSandboxIssues MarketSandboxIssue[]
@@ -1924,6 +1927,7 @@ model MarketStockMovement {
   writeoffLine MarketWriteoffLine?
   commercialLineMovement MarketCommercialStockLink?
   commercialHandoverLine MarketCommercialHandoverLine?
+  commercialCdekShipmentLine MarketCommercialCdekShipmentLine?
   commercialQuarantineLine MarketCommercialRefundLine? @relation("CommercialReturnQuarantine")
   commercialReturnDisposition MarketCommercialRefundLine? @relation("CommercialReturnDisposition")
 
@@ -2540,6 +2544,7 @@ model MarketCommercialOrder {
   handovers       MarketCommercialHandover[]
   fiscalReceipts  MarketCommercialFiscalReceipt[]
   refundIntents MarketCommercialRefundIntent[]
+  cdekShipment MarketCommercialCdekShipment?
 
   @@unique([ownerId, requestKey])
   @@index([state, expiresAt, id])
@@ -2564,8 +2569,10 @@ model MarketCommercialOrderLine {
   inventory      MarketInventory       @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
   stockLinks     MarketCommercialStockLink[]
   markedUnitClaims MarketMarkedUnitClaim[]
+  markedSaleChecks MarketMarkedSaleCheck[]
   handoverLines  MarketCommercialHandoverLine[]
   refundLines MarketCommercialRefundLine[]
+  cdekShipmentLine MarketCommercialCdekShipmentLine?
 
   @@unique([orderId, inventoryId])
   @@index([inventoryId])
@@ -3101,6 +3108,7 @@ model MarketMarkedUnit {
   inventory MarketInventory @relation(fields:[inventoryId],references:[id],onDelete:Restrict)
   actor User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
   verifications MarketMarkedVerification[]
+  saleChecks MarketMarkedSaleCheck[]
   claim MarketMarkedUnitClaim?
   receiptProof MarketMarkedReceiptProof? @relation(fields:[receiptProofId],references:[id],onDelete:Restrict)
   position MarketMarkedUnitPosition?
@@ -3368,6 +3376,7 @@ model MarketCommercialRefundIntent {
   order MarketCommercialOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
   operator User? @relation("CommercialRefundOperator",fields:[operatorId],references:[id],onDelete:SetNull)
   refundReceipt MarketCommercialFiscalReceipt? @relation("CommercialRefundReceipt",fields:[refundReceiptId],references:[id],onDelete:Restrict)
+  cdekReturn MarketCommercialCdekReturn?
   lines MarketCommercialRefundLine[]
 
   @@unique([orderId,sequence])
@@ -3392,4 +3401,115 @@ model MarketCommercialRefundLine {
   decidedBy User? @relation("CommercialReturnDecision",fields:[decidedById],references:[id],onDelete:SetNull)
   @@id([refundId,orderLineId])
   @@index([orderLineId])
+}
+
+// One private retail permission attempt. An ALLOWED verification is not a receipt,
+// a withdrawal notification, or authority to release stock by itself.
+model MarketMarkedSaleCheck {
+  requestKey           String   @id @db.VarChar(36)
+  unitId               String
+  lineId               String
+  operatorId           String?
+  sequence             Int
+  policyHash           String   @db.VarChar(64)
+  scopeHash            String   @db.VarChar(64)
+  state                String   @db.VarChar(16)
+  attempts             Int
+  createdAt            DateTime @db.Timestamptz(3)
+  attemptedAt          DateTime @db.Timestamptz(3)
+  observedAt           DateTime? @db.Timestamptz(3)
+  providerId           String?  @unique @db.VarChar(128)
+  piotRequestId        String?  @db.VarChar(36)
+  piotRequestTimestamp DateTime? @db.Timestamptz(3)
+  unit                 MarketMarkedUnit @relation(fields:[unitId],references:[id],onDelete:Restrict)
+  line                 MarketCommercialOrderLine @relation(fields:[lineId],references:[id],onDelete:Restrict)
+  operator             User? @relation(fields:[operatorId],references:[id],onDelete:SetNull)
+
+  @@unique([unitId,sequence])
+  @@unique([piotRequestId,piotRequestTimestamp])
+  @@index([lineId,createdAt])
+  @@index([operatorId])
+}
+
+// CDEK shipment, its provider evidence and local physical custody are separate from
+// commercial payment and buyer handover. No evidence ever comes from sandbox rows.
+model MarketCommercialCdekShipment {
+  orderId            String   @id
+  sellerReference    String   @unique @db.VarChar(37)
+  merchantDigest     String   @db.VarChar(64)
+  bindingDigest      String   @db.VarChar(64)
+  bindingCipher      String
+  createdAt          DateTime @db.Timestamptz(3)
+  createClaimedAt    DateTime? @db.Timestamptz(3)
+  cancelClaimedAt    DateTime? @db.Timestamptz(3)
+  waybillClaimedAt   DateTime? @db.Timestamptz(3)
+  barcodeClaimedAt   DateTime? @db.Timestamptz(3)
+  providerId         String?  @unique @db.VarChar(36)
+  trackingNumber     String?  @unique @db.VarChar(24)
+  carrierStatus      String?  @db.VarChar(96)
+  carrierState       String?  @db.VarChar(16)
+  carrierStatusAt    DateTime? @db.Timestamptz(3)
+  carrierCheckedAt   DateTime? @db.Timestamptz(3)
+  workerAttemptedAt DateTime? @db.Timestamptz(3)
+  waybillId          String?  @unique @db.VarChar(36)
+  barcodeId          String?  @unique @db.VarChar(36)
+  reviewCode         String?  @db.VarChar(40)
+  dispatchedAt       DateTime? @db.Timestamptz(3)
+  dispatchedById     String?
+  dispatchRequestKey String?  @db.VarChar(36)
+  order              MarketCommercialOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  dispatchedBy       User? @relation("CommercialCdekDispatcher",fields:[dispatchedById],references:[id],onDelete:SetNull)
+  lines              MarketCommercialCdekShipmentLine[]
+  returns            MarketCommercialCdekReturn[]
+  returnRequests     MarketCommercialCdekReturnRequest[]
+
+  @@index([carrierCheckedAt,orderId])
+  @@index([workerAttemptedAt,orderId])
+}
+
+model MarketCommercialCdekShipmentLine {
+  orderId      String
+  orderLineId  String @id
+  quantity     Int
+  movementId   String @unique
+  shipment     MarketCommercialCdekShipment @relation(fields:[orderId],references:[orderId],onDelete:Restrict)
+  line         MarketCommercialOrderLine @relation(fields:[orderLineId],references:[id],onDelete:Restrict)
+  movement     MarketStockMovement @relation(fields:[movementId],references:[id],onDelete:Restrict)
+
+  @@index([orderId])
+}
+
+
+// Unique reverse provider evidence consumed atomically with a physical quarantine intake.
+model MarketCommercialCdekReturn {
+  refundId          String @id
+  orderId           String
+  directProviderId  String @db.VarChar(36)
+  bindingDigest     String @db.VarChar(64)
+  reverseProviderId String @unique @db.VarChar(36)
+  reverseTracking   String @unique @db.VarChar(24)
+  kind              String @db.VarChar(16)
+  deliveredAt       DateTime @db.Timestamptz(3)
+  checkedAt         DateTime @db.Timestamptz(3)
+  receivedAt        DateTime @db.Timestamptz(3)
+  quantities        Json
+  refund            MarketCommercialRefundIntent @relation(fields:[refundId],references:[id],onDelete:Restrict)
+  shipment          MarketCommercialCdekShipment @relation(fields:[orderId],references:[orderId],onDelete:Restrict)
+
+  @@index([orderId,receivedAt])
+}
+
+
+// Exactly one external initiation per order and protocol. It does not prove a
+// reverse parcel exists and is not the physical/financial return evidence.
+model MarketCommercialCdekReturnRequest {
+  orderId     String
+  kind        String @db.VarChar(16)
+  actorUserId String?
+  claimedAt   DateTime @db.Timestamptz(3)
+  tariffCode  Int?
+  shipment    MarketCommercialCdekShipment @relation(fields:[orderId],references:[orderId],onDelete:Restrict)
+  actor       User? @relation(fields:[actorUserId],references:[id],onDelete:SetNull)
+
+  @@id([orderId,kind])
 }

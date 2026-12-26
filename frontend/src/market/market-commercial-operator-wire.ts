@@ -6,7 +6,7 @@ export type CommercialOperatorOrderRow={
  orderRef:string;shortRef:string;order:CommercialLabel;
  payment:CommercialLabel&{dispatch:CommercialLabel|null;outcome:CommercialLabel|null;providerReferencePresent:boolean;observedAt:string|null;claimedAt:string|null;notSentAt:string|null;reviewAt:string|null;reviewRequired:boolean;review:CommercialLabel|null};
  fiscal:CommercialLabel&{prepayment:CommercialLabel&{registeredAt:string|null;checkedAt:string|null};settlement:CommercialLabel&{registeredAt:string|null;review:CommercialLabel|null;unboundReceiptObserved:boolean}};
- stock:CommercialLabel&{orderedUnits:number;reservedUnits:number|null;releasedUnits:number|null;issuedUnits:number|null};
+ stock:CommercialLabel&{orderedUnits:number;reservedUnits:number|null;releasedUnits:number|null;issuedUnits:number|null;carrierTransferredUnits?:number|null};
  warehouse:{id:string;label:string};receiving:CommercialLabel&{locationLabel:string;stageId:string|null};
  amounts:{currency:string;goodsMinor:number;feeMinor:number;totalMinor:number};
  createdAt:string;reservedUntil:string;paidAt:string|null;closedAt:string|null;lineCount:number;reconciliation:CommercialLabel[];

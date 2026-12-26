@@ -1,4 +1,4 @@
-import {Body,Controller,Get,Header,Param,Post,Query,Req} from '@nestjs/common';
+import {Body,Controller,Get,Header,NotFoundException,Param,Post,Query,Req} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Public} from '../auth/public.decorator';
 import {Roles} from '../auth/roles.decorator';
@@ -9,7 +9,10 @@ import {MarketCommercialCatalogService} from './market-commercial-catalog.servic
 export class MarketCommercialCatalogController{
  constructor(private readonly catalogService:MarketCommercialCatalogService){}
  @Public() @Header('Cache-Control','no-store') @Get('status')
- status(){return this.catalogService.status();}
+ async status(){
+  if(!await this.catalogService.commercialModePresent())throw new NotFoundException('Коммерческий магазин пока недоступен.');
+  return this.catalogService.status();
+ }
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
  catalog(@Query('page') page?:string,@Query('category') category?:string,@Query('q') q?:string,@Query('point') point?:string,@Query('inStock') inStock?:string){
   return this.catalogService.catalog(page,category,q,point,inStock);

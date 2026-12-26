@@ -18,7 +18,7 @@ const hash=/^[0-9a-f]{64}$/;
 type Parsed=ReturnType<typeof parseLightIndustryMark>&{cis:string};
 type ReceiptInput=Parameters<MarketMarkingReceiptPort['read']>[0];
 type State=MarkingVerificationEvidence['externalState'];
-type StockObservation={identityHash:string;codeHash:string;externalState:State;cryptoChecked:boolean;cryptoVerified:boolean;ownedByParticipant:boolean;observedAt:Date;reference:string};
+export type StockObservation={identityHash:string;codeHash:string;externalState:State;cryptoChecked:boolean;cryptoVerified:boolean;ownedByParticipant:boolean;observedAt:Date;reference:string};
 type LegalBindings={supplierInn:string;warehouseInn:string};
 // Read-only, independent of user-supplied legal identities. The actual configured USD legal
 // entity and supplier/warehouse mappings must be approved and immutable during a launch.
@@ -199,6 +199,7 @@ export class MarketChzTrueApiReadAdapter implements MarketMarkingVerificationPor
   return marks.map(m=>{const s=stock.get(m.cis)!;return {identityHash:m.identityHash,codeHash:m.codeHash,externalState:s.state,
    cryptoChecked:possible,cryptoVerified:crypto,ownedByParticipant:s.owned,observedAt,reference} satisfies StockObservation;});
  }
+ matchesOwner(participantInn:string){return participantInn===this.participantInn;}
  /** Warehouse/reconciliation observation only. Do not call as a retail permission mechanism. */
  async readStockStatus(markCode:string):Promise<StockObservation>{
   const m=parsed(markCode),[result]=await this.check([m],await this.token());return result;
