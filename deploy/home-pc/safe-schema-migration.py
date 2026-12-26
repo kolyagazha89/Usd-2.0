@@ -8,7 +8,9 @@ DB and atomically advances the root-owned schema pin. It never resets/resolves
 Prisma history, restarts PostgreSQL or claims a DB downgrade on image rollback.
 
 Only CREATE TABLE / indexes on newly created tables / their foreign keys and
-nullable ADD COLUMN on existing tables are accepted. The one reviewed USD
+nullable ADD COLUMN on existing tables are accepted. Ordinary release bundles
+may include up to 64 independently checked SQL files, subject to aggregate
+byte, statement and parser-work caps. The one reviewed USD
 sport-platform bundle is additionally pinned by exact migration names and byte
 checksums. Installing that helper requires an explicitly supervised host review;
 all other complex migrations remain refused.
@@ -41,6 +43,43 @@ IDENT = r'"[A-Za-z_][A-Za-z0-9_]*"'
 NAMES = rf"{IDENT}(?:\s*,\s*{IDENT})*"
 TYPE = r"(?:TEXT|VARCHAR\([1-9][0-9]{0,4}\)|INTEGER|BIGINT|SMALLINT|BOOLEAN|TIMESTAMPTZ(?:\([0-6]\))?|TIMESTAMP(?:\([0-6]\))?|DATE|UUID|JSONB|BYTEA|DOUBLE PRECISION|DECIMAL\([1-9][0-9]?,[0-9]{1,2}\))"
 DEFAULT = r"(?:CURRENT_TIMESTAMP|true|false|-?[0-9]+|'[A-Za-z0-9_ -]{0,120}')"
+
+
+# Count limits are resource guards, never permission to expand SQL grammar.
+# 64 supports substantial release batches. The 1 MB / 2,000 statements / 12,000
+# parser-work ceilings limit total work even if many individually valid files
+# approach their 100 kB / 150 statement limits. The table-local allowance is
+# reset per file (never carry CREATE TABLE names into another migration).
+MAX_ADDITIVE_MIGRATIONS = 64
+MAX_SQL_BYTES_PER_FILE = 100_000
+MAX_STATEMENTS_PER_FILE = 150
+MAX_SQL_BYTES_PER_BUNDLE = 1_000_000
+MAX_STATEMENTS_PER_BUNDLE = 2_000
+MAX_VALIDATION_UNITS_PER_BUNDLE = 12_000
+
+
+class BundleBudget:
+    """One ordinary additive candidate, including already-applied files.
+
+    Validation units count the bounded two passes over statements/column
+    clauses (and a single pass over the exact Stage exception clauses). They
+    are structural work counters, not a promise of DDL execution time.
+    """
+
+    def __init__(self) -> None:
+        self.statements = 0
+        self.validation_units = 0
+
+    def add_statements(self, count: int) -> None:
+        self.statements += count
+        if self.statements > MAX_STATEMENTS_PER_BUNDLE:
+            raise ValueError("Automatic additive bundle exceeds aggregate SQL statement limit")
+        self.add_validation_units(2 * count)
+
+    def add_validation_units(self, count: int) -> None:
+        self.validation_units += count
+        if self.validation_units > MAX_VALIDATION_UNITS_PER_BUNDLE:
+            raise ValueError("Automatic additive bundle exceeds aggregate SQL validation-work limit")
 
 
 # PR #723: five previously unreleased DDL migrations. Private evidence has
@@ -107,13 +146,15 @@ def split_items(body: str) -> list[str]:
     return result
 
 
-def check_additive_sql(sql: str) -> None:
-    if len(sql) > 100_000 or "\x00" in sql or "/*" in sql or "*/" in sql or "$" in sql:
+def check_additive_sql(sql: str, budget: BundleBudget | None = None) -> None:
+    if len(sql.encode("utf-8")) > MAX_SQL_BYTES_PER_FILE or "\x00" in sql or "/*" in sql or "*/" in sql or "$" in sql:
         raise ValueError("Nonstandard SQL cannot be auto migrated")
     sql = re.sub(r"--[^\n]*", "", sql)
     statements = [x.strip() for x in sql.split(";") if x.strip()]
-    if not statements or len(statements) > 150:
+    if not statements or len(statements) > MAX_STATEMENTS_PER_FILE:
         raise ValueError("Missing or excessively large SQL migration")
+    if budget is not None:
+        budget.add_statements(len(statements))
     created: set[str] = set()
     # First pass identifies new tables. A forward reference to a new table
     # is allowed, but adding an index/FK to an existing table is not.
@@ -126,6 +167,8 @@ def check_additive_sql(sql: str) -> None:
             items = split_items(m.group(2))
             if not items:
                 raise ValueError("Empty table")
+            if budget is not None:
+                budget.add_validation_units(2 * len(items))
             # Resolve column types before validating CHECK constraints.
             # Only a new table may have a bounded numeric CHECK, and only
             # on a newly declared integer column.
@@ -225,7 +268,10 @@ def check_additive_sql(sql: str) -> None:
                 "ADD COLUMN \"criticalNoticeState\" VARCHAR(16) NOT NULL DEFAULT 'IDLE'",
                 'ADD COLUMN "criticalNoticeSentAt" TIMESTAMPTZ(3)',
             )
-            additions = tuple(" ".join(item.split()) for item in split_items(m.group(2)))
+            items = split_items(m.group(2))
+            if budget is not None:
+                budget.add_validation_units(len(items))
+            additions = tuple(" ".join(item.split()) for item in items)
             if additions == reviewed_stage_columns:
                 approved += 1
                 continue
@@ -283,19 +329,40 @@ def verify_live_history(expected: dict[str, str], required: set[str],
     return sorted(set(expected) - applied)
 
 
+def migration_tree(source: str) -> dict[str, tuple[str, str, str]]:
+    """Regular SQL blobs only: name -> (path, file mode, immutable blob)."""
+    records = run("git", "-C", str(SOURCE), "ls-tree", "-r",
+                  source, "--", "backend/prisma/migrations").splitlines()
+    result = {}
+    for record in records:
+        parts = record.split("\t", 1)
+        if len(parts) != 2:
+            raise ValueError("Malformed Prisma migration tree metadata")
+        entry, path = parts
+        match = MIGRATION.fullmatch(path)
+        if not match:
+            continue
+        # A symlink blob contains a target path rather than runtime SQL; a
+        # differing tree entry cannot establish reviewed source bytes.
+        regular = re.fullmatch(r"(100(?:644|755)) blob ([0-9a-f]{40})", entry)
+        if not regular:
+            raise ValueError("SQL migration is not an immutable regular Git file")
+        name = match.group(1)
+        if name in result:
+            raise ValueError("Duplicate Prisma migration tree entry")
+        result[name] = (path, regular[1], regular[2])
+    if not result:
+        raise ValueError("No trusted migration history in schema source")
+    return result
+
+
 def review_unchanged_history(source: str, db: str) -> None:
     """Read-only recovery review for an application-only release, never SQL apply."""
-    paths = run("git", "-C", str(SOURCE), "ls-tree", "-r", "--name-only",
-                source, "--", "backend/prisma/migrations").splitlines()
     expected = {}
-    for path in paths:
-        match = MIGRATION.fullmatch(path)
-        if match:
-            body = subprocess.check_output(["git", "-C", str(SOURCE), "show", source + ":" + path],
-                                           stderr=subprocess.DEVNULL)
-            expected[match.group(1)] = hashlib.sha256(body).hexdigest()
-    if not expected:
-        raise ValueError("No trusted migration history in unchanged schema source")
+    for name, (path, _, _) in migration_tree(source).items():
+        body = subprocess.check_output(["git", "-C", str(SOURCE), "show", source + ":" + path],
+                                       stderr=subprocess.DEVNULL)
+        expected[name] = hashlib.sha256(body).hexdigest()
     if run("docker", "inspect", "-f", "{{.State.Health.Status}}", db) != "healthy":
         raise ValueError("Production DB is unhealthy during read-only schema review")
     verify_live_history(expected, set(expected), set(), db)
@@ -339,34 +406,65 @@ def migration_state(old: str, new: str, db: str) -> tuple[list[str], dict[str, s
     reviewed_sport = set(added) == set(REVIEWED_SPORT_MIGRATIONS)
     if not added or len(set(added)) != len(added):
         raise ValueError("Missing or duplicate new migration files")
-    if not reviewed_sport and (len(added) > 3 or set(added) & REVIEWED_SPORT_MIGRATIONS.keys()):
-        raise ValueError("Auto upgrade requires 1-3 new migration files or the complete reviewed sport bundle")
-    before_paths = run("git", "-C", str(SOURCE), "ls-tree", "-r", "--name-only",
-                       old, "--", "backend/prisma/migrations").splitlines()
-    old_names = {m.group(1) for p in before_paths if (m := MIGRATION.fullmatch(p))}
-    if old_names and min(added) <= max(old_names):
+    if not reviewed_sport and (len(added) > MAX_ADDITIVE_MIGRATIONS or set(added) & REVIEWED_SPORT_MIGRATIONS.keys()):
+        raise ValueError("Auto upgrade requires 1-64 ordinary additive migrations or the complete reviewed sport bundle")
+    before_migrations = migration_tree(old)
+    old_names = set(before_migrations)
+    if min(added) <= max(old_names):
         raise ValueError("New migration names must follow existing history")
-    after_paths = run("git", "-C", str(SOURCE), "ls-tree", "-r", "--name-only",
-                      new, "--", "backend/prisma/migrations").splitlines()
-    expected = {}
-    for path in after_paths:
-        match = MIGRATION.fullmatch(path)
-        if not match:
+    after_migrations = migration_tree(new)
+    if (set(after_migrations) != old_names | set(added)
+            or len(after_migrations) != len(old_names) + len(added)):
+        raise ValueError("Candidate migration set is not an additive continuation")
+    if any(after_migrations[name] != original for name, original in before_migrations.items()):
+        raise ValueError("Historical migration Git mode, path or blob changed")
+
+    # Inspect immutable blob sizes before loading any newly added SQL. This
+    # prevents one huge Git object (or a batch of large files) from exhausting
+    # the validator's workload or memory before its per-file SQL checks run.
+    new_sizes = {}
+    cumulative_bytes = 0
+    for name, (path, _, _) in after_migrations.items():
+        if name not in added:
             continue
+        size_text = run("git", "-C", str(SOURCE), "cat-file", "-s", new + ":" + path)
+        if not re.fullmatch(r"[0-9]{1,6}", size_text) or not 1 <= int(size_text) <= MAX_SQL_BYTES_PER_FILE:
+            raise ValueError("New SQL migration exceeds per-file byte limit or is empty")
+        size = int(size_text)
+        new_sizes[name] = size
+        cumulative_bytes += size
+        if not reviewed_sport and cumulative_bytes > MAX_SQL_BYTES_PER_BUNDLE:
+            raise ValueError("Automatic additive bundle exceeds aggregate SQL byte limit")
+
+    # Historical checksum and live-history verification remain exact. The
+    # aggregate budget applies to *all* newly added ordinary SQL, not just
+    # files that remain pending on a partial/reconciliation attempt.
+    budget = BundleBudget() if not reviewed_sport else None
+    expected = {}
+    for name, (path, _, _) in after_migrations.items():
         body = subprocess.check_output(["git", "-C", str(SOURCE), "show", new + ":" + path],
                                        stderr=subprocess.DEVNULL)
-        expected[match.group(1)] = hashlib.sha256(body).hexdigest()
-        if match.group(1) in added:
+        expected[name] = hashlib.sha256(body).hexdigest()
+        if name in new_sizes:
+            if len(body) != new_sizes[name]:
+                raise ValueError("New SQL migration bytes differ from checked Git object size")
             if reviewed_sport:
-                if expected[match.group(1)] != REVIEWED_SPORT_MIGRATIONS[match.group(1)]:
+                if expected[name] != REVIEWED_SPORT_MIGRATIONS[name]:
                     raise ValueError("Reviewed sport migration checksum mismatch")
             else:
-                check_additive_sql(body.decode("utf-8"))
-    if not old_names or len(expected) != len(old_names) + len(added):
-        raise ValueError("Candidate migration set is not an additive continuation")
+                check_additive_sql(body.decode("utf-8"), budget)
     pending = verify_live_history(expected, old_names, set(added), db)
     if reviewed_sport:
         verify_sport_media_rollback(db)
+    else:
+        # Prisma deploy executes names in order. With larger bundles a finished
+        # later migration but missing earlier one is not an ordinary interrupted
+        # apply; require independent recovery review. Existing operator-reviewed
+        # rolled-back records remain non-applied under verify_live_history;
+        # they do not justify skipping any earlier candidate migration.
+        ordered = sorted(added)
+        if pending != ordered[len(ordered) - len(pending):]:
+            raise ValueError("Ordinary additive live history must be a completed migration prefix")
     return pending, expected
 
 

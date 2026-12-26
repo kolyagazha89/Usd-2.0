@@ -27,6 +27,7 @@ python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-main-ci.py").read
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("initial-schema.py").read_text())'
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("safe-schema-migration.py").read_text())'
 python3 test-safe-schema-migration.py -v
+python3 -B test-rehearse-schema-data-check.py -v
 python3 test-unchanged-schema-review.py -v
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-prerelease.py").read_text())'
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("prepare-host-files.py").read_text())'
@@ -54,6 +55,7 @@ install -o root -g root -m 0755 verify-main-ci.py /usr/local/libexec/usd-verify-
 install -o root -g root -m 0750 initial-schema.py /usr/local/libexec/usd-initial-schema
 install -o root -g root -m 0750 safe-schema-migration.py /usr/local/libexec/usd-safe-schema-migration
 install -o root -g root -m 0755 verify-prerelease.py /usr/local/libexec/usd-verify-prerelease
+install -o root -g root -m 0640 rehearse-schema-data-check.py /usr/local/libexec/rehearse-schema-data-check.py
 install -o root -g root -m 0750 rehearse-schema-on-backup.sh /usr/local/libexec/usd-rehearse-schema-on-backup
 install -o root -g root -m 0750 verify-media-backup.sh /usr/local/libexec/usd-verify-media-backup
 install -o root -g root -m 0750 verify-db-offsite-backup.sh /usr/local/libexec/usd-verify-db-offsite-backup

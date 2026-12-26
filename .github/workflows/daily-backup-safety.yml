@@ -26,7 +26,9 @@ jobs:
       - name: Install local fixture transport
         run: bash scripts/ci-install-rclone-from-oci.sh
       - name: Run root-owned synthetic policies and inert installer fixtures
-        run: sudo python3 -B deploy/home-pc/test-daily-backup.py -v
+        run: |
+          sudo python3 -B deploy/home-pc/test-daily-backup.py -v
+          python3 -I -B deploy/home-pc/test-rehearse-schema-data-check.py -v
       - name: Check syntax and systemd unit parsing
         shell: bash
         run: |

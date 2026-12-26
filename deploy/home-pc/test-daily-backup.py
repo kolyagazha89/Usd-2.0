@@ -425,7 +425,8 @@ class InstallationTests(unittest.TestCase):
             source = root / 'source'
             source.mkdir()
             for name in ('daily-backup.py', 'usd-daily-backup.service', 'usd-daily-backup.timer',
-                         'verify-db-offsite-backup.sh', 'verify-media-backup.sh', 'rehearse-schema-on-backup.sh'):
+                         'verify-db-offsite-backup.sh', 'verify-media-backup.sh', 'rehearse-schema-on-backup.sh',
+                         'rehearse-schema-data-check.py'):
                 shutil.copyfile(HERE / name, source / name)
             text = installer.read_text()
             for path in ('/usr/local/sbin', '/usr/local/libexec', '/etc/systemd/system',
@@ -448,6 +449,7 @@ class InstallationTests(unittest.TestCase):
             self.assertFalse((root / 'etc/usd-backup-enabled').exists())
             self.assertFalse((root / 'etc/usd-deployer/daily-backup.json').exists())
             self.assertEqual((root / 'usr/local/sbin/usd-daily-backup').stat().st_mode & 0o777, 0o750)
+            self.assertEqual((root / 'usr/local/libexec/rehearse-schema-data-check.py').stat().st_mode & 0o777, 0o640)
             self.assertEqual((root / 'var/lib/usd-deployer').stat().st_mode & 0o777, 0o700)
             lock = root / 'run/lock/usd-home-deploy.lock'
             with lock.open('w') as handle:
