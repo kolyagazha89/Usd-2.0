@@ -579,17 +579,69 @@ try {
  await awardCards.first().getByRole('link',{name:stage.name}).waitFor();
  for(const width of [320,375,390,430,768,1024,1101,1150,1280,1440,1920,2560]){
   await page.setViewportSize({width,height:900});
+  // The masthead chooses its mode after the resize/ResizeObserver and fonts
+  // have been measured. Do not sample the previous desktop row or an
+  // unmeasured compact disclosure in the same frame as setViewportSize.
+  await page.evaluate(async()=>{
+   await document.fonts.ready;
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  });
+  const menu=page.getByRole('navigation',{name:'Основная навигация'});
+  const fullMenu=menu.locator('.public-nav-links');
+  const menuToggle=menu.locator('.public-nav-toggle');
+  await page.waitForFunction(expectedWidth=>{
+   const nav=document.querySelector('.public-nav');
+   const links=nav?.querySelector('.public-nav-links'),toggle=nav?.querySelector('.public-nav-toggle');
+   const visible=element=>Boolean(element&&element.getClientRects().length&&getComputedStyle(element).visibility!=='hidden');
+   if(innerWidth!==expectedWidth||!nav||!links||!toggle||links.dataset.open!=='false')return false;
+   return nav.dataset.compact==='true'?visible(toggle)&&!visible(links)
+    :nav.dataset.compact==='false'&&visible(links)&&!visible(toggle);
+  },width);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'hall of fame overflow '+width);
   if(width>1100){
    const rails=await page.evaluate(()=>({header:document.querySelector('.u-header-inner').getBoundingClientRect().left,page:document.querySelector('.p-inner-page').getBoundingClientRect().left}));
    assert.ok(Math.abs(rails.header-rails.page)<1,'public heading and header share the same rail at '+width);
   }
-  if(width>1100){
-   const menu=page.getByRole('navigation',{name:'Основная навигация'});
-   const hall=menu.getByRole('link',{name:'Зал славы',exact:true});
-   const box=await hall.boundingBox();
-   assert.ok(box&&box.x>=0&&box.x+box.width<=width,'Hall of Fame link fits desktop menu '+width);
-   assert.equal(await hall.getAttribute('aria-current'),'page');
+  const compact=await menu.getAttribute('data-compact')==='true';
+  if(width<=1100)assert.ok(compact,'mobile Hall of Fame uses the compact disclosure '+width);
+  const assertFit=async(element,label)=>{
+   await element.waitFor({state:'visible'});
+   const box=await element.boundingBox();
+   assert.ok(box&&box.width>0&&box.height>0&&box.x>=0&&box.x+box.width<=width,label+' '+width);
+  };
+  const hall=fullMenu.getByRole('link',{name:'Зал славы',exact:true});
+  if(compact){
+   await assertFit(menuToggle,'Hall of Fame compact menu trigger fits viewport');
+   assert.equal(await menuToggle.getAttribute('aria-expanded'),'false');
+   assert.equal(await menuToggle.getAttribute('aria-controls'),await fullMenu.getAttribute('id'));
+   // The synthetic published menu includes the Hall shortcut in its first
+   // six labels. On crowded desktop it must remain both visible and active,
+   // while the complete disclosure still provides the same accessible link.
+   if(width>1100){
+    const summaryHall=menu.locator('.public-nav-compact-summary').getByRole('link',{name:'Зал славы',exact:true});
+    await assertFit(summaryHall,'Hall of Fame desktop shortcut fits compact masthead');
+    assert.equal(await summaryHall.getAttribute('aria-current'),'page');
+    assert.equal(await summaryHall.getAttribute('href'),'/hall-of-fame');
+    await summaryHall.click({trial:true});
+   }
+   await menuToggle.click();
+   await assertFit(fullMenu,'Hall of Fame disclosure fits viewport');
+   assert.equal(await menuToggle.getAttribute('aria-expanded'),'true');
+   await hall.scrollIntoViewIfNeeded();
+  }else{
+   assert.equal(await menuToggle.isVisible(),false,'expanded Hall of Fame needs no menu trigger '+width);
+  }
+  await assertFit(hall,'Hall of Fame link fits visible navigation');
+  assert.equal(await hall.getAttribute('aria-current'),'page');
+  assert.equal(await hall.getAttribute('href'),'/hall-of-fame');
+  // Verify pointer reachability (including the portalled dock/scrim) without
+  // navigating away from the filtered Hall of Fame acceptance workflow.
+  await hall.click({trial:true});
+  if(compact){
+   await page.keyboard.press('Escape');
+   await fullMenu.waitFor({state:'hidden'});
+   assert.equal(await menuToggle.getAttribute('aria-expanded'),'false');
+   assert.equal(await menuToggle.evaluate(element=>document.activeElement===element),true);
   }
   if(process.env.USD_HERO_QA_SCREENSHOTS&&[390,1440].includes(width)){
    await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-hall-'+width+'.png'});

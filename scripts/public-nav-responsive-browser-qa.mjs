@@ -67,6 +67,12 @@ try{
     if(mobile)assert.equal(await dock.evaluate(e=>getComputedStyle(e).visibility),'hidden');
     const box=await links.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=width+1&&box.y+box.height<= (mobile?844:920));
     assert.ok(await page.locator('.public-nav-scrim').isVisible());
+    assert.ok(await links.evaluate(el=>{
+     const panel=el.getBoundingClientRect();
+     return [...el.querySelectorAll('a')].every(a=>{
+      const r=a.getBoundingClientRect();return r.width>0&&r.left>=panel.left-1&&r.right<=panel.right+1;
+     });
+    }),'every published link stays in the vertical menu rail, without desktop flex-column wrapping');
     const account=links.locator('.public-nav-login');await account.scrollIntoViewIfNeeded();await account.focus();
     await page.keyboard.press('Tab');assert.ok(await toggle.evaluate(el=>document.activeElement===el),'last link wraps keyboard focus');
     await page.screenshot({path:resolve(out,width+'-menu.png')});

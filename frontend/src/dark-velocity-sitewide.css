@@ -718,7 +718,7 @@ body .usd-live .u-home-bottom--single>.u-panel{width:100%;min-width:0}
  body .usd-live .p-public-header .public-nav{position:relative;z-index:1;overflow:visible!important}
  body .usd-live .p-public-header .public-nav-links[data-open="true"]{
    position:absolute!important;top:calc(100% + 12px)!important;right:0!important;left:auto!important;
-   z-index:2;display:flex!important;flex-direction:column!important;align-items:stretch!important;
+   z-index:2;display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;align-items:stretch!important;
    justify-content:flex-start!important;gap:3px!important;width:min(340px,calc(100vw - 32px))!important;
    max-width:calc(100vw - 32px)!important;height:auto!important;min-height:0!important;max-height:min(70dvh,650px)!important;
    overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;padding:10px!important;
