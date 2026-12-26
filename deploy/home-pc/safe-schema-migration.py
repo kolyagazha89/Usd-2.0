@@ -21,6 +21,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import stat
 import subprocess
@@ -36,6 +37,9 @@ POLICY = STATE / "schema-pin"
 # ProtectSystem=full mounts /etc read-only. Copy the original operator
 # approval once, then atomically advance only the root-owned StateDirectory.
 RECEIPT = STATE / "initial-preflight"
+INTENT = STATE / "schema-mutation-intent.json"
+INTENT_OWNER_UID = 0
+INTENT_MAX_BYTES = 4096
 LOCK = "/run/lock/usd-home-deploy.lock"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 MIGRATION = re.compile(r"^backend/prisma/migrations/([0-9]{14}_[a-z0-9_]+)/migration\.sql$")
@@ -117,9 +121,166 @@ def private(path: Path, *, directory: bool = False) -> None:
 def locked() -> None:
     if os.environ.get("USD_DEPLOY_LOCK_HELD") != "1":
         raise ValueError("Auto migration requires inherited exclusive lock")
-    if os.readlink("/proc/self/fd/9") != LOCK:
+    info = os.lstat(LOCK)
+    descriptor = os.fstat(9)
+    if (os.readlink("/proc/self/fd/9") != LOCK or not stat.S_ISREG(info.st_mode)
+            or info.st_uid != 0 or info.st_mode & 0o022
+            or (info.st_dev, info.st_ino) != (descriptor.st_dev, descriptor.st_ino)):
         raise ValueError("Auto migration requires trusted deployment lock")
     fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def intent_exists() -> bool:
+    # Unlike Path.exists(), a dangling symlink or another unexpected file
+    # type MUST block all releases rather than be treated as absence.
+    try:
+        INTENT.lstat()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def require_no_intent() -> None:
+    if intent_exists():
+        raise ValueError("Unresolved durable schema mutation intent; independent recovery review required")
+
+
+def sync_directory(directory: Path) -> None:
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def bind_database(service: str, short_id: str) -> str:
+    full_id = run("docker", "inspect", "-f", "{{.Id}}", short_id)
+    if (not re.fullmatch(r"[a-f0-9]{64}", full_id)
+            or not re.fullmatch(r"[a-f0-9]{12,64}", short_id)
+            or not full_id.startswith(short_id)):
+        raise ValueError("Cannot bind schema mutation to the exact " + service + " container")
+    return full_id
+
+
+def mutation_binding(old: str, new: str, old_tree: str, new_tree: str,
+                     api: str, db: str, image_id: str) -> dict:
+    # Existing receipt is root-private and binds the same old/new/DB only;
+    # additionally bind its exact file identity/content and full containers
+    # so replacing the receipt or DB/API between prepare and apply fails.
+    info = RECEIPT.stat()
+    receipt_digest = hashlib.sha256(json.dumps([
+        info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size,
+        hashlib.sha256(RECEIPT.read_bytes()).hexdigest(),
+    ], separators=(",", ":")).encode()).hexdigest()
+    return {"old": old, "new": new, "old_tree": old_tree, "new_tree": new_tree,
+            "api": bind_database("API", api), "db": bind_database("DB", db),
+            "image": image_id, "receipt": receipt_digest}
+
+
+def unique_intent_fields(pairs):
+    fields = {}
+    for key, value in pairs:
+        if key in fields:
+            raise ValueError("Duplicate durable schema intent field")
+        fields[key] = value
+    return fields
+
+
+def read_intent() -> dict:
+    private(INTENT)
+    fd = os.open(INTENT, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != INTENT_OWNER_UID
+                or info.st_mode & 0o077 or info.st_size > INTENT_MAX_BYTES):
+            raise ValueError("Untrusted durable schema mutation intent")
+        raw = stream.read(INTENT_MAX_BYTES + 1)
+    if len(raw) > INTENT_MAX_BYTES:
+        raise ValueError("Durable schema mutation intent is oversized")
+    data = json.loads(raw, object_pairs_hook=unique_intent_fields)
+    fields = {"protocol", "nonce", "phase", "old", "new", "old_tree", "new_tree",
+              "api", "db", "image", "receipt"}
+    if (not isinstance(data, dict) or set(data) != fields
+            or type(data["protocol"]) is not int or data["protocol"] != 1
+            or data["phase"] not in ("prepared", "applying", "verified")
+            or not all(isinstance(data[k], str) and SHA.fullmatch(data[k])
+                       for k in ("old", "new", "old_tree", "new_tree"))
+            or data["old"] == data["new"] or data["old_tree"] == data["new_tree"]
+            or not all(isinstance(data[k], str) and re.fullmatch(r"[a-f0-9]{64}", data[k])
+                       for k in ("nonce", "api", "db", "receipt"))
+            or not isinstance(data["image"], str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", data["image"])):
+        raise ValueError("Malformed durable schema mutation intent")
+    return data
+
+
+def write_intent(data: dict, *, replace: bool) -> None:
+    private(STATE, directory=True)
+    fd, temporary = tempfile.mkstemp(prefix=".schema-intent-", dir=STATE)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write((json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+        if replace:
+            os.replace(temporary, INTENT)
+        else:
+            # Link rather than overwrite any existing inode; even a malformed
+            # marker is unresolved and must survive the refused attempt.
+            os.link(temporary, INTENT, follow_symlinks=False)
+        sync_directory(STATE)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def prepare_intent(binding: dict) -> str:
+    locked()
+    require_no_intent()
+    nonce = secrets.token_hex(32)
+    write_intent({"protocol": 1, "nonce": nonce, "phase": "prepared", **binding}, replace=False)
+    return nonce
+
+
+def intent_matches(binding: dict, nonce: str, phase: str) -> dict:
+    if not isinstance(nonce, str) or not re.fullmatch(r"[a-f0-9]{64}", nonce):
+        raise ValueError("Exact in-process schema mutation token required")
+    data = read_intent()
+    if data != {"protocol": 1, "nonce": nonce, "phase": phase, **binding}:
+        raise ValueError("Schema mutation intent does not match exact transition, phase or runtime")
+    return data
+
+
+def consume_intent(binding: dict, nonce: str) -> None:
+    locked()
+    data = intent_matches(binding, nonce, "prepared")
+    # The token is single-use even if the same --apply command is replayed.
+    # Persist the new phase before any call capable of executing SQL.
+    write_intent({**data, "phase": "applying"}, replace=True)
+
+
+def finish_intent(binding: dict, nonce: str) -> None:
+    """Only called after apply_or_reconcile verified DB and promoted the pin.
+
+    No public recovery/clear command exists. A crash or error before the
+    confirmed boundary always leaves the host blocked, including later main.
+    """
+    locked()
+    data = intent_matches(binding, nonce, "applying")
+    private(POLICY)
+    if POLICY.read_text().strip() != binding["new_tree"] or os.path.lexists(RECEIPT):
+        raise ValueError("Verified schema pin or consumed receipt is not established")
+    if (bind_database("API", container("api")) != binding["api"]
+            or bind_database("DB", container("db")) != binding["db"]):
+        raise ValueError("Runtime identity changed before schema mutation finalization")
+    # Ensure successful policy promotion durably preceded resolution even
+    # across a power loss; the old helper only fsynced the temporary pin file.
+    sync_directory(STATE)
+    write_intent({**data, "phase": "verified"}, replace=True)
+    archive = STATE / ("schema-mutation-verified-" + nonce + ".json")
+    os.link(INTENT, archive, follow_symlinks=False)
+    sync_directory(STATE)
+    INTENT.unlink()
+    sync_directory(STATE)
 
 
 def split_items(body: str) -> list[str]:
@@ -524,6 +685,8 @@ def promote_schema(tree: str) -> None:
         phase = "rename"
         os.replace(path, POLICY)
         path = None  # os.replace consumed the temporary file
+        phase = "directory fsync"
+        sync_directory(POLICY.parent)
     except OSError as exc:
         raise ValueError(
             "Verified live schema, but atomic schema-policy promotion failed "
@@ -542,9 +705,11 @@ def apply_or_reconcile(
 
     A container can finish Prisma migrate deploy successfully while a later
     verification, cleanup or policy-write step fails. The root deployer will
-    quarantine that release; a NEW, CI-verified main release may resume only
-    after an independent fresh backup/restore receipt and exact live-history
-    verification. No migrate resolve/reset and no blind pin updates.
+    quarantine that release. A separate unresolved mutation intent now blocks
+    all subsequent automatic releases, even after main advances. The normal
+    same-process full-receipt path may reconcile previously completed SQL only
+    if no unresolved mutation intent exists. No migrate resolve/reset and no
+    blind pin updates.
     """
     if pending:
         print("Live migration required; Prisma will apply: " + ", ".join(pending), flush=True)
@@ -596,14 +761,16 @@ def apply_or_reconcile(
 
 
 def main(argv: list[str]) -> int:
-    if (len(argv) != 5 or argv[1] not in ("--check", "--apply") or
+    if (len(argv) != 5 or argv[1] not in ("--check", "--prepare-intent", "--apply") or
             not all(SHA.fullmatch(value) for value in argv[2:])):
-        raise ValueError("Usage: safe-schema-migration.py <--check|--apply> NEW_SHA OLD_SHA APPROVED_TREE")
+        raise ValueError("Usage: safe-schema-migration.py <--check|--prepare-intent|--apply> NEW_SHA OLD_SHA APPROVED_TREE")
     if os.geteuid() != 0:
         raise ValueError("Automatic schema checks require root")
     mode, new, old, approved = argv[1:]
     locked()
     private(STATE, directory=True)
+    if mode != "--apply":
+        require_no_intent()
     private(POLICY)
     if POLICY.read_text().strip() != approved:
         raise ValueError("Approved schema policy changed during release")
@@ -622,7 +789,8 @@ def main(argv: list[str]) -> int:
         print("Unchanged approved schema and complete live migration history verified; no SQL or policy changes")
         return 0
     pending, expected = migration_state(old, new, db)
-    print("Additive-only migration review passed; pending: " + (", ".join(pending) or "none"))
+    if mode != "--prepare-intent":
+        print("Additive-only migration review passed; pending: " + (", ".join(pending) or "none"))
     if mode == "--check":
         return 0
     # Every pre-apply refusal must identify its phase without exposing the
@@ -633,7 +801,7 @@ def main(argv: list[str]) -> int:
         raise ValueError("Preflight receipt unavailable: " + type(exc).__name__) from exc
     try:
         valid_receipt = (
-            time.time() - RECEIPT.stat().st_mtime <= 7200
+            0 <= time.time() - RECEIPT.stat().st_mtime <= 7200
             and RECEIPT.read_text().splitlines() == [new, old, db]
         )
     except OSError as exc:
@@ -665,11 +833,21 @@ def main(argv: list[str]) -> int:
         raise ValueError("Invalid runtime database address") from exc
     if parsed.scheme not in ("postgres", "postgresql") or parsed.hostname != "db" or parsed.port != 5432:
         raise ValueError("Live migration must target local PostgreSQL")
+    binding = mutation_binding(old, new, old_tree, new_tree, api, db, image_id)
+    if mode == "--prepare-intent":
+        # stdout is ONLY the private single-use handoff token consumed by the
+        # builder. All diagnostics go to stderr; it must never log this value.
+        print(prepare_intent(binding))
+        return 0
+    nonce = os.environ.pop("USD_SCHEMA_MUTATION_TOKEN", "")
+    intent_matches(binding, nonce, "prepared")
     try:
         original = row_counts(db)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("Production pre-migration row-count query failed: " + type(exc).__name__) from exc
+    consume_intent(binding, nonce)
     apply_or_reconcile(old, new, api, db, image_id, urls[0], original, new_tree, pending)
+    finish_intent(binding, nonce)
     return 0
 
 

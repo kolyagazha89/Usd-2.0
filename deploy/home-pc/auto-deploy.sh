@@ -32,6 +32,17 @@ STATE_DIR=/var/lib/usd-deployer
 REPO=https://github.com/kolyagazha89/Usd-2.0.git
 mkdir -p "$STATE_DIR"
 
+# Unlike the per-SHA application failure marker, a schema mutation may have
+# committed only a prefix, changed the DB before pin promotion, or failed
+# during post-apply checks. This blocks *every* subsequent invocation before
+# even fetching main or considering ALREADY_CURRENT/another candidate. Any
+# inode (including a dangling symlink or malformed file) requires review.
+if [[ -e "$STATE_DIR/schema-mutation-intent.json" || -L "$STATE_DIR/schema-mutation-intent.json" ]]; then
+  echo "Unresolved durable schema mutation intent; supervised recovery required" >&2
+  finish SCHEMA_MUTATION_UNRESOLVED
+  exit 1
+fi
+
 # A deliberate root-owned switch is required before any build.
 if [[ ! -f /etc/usd-deploy-enabled || -L /etc/usd-deploy-enabled || "$(stat -c %u /etc/usd-deploy-enabled 2>/dev/null)" != 0 ]] ||
    (( (8#$(stat -c %a /etc/usd-deploy-enabled 2>/dev/null || echo 777) & 022) != 0 )); then
@@ -305,7 +316,7 @@ fi
 release=/usr/local/sbin/usd-release-approved
 [[ -f "$release" && -x "$release" && ! -L "$release" && "$(stat -c %u "$release")" == 0 ]] &&
   (( (8#$(stat -c %a "$release") & 022) == 0 )) &&
-  [[ "$("$release" --protocol-version)" == 2 ]] ||
+  [[ "$("$release" --protocol-version)" == 3 ]] ||
   { finish HELPER_UPGRADE_REQUIRED; exit 1; }
 printf '%s\n' "$SHA" > "$STATE_DIR/schema-approved-sha"
 printf '%s\n' "$SHA" > "$STATE_DIR/release-approved-sha"
@@ -327,8 +338,23 @@ if [[ "$schema_change" == 1 ]]; then
   # error needs operator review rather than an unattended repeated mutation.
   publish APPLYING_MIGRATIONS
   "$STATUS" guard "$SHA"
-  USD_DEPLOY_LOCK_HELD=1 "$SAFE_MIGRATOR" --apply "$SHA" "$OLD_TAG" "$approved_schema" ||
+  # The root helper repeats the exact receipt/source/runtime checks and fsyncs
+  # the separate intent before returning a private single-use handoff token.
+  # An older helper cannot silently bypass this preparation step.
+  mutation_token="$(USD_DEPLOY_LOCK_HELD=1 "$SAFE_MIGRATOR" --prepare-intent "$SHA" "$OLD_TAG" "$approved_schema")" ||
+    { echo "Cannot durably prepare schema mutation; release halted" >&2; finish MIGRATION_APPLY_FAILED; exit 1; }
+  [[ "$mutation_token" =~ ^[0-9a-f]{64}$ && -f "$STATE_DIR/schema-mutation-intent.json" && ! -L "$STATE_DIR/schema-mutation-intent.json" &&
+     "$(stat -c %u "$STATE_DIR/schema-mutation-intent.json")" == 0 ]] &&
+    (( (8#$(stat -c %a "$STATE_DIR/schema-mutation-intent.json") & 077) == 0 )) ||
+    { echo "Trusted durable schema mutation handoff missing" >&2; finish MIGRATION_APPLY_FAILED; exit 1; }
+  USD_DEPLOY_LOCK_HELD=1 USD_SCHEMA_MUTATION_TOKEN="$mutation_token" "$SAFE_MIGRATOR" --apply "$SHA" "$OLD_TAG" "$approved_schema" ||
     { echo "Automatic additive migration failed; release halted without database rollback" >&2; finish MIGRATION_APPLY_FAILED; exit 1; }
+  unset mutation_token
+  # A successful helper must have verified the same DB/pin and durably
+  # resolved its own intent. The builder never creates a completion receipt
+  # or removes uncertain schema state based merely on an exit code.
+  [[ ! -e "$STATE_DIR/schema-mutation-intent.json" && ! -L "$STATE_DIR/schema-mutation-intent.json" ]] ||
+    { echo "Schema mutation did not reach durable verification boundary" >&2; finish SCHEMA_MUTATION_UNRESOLVED; exit 1; }
   rm -f "$STATE_DIR/failed-release-sha"
 fi
 # Keep the SAME lock continuously across build, CI approval and release.

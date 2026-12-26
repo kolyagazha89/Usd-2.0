@@ -17,6 +17,11 @@ fi
 # Serialize installer, local builder and release under the same host lock.
 exec 9>/run/lock/usd-home-deploy.lock
 flock -n 9 || { echo "USD deployment is active; installer must retry later" >&2; exit 75; }
+# Never let general installation/retry/legacy pin repair erase or bypass an
+# unresolved schema mutation. A separately reviewed recovery implementation
+# must inspect and resolve the exact durable intent under this same lock.
+[[ ! -e /var/lib/usd-deployer/schema-mutation-intent.json && ! -L /var/lib/usd-deployer/schema-mutation-intent.json ]] ||
+  { echo "Unresolved durable schema mutation intent; supervised recovery required before updating helpers" >&2; exit 1; }
 cd "$(dirname "$(realpath "$0")")"
 for tool in git docker flock systemctl install bash awk df python3 cmp readlink; do
   command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
@@ -28,6 +33,7 @@ python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("initial-schema.py").read
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("safe-schema-migration.py").read_text())'
 python3 test-safe-schema-migration.py -v
 python3 -B test-rehearse-schema-data-check.py -v
+python3 test-schema-mutation-intent.py -v
 python3 test-unchanged-schema-review.py -v
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-prerelease.py").read_text())'
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("prepare-host-files.py").read_text())'
@@ -92,8 +98,11 @@ if [[ -e "$PIN" || -L "$PIN" ]]; then
     [[ "$(cat "$PIN")" =~ ^[0-9a-f]{40}$ ]] ||
     { echo "Unsafe schema pin; installation refused" >&2; exit 1; }
 fi
-install -o root -g root -m 0750 auto-deploy.sh /usr/local/sbin/usd-auto-deploy
+# Upgrade the mutation-refusing executor before enabling the matching
+# controller binaries. An interrupted install leaves a protocol mismatch,
+# never a controller able to start SQL with an old bypassing executor.
 install -o root -g root -m 0750 release-approved.sh /usr/local/sbin/usd-release-approved
+install -o root -g root -m 0750 auto-deploy.sh /usr/local/sbin/usd-auto-deploy
 install -o root -g root -m 0644 usd-auto-deploy.service /etc/systemd/system/usd-auto-deploy.service
 install -o root -g root -m 0644 usd-auto-deploy.timer /etc/systemd/system/usd-auto-deploy.timer
 systemctl daemon-reload
