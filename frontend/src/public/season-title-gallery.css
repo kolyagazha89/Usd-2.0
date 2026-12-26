@@ -87,3 +87,28 @@ body .usd-live .public-page-hall-of-fame:has(.sport-hall[data-hall-view="titles"
 .usd-title-rank-filter button:focus-visible{outline:2px solid var(--dv-red-hot);outline-offset:-2px}
 .usd-title-portrait{display:block;width:24px;height:24px;object-fit:cover;border-radius:50%;flex:none}
 .usd-title-identity{flex-wrap:wrap}
+
+/* A published single title is a result, not an empty podium block. Keep
+   actual podium geometry only when all three official places are present. */
+.usd-season-class-list:has(>li:only-child){grid-template-columns:minmax(0,1fr)}
+.usd-season-steps:not([data-complete=true]) .usd-season-podium-role{
+ min-height:0;padding:.48rem .6rem;border-block-start:1px solid var(--dv-line);
+ background:transparent;font-size:.8rem
+}
+.usd-season-steps:not([data-complete=true]) [data-place="1"] .usd-season-podium-role{
+ border-color:var(--dv-red);color:var(--dv-copy);background:var(--dv-surface-high)
+}
+/* Metadata can wrap or be omitted independently; the podium's physical
+   baseline must remain aligned and the winner must always be highest. */
+@supports(grid-template-rows:subgrid){
+ .usd-season-steps[data-complete=true]{
+  grid-template-rows:auto auto auto auto;align-items:stretch;row-gap:0
+ }
+ .usd-season-steps[data-complete=true]>.usd-title-result{
+  display:grid;grid-template-rows:subgrid;grid-row:1/span 4;row-gap:0;min-width:0
+ }
+ .usd-season-steps[data-complete=true] .usd-title-result__athlete{grid-row:1;align-self:end}
+ .usd-season-steps[data-complete=true] .usd-title-measure{grid-row:2;align-self:end}
+ .usd-season-steps[data-complete=true] .usd-season-podium-role{grid-row:3;align-self:end}
+ .usd-season-steps[data-complete=true] .usd-title-result__meta{grid-row:4;align-self:start;padding-block-start:.4rem}
+}

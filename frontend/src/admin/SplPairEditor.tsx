@@ -2,7 +2,7 @@ import {useJudgingExit} from '../navigation/judgingExit';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {ChevronLeft,CheckCircle2,ClipboardCheck,RefreshCw,Trophy} from 'lucide-react';
 import {apiPost} from '../api';
-import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback} from './competition-write-recovery';
+import {isMeasurementReceipt,matchSavedMeasurement,needsWriteReadback,measurementPostProcessingWarnings} from './competition-write-recovery';
 import {canSubmitSplPair,searchSplParticipants,judgingEntryClasses,automaticJudgingClass,submitSplPair,type SplEntry} from './results-operations-model';
 import type {SplInspectionDraft} from './judging-inspection-return';
 import './spl-pair-editor.css';
@@ -24,6 +24,7 @@ export default function SplPairEditor({onGuardChange,registrations,results,initi
  const [busy,setBusy]=useState(false);
  const [fresh,setFresh]=useState(true);
  const [notice,setNotice]=useState('');
+ const [processingWarnings,setProcessingWarnings]=useState<string[]>([]);
  const guard=useRef(false);
  const unresolved=useRef(new Map<number,SplEntry>());
  const needsCheck=!fresh&&unresolved.current.size>0;
@@ -75,6 +76,7 @@ export default function SplPairEditor({onGuardChange,registrations,results,initi
  const save=async()=>{
   if(guard.current||!fresh||!valid||unresolved.current.size)return;
   guard.current=true;setBusy(true);setNotice('');setErrors(['','']);
+  const warnings=new Set<string>();
   try{
    const outcomes=await submitSplPair(pending, async slot=>{
     try{
@@ -83,12 +85,14 @@ export default function SplPairEditor({onGuardChange,registrations,results,initi
       value:Number(slot.value.replace(',','.')),confirmed:true,
      });
      if(!isMeasurementReceipt(receipt,slot,actorId))throw new Error('Сервер не подтвердил точную запись замера');
+     for(const warning of measurementPostProcessingWarnings(receipt))warnings.add(warning);
     }catch(error){
      const index=pending.indexOf(slot);
      if(index>=0&&needsWriteReadback(error))unresolved.current.set(index,{...slot});
      throw error;
     }
    });
+   if(warnings.size)setProcessingWarnings(previous=>[...new Set([...previous,...warnings])]);
    const confirmed=new Set(outcomes.filter(item=>item.ok).map(item=>item.index));
    setSaved(old=>old.map((done,index)=>done||confirmed.has(index)));
    setErrors(old=>old.map((message,index)=>{const outcome=outcomes.find(item=>item.index===index);return outcome&&!outcome.ok?outcome.error:message}));
@@ -97,13 +101,14 @@ export default function SplPairEditor({onGuardChange,registrations,results,initi
  };
  const reset=()=>{unresolved.current.clear();setSlots([empty(),empty()]);setTerms(['','']);setSaved([false,false]);setErrors(['',''])};
  return <section className="panel resource-editor-page spl-pair-editor" aria-label="Внесение результатов SPL">
-  <div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Замер SPL</h2><p>Два участника на одном экране. Можно сохранить и один замер.</p></div>
+  <div className="resource-editor-heading"><div><span className="eyebrow">USD · СУДЕЙСТВО</span><h2>Замер SPL</h2><p>Два независимых замера. Можно сохранить и один.</p></div>
    <div className="page-actions">{onSingle&&<button type="button" className="secondary-button" disabled={locked} onClick={onSingle}>Сменить направление</button>}<button type="button" className="secondary-button" ref={checkButton} disabled={busy} onClick={needsCheck?()=>void refresh():onClose}>
     {needsCheck?<><RefreshCw size={16}/>Сверить протокол</>:<><ChevronLeft size={16}/>К протоколу</>}
    </button></div>
   </div>
   {needsCheck&&<p className="judging-data-error" role="alert">Не удалось сверить протокол. Значения остались в форме. Сверка не отправит замеры повторно.</p>}
-  {notice&&<p className="notice" role="status">{notice}</p>}
+  {notice&&!processingWarnings.length&&<p className="notice" role="status">{notice}</p>}
+  {processingWarnings.length>0&&<div className="notice spl-processing-notice" role="status"><div><strong>Замер записан. Пересчёт ещё не завершён.</strong><p>{processingWarnings.join(' ')}</p>{notice&&<p>{notice}</p>}</div><button type="button" className="secondary-button compact" onClick={()=>setProcessingWarnings([])}>Понятно</button></div>}
   <div className="spl-pair-grid">{slots.map((slot,i)=>{
    const selected=registrations.find(r=>r.id===slot.registrationId);
    const other=registrations.find(r=>r.id===slots[1-i].registrationId);

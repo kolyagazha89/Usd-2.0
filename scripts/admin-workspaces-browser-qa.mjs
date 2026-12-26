@@ -146,7 +146,15 @@ try{
  for(const width of widths){
   await session(width,{},async(p,{mobile})=>{
    const deep='/admin/cars?carId=synthetic-car';await p.goto(base+deep);
-   await p.getByRole('heading',{name:'Автомобиль',exact:true}).first().waitFor();await p.evaluate(()=>document.fonts.ready.then(()=>true));await open(p,mobile);
+   await p.getByRole('heading',{name:'Автомобиль',exact:true}).first().waitFor();await p.evaluate(()=>document.fonts.ready.then(()=>true));
+   const barFit=await p.locator('.topbar').evaluate(el=>{
+    const bar=el.getBoundingClientRect();
+    const actions=[...el.querySelectorAll('.topbar-actions > *')].filter(n=>getComputedStyle(n).display!=='none'&&n.getBoundingClientRect().width>0);
+    return {right:bar.right,spills:actions.filter(n=>n.getBoundingClientRect().right>bar.right+1||n.getBoundingClientRect().left<bar.left-1).map(n=>n.textContent||n.getAttribute('title')),exit:el.querySelector('button[title="Выйти"]')?.getBoundingClientRect().right};
+   });
+   assert.deepEqual(barFit.spills,[],'topbar actions must stay inside the content pane '+JSON.stringify(barFit));
+   assert.ok(barFit.exit<=barFit.right+1,'logout must not be clipped by the sidebar breakpoint');
+   await open(p,mobile);
    await selected(p,'Автомобили');await fit(p);
    if([390,1440].includes(width))await p.screenshot({path:join(out,'people-'+width+'.png')});
    if(mobile){

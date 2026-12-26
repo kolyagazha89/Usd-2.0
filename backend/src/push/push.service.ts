@@ -632,13 +632,17 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 
   async scheduleCatalogRequests(now=new Date()) {
     if(!this.transport.configured())return;
-    const notices=await this.db.adminNotification.findMany({
-      where:{kind:'CATALOG_REQUEST',completedAt:null,createdAt:{gte:new Date(now.getTime()-86400000)}},
-      select:{eventKey:true,sourceId:true},take:500,orderBy:{createdAt:'asc'},
-    });
+    const since=new Date(now.getTime()-86400000);
+    // Exclude queued and resolved/missing sources before LIMIT, not after it.
+    // This advances a bounded batch and avoids 500 per-source lookups per tick.
+    const notices=await this.db.$queryRaw<{eventKey:string;sourceId:string}[]>`
+      SELECT n."eventKey",n."sourceId" FROM "AdminNotification" n
+      JOIN "ComponentCatalogRequest" r ON r.id=n."sourceId" AND r.status='PENDING'
+      WHERE n.kind='CATALOG_REQUEST' AND n."completedAt" IS NULL AND n."createdAt">=${since}
+        AND n."eventKey"='catalog-request:'||r.id
+        AND NOT EXISTS(SELECT 1 FROM "PushMessage" m WHERE m."eventKey"=n."eventKey")
+      ORDER BY n."createdAt",n.id LIMIT 500`;
     for(const notice of notices){
-      const request=await this.db.componentCatalogRequest.findUnique({where:{id:notice.sourceId},select:{status:true}});
-      if(request?.status!=='PENDING')continue;
       await this.enqueueAutomatic('catalogRequest',{
         eventKey:notice.eventKey,category:'catalogRequests',path:'/admin/inbox',
       });
@@ -715,21 +719,29 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
     if (!this.transport.configured()) return;
     const now = new Date();
     const studioAvailable=await this.studioDecisionDeliveryAllowed();
-    const rows = await this.db.pushDelivery.findMany({
+    const selectDue=(excludeSport=false)=>this.db.pushDelivery.findMany({
       where: {
         // Paused studio decisions don't occupy the shared batch or consume an attempt.
-        ...(!studioAvailable?{message:{category:{not:studioDecisionCategory}}}:{}),
+        ...(!studioAvailable||excludeSport?{message:{
+          ...(!studioAvailable?{category:{not:studioDecisionCategory}}:{}),
+          ...(excludeSport?{eventKey:{not:{startsWith:sportEventPrefix}}}:{}),
+        }}:{}),
         OR: [
           { status: { in: ['PENDING', 'RETRY'] }, nextAttemptAt: { lte: now } },
           { status: 'SENDING', leaseUntil: { lt: now } },
         ],
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ createdAt: 'asc' },{id:'asc'}],
       take: 50,
       include: { message: true },
     });
+    let rows=await selectDue();
     const sportsKeys=[...new Set(rows.map(row=>row.message.eventKey).filter(key=>key.startsWith(sportEventPrefix)))];
     const sportRecipients=sportsKeys.length?await this.sportRecipients(now,sportsKeys):null;
+    // A sports eligibility outage must not starve other categories behind
+    // the same oldest 50 sport rows. Keep sport deliveries unclaimed and
+    // process a normal-size independent batch; safety checks remain intact.
+    if(sportsKeys.length&&!sportRecipients)rows=await selectDue(true);
     for (const row of rows) {
       const sport=row.message.eventKey.startsWith(sportEventPrefix);
       if(sport&&!sportRecipients)continue;
@@ -740,8 +752,9 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         where: {
           id: row.id,
           status: row.status,
+          attempts: row.attempts,
           ...(row.status === 'SENDING'
-            ? { leaseUntil: { lt: now } }
+            ? { leaseUntil: { equals: row.leaseUntil, lt: now } }
             : { nextAttemptAt: { lte: now } }),
         },
         data: {
@@ -751,9 +764,12 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
         },
       });
       if (claim.count !== 1) continue;
+      // The claimed attempt and lease together fence every state transition.
+      // A late worker cannot overwrite another worker's resumed delivery.
+      const owned={id:row.id,status:'SENDING' as const,leaseUntil,attempts:row.attempts+1};
       if (row.attempts >= 5) {
-        await this.db.pushDelivery.update({
-          where: { id: row.id },
+        await this.db.pushDelivery.updateMany({
+          where: owned,
           data: { status: 'FAILED', leaseUntil: null },
         });
         continue;
@@ -793,7 +809,7 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
           skip=!(await studioStillCurrent(this.db,row.message,subscription!.userId,key=>Boolean(renderPushTemplate(templates,key))));
         }catch{
           // A temporary source/settings read failure is not a permanent skip or permission to send.
-          await this.db.pushDelivery.update({where:{id:row.id},data:{status:'RETRY',leaseUntil:null,nextAttemptAt:new Date(Date.now()+60000)}});
+          await this.db.pushDelivery.updateMany({where:owned,data:{status:'RETRY',leaseUntil:null,nextAttemptAt:new Date(Date.now()+60000)}});
           continue;
         }
       }
@@ -859,8 +875,8 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
           skip = true;
       }
       if (skip || !subscription) {
-        await this.db.pushDelivery.update({
-          where: { id: row.id },
+        await this.db.pushDelivery.updateMany({
+          where: owned,
           data: { status: 'SKIPPED', leaseUntil: null },
         });
         continue;
@@ -868,12 +884,20 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
       if(studioDecision&&!await this.studioDecisionDeliveryAllowed()){
         // OFF may race with the first read/claim. Nothing was sent: keep the
         // durable event, give the attempt back, and don't overwrite a newer lease.
-        await this.db.pushDelivery.updateMany({where:{id:row.id,status:'SENDING',leaseUntil},
+        await this.db.pushDelivery.updateMany({where:owned,
           data:{status:'RETRY',leaseUntil:null,nextAttemptAt:new Date(),attempts:{decrement:1}}});
         continue;
       }
+      // Eligibility checks can be slow. Refresh our fenced lease immediately
+      // before contacting the provider, and don't send if another replica
+      // took ownership during those checks.
+      const renewedLease=new Date(Date.now()+120000);
+      const renewed=await this.db.pushDelivery.updateMany({where:owned,data:{leaseUntil:renewedLease}});
+      if(renewed.count!==1)continue;
+      owned.leaseUntil=renewedLease;
+      let providerStatus:number;
       try {
-        const providerStatus = await this.transport.send(
+        providerStatus = await this.transport.send(
           {
             endpoint: subscription.endpoint,
             keys: { p256dh: subscription.p256dh, auth: subscription.auth },
@@ -885,41 +909,54 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
             tag: row.message.id,
           },
         );
-        await this.db.pushDelivery.update({
-          where: { id: row.id },
-          data: {
-            status: 'PROVIDER_ACCEPTED',
-            acceptedAt: new Date(),
-            leaseUntil: null,
-            lastStatusCode: providerStatus,
-          },
-        });
       } catch (error) {
         const raw = (error as { statusCode?: number }).statusCode;
         const code = Number.isInteger(raw) ? raw! : null;
         const expired = code === 404 || code === 410;
         const retry = !code || code === 429 || code >= 500;
-        const attempts = row.attempts + 1;
-        await this.db.pushDelivery.update({
-          where: { id: row.id },
-          data: {
-            status: expired
-              ? 'EXPIRED'
-              : retry && attempts < 5
-                ? 'RETRY'
-                : 'FAILED',
-            lastStatusCode: code,
-            leaseUntil: null,
-            nextAttemptAt: new Date(
-              Date.now() + Math.min(60, 2 ** (attempts - 1)) * 60000,
-            ),
-          },
-        });
-        if (expired)
-          await this.db.pushSubscription.deleteMany({
-            where: { id: subscription.id },
+        const attempts = owned.attempts;
+        const failedData={
+          status: expired
+            ? 'EXPIRED' as const
+            : retry && attempts < 5
+              ? 'RETRY' as const
+              : 'FAILED' as const,
+          lastStatusCode: code,
+          leaseUntil: null,
+          nextAttemptAt: new Date(
+            Date.now() + Math.min(60, 2 ** (attempts - 1)) * 60000,
+          ),
+        };
+        if(expired){
+          // Revoke only the subscription version that actually failed and
+          // only if our delivery outcome was accepted. A refreshed endpoint
+          // or another replica's completed delivery must remain intact.
+          await this.db.$transaction(async tx=>{
+            // Lock the subscription BEFORE any delivery row. Its FK
+            // ON DELETE SET NULL can touch every delivery for this device;
+            // two simultaneous expirations must take these locks in order.
+            const locked=await tx.$queryRaw<{id:string}[]>`
+              SELECT id FROM "PushSubscription" WHERE id=${subscription.id} FOR UPDATE`;
+            const completed=await tx.pushDelivery.updateMany({where:owned,data:failedData});
+            if(completed.count===1&&locked.length===1)await tx.pushSubscription.deleteMany({
+              where:{id:subscription.id,userId:subscription.userId,endpoint:subscription.endpoint,
+                p256dh:subscription.p256dh,auth:subscription.auth,updatedAt:subscription.updatedAt},
+            });
           });
+        }else await this.db.pushDelivery.updateMany({where:owned,data:failedData});
+        continue;
       }
+      // A DB write error after provider acceptance is not a provider error;
+      // don't turn an ambiguous successful send into an immediate retry.
+      await this.db.pushDelivery.updateMany({
+        where:owned,
+        data:{
+          status:'PROVIDER_ACCEPTED',
+          acceptedAt:new Date(),
+          leaseUntil:null,
+          lastStatusCode:providerStatus,
+        },
+      });
     }
   }
   async summary() {

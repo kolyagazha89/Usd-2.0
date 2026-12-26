@@ -11,8 +11,14 @@ test('mobile public navigation owns a full-screen click-dismissable scrim in the
  assert.match(nav,/nav\.current\?\.closest\('\.usd-live'\)\?\?document\.body/,'scrim and header share stacking context');
  assert.match(nav,/document\.body\.style\.overflow='hidden'/);
  assert.match(nav,/document\.body\.style\.overflow\s*=\s*previous/);
- assert.match(nav,/window\.addEventListener\('resize',responsive\)/);
- assert.match(nav,/window\.innerWidth>1100/);
+ assert.match(nav,/window\.addEventListener\('resize',schedule\)/);
+ assert.match(nav,/window\.removeEventListener\('resize',schedule\)/);
+ assert.match(nav,/window\.innerWidth<=1100/);
+ assert.match(nav,/required>host\.getBoundingClientRect\(\)\.width/,'desktop fit is measured rather than forced into a breakpoint');
+ assert.match(nav,/!compact&&open\)\{setOpen\(false\)/,'resizing back to the inline layout dismisses the modal');
+ const polish=await read('../src/navigation/public-navigation-polish.css');
+ assert.match(polish,/public-nav-links\[data-open="true"\].*\) > \.u-mobile-dock/);
+ assert.match(polish,/visibility: hidden !important/);
  assert.match(nav,/event\.key==='Escape'/);
  assert.match(nav,/event\.key!=='Tab'/);
  assert.match(nav,/toggle\.current\?\.focus\(\)/);

@@ -5,8 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { RecordsService } from '../records/records.service';
-import { ResultsRankingService } from './results-ranking.service';
+import { ResultRecalculationService, runResultMutation } from './result-recalculation.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import type { DeleteResultDto } from './dto/delete-result.dto';
 
@@ -14,8 +13,7 @@ import type { DeleteResultDto } from './dto/delete-result.dto';
 export class ResultDeletionService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly recordsService: RecordsService,
-    private readonly rankingService: ResultsRankingService,
+    private readonly recalculation: ResultRecalculationService,
   ) {}
 
   async delete(id: string, data: DeleteResultDto, request: AuthenticatedRequest) {
@@ -31,7 +29,7 @@ export class ResultDeletionService {
       throw new ConflictException('Укажите причину удаления результата');
     }
 
-    const deleted = await this.prisma.$transaction(async (tx: any) => {
+    const deleted = await runResultMutation(this.prisma,async (tx: any) => {
       const existing = await tx.result.findUnique({
         where: { id },
         include: {
@@ -50,6 +48,8 @@ export class ResultDeletionService {
           'Исторический результат удаляется через специальный административный workflow',
         );
       }
+
+      await this.recalculation.enqueue(tx, { stageId: existing.registration.stageId, classId: existing.registrationClass.classId });
 
       // Preserve record history while detaching the record rows from the deleted result.
       await tx.record.updateMany({
@@ -84,31 +84,14 @@ export class ResultDeletionService {
         stageId: existing.registration.stageId,
         classId: existing.registrationClass.classId,
       };
-    }, { isolationLevel: 'Serializable' });
+    });
 
-    const postProcessingWarnings: string[] = [];
-    try {
-      await this.recordsService.recalculateCurrentRecord(deleted.classId);
-    } catch {
-      postProcessingWarnings.push(
-        'Результат удалён, но не удалось автоматически пересчитать рекорд класса. Проверьте рекорды в админке.',
-      );
-    }
-    try {
-      await this.rankingService.recalculateByStageClass(
-        deleted.stageId,
-        deleted.classId,
-      );
-    } catch {
-      postProcessingWarnings.push(
-        'Результат удалён, но не удалось автоматически пересчитать места в классе. Проверьте результаты этапа.',
-      );
-    }
+    const processing = await this.recalculation.processPair(deleted);
 
     return {
       success: true,
       deletedResultId: id,
-      postProcessingWarnings,
+      ...processing,
     };
   }
 }

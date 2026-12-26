@@ -31,6 +31,11 @@
 .usd-studio-cabinet-heading h3,.usd-studio-cabinet-card h4{margin:0}
 .usd-studio-cabinet-heading h3{font-size:clamp(1.35rem,3vw,2rem)}
 .usd-studio-cabinet-heading p{margin:4px 0 0;color:#b9c8d6}
+.studio-cabinet-header-actions{display:flex;align-items:center;gap:0 12px;flex-wrap:wrap;min-width:0}
+body .usd-live .studio-cabinet-settings-link{font:inherit;font-size:.875rem;background:none;border:0;padding:0;cursor:pointer;color:var(--race-secondary,#c4cbd2);text-align:left}
+.studio-cabinet-settings{display:grid;gap:clamp(20px,4vw,36px);min-width:0;scroll-margin-block-start:calc(80px + env(safe-area-inset-top,0px))}
+.studio-cabinet-settings:focus-visible{outline:2px solid #ff839b;outline-offset:4px}
+
 .usd-studio-cabinet-portfolio,.usd-studio-cabinet-profile{padding-block-start:clamp(14px,3vw,24px);border-top:1px solid var(--u-border,#3a404b);min-width:0}
 .usd-studio-cabinet-profile{max-width:none}
 .usd-studio-cabinet-card :is(.u-btn,.u-text-link){display:inline-flex;align-items:center;min-height:44px;max-width:100%;justify-self:start;white-space:normal}
@@ -112,6 +117,10 @@ body .usd-live .usd-studio-detail{
  width:min(100%,64rem);max-width:64rem;margin-inline:auto;min-width:0;
 }
 body .usd-live .usd-studio-detail .usd-studio-heading{border:0;padding:0;max-width:56rem;margin:10px 0 16px}
+/* The logo and its name are one identity, rather than stacked blocks. */
+.studio-brand-line{display:flex;align-items:center;gap:clamp(12px,2vw,20px);min-width:0}
+.studio-brand-line>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.studio-brand-line .studio-public-logo{flex:none}
 .usd-studio-detail .usd-studio-city{font-size:.875rem;gap:6px;margin:0 0 .4rem}
 body .usd-live .usd-studio-heading h2{font-size:clamp(2rem,4.4vw,3.8rem);line-height:1.04;letter-spacing:-.04em}
 .studio-profile-intro{max-width:64ch;white-space:pre-line;font-size:clamp(1rem,1.3vw,1.125rem);line-height:1.55;margin:10px 0 0}

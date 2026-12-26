@@ -2639,3 +2639,21 @@ model StudioFollow {
   @@id([userId, studioId])
   @@index([studioId])
 }
+
+// A generation is pending until records and ranking independently acknowledge it.
+// No Result FK: deletion of a final result still requires a recalculation.
+model ResultRecalculationJob {
+  stageId String
+  classId String
+  generation Int @default(1)
+  recordsGeneration Int @default(0)
+  rankingGeneration Int @default(0)
+  recordsAttempts Int @default(0)
+  rankingAttempts Int @default(0)
+  recordsDueAt DateTime @default(now()) @db.Timestamptz(3)
+  rankingDueAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  @@id([stageId, classId])
+  @@index([recordsDueAt])
+  @@index([rankingDueAt])
+}

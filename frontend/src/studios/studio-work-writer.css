@@ -30,3 +30,9 @@
 .usd-studio-writing-disclosure>summary::before{content:'';flex:none;width:.45rem;height:.45rem;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(-45deg)}
 .usd-studio-writing-disclosure[open]>summary::before{transform:rotate(45deg)}
 .usd-studio-writing-disclosure>.usd-studio-preview-toggle{padding-inline:0;margin-inline-end:1rem}
+
+/* Make the empty writing surface discoverable without adding a permanent form label. */
+#root .usd-studio-manuscript .usd-document-surface:not(:focus)>p:only-child:has(>br:only-child)::before{
+ content:'Расскажите о работе…';position:absolute;pointer-events:none;color:#a1a8af;
+}
+#root .usd-studio-manuscript>header .u-primary{min-inline-size:0;max-inline-size:65%;white-space:normal;overflow-wrap:anywhere}

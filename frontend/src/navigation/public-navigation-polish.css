@@ -1,0 +1,127 @@
+/* A CMS menu is allowed to grow without turning the sticky masthead into
+ * two stacked rows. The fit probe uses the real desktop typography. */
+body .usd-live .p-public-header .public-nav-fit-probe {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+}
+body .usd-live .p-public-header .public-nav-fit-probe > .public-nav-links {
+  position: relative !important;
+  inset: auto !important;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  width: max-content !important;
+  max-width: none !important;
+  max-height: none !important;
+  overflow: visible !important;
+  transform: none !important;
+}
+body .usd-live .p-public-header .public-nav-fit-probe > .public-nav-links > a {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Keep the first published shortcuts on a wide but crowded masthead.
+ * All entries, including the shortcuts, still appear in the full menu. */
+.public-nav-compact-summary,
+.public-nav-toggle-label { display: none; }
+/* The same anchored disclosure is used when desktop menu labels do not fit. */
+@media (min-width: 1101px) {
+  body .usd-live .p-public-header:has(.public-nav[data-compact="true"]) .u-header-inner {
+    min-height: 75px;
+  }
+  body .usd-live .p-public-header .public-nav[data-compact="true"] {
+    position: relative;
+    flex: 1 1 0;
+    overflow: visible !important;
+    gap: clamp(14px, 2vw, 26px) !important;
+  }
+  body .usd-live .p-public-header .public-nav-compact-summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 0;
+    gap: clamp(12px, 1.4vw, 22px);
+    min-width: 0;
+    overflow: hidden;
+  }
+  body .usd-live .p-public-header .public-nav-compact-summary[inert] {
+    visibility: hidden;
+  }
+  body .usd-live .p-public-header .public-nav-compact-summary > a {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 180px;
+    min-height: 44px;
+    line-height: 44px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #c9cdd5;
+    font-size: 13px !important;
+    font-weight: 600;
+    text-decoration: none;
+    padding: 0 !important;
+    border: 0 !important;
+    border-bottom: 2px solid transparent !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+  body .usd-live .p-public-header .public-nav-compact-summary > a:is(:hover,[aria-current="page"]) {
+    color: #fff;
+    border-bottom-color: #ec3151 !important;
+    background: transparent !important;
+  }
+  body .usd-live .p-public-header .public-nav[data-compact="true"] .public-nav-toggle {
+    display: inline-flex !important;
+    background: #171b24 !important;
+    border: 1px solid #414a59 !important;
+    border-radius: 10px !important;
+    color: #eef0f4;
+    align-items: center;
+    justify-content: center;
+    width: auto !important;
+    flex: 0 0 auto !important;
+    gap: 8px;
+    padding: 0 14px !important;
+    min-height: 44px !important;
+    height: 44px !important;
+    box-sizing: border-box !important;
+  }
+  body .usd-live .p-public-header .public-nav[data-compact="true"] .public-nav-toggle-label {
+    display: inline;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  body .usd-live .p-public-header .public-nav[data-compact="true"] > .public-nav-links[data-open="false"] {
+    display: none !important;
+  }
+  body .usd-live .p-public-header .public-nav[data-compact="true"] > .public-nav-links[data-open="true"] {
+    width: 360px !important;
+    top: calc(100% + 16px) !important;
+  }
+}
+
+/* A portalled dock or delayed cookie prompt must not visually sit in front
+ * of the active menu. Visibility also removes delayed mounts from focus. */
+body:has(.public-nav-links[data-open="true"]) > .u-mobile-dock,
+body:has(.public-nav-links[data-open="true"]) .cookie-notice {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+body .usd-live .p-public-header .public-nav-links[data-open="true"] {
+  scrollbar-width: thin;
+  scrollbar-color: #55545e transparent;
+}
+@media (max-width: 480px) {
+  body .usd-live .p-public-header .public-nav-links[data-open="true"] {
+    width: calc(100vw - 2 * var(--race-gutter, 16px)) !important;
+    max-width: calc(100vw - 2 * var(--race-gutter, 16px)) !important;
+    max-height: min(78dvh, calc(100dvh - var(--usd-public-header-size, 63px) - 24px - env(safe-area-inset-bottom, 0px))) !important;
+  }
+}
