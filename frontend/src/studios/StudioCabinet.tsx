@@ -9,6 +9,7 @@ import {isStudioPubliclyVisible,studioVisibilityCaption,studioProfileDraftVisibi
 import {beginStudioPreview,finishStudioPreview,studioPreviewPath,studioPreviewSource,restoreStudioProfileDraft,type StudioProfileDraft} from './studio-preview-navigation';
 import {studioCabinetPath,studioCardPath,studioPath,type StudioProfile,type StudioWork} from './studio-model';
 
+import {StudioOwnerPortfolio} from './StudioOwnerPortfolio';
 import {inspectStudioMove} from './studio-work-movement';
 import {studioProfileAttempt,studioProfileEditsMatch,verifiedStudioCabinet,verifiedStudioProfileReceipt,type StudioProfileIntent,type StudioProfileAttempt} from './studio-save-receipt';
 
@@ -17,7 +18,7 @@ const workLimit=8;
 
 export {PhotoPreview} from './StudioPrivatePhoto';
 
-export type StudioCabinetCard={canManageStudioLogo?:boolean;photoUrl?:string|null;canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
+export type StudioCabinetCard={portfolioProtocol?:2;canManageStudioLogo?:boolean;photoUrl?:string|null;canComposeStudioWork?:boolean;canOrderStudioWorks?:boolean;ownerHidden?:boolean;ownerVisibilityVersion?:number;canManageStudioVisibility?:boolean;archivedWorks?:{id:string;title:string}[];id:string;revision?:string;name:string;description:string;profile:StudioProfile;isPublished:boolean;isActive:boolean};
 type Card=StudioCabinetCard;
 export function useStudioCabinet(accountId?:string){
  const resource=usePublicResource<{items:Card[]}>(accountId?endpoint:'');
@@ -282,7 +283,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
   <StudioOwnerVisibility cabinetUrl={cabinetUrl} snapshot={saved} disabled={busy||!!order} onCommitted={commitVisibility} onBusyChange={pending=>{
    submitting.current=pending;setOperation(pending?'visibility':null);
   }}/>
-  <section className="usd-studio-cabinet-portfolio" aria-labelledby={portfolioId}>
+  {saved.portfolioProtocol===2?<StudioOwnerPortfolio card={saved} writerLink={writerLink} guardWriterLink={guardWriterLink} disabled={busy} onPreview={(_workId,target)=>beginStudioPreview({account:accountId,author:card.id,source:studioPreviewSource(location.pathname+location.search),target,scroll:window.scrollY,drafts})}/>:<section className="usd-studio-cabinet-portfolio" aria-labelledby={portfolioId}>
    <header className="usd-studio-cabinet-section-head"><h4 id={portfolioId}>Портфолио</h4>
     {!order&&<div className="usd-studio-cabinet-portfolio-actions">
      {canOrder&&<button ref={orderOpener} type="button" className="u-btn u-quiet" disabled={busy} onClick={beginOrder}>Порядок работ</button>}
@@ -322,7 +323,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
     {archivedWorks.map(w=><li key={w.id}><span>{w.title}</span><button type="button" className="u-btn u-quiet" disabled={operation!==null||!canCompose||!!order||!!unconfirmedRestore&&unconfirmedRestore!==w.id}
      onClick={event=>void restoreArticle(w.id,event.currentTarget)}>{unconfirmedRestore===w.id?'Проверить, где работа':'Вернуть в портфолио'}</button></li>)}</ul></details>}
    {workFeedback.error&&<p role="alert">{workFeedback.error}</p>}{workFeedback.notice&&<p role="status">{workFeedback.notice}</p>}
-  </section>
+  </section>}
   <form className="usd-studio-fields usd-studio-cabinet-profile" onSubmit={saveProfile} aria-labelledby={profileId}>
    <h4 id={profileId}>Профиль студии</h4>
    <label>О студии<textarea rows={4} maxLength={1000} value={description} onChange={event=>editProfile(event.target.value,services)} readOnly={busy||!canCompose}/></label>

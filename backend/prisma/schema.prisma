@@ -1181,6 +1181,7 @@ model StudioRegistry {
   publicMeta         Json
   application        StudioApplication @relation(fields:[applicationId], references:[id], onDelete:Cascade, onUpdate:Restrict)
   portfolioStage     StudioPortfolioStage?
+  portfolioAuthority StudioPortfolioAuthority?
 
   @@index([active, directoryCandidate, cityKey, sortOrder, nameKey, studioId], map:"StudioRegistry_active_directory_city_idx")
   @@index([active, directoryCandidate, sortOrder, nameKey, studioId], map:"StudioRegistry_active_directory_sort_idx")
@@ -1210,6 +1211,74 @@ model StudioPortfolioStagedWork {
   @@id([studioId, workId])
   @@unique([studioId, legacyAlias])
   @@unique([studioId, membership, position])
+}
+
+// Canonical per-work source; migration never activates a production row.
+model StudioPortfolioAuthority {
+  studioId    String @id
+  active      Boolean @default(true)
+  revision    String
+  activatedAt DateTime @db.Timestamptz(3)
+  listedCount Int @default(0)
+  archivedCount Int @default(0)
+  studio      StudioRegistry @relation(fields:[studioId], references:[studioId], onDelete:Cascade, onUpdate:Restrict)
+  works       StudioPortfolioWork[]
+  assets      StudioPortfolioAsset[]
+  operations  StudioPortfolioOperation[]
+}
+
+model StudioPortfolioWork {
+  studioId         String
+  workId           String @db.Uuid
+  legacyAlias      String?
+  membership       String
+  position         BigInt
+  revision         String
+  payload          Json
+  urlKey           String?
+  firstPublishedAt DateTime? @db.Timestamptz(3)
+  authority        StudioPortfolioAuthority @relation(fields:[studioId], references:[studioId], onDelete:Cascade, onUpdate:Restrict)
+  photos           StudioPortfolioWorkPhoto[]
+
+  @@id([studioId, workId])
+  @@unique([studioId, legacyAlias])
+  @@unique([studioId, membership, position])
+  @@unique([studioId, workId, membership])
+}
+
+model StudioPortfolioAsset {
+  studioId    String
+  assetId     String @db.Uuid
+  contentType String
+  createdAt   DateTime? @default(now()) @db.Timestamptz(3)
+  authority   StudioPortfolioAuthority @relation(fields:[studioId], references:[studioId], onDelete:Cascade, onUpdate:Restrict)
+  works       StudioPortfolioWorkPhoto[]
+
+  @@id([studioId, assetId])
+  @@index([studioId, createdAt],map:"StudioPortfolioAsset_created_idx")
+}
+
+model StudioPortfolioWorkPhoto {
+  studioId   String
+  workId     String @db.Uuid
+  assetId    String @db.Uuid
+  membership String
+  work       StudioPortfolioWork @relation(fields:[studioId, workId, membership],references:[studioId, workId, membership],onDelete:Cascade,onUpdate:Cascade)
+  asset      StudioPortfolioAsset @relation(fields:[studioId, assetId],references:[studioId, assetId],onDelete:Restrict,onUpdate:Restrict)
+
+  @@id([studioId, workId, assetId])
+  @@index([studioId, assetId, membership],map:"StudioPortfolioWorkPhoto_asset_idx")
+}
+
+model StudioPortfolioOperation {
+  studioId   String
+  requestKey String @db.Uuid
+  fingerprint String
+  receipt    Json
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  authority  StudioPortfolioAuthority @relation(fields:[studioId], references:[studioId], onDelete:Cascade, onUpdate:Restrict)
+
+  @@id([studioId, requestKey])
 }
 
 enum AssistantRequestStatus {

@@ -16,8 +16,9 @@ import { readPartnerImageLayout } from './partner-image-layout';
 import { missingLegalDocumentKeys, LEGAL_DOCUMENT_LABELS } from './legal-publication-readiness';
 import { assertBundledVehicleDirectoryLinks } from './vehicle-overrides-validation';
 import {effectiveStudioRows,studioAuthoritySnapshot} from './studio-source';
+import {studioMetadataOnly} from './studio-public-portfolio';
 import {asStudioObject} from './studio-photo-registry';
-import type {Prisma} from '../generated/prisma/client';
+import {Prisma} from '../generated/prisma/client';
 
 export type SiteSettingsShape = {
   branding:{siteName:string;logoUrl:string|null;splashLogoUrl:string|null;mobileLogoUrl:string|null;faviconUrl:string|null;organizationName:string;placeholders?:{participant:string|null;car:string|null;stage:string|null}};
@@ -409,10 +410,20 @@ export class SiteSettingsService{
       blocks: published.blocks,
     };
   }
-  private async effectiveSettingsSource(){
+  private async effectiveSettingsSource(publicOnly=false){
     return this.prisma.$transaction(async tx=>{
       const row=await tx.siteSettings.findUnique({where:{id:'default'}});
-      return row?{...row,partners:await effectiveStudioRows(tx,row.partners)}:null;
+      if(!row)return null;
+      const snapshot=await studioAuthoritySnapshot(tx,row.partners);
+      if(!publicOnly||!snapshot.active.size)return {...row,partners:snapshot.effective};
+      // The old publisher must never serve an archived/edited frozen work
+      // after relational cutover. Its profile metadata remains compatible;
+      // full portfolio is retrieved only through the dedicated public API.
+      const ids=[...snapshot.active.keys()];
+      const authorities=await tx.$queryRaw<{studioId:string}[]>`SELECT "studioId" FROM "StudioPortfolioAuthority"
+       WHERE active AND "studioId" IN (${Prisma.join(ids)})`;
+      const active=new Set(authorities.map(entry=>entry.studioId));
+      return {...row,partners:snapshot.effective.map(partner=>active.has(asStudioObject(partner).id as string)?studioMetadataOnly(partner):partner)};
     },{isolationLevel:'RepeatableRead'});
   }
   async getAdmin(){const row=await this.effectiveSettingsSource();const settings=this.shape(row);settings.catalogs={...settings.catalogs,_revision:catalogRevision(row?.catalogs)};return {success:true,settings:{...settings,_newsArticleFormat:2,_newsRevision:siteContentRevision(settings.news),_partnersRevision:siteContentRevision(settings.partners),_marketRevision:siteContentRevision([settings.market])}};}
@@ -454,7 +465,7 @@ export class SiteSettingsService{
     // reader URLs retain exactly the previous publisher contract.
     const compact=view==='compact'||view==='compact-documents';
     if(compact)view=view==='compact'?'site':'documents';
-    const s = this.shape(compact?await this.compactPublicSource():await this.effectiveSettingsSource());
+    const s = this.shape(compact?await this.compactPublicSource():await this.effectiveSettingsSource(true));
     const legal = s.legal as Record<string, any>;
     const publicLegalApproved = legal.legalApproved === true
       && Boolean(String(legal.ipName ?? '').trim())

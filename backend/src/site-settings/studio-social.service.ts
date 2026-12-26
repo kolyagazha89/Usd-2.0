@@ -7,6 +7,8 @@ import {publicPartner} from './studio-placement';
 import {asStudioObject} from './studio-photo-registry';
 import {readStudioWorks} from './studio-profile';
 import {lockStudioForPublicWrite,sourceStudioRows} from './studio-source';
+import type {CanonicalWork} from './studio-portfolio-repository';
+import {canonicalListedWork,studioMetadataOnly} from './studio-public-portfolio';
 
 type Db=Prisma.TransactionClient;
 type Actor=AuthenticatedRequest['user'];
@@ -36,23 +38,36 @@ function profile(payload:unknown){
  const published=publicPartner(row,true)?.studioProfile;
  return published?{row,published}:null;
 }
-type Candidate={sequence:bigint;studioId:string;identity:string;routeKey:string;payload:Prisma.JsonValue};
+type Candidate={sequence:bigint;studioId:string;identity:string;routeKey:string;payload:Prisma.JsonValue;
+ relational:boolean;id:string|null;legacyAlias:string|null;membership:CanonicalWork['membership']|null;position:string|null;
+ revision:string|null;workPayload:Prisma.JsonValue;firstPublishedAt:Date|null};
 function workCard(candidate:Candidate){
- const scoped=profile(candidate.payload);if(!scoped||scoped.row.id!==candidate.studioId)return null;
- const {row,published}=scoped,works=published.works,rawWorks=readStudioWorks(asStudioObject(row.studioProfile).works);
- const matches=works?.flatMap((work,index)=>(work.id??'project-'+(index+1))===candidate.routeKey?[index]:[])??[];
- if(matches.length!==1||!route.test(candidate.routeKey)||!rawWorks)return null;
- const index=matches[0],work=works![index],canonical=rawWorks[index]?.id??null;
- // A stored alias is only the public route; likes/comments belong to immutable UUID.
- if(candidate.identity!==(canonical?'uuid:'+canonical:'route:'+candidate.routeKey))return null;
+ const scoped=profile(candidate.relational?studioMetadataOnly(candidate.payload):candidate.payload);
+ if(!scoped||scoped.row.id!==candidate.studioId||!route.test(candidate.routeKey))return null;
+ const {row,published}=scoped;
+ let work:NonNullable<ReturnType<typeof readStudioWorks>>[number]|null=null,canonical:string|null=null,publishedAt:string|null=null;
+ if(candidate.relational){
+  // Active authority cannot fall back to a source snapshot, regardless of
+  // stale/missing feed keys or invalid relational payload.
+  if(!candidate.id||!candidate.position||!candidate.revision||!candidate.membership)return null;
+  work=canonicalListedWork({id:candidate.id,legacyAlias:candidate.legacyAlias,membership:candidate.membership,
+   position:candidate.position,revision:candidate.revision,payload:candidate.workPayload,firstPublishedAt:candidate.firstPublishedAt});
+  canonical=candidate.id;
+  if(!work||work.id!==candidate.routeKey)return null;
+  publishedAt=candidate.firstPublishedAt?.toISOString()??null;
+ }else{
+  const works=published.works,rawWorks=readStudioWorks(asStudioObject(row.studioProfile).works);
+  const matches=works?.flatMap((work,index)=>(work.id??'project-'+(index+1))===candidate.routeKey?[index]:[])??[];
+  if(matches.length!==1||!rawWorks)return null;
+  const index=matches[0];work=works![index];canonical=rawWorks[index]?.id??null;
+ }
+ if(!work||candidate.identity!==(canonical?'uuid:'+canonical:'route:'+candidate.routeKey))return null;
  const topic=canonical&&route.test(candidate.studioId)?candidate.studioId+':'+canonical:null;
  const cleanName=typeof row.name==='string'?row.name.trim():'';
  const excerpt=work.description||work.articleBlocks?.flatMap(block=>'text' in block&&typeof block.text==='string'?[block.text]:[]).join(' ')||'';
  return {topic,studioId:candidate.studioId,studioName:cleanName.slice(0,160)||'Студия автозвука',
   city:published.city,services:published.services,workId:canonical,routeKey:candidate.routeKey,
-  title:work.title,coverPhotoId:work.photos?.[0]?.id??null,excerpt:excerpt.slice(0,240),
-  // Only a first-observed sort position is known; legacy publication dates are not fabricated.
-  publishedAt:null as string|null};
+  title:work.title,coverPhotoId:work.photos?.[0]?.id??null,excerpt:excerpt.slice(0,240),publishedAt};
 }
 
 @Injectable()
@@ -76,21 +91,47 @@ export class StudioSocialService{
    // same MVCC snapshot. A corrupted/stale projection cannot expose a hidden work.
    const rows=await tx.$queryRaw<Candidate[]>(Prisma.sql`
     WITH picked AS (
-      SELECT f.* FROM "StudioFeedWork" f WHERE f.present
-       AND (${after}::bigint IS NULL OR f.sequence<${after}::bigint)
-       AND (usd_studio_search_key(${city})='' OR f."cityKey"=usd_studio_search_key(${city}))
-       AND (usd_studio_search_key(${service})='' OR f."serviceKeys" @> ARRAY[usd_studio_search_key(${service})])
-       AND position(usd_studio_search_key(${q}) IN f."searchKey")>0
+      SELECT f.*,coalesce(authority.active,false) AS relational FROM "StudioFeedWork" f
+       LEFT JOIN "StudioPortfolioAuthority" authority ON authority."studioId"=f."studioId"
+       LEFT JOIN LATERAL (
+        SELECT e."cityKey",e."publicMeta" FROM "StudioCatalogueReadSource" e WHERE authority.active AND e."studioId"=f."studioId"
+         AND e."directoryCandidate" AND e."unambiguous" AND NOT EXISTS (
+          SELECT 1 FROM "StudioCatalogueReadSource" other WHERE other."studioId"=e."studioId" AND other."sourcePosition"<>e."sourcePosition")
+        LIMIT 1
+       ) meta ON true
+       WHERE f.present AND (${after}::bigint IS NULL OR f.sequence<${after}::bigint)
+       AND (
+        (NOT coalesce(authority.active,false)
+         AND (usd_studio_search_key(${city})='' OR f."cityKey"=usd_studio_search_key(${city}))
+         AND (usd_studio_search_key(${service})='' OR f."serviceKeys" @> ARRAY[usd_studio_search_key(${service})])
+         AND position(usd_studio_search_key(${q}) IN f."searchKey")>0)
+        OR (authority.active AND meta."publicMeta" IS NOT NULL
+         AND (usd_studio_search_key(${city})='' OR meta."cityKey"=usd_studio_search_key(${city}))
+         AND (usd_studio_search_key(${service})='' OR EXISTS(
+          SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(meta."publicMeta"->'studioProfile'->'services')='array'
+           THEN meta."publicMeta"->'studioProfile'->'services' ELSE '[]'::jsonb END) s
+          WHERE jsonb_typeof(s)='string' AND usd_studio_search_key(s#>>'{}')=usd_studio_search_key(${service})))
+         AND position(usd_studio_search_key(${q}) IN usd_studio_search_key(concat_ws(' ',meta."publicMeta"->>'name',
+          f."searchKey",meta."publicMeta"->'studioProfile'->>'services')))>0)
+       )
        ${following?Prisma.sql`AND EXISTS (SELECT 1 FROM "StudioFollow" x WHERE x."studioId"=f."studioId" AND x."userId"=${actor!.sub})`:Prisma.empty}
        ORDER BY f.sequence DESC LIMIT ${scanLimit+1}
     )
-    SELECT picked.sequence,picked."studioId",picked.identity,picked."routeKey",source.payload
+    SELECT picked.sequence,picked."studioId",picked.identity,picked."routeKey",
+      CASE WHEN picked.relational THEN source.payload #- '{studioProfile,works}' ELSE source.payload END AS payload,picked.relational,
+      work."workId"::text AS id,work."legacyAlias",work.membership,work.position::text,work.revision,
+      (SELECT coalesce(jsonb_object_agg(e.key,e.value),'{}'::jsonb) FROM jsonb_each(work.payload) e
+       WHERE e.key IN ('id','legacyKey','title','description','url','photos')) AS "workPayload",work."firstPublishedAt"
     FROM picked LEFT JOIN LATERAL (
       SELECT e.payload FROM "StudioCatalogueReadSource" e WHERE e."studioId"=picked."studioId"
        AND e."directoryCandidate" AND e."unambiguous" AND NOT EXISTS (
          SELECT 1 FROM "StudioCatalogueReadSource" other WHERE other."studioId"=e."studioId" AND other."sourcePosition"<>e."sourcePosition")
        LIMIT 1
-    ) source ON true ORDER BY picked.sequence DESC`);
+    ) source ON true
+    LEFT JOIN "StudioPortfolioWork" work ON picked.relational AND work."studioId"=picked."studioId"
+      AND work."workId"=CASE WHEN picked.identity~'^uuid:[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' THEN substring(picked.identity FROM 6)::uuid END
+      AND work.membership='LISTED'
+    ORDER BY picked.sequence DESC`);
    // Invalid/ambiguous historical rows can consume the bounded scan window.
    // Return the position of the last inspected row, not the last visible one.
    const cards:NonNullable<ReturnType<typeof workCard>>[]=[];

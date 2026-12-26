@@ -5,9 +5,12 @@ import {siteFeatureEnabled} from './feature-controls';
 import {publicPartner,publicPartnerCard} from './studio-placement';
 import {rewriteLegacyPublicMediaUrls} from './legacy-media-url';
 import {asStudioObject} from './studio-photo-registry';
+import {canonicalListedWork,canonicalWorkSummary,studioMetadataOnly} from './studio-public-portfolio';
+import {readCanonicalWork,type CanonicalWork} from './studio-portfolio-repository';
 
 type Db=Prisma.TransactionClient;
 const pageSize=24,cityPageSize=100,legacyBatchSize=128;
+const portfolioCapability={protocol:1,pageSize};
 const certified=Prisma.sql`entry."publicCertified" AND entry."verifiedOn"<=to_char((now() AT TIME ZONE 'UTC')::date,'YYYY-MM-DD')`;
 const uniqueCandidate=Prisma.sql`entry."directoryCandidate"=true AND entry."unambiguous"=true AND NOT EXISTS (
  SELECT 1 FROM "StudioCatalogueReadSource" duplicate WHERE duplicate."studioId"=entry."studioId"
@@ -89,13 +92,38 @@ export class StudioCatalogService {
    const where=Prisma.sql`${eligible} AND (usd_studio_search_key(${city})='' OR entry."cityKey"=usd_studio_search_key(${city}))
     AND EXISTS (SELECT 1 FROM unnest(entry."searchKeys") term WHERE position(usd_studio_search_key(${search}) IN term)>0)`;
    const [count]=await tx.$queryRaw<{total:bigint}[]>(Prisma.sql`SELECT count(*) AS total FROM "StudioCatalogueReadSource" entry WHERE ${where}`);
-   const rows=await tx.$queryRaw<{payload:Prisma.JsonValue}[]>(Prisma.sql`
-    SELECT entry.payload FROM "StudioCatalogueReadSource" entry WHERE ${where}
-    ORDER BY entry."sortOrder",entry."nameKey" COLLATE "C",entry."studioId" COLLATE "C",entry."sourcePosition"
-    LIMIT ${pageSize} OFFSET ${position*pageSize}`);
+   const rows=await tx.$queryRaw<{payload:Prisma.JsonValue;relational:boolean;id:string|null;legacyAlias:string|null;
+    membership:CanonicalWork['membership']|null;position:string|null;revision:string|null;workPayload:Prisma.JsonValue;firstPublishedAt:Date|null}[]>(Prisma.sql`
+    WITH picked AS (
+      SELECT entry.* FROM "StudioCatalogueReadSource" entry WHERE ${where}
+      ORDER BY entry."sortOrder",entry."nameKey" COLLATE "C",entry."studioId" COLLATE "C",entry."sourcePosition"
+      LIMIT ${pageSize} OFFSET ${position*pageSize}
+    )
+    SELECT CASE WHEN authority.active THEN picked.payload #- '{studioProfile,works}' ELSE picked.payload END AS payload,coalesce(authority.active,false) AS relational,
+     cover."workId"::text AS id,cover."legacyAlias",cover.membership,cover.position::text,cover.revision,
+     (SELECT coalesce(jsonb_object_agg(e.key,e.value),'{}'::jsonb) FROM jsonb_each(cover.payload) e
+      WHERE e.key IN ('id','legacyKey','title','description','url','photos')) AS "workPayload",cover."firstPublishedAt"
+    FROM picked LEFT JOIN "StudioPortfolioAuthority" authority ON authority."studioId"=picked."studioId"
+    LEFT JOIN LATERAL (
+     SELECT w.* FROM "StudioPortfolioWork" w
+      WHERE authority.active AND w."studioId"=picked."studioId" AND w.membership='LISTED'
+      AND jsonb_typeof(w.payload->'photos')='array'
+      AND w.payload->'photos'<>'[]'::jsonb
+      ORDER BY w.position,w."workId" LIMIT 1
+    ) cover ON true
+    ORDER BY picked."sortOrder",picked."nameKey" COLLATE "C",picked."studioId" COLLATE "C",picked."sourcePosition"`);
    // Run the existing public allowlist again on every returned full row.
    // An unexpected certificate mismatch fails closed, not a stale fallback.
-   const items=rows.map(row=>catalogueCard(row.payload));
+   const items=rows.map(row=>{
+    if(!row.relational)return catalogueCard(row.payload);
+    const profileCard=card(studioMetadataOnly(row.payload));
+    if(!profileCard?.studioProfile)return null;
+    const cover=row.id&&row.position&&row.revision&&row.membership?canonicalListedWork({
+     id:row.id,legacyAlias:row.legacyAlias,membership:row.membership,position:row.position,revision:row.revision,
+     payload:row.workPayload,firstPublishedAt:row.firstPublishedAt}):null;
+    return {...profileCard,studioProfile:{...profileCard.studioProfile,
+     ...(cover?.photos?.[0]?{works:[{id:cover.id,title:cover.title,photos:[cover.photos[0]]}]}:{})}};
+   });
    if(items.some(item=>!item))throw new Error('Studio catalogue projection mismatch');
    const cities=await cityPage(tx,eligible,0,'');
    return {...result(true,position,pageSize,Number(count.total),items),cities:cities.items,citiesTotal:cities.total,nextCityPage:cities.nextPage};
@@ -114,8 +142,20 @@ export class StudioCatalogService {
   return this.db.$transaction(async tx=>{
    const enabled=await siteFeatureEnabled(tx,'usdPro');
    if(!enabled)return {protocol:1,enabled,item:null};
-   const rows=await tx.$queryRaw<{payload:Prisma.JsonValue;unambiguous:boolean}[]>`SELECT payload,"unambiguous" FROM "StudioCatalogueReadSource" WHERE "studioId"=${id} LIMIT 2`;
-   const current=rows.length===1&&rows[0].unambiguous?card(rows[0].payload):null;
+   const rows=await tx.$queryRaw<{payload:Prisma.JsonValue;unambiguous:boolean;relational:boolean}[]>`
+    SELECT CASE WHEN authority.active THEN source.payload #- '{studioProfile,works}' ELSE source.payload END AS payload,source."unambiguous",coalesce(authority.active,false) AS relational
+    FROM "StudioCatalogueReadSource" source LEFT JOIN "StudioPortfolioAuthority" authority ON authority."studioId"=source."studioId"
+    WHERE source."studioId"=${id} LIMIT 2`;
+   const source=rows.length===1&&rows[0].unambiguous?rows[0]:null;
+   const current=source?card(source.relational?studioMetadataOnly(source.payload):source.payload):null;
+   if(source?.relational&&current?.studioProfile){
+    if(workId===undefined)return {protocol:1,enabled,item:current,portfolio:portfolioCapability};
+    const work=canonicalListedWork(await readCanonicalWork(tx,id,workId));
+    // Public route remains the prior stable alias; the immutable UUID remains
+    // usable for internal ownership/reaction lookup without adding a duplicate public route.
+    const item=work?.id===workId?{...current,studioProfile:{...current.studioProfile,works:[work]}}:null;
+    return {protocol:1,enabled,item,portfolio:portfolioCapability};
+   }
    if(workId===undefined||!current?.studioProfile)return {protocol:1,enabled,item:current};
    const {works,...profile}=current.studioProfile;
    const found=works?.filter((work,index)=>(work.id??'project-'+(index+1))===workId);
@@ -123,6 +163,30 @@ export class StudioCatalogService {
    // unrelated work documents or duplicate aliases leave this endpoint.
    const item=found?.length===1?{...current,studioProfile:{...profile,works:[{...found[0],id:workId}]}}:null;
    return {protocol:1,enabled,item};
+  },{isolationLevel:'RepeatableRead'});
+ }
+ async portfolio(id:string,at?:string){
+  if(!validStudioId(id))throw new BadRequestException('Некорректная студия.');
+  const position=page(at);
+  return this.db.$transaction(async tx=>{
+   if(!await siteFeatureEnabled(tx,'usdPro'))return {...result(false,position,pageSize,0,[]),relational:false};
+   const rows=await tx.$queryRaw<{payload:Prisma.JsonValue;unambiguous:boolean;relational:boolean;listedCount:number|null}[]>`
+    SELECT CASE WHEN authority.active THEN source.payload #- '{studioProfile,works}' ELSE source.payload END AS payload,source."unambiguous",coalesce(authority.active,false) AS relational,authority."listedCount"
+    FROM "StudioCatalogueReadSource" source LEFT JOIN "StudioPortfolioAuthority" authority ON authority."studioId"=source."studioId"
+    WHERE source."studioId"=${id} LIMIT 2`;
+   if(rows.length!==1||!rows[0].unambiguous||!rows[0].relational||!studio(studioMetadataOnly(rows[0].payload)))
+    return {...result(false,position,pageSize,0,[]),relational:false};
+   const works=await tx.$queryRaw<CanonicalWork[]>`
+    SELECT "workId"::text AS id,"legacyAlias",membership,position::text,revision,
+      (SELECT coalesce(jsonb_object_agg(e.key,e.value),'{}'::jsonb) FROM jsonb_each(w.payload) e
+       WHERE e.key IN ('id','legacyKey','title','description','url','photos')) AS payload,"firstPublishedAt"
+    FROM "StudioPortfolioWork" w WHERE "studioId"=${id} AND membership='LISTED'
+    ORDER BY position,"workId" LIMIT ${pageSize} OFFSET ${position*pageSize}`;
+   const items=works.map(canonicalWorkSummary);
+   // A selected historical row which does not satisfy the exact sanitizer
+   // cannot be represented as a successful page with contradictory metadata.
+   if(items.some(item=>!item))throw new Error('Studio portfolio public projection mismatch');
+   return {...result(true,position,pageSize,rows[0].listedCount??0,items),relational:true};
   },{isolationLevel:'RepeatableRead'});
  }
 }

@@ -1,5 +1,6 @@
 import {StudioPortfolio,StudioWorkArticle} from './StudioPortfolio';
 import {StudioLogo} from './StudioIdentityMedia';
+import {StudioPublicPortfolioPage} from './StudioPublicPortfolioPage';
 import StudioHub from './StudioHub';
 import {studioCataloguePage,type StudioCatalogPage} from './studio-catalog-model';
 import {StudioCabinet,useStudioCabinet} from './StudioCabinet';
@@ -22,7 +23,7 @@ export function PartnerAreaTabs({studios,studioEnabled}:{studios:boolean;studioE
  </nav>;
 }
 
-type DirectoryProps={readerPending?:boolean;compactCatalog?:boolean;catalogue?:StudioCatalogPage;retryCatalogue?:()=>void;rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
+type DirectoryProps={readerPending?:boolean;compactCatalog?:boolean;catalogue?:StudioCatalogPage;portfolio?:{protocol:1;pageSize:24};retryCatalogue?:()=>void;rows:PublicPartner[];path:string;go:(path:string)=>void;accountId?:string};
 type WorkVisit={work:string;card:string};
 
 // Only a same-tab portfolio click carries the filters. A copied work URL has
@@ -42,7 +43,7 @@ export function StudioDirectory(props:DirectoryProps){
  return <StudioScreen key={props.path} {...props} remember={remember} pendingResultsFocus={pendingResultsFocus} backTo={visit?.work===props.path?visit.card:undefined}/>;
 }
 
-function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocus,compactCatalog,catalogue,retryCatalogue}:DirectoryProps&{remember:(visit:WorkVisit)=>void;backTo?:string;pendingResultsFocus:{current:string|null}}){
+function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocus,compactCatalog,catalogue,portfolio,retryCatalogue}:DirectoryProps&{remember:(visit:WorkVisit)=>void;backTo?:string;pendingResultsFocus:{current:string|null}}){
  const project=studioWorkRoute(path);
  const params=new URLSearchParams(path.split('?')[1]??''),city=params.get('city')??'',selected=project?.studioId??params.get('studio')??'';
  const cabinet=useStudioCabinet(!selected&&params.get('apply')!=='1'?accountId:undefined);
@@ -91,15 +92,15 @@ function StudioScreen({rows,path,go,accountId,remember,backTo,pendingResultsFocu
    <div className="u-actions"><a className="u-btn u-primary" href={studioContact(studio.contactUrl)} target="_blank" rel="noopener noreferrer">Связаться со студией<ArrowUpRight size={16} aria-hidden/></a>
    {social.status==='ready'&&canFollowStudio(detail.id!)&&<StudioProfileFollow key={JSON.stringify([detail.id,accountId])} id={detail.id!} name={detail.name??'Студия автозвука'} accountId={accountId} returnPath={path}/>}
    </div>
-   {(works.length>0||externalPortfolio)&&<div className="studio-public-destinations">
-    {works.length>0&&<a href="#studio-portfolio" onClick={openExamples}>К примерам работ <ArrowDown size={16} aria-hidden/></a>}
+   {(Boolean(portfolio)||works.length>0||externalPortfolio)&&<div className="studio-public-destinations">
+    {(portfolio||works.length>0)&&<a href="#studio-portfolio" onClick={openExamples}>К примерам работ <ArrowDown size={16} aria-hidden/></a>}
     {externalPortfolio&&<a href={externalPortfolio} target="_blank" rel="noopener noreferrer" aria-label="Портфолио на другом сайте (в новой вкладке)">Портфолио на другом сайте <ArrowUpRight size={16} aria-hidden/></a>}
    </div>}
    </header>
    {studio.verifiedOn&&<p className="usd-studio-verified">Контакт проверен <time dateTime={studio.verifiedOn}>{studio.verifiedOn.split('-').reverse().join('.')}</time></p>}
    {studio.services.length>0&&<><h3>Услуги</h3><ul className="usd-studio-services">{studio.services.map(service=><li key={service}>{service}</li>)}</ul></>}
 
-   <StudioPortfolio studioId={detail.id!} works={works} onOpen={work=>remember({work,card})}/>
+   {portfolio?<StudioPublicPortfolioPage key={path} studioId={detail.id!} page={studioCataloguePage(params.get('portfolioPage'))} path={path} onOpen={work=>remember({work,card:path})}/>:<StudioPortfolio studioId={detail.id!} works={works} onOpen={work=>remember({work,card})}/>}
 
   </article>;
  }

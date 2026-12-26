@@ -100,6 +100,9 @@ function isSelfServiceAction(request: AuthenticatedRequest, context: ExecutionCo
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/[^/]+\/(?:document|visibility)$/.test(path))
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/visibility$/.test(path))
   ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/works\/order$/.test(path))
+  ||(method==='GET'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/portfolio(?:\/[^/]+)?$/.test(path))
+  ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/portfolio\/[^/]+\/(?:document|visibility)$/.test(path))
+  ||(method==='PATCH'&&/^\/studio-applications\/me\/cabinet\/[^/]+\/portfolio\/order$/.test(path))
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/logo$/.test(path)&&['POST','PATCH'].includes(method))
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos$/.test(path)&&method==='POST')
   ||(/^\/studio-applications\/me\/cabinet\/[^/]+\/photos\/[^/]+$/.test(path)&&method==='GET');

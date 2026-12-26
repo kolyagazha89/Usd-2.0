@@ -1,7 +1,7 @@
 import {fromArticleBlocks,safeDocumentLink,type DocumentBlock} from '../garage-journal/document-engine/model.ts';
 import type {StudioWork} from './studio-model';
 
-export type StudioDraft={workId:string;sourceId?:string;revision:string;title:string;url:string;blocks:DocumentBlock[];projectLinkSeed?:string;pendingSave?:'create'|'edit'};
+export type StudioDraft={workId:string;sourceId?:string;revision:string;title:string;url:string;blocks:DocumentBlock[];projectLinkSeed?:string;pendingSave?:'create'|'edit';portfolioProtocol?:2;workRevision?:string;requestKey?:string;membership?:'LISTED'|'ARCHIVED'};
 const projectLinkLabel='Открыть проект';
 function generatedProjectLink(blocks:DocumentBlock[],previous:string){
  const matching=blocks.filter((block):block is Extract<DocumentBlock,{kind:'link'}>=>
@@ -35,6 +35,7 @@ export function syncStudioProjectLink(draft:StudioDraft):StudioDraft{
  return {...draft,blocks:draft.blocks.map(block=>block===link?{...link,href}:block),projectLinkSeed:href};
 }
 
+const uuidRevision=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 export function readWorkRecovery(key:string,expected?:string):StudioDraft|null{
  try{
   const raw=sessionStorage.getItem(key);if(!raw||raw.length>524288)return null;
@@ -42,9 +43,9 @@ export function readWorkRecovery(key:string,expected?:string):StudioDraft|null{
   if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(draft.workId)||expected&&draft.workId!==expected&&draft.sourceId!==expected||
    draft.pendingSave!==undefined&&draft.pendingSave!=='edit'&&draft.pendingSave!=='create'||
    draft.sourceId!==undefined&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(draft.sourceId)||
-   !/^[a-f0-9]{64}$/.test(draft.revision)||typeof draft.title!=='string'||typeof draft.url!=='string'||draft.projectLinkSeed!==undefined&&safeDocumentLink(draft.projectLinkSeed)!==draft.projectLinkSeed||!Array.isArray(draft.blocks)||draft.blocks.length>256)return null;
+   !(draft.portfolioProtocol===2?uuidRevision(draft.revision)&&(draft.workRevision===undefined||uuidRevision(draft.workRevision))&&(draft.requestKey===undefined||uuidRevision(draft.requestKey))&&(draft.membership===undefined||draft.membership==='LISTED'||draft.membership==='ARCHIVED')&&(!draft.pendingSave||Boolean(draft.requestKey)):draft.portfolioProtocol===undefined&&/^[a-f0-9]{64}$/.test(draft.revision))||typeof draft.title!=='string'||typeof draft.url!=='string'||draft.projectLinkSeed!==undefined&&safeDocumentLink(draft.projectLinkSeed)!==draft.projectLinkSeed||!Array.isArray(draft.blocks)||draft.blocks.length>256)return null;
   fromArticleBlocks(draft.blocks);return draft;
  }catch{return null;}
 }
 
-export const studioDraftKey=(account:string,studio:string,work:string)=>'usd.studio-work.tab:'+JSON.stringify([account,studio,work]);
+export const studioDraftKey=(account:string,studio:string,work:string,protocol?:2)=>(protocol===2?'usd.studio-work.v2.tab:':'usd.studio-work.tab:')+JSON.stringify([account,studio,work]);

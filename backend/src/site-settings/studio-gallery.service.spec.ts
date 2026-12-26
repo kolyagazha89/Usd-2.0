@@ -19,7 +19,7 @@ function fixture(){
     where.state==='ACCEPTED'&&(where.userId===undefined||where.userId==='owner')?app:null,
    update:async({data}:any)=>{app.profile=data.profile;},
   },
-  $transaction:async(fn:any)=>fn(db),$executeRaw:jest.fn<any>().mockResolvedValue(0),
+  $transaction:async(fn:any)=>fn(db),$queryRaw:async()=>[],$executeRaw:jest.fn<any>().mockResolvedValue(0),
  };
  const media:any={writeStudioPhoto:jest.fn<any>().mockResolvedValue(undefined),readStudioPhoto:jest.fn<any>().mockResolvedValue(Buffer.from('picture'))};
  return {profile,app,card,settings,db,media,service:new StudioGalleryService(db,media)};

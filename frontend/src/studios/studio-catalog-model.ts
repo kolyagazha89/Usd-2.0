@@ -32,7 +32,7 @@ export function studioCatalogRequest(route:StudioCatalogRoute){
 export function studioCatalogCitiesRequest(page:number,q:string){return '/studios/public/cities?'+new URLSearchParams({page:String(page),q:q.trim()});}
 export type StudioPageMeta={page:number;pageSize:number;total:number;previousPage:number|null;nextPage:number|null};
 export type StudioCatalogPage=StudioPageMeta&{cities:string[];citiesTotal:number;nextCityPage:number|null};
-export type StudioPublication={partners:PublicPartner[];enabled:boolean;catalogue?:StudioCatalogPage;compact?:true};
+export type StudioPublication={partners:PublicPartner[];enabled:boolean;catalogue?:StudioCatalogPage;portfolio?:{protocol:1;pageSize:24};compact?:true};
 function pageMeta(raw:Record<string,unknown>,page:number,size:number,count:number):StudioPageMeta|null{
  if(raw.page!==page||raw.pageSize!==size||!integer(raw.total,0)||count!==Math.min(size,Math.max(0,raw.total-page*size)))return null;
  const last=Math.max(0,Math.ceil(raw.total/size)-1),previousPage=page>0?Math.min(page-1,last):null,nextPage=page<last?page+1:null;
@@ -61,7 +61,9 @@ export function parseStudioCatalog(raw:unknown,route:StudioCatalogRoute):StudioP
  if(route.kind!=='list'){
   if(raw.item===null)return {compact:true,enabled:raw.enabled,partners:[]};
   const item=raw.enabled?studioItem(raw.item,route.kind,route.id,route.kind==='work'?route.workId:undefined):null;
-  return item?{compact:true,enabled:true,partners:[item]}:null;
+  if(raw.portfolio!==undefined&&(!object(raw.portfolio)||raw.portfolio.protocol!==1||raw.portfolio.pageSize!==24))return null;
+  if(route.kind==='detail'&&raw.portfolio!==undefined&&item?.studioProfile?.works!==undefined)return null;
+  return item?{compact:true,enabled:true,partners:[item],...(route.kind==='detail'&&raw.portfolio!==undefined?{portfolio:{protocol:1 as const,pageSize:24 as const}}:{})}:null;
  }
  if(!Array.isArray(raw.items))return null;
  const meta=pageMeta(raw,route.page,24,raw.items.length);

@@ -5,7 +5,7 @@ import {StudioGalleryService,studioPhotoMaxBytes} from './studio-gallery.service
 import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req,Res,UploadedFile,UseInterceptors} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Roles} from '../auth/roles.decorator';
-import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioLogoDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto,StudioAdminVisibilityDto} from './studio-applications.dto';
+import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioLogoDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto,StudioAdminVisibilityDto,StudioCanonicalDocumentDto,StudioCanonicalVisibilityDto,StudioCanonicalOrderDto} from './studio-applications.dto';
 import {StudioApplicationsService} from './studio-applications.service';
 
 @Controller('studio-applications')
@@ -36,6 +36,26 @@ export class StudioApplicationsController{
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/works/order')
  orderWorks(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:StudioWorkOrderDto){
   return this.service.orderWorks(req.user,id,dto);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('me/cabinet/:id/portfolio')
+ portfolio(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Query('membership') membership?:string,@Query('cursor') cursor?:string){
+  return this.service.portfolio(req.user,id,membership,cursor);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('me/cabinet/:id/portfolio/:workId')
+ portfolioWork(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Param('workId') workId:string){
+  return this.service.portfolioWork(req.user,id,workId);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/portfolio/:workId/document')
+ canonicalDocument(@Req() req:AuthenticatedRequest,@Param('id')id:string,@Param('workId') workId:string,@Body() dto:StudioCanonicalDocumentDto){
+  return this.service.saveCanonicalDocument(req.user,id,workId,dto);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/portfolio/:workId/visibility')
+ canonicalVisibility(@Req() req:AuthenticatedRequest,@Param('id')id:string,@Param('workId') workId:string,@Body() dto:StudioCanonicalVisibilityDto){
+  return this.service.moveCanonicalDocument(req.user,id,workId,dto);
+ }
+ @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Patch('me/cabinet/:id/portfolio/order')
+ canonicalOrder(@Req() req:AuthenticatedRequest,@Param('id')id:string,@Body() dto:StudioCanonicalOrderDto){
+  return this.service.orderCanonicalWorks(req.user,id,dto);
  }
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('me/cabinet/:id/photos')
  @UseInterceptors(FileInterceptor('file',{limits:{fileSize:studioPhotoMaxBytes,files:1,fields:0,parts:2}}))

@@ -1,0 +1,117 @@
+name: Studio per-work portfolio authority QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/studio-portfolio-authority-ci.yml'
+      - 'backend/prisma/**'
+      - 'backend/package*.json'
+      - 'backend/prisma7.config.ts'
+      - 'backend/src/site-settings/**'
+      - 'backend/src/auth/*guard.ts'
+      - 'backend/test/studio-portfolio-*.e2e-spec.ts'
+      - 'scripts/qa-studio-*-upgrade.mjs'
+      - 'scripts/qa-studio-portfolio-stage.mjs'
+      - 'scripts/qa-studio-portfolio-authority.mjs'
+      - 'scripts/ci-backend-install.sh'
+      - 'frontend/src/studios/**'
+      - 'frontend/src/PublicSite.tsx'
+      - 'frontend/src/public/**'
+      - 'frontend/test/studio-portfolio-protocol.test.mjs'
+      - 'frontend/package*.json'
+      - 'scripts/studio-portfolio-authority-browser-qa.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: studio-portfolio-authority-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  portfolio:
+    name: Studio independent portfolio ${{ matrix.scenario }} on PostgreSQL 18
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [canonical, public, storage]
+    env:
+      DATABASE_URL: postgresql://postgres:synthetic-studio-catalog@127.0.0.1:5432/usd_studio_catalog_test
+      USD_STUDIO_PORTFOLIO_TEST: '1'
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-studio-catalog
+          POSTGRES_DB: usd_studio_catalog_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d usd_studio_catalog_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: bash ../scripts/ci-backend-install.sh
+        working-directory: backend
+      - name: Rehearse predecessor and dormant registry on populated disposable database
+        if: matrix.scenario != 'storage'
+        run: node scripts/qa-studio-registry-upgrade.mjs
+      - name: Apply exact later migrations in the test database only
+        if: matrix.scenario != 'storage'
+        run: npx --no-install prisma migrate deploy
+        working-directory: backend
+      - run: npm run build
+        working-directory: backend
+      - name: Run independent owner or public acceptance
+        if: matrix.scenario != 'storage'
+        run: npm run test:e2e -- --runInBand --runTestsByPath test/studio-portfolio-${{ matrix.scenario }}.e2e-spec.ts
+        working-directory: backend
+      - name: Verify reversible populated per-work authority and exact storage receipts
+        if: matrix.scenario == 'storage'
+        run: node --import ./node_modules/tsx/dist/loader.mjs ../scripts/qa-studio-portfolio-authority.mjs
+        working-directory: backend
+        env:
+          TSX_TSCONFIG_PATH: tsconfig.json
+  browsers:
+    name: Studio independent portfolio UI (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+    env:
+      USD_BROWSER_TOOLING: /tmp/usd-browser-tooling
+      USD_BROWSER_ENGINE: ${{ matrix.browser }}
+      USD_CANDIDATE_QA_WIDTHS: "375,390,430,768,1024,1440,1920"
+      USD_QA_SHOTS: studio-portfolio-qa
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+      - run: npm install --prefix "$USD_BROWSER_TOOLING" --no-save --no-package-lock playwright@1.64.1
+      - run: npm ci --ignore-scripts --prefix frontend
+      - run: npm run build --prefix frontend
+      - run: node --experimental-strip-types --test frontend/test/studio-portfolio-protocol.test.mjs
+      - name: Complete owner and public per-work journey
+        run: node scripts/studio-portfolio-authority-browser-qa.mjs
+      - name: Preserve synthetic browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-portfolio-${{ matrix.browser }}-${{ github.run_attempt }}
+          path: studio-portfolio-qa/
+          if-no-files-found: warn
+          retention-days: 7
