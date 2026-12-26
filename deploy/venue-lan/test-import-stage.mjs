@@ -221,7 +221,10 @@ test('a legacy signed package without venue legal remains read-only and season d
  const data=snapshot();delete data.venuePolicy;delete data.stage.season.status;
  const plan=planVenueStageImport(signed(data),publicPem,env,now);
  const {db,log}=mockDb();await applyVenueStageImport(plan,db);
- assert.equal(log.find(x=>x.model==='siteSettings'),undefined);
+ const setting=log.find(x=>x.model==='siteSettings').data;
+ assert.equal(setting.legal.legalApproved,false);
+ assert.equal(setting.registration.enabled,false);
+ assert.deepEqual(setting.registration.venueDisqualificationSnapshot.records,[]);
  assert.equal(log.find(x=>x.model==='season').data.status,'DRAFT');
 });
 test('preseeded migration SiteSettings preserves component catalogs and gains only signed legal',async()=>{
@@ -310,6 +313,8 @@ test('a retained stage without approved intake policy cannot inherit previous ap
  const changed=log.find(x=>x.model==='siteSettings');
  assert.equal(changed.update.registration.enabled,false);
  assert.equal(changed.update.legal.legalApproved,false);
+ assert.equal(changed.update.registration.venueDisqualificationSnapshot.stageId,uuid.stage);
+ assert.deepEqual(changed.update.registration.venueDisqualificationSnapshot.records,[]);
 });
 
 test('expired setup resumes only a matching package imported while it was valid',async()=>{
@@ -377,6 +382,37 @@ test('append-only directory refresh requires local root, matching stage and pres
  const {db:untrusted,tx:tx2}=mockDb();
  tx2.stage.findUnique=async()=>({id:uuid.stage});
  await assert.rejects(()=>importer.applyVenueParticipantDirectory(plan,untrusted,{stageId:uuid.stage}),/root|установ|роль/i);
+});
+
+test('signed directory refresh renews bans without reviving an older list or legal approval',async()=>{
+ const data=snapshot();data.participantDirectory=[];delete data.venuePolicy;
+ const old=planVenueStageImport(signed(data),publicPem,env,now);
+ const {tx,db}=mockDb();
+ tx.$queryRawUnsafe=async sql=>sql.includes('current_user')?[{name:'usd_venue_root',rolsuper:true}]:[{stageId:uuid.stage}];
+ tx.$executeRawUnsafe=async()=>1;
+ tx.stage.findUnique=async()=>({id:uuid.stage});
+ tx.auditLog.findFirst=async()=>({metadata:{sha256:old.packageHash,createdAt:old.snapshot.generatedAt}});
+ const settings={registration:{enabled:false,venueDisqualificationSnapshot:{
+  stageId:uuid.stage,generatedAt:old.snapshot.generatedAt,packageSha256:old.packageHash,records:[],
+ }}};
+ tx.siteSettings.findUnique=async()=>structuredClone(settings);
+ tx.siteSettings.update=async args=>{Object.assign(settings,args.data);return settings};
+ const run=async value=>importer.applyVenueParticipantDirectory(
+  planVenueStageImport(signed(value),publicPem,env,now),db,{stageId:uuid.stage});
+ const ban={id:randomUUID(),participantId:uuid.person,scope:'FORMAT',stageId:null,seasonId:null};
+ const newer={...data,generatedAt:new Date(now-30000).toISOString(),disqualifications:[ban]};
+ await run(newer);
+ assert.deepEqual(settings.registration.venueDisqualificationSnapshot.records,[ban]);
+ assert.equal(settings.registration.enabled,false);
+ await run(data);
+ assert.deepEqual(settings.registration.venueDisqualificationSnapshot.records,[ban]);
+ await assert.rejects(()=>run({...newer,disqualifications:[]}),/VENUE_BAN_PACKAGE_CONFLICT/);
+ const missing={...newer,generatedAt:new Date(now-10000).toISOString()};
+ delete missing.disqualifications;
+ await run(missing);
+ assert.equal(settings.registration.venueDisqualificationSnapshot.records,null);
+ await run(newer);
+ assert.equal(settings.registration.venueDisqualificationSnapshot.records,null);
 });
 
 test('preflight synchronizes a late or reactivated signed registration only before local edits',async()=>{
