@@ -51,6 +51,16 @@ describe('RolesGuard', () => {
     });
   });
 
+  it.each(['/site-settings/component-brands/merge','/SITE-SETTINGS/COMPONENT-BRANDS/MERGE/'])(
+    'requires siteSettings.update, not create, for brand merge at %s', async path => {
+      const actor={sub:'staff',role:'PARTICIPANT',customRoleId:'role-1'};
+      const ctx=context({method:'POST',path,user:actor},'SiteSettingsController');
+      prisma.role.findUnique.mockResolvedValue({permissions:{siteSettings:['view','create']}});
+      await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(ForbiddenException);
+      prisma.role.findUnique.mockResolvedValue({permissions:{siteSettings:['update']}});
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    });
+
   it('allows a custom role with imports view access to read the data-quality report', async () => {
     prisma.role.findUnique.mockResolvedValue({ permissions: { imports: ['view'] } });
     const ctx = context({ method: 'GET', path: '/data-quality/report', user: { sub: 'custom', role: 'PARTICIPANT', customRoleId: 'role-1' } }, 'DataQualityController');

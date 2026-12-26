@@ -4,14 +4,46 @@ import {studioCabinetPath,studioWorkPath,studioWorkRoute} from '../studios/studi
 // The catalog publishes persisted work UUIDs and the eight existing legacy links.
 const publicStudioWorkId=/^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|project-[1-8])$/;
 
+/** UI permissions intentionally remain narrower than the backend permission envelope. */
+export function hasAdminView(user:User|null|undefined,module:string):boolean{
+ if(user?.role==='ADMIN')return true;
+ const actions=user?.customRoleId?user.customRole?.permissions?.[module]:undefined;
+ return Array.isArray(actions)&&(actions.includes('view')||actions.includes('*'));
+}
+
+// GET /cars is currently implemented by ParticipantsController (participants:view),
+// although the existing admin UI has a separate cars:view permission.
+export function canAccessAdminCars(user:User|null|undefined):boolean{
+ return hasAdminView(user,'cars')&&hasAdminView(user,'participants');
+}
+export function canAccessAdminConfigurations(user:User|null|undefined):boolean{
+ return canAccessAdminCars(user)&&hasAdminView(user,'configurations');
+}
+
+// Only sections for which a real staff entry route is implemented. In particular,
+// teams administration is ADMIN-only and configurations require a car to open.
+const adminDestinations:Array<[string,string]>=[['stages','/admin/stages'],['registrations','/admin/registrations'],['inspections','/admin/inspections'],['results','/admin/results'],['participants','/admin/participants'],['statistics','/admin/statistics'],['records','/admin/records'],['disqualifications','/admin/disqualifications'],['imports','/admin/import'],['historicalResults','/admin/historical-results'],['siteSettings','/admin/site-settings'],['classes','/admin/classes'],['seasons','/admin/seasons'],['media','/admin/media'],['notifications','/admin/notifications']];
+export function adminLandingPath(user:User|null|undefined):string|null{
+ if(user?.role==='ADMIN')return '/admin';
+ return adminDestinations.find(([module])=>hasAdminView(user,module))?.[1]??null;
+}
+
 /** Operational access is independent from the participant account. */
 export function hasAdminPanelAccess(user:User|null|undefined):boolean{
- if(!user)return false;
- if(user.role==='ADMIN')return true;
- if(!user.customRoleId)return false;
- return Object.entries(user.customRole?.permissions??{}).some(
-  ([module,actions])=>module!=='assistant'&&Array.isArray(actions)&&(actions.includes('view')||actions.includes('*')),
- );
+ return Boolean(adminLandingPath(user));
+}
+
+/** Explicit denials for known ADMIN-only and multi-module car workflows. */
+export function adminVehicleTeamRouteDenial(user:User|null|undefined,path:string):string|null{
+ if(user?.role==='ADMIN')return null;
+ const pathname=path.split(/[?#]/,1)[0].replace(/\/$/,'');
+ const matches=(root:string)=>pathname===root||pathname.startsWith(root+'/');
+ if(matches('/admin/teams'))return 'Управление командами доступно только ADMIN.';
+ if(matches('/admin/cars/new')||matches('/admin/cars/edit'))return 'Создание и редактирование автомобилей доступно только ADMIN.';
+ if(matches('/admin/cars/configurations')&&!canAccessAdminConfigurations(user))return 'Для просмотра конфигураций нужны права просмотра участников, автомобилей и конфигураций.';
+ if(matches('/admin/cars')&&!canAccessAdminCars(user))return 'Для просмотра автомобилей нужны права просмотра участников и автомобилей.';
+ if(matches('/admin/cars')&&new URLSearchParams(path.split('?')[1]??'').get('visibility')==='hidden')return 'Скрытые автомобили доступны только ADMIN.';
+ return null;
 }
 
 export function accountLanding(user:User,requested:string|null,enteredAdmin=false):string{
@@ -23,6 +55,6 @@ export function accountLanding(user:User,requested:string|null,enteredAdmin=fals
  if(safe&&(/^\/cars\/[A-Za-z0-9_-]{1,128}(?:\?journal=[A-Za-z0-9_-]{1,128})?$/.test(safe)||
   safe==='/market/cart'||safe==='/market/orders'||/^\/market\/orders\/[A-Za-z0-9_-]{1,128}$/.test(safe)||safe==='/market/desk'||/^\/market\/product\/[A-Za-z0-9_-]{1,128}$/.test(safe)||safe==='/news?feed=garage&view=following'||/^\/tools\?tool=(?:impedance|box-volume|port|energy)(?:&car=[A-Za-z0-9_-]{1,128}(?:&calculation=[A-Za-z0-9_-]{1,128})?)?$/.test(safe)))return safe;
  if(safe&&/^\/participant(?:\/|\?|$)/.test(safe))return safe;
- if(safe&&/^\/admin(?:\/|\?|$)/.test(safe)&&hasAdminPanelAccess(user))return safe;
+ if(safe&&/^\/admin(?:\/|\?|$)/.test(safe)&&hasAdminPanelAccess(user))return adminVehicleTeamRouteDenial(user,safe)?adminLandingPath(user)??'/participant':safe;
  return (enteredAdmin||user.role==='ADMIN')&&hasAdminPanelAccess(user)?'/admin':'/participant';
 }

@@ -1,3 +1,4 @@
+import {adminVehicleTeamRouteDenial} from '../navigation/accountAccess';
 import './competition-upgrade.css';
 import AdminGlobalSearch from './AdminGlobalSearch';
 import {AdminInboxBell} from './AdminInbox';
@@ -81,7 +82,7 @@ function navPermissionModule(path:string):string {
  if(path.startsWith('/admin/seasons'))return 'seasons';
  if(path.startsWith('/admin/classes'))return 'classes';
  if(path.startsWith('/admin/disqualifications'))return 'disqualifications';
- if(path.startsWith('/admin/statistics')||path.startsWith('/admin/stage-report'))return 'statistics';
+ if(path.startsWith('/admin/statistics')||path.startsWith('/admin/stage-report')||path.startsWith('/admin/season-report'))return 'statistics';
  if(path.startsWith('/admin/import'))return 'imports';
  if(path.startsWith('/admin/historical-results'))return 'historicalResults';
  if(path.startsWith('/admin/data-quality'))return 'imports';
@@ -250,6 +251,7 @@ export function AdminShell({user,path,go,mobileOpen,setMobileOpen,onLogout,PageC
   if(item.path==='/admin/market'&&(user.role!=='ADMIN'||(!marketPilot&&routePath!=='/admin/market')))return false;
   if(user.role==='ADMIN')return true;
   if(user.customRoleId){
+   if(adminVehicleTeamRouteDenial(user,item.path))return false;
    const module=navPermissionModule(item.path);
    const actions=module?user.customRole?.permissions?.[module]:undefined;
    return Array.isArray(actions)&&(actions.includes('view')||actions.includes('*'));

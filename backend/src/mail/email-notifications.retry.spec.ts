@@ -54,4 +54,21 @@ describe('EmailNotificationsService retry policy', () => {
       where: { id: 'log-1' }, data: { status: 'SKIPPED', lastError: null },
     }));
   });
+  it('does not retry after the registration deadline even if the opening flag is still true', async () => {
+    const stage = await prisma.stage.findFirst();
+    prisma.stage.findFirst.mockResolvedValue({...stage,registrationEndsAt:new Date(Date.now()-1000)});
+    await (service as any).retryFailedOpeningNotifications();
+    expect(mail.sendNotificationEmail).not.toHaveBeenCalled();
+    expect(prisma.emailNotificationLog.update).toHaveBeenCalledWith({
+      where:{id:'log-1'},data:{status:'SKIPPED',lastError:null},
+    });
+  });
+
+  it('preserves retry for a future configured start until scheduled opening is implemented',async()=>{
+    const stage=await prisma.stage.findFirst();
+    prisma.stage.findFirst.mockResolvedValue({...stage,registrationStartsAt:new Date(Date.now()+10000)});
+    await (service as any).retryFailedOpeningNotifications();
+    expect(mail.sendNotificationEmail).toHaveBeenCalledTimes(1);
+  });
+
 });

@@ -12,7 +12,7 @@ import { createPublicSeasonBoard } from './public-season-board';
 import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
 import { redactArchivedResult } from '../participants/car-visibility';
-import {readSignedVenueDisqualifications} from '../stages/venue-disqualification-snapshot';
+import {readSignedVenueDisqualifications, readSignedVenueBanSnapshot} from '../stages/venue-disqualification-snapshot';
 import { RecordsService } from '../records/records.service';
 import { ResultsRankingService } from './results-ranking.service';
 import { EmailNotificationsService } from '../mail/email-notifications.service';
@@ -321,6 +321,15 @@ export class ResultsService {
     return registration;
   }
 
+  private assertClassInspectionAllowed(registrationClass: { class: Parameters<typeof isBassRaceClass>[0]; inspection?: { status: string } | null }) {
+    // An absent class check remains compatible with the general inspection;
+    // a recorded negative BassRace class check must never be overridden by
+    // the general admission, exactly as in the official text-import path.
+    if (isBassRaceClass(registrationClass.class) && registrationClass.inspection && registrationClass.inspection.status !== 'PASSED') {
+      throw new ConflictException('Инспекция класса BassRace не пройдена');
+    }
+  }
+
   private async getRegistrationClassContext(
     tx: any,
     registrationId: string,
@@ -334,6 +343,7 @@ export class ResultsService {
             direction: true,
           },
         },
+        inspection: { select: { status: true } },
       },
     });
 
@@ -346,6 +356,8 @@ export class ResultsService {
         'Указанный класс не принадлежит данной регистрации',
       );
     }
+
+    this.assertClassInspectionAllowed(registrationClass);
 
     if (!registrationClass.class.isActive) {
       throw new ConflictException(
@@ -558,11 +570,13 @@ export class ResultsService {
     }
     const stage = await this.prisma.stage.findFirst({
       where: { id: stageId, isDeleted: false, status: { in: ['PUBLISHED', 'COMPLETED'] } },
-      select: { id: true, name: true, city: true, date: true },
+      select: { id: true, name: true, city: true, date: true, seasonId: true },
     });
     if (!stage) throw new NotFoundException('Этап для локального табло не найден');
+    const banned = await readSignedVenueBanSnapshot(this.prisma, stage.id, stage.seasonId);
+    const excluded = [...new Set(banned.map(record => record.participantId))];
     const scores = await this.prisma.result.findMany({
-      where: { registration: { stageId, status: 'ACTIVE' } },
+      where: { registration: { stageId, status: 'ACTIVE', participantId: { notIn: excluded } } },
       select: {
         id: true, value: true, unit: true, place: true,
         registration: {
@@ -592,7 +606,7 @@ export class ResultsService {
       ],
     });
     return {
-      stage, updatedAt: new Date().toISOString(),
+      stage: { id: stage.id, name: stage.name, city: stage.city, date: stage.date }, updatedAt: new Date().toISOString(),
       rows: scores.filter(score => !isBassRaceClass(score.registrationClass.class)).map((score) => {
         const participant = score.registration.participant, car = score.registration.car;
         const {id, name, unit, sortOrder, direction} = score.registrationClass.class;
@@ -755,7 +769,8 @@ export class ResultsService {
             },
             registrationClass: {
               include: {
-                class: true,
+                class: { include: { direction: true } },
+                inspection: { select: { status: true } },
               },
             },
           },
@@ -803,6 +818,7 @@ export class ResultsService {
           );
         }
 
+        this.assertClassInspectionAllowed(existing.registrationClass);
         await this.assertResultAllowed(
           tx,
           existing.registration.participantId,
