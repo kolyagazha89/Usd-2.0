@@ -1,11 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
 import {ScanLine} from 'lucide-react';
-import {readMarketPickupProof} from './market-pickup-proof-model';
+import {readCommercialPickupQr,readMarketPickupProof,type CommercialPickupCode} from './market-pickup-proof-model';
 
-export default function MarketPickupCamera({onProof,disabled,secondary=false}:{onProof:(proof:string)=>void;disabled:boolean;secondary?:boolean}){
+type Props={disabled:boolean;secondary?:boolean}&({onProof:(proof:string)=>void;onCommercialProof?:never}|{onProof?:never;onCommercialProof:(code:CommercialPickupCode)=>void});
+export default function MarketPickupCamera({onProof,onCommercialProof,disabled,secondary=false}:Props){
  const player=useRef<HTMLVideoElement>(null),stopRef=useRef<null|(()=>void)>(null);
  const [active,setActive]=useState(false),[error,setError]=useState('');
- const current=useRef(onProof);current.current=onProof;
+ const current=useRef({onProof,onCommercialProof});current.current={onProof,onCommercialProof};
  function close(){stopRef.current?.();setActive(false)}
  useEffect(()=>{
   const hide=()=>{if(document.hidden)close()};
@@ -47,8 +48,14 @@ export default function MarketPickupCamera({onProof,disabled,secondary=false}:{o
       ctx.drawImage(video,0,0,w,h);
       const info=decode(ctx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
       if(info){
-       const proof=readMarketPickupProof(info.data,window.location.origin);
-       if(proof){close();setError('');current.current(proof);return}
+       const {onProof,onCommercialProof}=current.current;
+       if(onCommercialProof){
+        const code=readCommercialPickupQr(info.data,window.location.origin);
+        if(code){close();setError('');onCommercialProof(code);return}
+       }else{
+        const proof=readMarketPickupProof(info.data,window.location.origin);
+        if(proof){close();setError('');onProof?.(proof);return}
+       }
        setError('Это не QR для выдачи. Попросите покупателя открыть или обновить «Мой USD ID».');
       }
      }
@@ -61,7 +68,7 @@ export default function MarketPickupCamera({onProof,disabled,secondary=false}:{o
    :'Не удалось включить камеру. Проверьте подключение и повторите сканирование.')}}
  }
  return <div className="usd-market-pickup-camera">
-  <button type="button" className={active||secondary?'secondary-button u-btn u-quiet':'primary-button usd-retail-cta'} onClick={()=>active?close():void start()} disabled={disabled}>{!active&&<ScanLine aria-hidden="true" size={19}/>} {active?'Закрыть камеру':'Сканировать USD ID'}</button>
+  <button type="button" className={onCommercialProof?(active||secondary?'usd-co-button':'usd-co-button usd-co-primary'):active||secondary?'secondary-button u-btn u-quiet':'primary-button usd-retail-cta'} onClick={()=>active?close():void start()} disabled={disabled}>{!active&&<ScanLine aria-hidden="true" size={19}/>} {active?'Закрыть камеру':'Сканировать USD ID'}</button>
   <div hidden={!active}>
    <video ref={player} muted playsInline autoPlay aria-label="Камера для QR выдачи" style={{width:'100%',maxWidth:480,maxHeight:'40vh',objectFit:'contain',background:'#111'}}/>
    <p role="status">Наведите камеру на открытый USD ID покупателя.</p>

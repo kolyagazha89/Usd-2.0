@@ -1,0 +1,20 @@
+/* Only commercial storefront integration surfaces; legacy basket and history keep their current styles. */
+.usd-commercial-basket-checkout{min-width:0;display:grid;align-content:start;}
+.usd-commercial-basket-actions{display:flex;flex-wrap:wrap;gap:.45rem 1rem;margin-top:.5rem;}
+.usd-commercial-stock-warning{color:#ffb5bc!important;}
+.usd-commercial-order-head{display:flex;justify-content:space-between;align-items:flex-start;gap:.65rem;}
+.usd-market .usd-commercial-order-head h1{font-size:clamp(1.7rem,3.8vw,2.4rem);overflow-wrap:anywhere;}
+.usd-commercial-order-line{display:flex;justify-content:space-between;align-items:flex-start;gap:.65rem;padding:1rem 0;border-bottom:1px solid #354354;min-width:0;}
+.usd-commercial-order-line>strong{font-variant-numeric:tabular-nums;white-space:nowrap;}
+.usd-commercial-history{max-width:70rem;margin-inline:auto;}
+.usd-commercial-history h1{margin:0 0 1rem;font-size:clamp(1.8rem,4vw,2.6rem);letter-spacing:-.02em;}
+.usd-commercial-history-list{list-style:none;padding:0;margin:0;border-top:1px solid #354354;}
+.usd-commercial-history-link{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:1rem;align-items:start;padding:1rem 0;color:inherit;text-decoration:none;border-bottom:1px solid #354354;min-height:84px;}
+.usd-commercial-history-link>div{display:grid;gap:.25rem;min-width:0;overflow-wrap:anywhere;}
+.usd-commercial-history-link small{color:#b1bfce;font-size:.81rem;}
+.usd-commercial-history-link .usd-commercial-history-state{color:#e8eaf0;font-size:.88rem;font-weight:650;}
+.usd-commercial-history-amount{text-align:right;font-variant-numeric:tabular-nums;}
+.usd-commercial-history-amount span{font-size:.82rem;color:#c7d2df;}
+.usd-commercial-history-link:hover .usd-commercial-history-amount span{text-decoration:underline;}
+.usd-commercial-history-link:focus-visible{outline:2px solid #ff8198;outline-offset:3px;}
+@media (max-width:400px){.usd-commercial-history-link{gap:.65rem;}.usd-commercial-order-head{align-items:center;}}

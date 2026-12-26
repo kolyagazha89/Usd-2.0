@@ -1,6 +1,6 @@
+import {handoffEvidence,handoffPlan,providerHandoffAllowed} from './provider-sandbox/provider-test-handoff';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
-import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
 import {marketKey,marketPage} from './market-reservation.service';
 import {requireMarketSandbox} from './market-sandbox.service';
@@ -10,10 +10,10 @@ import type {MarketShipmentDto} from './market-shipment.dto';
 type Actor=AuthenticatedRequest['user'];
 function admin(actor:Actor){requireMarketSandbox();if(actor.role!=='ADMIN')throw new ForbiddenException();}
 const shipment={state:true,revision:true,trackingCode:true,packedAt:true,sentAt:true,deliveredAt:true} as const;
-const order={id:true,createdAt:true,state:true,warehouseId:true,warehouse:{select:{name:true,isActive:true}},
- checkout:{select:{warehouseId:true,method:true,destination:true,locationLabel:true}},shipment:{select:shipment},
+const order={...handoffEvidence,id:true,createdAt:true,state:true,warehouseId:true,warehouse:{select:{name:true,isActive:true}},
+ checkout:{select:{...handoffPlan,warehouseId:true,method:true,destination:true,locationLabel:true}},shipment:{select:shipment},
  lines:{select:{id:true,inventoryId:true,title:true,variant:true,quantity:true,issuedQuantity:true,inventory:{select:{skuId:true}}}}} as const;
-function isCourier(row:Pick<Prisma.MarketOrderGetPayload<{select:typeof order}>,'state'|'warehouseId'|'checkout'>){
+function isCourier(row:{state:string;warehouseId:string;checkout:{warehouseId:string;method:string;destination:string|null}|null}){
  const plan=row.checkout;
  return Boolean(plan&&canSimulateShipment(row.state,plan.method,row.warehouseId,plan.warehouseId,plan.destination));
 }
@@ -58,6 +58,7 @@ export class MarketShipmentService{
     if(receipt.revision!==input.revision+1||actionAt[input.revision]!==input.action)throw new ConflictException('Этот ключ уже использован для другого действия.');
     return {shipment:row.shipment,simulation:true};
    }
+   if(!providerHandoffAllowed(row))throw new ConflictException('Тестовое подтверждение платежа требует сверки. Отправление не изменено.');
    const prev=row.shipment;
    if((prev?.revision??0)!==input.revision||row.lines.some(line=>line.issuedQuantity!==0))throw new ConflictException('Тестовый статус доставки изменился.');
    const step=shipmentTransition(prev?.state??null,input.action);

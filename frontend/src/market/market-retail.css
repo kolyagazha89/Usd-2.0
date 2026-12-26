@@ -151,3 +151,13 @@
 @media(min-height:731px) and (max-width:739px) {
   .usd-retail-with-choices .usd-retail-cover:not(.p-photo-fallback) { max-height:calc(100svh - 28.5rem); }
 }
+
+/* The next delivery is secondary to buying stock. No duplicate product or purchase CTA. */
+.usd-retail-preorder { display:grid;gap:.65rem;min-width:0;padding-block-start:1rem;border-block-start:1px solid var(--retail-line); }
+.usd-market .usd-retail-preorder h2 { margin:0;font-size:1.12rem;line-height:1.25; }
+.usd-retail-preorder p { margin:0;font-size:.875rem;overflow-wrap:anywhere; }
+.usd-retail-preorder .usd-retail-text-action { justify-self:start; }
+.usd-retail-preorder-form { display:flex;align-items:end;gap:.75rem;flex-wrap:wrap; }
+.usd-retail-preorder-form label { display:grid;gap:.25rem;font-size:.81rem; }
+.usd-market .usd-retail-preorder-form input { width:5.25rem;min-height:44px;font-size:1rem; }
+.usd-retail-preorder-form .u-btn { min-height:44px; }

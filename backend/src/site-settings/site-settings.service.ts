@@ -1,6 +1,7 @@
 import {newsPhotoReferences,readNewsBlocks} from './news-article';
 import {effectiveFeatures,featureControlsFromNavigation,patchFeatureControls,type FeatureControls} from './feature-controls';
-import {customerStorefrontPaused,parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
+import {commercialModePresent,customerStorefrontPaused,parseMarketStorefront,readMarketStorefront,pickupStageStatus,storefrontDefaults,type MarketStorefront} from '../market/market-storefront-policy';
+import {commercialStorefrontNavigationOpen} from '../market/market-commercial-launch-authority';
 import {readStudioProfile} from './studio-profile';
 import {retainStudioArticlesInPartnerPatch} from './studio-admin-article-floor';
 import {fromStudioApplication,isStudioPlacement,publicPartnerCard,retainStudioOwnerVisibilityInPartnerPatch,studioPlacement} from './studio-placement';
@@ -445,6 +446,7 @@ export class SiteSettingsService{
     const compact=view==='compact'||view==='compact-documents';
     if(compact)view=view==='compact'?'site':'documents';
     const s = this.shape(compact?await this.compactPublicSource():await this.prisma.siteSettings.findUnique({ where: { id: 'default' } }));
+    const legacyMarketPaused=customerStorefrontPaused(s.market)||(s.featureControls?.marketPilot===true&&await commercialModePresent(this.prisma));
     const legal = s.legal as Record<string, any>;
     const publicLegalApproved = legal.legalApproved === true
       && Boolean(String(legal.ipName ?? '').trim())
@@ -471,7 +473,7 @@ export class SiteSettingsService{
         social: s.social,
         seo: s.seo,
         footer: s.footer,
-        market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro,storefrontPaused:customerStorefrontPaused(s.market)},
+        market: {catalogTitle:s.market.catalogTitle,catalogIntro:s.market.catalogIntro,storefrontPaused:legacyMarketPaused,...(commercialStorefrontNavigationOpen(s.featureControls?.marketPilot,s.market)?{commercialStorefrontOpen:true as const}:{})},
         features:{...s.featureControls,marketSandbox:s.featureControls?.marketPilot===true&&marketSandboxEnabled()},
         ...(!view ? {catalogs: s.catalogs} : {}),
         registration: view === 'site' ? {} : {

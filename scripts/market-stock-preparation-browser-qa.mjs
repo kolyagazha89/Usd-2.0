@@ -29,7 +29,7 @@ const browser=await createRequire(join(process.env.USD_BROWSER_TOOLING,'package.
 try{
  for(const width of getCandidateQaOptions().widths){
   const ctx=await browser.newContext({viewport:{width,height:860},serviceWorkers:'block',reducedMotion:'reduce'});
-  const reads=[],unexpected=[];
+  const reads=[],commercialProbes=[],unexpected=[];
   const user={id:'fixture-owner',role:'PARTICIPANT',email:'buyer@example.invalid'};
   await ctx.route('**/*',async r=>{
    const url=new URL(r.request().url()),p=url.pathname;
@@ -39,6 +39,12 @@ try{
    if(p==='/auth/me')return r.fulfill({json:user});
    if(p==='/site-settings/public')return r.fulfill({json:{settings:{features:{marketPilot:true},market:{storefrontPaused:false}}}}); // stale CMS
    if(p==='/market/status')return r.fulfill({json:{enabled:true,storefrontOpen:false,stockOperations:true,sandbox:false}});
+   // Stock-only deployments have no commercial controller. Only its explicit
+   // 404 allows this tab to use the independently paused legacy storefront.
+   if(p==='/market/commercial/status'){
+    commercialProbes.push(r.request().method());
+    return r.fulfill({status:404,json:{statusCode:404,message:'Not Found'}});
+   }
    if(p==='/market/orders/me'){reads.push(p);return r.fulfill({json:{enabled:true,items:[],hasMore:false}})}
    if(p.startsWith('/market/'))unexpected.push(p);
    return r.fulfill({json:[]});
@@ -52,7 +58,7 @@ try{
   }
   await page.goto(base+'/market/orders');await page.getByText('Витрина закрыта. Новые заказы и оплата недоступны.').waitFor();
   await page.waitForFunction(()=>!document.querySelector('[aria-busy=true]'));
-  assert.ok(reads.length>0);assert.deepEqual(unexpected,[]);
+  assert.ok(reads.length>0);assert.ok(commercialProbes.length>=4);assert.ok(commercialProbes.every(method=>method==='GET'));assert.deepEqual(unexpected,[]);
   console.log(kind+' '+width+': direct catalog, product and cart closed; own order history remains available.');
   await ctx.close();
  }

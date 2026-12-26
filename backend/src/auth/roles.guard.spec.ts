@@ -42,6 +42,34 @@ describe('RolesGuard', () => {
     expect(prisma.role.findUnique).not.toHaveBeenCalled();
   });
 
+  it('keeps commercial buyers including staff in their own checkout and USD ID, never grants operator privileges', async()=>{
+    const user={sub:'buyer-fixture',role:'PARTICIPANT',customRoleId:'role-1'};
+    const check=(method:string,path:string,name:string)=>guard.canActivate(context({method,path,user},name));
+    const base='/market/commercial';
+    for(const [method,path,name] of [
+      ['GET',base+'/orders/me','MarketCommercialCheckoutController'],['GET',base+'/orders/me/order-1','MarketCommercialCheckoutController'],
+      ['GET',base+'/orders/recovery/request-1','MarketCommercialCheckoutController'],['POST',base+'/orders','MarketCommercialCheckoutController'],['POST',base+'/orders/order-1/payment','MarketCommercialCheckoutController'],
+      ['POST',base+'/orders/order-1/payment/reconcile','MarketCommercialCheckoutController'],['POST',base+'/orders/order-1/cancel','MarketCommercialCheckoutController'],
+      ['POST',base+'/delivery/drafts','MarketCommercialCheckoutController'],['GET',base+'/delivery/drafts/draft-1','MarketCommercialCheckoutController'],
+      ['GET',base+'/delivery/drafts/draft-1/cities','MarketCommercialCheckoutController'],['GET',base+'/delivery/drafts/draft-1/points','MarketCommercialCheckoutController'],
+      ['POST',base+'/delivery/drafts/draft-1/quote','MarketCommercialCheckoutController'],['POST',base+'/delivery/accept','MarketCommercialCheckoutController'],
+      ['POST',base+'/receiving-options','MarketCommercialCatalogController'],['GET',base+'/pickup-proof/status','MarketCommercialPickupController'],
+      ['POST',base+'/pickup-proof','MarketCommercialPickupController'],
+    ])await expect(check(method,path,name)).resolves.toBe(true);
+    expect(prisma.role.findUnique).not.toHaveBeenCalled();
+    for(const [method,path,name] of [
+      ['GET',base+'/orders/foreign','MarketCommercialCheckoutController'],['POST',base+'/orders/me/foreign','MarketCommercialCheckoutController'],
+      ['DELETE',base+'/pickup-proof','MarketCommercialPickupController'],['POST',base+'/pickup-proof/stolen','MarketCommercialPickupController'],
+      ['GET',base+'/orders/me','StagesController'],
+    ]){
+      prisma.role.findUnique.mockResolvedValue({permissions:{}});
+      await expect(check(method,path,name)).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    prisma.role.findUnique.mockResolvedValue({permissions:{marketCommercialOperator:['*'],marketcommercialoperator:['*']}});
+    await expect(check('POST','/market/admin/commercial/orders','MarketCommercialOperatorController')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(check('GET','/MARKET/ADMIN/COMMERCIAL/ORDERS/order-1/','MarketCommercialOperatorController')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('uses the custom role permission matrix for protected modules', async () => {
     const ctx = context({ method: 'GET', path: '/stages', user: { sub: 'custom', role: 'PARTICIPANT', customRoleId: 'role-1' } });
     await expect(guard.canActivate(ctx)).resolves.toBe(true);

@@ -7,7 +7,8 @@ import {apiGet,apiPost} from '../api';
 import {isVenueLan} from '../venue-runtime';
 import {useMarketStatus} from '../market/market-status';
 import {useMarketPickupProof} from '../market/market-pickup-proof-client';
-import {makeMarketPickupQr} from '../market/market-pickup-proof-model';
+import {useCommercialPickupProof} from '../market/market-commercial-pickup-client';
+import {makeCommercialPickupQr,makeMarketPickupQr} from '../market/market-pickup-proof-model';
 
 type Card={token:string;path:string};
 type Props={
@@ -29,8 +30,13 @@ function IdentityCard({participantId,defaultExpanded=false,showWhenUnavailable=f
  const [confirmRotate,setConfirmRotate]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const requestVersion=useRef(0),venueLan=isVenueLan();
  const market=useMarketStatus((expanded||!participantId)&&!venueLan);
- const pickupEnabled=!venueLan&&market.data?.enabled===true&&market.data.sandbox===true&&market.data.eventPickupProof===true&&!market.failed&&!market.loading;
- const pickup=useMarketPickupProof(expanded&&pickupEnabled);
+ const freshMarket=!venueLan&&!market.failed&&!market.loading;
+ const commercial=freshMarket&&market.data?.stockOperations===true&&market.data.sandbox!==true;
+ const sandbox=freshMarket&&market.data?.enabled===true&&market.data.sandbox===true&&market.data.eventPickupProof===true;
+ const pickupEnabled=commercial||sandbox;
+ const sandboxPickup=useMarketPickupProof(expanded&&sandbox);
+ const commercialPickup=useCommercialPickupProof(expanded&&commercial);
+ const pickup=commercial?commercialPickup:sandboxPickup;
  const load=useCallback(async()=>{
   const version=++requestVersion.current;
   setLoading(true);setError('');setCard(null);
@@ -48,7 +54,7 @@ function IdentityCard({participantId,defaultExpanded=false,showWhenUnavailable=f
  const url=!venueLan&&card?window.location.origin+card.path:'';
  // The standalone order proof is only a viewer's QR, never a placeholder for an athlete.
  const pickupVisible=!participantId||Boolean(url);
- const liveQr=pickupVisible&&pickup.proof?makeMarketPickupQr(pickup.proof.proof,url):null;
+ const liveQr=pickupVisible&&pickup.proof?(commercial?makeCommercialPickupQr:makeMarketPickupQr)(pickup.proof.proof,url):null;
  const qr=liveQr??url;
  const showSportsHint=Boolean(participantId&&url&&!liveQr);
  const savePermanentQr=()=>{
@@ -85,18 +91,19 @@ function IdentityCard({participantId,defaultExpanded=false,showWhenUnavailable=f
   <button className="member-usd-id-toggle" type="button" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><QrCode size={18}/><span><strong>Мой USD ID</strong><small>{participantId?(pickupEnabled?'Для этапов и получения заказа':'Регистрация и инспекция'):'Для получения заказа'}</small></span><span aria-hidden="true">{expanded?'−':'+'}</span></button>
   {expanded&&<div className="member-usd-id-body">
    {qr&&<div className="member-usd-id-qr"><QRCodeSVG value={qr} size={192} marginSize={4} bgColor="#ffffff" fgColor="#15171b" level="M" role="img" aria-label={liveQr?'USD ID для получения заказа':'Постоянный USD ID'} title={liveQr?'USD ID для получения заказа':'Постоянный USD ID'}/></div>}
-   {liveQr?<><p><ShieldCheck size={15}/> Покажите этот QR сотруднику выдачи на этапе.{url?' Судья принимает тот же QR.':''}</p>
+   {liveQr?<><p><ShieldCheck size={15}/> Покажите этот QR сотруднику выдачи{commercial?'':' на этапе'}.{url?' Судья принимает тот же QR.':''}</p>
     <p className="member-usd-id-note">QR для выдачи действует две минуты. Не пересылайте его.</p>
    </>:showSportsHint?<><p><ShieldCheck size={15}/> Покажите код судье при въезде. Судья выберет текущий этап и увидит вашу регистрацию.</p>
     <p className="member-usd-id-note">Код не подтверждает допуск и не содержит ваших контактов.</p>
    </>:null}
    {pickupVisible&&<>
+   {commercial&&commercialPickup.options.length>1&&<label>Точка выдачи<select aria-label="Точка выдачи" value={commercialPickup.scopeKey} disabled={pickup.loading||pickup.cooldown} onChange={event=>commercialPickup.select(event.target.value)}><option value="" disabled>Выберите точку</option>{commercialPickup.options.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}</select></label>}
    {pickup.loading&&!liveQr&&<p role="status">Проверяем заказы, готовые к выдаче…</p>}
    {pickup.expired&&<p role="status">Срок действия QR выдачи закончился. Обновите его перед получением.</p>}
    {pickup.cooldown&&<p role="status">{liveQr?'Этот QR ещё действует.':'QR пока не обновлён.'} Повторить можно через несколько секунд.</p>}
    {pickup.message&&<p role="alert">{pickup.message}</p>}
-   {pickupEnabled&&(liveQr||!pickup.loading)&&<button type="button" className="secondary-button compact" disabled={pickup.loading||pickup.cooldown} onClick={()=>void pickup.refresh()}><RotateCcw size={15}/> {pickup.unavailable?'Проверить заказы':'Обновить QR для выдачи'}</button>}
-   {!participantId&&pickup.unavailable&&<p>Пока нет заказов, готовых к выдаче на этапе.</p>}
+   {pickupEnabled&&(liveQr||!pickup.loading)&&(!commercial||commercialPickup.options.length<2||commercialPickup.scopeKey)&&<button type="button" className="secondary-button compact" disabled={pickup.loading||pickup.cooldown} onClick={()=>void pickup.refresh()}><RotateCcw size={15}/> {pickup.unavailable?'Проверить заказы':'Обновить QR для выдачи'}</button>}
+   {!participantId&&pickup.unavailable&&<p>Пока нет готовых к выдаче заказов.</p>}
    </>}
    {!participantId&&!pickupEnabled&&showWhenUnavailable&&<p>{market.loading?'Подготавливаем USD ID…':'Выдача по USD ID сейчас недоступна.'}</p>}
    {participantId&&(venueLan?<p>На площадке покажите сохранённый USD ID или откройте офлайн-пропуск регистрации.</p>:loading&&!liveQr?<p role="status">Подготавливаем ваш USD ID…</p>:error?<div className="form-error" role="alert">{error}<button className="secondary-button compact" type="button" onClick={()=>void load()}>Повторить</button></div>:card?<>
