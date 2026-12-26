@@ -6,6 +6,8 @@ import {PrismaClient} from '../backend/src/generated/prisma/client.ts';
 import {LiveYooKassaMerchant} from '../backend/src/market/provider-live/yookassa-live.ts';
 import {MarketCommercialOrderService} from '../backend/src/market/market-commercial-order.service.ts';
 import {MarketCommercialFulfillmentService} from '../backend/src/market/market-commercial-fulfillment.service.ts';
+import {MarketPartialIssuePlanController} from '../backend/src/market/market-partial-issue-plan.controller.ts';
+import {markingFacts,markingSkuSelect} from '../backend/src/market/market-marking-policy.ts';
 import {MarketCommercialPickupController} from '../backend/src/market/market-commercial-pickup.controller.ts';
 import {MarketCatalogService} from '../backend/src/market/market-catalog.service.ts';
 import {MarketReceivingService} from '../backend/src/market/market-receiving.service.ts';
@@ -22,7 +24,7 @@ const svc=new MarketCommercialFulfillmentService(db),pickupController=new Market
 const user=(sub,role='PARTICIPANT')=>({sub,role});
 const admin=user('fulfillment-admin','ADMIN'),otherAdmin=user('fulfillment-second-admin','ADMIN'),buyer=user('fulfillment-buyer'),other=user('fulfillment-other-buyer');
 const policy={catalogTitle:'USD',catalogIntro:'',storefrontPaused:false,reserveMinutes:5,paymentProvider:'YOOKASSA'};
-const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://app.usd-russia.ru'};
+const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://usd-russia.ru'};
 const orders=new MarketCommercialOrderService(db,undefined,{load:async(tx,ids,feeMinor)=>({merchant:merchantPolicy,
  classifications:ids.map(skuId=>({skuId,vatCode:1,marking:'NOT_REQUIRED',fiscalApprovalId:'fixture-fiscal-'+skuId,markingApprovalId:'fixture-mark-'+skuId})),...(feeMinor>0?{deliveryVatCode:2}:{})})});
 const status=n=>e=>e.getStatus?.()===n;
@@ -135,6 +137,43 @@ try{
  assert.notEqual((await db.marketCommercialPickupProof.findUniqueOrThrow({where:{ownerId:buyer.sub}})).digest,claim.proof);
  await assert.rejects(svc.mintPickupProof(buyer,x.desk),status(429));
  const payload=request(claim.proof,x.lines);
+ const diagnostic=new MarketPartialIssuePlanController(svc),input={...x.desk,proof:claim.proof,lines:[{lineId:x.lines[0].lineId,quantity:1}]};
+ const beforePlan=await stocks(),callsBeforePlan=x.fake.calls.length;
+ const beforeMovementCount=await db.marketStockMovement.count(),beforeFulfillment=await db.marketCommercialFulfillment.findUniqueOrThrow({where:{orderId:x.order.id}});
+ const beforeClaim=await db.marketCommercialPickupProof.findUniqueOrThrow({where:{ownerId:buyer.sub}});
+ delete process.env.USD_MARKET_PARTIAL_ISSUE_PLANNING_ENABLED;
+ await assert.rejects(diagnostic.plan({user:admin},x.order.id,input),status(503));
+ process.env.USD_MARKET_PARTIAL_ISSUE_PLANNING_ENABLED='true';
+ await assert.rejects(diagnostic.plan({user:buyer},x.order.id,input),status(403));
+ await assert.rejects(diagnostic.plan({user:{...buyer,role:'ADMIN'}},x.order.id,input),status(403));
+ await assert.rejects(diagnostic.plan({user:admin},x.order.id,{...input,warehouseId:wrong.id}),status(404));
+ await assert.rejects(diagnostic.plan({user:admin},x.order.id,{...input,proof:'x'.repeat(43)}),status(403));
+ await assert.rejects(async()=>diagnostic.plan({user:admin},x.order.id,{...input,amountMinor:1}),status(400));
+ await assert.rejects(diagnostic.plan({user:admin},x.order.id,input),status(409)); // Unclassified stock is closed.
+ for(const sku of skus){
+  const markedSku=await db.marketSku.findUniqueOrThrow({where:{id:sku.id},select:markingSkuSelect});
+  await db.marketSkuMarkingApproval.create({data:{skuId:sku.id,decision:'NOT_REQUIRED',gtin:null,revision:1,tnVed:'8518100000',requestKey:randomUUID(),
+   evidenceRef:'Synthetic partial package ordinary SKU',factsHash:markingFacts(markedSku),actorUserId:admin.sub}});
+ }
+ const proposed=await diagnostic.plan({user:admin},x.order.id,input);
+ assert.equal(proposed.canIssue,false);assert.equal(proposed.providerVerified,false);assert.equal(proposed.reason,'PARTIAL_SETTLEMENT_PROTOCOL_NOT_ACCEPTED');
+ assert.equal(proposed.scope,'LOCAL_READ_ONLY');assert.equal(proposed.proposedPackageMinor,amount);
+ assert.equal(proposed.remainingPrepaymentMinor,amount*3);assert.equal(proposed.paidTotalMinor,amount*4);
+ assert.equal(proposed.lines.find(line=>line.lineId===x.lines[0].lineId).proposedQuantity,1);
+ assert.equal(proposed.lines.find(line=>line.lineId===x.lines[0].lineId).remainingQuantity,1);
+ assert.equal(proposed.lines.find(line=>line.lineId===x.lines[1].lineId).proposedQuantity,0);
+ const concurrent=await Promise.all([diagnostic.plan({user:admin},x.order.id,input),diagnostic.plan({user:otherAdmin},x.order.id,input)]);
+ assert.deepEqual(concurrent.map(v=>v.lines),[proposed.lines,proposed.lines]);
+ await assert.rejects(diagnostic.plan({user:admin},x.order.id,{...input,lines:x.lines}),status(409));
+ await assert.rejects(diagnostic.plan({user:admin},x.order.id,{...input,lines:[{...input.lines[0],quantity:3}]}),status(409));
+ await assert.rejects(diagnostic.plan({user:admin},x.order.id,{...input,lines:[{lineId:randomUUID(),quantity:1}]}),status(409));
+ assert.deepEqual(await stocks(),beforePlan);assert.equal(await db.marketStockMovement.count(),beforeMovementCount);
+ assert.equal(await db.marketCommercialHandover.count({where:{orderId:x.order.id}}),0);
+ assert.deepEqual(await db.marketCommercialFulfillment.findUniqueOrThrow({where:{orderId:x.order.id}}),beforeFulfillment);
+ assert.deepEqual(await db.marketCommercialPickupProof.findUniqueOrThrow({where:{ownerId:buyer.sub}}),beforeClaim);
+ assert.equal(x.fake.calls.length,callsBeforePlan);
+ delete process.env.USD_MARKET_PARTIAL_ISSUE_PLANNING_ENABLED;
+ console.log('PASS read-only partial-package allocation, independent ADMIN/claim/stock gates, no provider or ledger effects');
  const preview=await svc.previewPickupProof(admin,x.desk,claim.proof);
  assert.equal(preview.orders[0].id,x.order.id);
  assert.deepEqual(Object.keys(preview).sort(),['expiresAt','orders']);

@@ -31,7 +31,7 @@ const {PrismaPg}=require('@prisma/adapter-pg');const db=new PrismaClient({adapte
 const orders=new MarketCommercialOrderService(db,undefined,{load:async(tx,ids,feeMinor)=>({merchant:merchantPolicy,classifications:ids.map(skuId=>({skuId,vatCode:1,marking:'NOT_REQUIRED',fiscalApprovalId:'fixture-fiscal-'+skuId,markingApprovalId:'fixture-mark-'+skuId})),...(feeMinor>0?{deliveryVatCode:2}:{})})}),operator=new MarketCommercialOperatorService(db),fulfill=new MarketCommercialFulfillmentService(db),svc=new MarketCommercialRefundService(db),catalog=new MarketCatalogService(db),receiving=new MarketReceivingService(db),marks=new MarketMarkingService(db);
 const user=(sub,role='PARTICIPANT')=>({sub,role}),admin=user('refund-admin','ADMIN'),otherAdmin=user('refund-second-admin','ADMIN'),buyer=user('refund-buyer');
 const policy={catalogTitle:'USD',catalogIntro:'',storefrontPaused:false,reserveMinutes:5,paymentProvider:'YOOKASSA'};
-const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://app.usd-russia.ru'};
+const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://usd-russia.ru'};
 const status=n=>e=>e.getStatus?.()===n;
 const amount=48000;
 let fiscalDoc=100n;

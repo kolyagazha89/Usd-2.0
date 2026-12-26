@@ -7,7 +7,9 @@ test('closed by default; live admission fails closed on mixed test, LAN, missing
  for(const extra of [{NODE_ENV:'test'},{USD_MARKET_SANDBOX_CHECKOUT_ENABLED:'true'},{USD_SYNTHETIC_CANDIDATE:'true'},{USD_VENUE_LAN_MODE:'true'},{USD_MARKET_SYNTHETIC_PICKUP_PROOF_ENABLED:'yes'},{USD_MARKET_STOCK_OPERATIONS_ENABLED:'false'},{USD_MARKET_COMMERCIAL_ENABLED:'false'}])expect(commercialAdmissionAllowed({...env,...extra})).toBe(false);
 });
 test('real merchant config verifies shape and return origin; credentials are not placed in status',()=>{
- expect(readLiveMerchantConfig(env)).toMatchObject({shopId:'123456',fiscalProvider:'yoo_receipt',taxSystemCode:2,returnOrigin:'https://app.usd-russia.ru'});
+ expect(readLiveMerchantConfig(env)).toMatchObject({shopId:'123456',fiscalProvider:'yoo_receipt',taxSystemCode:2,returnOrigin:'https://usd-russia.ru'});
+ expect(readLiveMerchantConfig({...env,USD_YK_LIVE_RETURN_ORIGIN:'https://usd-russia.ru'})).toEqual(readLiveMerchantConfig(env));
+ for(const legacy of ['https://app.usd-russia.ru','https://market.usd-russia.ru','https://usd-russia.ru/','https://usd-russia.ru.evil.invalid'])expect(readLiveMerchantConfig({...env,USD_YK_LIVE_RETURN_ORIGIN:legacy})).toBeNull();
  for(const extra of [{USD_YK_LIVE_SECRET:'test_foo'},{USD_YK_LIVE_FISCAL_PROVIDER:'fake'},{USD_YK_LIVE_TAX_SYSTEM_CODE:'0'},{USD_YK_LIVE_RETURN_ORIGIN:'https://another.example'},{USD_YK_LIVE_BASE_URL:'https://another.example'}])expect(readLiveMerchantConfig({...env,...extra})).toBeNull();
  const result=commercialConfigurationReport(env);expect(result).toMatchObject({admissionFlags:true,merchantConfigured:true,paymentSnapshotKeyConfigured:true,deliveryConfigured:true,externalVerified:false});
  expect(JSON.stringify(result)).not.toMatch(/SYNTHETIC_merchant_only|fixture-carrier-secret|123456|seller-policy-2026/);

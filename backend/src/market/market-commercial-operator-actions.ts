@@ -14,7 +14,8 @@ import { commercialOperatorCourierCancelable, commercialOperatorCourierReturnMat
 import type { MarketCommercialOrderService } from './market-commercial-order.service';
 import type { MarketCommercialRefundService } from './market-commercial-refund.service';
 import { marketConnectionUsesUtc } from './market-connection-clock';
-import { externalFullRefundEvidenceConfigured } from './market-external-full-refund-adjudication.service';
+import {openCommercialPayment,assertCommercialSnapshotOrder} from './market-commercial-payment-snapshot';
+import { externalFullRefundEvidenceConfigured, externalLedgerMatchesSnapshot } from './market-external-full-refund-adjudication.service';
 import { assertCommercialMarkingEligibility, assertOrdinaryStockHasNoMarkedUnits } from './market-marking-policy';
 import { realStockEnabled } from './market-stock-access';
 import { readMarketStorefront } from './market-storefront-policy';
@@ -51,6 +52,8 @@ const activeState = (state: string) => ['CLAIMED', 'AWAITING'].includes(state);
 const actionSelect = {
   ...commercialOperatorOrderSelect,
   warehouse: { select: { isActive: true } },
+  deliveryQuoteId:true,deliveryQuoteExpiresAt:true,
+  paymentIntent:{select:{...commercialOperatorOrderSelect.paymentIntent.select,id:true,orderId:true,snapshotCipher:true,fiscalPolicyHash:true}},
   lines:{ ...commercialOperatorOrderSelect.lines,select:{...commercialOperatorOrderSelect.lines.select,inventory:{select:{skuId:true}}} },
   handovers: { select: { ...commercialOperatorOrderSelect.handovers.select, dispatchUntil: true } },
   refundIntents: { ...commercialOperatorOrderSelect.refundIntents, select: { ...commercialOperatorOrderSelect.refundIntents.select, claimedAt:true,dispatchUntil:true,
@@ -122,7 +125,7 @@ export class MarketCommercialOperatorActionService {
 
   async actions(actor: Actor, rawId: unknown) {
     const id = commercialOperatorId(rawId);
-    const {order,now,stage,policy,externalScope} = await this.db.$transaction(async tx => {
+    const {order,now,stage,policy,externalScope,externalLedgerScope} = await this.db.$transaction(async tx => {
       await requireActiveAdmin(tx,actor);
       const policy = commercialOperatorPolicy(this.env);
       if (!policy.available || !await marketConnectionUsesUtc(tx)) throw unavailable();
@@ -132,7 +135,7 @@ export class MarketCommercialOperatorActionService {
       if (!clock || !Number.isFinite(clock.now.getTime())) throw unavailable();
       const stage = order.receivingMethod === 'EVENT' && order.stageId
         ? await tx.stage.findFirst({where:{id:order.stageId,isDeleted:false,status:'PUBLISHED'},select:{id:true}}) : null;
-      let externalScope=false;
+      let externalScope=false,externalLedgerScope=false;
       const [refund]=order.refundIntents;
       if(policy.refund&&externalFullRefundEvidenceConfigured(this.env)&&
        (order.receivingMethod==='PICKUP'||order.receivingMethod==='EVENT')&&order.feeMinor===0&&!order.closedAt&&
@@ -147,11 +150,15 @@ export class MarketCommercialOperatorActionService {
           await assertCommercialMarkingEligibility(tx,skuIds);
           await assertOrdinaryStockHasNoMarkedUnits(tx,skuIds);
           externalScope=true;
+          if(order.paymentIntent){
+            const snapshot=openCommercialPayment(order.paymentIntent);assertCommercialSnapshotOrder(snapshot,order);
+            externalLedgerScope=externalLedgerMatchesSnapshot(snapshot.merchant,this.env)&&snapshot.lines.every(l=>l.kind==='PRODUCT'&&l.marking==='NOT_REQUIRED');
+          }
         }catch(error){
           if(!(error instanceof ConflictException||error instanceof ServiceUnavailableException))throw error;
         }
       }
-      return {order,now:clock.now,stage,policy,externalScope};
+      return {order,now:clock.now,stage,policy,externalScope,externalLedgerScope};
     }, trx);
     // This is a conservative presentation hint, not a grant. Movement and
     // external proof are always checked in the action's own transaction.
@@ -215,7 +222,7 @@ export class MarketCommercialOperatorActionService {
           detail.refund.physical.restockedUnits===0&&detail.refund.physical.scrappedUnits===0&&
           r.lines.every(line=>line.quarantineMovementId&&!line.disposition&&order.lines.some(orderLine=>orderLine.id===line.orderLineId&&orderLine.quantity===line.quantity));
         return {
-          id:r.id,sequence:r.sequence,externalEvidence,
+          id:r.id,sequence:r.sequence,externalEvidence,externalAdjudicationAvailable:externalEvidence&&externalLedgerScope,
           dispatch:policy.refund && policy.providerWrite && r.state==='PREPARED' && projected?.state.code==='PREPARED' &&
             (r.kind==='PRE_ISSUE_FULL'?canCancel&&(paid||late)||refusedReturn&&paid:postReturn&&paid&&policy.partialReturnApproved),
           reconcile:policy.refund && policy.paymentReconcile && (local||courier) && ['CLAIMED','AWAITING','REVIEW'].includes(r.state) &&

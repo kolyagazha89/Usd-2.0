@@ -14,6 +14,6 @@ export type CommercialOperatorOrderRow={
  refund:CommercialLabel&{confirmedMinor:number|null;requestedMinor:number;reviewRequired:boolean;requiresDisposition:boolean;physical:{quarantinedUnits:number|null;restockedUnits:number|null;scrappedUnits:number|null}};
 };
 export type CommercialOperatorOrderDetail=CommercialOperatorOrderRow&{
- refundItems:{sequence:number;kind:string;amountMinor:number;quantity:number;state:CommercialLabel;createdAt:string|null;observedAt:string|null;fiscalRegisteredAt:string|null;review:CommercialLabel|null}[];
+ refundItems:{sequence:number;kind:string;amountMinor:number;quantity:number;state:CommercialLabel;createdAt:string|null;observedAt:string|null;fiscalRegisteredAt:string|null;proofKind?:'EXTERNAL'|'NATIVE'|null;review:CommercialLabel|null}[];
  lines:{skuCode:string;title:string;variant:string;color:string|null;size:string|null;priceMinor:number;quantity:number;subtotalMinor:number}[];
 };

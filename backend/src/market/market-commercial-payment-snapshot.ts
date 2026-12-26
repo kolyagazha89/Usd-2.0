@@ -1,7 +1,7 @@
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {BadRequestException,ServiceUnavailableException} from '@nestjs/common';
-import {prepareLivePayment,type LivePaymentIntent,type LivePaymentObservation,type LiveMerchantPolicy,type LiveReceiptLine} from './provider-live/yookassa-live';
+import {LIVE_MARKET_RETURN_ORIGIN,prepareLivePayment,type LivePaymentIntent,type LivePaymentObservation,type LiveMerchantPolicy,type LiveReceiptLine} from './provider-live/yookassa-live';
 
 export type CommercialPaymentAdmission={
  requestKey:string;
@@ -30,7 +30,7 @@ const aad=(orderId:string,intentId:string,digest:string)=>Buffer.from('usd-marke
 /** Canonical order amount, quantities and receipt contact are derived by the backend, not supplied by the buyer. */
 export function buildCommercialPayment(order:SnapshotOrder,operationId:string,preparedAtMs:number,email:string,input:CommercialPaymentAdmission){
  try{
-  if(order.currency!=='RUB'||(order.receivingMethod!=='COURIER'&&order.feeMinor!==0)||!Array.isArray(input.classifications)||input.classifications.length!==order.lines.length)throw invalid();
+  if(input.merchant?.returnOrigin!==LIVE_MARKET_RETURN_ORIGIN||order.currency!=='RUB'||(order.receivingMethod!=='COURIER'&&order.feeMinor!==0)||!Array.isArray(input.classifications)||input.classifications.length!==order.lines.length)throw invalid();
   const classifications=new Map(input.classifications.map(row=>[row.skuId,row]));
   if(classifications.size!==order.lines.length)throw invalid();
   const lines=order.lines.map(line=>{

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {PrismaClient} from '../backend/src/generated/prisma/client.ts';
-import {LiveYooKassaMerchant} from '../backend/src/market/provider-live/yookassa-live.ts';
+import {LiveYooKassaMerchant,LEGACY_MARKET_RETURN_ORIGIN,prepareLivePayment} from '../backend/src/market/provider-live/yookassa-live.ts';
 import {openCommercialPayment,openCommercialPaymentBound,sealCommercialPayment,fiscalPolicyDigest} from '../backend/src/market/market-commercial-payment-snapshot.ts';
 import {createCommercialFiscalAdmissionPort} from '../backend/src/market/market-commercial-fiscal-admission.ts';
 import {MarketMarkingService} from '../backend/src/market/market-marking.service.ts';
@@ -30,7 +30,7 @@ const admin={sub:'commercial-admin',role:'ADMIN'},a={sub:'commercial-a',role:'PA
 const status=n=>e=>e.getStatus?.()===n,key=()=>randomUUID(),amount=100000;
 const policy={catalogTitle:'USD',catalogIntro:'',storefrontPaused:false,reserveMinutes:5,paymentProvider:'YOOKASSA'};
 process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY=Buffer.alloc(32,7).toString('base64url');
-const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://app.usd-russia.ru'};
+const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://usd-russia.ru'};
 Object.assign(process.env,{USD_YK_LIVE_SHOP_ID:merchantPolicy.shopId,USD_YK_LIVE_SECRET:'live_fixtureonlyABC123',
  USD_YK_LIVE_FISCAL_PROVIDER:merchantPolicy.fiscalProvider,USD_YK_LIVE_TAX_SYSTEM_CODE:String(merchantPolicy.taxSystemCode),
  USD_YK_LIVE_POLICY_VERSION:merchantPolicy.policyVersion,USD_YK_LIVE_DELIVERY_VAT_CODE:'2'});
@@ -49,6 +49,7 @@ function fakeMerchant({initial='pending',lost=false,neverSend=false,noProvider=f
   if(path==='/v3/me')return json({account_id:merchantPolicy.shopId,status:'enabled',test:false,fiscalization:{enabled:!neverSend,provider:'yoo_receipt'}});
   if(path==='/v3/payments'&&options.method==='POST'){
    count++;seenBody=JSON.parse(options.body);assert.ok(seenBody.metadata.market_quote_digest);
+   assert.equal(seenBody.confirmation.return_url,'https://usd-russia.ru/market/orders/'+encodeURIComponent(seenBody.metadata.market_order_id));
    if(noProvider)throw Error('network before any known provider record');
    const now=new Date().toISOString();
    current={id:providerId,test:false,paid:false,status:'pending',amount:seenBody.amount,recipient:{account_id:merchantPolicy.shopId},
@@ -218,6 +219,19 @@ try{
   fiscalPolicyHash:fiscalPolicyDigest(historicSnapshot)}});
  const oldAttempt=fakeMerchant();await assert.rejects(svc.dispatchPayment(a,historicalPrepared.id,historicalIntent.intent.id,oldAttempt.merchant),status(409));
  assert.equal(oldAttempt.count(),0);await svc.cancel(a,historicalPrepared.id);
+ // Even if a historical authenticated PREPARED v2 record exists, the
+ // previous app return origin cannot acquire today's first-dispatch claim.
+ const oldOriginOrder=await svc.reserve(a,put(from.id,sku.id)),oldOriginKey=admission();
+ const oldOriginPrepared=await svc.preparePayment(a,oldOriginOrder.id,oldOriginKey),oldOriginBound=openCommercialPaymentBound(oldOriginPrepared.intent);
+ const oldOriginSnapshot=prepareLivePayment({...oldOriginBound.intent,merchant:{...oldOriginBound.intent.merchant,returnOrigin:LEGACY_MARKET_RETURN_ORIGIN}});
+ // Synthetic isolated fixture only: reproduce an authenticated historical snapshot, not a production rewrite.
+ await db.marketCommercialPaymentIntent.update({where:{id:oldOriginPrepared.intent.id},data:{snapshotDigest:oldOriginSnapshot.digest,
+  snapshotCipher:sealCommercialPayment(oldOriginSnapshot,oldOriginBound.approvalRevision),fiscalPolicyHash:fiscalPolicyDigest(oldOriginSnapshot,oldOriginBound.approvalRevision)}});
+ const oldOriginPort=fakeMerchant();await assert.rejects(svc.preparePayment(a,oldOriginOrder.id,oldOriginKey),status(409));
+ await assert.rejects(svc.dispatchPayment(a,oldOriginOrder.id,oldOriginPrepared.intent.id,oldOriginPort.merchant),status(409));
+ const stillOld=await db.marketCommercialPaymentIntent.findUniqueOrThrow({where:{id:oldOriginPrepared.intent.id}});
+ assert.equal(stillOld.dispatchState,'PREPARED');assert.equal(stillOld.snapshotDigest,oldOriginSnapshot.digest);assert.equal(oldOriginPort.count(),0);
+ await svc.cancel(a,oldOriginOrder.id);
  const policyOrder=await svc.reserve(a,put(from.id,sku.id));
  process.env.USD_YK_LIVE_POLICY_VERSION='approved-v2';
  await assert.rejects(svc.reserve(a,put(from.id,sku.id)),status(409));

@@ -3,6 +3,7 @@ import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotF
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import {PrismaService} from '../prisma/prisma.service';
+import {assertExternalRegisteredRefund} from './market-external-full-refund-adjudication.service';
 import {realStockEnabled} from './market-stock-access';
 import {commercialCdekInclude,requireCdekCancelable,requireCdekBuyerDelivery,requireCdekDispatchLedger,exactCdekMovement} from './delivery/commercial-cdek-custody';
 import type {MarketCommercialCdekService,CdekReceivedEvidence} from './delivery/commercial-cdek.service';
@@ -486,7 +487,8 @@ export class MarketCommercialRefundService {
    if(refusal)checkPreIssue(order);
    const pre=hand?.pre??checkReceipt(order.fulfillment?.prepaymentReceipt,order,p,'PREPAYMENT');
    const proof=r.claimedAt&&fiscalProof(r.registeredProof,p,r.claimedAt.getTime(),r.observedAt?.getTime()??0);
-   if(r.state!=='REGISTERED'||!r.refundReceipt||!isRef(r.providerRefundId)||!proof||!exactReceipt(r.refundReceipt,fiscalData(order,p,'REFUND',r.refundReceipt.providerReceiptId,r.amountMinor,proof))||
+   if(r.externalAdjudicationId)await assertExternalRegisteredRefund(tx,orderId,refundId);
+   else if(r.state!=='REGISTERED'||!r.refundReceipt||!isRef(r.providerRefundId)||!proof||!exactReceipt(r.refundReceipt,fiscalData(order,p,'REFUND',r.refundReceipt.providerReceiptId,r.amountMinor,proof))||
     !r.claimedAt||!r.dispatchUntil||r.prepaymentReceiptId!==pre.providerReceiptId||r.settlementReceiptId!==(hand?.settlement.providerReceiptId??null)||
     operation(order,r,p,r.prepaymentReceiptId,r.settlementReceiptId,r.claimedAt,r.dispatchUntil).digest!==r.fiscalDigest)throw conflict('Сначала требуется подтверждённый возврат денег и чек.');
    if(line.disposition){if(line.disposition!==input.action||line.decisionKey!==decisionKey||line.decidedById!==actor.sub)throw conflict('Решение уже проведено.');return {lineId,disposition:line.disposition,decidedAt:line.decidedAt};}

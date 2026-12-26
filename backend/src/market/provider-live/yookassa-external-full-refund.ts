@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
-import {prepareLivePayment,type LiveMerchantConfig,type LiveMerchantPolicy,type LivePaymentIntent} from './yookassa-live';
+import {LIVE_MARKET_RETURN_ORIGIN,sameLiveMerchantPolicyForEvidence,prepareLivePayment,type LiveMerchantConfig,type LiveMerchantPolicy,type LivePaymentIntent} from './yookassa-live';
 
 const origin='https://api.yookassa.ru/v3';
 const localSkew=5000;
@@ -98,7 +98,7 @@ export class YooKassaExternalFullRefundReader {
   const m=policy?.merchant;
   if(!policy||policy.protocol!=='USD_EXTERNAL_POST_ISSUE_RETURN_EVIDENCE_V1'||policy.tender!=='cashless'||!match(policy.reference,safeId)||
    !m||!match(m.shopId,/^\d{1,20}$/)||!match(m.policyVersion,safeId)||!match(m.secret,/^live_[A-Za-z0-9_-]{8,256}$/)||
-   !['avanpost','yoo_receipt'].includes(m.fiscalProvider)||!int(m.taxSystemCode)||m.taxSystemCode<1||m.taxSystemCode>6||m.returnOrigin!=='https://app.usd-russia.ru')
+   !['avanpost','yoo_receipt'].includes(m.fiscalProvider)||!int(m.taxSystemCode)||m.taxSystemCode<1||m.taxSystemCode>6||m.returnOrigin!==LIVE_MARKET_RETURN_ORIGIN)
    throw new Error('EXTERNAL_REFUND_EVIDENCE_NOT_CONFIGURED');
   this.approvalRef=policy.reference;
   this.merchant=Object.freeze({shopId:m.shopId,policyVersion:m.policyVersion,fiscalProvider:m.fiscalProvider,taxSystemCode:m.taxSystemCode,returnOrigin:m.returnOrigin});
@@ -132,7 +132,7 @@ export class YooKassaExternalFullRefundReader {
   try{
    validAnchor(scope,this.clock());
    const original=prepareLivePayment(scope.original);
-   proof(isDeepStrictEqual(original,scope.original)&&isDeepStrictEqual(original.merchant,this.merchant),'LOCAL_SCOPE');
+   proof(isDeepStrictEqual(original,scope.original)&&sameLiveMerchantPolicyForEvidence(original.merchant,this.merchant),'LOCAL_SCOPE');
    phase='PROVIDER_UNAVAILABLE';
    const signal=AbortSignal.timeout(45_000),get=(path:string)=>this.get(path,signal);
    const meta=await get('/me');

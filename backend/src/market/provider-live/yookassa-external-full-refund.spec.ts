@@ -1,9 +1,9 @@
 import {randomUUID} from 'node:crypto';
-import {prepareLivePayment} from './yookassa-live';
+import {LEGACY_MARKET_RETURN_ORIGIN,prepareLivePayment} from './yookassa-live';
 import {YooKassaExternalFullRefundReader,type ExternalRefundScope} from './yookassa-external-full-refund';
 
 const now=Date.parse('2026-12-26T07:15:00Z'),time=(d:number)=>new Date(now+d).toISOString();
-const shopId='1001000',merchant={shopId,fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'verified-policy',returnOrigin:'https://app.usd-russia.ru'} as const;
+const shopId='1001000',merchant={shopId,fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'verified-policy',returnOrigin:'https://usd-russia.ru'} as const;
 const policy={merchant:{...merchant,secret:'live_fixture_no_network'},reference:'seller-cash-policy-12',tender:'cashless',protocol:'USD_EXTERNAL_POST_ISSUE_RETURN_EVIDENCE_V1'} as const;
 const amounts={value:'50.00',currency:'RUB'},paymentId=randomUUID(),refundId=randomUUID(),receiptId='rt-'+randomUUID(),prepayId='rt-'+randomUUID(),settlementId='rt-'+randomUUID();
 const original=prepareLivePayment({version:1,orderId:'sale-1',operationId:randomUUID(),quoteVersion:1,preparedAtMs:now-120_000,expiresAtMs:now-50_000,
@@ -51,6 +51,13 @@ it('recognizes exact independently observed post-issue evidence with GET only',a
   fiscalStorageNumber,fiscalDocumentNumber:'103',fiscalAttribute:'12223333',amountMinor:5000});
  expect(paths).toHaveLength(9);
  expect(JSON.stringify(result)).not.toContain('fixture@example.invalid');
+});
+it('reconciles an exact legacy-origin immutable order using current canonical merchant; never rewrites its provider metadata',async()=>{
+ const historical=prepareLivePayment({...original,merchant:{...merchant,returnOrigin:LEGACY_MARKET_RETURN_ORIGIN}});
+ const t=setup((path,obj)=>path==='/v3/payments/'+paymentId?{...payment,metadata:{...payment.metadata,market_quote_digest:historical.digest}}:obj);
+ expect(await t.reader.read({...scope,original:historical})).toMatchObject({state:'EXACT_EXTERNAL_EVIDENCE',refundId,receiptId});expect(t.paths).toHaveLength(9);
+ const wrong=setup();expect(await wrong.reader.read({...scope,original:prepareLivePayment({...historical,merchant:{...historical.merchant,policyVersion:'changed'}})})).toMatchObject({state:'REVIEW',reason:'LOCAL_SCOPE'});expect(wrong.paths).toHaveLength(0);
+ expect(()=>new YooKassaExternalFullRefundReader({...policy,merchant:{...policy.merchant,returnOrigin:LEGACY_MARKET_RETURN_ORIGIN}},(() => {throw Error('network forbidden');}) as typeof fetch)).toThrow('EXTERNAL_REFUND_EVIDENCE_NOT_CONFIGURED');
 });
 it('native full prepayment return is a conflict even when money did return',async()=>{
  const {reader}=setup((path,obj)=>path==='/v3/receipts/'+receiptId?receipt(receiptId,'refund',-1000,'cashless','full_prepayment','103'):obj);

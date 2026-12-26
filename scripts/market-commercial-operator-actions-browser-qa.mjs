@@ -22,7 +22,7 @@ const stage={id:'stage-fixture',name:'Финал чемпионата',city:'Е�
 const scope={warehouseId:point.id,stageId:stage.id},line={lineId:'line-fixture',skuCode:'USD-001-BLACK-L',quantity:2,returnableQuantity:0};
 const prefix='/market/admin/commercial/orders',orderPath=prefix+'/'+orderId;
 const externalRefundId='external-fixture-refund',externalPath=orderPath+'/refunds/'+externalRefundId+'/external-evidence';
-let externalMismatch=false;
+let externalMismatch=false,externalEligible=false,externalRequestKey='',externalRecorded=false;
 const now=new Date('2026-12-26T01:00:00Z');
 const movement={inventoryId:'stock-fixture',kind:'RESERVE',onHandDelta:0,reservedDelta:2,quarantineDelta:0};
 const receipt={orderId,kind:'PREPAYMENT',shopId:'merchant-fixture',paymentId:'payment-fixture',providerReceiptId:'prepayment-fixture',snapshotDigest:'digest-fixture',amountMinor:398000,registeredAt:now};
@@ -34,19 +34,19 @@ const syntheticPdf='%PDF-1.4\n% Synthetic loopback QA bytes, not a waybill.\n%%E
 function shipment(){return courierState==='NEW'?null:{state:courierState,tracking:['REGISTERED','CARRIER_CUSTODY_REVIEW','DISPATCHED','DELIVERED'].includes(courierState)?forward:null,reviewCode:null,carrierState:({REGISTERED:'REGISTERED',CARRIER_CUSTODY_REVIEW:'IN_TRANSIT',DISPATCHED:'IN_TRANSIT',DELIVERED:'DELIVERED'})[courierState]??null,carrierStatusAt:now.toISOString(),carrierCheckedAt:now.toISOString(),dispatchedAt:['DISPATCHED','DELIVERED'].includes(courierState)?now.toISOString():null,confirmedRemoval:false,refusalRequested,clientReturnRequested:reverseRequested,waybill:docReady?'READY_TO_CHECK':'NOT_REQUESTED',barcode:'NOT_REQUESTED'};}
 const issuedRequests=new Map();
 function order(orderRef=orderId){
- return {id:orderRef,state:'FUNDS_CONFIRMED',currency:'RUB',goodsMinor:398000,feeMinor:0,totalMinor:398000,warehouseId:point.id,warehouseLabel:point.name,receivingMethod:courier?'COURIER':'EVENT',stageId:courier?null:stage.id,locationLabel:courier?'Доставка · Екатеринбург':point.name,createdAt:now,expiresAt:new Date(now.getTime()+600_000),paidAt:now,closedAt:null,
+ return {id:orderRef,state:phase==='external-registered'?'REFUNDED':'FUNDS_CONFIRMED',currency:'RUB',goodsMinor:398000,feeMinor:0,totalMinor:398000,warehouseId:point.id,warehouseLabel:point.name,receivingMethod:courier?'COURIER':'EVENT',stageId:courier?null:stage.id,locationLabel:courier?'Доставка · Екатеринбург':point.name,createdAt:now,expiresAt:new Date(now.getTime()+600_000),paidAt:now,closedAt:phase==='external-registered'?now:null,
  paymentIntent:{state:'VERIFIED_PAID',amountMinor:398000,currency:'RUB',providerId:receipt.paymentId,shopId:receipt.shopId,snapshotDigest:receipt.snapshotDigest,observedAt:now,reviewAt:null,reviewReason:null,dispatchState:'CLAIMED',claimedAt:now,notSentAt:null,lastOutcome:'SUCCEEDED'},
  lines:[{id:line.lineId,inventoryId:movement.inventoryId,skuCode:line.skuCode,title:'Толстовка USD Motorsport с очень длинным названием',variant:'Чёрный · L',color:'Чёрный',size:'L',priceMinor:199000,quantity:2,subtotalMinor:398000,stockLinks:[{kind:'RESERVE',movement}]}],
  fulfillment:{prepaymentState:'REGISTERED',prepaymentReceipt:{...receipt,orderId:orderRef},checkedAt:now,assembledAt:phase==='unassembled'?null:now},
- ...(['issued','settled','returned','external-review'].includes(phase)&&orderRef===orderId?{handovers:[{id:'handover-fixture',amountMinor:398000,issuedAt:now,fiscalState:phase==='issued'?'AWAITING':'REGISTERED',fiscalProviderId:phase==='issued'?null:'settlement-fixture',fiscalObservedProviderId:null,fiscalReviewCode:null,fiscalReceipt:phase==='issued'?null:{...receipt,kind:'SETTLEMENT',providerReceiptId:'settlement-fixture'},lines:[{orderLineId:line.lineId,quantity:2,movement:{...movement,kind:'ISSUE',reservedDelta:-2,onHandDelta:-2,operationKey:'handover-fixture'}}]}]}:{}),
- ...(phase==='external-review'?{refundIntents:[{id:externalRefundId,sequence:1,kind:'POST_ISSUE_RETURN',state:'EXTERNAL_FISCAL_RECONCILIATION',amountMinor:398000,
- refundDelivery:false,createdAt:now,observedAt:null,reviewCode:'FULL_AFTER_ISSUE_UNSUPPORTED',providerRefundId:null,refundReceipt:null,
+ ...(['issued','settled','returned','external-review','external-registered'].includes(phase)&&orderRef===orderId?{handovers:[{id:'handover-fixture',amountMinor:398000,issuedAt:now,fiscalState:phase==='issued'?'AWAITING':'REGISTERED',fiscalProviderId:phase==='issued'?null:'settlement-fixture',fiscalObservedProviderId:null,fiscalReviewCode:null,fiscalReceipt:phase==='issued'?null:{...receipt,kind:'SETTLEMENT',providerReceiptId:'settlement-fixture'},lines:[{orderLineId:line.lineId,quantity:2,movement:{...movement,kind:'ISSUE',reservedDelta:-2,onHandDelta:-2,operationKey:'handover-fixture'}}]}]}:{}),
+ ...(['external-review','external-registered'].includes(phase)?{refundIntents:[{id:externalRefundId,sequence:1,kind:'POST_ISSUE_RETURN',state:phase==='external-registered'?'REGISTERED':'EXTERNAL_FISCAL_RECONCILIATION',amountMinor:398000,
+ refundDelivery:false,createdAt:now,observedAt:phase==='external-registered'?now:null,reviewCode:phase==='external-registered'?null:'FULL_AFTER_ISSUE_UNSUPPORTED',providerRefundId:phase==='external-registered'?'synthetic-external-provider':null,refundReceipt:phase==='external-registered'?{...receipt,kind:'REFUND',providerReceiptId:'synthetic-external-registered-receipt'}:null,
  lines:[{orderLineId:line.lineId,quantity:2,disposition:null,decidedAt:null,quarantineMovement:{...movement,kind:'QUARANTINE',reservedDelta:0,
  quarantineDelta:2,operationKey:externalRefundId},dispositionMovement:null}]}]}:{})};
 }
-function flags(){if(courier)return {paymentReconcile:false,prepaymentRefresh:false,assemble:false,handover:false,settlementDispatch:false,settlementReconcile:false,cancelBeforeIssue:false,returnIntake:false,handoverId:null,orderLines:[{...line,returnableQuantity:courierState==='DELIVERED'?returnKey?1:2:0}],refunds:[]};return {paymentReconcile:false,prepaymentRefresh:false,assemble:phase==='unassembled',handover:phase==='assembled',settlementDispatch:false,settlementReconcile:phase==='issued',handoverId:['issued','settled','returned','external-review'].includes(phase)?'handover-fixture':null,cancelBeforeIssue:false,returnIntake:phase==='settled',orderLines:[{...line,returnableQuantity:phase==='settled'?2:0}],refunds:phase==='external-review'?[{id:externalRefundId,sequence:1,dispatch:false,reconcile:false,externalEvidence:true,dispositionLineIds:[]}]:[]};}
+function flags(){if(courier)return {paymentReconcile:false,prepaymentRefresh:false,assemble:false,handover:false,settlementDispatch:false,settlementReconcile:false,cancelBeforeIssue:false,returnIntake:false,handoverId:null,orderLines:[{...line,returnableQuantity:courierState==='DELIVERED'?returnKey?1:2:0}],refunds:[]};return {paymentReconcile:false,prepaymentRefresh:false,assemble:phase==='unassembled',handover:phase==='assembled',settlementDispatch:false,settlementReconcile:phase==='issued',handoverId:['issued','settled','returned','external-review','external-registered'].includes(phase)?'handover-fixture':null,cancelBeforeIssue:false,returnIntake:phase==='settled',orderLines:[{...line,returnableQuantity:phase==='settled'?2:0}],refunds:phase==='external-review'?[{id:externalRefundId,sequence:1,dispatch:false,reconcile:false,externalEvidence:true,externalAdjudicationAvailable:externalEligible,dispositionLineIds:[]}]:phase==='external-registered'?[{id:externalRefundId,sequence:1,dispatch:false,reconcile:false,externalEvidence:false,externalAdjudicationAvailable:false,dispositionLineIds:[line.lineId],dispositionLines:[{lineId:line.lineId,skuCode:line.skuCode,quantity:2}]}]:[]};}
 const json=(res,data,status=200)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'private, no-store'}).end(JSON.stringify(data));
-function reset(){courier=false;courierState='NEW';docReady=false;providerDelivered=false;reverseRequested=false;refusalRequested=false;phase='unassembled';accessible=true;allowReadback=true;unknownNextReturn=false;returnKey='';apiCalls=[];unexpected=[];issuedRequests.clear();}
+function reset(){externalMismatch=false;externalEligible=false;externalRequestKey='';externalRecorded=false;courier=false;courierState='NEW';docReady=false;providerDelivered=false;reverseRequested=false;refusalRequested=false;phase='unassembled';accessible=true;allowReadback=true;unknownNextReturn=false;returnKey='';apiCalls=[];unexpected=[];issuedRequests.clear();}
 const server=createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://127.0.0.1'),path=url.pathname;
@@ -60,8 +60,22 @@ const server=createServer(async(req,res)=>{
   if(path==='/market/admin')return json(res,{products:[],points:[point],hasMore:false});
   if(path===prefix+'/access')return json(res,{available:accessible});
   if(path===prefix&&req.method==='POST')return json(res,{items:[projectCommercialOperatorOrder(order(),now)],total:1,nextCursor:null});
-  if(path===orderPath&&req.method==='GET')return json(res,projectCommercialOperatorDetail(order(),now));
+  if(path===orderPath&&req.method==='GET'){
+   const detail=projectCommercialOperatorDetail(order(),now);
+   if(externalRecorded&&phase==='external-registered')detail.refundItems=detail.refundItems.map(item=>({...item,proofKind:'EXTERNAL'}));
+   return json(res,detail);
+  }
   if(path===orderPath+'/actions'&&req.method==='GET')return json(res,flags());
+  if(path===externalPath&&req.method==='POST'){
+   assert.equal(phase,'external-review');assert.equal(externalEligible,true);assert.equal(externalMismatch,false);
+   assert.equal(Object.keys(body).join(','),'requestKey');assert.match(body.requestKey,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i);
+   if(!externalRequestKey){externalRequestKey=body.requestKey;return json(res,{message:'upstream result unknown'},503);}
+   assert.equal(body.requestKey,externalRequestKey);externalRecorded=true;phase='external-registered';return json(res,{message:'upstream result unknown'},503);
+  }
+  if(path===externalPath+'/submitted/'+externalRequestKey&&req.method==='GET'){
+   if(!externalRecorded)return json(res,{message:'not observed'},404);
+   return json(res,{orderId,refundId:externalRefundId,state:'REGISTERED',proofKind:'EXTERNAL',amountMinor:398000,registeredAt:now.toISOString(),confirmedAt:now.toISOString(),canDispatch:false,canRestock:false});
+  }
   if(path===externalPath){
    assert.equal(req.method,'GET');assert.equal(body,null);assert.equal(phase,'external-review');
    const common={orderId,refundId:externalRefundId,checkedAt:now.toISOString(),canDispatch:false,canRestock:false,ledgerState:'EXTERNAL_FISCAL_RECONCILIATION'};
@@ -199,17 +213,40 @@ try{
    await external.click();
    await page.getByText('В ЮKassa найдены совпадающие внешний возврат',{exact:false}).waitFor();await external.waitFor();
    assert.equal(await status('Сервер подтвердил операцию. Не повторяйте её.').count(),0);
-   assert.equal(await button('Отправить возврат №1').count(),0);
+   assert.equal(await button('Отправить возврат №1').count(),0);assert.equal(await button('Учесть подтверждённый возврат №1').count(),0);
    assert.equal(await button('Обработать карантин · №1').count(),0);
    assert.equal(apiCalls.filter(e=>e.method==='GET'&&e.path===externalPath).length,1);await noOverflow();await capture('external-refund-evidence');
    externalMismatch=true;await external.click();
    await page.getByText('Кассовый чек не подтверждает корректный возврат после выдачи.',{exact:false}).waitFor();await external.waitFor();
    assert.equal(apiCalls.filter(e=>e.method==='POST'&&e.path.startsWith(orderPath+'/refunds/')).length,writes);
    assert.equal(apiCalls.filter(e=>e.method==='GET'&&e.path===externalPath).length,2);
+   // The new local ledger action is independently gated, and a fresh exact
+   // observation is required before the operator can deliberately confirm it.
+   externalEligible=true;await button('Обновить').click();await external.waitFor();
+   const adjudicate=button('Учесть подтверждённый возврат №1');
+   assert.equal(await adjudicate.count(),0);await external.click();await external.waitFor();assert.equal(await adjudicate.count(),0);
+   externalMismatch=false;await external.click();await adjudicate.waitFor();await adjudicate.click();assert.ok(await adjudicate.isDisabled());
+   assert.equal(apiCalls.filter(e=>e.method==='POST'&&e.path===externalPath).length,0);
+   await noOverflow();await capture('external-refund-adjudication');
+   await page.getByLabel('Подтверждаю учёт уже совершённого возврата и зарегистрированного чека. Деньги и товар не перемещаются.').check();await adjudicate.click();
+   await status('Операция ожидает сверки').waitFor();await page.getByText('Запись внешнего возврата не подтверждена.',{exact:false}).waitFor();
+   assert.equal(apiCalls.filter(e=>e.method==='POST'&&e.path===externalPath).length,1);assert.equal(apiCalls.filter(e=>e.method==='GET'&&e.path.includes('/external-evidence/submitted/')).length,1);
+   assert.equal(await button('Обработать карантин · №1').count(),0);
+   await page.reload();await status('Операция ожидает сверки').waitFor();await button('Сверить запись').click();
+   await button('Снова сверить внешние сведения').click();
+   const retry=button('Повторить учёт с тем же номером');await retry.waitFor();assert.ok(await retry.isDisabled());await noOverflow();await capture('external-refund-recovery');
+   await page.getByLabel('Подтверждаю повтор учёта с прежним номером. Деньги и товар не перемещаются.').check();await retry.click();
+   await page.getByText('Внешний возврат и чек учтены в USD.',{exact:false}).waitFor();await button('Обработать карантин · №1').waitFor();
+   const submissions=apiCalls.filter(e=>e.method==='POST'&&e.path===externalPath);
+   assert.equal(submissions.length,2);assert.equal(submissions[0].body.requestKey,submissions[1].body.requestKey);
+   assert.equal(apiCalls.filter(e=>e.path.endsWith('/disposition')).length,0);assert.equal(await adjudicate.count(),0);
+   await page.getByText('Учтён внешний возврат · отдельное подтверждение',{exact:true}).waitFor();
+   await noOverflow();await capture('external-refund-registered');
+
    await page.waitForLoadState('networkidle');
    await page.goto(origin+'/identity');await page.getByLabel('Точка выдачи',{exact:true}).waitFor();assert.equal(apiCalls.filter(e=>e.path==='/market/commercial/pickup-proof').length,0);
    await page.getByLabel('Точка выдачи',{exact:true}).selectOption({label:point.name});const buyerQr=page.getByRole('img',{name:'USD ID для получения заказа'});await buyerQr.waitFor();assert.equal(await qrValue(buyerQr),idUrl);await guard();await capture('identity');
-   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));assert.equal(await buyerQr.count(),0);
+   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));await buyerQr.waitFor({state:'detached'});assert.equal(await buyerQr.count(),0);
    phase='assembled';await page.goto(origin+'/admin/inspections?stageId='+stage.id);await button('Сканировать USD ID').click();
    await page.getByLabel('Или вставьте ссылку из QR-кода').fill(idUrl);await button('Найти по коду').click();
    await page.getByRole('heading',{name:'Проверочный Никита'}).waitFor();await status('Готово к выдаче: 2').waitFor();

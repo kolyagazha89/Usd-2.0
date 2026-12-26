@@ -34,7 +34,7 @@ const {PrismaPg}=require('@prisma/adapter-pg');const db=new PrismaClient({adapte
 const status=n=>e=>e.getStatus?.()===n;
 const actor=(sub,role='PARTICIPANT')=>({sub,role}),admin=actor('cdek-admin','ADMIN'),otherAdmin=actor('cdek-other-admin','ADMIN'),buyer=actor('cdek-buyer');
 const policy={catalogTitle:'USD',catalogIntro:'',storefrontPaused:false,reserveMinutes:5,paymentProvider:'YOOKASSA'};
-const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'fixture-v1',returnOrigin:'https://app.usd-russia.ru'};
+const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'fixture-v1',returnOrigin:'https://usd-russia.ru'};
 const recipient={name:'Учебный Получатель',phone:'+79990112233'};
 const fixture=deliveryHttp();
 const shipments=new Map(),references=new Map(),reverse=new Map(),documents=new Map(),calls=[];

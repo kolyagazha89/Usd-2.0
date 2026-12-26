@@ -8,6 +8,8 @@ import {commercialCdekInclude,requireCdekBuyerDelivery,exactCdekMovement} from '
 import {marketConnectionUsesUtc} from './market-connection-clock';
 import {commercialHistoryAllowed} from './market-commercial-config';
 import {realStockEnabled} from './market-stock-access';
+import {assertCommercialMarkingEligibility,assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
+import {partialIssueAllocation} from './market-partial-issue-plan';
 import {LiveYooKassaError,prepareLiveFiscalOperation,type LiveFiscalObservation,type LiveFiscalOperation,
  type LiveYooKassaMerchant} from './provider-live/yookassa-live';
 
@@ -335,6 +337,58 @@ export class MarketCommercialFulfillmentService {
    return {orders:orders.map(order=>({id:order.id,location:order.locationLabel,method:order.receivingMethod,
     items:[...order.lines].sort((a,b)=>byRef(a.inventory.skuId,b.inventory.skuId))
      .map(({id,title,variant,quantity})=>({id,title,variant,quantity,issuedQuantity:0}))})),expiresAt:claim.expiresAt};
+  },trx);
+ }
+
+ /** Read-only first partial-package planning. Never creates a reservation,
+  * handover, fiscal operation, proof, or provider call. Explicitly disabled
+  * by default and cannot relax the full-order handover gate. */
+ async planPartialIssue(actor:Actor,rawId:string,scope:DeskScope,input:{proof:string;sportsToken?:string;lines:PackedLine[]}){
+  if(actor?.role!=='ADMIN')throw new ForbiddenException();
+  liveBoundary();scopeValid(scope);
+  if(process.env.USD_MARKET_PARTIAL_ISSUE_PLANNING_ENABLED!=='true')throw unavailable();
+  const orderId=id(rawId),lines=quantities(input?.lines);
+  if(typeof input.proof!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(input.proof))throw hidden();
+  const claimDigest=proofDigest(input.proof);
+  return this.db.$transaction(async tx=>{
+   const pointer=await tx.marketCommercialOrder.findUnique({where:{id:orderId},select:{ownerId:true}});
+   if(!pointer?.ownerId)throw hidden();
+   await account(tx,actor,true,pointer.ownerId);
+   const claim=await lockedProof(tx,pointer.ownerId,claimDigest);
+   const order=await lockOrder(tx,orderId);
+   if(order.ownerId!==pointer.ownerId)throw hidden();
+   await desk(tx,order,scope);
+   await requireSportsIdentity(tx,pointer.ownerId,input.sportsToken);
+   if(order.handovers.length||order.closedAt||!order.fulfillment?.assembledAt||order.feeMinor!==0)
+    throw conflict('Заказ не подходит для предварительного расчёта частичной выдачи.');
+   // Hold the same order lock as all refund and handover writers; no native
+   // or external monetary operation may have started, even if NOT_SENT.
+   if(await tx.marketCommercialRefundIntent.findFirst({where:{orderId},select:{id:true}}))throw conflict('По заказу оформляется возврат.');
+   const p=payment(order),pre=prepayment(order,p),now=await clock(tx);
+   if(!claim||claim.ownerId!==pointer.ownerId||!sameScope(claim,scope)||claim.digest!==claimDigest||
+    claim.createdAt>now||claim.expiresAt<=now||order.fulfillment.assembledAt>claim.createdAt)
+    throw new ForbiddenException('Обновите USD ID получателя.');
+   if(pre.registeredAt>now||pre.registeredAt.getTime()<p.snapshot.preparedAtMs-5000)throw conflict('Чек предоплаты требует сверки.');
+   if(new Set(order.lines.map(l=>l.inventoryId)).size!==order.lines.length)throw conflict();
+   const skuIds=[...new Set(order.lines.map(l=>l.inventory.skuId))].sort();
+   const skus=await tx.marketSku.findMany({where:{id:{in:skuIds}},select:{id:true,productId:true}});
+   const products=[...new Set(skus.map(row=>row.productId))].sort();
+   if(skus.length!==skuIds.length||!products.length)throw conflict();
+   await tx.$queryRaw`SELECT id FROM "MarketProduct" WHERE id IN (${Prisma.join(products)}) ORDER BY id FOR SHARE`;
+   await tx.$queryRaw`SELECT id FROM "MarketSku" WHERE id IN (${Prisma.join(skuIds)}) ORDER BY id FOR SHARE`;
+   await assertCommercialMarkingEligibility(tx,skuIds);
+   await assertOrdinaryStockHasNoMarkedUnits(tx,skuIds);
+   const stocks=await tx.$queryRaw<Stock[]>(Prisma.sql`SELECT id,"skuId","onHand",reserved FROM "MarketInventory"
+    WHERE id IN (${Prisma.join(order.lines.map(l=>l.inventoryId))}) AND "warehouseId"=${order.warehouseId} ORDER BY "skuId" FOR SHARE`);
+   const byId=new Map(stocks.map(s=>[s.id,s]));
+   if(order.lines.some(l=>{const s=byId.get(l.inventoryId),m=l.stockLinks[0]?.movement;
+    return !s||s.skuId!==l.inventory.skuId||s.reserved<l.quantity||s.onHand<s.reserved||
+     !m||m.quarantineDelta!==0||m.operationKey!==orderId&&m.operationKey!=='';}))throw conflict('Резерв требует сверки.');
+   if(await tx.marketMarkedUnitPosition.count({where:{inventoryId:{in:order.lines.map(l=>l.inventoryId)}}}))throw conflict('Поштучный склад нельзя считать обычным.');
+   const allocation=partialIssueAllocation(p.snapshot,order.lines,lines);
+   if(process.env.USD_MARKET_PARTIAL_ISSUE_PLANNING_ENABLED!=='true'||!commercialPickupProofEnabled())throw unavailable();
+   return {orderId,checkedAt:now,scope:'LOCAL_READ_ONLY' as const,canIssue:false as const,providerVerified:false as const,
+    reason:'PARTIAL_SETTLEMENT_PROTOCOL_NOT_ACCEPTED' as const,...allocation};
   },trx);
  }
 

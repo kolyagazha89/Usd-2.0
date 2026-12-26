@@ -1,10 +1,10 @@
 import {buildCommercialPayment,fiscalPolicyDigest,sealCommercialPayment,openCommercialPayment,openCommercialPaymentBound,validateCommercialObservation,assertCommercialSnapshotOrder} from './market-commercial-payment-snapshot';
 import {randomUUID} from 'node:crypto';
 import {commercialFiscalRevision} from './market-commercial-fiscal-admission';
-import type {LivePaymentObservation} from './provider-live/yookassa-live';
+import {LEGACY_MARKET_RETURN_ORIGIN,prepareLivePayment,type LivePaymentObservation} from './provider-live/yookassa-live';
 const order={id:'order',warehouseId:'wh',receivingMethod:'PICKUP' as const,stageId:null,goodsMinor:12345,feeMinor:0,totalMinor:12345,currency:'RUB',
  expiresAt:new Date('2026-01-01T10:05:00Z'),lines:[{inventory:{skuId:'sku'},title:'Товар',variant:'Чёрный · M',quantity:1,priceMinor:12345}]};
-const merchant={shopId:'1001000',fiscalProvider:'yoo_receipt' as const,taxSystemCode:1,policyVersion:'approved',returnOrigin:'https://app.usd-russia.ru'};
+const merchant={shopId:'1001000',fiscalProvider:'yoo_receipt' as const,taxSystemCode:1,policyVersion:'approved',returnOrigin:'https://usd-russia.ru'};
 const now=Date.parse('2026-01-01T10:00:00Z'),operation=randomUUID();
 const frozen=buildCommercialPayment(order,operation,now,'fixture@example.invalid',{requestKey:randomUUID(),merchant,classifications:[{skuId:'sku',vatCode:1,marking:'NOT_REQUIRED'}]});
 const evidence={state:'SUCCEEDED' as const,providerId:'payment',amountMinor:12345,refundedMinor:0,createdAtMs:now,capturedAtMs:now,
@@ -19,6 +19,21 @@ test('canonical fiscal payload is encrypted at rest and bound to the exact order
   expect(()=>openCommercialPayment({...row,amountMinor:1})).toThrow('Снимок коммерческой');
   expect(()=>openCommercialPayment({...row,id:randomUUID()})).toThrow('Снимок коммерческой');
   expect(()=>openCommercialPayment({...row,snapshotDigest:'a'.repeat(64)})).toThrow('Снимок коммерческой');
+ }finally{if(previous===undefined)delete process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY;else process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY=previous}
+});
+test('new commercial orders refuse a legacy return origin; sealed historical snapshots remain byte-compatible',()=>{
+ const previous=process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY;
+ try{
+  process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY=Buffer.alloc(32,7).toString('base64url');
+  const oldMerchant={...merchant,returnOrigin:LEGACY_MARKET_RETURN_ORIGIN};
+  expect(()=>buildCommercialPayment(order,operation,now,'fixture@example.invalid',{requestKey:randomUUID(),merchant:oldMerchant,classifications:[{skuId:'sku',vatCode:1,marking:'NOT_REQUIRED'}]})).toThrow('Фискальные настройки');
+  const old=prepareLivePayment({...frozen,merchant:oldMerchant});
+  const approvalRevision='a'.repeat(64),snapshotCipher=sealCommercialPayment(old,approvalRevision);
+  const row={orderId:order.id,id:old.operationId,snapshotDigest:old.digest,snapshotCipher,shopId:oldMerchant.shopId,amountMinor:old.totalMinor,currency:'RUB',fiscalPolicyHash:fiscalPolicyDigest(old,approvalRevision)};
+  expect(openCommercialPaymentBound(row)).toEqual({intent:old,approvalRevision});
+  expect(openCommercialPayment(row).merchant.returnOrigin).toBe(LEGACY_MARKET_RETURN_ORIGIN);
+  expect(old.digest).not.toBe(frozen.digest);expect(fiscalPolicyDigest(old)).not.toBe(fiscalPolicyDigest(frozen));
+  expect(()=>openCommercialPayment({...row,snapshotDigest:frozen.digest})).toThrow('Снимок коммерческой');
  }finally{if(previous===undefined)delete process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY;else process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY=previous}
 });
 test('unclassified/marked SKUs or unrelated fiscal lines cannot create canonical intent',()=>{

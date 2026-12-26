@@ -21,7 +21,7 @@ const admin={sub:'commercial-admin',role:'ADMIN'},a={sub:'commercial-a',role:'PA
 const status=n=>e=>e.getStatus?.()===n,key=()=>randomUUID(),amount=100000;
 const policy={catalogTitle:'USD',catalogIntro:'',storefrontPaused:false,reserveMinutes:5,paymentProvider:'YOOKASSA'};
 process.env.USD_MARKET_PAYMENT_SNAPSHOT_KEY=Buffer.alloc(32,7).toString('base64url');
-const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://app.usd-russia.ru'};
+const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://usd-russia.ru'};
 let selectedSku;
 const admission=()=>({requestKey:key()});
 function fakeMerchant({initial='pending',lost=false,neverSend=false,noProvider=false,providerId=key()}={}){

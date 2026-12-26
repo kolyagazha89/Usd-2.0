@@ -15,7 +15,7 @@ type CourierShipment={orderId:string;bindingDigest:string;providerId:string|null
 type CourierReturn={refundId:string;orderId:string;directProviderId:string;bindingDigest:string;reverseProviderId:string;reverseTracking:string;
  kind:string;deliveredAt:Date;checkedAt:Date;receivedAt:Date;quantities:unknown};
 type RefundLine={orderLineId:string;quantity:number;disposition:string|null;decidedAt:Date|null;quarantineMovement:Movement|null;dispositionMovement:Movement|null};
-type Refund={id:string;sequence:number;kind:string;state:string;amountMinor:number;refundDelivery:boolean;createdAt:Date;observedAt:Date|null;reviewCode:string|null;providerRefundId:string|null;refundReceipt:Receipt|null;lines:RefundLine[];cdekReturn?:CourierReturn|null};
+type Refund={id:string;sequence:number;kind:string;state:string;amountMinor:number;refundDelivery:boolean;createdAt:Date;observedAt:Date|null;reviewCode:string|null;providerRefundId:string|null;refundReceipt:Receipt|null;lines:RefundLine[];cdekReturn?:CourierReturn|null;externalAdjudicationId?:string|null;externalAdjudication?:{id:string;orderId:string;providerRefundId:string;providerReceiptId:string;amountMinor:number;registeredAt:Date;confirmedAt:Date}|null};
 export type CommercialOperatorSource={id:string;state:string;currency:string;goodsMinor:number;feeMinor:number;totalMinor:number;warehouseId:string;warehouseLabel:string;receivingMethod:string;stageId:string|null;locationLabel:string;
  createdAt:Date;expiresAt:Date;paidAt:Date|null;closedAt:Date|null;paymentIntent:PaymentIntent|null;lines:Line[];fulfillment?:Fulfillment|null;handovers?:Handover[];refundIntents?:Refund[];cdekShipment?:CourierShipment|null};
 const orderLabels={HELD:'Заказ в резерве',FUNDS_CONFIRMED:'Поступление средств подтверждено',CANCELLED:'Заказ отменён',EXPIRED:'Срок резерва истёк',REFUNDED:'Возврат завершён',UNKNOWN:'Состояние заказа требует сверки'} as const;
@@ -166,7 +166,13 @@ function refundFacts(row:CommercialOperatorSource,stock:ReturnType<typeof stockS
   }
   if(amount!==refund.amountMinor||pre&&(seen.size!==row.lines.length||refund.amountMinor!==row.totalMinor||!!row.handovers?.length))valid=false;
   if(post&&stock.code!=='ISSUED'||refused&&(stock.code!=='CARRIER_TRANSFERRED'||!carrierProof)){valid=false;physicalReview=true;}
-  const registered=refund.state==='REGISTERED'&&row.paymentIntent?.state==='VERIFIED_PAID'&&!!refund.providerRefundId&&!!refund.observedAt&&receiptMatches(row,refund.refundReceipt,'REFUND',refund.amountMinor)&&refund.refundReceipt?.providerReceiptId!==refund.providerRefundId;
+  const external=refund.externalAdjudication;
+  const externalValid=!!external&&refund.externalAdjudicationId===refund.id&&external.id===refund.id&&external.orderId===row.id&&external.providerRefundId===refund.providerRefundId&&
+   external.providerReceiptId===refund.refundReceipt?.providerReceiptId&&external.amountMinor===refund.amountMinor&&
+   external.registeredAt.getTime()===refund.refundReceipt?.registeredAt.getTime()&&external.confirmedAt.getTime()===refund.observedAt?.getTime()&&
+   external.confirmedAt.getTime()===row.closedAt?.getTime()&&post&&refund.sequence===1&&refund.amountMinor===row.totalMinor&&row.state==='REFUNDED'&&['PICKUP','EVENT'].includes(row.receivingMethod);
+  const externalConsistent=(refund.externalAdjudicationId==null&&!external)||externalValid;
+  const registered=externalConsistent&&refund.state==='REGISTERED'&&row.paymentIntent?.state==='VERIFIED_PAID'&&!!refund.providerRefundId&&!!refund.observedAt&&receiptMatches(row,refund.refundReceipt,'REFUND',refund.amountMinor)&&refund.refundReceipt?.providerReceiptId!==refund.providerRefundId;
   if(refund.state==='REGISTERED'&&(!registered||pre&&!refused&&stock.code!=='RELEASED'))valid=false;
   if(!valid||!Object.hasOwn(refundStateLabels,refund.state)||['REVIEW','NOT_SENT','EXTERNAL_FISCAL_RECONCILIATION'].includes(refund.state)||refund.reviewCode)review=true;
   if(!registered)pending=true;
@@ -174,7 +180,7 @@ function refundFacts(row:CommercialOperatorSource,stock:ReturnType<typeof stockS
   if(registered&&valid){confirmedMinor+=refund.amountMinor;if(pendingDisposition)requiresDisposition=true;}requestedMinor+=refund.amountMinor;
   return {sequence:refund.sequence,kind:refused?'Возврат невручённой посылки':pre?'Полный до выдачи':post?'Возврат после выдачи':'Вид требует сверки',amountMinor:refund.amountMinor,quantity,
    state:valid&& (refund.state!=='REGISTERED'||registered)?known(refundStateLabels,refund.state,'REVIEW'):labelOf(refundStateLabels,'REVIEW'),createdAt:time(refund.createdAt),observedAt:time(refund.observedAt),
-   fiscalRegisteredAt:registered&&valid?time(refund.refundReceipt?.registeredAt):null,review:refund.reviewCode?known(refundReviewLabels,refund.reviewCode,'UNKNOWN'):null};
+   fiscalRegisteredAt:registered&&valid?time(refund.refundReceipt?.registeredAt):null,...(registered&&valid&&externalValid?{proofKind:'EXTERNAL' as const}:{}),review:refund.reviewCode?known(refundReviewLabels,refund.reviewCode,'UNKNOWN'):null};
  });
  if(confirmedMinor>row.totalMinor||requestedMinor>row.totalMinor||row.state==='REFUNDED'&&(confirmedMinor!==row.totalMinor||pending)||row.state!=='REFUNDED'&&confirmedMinor===row.totalMinor){review=true;financialReview=true;}
  const code=review?'REVIEW':pending?'IN_PROGRESS':confirmedMinor===row.totalMinor?'FULL_REGISTERED':confirmedMinor>0?'PARTIAL_REGISTERED':'NONE';

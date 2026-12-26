@@ -31,6 +31,7 @@ export const commercialOperatorOrderSelect={id:true,state:true,currency:true,goo
   carrierState:true,carrierStatus:true,carrierStatusAt:true,carrierCheckedAt:true,dispatchedAt:true,dispatchRequestKey:true,reviewCode:true,
   lines:{select:{orderId:true,orderLineId:true,quantity:true,movementId:true,movement:{select:movementSelect}}}}},
  refundIntents:{orderBy:{sequence:'asc'},select:{id:true,sequence:true,kind:true,state:true,amountMinor:true,refundDelivery:true,createdAt:true,observedAt:true,reviewCode:true,providerRefundId:true,refundReceipt:{select:receiptSelect},
+  externalAdjudicationId:true,externalAdjudication:{select:{id:true,orderId:true,providerRefundId:true,providerReceiptId:true,amountMinor:true,registeredAt:true,confirmedAt:true}},
   cdekReturn:{select:{refundId:true,orderId:true,directProviderId:true,bindingDigest:true,reverseProviderId:true,reverseTracking:true,kind:true,deliveredAt:true,checkedAt:true,receivedAt:true,quantities:true}},
   lines:{select:{orderLineId:true,quantity:true,disposition:true,decidedAt:true,quarantineMovement:{select:movementSelect},dispositionMovement:{select:movementSelect}}}}},
 } satisfies Prisma.MarketCommercialOrderSelect;

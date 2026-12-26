@@ -15,6 +15,8 @@ type Actor=AuthenticatedRequest['user'];
 type Tx=Prisma.TransactionClient;
 type CheckInput={requestKey:string;lineId:string;unitId:string;markCode:string};
 type ScopeInput=Pick<CheckInput,'lineId'|'unitId'>;
+type PlanInput={requestKey:string;orderId:string;checkKeys:string[]};
+type Plan=Prisma.MarketMarkedSettlementPlanGetPayload<{include:{units:{select:{checkKey:true}}}}>;
 type PrivatePolicy={register:AtolMarkedCashRegister;ownership:Pick<MarketChzTrueApiReadAdapter,'readStockStatus'|'matchesOwner'|'environment'|'source'>;storageKey:Buffer};
 type Check=Prisma.MarketMarkedSaleCheckGetPayload<Record<never,never>>;
 const transaction={isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted,timeout:20_000};
@@ -22,6 +24,7 @@ const ref=/^[A-Za-z0-9_-]{1,128}$/;
 const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const piotUuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const hash=/^[a-f0-9]{64}$/;
+const maxPlanUnits=100;
 const leaseMs=110_000; // longer than normal TrueAPI ownership + settings + verification deadlines
 const repeatDelayMs=30_000; // vendor cancellation guidance; same-key recovery is also rate bounded
 const blocked=()=>new ConflictException('Марку или заказ нужно сверить. Выдача не разрешена.');
@@ -69,6 +72,21 @@ function scopeInput(input:ScopeInput){
  if(!input||typeof input.lineId!=='string'||!ref.test(input.lineId)||typeof input.unitId!=='string'||!ref.test(input.unitId))throw hidden();
  return {lineId:input.lineId,unitId:input.unitId};
 }
+
+function planInput(input:PlanInput){
+ if(!input||typeof input.orderId!=='string'||!ref.test(input.orderId))throw hidden();
+ const key=requestKey(input.requestKey),checkKeys=input.checkKeys;
+ if(!Array.isArray(checkKeys)||checkKeys.length<1||checkKeys.length>maxPlanUnits||
+  checkKeys.some(k=>typeof k!=='string'||!uuid4.test(k))||new Set(checkKeys).size!==checkKeys.length)
+  throw new BadRequestException('Укажите отдельные проверки для всех единиц заказа.');
+ const keys=[...checkKeys].sort();
+ return {key,orderId:input.orderId,keys,inputDigest:markingHash(JSON.stringify(['usd-marked-plan-input-v1',key,input.orderId,keys]))};
+}
+function planView(row:Plan,state:'PLAN_READY'|'REVIEW'|'EXPIRED'){
+ return {requestKey:row.requestKey,orderId:row.orderId,state,unitCount:row.unitCount,totalMinor:row.totalMinor,
+  expiresAt:row.expiresAt.toISOString(),canDispatch:false as const,canIssue:false as const};
+}
+const planInclude={units:{select:{checkKey:true}}} as const;
 
 async function scope(tx:Tx,input:ScopeInput,options:PrivatePolicy){
  const route=await tx.marketCommercialOrderLine.findUnique({where:{id:input.lineId},select:{orderId:true,inventoryId:true,inventory:{select:{skuId:true,sku:{select:{productId:true}}}}}});
@@ -217,6 +235,9 @@ export class MarketMarkedSaleCheckService {
  async privateReceiptItem(tx:Tx,actor:Actor,rawKey:string){
   const options=this.policy(),key=requestKey(rawKey);
   await activeAdmin(tx,actor);
+  return (await this.receiptProof(tx,actor,key,options)).item;
+ }
+ private async receiptProof(tx:Tx,actor:Actor,key:string,options:PrivatePolicy){
   const known=await tx.marketMarkedSaleCheck.findUnique({where:{requestKey:key}});
   if(!known||known.operatorId!==actor.sub)throw hidden();
   const current=await scope(tx,known,options),now=await clock(tx);
@@ -224,8 +245,79 @@ export class MarketMarkedSaleCheckService {
   if(!proof||proof.requestKey!==key||proof.scopeHash!==current.context||proof.policyHash!==options.register.policyHash||
    proof.state!=='ALLOWED'||!proof.providerId||!proof.observedAt||!proof.piotRequestId||!proof.piotRequestTimestamp||
    !freshPiotObservation(proof.piotRequestTimestamp.getTime(),proof.observedAt.getTime(),now.getTime(),proof.createdAt.getTime()))throw blocked();
-  return atolMarkedReceiptItem({markCode:current.mark.full,unitMinor:current.line.priceMinor,description:current.line.title,vatCode:current.vatCode},
+  let item:ReturnType<typeof atolMarkedReceiptItem>;
+  try{item=atolMarkedReceiptItem({markCode:current.mark.full,unitMinor:current.line.priceMinor,description:current.line.title,vatCode:current.vatCode},
    {policyHash:proof.policyHash,unitMinor:current.line.priceMinor,codeHash:current.mark.codeHash,providerId:proof.providerId,
-    requestId:proof.piotRequestId,requestTimestampMs:proof.piotRequestTimestamp.getTime(),observedAtMs:proof.observedAt.getTime()},options.register.policyHash,now.getTime());
+    requestId:proof.piotRequestId,requestTimestampMs:proof.piotRequestTimestamp.getTime(),observedAtMs:proof.observedAt.getTime()},options.register.policyHash,now.getTime());}
+  catch{throw blocked();}
+  return {current,proof,item};
+ }
+
+ /** Local whole-order planning only. No marked settlement dispatch, receipt or stock write.
+  * An exact replay may be READY, EXPIRED or REVIEW; never permission to issue.
+  * The independent plan gate is deliberately unconfigured by default and has no HTTP/module binding.
+  */
+ async prepareSettlementPlan(actor:Actor,input:PlanInput){
+  const options=this.policy();
+  if(process.env.USD_MARKET_ACCEPTED_MARKED_SETTLEMENT_PLAN_POLICY_HASH!==options.register.policyHash)throw unavailable();
+  const parsed=planInput(input);
+  return this.db.$transaction(async tx=>{
+   await activeAdmin(tx,actor);
+   const [locked]=await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketCommercialOrder" WHERE id=${parsed.orderId} FOR UPDATE`;
+   if(!locked)throw hidden();
+   const prior=await tx.marketMarkedSettlementPlan.findUnique({where:{requestKey:parsed.key},include:planInclude});
+   if(prior){
+    if(prior.operatorId!==actor.sub||prior.orderId!==parsed.orderId)throw hidden();
+    if(prior.inputDigest!==parsed.inputDigest||prior.units.map(u=>u.checkKey).sort().join(',')!==parsed.keys.join(','))throw blocked();
+    if(prior.policyHash!==options.register.policyHash)return planView(prior,'REVIEW');
+    if((await clock(tx))>=prior.expiresAt)return planView(prior,'EXPIRED');
+    try{
+     const next=await this.planProof(tx,actor,parsed,options,prior.createdAt);
+     if(next.planDigest!==prior.planDigest||next.totalMinor!==prior.totalMinor||next.unitCount!==prior.unitCount||
+      next.expiresAt.getTime()!==prior.expiresAt.getTime())return planView(prior,'REVIEW');
+     return planView(prior,'PLAN_READY');
+    }catch(error){if(error instanceof ConflictException||error instanceof NotFoundException)return planView(prior,'REVIEW');throw error;}
+   }
+   const createdAt=await clock(tx);
+   if(await tx.marketMarkedSettlementPlan.findFirst({where:{orderId:parsed.orderId,expiresAt:{gt:createdAt}},select:{requestKey:true}}))throw blocked();
+   if(await tx.marketMarkedSettlementPlanUnit.count({where:{checkKey:{in:parsed.keys}}}))throw blocked();
+   const seal=await this.planProof(tx,actor,parsed,options,createdAt);
+   const prepared=await tx.marketMarkedSettlementPlan.create({data:{requestKey:parsed.key,orderId:parsed.orderId,operatorId:actor.sub,
+    policyHash:options.register.policyHash,inputDigest:parsed.inputDigest,createdAt,...seal,
+    units:{create:parsed.keys.map(checkKey=>({checkKey}))}},include:planInclude});
+   return planView(prepared,(await clock(tx))>=prepared.expiresAt?'EXPIRED':'PLAN_READY');
+  },transaction).catch(error=>{if(safeStore(error))throw blocked();throw error;});
+ }
+
+ private async planProof(tx:Tx,actor:Actor,parsed:ReturnType<typeof planInput>,options:PrivatePolicy,createdAt:Date){
+  const order=await tx.marketCommercialOrder.findUniqueOrThrow({where:{id:parsed.orderId},select:{id:true,goodsMinor:true,totalMinor:true,
+   lines:{take:maxPlanUnits+1,select:{id:true,quantity:true,priceMinor:true,subtotalMinor:true}}}});
+  const lines=new Map(order.lines.map(l=>[l.id,l]));
+  if(!lines.size||lines.size>maxPlanUnits||order.goodsMinor!==order.totalMinor||order.totalMinor<1||
+   order.lines.some(l=>!Number.isSafeInteger(l.priceMinor*l.quantity)||l.quantity<1||l.priceMinor<1||l.subtotalMinor!==l.quantity*l.priceMinor)||
+   order.lines.reduce((a,l)=>a+l.quantity,0)!==parsed.keys.length||order.lines.reduce((a,l)=>a+l.subtotalMinor,0)!==order.totalMinor)throw blocked();
+  const checks=await tx.marketMarkedSaleCheck.findMany({where:{requestKey:{in:parsed.keys}},select:{requestKey:true,unitId:true,lineId:true,operatorId:true,
+   line:{select:{orderId:true,inventory:{select:{id:true,skuId:true,sku:{select:{productId:true}}}}}}}});
+  if(checks.length!==parsed.keys.length||new Set(checks.map(c=>c.unitId)).size!==checks.length||
+   checks.some(c=>c.operatorId!==actor.sub||c.line.orderId!==order.id||!lines.has(c.lineId)))throw blocked();
+  const counts=new Map<string,number>(),evidence:unknown[][]=[];
+  let expires=createdAt.getTime()+markedPermissionAgeMs;
+  // Match row-lock hierarchy: product → SKU → inventory → unit, ordered across all lines.
+  const lockKey=(c:typeof checks[number])=>[c.line.inventory.sku.productId,c.line.inventory.skuId,c.line.inventory.id,c.unitId].join('\0');
+  checks.sort((a,b)=>lockKey(a)<lockKey(b)?-1:lockKey(a)>lockKey(b)?1:0);
+  for(const check of checks){
+   const {current,proof,item}=await this.receiptProof(tx,actor,check.requestKey,options);
+   if(current.line.order.id!==order.id||current.line.id!==check.lineId||current.unit.id!==check.unitId)throw blocked();
+   counts.set(check.lineId,(counts.get(check.lineId)??0)+1);
+   expires=Math.min(expires,proof.piotRequestTimestamp!.getTime()+markedPermissionAgeMs,proof.observedAt!.getTime()+markedPermissionAgeMs);
+   // Only the digest of transient mark-bearing data is retained. The plan is never a fiscal payload.
+   evidence.push([check.requestKey,proof.scopeHash,markingHash(JSON.stringify(item)),proof.providerId,proof.observedAt!.getTime()]);
+  }
+  if(order.lines.some(l=>counts.get(l.id)!==l.quantity)||(await clock(tx)).getTime()>=expires)throw blocked();
+  evidence.sort((a,b)=>String(a[0])<String(b[0])?-1:1);
+  const unitCount=parsed.keys.length,totalMinor=order.totalMinor,expiresAt=new Date(expires);
+  const planDigest=markingHash(JSON.stringify(['usd-marked-settlement-plan-v1',parsed.inputDigest,options.register.policyHash,
+   actor.sub,totalMinor,unitCount,createdAt.getTime(),expires,evidence]));
+  return {unitCount,totalMinor,expiresAt,planDigest};
  }
 }

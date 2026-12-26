@@ -6,7 +6,11 @@ import {isDeepStrictEqual} from 'node:util';
 // Provider idempotency is limited to 24 h; neither timeout nor absence in a list permits a new POST.
 // https://yookassa.ru/developers/using-api/interaction-format
 const ORIGIN='https://api.yookassa.ru/v3';
-const RETURN_ORIGIN='https://app.usd-russia.ru';
+/** The checkout lives inside USD at the canonical apex, never a separate merchant subdomain.
+ * The previous app host is recognized ONLY in persisted historical snapshots, to keep their digest unchanged. */
+export const LIVE_MARKET_RETURN_ORIGIN='https://usd-russia.ru' as const;
+export const LEGACY_MARKET_RETURN_ORIGIN='https://app.usd-russia.ru' as const;
+const historicalReturnOrigin=(origin:unknown)=>origin===LIVE_MARKET_RETURN_ORIGIN||origin===LEGACY_MARKET_RETURN_ORIGIN;
 const maxAmount=100_100_000; // local bound, in minor RUB units; merchant limits can be stricter
 const uuid4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const providerKey=/^[A-Za-z0-9_-]{1,128}$/;
@@ -64,8 +68,18 @@ function integer(value:unknown,min:number,max:number):value is number{return typ
 function hasControl(value:string){return [...value].some(char=>{const code=char.codePointAt(0)!;return code<32||code===127;});}
 function plainText(value:unknown,max:number):value is string{return typeof value==='string'&&value.length>=1&&value.length<=max&&value.trim()===value&&!hasControl(value);}
 function freeze<T>(value:T):Frozen<T>{if(typeof value==='object'&&value!==null){for(const inner of Object.values(value))freeze(inner);Object.freeze(value);}return value as Frozen<T>;}
-function fiscalPolicy(raw:Frozen<LiveMerchantPolicy>):LiveMerchantPolicy{
- ensure(raw&&matches(raw.shopId,shopKey)&&['avanpost','yoo_receipt'].includes(raw.fiscalProvider)&&integer(raw.taxSystemCode,1,6)&&matches(raw.policyVersion,providerKey)&&raw.returnOrigin===RETURN_ORIGIN);
+/** Same exact non-routing merchant policy for independent read evidence. The only
+ * tolerated routing change is the former known USD app host to the canonical apex.
+ * This does not normalize or replace the original merchant object or authorize a write. */
+export function sameLiveMerchantPolicyForEvidence(original:Readonly<LiveMerchantPolicy>,configured:Readonly<LiveMerchantPolicy>){
+ try{
+  const prior=fiscalPolicy(original),current=fiscalPolicy(configured,'current');
+  return prior.shopId===current.shopId&&prior.fiscalProvider===current.fiscalProvider&&
+   prior.taxSystemCode===current.taxSystemCode&&prior.policyVersion===current.policyVersion;
+ }catch{return false;}
+}
+function fiscalPolicy(raw:Frozen<LiveMerchantPolicy>,mode:'snapshot'|'current'='snapshot'):LiveMerchantPolicy{
+ ensure(raw&&matches(raw.shopId,shopKey)&&['avanpost','yoo_receipt'].includes(raw.fiscalProvider)&&integer(raw.taxSystemCode,1,6)&&matches(raw.policyVersion,providerKey)&&(mode==='current'?raw.returnOrigin===LIVE_MARKET_RETURN_ORIGIN:historicalReturnOrigin(raw.returnOrigin)));
  return {shopId:raw.shopId,fiscalProvider:raw.fiscalProvider,taxSystemCode:raw.taxSystemCode,policyVersion:raw.policyVersion,returnOrigin:raw.returnOrigin};
 }
 function customerReceipt(raw:Frozen<LivePaymentInput['customer']>):LivePaymentInput['customer']{
@@ -116,7 +130,7 @@ function verifiedSnapshot(raw:LivePaymentIntent,config:LiveMerchantPolicy,mode:'
  const clean=prepareLivePayment(raw);
  // A historical intent remains legitimate after the fiscal policy changes. Only new writes require the
  // whole current policy; reads bind the same merchant plus the intact historical quote/fiscal digest.
- ensure(isDeepStrictEqual(clean,raw)&&clean.merchant.shopId===config.shopId&&(mode==='read'||isDeepStrictEqual(clean.merchant,config)));
+ ensure(isDeepStrictEqual(clean,raw)&&clean.merchant.shopId===config.shopId&&(mode==='read'||(clean.merchant.returnOrigin===LIVE_MARKET_RETURN_ORIGIN&&isDeepStrictEqual(clean.merchant,config))));
  return clean;
 }
 type FiscalWindow=Pick<LiveFiscalOperationInput,'operationId'|'sourceId'|'sourceAtMs'|'preparedAtMs'|'dispatchUntilMs'>;
@@ -204,10 +218,11 @@ type ReceiptMode='full_prepayment'|'full_payment';
 function fiscalWireItems(lines:readonly Frozen<LiveReceiptLine>[],mode:ReceiptMode){return lines.map(l=>({description:l.description,quantity:l.quantity.toFixed(3),amount:money(l.unitMinor),vat_code:l.vatCode,payment_subject:l.paymentSubject,payment_mode:mode}));}
 function wireItems(i:LivePaymentIntent){return fiscalWireItems(i.lines,'full_prepayment');}
 function paymentBody(i:LivePaymentIntent){
+ ensure(i.merchant.returnOrigin===LIVE_MARKET_RETURN_ORIGIN);
  // Native receipts ignore tax_system_code; don't transmit it as if it were the active tax regime.
  // Keep the approved regime in the immutable policy and check the returned value if it exists.
  // https://yookassa.ru/developers/api (Receipt.tax_system_code)
- return {amount:money(i.totalMinor),capture:true,confirmation:{type:'redirect',return_url:RETURN_ORIGIN+'/market/orders/'+encodeURIComponent(i.orderId)},
+ return {amount:money(i.totalMinor),capture:true,confirmation:{type:'redirect',return_url:LIVE_MARKET_RETURN_ORIGIN+'/market/orders/'+encodeURIComponent(i.orderId)},
   description:'Заказ USD '+i.orderId.slice(0,116),metadata:metadata(i),receipt:{customer:i.customer,items:wireItems(i)}};
 }
 function sameMetadata(raw:unknown,i:LivePaymentIntent){const m=record(raw);return Object.entries(metadata(i)).every(([k,v])=>m[k]===v);}
@@ -322,7 +337,7 @@ export class LiveYooKassaMerchant{
  private readonly policy:LiveMerchantPolicy;
  readonly #auth:string;
  constructor(config:LiveMerchantConfig,private readonly http:typeof fetch=fetch,private readonly clock:()=>number=Date.now){
-  try{this.policy=freeze(fiscalPolicy(config));}catch{configInvalid();}
+  try{this.policy=freeze(fiscalPolicy(config,'current'));}catch{configInvalid();}
   // Use exclusively a merchant-generated live key. The authoritative distinction is also checked with GET /me (test:false).
   if(!matches(config.secret,/^live_[A-Za-z0-9_-]{8,256}$/))configInvalid();
   this.#auth='Basic '+Buffer.from(config.shopId+':'+config.secret,'utf8').toString('base64');

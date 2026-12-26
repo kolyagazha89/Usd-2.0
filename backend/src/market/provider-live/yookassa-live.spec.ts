@@ -1,11 +1,11 @@
 import {describe,expect,it,jest} from '@jest/globals';
-import {prepareLivePayment,LiveYooKassaMerchant,type LivePaymentInput,type LivePaymentIntent,type LiveMerchantConfig} from './yookassa-live';
+import {LEGACY_MARKET_RETURN_ORIGIN,LIVE_MARKET_RETURN_ORIGIN,sameLiveMerchantPolicyForEvidence,prepareLivePayment,LiveYooKassaMerchant,type LivePaymentInput,type LivePaymentIntent,type LiveMerchantConfig} from './yookassa-live';
 
 const now=Date.parse('2026-12-26T00:00:00.000Z');
 const op='3fa85f64-5717-4562-b3fc-2c963f66afa6';
 const paymentId='24e89cb0-000f-5000-9000-1de77fa0d6df';
 const receiptId='rt-2da5c87d-0384-50e8-a7f3-8d5646dd9e10';
-const policy={shopId:'100500',fiscalProvider:'yoo_receipt',taxSystemCode:2,policyVersion:'approved-v1',returnOrigin:'https://app.usd-russia.ru'} as const;
+const policy={shopId:'100500',fiscalProvider:'yoo_receipt',taxSystemCode:2,policyVersion:'approved-v1',returnOrigin:'https://usd-russia.ru'} as const;
 const config:LiveMerchantConfig={...policy,secret:'live_fixture_not_a_real_secret'};
 function input():LivePaymentInput{return {version:1,orderId:'order-001',operationId:op,quoteVersion:3,preparedAtMs:now,expiresAtMs:now+60_000,
  receiving:{method:'COURIER',warehouseId:'wh-1',deliveryQuoteId:'quote-1'},merchant:policy,customer:{email:'fixture@example.invalid',phone:'+79000000000'},currency:'RUB',goodsMinor:20000,feeMinor:3000,totalMinor:23000,
@@ -47,8 +47,38 @@ describe('live YooKassa immutable payment foundation',()=>{
   const i=prepare(),p=payment(i),t=transport(me,p,p),m=new LiveYooKassaMerchant(config,t.http,clock());expect(await m.dispatch(i)).toMatchObject({state:'SUCCEEDED',providerId:paymentId,capturedAtMs:now+1000});
   expect(t.calls.map(c=>[c.init.method,c.url])).toEqual([['GET','https://api.yookassa.ru/v3/me'],['POST','https://api.yookassa.ru/v3/payments'],['GET','https://api.yookassa.ru/v3/payments/'+paymentId]]);
   const {init}=t.calls[1];const headers=new Headers(init.headers);expect(headers.get('Idempotence-Key')).toBe(op);expect(headers.get('authorization')).toBe('Basic '+Buffer.from(config.shopId+':'+config.secret).toString('base64'));expect(init.redirect).toBe('error');
-  expect(JSON.parse(String(init.body))).toEqual({amount:{currency:'RUB',value:'230.00'},capture:true,confirmation:{type:'redirect',return_url:policy.returnOrigin+'/market/orders/order-001'},description:'Заказ USD order-001',metadata:{market_order_id:i.orderId,market_attempt_id:op,market_quote_digest:i.digest},receipt:{customer:{email:'fixture@example.invalid',phone:'79000000000'},items:expect.arrayContaining([{description:'Держатель USD',quantity:'2.000',amount:{value:'100.00',currency:'RUB'},vat_code:11,payment_subject:'commodity',payment_mode:'full_prepayment'},{description:'Доставка заказа',quantity:'1.000',amount:{value:'30.00',currency:'RUB'},vat_code:1,payment_subject:'service',payment_mode:'full_prepayment'}])}});
+  expect(JSON.parse(String(init.body))).toEqual({amount:{currency:'RUB',value:'230.00'},capture:true,confirmation:{type:'redirect',return_url:'https://usd-russia.ru/market/orders/order-001'},description:'Заказ USD order-001',metadata:{market_order_id:i.orderId,market_attempt_id:op,market_quote_digest:i.digest},receipt:{customer:{email:'fixture@example.invalid',phone:'79000000000'},items:expect.arrayContaining([{description:'Держатель USD',quantity:'2.000',amount:{value:'100.00',currency:'RUB'},vat_code:11,payment_subject:'commodity',payment_mode:'full_prepayment'},{description:'Доставка заказа',quantity:'1.000',amount:{value:'30.00',currency:'RUB'},vat_code:1,payment_subject:'service',payment_mode:'full_prepayment'}])}});
  });
+ it('retains the exact previously saved app-origin digest for read/recovery, but never sends a new payment from it',async()=>{
+  const old=prepareLivePayment({...input(),merchant:{...policy,returnOrigin:LEGACY_MARKET_RETURN_ORIGIN}});
+  // Fixed digest from the predecessor implementation, not derived from canonical replacement.
+  expect(old.digest).toBe('ee0d024dc9ba1f4e2c92e55ad0b0b1899e43236e25fcaa2ced1293e835c92b0c');
+  expect(prepareLivePayment(old)).toEqual(old);expect(old.digest).not.toBe(prepare().digest);
+  const blocked=transport();expect(()=>new LiveYooKassaMerchant({...config,returnOrigin:LEGACY_MARKET_RETURN_ORIGIN},blocked.http,clock())).toThrow('INVALID_CONFIG');
+  await expect(new LiveYooKassaMerchant(config,blocked.http,clock()).dispatch(old)).rejects.toMatchObject({code:'NOT_SENT'});
+  const tampered={...old,merchant:{...old.merchant,returnOrigin:LIVE_MARKET_RETURN_ORIGIN}};
+  await expect(new LiveYooKassaMerchant(config,blocked.http,clock()).dispatch(tampered)).rejects.toMatchObject({code:'NOT_SENT'});
+  expect(await new LiveYooKassaMerchant(config,blocked.http,clock()).readPayment(tampered,paymentId)).toMatchObject({state:'UNKNOWN'});
+  expect(blocked.calls).toHaveLength(0);
+  const p=payment(old),read=transport(me,p),lost=transport(me,{type:'list',items:[p]},p);
+  expect(await new LiveYooKassaMerchant(config,read.http,clock()).readPayment(old,paymentId)).toMatchObject({state:'SUCCEEDED',providerId:paymentId});
+  expect(await new LiveYooKassaMerchant(config,lost.http,clock()).recoverPayment(old)).toMatchObject({state:'SUCCEEDED',providerId:paymentId});
+  expect([...read.calls,...lost.calls].every(c=>c.init.method==='GET')).toBe(true);
+  const mismatch=transport(me,payment(prepare()));expect(await new LiveYooKassaMerchant(config,mismatch.http,clock()).readPayment(old,paymentId)).toMatchObject({state:'UNKNOWN'});
+ });
+ it('read-only evidence matching permits only the known old origin while retaining exact merchant fiscal fields',()=>{
+  expect(sameLiveMerchantPolicyForEvidence(policy,policy)).toBe(true);
+  expect(sameLiveMerchantPolicyForEvidence({...policy,returnOrigin:LEGACY_MARKET_RETURN_ORIGIN},policy)).toBe(true);
+  for(const other of [{shopId:'999'},{policyVersion:'new-policy'},{taxSystemCode:3},{fiscalProvider:'avanpost' as const},
+   {returnOrigin:'https://market.usd-russia.ru'},{returnOrigin:LIVE_MARKET_RETURN_ORIGIN+'/'},{returnOrigin:'https://usd-russia.ru.evil.invalid'}])
+   expect(sameLiveMerchantPolicyForEvidence({...policy,...other},policy)).toBe(false);
+  expect(sameLiveMerchantPolicyForEvidence(policy,{...policy,returnOrigin:LEGACY_MARKET_RETURN_ORIGIN})).toBe(false);
+ });
+ it.each(['https://market.usd-russia.ru','https://usd-russia.ru/','https://usd-russia.ru:443','https://usd-russia.ru.evil.invalid','https://attacker@usd-russia.ru','http://usd-russia.ru','https://usd-russia.ru/?next=x'])(
+  'refuses a different current or historical origin %s',origin=>{
+   const t=transport();expect(()=>prepareLivePayment({...input(),merchant:{...policy,returnOrigin:origin}})).toThrow('INVALID_INTENT');
+   expect(()=>new LiveYooKassaMerchant({...config,returnOrigin:origin},t.http,clock())).toThrow('INVALID_CONFIG');expect(t.calls).toHaveLength(0);
+  });
  it('refuses oversized or corrupt JSON response without leaking provider body',async()=>{
   const i=prepare();for(const malformed of [new Response('x'.repeat(512*1024+1)),new Response('{bad-json'),new Response(null,{status:200})]){
    const t=transport(me,malformed);expect(await new LiveYooKassaMerchant(config,t.http,clock()).dispatch(i)).toMatchObject({state:'UNKNOWN',providerId:null});expect(t.calls).toHaveLength(2);}

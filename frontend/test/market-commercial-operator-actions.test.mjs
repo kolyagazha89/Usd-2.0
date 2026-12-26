@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readCommercialActionState,selectCommercialReturnLines,custodyReadbackPath,isRecordedCustody,marketCommercialAdminAvailable} from '../src/market/market-commercial-operator-actions-model.ts';
+import {readCommercialActionState,selectCommercialReturnLines,custodyReadbackPath,isRecordedCustody,isCustodyAttempt,marketCommercialAdminAvailable} from '../src/market/market-commercial-operator-actions-model.ts';
 import {readCommercialPickupQr,makeCommercialPickupQr,readMarketPickupProof} from '../src/market/market-pickup-proof-model.ts';
 import {venueEntryCode} from '../src/admin/venue-entry-code.ts';
 const orderRef='a3f9f11d-3323-4635-be91-fb31a6e2aff2',requestKey='a3f9f12d-3323-4635-be91-fb31a6e2aff2';
@@ -47,4 +47,19 @@ test('external refund diagnostic is explicitly advertised as a read-only action,
  assert.deepEqual(readCommercialActionState(fixture),fixture);
  for(const fields of [{dispatch:true},{reconcile:true},{dispositionLineIds:['a']},{externalEvidence:'true'}])
   assert.equal(readCommercialActionState({...fixture,refunds:[{...fixture.refunds[0],...fields}]}),null);
+});
+
+test('external ledger action requires a separate affirmative server flag and cannot overlap custody/dispatch',()=>{
+ const external={id:'ref',sequence:1,dispatch:false,reconcile:false,externalEvidence:true,externalAdjudicationAvailable:true,dispositionLineIds:[]};
+ assert.ok(readCommercialActionState({...actions,refunds:[external]}));
+ for(const change of [{externalEvidence:false},{externalEvidence:undefined},{externalAdjudicationAvailable:'yes'},{dispatch:true},{reconcile:true},{dispositionLineIds:['a']}])
+  assert.equal(readCommercialActionState({...actions,refunds:[{...external,...change}]}),null);
+ assert.ok(readCommercialActionState({...actions,refunds:[{...external,externalAdjudicationAvailable:undefined}]}));
+});
+test('external adjudication journal only holds scoped identifiers, amount for readback, and the original UUIDv4',()=>{
+ const attempt={orderRef,requestKey,action:'EXTERNAL_REFUND_ADJUDICATION',refundId:'refund-1',amountMinor:22500};
+ assert.ok(isCustodyAttempt(attempt));
+ assert.equal(custodyReadbackPath(attempt),`/market/admin/commercial/orders/${orderRef}/refunds/refund-1/external-evidence/submitted/${requestKey}`);
+ for(const change of [{requestKey:'no'},{refundId:undefined},{lineId:'a'},{amountMinor:0},{amountMinor:'22500'},{providerReceiptId:'secret'}])
+  assert.ok(!isCustodyAttempt({...attempt,...change}));
 });

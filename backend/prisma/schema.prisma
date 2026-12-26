@@ -92,6 +92,7 @@ model User {
   marketMarkingClaims MarketMarkedUnitClaim[]
   marketMarkingVerifications MarketMarkedVerification[]
   marketMarkedSaleChecks MarketMarkedSaleCheck[]
+  marketMarkedSettlementPlans MarketMarkedSettlementPlan[]
   marketMarkedReceiptProofs MarketMarkedReceiptProof[]
   marketSkuFiscalApprovals MarketSkuFiscalApproval[]
   marketIssueGrants           MarketIssueGrant[]
@@ -2669,6 +2670,7 @@ model MarketCommercialOrder {
   fiscalReceipts  MarketCommercialFiscalReceipt[]
   refundIntents MarketCommercialRefundIntent[]
   cdekShipment MarketCommercialCdekShipment?
+  markedSettlementPlans MarketMarkedSettlementPlan[]
 
   @@unique([ownerId, requestKey])
   @@index([state, expiresAt, id])
@@ -3381,6 +3383,7 @@ model MarketCommercialFiscalReceipt {
   prepayment            MarketCommercialFulfillment? @relation("CommercialPrepaymentReceipt")
   settlement            MarketCommercialHandover? @relation("CommercialSettlementReceipt")
   refund MarketCommercialRefundIntent? @relation("CommercialRefundReceipt")
+  externalAdjudication MarketCommercialExternalRefundProof?
 
   @@unique([shopId, providerReceiptId])
   @@unique([fiscalStorageNumber, fiscalDocumentNumber])
@@ -3519,16 +3522,47 @@ model MarketCommercialRefundIntent {
   providerRefundId String? @unique @db.VarChar(128)
   refundReceiptId String? @unique
   registeredProof Json?
+  externalAdjudicationId String? @unique
   reviewCode String? @db.VarChar(64)
   order MarketCommercialOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
   operator User? @relation("CommercialRefundOperator",fields:[operatorId],references:[id],onDelete:SetNull)
   refundReceipt MarketCommercialFiscalReceipt? @relation("CommercialRefundReceipt",fields:[refundReceiptId],references:[id],onDelete:Restrict)
   cdekReturn MarketCommercialCdekReturn?
+  externalAdjudication MarketCommercialExternalRefundProof? @relation(fields:[externalAdjudicationId],references:[id],onDelete:Restrict)
   lines MarketCommercialRefundLine[]
 
   @@unique([orderId,sequence])
   @@unique([orderId,requestKey])
   @@index([state,createdAt,id])
+}
+
+// Independent, immutable evidence of a complete external cash/fiscal operation.
+// This row is an adjudication, NOT a provider dispatch claim or a stock movement.
+model MarketCommercialExternalRefundProof {
+  id String @id
+  orderId String
+  requestKey String @unique @db.VarChar(36)
+  actorId String
+  bindingDigest String @db.VarChar(64)
+  classificationDigest String @db.VarChar(64)
+  observationRef String @db.VarChar(128)
+  ledgerRef String @db.VarChar(128)
+  policyVersion String @db.VarChar(128)
+  providerRefundId String @unique @db.VarChar(128)
+  receiptId String @unique
+  providerReceiptId String @db.VarChar(128)
+  amountMinor Int
+  providerCreatedAt DateTime @db.Timestamptz(3)
+  registeredAt DateTime @db.Timestamptz(3)
+  observedAt DateTime @db.Timestamptz(3)
+  confirmedAt DateTime @db.Timestamptz(3)
+  fiscalStorageNumber String @db.VarChar(32)
+  fiscalDocumentNumber String @db.VarChar(32)
+  fiscalAttribute String @db.VarChar(32)
+  reportedTaxSystemCode Int
+  evidenceDigest String @db.VarChar(64)
+  receipt MarketCommercialFiscalReceipt @relation(fields:[receiptId],references:[id],onDelete:Restrict)
+  refund MarketCommercialRefundIntent?
 }
 
 model MarketCommercialRefundLine {
@@ -3571,11 +3605,40 @@ model MarketMarkedSaleCheck {
   unit                 MarketMarkedUnit @relation(fields:[unitId],references:[id],onDelete:Restrict)
   line                 MarketCommercialOrderLine @relation(fields:[lineId],references:[id],onDelete:Restrict)
   operator             User? @relation(fields:[operatorId],references:[id],onDelete:SetNull)
+  settlementPlanUnit   MarketMarkedSettlementPlanUnit?
 
   @@unique([unitId,sequence])
   @@unique([piotRequestId,piotRequestTimestamp])
   @@index([lineId,createdAt])
   @@index([operatorId])
+}
+
+// Local, append-only planning envelope. No receipt, dispatch, issue, or stock state follows from this record.
+model MarketMarkedSettlementPlan {
+  requestKey String @id @db.VarChar(36)
+  orderId String
+  operatorId String?
+  inputDigest String @db.VarChar(64)
+  planDigest String @db.VarChar(64)
+  policyHash String @db.VarChar(64)
+  totalMinor Int
+  unitCount Int
+  createdAt DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  order MarketCommercialOrder @relation(fields:[orderId],references:[id],onDelete:Restrict)
+  operator User? @relation(fields:[operatorId],references:[id],onDelete:SetNull)
+  units MarketMarkedSettlementPlanUnit[]
+  @@index([orderId,expiresAt])
+  @@index([operatorId])
+}
+
+// A fresh per-unit verification may belong to exactly one recorded plan, even after expiry.
+model MarketMarkedSettlementPlanUnit {
+  checkKey String @id @db.VarChar(36)
+  planKey String @db.VarChar(36)
+  check MarketMarkedSaleCheck @relation(fields:[checkKey],references:[requestKey],onDelete:Restrict)
+  plan MarketMarkedSettlementPlan @relation(fields:[planKey],references:[requestKey],onDelete:Restrict)
+  @@index([planKey])
 }
 
 // CDEK shipment, its provider evidence and local physical custody are separate from

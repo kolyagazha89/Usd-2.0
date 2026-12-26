@@ -1,10 +1,10 @@
-import type {LiveMerchantConfig} from './provider-live/yookassa-live';
+import {LIVE_MARKET_RETURN_ORIGIN,type LiveMerchantConfig} from './provider-live/yookassa-live';
 
 type Env=Readonly<Record<string,string|undefined>>;
 const syntheticFlags=['USD_VENUE_LAN_MODE','USD_SYNTHETIC_CANDIDATE','USD_MARKET_SANDBOX_CHECKOUT_ENABLED',
  'USD_MARKET_SYNTHETIC_OFFLINE_ENABLED','USD_MARKET_SYNTHETIC_PICKUP_PROOF_ENABLED','USD_MARKET_SYNTHETIC_TRANSFER_DOCUMENTS_ENABLED','USD_CDEK_ORDER_PREVIEW'];
 const off=(value:string|undefined)=>value===undefined||value===''||value==='false';
-const origin='https://app.usd-russia.ru' as const;
+const origin=LIVE_MARKET_RETURN_ORIGIN;
 const nonempty=(value:string|undefined,max:number):value is string=>typeof value==='string'&&value.length>0&&value.length<=max&&value.trim()===value&&!/[\u0000-\u0020\u007f]/u.test(value);
 /** Existing real orders remain readable during maintenance, but never on synthetic/LAN. */
 export function commercialHistoryAllowed(env:Env=process.env){

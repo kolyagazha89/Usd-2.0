@@ -22,7 +22,7 @@ const orders=new MarketCommercialOrderService(db,undefined,{load:async(tx,ids,fe
 const user=(sub,role='PARTICIPANT')=>({sub,role});
 const admin=user('fulfillment-admin','ADMIN'),otherAdmin=user('fulfillment-second-admin','ADMIN'),buyer=user('fulfillment-buyer'),other=user('fulfillment-other-buyer');
 const policy={catalogTitle:'USD',catalogIntro:'',storefrontPaused:false,reserveMinutes:5,paymentProvider:'YOOKASSA'};
-const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://app.usd-russia.ru'};
+const merchantPolicy={shopId:'1001000',fiscalProvider:'yoo_receipt',taxSystemCode:1,policyVersion:'approved-v1',returnOrigin:'https://usd-russia.ru'};
 const status=n=>e=>e.getStatus?.()===n;
 const amount=48000;
 let fixtureNo=0;

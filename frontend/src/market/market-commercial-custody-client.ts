@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {apiGet,apiPostOnce} from '../api';
 import {custodyReadbackPath,isCustodyAttempt,isRecordedCustody,type CustodyAttempt} from './market-commercial-operator-actions-model';
+import {readExternalRefundReceipt} from './market-external-refund-evidence-model';
 import {responseStatus} from './market-pickup-proof-model';
 
 const journal='usd.market.custody-request.v1:';
@@ -14,26 +15,52 @@ function release(storageKey:string,attempt:CustodyAttempt){
 }
 export function useCommercialCustodyJournal(operatorId:string,orderRef:string,onRecorded:()=>void){
  const storageKey=key(operatorId,orderRef);
- const [pending,setPending]=useState<CustodyAttempt|null>(()=>read(storageKey)),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [pending,setPending]=useState<CustodyAttempt|null>(()=>read(storageKey)),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[externalRetryableKey,setExternalRetryableKey]=useState<string|null>(null);
  const active=useRef(false),inFlight=useRef(false),authorized=useRef(true),callback=useRef(onRecorded);
  callback.current=onRecorded;
  useEffect(()=>{
-  const sync=(event:StorageEvent)=>{if(event.key===storageKey||event.key===null)setPending(read(storageKey));};
-  const leave=()=>{authorized.current=false;setPending(null);setBusy(false);setMessage('Сеанс изменился. Откройте заказ заново.');};
+  const sync=(event:StorageEvent)=>{if(event.key===storageKey||event.key===null){setPending(read(storageKey));setExternalRetryableKey(null);}};
+  const leave=()=>{authorized.current=false;setPending(null);setExternalRetryableKey(null);setBusy(false);setMessage('Сеанс изменился. Откройте заказ заново.');};
   active.current=true;
   window.addEventListener('storage',sync);window.addEventListener('usd:auth-context-changed',leave);
   return()=>{active.current=false;window.removeEventListener('storage',sync);window.removeEventListener('usd:auth-context-changed',leave);};
  },[storageKey]);
  async function verify(attempt:CustodyAttempt){
+  const external=attempt.action==='EXTERNAL_REFUND_ADJUDICATION';
+  if(active.current&&authorized.current)setExternalRetryableKey(null);
   try{
-   if(!isRecordedCustody(await apiGet<unknown>(custodyReadbackPath(attempt))))throw new Error('No recorded custody outcome');
+   const raw=await apiGet<unknown>(custodyReadbackPath(attempt));
+   if(external?!readExternalRefundReceipt(raw,orderRef,attempt.refundId!,attempt.amountMinor!):!isRecordedCustody(raw))throw new Error('No recorded outcome');
    release(storageKey,attempt);
-   if(active.current&&authorized.current){setPending(null);setMessage('Сервер подтвердил операцию. Не повторяйте её.');callback.current();}
+   if(active.current&&authorized.current){setPending(null);setMessage(external?'Внешний возврат и чек учтены в USD. Нового перечисления не было. Товар остаётся в карантине до отдельного решения.':'Сервер подтвердил операцию. Не повторяйте её.');callback.current();}
    return true;
-  }catch{
-   if(active.current&&authorized.current)setMessage('Запись не подтверждена. Не повторяйте операцию и не передавайте товар повторно до сверки.');
+  }catch(error){
+   if(active.current&&authorized.current){
+    if(external){
+     if(responseStatus(error)===404)setExternalRetryableKey(attempt.requestKey);
+     setMessage('Запись внешнего возврата не подтверждена. Сначала сверьте запись по тому же номеру. Не отправляйте деньги и не меняйте остатки.');
+    }else setMessage('Запись не подтверждена. Не повторяйте операцию и не передавайте товар повторно до сверки.');
+   }
    return false;
   }
+ }
+ function externalPath(attempt:CustodyAttempt){return custodyReadbackPath(attempt).split('/submitted/')[0];}
+ // Only an explicit operator retry after readback absence can reuse the saved
+ // key. A timeout or invalid receipt does not authorize a retry; there is never
+ // a fresh key for an unresolved attempt.
+ async function retryExternal(attempt:CustodyAttempt){
+  if(inFlight.current||!authorized.current||document.hidden||attempt.action!=='EXTERNAL_REFUND_ADJUDICATION'||attempt.requestKey!==externalRetryableKey||
+   JSON.stringify(attempt)!==JSON.stringify(read(storageKey)))return;
+  inFlight.current=true;setBusy(true);setMessage('');setExternalRetryableKey(null);
+  try{
+   const send=async()=>{
+    if(!active.current||!authorized.current||document.hidden||JSON.stringify(attempt)!==JSON.stringify(read(storageKey)))return;
+    try{await apiPostOnce<unknown>(externalPath(attempt),{requestKey:attempt.requestKey});}catch{/* only exact receipt resolves uncertainty */}
+    if(authorized.current)await verify(attempt);
+   };
+   if(navigator.locks)await navigator.locks.request(storageKey,send);else await send();
+  }catch{if(active.current&&authorized.current)setMessage('Операция ожидает сверки. Не создавайте другой номер запроса.');}
+  finally{inFlight.current=false;if(active.current&&authorized.current)setBusy(false);}
  }
  async function reconcile(){
   const attempt=read(storageKey);
@@ -42,7 +69,8 @@ export function useCommercialCustodyJournal(operatorId:string,orderRef:string,on
   try{await verify(attempt);}finally{inFlight.current=false;if(active.current&&authorized.current)setBusy(false);}
  }
  async function run(attempt:CustodyAttempt,path:string,body:Record<string,unknown>){
-  if(inFlight.current||!authorized.current||document.hidden||!operatorId||attempt.orderRef!==orderRef||!isCustodyAttempt(attempt))return;
+  if(inFlight.current||!authorized.current||document.hidden||!operatorId||attempt.orderRef!==orderRef||!isCustodyAttempt(attempt)||
+   attempt.action==='EXTERNAL_REFUND_ADJUDICATION'&&(path!==externalPath(attempt)||Object.keys(body).length>0))return;
   inFlight.current=true;setBusy(true);setMessage('');
   try{
    // Lock the local journal across tabs before writing. Older browsers are still
@@ -56,7 +84,7 @@ export function useCommercialCustodyJournal(operatorId:string,orderRef:string,on
    };
    let canSend=false;
    try{canSend=navigator.locks?await navigator.locks.request(storageKey,start):start();}
-   catch{if(active.current&&authorized.current)setMessage('Не удалось сохранить номер операции на этом устройстве. Товар не списан. Проверьте настройки хранения браузера.');return;}
+   catch{if(active.current&&authorized.current)setMessage(attempt.action==='EXTERNAL_REFUND_ADJUDICATION'?'Не удалось сохранить номер операции на этом устройстве. Запрос не отправлен. Проверьте настройки хранения браузера.':'Не удалось сохранить номер операции на этом устройстве. Товар не списан. Проверьте настройки хранения браузера.');return;}
    if(!canSend)return;
    try{await apiPostOnce<unknown>(path,{...body,requestKey:attempt.requestKey});}
    catch(error){
@@ -71,5 +99,5 @@ export function useCommercialCustodyJournal(operatorId:string,orderRef:string,on
    if(authorized.current)await verify(attempt);
   }finally{inFlight.current=false;if(active.current&&authorized.current)setBusy(false);}
  }
- return {pending,busy,message,run,reconcile};
+ return {pending,busy,message,run,reconcile,retryExternal,externalRetryable:pending?.requestKey===externalRetryableKey};
 }

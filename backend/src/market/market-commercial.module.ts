@@ -14,6 +14,7 @@ import {MarketAdminClassificationService} from './market-admin-classification.se
 import {MarketExternalFullRefundAdjudicationController} from './market-external-full-refund-adjudication.controller';
 import {MarketExternalFullRefundAdjudicationService} from './market-external-full-refund-adjudication.service';
 import {MarketCommercialReadinessController} from './market-commercial-readiness.controller';
+import {MarketPartialIssuePlanController} from './market-partial-issue-plan.controller';
 import {MarketCommercialPickupController} from './market-commercial-pickup.controller';
 import {MarketCommercialOperatorController} from './market-commercial-operator.controller';
 import {MarketCommercialOperatorActionService} from './market-commercial-operator-actions';
@@ -31,7 +32,7 @@ import {MarketCommercialFulfillmentService} from './market-commercial-fulfillmen
 // provider I/O never runs at construction. No fallback to a test port.
 @Module({
  imports:[PrismaModule],
- controllers:[MarketCommercialCheckoutController,MarketCommercialOperatorController,MarketCommercialCatalogController,MarketCommercialPickupController,MarketAdminClassificationController,MarketCommercialReadinessController,MarketCommercialCourierController,MarketExternalFullRefundAdjudicationController],
+ controllers:[MarketPartialIssuePlanController,MarketCommercialCheckoutController,MarketCommercialOperatorController,MarketCommercialCatalogController,MarketCommercialPickupController,MarketAdminClassificationController,MarketCommercialReadinessController,MarketCommercialCourierController,MarketExternalFullRefundAdjudicationController],
  providers:[MarketExternalFullRefundAdjudicationService,MarketAdminClassificationService,MarketCommercialBuyerService,MarketCommercialOperatorService,MarketSkuFiscalService,MarketCommercialFulfillmentService,MarketCommercialRefundService,
   {provide:CommercialDeliveryDraftService,inject:[PrismaService],useFactory:(db:PrismaService)=>new CommercialDeliveryDraftService(db)},
   {provide:MarketCommercialCdekService,inject:[PrismaService,CommercialDeliveryDraftService],useFactory:(db:PrismaService,drafts:CommercialDeliveryDraftService)=>new MarketCommercialCdekService(db,drafts)},
