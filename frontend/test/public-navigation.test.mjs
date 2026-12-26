@@ -40,6 +40,7 @@ test('public stage links, selector URLs and browser history show the requested r
     });
     const workflow=await import(pathToFileURL(outfile).href);
     await workflow.runPublicBootstrap();
+    await workflow.runHallSamePathFilterReset();
     await workflow.runPublicNavigation();
     await workflow.runSignedInPublicAccess();
     await workflow.runRulesSearch();

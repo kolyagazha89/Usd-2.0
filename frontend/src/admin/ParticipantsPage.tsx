@@ -1,3 +1,4 @@
+import {canAccessAdminConfigurations} from '../navigation/accountAccess';
 import {ConfigurationSnapshot,entryEquipmentMissing} from './ParticipationEquipmentHistory';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
 import {useEffect,useState} from 'react';
@@ -48,7 +49,7 @@ function ParticipantPerformanceHistory({history,participantId}:{history:any;part
 export function ParticipantsPage({ResourcePage,displayCarName,user,go}:{user:User;ResourcePage:React.ComponentType<any>;displayCarName:(car:any,fallback?:string)=>string;go:(path:string)=>void}){
   return <ResourcePage title="Участники" subtitle="Профили, команды и история выступлений" path="/admin/participants" columns={[{key:'lastName',label:'Фамилия'},{key:'firstName',label:'Имя'},{key:'city',label:'Город'},{key:'team',label:'Команда'},{key:'email',label:'Email'},{key:'phone',label:'Телефон'},{key:'isPublic',label:'Публичный'}]} fields={[{name:'lastName',label:'Фамилия',required:true},{name:'firstName',label:'Имя',required:true},{name:'middleName',label:'Отчество'},{name:'city',label:'Город'},{name:'team',label:'Команда',optionsPath:'/participants/teams',optionLabel:(x:any)=>x.name},{name:'phone',label:'Телефон'},{name:'birthDate',label:'Дата рождения',type:'date'},{name:'isPublic',label:'Показывать профиль публично',type:'checkbox'}]} create={(v:any)=>apiPost('/participants',v)} update={(id:string,v:any)=>apiPatch('/participants/'+id,v)} permanentDeleteKind={user.role==='ADMIN'?'participant':undefined} searchPlaceholder="ФИО, город, команда" showStatusFilter={false}
     detailLoader={async(row:any)=>{const [carsResult,historyResult]=await Promise.allSettled([apiGet<any>('/participants/'+row.id+'/cars'),apiGet<any>('/history/participant/'+row.id)]);const cars=carsResult.status==='fulfilled'?listData(carsResult.value):[];const history=historyResult.status==='fulfilled'?historyResult.value:null;return {...row,cars,carsError:carsResult.status==='rejected'?'Не удалось загрузить автомобили. Нажмите «Обновить».':'',performanceHistory:history,performanceHistoryError:historyResult.status==='rejected'?(historyResult.reason instanceof Error?historyResult.reason.message:'Не удалось загрузить историю выступлений'):''}}}
-    detailContent={(item:any)=><ParticipantWorkspace key={item.id} item={item} displayCarName={displayCarName} go={go}/>}
+    detailContent={(item:any)=><ParticipantWorkspace key={item.id} item={item} displayCarName={displayCarName} go={go} canViewConfigurations={canAccessAdminConfigurations(user)}/>}
   />;
 }
 export default ParticipantsPage;
@@ -69,7 +70,7 @@ export function AdminProfilePhoto({item,car=false}:{item:any;car?:boolean}){
  </div>;
 }
 
-export function ParticipantWorkspace({item,displayCarName,go}:{item:any;displayCarName:(car:any)=>string;go:(path:string)=>void}){
+export function ParticipantWorkspace({item,displayCarName,go,canViewConfigurations=true}:{item:any;displayCarName:(car:any)=>string;go:(path:string)=>void;canViewConfigurations?:boolean}){
  const [tab,setTab]=useState('profile');
  const cars=Array.isArray(item.cars)?item.cars:[];
  const tabs=[{id:'profile',label:'Профиль'},{id:'cars',label:'Автомобили · '+(item._count?.cars??cars.length)},{id:'history',label:'Выступления · '+(item.performanceHistory?.registrations?.length??item._count?.registrations??0)}];
@@ -79,7 +80,7 @@ export function ParticipantWorkspace({item,displayCarName,go}:{item:any;displayC
   <nav className="participant-workspace-tabs" aria-label="Разделы участника">{tabs.map(t=><button key={t.id} type="button" className={'secondary-button compact '+(tab===t.id?'active':'')} aria-pressed={tab===t.id} aria-controls={'participant-section-'+item.id} onClick={()=>setTab(t.id)}>{t.label}</button>)}</nav>
   <div id={'participant-section-'+item.id}>
    {tab==='profile'&&<><div className="detail-grid">{fields.map(([label,value])=><div key={label}><span>{label}</span><strong>{textValue(value)}</strong></div>)}</div>{item.emailSource&&<p className="muted">{item.emailSource==='ACCOUNT'?'Email привязанного аккаунта':'Архивный email: не подтверждён новым аккаунтом'}</p>}</>}
-   {tab==='cars'&&<section><h3>Автомобили участника</h3>{item.carsError?<p role="alert">{item.carsError}</p>:!Array.isArray(item.cars)?<p role="status">Загрузка автомобилей…</p>:cars.length?<div className="participant-car-list">{cars.map((car:any)=><article className="participant-car-item" key={car.id}><AdminProfilePhoto item={car} car/><div><AdminEntityLink kind="car" id={car.id}>{displayCarName(car)}</AdminEntityLink><span>{[car.registrationCountry,car.registrationNumber,car.color].filter(Boolean).join(' · ')}</span>{car.isActive===false&&<span>Скрытый автомобиль</span>}</div><button type="button" className="secondary-button compact" onClick={()=>go('/admin/cars/configurations?carId='+encodeURIComponent(car.id))}>Конфигурации · {car.configurations?.length??0}</button></article>)}</div>:<p className="muted">Автомобилей нет</p>}</section>}
+   {tab==='cars'&&<section><h3>Автомобили участника</h3>{item.carsError?<p role="alert">{item.carsError}</p>:!Array.isArray(item.cars)?<p role="status">Загрузка автомобилей…</p>:cars.length?<div className="participant-car-list">{cars.map((car:any)=><article className="participant-car-item" key={car.id}><AdminProfilePhoto item={car} car/><div><AdminEntityLink kind="car" id={car.id}>{displayCarName(car)}</AdminEntityLink><span>{[car.registrationCountry,car.registrationNumber,car.color].filter(Boolean).join(' · ')}</span>{car.isActive===false&&<span>Скрытый автомобиль</span>}</div>{canViewConfigurations&&<button type="button" className="secondary-button compact" onClick={()=>go('/admin/cars/configurations?carId='+encodeURIComponent(car.id))}>Конфигурации · {car.configurations?.length??0}</button>}</article>)}</div>:<p className="muted">Автомобилей нет</p>}</section>}
    {tab==='history'&&(item.performanceHistoryError?<p role="alert">Не удалось загрузить историю: {item.performanceHistoryError}</p>:!item.performanceHistory?<p role="status">Загрузка истории…</p>:<ParticipantPerformanceHistory history={item.performanceHistory} participantId={String(item.id??'')}/>)}
   </div>
  </div>;

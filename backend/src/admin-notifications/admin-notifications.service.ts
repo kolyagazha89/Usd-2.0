@@ -30,9 +30,24 @@ export class AdminNotificationsService implements OnModuleInit,OnModuleDestroy {
  private async recoverSources(){
   const since=new Date(Date.now()-86400000);
   const [catalog,claims,links]=await Promise.all([
-   this.db.componentCatalogRequest.findMany({where:{status:'PENDING',createdAt:{gte:since}},select:{id:true,createdAt:true},take:500,orderBy:{createdAt:'desc'}}),
-   this.db.profileLinkRequest.findMany({where:{status:'PENDING',createdAt:{gte:since}},select:{id:true,createdAt:true},take:500,orderBy:{createdAt:'desc'}}),
-   this.db.auditLog.findMany({where:{action:{in:['PARTICIPANT_PROFILE_LINKED','PROFILE_LINK_APPROVED']},createdAt:{gte:since}},select:{id:true,createdAt:true},take:500,orderBy:{createdAt:'desc'}}),
+   // Limit *missing* recovery records rather than repeatedly selecting the
+   // same materialized page. Oldest first advances every batch within the
+   // existing 24-hour recovery window, even while new sources arrive.
+   this.db.$queryRaw<{id:string;createdAt:Date}[]>`
+    SELECT s.id,s."createdAt" FROM "ComponentCatalogRequest" s
+    WHERE s.status='PENDING' AND s."createdAt">=${since}
+      AND NOT EXISTS(SELECT 1 FROM "AdminNotification" n WHERE n."eventKey"='catalog-request:'||s.id)
+    ORDER BY s."createdAt",s.id LIMIT 500`,
+   this.db.$queryRaw<{id:string;createdAt:Date}[]>`
+    SELECT s.id,s."createdAt" FROM "ProfileLinkRequest" s
+    WHERE s.status='PENDING' AND s."createdAt">=${since}
+      AND NOT EXISTS(SELECT 1 FROM "AdminNotification" n WHERE n."eventKey"='profile-link-request:'||s.id)
+    ORDER BY s."createdAt",s.id LIMIT 500`,
+   this.db.$queryRaw<{id:string;createdAt:Date}[]>`
+    SELECT s.id,s."createdAt" FROM "AuditLog" s
+    WHERE s.action IN ('PARTICIPANT_PROFILE_LINKED','PROFILE_LINK_APPROVED') AND s."createdAt">=${since}
+      AND NOT EXISTS(SELECT 1 FROM "AdminNotification" n WHERE n."eventKey"='profile-linked:'||s.id)
+    ORDER BY s."createdAt",s.id LIMIT 500`,
   ]);
   const data=[...catalog.map(catalogRequestNotification),
    ...claims.map(row=>({eventKey:'profile-link-request:'+row.id,kind:'PROFILE_LINK_REQUEST',sourceId:row.id,createdAt:row.createdAt,

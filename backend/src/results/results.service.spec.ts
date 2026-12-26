@@ -328,6 +328,24 @@ describe('ResultsService', () => {
     }, judgeRequest)).rejects.toThrow('Участник не допущен после инспекции: результат недоступен');
   });
 
+  it('direct result creation respects a recorded failed BassRace class inspection', async () => {
+    const tx=setupCreateTx();
+    const bass={id:'registration-class-1',registrationId:'registration-1',classId:'bass',
+      class:{id:'bass',name:'BassRace 129.9',unit:'DB',isActive:true,direction:{name:'BassRace'}},inspection:{status:'FAILED'}};
+    tx.registrationClass.findUnique.mockResolvedValue(bass);
+    await expect(service.create({registrationId:'registration-1',registrationClassId:'registration-class-1',value:129,confirmed:true},judgeRequest))
+      .rejects.toThrow('Инспекция класса BassRace не пройдена');
+    expect(tx.registrationClass.findUnique).toHaveBeenCalledWith(expect.objectContaining({include:expect.objectContaining({inspection:{select:{status:true}}})}));
+    expect(tx.result.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+    // Existing imported or general-only inspections remain admissible.
+    for (const inspection of [null,{status:'PASSED'}]) {
+      tx.registrationClass.findUnique.mockResolvedValue({...bass,inspection});
+      prisma.result.findUnique.mockResolvedValue({id:'result-1'});
+      await expect(service.create({registrationId:'registration-1',registrationClassId:'registration-class-1',value:129,confirmed:true},judgeRequest)).resolves.toBeDefined();
+    }
+  });
+
   it('allows exactly one result for a registration class', async () => {
     const tx = setupCreateTx({
       result: {
@@ -522,6 +540,15 @@ describe('ResultsService', () => {
     await expect(service.update('r-1',{value:152.5},adminRequest)).rejects.toThrow(
       'Нельзя изменить результат участника, не допущенного к соревнованиям',
     );
+    expect(tx.result.update).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('cannot correct a result for a failed BassRace-specific inspection', async () => {
+    const tx=setupCorrectTx({status:'PASSED'},null);
+    const existing=await tx.result.findUnique();
+    tx.result.findUnique.mockResolvedValue({...existing,registrationClass:{classId:'bass',class:{name:'129.9',direction:{name:'BassRace'}},inspection:{status:'FAILED'}}});
+    await expect(service.update('r-1',{value:129.8},adminRequest)).rejects.toThrow('Инспекция класса BassRace не пройдена');
     expect(tx.result.update).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
