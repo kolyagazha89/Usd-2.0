@@ -81,6 +81,10 @@ try{for(const width of getCandidateQaOptions().widths)for(const mode of ['stock'
   await select.press('Enter');assert.match(await select.inputValue(),/Дальняя футболка.*USD-DISTANT-XL/);
   await button('Открыть сверку').click();
   const form=page.getByRole('form',{name:'Сверка физического остатка'});await form.waitFor();
+  const selectedProduct=form.getByText('Дальняя футболка · Красный · XL · USD-DISTANT-XL · Не продаётся',{exact:true});
+  const selectedWarehouse=form.getByText(point.name,{exact:true});
+  assert.ok(await selectedProduct.isVisible(),'full selected product and SKU remain visible inside the count form');
+  assert.ok(await selectedWarehouse.isVisible(),'count form identifies the exact warehouse');
   await form.getByLabel('Фактически на полке, шт.').fill('7');
   await select.fill('DISTANT');await page.getByRole('status').filter({hasText:'Не удалось найти товары.'}).waitFor();
   assert.equal(await form.getByLabel('Фактически на полке, шт.').inputValue(),'7');
@@ -89,6 +93,7 @@ try{for(const width of getCandidateQaOptions().widths)for(const mode of ['stock'
   await select.fill('Нет такого товара');await page.getByRole('status').filter({hasText:'Товары не найдены.'}).waitFor();
   await select.press('Escape');assert.match(await select.inputValue(),/Дальняя футболка/);
   assert.equal(await form.getByLabel('Фактически на полке, шт.').inputValue(),'7');
+  assert.ok(await selectedProduct.isVisible()&&await selectedWarehouse.isVisible(),'search edits never relabel the open count form');
   holdWarehouseQuery=true;await select.fill('Дальняя');let warehouseTimer;try{await Promise.race([warehouseHeld.started.promise,new Promise((_,no)=>{warehouseTimer=setTimeout(()=>no(Error('warehouse search not sent')),5000)})])}finally{clearTimeout(warehouseTimer)}
   await page.getByRole('combobox',{name:mode==='stock'?'Склад':'Точка',exact:true}).selectOption(secondary.id);
   await select.fill('Дальняя');await page.getByRole('status').filter({hasText:'Товары не найдены.'}).waitFor();

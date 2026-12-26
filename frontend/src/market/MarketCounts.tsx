@@ -17,7 +17,7 @@ const toOption=({id,code,variant,title,isActive}:CatalogSku):ProductOption=>({id
 const format=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short'});
 const variance=(value:number)=>value>0?'+'+value:String(value);
 
-function CountSheet({point,sku,onChange,onNext}:{point:string;sku:string;onChange:()=>void;onNext:()=>void}){
+function CountSheet({point,sku,productLabel,pointLabel,onChange,onNext}:{point:string;sku:string;productLabel:string;pointLabel:string;onChange:()=>void;onNext:()=>void}){
  const endpoint=useStockBase()+'/counts';
  const [page,setPage]=useState(0),[stamp,setStamp]=useState(0);
  const route=endpoint+'/'+encodeURIComponent(point)+'/'+encodeURIComponent(sku)+'?page='+page;
@@ -30,7 +30,7 @@ function CountSheet({point,sku,onChange,onNext}:{point:string;sku:string;onChang
   {data.failed&&<p role="alert">Остаток не загружен. Убедитесь, что для товара на этой точке был приход.{' '}
    <button className="secondary-button" onClick={reset}>Повторить</button></p>}
   {!data.loading&&!data.failed&&data.data&&<>
-   <CountForm key={data.data.stock.version+':'+stamp} stock={data.data.stock} onReload={reset} onRecorded={record=>{
+   <CountForm key={data.data.stock.version+':'+stamp} stock={data.data.stock} productLabel={productLabel} pointLabel={pointLabel} onReload={reset} onRecorded={record=>{
     const delta=record.countedOnHand-record.expectedOnHand;
     setNotice(delta===0?'Сверка записана. Расхождений нет.':'Сверка записана. Изменение на полке: '+variance(delta)+' шт.');
     setPage(0);setStamp(n=>n+1);data.retry();onChange();
@@ -49,7 +49,7 @@ function CountSheet({point,sku,onChange,onNext}:{point:string;sku:string;onChang
  </>;
 }
 
-function CountForm({stock,onRecorded,onReload}:{stock:Stock;onRecorded:(row:Count)=>void;onReload:()=>void}){
+function CountForm({stock,productLabel,pointLabel,onRecorded,onReload}:{stock:Stock;productLabel:string;pointLabel:string;onRecorded:(row:Count)=>void;onReload:()=>void}){
  const endpoint=useStockBase()+'/counts';
  const [quantity,setQuantity]=useState(''),[reason,setReason]=useState(''),[key,setKey]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const number=/^(0|[1-9]\d{0,6})$/.test(quantity)?Number(quantity):null;
@@ -66,7 +66,8 @@ function CountForm({stock,onRecorded,onReload}:{stock:Stock;onRecorded:(row:Coun
   }catch(e){setError(e instanceof Error?e.message:'Сверка не записана.')}
   finally{setBusy(false)}
  }
- return <form className="usd-market-admin-form" aria-label="Сверка физического остатка" onSubmit={event=>void save(event)}>
+ return <form className="usd-market-admin-form usd-market-count-form" aria-label="Сверка физического остатка" onSubmit={event=>void save(event)}>
+  <div className="usd-market-count-target"><strong>{productLabel}</strong><small>{pointLabel}</small></div>
   <dl className="usd-market-stock-summary" aria-label="Снимок складского остатка"><div><dt>На полке по учёту</dt><dd>{stock.onHand}</dd></div>
    <div><dt>Из них в резерве</dt><dd>{stock.reserved}</dd></div><div><dt>Доступно к продаже</dt><dd>{stock.onHand-stock.reserved}</dd></div>
   </dl>
@@ -125,7 +126,7 @@ export default function MarketCounts({points,onChange}:{points:Point[];variants:
    </div>
    <button className="secondary-button" type="submit" disabled={!hasPoint||!sku}>Открыть сверку</button>
   </form>
-  {selected&&<CountSheet key={selected.point+':'+selected.sku} {...selected} onChange={onChange}
+  {selected&&sku?.id===selected.sku&&<CountSheet key={selected.point+':'+selected.sku} {...selected} productLabel={sku.label} pointLabel={points.find(row=>row.id===selected.point)?.name??''} onChange={onChange}
    onNext={()=>{setSelected(null);setSku(null);setQuery('');}}/>}
  </section>;
 }

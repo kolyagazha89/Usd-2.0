@@ -77,8 +77,9 @@
 .usd-market-variant-tools .primary-button{white-space:normal}
 @media(max-width:430px){
  .usd-market-admin :is(.usd-market-text-action,.usd-market-areas button,.usd-market-area-tabs button,.usd-market-sku-more summary){padding-inline:.43rem}
- .usd-market-catalog-list article{grid-template-columns:minmax(0,1fr) minmax(0,8.5rem)}
- .usd-market-catalog-list article button{justify-self:end}
+ .usd-market-catalog-list article{grid-template-columns:minmax(0,1fr) max-content}
+ .usd-market-catalog-list article button{justify-self:end;min-width:44px}
+ .usd-market-catalog-action-object{display:none}
 }
 .usd-market-order-board-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;margin:0}
 .usd-market-order-board-info>div{min-width:0;padding:10px;border:1px solid #dfe5ec;border-radius:8px;overflow-wrap:anywhere}
@@ -252,3 +253,12 @@
 .usd-market-readiness-body dd svg{flex:none}
 .usd-market-readiness-body small{color:#4b5c6e;font-size:12px;line-height:1.45}
 .usd-market-readiness-body button{justify-self:start}
+
+/* Keep the exact SKU and warehouse visible while the operator verifies stock. */
+.usd-market-count-target{display:grid;gap:.22rem;min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.usd-market-count-target small{color:#4b5c6e;font-size:.81rem}
+@media(max-width:520px){
+ .usd-market-count-form .usd-market-stock-summary{display:grid;grid-template-columns:1fr;gap:0;border-top:1px solid #dfe5ec}
+ .usd-market-count-form .usd-market-stock-summary>div{display:flex;align-items:baseline;justify-content:space-between;gap:.6rem;padding:.45rem 0;border:0;border-bottom:1px solid #dfe5ec;border-radius:0}
+ .usd-market-count-form .usd-market-stock-summary dd{margin:0;flex:none;font-variant-numeric:tabular-nums}
+}

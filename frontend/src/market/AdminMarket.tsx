@@ -256,7 +256,7 @@ export default function AdminMarket({PageFrame,routePath,go,operatorId}:{operato
       <div><h3>{product.title}</h3><small>{marketCategories[product.category]} · {product.isActive?'В каталоге':'Скрыт'} · Вариантов: {product.variants.length}</small></div>
       <button type="button" className="usd-market-text-action" disabled={busy||Boolean(editor)} aria-label={'Открыть товар: '+product.title}
        ref={node=>{if(node&&focusCatalogRowOnLoad.current===product.id){focusCatalogRowOnLoad.current='';node.focus()}}} onClick={()=>openProduct(product)}>
-       Открыть товар <ChevronRight size={16} aria-hidden="true"/>
+       <span>Открыть<span className="usd-market-catalog-action-object"> товар</span></span> <ChevronRight size={16} aria-hidden="true"/>
       </button>
      </article>)}</div>:<div className="usd-market-admin-list usd-market-product-detail">{products.filter(product=>product.id===focusedProduct.id).map(product=><article key={product.id}>
       <header className="usd-market-product-head">
