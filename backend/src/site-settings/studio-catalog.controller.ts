@@ -9,6 +9,8 @@ export class StudioCatalogController{
  list(@Query('page') page?:string,@Query('city') city?:string,@Query('q') q?:string){return this.service.list({page,city,q});}
  @Get('cities') @Header('Cache-Control','no-store')
  cities(@Query('page') page?:string,@Query('q') q?:string){return this.service.cities({page,q});}
+ @Get(':id/portfolio') @Header('Cache-Control','no-store')
+ portfolio(@Param('id') id:string,@Query('page') page?:string){return this.service.portfolio(id,page);}
  @Get(':id/works/:workId') @Header('Cache-Control','no-store')
  work(@Param('id') id:string,@Param('workId') workId:string){return this.service.detail(id,workId);}
  @Get(':id') @Header('Cache-Control','no-store')

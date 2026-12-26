@@ -1,4 +1,4 @@
-import {BadRequestException,ConflictException,Injectable,NotFoundException} from '@nestjs/common';
+import {BadRequestException,ConflictException,HttpException,Injectable,NotFoundException} from '@nestjs/common';
 import {randomUUID} from 'node:crypto';
 import {PrismaService} from '../prisma/prisma.service';
 import type {Prisma} from '../generated/prisma/client';
@@ -8,8 +8,11 @@ import {asStudioObject,readStudioLogoUploads,readStudioWorkUploads,studioLogoLim
 import {featureEnabled,featureControlsFromNavigation} from './feature-controls';
 import {fromStudioApplication,publicPartner} from './studio-placement';
 
+import {lockStudioForPublicWrite,sourceStudioRows} from './studio-source';
+import {lockCanonicalPortfolio,readCanonicalAsset,insertCanonicalAsset,readCanonicalListedWorkByAsset} from './studio-portfolio-repository';
+import {activePublicPortfolio,canonicalListedWork,studioMetadataOnly} from './studio-public-portfolio';
 export const studioPhotoMaxBytes=5*1024*1024;
-type Db=Pick<Prisma.TransactionClient,'studioApplication'|'siteSettings'>;
+type Db=Prisma.TransactionClient;
 const fileMissing=()=>new NotFoundException('Фотография студии не найдена.');
 const validPhoto=(id:string)=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
 
@@ -22,20 +25,47 @@ export class StudioGalleryService {
   const app=await db.studioApplication.findFirst({where:{id:id.slice(7),state:'ACCEPTED',partnerId:id,
    ...(owner!==undefined?{userId:owner}:{})},select:{id:true,profile:true}});
   if(!app)throw fileMissing();
-  const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:owner===undefined}});
-  if(owner===undefined&&!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw fileMissing();
-  const rows=Array.isArray(settings?.partners)?settings.partners:[];
-  const row=rows.find(value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&value.id===id) as Record<string,unknown>|undefined;
+  if(owner===undefined){
+   const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{navigation:true}});
+   if(!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw fileMissing();
+  }
+  const rows=await sourceStudioRows(db,id);
+  const raw=rows.length===1?asStudioObject(rows[0]):undefined;
+  // Only an active registry can have canonical portfolio authority. Legacy
+  // rows keep their existing upload registry; active rows never fall back.
+  const registry=await db.studioRegistry.findUnique({where:{studioId:id},select:{active:true}});
+  const canonical=registry?.active?await activePublicPortfolio(db,id):false;
+  const row=raw&&(canonical?studioMetadataOnly(raw):raw);
   if(!row||row.tier!=='STUDIO'||!readStudioProfile(row.studioProfile))throw fileMissing();
-  return {applicationId:app.id,storedProfile:app.profile,row};
+  return {applicationId:app.id,storedProfile:app.profile,row,canonical:!!canonical};
  }
 
  async upload(owner:string,id:string,file?:{buffer:Buffer;mimetype:string},kind:'work'|'logo'='work'){
   if(!file?.buffer?.length)throw new BadRequestException('Выберите фотографию.');
   const photoId=randomUUID();
   return this.db.$transaction(async tx=>{
+    // Match canonical cutover and document writer lock ordering. If the
+    // authority changes before acquiring the source barrier, studio() sees it.
+    if(!fromStudioApplication(id))throw fileMissing();
+    await lockStudioForPublicWrite(tx,id);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'usd-studio-gallery:'+id}))`;
-    const {applicationId,storedProfile}=await this.studio(tx,id,owner);
+    const {applicationId,storedProfile,canonical}=await this.studio(tx,id,owner);
+    if(canonical&&kind==='work'){
+     if(!await lockCanonicalPortfolio(tx,id))throw fileMissing();
+     const [recent]=await tx.$queryRaw<{total:number}[]>`SELECT count(*)::int AS total FROM (
+      SELECT 1 FROM "StudioPortfolioAsset" WHERE "studioId"=${id}
+       AND "createdAt">=now()-INTERVAL '24 hours' LIMIT 120) fresh`;
+     if(recent.total>=120)throw new HttpException('За последние 24 часа загружено 120 фотографий. Повторите позже.',429);
+     if(readStudioLogoUploads(storedProfile).some(logo=>logo.id===photoId)||await readCanonicalAsset(tx,id,photoId))
+      throw new ConflictException('Не удалось выделить новый идентификатор фотографии. Повторите загрузку.');
+     const contentType=file.mimetype.toLowerCase();
+     // Asset ledger entries authorize reads only after successful object write.
+     // A failed object write does not create an asset; no destructive S3
+     // cleanup is inferred if a later commit fails (private unreferenced key).
+     await this.media.writeStudioPhoto(studioPhotoStorageKey(applicationId,photoId),file.buffer,contentType);
+     await insertCanonicalAsset(tx,id,photoId,contentType);
+     return {id:photoId};
+    }
     // Append to the private registry, not its deliberately lossy read projection.
     const stored=asStudioObject(storedProfile);
     const registry=kind==='logo'?'studioLogoUploads':'studioWorkUploads';
@@ -58,13 +88,18 @@ export class StudioGalleryService {
   // Never combine an earlier publication flag with a later work/registry.
   // Read only the authorization metadata inside MVCC, not the object bytes.
   const reference=await this.db.$transaction(async tx=>{
-   const {applicationId,storedProfile,row}=await this.studio(tx,id,owner);
-   const workPhoto=readStudioWorkUploads(storedProfile).find(item=>item.id===photoId);
+   const {applicationId,storedProfile,row,canonical}=await this.studio(tx,id,owner);
+   const workPhoto=canonical?await readCanonicalAsset(tx,id,photoId):readStudioWorkUploads(storedProfile).find(item=>item.id===photoId);
    const logoPhoto=readStudioLogoUploads(storedProfile).find(item=>item.id===photoId);
    if(!workPhoto&&!logoPhoto||workPhoto&&logoPhoto)throw fileMissing();
    if(owner===undefined){
     const profile=publicPartner(row,true)?.studioProfile;
-    if(logoPhoto?profile?.logoPhotoId!==photoId:!profile?.works?.some(work=>work.photos?.some(photo=>photo.id===photoId)))throw fileMissing();
+    if(!profile)throw fileMissing();
+    if(logoPhoto){if(profile.logoPhotoId!==photoId)throw fileMissing();}
+    else if(canonical){
+     const work=canonicalListedWork(await readCanonicalListedWorkByAsset(tx,id,photoId));
+     if(!work?.photos?.some(photo=>photo.id===photoId))throw fileMissing();
+    }else if(!profile.works?.some(work=>work.photos?.some(photo=>photo.id===photoId)))throw fileMissing();
    }
    const photo=(logoPhoto??workPhoto)!;
    return {key:(logoPhoto?studioLogoStorageKey:studioPhotoStorageKey)(applicationId,photoId),contentType:photo.contentType};

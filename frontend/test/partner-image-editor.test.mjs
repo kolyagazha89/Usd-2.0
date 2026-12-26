@@ -27,6 +27,7 @@ test('real partner editor previews, saves, reopens and resets image framing',asy
    platform:'node',format:'esm',jsx:'automatic',outfile,packages:'external',loader:{'.css':'empty'},
    plugins:[{name:'partner-api',setup(builder){builder.onLoad({filter:/[\\/]api\.ts$/},()=>({loader:'ts',contents:`
     const unexpected=(verb,p)=>{throw Error('Unexpected '+verb+' '+p)};
+    export const apiReadStudioCatalog=p=>unexpected('fresh GET',p);
     export const apiGet=p=>unexpected('GET',p),apiPatch=p=>unexpected('PATCH',p),apiPost=p=>unexpected('POST',p);
     export const getSiteSettings=async()=>{if(globalThis.__partnerReadFailAfterWrite&&globalThis.__partnerWrites>0)throw new Error('Read service unavailable after accepted write');return {settings:globalThis.__partnerSettings}};
     export const updateSiteSettings=async value=>{globalThis.__partnerWrites++;globalThis.__partnerSettings={...globalThis.__partnerSettings,...JSON.parse(JSON.stringify(value))};return {settings:globalThis.__partnerSettings}};

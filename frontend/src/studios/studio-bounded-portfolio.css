@@ -1,0 +1,9 @@
+body .usd-live .studio-owner-portfolio-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 16px}
+body .usd-live .studio-owner-portfolio-tabs button[aria-pressed=true]{border-color:#ff839b;color:#fff;background:#ffffff16}
+body .usd-live .studio-owner-work-list{display:grid;gap:0;min-width:0;padding:0;list-style:none}
+body .usd-live .studio-owner-work-list>li{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid #ffffff24;min-width:0}
+body .usd-live .studio-owner-work-title{flex:1;min-width:min(100%,12rem);overflow-wrap:anywhere}
+body .usd-live .studio-owner-work-actions{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap}
+body .usd-live .studio-owner-work-actions :is(a,button){min-height:44px;font-size:.83rem;padding-inline:8px}
+body .usd-live .studio-owner-work-actions button[aria-label^="Поднять"],body .usd-live .studio-owner-work-actions button[aria-label^="Опустить"]{min-width:44px;display:inline-flex;align-items:center;justify-content:center}
+body .usd-live .studio-owner-work-title>small{display:block;color:#ffb5a7;margin-top:3px}

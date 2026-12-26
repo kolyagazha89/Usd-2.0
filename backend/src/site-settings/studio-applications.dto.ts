@@ -52,3 +52,34 @@ export class StudioLogoDto{
  @ValidateIf((value:StudioLogoDto)=>value.logoPhotoId!==null)
  @IsString() @Matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/) logoPhotoId!:string|null;
 }
+
+export class StudioAdminVisibilityDto{
+ @IsBoolean() isPublished!:boolean;
+ @IsBoolean() isActive!:boolean;
+ @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
+}
+
+const canonicalUuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const canonicalRevision=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+export class StudioCanonicalDocumentDto{
+ @IsIn(['create','edit']) mode!:'create'|'edit';
+ @IsString() @Matches(canonicalRevision) revision!:string;
+ @IsString() @MaxLength(100) title!:string;
+ @IsOptional() @IsString() @MaxLength(500) url?:string;
+ @IsArray() @ArrayMinSize(1) @ArrayMaxSize(40) blocks!:unknown[];
+ @IsString() @Matches(canonicalUuid) requestKey!:string;
+ @ValidateIf((value:StudioCanonicalDocumentDto)=>value.mode==='edit'||value.workRevision!==undefined)
+ @IsString() @Matches(canonicalRevision) workRevision?:string;
+}
+export class StudioCanonicalVisibilityDto{
+ @IsIn(['withdraw','restore']) action!:'withdraw'|'restore';
+ @IsString() @Matches(canonicalRevision) revision!:string;
+ @IsString() @Matches(canonicalUuid) requestKey!:string;
+ @IsString() @Matches(canonicalRevision) workRevision!:string;
+}
+export class StudioCanonicalOrderDto{
+ @IsString() @Matches(canonicalUuid) requestKey!:string;
+ @IsString() @Matches(canonicalUuid) workId!:string;
+ @IsString() @Matches(canonicalUuid) otherId!:string;
+ @IsString() @Matches(canonicalRevision) revision!:string;
+}

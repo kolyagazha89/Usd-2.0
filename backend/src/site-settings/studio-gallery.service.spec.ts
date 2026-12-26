@@ -12,13 +12,14 @@ function fixture(){
  const card={id:studioId,name:'Студия',tier:'STUDIO',isActive:true,isPublished:true,studioProfile:profile};
  const settings:any={navigation:{featureControls:{usdPro:true}},partners:[card]};
  const db:any={
+  studioRegistry:{findUnique:async()=>null},
   siteSettings:{findUnique:async()=>settings},
   studioApplication:{
    findFirst:async({where}:any)=>where.id===applicationId&&where.partnerId===studioId&&
     where.state==='ACCEPTED'&&(where.userId===undefined||where.userId==='owner')?app:null,
    update:async({data}:any)=>{app.profile=data.profile;},
   },
-  $transaction:async(fn:any)=>fn(db),$executeRaw:jest.fn<any>().mockResolvedValue(0),
+  $transaction:async(fn:any)=>fn(db),$queryRaw:async()=>[],$executeRaw:jest.fn<any>().mockResolvedValue(0),
  };
  const media:any={writeStudioPhoto:jest.fn<any>().mockResolvedValue(undefined),readStudioPhoto:jest.fn<any>().mockResolvedValue(Buffer.from('picture'))};
  return {profile,app,card,settings,db,media,service:new StudioGalleryService(db,media)};
@@ -119,8 +120,9 @@ test('gallery permission and metadata come from one database snapshot; object st
  db.$transaction=snapshot;
  media.readStudioPhoto.mockImplementation(async()=>{expect(inSnapshot).toBe(false);return Buffer.from('picture');});
  await expect(service.publicPhoto(studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
- expect(readSettings).toHaveBeenCalledTimes(1);
- expect(readSettings.mock.calls[0][0].select).toMatchObject({partners:true,navigation:true});
+ expect(readSettings).toHaveBeenCalledTimes(2);
+ expect(readSettings.mock.calls[0][0].select).toEqual({navigation:true});
+ expect(readSettings.mock.calls[1][0].select).toEqual({partners:true});
  await expect(service.ownerPhoto('owner',studioId,photoId)).resolves.toMatchObject({contentType:'image/png'});
  expect(snapshot).toHaveBeenCalledTimes(2);
  expect(media.readStudioPhoto).toHaveBeenCalledTimes(2);

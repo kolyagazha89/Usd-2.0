@@ -18,7 +18,7 @@ test('owner changes exact fresh row, not private app/archives or editorial flags
  const write=jest.fn<any>().mockImplementation(async ({data})=>({partners:rows=data.partners}));
  const audit=jest.fn<any>();
  const lock=jest.fn<any>().mockResolvedValue(0);
- const tx={$executeRaw:lock,studioApplication:{findFirst:findApp},
+ const tx={$executeRaw:lock,$queryRaw:async()=>[],studioRegistry:{findUnique:async()=>null},studioApplication:{findFirst:findApp},
   siteSettings:{findUnique:async()=>({partners:rows}),update:write},auditLog:{create:audit}};
  const svc=new StudioApplicationsService({$transaction:(callback:(arg:typeof tx)=>unknown)=>callback(tx)} as never);
  const revision=catalogRevision(rows[0]),hide={revision,hidden:true};

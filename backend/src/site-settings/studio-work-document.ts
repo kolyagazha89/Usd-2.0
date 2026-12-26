@@ -17,7 +17,7 @@ export function archivedStudioWorkId(row:unknown){
 export type StudioDocumentInput={mode:'create'|'edit';title:string;url?:string;blocks:unknown[]};
 
 /** Replace just the selected work; neighbouring raw JSON, legacy URLs and studio visibility are untouched. */
-export function writeStudioDocument(stored:unknown,workId:string,input:StudioDocumentInput,uploads:ReadonlySet<string>){
+export function writeStudioDocument(stored:unknown,workId:string,input:StudioDocumentInput,uploads:ReadonlySet<string>,options:{independent?:boolean}={}){
  if(!uuid.test(workId))throw new BadRequestException('Некорректный адрес работы.');
  const raw:unknown[]=stored===undefined?[]:Array.isArray(stored)?stored:[null];
  const works=readStudioWorks(raw);
@@ -45,7 +45,7 @@ export function writeStudioDocument(stored:unknown,workId:string,input:StudioDoc
  if(!photos.length&&!next.url)throw new BadRequestException('Добавьте фото или ссылку на проект.');
  const result=[...raw];result[at<0?raw.length:at]=Object.fromEntries(Object.entries(next).filter(([,v])=>v!==undefined));
  const verified=readStudioWorks(result);
- if(!verified?.[at<0?raw.length:at]?.articleFormat)throw new BadRequestException('Проверьте название, ссылку и фотографии: до 6 на работу и 24 на студию. Одно фото нельзя использовать в разных работах.');
+ if(!verified?.[at<0?raw.length:at]?.articleFormat)throw new BadRequestException(options.independent?'Проверьте название, ссылку и фотографии: до 6 на работу. Одно фото нельзя использовать в разных опубликованных работах.':'Проверьте название, ссылку и фотографии: до 6 на работу и 24 на студию. Одно фото нельзя использовать в разных работах.');
  return result;
 }
 

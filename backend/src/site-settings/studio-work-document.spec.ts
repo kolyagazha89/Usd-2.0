@@ -46,7 +46,7 @@ test('rejects unknown authoring formats, unrelated assets, duplicate creates, im
 test('before replacing anything, service locks the catalogue and checks accepted ownership and exact revision',async()=>{
  const update=jest.fn();const findFirst=jest.fn<any>();const query=jest.fn<any>().mockResolvedValue([]);
  let catalogEnabled=true;
- const tx={studioApplication:{findFirst},siteSettings:{findUnique:async()=>({partners:[card],navigation:{featureControls:{usdPro:catalogEnabled}}}),update},$queryRaw:query,$executeRaw:query};
+ const tx={studioRegistry:{findUnique:async()=>null},studioApplication:{findFirst},siteSettings:{findUnique:async()=>({partners:[card],navigation:{featureControls:{usdPro:catalogEnabled}}}),update},$queryRaw:query,$executeRaw:query};
  const db={$transaction:(fn:(t:typeof tx)=>unknown)=>fn(tx)},svc=new StudioApplicationsService(db as never);
  const user={sub:'fixture',role:'PARTICIPANT'} as never;
  const input={...doc,revision:catalogRevision(card)};

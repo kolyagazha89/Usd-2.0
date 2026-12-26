@@ -2,6 +2,8 @@ import {StudioCommentModeration} from '../studios/StudioCommentModeration';
 import {fromStudioApplication,studioPlacement,type StudioPlacement} from '../public/partner-model';
 import {freshStudioProfile,studioCardPath} from '../studios/studio-model';
 import {StudioApplicationReview} from '../studios/StudioApplications';
+import {StudioRegistryAdmin} from '../studios/StudioRegistryAdmin';
+import {parseStudioRegistryItem,studioRegistryPath,type StudioRegistryItem} from '../studios/studio-social-model';
 import {StudioEditorial} from '../studios/StudioEditorial';
 import './content-draft.css';
 import {AdminLoadMore,useIncrementalRows} from './AdminLoadMore';
@@ -11,7 +13,7 @@ import {useEffect,useRef,useState} from 'react';
 import {AlertTriangle,ChevronLeft,Loader2,Pencil,Plus} from 'lucide-react';
 import {filterPartners,type PartnerVisibilityFilter} from './admin-communications-utils';
 import './partner-workbench.css';
-import {getSiteSettings,updateSiteSettings,uploadSiteAsset} from '../api';
+import {apiReadStudioCatalog,getSiteSettings,updateSiteSettings,uploadSiteAsset} from '../api';
 import {validateImageUpload} from './upload-validation';
 import PartnerImageEditor from './PartnerImageEditor';
 import {DEFAULT_PARTNER_IMAGE_LAYOUT} from '../public/partner-image-layout';
@@ -25,6 +27,7 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty,studioOnly=false}:
  useEditorScroll('partners',modal!==null,!loading);
  const [loaded,setLoaded]=useState(false);
  const [studioQueue,setStudioQueue]=useState(studioOnly);
+ const [registryRefresh,setRegistryRefresh]=useState(0),[registrySelected,setRegistrySelected]=useState<StudioRegistryItem|null>(null);
  const [studioPublication,setStudioPublication]=useState<{id:string;name:string;published:boolean;catalogEnabled:boolean}|null>(null);
  const load=async()=>{
   setLoading(true);setError('');
@@ -49,7 +52,11 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty,studioOnly=false}:
   const response=await getSiteSettings();
   const current=Array.isArray(response?.settings?.partners)?response.settings.partners:[];
   const card=current.find((row:any)=>row.id===id&&row.tier==='STUDIO');
-  if(!card)throw new Error('Карточка не найдена в редакции каталога. Обновите список и проверьте, не снята ли она с каталога.');
+  if(!card){
+   const canonical=parseStudioRegistryItem(await apiReadStudioCatalog<unknown>(studioRegistryPath+'/'+encodeURIComponent(id)));
+   if(!canonical||canonical.id!==id)throw new Error('Карточка не найдена в реестре. Обновите список.');
+   setRegistrySelected(canonical);setStudioQueue(false);setStudioPublication(null);return;
+  }
   applyCommittedPartners(response,current);
   setModal(card);setModalError('');setStudioPublication(null);
  };
@@ -124,8 +131,9 @@ function PartnersPage({PageFrame,ErrorPanel,LoadingPage,Empty,studioOnly=false}:
   {studioOnly&&<div className="garage-journal-actions"><button type="button" className="secondary-button" aria-expanded={studioQueue}
    onClick={()=>setStudioQueue(value=>!value)}>{studioQueue?'Скрыть заявки студий':'Заявки студий автозвука'}</button></div>}
   {studioOnly&&<StudioCommentModeration/>}
-  {studioOnly&&studioQueue&&<StudioApplicationReview onChange={()=>void load()} onOpenCard={openStudioCard}/>}
-  <div className="panel table-wrap">{loading?<LoadingPage small/>:error&&!partners.length?null:visiblePartners.length?<table className="data-table"><thead><tr><th>Партнёр</th><th>Уровень</th><th>Описание</th><th>Сайт</th><th>Статус</th><th/></tr></thead><tbody>{pagination.rows.map((p:any)=><tr key={p.id}><td data-label="Партнёр"><div className="admin-partner-identity">{p.photoUrl&&<img src={p.photoUrl} alt="" loading="lazy"/>}<strong>{p.name}</strong></div></td><td data-label="Уровень"><span className={'badge admin-partner-tier admin-partner-tier--'+String(p.tier??'REGULAR').toLowerCase()}>{tierName(p.tier)}</span>{p.tier==='STUDIO'&&<div className="form-hint">{placementNames[studioPlacement(p)]}</div>}</td><td data-label="Описание">{p.description||'—'}</td><td data-label="Сайт">{p.website||'—'}</td><td data-label="Статус"><span className={'badge '+(p.isActive&&p.isPublished!==false?'good':'')}>{!p.isActive?'Скрыт':p.isPublished===false?'Черновик':'Опубликован'}</span></td><td data-label="Действия" className="row-actions"><button type="button" className="icon-button partner-edit-action" aria-label={'Редактировать партнёра '+p.name} onClick={()=>{setModal(p);setModalError("")}} title="Изменить"><Pencil size={15}/></button>{p.isActive&&(confirmHideId===p.id?<span className="inline-confirm-actions"><span>Скрыть партнёра?</span><button className="danger-button compact" onClick={()=>void remove(p.id)}>Подтвердить</button><button className="secondary-button compact" onClick={()=>setConfirmHideId("")}>Отмена</button></span>:<button className="secondary-button compact" onClick={()=>setConfirmHideId(p.id)}>Скрыть</button>)}</td></tr>)}</tbody></table>:rows.length?<div className="partner-workbench-empty"><Empty text="Партнёры по выбранным фильтрам не найдены"/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Показать всех партнёров</button></div>:<Empty text={studioOnly?'Студий автозвука пока нет':'Партнёров пока нет'}/>}</div>
+  {studioOnly&&studioQueue&&<StudioApplicationReview onChange={()=>{void load();setRegistryRefresh(value=>value+1)}} onOpenCard={openStudioCard}/>}
+  {studioOnly&&<StudioRegistryAdmin refresh={registryRefresh} selected={registrySelected} onClose={()=>{setRegistrySelected(null);setRegistryRefresh(value=>value+1)}}/>}
+  <div className="panel table-wrap">{loading?<LoadingPage small/>:error&&!partners.length?null:visiblePartners.length?<table className="data-table"><thead><tr><th>Партнёр</th><th>Уровень</th><th>Описание</th><th>Сайт</th><th>Статус</th><th/></tr></thead><tbody>{pagination.rows.map((p:any)=><tr key={p.id}><td data-label="Партнёр"><div className="admin-partner-identity">{p.photoUrl&&<img src={p.photoUrl} alt="" loading="lazy"/>}<strong>{p.name}</strong></div></td><td data-label="Уровень"><span className={'badge admin-partner-tier admin-partner-tier--'+String(p.tier??'REGULAR').toLowerCase()}>{tierName(p.tier)}</span>{p.tier==='STUDIO'&&<div className="form-hint">{placementNames[studioPlacement(p)]}</div>}</td><td data-label="Описание">{p.description||'—'}</td><td data-label="Сайт">{p.website||'—'}</td><td data-label="Статус"><span className={'badge '+(p.isActive&&p.isPublished!==false?'good':'')}>{!p.isActive?'Скрыт':p.isPublished===false?'Черновик':'Опубликован'}</span></td><td data-label="Действия" className="row-actions"><button type="button" className="icon-button partner-edit-action" aria-label={'Редактировать партнёра '+p.name} onClick={()=>{setModal(p);setModalError("")}} title="Изменить"><Pencil size={15}/></button>{p.isActive&&(confirmHideId===p.id?<span className="inline-confirm-actions"><span>Скрыть партнёра?</span><button className="danger-button compact" onClick={()=>void remove(p.id)}>Подтвердить</button><button className="secondary-button compact" onClick={()=>setConfirmHideId("")}>Отмена</button></span>:<button className="secondary-button compact" onClick={()=>setConfirmHideId(p.id)}>Скрыть</button>)}</td></tr>)}</tbody></table>:rows.length?<div className="partner-workbench-empty"><Empty text="Партнёры по выбранным фильтрам не найдены"/><button type="button" className="secondary-button compact" onClick={()=>{setQuery('');setTierFilter('all');setVisibilityFilter('all')}}>Показать всех партнёров</button></div>:<Empty text={studioOnly?'Редакционных карточек студий пока нет':'Партнёров пока нет'}/>}</div>
   {!loading&&<AdminLoadMore label="партнёров" total={visiblePartners.length} shown={pagination.rows.length} onMore={pagination.showMore}/>}
 </>}</PageFrame>
 }

@@ -165,7 +165,7 @@ export default function PublicSite({path,go,user}:{path:string;go:(p:string)=>vo
  const preliminaryNews=publishedNews(settings.news).find(post=>/предварительн.*календар/iu.test(post.title));
  const settingsError=!studioReader.needed&&settingsRead.failed&&<PublicReadError retry={settingsRead.retry} stale={Boolean(settingsRead.data)}>Не удалось загрузить настройки сайта.</PublicReadError>;
  const community=page==='community'?<PublicCommunity key={route==='/partners'||studioWorkRoute(route)?'/usd-pro':route} accountId={user?.id} path={path} go={go} settings={settings}
-  studioCompact={studioReader.data?.compact===true||studioMode==='v1'} studioCatalogue={studioReader.data?.catalogue} retryStudioCatalogue={studioReader.retry}
+  studioCompact={studioReader.data?.compact===true||studioMode==='v1'} studioCatalogue={studioReader.data?.catalogue} studioPortfolio={studioReader.data?.portfolio} retryStudioCatalogue={studioReader.retry}
   studioReaderPending={studioReader.pending||studioReader.failed} loadingSettings={!studioReader.needed&&loading} settingsFailed={!studioReader.needed&&((settingsRead.failed&&!settingsRead.data)||(documentRead.failed&&!documentRead.data))}/>:null;
  const stagesError=stagesRead.failed&&<PublicReadError retry={stagesRead.retry} stale={Boolean(stagesRead.data)}>Не удалось загрузить этапы.</PublicReadError>;
  const recordsError=recordsRead.failed&&<PublicReadError retry={recordsRead.retry} stale={Boolean(recordsRead.data)}>Не удалось загрузить рекорды.</PublicReadError>;

@@ -53,8 +53,11 @@ export function verifiedStudioCabinet(v:unknown,studioId:string,requireArchive=f
     typeof v.revision!=='string'||!/^[a-f0-9]{64}$/.test(v.revision)||!record(v.profile))return false;
  const p=v.profile,works=p.works,archive=v.archivedWorks;
  if(!string(p.city)||!string(p.contactUrl)||!studioContact(p.contactUrl)||!string(p.verifiedOn)||!Array.isArray(p.services)||
-   !p.services.length||!p.services.every(string)||!Array.isArray(works)||works.length>8||!works.every(readableWork)||
-   !unique(works.map(w=>w.id)))return false;
+   !p.services.length||!p.services.every(string))return false;
+ // A protocol-2 cabinet intentionally excludes authoritative works. The old
+ // aggregate receipt remains strict; a mixed or unknown mode never passes.
+ if(v.portfolioProtocol!==undefined)return v.portfolioProtocol===2&&works===undefined&&(archive===undefined?!requireArchive:Array.isArray(archive)&&archive.length===0);
+ if(!Array.isArray(works)||works.length>8||!works.every(readableWork)||!unique(works.map(w=>w.id)))return false;
  return archive===undefined?!requireArchive:Array.isArray(archive)&&archive.length<=40&&archive.every(identity)&&
   unique([...works,...archive].map(w=>w.id));
 }
@@ -77,15 +80,18 @@ export function verifiedStudioVisibilityReceipt(value:unknown,base:unknown,studi
   (value.archivedWorks===undefined||stable(value.archivedWorks)===stable(base.archivedWorks));
 }
 /** Only the exact immutable manuscript in its own authenticated studio can acknowledge a write. */
-export function studioSaveReceipt(value:unknown,studioId:string,draft:StudioDraft):'confirmed'|'unchanged'|'conflict'|'unknown' {
- if(!verifiedStudioCabinet(value,studioId))return 'unknown';
- const work=value.profile.works!.find(w=>w.id===draft.workId);
- if(work?.articleFormat===2&&Array.isArray(work.articleBlocks)){
+export function studioWorkMatchesDraft(work:import('./studio-model').StudioWork|undefined,draft:StudioDraft):boolean{
+ if(work?.id===draft.workId&&work.articleFormat===2&&Array.isArray(work.articleBlocks)){
   const body=writerPayload(syncStudioProjectLink(draft));
   const canonical=body.blocks.map(canonicalBlock);
   if(work.title===body.title&&(work.url==null||typeof work.url==='string')&&
-     (work.url??'')===studioContact(draft.url.trim())&&stable(work.articleBlocks)===stable(canonical))return 'confirmed';
+     (work.url??'')===studioContact(draft.url.trim())&&stable(work.articleBlocks)===stable(canonical))return true;
  }
+ return false;
+}
+export function studioSaveReceipt(value:unknown,studioId:string,draft:StudioDraft):'confirmed'|'unchanged'|'conflict'|'unknown' {
+ if(!verifiedStudioCabinet(value,studioId)||value.portfolioProtocol===2)return 'unknown';
+ if(studioWorkMatchesDraft(value.profile.works!.find(w=>w.id===draft.workId),draft))return 'confirmed';
  return value.revision===draft.revision?'unchanged':'conflict';
 }
 

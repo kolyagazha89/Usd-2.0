@@ -127,9 +127,18 @@ describe('RolesGuard', () => {
     await expect(action('PATCH',logo)).resolves.toBe(true);
     const order=studio.replace(/work-fixture$/,'order');
     await expect(action('PATCH',order)).resolves.toBe(true);
+    const portfolio=studio.replace(/\/works\/work-fixture$/,'/portfolio');
+    await expect(action('GET',portfolio)).resolves.toBe(true);
+    await expect(action('GET',portfolio+'/work-fixture')).resolves.toBe(true);
+    await expect(action('PATCH',portfolio+'/work-fixture/document')).resolves.toBe(true);
+    await expect(action('PATCH',portfolio+'/work-fixture/visibility')).resolves.toBe(true);
+    await expect(action('PATCH',portfolio+'/order')).resolves.toBe(true);
     expect(prisma.role.findUnique).not.toHaveBeenCalled();
 
     for (const [method, path] of [
+      ['POST', portfolio], ['GET', portfolio+'/work-fixture/document'], ['PATCH',portfolio+'/work-fixture'],
+      ['DELETE',portfolio+'/work-fixture'], ['PATCH',portfolio+'/work-fixture/order'],
+      ['PATCH',portfolio.replace('/me/','/admin/')+'/order'],
       ['GET', order], ['POST', order], ['PATCH', order+'/extra'],
       ['GET',logo],['DELETE',logo],['POST',logo+'/extra'],['PATCH',logo.replace('/me/','/admin/')],
       ['GET',ownerVisibility], ['POST',ownerVisibility], ['PATCH',ownerVisibility+'/extra'],
