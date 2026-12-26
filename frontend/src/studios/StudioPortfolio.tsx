@@ -54,13 +54,14 @@ export function StudioPortfolio({studioId,works,onOpen}:{studioId:string;works:S
 
 export function StudioWorkArticle({studioId,studioName,work,contactUrl,previewPhoto,backTo=studioCardPath(studioId)}:{studioId:string;studioName:string;work:StudioWork;contactUrl?:string;backTo?:string;previewPhoto?:(photo:{id:string;alt:string;caption?:string;hero?:boolean})=>ReactNode}){
  const [cover,...details]=work.photos??[];
+ const backIsFeed=new URLSearchParams(backTo.split('?')[1]??'').get('feed')==='works';
  const contact=studioContact(contactUrl),project=studioContact(work.url);
  const photo=(id:string,alt:string,caption?:string,hero?:boolean)=>previewPhoto?previewPhoto({id,alt,caption,hero}):<WorkPhoto studioId={studioId} id={id} alt={alt} caption={caption} hero={hero}/>;
  return <article className="usd-studio-work-article" aria-label={'Работа студии: '+work.title}>
-  {!previewPhoto&&<Link className="u-back" to={backTo}>Все работы студии</Link>}
+  {!previewPhoto&&<Link className="u-back" to={backTo}>{backIsFeed?'К ленте работ':'Все работы студии'}</Link>}
   <header className="usd-studio-work-header">
    {previewPhoto?<h2>{work.title}</h2>:<><h1 data-studio-heading tabIndex={-1}>{work.title}</h1>
-    <p className="studio-work-byline">Проект студии <Link to={backTo}>{studioName}</Link></p></>}
+    <p className="studio-work-byline">Проект студии <Link to={backIsFeed?studioCardPath(studioId):backTo}>{studioName}</Link></p></>}
   </header>
   {work.articleBlocks?.length?<ArticleBody blocks={work.articleBlocks} articleFormat={work.articleFormat} headingLevel={2} renderPhoto={p=>photo(p.assetId,p.alt||work.title,p.caption)}/>:<>
   {cover&&photo(cover.id,cover.caption||work.title,cover.caption,true)}

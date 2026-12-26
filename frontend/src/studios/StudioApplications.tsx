@@ -24,7 +24,8 @@ function validLink(value:string){
 }
 
 export function StudioApplicationForm({accountId,returnPath=studioPath,publishedStudioIds,compactCatalog=false}:{accountId?:string;returnPath?:string;publishedStudioIds?:ReadonlySet<string>;compactCatalog?:boolean}){
- const mine=usePublicResource<{items:Application[]}>(accountId?path+'/me':'');
+ const [minePage,setMinePage]=useState(0);
+ const mine=usePublicResource<{items:Application[];page?:number;hasMore?:boolean}>(accountId?path+'/me'+(minePage?'?page='+minePage:''):'');
  const readable=Array.isArray(mine.data?.items);
  const unavailable=mine.failed||!!mine.data&&!readable;
  const [draft,setDraft]=useState({name:'',city:'',services:'',contactUrl:'',portfolioUrl:'',description:''});
@@ -57,7 +58,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
   try{
    const result=await apiPost<Application>(path+'/me',{...draft,name:draft.name.trim(),city:draft.city.trim(),contactUrl:draft.contactUrl.trim(),portfolioUrl:draft.portfolioUrl.trim(),description,services,acknowledged:true});
    setNotice(result.state==='PENDING'?'Заявка передана редакции. Карточка пока не опубликована.':status[result.state]);
-   setConsent(false);mine.retry();
+   setConsent(false);if(minePage)setMinePage(0);else mine.retry();
   }catch(e){setError(e instanceof Error?e.message:'Не удалось отправить заявку.')}
   finally{setBusy(false)}
  }
@@ -87,6 +88,7 @@ export function StudioApplicationForm({accountId,returnPath=studioPath,published
     {mine.loading&&!mine.data&&<p role="status">Загружаем ваши заявки…</p>}
     {unavailable&&<p role="alert">Заявки не загрузились. <button className="u-btn u-quiet" onClick={mine.retry}>Повторить</button></p>}
     {readable&&Boolean(mine.data?.items.length)&&<div><h3>Мои заявки</h3><ul>{mine.data!.items.map(row=><StudioApplicationEntry key={row.id} row={row} compactCatalog={compactCatalog} publishedStudioIds={publishedStudioIds}/>)}</ul></div>}
+    {(minePage>0||mine.data?.hasMore===true)&&<nav className="u-actions" aria-label="Страницы моих заявок"><button type="button" className="u-btn u-quiet" disabled={!minePage||mine.loading||busy} onClick={()=>setMinePage(page=>page-1)}>Назад</button><button type="button" className="u-btn u-quiet" disabled={mine.data?.hasMore!==true||mine.loading||busy} onClick={()=>setMinePage(page=>page+1)}>Дальше</button></nav>}
   </>}
  </section>;
 }

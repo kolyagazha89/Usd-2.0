@@ -8,8 +8,9 @@ import {asStudioObject,readStudioLogoUploads,readStudioWorkUploads,studioLogoLim
 import {featureEnabled,featureControlsFromNavigation} from './feature-controls';
 import {fromStudioApplication,publicPartner} from './studio-placement';
 
+import {sourceStudioRows} from './studio-source';
 export const studioPhotoMaxBytes=5*1024*1024;
-type Db=Pick<Prisma.TransactionClient,'studioApplication'|'siteSettings'>;
+type Db=Pick<Prisma.TransactionClient,'studioApplication'|'siteSettings'|'studioRegistry'>;
 const fileMissing=()=>new NotFoundException('Фотография студии не найдена.');
 const validPhoto=(id:string)=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id);
 
@@ -22,10 +23,12 @@ export class StudioGalleryService {
   const app=await db.studioApplication.findFirst({where:{id:id.slice(7),state:'ACCEPTED',partnerId:id,
    ...(owner!==undefined?{userId:owner}:{})},select:{id:true,profile:true}});
   if(!app)throw fileMissing();
-  const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:owner===undefined}});
-  if(owner===undefined&&!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw fileMissing();
-  const rows=Array.isArray(settings?.partners)?settings.partners:[];
-  const row=rows.find(value=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&value.id===id) as Record<string,unknown>|undefined;
+  if(owner===undefined){
+   const settings=await db.siteSettings.findUnique({where:{id:'default'},select:{navigation:true}});
+   if(!featureEnabled('usdPro',featureControlsFromNavigation(settings?.navigation)))throw fileMissing();
+  }
+  const rows=await sourceStudioRows(db,id);
+  const row=rows.length===1?asStudioObject(rows[0]):undefined;
   if(!row||row.tier!=='STUDIO'||!readStudioProfile(row.studioProfile))throw fileMissing();
   return {applicationId:app.id,storedProfile:app.profile,row};
  }

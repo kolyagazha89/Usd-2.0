@@ -8,6 +8,7 @@ import {StudioApplicationsService} from './studio-applications.service';
 test('admin changes survive independent API reads without exposing sandbox or changing the menu',async()=>{
  let row:any={navigation:{items:[{id:'home',label:'Главная',path:'/',enabled:true,sortOrder:0}]}};
  const db:any={
+  studioRegistry:{findMany:async()=>[],findUnique:async()=>null,count:async()=>0},
   $executeRaw:jest.fn<any>().mockResolvedValue(0),
   $queryRaw:jest.fn<any>().mockResolvedValue([]),
   $transaction:async (run:any)=>run(db),
@@ -47,6 +48,7 @@ test('pausing USD Pro removes public studio data, stops new applications and ret
  const unverifiedApplication={...studio,id:'studio-cbd0a439-1725-46e3-a6d7-cd39c021f09c',studioProfile:null};
  let row:any={navigation:{},partners:[studio,draft,manual,partner,pausedProfile,unverifiedApplication,{id:'sponsor',tier:'GENERAL',isPublished:true}]};
  const db:any={
+  studioRegistry:{findMany:async()=>[],findUnique:async()=>null,count:async()=>0},
   $executeRaw:jest.fn<any>().mockResolvedValue(0),
   $queryRaw:jest.fn<any>().mockResolvedValue([]),
   $transaction:async (run:any)=>run(db),
@@ -90,6 +92,7 @@ test('approval publishes only in USD Pro and grants editing exclusively to the a
   (where.id===undefined||request.id===where.id)&&(typeof where.partnerId!=='string'||where.partnerId===request.partnerId);
  let row:any={navigation:{},partners:[]};
  const db:any={
+  studioRegistry:{findMany:async()=>[],findUnique:async()=>null,count:async()=>0},
   $executeRaw:jest.fn<any>().mockResolvedValue(0),
   $queryRaw:jest.fn<any>().mockResolvedValue([]),
   $transaction:async (run:any)=>run(db),

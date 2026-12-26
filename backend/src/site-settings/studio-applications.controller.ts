@@ -5,14 +5,14 @@ import {StudioGalleryService,studioPhotoMaxBytes} from './studio-gallery.service
 import {Body,Controller,Get,Header,Param,Patch,Post,Query,Req,Res,UploadedFile,UseInterceptors} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Roles} from '../auth/roles.decorator';
-import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioLogoDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto} from './studio-applications.dto';
+import {StudioApplyDto,StudioCabinetDto,StudioDecisionDto,StudioLogoDto,StudioOwnerVisibilityDto,StudioWorkDocumentDto,StudioWorkOrderDto,StudioWorkVisibilityDto,StudioAdminVisibilityDto} from './studio-applications.dto';
 import {StudioApplicationsService} from './studio-applications.service';
 
 @Controller('studio-applications')
 export class StudioApplicationsController{
  constructor(private readonly service:StudioApplicationsService,private readonly gallery:StudioGalleryService){}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('me')
- mine(@Req() req:AuthenticatedRequest){return this.service.mine(req.user);}
+ mine(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.mine(req.user,page);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('me')
  submit(@Req() req:AuthenticatedRequest,@Body() dto:StudioApplyDto){return this.service.submit(req.user,dto);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('me/cabinet')
@@ -68,6 +68,12 @@ export class StudioApplicationsController{
  }
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin')
  queue(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.queue(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/registry')
+ registry(@Req() req:AuthenticatedRequest,@Query('page') page?:string){return this.service.registry(req.user,page);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/registry/:id')
+ registryDetail(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.service.registryDetail(req.user,id);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch('admin/registry/:id/visibility')
+ registryVisibility(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:StudioAdminVisibilityDto){return this.service.registryVisibility(req.user,id,dto);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Patch('admin/:id')
  decide(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:StudioDecisionDto){return this.service.decide(req.user,id,dto);}
 }

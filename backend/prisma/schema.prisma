@@ -71,6 +71,7 @@ model User {
   garageArticleComments       GarageArticleComment[]
   garageArticleReports        GarageArticleReport[]
   garageCommentReplyReports   GarageCommentReplyReport[]
+  studioFollows               StudioFollow[]
   studioWorkReactions         StudioWorkReaction[]
   studioWorkComments          StudioWorkComment[]
   studioCommentReactions      StudioCommentReaction[]
@@ -1159,6 +1160,58 @@ model StudioCatalogEntry {
   @@index([directoryCandidate, cityKey, sortOrder, nameKey, studioId, sourcePosition], map: "StudioCatalogEntry_directory_city_sort_idx")
 }
 
+// Dormant per-studio authority; active rows no longer write the legacy
+// SiteSettings array. The migration/trigger owns derived search metadata.
+model StudioRegistry {
+  studioId           String            @id
+  applicationId      String            @unique
+  active             Boolean           @default(false)
+  legacySnapshot     Json
+  payload            Json
+  activatedAt        DateTime?         @db.Timestamptz(3)
+  standalonePosition Int?              @unique
+  directoryCandidate Boolean
+  publicCertified    Boolean
+  verifiedOn         String
+  cityKey            String
+  displayCity        String
+  nameKey            String
+  searchKeys         String[]
+  sortOrder          Float
+  publicMeta         Json
+  application        StudioApplication @relation(fields:[applicationId], references:[id], onDelete:Cascade, onUpdate:Restrict)
+  portfolioStage     StudioPortfolioStage?
+
+  @@index([active, directoryCandidate, cityKey, sortOrder, nameKey, studioId], map:"StudioRegistry_active_directory_city_idx")
+  @@index([active, directoryCandidate, sortOrder, nameKey, studioId], map:"StudioRegistry_active_directory_sort_idx")
+}
+
+// Dormant per-work normalization; no active authoring or publication source.
+model StudioPortfolioStage {
+  studioId          String                      @id
+  sourceFingerprint String?
+  state             String
+  reason            String?
+  checkedAt         DateTime                    @default(now()) @db.Timestamptz(3)
+  studio            StudioRegistry              @relation(fields:[studioId], references:[studioId], onDelete:Cascade, onUpdate:Restrict)
+  works             StudioPortfolioStagedWork[]
+}
+
+model StudioPortfolioStagedWork {
+  studioId         String
+  workId           String    @db.Uuid
+  legacyAlias      String?
+  membership       String
+  position         Int
+  rawWork          Json
+  firstPublishedAt DateTime? @db.Timestamptz(3)
+  stage            StudioPortfolioStage @relation(fields:[studioId], references:[studioId], onDelete:Cascade, onUpdate:Restrict)
+
+  @@id([studioId, workId])
+  @@unique([studioId, legacyAlias])
+  @@unique([studioId, membership, position])
+}
+
 enum AssistantRequestStatus {
   DRAFT
   PENDING
@@ -2109,9 +2162,11 @@ model StudioApplication {
   createdAt      DateTime               @default(now()) @db.Timestamptz(3)
   resolvedAt     DateTime?              @db.Timestamptz(3)
   user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registry       StudioRegistry?
 
   @@unique([userId, nameKey])
   @@index([state, createdAt])
+  @@index([state, nameKey], map:"StudioApplication_state_nameKey_idx")
 }
 
 enum MarketTransferState {
@@ -2491,4 +2546,27 @@ model StudioCommentReport {
   @@unique([commentId,userId])
   @@index([state,createdAt,id])
   @@index([userId,createdAt])
+}
+
+// Feed contains only lookup/sort keys. Read the current canonical source and
+// public sanitizer before serving any work. No fabricated publication date.
+model StudioFeedWork {
+  studioId String
+  identity String
+  routeKey String
+  sequence BigInt @unique @default(autoincrement())
+  present Boolean @default(true)
+  cityKey String
+  serviceKeys String[]
+  searchKey String
+  @@id([studioId, identity])
+}
+
+model StudioFollow {
+  userId String
+  studioId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  @@id([userId, studioId])
+  @@index([studioId])
 }

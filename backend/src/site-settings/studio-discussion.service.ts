@@ -6,6 +6,7 @@ import type {EditGarageCommentDto,GarageCommentDto,GarageReportDto,ResolveGarage
 import {mayPublish} from '../participants/publication-consent';
 import {PrismaService} from '../prisma/prisma.service';
 import {publicWorkScope,moderationWork,discussionPage,discussionText} from './studio-discussion-policy';
+import {lockStudioForPublicWrite,sourceStudioRows} from './studio-source';
 
 type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
@@ -34,9 +35,9 @@ function dto(row:Row,consent:string|null,actor?:Actor){
 export class StudioDiscussionService{
  constructor(private readonly db:PrismaService){}
  private async scope(tx:Db,studioId:string,workId:string,write=false){
-  if(write)await tx.$queryRaw`SELECT id FROM "SiteSettings" WHERE id='default' FOR SHARE`;
-  const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:true,legal:true}});
-  return publicWorkScope(settings,studioId,workId);
+  const partners=write?await lockStudioForPublicWrite(tx,studioId):await sourceStudioRows(tx,studioId);
+  const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{navigation:true,legal:true}});
+  return publicWorkScope(settings?{...settings,partners}:null,studioId,workId);
  }
  private async member(tx:Db,actor:Actor){
   if(!(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "User" WHERE id=${actor.sub} AND "isActive"=true FOR UPDATE`).length)throw new ForbiddenException();
@@ -127,8 +128,14 @@ export class StudioDiscussionService{
    const [rows,settings]=await Promise.all([
     tx.studioCommentReport.findMany({where:{state:'OPEN'},skip:at*limit,take:limit+1,orderBy:[{createdAt:'asc'},{id:'asc'}],
      select:{id:true,reason:true,note:true,createdAt:true,comment:{select:{body:true,state:true,topic:true}}}}),
-    tx.siteSettings.findUnique({where:{id:'default'},select:{partners:true,navigation:true,legal:true}})]);
-   return {enabled:true,items:rows.slice(0,limit).map(({comment:{topic,...comment},...report})=>({...report,comment,work:moderationWork(settings,topic)})),
+    tx.siteSettings.findUnique({where:{id:'default'},select:{navigation:true,legal:true}})]);
+   const studios=new Map<string,Prisma.JsonValue[]>();
+   for(const {comment:{topic}} of rows.slice(0,limit)){
+    const split=topic.lastIndexOf(':'),id=split>0?topic.slice(0,split):'';
+    if(id&&!studios.has(id))studios.set(id,await sourceStudioRows(tx,id));
+   }
+   return {enabled:true,items:rows.slice(0,limit).map(({comment:{topic,...comment},...report})=>({...report,comment,
+    work:moderationWork(settings?{...settings,partners:studios.get(topic.slice(0,topic.lastIndexOf(':')))??[]}:null,topic)})),
     hasMore:at<99&&rows.length>limit};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }

@@ -52,3 +52,9 @@ export class StudioLogoDto{
  @ValidateIf((value:StudioLogoDto)=>value.logoPhotoId!==null)
  @IsString() @Matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/) logoPhotoId!:string|null;
 }
+
+export class StudioAdminVisibilityDto{
+ @IsBoolean() isPublished!:boolean;
+ @IsBoolean() isActive!:boolean;
+ @IsString() @Matches(/^[a-f0-9]{64}$/) revision!:string;
+}

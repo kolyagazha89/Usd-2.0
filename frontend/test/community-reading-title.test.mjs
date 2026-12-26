@@ -7,4 +7,5 @@ test('reader edition has its own heading; partner and other routes stay unchange
  assert.equal(communityTitle('news',null,'unknown'),'Новости USD');
  assert.equal(communityTitle('partners','studios','wiki'),'Студии автозвука');
  assert.equal(communityTitle('teams',null,'wiki'),'Команды USD');
+ assert.equal(communityTitle('usd-pro','studios','works'),'Работы студий');
 });
