@@ -17,6 +17,7 @@ test('buyer states are truthful while provider funds await fiscal receipt or rec
  expect(commercialBuyerOrder(held as any,new Date(now.getTime()+60000)).canStartPayment).toBe(false);
 });
 test('authenticated active buyer sees only their own rows; missing order and ownership mismatch do not reveal existence',async()=>{
+ const original=process.env.NODE_ENV;process.env.NODE_ENV='production';try{
  const {tx,service}=fixture();const detail=await service.detail(actor,'order-1');expect(detail.id).toBe('order-1');
  expect(tx.marketCommercialOrder.findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{id:'order-1',ownerId:actor.sub}}));
  await service.list(actor,'1');expect(tx.marketCommercialOrder.findMany).toHaveBeenCalledWith(expect.objectContaining({where:{ownerId:actor.sub},skip:20,take:21}));
@@ -25,6 +26,11 @@ test('authenticated active buyer sees only their own rows; missing order and own
  tx.marketCommercialOrder.findFirst.mockResolvedValueOnce(null);await expect(service.detail(actor,'not-mine')).rejects.toBeInstanceOf(NotFoundException);
  tx.$queryRaw.mockResolvedValueOnce([]);await expect(service.list(actor)).rejects.toBeInstanceOf(ForbiddenException);
  await expect(service.list({role:'JUDGE',sub:'j'} as any)).rejects.toBeInstanceOf(ForbiddenException);
+ }finally{if(original===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=original;}
+});
+
+test('synthetic/test runtime cannot read real commercial history',async()=>{
+ const original=process.env.NODE_ENV;process.env.NODE_ENV='test';try{const {tx,service}=fixture();await expect(service.list(actor)).rejects.toBeInstanceOf(NotFoundException);expect(tx.marketCommercialOrder.findMany).not.toHaveBeenCalled();}finally{if(original===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=original;}
 });
 
 test('physical issue and fiscal settlement are separate; an inconsistent handover never proves delivery',()=>{
