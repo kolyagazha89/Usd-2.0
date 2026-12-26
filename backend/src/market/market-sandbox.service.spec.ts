@@ -9,6 +9,7 @@ const event={id:'event-one',outcome:'APPROVED',totalMinor:199000,currency:'RUB',
 const payment={requestKey:'d832d2f3-9a7e-473f-9120-2676c9c776ad',version:1,confirmed:true,status:'APPROVE',totalMinor:199000,currency:'RUB'} as const;
 function fixture(){
  const tx={
+  marketProviderTestAttempt:{findUnique:jest.fn<any>().mockResolvedValue(null)},
   $executeRaw:jest.fn<any>().mockResolvedValue(0),
   siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(null)},
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'order'}]),
@@ -161,4 +162,16 @@ test('turning off the Market module stops a stale buyer tab before any order loo
  await expect(service.choices(actor,'order')).resolves.toMatchObject({enabled:false,options:[],plan:null});
  expect(tx.$queryRaw).not.toHaveBeenCalled();expect(tx.marketOrder.findFirst).not.toHaveBeenCalled();
  expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();expect(tx.marketSandboxPaymentEvent.create).not.toHaveBeenCalled();
+});
+
+test('provider test order cannot be simulated or repriced',async()=>{
+ const {tx,service}=fixture();tx.marketProviderTestAttempt.findUnique.mockResolvedValue({id:'bound'});
+ await expect(service.plan(actor,'order',{method:'COURIER',destination:'DEMO_CITY',expectedTotalMinor:199000})).rejects.toBeInstanceOf(ConflictException);
+ await expect(service.simulate(actor,'order',payment)).rejects.toBeInstanceOf(ConflictException);
+ expect(tx.marketSandboxCheckout.upsert).not.toHaveBeenCalled();expect(tx.marketOrder.updateMany).not.toHaveBeenCalled();
+});
+test('closed storefront still advertises owner test capability for existing-attempt lookup; normal deployments never advertise it',async()=>{
+ const {tx,service}=fixture();tx.siteSettings.findUnique.mockResolvedValue({market:{storefrontPaused:true}});
+ expect(await service.choices(actor,'order')).not.toHaveProperty('providerTest');
+ process.env.USD_MARKET_YOOKASSA_TEST_ENABLED='true';try{expect(await service.choices(actor,'order')).toMatchObject({enabled:false,providerTest:true});}finally{delete process.env.USD_MARKET_YOOKASSA_TEST_ENABLED;}
 });

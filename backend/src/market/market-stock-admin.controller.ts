@@ -3,6 +3,8 @@ import {MarketTransferDocumentService} from './market-transfer-document.service'
 import {MarketTransferDocumentDto,MarketTransferOperationDto} from './market-transfer-document.dto';
 import {MarketVariantCsvDto,MarketVariantCsvCommitDto} from './market-variant-import.dto';
 import {MarketVariantImportService} from './market-variant-import.service';
+import {MarketWriteoffDto} from './market-writeoff.dto';
+import {MarketWriteoffService} from './market-writeoff.service';
 import {MarketCountDto} from './market-count.dto';
 import {MarketCountService} from './market-count.service';
 import {MarketReceiptDocumentDto,MarketSupplierDto} from './market-receiving.dto';
@@ -15,7 +17,9 @@ import {Roles} from '../auth/roles.decorator';
 @Roles('ADMIN')
 @Controller('market/admin/stock')
 export class MarketStockAdminController{
- constructor(private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly transferDocuments:MarketTransferDocumentService,private readonly reports:MarketReportService,private readonly variantImport:MarketVariantImportService){}
+ constructor(private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly transferDocuments:MarketTransferDocumentService,private readonly reports:MarketReportService,private readonly variantImport:MarketVariantImportService,private readonly writeoffs:MarketWriteoffService){}
+ @Header('Cache-Control','private, no-store') @Get('counts/skus')
+ countSkus(@Req() req:AuthenticatedRequest,@Query('warehouse') warehouse:string,@Query('q') q?:string){return this.counts.skus(req.user,warehouse,q,'stock');}
  @Header('Cache-Control','private, no-store') @Get('counts/:warehouseId/:skuId')
  countSheet(@Req() req:AuthenticatedRequest,@Param('warehouseId') warehouseId:string,@Param('skuId') skuId:string,@Query('page') page?:string){
   return this.counts.load(req.user,skuId,warehouseId,page,'stock');
@@ -36,6 +40,20 @@ export class MarketStockAdminController{
  createSupplier(@Req() req:AuthenticatedRequest,@Body() dto:MarketSupplierDto){return this.receiving.supplier(req.user,dto,undefined,'stock');}
  @Patch('suppliers/:id')
  editSupplier(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketSupplierDto){return this.receiving.supplier(req.user,dto,id,'stock');}
+ @Header('Cache-Control','private, no-store') @Get('writeoffs')
+ writeoffQueue(@Req() req:AuthenticatedRequest,@Query('page') page?:string,@Query('warehouse') warehouse?:string){
+  return this.writeoffs.queue(req.user,page,warehouse);
+ }
+ @Header('Cache-Control','private, no-store') @Get('writeoffs/skus')
+ writeoffSkus(@Req() req:AuthenticatedRequest,@Query('warehouse') warehouse:string,@Query('q') q?:string){
+  return this.writeoffs.skus(req.user,warehouse,q);
+ }
+ @Header('Cache-Control','private, no-store') @Get('writeoffs/submitted/:key')
+ submittedWriteoff(@Req() req:AuthenticatedRequest,@Param('key') key:string){return this.writeoffs.submitted(req.user,key);}
+ @Header('Cache-Control','private, no-store') @Get('writeoffs/:id')
+ writeoffDetail(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.writeoffs.detail(req.user,id);}
+ @Header('Cache-Control','private, no-store') @Post('writeoffs')
+ postWriteoff(@Req() req:AuthenticatedRequest,@Body() dto:MarketWriteoffDto){return this.writeoffs.post(req.user,dto);}
  @Header('Cache-Control','private, no-store') @Get('stock-report')
  stockReport(@Req() req:AuthenticatedRequest,@Query('warehouse') warehouse?:string,@Query('lowAt') lowAt?:string,@Query('page') page?:string){
   return this.reports.report(req.user,warehouse,lowAt,page,'stock');

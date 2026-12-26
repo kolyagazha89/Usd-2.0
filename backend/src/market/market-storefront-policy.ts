@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 
 import type { Prisma } from '../generated/prisma/client';
+import {commercialHistoryAllowed,commercialModeConfigured} from './market-commercial-config';
 
 export type PaymentProvider = 'NONE' | 'YOOKASSA';
 export const storefrontDefaults = {
@@ -56,14 +57,22 @@ export function parseMarketStorefront(raw: unknown, current:MarketStorefront = s
 // Inventory preparation is a hard pause, independent of the public CMS switch.
 // Keep raw CMS settings untouched, including when a conflicting synthetic flag
 // denies warehouse access. Existing owner receipts and expiry are not admissions.
-export function customerStorefrontPaused(settings: Pick<MarketStorefront,'storefrontPaused'>, env:Record<string,string|undefined>=process.env) {
-  return settings.storefrontPaused || env.USD_MARKET_STOCK_OPERATIONS_ENABLED==='true';
+/** Preserve real-history mode even if all optional feature flags were removed.
+ * Probe only one row, never expose an identifier; absence of the DB must fail closed. */
+export async function commercialModePresent(db:Pick<Prisma.TransactionClient,'marketCommercialOrder'>,env:Record<string,string|undefined>=process.env){
+ if(!commercialHistoryAllowed(env))return false;
+ if(commercialModeConfigured(env))return true;
+ return !!await db.marketCommercialOrder.findFirst({select:{id:true}});
 }
 
-export async function getMarketStorefront(db: Pick<Prisma.TransactionClient,'siteSettings'>) {
+export function customerStorefrontPaused(settings: Pick<MarketStorefront,'storefrontPaused'>, env:Record<string,string|undefined>=process.env) {
+  return settings.storefrontPaused || env.USD_MARKET_STOCK_OPERATIONS_ENABLED==='true'||commercialModeConfigured(env);
+}
+
+export async function getMarketStorefront(db: Pick<Prisma.TransactionClient,'siteSettings'|'marketCommercialOrder'>) {
   const row=await db.siteSettings.findUnique({where:{id:'default'},select:{market:true}});
   const settings=readMarketStorefront(row?.market);
-  return {...settings,storefrontPaused:customerStorefrontPaused(settings)};
+  return {...settings,storefrontPaused:customerStorefrontPaused(settings)||await commercialModePresent(db)};
 }
 
 // Admission shares the existing CMS lock with other buyers, while settings

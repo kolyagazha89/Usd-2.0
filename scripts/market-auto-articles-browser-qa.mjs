@@ -65,6 +65,7 @@ try{
   });
   await a.goto(base+'/admin/market?tab=catalog');
   await a.getByRole('button',{name:'Только необходимые',exact:true}).click({timeout:400}).catch(()=>{});
+  await a.getByRole('button',{name:'Открыть товар: '+item.title,exact:true}).click();
   await a.getByRole('button',{name:'Один вариант',exact:true}).click();
   const single=a.getByRole('form',{name:'Редактор магазина'});
   assert.equal(await single.getByRole('textbox',{name:'Артикул SKU'}).count(),0);
@@ -94,11 +95,12 @@ try{
   await bulk.getByRole('button',{name:'Добавить варианты',exact:true}).click();
   await a.getByText('Вариантов добавлено: 1.',{exact:true}).waitFor();
   // A server-assigned article must remain usable unchanged from editing through label selection.
-  await a.getByRole('button',{name:'Изменить вариант',exact:true}).click();
+  await a.getByRole('button',{name:'Изменить вариант: USD-ACDF0001-001',exact:true}).click();
   const issued=single.getByRole('textbox',{name:'Артикул SKU'});
   assert.equal(await issued.inputValue(),'USD-ACDF0001-001');
   assert.equal(await issued.isEditable(),false);
   await single.getByRole('button',{name:'Отмена',exact:true}).click();
+  await a.locator('summary[aria-label="Действия: USD-ACDF0001-001"]').click();
   await a.getByRole('button',{name:'Этикетка: USD-ACDF0001-001',exact:true}).click();
   await a.getByRole('form',{name:'Параметры этикетки'}).getByRole('img',{name:'Внутренний штрихкод USD:USD-ACDF0001-001',exact:true}).waitFor();
   await ctx.close();console.log(engine,width,'single+lost-response retry, manual override, structured auto forecast and commit');

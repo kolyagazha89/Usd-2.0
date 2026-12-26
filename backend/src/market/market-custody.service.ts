@@ -1,3 +1,4 @@
+import {assertOrdinaryInventoriesHaveNoMarkedUnits} from './market-marking-policy';
 import {createHash,createPrivateKey,createPublicKey,randomUUID} from 'node:crypto';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -11,7 +12,7 @@ import type {MarketCustodyCloseDto,MarketCustodyDto} from './market-custody.dto'
 
 type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
-const select={id:true,warehouseId:true,state:true,checkout:{select:{eventId:true,method:true,warehouseId:true}},
+const select={providerTestAttempt:{select:{id:true}},id:true,warehouseId:true,state:true,checkout:{select:{eventId:true,method:true,warehouseId:true}},
  sandboxIssue:{select:{issuedAt:true}},offlineLocks:{where:{state:'HELD' as const},select:{batchId:true}},
  lines:{select:{id:true,variant:true,title:true,quantity:true,issuedQuantity:true,inventoryId:true},orderBy:{id:'asc' as const}}} as const;
 const listed={id:true,stageId:true,warehouseId:true,terminalId:true,startsAt:true,expiresAt:true,closedAt:true,
@@ -57,7 +58,7 @@ export class MarketCustodyService{
    select:{id:true,name:true}}):null;
   if(!stage||!point)return {stage,items:[],simulation:true};
   const warehouseId=marketKey(point);
-  const rows=await this.db.marketOrder.findMany({where:{warehouseId,state:'TEST_PAID',
+  const rows=await this.db.marketOrder.findMany({where:{warehouseId,state:'TEST_PAID',providerTestAttempt:null,
    warehouse:{isActive:true},checkout:{method:'EVENT',eventId:stage.id,warehouseId},offlineLocks:{none:{state:'HELD'}},
    lines:{some:{},every:{issuedQuantity:0}},OR:[{sandboxIssue:null},{sandboxIssue:{issuedAt:null}}]},
    orderBy:[{createdAt:'asc'},{id:'asc'}],take:50,
@@ -88,10 +89,11 @@ export class MarketCustodyService{
     tx.marketWarehouse.findFirst({where:{id:warehouseId,isActive:true},select:{id:true}}),
     tx.marketOrder.findMany({where:{id:{in:ids}},select,orderBy:{id:'asc'}}),
    ]);
-   if(!stage||!point||orders.length!==ids.length||orders.some(order=>order.checkout?.warehouseId!==warehouseId||!custodyCanAllocate({
+   if(!stage||!point||orders.length!==ids.length||orders.some(order=>!!order.providerTestAttempt||order.checkout?.warehouseId!==warehouseId||!custodyCanAllocate({
     state:order.state,warehouseId:order.warehouseId,method:order.checkout?.method??null,eventId:order.checkout?.eventId??null,
     hasActiveLease:order.offlineLocks.length!==0,onlineIssued:Boolean(order.sandboxIssue?.issuedAt),lines:order.lines,
    },{stageId,warehouseId})))throw new ConflictException('В пакет входят только оплаченные тестовые заказы этого этапа, ещё не переданные к выдаче.');
+   await assertOrdinaryInventoriesHaveNoMarkedUnits(tx,orders.flatMap(order=>order.lines.map(line=>line.inventoryId)));
    let manifest:SignedManifest;
    try{
     manifest=createOfflineManifest({leaseId:id,stageId,warehouseId,terminalId,stationPem:request.stationPem,
@@ -151,6 +153,7 @@ export class MarketCustodyService{
      throw new ConflictException('Центральный резерв изменился. Журнал не принят и остаток не списан.');
    }
    const inventoryIds=[...new Set(orders.flatMap(row=>row.lines.map(line=>line.inventoryId)))];
+   await assertOrdinaryInventoriesHaveNoMarkedUnits(tx,inventoryIds);
    if(inventoryIds.length){
     await tx.$queryRaw(Prisma.sql`SELECT id FROM "MarketInventory" WHERE id IN (${Prisma.join(inventoryIds)})
      ORDER BY "skuId" ASC,id ASC FOR UPDATE`);

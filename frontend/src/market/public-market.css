@@ -92,3 +92,22 @@ body .usd-live .usd-market-order .u-btn:hover{transform:none}
 
 .usd-market-checkout-recovery{display:grid;justify-items:start;gap:.65rem}
 .usd-market-checkout-recovery p{margin:0}
+
+/* A provider attempt is an open editorial section, not another nested card. */
+.usd-market-provider-test{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--u-border,#3b4758);gap:.65rem;overflow-wrap:anywhere}
+.usd-market-provider-test h4{margin:0;font-size:1.125rem;line-height:1.3}
+.usd-market-provider-test p{margin:0;line-height:1.5}
+.usd-market-provider-test [role=status]{display:grid;gap:.3rem}
+.usd-market-provider-test .u-btn{min-height:44px;text-align:center;white-space:normal}
+
+/* CDEK checkout: keep one primary action and a readable, native radio list. */
+.usd-cdek-mode[aria-pressed=true]{border-color:var(--retail-accent,#ee183e);box-shadow:none}
+.usd-cdek-points{min-width:0;margin:0;padding:0;border:0;display:grid;gap:.45rem}
+.usd-cdek-points legend{font-weight:650;margin-bottom:.3rem}
+.usd-cdek-point-list{display:grid;max-height:17rem;overflow:auto;overscroll-behavior:contain}
+.usd-cdek-point{display:flex!important;align-items:center;gap:.75rem;min-height:44px;padding:.55rem .1rem;border-bottom:1px solid var(--retail-line,#3b4758);cursor:pointer}
+.usd-cdek-point input{inline-size:1.05rem!important;block-size:1.05rem!important;min-height:0!important;flex:0 0 auto;accent-color:var(--retail-accent,#ee183e)}
+.usd-cdek-point span{min-width:0;overflow-wrap:anywhere}
+.usd-cdek-quote{padding:.35rem 0}
+
+.usd-market-carrier-tools{display:grid;gap:.65rem;min-width:0}.usd-market-carrier-tools[aria-label] button{justify-self:start;max-width:100%}.usd-market-carrier-tools details summary{cursor:pointer;line-height:1.55}.usd-market-carrier-tools details[open]>*+*{margin-top:.65rem}

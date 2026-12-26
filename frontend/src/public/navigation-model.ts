@@ -6,10 +6,10 @@ const featureSections=[
 ] as const;
 export type NavigationAccess={
  features?:{publicEquipment?:boolean;audioTools?:boolean;marketPilot?:boolean};
- market?:{storefrontPaused?:boolean};
+ market?:{storefrontPaused?:boolean;commercialStorefrontOpen?:boolean};
 };
 export function menuRouteAvailable(path:string,access?:NavigationAccess){
- if(path==='/market')return access?.features?.marketPilot===true&&access.market?.storefrontPaused!==true;
+ if(path==='/market')return access?.features?.marketPilot===true&&(access.market?.commercialStorefrontOpen===true||access.market?.storefrontPaused!==true);
  if(path==='/tools')return access?.features?.audioTools===true;
  if(path==='/equipment')return access?.features?.publicEquipment===true;
  return true;
