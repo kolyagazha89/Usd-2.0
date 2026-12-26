@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join,resolve,extname,sep} from 'node:path';
 import assert from 'node:assert/strict';
+import {testSoldOutPreorders} from './qa-fixtures/market-sold-out-preorder.mjs';
 import {getBrowserLaunchOptions} from './browser-qa-config.mjs';
 import {isCandidateApiRequest} from './candidate-browser-qa-config.mjs';
 
@@ -60,7 +61,8 @@ function hitTarget(node){
  return {bottom:Math.round(r.bottom),height:Math.round(r.height),visible:r.top>=0&&r.bottom<=innerHeight&&!!hit&&node.contains(hit)};
 }
 try{
- for(const [width,height] of [[320,568],[375,812],[390,667],[390,844],[1440,900]]){
+ await testSoldOutPreorders({browser,base,out,demo,user});
+ if(process.env.USD_MARKET_QA_SCENARIO!=='preorders')for(const [width,height] of [[320,568],[375,812],[390,667],[390,844],[1440,900]]){
   let auth=false,posted,failRed=false;
   const context=await browser.newContext({viewport:{width,height},hasTouch:width<600,reducedMotion:'reduce',serviceWorkers:'block'});
   await context.route('**/*',async route=>{
@@ -73,6 +75,7 @@ try{
    if(path==='/site-settings/public')return route.fulfill({json:{settings:{branding:{siteName:'USD'},features:{marketPilot:true,marketSandbox:true}}}});
    if(path==='/market/status')return route.fulfill({json:{enabled:true,storefrontOpen:true,sandbox:true}});
    if(path==='/market/receiving-options')return route.fulfill({json:{options:receiving}});
+   if(path==='/market/points')return route.fulfill({json:[point,{id:'different-warehouse',name:'Другой склад'}]});
    if(path==='/market/orders'&&request.method()==='POST'){
     posted=request.postDataJSON();
     return route.fulfill({status:201,json:{id:'fixture-order',state:'HELD',payment:'TEST_DISABLED',totalMinor:440000,currency:'RUB',warehouse:point,createdAt:new Date().toISOString(),expiresAt:new Date().toISOString(),lines:[]}});
@@ -169,7 +172,9 @@ try{
   }
   await a.getByRole('link',{name:'Открыть корзину'}).click();
   await a.getByRole('heading',{name:'Корзина',exact:true}).waitFor();
-  const rows=a.getByRole('list',{name:'Товары в корзине'}).getByRole('listitem');
+  // The pending basket skeleton already has the same heading; assert the count only after the actual list mounts.
+  const basketLines=a.getByRole('list',{name:'Товары в корзине'});await basketLines.waitFor();
+  const rows=basketLines.getByRole('listitem');
   const redLine=rows.filter({hasText:'Красный · L'});
   if(exerciseColorMedia){
    const blackLine=rows.filter({hasText:'Чёрный · M'});
@@ -215,6 +220,18 @@ try{
    await pdp.getByText('Одежда · Общее фото товара',{exact:true}).waitFor();
    await readyPhoto('visual-demo');
   }
+  // A location-filtered deep link must not show or enable inventory from another warehouse.
+  await a.goto(base+'/market/product/'+demo.id+'?point='+point.id);
+  await pdp.getByText('Наличие: '+point.name,{exact:false}).waitFor();
+  await press(chip(color,'Чёрный'));await press(chip(size,'M'));
+  assert.equal(await pdp.getByText('2 шт. в наличии',{exact:true}).count(),1);
+  if(width===390)await a.screenshot({path:join(out,'point-scoped-stock-390.png')});
+  await a.goto(base+'/market/product/'+demo.id+'?point=different-warehouse');
+  await pdp.getByText('Наличие: Другой склад',{exact:false}).waitFor();
+  assert(await color.getByRole('radio',{name:'Красный'}).isDisabled());
+  await press(pdp.getByRole('link',{name:'Все точки'}));
+  await a.waitForURL(base+'/market/product/'+demo.id);
+  assert(!await color.getByRole('radio',{name:'Красный'}).isDisabled());
   console.log(`${width}×${height}: ${exerciseColorMedia?'merchant swatches, independent red/black photos, stale response ignored, distinct basket pictures, same SKU merge; ':''}exact stock, unavailable/missing distinction, explicit selection and quantity, price, basket label, no receiving in PDP, a11y, CTA=${JSON.stringify(geometry)}`);
   await context.close();
  }
@@ -270,9 +287,11 @@ async function testAdminColorMedia(){
  try{
   const a=await ctx.newPage();a.setDefaultTimeout(7500);
   await a.goto(base+'/admin/market');
+  await a.getByRole('button',{name:'Только необходимые',exact:true}).click({timeout:400}).catch(()=>{});
   const panel=a.getByRole('region',{name:'Цвета и фото товара'});
   const redForm=a.getByRole('form',{name:'Цвет · Красный'});
   const open=async()=>{
+   await a.getByRole('button',{name:'Открыть товар: '+demo.title,exact:true}).click();
    await a.getByRole('button',{name:'Цвета и фото',exact:true}).click();
    await panel.locator('summary').filter({hasText:'Красный'}).click();
   };

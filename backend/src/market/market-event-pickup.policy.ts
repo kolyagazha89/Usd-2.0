@@ -1,3 +1,4 @@
+import {marketConnectionUsesUtc} from './market-connection-clock';
 import {BadRequestException,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import {createHash,randomBytes} from 'node:crypto';
 import type {Prisma} from '../generated/prisma/client';
@@ -38,10 +39,8 @@ export async function activeEventPickupScope(tx:Prisma.TransactionClient,lock=fa
  return stage&&warehouse?{...scope,stageName:stage.name,warehouseName:warehouse.name}:null;
 }
 
-// Prisma timestamp binds and the database clock must describe the same instant.
 export async function requirePickupUtcConnection(tx:Prisma.TransactionClient) {
- const [row]=await tx.$queryRaw<{zone:string}[]>`SELECT current_setting('TimeZone') AS zone`;
- if(!row||!['UTC','Etc/UTC','GMT','Etc/GMT','UCT','Etc/UCT','Universal','Zulu'].includes(row.zone)){
+ if(!await marketConnectionUsesUtc(tx)){
   throw new ServiceUnavailableException({code:'MARKET_PICKUP_CLOCK_UNAVAILABLE',
    message:'Выдача по USD ID временно недоступна: для подключения склада требуется UTC.'});
  }

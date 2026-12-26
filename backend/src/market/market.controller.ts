@@ -34,7 +34,7 @@ import {MarketIssueDto} from './market-issue.dto';
 import {MarketCatalogService} from './market-catalog.service';
 import {MarketAdjustDto,MarketColorMediaDto,MarketCoverDto,MarketCreateSkuDto,MarketProductDto,MarketReserveDto,MarketSizeRunDto,MarketSizeRunCommitDto,MarketSkuDto,MarketWarehouseDto} from './market.dto';
 import {MarketSandboxPlanDto,MarketSandboxPayDto} from './market-sandbox.dto';
-import {marketSandboxEnabled} from './market-sandbox-policy';
+import {isolatedOnboarding,marketSandboxEnabled} from './market-sandbox-policy';
 import {MarketSandboxService} from './market-sandbox.service';
 import {MarketReservationService} from './market-reservation.service';
 
@@ -43,7 +43,8 @@ export class MarketController{
  constructor(private readonly catalogService:MarketCatalogService,private readonly reservation:MarketReservationService,private readonly sandbox:MarketSandboxService,private readonly issue:MarketIssueService,private readonly returns:MarketReturnService,private readonly transfers:MarketTransferService,private readonly transferDocuments:MarketTransferDocumentService,private readonly reports:MarketReportService,private readonly receiving:MarketReceivingService,private readonly counts:MarketCountService,private readonly desk:MarketDeskService,private readonly shipments:MarketShipmentService,private readonly settlement:MarketSettlementService,private readonly custody:MarketCustodyService,private readonly preorders:MarketPreorderService,private readonly variantImport:MarketVariantImportService,private readonly board:MarketOrderBoardService,private readonly eventPickup:MarketEventPickupService){}
 
  @Public() @Header('Cache-Control','no-store') @Get('status')
- async status(){const sandbox=marketSandboxEnabled(),enabled=await this.catalogService.enabled();return {enabled,...(realStockEnabled()?{stockOperations:true}:{}),storefrontOpen:await this.catalogService.storefrontOpen(),sandbox,
+ async status(){const sandbox=marketSandboxEnabled(),enabled=await this.catalogService.enabled(),commercial=await this.catalogService.commercialMode();return {enabled,...(commercial?{commercial:true}:{}),...(realStockEnabled()?{stockOperations:true}:{}),storefrontOpen:!commercial&&await this.catalogService.storefrontOpen(),sandbox,
+  ...(enabled&&isolatedOnboarding()?{providerSetup:true}:{}),
   ...(enabled&&eventPickupProofEnabled()?{eventPickupProof:true}:{}),
   ...(sandbox&&process.env.USD_MARKET_SYNTHETIC_OFFLINE_ENABLED==='true'?{offline:true}:{})};}
  @Public() @Header('Cache-Control','no-store') @Get('catalog')
@@ -88,6 +89,8 @@ export class MarketController{
  returnStatus(@Req() req:AuthenticatedRequest,@Param('id') id:string){return this.returns.list(req.user,id);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Post('sandbox/orders/:id/returns')
  returnRequest(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() dto:MarketReturnDto){return this.returns.request(req.user,id,dto);}
+ @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/counts/skus')
+ countSkus(@Req() req:AuthenticatedRequest,@Query('warehouse') warehouse:string,@Query('q') q?:string){return this.counts.skus(req.user,warehouse,q);}
  @Roles('ADMIN') @Header('Cache-Control','private, no-store') @Get('admin/sandbox/counts/:warehouseId/:skuId')
  countSheet(@Req() req:AuthenticatedRequest,@Param('warehouseId') warehouseId:string,@Param('skuId') skuId:string,@Query('page') page?:string){
   return this.counts.load(req.user,skuId,warehouseId,page);
@@ -162,7 +165,7 @@ export class MarketController{
  }
 
  @Public() @Header('Cache-Control','no-store') @Get('sandbox/products/:id/preorders')
- preorderOffers(@Param('id') id:string){return this.preorders.publicOffers(id);}
+ preorderOffers(@Param('id') id:string,@Query('after') after?:string){return this.preorders.publicOffers(id,after);}
  @Roles('PARTICIPANT') @Post('sandbox/preorders')
  requestPreorder(@Req() req:AuthenticatedRequest,@Body() dto:MarketPreorderDto){return this.preorders.request(req.user,dto);}
  @Roles('PARTICIPANT') @Header('Cache-Control','private, no-store') @Get('sandbox/preorders/me')

@@ -35,7 +35,7 @@ try{
   const unavailable={id:'s',code:'USD-S',variant:'Чёрный · S',priceMinor:90000,points:[{id:'home',available:0}]};
   const listed={...product,coverAssetId:'shirt-cover',variants:[...product.variants,unavailable]};
   const soldOut={...product,id:'sold',title:'Распроданный мерч',variants:[unavailable]};
-  const single={...product,id:'last',title:'Последний размер',variants:[unavailable,product.variants[0]]};
+  const single={...product,id:'last',title:'Последний размер',thumbnailAssetId:'shirt-color-fallback',variants:[unavailable,product.variants[0]]};
   const earlier=Array.from({length:12},(_,i)=>({...listed,id:'shirt-'+i,title:'Футболка №'+i,coverAssetId:'shirt-'+i}));
   let noGoods=false;
   const ctx=await browser.newContext({viewport:{width,height:width===320?700:844},reducedMotion:'reduce',serviceWorkers:'block'});
@@ -94,7 +94,12 @@ try{
   const unavailableCard=catalog.getByRole('article').filter({hasText:soldOut.title});
   assert.match(await unavailableCard.innerText(),/Нет в наличии/);
   assert.doesNotMatch(await unavailableCard.innerText(),/₽/);
-  assert.equal(await amount(catalog.getByRole('article').filter({hasText:single.title})),'1800₽');
+  const singleCard=catalog.getByRole('article').filter({hasText:single.title});
+  assert.equal(await amount(singleCard),'1800₽');
+  await singleCard.locator('.usd-market-card-icon').scrollIntoViewIfNeeded();
+  await singleCard.locator('img').evaluate(node=>node.decode());
+  assert.match(await singleCard.locator('img').getAttribute('src'),/shirt-color-fallback$/);
+  await a.evaluate(()=>scrollTo(0,0));
   await check('CATALOG');
   assert.ok(await visible(find),'search action must be above dock');
   assert.ok(await visible(title),'first product title must be visible');

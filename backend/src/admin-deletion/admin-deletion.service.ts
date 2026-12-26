@@ -90,6 +90,38 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         'Полное удаление доступно только активному ADMIN',
       );
   }
+  private async assertNoCommercialOrders(reader: Pick<Tx,'marketCommercialOrder'>,kind:Kind,id:string) {
+    if (kind === 'participant') return;
+    // Real order references, including cancelled orders, are part of financial
+    // history. A permanent cascade must not orphan any owner or event reference
+    // until a separate reviewed retention/anonymization workflow exists.
+    const existing = await reader.marketCommercialOrder.findFirst({
+      where: kind === 'user' ? { ownerId:id } : { stageId:id },
+      select:{id:true},
+    });
+    if (existing) throw new ConflictException(kind==='user'
+      ? 'У аккаунта есть история коммерческих заказов. Полное удаление недоступно; при необходимости деактивируйте аккаунт.'
+      : 'У этапа есть история коммерческих заказов. Полное удаление недоступно; сохраните этап в истории.');
+  }
+  private async assertFreshCommercialHistory(kind:Kind,id:string) {
+    if (kind === 'participant') return;
+    // Caller holds the exclusive USD site-settings advisory lock. Every real
+    // reserve uses its shared counterpart, so no order can be created until
+    // deletion commits or rolls back. The outer SERIALIZABLE snapshot may be
+    // older than a reserve that committed while acquiring that lock; perform
+    // a bounded independent READ COMMITTED, read-only transaction to see it.
+    // Do not lower the deletion transaction's isolation or write here.
+    try {
+      await this.prisma.$transaction(async current=>{
+        await current.$executeRaw`SET TRANSACTION READ ONLY`;
+        await current.$executeRaw`SET LOCAL statement_timeout = '3000ms'`;
+        await this.assertNoCommercialOrders(current,kind,id);
+      },{isolationLevel:'ReadCommitted',maxWait:3000,timeout:5000});
+    } catch (error) {
+      if(error instanceof ConflictException)throw error;
+      throw new ConflictException('Не удалось проверить сохранность коммерческих заказов. Удаление не выполнено.');
+    }
+  }
   private async collect(
     tx: Tx,
     kind: Kind,
@@ -152,6 +184,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
         'Нельзя полностью удалить владельца подтверждённой студии: будет потерян архив работ и фотографий. Сначала урегулируйте владение студией.',
       );
     }
+    await this.assertNoCommercialOrders(tx,kind,id);
     // Merged profiles are historical aliases: deleting either side would break
     // the redirect and its rollback manifest. Recover the merge first.
     if (
@@ -492,8 +525,9 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
           // rolls back if a concurrent registration/result changes the confirmed scope.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('USD_IMPORT_IDENTITIES'))`;
           // A moderation decision publishes the card and the ownership binding
-          // atomically under this same lock. Do not interleave it with a cascade.
-          if (kind === 'user') await lockSiteSettings(tx);
+          // atomically here. Commercial reserve also holds this lock shared;
+          // serialize both owner and stage deletion before collecting links.
+          if (kind === 'user' || kind === 'stage') await lockSiteSettings(tx);
           const plan = await this.collect(tx, kind, id, request);
           if (
             typeof body?.confirmation !== 'string' ||
@@ -506,6 +540,7 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
             throw new ConflictException(
               'Связанные данные изменились. Заново откройте подтверждение удаления',
             );
+          await this.assertFreshCommercialHistory(kind,id);
           const registrationIds = ids(plan.registrations),
             carIds = ids(plan.cars),
             resultIds = ids(plan.results);
@@ -592,7 +627,6 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               where: { id: { in: ids(plan.venueSyncAuthorizations) } },
             });
             await tx.stage.delete({ where: { id } });
-            await lockSiteSettings(tx);
             const settings = await tx.siteSettings.findUnique({
               where: { id: 'default' },
             });
