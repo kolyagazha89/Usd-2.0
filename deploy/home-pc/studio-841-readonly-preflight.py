@@ -55,6 +55,7 @@ IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,62}')
 # and exact Prisma metadata. No source/backup/worker state is changed. The app path independently reads the same DB.
 IDENTITY_SQL = """SELECT json_build_object('database', current_database(),
  'user', current_user, 'version', current_setting('server_version_num'),
+ 'encoding', current_setting('server_encoding'),
  'system', (SELECT system_identifier::text FROM pg_control_system()),
  'oid', (SELECT oid::text FROM pg_database WHERE datname=current_database()),
  'recovery', pg_is_in_recovery(), 'readonly', current_setting('transaction_read_only'),
@@ -196,7 +197,9 @@ def verify_state():
     for name, expected in (('schema-pin', OLD_PRISMA), ('built-sha', NEW)):
         content, _ = read_private(STATE / name)
         require(content.strip() == expected, 'Schema pin or candidate build marker mismatch')
-    require(not os.path.lexists(STATE / 'failed-release-sha'), 'Unresolved previous mutation/release guard; stop for diagnosis')
+    require(not os.path.lexists(STATE / 'failed-release-sha')
+            and not os.path.lexists(STATE / 'schema-mutation-intent.json'),
+            'Unresolved previous mutation/release guard; stop for diagnosis')
     for name in ('schema-approved-sha', 'release-approved-sha'):
         if os.path.lexists(STATE / name):
             marker, _ = read_private(STATE / name)
@@ -367,12 +370,12 @@ const r=await client.query(process.argv[1]); if(r.rows.length!==1)throw Error('i
 
 def verify_identity(local, through_api, expected):
     require(isinstance(local, dict) and local == through_api and set(local) ==
-            {'database', 'user', 'version', 'system', 'oid', 'recovery', 'readonly', 'schemas'} and
+            {'database', 'user', 'version', 'encoding', 'system', 'oid', 'recovery', 'readonly', 'schemas'} and
             local['database'] == expected['POSTGRES_DB'] and local['user'] == expected['POSTGRES_USER']
             and isinstance(local['version'], str) and re.fullmatch(r'18[0-9]{4}', local['version'])
             and all(isinstance(local[k], str) and local[k].isdigit() for k in ('system', 'oid'))
-            and local['recovery'] is False and local['readonly'] == 'on' and local['schemas'] == ['public'],
-            'Database identity/major/read-only path differs between local server and actual API')
+            and local['encoding'] == 'UTF8' and local['recovery'] is False and local['readonly'] == 'on' and local['schemas'] == ['public'],
+            'Database identity/major/UTF8/read-only path differs between local server and actual API')
     return local
 
 

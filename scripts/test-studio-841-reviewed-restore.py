@@ -92,7 +92,7 @@ class ExactPins(unittest.TestCase):
 class Exercise(unittest.TestCase):
     def ready(self):
         lab=Mock();old,new={'old':'a'},{'old':'a','new':'b'}
-        lab.prepare.return_value=(old,new); names=['SiteSettings','StudioApplication','User']
+        lab.prepare.return_value=(old,new); lab.sql.return_value="UTF8"; names=['SiteSettings','StudioApplication','User']
         all_names=sorted(set(names)|r.ADDED_TABLES)
         lab.tables.side_effect=[names,all_names]
         lab.historical_rows.return_value='a'*64
@@ -112,6 +112,9 @@ class Exercise(unittest.TestCase):
 
     def test_unexpected_old_schema_never_migrates(self):
         lab,*_=self.ready();lab.tables.side_effect=[['SiteSettings','StudioCatalogEntry']]
+        with self.assertRaises(r.base.Refused):r.exercise(lab,io.BytesIO(b'fixture'))
+        lab.migrate.assert_not_called();lab.cleanup.assert_called_once()
+        lab,*_=self.ready();lab.sql.return_value='SQL_ASCII'
         with self.assertRaises(r.base.Refused):r.exercise(lab,io.BytesIO(b'fixture'))
         lab.migrate.assert_not_called();lab.cleanup.assert_called_once()
 

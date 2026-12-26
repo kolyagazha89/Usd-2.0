@@ -55,6 +55,7 @@ jobs:
           python3 -B scripts/test-studio-reviewed-restore.py -v
           python3 -B deploy/home-pc/test-studio-reviewed-preflight.py -v
           python3 -B deploy/home-pc/test-studio-841-readonly-preflight.py -v
+          python3 -B deploy/home-pc/test-reviewed-schema-plan.py -v
           python3 -B scripts/test-studio-841-reviewed-restore.py -v
           python3 deploy/home-pc/test-unchanged-schema-review.py -v
           python3 deploy/home-pc/test-release-environment.py -v

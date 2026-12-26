@@ -60,7 +60,7 @@ def container_envs():
 
 def identity():
     return {'database': 'fixture_db', 'user': 'fixture_user', 'version': '180007', 'system': '1234567',
-            'oid': '16000', 'recovery': False, 'readonly': 'on', 'schemas': ['public']}
+            'oid': '16000', 'encoding': 'UTF8', 'recovery': False, 'readonly': 'on', 'schemas': ['public']}
 
 
 class Sources(unittest.TestCase):
@@ -167,7 +167,7 @@ class Runtime(unittest.TestCase):
         expected, _, _ = container_envs()
         self.assertEqual(p.verify_identity(identity(), identity(), expected), identity())
         for key, value in (('system', '7654321'), ('oid', '42'), ('database', 'other'), ('readonly', 'off'),
-                           ('version', '160007'), ('recovery', True), ('schemas', ['private','public'])):
+                           ('version', '160007'), ('encoding', 'SQL_ASCII'), ('recovery', True), ('schemas', ['private','public'])):
             differing = {**identity(), key: value}
             with self.subTest(key=key), self.assertRaises(p.Refused):
                 p.verify_identity(identity(), differing, expected)
@@ -302,14 +302,14 @@ class ReceiptAndControl(unittest.TestCase):
         for marker in (p.NEW,'bad','a'*40):
             with self.subTest(marker=marker),patch.object(p,'trusted'), \
                     patch.object(p,'read_private',side_effect=[(p.OLD_PRISMA,None),(p.NEW,None),(marker,None)]), \
-                    patch.object(p.os.path,'lexists',side_effect=[False,True]),self.assertRaises(p.Refused): p.verify_state()
+                    patch.object(p.os.path,'lexists',side_effect=[False,False,True]),self.assertRaises(p.Refused): p.verify_state()
         for present in (False,True):
             with patch.object(p,'trusted'),patch.object(p,'read_private',side_effect=[(p.OLD_PRISMA,None),(p.NEW,None),(p.OLD,None),(p.OLD,None)]), \
-                    patch.object(p.os.path,'lexists',side_effect=[False,present,present]): p.verify_state()
+                    patch.object(p.os.path,'lexists',side_effect=[False,False,present,present]): p.verify_state()
 
     def test_pending_mutation_guard_blocks_state(self):
         with patch.object(p,'trusted'),patch.object(p,'read_private',side_effect=[(p.OLD_PRISMA,None),(p.NEW,None)]), \
-             patch.object(p.os.path,'lexists',return_value=True),self.assertRaises(p.Refused):
+             patch.object(p.os.path,'lexists',side_effect=[False,True]),self.assertRaises(p.Refused):
             p.verify_state()
 
     def test_failure_does_not_disclose_secret_command_output(self):

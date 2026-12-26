@@ -215,6 +215,7 @@ def exercise(lab,archive):
     try:
         old,new=lab.prepare()
         lab.restore(archive)
+        base.require(lab.sql("SHOW server_encoding;")=="UTF8", "Studio migration requires UTF8 PostgreSQL")
         lab.history(old)
         names=lab.tables()
         base.require(not (set(names)&ADDED_TABLES),'Restore is not the exact predecessor schema')
