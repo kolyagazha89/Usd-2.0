@@ -1,3 +1,4 @@
+import { lockResultPublication, hasPendingResultRecalculation } from '../results/result-recalculation.service';
 import { PushService } from '../push/push.service';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
@@ -147,6 +148,8 @@ export class StagesService {
       if(published&&!['PUBLISHED','COMPLETED'].includes(current.status))throw new BadRequestException('Сначала опубликуйте сам этап');
       if(published&&await tx.result.count({where:{registration:{stageId:id}}})<1)
         throw new BadRequestException('Нельзя опубликовать результаты: сначала внесите хотя бы один результат');
+      if(published&&await hasPendingResultRecalculation(tx,id))
+        throw new ConflictException('Результаты записаны, но пересчёт мест или рекордов ещё не завершён. Повторите публикацию после пересчёта.');
       const publishedAt=published?(current.resultsPublishedAt??new Date()):null;
       let programme:string[]|undefined;
       const isActiveFinal=stageKindOf(current)==='FINAL'&&current.activeSeasonFinal?.seasonId===current.seasonId;
@@ -164,12 +167,13 @@ export class StagesService {
         select:{id:true,status:true,resultsPublishedAt:true}});
       return {updated,programme};
     };
-    const {updated,programme}=stage.metadata?await this.prisma.$transaction(async tx=>{
-      await lockStageSeason(tx,stage.seasonId);
+    const {updated,programme}=await this.prisma.$transaction(async tx=>{
+      if(stage.metadata)await lockStageSeason(tx,stage.seasonId);
+      if(published)await lockResultPublication(tx,id,false);
       const current=await tx.stage.findFirst({where,select});
       if(!current)throw new NotFoundException('Этап не найден');
       return publish(tx,current);
-    }):await publish(this.prisma,stage);
+    }, {isolationLevel:'ReadCommitted'});
 
     if (published && !stage.resultsPublishedAt && updated.resultsPublishedAt) {
       if (typeof this.emailNotifications?.resultsPublished === 'function') {

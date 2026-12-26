@@ -10,7 +10,7 @@ describe('venue-only live results', () => {
     siteSettings:{findUnique:jest.fn()},
     result:{findMany:jest.fn()},
   };
-  const service=new ResultsService(prisma,{} as any,{} as any);
+  const service=new ResultsService(prisma,{} as any);
   const prior={mode:process.env.USD_VENUE_LAN_MODE,stage:process.env.VENUE_STAGE_ID};
   beforeEach(()=>{
     jest.clearAllMocks();

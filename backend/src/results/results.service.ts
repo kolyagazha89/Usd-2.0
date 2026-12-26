@@ -13,8 +13,7 @@ import { publicationVersion } from '../participants/publication-consent';
 import { PrismaService } from '../prisma/prisma.service';
 import { redactArchivedResult } from '../participants/car-visibility';
 import {readSignedVenueDisqualifications, readSignedVenueBanSnapshot} from '../stages/venue-disqualification-snapshot';
-import { RecordsService } from '../records/records.service';
-import { ResultsRankingService } from './results-ranking.service';
+import { ResultRecalculationService, runResultMutation } from './result-recalculation.service';
 import { EmailNotificationsService } from '../mail/email-notifications.service';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import type { CreateResultDto, UpdateResultDto } from './dto/result.dto';
@@ -23,8 +22,7 @@ import type { CreateResultDto, UpdateResultDto } from './dto/result.dto';
 export class ResultsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly recordsService: RecordsService,
-    private readonly rankingService: ResultsRankingService,
+    private readonly recalculation: ResultRecalculationService,
     @Optional() private readonly emailNotifications?: EmailNotificationsService,
   ) {}
 
@@ -476,6 +474,20 @@ export class ResultsService {
     return redactArchivedResult(result);
   }
 
+  private async resultReceipt<T extends { id: string }>(result: T, processing: { postProcessingPending: boolean; postProcessingWarnings: string[] }) {
+    try {
+      return { ...await this.findOneAdmin(result.id), ...processing };
+    } catch {
+      // The transaction's committed response is still a valid measurement
+      // receipt. Only the derived/readback state is uncertain.
+      return {
+        ...redactArchivedResult(result), postProcessingPending: true,
+        postProcessingWarnings: [...processing.postProcessingWarnings,
+          'Результат записан, но не удалось обновить протокол. Повторно вводить результат не нужно.'],
+      };
+    }
+  }
+
   async findByRegistration(registrationId: string) {
     const registration = await this.prisma.registration.findUnique({
       where: { id: registrationId },
@@ -661,7 +673,7 @@ export class ResultsService {
     this.validateValue(data.value);
     this.validatePlace(data.place);
 
-    const result = await this.prisma.$transaction(
+    const result = await runResultMutation(this.prisma,
       async (tx) => {
         // Serialized with registration draft confirmation, so a result can
         // never slip in between the pending check and the final snapshot.
@@ -690,6 +702,7 @@ export class ResultsService {
           );
         }
 
+        await this.recalculation.enqueue(tx, { stageId: registration.stageId, classId: registrationClass.classId });
         const result = await tx.result.create({
           data: {
             registrationId: data.registrationId,
@@ -729,19 +742,14 @@ export class ResultsService {
           classId: registrationClass.classId,
         };
       },
-      { isolationLevel: 'Serializable' },
     );
 
-    await this.recordsService.createFromResultIfEligible(result.result.id);
-    await this.rankingService.recalculateByStageClass(
-      result.stageId,
-      result.classId,
-    );
+    const processing = await this.recalculation.processPair(result);
     if (typeof this.emailNotifications?.recordSet === 'function') {
       void Promise.resolve(this.emailNotifications.recordSet(result.result.id)).catch(() => undefined);
     }
 
-    return this.findOneAdmin(result.result.id);
+    return this.resultReceipt(result.result, processing);
   }
 
   async update(
@@ -755,7 +763,7 @@ export class ResultsService {
     this.validateValue(data.value ?? 0);
     this.validatePlace(data.place);
 
-    const updated = await this.prisma.$transaction(
+    const updated = await runResultMutation(this.prisma,
       async (tx) => {
         const existing = await tx.result.findUnique({
           where: { id },
@@ -843,6 +851,7 @@ export class ResultsService {
         this.validateValue(nextValue);
         this.validatePlace(nextPlace);
 
+        await this.recalculation.enqueue(tx, { stageId: existing.registration.stageId, classId: existing.registrationClass.classId });
         const updated = await tx.result.update({
           where: { id },
           data: {
@@ -884,18 +893,13 @@ export class ResultsService {
           classId: existing.registrationClass.classId,
         };
       },
-      { isolationLevel: 'Serializable' },
     );
 
-    await this.recordsService.syncAfterResultUpdate(updated.result.id);
-    await this.rankingService.recalculateByStageClass(
-      updated.stageId,
-      updated.classId,
-    );
+    const processing = await this.recalculation.processPair(updated);
     if (typeof this.emailNotifications?.recordSet === 'function') {
       void Promise.resolve(this.emailNotifications.recordSet(updated.result.id)).catch(() => undefined);
     }
 
-    return this.findOneAdmin(updated.result.id);
+    return this.resultReceipt(updated.result, processing);
   }
 }

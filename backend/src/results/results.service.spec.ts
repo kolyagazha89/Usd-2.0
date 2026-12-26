@@ -14,13 +14,9 @@ describe('ResultsService', () => {
     },
   };
 
-  const records: any = {
-    createFromResultIfEligible: jest.fn(),
-    syncAfterResultUpdate: jest.fn(),
-  };
-
-  const ranking: any = {
-    recalculateByStageClass: jest.fn(),
+  const processing: any = {
+    enqueue: jest.fn(),
+    processPair: jest.fn(),
   };
 
   let service: ResultsService;
@@ -44,7 +40,9 @@ describe('ResultsService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new ResultsService(prisma, records, ranking);
+    processing.processPair.mockResolvedValue({postProcessingPending:false,postProcessingWarnings:[]});
+    processing.enqueue.mockResolvedValue(undefined);
+    service = new ResultsService(prisma, processing);
   });
 
   it('includes imported historical results on published public stages before record verification', async () => {
@@ -265,9 +263,53 @@ describe('ResultsService', () => {
       value: 150.8, confirmed: true,
     }, judgeRequest);
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(processing.enqueue).toHaveBeenCalledWith(tx,{stageId:'stage-1',classId:'class-1'});
     expect(tx.result.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ registrationId: 'registration-1', value: 150.8 }),
     }));
+  });
+
+  it('does not save a result when its durable recalculation obligation cannot be written',async()=>{
+    const tx=setupCreateTx();
+    processing.enqueue.mockRejectedValueOnce(new Error('obligation write failed'));
+    await expect(service.create({
+      registrationId:'registration-1',registrationClassId:'registration-class-1',value:150.123,confirmed:true,
+    },judgeRequest)).rejects.toThrow('obligation write failed');
+    expect(tx.result.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+    expect(processing.processPair).not.toHaveBeenCalled();
+  });
+
+  it('returns a committed measurement receipt instead of an ambiguous save failure when derived processing is pending',async()=>{
+    const tx=setupCreateTx();
+    const order:string[]=[];
+    prisma.$transaction.mockImplementation(async(callback:any)=>{
+      const result=await callback(tx);
+      order.push('commit');
+      return result;
+    });
+    processing.enqueue.mockImplementationOnce(async()=>{order.push('enqueue');});
+    tx.result.create.mockImplementationOnce(async()=>{order.push('result');return {id:'result-1',value:150.123};});
+    processing.processPair.mockImplementationOnce(async()=>{
+      order.push('process');
+      return {postProcessingPending:true,postProcessingWarnings:['Пересчёт мест ожидает повторной обработки.']};
+    });
+    prisma.result.findUnique.mockResolvedValueOnce({id:'result-1',value:150.123});
+    const receipt=await service.create({
+      registrationId:'registration-1',registrationClassId:'registration-class-1',value:150.123,confirmed:true,
+    },judgeRequest);
+    expect(order).toEqual(['enqueue','result','commit','process']);
+    expect(receipt).toMatchObject({id:'result-1',value:150.123,postProcessingPending:true,postProcessingWarnings:['Пересчёт мест ожидает повторной обработки.']});
+  });
+
+  it('returns the original committed receipt and explicit warning when confirmation readback fails',async()=>{
+    const tx=setupCreateTx();
+    prisma.result.findUnique.mockRejectedValueOnce(new Error('readback unavailable'));
+    const receipt=await service.create({
+      registrationId:'registration-1',registrationClassId:'registration-class-1',value:150.123,confirmed:true,
+    },judgeRequest);
+    expect(tx.result.create).toHaveBeenCalledTimes(1);
+    expect(receipt).toMatchObject({id:'result-1',value:150.123,postProcessingPending:true,postProcessingWarnings:[expect.stringContaining('Повторно вводить результат не нужно')]});
   });
 
   it('rejects a result when inspection is FAILED', async () => {

@@ -59,7 +59,7 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
   ['Басс-рейс 129.9', 'IMPORTED-BR'],
  ])('keeps imported BassRace out of the venue feed and official records: %s (%s)', async (name, code) => {
   const priorMode = process.env.USD_VENUE_LAN_MODE, priorStage = process.env.VENUE_STAGE_ID;
-  const results = new ResultsService(db,service,{} as never);
+  const results = new ResultsService(db,{} as never);
   const original = await db.class.findUniqueOrThrow({where:{id:ids.class},select:{name:true,code:true}});
   try {
    process.env.USD_VENUE_LAN_MODE = 'true';
@@ -112,7 +112,7 @@ suite('bounded public records on isolated PostgreSQL 18', () => {
   ['129.9','USD_BASS-RACER_129'],
  ])('keeps ordinary custom SPL classes eligible for LIVE, records and ranking: %s (%s)', async (name,code) => {
   const priorMode = process.env.USD_VENUE_LAN_MODE, priorStage = process.env.VENUE_STAGE_ID;
-  const results = new ResultsService(db,service,{} as never);
+  const results = new ResultsService(db,{} as never);
   const original = await db.class.findUniqueOrThrow({where:{id:ids.class},select:{name:true,code:true}});
   const stageClass = await db.stageClass.create({data:{stageId:ids.stage,classId:ids.class}});
   try {
