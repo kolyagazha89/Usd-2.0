@@ -527,6 +527,13 @@ export class AdminDeletionService implements OnModuleInit, OnModuleDestroy {
               ];
             }),
           );
+          // Match the ranking worker's lock-before-row order. Taking these
+          // after deleting results would allow a cycle with a concurrent
+          // recalculator holding the ranking lock and waiting for our rows.
+          for (const key of [...affectedPairs.keys()].sort()) {
+            const pair = affectedPairs.get(key)!;
+            await this.ranking.lockStageClass(tx, pair.stageId, pair.classId);
+          }
           await tx.record.deleteMany({
             where: { id: { in: ids(plan.records) } },
           });

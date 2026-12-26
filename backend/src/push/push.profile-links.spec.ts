@@ -49,7 +49,7 @@ describe('administrator profile link notifications', () => {
     }));
     await service.processQueue();
     expect(transport.send).not.toHaveBeenCalled();
-    expect(db.pushDelivery.update).toHaveBeenCalledWith(expect.objectContaining({
+    expect(db.pushDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data:expect.objectContaining({status:'SKIPPED'}),
     }));
   });
@@ -76,11 +76,11 @@ describe('administrator profile link notifications', () => {
         id: 'message', eventKey: 'profile-link-request:claim', category: 'profileLinks', createdAt: new Date(),
         title: 'USD', body: 'Новая заявка', path: '/admin/profile-links',
       } }],
-      updateMany: async () => ({ count: 1 }), update: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
     };
     db.pushSubscription.findUnique = async () => ({ userId: 'admin', announcements, user: { role, isActive: true, emailVerifiedAt: new Date() } });
     await service.processQueue();
     expect(transport.send).toHaveBeenCalledTimes(sends ? 1 : 0);
-    expect(db.pushDelivery.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: sends ? 'PROVIDER_ACCEPTED' : 'SKIPPED' }) }));
+    expect(db.pushDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: sends ? 'PROVIDER_ACCEPTED' : 'SKIPPED' }) }));
   });
 });

@@ -56,7 +56,14 @@ export async function runSidebarWorkflow() {
   assert.deepEqual(labels(),['Инспекции'],'a restricted staff account sees no foreign destination');
   assert.equal(switcher(),null,'a staff account with one direction has no dead switch');
   await act(async()=>root.render(<AdminShell {...props} path="/admin/cars" user={{...props.user,role:'PARTICIPANT',customRoleId:'staff',customRole:{permissions:{cars:['*']}}}}/>));
-  assert.deepEqual(labels(),['Автомобили'],'wildcard on cars permits its view but never admin-only car merges');
+  assert.ok(!labels().includes('Автомобили'),'cars grant alone cannot load the ParticipantsController car list');
+  await act(async()=>root.render(<AdminShell {...props} path="/admin/participants" user={{...props.user,role:'PARTICIPANT',customRoleId:'staff',customRole:{permissions:{participants:['view'],cars:['*'],teams:['*']}}}}/>));
+  assert.ok(labels().includes('Автомобили'),'cars wildcard plus participants:view allows the list');
+  assert.ok(!labels().includes('Команды'),'team admin list is strictly ADMIN at service level');
+  assert.ok(!labels().includes('Объединение автомобилей'),'car merges remain ADMIN-only');
+  await act(async()=>root.render(<AdminShell {...props} path="/admin/statistics" user={{...props.user,role:'PARTICIPANT',customRoleId:'analytics',customRole:{permissions:{statistics:['view']}}}}/>));
+  assert.ok(labels().includes('Отчёт по сезону'),'statistics:view delegates season report GET; public seasons require no additional permission');
+  assert.ok(!labels().includes('Сезоны'),'view statistics must not grant editing seasons');
   (globalThis as any).__usdTestMarketStatus={enabled:false,stockOperations:true};
   try{
    await renderAt('/admin');await click(switcher());await selectSpace('USD Market');

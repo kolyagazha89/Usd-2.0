@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ResultsController } from './results.controller';
 import { ResultsService } from './results.service';
 import { ResultsRankingService } from './results-ranking.service';
+import { ResultRecalculationService } from './result-recalculation.service';
 import { ResultDeletionService } from './result-deletion.service';
 import { BassRaceTextImportService } from './bassrace-text-import.service';
 
@@ -21,6 +22,7 @@ import { MailModule } from '../mail/mail.module';
     ResultsService,
     ResultsRankingService,
     ResultDeletionService,
+    ResultRecalculationService,
     BassRaceTextImportService,
   ],
   exports: [

@@ -1,0 +1,27 @@
+# Durable result postprocessing draft — NOT a production release
+
+Base: main-compatible major audit #845 (`3efef7c`), ported from the isolated Market candidate after three competition-integrity patches; added the job model to the main schema without importing Market tables. New migration `20261227005000_result_recalculation_obligations` creates only a new job table and indexes/checks; previous SQL untouched. The compound CHECK is intentionally outside the current strict automatic SQL grammar and requires reviewed handling, not a bypass.
+
+## Boundary
+
+Direct result create/update/delete now enqueues one deterministic stage/class obligation in the same Serializable transaction as the result and audit. Enqueue precedes Result/Record writes. Each obligation advances a generation; records and ranking independently acknowledge that generation. The scanner starts on application initialization and revisits due pending work every 15s, with up to 5m retry backoff. A failed derived transaction rolls back its writes and ack. Derived scope locks serialize workers; final `FOR UPDATE NOWAIT` CAS prevents an obsolete worker committing stale writes or acknowledging a newer mutation. On a newer generation or concurrent writer, derived work rolls back and the durable obligation remains due. Failed-generation backoff itself CASes generation and ack. Direct raw-result transaction retries only definitive Prisma P2034 serialization rollback (bounded), not unknown/timeout/connection errors.
+
+API continues returning original result fields or deletion receipt, adding explicit `postProcessingPending` and `postProcessingWarnings`. If result readback fails after commit, returned original committed snapshot plus warning tells staff not to resubmit. Frontend judging screen shows warnings. First-time result publication checks pending obligations under an exclusive stage publication lock (writers take shared lock), so direct mutations cannot slip between pending check and publication.
+
+Out of scope: historical/import/disciplinary writers still have existing recalculation paths and need conversion to durable obligations; no historical rows or existing job state backfilled. Already published stage corrections remain permitted as before and may temporarily expose stale derived values while pending. Record notification dispatch remains existing best-effort behavior; no new outbox delivery guarantee for later recovered records. No schema FK on obligation because final-result deletion still must recalc; worker acknowledges removed class/stage pair appropriately. Job lifecycle/retention can be addressed after reliable deployment. No worker processing in live data has been attempted.
+
+## Verification
+
+- 9 targeted Jest suites / 127 tests green, including 5 new PGlite engine tests. PGlite applies real migration in memory; tests exercise SQL upsert/ack/CAS, transactional rollback, independent branch failure/ack, simulated restart and pending scan, mismatched-generation rollback, older retry CAS, and definitive-rollback-only retry. PGlite single-connection tests do NOT establish multi-client PostgreSQL ordering; one CAS test simulates stale generation by using a real nonmatching SQL predicate.
+- Direct create tests confirm obligation write failure prevents Result/Audit mutation; enqueue→Result→commit→process ordering; explicit pending receipt and readback failure fallback. Publication test rejects durable pending stage.
+- Prisma schema validation passed on fake local URL; no database connection attempted. `git diff --check` clean. Generated Prisma and node_modules not changed in patch.
+
+## Release gates
+
+Full current-tree schema generation, backend/frontend typecheck/build, integration tests against isolated PostgreSQL 18 with two independently connected clients, migration rehearsal against disposable copy, frontend actual judge receipt flow, and operational review of venue offline schema/version compatibility are required. Suggested PG scenarios: simultaneous judges entering different results in same class (bounded rollback retry); concurrent worker processing vs newer result in same and different stages/classes; deletion during pending work; job worker kill after mutation commit, before ack, and after ack; publication while writer commits; verify generation/ack monotonic and one correct current record/place after retries. Confirm no worker requests blocked by external provider; no live data. The patch is only a candidate, not an authorized merge/deploy.
+
+## Integrated verification (main-compatible audit base)
+
+- Prisma validate/generate, production backend TypeScript, frontend TypeScript and 118/118 integrated targeted Jest passed. The agent-level PGlite 127/127 includes broader previous fixture coverage.
+- Native isolated PostgreSQL 18 with the complete main-compatible migration chain (126 migrations) successfully executed `scripts/qa-result-recalculation-concurrency-db.mjs`: two independently connected actual Prisma clients, older generation derived write rolled back after newer committed source/generation, both acks converge, aborted writer leaves no new obligation, publication waits and sees durable pending generation, new worker instance scans and finishes. Derived records/ranking work in this fixture is a deterministic synthetic adapter, not actual scoring/business proof. No provider, real user or data access.
+- Dedicated PG18 workflow covers the above test. Full real competition domain, LAN/venue acceptance, actual deployment and rollback remain separate gates.

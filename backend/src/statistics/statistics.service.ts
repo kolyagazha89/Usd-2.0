@@ -545,6 +545,7 @@ export class StatisticsService {
         orderBy: [
           { lastName: 'asc' },
           { firstName: 'asc' },
+          { id: 'asc' },
         ],
         skip: (params.page - 1) * params.limit,
         take: params.limit,

@@ -1,5 +1,8 @@
 import {useEffect, useState} from 'react';
 
+// pushState does not emit popstate, including same-path navigation.
+export const publicQueryNavigationEvent = 'usd:query-navigation';
+
 /** Keep the current history entry shareable without creating one per keystroke. */
 export function usePublicQuery(key: string, fallback = '', route = '') {
   const read = () => new URLSearchParams(window.location.search).get(key) ?? fallback;
@@ -8,7 +11,11 @@ export function usePublicQuery(key: string, fallback = '', route = '') {
     const restore = () => setValue(read());
     restore();
     window.addEventListener('popstate', restore);
-    return () => window.removeEventListener('popstate', restore);
+    window.addEventListener(publicQueryNavigationEvent, restore);
+    return () => {
+      window.removeEventListener('popstate', restore);
+      window.removeEventListener(publicQueryNavigationEvent, restore);
+    };
   }, [key, fallback, route]);
   function update(next: string) {
     const url = new URL(window.location.href);

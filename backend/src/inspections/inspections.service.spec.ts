@@ -302,10 +302,12 @@ describe('InspectionsService', () => {
       inspection: null,
       class: { id: 'class-bass', name: '159.9', direction: { name: 'BassRace' } },
       results: [],
-      registration: { id: 'registration-1', status: 'ACTIVE', stage: { isDeleted: false, status: 'PUBLISHED' } },
+      registrationId: 'registration-1',
+      registration: { id: 'registration-1', stageId: 'stage-1', status: 'ACTIVE', stage: { isDeleted: false, status: 'PUBLISHED' } },
     };
     const classInspection = { id: 'class-inspection-new', registrationClassId: 'registration-class-1', status: 'PASSED', notes: null, createdByUserId: actor.userId, checkedByUserId: actor.userId, registrationClass };
     tx.registrationClass = { findUnique: jest.fn().mockResolvedValue(registrationClass) };
+    prisma.registrationClass = { findUnique: jest.fn().mockResolvedValue(registrationClass) };
     tx.registrationClassInspection = {
       create: jest.fn().mockImplementation(async ({ data }) => ({ ...classInspection, ...data })),
       update: jest.fn().mockImplementation(async ({ data }) => ({ ...classInspection, ...data })),
@@ -324,6 +326,58 @@ describe('InspectionsService', () => {
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ action: 'BASSRACE_CLASS_INSPECTION_CREATED', entityId: 'class-inspection-new' }),
     }));
+  });
+
+
+  describe('BassRace class inspection and concurrent result commits', () => {
+    const identity = { registrationId: 'registration-1', registration: { stageId: 'stage-1' } };
+    const current = {
+      id: 'class-inspection', registrationClassId: 'registration-class-1',
+      status: 'PASSED', notes: null, createdByUserId: actor.userId, checkedByUserId: actor.userId,
+      registrationClass: { ...identity, results: [{ id: 'committed-result' }] },
+    };
+    beforeEach(() => {
+      prisma.registrationClassInspection = { findUnique: jest.fn().mockResolvedValue({
+        ...current, registrationClass: { ...identity, results: [] },
+      }) };
+      tx.registrationClassInspection = {
+        findUnique: jest.fn().mockResolvedValue(current),
+        update: jest.fn().mockResolvedValue(current),
+        delete: jest.fn().mockResolvedValue(current),
+      };
+      prisma.registrationClass = { findUnique: jest.fn().mockResolvedValue(identity) };
+      tx.registrationClass = { findUnique: jest.fn().mockResolvedValue({
+        ...identity, inspection: null, class: { name: '159.9', direction: { name: 'BassRace' } },
+        registration: { ...identity.registration, id: 'registration-1', status: 'ACTIVE', stage: { isDeleted: false, status: 'PUBLISHED' } },
+        results: [{ id: 'committed-result' }],
+      }) };
+    });
+
+    it.each(['update', 'remove', 'create'])('rejects %s after the result was committed', async (action) => {
+      const locks: string[] = [];
+      tx.$executeRaw.mockImplementation(async (_sql: unknown, key: string) => { locks.push(key); });
+      const admin = { ...actor, role: 'ADMIN' as const };
+      const operation = action === 'update'
+        ? service.updateClassInspection(current.id, { status: 'FAILED', notes: 'Ошибка' }, actor)
+        : action === 'remove'
+          ? service.removeClassInspection(current.id, admin)
+          : service.createClassInspection({ registrationClassId: current.registrationClassId, status: 'FAILED', notes: 'Ошибка' }, actor);
+      await expect(operation).rejects.toBeInstanceOf(ConflictException);
+      expect(locks).toEqual(['bassrace-import:stage-1', 'registration-1']);
+      expect(tx.registrationClassInspection.update).not.toHaveBeenCalled();
+      expect(tx.registrationClassInspection.delete).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
+    });
+
+    it('rechecks editor ownership using the transactional inspection rather than preliminary read', async () => {
+      tx.registrationClassInspection.findUnique.mockResolvedValue({
+        ...current, createdByUserId: 'different-judge', checkedByUserId: 'different-judge',
+        registrationClass: { ...identity, results: [] },
+      });
+      await expect(service.updateClassInspection(current.id, { status: 'PASSED' }, actor))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      expect(tx.registrationClassInspection.update).not.toHaveBeenCalled();
+    });
   });
 
 
