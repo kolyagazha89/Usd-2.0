@@ -22,6 +22,10 @@ flock -n 9 || { echo "USD deployment is active; installer must retry later" >&2;
 # must inspect and resolve the exact durable intent under this same lock.
 [[ ! -e /var/lib/usd-deployer/schema-mutation-intent.json && ! -L /var/lib/usd-deployer/schema-mutation-intent.json ]] ||
   { echo "Unresolved durable schema mutation intent; supervised recovery required before updating helpers" >&2; exit 1; }
+if systemctl is-active --quiet usd-local-media-retention.timer || systemctl is-enabled --quiet usd-local-media-retention.timer || systemctl is-active --quiet usd-local-media-retention.service; then
+  echo 'Stop and disable the separately approved local retention timer/service before updating helpers.' >&2
+  exit 1
+fi
 cd "$(dirname "$(realpath "$0")")"
 for tool in git docker flock systemctl install bash awk df python3 cmp readlink; do
   command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
@@ -107,6 +111,9 @@ install -o root -g root -m 0750 release-approved.sh /usr/local/sbin/usd-release-
 install -o root -g root -m 0750 auto-deploy.sh /usr/local/sbin/usd-auto-deploy
 install -o root -g root -m 0644 usd-auto-deploy.service /etc/systemd/system/usd-auto-deploy.service
 install -o root -g root -m 0644 usd-auto-deploy.timer /etc/systemd/system/usd-auto-deploy.timer
+# Retention is independently owner-authorized and installed inert.
+install -o root -g root -m 0644 usd-local-media-retention.service /etc/systemd/system/usd-local-media-retention.service
+install -o root -g root -m 0644 usd-local-media-retention.timer /etc/systemd/system/usd-local-media-retention.timer
 systemctl daemon-reload
 if [[ "$review_retry" == 1 ]]; then
   # Retry is permitted ONLY for the exact reviewed current main, after the

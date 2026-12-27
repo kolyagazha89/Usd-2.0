@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily review-authorized USD local media duplicate rotation
+
+[Timer]
+OnCalendar=*-*-* 04:45:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+Unit=usd-local-media-retention.service
+
+[Install]
+WantedBy=timers.target

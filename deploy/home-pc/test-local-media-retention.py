@@ -96,6 +96,49 @@ class RotationTests(unittest.TestCase):
         with patch.object(r,"plan",side_effect=race),contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(RuntimeError):r.rotate(True)
         self.assertTrue(all((self.dest/n).exists() for n in (a,b,c)))
+    def test_failed_manifest_sync_remains_fail_closed_after_copy_cleanup(self):
+        a,b,c=(self.make(i) for i in range(1,4))
+        victim=self.make(4,sealed=False)
+        with patch.object(r,"sync_dir",side_effect=OSError("fixture seal interruption")):
+            with self.assertRaises(OSError):r.seal(victim)
+        self.assertTrue((self.man/(victim+".json")).exists())
+        # Only the disposable fixture simulates the original creator's cleanup.
+        r.shutil.rmtree(self.dest/victim)
+        self.policy_on()
+        with contextlib.redirect_stdout(io.StringIO()),self.assertRaises(RuntimeError):r.rotate(True)
+        self.assertTrue(all((self.dest/n).exists() for n in (a,b,c)))
+    def test_wrong_policy_and_public_policy_refused(self):
+        old,k1,k2=(self.make(i) for i in range(1,4))
+        self.policy_on()
+        self.policy.chmod(0o644)
+        with self.assertRaises(RuntimeError):r.rotate(True)
+        self.policy.chmod(0o600)
+        self.policy.write_text(json.dumps(dict(r.POLICY_BODY,keep_newest_per_group=1)))
+        with self.assertRaises(RuntimeError):r.rotate(True)
+        self.assertTrue(all((self.dest/n).exists() for n in (old,k1,k2)))
+    def test_systemd_templates_installed_inert_and_bounded(self):
+        here=Path(__file__).parent
+        installer=(here/"install-local-deployer.sh").read_text()
+        service=(here/"usd-local-media-retention.service").read_text()
+        timer=(here/"usd-local-media-retention.timer").read_text()
+        for filename in ("usd-local-media-retention.service","usd-local-media-retention.timer"):
+            self.assertIn(f"install -o root -g root -m 0644 {filename} /etc/systemd/system/{filename}",installer)
+        self.assertIn("install -o root -g root -m 0750 local-media-retention.py /usr/local/libexec/local-media-retention.py",installer)
+        self.assertIn("systemctl is-active --quiet usd-local-media-retention.timer",installer)
+        self.assertIn("systemctl is-enabled --quiet usd-local-media-retention.timer",installer)
+        self.assertNotRegex(installer,r"systemctl\\s+(enable|start|restart)\\b[^\\n]*usd-local-media-retention")
+        self.assertIn("Type=oneshot",service)
+        self.assertIn("ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/local-media-retention.py --apply",service)
+        self.assertIn("ConditionPathIsMountPoint=/srv/usd-s3",service)
+        self.assertIn("TimeoutStartSec=90min",service)
+        self.assertIn("CPUQuota=50%",service)
+        self.assertIn("ProtectSystem=strict",service)
+        self.assertIn("PrivateNetwork=yes",service)
+        self.assertIn("OnCalendar=*-*-* 04:45:00 UTC",timer)
+        self.assertIn("Persistent=true",timer)
+        self.assertIn("Unit=usd-local-media-retention.service",timer)
+        self.assertNotIn("OnUnitInactiveSec",timer)
+        self.assertNotIn("Restart=",service)
     def test_lock_contention(self):
         lock=self.dest.parent/"lock";lock.touch(mode=0o600)
         # Re-enable the actual lock implementation in a separate import.
