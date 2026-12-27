@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 here=Path(__file__).parent
 def load(name):
@@ -37,6 +38,35 @@ INSERT INTO "MarketSandboxReturn"(id,"orderId","lineId","requestKey",quantity,"c
  VALUES('fixture-return','fixture-order','fixture-line','fixture-return-key',1,50000,'Synthetic return',now());
 INSERT INTO "StudioApplication"(id,"userId",name,"nameKey",profile) VALUES('fixture-studio','fixture-user','Fixture Studio','fixture studio','{}');
 """
+
+class ProfileContract(unittest.TestCase):
+    def test_incomplete_or_changed_manifest_refused(self):
+        with self.assertRaises(ValueError): profile.validate_manifests({}, {})
+        plan={'protocol':2,'scope':{'plan_only':True,'live_apply':False,'feature_activation':False},
+              'old':{'schema_sha256':'invalid','config_sha256':profile.CONFIG,
+                     'lock_sha256':profile.LOCK,'seeds':profile.SEEDS}}
+        with self.assertRaises(ValueError):profile.manifests_from_plan(plan)
+
+    def test_dormant_ledgers_and_enabled_triggers_contract(self):
+        baseline={'baseline':{'tables':{'Old':{}}},'constraints':[],'triggers':[]}
+        class CapturedDB:
+            def __init__(self):self.disabled=False;self.populated=False
+            def json(self,sql):
+                if sql==profile.CHECK['METADATA_SQL']:return ['metadata']
+                if sql==profile.META_SQL:return []
+                if sql==profile.TRIGGER_SQL:
+                    return [{'table':table,'name':name,'enabled':'D' if self.disabled else 'O',
+                             'definition':'synthetic'} for table,name in profile.ADDED_TRIGGERS]
+                return {name:1 if self.populated else 0 for name in profile.ADDED_TABLES}
+        db=CapturedDB()
+        with patch.object(profile,'validate_manifests'),patch.object(profile,'exact_history'), \
+             patch.dict(profile.CHECK,{'verify':lambda *args:None,
+                                      'metadata':lambda _:dict.fromkeys(profile.ADDED_TABLES|{'Old'})}):
+            self.assertTrue(profile.verify_after(db,baseline,{}, {})['new_ledgers_empty'])
+            db.disabled=True
+            with self.assertRaises(ValueError):profile.verify_after(db,baseline,{}, {})
+            db.disabled=False;db.populated=True
+            with self.assertRaises(ValueError):profile.verify_after(db,baseline,{}, {})
 
 @unittest.skipUnless(os.environ.get('USD_PG18_NATIVE') and os.environ.get('USD_MARKET_REVIEW_SOURCE'),
                      'exact candidate migration sources and native PG18 not supplied')
