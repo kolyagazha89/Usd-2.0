@@ -6,6 +6,9 @@ on:
       - 'deploy/home-pc/test-reviewed-complex-*.py'
       - 'deploy/home-pc/reviewed-market-profile.py'
       - 'deploy/home-pc/test-reviewed-market-profile.py'
+      - 'deploy/home-pc/reviewed-market-archive.py'
+      - 'deploy/home-pc/test-reviewed-market-archive.py'
+      - 'deploy/home-pc/rehearse-schema-data-check.py'
       - '.github/workflows/reviewed-complex-fixtures.yml'
   push:
     branches: [main]
@@ -14,6 +17,9 @@ on:
       - 'deploy/home-pc/test-reviewed-complex-*.py'
       - 'deploy/home-pc/reviewed-market-profile.py'
       - 'deploy/home-pc/test-reviewed-market-profile.py'
+      - 'deploy/home-pc/reviewed-market-archive.py'
+      - 'deploy/home-pc/test-reviewed-market-archive.py'
+      - 'deploy/home-pc/rehearse-schema-data-check.py'
       - '.github/workflows/reviewed-complex-fixtures.yml'
 permissions:
   contents: read
@@ -25,3 +31,5 @@ jobs:
       - run: python3 -B deploy/home-pc/test-reviewed-complex-plan.py -v
       - run: python3 -B deploy/home-pc/test-reviewed-complex-window.py -v
       - run: python3 -B deploy/home-pc/test-reviewed-market-profile.py -v
+      - run: python3 -B deploy/home-pc/test-reviewed-market-archive.py -v
+      - run: python3 -B deploy/home-pc/test-rehearse-schema-data-check.py -v
