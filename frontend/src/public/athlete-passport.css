@@ -67,3 +67,13 @@
  .ath-shell .ath-follow-action{align-self:stretch}
  .ath-shell .ath-follow-action:has(.garage-follow){grid-column:1/-1}
 }
+
+.ath-studio-owner{min-width:0;margin-top:8px;display:grid;gap:3px}
+.ath-studio-owner-label{display:flex;align-items:center;gap:6px;color:var(--ath-red);font-size:12px;font-weight:700;letter-spacing:.025em}
+.ath-studio-owner-label svg{flex:none}
+.ath-studio-owner ul{display:flex;flex-wrap:wrap;gap:0 12px;list-style:none;padding:0;margin:0;min-width:0}
+.ath-studio-owner li{min-width:0;max-width:100%}
+.ath-studio-owner a{display:inline-flex;align-items:center;gap:5px;max-width:100%;min-height:44px;font-size:14px;font-weight:650;color:var(--ath-text);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.ath-studio-owner a svg{flex:none;color:var(--ath-red)}
+.ath-studio-owner a:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
+@media(max-width:600px){.ath-profile-info:has(.ath-studio-owner) .ath-profile-avatar{align-self:start}}
