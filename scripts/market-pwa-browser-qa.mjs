@@ -81,7 +81,7 @@ try{
   await page.goto(site+'/');
   await button(page,'Только необходимые').click();
   await sportsMenu.locator('a[href="/participant"]').waitFor({state:'attached'});
-  if(width<1101)await button(sportsMenu,'Открыть меню').click();
+  await button(sportsMenu,'Открыть меню').click();
   const target=entry(sportsMenu);
   assert.equal(await target.getAttribute('href'),'/market','sports menu must stay inside the app');
   await target.click();await page.waitForURL(site+'/market');

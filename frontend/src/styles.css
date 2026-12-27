@@ -145,64 +145,10 @@ body{font-size:13px}
 
 /* USD Assistant */
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 .capability-list{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
 .capability-list span{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;color:var(--muted)}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 .request-risk{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:#8a5a00}
-
-
-
-
-
-
-
-
-
-
-
 
 /* USD Admin — premium control center */
 .page{width:100%;max-width:1640px}
@@ -216,21 +162,7 @@ body{font-size:13px}
 .modal-form{max-height:calc(94vh - 70px);overflow:auto}
 .modal-actions{z-index:3}
 
-
-
-
-
-
-
-
-
-
-
-
-
 .capability-list span{background:#fafbfc}
-
-
 
 .empty-state{padding:34px 20px!important}
 .empty-state strong{font-size:13px}
@@ -251,14 +183,6 @@ body{font-size:13px}
  
 }
 
-
-
-
-
-
-
-
-
 /* USD Admin — resource controls */
 
 
@@ -274,11 +198,6 @@ body{font-size:13px}
 .toolbar{display:flex;align-items:center;gap:10px;padding:10px}
 .badge{font-weight:850;letter-spacing:.01em}
 
-
-
-
-
-
 .notice{border-radius:11px}
 @media(max-width:760px){
  .page-heading{align-items:flex-start;flex-direction:column}
@@ -288,8 +207,6 @@ body{font-size:13px}
 
 
 /* USD Admin — workflow guidance */
-
-
 
 /* USD 2.0 admin polish — production UI layer */
 :root{
@@ -344,20 +261,10 @@ td,th{border-bottom:1px solid #edf0f3}
 .field-mode .panel{border-radius:14px}
 .field-mode button,.field-mode input,.field-mode select{min-height:48px}
 
-
-
-
-
-
-
 .message-avatar{display:grid;place-items:center;border-radius:50%;background:var(--panel-2);border:1px solid var(--border);flex:none}.message-avatar{width:28px;height:28px}
 
 
 .message-bubble{padding:12px 15px;border:1px solid var(--border);border-radius:16px;background:var(--panel);line-height:1.55;box-shadow:0 4px 16px rgba(0,0,0,.04)}
-
-
-
-
 
 .typing{color:var(--muted)}.typing span{animation:assistantDot 1.2s infinite}.typing span:nth-child(2){animation-delay:.15s}.typing span:nth-child(3){animation-delay:.3s}@keyframes assistantDot{0%,60%,100%{opacity:.25}30%{opacity:1}}
 
@@ -463,10 +370,6 @@ body{background:#eef0f2}
   padding:25px;
 }
 
-
-
-
-
 .message-bubble{border-color:#dfe2e5!important}
 
 @media(max-width:1050px){
@@ -487,8 +390,6 @@ body{background:#eef0f2}
 }
 
 /* USD 2.0 — Assistant: calm, premium AI workspace */
-
-
 
 /* Stage classes — focused modal */.quality-table-panel,.statistics-table-panel{min-width:0;overflow:hidden}.badge.warn{background:#fff8e8;border-color:#ead59b;color:#9a6900}.modal-backdrop{overflow:auto;align-items:start;place-items:initial;padding:24px}.modal{margin:auto;max-height:min(88vh,900px);overflow:auto}.config-list{max-height:42vh;overflow:auto;padding-right:4px}.table-wrap.panel,.smart-table-wrap{max-width:100%}@media(max-width:800px){.modal-backdrop{padding:12px}}
 
@@ -580,44 +481,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 /* USD Copilot — direct chat */
 
-
-
-
-
-
-
-
-
 .message-avatar{width:28px;height:28px;flex:0 0 28px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:#f0f2f4;color:#505860}
 
 .message-bubble{padding:11px 13px;border:1px solid #e4e7ea;border-radius:14px;background:#fff;box-shadow:0 2px 8px rgba(18,22,26,.035);font-size:12px;line-height:1.55;min-width:0}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* Scrollbar colors are surface-scoped. The previous universal "*" scrollbar
  * painted light tracks onto the dark public/member site and created a pale rail. */
@@ -949,27 +815,14 @@ body:has(.modal-backdrop){overflow:hidden!important}
   .panel { padding: 12px; }
 }
 
-
 /* Public V1 — responsive motorsport site */
-.public-nav{max-width:100%}
-.public-nav button{white-space:nowrap}
-@media(max-width:760px){
- .public-nav{width:100%;display:flex!important;overflow-x:auto;flex-wrap:nowrap!important;padding:0 0 4px;scrollbar-width:thin}
- .public-nav button{flex:0 0 auto;font-size:12px!important;padding:9px 11px!important}
-}
-@media(max-width:420px){
- .public-nav button{font-size:11px!important;padding:8px 9px!important}
-}
 
 .public-brand{flex:0 0 auto;max-width:100%}
 
 
 /* USD 2.0 — Public site visual system, 2026-10 */
 .public-brand{flex:0 0 auto}
-.public-nav{gap:4px!important;flex-wrap:nowrap!important;justify-content:flex-end;min-width:0}
-.public-nav button{white-space:nowrap;min-height:42px}
-.public-nav button:hover{transform:translateY(-1px)}
-.public-nav button:last-child{box-shadow:0 7px 24px rgba(255,59,48,.18)}
+
 .public-stage-card{background:linear-gradient(145deg,#151517,#0e0e10)!important;border:1px solid #2b2b30!important;border-radius:12px!important;padding:clamp(18px,2.2vw,26px)!important;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
 .public-stage-card:hover{transform:translateY(-3px);border-color:#57575e!important;box-shadow:0 20px 48px rgba(0,0,0,.22)}
 .public-stage-card h2{font-weight:800;letter-spacing:-.035em}
@@ -980,16 +833,10 @@ body:has(.modal-backdrop){overflow:hidden!important}
 .public-stage-card{min-width:0}
 .public-stage-card h2{font-size:clamp(21px,2.4vw,28px)!important}
 .public-stage-card p{line-height:1.65}
-@media(max-width:1000px){
- .public-nav{overflow-x:auto;justify-content:flex-start;scrollbar-width:none;padding:2px 0;flex:1}
- .public-nav::-webkit-scrollbar{display:none}
- .public-nav button{padding:10px 11px!important;font-size:12px!important}
-}
+
 @media(max-width:700px){
  .public-brand>span:first-of-type{font-size:24px!important}
- .public-nav{gap:3px!important}
- .public-nav button{min-height:38px;padding:8px 9px!important;font-size:11px!important;border-radius:7px!important}
- .public-nav button:last-child{padding:9px 11px!important}
+
  .public-page>h1{font-size:clamp(38px,10vw,54px)!important;margin-bottom:28px!important;letter-spacing:-.065em!important}
  .public-stage-card{padding:19px!important}
 }
@@ -998,18 +845,10 @@ body:has(.modal-backdrop){overflow:hidden!important}
 /* USD public mobile polish: compact one-line navigation and soft result cards */
 @media(max-width:700px){
   .public-brand{gap:0!important;flex:0 0 auto!important}
-  .public-nav{display:flex!important;flex:1 1 auto!important;min-width:0!important;max-width:calc(100% - 46px);overflow-x:auto!important;overflow-y:hidden!important;flex-wrap:nowrap!important;gap:2px!important;scrollbar-width:none!important;white-space:nowrap!important}
-  .public-nav::-webkit-scrollbar{display:none!important}
-  .public-nav button{flex:0 0 auto!important;min-height:35px!important;padding:8px 8px!important;font-size:10px!important;letter-spacing:-.02em!important;border-radius:8px!important}
-  .public-nav button:last-child{padding:8px 10px!important}
-}
-@media(max-width:380px){
-  .public-nav button{font-size:9px!important;padding:7px 7px!important}
-}
 
-
+}
 /* USD public site — purpose-built result and record cards */
-.public-nav{flex-wrap:nowrap!important;white-space:nowrap}
+
 .public-result-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 /* Homepage result sections are intentionally arranged into two rows on wide screens. */
 .public-result-card{min-width:0;position:relative;overflow:hidden;padding:20px 21px 18px;border:1px solid #303137;border-radius:15px;background:linear-gradient(135deg,#191a1e 0%,#111215 62%,#1a0d10 100%);box-shadow:0 12px 30px rgba(0,0,0,.16)}
@@ -1041,10 +880,7 @@ body:has(.modal-backdrop){overflow:hidden!important}
 .public-muted-empty{color:#999ca4;padding:20px 0}
 @media(max-width:760px){
  .public-brand{gap:7px!important;flex:0 0 auto}
- .public-nav{flex:1 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;gap:4px!important;scrollbar-width:none;padding:5px 0}
- .public-nav::-webkit-scrollbar{display:none}
- .public-nav button{padding:8px 9px!important;font-size:11px!important;flex:0 0 auto}
- .public-nav button:last-child{padding:8px 10px!important}
+
  .public-result-grid{grid-template-columns:minmax(0,1fr);gap:10px}
  .public-result-card{padding:17px 17px 15px;border-radius:13px}
  .public-result-place{font-size:22px}
@@ -1394,35 +1230,5 @@ body .app-shell .main .content>.page,body .field-mode .content>.page{
 
 /* USD assistant: operational console, consistent across desktop and mobile. */
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /* USD AI: explicit read-only question / change-discussion modes */
-
-
 

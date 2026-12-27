@@ -129,12 +129,12 @@ try{
   await shot('FULL','.public-nav');
   assert.ok(await a.locator('.public-nav-links').evaluate(nav=>{
    const bounds=nav.getBoundingClientRect();
-   return [...nav.querySelectorAll('a')].every(link=>{
+   return [...nav.querySelectorAll('a')].filter(link=>link.getClientRects().length>0).every(link=>{
     const rect=link.getBoundingClientRect();
     return rect.left>=bounds.left-1&&rect.right<=bounds.right+1;
    });
   }),'all links must remain inside the navigation without covering the logo');
-  assert.equal(await a.locator('.public-nav-links a').count(),18);
+  assert.equal(await a.locator('.public-nav-links a').count(),19);
   await ctx.close();console.log(width+': CMS save/reload, legacy, explicit visibility, order, preview, header, dock, footer, pause, controls, scoped WCAG passed');
  }
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

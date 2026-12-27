@@ -35,7 +35,6 @@ export function StudioRouteShell({view,retry}:{view:StudioRouteView;retry?:()=>v
  const catalogue=view==='catalogue';
  const label=view==='application'?'Загружаем заявку':view==='cabinet'?'Загружаем кабинет студии':'Проверяем публикацию студий';
  return <section className={'studio-route-shell studio-route-shell--'+view}>
-  {catalogue&&<div className="studio-load-tabs" aria-hidden="true"><Line size="short"/><Line size="medium"/></div>}
   {retry?<div className="studio-load-error" role="alert">
    {!catalogue&&<h2 className="studio-load-error-context">Студии автозвука</h2>}
    {catalogue?<h2>Не удалось проверить публикацию студий.</h2>:<h3>Не удалось проверить публикацию студий.</h3>}

@@ -1,5 +1,5 @@
 import EditorialBody from './EditorialBody';
-import {PartnerAreaTabs,StudioDirectory} from '../studios/StudioDirectory';
+import {StudioDirectory} from '../studios/StudioDirectory';
 import {studioWorkRoute} from '../studios/studio-model';
 import type {StudioCatalogPage} from '../studios/studio-catalog-model';
 import {PublicWikiIndex,RelatedWikiArticles,WikiByline,WikiSources} from '../wiki/PublicWiki';
@@ -105,7 +105,7 @@ export default function PublicCommunity({path,go,settings,accountId,loadingSetti
  if(kind==='partners'||kind==='usd-pro'){
   const studios=studioRoute,studioEnabled=settings?.features?.usdPro!==false;
   const partners=studios&&studioCompact?Array.isArray(settings.partners)?settings.partners:[]:visiblePartners(settings.partners,studios?'USD_PRO':'PARTNERS');
-  return <>{!studioProject&&<PartnerAreaTabs studios={studios} studioEnabled={studioEnabled}/>}{studios&&!studioEnabled&&!studioReaderPending?<EmptyState title="Каталог студий автозвука пока недоступен" action={<Button to="/partners" quiet>Партнёры USD</Button>}/>:studios?<StudioDirectory readerPending={studioReaderPending} compactCatalog={studioCompact} catalogue={studioCatalogue} portfolio={studioPortfolio} retryCatalogue={retryStudioCatalogue} key={accountId} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
+  return <>{studios&&!studioEnabled&&!studioReaderPending?<EmptyState title="Каталог студий автозвука пока недоступен" action={<Button to="/" quiet>На главную</Button>}/>:studios?<StudioDirectory readerPending={studioReaderPending} compactCatalog={studioCompact} catalogue={studioCatalogue} portfolio={studioPortfolio} retryCatalogue={retryStudioCatalogue} key={accountId} rows={partners} path={path} go={go} accountId={accountId}/>:<>{partners.length?<PartnerShowcase partners={partners}/>:<EmptyState title="Открыты к сотрудничеству">Информация о партнёрах появится после публикации организаторами.</EmptyState>}<div className="p-section usd-partnership-cta"><Button to="/contacts?topic=partnership">Обсудить партнёрство</Button></div></>}</>}
  if(kind==='documents'&&id)return <PublicDocumentReader documentKey={id} document={settings.legal?.documents?.[id]}/>;
  if(kind==='documents'){
   const {status,files}=publicDocumentListState(settings?.legal,settings?.registration,loadingSettings);
