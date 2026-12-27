@@ -86,6 +86,16 @@ class RotationTests(unittest.TestCase):
         self.assertTrue((self.man/(a+".json")).exists())
         self.assertTrue(all((self.dest/n).exists() for n in (b,c)))
         with contextlib.redirect_stdout(io.StringIO()),self.assertRaises(RuntimeError):r.rotate(True)
+    def test_candidate_changed_between_plan_and_apply(self):
+        a,b,c=(self.make(i) for i in range(1,4));self.policy_on()
+        actual_plan=r.plan
+        def race(*args):
+            result=actual_plan(*args)
+            (self.dest/a/"object").write_bytes(b"changed after plan")
+            return result
+        with patch.object(r,"plan",side_effect=race),contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(RuntimeError):r.rotate(True)
+        self.assertTrue(all((self.dest/n).exists() for n in (a,b,c)))
     def test_lock_contention(self):
         lock=self.dest.parent/"lock";lock.touch(mode=0o600)
         # Re-enable the actual lock implementation in a separate import.
