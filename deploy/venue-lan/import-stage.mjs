@@ -379,6 +379,46 @@ async function lockVenueSettings(tx){
  await tx.$queryRawUnsafe("SELECT 1::int AS acquired FROM pg_advisory_xact_lock(hashtext('usd-site-settings'))");
 }
 
+/** Disciplinary evidence is signed independently of legal intake approval.
+ * A missing list is not an empty list. A newer incomplete package invalidates
+ * the older list rather than silently extending its authority. */
+const signedBanEntry=(plan)=>({
+ stageId:plan.snapshot.stageId,generatedAt:plan.snapshot.generatedAt,
+ packageSha256:plan.packageHash,
+ records:Array.isArray(plan.snapshot.disqualifications)?plan.snapshot.disqualifications:null,
+});
+async function refreshVenueBanSnapshot(tx,plan,baseline){
+ const current=await tx.siteSettings.findUnique({where:{id:'default'},select:{registration:true}});
+ const prior=isObject(current?.registration)?current.registration:{};
+ const previous=prior.venueDisqualificationSnapshot;
+ const same=previous?.stageId===plan.snapshot.stageId?previous:null;
+ const incoming=Date.parse(plan.snapshot.generatedAt);
+ for(const fence of [
+  same?{generatedAt:same.generatedAt,sha256:same.packageSha256}:null,
+  prior.venueUsdIdSnapshot?.stageId===plan.snapshot.stageId?{generatedAt:prior.venueUsdIdSnapshot.generatedAt,sha256:prior.venueUsdIdSnapshot.packageSha256}:null,
+  baseline?{generatedAt:baseline.createdAt,sha256:baseline.sha256}:null,
+ ]){
+  const time=Date.parse(fence?.generatedAt);
+  if(!Number.isFinite(time))continue;
+  if(incoming<time)return false;
+  if(incoming===time&&fence.sha256&&fence.sha256!==plan.packageHash)
+   throw new Error('VENUE_BAN_PACKAGE_CONFLICT');
+ }
+ if(same&&incoming===Date.parse(same.generatedAt)){
+  if(same.packageSha256===plan.packageHash)return false;
+  const comparable=records=>Array.isArray(records)?records.map(r=>
+   [r.id,r.participantId,r.scope,r.stageId,r.seasonId]).sort((a,b)=>a[0].localeCompare(b[0])):null;
+  if(JSON.stringify(comparable(same.records))!==JSON.stringify(comparable(plan.snapshot.disqualifications)))
+   throw new Error('VENUE_BAN_PACKAGE_CONFLICT');
+ }
+ if(!Array.isArray(plan.snapshot.disqualifications)&&!same)return false;
+ const registration={...prior,venueDisqualificationSnapshot:signedBanEntry(plan)};
+ if(current)await tx.siteSettings.update({where:{id:'default'},data:{registration}});
+ else await tx.siteSettings.create({data:{id:'default',branding:{},homepage:{},stream:{},
+  liveResults:{},navigation:{items:[]},contacts:{},social:{},seo:{},legal:{},footer:{},registration}});
+ return true;
+}
+
 /** Only a verified stage package supplies this private, time-limited index.
  * Never rewrite Participant, the original package receipt or judge events. */
 async function installVenueUsdIdIndex(tx,plan,{baseline,refreshRoster=false}={}){
@@ -552,10 +592,7 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
     contacts:{...(current?.contacts??{}),email:policy.contactEmail},
     registration:{...(current?.registration??{}),
      enabled:true,rulesDocument:{published:policy.rulesPublished},
-     ...(Array.isArray(plan.snapshot.disqualifications)?{
-      venueDisqualificationSnapshot:{stageId:stage.id,
-       generatedAt:plan.snapshot.generatedAt,records:plan.snapshot.disqualifications},
-     }:{})},
+     venueDisqualificationSnapshot:signedBanEntry(plan)},
    };
    if(current){
     await tx.siteSettings.update({where:{id:'default'},data:update});
@@ -567,12 +604,18 @@ export async function applyVenueStageImport(plan,prisma,{shared=false,onProgress
     }});
    }
   }
-  if(shared&&!plan.snapshot.venuePolicy){
+  if(!plan.snapshot.venuePolicy&&(shared||Array.isArray(plan.snapshot.disqualifications))){
    const current=await tx.siteSettings.findUnique({where:{id:'default'},select:{legal:true,registration:true}});
-   if(current)await tx.siteSettings.update({where:{id:'default'},data:{
-    legal:{...(current.legal??{}),legalApproved:false},
-    registration:{...(current.registration??{}),enabled:false,rulesDocument:{published:null}},
-   }});
+   if(!shared&&current?.legal?.legalApproved===true)
+    throw new Error('Нельзя перезаписывать действующую юридическую политику');
+   const update={
+    legal:{...(current?.legal??{}),legalApproved:false},
+    registration:{...(current?.registration??{}),enabled:false,rulesDocument:{published:null},
+     venueDisqualificationSnapshot:signedBanEntry(plan)},
+   };
+   if(current)await tx.siteSettings.update({where:{id:'default'},data:update});
+   else await tx.siteSettings.create({data:{id:'default',branding:{},homepage:{},stream:{},
+    liveResults:{},navigation:{items:[]},contacts:{},social:{},seo:{},footer:{},...update}});
   }
   const people=new Map(),cars=new Map(),inspectMap=new Map();
   for(const person of plan.participantDirectory??[]){
@@ -821,6 +864,7 @@ export async function applyVenueParticipantDirectory(plan,prisma,{stageId,refres
   const equipment=await restoreSignedVenueConfigurations(tx,plan.configurations,{shared:true});
   phase='DIRECTORY_USD_ID';
   const wroteIndex=await installVenueUsdIdIndex(tx,plan,{baseline:receipts.metadata,refreshRoster});
+  await refreshVenueBanSnapshot(tx,plan,receipts.metadata);
   phase='DIRECTORY_ROSTER';
   const roster=refreshRoster?await refreshVenueRegistrations(tx,plan,stageId):{};
   phase='DIRECTORY_RECEIPT';

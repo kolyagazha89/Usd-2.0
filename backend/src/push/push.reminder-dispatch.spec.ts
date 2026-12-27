@@ -39,15 +39,14 @@ describe('queued reminder calendar validity', () => {
     };
     const update = jest
       .fn<(...args: any[]) => Promise<any>>()
-      .mockResolvedValue({});
+      .mockResolvedValue({count:1});
     const send = jest
       .fn<(...args: any[]) => Promise<number>>()
       .mockResolvedValue(201);
     const db = {
       pushDelivery: {
         findMany: async () => [delivery],
-        updateMany: async () => ({ count: 1 }),
-        update,
+        updateMany: update,
       },
       pushSubscription: {
         findUnique: async () => ({
@@ -84,7 +83,7 @@ describe('queued reminder calendar validity', () => {
     );
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: delivery.id },
+        where: expect.objectContaining({ id: delivery.id,status:'SENDING',attempts:1,leaseUntil:expect.any(Date) }),
         data: expect.objectContaining({ status: expected }),
       }),
     );

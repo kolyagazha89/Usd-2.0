@@ -69,6 +69,7 @@ describe('StagesService public visibility', () => {
 describe('StagesService rules snapshots', () => {
   const prisma: any = {
     result: { count: jest.fn() },
+    $transaction: jest.fn(), $executeRaw: jest.fn(), $queryRaw: jest.fn(),
     registration: { count: jest.fn(), findMany: jest.fn() },
     stage: {
       findUnique: jest.fn(),
@@ -86,6 +87,8 @@ describe('StagesService rules snapshots', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.$transaction.mockImplementation(async (fn:any)=>fn(prisma));
+    prisma.$queryRaw.mockResolvedValue([{pending:false}]);
     siteSettings.getPublishedRulesSnapshot.mockResolvedValue({ revisionId: 'rules-v1', blocks: [{ type: 'paragraph', text: 'Rule v1' }] });
     prisma.registration.count.mockResolvedValue(0);
     prisma.registration.findMany.mockResolvedValue([]);
@@ -149,6 +152,15 @@ describe('StagesService rules snapshots', () => {
     await service.setResultsPublication('stage-1', true, true, request);
     expect(prisma.stage.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'stage-1' }, data: expect.objectContaining({ resultsPublishedAt: expect.any(Date) }) }));
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'STAGE_RESULTS_PUBLISHED', entityId: 'stage-1' }));
+  });
+
+  it('refuses to publish while a persisted recalculation obligation is pending', async () => {
+    prisma.stage.findFirst.mockResolvedValue({id:'stage-1',status:'PUBLISHED',resultsPublishedAt:null});
+    prisma.result.count.mockResolvedValue(1);
+    prisma.$queryRaw.mockResolvedValue([{pending:true}]);
+    await expect(service.setResultsPublication('stage-1',true,true,request)).rejects.toThrow('пересчёт');
+    expect(prisma.$executeRaw).toHaveBeenCalledWith(expect.anything(),'stage-1');
+    expect(prisma.stage.update).not.toHaveBeenCalled();
   });
 
   it('marks cancellation pending without automatically emailing the entrants', async () => {

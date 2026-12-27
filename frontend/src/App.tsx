@@ -1,3 +1,4 @@
+import {publicQueryNavigationEvent} from './public/use-public-query';
 import {allowJudgingExit,allowJudgingHistoryChange,routeState} from './navigation/judgingExit';
 import {environmentTitle} from './public/metadata-model';
 import {RouteBootSkeleton} from './ui/PageSkeleton';
@@ -6,7 +7,7 @@ import type {JournalWriterSeed} from './garage-journal/journal-api';
 import {journalWriterReturn,parseJournalWriter} from './garage-journal/journal-writer-route';
 import {useRouteScroll} from './navigation/useRouteScroll';
 import {lazy, Suspense, useEffect, useRef, useState, type ReactNode} from 'react';
-import {accountLanding, hasAdminPanelAccess} from './navigation/accountAccess';
+import {accountLanding, adminLandingPath, hasAdminPanelAccess} from './navigation/accountAccess';
 import {VENUE_ADMIN_HOME, venueEntryPath} from './admin/venue-admin-mode';
 import {clearAuthSession, login, logout, refresh, getPublicSiteAsset, type User} from './api';
 import {isVenueLan} from './venue-runtime';
@@ -119,6 +120,7 @@ export default function App(){
   setWriterNotice(null);
   setWriterSeed(user&&journalInput&&source.useHistory?{path:next,account:user.id,input:journalInput}:null);
   history.pushState({...routeState(),...(source.useHistory?{usdJournalSource:source.target}:{})},'',next);
+  window.dispatchEvent(new window.Event(publicQueryNavigationEvent));
   setPath(next);setMobileOpen(false);
  };
  const go=(p:string,journalInput?:JournalWriterSeed)=>{
@@ -134,10 +136,8 @@ export default function App(){
  useEffect(()=>{if(user&&path.startsWith('/admin')&&!hasAdminPanelAccess(user)){
   history.replaceState({},'','/participant');setPath('/participant');
  }},[user,path]);
- useEffect(()=>{if(user?.customRoleId&&path.split('?')[0]==='/admin'&&hasAdminPanelAccess(user)){
-   const permissions=user.customRole?.permissions??{};
-   const destinations:Array<[string,string]>=[['stages','/admin/stages'],['registrations','/admin/registrations'],['inspections','/admin/inspections'],['results','/admin/results'],['participants','/admin/participants'],['cars','/admin/cars'],['configurations','/admin/cars'],['statistics','/admin/statistics'],['records','/admin/records'],['disqualifications','/admin/disqualifications'],['imports','/admin/import'],['historicalResults','/admin/historical-results'],['siteSettings','/admin/site-settings'],['classes','/admin/classes'],['seasons','/admin/seasons'],['media','/admin/media'],['notifications','/admin/notifications']];
-   const destination=isVenueLan()?VENUE_ADMIN_HOME:destinations.find(([module])=>permissions[module]?.includes('view')||permissions[module]?.includes('*'))?.[1]??'/participant';
+ useEffect(()=>{if(user?.customRoleId&&user.role!=='ADMIN'&&path.split('?')[0].replace(/\/$/,'')==='/admin'&&hasAdminPanelAccess(user)){
+   const destination=isVenueLan()?VENUE_ADMIN_HOME:adminLandingPath(user)??'/participant';
    history.replaceState({},'',destination);setPath(destination);
  }},[user,path]);
  if(booting&&/^\/(?:admin|participant|login)(?:\/|\?|$)/.test(path))return <RouteBootSkeleton path={path}/>;

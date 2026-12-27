@@ -245,3 +245,28 @@ export async function runGuestPrivateEntry(){
  history.replaceState({},'','/participant/register?stageId=alpha');const root=createRoot(document.getElementById('root')!);
  try{await act(async()=>root.render(<App/>));await flush();await flush();assert.equal(location.pathname,'/login','expired/anonymous participant registration links lead to login');assert.equal(new URLSearchParams(location.search).get('next'),'/participant/register?stageId=alpha');assert.match(document.querySelector('.login-card')?.textContent??'',/Выбранный кубок/)}finally{await act(async()=>root.unmount())}
 }
+
+export async function runHallSamePathFilterReset(){
+ state.__getPublic=async(path:string)=>{
+  if(path.startsWith('/site-settings/public'))return {settings:{features:{sportShowcase:true}}};
+  if(path==='/sport-achievements/filters')return {years:[2026],classes:[]};
+  return [];
+ };
+ history.replaceState({},'','/hall-of-fame?view=titles');
+ const root=createRoot(document.getElementById('root')!);
+ try{
+  await act(async()=>root.render(<App/>));await flush();
+  const hall=()=>document.querySelector<HTMLElement>('[data-hall-view]');
+  const menu=()=>document.querySelector<HTMLAnchorElement>('.public-nav a[href="/hall-of-fame"]')!;
+  assert.equal(hall()?.dataset.hallView,'titles','deep link selects title view');
+  await click(menu());
+  assert.equal(location.search,'');
+  assert.equal(hall()?.dataset.hallView,'awards','navigation to canonical hall URL restores default filter');
+  await click(document.querySelector<HTMLButtonElement>('[aria-label="Разделы Зала славы"] button[aria-label="Титулы сезонов"]')!);
+  assert.equal(hall()?.dataset.hallView,'titles');
+  assert.equal(location.search,'?view=titles');
+  await click(menu());
+  assert.equal(location.search,'');
+  assert.equal(hall()?.dataset.hallView,'awards','canonical link also restores default when router path had not changed');
+ }finally{await act(async()=>root.unmount())}
+}

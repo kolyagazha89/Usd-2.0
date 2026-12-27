@@ -384,12 +384,41 @@ export class InspectionsService {
     return inspection;
   }
 
+  // The preliminary lookup only identifies the lock namespace. All decisions
+  // (ownership, admission, results and prior inspection state) use a fresh
+  // transactional read. Keep Serializable for cross-table admission checks.
+  private async lockClassInspection(
+    tx: Prisma.TransactionClient,
+    identity: { registrationId: string; registration: { stageId: string } },
+  ) {
+    // Import takes the stage-specific BassRace lock; direct result creation
+    // takes the registration lock. Take them in this fixed order, before
+    // reading/writing the inspection or any associated result.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'bassrace-import:' + identity.registration.stageId}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${identity.registrationId}))`;
+  }
+
+  private assertClassLockIdentity(
+    current: { registrationId: string; registration: { stageId: string } },
+    identity: { registrationId: string; registration: { stageId: string } },
+  ) {
+    if (current.registrationId !== identity.registrationId || current.registration.stageId !== identity.registration.stageId) {
+      throw new ConflictException('Регистрация класса изменилась. Повторите проверку.');
+    }
+  }
+
   async createClassInspection(
     data: { registrationClassId: string; status: InspectionStatus; notes?: string },
     actor: Actor,
   ) {
     this.validateNotes(data.status, data.notes);
+    const identity = await this.prisma.registrationClass.findUnique({
+      where: { id: data.registrationClassId },
+      select: { registrationId: true, registration: { select: { stageId: true } } },
+    });
+    if (!identity) throw new NotFoundException('Класс регистрации не найден');
     const saved = await this.prisma.$transaction(async (tx) => {
+      await this.lockClassInspection(tx, identity);
       const registrationClass = await tx.registrationClass.findUnique({
         where: { id: data.registrationClassId },
         include: {
@@ -400,6 +429,7 @@ export class InspectionsService {
         },
       });
       if (!registrationClass) throw new NotFoundException('Класс регистрации не найден');
+      this.assertClassLockIdentity(registrationClass, identity);
       if (!this.isBassRaceClass(registrationClass.class.name, registrationClass.class.direction?.name ?? '')) {
         throw new BadRequestException('Отдельная инспекция по классу используется для выступлений BassRace');
       }
@@ -444,19 +474,26 @@ export class InspectionsService {
     data: { status?: InspectionStatus; notes?: string | null },
     actor: Actor,
   ) {
-    const current = await this.prisma.registrationClassInspection.findUnique({
+    const target = await this.prisma.registrationClassInspection.findUnique({
       where: { id },
-      include: { registrationClass: { include: { results: { select: { id: true } } } } },
+      select: { registrationClass: { select: { registrationId: true, registration: { select: { stageId: true } } } } },
     });
-    if (!current) throw new NotFoundException('Проверка класса не найдена');
-    this.assertCanEdit(current.createdByUserId ?? current.checkedByUserId, actor);
-    const nextStatus = data.status ?? current.status;
-    const nextNotes = data.notes === undefined ? current.notes : data.notes;
-    this.validateNotes(nextStatus, nextNotes);
-    if (nextStatus === 'FAILED' && current.registrationClass.results.length > 0) {
-      throw new ConflictException('Нельзя перевести инспекцию в FAILED: по классу уже есть результат');
-    }
-    const saved = await this.prisma.$transaction(async (tx) => {
+    if (!target) throw new NotFoundException('Проверка класса не найдена');
+    const { saved, previousStatus } = await this.prisma.$transaction(async (tx) => {
+      await this.lockClassInspection(tx, target.registrationClass);
+      const current = await tx.registrationClassInspection.findUnique({
+        where: { id },
+        include: { registrationClass: { include: { registration: { select: { stageId: true } }, results: { select: { id: true } } } } },
+      });
+      if (!current) throw new NotFoundException('Проверка класса не найдена');
+      this.assertClassLockIdentity(current.registrationClass, target.registrationClass);
+      this.assertCanEdit(current.createdByUserId ?? current.checkedByUserId, actor);
+      const nextStatus = data.status ?? current.status;
+      const nextNotes = data.notes === undefined ? current.notes : data.notes;
+      this.validateNotes(nextStatus, nextNotes);
+      if (nextStatus === 'FAILED' && current.registrationClass.results.length > 0) {
+        throw new ConflictException('Нельзя перевести инспекцию в FAILED: по классу уже есть результат');
+      }
       if(nextStatus==='PASSED'&&process.env.USD_VENUE_LAN_MODE==='true'){
         const reg=await tx.registration.findUnique({
           where:{id:current.registrationClass.registrationId},
@@ -484,23 +521,29 @@ export class InspectionsService {
           metadata: { registrationClassId: current.registrationClassId ?? null, before: { status: current.status, notes: current.notes }, after: { status: updated.status, notes: updated.notes } },
         },
       });
-      return updated;
+      return { saved: updated, previousStatus: current.status };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    if (current.status !== saved.status) {
+    if (previousStatus !== saved.status) {
       await this.emailNotifications?.inspectionChanged(saved.registrationClass.registration.id, saved.id, saved.status, saved.notes, saved.registrationClass.class.name, saved.updatedAt).catch(() => undefined);
     }
     return saved;
   }
 
   async removeClassInspection(id: string, actor: Actor) {
-    
-    const current = await this.prisma.registrationClassInspection.findUnique({
+    const target = await this.prisma.registrationClassInspection.findUnique({
       where: { id },
-      include: { registrationClass: { include: { results: { select: { id: true } } } } },
+      select: { registrationClass: { select: { registrationId: true, registration: { select: { stageId: true } } } } },
     });
-    if (!current) throw new NotFoundException('Проверка класса не найдена');
-    if (current.registrationClass.results.length > 0) throw new ConflictException('Нельзя удалить инспекцию: по классу уже есть результат');
+    if (!target) throw new NotFoundException('Проверка класса не найдена');
     await this.prisma.$transaction(async (tx) => {
+      await this.lockClassInspection(tx, target.registrationClass);
+      const current = await tx.registrationClassInspection.findUnique({
+        where: { id },
+        include: { registrationClass: { include: { registration: { select: { stageId: true } }, results: { select: { id: true } } } } },
+      });
+      if (!current) throw new NotFoundException('Проверка класса не найдена');
+      this.assertClassLockIdentity(current.registrationClass, target.registrationClass);
+      if (current.registrationClass.results.length > 0) throw new ConflictException('Нельзя удалить инспекцию: по классу уже есть результат');
       await tx.registrationClassInspection.delete({ where: { id } });
       await tx.auditLog.create({
         data: {
