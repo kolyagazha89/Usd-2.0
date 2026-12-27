@@ -82,7 +82,7 @@ class Lifecycle(unittest.TestCase):
         self.assertNotIn("resume_original",a.steps)
         b=Adapter()
         with self.assertRaises(w.Refused): self.execute(b,permit("b"*32))
-        self.assertNotIn("quiesce",b.steps)
+        self.assertEqual(b.steps,[])
     def test_app_failure_keeps_guard(self):
         a=Adapter("release")
         with self.assertRaises(RuntimeError):self.execute(a)
@@ -164,6 +164,12 @@ class NativePG18(unittest.TestCase):
                 pg.query("source","INSERT INTO item VALUES(1,'HeLLo'),(2,'World')")
                 class Real(Adapter):
                     def __init__(self):super().__init__();self.quiet=False
+                    def read_baseline(self):
+                        identity=pg.query("source","SELECT system_identifier::text FROM pg_control_system()")
+                        return dict(BASE,db=w.digest(identity),history=w.digest(pg.query("source","SELECT name FROM history ORDER BY name")),
+                                    rows=w.digest(pg.query("source","SELECT id,label FROM item ORDER BY id")))
+                    def preflight(self,*args):self.record("preflight");return self.read_baseline()
+                    def revalidate_baseline(self,plan,baseline):return self.read_baseline()==baseline
                     def quiesce(self,*a):super().quiesce(*a);self.quiet=True
                     def backup_and_rehearse(self,*args):
                         assert self.quiet
@@ -180,6 +186,8 @@ class NativePG18(unittest.TestCase):
                         assert pg.query("lab","SELECT normalized FROM item WHERE id=3")==[["legacywrite"]]
                         proof["archive"]=w.digest(rows);proof["restore"]=w.digest(pg.query("lab","SELECT name FROM history ORDER BY name"))
                         return proof
+                    def revalidate_for_mutation(self,plan,baseline,evidence):
+                        return self.quiet and self.read_baseline()==baseline and evidence["archive"]==baseline["rows"]
                     def apply(self,*a):assert self.quiet;super().apply(*a);pg.query("source",SQL)
                     def verify_database(self,*a):
                         return pg.query("source","SELECT id,label,normalized FROM item ORDER BY id")==[["1","HeLLo","hello"],["2","World","world"]] and pg.query("source","SELECT count(*) FROM history")==[["2"]]
