@@ -79,6 +79,20 @@ suite('garage social discussion HTTP API on disposable PostgreSQL 18', () => {
     const root = (await http.post(story + '/comments').set('Authorization', auth(owner))
       .send({ requestKey: randomUUID(), body: 'Усилитель установлен?' }).expect(201)).body;
     const replies = `${story}/comments/${root.id}/replies`;
+    expect((await http.get(story+'/discussion/me').set('Authorization',auth(reader)).expect(200)).body.canComment).toBe(true);
+    expect((await http.get(story+'/discussion/me').set('Authorization',auth(admin)).expect(200)).body.canComment).toBe(false);
+    for(const change of [{isPublic:false},{publicationConsent:{...consent,identity:false}},{publicationRestrictions:'На проверке'},
+      {publicationConsentAt:null},{publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-old'}]){
+      await db.participant.update({where:{id:reader+'-participant'},data:change});
+      expect((await http.get(story+'/discussion/me').set('Authorization',auth(reader)).expect(200)).body.canComment).toBe(false);
+      for(const replyToId of [undefined,root.id])await http.post(story+'/comments').set('Authorization',auth(reader))
+        .send({body:'Запрещено',replyToId,requestKey:randomUUID()}).expect(403);
+      await db.participant.update({where:{id:reader+'-participant'},data:{isPublic:true,publicationConsent:consent,
+        publicationRestrictions:null,publicationConsentAt:new Date(),publicationConsentVersion:`publication-v1@${terms}`}});
+    }
+    await http.post(story+'/comments').set('Authorization',auth(admin)).send({body:'Нет профиля',requestKey:randomUUID()}).expect(403);
+    expect(await db.garageArticleComment.count()).toBe(1);
+
     const input = { requestKey: randomUUID(), replyToId: root.id, body: 'Под полкой.' };
     const reply = (await http.post(story + '/comments').set('Authorization', auth(reader)).send(input).expect(201)).body;
     expect((await http.post(story + '/comments').set('Authorization', auth(reader)).send(input).expect(201)).body).toEqual(reply);
