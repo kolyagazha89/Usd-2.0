@@ -44,6 +44,15 @@ UPDATE "Participant" SET "publicationConsent"='{"identity":true,"car":true,"carP
  "publicationConsentAt"=now(), "publicationConsentVersion"='publication-vsynthetic-v1@legal-document-photoProfileConsent-garage-only'
 WHERE id='rehearsal-athlete';
 
+-- Independent opted-in commenter. Keep the synthetic judge unlinked so that
+-- the smoke proves both rejection for staff without a public participant
+-- and the complete two-author comment lifecycle under current consent.
+INSERT INTO "Participant" (id,"firstName","lastName","isPublic","publicationConsent","publicationConsentAt","publicationConsentVersion","updatedAt")
+VALUES ('candidate-public-commenter','Commenter','Synthetic',true,'{"identity":true}',now(),
+ 'publication-vsynthetic-v1@legal-document-photoProfileConsent-garage-only',now());
+INSERT INTO "User" (id,email,"passwordHash",role,"isActive","emailVerifiedAt","participantId","updatedAt")
+VALUES ('candidate-commenter-user','candidate-commenter@example.invalid', :'judge_hash','PARTICIPANT',true,now(),'candidate-public-commenter',now());
+
 -- Equipment catalog and event-day snapshot, only in the isolated candidate.
 UPDATE "SiteSettings" SET catalogs=COALESCE(catalogs,'{}'::jsonb)||'{"componentBrands":[{"id":"candidate-equipment-brand","name":"Synthetic audio","category":"SUBWOOFER","isActive":true}],"componentModels":[{"id":"candidate-equipment-model","brand":"Synthetic audio","model":"Reference 12","category":"SUBWOOFER","isActive":true,"evidence":{"url":"https://manufacturer.example/reference","checkedOn":"2026-12-13"},"specs":[{"name":"Размер","value":"12 дюймов"}]}]}'::jsonb WHERE id='default';
 UPDATE "Participant" SET "publicationConsent"="publicationConsent"||'{"results":true}'::jsonb WHERE id='rehearsal-athlete';
