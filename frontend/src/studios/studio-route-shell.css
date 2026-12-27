@@ -1,6 +1,5 @@
 /* The route owns its palette and heading before the catalogue chunk or the
    authoritative publication response arrives. It does not depend on private data. */
-body .usd-live[data-studio-view]{background:#0b0b0d!important}
 body .usd-live .p-inner-page[data-studio-view]>.public-page-heading{
  margin:0;padding:0;border:0;
 }
@@ -15,8 +14,8 @@ body .usd-live .p-inner-page:is([data-studio-view="profile"],[data-studio-view="
 /* The skeleton/error draws its own static tab row, so never display a second
    row from the suspended or publication-pending child. */
 body .usd-live .p-inner-page:has(>.studio-route-shell)>:is(.studio-area-nav,.p-empty){display:none}
-.studio-route-shell{min-width:0;--studio-load-fill:#242428;--studio-load-rule:#ffffff26;display:block}
-.studio-route-shell--profile{max-width:64rem;margin-inline:auto}
+.studio-route-shell{min-width:0;--studio-load-fill:var(--dv-surface-high,#19212c);--studio-load-rule:var(--dv-line,#ffffff26);display:block}
+.studio-route-shell--profile{max-width:72rem;margin-inline:auto}
 .studio-route-shell--reader,.studio-route-shell--application,.studio-route-shell--cabinet{max-width:48rem;margin-inline:auto}
 .studio-load-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .studio-load-content{display:grid;gap:14px;min-width:0}
@@ -35,7 +34,7 @@ body .usd-live .p-inner-page:has(>.studio-route-shell)>:is(.studio-area-nav,.p-e
 .studio-load-search .studio-load-button{width:100%;height:44px}
 .studio-load-summary{display:flex;align-items:center;min-height:44px;margin:6px 0 4px}
 .studio-load-catalogue-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(16px,2.4vw,28px)}
-.studio-load-catalogue-card{--inset:clamp(14px,1.8vw,22px);min-width:0;overflow:hidden;border-radius:12px;background:#151517}
+.studio-load-catalogue-card{--inset:clamp(14px,1.8vw,22px);min-width:0;overflow:hidden;border-radius:12px;background:var(--dv-surface,#131922)}
 .studio-load-catalogue-card~.studio-load-catalogue-card{display:none}
 .studio-load-mast{display:flex;align-items:center;gap:12px;padding:var(--inset)}
 .studio-load-mast>div,.studio-load-caption{display:grid;gap:8px;min-width:0}
@@ -54,7 +53,7 @@ body .usd-live .studio-load-error p{margin:12px 0 16px;color:#c5c6cb;line-height
 @media(min-width:730px){.studio-load-catalogue-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.studio-load-catalogue-card:nth-child(2){display:block}}
 @media(min-width:1180px){.studio-load-catalogue-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.studio-load-catalogue-card:nth-child(3){display:block}}
 @media(max-width:729px){
- .studio-load-search{grid-template-columns:minmax(0,1fr) clamp(128px,34vw,165px) 46px;gap:5px}
+ .studio-load-search{grid-template-columns:minmax(0,1fr) clamp(148px,37vw,180px) 46px;gap:5px}
 }
 @media(max-width:360px){.studio-load-search{grid-template-columns:minmax(0,1fr) 148px 46px;gap:2px;padding:2px}}
 /* Keep the application form in the same readable column as the cabinet, with
@@ -72,6 +71,6 @@ body .usd-live .p-inner-page[data-studio-view="application"]>.usd-studio-applica
 .studio-author-route>header{max-width:43rem;margin-inline:auto;display:grid;gap:12px;margin-bottom:clamp(20px,4vw,36px)}
 .studio-author-route>header>a{display:inline-flex;min-height:44px;align-items:center;color:inherit;width:fit-content}
 .studio-author-route h1{font-size:clamp(1.7rem,5vw,3rem);line-height:1.15;margin:0;letter-spacing:-.035em}
-.studio-author-status{--studio-load-fill:#242428;--studio-load-rule:#ffffff26;max-width:43rem;margin-inline:auto;min-width:0;display:grid;gap:12px}
+.studio-author-status{--studio-load-fill:var(--dv-surface-high,#19212c);--studio-load-rule:var(--dv-line,#ffffff26);max-width:43rem;margin-inline:auto;min-width:0;display:grid;gap:12px}
 .studio-author-status>button{justify-self:start;min-height:44px}
 .studio-author-status>p{margin:0;line-height:1.5}

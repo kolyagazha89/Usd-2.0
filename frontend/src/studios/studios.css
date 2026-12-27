@@ -109,29 +109,50 @@
 /* The public profile is a workshop introduction, followed by its work.
    Keep the reading and owner surfaces distinct from a pile of CMS panels. */
 body .usd-live .usd-studio-detail{
- width:min(100%,64rem);max-width:64rem;margin-inline:auto;min-width:0;
+ width:min(100%,72rem);max-width:72rem;margin-inline:auto;min-width:0;
 }
-body .usd-live .usd-studio-detail .usd-studio-heading{border:0;padding:0;max-width:56rem;margin:10px 0 16px}
-.usd-studio-detail .usd-studio-city{font-size:.875rem;gap:6px;margin:0 0 .4rem}
-body .usd-live .usd-studio-heading h2{font-size:clamp(2rem,4.4vw,3.8rem);line-height:1.04;letter-spacing:-.04em}
-.studio-profile-intro{max-width:64ch;white-space:pre-line;font-size:clamp(1rem,1.3vw,1.125rem);line-height:1.55;margin:10px 0 0}
-.usd-studio-detail .usd-studio-verified{margin:12px 0 20px}
-.usd-studio-detail .usd-studio-services{display:flex;flex-wrap:wrap;gap:4px 9px;margin:0!important}
-.usd-studio-detail .usd-studio-services li{border:0;padding:0;border-radius:0;color:var(--race-secondary,#c4cbd2)}
-.usd-studio-detail .usd-studio-services li+li::before{content:'·';margin-right:9px}
-.usd-studio-detail .usd-studio-portfolio{border-block-start:1px solid #ffffff26;padding-block-start:clamp(18px,3vw,32px)}
+body .usd-live .usd-studio-detail .usd-studio-heading{
+ border:1px solid var(--dv-line,#ffffff26);border-radius:var(--dv-radius,18px);
+ padding:clamp(16px,3vw,36px);max-width:none;margin:10px 0 0;
+ background:var(--dv-surface,#131922);
+}
+.studio-brand-line{display:flex;align-items:center;gap:clamp(14px,2.4vw,32px);min-width:0}
+.studio-brand-line>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.studio-brand-line .studio-public-logo{
+ flex:none;width:clamp(92px,12vw,136px);height:auto;padding:clamp(7px,1vw,12px);
+ border-radius:var(--dv-radius-sm,12px);background:var(--dv-surface-high,#19212c);
+}
+.usd-studio-detail .usd-studio-city{font-size:.875rem;gap:6px;margin:0 0 .4rem;color:var(--dv-muted,#a7b3c1)}
+body .usd-live .usd-studio-heading h2{font-size:clamp(1.7rem,4vw,3.8rem);line-height:1.04;letter-spacing:-.04em;margin:0}
+.studio-profile-intro{max-width:72ch;white-space:pre-line;font-size:clamp(1rem,1.3vw,1.125rem);line-height:1.6;margin:clamp(16px,2.4vw,28px) 0 0;color:var(--dv-copy,#f7f9fc)}
+.usd-studio-detail .usd-studio-verified{margin:8px 0 0;font-size:.75rem;color:var(--dv-muted,#a7b3c1)}
+.studio-profile-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 24px;margin-block-start:clamp(16px,2vw,24px)}
+.usd-studio-detail .usd-studio-heading .studio-profile-actions .u-actions{margin:0}
+.studio-profile-services{padding-block:clamp(20px,3vw,32px);min-width:0}
+body .usd-live .studio-profile-services h3{margin:0 0 12px;font-size:clamp(1.2rem,2vw,1.6rem);letter-spacing:-.025em}
+.usd-studio-detail .usd-studio-services{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0!important}
+.usd-studio-detail .usd-studio-services li{border:0;padding:0;border-radius:0;color:var(--dv-muted,#a7b3c1)}
+.usd-studio-detail .usd-studio-services li+li::before{content:'·';margin-right:12px}
+.usd-studio-detail .usd-studio-portfolio{border-block-start:1px solid var(--dv-line,#ffffff26);padding-block-start:clamp(18px,3vw,32px)}
+.studio-profile-services+.usd-studio-portfolio{margin-block-start:0}
 body .usd-live .usd-studio-detail .usd-studio-portfolio>h3{font-size:clamp(1.5rem,2.4vw,2.25rem);letter-spacing:-.035em;margin:0 0 18px}
 .usd-studio-detail .usd-studio-work-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:clamp(16px,3vw,32px)}
 .usd-studio-detail .usd-studio-work{min-width:0;border:0}
-.usd-studio-detail .usd-studio-work-link{display:block;color:inherit;padding:0}
-.usd-studio-detail .usd-studio-work-cover{border-radius:0;background:#141417}
+.usd-studio-detail .usd-studio-work-link{display:block;color:inherit;padding:0;border-radius:var(--dv-radius-sm,12px)}
+.usd-studio-detail .usd-studio-work-cover{border-radius:var(--dv-radius-sm,12px);background:var(--dv-surface,#131922)}
 .usd-studio-detail .usd-studio-work-copy{padding:10px 0 0}
 .usd-studio-detail .usd-studio-work-copy h4{font-size:clamp(1.15rem,1.8vw,1.5rem);line-height:1.2}
-.usd-studio-detail .usd-studio-work-copy p{color:var(--race-secondary,#c4cbd2)}
+.usd-studio-detail .usd-studio-work-copy p{color:var(--dv-muted,#a7b3c1)}
 .usd-studio-detail .usd-studio-work-open{color:inherit;text-underline-offset:.2em}
 .usd-studio-detail .usd-studio-work-link:focus-visible{outline:2px solid #ff839b;outline-offset:3px}
 @media(min-width:730px){
- .usd-studio-detail .usd-studio-work:only-child .usd-studio-work-link:has(.usd-studio-work-cover){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(16px,3vw,36px)}
+ .usd-studio-detail .usd-studio-work:only-child .usd-studio-work-link:has(.usd-studio-work-cover){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start}
+}
+@media(max-width:480px){
+ .studio-profile-actions{display:block}
+ .usd-studio-detail .usd-studio-heading .u-actions>.u-primary{width:100%;justify-content:center}
+ .studio-brand-line{align-items:flex-start}
+ .studio-brand-line .studio-public-logo{width:92px}
 }
 .usd-studio-work-header h1{letter-spacing:-.04em;text-wrap:pretty}
 .usd-studio-work-article .usd-studio-work-story{margin-inline:auto}
