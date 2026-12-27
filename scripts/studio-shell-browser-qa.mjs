@@ -26,7 +26,8 @@ const isStudioStyle=path=>/\/studio-route-shell-[^/]+\.css$/.test(path);
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
 const title='Тестовая мастерская 2412',workId='00b8a947-550c-4c78-a8b8-8ee780ff2ee2';
 const cover=await readFile(new URL('./qa-fixtures/garage-speaker.png',import.meta.url));
-const row={id,name:title,tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,studioProfile:{city:'Тюмень',verifiedOn:'2026-12-16',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:workId,title:'Тестовая работа',description:'Проверка',photos:[{id:photo}]}]}};
+const logo='fa999888-2222-4222-8222-000000000002',mark=await readFile(new URL('./qa-fixtures/studio-mark.png',import.meta.url));
+const row={id,name:title,tier:'STUDIO',studioPlacement:'USD_PRO',isActive:true,isPublished:true,studioProfile:{logoPhotoId:logo,city:'Тюмень',verifiedOn:'2026-12-16',contactUrl:'https://example.test/contact',services:['Настройка DSP'],works:[{id:workId,title:'Тестовая работа',description:'Проверка',photos:[{id:photo}]}]}};
 let browser;
 try{
  browser=await browserType.launch(getBrowserLaunchOptions());
@@ -50,12 +51,14 @@ try{
      const settings={features:feature===undefined?{}:{usdPro:feature},homepage:{blocks:[]},branding:{},partners:[row],legal:{}};
      return r.fulfill({json:{settings}});
     }
+    if(path.endsWith('/photos/'+logo))return r.fulfill({contentType:'image/png',body:mark});
     if(path.endsWith('/photos/'+photo)){imageRequests++;return r.fulfill({contentType:'image/png',body:cover})}
     return r.fulfill({json:[]});
    });
    const home=await context.newPage();
    await home.goto(base+'/',{waitUntil:'load'});await home.locator('main.p-home-main').waitFor();
    assert.equal(styleRequests,0,'the homepage must not fetch studio route styles');
+   const homePalette=await home.locator('.usd-live').evaluate(el=>({bg:getComputedStyle(el).backgroundColor,image:getComputedStyle(el).backgroundImage}));
    await home.close();
    holdStyles=true;
    const page=await context.newPage();page.setDefaultTimeout(7500);
@@ -63,14 +66,14 @@ try{
    const capture=async name=>{if(shots){await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:resolve(shots,engine+'-'+name+'-'+width+'.png')})}};
    const layout=async selector=>main.evaluate((el,selector)=>{
     const rect=n=>{const {top,left,width,height}=n.getBoundingClientRect();return {top,left,width,height}};
-    return {heading:rect(el.querySelector('.public-page-heading h1')),search:rect(el.querySelector(selector)),bg:getComputedStyle(el.closest('.usd-live')).backgroundColor,
+    return {heading:rect(el.querySelector('.public-page-heading h1')),search:rect(el.querySelector(selector)),bg:getComputedStyle(el.closest('.usd-live')).backgroundColor,image:getComputedStyle(el.closest('.usd-live')).backgroundImage,
       fits:document.documentElement.scrollWidth<=window.innerWidth+1};
    },selector);
    const catalogueGeometry=async pending=>main.evaluate((el,pending)=>{
     const grid=el.querySelector(pending?'.studio-load-catalogue-grid':'.studio-hub-list');
-    const card=grid.firstElementChild,media=card.querySelector(pending?'.studio-load-photo':'.studio-identity-media');
+    const card=grid.firstElementChild,media=card.querySelector(pending?'.studio-load-logo':'.studio-public-logo');
     const {x,y,width}=card.getBoundingClientRect(),photo=media.getBoundingClientRect();
-    return {x,y,width,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,mediaRatio:photo.width/photo.height};
+    return {x,y,width,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,height:card.getBoundingClientRect().height,logoRatio:photo.width/photo.height};
    },pending);
    let release;
    gate=new Promise(r=>release=r);
@@ -92,14 +95,25 @@ try{
    const before=await layout('.studio-load-search'),pendingGrid=await catalogueGeometry(true);await capture('pending');
    gate=null;release();
    const card=main.getByRole('link',{name:'Открыть карточку: '+title});await card.waitFor();
-   await card.locator('img').evaluate(img=>img.decode());
+   await card.locator('img.studio-public-logo').evaluate(img=>img.decode());
+   assert.equal(imageRequests,0,'directory must not fetch article covers');
    const after=await layout('.studio-hub-search'),readyGrid=await catalogueGeometry(false);await capture('ready');
    for(const axis of ['top','left','width','height'])assert.ok(Math.abs(before.heading[axis]-after.heading[axis])<2,JSON.stringify({axis,before,after}));
    assert.ok(Math.abs(before.search.top-after.search.top)<4,JSON.stringify({before,after}));
    assert.equal(pendingGrid.columns,readyGrid.columns,'reserve the same number of columns as the real catalogue');
    for(const axis of ['x','y','width'])assert.ok(Math.abs(pendingGrid[axis]-readyGrid[axis])<4,JSON.stringify({axis,pendingGrid,readyGrid}));
-   assert.ok(Math.abs(pendingGrid.mediaRatio-4/3)<0.01&&Math.abs(readyGrid.mediaRatio-4/3)<0.01,'both states reserve 4:3 media');
-   assert.equal(before.bg,'rgb(11, 11, 13)');assert.equal(after.bg,before.bg);assert.ok(before.fits&&after.fits);
+   assert.ok(Math.abs(pendingGrid.logoRatio-1)<0.01&&Math.abs(readyGrid.logoRatio-1)<0.01,'both states reserve square studio identity');
+   assert.ok(pendingGrid.height<240&&readyGrid.height<240,'catalogue uses compact cards, not article-sized skeletons');
+   assert.equal(before.bg,homePalette.bg);assert.equal(before.image,homePalette.image);
+   assert.equal(after.bg,homePalette.bg);assert.equal(after.image,homePalette.image);assert.ok(before.fits&&after.fits);
+   await card.click();const profile=main.getByRole('article',{name:'Карточка студии'});await profile.waitFor();
+   const logoBox=await profile.locator('.studio-public-logo').evaluate(async img=>{await img.decode();const r=img.getBoundingClientRect();return {width:r.width,height:r.height,fit:getComputedStyle(img).objectFit}});
+   assert.ok(logoBox.width>=91&&Math.abs(logoBox.height-logoBox.width)<1&&logoBox.fit==='contain',JSON.stringify(logoBox));
+   const profilePalette=await profile.evaluate(el=>({bg:getComputedStyle(el.closest('.usd-live')).backgroundColor,image:getComputedStyle(el.closest('.usd-live')).backgroundImage,fit:document.documentElement.scrollWidth<=innerWidth+1}));
+   assert.equal(profilePalette.bg,homePalette.bg);assert.equal(profilePalette.image,homePalette.image);assert.ok(profilePalette.fit);
+   assert.ok(await profile.getByRole('link',{name:'Связаться со студией'}).isVisible());
+   await capture('profile');
+   await profile.getByRole('link',{name:'Все студии автозвука'}).click();await card.waitFor();
    // A previous valid publication response is in the shared settings cache.
    // New authoritative direct-entry responses without the required boolean gate
    // must fail closed even if they contain otherwise renderable partner rows.

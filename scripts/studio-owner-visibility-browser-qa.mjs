@@ -119,7 +119,8 @@ try{
   await spa(publicWork);
   await visitor.getByRole('heading',{name:'Система для Toyota',exact:true}).waitFor();
   await spa('/partners');
-  await visitor.getByRole('link',{name:'Студии автозвука',exact:true}).waitFor();
+  await visitor.getByRole('button',{name:'Открыть меню',exact:true}).click();
+  await visitor.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:'Студии',exact:true}).waitFor();
   await visitor.evaluate(()=>{
    window.guestLeakedStudio=false;
    const inspect=()=>{if(/Точный настрой|Система для Toyota/.test(document.body.innerText+' '+document.title))window.guestLeakedStudio=true};
@@ -151,7 +152,7 @@ try{
   const guestBefore=guestReads;
   guestMode='hold';
   const freshRequest=visitor.waitForRequest(result=>isCandidateApiRequest(result.url())&&new URL(result.url()).pathname==='/site-settings/public',{timeout:3500});
-  await visitor.getByRole('link',{name:'Студии автозвука',exact:true}).click();
+  await visitor.getByRole('navigation',{name:'Основная навигация'}).getByRole('link',{name:'Студии',exact:true}).click();
   await freshRequest;
   await visitor.getByLabel('Проверяем публикацию студий').waitFor();
   assert.equal(await visitor.getByRole('heading',{name:row.name,exact:true}).count(),0,'no stale studio even before the fresh response');

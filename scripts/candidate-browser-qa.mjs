@@ -3746,7 +3746,7 @@ try{
       }
       row.participantHistory='passed';
      }
-     if(role===null&&route==='/'&&width<=1100){
+     if(role===null&&route==='/'){
       const toggle=page.locator('.public-nav-toggle');await toggle.click();
       assert.equal(await toggle.getAttribute('aria-expanded'),'true');
       const publicBackdrop=page.locator('.usd-live > .public-nav-scrim');
@@ -3754,7 +3754,7 @@ try{
       const backdropAlpha=await publicBackdrop.evaluate(el=>parseFloat(getComputedStyle(el).backgroundColor.split(',').at(-1)));
       assert.ok(backdropAlpha>=.7,'public menu must dim the full viewport');
       const menuBackground=await page.locator('.public-nav-links[data-open="true"]').evaluate(el=>getComputedStyle(el).backgroundColor);
-      assert.equal(menuBackground,'rgb(18, 19, 22)','public mobile menu background must be opaque graphite');
+      assert.equal(menuBackground,width<=740?'rgb(18, 26, 36)':'rgb(20, 29, 40)','public grouped menu background must be opaque');
       assert.equal(await page.evaluate(()=>document.body.style.overflow),'hidden','public menu locks page scroll');
       await page.keyboard.press('Escape');assert.equal(await toggle.getAttribute('aria-expanded'),'false');
       assert.equal(await publicBackdrop.count(),0,'Escape removes public scrim');

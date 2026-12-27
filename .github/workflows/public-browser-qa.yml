@@ -143,6 +143,14 @@ jobs:
         run: |
           node scripts/studio-catalog-scale-browser-qa.mjs
           USD_BROWSER_ENGINE=webkit node scripts/studio-catalog-scale-browser-qa.mjs
+      - name: Verify grouped public navigation, keyboard, legacy studio aliases and responsive layout
+        if: matrix.suite == 'visuals'
+        env:
+          USD_CANDIDATE_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_SHOTS: candidate-browser-qa/grouped-public-navigation
+        run: |
+          node scripts/grouped-public-navigation-browser-qa.mjs
+          USD_BROWSER_ENGINE=webkit node scripts/grouped-public-navigation-browser-qa.mjs
       - name: Verify studio publication skeleton, malformed responses and stable route shell
         if: matrix.suite == 'visuals'
         env:
