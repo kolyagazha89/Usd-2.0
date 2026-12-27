@@ -2,6 +2,18 @@
 # All host paths are rewritten into a private temporary directory below and
 # Docker is replaced with a mock. No production host fixture is installed.
 set -Eeuo pipefail
+# Calendar must not depend on a oneshot service's GC'd monotonic inactivity timestamp.
+timer=deploy/home-pc/usd-auto-deploy.timer
+grep -Fxq 'OnCalendar=*-*-* *:00/10:00' "$timer"
+grep -Fxq 'Persistent=true' "$timer"
+grep -Fxq 'RandomizedDelaySec=30s' "$timer"
+if grep -Eq '^On(Boot|UnitInactive)Sec=' "$timer"; then
+  echo 'Autodeploy timer can stall with no next elapse after re-enable' >&2
+  exit 1
+fi
+if command -v systemd-analyze >/dev/null; then
+  systemd-analyze calendar --iterations=4 '*-*-* *:00/10:00' >/dev/null
+fi
 [[ "$(id -u)" == 0 ]] ||
   { echo 'Run as root to exercise root-owned policy checks' >&2; exit 1; }
 WORK="$(mktemp -d)"
