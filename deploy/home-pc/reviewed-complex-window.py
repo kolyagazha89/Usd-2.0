@@ -153,10 +153,12 @@ def execute(plan, permit, profile, adapter, journal, verify_signature, *, clock=
     require(adapter.mode == "disposable-fixture", "NO_PRODUCTION_ADAPTER")
     require(verify_signature(permit) is True, "INVALID_INDEPENDENT_SIGNATURE")
     validate_permit(permit, plan, profile, clock())
-    # All slow image/CI/source/lab readiness before downtime; no old blocked status.
-    baseline = adapter.preflight(plan, profile)
-    validate_baseline(baseline, plan)
     with journal.lock():
+        # Outstanding recovery is checked before even expensive preparation.
+        # All image/CI/source/lab readiness is still before any downtime.
+        baseline = adapter.preflight(plan, profile)
+        validate_baseline(baseline, plan)
+        require(verify_signature(permit) is True, "INVALID_INDEPENDENT_SIGNATURE")
         validate_permit(permit, plan, profile, clock())
         require(adapter.revalidate_baseline(plan, baseline) is True, "BASELINE_DRIFT")
         journal.start(permit["nonce"], digest(plan))
