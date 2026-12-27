@@ -95,9 +95,20 @@ try{
     assert.ok(bounds.form<=740,'desktop discussion field too wide: '+JSON.stringify(bounds));
     await p.screenshot({path:path.join(output,width+'.png')});
    }
-   if(width===390){
+   if(width===390||width===1440){
     privateProfile=true;await p.reload();
     await area.getByRole('link',{name:'Настройки профиля'}).waitFor();
+    const profileLinks=area.locator('.garage-discussion-profile-links');
+    for(const [name,href] of [['Настройки профиля','/participant?tab=profile&section=personal'],['Согласия на публикацию','/participant?tab=profile&section=consents']]){
+     const link=profileLinks.getByRole('link',{name,exact:true});
+     assert.equal(await link.getAttribute('href'),href);
+     assert.ok(await link.evaluate(el=>el.getBoundingClientRect().height>=44&&getComputedStyle(el).textDecorationLine.includes('underline')));
+     await p.keyboard.press('Tab');await link.focus();
+     assert.equal(await link.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
+    }
+    await p.evaluate(()=>document.activeElement?.blur());
+    await area.evaluate(node=>{const header=document.querySelector('.p-public-header').getBoundingClientRect().bottom; window.scrollBy({top:node.getBoundingClientRect().top-header-20,behavior:'instant'})});
+    await p.screenshot({path:path.join(output,width+'-private-profile.png')});
     assert.equal(await area.getByRole('form',{name:'Новый комментарий'}).count(),0);
     assert.equal(await area.getByRole('button',{name:'Ответить',exact:true}).count(),0);
     assert.equal(await area.getByRole('button',{name:'Нравится комментарий',exact:true}).count(),1);

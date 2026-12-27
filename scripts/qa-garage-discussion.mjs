@@ -38,7 +38,7 @@ const makeComment=(id,author,body,more={})=>({id,author,body,likes:0,liked:false
 
 try{
  for(const width of getCandidateQaOptions().widths){
-  const modes=width===390?['member','guest','legacy','private']:['member','guest'];
+  const modes=width===390?['member','guest','legacy','private']:width===1440?['member','guest','private']:['member','guest'];
   for(const mode of modes){
    const member=mode!=='guest',legacy=mode==='legacy',privateProfile=mode==='private';
    const context=await browser.newContext({viewport:{width,height:900},isMobile:width<500,hasTouch:width<500,
@@ -117,6 +117,17 @@ try{
     }
     if(privateProfile){
      await area.getByRole('link',{name:'Настройки профиля'}).waitFor();
+     const profileLinks=area.locator('.garage-discussion-profile-links');
+     for(const [name,href] of [['Настройки профиля','/participant?tab=profile&section=personal'],['Согласия на публикацию','/participant?tab=profile&section=consents']]){
+      const link=profileLinks.getByRole('link',{name,exact:true});
+      assert.equal(await link.getAttribute('href'),href);
+      assert.ok(await link.evaluate(el=>el.getBoundingClientRect().height>=44&&getComputedStyle(el).textDecorationLine.includes('underline')));
+      await page.keyboard.press('Tab');await link.focus();
+      assert.equal(await link.evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
+     }
+     await page.evaluate(()=>document.activeElement?.blur());
+     await area.evaluate(node=>{const header=document.querySelector('.p-public-header').getBoundingClientRect().bottom; window.scrollBy({top:node.getBoundingClientRect().top-header-20,behavior:'instant'})});
+     await page.screenshot({path:resolve(output,`${engine}-${width}-private-profile.png`)});
      assert.equal(await area.getByRole('form',{name:'Новый комментарий'}).count(),0);
      assert.equal(await button('Ответить',thread).count(),0);
      await button('Отметка «Нравится», 8').click();

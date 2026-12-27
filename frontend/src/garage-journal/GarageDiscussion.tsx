@@ -94,9 +94,11 @@ export function ArticleDiscussion({base,returnPath,accountId,studio=false}:{base
     <button type="button" className="u-btn u-quiet" onClick={()=>setReport(null)} disabled={busy}>Отмена</button></div>
   </form>}
   {accountId&&data&&data.canComment===false&&<div className="garage-discussion-feedback" role="status">
-   Чтобы писать комментарии и ответы, откройте публичный профиль участника USD.{' '}
-   <Link to="/participant?tab=profile&section=personal">Настройки профиля</Link>{' · '}
-   <Link to="/participant?tab=profile&section=consents">Согласия на публикацию</Link>
+   <p className="garage-discussion-profile-hint">Чтобы писать комментарии и ответы, откройте публичный профиль участника USD.</p>
+   <div className="garage-discussion-profile-links">
+    <Link to="/participant?tab=profile&section=personal">Настройки профиля</Link>
+    <Link to="/participant?tab=profile&section=consents">Согласия на публикацию</Link>
+   </div>
   </div>}
   {accountId&&data&&data.canComment===undefined&&<p className="garage-discussion-feedback" role="status">Проверка доступа к комментариям недоступна. <button type="button" className="u-btn u-quiet" onClick={refresh}>Повторить</button></p>}
   {canComment&&<form className="garage-discussion-form" onSubmit={send} aria-label="Новый комментарий">

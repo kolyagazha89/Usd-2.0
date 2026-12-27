@@ -52,3 +52,7 @@ body .usd-live .studio-work-discussion{margin-block:2.5rem;overflow-wrap:anywher
 body .usd-live .studio-work-discussion h2{scroll-margin-block-start:6rem}
 
 .studio-work-like[aria-pressed="true"] svg{color:var(--usd-brand-bright,#ff556a)}
+.garage-discussion .garage-discussion-profile-hint{margin:0;line-height:1.55}
+.garage-discussion-profile-links{display:flex;flex-wrap:wrap;gap:0 1.25rem;align-items:center}
+.garage-discussion .garage-discussion-profile-links a{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:var(--usd-brand-bright,#ff6368);font-weight:650;text-decoration:underline;text-underline-offset:.2em;scroll-margin-block:96px}
+.garage-discussion .garage-discussion-profile-links a:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
