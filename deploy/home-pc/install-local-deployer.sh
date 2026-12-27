@@ -42,6 +42,7 @@ python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-second-disk-db-ba
 python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-second-disk-media-backup.py").read_text())'
 python3 test-second-disk-db-backup.py -v
 python3 test-second-disk-media-backup.py -v
+python3 -B test-local-media-retention.py -v
 python3 test-deploy-status.py -q
 python3 test-request-deploy.py -q
 python3 test-prune-release-images.py -q
@@ -67,6 +68,7 @@ install -o root -g root -m 0750 verify-media-backup.sh /usr/local/libexec/usd-ve
 install -o root -g root -m 0750 verify-db-offsite-backup.sh /usr/local/libexec/usd-verify-db-offsite-backup
 install -o root -g root -m 0750 s3/verify-local-hdd-snapshot.py /usr/local/libexec/usd-verify-local-hdd-snapshot
 install -o root -g root -m 0750 verify-second-disk-db-backup.py /usr/local/libexec/usd-verify-second-disk-db-backup
+install -o root -g root -m 0750 local-media-retention.py /usr/local/libexec/local-media-retention.py
 install -o root -g root -m 0750 verify-second-disk-media-backup.py /usr/local/libexec/usd-verify-second-disk-media-backup
 # Docker Compose runs as root through the release helper. Never execute a
 # Compose YAML directly from the usd-owned checkout during an automatic release.
