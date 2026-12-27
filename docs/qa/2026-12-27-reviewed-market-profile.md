@@ -28,6 +28,7 @@ New disposable PostgreSQL **18.7** UTF8 cluster on loopback only. The source cop
 
 - 152 exact completed migrations; all **127** pre-existing application relations, original row values/multiplicity, relation/column identity, previous constraints/triggers and original history stay unchanged.
 - **53** new tables empty, **30** exact enabled new triggers, all new constraints validated.
+- Exact candidate executed end-to-end using the reusable fixture state machine: independently signed Ed25519 permit, source baseline, disposable lab database physically cloned via TEMPLATE, exact migrations and semantic verification in the lab, old SQL write/rollback probe, final source baseline recheck, durable apply journal, identical migrations on the source fixture, post-apply checks, same old SQL write/rollback probe, fixture pin and acceptance. Result APP_ACCEPTED. This is a local synthetic database clone, not a pg_dump/RustFS backup, isolated production host, actual app image switch or provider test.
 - Replay of Prisma deploy clean, same fingerprints.
 - Disabled return-disposition trigger and modified old inventory row each fail the proof.
 - Serialized baseline roundtrip passes; changed Prisma schema fails plan binding; hypothetical UI-only SHA movement with identical source manifests passes.

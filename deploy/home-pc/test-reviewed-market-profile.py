@@ -108,18 +108,77 @@ class ExactMarketPG18(unittest.TestCase):
                 self.assertEqual(pg.query('postgres','SHOW server_encoding'),[['UTF8']])
                 pg.query('postgres','CREATE DATABASE usd_market_profile_fixture')
                 dbname='usd_market_profile_fixture'
-                def migrate(src):
-                    e=dict(os.environ,DATABASE_URL=f'postgresql://{os.getenv("USER","agent")}@127.0.0.1:{port}/{dbname}')
+                def migrate(src, database=dbname):
+                    e=dict(os.environ,DATABASE_URL=f'postgresql://{os.getenv("USER","agent")}@127.0.0.1:{port}/{database}')
                     result=subprocess.run([str(src/'node_modules/.bin/prisma'),'migrate','deploy','--config','prisma7.config.ts'],
                                           cwd=src,env=e,text=True,capture_output=True,timeout=120)
                     if result.returncode:raise AssertionError(result.stdout[-1500:]+result.stderr[-3000:])
                 class DB:
-                    def json(self,sql):return json.loads(pg.query(dbname,sql)[0][0])
+                    def __init__(self,database=dbname):self.database=database
+                    def json(self,sql):return json.loads(pg.query(self.database,sql)[0][0])
                     def lines(self,sql):
-                        return iter('|'.join(r)+'\n' for r in pg.query(dbname,sql))
+                        return iter('|'.join(r)+'\n' for r in pg.query(self.database,sql))
                 migrate(old);pg.query(dbname,SEED)
                 db=DB();baseline=json.loads(json.dumps(profile.capture_before(db,before,after)))
-                migrate(new)
+                w,p=fixture.w,fixture.p
+                profile_sha=hashlib.sha256((here/'reviewed-market-profile.py').read_bytes()).hexdigest()
+                approval={'version':1,'purpose':w.PURPOSE,'nonce':'a'*32,'plan_sha':w.digest(plan),
+                          'profile_sha':profile_sha,'backup_policy':'disposable-fixture',
+                          'not_before':1,'expires':1000,'window_seconds':120}
+                key=root/'key.pem';pub=root/'pub.pem';body=root/'permit.json';sig=root/'permit.sig'
+                subprocess.run(['openssl','genpkey','-algorithm','ED25519','-out',str(key)],check=True)
+                subprocess.run(['openssl','pkey','-in',str(key),'-pubout','-out',str(pub)],check=True)
+                body.write_bytes(p.canonical(approval))
+                subprocess.run(['openssl','pkeyutl','-sign','-inkey',str(key),'-rawin','-in',str(body),'-out',str(sig)],check=True)
+                def verify(value):
+                    raw=body.read_bytes()
+                    assert p.decode_json(raw,canonical_only=True)==value
+                    p.verify_ed25519(raw,sig.read_bytes(),pub.read_bytes())
+                    return True
+                def old_writer_probe(database):
+                    pg.query(database, """BEGIN; UPDATE "MarketSandboxReturn" SET reason='Fixture rollback probe' WHERE id='fixture-return'; ROLLBACK;""")
+                class MarketAdapter:
+                    mode='disposable-fixture'
+                    quiet=False
+                    def preflight(self,*args):
+                        identity=pg.query(dbname,'SELECT system_identifier::text FROM pg_control_system()')
+                        return {'plan_sha':w.digest(plan),'db':w.digest(identity),
+                                'history':w.digest(before),'rows':w.digest(profile.capture_before(db,before,after)),
+                                'images':w.digest('fixture-no-app-images')}
+                    def revalidate_baseline(self,plan,b):return self.preflight()==b
+                    def quiesce(self,*args):self.quiet=True
+                    def backup_and_rehearse(self,plan,b,permit,p_sha):
+                        assert self.quiet
+                        lab='usd_market_profile_lab'
+                        pg.query('postgres','CREATE DATABASE '+lab+' TEMPLATE '+dbname)
+                        labdb=DB(lab);labbase=profile.capture_before(labdb,before,after)
+                        assert labbase==baseline
+                        migrate(new,lab)
+                        proof=profile.verify_after(labdb,labbase,before,after)
+                        old_writer_probe(lab)
+                        assert profile.verify_after(labdb,labbase,before,after)==proof
+                        return {'nonce':permit['nonce'],'baseline_sha':w.digest(b),'profile_sha':p_sha,
+                                'archive':w.digest(labbase),'media':w.digest('fixture-no-object-store'),
+                                'restore':w.digest(proof),'writers_quiesced':True,
+                                'backup_verified':True,'restore_verified':True,'rollback_verified':True}
+                    def revalidate_for_mutation(self,plan,b,e):
+                        return self.quiet and self.preflight()==b and e['archive']==b['rows']
+                    def apply(self,*args):
+                        assert self.quiet
+                        migrate(new)
+                    def verify_database(self,*args):
+                        return profile.verify_after(db,baseline,before,after)['old_rows_preserved']
+                    def promote_pin(self,*args):self.pinned=True
+                    def resume_compatible_old(self,*args):
+                        old_writer_probe(dbname);self.quiet=False
+                        return True
+                    def release_and_accept(self,*args):return self.pinned and not self.quiet and self.verify_database()
+                    def resume_original(self,*args):self.quiet=False;return True
+                state=root/'state';state.mkdir(mode=0o700)
+                adapter=MarketAdapter()
+                self.assertEqual(w.execute(plan,approval,profile_sha,adapter,w.Journal(state),verify,
+                                           clock=lambda:100),'APP_ACCEPTED')
+                self.assertFalse((state/'active.json').exists())
                 result=profile.verify_after(db,baseline,before,after)
                 self.assertEqual(result['exact_complete_history'],152)
                 self.assertEqual(result['new_table_count'],53)
