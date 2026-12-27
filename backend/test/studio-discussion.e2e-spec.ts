@@ -83,6 +83,19 @@ suite('studio work discussion HTTP API on disposable PostgreSQL 18', () => {
    const post=(actor:string,input:object)=>h.post(comments).set('Authorization',auth(actor)).send(input);
    const root=(await post(owner,rootInput).expect(201)).body;
    expect(Object.keys(root).sort()).toEqual(['id','version']);
+   expect((await h.get(base+'/discussion/me').set('Authorization',auth(owner)).expect(200)).body.canComment).toBe(true);
+   expect((await h.get(base+'/discussion/me').set('Authorization',auth(admin)).expect(200)).body.canComment).toBe(false);
+   for(const change of [{isPublic:false},{publicationConsent:{...consent,identity:false}},{publicationRestrictions:'На проверке'},
+     {publicationConsentAt:null},{publicationConsentVersion:'publication-v1@legal-document-photoProfileConsent-old'}]){
+    await db.participant.update({where:{id:reader+'-participant'},data:change});
+    expect((await h.get(base+'/discussion/me').set('Authorization',auth(reader)).expect(200)).body.canComment).toBe(false);
+    for(const target of [undefined,root.id])await send(reader,'Запрещено',target).expect(403);
+    await db.participant.update({where:{id:reader+'-participant'},data:{isPublic:true,publicationConsent:consent,
+     publicationRestrictions:null,publicationConsentAt:new Date(),publicationConsentVersion:`publication-v1@${terms}`}});
+   }
+   await send(admin,'Нет профиля').expect(403);
+   expect(await db.studioWorkComment.count()).toBe(1);
+
    const beforeReplay=await db.studioWorkComment.count();
    expect((await post(owner,{...rootInput,body:'  '+rootInput.body+'  '}).expect(201)).body).toEqual(root);
    await post(owner,{...rootInput,body:'Другое сообщение с тем же ключом'}).expect(409);

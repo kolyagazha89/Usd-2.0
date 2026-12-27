@@ -32,6 +32,8 @@ suite('studio publishing and discussion on disposable PostgreSQL 18',()=>{
  const flag='USD_STUDIO_OWNER_VISIBILITY_ENABLED',prior=process.env[flag];
  let pg:PrismaService,app:INestApplication;
  const tokens:Record<string,string>={};
+ const consentDoc='legal-document-photoProfileConsent-studio-browser-fixture';
+ const legal={legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:consentDoc,url:'/test/consent'}}};
  beforeAll(async()=>{
   const url=new URL(process.env.DATABASE_URL??'');
   if(!['postgres:','postgresql:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||
@@ -53,8 +55,11 @@ suite('studio publishing and discussion on disposable PostgreSQL 18',()=>{
   await app.init();
   const r=await pg.role.create({data:{key:'privacy-test-judge',name:'Fixture judge',permissions:{stages:['view']}}});
   for(const id of [owner,other,admin]){
+   const participantId=id===admin?null:id+'-participant';
+   if(participantId)await pg.participant.create({data:{id:participantId,firstName:'Комментатор',lastName:id,
+    publicationConsent:{identity:true},publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@'+consentDoc}});
    await pg.user.create({data:{id,email:id+'@example.invalid',role:id===admin?'ADMIN':'PARTICIPANT',
-    emailVerifiedAt:new Date(),passwordHash:'synthetic-fixture',customRoleId:id===owner?r.id:null}});
+    emailVerifiedAt:new Date(),passwordHash:'synthetic-fixture',participantId,customRoleId:id===owner?r.id:null}});
    const fid='family-'+id;
    await pg.refreshSession.create({data:{familyId:fid,userId:id,expiresAt:new Date(Date.now()+900000),tokenHash:'fixture-'+id}});
    tokens[id]='Bearer '+jwt.sign({sub:id,fid},{issuer:process.env.JWT_ISSUER??'usd-2.0-api',
@@ -63,8 +68,8 @@ suite('studio publishing and discussion on disposable PostgreSQL 18',()=>{
   await pg.studioApplication.create({data:{id:appId,userId:owner,name:studio.name,nameKey:'fixture-unique-name',
    state:'ACCEPTED',partnerId:studioId,profile:archiveProfile,resolvedAt:new Date()}});
   const navigation={featureControls:{usdPro:true}},partners=[studio];
-  await pg.siteSettings.upsert({where:{id:'default'},update:{navigation,partners},create:{id:'default',
-   branding:{},homepage:{},stream:{},liveResults:{},navigation,contacts:{},social:{},seo:{},legal:{},footer:{},registration:{},partners}});
+  await pg.siteSettings.upsert({where:{id:'default'},update:{navigation,partners,legal},create:{id:'default',
+   branding:{},homepage:{},stream:{},liveResults:{},navigation,contacts:{},social:{},seo:{},legal,footer:{},registration:{},partners}});
  },40000);
  afterAll(async()=>{
   if(app)await app.close();

@@ -38,9 +38,9 @@ const makeComment=(id,author,body,more={})=>({id,author,body,likes:0,liked:false
 
 try{
  for(const width of getCandidateQaOptions().widths){
-  const modes=width===390?['member','guest','legacy']:['member','guest'];
+  const modes=width===390?['member','guest','legacy','private']:['member','guest'];
   for(const mode of modes){
-   const member=mode!=='guest',legacy=mode==='legacy';
+   const member=mode!=='guest',legacy=mode==='legacy',privateProfile=mode==='private';
    const context=await browser.newContext({viewport:{width,height:900},isMobile:width<500,hasTouch:width<500,
     reducedMotion:'reduce',serviceWorkers:'block'});
    const original=makeComment('root-one','Денис','Короб интересно развернули. На какой частоте настроили порт?',{likes:2});
@@ -67,7 +67,7 @@ try{
      if(path===base+'/discussion'+(member?'/me':'')&&method==='GET'){
       const comments=legacy?[(({likes,liked,...comment})=>({...comment,mine:true,version:1}))(original)]:
        [{...original,replyCount:replies.length},second];
-      return send({...page(comments),likes:articleLikes,liked:articleLiked});
+      return send({...page(comments),likes:articleLikes,liked:articleLiked,...(member&&!legacy?{canComment:!privateProfile}:{})});
      }
      if(path===base+'/comments/'+original.id+'/replies'+(member?'/me':'')&&method==='GET'){
       replyReads++;
@@ -105,12 +105,26 @@ try{
     const button=(name,scope=area)=>scope.getByRole('button',{name,exact:true});
     const thread=area.locator('.garage-comment-thread').filter({hasText:original.body});
     if(legacy){
-     await button('Изменить',thread).waitFor();
+     await button('Изменить комментарий',thread).waitFor();
+     await area.getByText('Проверка доступа к комментариям недоступна.',{exact:false}).waitFor();
+     assert.equal(await area.getByRole('form',{name:'Новый комментарий'}).count(),0);
      assert.equal(await button('Ответить',thread).count(),0);
      assert.equal(await button('Нравится комментарий',thread).count(),0);
      await button('Отметка «Нравится», 8').click();
      await button('Отметка «Нравится», 9').waitFor();
      console.log(`${engine} ${width}px legacy API: OK`);
+     continue;
+    }
+    if(privateProfile){
+     await area.getByRole('link',{name:'Настройки профиля'}).waitFor();
+     assert.equal(await area.getByRole('form',{name:'Новый комментарий'}).count(),0);
+     assert.equal(await button('Ответить',thread).count(),0);
+     await button('Отметка «Нравится», 8').click();
+     await button('Отметка «Нравится», 9').waitFor();
+     await button('21 ответ',thread).click();
+     await thread.getByText(initialReply.body,{exact:true}).waitFor();
+     assert.equal(await button('Ответить',thread).count(),0);
+     console.log(`${engine} ${width}px private profile: OK`);
      continue;
     }
     await button('21 ответ',thread).waitFor();

@@ -39,7 +39,7 @@ try{
   const c=await browser.newContext({viewport:{width,height:900},isMobile:width<500,hasTouch:width<500,reducedMotion:'reduce',serviceWorkers:'block'});
   try{
    const root={id:'fixture-comment',createdAt:date,updatedAt:date,body:'Какие крепления подошли для усилителя?',author:'Денис',likes:2,liked:false,replyCount:0};
-   const replies=[];let signedIn=true,published=true,loginAttempts=0,memberReads=0;
+   const replies=[];let signedIn=true,privateProfile=false,published=true,loginAttempts=0,memberReads=0;
    await c.addInitScript(()=>localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2'));
    await c.route('**/*',route=>{
     const url=new URL(route.request().url()),path=url.pathname,method=route.request().method();
@@ -57,7 +57,7 @@ try{
     if(path==='/site-settings/public')return send({settings:{partners:published?[studio]:[],features:{usdPro:true},homepage:{blocks:[]}}});
     if(path===api+'/discussion'||path===api+'/discussion/me'){
      if(path.endsWith('/me'))memberReads++;
-     return published?send({enabled:true,items:[{...root,replyCount:replies.length}],hasMore:false,likes:0,liked:false}):send({},404);
+     return published?send({enabled:true,items:[{...root,replyCount:replies.length}],hasMore:false,likes:0,liked:false,canComment:signedIn&&!privateProfile}):send({},404);
     }
     if(path===api+'/comments/'+root.id+'/replies/me')return send({enabled:true,items:replies,hasMore:false});
     if(path===api+'/comments'&&method==='POST'){
@@ -96,6 +96,12 @@ try{
     await p.screenshot({path:path.join(output,width+'.png')});
    }
    if(width===390){
+    privateProfile=true;await p.reload();
+    await area.getByRole('link',{name:'Настройки профиля'}).waitFor();
+    assert.equal(await area.getByRole('form',{name:'Новый комментарий'}).count(),0);
+    assert.equal(await area.getByRole('button',{name:'Ответить',exact:true}).count(),0);
+    assert.equal(await area.getByRole('button',{name:'Нравится комментарий',exact:true}).count(),1);
+    privateProfile=false;
     signedIn=false;await p.reload();
     const link=area.getByRole('link',{name:/Войти и оценить/});await link.waitFor();
     assert.equal(new URL(await link.getAttribute('href'),origin).searchParams.get('next'),visit);

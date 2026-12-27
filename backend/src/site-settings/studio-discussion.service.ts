@@ -3,6 +3,7 @@ import {BadRequestException,ConflictException,ForbiddenException,HttpException,I
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
 import type {EditGarageCommentDto,GarageCommentDto,GarageReportDto,ResolveGarageReportDto} from '../garage-journal/garage-discussion.dto';
+import {canWriteArticleComment,requireArticleCommentProfile} from '../garage-journal/comment-public-profile';
 import {mayPublish} from '../participants/publication-consent';
 import {PrismaService} from '../prisma/prisma.service';
 import {publicWorkScope,moderationWork,discussionPage,discussionText} from './studio-discussion-policy';
@@ -67,13 +68,14 @@ export class StudioDiscussionService{
    const {topic,consent}=await this.scope(tx,studioId,workId);
    if(rootId&&!await tx.studioWorkComment.findFirst({where:{id:rootId,topic,...liveRoot},select:{id:true}}))throw unavailable();
    const order=rootId?'asc':'desc';
-   const [rows,likes,vote]=await Promise.all([
+   const [rows,likes,vote,canComment]=await Promise.all([
     tx.studioWorkComment.findMany({where:{topic,isReply:!!rootId,rootId:rootId??null,...visible},orderBy:[{createdAt:order},{id:order}],
      skip:at*limit,take:limit+1,select:fields(actor)}),
     !rootId?tx.studioWorkReaction.count({where:{topic,user:{isActive:true}}}):undefined,
-    !rootId&&actor?tx.studioWorkReaction.findUnique({where:{topic_userId:{topic,userId:actor.sub}},select:{topic:true}}):null]);
+    !rootId&&actor?tx.studioWorkReaction.findUnique({where:{topic_userId:{topic,userId:actor.sub}},select:{topic:true}}):null,
+    !rootId&&actor?canWriteArticleComment(tx,actor.sub,consent):false]);
    return {enabled:true,items:rows.slice(0,limit).map(row=>dto(row,consent,actor)),hasMore:at<99&&rows.length>limit,
-    ...(!rootId?{likes,...(actor?{liked:Boolean(vote)}:{})}:{})};
+    ...(!rootId?{likes,...(actor?{liked:Boolean(vote),canComment}:{})}:{})};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead});
  }
  async reaction(actor:Actor,studioId:string,workId:string,liked:boolean,commentId?:string){
@@ -94,7 +96,8 @@ export class StudioDiscussionService{
  }
  async add(actor:Actor,studioId:string,workId:string,input:GarageCommentDto){
   return this.db.$transaction(async tx=>{
-   const {topic}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   const {topic,consent}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   await requireArticleCommentProfile(tx,actor.sub,consent);
    const targetId=input.replyToId??null,body=discussionText(input.body,1200);
    // body is the validated, trimmed text used for the initial INSERT. Neither
    // later author edits nor ON DELETE SET NULL may change the original intent.
