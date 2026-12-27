@@ -43,6 +43,7 @@ for old,new in {
  '/usr/local/libexec/usd-verify-image-signature':work+'/verify-signature',
  '/usr/local/libexec/usd-deploy-status':work+'/status-helper',
  '/usr/local/libexec/usd-verify-prerelease':work+'/verify-public',
+ '/srv/usd-s3/backups/rustfs':work+'/snapshots',
  '/var/lib/docker':work,
 }.items():s=s.replace(old,new)
 pathlib.Path(work+'/builder').write_text(s)
@@ -419,11 +420,22 @@ grep -q "^--apply:$MIGRATED:$NEWER$" "$WORK/migration.log"
 # A failed safe-schema policy must refuse to back up/migrate or publish.
 printf 'USD_IMAGE_TAG=%s\n' "$NEWER" > "$WORK/deploy.env"
 printf '%s\n' "$SCHEMA" > "$WORK/state/schema-pin"
+media_before="$(wc -l < "$WORK/media.log")"
 export USD_TEST_FAIL_SAFE_MIGRATION=1
 before="$(wc -l < "$WORK/releases.log")"
 if bash "$WORK/builder" > "$WORK/rejected-migration.log" 2>&1; then exit 1; fi
 grep -q 'Migration is not automatically safe' "$WORK/rejected-migration.log"
 assert_reason MIGRATION_CHECK_FAILED
+if bash "$WORK/builder" > "$WORK/repeated-block.log" 2>&1; then exit 1; fi
+assert_reason MIGRATION_CHECK_FAILED
+[[ "$(wc -l < "$WORK/media.log")" == "$media_before" ]]
+unset USD_TEST_FAIL_SAFE_MIGRATION
+mkdir -p "$WORK/snapshots/media${MIGRATED}"{1,2,3}
+bash "$WORK/builder" > "$WORK/capped.log" 2>&1
+assert_reason BACKUP_NOT_READY
+grep -q 'snapshot budget reached' "$WORK/capped.log"
+[[ "$(wc -l < "$WORK/media.log")" == "$media_before" ]]
+touch -d '25 hours ago' "$WORK/snapshots/media${MIGRATED}1"
 [[ ! -f "$WORK/state/failed-release-sha" || "$(cat "$WORK/state/failed-release-sha")" != "$MIGRATED" ]]
 # A subsequent timer may retry a read-only check; it has not applied SQL.
 unset USD_TEST_FAIL_SAFE_MIGRATION

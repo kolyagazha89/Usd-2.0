@@ -134,4 +134,36 @@ class Integrity(unittest.TestCase):
         self.assertIn('install -o root -g root -m 0640 rehearse-schema-data-check.py /usr/local/libexec/rehearse-schema-data-check.py',daily)
 
 
+
+class HistoricalRollbackIntegrity(unittest.TestCase):
+    def setUp(self):
+        self.rows = [check.ROLLED.copy(), check.PAIR.copy()]
+        self.rows += [
+            historical(f"20261006000000_fixture_{i:03d}",
+                       hashlib.sha256(f"fixture-{i}".encode()).hexdigest())
+            for i in range(117)
+        ]
+        self.frozen = hashlib.sha256("".join(
+            sorted(row["digest"] for row in self.rows)).encode("ascii")).hexdigest()
+
+    def test_snapshot_retains_the_exact_original_attempt(self):
+        with patch.object(check, "FROZEN", self.frozen):
+            before = check.history(self.rows)
+            self.assertEqual(before["!audit:" + check.ROLLED["name"]], check.ROLLED)
+            after = check.history(self.rows + [historical("20261227000000_later", "8"*64)])
+            check.verify_history(before, after)
+            self.assertEqual(len(after), len(before) + 1)
+
+    def test_restore_refuses_missing_or_changed_audit_attempt(self):
+        with patch.object(check, "FROZEN", self.frozen):
+            before = check.history(self.rows)
+            for payload in (
+                self.rows[1:],
+                self.rows[:1] + self.rows[2:],
+                [dict(self.rows[0], digest="e"*64)] + self.rows[1:],
+                self.rows[:2] + [dict(self.rows[2], digest="e"*64)] + self.rows[3:],
+            ):
+                with self.subTest(payload_size=len(payload)), self.assertRaises(check.Refused):
+                    check.verify_history(before, check.history(payload))
+
 if __name__=='__main__':unittest.main()

@@ -282,6 +282,39 @@ fi
 # Verify mounted disk identity before entering the release transaction.
 [[ "$(findmnt -n -o SOURCE --mountpoint /srv/usd-s3)" == /dev/sdb1 ]] ||
   { echo "Dedicated second disk not mounted; release deferred" >&2; finish BACKUP_STORAGE_UNAVAILABLE; exit 0; }
+# Before approving changed schemas, require strict additive SQL, unchanged
+# historical migrations and correct live Prisma checksums. The helper never
+# edits the policy during --check.
+SAFE_MIGRATOR=/usr/local/libexec/usd-safe-schema-migration
+check_schema_before_release() {
+  [[ "$schema_change" == 1 ]] || return 0
+  publish CHECKING_MIGRATIONS
+  [[ -f "$SAFE_MIGRATOR" && -x "$SAFE_MIGRATOR" && ! -L "$SAFE_MIGRATOR" &&
+     "$(stat -c %u "$SAFE_MIGRATOR")" == 0 ]] &&
+    (( (8#$(stat -c %a "$SAFE_MIGRATOR") & 022) == 0 )) ||
+    { echo "Trusted additive-only migration helper not installed; supervised review required" >&2; finish HELPER_UPGRADE_REQUIRED; exit 1; }
+  USD_DEPLOY_LOCK_HELD=1 "$SAFE_MIGRATOR" --check "$SHA" "$OLD_TAG" "$approved_schema" ||
+    { echo "Migration is not automatically safe; supervised review required" >&2
+      # --check is read-only: even a transient history/Docker read failure
+      # must not permanently quarantine a SHA whose schema was never applied.
+      finish MIGRATION_CHECK_FAILED; exit 1; }
+}
+
+# Reject an unsafe bundle before writing any retained media, even on retries.
+check_schema_before_release
+# Bound repeated copies after later failures. Never reuse or remove a backup.
+snapshots=/srv/usd-s3/backups/rustfs
+if [[ -e "$snapshots" || -L "$snapshots" ]]; then
+  [[ -d "$snapshots" && ! -L "$snapshots" && "$(stat -c %u "$snapshots")" == 0 ]] ||
+    { finish BACKUP_STORAGE_UNAVAILABLE; exit 1; }
+  recent="$(find "$snapshots" -mindepth 1 -maxdepth 1 -type d -name "media${SHA}*" -mmin -1440 -printf x)" ||
+    { finish BACKUP_STORAGE_UNAVAILABLE; exit 1; }
+  if (( ${#recent} >= 3 )); then
+    echo "Media snapshot budget reached for this SHA (3 in 24h); no copy or release" >&2
+    finish BACKUP_NOT_READY
+    exit 0
+  fi
+fi
 publish BACKING_UP
 /usr/local/libexec/usd-verify-second-disk-media-backup "media${SHA}$(date -u +%Y%m%dT%H%M%SZ)$$" ||
   { echo "Second-disk media snapshot failed; release deferred" >&2; finish BACKUP_NOT_READY; exit 0; }
@@ -297,22 +330,8 @@ if [[ ! "$latest_main" =~ ^[0-9a-f]{40}$ || "$latest_main" != "$SHA" ]]; then
   finish MAIN_ADVANCED
   exit 0
 fi
-# Before approving changed schemas, require strict additive SQL, unchanged
-# historical migrations and correct live Prisma checksums. The helper never
-# edits the policy during --check.
-SAFE_MIGRATOR=/usr/local/libexec/usd-safe-schema-migration
-if [[ "$schema_change" == 1 ]]; then
-  publish CHECKING_MIGRATIONS
-  [[ -f "$SAFE_MIGRATOR" && -x "$SAFE_MIGRATOR" && ! -L "$SAFE_MIGRATOR" &&
-     "$(stat -c %u "$SAFE_MIGRATOR")" == 0 ]] &&
-    (( (8#$(stat -c %a "$SAFE_MIGRATOR") & 022) == 0 )) ||
-    { echo "Trusted additive-only migration helper not installed; supervised review required" >&2; finish HELPER_UPGRADE_REQUIRED; exit 1; }
-  USD_DEPLOY_LOCK_HELD=1 "$SAFE_MIGRATOR" --check "$SHA" "$OLD_TAG" "$approved_schema" ||
-    { echo "Migration is not automatically safe; supervised review required" >&2
-      # --check is read-only: even a transient history/Docker read failure
-      # must not permanently quarantine a SHA whose schema was never applied.
-      finish MIGRATION_CHECK_FAILED; exit 1; }
-fi
+# Revalidate after the potentially slow media copy.
+check_schema_before_release
 release=/usr/local/sbin/usd-release-approved
 [[ -f "$release" && -x "$release" && ! -L "$release" && "$(stat -c %u "$release")" == 0 ]] &&
   (( (8#$(stat -c %a "$release") & 022) == 0 )) &&

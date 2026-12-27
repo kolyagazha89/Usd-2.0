@@ -675,5 +675,43 @@ class SafeSqlTests(unittest.TestCase):
             self.assertEqual(policy.stat().st_mode & 0o777, 0o600)
 
 
+
+class HistoricalRollbackTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = [module.ROLLED.copy(), module.PAIR.copy()]
+        self.rows += [
+            dict(name=f"20261006000000_fixture_{i:03d}", checksum="f"*64,
+                 finished=True, rolledback=False,
+                 digest=module.hashlib.sha256(f"fixture-{i}".encode()).hexdigest())
+            for i in range(117)
+        ]
+        self.frozen = module.hashlib.sha256("".join(
+            sorted(row["digest"] for row in self.rows)).encode("ascii")).hexdigest()
+
+    def test_exact_paired_rollback_and_success_with_later_migration(self):
+        subsequent = dict(name="20261227000000_later", checksum="9"*64,
+                          finished=True, rolledback=False, digest="8"*64)
+        with patch.object(module, "FROZEN", self.frozen), \
+             patch.object(module, "query", return_value=module.json.dumps(self.rows + [subsequent])):
+            completed = module.history("fixture-db")
+        self.assertEqual(len(completed), 119)
+        self.assertEqual(sum(r["name"] == module.PAIR["name"] for r in completed), 1)
+        self.assertTrue(all(r["finished"] and not r["rolled_back"] for r in completed))
+
+    def test_unrecognized_rollback_or_history_drift_fails_closed(self):
+        with patch.object(module, "FROZEN", self.frozen):
+            cases = [
+                self.rows[1:],  # missing original attempt
+                self.rows[:1] + self.rows[2:],  # missing successful attempt
+                self.rows + [dict(self.rows[0], name="20261227000000_other")],
+                self.rows[:2] + [dict(self.rows[2], digest="e"*64)] + self.rows[3:],
+                self.rows + [dict(self.rows[-1], digest="e"*64)],
+                self.rows + [dict(name="20261227000000_unfinished", checksum="9"*64,
+                                  finished=False, rolledback=False, digest="8"*64)],
+            ]
+            for payload in cases:
+                with self.subTest(payload_size=len(payload)), self.assertRaises(ValueError):
+                    module.audit_history(payload)
+
 if __name__ == "__main__":
     unittest.main()

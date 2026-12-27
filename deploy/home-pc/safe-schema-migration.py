@@ -450,16 +450,52 @@ def container(service: str) -> str:
 
 
 def query(db: str, sql: str) -> str:
-    return run("docker", "exec", db, "sh", "-c",
+    return run("docker", "exec", "-e", "PGTZ=UTC", db, "sh", "-c",
                'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "$1"',
                "usd-auto-schema-read-only", sql)
 
 
+# Preserve both records, including failed-attempt metadata.
+FLOOR = '20261222153000_market_sandbox_paid_cancellation'
+FROZEN = '9b886cb576e0a4450eefa529bf0d7a7517d7e1bc0d0ee83997e10e68e4f1b050'
+ROLLED = dict(name='20261005160000_site_settings',
+              checksum='00370ce9950831fe3f0a217f3a9bf706d490f0c4954550b3bf14c6040bf0444c',
+              finished=False, rolledback=True,
+              digest='cb26c103644ab2a50889a55af67675dd17429532568d215aebdca3421022b2c5')
+PAIR = dict(name=ROLLED['name'],
+            checksum='848c4c2e12efd8484fd873bcf9bcce3513b539b198bf402304296dec79a14662',
+            finished=True, rolledback=False,
+            digest='dd25596bc867bdfbe9339de658dba1088b12ad33c6e66f6329e3a43fe30129d0')
+AUDIT_SQL = """SELECT json_agg(json_build_object(
+ 'name',t.migration_name,'checksum',t.checksum,'finished',t.finished_at IS NOT NULL,
+ 'rolledback',t.rolled_back_at IS NOT NULL,
+ 'digest',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex')))
+ FROM public."_prisma_migrations" t"""
+
+def audit_history(rows):
+    import hashlib
+    valid = (isinstance(rows,list) and 119 <= len(rows) <= 8192
+             and all(type(r) is dict and set(r)==set(ROLLED)
+                     and type(r['finished']) is bool and type(r['rolledback']) is bool
+                     and isinstance(r['name'],str) and re.fullmatch('[0-9]{14}_[a-z0-9_]+',r['name'])
+                     and all(isinstance(r[k],str) and re.fullmatch('[a-f0-9]{64}',r[k])
+                             for k in ('checksum','digest')) for r in rows))
+    if not valid or [r for r in rows if r['rolledback']] != [ROLLED] or rows.count(PAIR)!=1:
+        raise ValueError('Unrecognized historical migration attempt')
+    original = sorted(r['digest'] for r in rows if r['name'] <= FLOOR)
+    if len(original)!=119 or hashlib.sha256(''.join(original).encode('ascii')).hexdigest()!=FROZEN:
+        raise ValueError('Historical migration row drift')
+    completed = [r for r in rows if not r['rolledback']]
+    if len({r['name'] for r in completed}) != len(completed) or not all(r['finished'] for r in completed):
+        raise ValueError('Duplicate or incomplete migration')
+    return completed
+
+
 def history(db: str) -> list[dict]:
-    return json.loads(query(db, """SELECT coalesce(json_agg(json_build_object(
-        'name', migration_name, 'sha', checksum,
-        'finished', finished_at IS NOT NULL, 'rolled_back', rolled_back_at IS NOT NULL)), '[]')
-        FROM "_prisma_migrations" """))
+    rows = json.loads(query(db, AUDIT_SQL))
+    if any(r.get('rolledback') is True or r.get('digest')==PAIR['digest'] for r in rows):
+        rows = audit_history(rows)
+    return [dict(name=r['name'],sha=r['checksum'],finished=r['finished'],rolled_back=r['rolledback']) for r in rows]
 
 
 def row_counts(db: str) -> dict[str, int]:
