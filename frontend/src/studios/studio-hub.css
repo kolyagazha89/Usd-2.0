@@ -35,40 +35,32 @@ body .usd-live .studio-search-submit{min-height:48px;min-width:44px;display:inli
 .studio-hub-count:focus{outline:2px solid #ff839b;outline-offset:3px}
 body .usd-live .studio-hub-text-link,.studio-public-destinations a{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--race-secondary,#c4cbd2);text-underline-offset:3px;font-size:.875rem}
 .studio-hub-list,.studio-feature-services{list-style:none;padding:0;margin:0}
-.studio-hub-list{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(16px,2.4vw,28px);align-items:start}
+/* Directory cards represent studios, not individual articles. Equal peers
+   stretch within the row; only real studio identity artwork is requested. */
+.studio-hub-list{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(12px,2vw,22px);align-items:stretch}
 .studio-hub-list>li,.studio-feature-identity{min-width:0}
-.studio-hub-feature{--studio-card-inset:clamp(14px,1.8vw,22px);min-width:0;color:var(--studio-paper);background:var(--dv-surface,#131922);border-radius:12px}
-body .usd-live .studio-feature-link{display:block;color:inherit;text-decoration:none!important;border-radius:inherit}
+.studio-hub-feature{--studio-card-inset:clamp(14px,1.8vw,22px);height:100%;min-width:0;color:var(--studio-paper);background:var(--dv-surface,#131922);border:1px solid var(--studio-rule);border-radius:var(--dv-radius-sm,12px);box-sizing:border-box}
+body .usd-live .studio-feature-link{display:flex;flex-direction:column;min-height:100%;color:inherit;text-decoration:none!important;border-radius:inherit;padding:var(--studio-card-inset);box-sizing:border-box}
 .studio-feature-link:focus-visible{outline-offset:4px}
-.studio-feature-title{min-height:44px;display:flex;align-items:center;gap:12px;padding:var(--studio-card-inset)}
-.studio-feature-identity{flex:1}
-body .usd-live .studio-feature-identity h2{color:var(--studio-paper);font-size:clamp(1.38rem,2.45vw,1.95rem)!important;margin:0!important;line-height:1.09;letter-spacing:-.035em;overflow-wrap:anywhere}
-.studio-hub-city{margin:5px 0 0;display:flex;align-items:center;gap:5px;font-size:.8125rem;line-height:1.3;color:#b9b9be;overflow-wrap:anywhere}
+.studio-feature-title{min-height:64px;display:flex;align-items:flex-start;gap:14px}
+.studio-feature-title .studio-public-logo{width:64px;height:64px;padding:8px}
+.studio-feature-title .studio-logo-placeholder{display:grid;place-items:center;color:var(--studio-mid)}
+.studio-feature-identity{flex:1;align-self:center}
+body .usd-live .studio-feature-identity h2{color:var(--studio-paper);font-size:clamp(1.25rem,2vw,1.75rem)!important;margin:0!important;line-height:1.13;letter-spacing:-.03em;overflow-wrap:anywhere}
+.studio-hub-city{margin:5px 0 0;display:flex;align-items:center;gap:5px;font-size:.8125rem;line-height:1.3;color:var(--studio-mid);overflow-wrap:anywhere}
 .studio-hub-city svg{flex:none}
-.studio-feature-go{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:1px solid #ffffff36;color:#f2eff0}
-.studio-feature-work{margin:0}
-.studio-identity-media{background:#101012;overflow:hidden;aspect-ratio:4/3;width:100%;position:relative}
-.studio-identity-media img{width:100%;height:100%;display:block;object-fit:cover}
-.studio-feature-work figcaption{display:grid;gap:4px;margin:0;padding:14px var(--studio-card-inset) 0;color:var(--studio-paper);text-align:left}
-.studio-feature-work figcaption span{color:#c3b9bc;font-size:.68rem;letter-spacing:.085em;line-height:1.2;text-transform:uppercase}
-.studio-feature-work figcaption strong{font:inherit;font-weight:600;line-height:1.28;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.studio-feature-services,.studio-feature-intro{margin:0 var(--studio-card-inset);padding:12px 0 var(--studio-card-inset);border-top:1px solid var(--studio-rule);color:var(--studio-mid);font-size:.875rem;line-height:1.4}
-.studio-feature-work:has(figcaption){padding-bottom:14px}
-.studio-feature-services{display:flex;flex-wrap:wrap;gap:4px 0}
+.studio-feature-go{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;border:1px solid var(--studio-rule);color:var(--studio-paper)}
+.studio-feature-services,.studio-feature-intro{margin:14px 0 12px;padding:0;color:var(--studio-mid);font-size:.875rem;line-height:1.4;overflow-wrap:anywhere}
+.studio-feature-services{display:flex;flex-wrap:wrap;gap:5px 10px}
 .studio-feature-services li{max-width:100%;overflow-wrap:anywhere}
-.studio-feature-services li:not(:last-child)::after{content:'·';margin-inline:6px;color:#96969c}
+.studio-feature-services li:not(:last-child)::after{content:'·';margin-inline-start:10px;color:var(--studio-mid)}
 .studio-feature-services strong{color:var(--studio-paper)}
-.studio-feature-intro{overflow-wrap:anywhere}
-/* With no portfolio photo, identity and specialties are the card. Do not
-   reserve a photo's height or pad the two text rows like separate panels. */
-.studio-hub-feature:not(:has(.studio-identity-media)){--studio-card-inset:14px}
-.studio-hub-feature:not(:has(.studio-identity-media)) .studio-feature-title{padding-block:12px 9px}
-body .usd-live .studio-hub-feature:not(:has(.studio-identity-media)) .studio-feature-identity h2{font-size:clamp(1.15rem,2vw,1.42rem)!important}
-.studio-hub-feature:not(:has(.studio-identity-media)) .studio-feature-services{padding-block:8px 12px}
-
-@media(min-width:730px){.studio-hub-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.studio-feature-intro{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.studio-feature-footer{min-height:44px;margin-block-start:auto;padding-block-start:8px;border-block-start:1px solid var(--studio-rule);display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--studio-paper);font-size:.875rem;font-weight:600;box-sizing:border-box}
+@media(min-width:730px){.studio-hub-list{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr}}
 @media(min-width:1180px){.studio-hub-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(hover:hover){
+ .studio-hub-feature:has(.studio-feature-link:hover){border-color:var(--dv-line-hot,#ff4967)}
  .studio-feature-link:hover .studio-feature-go{background:var(--usd-brand-bright,#ff4967);border-color:transparent;color:#130409}
  .studio-feature-link:hover .studio-feature-identity h2{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.14em}
 }

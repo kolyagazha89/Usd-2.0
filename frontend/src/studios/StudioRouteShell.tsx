@@ -24,9 +24,9 @@ const Block=({kind}:{kind:'heading'|'button'|'photo'|'field'})=><span className=
 // Reserve one responsive row, not a fictional count of published studios.
 function CatalogueCardSkeleton(){
  return <div className="studio-load-catalogue-card">
-  <div className="studio-load-mast"><span className="studio-load-logo"/><div><Line/><Line size="medium"/></div><span className="studio-load-go"/></div>
-  <Block kind="photo"/>
-  <div className="studio-load-caption"><Line size="short"/><Line size="medium"/></div>
+  <div className="studio-load-mast"><span className="studio-load-logo"/><div><Line/><Line size="medium"/></div></div>
+  <div className="studio-load-caption"><Line size="medium"/><Line size="short"/></div>
+  <div className="studio-load-footer"><Line size="short"/><span className="studio-load-go"/></div>
  </div>;
 }
 

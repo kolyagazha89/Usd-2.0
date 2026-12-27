@@ -59,7 +59,7 @@ try{
   const context=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',serviceWorkers:'block'});
   const check=(name,ok,details)=>{if(!ok)faults.push(JSON.stringify({engine,width,name,details}));};
   let signedInOwner=false,activeRows=rows,failPhoto=false,failCatalogue=false,gate;
-  let revision=1,uploads=0,patches=0,activeLogo=logoId,mode='ok',portraitMode=false,ownerName=rows[0].name;
+  let revision=1,uploads=0,patches=0,activeLogo=logoId,mode='ok',portraitMode=false,ownerName=rows[0].name,publicWorkRequests=0;
   const rev=()=>revision.toString(16).padStart(64,'0');
   const current=()=>({...rows[0],name:ownerName,profile:{...rows[0].studioProfile,logoPhotoId:activeLogo??undefined},revision:rev(),
    canComposeStudioWork:true,canManageStudioLogo:true,canManageStudioVisibility:true,ownerHidden:false,ownerVisibilityVersion:0,archivedWorks:[]});
@@ -100,7 +100,7 @@ try{
      return failCatalogue?reply({status:503,json:{}}):reply({json:{settings:{features:{usdPro:true},homepage:{blocks:[]},branding:{},partners:activeRows,legal:{}}}});
     }
     if(path.endsWith('/photos/'+cabinetPhoto))return reply({contentType:'image/png',body:portraitFixture});
-    if(path.endsWith('/photos/'+photo))return failPhoto?reply({status:404,headers:{'Cache-Control':'no-store'}}):reply({contentType:portraitMode||!process.env.USD_STUDIO_QA_WORK_PHOTO?'image/png':'image/webp',body:portraitMode?portraitFixture:installationFixture});
+    if(path.endsWith('/photos/'+photo)){publicWorkRequests++;return failPhoto?reply({status:404,headers:{'Cache-Control':'no-store'}}):reply({contentType:portraitMode||!process.env.USD_STUDIO_QA_WORK_PHOTO?'image/png':'image/webp',body:portraitMode?portraitFixture:installationFixture});}
     return reply({json:[]});
    });
    const page=await context.newPage();page.setDefaultTimeout(7500);
@@ -157,13 +157,19 @@ try{
    const p=await plain.evaluate(el=>({height:el.getBoundingClientRect().height,actionX:el.querySelector('a').getBoundingClientRect().left,images:el.querySelectorAll('img').length}));
    if(shots&&[390,1440].includes(width))console.log(JSON.stringify({engine,width,...g,plain:p}));
    check('the first studio name and its 44px action appear before the viewport/dock',g.headingBottom<g.fold&&g.actionBottom<=g.fold-8&&g.actionH>=44,g);
-   check('photo-less workshop has no fake media or empty frame',p.images===0&&p.height<=170,p);
-   const portrait=await first.locator('.studio-identity-media img').evaluate(async img=>{
+   check('photo-less workshop is a compact identity card with no fake photo',p.images===0&&p.height<=260,p);
+   const identity=await first.locator('img.studio-public-logo').evaluate(async img=>{
     await img.decode();const box=img.getBoundingClientRect();
-    return {width:box.width,height:box.height,link:img.closest('article').querySelectorAll('a').length};
+    return {width:box.width,height:box.height,link:img.closest('article').querySelectorAll('a').length,fit:getComputedStyle(img).objectFit};
    });
-   check('real cover leads the card at 4:3',portrait.width>=Math.min(250,width*.7)&&Math.abs(portrait.width/portrait.height-4/3)<.016,portrait);
-   check('card has a single keyboard destination',portrait.link===1,portrait);
+   check('studio logo is square and contained',identity.width>=64&&Math.abs(identity.width-identity.height)<1&&identity.fit==='contain',identity);
+   check('card has a single keyboard destination',identity.link===1,identity);
+   check('catalogue never requests article photos',publicWorkRequests===0,publicWorkRequests);
+   check('all peer studios use identity-only cards',await area.locator('.studio-identity-media,figcaption,.studio-feature-work').count()===0);
+   const gridRows=await area.locator('.studio-hub-feature').evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {top:r.top,height:r.height}}));
+   const firstRow=gridRows.filter(x=>Math.abs(x.top-gridRows[0].top)<2);
+   const peers=width>=730?gridRows:firstRow;
+   check('peer studios in desktop/tablet grid have consistent heights',Math.max(...peers.map(x=>x.height))-Math.min(...peers.map(x=>x.height))<2,gridRows);
    const aligned=await area.getByRole('search').evaluate(form=>{
     const f=form.querySelector('input').getBoundingClientRect(),c=form.querySelector('select').getBoundingClientRect();
     return Math.max(Math.abs(f.top-c.top),Math.abs(f.height-c.height))<=1&&f.height>=44;
@@ -176,8 +182,7 @@ try{
    });
    check('default city label fits including narrow native select inset',defaultCity.text+(width<=360?16:0)<=defaultCity.available,defaultCity);
    check('directory does not overflow',await fit());
-   check('the studio identity precedes the portfolio photograph',await first.locator('.studio-feature-title').evaluate(el=>el.getBoundingClientRect().bottom<=el.parentElement.querySelector('.studio-identity-media').getBoundingClientRect().top+1));
-   check('the featured photo uses its published work title',await first.locator('figcaption strong').textContent()===title);
+   check('catalogue contains the clear studio action, not article attribution',await first.getByText('Открыть студию',{exact:true}).isVisible()&&await first.getByText(title,{exact:true}).count()===0);
    const widths=await area.locator('.studio-hub-list > li').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().width));
    check('catalogue keeps peer studios on the same grid',Math.max(...widths)-Math.min(...widths)<2,widths);
    await capture('catalogue');
@@ -265,16 +270,15 @@ try{
    }
    await ownerPage.waitForLoadState('networkidle');await ownerPage.close();
    activeRows=[rows[0]];await revisit(page,base+catalogue);await countLocator(area,1).waitFor();
-   await first.locator('.studio-identity-media img').evaluate(img=>img.decode());
+   await first.locator('img.studio-public-logo').evaluate(img=>img.decode());
    await capture('one-studio');
    const action=area.getByRole('link',{name:'Кабинет студии',exact:true});
    const reachable=await action.evaluate(el=>{const b=el.getBoundingClientRect();
     return b.bottom<innerHeight-60&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));});
    check('studio action is reachable above the fixed dock without scrolling',reachable);
-   check('logo and work coexist at separate URLs',await first.locator('.studio-public-logo').count()===1&&await first.locator('.studio-identity-media img').count()===1);
-   failPhoto=true;await revisit(page);await open.waitFor();
-   await page.waitForFunction(()=>!document.querySelector('.studio-identity-media img'));
-   check('broken photo leaves neither an empty rectangle nor a detached caption',await open.isVisible()&&await first.locator('.studio-identity-media,figcaption').count()===0);
+   check('only studio identity displayed in catalogue, not work imagery',await first.locator('img.studio-public-logo').count()===1&&await first.locator('.studio-identity-media,figcaption').count()===0);
+   failPhoto=true;const requestsBefore=publicWorkRequests;await revisit(page);await open.waitFor();
+   check('broken work photo cannot affect catalogue or cause a work download',await open.isVisible()&&await first.locator('.studio-identity-media,figcaption').count()===0&&publicWorkRequests===requestsBefore);
    activeRows=[{...rows[0],studioProfile:{...rows[0].studioProfile,logoPhotoId:undefined},photoUrl:'https://api.usd-russia.ru/studio-applications/public/'+id+'/mark.png'}];
    await page.route('**/mark.png',route=>route.fulfill({contentType:'image/png',body:fixture}));
    await revisit(page);await first.locator('.studio-public-logo').evaluate(img=>img.decode());
@@ -285,15 +289,14 @@ try{
     activeRows=[{...rows[0],name:ownerName},rows[1]];
     await revisit(page,base+catalogue);await countLocator(area,2).waitFor();
     const featured=area.getByRole('article').filter({has:page.getByRole('heading',{name:ownerName,exact:true})});
-    const portrait=featured.locator('.studio-identity-media[data-contain] img'),mark=featured.locator('.studio-public-logo');
-    await portrait.evaluate(img=>img.decode());await mark.evaluate(img=>img.decode());
-    const measured=await portrait.evaluate(img=>[img.naturalWidth,img.naturalHeight,getComputedStyle(img).objectFit]);
-    check('portrait work survives whole; the transparent logo stays separate',measured[0]<measured[1]&&measured[2]==='contain'&&
-     await mark.evaluate(img=>getComputedStyle(img).objectFit==='contain'&&img.naturalWidth>img.naturalHeight),measured);
+    const mark=featured.locator('img.studio-public-logo');await mark.evaluate(img=>img.decode());
+    check('transparent logo stays contained, no article preview in directory',await mark.evaluate(img=>getComputedStyle(img).objectFit==='contain'&&img.naturalWidth>img.naturalHeight)&&await featured.locator('.studio-identity-media,figcaption').count()===0);
     check('long name and plain photo-less neighbour fit catalogue',await fit()&&await plain.locator('img').count()===0);
     await capture('long-portrait-catalogue');
     await featured.getByRole('link').click();await studio.getByRole('heading',{name:ownerName,exact:true}).waitFor();await studio.locator('.studio-public-logo').evaluate(img=>img.decode());
-    await studio.locator('.usd-studio-work-cover[data-contain] img').evaluate(img=>img.decode());
+    const portrait=studio.locator('.usd-studio-work-cover[data-contain] img');await portrait.evaluate(img=>img.decode());
+    const measured=await portrait.evaluate(img=>[img.naturalWidth,img.naturalHeight,getComputedStyle(img).objectFit]);
+    check('portrait work survives whole inside profile only',measured[0]<measured[1]&&measured[2]==='contain',measured);
     check('profile has one contained mark, no distortion, no overflow',await studio.locator('.studio-public-logo').count()===1&&await fit());
     await capture('long-portrait-profile');
     await studio.getByRole('link',{name:'Все студии автозвука'}).click();await area.getByRole('link',{name:'Кабинет студии',exact:true}).click();

@@ -194,4 +194,4 @@ body .usd-live .p-inner-page>.p-article.usd-studio-detail{background:transparent
 .usd-studio-cabinet .studio-logo-clear{background:transparent;border:0;color:var(--race-secondary,#c4cbd2);padding:4px 0;cursor:pointer;font:inherit;font-size:.875rem}
 .studio-logo-editor [role=alert]{color:#ffb5c2}
 
-.studio-identity-media[data-contain] img,.usd-studio-work-cover[data-contain] img{object-fit:contain}
+.usd-studio-work-cover[data-contain] img{object-fit:contain}

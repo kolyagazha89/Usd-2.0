@@ -71,9 +71,9 @@ try{
    },selector);
    const catalogueGeometry=async pending=>main.evaluate((el,pending)=>{
     const grid=el.querySelector(pending?'.studio-load-catalogue-grid':'.studio-hub-list');
-    const card=grid.firstElementChild,media=card.querySelector(pending?'.studio-load-photo':'.studio-identity-media');
+    const card=grid.firstElementChild,media=card.querySelector(pending?'.studio-load-logo':'.studio-public-logo');
     const {x,y,width}=card.getBoundingClientRect(),photo=media.getBoundingClientRect();
-    return {x,y,width,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,mediaRatio:photo.width/photo.height};
+    return {x,y,width,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,height:card.getBoundingClientRect().height,logoRatio:photo.width/photo.height};
    },pending);
    let release;
    gate=new Promise(r=>release=r);
@@ -95,13 +95,15 @@ try{
    const before=await layout('.studio-load-search'),pendingGrid=await catalogueGeometry(true);await capture('pending');
    gate=null;release();
    const card=main.getByRole('link',{name:'Открыть карточку: '+title});await card.waitFor();
-   await card.locator('.studio-identity-media img').evaluate(img=>img.decode());
+   await card.locator('img.studio-public-logo').evaluate(img=>img.decode());
+   assert.equal(imageRequests,0,'directory must not fetch article covers');
    const after=await layout('.studio-hub-search'),readyGrid=await catalogueGeometry(false);await capture('ready');
    for(const axis of ['top','left','width','height'])assert.ok(Math.abs(before.heading[axis]-after.heading[axis])<2,JSON.stringify({axis,before,after}));
    assert.ok(Math.abs(before.search.top-after.search.top)<4,JSON.stringify({before,after}));
    assert.equal(pendingGrid.columns,readyGrid.columns,'reserve the same number of columns as the real catalogue');
    for(const axis of ['x','y','width'])assert.ok(Math.abs(pendingGrid[axis]-readyGrid[axis])<4,JSON.stringify({axis,pendingGrid,readyGrid}));
-   assert.ok(Math.abs(pendingGrid.mediaRatio-4/3)<0.01&&Math.abs(readyGrid.mediaRatio-4/3)<0.01,'both states reserve 4:3 media');
+   assert.ok(Math.abs(pendingGrid.logoRatio-1)<0.01&&Math.abs(readyGrid.logoRatio-1)<0.01,'both states reserve square studio identity');
+   assert.ok(pendingGrid.height<240&&readyGrid.height<240,'catalogue uses compact cards, not article-sized skeletons');
    assert.equal(before.bg,homePalette.bg);assert.equal(before.image,homePalette.image);
    assert.equal(after.bg,homePalette.bg);assert.equal(after.image,homePalette.image);assert.ok(before.fits&&after.fits);
    await card.click();const profile=main.getByRole('article',{name:'Карточка студии'});await profile.waitFor();
