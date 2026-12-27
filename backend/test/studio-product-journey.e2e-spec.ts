@@ -1,4 +1,6 @@
 import {resolve} from 'node:path';
+import {StudioCatalogController} from '../src/site-settings/studio-catalog.controller';
+import {StudioCatalogService} from '../src/site-settings/studio-catalog.service';
 import {StudioDiscussionController} from '../src/site-settings/studio-discussion.controller';
 import {StudioDiscussionService} from '../src/site-settings/studio-discussion.service';
 import {promisify} from 'node:util';
@@ -39,8 +41,8 @@ suite('studio publishing and discussion on disposable PostgreSQL 18',()=>{
   if(!['postgres:','postgresql:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||
    url.pathname!=='/usd_studio_owner_visibility_test'||url.search||url.hash)throw new Error('Empty loopback usd_studio_owner_visibility_test database required');
   delete process.env[flag];
-  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[StudioApplicationsController,SiteSettingsController,StudioDiscussionController],providers:[
-   StudioApplicationsService,SiteSettingsService,StudioGalleryService,StudioDiscussionService,
+  const compiled=await Test.createTestingModule({imports:[PrismaModule],controllers:[StudioApplicationsController,SiteSettingsController,StudioDiscussionController,StudioCatalogController],providers:[
+   StudioApplicationsService,SiteSettingsService,StudioGalleryService,StudioDiscussionService,StudioCatalogService,
    {provide:MediaService,useValue:{readStudioPhoto:async()=>photoBytes}},
   ]}).compile();
   pg=compiled.get(PrismaService);app=compiled.createNestApplication();
