@@ -586,10 +586,18 @@ try {
   }
   if(width>1100){
    const menu=page.getByRole('navigation',{name:'Основная навигация'});
+   const disclosure=menu.getByRole('button',{name:'Открыть меню',exact:true});
+   await disclosure.click();
    const hall=menu.getByRole('link',{name:'Зал славы',exact:true});
+   await hall.waitFor({state:'visible'});
    const box=await hall.boundingBox();
    assert.ok(box&&box.x>=0&&box.x+box.width<=width,'Hall of Fame link fits desktop menu '+width);
    assert.equal(await hall.getAttribute('aria-current'),'page');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'open desktop menu overflow '+width);
+   await page.keyboard.press('Escape');
+   await disclosure.waitFor({state:'visible'});
+   assert.equal(await disclosure.getAttribute('aria-expanded'),'false');
+   assert.equal(await disclosure.evaluate(el=>document.activeElement===el),true);
   }
   if(process.env.USD_HERO_QA_SCREENSHOTS&&[390,1440].includes(width)){
    await page.screenshot({path:process.env.USD_HERO_QA_SCREENSHOTS+'/'+engine+'-hall-'+width+'.png'});
