@@ -9,8 +9,9 @@ import {formatPlateInput,formatPhoneInput,isValidInternationalPhone,isValidPlate
 type Field={name:string;label:string;type?:string;required?:boolean;options?:string[];optionsPath?:string;optionLabel?:(item:any)=>string;placeholder?:string;help?:string;readOnlyInEdit?:{display:(item:any)=>string;help:string}};
 
 function fieldPlaceholder(f:Field){if(f.placeholder)return f.placeholder;const p:Record<string,string>={name:'Например: USD Тюмень 2026',lastName:'Фамилия',firstName:'Имя',middleName:'Отчество (необязательно)',city:'Например: Тюмень',team:'Название команды',phone:'+7 900 000-00-00',venue:'Название площадки',address:'Адрес проведения',description:'Короткое описание…',registrationNumber:'Госномер',brand:'Например: Lada',model:'Например: Priora',color:'Например: чёрный'};return p[f.name]??'';}
-export function SearchableSelect({value,options,onChange,placeholder='Выберите…',required=false,ariaLabel,clearOnSearch=false,onQueryChange}:{value:any;options:any[];onChange:(value:string)=>void;placeholder?:string;required?:boolean;ariaLabel?:string;clearOnSearch?:boolean;onQueryChange?:(query:string)=>void}){
- const[query,setQuery]=useState(''),[open,setOpen]=useState(false),[active,setActive]=useState(0);
+export function SearchableSelect({value,options,onChange,placeholder='Выберите…',required=false,ariaLabel,clearOnSearch=false,onQueryChange,searchOptions}:{value:any;options:any[];onChange:(value:string)=>void;placeholder?:string;required?:boolean;ariaLabel?:string;clearOnSearch?:boolean;onQueryChange?:(query:string)=>void;searchOptions?:{query?:string;maxLength?:number;emptyMessage?:string;keepQueryOnBlur?:boolean;hideMenu?:boolean;disabled?:boolean}}){
+ const[localQuery,setQuery]=useState(''),[open,setOpen]=useState(false),[active,setActive]=useState(0);
+ const query=searchOptions?.query??localQuery, menuOpen=open&&!searchOptions?.hideMenu;
  const id=useId(),input=useRef<HTMLInputElement>(null),menu=useRef<HTMLDivElement>(null);
  const optionId=(option:any)=>String(option.id??option.value);
  const optionLabel=(option:any)=>String(option.label??option.name??option.value??option.id);
@@ -20,13 +21,13 @@ export function SearchableSelect({value,options,onChange,placeholder='Выбер
  const close=()=>{setOpen(false);setQuery('');setActive(0);onQueryChange?.('')};
  const choose=(option:any)=>{onChange(optionId(option));close()};
  useEffect(()=>{input.current?.setCustomValidity(required&&!selected?'Выберите значение из списка.':'')},[required,selected]);
- useEffect(()=>{if(open)menu.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({block:'nearest'})},[active,open,query]);
+ useEffect(()=>{if(menuOpen)menu.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({block:'nearest'})},[active,menuOpen,query]);
  return <div className="searchable-select">
-  <input ref={input} role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={id} aria-activedescendant={open&&filtered[active]?id+'-'+active:undefined} aria-required={required||undefined} aria-label={ariaLabel} autoComplete="off"
-   value={open?query:selectedLabel} placeholder={placeholder} required={required&&!selected}
+  <input ref={input} role="combobox" aria-autocomplete="list" aria-expanded={menuOpen} aria-controls={menuOpen?id:undefined} aria-activedescendant={menuOpen&&filtered[active]?id+'-'+active:undefined} aria-required={required||undefined} aria-label={ariaLabel} autoComplete="off"
+   value={open?query:selectedLabel} placeholder={placeholder} required={required&&!selected} maxLength={searchOptions?.maxLength} disabled={searchOptions?.disabled}
    onFocus={()=>{setOpen(true);setActive(0)}}
    onChange={event=>{setQuery(event.target.value);onQueryChange?.(event.target.value);setActive(0);setOpen(true);if(value&&(clearOnSearch||!event.target.value))onChange('')}}
-   onBlur={close}
+   onBlur={()=>{if(searchOptions?.keepQueryOnBlur)setOpen(false);else close()}}
    onKeyDown={event=>{
     if(event.key==='Escape'){event.preventDefault();close();return}
     if(event.key==='ArrowDown'||event.key==='ArrowUp'){
@@ -34,10 +35,10 @@ export function SearchableSelect({value,options,onChange,placeholder='Выбер
      setActive(index=>!open?0:Math.max(0,Math.min(filtered.length-1,index+(event.key==='ArrowDown'?1:-1))));return;
     }
     if(open&&(event.key==='Home'||event.key==='End')){event.preventDefault();setActive(event.key==='Home'?0:Math.max(0,filtered.length-1));return}
-    if(open&&event.key==='Enter'){event.preventDefault();if(filtered[active])choose(filtered[active])}
+    if(open&&event.key==='Enter'){event.preventDefault();if(menuOpen&&filtered[active])choose(filtered[active])}
    }}/>
   <ChevronDown className="searchable-select-chevron" aria-hidden="true"/>
-  {open&&<div ref={menu} id={id} role="listbox" className="searchable-select-menu">{filtered.length?filtered.map((option,index)=><button type="button" role="option" id={id+'-'+index} key={optionId(option)} tabIndex={-1} aria-selected={optionId(option)===String(value)} data-active={index===active} className={index===active?'is-active':''} onMouseEnter={()=>setActive(index)} onMouseDown={event=>event.preventDefault()} onPointerDown={event=>{if(event.pointerType==='touch'){event.preventDefault();choose(option)}}} onClick={()=>choose(option)}>{optionLabel(option)}</button>):<span className="searchable-select-empty" role="status">Ничего не найдено</span>}</div>}
+  {menuOpen&&<div ref={menu} id={id} role="listbox" className="searchable-select-menu">{filtered.length?filtered.map((option,index)=><button type="button" role="option" id={id+'-'+index} key={optionId(option)} tabIndex={-1} aria-selected={optionId(option)===String(value)} data-active={index===active} className={index===active?'is-active':''} onMouseEnter={()=>setActive(index)} onMouseDown={event=>event.preventDefault()} onPointerDown={event=>{if(event.pointerType==='touch'){event.preventDefault();choose(option)}}} onClick={()=>choose(option)}>{optionLabel(option)}</button>):<span className="searchable-select-empty" role="status">{searchOptions?.emptyMessage??'Ничего не найдено'}</span>}</div>}
  </div>
 }
 

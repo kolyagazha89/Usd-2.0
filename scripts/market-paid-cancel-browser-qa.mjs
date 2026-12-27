@@ -40,7 +40,7 @@ try{
     if(p==='/site-settings/public')return r.fulfill({json:{settings:{branding:{siteName:'USD'},features:{marketPilot:true,marketSandbox:true}}}});
     if(p==='/market/status')return r.fulfill({json:{enabled:true,sandbox:true,offline:false,storefrontOpen:true}});
     if(p==='/market/admin')return r.fulfill({json:{products:[],points:[point],hasMore:false}});
-    if(p==='/market/admin/sandbox/order-board')return r.fulfill({json:{total:1,hasMore:false,events:[],eventSummary:null,items:[{id,warehouse:point.name,createdAt:time,
+    if(p==='/market/admin/sandbox/order-board')return r.fulfill({json:{total:1,hasMore:false,events:[],eventSummary:null,items:[{id,providerOrder:false,cdekOrder:false,warehouse:point.name,createdAt:time,
      state:committed?'CANCELLED':'TEST_PAID',paidCancellation:committed?receipt:null,grossMinor:quote.totalMinor,expiresAt:null,method:'COURIER',pointLabel:'Учебный город',
      fulfillment:{status:committed?'NOT_READY':'PACKED',handed:0,total:3},returns:{pending:0,posted:0,denied:0},items}]}});
     if(p==='/market/admin/sandbox/orders/'+id+'/paid-cancellation'){

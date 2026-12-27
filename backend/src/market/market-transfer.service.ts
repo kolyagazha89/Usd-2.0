@@ -1,3 +1,4 @@
+import {assertOrdinaryStockHasNoMarkedUnits} from './market-marking-policy';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {Prisma} from '../generated/prisma/client';
@@ -45,6 +46,8 @@ export class MarketTransferService{
    }
    const activePoints=await tx.marketWarehouse.count({where:{id:{in:[fromId,toId]},isActive:true}});
    if(activePoints!==2)throw new NotFoundException('Обе точки должны быть активны.');
+   await tx.$queryRaw`SELECT id FROM "MarketSku" WHERE id=${skuId} FOR SHARE`;
+   await assertOrdinaryStockHasNoMarkedUnits(tx,[skuId]);
    const rows=await tx.$queryRaw<Counts[]>`SELECT id,"onHand",reserved FROM "MarketInventory" WHERE "skuId"=${skuId}
     AND "warehouseId"=${fromId} FOR UPDATE`;
    const before=rows[0];
@@ -64,6 +67,8 @@ export class MarketTransferService{
    const order=await tx.marketTransfer.findUniqueOrThrow({where:{id},select});
    if(order.state==='RECEIVED'&&input.action==='RECEIVE'||order.state==='RETURNED'&&input.action==='RETURN')return order;
    const action=transferClose(order.state,input.action,order.fromId,order.toId);
+   await tx.$queryRaw`SELECT id FROM "MarketSku" WHERE id=${order.skuId} FOR SHARE`;
+   await assertOrdinaryStockHasNoMarkedUnits(tx,[order.skuId]);
    const coords={skuId:order.skuId,warehouseId:action.warehouseId};
    const row=await tx.marketInventory.upsert({where:{skuId_warehouseId:coords},create:coords,update:{},select:{id:true}});
    const updated=await tx.marketInventory.updateMany({where:{id:row.id,onHand:{lte:1_000_000-order.quantity}},

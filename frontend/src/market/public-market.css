@@ -7,12 +7,12 @@
 .usd-market-lines>li{padding:clamp(.875rem,2vw,1.4rem);min-width:0}
 .usd-market-grid,.usd-market-card,.usd-market-detail,.usd-market-lines,.usd-market-form{display:grid;min-width:0;gap:.75rem}
 .usd-market-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:1.9rem clamp(.8rem,2vw,1.5rem)}
-.usd-market-card{grid-template-columns:minmax(0,1fr);align-content:start;gap:.45rem}
+.usd-market-card{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;gap:.45rem}
 .usd-market-card-icon{aspect-ratio:4/5;width:100%;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden;background:#18222c;color:#b1bfce}
 .usd-market-card strong{font-variant-numeric:tabular-nums;font-weight:650}
 .usd-market-card small{color:#b1bfce}
 .usd-market .usd-market-card h3{line-height:1.23;font-size:clamp(1rem,1.5vw,1.22rem);font-weight:730}
-.usd-market-card h3 a{display:flex;align-items:center;min-height:44px}
+.usd-market-card h3 a{display:flex;align-items:flex-start;min-height:44px}
 .usd-market-card :is(h3 a,.usd-market-card-icon):focus-visible{outline:2px solid #ff8198;outline-offset:3px}
 .usd-market :is(h1,h2,h3,p,strong,span,small){overflow-wrap:anywhere}
 .usd-market-card :is(h1,h2,h3,p),.usd-market-lines h3{margin:0}
@@ -82,7 +82,7 @@ body .usd-live .usd-market-order .u-btn:hover{transform:none}
  .usd-market-filter-actions .u-btn{width:100%}
  .usd-market-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem .75rem}
  .usd-market-grid .usd-market-card{gap:.25rem}
- .usd-market-grid .usd-market-card:only-child{grid-column:1/-1;grid-template-columns:45% minmax(0,1fr);column-gap:1rem}
+ .usd-market-grid .usd-market-card:only-child{grid-column:1/-1;grid-template-columns:45% minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:1rem}
  .usd-market-grid .usd-market-card:only-child .usd-market-card-icon{grid-row:1/4}
 }
 @media (min-width:1024px){
@@ -92,3 +92,30 @@ body .usd-live .usd-market-order .u-btn:hover{transform:none}
 
 .usd-market-checkout-recovery{display:grid;justify-items:start;gap:.65rem}
 .usd-market-checkout-recovery p{margin:0}
+
+/* A provider attempt is an open editorial section, not another nested card. */
+.usd-market-provider-test{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--u-border,#3b4758);gap:.65rem;overflow-wrap:anywhere}
+.usd-market-provider-test h4{margin:0;font-size:1.125rem;line-height:1.3}
+.usd-market-provider-test p{margin:0;line-height:1.5}
+.usd-market-provider-test [role=status]{display:grid;gap:.3rem}
+.usd-market-provider-test .u-btn{min-height:44px;text-align:center;white-space:normal}
+
+/* CDEK checkout: keep one primary action and a readable, native radio list. */
+.usd-cdek-mode[aria-pressed=true]{border-color:var(--retail-accent,#ee183e);box-shadow:none}
+.usd-cdek-points{min-width:0;margin:0;padding:0;border:0;display:grid;gap:.45rem}
+.usd-cdek-points legend{font-weight:650;margin-bottom:.3rem}
+.usd-cdek-point-list{display:grid;max-height:17rem;overflow:auto;overscroll-behavior:contain}
+.usd-cdek-point{display:flex!important;align-items:center;gap:.75rem;min-height:44px;padding:.55rem .1rem;border-bottom:1px solid var(--retail-line,#3b4758);cursor:pointer}
+.usd-cdek-point input{inline-size:1.05rem!important;block-size:1.05rem!important;min-height:0!important;flex:0 0 auto;accent-color:var(--retail-accent,#ee183e)}
+.usd-cdek-point span{min-width:0;overflow-wrap:anywhere}
+.usd-cdek-quote{padding:.35rem 0}
+
+.usd-market-carrier-tools{display:grid;gap:.65rem;min-width:0}.usd-market-carrier-tools[aria-label] button{justify-self:start;max-width:100%}.usd-market-carrier-tools details summary{cursor:pointer;line-height:1.55}.usd-market-carrier-tools details[open]>*+*{margin-top:.65rem}
+
+/* Keep the catalogue action on the same solid USD red as the buy and payment actions. */
+body .usd-live .usd-market .usd-market-filter-actions .u-btn.u-primary {
+ background:#c61b3a!important;box-shadow:none!important;border-color:transparent!important;
+}
+body .usd-live .usd-market .usd-market-filter-actions .u-btn.u-primary:hover {
+ background:#a9112b!important;transform:none;box-shadow:none!important;
+}

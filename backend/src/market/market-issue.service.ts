@@ -1,3 +1,4 @@
+import {handoffEvidence,handoffPlan,providerHandoffAllowed} from './provider-sandbox/provider-test-handoff';
 import {randomUUID} from 'node:crypto';
 import {ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
@@ -17,9 +18,9 @@ type DeskMode='admin'|'operator';
 function operatorScope(order:{warehouseId:string;checkout:{warehouseId:string;method:string;eventId:string|null}|null}){
  return deskOrderScope(order.warehouseId,order.checkout,process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID||null);
 }
-const select={id:true,state:true,warehouseId:true,
+const select={...handoffEvidence,id:true,state:true,warehouseId:true,
  offlineLocks:{where:{state:'HELD' as const},take:1,select:{batchId:true}},
- checkout:{select:{method:true,warehouseId:true,eventId:true,locationLabel:true}},
+ checkout:{select:{...handoffPlan,method:true,warehouseId:true,eventId:true,locationLabel:true}},
  sandboxIssue:{select:{pinDigest:true,salt:true,expiresAt:true,attempts:true,issuedAt:true,consumedAt:true}},
  lines:{select:{id:true,inventoryId:true,title:true,variant:true,quantity:true,issuedQuantity:true,inventory:{select:{skuId:true}}}},
 } as const;
@@ -39,7 +40,7 @@ export class MarketIssueService{
   const stage=(order.checkout?.method==='EVENT'&&process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID)
    ?await tx.stage.findFirst({where:{id:process.env.USD_MARKET_SYNTHETIC_PICKUP_STAGE_ID,
       isDeleted:false,status:{in:['PUBLISHED','COMPLETED']}},select:{id:true}}):null;
-  return {order,eligible:!order.offlineLocks?.length&&issueEligibility(order,stage?.id??null)};
+  return {order,eligible:providerHandoffAllowed(order)&&!order.offlineLocks?.length&&issueEligibility(order,stage?.id??null)};
  }
  private async authorizeDesk(db:Db,actor:Actor,order:Parameters<typeof operatorScope>[0],lock:boolean){
   if(actor.role==='ADMIN')return;

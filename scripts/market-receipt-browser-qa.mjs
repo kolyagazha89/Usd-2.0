@@ -57,6 +57,7 @@ try{
     if(p==='/market/admin/inventory/stock-other'&&req.method()==='GET')return route.fulfill({json:{items:[],hasMore:false}});
     if(p==='/market/admin/sandbox/receiving')return route.fulfill({json:{suppliers:[{...supplier,isActive:!inactiveSupplier},{id:'supplier-2',name:'Другой поставщик',isActive:true}],lots:[],hasMore:false,receiptDocuments:true}});
     if(p==='/market/admin/sandbox/receiving/skus')return route.fulfill({json:{items:[otherSku].filter(row=>row.code.toLowerCase().includes(url.searchParams.get('q').toLowerCase()))}});
+    if(p==='/market/admin/sandbox/counts/skus'){assert.equal(url.searchParams.get('warehouse'),point.id);return route.fulfill({json:{items:[{...otherSku,isActive:true}]}});}
     if(p==='/market/admin/sandbox/counts/'+point.id+'/'+otherSku.id&&req.method()==='GET')return route.fulfill({json:{
      stock:{id:'stock-other',onHand:8,reserved:2,version:'synthetic-v1'},counts:[],hasMore:false,
     }});
@@ -92,9 +93,10 @@ try{
    await page.getByRole('button',{name:'Склад',exact:true}).waitFor();
    const cookies=page.getByRole('button',{name:'Только необходимые',exact:true});if(await cookies.isVisible())await cookies.click();
    if(real){
-    await page.getByText('Рабочий склад: проведение документов меняет фактические остатки.',{exact:false}).waitFor();
+    await page.getByText('Рабочий склад',{exact:true}).waitFor();
+    await page.getByText('Документы меняют фактические остатки. Витрина закрыта.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Оплаты',exact:true}).count(),0);
-    assert.equal(await page.getByRole('button',{name:'Настройки витрины и резерва',exact:true}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Настройки витрины',exact:true}).count(),0);
    }
    await page.getByRole('button',{name:'Склад',exact:true}).click();
    await page.getByRole('button',{name:'Поставки',exact:true}).click();
@@ -196,8 +198,8 @@ try{
    await countCode.press('Enter');
    await counts.getByText('Выбран товар: Футболка USD · Белый · L · USD-TSHIRT-L',{exact:true}).waitFor();
    const selection=counts.getByRole('form',{name:'Позиция для сверки'});
-   assert.equal(await selection.getByLabel('Товар',{exact:true}).inputValue(),'sku-l');
-   await selection.getByLabel('Точка',{exact:true}).selectOption(point.id);
+   assert.match(await selection.getByRole('combobox',{name:'Товар',exact:true}).inputValue(),/Белый · L · USD-TSHIRT-L/);
+   await selection.getByRole('combobox',{name:real?'Склад':'Точка',exact:true}).selectOption(point.id);
    await selection.getByRole('button',{name:'Открыть сверку'}).click();
    const count=counts.getByRole('form',{name:'Сверка физического остатка'});
    await count.waitFor();

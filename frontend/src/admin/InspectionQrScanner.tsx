@@ -6,7 +6,7 @@ import jsQR from 'jsqr';
 import {venueEntryCode,type VenueEntryCode} from './venue-entry-code';
 import {parseInspectionQr} from '../participant/usd-id';
 
-export function InspectionQrScanner({onClose,onScan,stageId,initialUsdId,contextLabel='Инспекция',onVenueCode,onUnregistered}:{onUnregistered?:(id:string)=>void;onVenueCode?:(code:VenueEntryCode)=>void;contextLabel?:string;onClose:()=>void;onScan:(stageId:string,registrationId:string)=>void;stageId:string;initialUsdId:string}){
+export function InspectionQrScanner({onClose,onScan,stageId,initialUsdId,contextLabel='Инспекция',onVenueCode,onUnregistered}:{onUnregistered?:(id:string)=>void;onVenueCode?:(code:VenueEntryCode)=>void|boolean;contextLabel?:string;onClose:()=>void;onScan:(stageId:string,registrationId:string)=>void;stageId:string;initialUsdId:string}){
  const videoRef=useRef<HTMLVideoElement|null>(null),busyRef=useRef(false);
  const [error,setError]=useState(''),[manual,setManual]=useState(''),[scannerMode,setScannerMode]=useState('');
  const [choices,setChoices]=useState<any[]>([]),[resolving,setResolving]=useState(false);
@@ -16,7 +16,7 @@ export function InspectionQrScanner({onClose,onScan,stageId,initialUsdId,context
   if(busyRef.current)return false;
   busyRef.current=true;setResolving(true);
   try{
-   if(route.current){const code=venueEntryCode(raw,window.location.origin);if(code){route.current(code);return true}}
+   if(route.current){const code=venueEntryCode(raw,window.location.origin);if(code){if(route.current(code)!==false)return true;throw new Error('Этот QR не подходит для точки выдачи. Попросите покупателя обновить USD ID.');}}
    const qr=parseInspectionQr(raw,window.location.origin,isVenueLan());
    if(qr.kind==='registration'){setError('');onScan(qr.stageId,qr.registrationId);return true}
    const suffix=stageId?'?stageId='+encodeURIComponent(stageId):'';

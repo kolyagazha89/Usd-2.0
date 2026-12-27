@@ -6,12 +6,13 @@ import {PrismaService} from '../prisma/prisma.service';
 import {marketKey} from './market-reservation.service';
 import {warehouseAdmin,type WarehouseMode} from './market-stock-access';
 import {marketVariantCsv,parseMarketVariantCsv,planVariantCsv,type VariantCsvRow} from './market-variant-csv';
+import {changesSkuIdentity,lockedSkuIdentities,skuIdentityLockedMessage} from './market-sku-identity';
 
 type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
 const select={id:true,productId:true,code:true,variant:true,barcode:true,priceMinor:true,isActive:true,updatedAt:true} as const;
 const rev=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-function totals(plan:ReturnType<typeof planVariantCsv>){
+function totals(plan:ReadonlyArray<{action:ReturnType<typeof planVariantCsv>[number]['action']}>){
  return {create:plan.filter(x=>x.action==='create').length,update:plan.filter(x=>x.action==='update').length,
   unchanged:plan.filter(x=>x.action==='same').length,conflicts:plan.filter(x=>x.action==='conflict').length};
 }
@@ -25,7 +26,11 @@ export class MarketVariantImportService{
   const before=await db.marketSku.findMany({where:{OR:[{code:{in:codes}},{barcode:{in:barcodes}}]},
    select,orderBy:{id:'asc'}});
   const plan=planVariantCsv(id,rows,before);
-  return {product,plan,before,revision:rev([product,rows,before])};
+  const relabelled=plan.flatMap(item=>item.action==='update'&&item.before&&changesSkuIdentity(item.before,item.row)?[item.before.id]:[]);
+  const locked=await lockedSkuIdentities(db,relabelled);
+  const checked=plan.map(item=>item.action==='update'&&item.before&&locked.has(item.before.id)
+   ?{...item,action:'conflict' as const,reason:skuIdentityLockedMessage}:item);
+  return {product,plan:checked,before,revision:rev([product,rows,before])};
  }
  async preview(actor:Actor,id:string,csv:string,mode:WarehouseMode='sandbox'){
   warehouseAdmin(actor,mode);id=marketKey(id);
@@ -39,16 +44,19 @@ export class MarketVariantImportService{
     if(!(await tx.$queryRaw<{id:string}[]>`SELECT id FROM "MarketProduct" WHERE id=${id} FOR UPDATE`).length){
      throw new NotFoundException('Товар недоступен.');
     }
+    // Match the single-editor product → SKU lock order and the stock writers'
+    // sorted SKU order. A first receipt posted after preview must be visible.
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM "MarketSku" WHERE "productId"=${id}
+     AND code IN (${Prisma.join(rows.map(row=>row.code))}) ORDER BY id ASC FOR UPDATE`);
     const latest=await this.check(tx,id,rows);
     if(latest.revision!==expected)throw new ConflictException('Товар или варианты изменились. Сначала обновите предпросмотр.');
     const summary=totals(latest.plan);
-    if(summary.conflicts)throw new ConflictException('Исправьте конфликты SKU и штрихкодов. Ничего не изменилось.');
-    if(appendOnly&&summary.update)throw new ConflictException('Один из артикулов уже занят. Существующие варианты не изменены.');
-    const updates=latest.plan.filter(item=>item.action==='update');
-    if(updates.length){
-     const ids=updates.map(item=>item.before!.id);
-     await tx.$queryRaw(Prisma.sql`SELECT id FROM "MarketSku" WHERE id IN (${Prisma.join(ids)}) ORDER BY id ASC FOR UPDATE`);
+    if(summary.conflicts){
+     const used=latest.plan.find(item=>item.action==='conflict'&&item.before);
+     if(used)throw new ConflictException({code:'MARKET_SKU_IDENTITY_LOCKED',message:used.row.code+': '+skuIdentityLockedMessage});
+     throw new ConflictException('Исправьте конфликты SKU и штрихкодов. Ничего не изменилось.');
     }
+    if(appendOnly&&summary.update)throw new ConflictException('Один из артикулов уже занят. Существующие варианты не изменены.');
     for(const entry of latest.plan){
      if(entry.action==='same')continue;
      if(entry.action==='create'){
@@ -64,7 +72,7 @@ export class MarketVariantImportService{
     await tx.auditLog.create({data:{userId:actor.sub,action:appendOnly?'MARKET_VARIANTS_ADDED':'MARKET_VARIANT_CSV_IMPORT',entity:'MarketProduct',entityId:id,
      metadata:{created:summary.create,updated:summary.update}}});
     return {summary,simulation:mode==='sandbox'};
-   });
+   },{isolationLevel:Prisma.TransactionIsolationLevel.ReadCommitted});
   }catch(error){
    if((error as {code?:string})?.code==='P2002')throw new ConflictException('Артикул или штрихкод заняли после предпросмотра. Импорт отменён.');
    throw error;

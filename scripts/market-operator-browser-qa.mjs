@@ -67,7 +67,7 @@ try{
     return route.fulfill({json:{summary:{create:3,update:0}}});
    }
    if(p==='/market/admin/sandbox/order-board')return route.fulfill({json:{total:1,hasMore:false,events:[],eventSummary:null,items:[{
-    id:orderId,warehouse:point.name,createdAt:'2026-12-14T06:00:00Z',state:'TEST_PAID',grossMinor:180000,expiresAt:null,
+    id:orderId,providerOrder:false,cdekOrder:false,warehouse:point.name,createdAt:'2026-12-14T06:00:00Z',state:'TEST_PAID',grossMinor:180000,expiresAt:null,
     method:'EVENT',pointLabel:'Учебный этап',fulfillment:{status:'AT_POINT',handed:0,total:1},returns:{pending:0,posted:0,denied:0},
     items:[{id:'item',title:item.title,variant:'Чёрный · M',quantity:1,issuedQuantity:0}],
    }]}});
@@ -116,6 +116,7 @@ try{
   await bulk.getByRole('button',{name:'Добавить варианты',exact:true}).click();
   await a.getByText('Вариантов добавлено: 3.').waitFor();
   await a.getByRole('form',{name:'Цвет · Чёрный'}).getByLabel('Фото этого цвета').waitFor();
+  await a.locator('summary[aria-label="Действия: USD-TSHIRT-M"]').click();
   await a.getByRole('button',{name:'Остатки: USD-TSHIRT-M',exact:true}).click();
   const adjustForm=a.getByRole('form',{name:'Движение товара'});
   const selectedSku=adjustForm.getByLabel('Вариант товара');
@@ -124,6 +125,7 @@ try{
   assert.deepEqual(await selectedSku.locator('option:not([value=""])').evaluateAll(nodes=>nodes.map(node=>node.value)),['sku-S','sku-M','sku-L']);
   await a.getByRole('button',{name:'Каталог',exact:true}).click();
   assert.equal(await a.getByRole('heading',{name:'Другой товар',exact:true}).count(),0);
+  await a.locator('summary[aria-label="Действия: USD-TSHIRT-M"]').click();
   await a.getByRole('button',{name:'Принять поставку: Чёрный · M',exact:true}).click();
   const receiving=a.getByRole('form',{name:'Приход новой партии'});
   const sku=receiving.getByLabel('Товар',{exact:true});

@@ -90,7 +90,9 @@
   .usd-retail-checkout { grid-template-columns:minmax(0,1fr) minmax(16rem,.51fr); }
   .usd-retail-total { position:sticky;top:calc(5rem + env(safe-area-inset-top,0px)); }
 }
-@media(max-width:500px) {
+/* A two-column checkout on a tablet gives the basket less actual line width
+   than a wide single-column phone. Put quantity below the product there too. */
+@media(max-width:500px), (min-width:740px) and (max-width:1000px) {
   .usd-retail-line { grid-template-columns:minmax(0,1fr) minmax(4.5rem,max-content);gap:.35rem .7rem; }
   .usd-retail-line-item { grid-column:1; }
   .usd-retail-line-quantity { grid-column:1;grid-row:2; }
@@ -149,5 +151,19 @@
   .usd-retail-buy .usd-retail-choice-list { gap:4px; }
 }
 @media(min-height:731px) and (max-width:739px) {
-  .usd-retail-with-choices .usd-retail-cover:not(.p-photo-fallback) { max-height:calc(100svh - 28.5rem); }
+  /* Leave room for the title, complete variant choices and the single buy action.
+     Contain preserves the full photograph without cropping. */
+  .usd-retail-product .usd-retail-cover:not(.p-photo-fallback) {
+    max-height:clamp(12rem,34svh,22rem);
+  }
 }
+
+/* The next delivery is secondary to buying stock. No duplicate product or purchase CTA. */
+.usd-retail-preorder { display:grid;gap:.65rem;min-width:0;padding-block-start:1rem;border-block-start:1px solid var(--retail-line); }
+.usd-market .usd-retail-preorder h2 { margin:0;font-size:1.12rem;line-height:1.25; }
+.usd-retail-preorder p { margin:0;font-size:.875rem;overflow-wrap:anywhere; }
+.usd-retail-preorder .usd-retail-text-action { justify-self:start; }
+.usd-retail-preorder-form { display:flex;align-items:end;gap:.75rem;flex-wrap:wrap; }
+.usd-retail-preorder-form label { display:grid;gap:.25rem;font-size:.81rem; }
+.usd-market .usd-retail-preorder-form input { width:5.25rem;min-height:44px;font-size:1rem; }
+.usd-retail-preorder-form .u-btn { min-height:44px; }

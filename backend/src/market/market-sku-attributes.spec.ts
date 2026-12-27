@@ -4,13 +4,16 @@ import {expectedSkuAttributes,frozenSkuVariant,skuAttributeChange,skuAttributeKe
 
 const admin={sub:'admin',role:'ADMIN'} as const;
 const legacy={code:'TEST',variant:'Универсальная',priceMinor:10000,isActive:true};
-function fixture(){
+const structured={...legacy,variant:'Чёрный · M',color:'Чёрный',size:'M'};
+function fixture(current=legacy,used=false){
  const tx={
-  $queryRaw:jest.fn<any>().mockResolvedValue([{id:'design'}]),
-  marketSku:{findUnique:jest.fn<any>().mockResolvedValue({productId:'design',code:legacy.code}),findMany:jest.fn<any>().mockResolvedValue([]),
+  $queryRaw:jest.fn<any>().mockImplementation(async (sql:TemplateStringsArray)=>
+   sql.join(' ').includes('MarketSku')?[{id:'sku',productId:'design',...current}]:[{id:'design'}]),
+  marketSku:{findUnique:jest.fn<any>().mockResolvedValue({productId:'design',...current}),findMany:jest.fn<any>().mockResolvedValue([]),
    create:jest.fn<any>().mockResolvedValue({id:'sku'}),updateMany:jest.fn<any>().mockResolvedValue({count:1})},
  };
  const db={siteSettings:{findUnique:jest.fn<any>().mockResolvedValue(null)},$transaction:jest.fn<any>().mockImplementation(async fn=>fn(tx))};
+ tx.marketSku.findMany.mockImplementation(async ({where}:any)=>where.OR ? (used?[{id:'sku'}]:[]) : []);
  return {tx,service:new MarketCatalogService(db as any)};
 }
 beforeEach(()=>{process.env.USD_MARKET_PILOT_ENABLED='true'});
@@ -36,7 +39,7 @@ test('older edits omit attributes, explicit pair writes, and explicit clear is d
  expect(tx.marketSku.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({color:'Чёрный  лёд',size:'М'})}));
  await service.editSku(admin,'sku',{...legacy,color:null,size:null});
  expect(tx.marketSku.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({color:null,size:null})}));
- expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
+ expect(tx.$queryRaw).toHaveBeenCalledTimes(6);
 });
 
 test('duplicates scoped to same product are rejected after acquiring the product lock',async()=>{
@@ -65,5 +68,29 @@ test('printed article cannot be reassigned through edit; price edits retain its 
  expect(tx.marketSku.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
   where:{id:'sku',productId:'design',code:legacy.code},
   data:expect.objectContaining({code:legacy.code,priceMinor:9900}),
+ }));
+});
+
+
+test.each([
+ {...structured,variant:'Чёрный · XL',size:'XL'},
+ {...structured,variant:'Чёрный — другая модель'},
+ {...structured,color:'Белый'},
+ {...structured,color:null,size:null},
+])('used SKU cannot change warehouse identity: %o',async input=>{
+ const {tx,service}=fixture(structured,true);
+ await expect(service.editSku(admin,'sku',input)).rejects.toMatchObject({
+  status:409,response:{code:'MARKET_SKU_IDENTITY_LOCKED'},
+ });
+ expect(tx.$queryRaw.mock.invocationCallOrder[1]).toBeLessThan(tx.marketSku.findMany.mock.invocationCallOrder[0]);
+ expect(tx.marketSku.updateMany).not.toHaveBeenCalled();
+});
+
+test('used SKU can retain its semantic label with formatting corrections and price changes',async()=>{
+ const {tx,service}=fixture(structured,true);
+ await expect(service.editSku(admin,'sku',{...structured,variant:'ЧЁРНЫЙ   · Ｍ',color:'чёрный',size:'ｍ',priceMinor:9900}))
+  .resolves.toEqual({id:'sku'});
+ expect(tx.marketSku.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+  data:expect.objectContaining({priceMinor:9900,size:'ｍ',color:'чёрный'}),
  }));
 });
