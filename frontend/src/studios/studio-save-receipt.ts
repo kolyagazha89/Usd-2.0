@@ -48,7 +48,7 @@ function readableWork(v:unknown){
 }
 /** The PATCH may omit the separate archive. An authoritative GET must supply it before offering a comparison. */
 export function verifiedStudioCabinet(v:unknown,studioId:string,requireArchive=false):v is StudioCabinetCard {
- if(!record(v)||v.id!==studioId||!string(v.name)||typeof v.description!=='string'||v.canComposeStudioWork!==true||
+ if(!record(v)||v.id!==studioId||!string(v.name)||typeof v.description!=='string'||(v.canComposeStudioWork!==true&&!(v.ownerPublicProfile===false&&v.canComposeStudioWork===false))||
     typeof v.ownerHidden!=='boolean'||typeof v.isActive!=='boolean'||typeof v.isPublished!=='boolean'||
     typeof v.revision!=='string'||!/^[a-f0-9]{64}$/.test(v.revision)||!record(v.profile))return false;
  const p=v.profile,works=p.works,archive=v.archivedWorks;

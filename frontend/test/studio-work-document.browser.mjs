@@ -10,8 +10,8 @@ const {chromium,webkit}=require('playwright');
 const id='studio-bca94023-dbe4-433f-82cb-40a02cb367a1',photo='fa999888-2222-4222-8222-000000000001';
 const image=await readFile(new URL('../../scripts/qa-fixtures/garage-speaker.png',import.meta.url));
 const cabinet='/usd-pro?view=studios&cabinet=1',stats=[];
-let movementStarted,releaseMovement,movementFault,movementWrites,malformedRead,dropBeforeWrite,truncateFirstSave,failReadback,saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled,ownerHidden;
-const card=()=>({id,ownerHidden,name:'Студия «Контур»',description,isPublished:true,isActive:true,tier:'STUDIO',canComposeStudioWork:true,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
+let movementStarted,releaseMovement,movementFault,movementWrites,malformedRead,dropBeforeWrite,truncateFirstSave,failReadback,saved,archived,requests,profileWrites,description,services,revision,pack,css,fail,catalogEnabled,ownerHidden,ownerPublicProfile;
+const card=()=>({id,ownerHidden,name:'Студия «Контур»',description,isPublished:true,isActive:true,tier:'STUDIO',ownerPublicProfile,canComposeStudioWork:ownerPublicProfile,archivedWorks:archived?[{id:archived.id,title:archived.title}]:[],
  revision:revision.toString().padStart(64,'0'),profile:{city:'Тюмень',verifiedOn:'2025-01-01',contactUrl:'https://example.test/contact',services,works:saved?[{description:'',...saved}]:[]}});
 const end=(res,data,status=200)=>res.writeHead(status,{'content-type':'application/json'}).end(JSON.stringify(data));
 const server=createServer(async(req,res)=>{
@@ -20,10 +20,11 @@ const server=createServer(async(req,res)=>{
  if(path==='/test.css')return res.writeHead(200,{'content-type':'text/css'}).end(css);
  if(!path.startsWith('/api/'))return res.writeHead(200,{'content-type':'text/html;charset=utf-8'}).end('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/test.css"><div id=root></div><script src="/test.js"></script>');
  if(path==='/api/auth/refresh')return end(res,{accessToken:'fixture-token',user:{id:'fixture',role:'PARTICIPANT'}});
+ if(path==='/api/studio-applications/me')return end(res,{items:[],ownerPublicProfile});
  if(path==='/api/studio-applications/me/cabinet'){
   if(failReadback){failReadback=false;return end(res,{message:'Соединение прервалось'},503)}
   if(malformedRead){const damaged=malformedRead;malformedRead=null;return end(res,{items:[damaged]})}
-  return end(res,{items:[card()]});
+  return end(res,{items:[card()],ownerPublicProfile});
  }
  if(path==='/api/studio-applications/me/cabinet/'+id&&req.method==='PATCH'){
   let data='';for await(const b of req)data+=b;
@@ -33,7 +34,7 @@ const server=createServer(async(req,res)=>{
   description=input.description;services=input.services;revision++;return end(res,card());
  }
  if(path==='/api/site-settings/public')return end(res,{success:true,settings:{features:{usdPro:catalogEnabled}}});
- if(path==='/api/public-study-fixture'){const c=card();return end(res,[{...c,studioProfile:c.profile}])}
+ if(path==='/api/public-study-fixture'){const c=card();return end(res,ownerPublicProfile?[{...c,studioProfile:c.profile}]:[])}
  if(path.endsWith('/photos/'+photo))return res.writeHead(200,{'content-type':'image/png'}).end(image);
  if(path.endsWith('/photos')&&req.method==='POST'){
   for await(const b of req)void b;
@@ -76,15 +77,27 @@ try{
  const [path,route]=useState(location.pathname+location.search);
  useEffect(()=>{const read=()=>route(location.pathname+location.search);addEventListener('popstate',read);return()=>removeEventListener('popstate',read)},[]);
  const go=p=>{if(location.pathname.startsWith('/participant/studio/')&&p.startsWith('/participant/studio/')){history.pushState({},'',p);route(p)}else location.assign(p)};
- if(['/participant/studio/write','/participant/studio/draft-preview'].includes(path.split('?')[0]))return <StudioWriterRoute account="fixture" path={path} go={go}/>;return <PremiumNavigation.Provider value={go}><StudioDirectory rows={rows} path={location.pathname+location.search} go={go} accountId="fixture"/></PremiumNavigation.Provider>}
+ if(['/participant/studio/write','/participant/studio/draft-preview'].includes(path.split('?')[0]))return <StudioWriterRoute account="fixture" path={path} go={go}/>;return <PremiumNavigation.Provider value={go}><div className="usd usd-live"><main className="u-container public-page p-inner-page public-page-community"><StudioDirectory rows={rows} path={location.pathname+location.search} go={go} accountId="fixture"/></main></div></PremiumNavigation.Provider>}
  createRoot(document.querySelector('#root')).render(<App/>);`,resolveDir:process.cwd(),loader:'tsx'},bundle:true,external:['/usd/*'],loader:{'.woff2':'dataurl','.ttf':'dataurl','.svg':'dataurl'},jsx:'automatic',outfile:'studio-test.js',write:false,define:{'import.meta.env.VITE_API_URL':JSON.stringify(origin+'/api')}});
  pack=out.outputFiles.find(f=>f.path.endsWith('.js')).contents;css=out.outputFiles.find(f=>f.path.endsWith('.css')).contents;
  for(const [browserType,application] of [[chromium,process.env.USD_CHROMIUM_PATH],...(process.env.USD_WEBKIT_PATH?[[webkit,process.env.USD_WEBKIT_PATH]]:[])]){
  const browser=await browserType.launch({executablePath:application||undefined,...(browserType===chromium?{args:['--no-sandbox']}:{})});
  try{for(const width of (process.env.USD_TEST_WIDTHS??'375,390,430,768,1024,1440,1920').split(',').map(Number)){
-  movementFault="";movementWrites=[];malformedRead=null;dropBeforeWrite=false;truncateFirstSave=true;failReadback=false;saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;ownerHidden=false;
+  movementFault="";movementWrites=[];malformedRead=null;dropBeforeWrite=false;truncateFirstSave=true;failReadback=false;saved=archived=null;revision=1;requests=[];profileWrites=[];description='';services=['Настройка DSP'];fail=true;catalogEnabled=true;ownerHidden=false;ownerPublicProfile=false;
   const page=await browser.newPage({viewport:{width,height:width<500?812:920}});page.setDefaultTimeout(7500);
   try{
+   await page.goto(origin+cabinet);await page.getByRole('heading',{name:'Студия «Контур»',exact:true}).waitFor();
+   await page.getByText('Нужен открытый профиль участника',{exact:true}).waitFor();
+   assert.equal(await page.getByRole('link',{name:'Добавить работу',exact:true}).count(),0);
+   assert.equal(await page.getByRole('link',{name:'Открыть публичную страницу'}).count(),0);
+   assert.equal(await page.getByRole('link',{name:'Настройки профиля'}).getAttribute('href'),'/participant?tab=profile&section=personal');
+   assert.match(await page.getByRole('article',{name:'Студия «Контур»'}).textContent(),/Карточка скрыта из-за закрытого профиля/);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+   if(process.env.USD_QA_SHOTS&&(width===390||width===1440)){await mkdir(process.env.USD_QA_SHOTS,{recursive:true});await page.screenshot({path:resolve(process.env.USD_QA_SHOTS,'studio-profile-closed-'+browserType.name()+'-'+width+'.png')})}
+   await page.goto(origin+'/usd-pro?view=studios&apply=1');
+   await page.getByText('Нужен открытый профиль участника',{exact:true}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Отправить заявку'}).count(),0);
+   ownerPublicProfile=true;
    await page.goto(origin+cabinet);await page.getByRole('heading',{name:'Студия «Контур»',exact:true}).waitFor();
    const add=page.getByRole('link',{name:'Добавить работу',exact:true});
    const assertCabinetControls=async()=>{

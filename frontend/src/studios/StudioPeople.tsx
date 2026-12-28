@@ -57,8 +57,9 @@ export function StudioPublicOwner({studioId}:{studioId:string}){
  },[studioId,revision]);
  useEffect(()=>{
   const restore=(event:PageTransitionEvent)=>{if(event.persisted)retry(value=>value+1)};
-  window.addEventListener('pageshow',restore);
-  return ()=>window.removeEventListener('pageshow',restore);
+  const foreground=()=>{if(document.visibilityState==='visible')retry(value=>value+1)};
+  window.addEventListener('pageshow',restore);document.addEventListener('visibilitychange',foreground);window.addEventListener('usd:participant-publication-changed',foreground);
+  return ()=>{window.removeEventListener('pageshow',restore);document.removeEventListener('visibilitychange',foreground);window.removeEventListener('usd:participant-publication-changed',foreground)};
  },[]);
  const current=snapshot?.id===studioId&&snapshot.revision===revision?snapshot:undefined;
  const owner=current?.owner;

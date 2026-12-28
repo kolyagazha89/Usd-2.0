@@ -81,7 +81,8 @@ export function StudioFeed({path,accountId,go,hasCabinet,onOpen}:{path:string;ac
  useEffect(()=>{alive.current=true;void load(null);return()=>{alive.current=false}},[]);
  useEffect(()=>{
   const restore=(event:PageTransitionEvent)=>{if(event.persisted){void load(null,true)}};
-  window.addEventListener('pageshow',restore);return()=>window.removeEventListener('pageshow',restore);
+  const foreground=()=>{if(document.visibilityState==='visible')void load(null,true)};
+  window.addEventListener('pageshow',restore);document.addEventListener('visibilitychange',foreground);window.addEventListener('usd:participant-publication-changed',foreground);return()=>{window.removeEventListener('pageshow',restore);document.removeEventListener('visibilitychange',foreground);window.removeEventListener('usd:participant-publication-changed',foreground)};
  },[]);
  async function load(cursor:string|null,force=false){
   if(!force&&requestLocked.current||filters.following&&!accountId)return;

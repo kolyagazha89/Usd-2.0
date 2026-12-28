@@ -10,6 +10,11 @@ import {StudioApplicationsController} from './studio-applications.controller';
 import {StudioApplicationsService} from './studio-applications.service';
 import {StudioGalleryService} from './studio-gallery.service';
 
+const ownerLegal={legalApproved:true,legalVersion:'fixture-v1',documents:{photoProfileConsent:{url:'https://example.test/consent',targetId:'legal-document-photoProfileConsent-fixture'}}};
+const publicOwner={isActive:true,participant:{id:'fixture-participant',firstName:'Иван',lastName:'Тестов',middleName:null,photoUrl:null,mergeAsSource:null,isPublic:true,publicationConsent:{identity:true},publicationConsentAt:new Date('2025-01-01'),publicationConsentVersion:'publication-vfixture-v1@legal-document-photoProfileConsent-fixture',publicationRestrictions:null}};
+const ownerLock=async(strings:TemplateStringsArray)=>/FROM "User"|FROM "Participant"/.test(strings.join(''))?[{id:'fixture-owner'}]:[];
+
+
 test('multipart accepts one file and photo proxy sends no-store binary',async()=>{
  const id='studio-a0000000-0000-0000-0000-000000000001',photoId='b0000000-0000-0000-0000-000000000002';
  const bytes=Buffer.from('fixture picture');
@@ -44,9 +49,10 @@ test('a custom staff owner can publish, archive and restore through the real stu
   where.id===appId&&where.userId===owner&&where.state==='ACCEPTED'&&where.partnerId===id?{profile}:null);
  const tx={
   studioRegistry:{findUnique:async()=>null},
-  $queryRaw:async()=>[],
+  $queryRaw:ownerLock,
+  user:{findUnique:async({where}:any)=>where.id===owner?publicOwner:null},
   studioApplication:{findFirst:applicationRead,update:archiveWrite},
-  siteSettings:{findUnique:async()=>({partners,navigation:{featureControls:{usdPro:catalogEnabled}}}),update:siteWrite},
+  siteSettings:{findUnique:async()=>({partners,legal:ownerLegal,navigation:{featureControls:{usdPro:catalogEnabled}}}),update:siteWrite},
   $executeRaw:async()=>0,
  };
  const roleLookup=jest.fn(async()=>({permissions:{inspections:['view']}}));

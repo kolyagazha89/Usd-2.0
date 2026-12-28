@@ -1,3 +1,4 @@
+import {publicStudioFixtureLegal,openFixtureProfile} from './studio-public-owner-fixture';
 import {ValidationPipe,type INestApplication} from '@nestjs/common';
 import {Reflector} from '@nestjs/core';
 import {JwtService} from '@nestjs/jwt';
@@ -48,13 +49,14 @@ suite('cabinet work order on isolated PostgreSQL 18',()=>{
    throw new Error('An empty PostgreSQL 18 fixture is required');
   await app.init();
   const flags={featureControls:{usdPro:true}};
-  await db.siteSettings.upsert({where:{id:'default'},update:{navigation:flags,partners},create:{
-   id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:flags,contacts:{},social:{},seo:{},legal:{},footer:{},registration:{},partners,
+  await db.siteSettings.upsert({where:{id:'default'},update:{navigation:flags,partners,legal:publicStudioFixtureLegal},create:{
+   id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:flags,contacts:{},social:{},seo:{},legal:publicStudioFixtureLegal,footer:{},registration:{},partners,
   }});
   const judge=await db.role.create({data:{key:'order-judge',name:'Fixture judge',permissions:{stages:['view']}}});
   for(const id of [owner,stranger,admin]){
    await db.user.create({data:{id,email:id+'@example.invalid',role:id===admin?'ADMIN':'PARTICIPANT',passwordHash:'fixture',
     emailVerifiedAt:new Date(),customRoleId:id===owner?judge.id:null}});
+   if(id!==admin)await openFixtureProfile(db,id);
    const fid='order-family-'+id;
    await db.refreshSession.create({data:{familyId:fid,userId:id,tokenHash:'fixture-'+id,expiresAt:new Date(Date.now()+600000)}});
    tokens[id]='Bearer '+jwt.sign({sub:id,fid},{issuer:process.env.JWT_ISSUER??'usd-2.0-api',

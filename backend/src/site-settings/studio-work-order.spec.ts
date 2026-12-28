@@ -7,6 +7,11 @@ import {publicPartner} from './studio-placement';
 import {readStudioWorks} from './studio-profile';
 import {reorderStudioWorks} from './studio-work-order';
 
+const ownerLegal={legalApproved:true,legalVersion:'fixture-v1',documents:{photoProfileConsent:{url:'https://example.test/consent',targetId:'legal-document-photoProfileConsent-fixture'}}};
+const publicOwner={isActive:true,participant:{id:'fixture-participant',firstName:'Иван',lastName:'Тестов',middleName:null,photoUrl:null,mergeAsSource:null,isPublic:true,publicationConsent:{identity:true},publicationConsentAt:new Date('2025-01-01'),publicationConsentVersion:'publication-vfixture-v1@legal-document-photoProfileConsent-fixture',publicationRestrictions:null}};
+const ownerLock=async(strings:TemplateStringsArray)=>/FROM "User"|FROM "Participant"/.test(strings.join(''))?[{id:'fixture-owner'}]:[];
+
+
 const uuid=(n:number)=>'da000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const legacy={title:'Архивная галерея',url:'https://example.test/one',
  publishedAt:'2025-01-21T11:00:00Z',unrecognizedEditorialField:{keep:true}};
@@ -46,8 +51,8 @@ test('read only the accepted application binding, check the feature lock and rev
  const findApplication=jest.fn<any>().mockResolvedValue(null);
  const lock=jest.fn<any>().mockResolvedValue(0);let enabled=true;
  const tx={
-  $executeRaw:lock,$queryRaw:async()=>[],studioRegistry:{findUnique:async()=>null},
-  siteSettings:{findUnique:async()=>({partners:neighbours,navigation:{featureControls:{usdPro:enabled}}}),update:write},
+  $executeRaw:lock,$queryRaw:ownerLock,user:{findUnique:async()=>publicOwner},studioRegistry:{findUnique:async()=>null},
+  siteSettings:{findUnique:async()=>({partners:neighbours,legal:ownerLegal,navigation:{featureControls:{usdPro:enabled}}}),update:write},
   studioApplication:{findFirst:findApplication,update:archiveWrite},
  };
  const svc=new StudioApplicationsService({$transaction:(fn:(client:typeof tx)=>unknown)=>fn(tx)} as never);

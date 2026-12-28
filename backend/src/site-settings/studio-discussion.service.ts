@@ -13,6 +13,7 @@ import {activePublicPortfolio,canonicalListedWork,studioMetadataOnly} from './st
 import {publicPartner} from './studio-placement';
 import {featureEnabled,featureControlsFromNavigation} from './feature-controls';
 import {publicationVersion} from '../participants/publication-consent';
+import {lockStudioPublicOwner,studioHasPublicOwner} from './studio-public-owner';
 
 type Actor=AuthenticatedRequest['user'];
 type Db=Prisma.TransactionClient;
@@ -42,9 +43,11 @@ function dto(row:Row,consent:string|null,actor?:Actor){
 @Injectable()
 export class StudioDiscussionService{
  constructor(private readonly db:PrismaService){}
- private async scope(tx:Db,studioId:string,workId:string,write=false){
+ private async scope(tx:Db,studioId:string,workId:string,writer?:Actor){
+  const write=!!writer;
   const partners=write?await lockStudioForPublicWrite(tx,studioId):await sourceStudioRows(tx,studioId);
   const settings=await tx.siteSettings.findUnique({where:{id:'default'},select:{navigation:true,legal:true}});
+  if(!(writer?await lockStudioPublicOwner(tx,studioId,writer.sub,publicationVersion(settings?.legal)):await studioHasPublicOwner(tx,studioId,publicationVersion(settings?.legal))))throw canonicalUnavailable();
   // For an active portfolio, the frozen JSON cannot authorize a reaction,
   // even when an archived work still appears in that historical snapshot.
   const canonical=await activePublicPortfolio(tx,studioId);
@@ -80,7 +83,7 @@ export class StudioDiscussionService{
  }
  async reaction(actor:Actor,studioId:string,workId:string,liked:boolean,commentId?:string){
   return this.db.$transaction(async tx=>{
-   const {topic}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   const {topic}=await this.scope(tx,studioId,workId,actor);await this.member(tx,actor);
    if(commentId){
     if(!await tx.studioWorkComment.findFirst({where:available(topic,commentId),select:{id:true}}))throw unavailable();
     const where={commentId,userId:actor.sub};
@@ -96,7 +99,7 @@ export class StudioDiscussionService{
  }
  async add(actor:Actor,studioId:string,workId:string,input:GarageCommentDto){
   return this.db.$transaction(async tx=>{
-   const {topic,consent}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   const {topic,consent}=await this.scope(tx,studioId,workId,actor);await this.member(tx,actor);
    await requireArticleCommentProfile(tx,actor.sub,consent);
    const targetId=input.replyToId??null,body=discussionText(input.body,1200);
    // body is the validated, trimmed text used for the initial INSERT. Neither
@@ -118,7 +121,7 @@ export class StudioDiscussionService{
  }
  async edit(actor:Actor,studioId:string,workId:string,id:string,input:EditGarageCommentDto){
   return this.db.$transaction(async tx=>{
-   const {topic}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   const {topic}=await this.scope(tx,studioId,workId,actor);await this.member(tx,actor);
    const where={...available(topic,id),userId:actor.sub};
    if(!await tx.studioWorkComment.findFirst({where,select:{id:true}}))throw unavailable();
    const res=await tx.studioWorkComment.updateMany({where:{...where,version:input.version},data:{
@@ -131,7 +134,7 @@ export class StudioDiscussionService{
   const commentId=input.commentId;
   if(!commentId)throw new BadRequestException('Выберите комментарий');
   return this.db.$transaction(async tx=>{
-   const {topic}=await this.scope(tx,studioId,workId,true);await this.member(tx,actor);
+   const {topic}=await this.scope(tx,studioId,workId,actor);await this.member(tx,actor);
    if(!await tx.studioWorkComment.findFirst({where:available(topic,commentId),select:{id:true}}))throw unavailable();
    const where={commentId,userId:actor.sub};
    if(await tx.studioCommentReport.findUnique({where:{commentId_userId:where},select:{id:true}}))return {received:true};
@@ -152,7 +155,7 @@ export class StudioDiscussionService{
    for(const {comment:{topic}} of rows.slice(0,limit)){
     if(workByTopic.has(topic))continue;
     const split=topic.lastIndexOf(':'),id=split>0?topic.slice(0,split):'';
-    if(id&&!studios.has(id))studios.set(id,await sourceStudioRows(tx,id));
+    if(id&&!studios.has(id))studios.set(id,await studioHasPublicOwner(tx,id,publicationVersion(settings?.legal))?await sourceStudioRows(tx,id):[]);
     const partners=studios.get(id)??[];
     if(id&&await activePublicPortfolio(tx,id)){
      const row=partners.length===1?studioMetadataOnly(partners[0]):null;

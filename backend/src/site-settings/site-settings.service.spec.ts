@@ -453,7 +453,7 @@ describe('SiteSettingsService partner CMS safety', () => {
     return { service: new SiteSettingsService(withSettingsTransaction(prisma)), prisma };
   };
 
-  it('only exposes verified studio profiles after publication and projects known public fields', async () => {
+  it('keeps unowned legacy studio profile private after publication and preserves the partner logo', async () => {
     const {service}=makeService();
     const meta={city:'Тюмень',verifiedOn:'2026-11-10',services:['Установка'],contactUrl:'https://example.invalid/contact',
       portfolioUrl:'https://example.invalid/portfolio',editorEmail:'private@example.invalid'};
@@ -462,9 +462,9 @@ describe('SiteSettingsService partner CMS safety', () => {
     expect((await service.getPublic()).settings.partners).toHaveLength(0);
     await expect(updateContentSettings(service,{partners:[{...draft,isPublished:true,studioProfile:{...meta,city:''}}]},'admin')).rejects.toThrow(BadRequestException);
     await updateContentSettings(service,{partners:[{...draft,isPublished:true}]},'admin');
-    expect((await service.getPublic()).settings.partners[0].studioProfile).toEqual({
-      city:meta.city,verifiedOn:meta.verifiedOn,services:meta.services,contactUrl:meta.contactUrl,portfolioUrl:meta.portfolioUrl,
-    });
+    expect((await service.getPublic()).settings.partners[0]).toMatchObject({id:draft.id,studioPlacement:'PARTNERS'});
+    expect((await service.getPublic()).settings.partners[0]).not.toHaveProperty('studioProfile');
+    expect((await service.getAdmin()).settings.partners[0].studioProfile).toMatchObject({city:meta.city,verifiedOn:meta.verifiedOn,services:meta.services,contactUrl:meta.contactUrl,portfolioUrl:meta.portfolioUrl});
   });
   it('keeps owner-hidden studio out of every public settings view after an older CMS full save',async()=>{
     const draft={id:'studio-a0000000-0000-4000-8000-000000000001',name:'Студия владельца',tier:'STUDIO',isActive:true,isPublished:true,

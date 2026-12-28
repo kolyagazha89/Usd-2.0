@@ -69,6 +69,10 @@ suite('studio work discussion HTTP API on disposable PostgreSQL 18', () => {
       tokens[actor] = jwt.sign({ sub: actor, fid: familyId }, { issuer: process.env.JWT_ISSUER ?? 'usd-2.0-api',
         audience: process.env.JWT_AUDIENCE ?? 'usd-2.0-client', expiresIn: '10m' });
     }
+    const studioOwner='social-studio-owner',studioPerson='social-studio-owner-participant';
+    await db.participant.create({data:{id:studioPerson,firstName:'Студия',lastName:'Владелец',isPublic:true,publicationConsent:consent,publicationConsentAt:new Date(),publicationConsentVersion:`publication-v1@${terms}`}});
+    await db.user.create({data:{id:studioOwner,email:studioOwner+'@example.invalid',passwordHash:'fixture-only',participantId:studioPerson,emailVerifiedAt:new Date()}});
+    await db.studioApplication.create({data:{id:studioId.slice(7),userId:studioOwner,name:studio.name,nameKey:'discussion-canonical-fixture',profile:studio.studioProfile,state:'ACCEPTED',partnerId:studioId,resolvedAt:new Date()}});
   }, 30000);
 
 
