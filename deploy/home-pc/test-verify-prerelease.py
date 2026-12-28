@@ -10,7 +10,7 @@ SHA = "a" * 40
 
 
 class FrontendAcceptanceTests(unittest.TestCase):
-    HTML = b'<html><div id="root"></div><script type="module" src="/assets/index-123.js"></script><link rel="stylesheet" href="/assets/index-123.css"></html>'
+    HTML = b'<html><div id="root"></div><script type="module" src="/assets/index-CZULlgkD.js"></script><link rel="stylesheet" href="/assets/index-CZULlgkD.css"></html>'
 
     def responses(self, url, accept):
         if url.endswith('.js'):
@@ -26,8 +26,81 @@ class FrontendAcceptanceTests(unittest.TestCase):
         self.assertIn('https://usd-russia.ru/login', paths)
         self.assertIn('https://usd-russia.ru/participant', paths)
         self.assertIn('https://usd-russia.ru/admin/inspections', paths)
-        self.assertIn('https://usd-russia.ru/assets/index-123.js', paths)
-        self.assertIn('https://usd-russia.ru/assets/index-123.css', paths)
+        self.assertIn('https://usd-russia.ru/assets/index-CZULlgkD.js', paths)
+        self.assertIn('https://usd-russia.ru/assets/index-CZULlgkD.css', paths)
+
+    RUNTIME = b'<script src="/usd-legacy-redirect.js"></script><script src="/usd-venue-config.js"></script><script src="/usd/maintenance.js" defer></script><link rel="stylesheet" href="/usd/maintenance.css">'
+
+    def test_exact_runtime_assets_with_built_application_are_verified(self):
+        html = self.HTML.replace(b'</html>', self.RUNTIME + b'</html>')
+        with patch.object(module, 'fetch', side_effect=lambda url, accept:
+                self.responses(url, accept) if url.endswith(('.js', '.css')) else (200, 'text/html', html)) as fetch:
+            module.verify_frontend()
+        urls = [call.args[0] for call in fetch.call_args_list]
+        self.assertEqual(len(urls), 10)
+        for path in module.RUNTIME_ASSETS:
+            self.assertIn(module.PRIMARY + path, urls)
+
+    def test_runtime_assets_cannot_substitute_built_application(self):
+        for html in (
+            b'<div id="root"></div>' + self.RUNTIME,
+            self.HTML.replace(b'type="module" ', b'') + self.RUNTIME,
+            self.HTML.replace(b'/assets/index-CZULlgkD.css', b'/usd/maintenance.css') + self.RUNTIME,
+            self.HTML.replace(b'/assets/index-CZULlgkD.js', b'/usd/maintenance.js') + self.RUNTIME,
+        ):
+            with self.subTest(html=html), patch.object(module, 'fetch', return_value=(200, 'text/html', html)) as fetch:
+                with self.assertRaises(ValueError):
+                    module.verify_frontend()
+                fetch.assert_called_once()
+
+    def test_unexpected_or_noncanonical_asset_references_never_fetch(self):
+        for ref in (
+            '/usd/unknown.js', '/usd-legacy-redirect.js?x=1',
+            '/usd-legacy-redirect.js#x', '/usd/../usd-legacy-redirect.js',
+            '/%75sd-legacy-redirect.js', '/assets/../usd-legacy-redirect.js',
+            '/assets/index-CZULlgkD.js?x=1', '/assets/index-CZULlgkD.js#x',
+            '/assets/index.js', 'https://evil.example/usd-legacy-redirect.js',
+            'https://app.usd-russia.ru/usd-legacy-redirect.js',
+            '//usd-russia.ru/usd-legacy-redirect.js', '/usd/maintenance.css',
+            '/usd/maintenance.js/', '/usd\\maintenance.js',
+            '/assets/index-CZULlgkD.css',
+        ):
+            html = self.HTML + ('<script src="' + ref + '"></script>').encode()
+            with self.subTest(ref=ref), patch.object(module, 'fetch', return_value=(200, 'text/html', html)) as fetch:
+                with self.assertRaises(ValueError):
+                    module.verify_frontend()
+                fetch.assert_called_once()
+
+    def test_wrong_mime_empty_or_missing_runtime_assets_block(self):
+        html = self.HTML + self.RUNTIME
+        for response in ((200, 'text/html', b'fallback'), (200, 'text/css', b'wrong'),
+                         (200, 'text/javascript', b'  '), (404, 'text/javascript', b'missing')):
+            with self.subTest(response=response), patch.object(module, 'fetch', side_effect=lambda url, accept:
+                    response if url.endswith('/usd/maintenance.js') else
+                    self.responses(url, accept) if url.endswith(('.js', '.css')) else (200, 'text/html', html)):
+                with self.assertRaisesRegex(ValueError, 'asset'):
+                    module.verify_frontend()
+
+    def test_asset_redirects_cannot_substitute_content(self):
+        handler = module.PrereleaseRedirectHandler()
+        for path in (*module.RUNTIME_ASSETS, '/assets/index-CZULlgkD.js', '/assets/index-CZULlgkD.css'):
+            req = module.urllib.request.Request(module.PRIMARY + path)
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'asset redirect'):
+                handler.redirect_request(req, None, 301, 'Moved', {}, module.PRIMARY + '/unverified')
+
+    def test_absolute_same_origin_runtime_and_built_paths_are_exact(self):
+        html = (self.HTML + self.RUNTIME).replace(b'src="/', b'src="https://usd-russia.ru/').replace(b'href="/', b'href="https://usd-russia.ru/')
+        with patch.object(module, 'fetch', side_effect=lambda url, accept:
+                self.responses(url, accept) if url.endswith(('.js', '.css')) else (200, 'text/html', html)):
+            module.verify_frontend()
+
+    def test_ambiguous_html_cannot_redirect_browser_asset_to_other_origin(self):
+        for html in (b'<base href="https://evil.example/"> ' + self.HTML,
+                     self.HTML.replace(b'src="/assets', b'src="https://evil.example/x.js" src="/assets')):
+            with self.subTest(html=html), patch.object(module, 'fetch', return_value=(200, 'text/html', html)) as fetch:
+                with self.assertRaises(ValueError):
+                    module.verify_frontend()
+                fetch.assert_called_once()
 
     def test_spa_fallback_for_a_missing_javascript_asset_cannot_pass(self):
         with patch.object(module, "fetch", return_value=(200, 'text/html', self.HTML), create=True):
@@ -40,7 +113,7 @@ class FrontendAcceptanceTests(unittest.TestCase):
                 module.verify_frontend()
 
     def test_an_external_script_must_not_be_fetched(self):
-        html = self.HTML.replace(b'/assets/index-123.js', b'https://app.usd-russia.ru/assets/other.js')
+        html = self.HTML.replace(b'/assets/index-CZULlgkD.js', b'https://app.usd-russia.ru/assets/other.js')
         with patch.object(module, "fetch", return_value=(200, 'text/html', html), create=True) as fetch:
             with self.assertRaises(ValueError):
                 module.verify_frontend()
