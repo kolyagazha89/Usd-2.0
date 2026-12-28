@@ -2,27 +2,31 @@ name: Studio owner visibility QA
 
 on:
   pull_request:
-    branches: [main]
     paths:
       - '.github/workflows/studio-owner-visibility-ci.yml'
       - 'backend/package*.json'
       - 'backend/prisma7.config.ts'
       - 'backend/prisma/**'
       - 'backend/src/auth/*guard.ts'
+      - 'backend/src/participants/**'
       - 'backend/src/site-settings/studio-*.ts'
       - 'backend/src/site-settings/site-settings.controller.ts'
       - 'backend/src/site-settings/site-settings.service.ts'
       - 'backend/src/site-settings/catalog-concurrency.ts'
       - 'backend/test/studio-owner-privacy.e2e-spec.ts'
+      - 'backend/test/public-studio-ownership.e2e-spec.ts'
       - 'frontend/package*.json'
       - 'frontend/src/api.ts'
       - 'frontend/src/PublicSite.tsx'
       - 'frontend/src/public/use-public-resource.ts'
+      - 'frontend/src/public/AthletePassport.tsx'
+      - 'frontend/src/public/athlete-passport.css'
       - 'frontend/src/studios/**'
       - 'scripts/browser-qa-config.mjs'
       - 'scripts/candidate-browser-qa-config.mjs'
       - 'scripts/ci-backend-install.sh'
       - 'scripts/studio-owner-visibility-browser-qa.mjs'
+      - 'scripts/studio-owner-badge-browser-qa.mjs'
   workflow_dispatch:
 
 permissions:
@@ -71,6 +75,15 @@ jobs:
         env:
           USD_STUDIO_OWNER_VISIBILITY_TEST: '1'
         run: npm run test:e2e -- --runInBand --runTestsByPath test/studio-owner-privacy.e2e-spec.ts
+      - name: Verify the public owner badge over real participant and studio authority
+        env:
+          USD_PUBLIC_STUDIO_OWNERSHIP_TEST: '1'
+          USD_PUBLIC_STUDIO_OWNERSHIP_DATABASE_URL: postgresql://postgres:synthetic-studios-ci@127.0.0.1:5432/usd_public_studio_ownership_test
+        run: |
+          node -e 'const {Client}=require("pg");(async()=>{const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();try{await c.query("CREATE DATABASE usd_public_studio_ownership_test")}finally{await c.end()}})().catch(e=>{console.error(e);process.exit(1)})'
+          export DATABASE_URL="$USD_PUBLIC_STUDIO_OWNERSHIP_DATABASE_URL"
+          npx --no-install prisma migrate deploy
+          npm run test:e2e -- --runInBand --runTestsByPath test/public-studio-ownership.e2e-spec.ts
 
   browser:
     name: Studio visibility in Chromium and WebKit
@@ -106,6 +119,20 @@ jobs:
         env:
           USD_QA_BROWSER: webkit
         run: node scripts/studio-owner-visibility-browser-qa.mjs
+      - name: Verify owner passport badge in Chromium at all seven viewports
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          USD_BROWSER_ENGINE: chromium
+          USD_CANDIDATE_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_SHOTS: ${{ github.workspace }}/studio-visibility-proof/owner-passport
+        run: node scripts/studio-owner-badge-browser-qa.mjs
+      - name: Verify owner passport badge in WebKit at all seven viewports
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          USD_BROWSER_ENGINE: webkit
+          USD_CANDIDATE_QA_WIDTHS: '375,390,430,768,1024,1440,1920'
+          USD_QA_SHOTS: ${{ github.workspace }}/studio-visibility-proof/owner-passport
+        run: node scripts/studio-owner-badge-browser-qa.mjs
       - name: Save synthetic UI screenshots
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
