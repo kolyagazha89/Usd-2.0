@@ -32,7 +32,7 @@ REASONS = {
                      'RESTORE_REHEARSAL_FAILED', 'RELEASE_BUSY', 'PRE_SWITCH_RETRY'), ('waiting', True)),
     **dict.fromkeys(('DEPLOY_DISABLED', 'SCHEMA_POLICY_MISSING', 'SCHEMA_BASELINE_MISMATCH',
                      'BACKUP_POLICY_MISSING', 'HELPER_UPGRADE_REQUIRED', 'CI_FAILED',
-                     'MIGRATION_CHECK_FAILED', 'QUARANTINED',
+                     'MIGRATION_CHECK_FAILED', 'QUARANTINED', 'SCHEMA_MUTATION_UNRESOLVED',
                      'CURRENT_RELEASE_INCONSISTENT', 'RELEASE_PRECHECK_FAILED'), ('blocked', False)),
     **dict.fromkeys(('UNEXPECTED_FAILURE', 'MIGRATION_APPLY_FAILED', 'RELEASE_FAILED'), ('failed', False)),
     **dict.fromkeys(('RELEASED', 'ALREADY_CURRENT'), ('succeeded', False)),

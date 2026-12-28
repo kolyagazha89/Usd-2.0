@@ -2,7 +2,7 @@
 # Manual, explicitly approved release of prebuilt images. No migrations or DB restart.
 set -Eeuo pipefail
 umask 077
-if [[ "${1:-}" == --protocol-version && $# == 1 ]]; then echo 2; exit 0; fi
+if [[ "${1:-}" == --protocol-version && $# == 1 ]]; then echo 3; exit 0; fi
 # The automatic builder passes its already-locked FD 9. Reuse that exact
 # descriptor so no second deployer can slip in during the handoff. Direct
 # supervised invocations still acquire the lock independently.
@@ -57,6 +57,10 @@ fi
   { echo "Untrusted release state directory" >&2; exit 1; }
 (( (8#$(stat -c %a "$STATE_DIR") & 022) == 0 )) ||
   { echo "Release state directory must not be group/world writable" >&2; exit 1; }
+# An explicit application release cannot bypass an unresolved schema
+# mutation. Check before approvals, backups or the already-current shortcut.
+[[ ! -e "$STATE_DIR/schema-mutation-intent.json" && ! -L "$STATE_DIR/schema-mutation-intent.json" ]] ||
+  { echo "Unresolved durable schema mutation intent; supervised recovery required" >&2; exit 1; }
 
 # Approval files must be root-owned and contain the exact SHA, not just exist.
 approved_sha() {

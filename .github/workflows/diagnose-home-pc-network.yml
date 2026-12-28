@@ -65,7 +65,7 @@ jobs:
                                'INSUFFICIENT_RESOURCES', 'BACKUP_STORAGE_UNAVAILABLE', 'BACKUP_NOT_READY', 'RESTORE_REHEARSAL_FAILED',
                                'RELEASE_BUSY', 'PRE_SWITCH_RETRY'), 'waiting'),
               **dict.fromkeys(('DEPLOY_DISABLED', 'SCHEMA_POLICY_MISSING', 'SCHEMA_BASELINE_MISMATCH', 'BACKUP_POLICY_MISSING',
-                               'HELPER_UPGRADE_REQUIRED', 'CI_FAILED', 'MIGRATION_CHECK_FAILED', 'QUARANTINED',
+                               'HELPER_UPGRADE_REQUIRED', 'CI_FAILED', 'MIGRATION_CHECK_FAILED', 'QUARANTINED', 'SCHEMA_MUTATION_UNRESOLVED',
                                'CURRENT_RELEASE_INCONSISTENT', 'RELEASE_PRECHECK_FAILED'), 'blocked'),
               **dict.fromkeys(('UNEXPECTED_FAILURE', 'MIGRATION_APPLY_FAILED', 'RELEASE_FAILED'), 'failed'),
               **dict.fromkeys(('RELEASED', 'ALREADY_CURRENT'), 'succeeded'),

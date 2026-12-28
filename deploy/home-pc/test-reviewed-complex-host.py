@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Synthetic state machine regressions; never accesses Docker, host data or production."""
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+import json
+import copy
+from types import SimpleNamespace
+from unittest.mock import patch
+
+h=runpy.run_path(str(Path(__file__).with_name('reviewed-complex-host.py')))
+PLAN={'old':{'commit':'a'*40},'new':{'commit':'b'*40}}
+PROFILE=('market-125-152-v1','c'*64,'e'*64)
+
+def permit(nonce='d'*32):
+    return {'version':1,'purpose':h['PURPOSE'],'nonce':nonce,'profile':PROFILE[0],'profile_sha':PROFILE[1],'package_sha':PROFILE[2],
+            'plan_sha':h['digest'](PLAN),'backup_policy':h['POLICY'],'not_before':10,'expires':5000,'window_seconds':1000,'retry_of':None,'retry_count':0,'authority':h['AUTHORITY'],'approved_at':20}
+
+class Adapter:
+    def __init__(self,fail=None):self.events=[];self.fail=fail
+    def record(self,name):
+        self.events.append(name)
+        if self.fail==name:raise h['Refused'](name)
+    def preflight(self):self.record('preflight');return {'actual':'baseline'}
+    def quiesce(self):self.record('quiesce')
+    def backup_and_rehearse(self,deadline):self.record('backup');return {'restored':True}
+    def final_review(self,evidence):self.record('review')
+    def apply(self):self.record('apply')
+    def verify_database(self):self.record('verify_db')
+    def promote_pin(self):self.record('pin')
+    def release(self):self.record('release')
+    def resume_original(self):self.record('resume')
+    def verify_abort(self):self.record('abort_probe')
+    def rollback_compatible(self):self.record('rollback')
+
+class Lifecycle(unittest.TestCase):
+    def setUp(self):self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name);self.g=h['Guard'](self.root/'schema-mutation-intent.json',self.root)
+    def tearDown(self):self.tmp.cleanup()
+    def run_window(self,adapter,p=None,verify=lambda:True,**kw):
+        return h['execute'](adapter,PLAN,p or permit(),PROFILE,self.g,verify,clock=lambda:100,monotonic=lambda:0,**kw)
+    def test_success_and_nonce_spent(self):
+        a=Adapter();self.assertEqual(self.run_window(a),'RELEASED');self.assertEqual(a.events,['preflight','quiesce','backup','review','apply','verify_db','pin','release'])
+        self.assertFalse(self.g.path.exists());self.assertEqual(json.loads((self.root/('finished-'+permit()['nonce']+'.json')).read_text())['phase'],'RELEASED')
+        b=Adapter()
+        with self.assertRaisesRegex(h['Refused'],'PERMIT_ALREADY_CONSUMED'):self.run_window(b)
+        self.assertEqual(b.events,[])
+    def test_no_backup_without_exact_permit_and_preflight(self):
+        a=Adapter()
+        with self.assertRaises(h['Refused']):self.run_window(a,verify=lambda:False)
+        with self.assertRaises(h['Refused']):self.run_window(a,dict(permit(),plan_sha='0'*64))
+        self.assertEqual(a.events,[])
+        b=Adapter('preflight')
+        with self.assertRaises(h['Refused']):self.run_window(b)
+        self.assertEqual(b.events,['preflight']);self.assertFalse(self.g.path.exists())
+    def test_quiesce_backup_review_fail_resume_and_no_sql(self):
+        for i,phase in enumerate(('quiesce','backup','review')):
+            a=Adapter(phase);p=permit(str(i)*32)
+            with self.assertRaises(h['Refused']):self.run_window(a,p)
+            self.assertEqual(a.events[-2:],['resume','abort_probe']);self.assertNotIn('apply',a.events);self.assertFalse(self.g.path.exists())
+    def test_failed_original_resume_preserves_recovery_guard(self):
+        a=Adapter('backup')
+        def fail():raise h['Refused']('resume failure')
+        a.resume_original=fail
+        with self.assertRaises(h['Refused']):self.run_window(a)
+        self.assertEqual(json.loads(self.g.path.read_text())['phase'],'RECOVERY_REQUIRED')
+    def test_abort_with_unproven_lab_cleanup_keeps_distinct_guard(self):
+        a=Adapter('backup')
+        def fail():raise h['Refused']('lab cleanup unproven')
+        a.verify_abort=fail
+        with self.assertRaises(h['Refused']):self.run_window(a)
+        self.assertEqual(json.loads(self.g.path.read_text())['phase'],'ABORTED_LAB_CLEANUP_REQUIRED')
+    def test_database_uncertainty_never_resume_or_clear(self):
+        a=Adapter('verify_db')
+        with self.assertRaises(h['Refused']):self.run_window(a)
+        self.assertNotIn('resume',a.events);self.assertNotIn('rollback',a.events)
+        self.assertEqual(json.loads(self.g.path.read_text())['phase'],'RECOVERY_REQUIRED')
+        b=Adapter()
+        with self.assertRaisesRegex(h['Refused'],'RECOVERY_REQUIRED'):self.run_window(b,permit('f'*32))
+        self.assertEqual(b.events,[])
+    def test_post_schema_app_failure_rolls_back_only_app_and_keeps_guard(self):
+        a=Adapter('release')
+        with self.assertRaises(h['Refused']):self.run_window(a)
+        self.assertEqual(a.events[-1],'rollback');self.assertTrue(self.g.path.exists());self.assertEqual(json.loads(self.g.path.read_text())['phase'],'RECOVERY_REQUIRED')
+    def test_preexisting_any_inode_blocks_before_probe(self):
+        self.g.path.symlink_to(self.root/'gone');a=Adapter()
+        with self.assertRaisesRegex(h['Refused'],'RECOVERY_REQUIRED'):self.run_window(a)
+        self.assertEqual(a.events,[])
+    def test_permit_changed_after_rehearsal_never_applies(self):
+        answers=iter((True,True,False));a=Adapter()
+        with self.assertRaises(h['Refused']):self.run_window(a,verify=lambda:next(answers))
+        self.assertEqual(a.events[-2:],['resume','abort_probe']);self.assertNotIn('apply',a.events);self.assertFalse(self.g.path.exists())
+    def test_template_cannot_grant_live_and_exact_canonical_roundtrip(self):
+        p=permit();plain={k:v for k,v in p.items() if k not in ('authority','approved_at')}
+        self.assertEqual(h['canonical'](plain),h['canonical'](json.loads(h['canonical'](plain))))
+        h['permit_template'](plain,PLAN,PROFILE,p['nonce'],100)
+        with self.assertRaisesRegex(h['Refused'],'EXPLICIT_ROOT_OWNER_AUTHORIZATION_REQUIRED'):h['permit_valid'](plain,PLAN,PROFILE,p['nonce'],100)
+    def test_env_drift_and_rendered_wrong_database_refused(self):
+        raw=b'APP_DOMAIN=app.usd-russia.ru\nAPI_DOMAIN=api.usd-russia.ru\nPOSTGRES_USER=usd\nPOSTGRES_DB=usd\nPOSTGRES_PASSWORD=test\nDATABASE_URL=postgresql://usd:test@db:5432/usd?schema=public\n'
+        a,d=h['expected_env'](raw)
+        api={'Config':{'Env':[k+'='+v for k,v in a.items()]}};db={'Config':{'Env':[k+'='+v for k,v in d.items()]}}
+        h['verify_runtime_env'](raw,api,db)
+        with self.assertRaisesRegex(h['Refused'],'LIVE_DEPLOY_ENV_DATABASE_OR_ORIGIN_DRIFT'):h['verify_runtime_env'](raw.replace(b'@db:',b'@remote:'),api,db)
+        cfg={'services':{'api':{'environment':dict(a),'image':'ghcr.io/kolyagazha89/usd-2.0-api:'+PLAN['new']['commit']},'db':{'environment':d},'frontend':{'image':'ghcr.io/kolyagazha89/usd-2.0-frontend:'+PLAN['new']['commit']}}}
+        h['validate_rendered'](cfg,raw,PLAN['new']['commit'])
+        cfg['services']['api']['environment']['DATABASE_URL']='postgresql://usd:test@remote:5432/usd'
+        with self.assertRaisesRegex(h['Refused'],'RENDERED_COMPOSE_DATABASE_OR_ORIGIN_CHANGED'):h['validate_rendered'](cfg,raw,PLAN['new']['commit'])
+    def test_prospective_env_anchor_and_provider_flags(self):
+        raw=b'# USD_IMAGE_TAG='+PLAN['old']['commit'].encode()+b'\nUSD_IMAGE_TAG='+PLAN['old']['commit'].encode()+b'\n'
+        self.assertEqual(h['prospective_env'](raw,PLAN['old']['commit'],PLAN['new']['commit']),raw.splitlines()[0]+b'\nUSD_IMAGE_TAG='+PLAN['new']['commit'].encode()+b'\n')
+        for key in ('USD_YK_LIVE_ENABLED','USD_CDEK_LIVE_SHIPMENTS_ENABLED','USD_CDEK_ORDER_PREVIEW','USD_MARKET_COMMERCIAL_ENABLED','USD_MARKET_ACCEPTED_CONTRACT'):
+            with self.assertRaises(h['Refused']):h['dormant']({key:'true'})
+    def test_nested_pair_mount_or_wrong_file_device_refused(self):
+        a,b=self.root/'ssd',self.root/'hdd';validate=h['validate_pair_devices']
+        devices=(101,202)
+        ds={a:101,b:202};fs={d/name:dev for d,dev in ds.items() for name in ('postgres.dump','rustfs.tar','SHA256SUMS')}
+        with patch.dict(validate.__globals__,{'private_dir':lambda d:SimpleNamespace(st_dev=ds[d]),'root_file':lambda p,*a:SimpleNamespace(st_dev=fs[p])}),patch.object(Path,'is_mount',return_value=False):
+            validate((a,b),devices,files=True)
+            fs[b/'rustfs.tar']=101
+            with self.assertRaisesRegex(h['Refused'],'PAIR_FILE_DEVICE_MISMATCH'):validate((a,b),devices,files=True)
+            ds[b]=101
+            with self.assertRaisesRegex(h['Refused'],'PAIR_EFFECTIVE_DEVICE_MISMATCH'):validate((a,b),devices)
+    def test_one_fresh_nonce_only_after_proven_safe_abort_within_same_scope(self):
+        previous=permit();done={'purpose':h['PURPOSE'],'nonce':previous['nonce'],'phase':'ABORTED_SAFE','plan_sha':previous['plan_sha']}
+        p=h['renewed_permit'](previous,done,previous['nonce'],'f'*32,PLAN,PROFILE,100)
+        self.assertEqual(p['retry_of'],previous['nonce']);self.assertEqual(p['retry_count'],1);self.assertEqual(p['expires'],previous['expires'])
+        with self.assertRaises(h['Refused']):h['renewed_permit'](previous,dict(done,phase='RECOVERY_REQUIRED'),previous['nonce'],'f'*32,PLAN,PROFILE,100)
+        with self.assertRaises(h['Refused']):h['renewed_permit'](p,dict(done,nonce=p['nonce']),p['nonce'],'0'*32,PLAN,PROFILE,100)
+        with self.assertRaises(h['Refused']):h['renewed_permit'](previous,done,previous['nonce'],'f'*32,PLAN,PROFILE,4500)
+    def test_nsenter_pid_default_fork_and_explicit_command_boundary(self):
+        args=h['lab_command']('12345','probe')
+        self.assertEqual(args[:8],('/usr/bin/nsenter','--target','12345','--mount','--net','--pid','--','/usr/bin/env'))
+        self.assertNotIn('--fork',args);self.assertNotIn('--no-fork',args)
+        self.assertEqual(args[-1],'probe')
+        with self.assertRaises(h['Refused']):h['lab_command']('1','probe')
+    def retired_ollama_fixture(self):
+        peer='e'*64;image_id=h['OLLAMA_ID'];net=h['NET'];ref=h['OLLAMA_REF'];base={'PATH':'/usr/bin:/bin','LD_LIBRARY_PATH':'/usr/local/lib'}
+        image_config={'Entrypoint':['/bin/ollama'],'Cmd':['serve'],'User':'','WorkingDir':'','Env':[f'{k}={v}' for k,v in base.items()]}
+        image={'Id':image_id,'RepoTags':[ref],'RepoDigests':[h['OLLAMA_REPODIGEST']],'Config':image_config}
+        runtime=copy.deepcopy(image_config);runtime.update({'Image':ref,'Env':[f'{k}={v}' for k,v in (base|h['OLLAMA_ENV']).items()],
+            'Labels':{'com.docker.compose.project':'usd-home','com.docker.compose.service':'ollama','com.docker.compose.project.working_dir':str(h['DEPLOY']),'com.docker.compose.project.config_files':str(h['COMPOSE']/'compose.yaml')+','+str(h['COMPOSE']/'compose.local.yaml'),'com.docker.compose.container-number':'1','com.docker.compose.oneoff':'False'}})
+        item={'Id':peer,'Name':'/usd-home-ollama-1','Image':image_id,'State':{'Running':True,'Paused':False},'Config':runtime,
+             'Mounts':[{'Type':'volume','Driver':'local','Name':'usd-home_ollama_models','Destination':'/root/.ollama','RW':True,'Source':'/var/lib/docker/volumes/usd-home_ollama_models/_data'}],
+             'HostConfig':{'NetworkMode':net,'CapDrop':['ALL'],'SecurityOpt':['no-new-privileges:true'],'Memory':3*1024**3,'NanoCpus':2_000_000_000,'PidsLimit':256},
+             'NetworkSettings':{'Networks':{net:{'Aliases':['usd-home-ollama-1','ollama']}}}}
+        volume={'Name':'usd-home_ollama_models','Driver':'local','Scope':'local','Mountpoint':'/var/lib/docker/volumes/usd-home_ollama_models/_data','Options':None}
+        return peer,image,volume,item
+    def test_exact_retired_ollama_only_nonwriter_and_tamper_refusal(self):
+        peer,image,volume,item=self.retired_ollama_fixture();validate=h['validate_retired_ollama']
+        self.assertRegex(validate(item,image,volume,peer),r'^[a-f0-9]{64}$')
+        for change in (lambda x:x['Config']['Env'].append('DATABASE_URL=postgres://foreign'),
+                       lambda x:x['Config']['Env'].append('POSTGRES_PASSWORD=fixture'),
+                       lambda x:x['Mounts'].append({'Type':'bind','Source':'/var/run/docker.sock','Destination':'/var/run/docker.sock'}),
+                       lambda x:x['Mounts'][0].update(Name='usd-home_postgres18_data'),
+                       lambda x:x['HostConfig'].update(Privileged=True),
+                       lambda x:x['HostConfig'].update(CapAdd=['SYS_ADMIN']),
+                       lambda x:x['Config'].update(Cmd=['sh']),
+                       lambda x:x['NetworkSettings']['Networks'].update(other={'Aliases':[]}),
+                       lambda x:x['Config']['Labels'].update({'com.docker.compose.project':'other'}),
+                       lambda x:x.update(Image='sha256:'+'0'*64)):
+            mutated=copy.deepcopy(item);change(mutated)
+            with self.assertRaises(h['Refused']):validate(mutated,image,volume,peer)
+        with self.assertRaises(h['Refused']):validate(item,image,dict(volume,Options={'type':'none','device':'/some/database','o':'bind'}),peer)
+    def test_extra_peer_only_exact_ollama_and_stays_same(self):
+        peer,image,volume,item=self.retired_ollama_fixture();cls=h['UbuntuAdapter'];a=cls.__new__(cls)
+        a.dbid='a'*64;a.apiid='b'*64;a.frontid='c'*64;a.rustid='d'*64;a.peer_baseline_seen=False;a.ollama_peer=None
+        net={'Name':h['NET'],'Containers':{a.dbid:{'Name':'db'},peer:{'Name':'usd-home-ollama-1'}}}
+        def dock(*args):return json.dumps([net if args[0]=='network' else volume if args[0]=='volume' else image]).encode()
+        with patch.dict(cls.peers.__globals__,{'dock':dock,'container':lambda *args:item}):
+            a.peers();self.assertRegex(a.ollama_peer,r'^[a-f0-9]{64}$');a.peers()
+            net['Containers']['0'*64]={'Name':'unknown'}
+            with self.assertRaisesRegex(h['Refused'],'UNKNOWN_DATABASE_NETWORK_PEER'):a.peers()
+            net['Containers'].pop('0'*64);net['Containers'][peer]['Name']='unreviewed'
+            with self.assertRaisesRegex(h['Refused'],'UNKNOWN_DATABASE_NETWORK_PEER'):a.peers()
+            net['Containers'].pop(peer)
+            with self.assertRaisesRegex(h['Refused'],'DATABASE_NETWORK_PEER_CHANGED'):a.peers()
+    def test_live_cli_not_invocable_from_checkout(self):
+        with self.assertRaisesRegex(h['Refused'],'ROOT_REVIEWED_INSTALL_REQUIRED'):h['main'](['run',PROFILE[0],permit()['nonce']])
+
+if __name__=='__main__':unittest.main()
