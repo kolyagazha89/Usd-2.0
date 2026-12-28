@@ -38,9 +38,9 @@ const saveLabel='Сохранить разрешения';
 const warningLabel='Скрыть профиль и публичную активность?';
 const consentChoices=identity=>({identity,city:false,team:false,results:false,car:false,profilePhoto:false,carPhoto:false,eventPhoto:false,promotionPhoto:false});
 const privacy='.usd-profile-privacy-notice';
-async function session({width,publicProfile=false,storedIdentity=publicProfile,guest=false,mismatch=false,reducedMotion='no-preference',cookie=true,mobile=false,record=false}){
+async function session({width,publicProfile=false,storedIdentity=publicProfile,guest=false,mismatch=false,reducedMotion='no-preference',cookie=true,mobile=false,record=false,protocolReady=false}){
  const context=await browser.newContext({viewport:{width,height:900},reducedMotion,...(record?{recordVideo:{dir:output,size:{width,height:900}}}:{}),...(mobile?{hasTouch:true,userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'}:{})});
- const state={profile:{...participant,isPublic:publicProfile},consent:{participantId:mismatch?'other-profile':participant.id,publicProfileEnabled:publicProfile,choices:consentChoices(storedIdentity),currentVersion:'fixture-v1',confirmed:true,recordedAt:'2026-12-27T00:00:00.000Z',restrictions:'',publicationPendingReview:false},patches:[],consentPatches:[],consentWrites:0,beforeConsentPatch:null,errors:[],profileReads:0,consentReads:0};
+ const state={profile:{...participant,isPublic:publicProfile},consent:{participantId:mismatch?'other-profile':participant.id,publicProfileEnabled:publicProfile,choices:consentChoices(storedIdentity),currentVersion:'fixture-v1',confirmed:true,recordedAt:'2026-12-27T00:00:00.000Z',restrictions:'',publicationPendingReview:false},patches:[],consentPatches:[],protocolPatches:[],consentWrites:0,beforeConsentPatch:null,errors:[],profileReads:0,consentReads:0};
  await context.addInitScript(({cookie})=>{
   if(cookie){localStorage.setItem('usd_cookie_notice_dismissed','2026-11-analytics-v2');localStorage.setItem('usd_traffic_analytics_consent_v1','no')}
   window.__publicationChanges=0;
@@ -70,7 +70,8 @@ async function session({width,publicProfile=false,storedIdentity=publicProfile,g
     }
    }
    else if(p==='/site-settings/public')data={settings:{branding:{siteName:'USD'},homepage:{blocks:[]},catalogs:{},legal:{}}};
-   else if(p==='/auth/legal-consent'||p==='/auth/protocol-consent')data={legalReady:false};
+   else if(p==='/auth/protocol-consent'){if(method!=='GET')state.protocolPatches.push(request.postDataJSON());data={legalReady:protocolReady,accepted:false,version:protocolReady?'fixture-v1':null};}
+   else if(p==='/auth/legal-consent')data={legalReady:false};
    else if(['/participants/me/cars','/stages/public','/participants/teams','/registrations/me','/disqualifications/me','/records/current'].includes(p))data=[];
    else if(method!=='GET')return route.abort('blockedbyclient');
    return route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
@@ -83,14 +84,60 @@ async function session({width,publicProfile=false,storedIdentity=publicProfile,g
  return {context,page,state};
 }
 async function checkGeometry(page){
+ // Geometry is assessed only after the actual entry animation finishes,
+ // not an assumed wall-clock frame on a busy WebKit runner.
+ await page.waitForFunction(selector=>{const el=document.querySelector(selector);if(!el)return false;const b=el.getBoundingClientRect(),h=[...document.querySelectorAll('header')].filter(e=>['fixed','sticky'].includes(getComputedStyle(e).position)).map(e=>e.getBoundingClientRect()).filter(r=>r.top<=2&&r.width>0);return Math.abs(b.y-Math.max(0,...h.map(r=>r.bottom))-12)<=2},privacy,{timeout:2500});
  const layout=await page.locator(privacy).evaluate(el=>{
   const b=el.getBoundingClientRect(),h=[...document.querySelectorAll('header')].filter(e=>['fixed','sticky'].includes(getComputedStyle(e).position)).map(e=>e.getBoundingClientRect()).filter(r=>r.top<=2&&r.width>0);
   return {x:b.x,y:b.y,w:b.width,h:b.height,vw:innerWidth,vh:innerHeight,headerBottom:Math.max(0,...h.map(r=>r.bottom)),overflow:document.documentElement.scrollWidth>innerWidth+1,visible:getComputedStyle(el).display!=='none'};
  });
  assert.ok(layout.visible&&!layout.overflow&&layout.x>=0&&layout.x+layout.w<=layout.vw+1&&layout.y>=layout.headerBottom&&layout.y+layout.h<layout.vh,JSON.stringify(layout));
+ assert.ok(Math.abs(layout.y-layout.headerBottom-12)<=2,'toast must use the live header bottom + 12px: '+JSON.stringify(layout));
+}
+async function checkConsentSpacing(page,width){
+ const layout=await page.locator('.publication-preferences').evaluate(section=>{
+   const nav=document.querySelector('.participant-profile-nav'),box=section.getBoundingClientRect(),navBox=nav.getBoundingClientRect();
+   const options=section.querySelector('.publication-options'),identity=options.querySelector('.publication-identity-option');
+   const labels=[...options.querySelectorAll('label')];
+   return {navColumns:getComputedStyle(nav).gridTemplateColumns.split(' ').length,navGap:Math.round(box.top-navBox.bottom),
+     navItems:[...nav.children].map(c=>c.getBoundingClientRect().height),optionColumns:getComputedStyle(options).gridTemplateColumns.split(' ').length,
+     optionHeight:labels.map(c=>c.getBoundingClientRect().height),identitySpan:getComputedStyle(identity).gridColumnEnd,
+     padding:parseFloat(getComputedStyle(section).paddingLeft),sectionGap:parseFloat(getComputedStyle(section).rowGap),
+     overflow:document.documentElement.scrollWidth>innerWidth+1};
+ });
+ assert.equal(layout.navColumns,width>=1200?6:width>760?3:2,JSON.stringify(layout));
+ assert.equal(layout.optionColumns,width>=900?2:1,JSON.stringify(layout));
+ assert.equal(layout.identitySpan,'-1');
+ assert.ok(layout.optionHeight.every(h=>h>=43.5)&&layout.navItems.every(h=>h>=59)&&!layout.overflow,JSON.stringify(layout));
+ assert.ok(layout.padding>=16&&layout.padding<=24&&layout.sectionGap>=12&&layout.sectionGap<=16&&layout.navGap>=10&&layout.navGap<=20,JSON.stringify(layout));
+}
+async function checkProtocolCheckbox(){
+ for(const width of [390,1440])for(const ready of [false,true]){
+  const {context,page,state}=await session({width,protocolReady:ready});
+  try{
+   await page.goto(base+settings);
+   const section=page.getByRole('region',{name:'Отдельное согласие на публикацию официального протокола'});
+   const submit=section.getByRole('button',{name:'Подтвердить публикацию ФИО и результата'});await submit.waitFor();
+   const check=section.getByRole('checkbox');await check.scrollIntoViewIfNeeded();
+   if(ready)await page.waitForFunction(()=>!document.querySelector('[aria-label="Отдельное согласие на публикацию официального протокола"] input').disabled);
+   const capture=async(label)=>{await section.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await page.waitForTimeout(140);await page.screenshot({path:path.join(output,`${engine}-${width}-protocol-${label}.png`)});};
+   const inspect=()=>check.evaluate(el=>{const before=getComputedStyle(el,'::before');return {checked:el.checked,indeterminate:el.indeterminate,disabled:el.disabled,content:before.content,display:before.display,bottom:before.borderBottomWidth,left:before.borderLeftWidth}});
+   const empty=await inspect();assert.equal(empty.checked,false);assert.equal(empty.indeterminate,false);assert.equal(empty.disabled,!ready);assert.equal(empty.content,'none');assert.equal(empty.display,'none');assert.equal(await submit.isEnabled(),false);
+   await capture(ready?'unchecked':'disabled');
+   if(ready){
+    await check.check();await page.waitForTimeout(170);const tick=await inspect();assert.equal(tick.checked,true);assert.equal(tick.indeterminate,false);assert.equal(tick.disabled,false);assert.notEqual(tick.content,'none');assert.notEqual(tick.display,'none');assert.equal(tick.bottom,'2px');assert.equal(tick.left,'2px');assert.equal(await submit.isEnabled(),true);
+    await capture('checked');
+    await check.uncheck();assert.equal((await inspect()).content,'none');assert.equal(await submit.isEnabled(),false);
+   }
+   assert.deepEqual(state.patches,[]);assert.deepEqual(state.consentPatches,[]);assert.deepEqual(state.protocolPatches,[]);assert.deepEqual(state.errors,[]);
+   console.log(engine,width,ready?'protocol enabled empty/checked/uncheck PASS':'protocol disabled empty PASS');
+  }finally{await context.close()}
+ }
 }
 try{
- if(process.env.USD_PROFILE_PRIVACY_RECORD==='1'){
+ if(process.env.USD_PROFILE_PROTOCOL_CHECKBOX_ONLY==='1'){
+  await checkProtocolCheckbox();
+ }else if(process.env.USD_PROFILE_PRIVACY_RECORD==='1'){
   const first=await session({width:390,record:true});
   try{
    await first.page.goto(base+'/');
@@ -120,6 +167,7 @@ try{
   }finally{const video=second.page.video();await second.context.close();await video.saveAs(path.join(output,'privacy-confirmation-mobile.webm'));}
   console.log('Recorded actual silent privacy entry and explicit warning flows');
  }else{
+ await checkProtocolCheckbox();
  for(const width of widths){
   const {context,page,state}=await session({width});
   try{
@@ -132,6 +180,9 @@ try{
    await notice.getByRole('link',{name:'Открыть настройки'}).click();
    await page.waitForURL('**'+settings);
    await page.getByRole('button',{name:saveLabel,exact:true}).waitFor();
+   await checkConsentSpacing(page,width);
+   await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));await page.waitForTimeout(120);
+   await page.screenshot({path:path.join(output,`${engine}-${width}-consent-layout.png`)});
    await page.getByRole('link',{name:'Обзор',exact:true}).click();
    await page.waitForURL('**/participant?tab=overview');
    await page.waitForTimeout(300);
@@ -154,6 +205,9 @@ try{
    await toggle.uncheck();await save.click();
    const warning=page.getByRole('group',{name:warningLabel});
    await warning.waitFor();
+   assert.equal(await page.locator('.publication-actions').isVisible(),false,'once confirmation opens, duplicate disabled action buttons leave the layout');
+   const warningGeometry=await warning.evaluate(el=>({width:el.getBoundingClientRect().width,buttonHeights:[...el.querySelectorAll('button')].map(b=>b.getBoundingClientRect().height),padding:parseFloat(getComputedStyle(el).paddingLeft)}));
+   assert.ok(warningGeometry.buttonHeights.every(h=>h>=43.5)&&warningGeometry.padding>=12,JSON.stringify(warningGeometry));
    assert.match(await warning.innerText(),/студии, работы, комментарии, ответы, реакции/);
    assert.match(await warning.innerText(),/не удаляются/);
    assert.match(await warning.innerText(),/Официальные протоколы соревнований и личная история/);
@@ -176,6 +230,8 @@ try{
    const name=page.getByRole('textbox',{name:'Имя',exact:true});await name.waitFor();
    assert.equal(await page.getByRole('checkbox',{name:'Показывать профиль в публичной части USD'}).count(),0);
    await page.getByRole('link',{name:'Настройки видимости'}).waitFor();
+   const personalGeometry=await page.locator('.member-personal-profile .member-profile-summary').evaluate(el=>({display:getComputedStyle(el).display,overflow:el.scrollWidth>el.clientWidth+1,linkHeight:el.querySelector('a').getBoundingClientRect().height}));
+   assert.equal(personalGeometry.display,'grid');assert.equal(personalGeometry.overflow,false);assert.ok(personalGeometry.linkHeight>=43.5);
    await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}));await page.waitForTimeout(120);
    await page.screenshot({path:path.join(output,`${engine}-${width}-personal-top.png`)});
    await name.fill('Иван');await page.getByRole('button',{name:'Сохранить профиль',exact:true}).click();
@@ -281,8 +337,8 @@ try{
    await page.goto(base+'/participant');
    const notice=page.locator(privacy);
    await notice.getByText('Ваш профиль скрыт',{exact:true}).waitFor();
-   await checkGeometry(page);
    const start=Date.now();
+   await checkGeometry(page);
    if(mode==='reduce')assert.equal(await notice.locator('.usd-profile-privacy-track>span').evaluate(e=>getComputedStyle(e).animationName),'none');
    await notice.waitFor({state:'detached',timeout:7000});
    assert.ok(Date.now()-start>=4500&&Date.now()-start<6500,'5-second entry reminder lifetime');

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowRight,EyeOff,X} from 'lucide-react';
 import {apiGet} from '../api';
@@ -18,6 +18,34 @@ export default function ProfilePrivacyNotice({session,member,go}:{session:Privac
  const [phase,setPhase]=useState<'waiting'|'visible'|'closing'|'done'>(session.shown?'done':'waiting');
  const [focused,setFocused]=useState(false);
  const remaining=useRef(DURATION);
+ const panelRef=useRef<HTMLElement>(null);
+ // The toast is a body portal, while the actual header-size token lives on
+ // the page shell. Match the rendered header and content inset directly.
+ useLayoutEffect(()=>{
+  const panel=panelRef.current;
+  if(!panel||phase==='waiting'||phase==='done')return;
+  let frame=0,header:HTMLElement|null=null;
+  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(()=>schedule());
+  function measure(){
+   const next=document.querySelector<HTMLElement>(member?'.usd-member-header':'.p-public-header');
+   if(next!==header){if(header)observer?.unobserve(header);header=next;if(header)observer?.observe(header);}
+   if(header){
+    const rect=header.getBoundingClientRect();
+    if(rect.height>0)panel!.style.setProperty('--privacy-header-bottom',Math.max(0,Math.ceil(rect.bottom))+'px');
+   }
+   const anchor=document.querySelector<HTMLElement>(member?'.participant-portal-main':'.p-public-header .u-header-inner');
+   if(anchor){
+    const rect=anchor.getBoundingClientRect(),padding=parseFloat(window.getComputedStyle(anchor).paddingRight)||0;
+    if(rect.width>0)panel!.style.setProperty('--privacy-edge',Math.max(16,Math.round(window.innerWidth-rect.right+padding))+'px');
+   }
+  }
+  function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;measure()})}
+  measure();
+  const changes=new MutationObserver(schedule);changes.observe(document.body,{subtree:true,childList:true});
+  window.addEventListener('resize',schedule);window.addEventListener('scroll',schedule,{passive:true});window.visualViewport?.addEventListener('resize',schedule);
+  return()=>{observer?.disconnect();changes.disconnect();cancelAnimationFrame(frame);window.removeEventListener('resize',schedule);window.removeEventListener('scroll',schedule);window.visualViewport?.removeEventListener('resize',schedule)};
+ },[member,phase]);
+
  useEffect(()=>{
   if(phase!=='waiting'||session.shown)return;
   let active=true,frame=0,pending:Promise<boolean>|null=null;
@@ -61,7 +89,7 @@ export default function ProfilePrivacyNotice({session,member,go}:{session:Privac
   return()=>window.clearTimeout(timer);
  },[phase]);
  if(phase!=='visible'&&phase!=='closing')return null;
- return createPortal(<aside className={'usd-profile-privacy-notice'+(member?' is-member':'')+(phase==='closing'?' is-closing':'')} aria-label="Видимость профиля"
+ return createPortal(<aside ref={panelRef} className={'usd-profile-privacy-notice'+(member?' is-member':'')+(phase==='closing'?' is-closing':'')} aria-label="Видимость профиля"
   onFocusCapture={()=>setFocused(true)} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setFocused(false)}}
   onKeyDown={event=>{if(event.key==='Escape')setPhase('closing')}}>
   <div className="usd-profile-privacy-icon"><EyeOff size={23} aria-hidden="true"/></div>

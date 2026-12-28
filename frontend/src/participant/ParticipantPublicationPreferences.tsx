@@ -132,34 +132,34 @@ export default function ParticipantPublicationPreferences({participantId}:{parti
  };
  const disabled=busy||!!confirmation||!baseline?.version;
 
- return <section className="participant-section" aria-labelledby="publication-consent-title">
+ return <section className={"participant-section publication-preferences"+(confirmation?' is-confirming':'')} aria-labelledby="publication-consent-title">
    <div className="participant-section-head"><div>
      <span className="eyebrow">ПРИВАТНОСТЬ</span>
      <h2 id="publication-consent-title">Публичный профиль и публикации</h2>
      <p>Открытый профиль разрешается первым пунктом. Остальные разрешения определяют, какие дополнительные сведения и фотографии могут публиковаться. Официальный протокол соревнования регулируется отдельным согласием.</p>
    </div></div>
-   {baseline&&<div className="member-profile-summary"><div><strong>Видимость профиля</strong><small>{baseline.enabled?'Другие участники могут увидеть публичный профиль.':'Другие участники не могут увидеть публичный профиль.'}</small></div><span role="status">{baseline.enabled?'Профиль открыт':'Профиль скрыт'}</span></div>}
+   {baseline&&<div className="member-profile-summary publication-status"><div><strong>Видимость профиля</strong><small>{baseline.enabled?'Другие участники могут увидеть публичный профиль.':'Другие участники не могут увидеть публичный профиль.'}</small></div><span role="status">{baseline.enabled?'Профиль открыт':'Профиль скрыт'}</span></div>}
    <p>Ознакомьтесь с <a href="/documents/photoProfileConsent" target="_blank" rel="noopener noreferrer">согласием на публикацию профиля и изображений</a>. Один пункт не означает согласие на остальные.</p>
    {!loaded ? <p role="status">Загружаем ваши разрешения…</p> : <>
      {!baseline?.version && <p role="alert">Организатор пока не утвердил юридическую редакцию. Публикация по этим разрешениям недоступна.</p>}
      {baseline?.version && !baseline.confirmed && <p>Разрешения ещё не подтверждены для текущей редакции документа. Ничего не выбрано заранее.</p>}
-     <div className="consent-stack">
-       {PUBLICATION_OPTIONS.map(item => <label className="consent-option" key={item.key}>
+     <div className="consent-stack publication-options">
+       {PUBLICATION_OPTIONS.map(item => <label className={"consent-option"+(item.key==='identity'?' publication-identity-option':'')} key={item.key}>
          <input type="checkbox" checked={choices[item.key]} disabled={disabled}
            onChange={e=>{setNotice('');setChoices(old=>({...old,[item.key]:e.target.checked}))}} />
          <span>{item.key==='identity'?'Публичный профиль: ФИО и публичный USD ID':item.label}</span>
        </label>)}
      </div>
-     <label>Дополнительные запреты и условия распространения (необязательно)
+     <label className="publication-conditions">Дополнительные запреты и условия распространения (необязательно)
        <textarea rows={3} maxLength={4000} value={restrictions} disabled={disabled}
          placeholder="Например: запрещаю использовать фотографии в социальных сетях"
          onChange={e=>{setRestrictions(e.target.value);setNotice('')}} />
      </label>
      {baseline?.pendingReview && <p role="status">Ваши дополнительные ограничения сохранены. Публикация данных и фотографий по этим разрешениям приостановлена до рассмотрения условий организатором.</p>}
-     <p><small>Если вы откажетесь от публикации, участие в соревнованиях и личный кабинет сохранятся. Исторические спортивные протоколы могут обрабатываться на самостоятельном законном основании.</small></p>
+     <p className="publication-note"><small>Если вы откажетесь от публикации, участие в соревнованиях и личный кабинет сохранятся. Исторические спортивные протоколы могут обрабатываться на самостоятельном законном основании.</small></p>
      {error&&!confirmation&&<div className="form-error" role="alert">{error}</div>}
      {notice&&<p role="status">{notice}</p>}
-     <div className="participant-form-actions">
+     <div className="participant-form-actions publication-actions">
        <button type="button" className="primary-button" disabled={disabled}
          onClick={event=>void requestSave(choices,event.currentTarget)}>{busy?'Сохраняем…':'Сохранить разрешения'}</button>
        <button type="button" className="secondary-button" disabled={disabled}

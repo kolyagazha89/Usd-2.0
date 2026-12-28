@@ -105,7 +105,7 @@ try{
    if(extraCar){trace.availableCars=[];trace.generalProfileLookups=0}
    const additionalRegistration={...otherRegistration,source:'ON_SITE',configurationVersionId:existingVersion};
    let recoverPassport=false;
-   if(dashboardOutage)trace.dashboard={profileFailures:0,passportFailures:0,passportReads:0,proofMinted:0};
+   if(dashboardOutage)trace.dashboard={profileFailures:0,publicationFailures:0,passportFailures:0,passportReads:0,proofMinted:0};
    const inspections=new Map(),eventRows=multi?[registration,otherRegistration]:[registration];
    const registrationReadback=Promise.withResolvers();
    await context.addInitScript(camera=>{
@@ -166,6 +166,9 @@ try{
     if(dashboardOutage){
      if(path==='/participants/me'){
       trace.dashboard.profileFailures++;return json({message:'Профиль временно недоступен'},503);
+     }
+     if(path==='/participants/me/publication-consent'&&method==='GET'){
+      trace.dashboard.publicationFailures++;return json({message:'Разрешения профиля временно недоступны'},503);
      }
      if(path==='/participants/me/usd-id'){
       trace.dashboard.passportReads++;
@@ -313,6 +316,7 @@ try{
      assert.equal(await displayedQr(single),origin+'/usd-id/'+sport+'#market-pickup='+athlete);
      assert.equal(trace.dashboard.proofMinted,1,'sports retry does not regenerate the ready issue proof');
      assert.ok(trace.dashboard.profileFailures>=1&&trace.dashboard.passportReads>=2);
+     assert.equal(await page.locator('.usd-profile-privacy-notice').count(),0,'unavailable consent must not fabricate a hidden-profile notice');
      assert.equal(page.url(),origin+'/participant','the QR and proof must not enter the dashboard URL');
      const stored=await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,history.state]));
      assert.ok(!stored.includes(athlete)&&!stored.includes(sport),'the athlete locator and proof stay out of browser storage');
