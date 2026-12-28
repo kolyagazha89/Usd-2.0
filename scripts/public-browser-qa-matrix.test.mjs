@@ -19,6 +19,7 @@ test('every original browser QA and offline boundary step remains exactly once a
   const part = workflow.split('  candidate-accessibility:')[0];
   const scripts = {
     'core-desktop': [
+      'maintenance-browser-qa.mjs',
       'admin-drawer-swipe-browser-qa.mjs',
       'admin-navigation-browser-qa.mjs',
       'admin-result-cards-browser-qa.mjs',
