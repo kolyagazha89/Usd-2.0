@@ -5,7 +5,7 @@ from pathlib import Path
 INSTALL=Path('/usr/local/libexec/usd-reviewed-market-lab')
 SELF=INSTALL/'diagnostic-synthetic-old-api-v2.py'
 DIAGNOSTIC=INSTALL/'diagnostic-rehearse.py'
-DIAGNOSTIC_SHA='6ccbd0b841ac2a1bb3a701910e4215c714d47a20511e8b49fc966b159f0d5c24'
+DIAGNOSTIC_SHA='dbf05a75af61562951e9f1be94141175e0b5833e4d23e1dacf91c5ae166f77e0'
 FILES={'reviewed-market-archive.py':'87e67d94122941ff5919a15db4a2348d21f274d261c5abab164ea9aab48a1692','reviewed-complex-plan.py':'38ad9e158f24f47eacea752e8f89e11c9305c67f13a7cd84c87e16ec2e43f7ec','reviewed-market-profile.py':'7e92cb74bc5743d33b0d3ba619f3b412a4d0152da6eaa15a80dcf04faf2a5b4b','rehearse-schema-data-check.py':'b2c373d1b11f5948deedeae13e7486a9be081c5b1a8ee2fe3e9c1cf8859310f8'}
 OLD_REVISION='f0a9ffc93b1e3ecb027e5cf35215587d225d5fff'
 OLD_API_ID='sha256:a8fa1e3304c5a72357f48772e232ae10fe6da23c62fbdcfdfc38918e4ae72cea'
