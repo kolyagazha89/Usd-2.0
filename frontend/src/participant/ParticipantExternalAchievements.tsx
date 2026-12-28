@@ -208,8 +208,8 @@ export default function ParticipantExternalAchievements() {
     {response.failed && <div role="alert"><p>Не удалось загрузить список.</p><button className="secondary-button" type="button"
       onClick={() => {setPage(undefined); response.retry();}}>Обновить список</button></div>}
     {response.loading && <PageSkeleton layout="cards" compact label="Загружаем достижения"/>}
-    {!response.loading && !response.failed && rows.length === 0 && <p>Вы ещё не отправляли достижения.</p>}
-    <ul className="external-achievements__entries">
+    {!response.loading && !response.failed && rows.length === 0 && <p className="member-achievement-empty">Вы ещё не отправляли достижения.</p>}
+    {rows.length>0&&<ul className="external-achievements__entries">
       {rows.map(row => <li key={row.id} id={'external-entry-'+row.id}>
         <ExternalAchievementDetails award={row}/>
         <p>{externalStatusLabels[row.status]}{row.status === 'APPROVED' && (row.publish ? ' · Разрешено к публикации' : ' · Видно только вам')}</p>
@@ -222,7 +222,7 @@ export default function ParticipantExternalAchievements() {
           requestAnimationFrame(()=>titleRef.current?.focus());
         }}>Редактировать</button>
       </li>)}
-    </ul>
+    </ul>}
     {!response.loading && response.data?.nextCursor && <button className="secondary-button" type="button" onClick={() => {
       if (response.data?.nextCursor) setPage({cursor: response.data.nextCursor, data: rows});
     }}>Показать ещё</button>}

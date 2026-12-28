@@ -1,0 +1,68 @@
+/* The private achievements workspace uses the actual profile cabinet tokens,
+   not the public athlete passport palette. No shared public styles change. */
+body .participant-portal.usd-member .member-sport-achievements {
+ --ath-bg:var(--ui-panel);--ath-panel:var(--ui-raised);--ath-line:var(--ui-line);
+ --ath-text:var(--ui-text);--ath-muted:var(--usd-member-muted);--ath-red:var(--ui-accent-text);
+ --usd-control-bg:var(--usd-member-deep);
+ display:grid;gap:var(--profile-space,16px);min-width:0;width:100%;
+}
+body .participant-portal.usd-member .member-sport-achievements>:is(.participant-section,.ath-panel) {
+ display:grid;gap:var(--profile-space,16px);width:100%;min-width:0;margin:0!important;
+ padding:var(--profile-inset,24px)!important;background:var(--ui-panel)!important;
+ border:1px solid var(--ui-line)!important;border-radius:12px!important;color:var(--ui-text)!important;
+ box-shadow:none!important;overflow-wrap:anywhere;align-content:start;
+}
+body .participant-portal.usd-member .member-sport-achievements>:is(.participant-section,.ath-panel)>:is(h2,h3,.ath-section-title h3) {
+ margin:0!important;font-size:21px!important;line-height:1.25!important;color:var(--ui-text)!important;
+}
+body .participant-portal.usd-member .member-sport-achievements :is(.ath-section-title h3,.external-achievements__entries h3) {
+ margin:0!important;font-size:19px!important;line-height:1.3!important;color:var(--ui-text)!important;
+}
+body .participant-portal.usd-member .member-sport-achievements .external-achievements>p {font-size:14px;line-height:1.5;color:var(--ath-muted)}
+body .participant-portal.usd-member .member-sport-achievements .external-achievements>h3 {font-size:16px!important;margin-top:4px!important}
+body .participant-portal.usd-member .member-sport-achievements .external-achievements>button {margin:0;justify-self:start;min-height:44px}
+body .participant-portal.usd-member .member-sport-achievements :is(.p-empty,.member-achievement-empty,.p-error,.external-achievements>div[role=alert]) {
+ display:grid;gap:6px;padding:12px 14px!important;margin:0!important;text-align:left;background:var(--usd-member-deep)!important;
+ border:1px solid var(--ui-line)!important;border-radius:10px!important;min-width:0;color:var(--ath-muted)!important;
+}
+body .participant-portal.usd-member .member-sport-achievements .p-empty h2 {margin:0!important;font-size:16px!important;line-height:1.35!important;color:var(--ui-text)!important}
+body .participant-portal.usd-member .member-sport-achievements :is(.p-empty,.p-error)>p {margin:0!important;color:var(--ath-muted)!important;font-size:13px!important;line-height:1.5!important}
+body .participant-portal.usd-member .member-sport-achievements :is(.p-error,.external-achievements>div[role=alert]) {border-inline-start:3px solid var(--ui-accent)!important}
+body .participant-portal.usd-member .member-sport-achievements :is(.p-error,.external-achievements>div[role=alert]) button {justify-self:start;margin:4px 0 0;min-height:44px}
+body .participant-portal.usd-member .member-sport-achievements .member-achievement-summary {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+body .participant-portal.usd-member .member-sport-achievements :is(.member-achievement-summary>div,.athlete-career .ath-metric) {display:grid;gap:5px;min-width:0;padding:12px;border:1px solid var(--ui-line);border-radius:8px;background:var(--usd-member-deep)}
+body .participant-portal.usd-member .member-sport-achievements :is(.member-achievement-summary,.ath-metrics) dt {color:var(--ath-muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+body .participant-portal.usd-member .member-sport-achievements :is(.member-achievement-summary,.ath-metrics) dd {margin:0;font:700 22px/1.2 Arial,Helvetica,sans-serif;color:var(--ui-text);font-variant-numeric:tabular-nums}
+body .participant-portal.usd-member .member-sport-achievements .sport-award-list {gap:12px;margin:0;padding:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+body .participant-portal.usd-member .member-sport-achievements .sport-award-card {background:var(--usd-member-deep);border:1px solid var(--ui-line);border-radius:10px;padding:14px;gap:8px}
+/* Legacy [class*="-card"] also paints a headline. A text row is not a card. */
+body .participant-portal.usd-member .member-sport-achievements .sport-award-card__headline {background:transparent!important;color:var(--ui-text)}
+body .participant-portal.usd-member .member-sport-achievements .sport-award-card p {color:var(--ath-muted);font-size:13px;line-height:1.45}
+body .participant-portal.usd-member .member-sport-achievements .sport-award-card :is(details,summary) {color:var(--ui-text);font-size:13px}
+body .participant-portal.usd-member .member-sport-achievements .u-text-link {color:var(--ui-accent-text);text-decoration:none;min-height:44px;display:inline-flex;align-items:center;gap:4px;justify-self:start;overflow-wrap:anywhere}
+body .participant-portal.usd-member .member-sport-achievements .athlete-career .ath-metrics {grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}
+body .participant-portal.usd-member .member-sport-achievements .athlete-career__stages {display:grid;gap:10px;margin:0;padding:0}
+body .participant-portal.usd-member .member-sport-achievements .athlete-career__stages>li {background:var(--usd-member-deep);border:1px solid var(--ui-line);border-inline-start:2px solid var(--ui-accent);border-radius:8px;margin:0;padding:12px}
+body .participant-portal.usd-member .member-sport-achievements .athlete-career__stages h3 {margin:4px 0 8px;font-size:16px!important;line-height:1.35}
+body .participant-portal.usd-member .member-sport-achievements .athlete-career__stages :is(time,li small) {font-size:12px;color:var(--ath-muted)}
+body .participant-portal.usd-member .member-sport-achievements .ath-chart {background:var(--usd-member-deep);border:1px solid var(--ui-line);border-radius:10px}
+body .participant-portal.usd-member .member-sport-achievements .ath-point-list {margin:0}
+body .participant-portal.usd-member .member-sport-achievements .ath-point-list li {flex-wrap:wrap}
+body .participant-portal.usd-member .member-sport-achievements .ath-filter-row {gap:8px}
+body .participant-portal.usd-member .member-sport-achievements .ath-filter-row label {line-height:1.4;gap:6px}
+body .participant-portal.usd-member .member-sport-achievements :is(.usd-sport-form,.external-achievements__entries>li) {padding:14px;gap:10px;border:1px solid var(--ui-line);border-radius:10px;background:var(--usd-member-deep);max-width:100%}
+body .participant-portal.usd-member .member-sport-achievements .external-achievements__entries {gap:10px}
+body .participant-portal.usd-member .member-sport-achievements .usd-sport-form :is(.usd-sport-steps>li,.usd-sport-recap) {border-color:var(--ui-line)}
+body .participant-portal.usd-member .member-sport-achievements .usd-sport-form .usd-sport-steps>li[aria-current=step] {border-bottom-color:var(--ui-accent)}
+body .participant-portal.usd-member .member-sport-achievements .usd-skeleton {--usd-sk-base:var(--ui-line-strong);--usd-sk-highlight:var(--ui-soft);--usd-sk-panel:var(--usd-member-deep);--usd-sk-line:var(--ui-line);padding:0}
+/* Award cards contain text, not photographs; skeletons match that shape. */
+body .participant-portal.usd-member .member-sport-achievements .usd-skeleton-image {aspect-ratio:auto;height:14px;width:40%}
+body .participant-portal.usd-member .member-sport-achievements .usd-skeleton-card {padding:14px;border-radius:10px;gap:10px}
+@media(max-width:760px){
+ body .participant-portal.usd-member .member-sport-achievements>:is(.participant-section,.ath-panel)>:is(h2,h3) {font-size:19px!important}
+ body .participant-portal.usd-member .member-sport-achievements .athlete-career .ath-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+ body .participant-portal.usd-member .member-sport-achievements .member-achievement-summary>div {padding:10px 8px}
+ body .participant-portal.usd-member .member-sport-achievements .sport-award-card {padding:12px}
+}
+
+@media(max-width:480px){body .participant-portal.usd-member .member-sport-achievements .ath-filter-row label {flex-basis:100%}}

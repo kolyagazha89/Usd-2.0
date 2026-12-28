@@ -37,10 +37,12 @@ test('unpublished, cancelled and deleted stages do not become official achieveme
  ]);
  assert.deepEqual(athleteSummary(rows).points.map(p=>p.stageId),['published']);
 });
-test('dashboard renders personal sports analysis using the shared public graph and no public profile fetch',async()=>{
+test('dashboard renders personal sports analysis using the private progress chart and no public profile fetch',async()=>{
  const [dashboard,sports,app]=await Promise.all(['../src/participant/MemberDashboard.tsx','../src/participant/MemberSportOverview.tsx','../src/StaffPortal.tsx'].map(p=>readFile(new URL(p,import.meta.url),'utf8')));
  assert.match(dashboard,/<MemberSportOverview registrations=\{registrations\}/);
- assert.match(sports,/<Progress entries=\{entries\}/);
+ assert.match(sports,/<MemberSportProgress entries=\{entries\}/);
+ const [publicPassport,achievements,garage]=await Promise.all(['../src/public/AthletePassport.tsx','../src/participant/MemberSportAchievements.tsx','../src/participant/MemberCarSport.tsx'].map(p=>readFile(new URL(p,import.meta.url),'utf8')));
+ assert.match(publicPassport,/<Progress entries=/);assert.doesNotMatch(publicPassport,/MemberSportProgress/);assert.match(achievements,/<MemberSportProgress entries=/);assert.match(garage,/<MemberSportProgress entries=/);
  assert.match(sports,/athleteSummary\(entries\)/);
  assert.doesNotMatch(sports,/apiGet|fetch\(/);
  assert.match(app,/apiGet<any>\('\/registrations\/me'\)/);

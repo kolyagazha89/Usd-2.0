@@ -94,7 +94,7 @@ export default function ParticipantGarage({cars, registrations=[], disqualificat
   };
 
   return <>
-    <section className="participant-section">
+    <section className="participant-section member-garage-section">
       <div className="participant-section-head">
         <div><span className="eyebrow">ГАРАЖ</span><h2>Гараж</h2></div>
         <div className="participant-car-actions"><button type="button" className="secondary-button compact" aria-expanded={mergeOpen} onClick={()=>setMergeOpen(v=>!v)}>Объединить автомобили</button><button type="button" className="primary-button" onClick={() => go('/participant/car/new')}><Plus size={15}/>Добавить автомобиль</button></div>
