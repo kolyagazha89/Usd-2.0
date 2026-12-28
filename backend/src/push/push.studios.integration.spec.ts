@@ -4,6 +4,7 @@ import {PushService} from './push.service';
 import {PrismaService} from '../prisma/prisma.service';
 import {AuditService} from '../common/audit/audit.service';
 import {StudioApplicationsService} from '../site-settings/studio-applications.service';
+import {openFixtureProfile,publicStudioFixtureLegal} from '../../test/studio-public-owner-fixture';
 import type {PushTransport} from './push.transport';
 import type {AuthenticatedRequest} from '../auth/authenticated-request';
 import {studioAdminCategory,studioDecisionCategory,studioBacklog,studioRequestPrefix,studioDecisionPrefix,
@@ -17,7 +18,7 @@ suite('Studio application notification outbox (PostgreSQL 18, mocked transport)'
  it('deduplicates committed submit/decision, gates recipients, rechecks pending state, never replays old decisions',async()=>{
   process.env.DATABASE_URL=testUrl!;
   const db=new PrismaService();await db.$connect();
-  const ids:string[]=[],sent:any[]=[];
+  const ids:string[]=[],participants:string[]=[],sent:any[]=[];
   const transport={configured:()=>true,send:async(subscription:any,payload:any)=>{sent.push({endpoint:subscription.endpoint,...payload});return 201;}} as unknown as PushTransport;
   const push=new PushService(db,transport,new AuditService(db)),studio=new StudioApplicationsService(db);
   const marker=randomUUID(),oldDate=new Date(Date.now()-80*86400000);
@@ -34,9 +35,10 @@ suite('Studio application notification outbox (PostgreSQL 18, mocked transport)'
   const studioMessages=()=>db.pushMessage.findMany({where:{category:{in:[studioAdminCategory,studioDecisionCategory]}},include:{deliveries:{include:{subscription:true}}}});
   try{
    expect(Number((await db.$queryRaw<{server_version_num:string}[]>`SHOW server_version_num`)[0].server_version_num)).toBeGreaterThanOrEqual(180000);
-   await db.siteSettings.upsert({where:{id:'default'},create:{id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:{featureControls:{usdPro:true}},contacts:{},social:{},seo:{},legal:{},footer:{},registration:{},partners:[]},update:{navigation:{featureControls:{usdPro:true}},registration:{},partners:[]}});
+   await db.siteSettings.upsert({where:{id:'default'},create:{id:'default',branding:{},homepage:{},stream:{},liveResults:{},navigation:{featureControls:{usdPro:true}},contacts:{},social:{},seo:{},legal:publicStudioFixtureLegal,footer:{},registration:{},partners:[]},update:{navigation:{featureControls:{usdPro:true}},registration:{},partners:[],legal:publicStudioFixtureLegal}});
    const admin=await user('ADMIN'),adminTwo=await user('ADMIN'),disabledAdmin=await user('ADMIN',false),unverifiedAdmin=await user('ADMIN',true,false);
    const applicant=await user('PARTICIPANT'),declinedOwner=await user('PARTICIPANT'),optedOut=await user('PARTICIPANT'),nonAdmin=await user('PARTICIPANT');
+   for(const id of [applicant,declinedOwner,optedOut])participants.push(await openFixtureProfile(db,id));
    await subscribe(disabledAdmin,true);await subscribe(unverifiedAdmin,true);await subscribe(nonAdmin,true);
    const appSub=await subscribe(applicant,true),declinedSub=await subscribe(declinedOwner,true);
    await subscribe(optedOut,false);const adminOff=await subscribe(admin,false);const adminTwoSub=await subscribe(adminTwo,false);
@@ -155,7 +157,8 @@ suite('Studio application notification outbox (PostgreSQL 18, mocked transport)'
    await db.pushMessage.deleteMany({where:{category:{in:[studioAdminCategory,studioDecisionCategory]}}});
    await db.studioApplication.deleteMany({where:{userId:{in:ids}}});
    await db.user.deleteMany({where:{id:{in:ids}}});
-   if(settings)await db.siteSettings.update({where:{id:'default'},data:{navigation:settings.navigation as any,registration:settings.registration as any,partners:settings.partners as any}});
+   await db.participant.deleteMany({where:{id:{in:participants}}});
+   if(settings)await db.siteSettings.update({where:{id:'default'},data:{navigation:settings.navigation as any,registration:settings.registration as any,partners:settings.partners as any,legal:settings.legal as any}});
    else await db.siteSettings.deleteMany({where:{id:'default'}});
    await db.$disconnect();
   }
