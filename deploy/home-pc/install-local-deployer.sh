@@ -36,6 +36,7 @@ python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("verify-second-disk-media
 python3 test-second-disk-db-backup.py -v
 python3 test-second-disk-media-backup.py -v
 python3 test-deploy-status.py -q
+python3 -B test-public-maintenance-flag.py -q
 python3 test-request-deploy.py -q
 python3 test-prune-release-images.py -q
 bash install-cosign.sh
@@ -49,6 +50,15 @@ if [[ -e /run/usd-deployer || -L /run/usd-deployer ]]; then
     { echo 'Untrusted public deployment status directory' >&2; exit 1; }
 fi
 install -d -o root -g root -m 0755 /run/usd-deployer
+# Separate public marker directory; nginx may stat the marker, never read
+# deployment state, private backups, or secrets. tmpfiles recreates it at boot.
+if [[ -e /run/usd-public-maintenance || -L /run/usd-public-maintenance ]]; then
+  [[ -d /run/usd-public-maintenance && ! -L /run/usd-public-maintenance && "$(stat -c %u:%a /run/usd-public-maintenance)" == 0:755 ]] ||
+    { echo 'Untrusted public maintenance directory' >&2; exit 1; }
+fi
+install -d -o root -g root -m 0755 /run/usd-public-maintenance
+install -o root -g root -m 0644 usd-public-maintenance.conf /etc/tmpfiles.d/usd-public-maintenance.conf
+install -o root -g root -m 0750 public-maintenance-flag.py /usr/local/libexec/usd-public-maintenance
 install -o root -g root -m 0755 verify-image-signature.py /usr/local/libexec/usd-verify-image-signature
 install -o root -g root -m 0755 verify-main-ci.py /usr/local/libexec/usd-verify-main-ci
 install -o root -g root -m 0750 initial-schema.py /usr/local/libexec/usd-initial-schema

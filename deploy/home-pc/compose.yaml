@@ -57,6 +57,14 @@ services:
     networks: [usd-internal]
 
   frontend:
+    # Only the dedicated public marker, never deployment state or secrets.
+    volumes:
+      - type: bind
+        source: /run/usd-public-maintenance
+        target: /run/usd-public-maintenance
+        read_only: true
+        bind:
+          create_host_path: true # local Docker fixtures may bootstrap the empty directory; operator checks root:755
     image: ghcr.io/kolyagazha89/usd-2.0-frontend:${USD_IMAGE_TAG:?set USD_IMAGE_TAG}
     restart: unless-stopped
     expose: ["80"]
