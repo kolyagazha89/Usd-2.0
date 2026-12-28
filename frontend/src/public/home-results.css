@@ -240,3 +240,16 @@ body .usd-live .u-next-event[data-awaiting-stage] .u-next-info h2{
 @media(max-width:740px){
  .usd-live .p-home-main .u-next-event[data-loading-stage]{align-items:flex-start;min-block-size:264px}
 }
+
+/* Keep dashboard section navigation plain, readable and easy to tap.
+   These are isolated section links, not extra pill/card controls. */
+body .usd-live[data-home] .u-home-content .u-panel-heading{
+ flex-wrap:wrap;align-items:center;gap:4px 12px
+}
+body .usd-live[data-home] .u-home-content .u-panel-heading>a,
+body .usd-live[data-home] .u-home-content .usd-broadcast-panel-footer>a{
+ display:inline-flex;align-items:center;min-height:44px;min-width:44px;
+ max-width:100%;font-size:13px;line-height:1.25;font-weight:650;
+ white-space:normal;overflow-wrap:anywhere
+}
+body .usd-live[data-home] .u-home-content .usd-broadcast-panel-footer{flex-wrap:wrap;gap:4px 12px}

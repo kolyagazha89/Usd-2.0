@@ -4,6 +4,7 @@ import {generateKeyPairSync,randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import pg from 'pg';
 import {postgresFullVenueAdapter} from './venue-full-adapter.mjs';
+import {postgresAuthorizedVenueAdapter} from './venue-sync/venue-central-authority.mjs';
 import {applyCompleteVenueJournal} from '../../deploy/venue-lan/full-return-apply.mjs';
 import {FULL_RETURN_COVERAGE_TABLES,encryptVenueReturn,makeVenueReturnSnapshot,signVenueReturnSnapshot} from '../../deploy/venue-lan/venue-return-package.mjs';
 import {derivedPassphrase,tokenHash} from './venue-sync/authority.mjs';
@@ -220,31 +221,70 @@ test('PG18 + actual Nest HTTP route: rejected requests roll back and a successfu
  const {VenueCertificateService}=require('../dist/stages/venue-certificate.service.js');
  const {VenueReturnReviewService}=require('../dist/stages/venue-return-review.service.js');
  const {PrismaService}=require('../dist/prisma/prisma.service.js');
- process.env.DATABASE_URL=url;
+ const {withUtcVenueGrant}=require('../dist/stages/venue-grant-time.js');
+ const {createVenueSyncBodyGuard}=require('../dist/common/security/venue-sync-body-guard.js');
+ // Force a real non-UTC API connection independently of runner locale.
+ // PrismaPg timestamp parameters otherwise hide shifted stored instants.
+ const apiUrl=new URL(url);
+ apiUrl.searchParams.set('options','-c timezone=Asia/Yekaterinburg');
+ process.env.DATABASE_URL=apiUrl.href;
  class ReturnTestModule {}
  Module({controllers:[StagesController],providers:[PrismaService,VenueAutoSyncService,VenueReturnReviewService,
   ...[StagesService,VenueStageService,VenueCertificateService].map(provide=>({provide,useValue:{}})),
  ]})(ReturnTestModule);
  const app=await NestFactory.create(ReturnTestModule,{logger:false,abortOnError:false});
  try{
-  await app.listen(0,'127.0.0.1');
   const prisma=app.get(PrismaService);
+  app.getHttpAdapter().getInstance().post('/stages/venue/sync',createVenueSyncBodyGuard(prisma));
+  await app.listen(0,'127.0.0.1');
+  const sessionZone=await prisma.$queryRaw`SELECT current_setting('TimeZone') AS zone`;
+  assert.equal(sessionZone[0].zone,'Asia/Yekaterinburg');
+  const readGrant=id=>withUtcVenueGrant(prisma,tx=>tx.venueSyncAuthorization.findUniqueOrThrow({where:{id}}));
+  const issueGrant=async data=>{
+   const grant=await withUtcVenueGrant(prisma,tx=>tx.venueSyncAuthorization.create({data}));
+   const stored=(await query('SELECT "expiresAt","createdAt" FROM "VenueSyncAuthorization" WHERE id=$1',[grant.id])).rows[0];
+   assert.equal(stored.expiresAt.getTime(),data.expiresAt.getTime(),'database expiry must equal the signed UTC instant');
+   assert.equal(stored.createdAt.getTime(),data.createdAt.getTime(),'database issue time must equal the signed UTC instant');
+   return grant;
+  };
   const token=randomBytes(32).toString('base64url');
   const {privateKey,publicKey}=generateKeyPairSync('ed25519');
   const publicKeyPem=publicKey.export({type:'spki',format:'pem'}).toString();
   const privatePem=privateKey.export({type:'pkcs8',format:'pem'}).toString();
-  const grant=await prisma.venueSyncAuthorization.create({data:{stageId:stage,
-   baselineSha256:opts.baselineSha256,tokenHash:tokenHash(token),expiresAt:new Date(Date.now()+3600000)}});
-  const submit=async({events=changes.events,baselineSha256=opts.baselineSha256,authToken=token,authorization='Venue '+authToken,seal=true}={})=>{
+  const grant=await issueGrant({stageId:stage,
+   baselineSha256:opts.baselineSha256,tokenHash:tokenHash(token),expiresAt:new Date(Date.now()+3600000),createdAt:new Date()});
+  const submit=async({events=changes.events,baselineSha256=opts.baselineSha256,authToken=token,authorization='Venue '+authToken,seal=true,signing={publicKeyPem,privatePem}}={})=>{
    const snapshot=makeVenueReturnSnapshot({...changes,events,baselineSha256});
-   const envelope=seal?encryptVenueReturn(signVenueReturnSnapshot(snapshot,privatePem),derivedPassphrase(authToken)):{};
+   const envelope=seal?encryptVenueReturn(signVenueReturnSnapshot(snapshot,signing.privatePem),derivedPassphrase(authToken)):{};
    const response=await fetch(await app.getUrl()+'/stages/venue/sync',{method:'POST',
-    body:JSON.stringify({stageId:stage,publicKeyPem,envelope}),
+    body:JSON.stringify({stageId:stage,publicKeyPem:signing.publicKeyPem,envelope}),
     headers:{'content-type':'application/json',authorization},signal:AbortSignal.timeout(20000)});
    return {status:response.status,body:await response.json()};
   };
   assert.equal((await submit({authorization:'Bearer invalid'})).status,401);
   assert.equal((await submit({seal:false})).status,400);
+  // Simulate expiry/revocation after signature verification and device pairing,
+  // but before the central SERIALIZABLE transaction (separate real PG connection).
+  const reviews=app.get(VenueReturnReviewService);
+  const matched=reviews.matched.bind(reviews);
+  for(const column of ['expiresAt','revokedAt']){
+   reviews.matched=async(...args)=>{
+    await query(`UPDATE "VenueSyncAuthorization" SET "${column}"=clock_timestamp()-interval '1 second' WHERE id=$1`,[grant.id]);
+    return matched(...args);
+   };
+   try{
+    const rejected=await submit();
+    assert.equal(rejected.status,401,JSON.stringify(rejected.body));
+    assert.equal(await read('Participant',participant),null);
+    assert.equal((await readGrant(grant.id)).acceptedAt,null);
+    assert.equal((await query('SELECT count(*)::int AS n FROM "AuditLog" WHERE action=$1',
+     ['VENUE_FULL_EVENT_IMPORTED'])).rows[0].n,0);
+   }finally{
+    reviews.matched=matched;
+    await query('UPDATE "VenueSyncAuthorization" SET "expiresAt"=$2,"revokedAt"=NULL WHERE id=$1',[grant.id,grant.expiresAt]);
+   }
+  }
+
   await query('UPDATE "Stage" SET "resultsPublishedAt"=now() WHERE id=$1',[stage]);
   const published=await submit();
   assert.equal(published.status,409);
@@ -268,20 +308,47 @@ test('PG18 + actual Nest HTTP route: rejected requests roll back and a successfu
    assert.doesNotMatch(JSON.stringify(drifted.body),/ci_missing_column|CarConfiguration|\bINSERT\b/);
    assert.equal(await read('Car',car),null,'schema error rolls back earlier signed writes');
   }finally{await query('ALTER TABLE "CarConfiguration" RENAME COLUMN ci_missing_column TO name')}
-  assert.equal((await prisma.venueSyncAuthorization.findUniqueOrThrow({where:{id:grant.id}})).acceptedAt,null);
+  assert.equal((await readGrant(grant.id)).acceptedAt,null);
 
-  const accepted=await submit();
+  // Two simultaneous requests use independent real central pg clients.
+  const [accepted,concurrent]=await Promise.all([submit(),submit()]);
   assert.equal(accepted.status,201,JSON.stringify(accepted.body));
+  assert.deepEqual(concurrent,accepted,'concurrent equivalent journal must replay without duplicates');
   assert.equal(accepted.body.databaseSynchronized,true);
   assert.equal(accepted.body.derivedRankingsRebuilt,true);
   assert.equal(accepted.body.journalEndHash,changes.journalEndHash);
   assert.deepEqual(await submit(),accepted,'valid retry must return the same receipt');
-  const acceptedGrant=await prisma.venueSyncAuthorization.findUniqueOrThrow({where:{id:grant.id}});
+  const acceptedGrant=await readGrant(grant.id);
+  const storedAccepted=(await query('SELECT "acceptedAt" FROM "VenueSyncAuthorization" WHERE id=$1',[grant.id])).rows[0].acceptedAt;
+  assert.equal(storedAccepted.getTime(),acceptedGrant.acceptedAt.getTime());
+  assert.ok(storedAccepted.getTime()>=grant.createdAt.getTime()&&storedAccepted.getTime()<=Date.now());
   assert.equal(acceptedGrant.lastJournalHash,changes.journalEndHash);
+  // The token may expire while a legitimate import holds the grant lock.
+  // Even a write already executed inside the transaction must roll back.
+  await query('UPDATE "VenueSyncAuthorization" SET "expiresAt"=clock_timestamp()+interval \'2 seconds\' WHERE id=$1',[grant.id]);
+  const guarded=postgresAuthorizedVenueAdapter(client,acceptedGrant);
+  const oldName=(await read('Stage',stage)).name;
+  let entered=false;
+  await assert.rejects(guarded.transaction(async tx=>{
+   await tx.stage(stage);
+   entered=true;
+   await query('UPDATE "Stage" SET name=$2 WHERE id=$1',[stage,'must roll back']);
+   await query('SELECT pg_sleep(2.1)');
+   return {};
+  }),error=>error.code==='RETURN_AUTHORIZATION_EXPIRED');
+  assert.equal(entered,true,'initial authorization check passed');
+  assert.equal((await read('Stage',stage)).name,oldName);
+  assert.equal((await submit()).status,401,'expired signed journal cannot replay');
+  await query('UPDATE "VenueSyncAuthorization" SET "expiresAt"=$2 WHERE id=$1',[grant.id,grant.expiresAt]);
+
+  const second=generateKeyPairSync('ed25519');
+  const secondSigning={publicKeyPem:second.publicKey.export({type:'spki',format:'pem'}).toString(),
+   privatePem:second.privateKey.export({type:'pkcs8',format:'pem'}).toString()};
+  assert.equal((await submit({signing:secondSigning})).status,401,'second LAN cannot borrow first LAN capability');
   const newToken=randomBytes(32).toString('base64url'),freshBaseline='c'.repeat(64);
-  await prisma.venueSyncAuthorization.create({data:{stageId:stage,baselineSha256:freshBaseline,
+  await issueGrant({stageId:stage,baselineSha256:freshBaseline,
    tokenHash:tokenHash(newToken),expiresAt:new Date(Date.now()+3600000),
-   createdAt:new Date(acceptedGrant.acceptedAt.getTime()+1)}});
+   createdAt:new Date(acceptedGrant.acceptedAt.getTime()+1)});
   const latest=structuredClone(changes.events.slice(0,2));
   Object.assign(latest[0].payload.after,{id:uid(198),firstName:'Следующий',lastName:'Приехавший'});
   Object.assign(latest[1].payload.after,{id:uid(199),participantId:uid(198),registrationNumber:'А521АА181'});
@@ -290,12 +357,15 @@ test('PG18 + actual Nest HTTP route: rejected requests roll back and a successfu
    latest[i].previousHash=i?latest[i-1].hash:hash(0);
    latest[i].payload.recordId=latest[i].payload.after.id;
   }
-  const next=await submit({events:latest,baselineSha256:freshBaseline,authToken:newToken});
+  const nextRequest={events:latest,baselineSha256:freshBaseline,authToken:newToken,signing:secondSigning};
+  const next=await submit(nextRequest);
   assert.equal(next.status,201,JSON.stringify(next.body));
   assert.equal(next.body.journalEndHash,latest.at(-1).hash);
   assert.ok(await read('Car',uid(199)));
+  assert.deepEqual(await submit(nextRequest),next,'second LAN has its own replay identity');
   assert.deepEqual(await submit(),accepted,'an acknowledged old baseline remains replayable');
-  assert.deepEqual((await prisma.venueSyncAuthorization.findUniqueOrThrow({where:{id:grant.id}})).acceptedAt,acceptedGrant.acceptedAt);
+  assert.deepEqual((await readGrant(grant.id)).acceptedAt,acceptedGrant.acceptedAt);
+  assert.equal((await prisma.$queryRaw`SELECT current_setting('TimeZone') AS zone`)[0].zone,'Asia/Yekaterinburg','transaction-local UTC must not leak');
  }finally{await app.close()}
  assert.equal((await read('RegistrationNumber',number)).number,42);
  assert.equal((await read('Result',result)).value,154.12);

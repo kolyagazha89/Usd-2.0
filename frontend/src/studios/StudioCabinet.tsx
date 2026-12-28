@@ -60,6 +60,7 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  const [profileNeedsReview,setProfileNeedsReview]=useState(false),[profileAttempt,setProfileAttempt]=useState<StudioProfileAttempt|null>(null);
  const [unconfirmedRestore,setUnconfirmedRestore]=useState<string|null>(null);
  const orderOpener=useRef<HTMLButtonElement>(null),orderHeading=useRef<HTMLHeadingElement>(null);
+ const settingsSection=useRef<HTMLElement>(null);
  const movedControl=useRef<HTMLButtonElement|null>(null);
  const orderFocus=useRef<'heading'|'opener'|null>(null);
  useLayoutEffect(()=>{
@@ -276,13 +277,10 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
  return <article className="usd-studio-cabinet-card" aria-labelledby={headingId}>
   <header className="usd-studio-cabinet-heading"><div><h3 id={headingId}>{saved.name}</h3>
    <p>{saved.profile.city} · {studioVisibilityCaption(saved)}</p></div>
-   {isStudioPubliclyVisible(saved)&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}</header>
-  {saved.canManageStudioLogo&&saved.revision&&<StudioLogoEditor key={saved.id} card={saved} disabled={busy||!!order}
-    onCommitted={updated=>{acceptCabinetSnapshot(updated);if(Array.isArray(updated.archivedWorks))setArchivedWorks(updated.archivedWorks);}}
-    onBusy={value=>{submitting.current=value;setOperation(value?'logo':null);}}/>}
-  <StudioOwnerVisibility cabinetUrl={cabinetUrl} snapshot={saved} disabled={busy||!!order} onCommitted={commitVisibility} onBusyChange={pending=>{
-   submitting.current=pending;setOperation(pending?'visibility':null);
-  }}/>
+   <div className="studio-cabinet-header-actions">
+    {isStudioPubliclyVisible(saved)&&<Link className="u-text-link" to={studioCardPath(card.id)}>Открыть публичную страницу</Link>}
+    <button className="u-text-link studio-cabinet-settings-link" type="button" onClick={()=>{settingsSection.current?.focus({preventScroll:true});settingsSection.current?.scrollIntoView({block:'start'});}}>Настройки студии</button>
+   </div></header>
   {saved.portfolioProtocol===2?<StudioOwnerPortfolio card={saved} writerLink={writerLink} guardWriterLink={guardWriterLink} disabled={busy} onPreview={(_workId,target)=>beginStudioPreview({account:accountId,author:card.id,source:studioPreviewSource(location.pathname+location.search),target,scroll:window.scrollY,drafts})}/>:<section className="usd-studio-cabinet-portfolio" aria-labelledby={portfolioId}>
    <header className="usd-studio-cabinet-section-head"><h4 id={portfolioId}>Портфолио</h4>
     {!order&&<div className="usd-studio-cabinet-portfolio-actions">
@@ -324,6 +322,13 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
      onClick={event=>void restoreArticle(w.id,event.currentTarget)}>{unconfirmedRestore===w.id?'Проверить, где работа':'Вернуть в портфолио'}</button></li>)}</ul></details>}
    {workFeedback.error&&<p role="alert">{workFeedback.error}</p>}{workFeedback.notice&&<p role="status">{workFeedback.notice}</p>}
   </section>}
+  <section className="studio-cabinet-settings" aria-label="Настройки студии" tabIndex={-1} ref={settingsSection}>
+  {saved.canManageStudioLogo&&saved.revision&&<StudioLogoEditor key={saved.id} card={saved} disabled={busy||!!order}
+    onCommitted={updated=>{acceptCabinetSnapshot(updated);if(Array.isArray(updated.archivedWorks))setArchivedWorks(updated.archivedWorks);}}
+    onBusy={value=>{submitting.current=value;setOperation(value?'logo':null);}}/>}
+  <StudioOwnerVisibility cabinetUrl={cabinetUrl} snapshot={saved} disabled={busy||!!order} onCommitted={commitVisibility} onBusyChange={pending=>{
+   submitting.current=pending;setOperation(pending?'visibility':null);
+  }}/>
   <form className="usd-studio-fields usd-studio-cabinet-profile" onSubmit={saveProfile} aria-labelledby={profileId}>
    <h4 id={profileId}>Профиль студии</h4>
    <label>О студии<textarea rows={4} maxLength={1000} value={description} onChange={event=>editProfile(event.target.value,services)} readOnly={busy||!canCompose}/></label>
@@ -335,5 +340,6 @@ function StudioEditor({card,accountId,drafts}:{card:Card;accountId:string;drafts
     <button className="u-btn u-quiet" type="submit" disabled={operation!==null||!!unconfirmedRestore||!!order||!profileAttempt&&!unsaved}>{operation==='profile'?(profileAttempt?'Проверяем…':'Сохраняем…'):profileAttempt?'Проверить сохранение профиля':profileNeedsReview?'Сохранить мои правки профиля':'Сохранить профиль'}</button></>}
    {profileFeedback.error&&<p role="alert">{profileFeedback.error}</p>}{profileFeedback.notice&&<p role="status">{profileFeedback.notice}</p>}
   </form>
+  </section>
  </article>;
 }

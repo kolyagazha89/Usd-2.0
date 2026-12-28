@@ -4,8 +4,21 @@ import { PrismaClient } from '../generated/prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { ResultsRankingService } from '../results/results-ranking.service';
 import { RecordsService } from '../records/records.service';
+import {setTimeout as delay} from 'node:timers/promises';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export async function retryVenueRecordTransaction<T>(work:()=>Promise<T>):Promise<T>{
+  // createFromResultIfEligible is one Serializable transaction; a P2034
+  // means PostgreSQL aborted it. Retry only this transaction, never the
+  // imported journal, external I/O, unknown commit, or final audit receipt.
+  for(const backoff of [75,250]){
+    try{return await work()}
+    catch(error){if(!(error instanceof Error)||!('code' in error)||error.code!=='P2034')throw error}
+    await delay(backoff);
+  }
+  return work();
+}
 
 /**
  * Idempotent derived-data rebuild following a signed central import.
@@ -59,7 +72,7 @@ export async function finalizeVenueStage(stageId: string, connectionString: stri
     const records=new RecordsService(prisma as unknown as PrismaService);
     await ranking.recalculateByStage(stageId);
     for (const id of ids) {
-      await records.createFromResultIfEligible(id);
+      await retryVenueRecordTransaction(()=>records.createFromResultIfEligible(id));
     }
     await prisma.auditLog.create({
       data:{
