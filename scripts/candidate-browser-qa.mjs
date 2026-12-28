@@ -789,7 +789,7 @@ try{
       const discussionPath=journalPath+'/articles/'+articleId;
       const sampleComment={id:'comment-fixture',author:'Участник USD',body:'Как закрепили корпус?',createdAt:stage.date,updatedAt:stage.date};
       if(method==='GET'&&(routePath===discussionPath+'/discussion'||routePath===discussionPath+'/discussion/me')){
-       return response([...(ownComment?[ownComment]:[]),sampleComment],{likes:liked?1:0,...(role?{liked}:{})});
+       return response([...(ownComment?[ownComment]:[]),sampleComment],{likes:liked?1:0,...(role?{liked,canComment:role==='PARTICIPANT'}:{})});
       }
       if(role==='PARTICIPANT'&&routePath===discussionPath+'/reaction'&&['PUT','DELETE'].includes(method)){
        liked=method==='PUT';return route.fulfill({json:{liked,likes:liked?1:0}});

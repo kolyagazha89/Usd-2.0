@@ -245,6 +245,13 @@ suite('studio owner visibility on disposable PostgreSQL 18',()=>{
   expect(chosen).toMatchObject({canManageStudioLogo:true});
   await http.patch(workPath+'/document').set('Authorization',tokens[owner]).send({mode:'create',revision:chosen.revision,title:'Тестовая статья',
    url:'https://example.test/other-work',blocks:[{kind:'paragraph',text:'Завершили настройку системы.'}]}).expect(200);
+  // A published studio or a logged-in account alone cannot write a comment.
+  await http.post(discussion+'/comments').set('Authorization',tokens[other]).send({requestKey:randomUUID(),body:'Нет профиля'}).expect(403);
+  const publicationDoc='legal-document-photoProfileConsent-discussion-fixture';
+  await pg.siteSettings.update({where:{id:'default'},data:{legal:{legalApproved:true,legalVersion:'1',documents:{photoProfileConsent:{targetId:publicationDoc,url:'/test/consent'}}}}});
+  await pg.participant.create({data:{id:other+'-participant',firstName:'Комментатор',lastName:'Тестовый',
+   publicationConsent:{identity:true},publicationConsentAt:new Date(),publicationConsentVersion:'publication-v1@'+publicationDoc}});
+  await pg.user.update({where:{id:other},data:{participantId:other+'-participant'}});
   const comment=(await http.post(discussion+'/comments').set('Authorization',tokens[other]).send({body:'Хорошая настройка',requestKey:randomUUID()}).expect(201)).body;
   await http.put(discussion+'/reaction').set('Authorization',tokens[other]).expect(200);
   await archive('withdraw',(await own()).revision).expect(200);

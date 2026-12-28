@@ -71,7 +71,9 @@ try{
   const discussion=page.getByRole('region',{name:'Обсуждение'});
   await discussion.getByRole('alert').filter({hasText:'Не удалось загрузить обсуждение.'}).waitFor();
   discussionAvailable=true;await discussion.getByRole('button',{name:'Повторить',exact:true}).click();
-  await discussion.getByText('Комментариев пока нет. Можно начать обсуждение.').waitFor();
+  await discussion.getByText('Комментариев пока нет.',{exact:true}).waitFor();
+  assert.ok(await discussion.getByRole('link',{name:/Войти и оценить/}).isVisible());
+  assert.equal(await discussion.getByRole('form',{name:'Новый комментарий'}).count(),0);
   assert.ok(await article.getByText('Старое краткое описание').isVisible());
   const oldCanonical=page.url();
   richProjection=true;

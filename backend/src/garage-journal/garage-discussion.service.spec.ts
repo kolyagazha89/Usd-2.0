@@ -8,11 +8,14 @@ const comment={id:'comment',userId:'u1',body:'Как закрепили?',versio
  user:{participant:{firstName:'Подписчик',isPublic:false,mergeAsSource:null}},
  _count:{threadReplies:0,reactions:0},reactions:[]};
 const article={id:'story',carId:'car',version:2,title:'Постройка'};
+const consentVersion='publication-v4@legal-document-photoProfileConsent-fixture';
+const profile={isPublic:true,publicationConsent:{identity:true},publicationConsentAt:new Date(),publicationConsentVersion:consentVersion,publicationRestrictions:null,mergeAsSource:null};
 const key='5ee7674d-be3f-4ecc-aa36-bffb4677c158';
 
 function fixture(){
  const tx={
   $queryRaw:jest.fn<any>().mockResolvedValue([{id:'u1'}]),
+  user:{findUnique:jest.fn<any>().mockResolvedValue({isActive:true,participant:profile})},
   garageArticleReaction:{count:jest.fn<any>().mockResolvedValue(1),findUnique:jest.fn<any>().mockResolvedValue(null),
    createMany:jest.fn<any>().mockResolvedValue({count:1}),deleteMany:jest.fn<any>().mockResolvedValue({count:1})},
   garageCommentReaction:{count:jest.fn<any>().mockResolvedValue(1),createMany:jest.fn<any>().mockResolvedValue({count:1}),
@@ -31,7 +34,7 @@ function fixture(){
   auditLog:{create:jest.fn<any>().mockResolvedValue({id:'audit'})},
  };
  const db={...tx,$transaction:jest.fn<any>().mockImplementation(async fn=>fn(tx))};
- const journal={enabled:()=>true,requirePublicStory:jest.fn<any>().mockResolvedValue({entry:article,consentVersion:'4@doc'}),
+ const journal={enabled:()=>true,requirePublicStory:jest.fn<any>().mockResolvedValue({entry:article,consentVersion}),
   hideArticle:jest.fn<any>().mockResolvedValue(undefined)};
  return {tx,journal,service:new GarageDiscussionService(db as any,journal as any)};
 }
@@ -155,4 +158,23 @@ test('rejects a reported comment on a different article before creating the repo
   where:expect.objectContaining({id:'unrelated-comment',entryId:'story'}),
  }));
  expect(tx.garageArticleReport.create).not.toHaveBeenCalled();
+});
+
+test.each([
+ ['no linked participant',null],
+ ['closed profile',{...profile,isPublic:false}],
+ ['no identity consent',{...profile,publicationConsent:{identity:false}}],
+ ['obsolete publication consent',{...profile,publicationConsentVersion:'publication-v3@legal-document-photoProfileConsent-old'}],
+ ['restricted publication',{...profile,publicationRestrictions:'requires review'}],
+ ['merged source',{...profile,mergeAsSource:{targetId:'canonical'}}],
+])('blocks roots and replies from %s but keeps reads and reactions',async(_label,participant)=>{
+ const {tx,service}=fixture();
+ tx.user.findUnique.mockResolvedValue({isActive:true,participant});
+ expect(await service.memberThread(author,'car','story')).toMatchObject({canComment:false,items:[{id:'comment'}]});
+ for(const replyToId of [undefined,'comment']){
+  await expect(service.createComment(author,'car','story',{requestKey:key,body:'Новый текст',replyToId})).rejects.toBeInstanceOf(ForbiddenException);
+ }
+ expect(tx.garageArticleComment.create).not.toHaveBeenCalled();
+ await service.setReaction(author,'car','story',true);
+ expect(tx.garageArticleReaction.createMany).toHaveBeenCalled();
 });

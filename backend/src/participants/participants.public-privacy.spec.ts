@@ -54,12 +54,14 @@ describe('ParticipantsService public profile privacy', () => {
       cars: [],
     });
 
-    await service.findOne('public-participant');
+    const profile=await service.findOne('public-participant');
 
     const query = prisma.participant.findUnique.mock.calls[0][0];
     expect(query.select).not.toHaveProperty('phone');
     expect(query.select).not.toHaveProperty('birthDate');
-    expect(query.select).not.toHaveProperty('user');
+    expect(query.select.user).toEqual({select:{isActive:true,studioApplications:{where:{state:'ACCEPTED',partnerId:{not:null}},take:1,select:{id:true}}}});
+    expect(profile).not.toHaveProperty('user');
+    expect(profile.ownedStudios).toEqual([]);
     expect(query.select.cars.select).not.toHaveProperty('registrationNumber');
   });
 
