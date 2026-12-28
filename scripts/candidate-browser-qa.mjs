@@ -3754,15 +3754,17 @@ try{
      if(role===null&&route==='/'){
       const toggle=page.locator('.public-nav-toggle');await toggle.click();
       assert.equal(await toggle.getAttribute('aria-expanded'),'true');
-      const publicBackdrop=page.locator('.usd-live > .public-nav-scrim');
+      const publicBackdrop=page.locator('.usd-live > .public-nav-scrim[data-open=true]');
       await publicBackdrop.waitFor({state:'visible'});
       const backdropAlpha=await publicBackdrop.evaluate(el=>parseFloat(getComputedStyle(el).backgroundColor.split(',').at(-1)));
-      assert.ok(backdropAlpha>=.7,'public menu must dim the full viewport');
+      assert.ok(width<=740?backdropAlpha>=.7:backdropAlpha>=.2&&backdropAlpha<=.35,'public menu dims mobile but leaves the desktop page recognizable');
+      if(width>740)assert.equal(await publicBackdrop.evaluate(el=>getComputedStyle(el).backdropFilter||getComputedStyle(el).webkitBackdropFilter),'blur(5px)','subtle desktop backdrop blur');
       const menuBackground=await page.locator('.public-nav-links[data-open="true"]').evaluate(el=>getComputedStyle(el).backgroundColor);
       assert.equal(menuBackground,width<=740?'rgb(18, 26, 36)':'rgb(20, 29, 40)','public grouped menu background must be opaque');
       assert.equal(await page.evaluate(()=>document.body.style.overflow),'hidden','public menu locks page scroll');
       await page.keyboard.press('Escape');assert.equal(await toggle.getAttribute('aria-expanded'),'false');
-      assert.equal(await publicBackdrop.count(),0,'Escape removes public scrim');
+      assert.equal(await publicBackdrop.count(),0,'Escape deactivates public scrim');
+      await page.waitForFunction(()=>getComputedStyle(document.querySelector('.grouped-public-scrim')).visibility==='hidden',null,{timeout:1500});
       assert.notEqual(await page.evaluate(()=>document.body.style.overflow),'hidden','public menu restores scrolling');
       await toggle.click();
       await publicBackdrop.click({position:{x:5,y:250}});
